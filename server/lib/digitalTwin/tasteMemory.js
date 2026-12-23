@@ -50,6 +50,22 @@ const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 export const withEntries = (memory, entries) => ({ ...memory, entries: [...entries].sort(byId) });
 
 const sameText = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const saysAlready = (entries, text) => entries.some((entry) => (!entry.deletedAt || entry.source === 'owner') && sameText(entry.text) === sameText(text));
+export const openQuestions = (memory) => liveEntries(memory).filter(({ kind }) => kind === 'question');
+/** Questions the user sent away, newest first, so nobody asks them again. */
+export const declinedQuestions = (memory) => (memory?.entries || []).filter(({ kind, source, deletedAt }) => kind === 'question' && source === 'owner' && deletedAt)
+  .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+
+/**
+ * `memory` with one more open question, or null when three are open or the user has seen this one before.
+ * `askedAt` stays on the entry after the answer, so it counts what was asked in a day.
+ */
+export function askQuestion(memory, { id, domain, text, why, at }) {
+  if (openQuestions(memory).length >= MAX_OPEN_QUESTIONS || saysAlready(memory.entries, text)) return null;
+  return withEntries(memory, [...memory.entries, {
+    id, kind: 'question', domain, text, why, evidence: [], confidence: 1, source: 'learned', pinned: false, askedAt: at, updatedAt: at, deletedAt: null,
+  }]);
+}
 
 // A retired line makes room for a new one in the same reply.
 const OPERATION_ORDER = { retire: 0, update: 1, add: 2 };
@@ -67,13 +83,12 @@ const OPERATION_ORDER = { retire: 0, update: 1, add: 2 };
 export function applyMemoryOperations(memory, operations, { evidence, sentEntries, at, newId }) {
   const entries = new Map((memory.entries || []).map((entry) => [entry.id, entry]));
   const live = (wanted) => [...entries.values()].filter((entry) => !entry.deletedAt && wanted(entry)).length;
-  const isKnown = (text) => [...entries.values()].some((entry) => (!entry.deletedAt || entry.source === 'owner') && sameText(entry.text) === sameText(text));
 
   const add = ({ kind, domain, text, confidence, answers }, cited, aboutId) => {
     const room = kind === 'question'
       ? live((entry) => entry.kind === 'question') < MAX_OPEN_QUESTIONS
       : live((entry) => entry.kind !== 'question') < MAX_MEMORY_ENTRIES;
-    if (!room || isKnown(text)) return 'skipped';
+    if (!room || saysAlready([...entries.values()], text)) return 'skipped';
     const id = newId();
     entries.set(id, {
       id, kind, domain: supportedDomain(domain, cited), text, evidence: asEvidence(cited), confidence: Math.min(confidence, support(cited)),
@@ -164,10 +179,11 @@ export const MEMORY_HEADINGS = { like: '## What I like', dislike: '## What I avo
 /**
  * The likes and dislikes as Markdown, strongest first within `maxChars`; '' when there are none.
  * `own` holds lines the user wrote into either list by hand; they stay below the learned ones.
+ * `headings` names the user from outside, for a reader who also says "I".
  */
-export function renderTasteMemory(memory, { maxChars = MAX_RENDERED_MEMORY_CHARS, own = {} } = {}) {
+export function renderTasteMemory(memory, { maxChars = MAX_RENDERED_MEMORY_CHARS, own = {}, headings = MEMORY_HEADINGS } = {}) {
   const lists = { like: [], dislike: [] };
-  let left = maxChars - Object.values(MEMORY_HEADINGS).reduce((sum, heading) => sum + heading.length + 4, 0);
+  let left = maxChars - Object.values(headings).reduce((sum, heading) => sum + heading.length + 4, 0);
   for (const entry of liveEntries(memory).filter(({ kind }) => lists[kind]).sort(strongestFirst)) {
     const line = entryLine(entry) + (entry.confidence === 1 && !isKeptByOwner(entry) ? GUESS : '');
     if (line.length + 1 > left) continue;
@@ -176,7 +192,7 @@ export function renderTasteMemory(memory, { maxChars = MAX_RENDERED_MEMORY_CHARS
   }
   return Object.entries(lists).map(([kind, lines]) => {
     const all = [...lines.sort((a, b) => a.domain - b.domain).map(({ line }) => line), ...(own[kind] || [])];
-    return all.length ? `${MEMORY_HEADINGS[kind]}\n\n${all.join('\n')}` : '';
+    return all.length ? `${headings[kind]}\n\n${all.join('\n')}` : '';
   }).filter(Boolean).join('\n\n');
 }
 

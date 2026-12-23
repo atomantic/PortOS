@@ -10,13 +10,14 @@ import { parseLLMJSON } from '../../lib/llmText.js';
 import { promptAddition } from '../../lib/modelInput.js';
 
 // How good the morning's pictures are is decided here, so correct the ideas here and never clean up a reply.
-const IDEAS = `Every sketch is one idea the owner can judge in five seconds and could grow into a finished piece. Your first thought for each is the one everybody has. Drop it and go further.
+const ONE_IDEA = `Every sketch is one idea the owner can judge in five seconds and could grow into a finished piece. Your first thought for each is the one everybody has. Drop it and go further.
 Build each idea from facts somebody could stage:
 - Subject: one particular person, animal, machine or thing, named by what it is, what it is made of and what it is doing. Never "a figure" or "a landscape".
 - Moment: something has just happened or is about to. Nobody poses.
 - Place: a real kind of place, with its hour and its weather.
 Write causes, never effects: what is there, what moved it, and what it did to the things around it. "Dreamlike", "ethereal", "surreal", "haunting", "cinematic" and "stunning" are effects. Leave them out, with every other string of style adjectives.
-When an idea is strange, the strangeness is ONE deliberate object or event that everyone in it treats as ordinary. The rest of the world obeys its rules. Not every idea has to be strange: a plain event, seen exactly, can be the best of the set.
+When an idea is strange, the strangeness is ONE deliberate object or event that everyone in it treats as ordinary. The rest of the world obeys its rules.`;
+const THE_SET = `Not every idea has to be strange: a plain event, seen exactly, can be the best of the set.
 Make the set uneven on purpose. No two sketches share a subject, a setting, an hour, a scale, a feeling or an opening phrase. Quiet, wistful and tender are your habit: allow them once. People are also greedy, proud, bored, furious, lazy, relieved and very funny.
 If the owner's brief asks for something these rules forbid, the brief wins.`;
 
@@ -37,6 +38,15 @@ const FORM = {
   synth: () => 'synth: "prompt" says what an original instrumental should do in about 70 seconds (32 bars at 100 to 120 BPM), 60 to 120 words: tempo, key, the parts and their sounds, the main motif in words, how it opens, turns and ends. Give it one thing nobody expects to hear. No slow arpeggio over a soft pad unless the idea needs it. Name no performer and no existing song.',
   text: () => 'text: "prompt" is the finished piece itself, 120 to 220 words: a scene, a letter, an opening, an overheard talk. The first line must make the second one necessary, and the last line must land.',
 };
+
+/** The same standard for a maker who writes one sketch of any of `kinds`. */
+export const oneSketchRules = (kinds, frame) => [
+  ONE_IDEA,
+  ...(kinds.some(kind => kind !== 'text') ? [PICTURES] : []),
+  ...(kinds.includes('text') ? [TEXTS] : []),
+  kinds.map(kind => `- ${FORM[kind](frame)}`).join('\n'),
+].join('\n\n');
+
 const NOUN = { image: ['image', 'images'], clip: ['video clip', 'video clips'], synth: ['synth tune', 'synth tunes'], text: ['short text', 'short texts'] };
 
 const WORK_NOUN = { 'music-video': 'music video', work: 'film', storyboard: 'storyboard' };
@@ -66,11 +76,13 @@ function seedLines(kinds, seeds, hasBrief) {
 
 const section = (heading, text) => (text ? `## ${heading}\n${text}` : '');
 
+/** One rated sketch as a line of a prompt. */
+export const reactionLine = ({ title, premise, rating, note }) => `- ${rating === 'good' ? 'Liked' : 'Disliked'} "${title}"${premise ? `: ${premise}` : ''}${note ? ` The owner's note: ${note}` : ''}`;
+
 function reactionLines(earlier, window) {
   const rated = earlier.filter(({ rating }) => rating).sort((a, b) => b.rated_at - a.rated_at).slice(0, window);
   if (!rated.length) return '';
-  const lines = rated.map(({ title, premise, rating, note }) => `- ${rating === 'good' ? 'Liked' : 'Disliked'} "${title}"${premise ? `: ${premise}` : ''}${note ? ` The owner's note: ${note}` : ''}`);
-  return `Find what made the liked ones work and use that on new subjects. Stay away from what the disliked ones did.\n${lines.join('\n')}`;
+  return `Find what made the liked ones work and use that on new subjects. Stay away from what the disliked ones did.\n${rated.map(reactionLine).join('\n')}`;
 }
 
 /** The kind of each item, in the order the prompt asks for them. */
@@ -86,7 +98,7 @@ export function buildSketchSetPrompt({ commission, frame, note = '', seeds = [],
   const kinds = SKETCH_SET_KINDS.filter(kind => counts[kind] > 0);
   const order = `Write ${kinds.map(kind => `${counts[kind]} ${NOUN[kind][counts[kind] === 1 ? 0 : 1]}`).join(', ')}, in that order.`;
   const rules = [
-    IDEAS,
+    `${ONE_IDEA} ${THE_SET}`,
     ...(counts.image || counts.clip ? [PICTURES] : []),
     ...(counts.text ? [TEXTS] : []),
     `What each item holds:\n- "title": two to six concrete words.\n- "premise": one sentence of at most 200 characters that says what happens.\n${kinds.map(kind => `- ${FORM[kind](frame)}`).join('\n')}`,

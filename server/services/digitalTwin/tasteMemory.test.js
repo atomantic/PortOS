@@ -219,6 +219,32 @@ describe('a document from another machine', () => {
   });
 });
 
+describe('a question of the Persistent Mind', () => {
+  const ask = (text) => memory.askTasteQuestion({ domain: 'image', text, why: 'It decides whether the next picture has people.' });
+  const questions = async () => (await memory.getTasteMemory()).entries.filter(({ kind }) => kind === 'question');
+
+  it('waits with the others, at most three at a time, and becomes a like without its reason', async () => {
+    for (const text of ['People\nin frame?', 'Hard light?', 'Wide lenses?']) await ask(text);
+    await expect(ask('Any grain?')).rejects.toMatchObject({ status: 409 });
+    expect((await questions()).map(({ text }) => text).sort()).toEqual(['Hard light?', 'People in frame?', 'Wide lenses?']);
+
+    const [question] = await questions();
+    expect(question).toMatchObject({ source: 'learned', why: expect.any(String), askedAt: expect.any(String) });
+    const answered = await memory.updateTasteEntry(question.id, { kind: 'like', text: 'Always, and small.' });
+    expect(answered).toMatchObject({ kind: 'like', source: 'owner', askedAt: question.askedAt });
+    expect(answered).not.toHaveProperty('why');
+    await ask('Any grain?');
+    expect(await questions()).toHaveLength(3);
+  });
+
+  it('is never asked again once the user sent it away', async () => {
+    await ask('People in frame?');
+    await memory.deleteTasteEntry((await questions())[0].id);
+    await expect(ask('people in frame')).rejects.toMatchObject({ code: 'TASTE_QUESTION' });
+    expect(await questions()).toEqual([]);
+  });
+});
+
 describe('the user\'s own changes', () => {
   it('turns an answered question into a like or a dislike of the user', async () => {
     react(5);
