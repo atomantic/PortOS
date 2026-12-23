@@ -356,7 +356,7 @@ export default defineConfig({
         models: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-sonnet-5', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5'],
         defaultModel: 'claude-opus-5-6',
         lightModel: 'claude-haiku-5-5',
-        mediumModel: 'claude-sonnet-5',
+        mediumModel: 'claude-sonnet-5-6',
         heavyModel: 'claude-opus-5-6',
         timeout: 300000,
         enabled: true,

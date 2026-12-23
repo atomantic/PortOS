@@ -37,4 +37,13 @@ describe('migration 517 — current Claude models', () => {
     expect((await migration.up({ rootDir })).reason).toBe('already-current');
     expect(raw()).toBe(after);
   });
+
+  it('has nothing to add on a fresh install, whose seed already defaults to the current Opus', async () => {
+    const seed = readFileSync(new URL('../../data.reference/providers.json', import.meta.url), 'utf-8');
+    writeFileSync(path(), seed);
+    expect((await migration.up({ rootDir })).reason).toBe('already-current');
+    for (const id of ['claude-code', 'claude-code-tui']) {
+      expect(JSON.parse(seed).providers[id].defaultModel).toBe('claude-opus-5-6');
+    }
+  });
 });
