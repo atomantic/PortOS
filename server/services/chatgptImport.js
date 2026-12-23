@@ -9,7 +9,8 @@
  *
  * Two upload shapes are supported:
  *   - The legacy single `conversations.json` (parsed in the browser, POSTed as
- *     JSON). No assets — image/audio parts render as `[image]` / `[audio]`.
+ *     JSON). It holds no assets, so an image/audio part links the file an earlier
+ *     ZIP import stored, or renders as `[image]` / `[audio]`.
  *   - The modern multi-file ZIP export (streamed up whole, extracted server-
  *     side by `chatgptZipImport.js`). That path passes an `assetResolver` so
  *     image/audio/file parts render as inline markdown (`![name](url)`,
@@ -26,7 +27,7 @@ import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { atomicWrite, ensureDir, PATHS, tryReadFile, safeJSONParse, safeDate } from '../lib/fileUtils.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { countWords } from '../lib/textUtils.js';
-import { createMemoryEntry, updateMemoryEntry, query as queryBrain } from './brain/brainStorage.js';
+import { createMemoryEntry, updateMemoryEntry, updateWith, query as queryBrain } from './brain/brainStorage.js';
 
 const MAX_MEMORY_CONTENT = 9800;
 const CUT_NOTE = '…(transcript truncated — open the full conversation to see everything)';
@@ -143,7 +144,7 @@ const renderAttachments = (msg, assetResolver, renderedIds) => {
     const resolved = assetResolver?.(id);
     if (resolved?.url) {
       const icon = (resolved.mime || att.mime_type || '').startsWith('image/') ? '🖼️' : '📎';
-      links.push(`[${icon} ${escapeMd(resolved.name || att.name || 'file')}](${resolved.url})`);
+      links.push(`[${icon} ${escapeMd(att.name || resolved.name || 'file')}](${resolved.url})`);
     }
   }
   return links.length ? `\n\n${links.join('\n')}` : '';
@@ -584,8 +585,19 @@ export async function importConversations(parsed, options = {}) {
       // same revision brings the full text back; an older export must not stand in for it.
       const sameRevision = safeDate(summary.updateTime) === importedRevision(existingMemory);
       const archive = sameRevision && await readArchivedConversation(archiveName);
-      if (sameRevision && (!archive || safeDate(archive.updateTime) < safeDate(summary.updateTime))) {
-        await withBackupAssetPublication(() => archiveConversation(summary, archiveName));
+      const isCurrent = archive && safeDate(archive.updateTime) >= safeDate(summary.updateTime);
+      // The first import of this revision can have lacked files that are here now.
+      const addsAssets = isCurrent && summary.assetCount > (archive.assetCount ?? 0);
+      if (sameRevision && (!isCurrent || addsAssets)) {
+        await withBackupAssetPublication(async () => {
+          await archiveConversation(summary, archiveName);
+          // Text that is not what the import wrote is the user's own edit, and stays.
+          if (addsAssets) {
+            await updateWith('memories', existingMemory.id, (fresh) => (
+              fresh.content === buildContent(archive) ? { content: buildContent(summary) } : null
+            ));
+          }
+        });
         archived += 1;
       }
       results.push({
@@ -595,9 +607,10 @@ export async function importConversations(parsed, options = {}) {
         messageCount: summary.messageCount,
         assetCount: summary.assetCount,
         archiveName,
-        status: 'unchanged'
+        status: addsAssets ? 'updated' : 'unchanged'
       });
-      unchanged += 1;
+      if (addsAssets) updated += 1;
+      else unchanged += 1;
       continue;
     }
 

@@ -30,6 +30,8 @@ A Brain thread links the conversation and the work. The conversation shows the w
 
 The Memory entry of a long conversation holds only its beginning. The complete text is in an archive that stays on the machine that imported it, so the message list and the filter work only there. To get them on another machine, import the same ChatGPT export on it. Existing entries stay as they are.
 
+Importing a newer export keeps the images, voice clips and files that PortOS already has, also when ChatGPT leaves them out of that export. To add them to conversations you imported from `conversations.json`, import the ZIP of the same export.
+
 ## Exchange IdeaLoom lists with Obsidian
 
 Open **Brain → Ideas**. IdeaLoom lists are separate from Brain ideas. Enable the integration and select an existing Obsidian vault to use **Import** and **Export**. Import scans only the vault's `Idea Loom/` folder. Review the per-note result for skipped, conflicted, missing, malformed and unavailable notes.
