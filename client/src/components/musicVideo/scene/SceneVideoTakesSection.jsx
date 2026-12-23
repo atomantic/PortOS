@@ -101,7 +101,8 @@ function SceneClipMediaPreview({
         <SceneClipTiming fieldId={fieldId} scene={scene} clipSec={clipPlayback.clipSec} shotSec={clipPlayback.spanSec}
           onChange={applyPatch} disabled={takes.busy || takes.pending?.size > 0}
           mirrorAvailable={project?.composition?.mode !== 'blender'}
-          onPreviewOffsetSec={(sec) => {
+          clipInSec={clipPlayback.edit?.inSec ?? 0}
+          onPreviewClipSec={(sec) => {
             const el = clipPlayback.clipPlayerRef.current;
             if (el && Number.isFinite(sec)) el.currentTime = sec;
           }}

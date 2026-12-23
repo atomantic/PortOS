@@ -25,6 +25,7 @@ import AgentPromptDrawer from './AgentPromptDrawer.jsx';
 import AgentFeedbackForm from './AgentFeedbackForm.jsx';
 import AgentCardBtw from './AgentCardBtw.jsx';
 import { useAgentCardState } from './useAgentCardState.js';
+import { useAgentLiveOutput } from '../cosLiveStore';
 
 // Pre-compiled regexes for normalizeDescriptionToMarkdown
 // Avoid lookbehind to support older Safari/iOS runtimes
@@ -261,7 +262,8 @@ export default function AgentCard({ agent, providers, onPause, onKill, onDelete,
   // instead of reaching a verdict, so it is neither a success nor a failure.
   const isSystemAgent = isSystemAgentRecord(agent);
   const inactive = completed || paused;
-  const { transcript, runtime, prompt } = useAgentCardState({ agent, completed, inactive, initiallyExpanded, liveOutput, remote, durations });
+  const resolvedLiveOutput = useAgentLiveOutput(inactive ? null : agent.id, liveOutput);
+  const { transcript, runtime, prompt } = useAgentCardState({ agent, completed, inactive, initiallyExpanded, liveOutput: resolvedLiveOutput, remote, durations });
   const { expanded, setExpanded, output } = transcript;
   const { durationEstimate, duration, remainingTime, processStats, noShellReason, prefillReason, prefillLabel, progress } = runtime;
   const cleanupTracked = agent.metadata?.cleanupOutcome || agent.result?.cleanupPending;

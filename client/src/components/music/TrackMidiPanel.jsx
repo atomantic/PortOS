@@ -61,7 +61,7 @@ export default function TrackMidiPanel({ trackId, title, onOpenInSynth = null })
           <span role="status" className="flex items-center gap-1.5 px-2 py-1 text-xs rounded-lg border border-port-border text-gray-300">
             <Loader2 size={13} aria-hidden="true" className="animate-spin" /> {job.stageLabel}
             <button type="button" onClick={job.cancel} title="Cancel MIDI transcription" aria-label="Cancel MIDI transcription"
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-1 text-gray-400 hover:text-port-error">
+              className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-1 text-gray-400 hover:text-port-error">
               <X size={13} />
             </button>
           </span>

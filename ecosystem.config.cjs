@@ -38,6 +38,9 @@ const PG_PASSWORD = databaseSettings.password;
 const PG_HOST = databaseSettings.host;
 // Express bind for portos-server only: nonempty exported HOST → .env → all interfaces (#10946).
 const SERVER_HOST = process.env.HOST || envValue('HOST') || '0.0.0.0';
+// Optional delimiter-separated trusted binary directories for portos-cos (and
+// portos-server so GET /api/providers reflects the same allowlist verdict).
+const COS_TRUSTED_BIN_DIRS = process.env.PORTOS_COS_TRUSTED_BIN_DIRS || envValue('PORTOS_COS_TRUSTED_BIN_DIRS') || '';
 
 // The Node binary every PortOS app runs on. A bare 'node' is resolved against
 // the pm2 DAEMON's PATH, which is how an install ends up running an older
@@ -238,6 +241,7 @@ module.exports = {
         PGDATABASE: PG_DATABASE,
         PGPASSWORD: PG_PASSWORD,
         PORTOS_PSQL: process.env.PORTOS_PSQL || envValue('PORTOS_PSQL') || '',
+        ...(COS_TRUSTED_BIN_DIRS ? { PORTOS_COS_TRUSTED_BIN_DIRS: COS_TRUSTED_BIN_DIRS } : {}),
         ...(pgMode === 'file' ? { MEMORY_BACKEND: 'file' } : {}),
         PATH: process.env.PATH // Inherit PATH for git/node access in child processes
       },
@@ -313,6 +317,7 @@ module.exports = {
         PGUSER: PG_USER,
         PGDATABASE: PG_DATABASE,
         PGPASSWORD: PG_PASSWORD,
+        ...(COS_TRUSTED_BIN_DIRS ? { PORTOS_COS_TRUSTED_BIN_DIRS: COS_TRUSTED_BIN_DIRS } : {}),
         PATH: process.env.PATH // Inherit PATH so the runner finds claude/node/git under a launchd/systemd PM2 daemon
       },
       watch: false,

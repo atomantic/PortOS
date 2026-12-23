@@ -14,6 +14,7 @@ vi.mock('../components/ui/Toast', () => {
 
 import toast from '../components/ui/Toast';
 import { throwApiError, throwStreamApiError, request, uploadBody, isServerUnreachable } from './apiCore.js';
+import { isDatabaseUnavailable, resetDatabaseStatus } from './databaseStatus.js';
 import { getSettings, getCapabilities } from './apiSystem.js';
 import { getVoiceConfig } from './apiVoice.js';
 
@@ -27,6 +28,7 @@ beforeEach(() => {
   global.fetch = vi.fn();
   toast.mockReset();
   toast.error.mockReset();
+  resetDatabaseStatus();
 });
 
 afterEach(() => {
@@ -179,6 +181,20 @@ describe('request() error path (now delegating to throwApiError)', () => {
     global.fetch.mockResolvedValue(makeResponse({ status: 502 }));
     await expect(request('/x')).rejects.toMatchObject({ status: 502, code: 'SERVER_UNREACHABLE' });
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('No response from the PortOS server (HTTP 502)'));
+  });
+
+  it('suppresses error toasts and marks database status unavailable on DATABASE_UNAVAILABLE', async () => {
+    const dbError = {
+      error: 'PostgreSQL is not reachable, so features that use the database are unavailable.',
+      code: 'DATABASE_UNAVAILABLE',
+    };
+    global.fetch.mockResolvedValue(makeResponse({ status: 503, json: dbError }));
+
+    const err = await request('/brain/notes').catch((e) => e);
+    expect(err).toMatchObject({ status: 503, code: 'DATABASE_UNAVAILABLE', toasted: true });
+    expect(isDatabaseUnavailable()).toBe(true);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
   });
 
   it('rejects with SERVER_UNREACHABLE code when fetch fails to connect', async () => {

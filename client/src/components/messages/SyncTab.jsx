@@ -350,7 +350,7 @@ export default function SyncTab({ accounts, onRefresh, accountsUnavailable = fal
                       }}
                       aria-label="Edit selectors"
                       disabled={selectorsState !== 'ready' || savingSelectors}
-                      className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-gray-400 hover:text-white transition-colors disabled:opacity-50"
+                      className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-gray-400 hover:text-white transition-colors disabled:opacity-50"
                     >
                       <Settings size={14} />
                     </button>

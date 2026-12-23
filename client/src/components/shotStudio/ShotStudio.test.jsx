@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import ShotTakeBin from './ShotTakeBin.jsx';
@@ -106,6 +107,80 @@ describe('ShotClipTimingBar', () => {
     );
     expect(screen.getByTestId('clip-speed-readout')).toHaveTextContent('36 fps (1.5×)');
     expect(screen.getByRole('status')).toHaveTextContent('runs out 0.67 s before the shot ends');
+  });
+
+  // An 8 s track drawn 800 px wide: 100 px is one second.
+  const drag = (fromX, toX) => {
+    screen.getByTestId('clip-window-scrubber').getBoundingClientRect = () => ({ left: 0, width: 800 });
+    const handle = screen.getByTestId('clip-window-handle');
+    const at = (clientX) => ({ pointerId: 1, clientX });
+    fireEvent(handle, new MouseEvent('pointerdown', { bubbles: true, ...at(fromX) }));
+    fireEvent(handle, new MouseEvent('pointermove', { bubbles: true, ...at(toX) }));
+    fireEvent(handle, new MouseEvent('pointerup', { bubbles: true, ...at(toX) }));
+  };
+
+  // The live preview moves `startSec` mid-drag, as the Film editor does; the release must still save.
+  function PreviewingBar({ onSave, onPreview, ...props }) {
+    const [startSec, setStartSec] = useState(props.startSec);
+    return (
+      <ShotClipTimingBar {...props} startSec={startSec} onChangeStartSec={onSave}
+        onPreviewStartSec={(next, fileSec) => { setStartSec(next); onPreview?.(next, fileSec); }} />
+    );
+  }
+
+  it('draws and drags a reversed cut from the file end, previewing the frame it opens on', () => {
+    const onSave = vi.fn();
+    const onPreview = vi.fn();
+    render(<PreviewingBar clipSec={8} shotSec={4} startSec={1} offsetFromEnd onSave={onSave} onPreview={onPreview} />);
+    // Offset 1 s into the reversed footage is 3 s to 7 s of the file, played downwards.
+    expect(screen.getByText('Cut 7s → 3s')).toBeInTheDocument();
+    expect(screen.getByTestId('clip-window-handle').style).toMatchObject({ left: '37.5%', right: '12.5%' });
+
+    drag(400, 300);
+    expect(onSave).toHaveBeenCalledWith(2);
+    // Two seconds into the reversed clip is frame 143 of 192.
+    expect(onPreview.mock.lastCall[1]).toBeCloseTo(143 / 24, 5);
+  });
+
+  it('reads only the footage after a lead hold, and a drag cannot deepen or silently drop it', () => {
+    const onSave = vi.fn();
+    render(<PreviewingBar clipSec={8} shotSec={4} startSec={-0.5} minStartSec={-10} onSave={onSave} />);
+    expect(screen.getByText('Cut 0s → 3.5s')).toBeInTheDocument();
+    drag(100, 100);
+    drag(300, 100);
+    expect(onSave).not.toHaveBeenCalled();
+    drag(100, 125);
+    expect(onSave).toHaveBeenCalledWith(-0.25);
+  });
+
+  it('drags back to the file start on a shot whose source edit opens later in the clip', () => {
+    const onSave = vi.fn();
+    render(<PreviewingBar clipSec={8} shotSec={4} startSec={0} inSec={2} minStartSec={-10} onSave={onSave} />);
+    drag(400, 300);
+    expect(onSave).toHaveBeenCalledWith(-1);
+  });
+
+  it('puts the preview back when a drag is cancelled, and never reads a negative file time', () => {
+    const onSave = vi.fn();
+    const onPreview = vi.fn();
+    render(<PreviewingBar clipSec={8} shotSec={4} startSec={10} offsetFromEnd onSave={onSave} onPreview={onPreview} />);
+    expect(screen.getByText('Cut 0s → 0s')).toBeInTheDocument();
+    screen.getByTestId('clip-window-scrubber').getBoundingClientRect = () => ({ left: 0, width: 800 });
+    const handle = screen.getByTestId('clip-window-handle');
+    fireEvent(handle, new MouseEvent('pointerdown', { bubbles: true, clientX: 100 }));
+    fireEvent(handle, new MouseEvent('pointermove', { bubbles: true, clientX: 500 }));
+    fireEvent(handle, new MouseEvent('pointercancel', { bubbles: true }));
+    expect(onPreview.mock.lastCall[0]).toBe(10);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  // The track shrinks as the overhang does; the release must save the frame last previewed.
+  it('saves what it previewed when a drag shortens an overhang', () => {
+    const onSave = vi.fn();
+    const onPreview = vi.fn();
+    render(<PreviewingBar clipSec={8} shotSec={4} startSec={5} onSave={onSave} onPreview={onPreview} />);
+    drag(600, 400);
+    expect(onSave).toHaveBeenCalledWith(onPreview.mock.lastCall[0]);
   });
 });
 

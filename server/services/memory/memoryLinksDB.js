@@ -100,21 +100,49 @@ async function getGraphSimilarity(client, scope) {
  * Get graph data for visualization. When sourceIds is supplied (#10953), both
  * endpoints of each returned edge must be in scope. Neighbours outside the
  * scope still compete for the global top-three slots.
+ *
+ * Optional `limit`, `types`, and `categories` filter and bound the returned
+ * active memories ordered by importance descending, then recency descending.
  */
-export async function getGraphData({ sourceIds } = {}) {
+export async function getGraphData({ sourceIds, limit, types, categories } = {}) {
   const scope = graphScope(sourceIds);
-  if (scope?.size === 0) return { nodes: [], edges: [] };
-  const scopeParams = scope ? [[...scope]] : [];
+  if (scope?.size === 0) return { nodes: [], edges: [], totalActive: 0 };
+
+  const conditions = [`status = 'active'`];
+  const nodeParams = [];
+  if (scope) {
+    nodeParams.push([...scope]);
+    conditions.push(`id = ANY($${nodeParams.length}::uuid[])`);
+  }
+  const hasTypes = Array.isArray(types) && types.length > 0;
+  if (hasTypes) {
+    nodeParams.push(types);
+    conditions.push(`type = ANY($${nodeParams.length}::text[])`);
+  }
+  const hasCategories = Array.isArray(categories) && categories.length > 0;
+  if (hasCategories) {
+    nodeParams.push(categories);
+    conditions.push(`category = ANY($${nodeParams.length}::text[])`);
+  }
+  const hasLimit = limit !== undefined && limit !== null;
+  let limitClause = '';
+  if (hasLimit) {
+    nodeParams.push(limit);
+    limitClause = ` ORDER BY importance DESC NULLS LAST, COALESCE(updated_at, created_at) DESC NULLS LAST LIMIT $${nodeParams.length}`;
+  }
+  const hasNarrowingFilter = hasLimit || hasTypes || hasCategories;
+
   return withTransaction(async (client) => {
     // Read the token, nodes, live links and any newly scored edges from one
     // snapshot, so neither concurrent writes nor a cache hit can mix versions.
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
     // Build nodes
     const nodesResult = await client.query(`
-      SELECT id, type, category, summary, importance
-      FROM memories WHERE status = 'active'${scope ? ' AND id = ANY($1::uuid[])' : ''}
-    `, scopeParams);
+      SELECT id, type, category, summary, importance, COUNT(*) OVER()::int AS total_active
+      FROM memories WHERE ${conditions.join(' AND ')}${limitClause}
+    `, nodeParams);
 
+    const totalActive = nodesResult.rows.length > 0 ? Number(nodesResult.rows[0].total_active) : 0;
     const nodes = nodesResult.rows.map(r => ({
       id: r.id,
       type: r.type,
@@ -122,6 +150,11 @@ export async function getGraphData({ sourceIds } = {}) {
       summary: r.summary,
       importance: r.importance
     }));
+
+    if (nodes.length === 0) return { nodes: [], edges: [], totalActive: 0 };
+
+    const edgeScope = hasNarrowingFilter ? new Set(nodes.map(n => n.id)) : scope;
+    const edgeScopeParams = edgeScope ? [[...edgeScope]] : [];
 
     // Build edges from explicit links
     // A symmetric 'related' pair is stored twice; keep one row per pair. Directed
@@ -132,8 +165,8 @@ export async function getGraphData({ sourceIds } = {}) {
       JOIN memories ms ON ms.id = ml.source_id AND ms.status = 'active'
       JOIN memories mt ON mt.id = ml.target_id AND mt.status = 'active'
       WHERE (ml.link_type <> 'related' OR ml.source_id < ml.target_id)
-        ${scope ? 'AND ml.source_id = ANY($1::uuid[]) AND ml.target_id = ANY($1::uuid[])' : ''}
-    `, scopeParams);
+        ${edgeScope ? 'AND ml.source_id = ANY($1::uuid[]) AND ml.target_id = ANY($1::uuid[])' : ''}
+    `, edgeScopeParams);
 
     const edges = linksResult.rows.map(r => ({
       source: r.source,
@@ -144,12 +177,12 @@ export async function getGraphData({ sourceIds } = {}) {
     }));
 
     const linkedPairs = new Set(edges.map(e => graphEdgeKey(e.source, e.target)));
-    const similarityEdges = await getGraphSimilarity(client, scope);
+    const similarityEdges = await getGraphSimilarity(client, edgeScope);
     for (const [key, edge] of similarityEdges) {
-      if (scope && (!scope.has(edge.source) || !scope.has(edge.target))) continue;
+      if (edgeScope && (!edgeScope.has(edge.source) || !edgeScope.has(edge.target))) continue;
       if (!linkedPairs.has(key)) edges.push({ ...edge });
     }
 
-    return { nodes, edges };
+    return { nodes, edges, totalActive };
   });
 }

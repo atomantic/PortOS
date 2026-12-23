@@ -1259,7 +1259,8 @@ describe('memory service', () => {
       expect(full.edges.length).toBeGreaterThan(scoped.edges.length);
       expect(scoped).toEqual({
         nodes: full.nodes.filter(n => scope.has(n.id)),
-        edges: full.edges.filter(e => scope.has(e.source) && scope.has(e.target))
+        edges: full.edges.filter(e => scope.has(e.source) && scope.has(e.target)),
+        totalActive: 3
       });
       const pairs = scoped.edges.map(e => `${[e.source, e.target].sort().join('-')}:${e.type}`);
       expect(pairs).toContain('m1-m2:similar');
@@ -1270,9 +1271,88 @@ describe('memory service', () => {
 
       // Empty scope stays empty (no file reads); absent scope stays the full graph.
       readJSONFile.mockClear();
-      expect(await getGraphData({ sourceIds: [] })).toEqual({ nodes: [], edges: [] });
+      expect(await getGraphData({ sourceIds: [] })).toEqual({ nodes: [], edges: [], totalActive: 0 });
       expect(readJSONFile).not.toHaveBeenCalled();
       expect(await getGraphData({})).toEqual(full);
+      } finally {
+        findTopK.mockReturnValue([]);
+      }
+    });
+
+    it('orders by importance descending then recency descending when limit is provided and reports totalActive', async () => {
+      const mockIndex = {
+        version: 1, lastUpdated: '2026-01-05T00:00:00.000Z', count: 5,
+        memories: [
+          { id: 'low', type: 'fact', category: 'eng', summary: 'low', importance: 0.2, updatedAt: '2026-01-05T00:00:00.000Z', status: 'active' },
+          { id: 'mid-old', type: 'fact', category: 'eng', summary: 'mid-old', importance: 0.7, updatedAt: '2026-01-01T00:00:00.000Z', status: 'active' },
+          { id: 'mid-new', type: 'learning', category: 'eng', summary: 'mid-new', importance: 0.7, updatedAt: '2026-01-04T00:00:00.000Z', status: 'active' },
+          { id: 'top', type: 'decision', category: 'ops', summary: 'top', importance: 0.95, updatedAt: '2026-01-02T00:00:00.000Z', status: 'active' },
+          { id: 'arch', type: 'fact', category: 'eng', summary: 'arch', importance: 1.0, updatedAt: '2026-01-06T00:00:00.000Z', status: 'archived' }
+        ]
+      };
+      const files = {
+        top: { id: 'top', relatedMemories: ['mid-new', 'low'] },
+        'mid-new': { id: 'mid-new', relatedMemories: [] },
+        'mid-old': { id: 'mid-old', relatedMemories: [] },
+        low: { id: 'low', relatedMemories: [] }
+      };
+      readJSONFile.mockImplementation((path, def) => {
+        if (path.includes('index.json')) return Promise.resolve(mockIndex);
+        if (path.includes('embeddings.json')) return Promise.resolve({ model: null, dimension: 0, vectors: {} });
+        const match = path.match(/[\\/]([^\\/]+)[\\/]memory\.json$/);
+        if (match && files[match[1]]) return Promise.resolve(files[match[1]]);
+        return Promise.resolve(def);
+      });
+
+      const capped = await getGraphData({ limit: 2 });
+      expect(capped.totalActive).toBe(4);
+      expect(capped.nodes.map(n => n.id)).toEqual(['top', 'mid-new']);
+      // Edge to 'low' is excluded because 'low' was capped out.
+      expect(capped.edges).toEqual([
+        expect.objectContaining({ source: 'top', target: 'mid-new', type: 'linked' })
+      ]);
+
+      const filtered = await getGraphData({ types: ['fact', 'learning'], categories: ['eng'], limit: 2 });
+      expect(filtered.totalActive).toBe(3);
+      expect(filtered.nodes.map(n => n.id)).toEqual(['mid-new', 'mid-old']);
+    });
+
+    it('caches file-backend similarity edges across repeated reads until embeddings change', async () => {
+      const { findTopK: realFindTopK } = await vi.importActual('../../lib/vectorMath.js');
+      findTopK.mockImplementation(realFindTopK);
+      try {
+        const mockIndex = {
+          version: 1, lastUpdated: '2026-01-01T00:00:00.000Z', count: 2,
+          memories: [
+            { id: 'm1', type: 'fact', category: 'eng', summary: 'm1', importance: 0.9, status: 'active' },
+            { id: 'm2', type: 'fact', category: 'eng', summary: 'm2', importance: 0.8, status: 'active' }
+          ]
+        };
+        const vectors = { m1: [1, 0, 0], m2: [0.99, 0.1, 0] };
+        const mockEmbeddings = { model: 'test', dimension: 3, vectors };
+        readJSONFile.mockImplementation((path, def) => {
+          if (path.includes('index.json')) return Promise.resolve(mockIndex);
+          if (path.includes('embeddings.json')) return Promise.resolve(mockEmbeddings);
+          const match = path.match(/[\\/](m\d)[\\/]memory\.json$/);
+          if (match) return Promise.resolve({ id: match[1], relatedMemories: [] });
+          return Promise.resolve(def);
+        });
+
+        const first = await getGraphData({ limit: 300 });
+        expect(first.edges).toHaveLength(1);
+        expect(first.edges[0].type).toBe('similar');
+        expect(findTopK).toHaveBeenCalledTimes(2);
+
+        findTopK.mockClear();
+        const second = await getGraphData({ limit: 300 });
+        expect(second).toEqual(first);
+        expect(findTopK).not.toHaveBeenCalled();
+
+        // Replacing an embedding vector invalidates the revision key and recomputes.
+        mockEmbeddings.vectors.m2 = [0, 1, 0];
+        const third = await getGraphData({ limit: 300 });
+        expect(findTopK).toHaveBeenCalledTimes(2);
+        expect(third.edges).toEqual([]);
       } finally {
         findTopK.mockReturnValue([]);
       }

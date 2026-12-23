@@ -189,7 +189,7 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
         <button
           type="button"
           onClick={() => setCollapsed(!collapsed)}
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 aspect-[3/4] rounded overflow-hidden bg-port-bg border border-port-border hover:border-port-accent/50 transition-colors"
+          className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 aspect-[3/4] rounded overflow-hidden bg-port-bg border border-port-border hover:border-port-accent/50 transition-colors"
           aria-label={collapsed ? 'Expand volume / season' : 'Collapse volume / season'}
         >
           <CoverArt

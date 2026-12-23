@@ -85,7 +85,7 @@ function JobRow({ job, onCancel, canceling, now }) {
           disabled={canceling}
           title="Cancel render"
           aria-label={`Cancel ${label}`}
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 enabled:hover:text-port-warning disabled:cursor-wait disabled:opacity-50"
+          className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 enabled:hover:text-port-warning disabled:cursor-wait disabled:opacity-50"
         >
           <X size={13} />
         </button>

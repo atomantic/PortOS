@@ -39,7 +39,7 @@ function ListRow({ row, idx, columns, swatchHex, onChange, onDelete, disabled })
         onClick={() => onDelete(idx)}
         disabled={disabled}
         title="Remove row" aria-label="Remove row"
-        className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 text-gray-500 hover:text-port-error disabled:opacity-30"
+        className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 text-gray-500 hover:text-port-error disabled:opacity-30"
       >
         <Trash2 size={12} />
       </button>

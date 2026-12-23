@@ -349,7 +349,7 @@ function CategoryRow({ onVideoPreview, onMaintenanceComplete, cat, maxSize, onEx
                                 <button
                                   onClick={() => requestDelete(item.name)}
                                   disabled={busy || !!deletingItem || !!purging || !!archiving || confirmingPurge}
-                                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-port-error transition-colors disabled:opacity-50"
+                                  className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-port-error transition-colors disabled:opacity-50"
                                   title={`Delete ${item.name}`}
                                   aria-label={`Delete ${item.name} from ${cat.label}`}
                                 >
@@ -427,7 +427,7 @@ function BackupsSection({ backups, loading, onDelete }) {
                   ) : (
                     <button
                       onClick={() => requestDelete(b.name)}
-                      className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-port-error transition-colors"
+                      className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-port-error transition-colors"
                       title="Delete backup" aria-label="Delete backup"
                     >
                       <Trash2 size={12} />

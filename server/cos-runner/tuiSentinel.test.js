@@ -4,6 +4,8 @@ import { io as connect } from '../lib/realtime/nodeClient.js';
 import { createCosRunner } from './index.js';
 
 const SENTINEL_PATH = '/example/workspace/.agent-done-agent-1';
+const TEST_AUTH_TOKEN = '11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff';
+const AUTH_HEADERS = { Authorization: `Bearer ${TEST_AUTH_TOKEN}` };
 
 const activeCleanups = [];
 
@@ -38,6 +40,7 @@ async function spawnTui(sentinel = {}, { trackPromptSubmission = true } = {}) {
     agentsDir: '/example/agents',
     port: 0,
     host: '127.0.0.1',
+    authToken: TEST_AUTH_TOKEN,
     orphanCleanupDelayMs: -1,
     assertDatabaseAdmission: vi.fn(),
     withBackupAssetPublication: vi.fn(),
@@ -69,7 +72,7 @@ async function spawnTui(sentinel = {}, { trackPromptSubmission = true } = {}) {
   const baseUrl = `http://127.0.0.1:${port}`;
 
   const serverSocketReady = new Promise(resolve => runner.io.once('connection', resolve));
-  const client = connect(baseUrl, { transports: ['websocket'], reconnection: false });
+  const client = connect(baseUrl, { transports: ['websocket'], extraHeaders: AUTH_HEADERS, reconnection: false });
   await new Promise((resolve, reject) => {
     client.once('connect', resolve);
     client.once('connect_error', reject);
@@ -87,7 +90,7 @@ async function spawnTui(sentinel = {}, { trackPromptSubmission = true } = {}) {
 
   const spawnRes = await fetch(`${baseUrl}/spawn-tui`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...AUTH_HEADERS },
     body: JSON.stringify({
       agentId: 'agent-1',
       taskId: 'task-1',
@@ -108,7 +111,7 @@ async function spawnTui(sentinel = {}, { trackPromptSubmission = true } = {}) {
   });
 
   const listing = async () => {
-    const res = await fetch(`${baseUrl}/agents`);
+    const res = await fetch(`${baseUrl}/agents`, { headers: AUTH_HEADERS });
     const rows = await res.json();
     return rows[0];
   };
@@ -116,7 +119,7 @@ async function spawnTui(sentinel = {}, { trackPromptSubmission = true } = {}) {
   const stopStartup = async (onlyIfPromptUnsubmitted = true) => {
     const res = await fetch(`${baseUrl}/terminate/agent-1`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...AUTH_HEADERS },
       body: JSON.stringify({ onlyIfPromptUnsubmitted }),
     });
     return { status: res.status, body: await res.json() };

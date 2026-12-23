@@ -545,6 +545,23 @@ jobs:
           echo "$out"
           grep -F 'context "runner" is not allowed here' <<< "$out" || { echo "::error::expected runner-context diagnostic missing"; exit 1; }
 
+      - name: Lint shell scripts with shellcheck
+        if: fromJSON(needs.impact.outputs.plan).shell_lint
+        env:
+          CI_LINT_MODE: ${{ fromJSON(needs.impact.outputs.plan).lint_mode }}
+          CI_LINT_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).lint_files) }}
+        run: node scripts/run-shellcheck.js
+
+      # Proves shellcheck still bites: unquoted expansion must be rejected with
+      # SC2086 so a missing binary or broken launch cannot pass as a silent no-op.
+      - name: Prove shellcheck rejects the known-bad fixture
+        if: fromJSON(needs.impact.outputs.plan).shell_lint
+        run: |
+          fixture=scripts/fixtures/shellcheck/unquoted-expansion.sh
+          out=$(node scripts/run-shellcheck.js "$fixture" 2>&1) && { echo "$out"; echo "::error::shellcheck accepted the known-bad fixture"; exit 1; }
+          echo "$out"
+          grep -F 'SC2086' <<< "$out" || { echo "::error::expected SC2086 diagnostic missing"; exit 1; }
+
   database:
     # The serial Postgres suite. The browser suites used to run after it on
     # this job; they are now the `browser` job beside it, because together they

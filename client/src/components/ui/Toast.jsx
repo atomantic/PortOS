@@ -29,6 +29,9 @@ function notify() {
 
 const DEFAULT_DURATION = 4000;
 const DEDUP_WINDOW_MS = 1500;
+const MAX_VISIBLE_DESKTOP = 2;
+const MAX_VISIBLE_MOBILE = 1;
+const MOBILE_MEDIA_QUERY = '(max-width: 639px)';
 
 // How long a `duration: Infinity` toast stays at full size before folding into
 // a corner pill. The stack is `fixed`, `z-[9999]` and `pointer-events-auto`, so
@@ -64,9 +67,11 @@ function add(content, opts = {}, type = 'default') {
   const id = opts.id || uuidv4();
   const duration = opts.duration !== undefined ? opts.duration : (type === 'loading' ? Infinity : DEFAULT_DURATION);
 
-  // Skip if an identical toast was just shown — but only when the caller
-  // didn't supply an explicit id (explicit id = caller is intentionally
-  // updating the same toast, e.g. a loading-then-success swap).
+  // Merge into an active identical toast in place (incrementing its repeat
+  // count badge and resetting its dismiss timer), or skip if an identical toast
+  // was just dismissed within DEDUP_WINDOW_MS — but only when the caller didn't
+  // supply an explicit id (explicit id = caller is intentionally updating the
+  // same toast, e.g. a loading-then-success swap).
   if (!opts.id) {
     const fp = fingerprintFor(content, type);
     if (fp) {
@@ -74,6 +79,27 @@ function add(content, opts = {}, type = 'default') {
       // Sweep expired entries opportunistically.
       for (const [k, exp] of recentFingerprints) {
         if (exp <= now) recentFingerprints.delete(k);
+      }
+      const activeIdx = toasts.findIndex(t => fingerprintFor(t.content, t.type) === fp);
+      if (activeIdx !== -1) {
+        const existing = toasts[activeIdx];
+        const updated = {
+          ...existing,
+          icon: opts.icon ?? existing.icon,
+          duration: opts.duration !== undefined ? duration : existing.duration,
+          style: opts.style ?? existing.style,
+          label: opts.label ?? existing.label,
+          copyText: opts.copyText ?? existing.copyText,
+          collapseAfter: Number.isFinite(opts.collapseAfter) && opts.collapseAfter > 0
+            ? opts.collapseAfter
+            : existing.collapseAfter,
+          count: (existing.count || 1) + 1,
+          seq: ++toastSeq,
+        };
+        toasts = [...toasts.slice(0, activeIdx), updated, ...toasts.slice(activeIdx + 1)];
+        recentFingerprints.set(fp, now + DEDUP_WINDOW_MS);
+        notify();
+        return existing.id;
       }
       const expiry = recentFingerprints.get(fp);
       if (expiry && expiry > now) return id;
@@ -95,7 +121,7 @@ function add(content, opts = {}, type = 'default') {
   // entry IN PLACE at its original array index so the stack doesn't jump, so
   // array order alone can't answer "which toast is newest" once an update
   // has happened. The Alt+Shift+N jump below reads this instead of `[last]`.
-  const entry = { id, type, content, icon: opts.icon, duration, style: opts.style, label: opts.label, copyText: opts.copyText, collapseAfter, seq: ++toastSeq };
+  const entry = { id, type, content, icon: opts.icon, duration, style: opts.style, label: opts.label, copyText: opts.copyText, collapseAfter, count: 1, seq: ++toastSeq };
 
   const idx = toasts.findIndex(t => t.id === id);
   toasts = idx !== -1
@@ -135,6 +161,12 @@ const TYPE_CLASS = { success: 'text-port-success', error: 'text-port-error', loa
 
 export function Toaster({ position = 'bottom-right', toastOptions = {} }) {
   const [items, setItems] = useState([]);
+  const [expandedOverride, setExpandedOverride] = useState(null);
+  const [isMobile, setIsMobile] = useState(() => (
+    typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia(MOBILE_MEDIA_QUERY).matches
+  ));
   const regionRef = useRef(null);
   // Where to send focus back on Escape — only set while focus is parked
   // inside the notification region via the Alt+Shift+N jump below.
@@ -144,6 +176,15 @@ export function Toaster({ position = 'bottom-right', toastOptions = {} }) {
     const fn = ts => setItems(ts);
     listeners.add(fn);
     return () => listeners.delete(fn);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const media = window.matchMedia(MOBILE_MEDIA_QUERY);
+    const sync = () => setIsMobile(media.matches);
+    sync();
+    media.addEventListener?.('change', sync);
+    return () => media.removeEventListener?.('change', sync);
   }, []);
 
   // The keyboard path into the notification region (#8117): the Toaster is
@@ -194,14 +235,30 @@ export function Toaster({ position = 'bottom-right', toastOptions = {} }) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [items]);
 
+  const maxExpanded = isMobile ? MAX_VISIBLE_MOBILE : MAX_VISIBLE_DESKTOP;
+  const maxSeq = items.reduce((m, t) => (t.seq > m ? t.seq : m), 0);
+  const expandedIds = new Set();
+  if (
+    expandedOverride
+    && expandedOverride.atSeq >= maxSeq
+    && items.some(t => t.id === expandedOverride.id)
+  ) {
+    expandedIds.add(expandedOverride.id);
+  }
+  const byRecency = [...items].sort((a, b) => b.seq - a.seq);
+  for (const item of byRecency) {
+    if (expandedIds.size >= maxExpanded) break;
+    expandedIds.add(item.id);
+  }
+
   const posClass = {
-    'bottom-right':  'bottom-4 right-4 items-end',
-    'bottom-left':   'bottom-4 left-4 items-start',
-    'bottom-center': 'bottom-4 left-1/2 -translate-x-1/2 items-center',
-    'top-right':     'top-4 right-4 items-end',
-    'top-left':      'top-4 left-4 items-start',
-    'top-center':    'top-4 left-1/2 -translate-x-1/2 items-center',
-  }[position] ?? 'bottom-4 right-4 items-end';
+    'bottom-right':  'bottom-4 right-4 items-end justify-end',
+    'bottom-left':   'bottom-4 left-4 items-start justify-start',
+    'bottom-center': 'bottom-4 left-1/2 -translate-x-1/2 items-center justify-center',
+    'top-right':     'top-4 right-4 items-end justify-end',
+    'top-left':      'top-4 left-4 items-start justify-start',
+    'top-center':    'top-4 left-1/2 -translate-x-1/2 items-center justify-center',
+  }[position] ?? 'bottom-4 right-4 items-end justify-end';
 
   return (
     // Notification region. Each toast is its own live region: role="alert"
@@ -214,13 +271,19 @@ export function Toaster({ position = 'bottom-right', toastOptions = {} }) {
     <div
       ref={regionRef}
       data-focus-trap-exempt
-      className={`fixed ${posClass} z-[9999] flex flex-col gap-2 pointer-events-none`}
+      className={`fixed ${posClass} z-[9999] flex flex-row flex-wrap gap-1 sm:flex-col sm:flex-nowrap sm:gap-2 pointer-events-none`}
       role="region"
       aria-label="Notifications"
       aria-keyshortcuts="Alt+Shift+N"
     >
       {items.map(t => (
-        <ToastItem key={t.id} t={t} toastOptions={toastOptions} />
+        <ToastItem
+          key={t.id}
+          t={t}
+          toastOptions={toastOptions}
+          overflowCollapsed={!expandedIds.has(t.id)}
+          onExpandOverflow={() => setExpandedOverride({ id: t.id, atSeq: maxSeq })}
+        />
       ))}
     </div>
   );
@@ -253,8 +316,8 @@ function ErrorToastActions({ id, copyText }) {
   );
 }
 
-function ToastItem({ t, toastOptions }) {
-  const style = { padding: '12px 16px', borderRadius: '8px', ...toastOptions.style, ...t.style };
+function ToastItem({ t, toastOptions, overflowCollapsed = false, onExpandOverflow }) {
+  const style = { borderRadius: '8px', ...toastOptions.style, ...t.style };
   const iconStr = t.icon ?? (t.type !== 'default' ? TYPE_ICON[t.type] : null);
   // The loading icon is `Loader2` — the same spinner the rest of the UI spins
   // (ConfirmButtonPair, TabPills) — and no longer the `⟳` glyph it used to be.
@@ -276,7 +339,8 @@ function ToastItem({ t, toastOptions }) {
   const hasActions = t.type === 'error' || typeof t.content === 'function';
   const unbounded = t.duration === Infinity;
   const [collapsedDuration, setCollapsedDuration] = useState(null);
-  const isCollapsed = collapsedDuration === t.duration;
+  const timerCollapsed = collapsedDuration === t.duration;
+  const isCollapsed = timerCollapsed || overflowCollapsed;
   // Pointer and focus holds are independent. Focus protects the active
   // control from being hidden, even when the pointer's hold has elapsed.
   const [hovered, setHovered] = useState(false);
@@ -326,7 +390,7 @@ function ToastItem({ t, toastOptions }) {
 
     if (t.duration === Infinity) return undefined;
     if (isNewArm) remainingRef.current = t.duration;
-    if (held || isCollapsed) return undefined;
+    if (held || timerCollapsed) return undefined;
 
     const start = Date.now();
     const timer = setTimeout(() => dismiss(t.id), remainingRef.current);
@@ -334,7 +398,7 @@ function ToastItem({ t, toastOptions }) {
       clearTimeout(timer);
       remainingRef.current = Math.max(0, remainingRef.current - (Date.now() - start));
     };
-  }, [t.id, t.duration, t.seq, held, isCollapsed]);
+  }, [t.id, t.duration, t.seq, held, timerCollapsed]);
 
   // Same-id updates with new content unfold a notification that was folded.
   useEffect(() => { setCollapsedDuration(null); }, [t.content, t.type, t.duration, finiteSeq]);
@@ -389,11 +453,17 @@ function ToastItem({ t, toastOptions }) {
           onClick={e => {
             refocusOnExpand.current = e.detail === 0;
             setCollapsedDuration(null);
+            if (overflowCollapsed) onExpandOverflow?.();
           }}
           aria-label={collapsedLabel(t)}
-          className="pointer-events-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-port-card border border-port-border shadow-lg text-sm"
+          className="pointer-events-auto flex h-9 min-w-9 px-2 sm:h-10 sm:min-w-10 shrink-0 items-center justify-center rounded-full bg-port-card border border-port-border shadow-lg text-sm"
         >
           <span className={iconClass} aria-hidden="true">{iconNode ?? '•'}</span>
+          {t.count > 1 && (
+            <span aria-hidden="true" className="ml-0.5 text-[10px] font-semibold tabular-nums text-port-text-muted">
+              {t.count}
+            </span>
+          )}
         </button>
       )}
       <div
@@ -419,10 +489,19 @@ function ToastItem({ t, toastOptions }) {
         // focus; both land in one batch, so the hold never blips false.
         onFocus={() => setFocusWithin(true)}
         onBlur={() => setFocusWithin(false)}
-        className="pointer-events-auto flex items-start gap-2 shadow-lg text-sm max-w-[calc(100vw-2rem)] sm:max-w-[520px] max-h-[min(75vh,520px)] overflow-y-auto bg-port-card border border-port-border">
+        className="pointer-events-auto flex items-start gap-2 px-3 py-2 sm:px-4 sm:py-3 shadow-lg text-xs sm:text-sm max-w-[calc(100vw-2rem)] sm:max-w-[520px] max-h-[min(10vh,80px)] sm:max-h-[min(75vh,520px)] overflow-y-auto bg-port-card border border-port-border">
         {iconNode && <span className={`shrink-0 ${iconClass} ${iconBoxClass}`} aria-hidden="true">{iconNode}</span>}
         <div className={`flex-1 min-w-0 ${t.type === 'error' ? 'select-text wrap-anywhere whitespace-pre-wrap' : ''}`}>
           {typeof t.content === 'function' ? t.content({ id: t.id }) : <span>{t.content}</span>}
+          {t.count > 1 && (
+            <span
+              data-testid="toast-repeat-count"
+              aria-label={`Repeated ${t.count} times`}
+              className="ml-1.5 inline-flex items-center rounded-full border border-port-border bg-port-bg px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-port-text-muted align-middle"
+            >
+              ×{t.count}
+            </span>
+          )}
           {/* Actions such as Copy, Undo, Reconcile, or Rate are announced,
               but a screen-reader user can't
               reach in the normal tab order (the Toaster mounts last in
@@ -448,7 +527,8 @@ function ToastItem({ t, toastOptions }) {
 // Accessible name for the collapsed pill. String content names itself; a
 // render-prop toast has to supply `label` or it collapses to an anonymous badge.
 function collapsedLabel(t) {
-  if (t.label) return `Show notification: ${t.label}`;
-  if (typeof t.content === 'string') return `Show notification: ${t.content}`;
-  return 'Show notification';
+  const suffix = t.count > 1 ? ` (${t.count})` : '';
+  if (t.label) return `Show notification: ${t.label}${suffix}`;
+  if (typeof t.content === 'string') return `Show notification: ${t.content}${suffix}`;
+  return `Show notification${suffix}`;
 }
