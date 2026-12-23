@@ -4,6 +4,7 @@ import { z } from '../schema/index.js';
 import {
   IMAGE_ASSET_KINDS,
   AUDIO_ASSET_KINDS,
+  TIMELINE_NAME_MAX,
   MAX_SEGMENTS,
   MAX_OVERLAYS,
   MAX_FADE_SEC,
@@ -146,13 +147,13 @@ export const timelineFinishingSchema = z.object({
 }).strict();
 
 export const createBodySchema = z.object({
-  name: z.string().min(1).max(200),
+  name: z.string().min(1).max(TIMELINE_NAME_MAX),
 });
 
 const PATCHABLE_KEYS = ['name', 'clips', 'segments', 'overlays', 'audio', 'finishing'];
 
 export const updateBodySchema = z.object({
-  name: z.string().min(1).max(200).optional(),
+  name: z.string().min(1).max(TIMELINE_NAME_MAX).optional(),
   // `clips` is the v1 video lane. Still accepted so an older client (or an
   // older peer-authored payload) keeps working; the service upgrades it to
   // clip segments, and `segments` wins when both are present.

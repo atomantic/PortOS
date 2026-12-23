@@ -43,8 +43,8 @@ it('creates complete independent timeline projects for chapter and whole film us
   const film = await cut({ target: 'film' });
   expect(chapter.status).toBe(201);
   expect(film.status).toBe(201);
-  expect(await getProject(chapter.body.id)).toMatchObject({ name: 'Example Film · Second', segments: [{ assetFile: 'b.png', durationSec: 3 }] });
-  expect(await getProject(film.body.id)).toMatchObject({ name: 'Example Film · Full film',
+  expect(await getProject(chapter.body.id)).toMatchObject({ name: 'Example Film · Draft 1 · Second', segments: [{ assetFile: 'b.png', durationSec: 3 }] });
+  expect(await getProject(film.body.id)).toMatchObject({ name: 'Example Film · Draft 1',
     segments: [{ assetFile: 'a.png', durationSec: 2 }, { assetFile: 'b.png', durationSec: 3 }] });
   expect((await cut({ target: 'film', contentHash: '0'.repeat(64) })).status).toBe(409);
   expect(await loadProjects()).toHaveLength(2);
@@ -180,6 +180,44 @@ it('lists the cuts prepared from one film, with their source, and never another 
   expect((await request(app).get(`${one.base}/film-cuts`)).body).toHaveLength(1);
 });
 
+it('names a cut after its version, numbers a second cut of it, and renames on Update cut only what Film named', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Named Film', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  await request(app).put(`${base}/draft`).send({ body: '[[CHAPTER first | First]]\nINT. ROOM\n[[SHOT a 2s]]\n[[TAKE a.png]]\nWait.\n' });
+  const version = async (label) => {
+    const { drafts, activeDraftVersionId } = (await request(app).post(`${base}/versions`).send({ label })).body;
+    const { id, contentHash } = drafts.find(draft => draft.id === activeDraftVersionId);
+    return { draftId: id, contentHash, soundtrackRevision: null };
+  };
+  await mkdir(join(ROOT(), 'images'), { recursive: true });
+  await writeFile(join(ROOT(), 'images', 'a.png'), 'fixture');
+  const cut = async (input, scope) => (await request(app).post(`${base}/film-chapter-cut`).send({ ...input, ...scope })).body;
+  const film = { target: 'film' };
+  const rough = await version('Rough cut');
+  // Prepared at the same moment, they still get two names.
+  const [one, two] = await Promise.all([cut(rough, film), cut(rough, film)]);
+  expect([one.name, two.name].sort()).toEqual(['Named Film · Rough cut', 'Named Film · Rough cut (2)']);
+  const chapter = await cut(rough, { target: 'chapter', chapterId: 'first' });
+  const typed = await cut(rough, film);
+  const old = await cut(rough, film);
+  const rename = (project, name) => request(app).patch(`/api/video-timeline/projects/${project.id}`).send({ name });
+  await rename(typed, 'Cut for the review');
+  await rename(old, 'Named Film · Full film');
+
+  const fine = await version('Fine cut');
+  expect((await cut(fine, film)).name).toBe('Named Film · Fine cut');
+  const update = async ({ id }) => {
+    const { updatedAt } = await getProject(id);
+    return (await request(app).post(`${base}/film-cuts/${id}/update`).send({ ...fine, expectedUpdatedAt: updatedAt })).body.project.name;
+  };
+  expect(await update(two)).toBe('Named Film · Fine cut (2)');
+  expect(await update(two)).toBe('Named Film · Fine cut (2)');
+  expect(await update(old)).toBe('Named Film · Fine cut (3)');
+  expect(await update(chapter)).toBe('Named Film · Fine cut · First');
+  expect(await update(typed)).toBe('Cut for the review');
+  expect((await getProject(one.id)).name).toBe('Named Film · Rough cut' + (one.name.endsWith(')') ? ' (2)' : ''));
+});
+
 it('updates a stale cut in place: Film lanes and soundtrack are replaced, overlays and extra audio stay, and a timeline edited meanwhile is refused', async () => {
   const work = (await request(app).post('/api/writers-room/works').send({ title: 'Updated Film', kind: 'screenplay' })).body;
   const base = `/api/writers-room/works/${work.id}`;
@@ -213,7 +251,7 @@ it('updates a stale cut in place: Film lanes and soundtrack are replaced, overla
   expect(done.body.overlaysPastEnd).toEqual([overlay]);
   const project = await getProject(cut.body.id);
   expect(project).toMatchObject({
-    name: 'Updated Film · Full film', segments: [{ assetFile: 'a.png', durationSec: 2 }],
+    name: 'Updated Film · Draft 1', segments: [{ assetFile: 'a.png', durationSec: 2 }],
     overlays: [overlay], audio: { tracks: [{ assetFile: 'bed.wav' }] }, source: { draftId: fresh.id, contentHash: fresh.contentHash },
   });
   const listed = (await request(app).get(`${base}/film-cuts`)).body;

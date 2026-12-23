@@ -38,10 +38,10 @@ export {
 } from './mediaCollections/collectionEdits.js';
 export {
   AVATAR_COLLECTION_ID, CATALOG_TYPE_COLLECTIONS, EXTERNAL_COLLECTION_ID, commissionCollectionId,
-  commissionCollectionNameFor, findCollectionBySeriesId, findCollectionByUniverseId,
+  commissionCollectionNameFor, filmCollectionId, findCollectionBySeriesId, findCollectionByUniverseId,
   findOrCreateAvatarCollection, findOrCreateCatalogTypeCollection, findOrCreateCollectionByName,
   findOrCreateCommissionCollection, findOrCreateCompositionsCollection, findOrCreateDeckCollection,
-  findOrCreateExternalCollection, findOrCreateFableLoomCollection, findOrCreateMoodBoardCollection,
+  findOrCreateExternalCollection, findOrCreateFableLoomCollection, findOrCreateFilmCollection, findOrCreateMoodBoardCollection,
   findOrCreateMusicVideoCollection, findOrCreateResearchCollection, findOrCreateSeriesCollection, findOrCreateSpriteCollection,
   findOrCreateStoryboardCollection, findOrCreateTimelineCollection, findOrCreateUniverseCollection,
   linkedCollectionId, moodBoardCollectionId, musicVideoCollectionId, musicVideoCollectionNameFor,

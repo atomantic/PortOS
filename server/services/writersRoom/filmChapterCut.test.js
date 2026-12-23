@@ -20,6 +20,13 @@ const work = { title: 'The Journey', activeDraftVersionId: draft.id, drafts: [dr
 const snapshot = { draftId: draft.id, contentHash, soundtrackRevision: 'a' };
 const history = [{ id: 'upload-1234ab56', filename: 'walk.mp4', numFrames: 72, fps: 24 }];
 
+it('shortens the film title, never the version, in a name over 200 characters', () => {
+  const long = { ...work, title: 'T'.repeat(300), drafts: [{ ...draft, label: 'Version 3' }] };
+  const { name } = filmChapterCutPlan(long, body, { ...snapshot, target: 'chapter', chapterId: 'travel' }, history);
+  expect(name).toHaveLength(200);
+  expect(name).toMatch(/^T+ · Version 3 · Travel$/);
+});
+
 it('prepares all shots in script order or the selected chapter with the soundtrack rebased', () => {
   const film = filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, history);
   const chapter = filmChapterCutPlan(work, body, { ...snapshot, target: 'chapter', chapterId: 'travel' }, history);
