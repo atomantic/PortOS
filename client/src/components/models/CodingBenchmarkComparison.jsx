@@ -4,7 +4,7 @@ import { formatCount, formatDateNumeric, formatUsd } from '../../lib/formatters'
 import { CODING_BENCHMARKS } from './codingBenchmarkData';
 
 const ALL = '';
-const selectClass = 'max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm';
+const selectClass = 'max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm pointer-coarse:min-h-11';
 const panelClass = 'min-w-0 rounded-xl border border-port-border bg-port-card p-4';
 const colors = ['#2563eb', '#f97316', '#16a34a', '#9333ea', '#0891b2', '#db2777', '#ca8a04', '#dc2626'];
 const formatScore = (value, suite) => `${formatCount(value, { maximumFractionDigits: suite.scoreDecimals })}${suite.scoreSuffix}`;
