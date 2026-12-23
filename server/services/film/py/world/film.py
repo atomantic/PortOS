@@ -1,8 +1,9 @@
 """World scene film for a PortOS World Builder project.
 
 PortOS made this workspace from the World Builder Scene tab. src/world.json
-holds the world: the room (size, the wide camera's height and field of
-view, and the environment's own model when it has one), every asset with
+holds the world: the room (size, doors, windows and ceiling, the wide
+camera's height and field of view, and the environment's own model when it
+has one), every asset with
 its real-world size, where each one stands, and the named anchors that later
 stages aim at. src/models/<slug>.glb are the published asset models.
 
@@ -50,7 +51,7 @@ def build_shot(ctx, shot):
 
     data = layout.load(ctx.src)
     entry = next(item for item in layout.shots(ctx) if item["id"] == shot["id"])
-    current.update(stage=stage.build(ctx, data), stage_module=stage, data=data, entry={**entry, "start": shot["start"], "end": shot["end"]})
+    current.update(stage=stage.build(ctx, data, entry["kind"]), stage_module=stage, data=data, entry={**entry, "start": shot["start"], "end": shot["end"]})
 
 
 def frame(ctx, shot, t, frame):

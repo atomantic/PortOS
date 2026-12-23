@@ -18,6 +18,8 @@ from mathutils import Matrix, Vector
 
 from portos_film import models
 
+from kit import layout
+
 WALL_COLOR = (0.78, 0.76, 0.72)
 FLOOR_COLOR = (0.55, 0.5, 0.45)
 
@@ -47,15 +49,12 @@ def _box(name, size, location, material, collection):
     return made
 
 
-def _room(room, collection):
-    """Floor and three walls, open toward -Y where the wide camera stands."""
-    width, depth, height = room["widthM"], room["depthM"], room["heightM"]
-    thick = 0.05
+def _room(room, kind, collection):
+    """Floor, three walls with their doors and windows cut out (open toward -Y, where the wide camera stands) and the ceiling."""
     wall = _material("Wall", WALL_COLOR)
-    _box("Floor", (width, depth, thick), (0.0, 0.0, -thick), _material("Floor", FLOOR_COLOR), collection)
-    _box("Back wall", (width, thick, height), (0.0, depth / 2.0 + thick / 2.0, 0.0), wall, collection)
-    _box("Left wall", (thick, depth, height), (-width / 2.0 - thick / 2.0, 0.0, 0.0), wall, collection)
-    _box("Right wall", (thick, depth, height), (width / 2.0 + thick / 2.0, 0.0, 0.0), wall, collection)
+    floor = _material("Floor", FLOOR_COLOR)
+    for box in layout.shell_boxes(room, kind):
+        _box(box["name"], box["size"], box["location"], floor if box["name"] == "Floor" else wall, collection)
 
 
 def _light(name, kind, energy, location, target, collection, size=None):
@@ -87,8 +86,8 @@ def _bounds(root):
     return low, high
 
 
-def build(ctx, data):
-    """The whole scene: sky, room or shell, lights, each placed asset and an empty per anchor."""
+def build(ctx, data, kind):
+    """The whole scene for one `kind` of shot: sky, room or shell, lights, each placed asset and an empty per anchor."""
     scene = bpy.context.scene
     collection = scene.collection
     room = data["room"]
@@ -99,7 +98,7 @@ def build(ctx, data):
     scene.world = world
 
     if not room.get("shell"):
-        _room(room, collection)
+        _room(room, kind, collection)
     height = room["heightM"]
     _light("Ceiling", "AREA", 120.0 * room["widthM"] * room["depthM"], (0.0, 0.0, height - 0.05), (0.0, 0.0, 0.0), collection,
            size=max(room["widthM"], room["depthM"]) * 0.6)

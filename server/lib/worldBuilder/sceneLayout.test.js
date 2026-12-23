@@ -62,6 +62,24 @@ describe('checkSceneLayout', () => {
     expect(codes({ ...data, placements: [at('room', [0, 0, 0], 360), at('lamp', [0, 0, 0])] })).toEqual([]);
   });
 
+  it('checks the plain room\'s doors and windows: inside their wall, doors on the floor, no two overlapping, doors kept clear', () => {
+    const door = { wall: 'back', kind: 'door', offsetM: 1, widthM: 0.9, heightM: 2.1, sillM: 0 };
+    const window = { wall: 'left', kind: 'window', offsetM: 0, widthM: 1.2, heightM: 1, sillM: 0.9 };
+    const withRoom = (openings, placements = [at('desk', [-1, 1, 0]), at('lamp', [1.5, -1, 0]), at('chair', [0, -1, 0])]) => ({
+      ...layout(placements), room: { ...room, openings, ceiling: true },
+    });
+    expect(codes(withRoom([door, window]))).toEqual([]);
+    expect(codes(withRoom([{ ...door, offsetM: 1.8 }, { ...window, heightM: 2 }, { ...door, sillM: 0.3, offsetM: 0.3, heightM: 1.5 }])))
+      .toEqual(['OPENING_OUTSIDE_WALL:opening-1', 'OPENING_OUTSIDE_WALL:opening-2', 'DOOR_RAISED:opening-3']);
+    expect(codes(withRoom([door, { ...window, wall: 'back', offsetM: 1.2, sillM: 1 }]))).toEqual(['OPENINGS_OVERLAP:opening-1+opening-2']);
+    // The desk moved in front of the door blocks it (a warning, so the layout still saves).
+    const blocked = checkSceneLayout(withRoom([door], [at('desk', [1, 1, 0]), at('lamp', [-1.5, -1, 0]), at('chair', [0, -1, 0])]));
+    expect(blocked).toEqual([expect.objectContaining({ severity: 'warning', code: 'DOOR_BLOCKED', target: 'desk' })]);
+    // An environment model brings its own walls: openings are not checked against it.
+    const shelled = withRoom([{ ...door, offsetM: 9 }], [at('desk', [-1, 1, 0]), at('lamp', [1.5, -1, 0]), at('chair', [0, -1, 0]), at('room', [0, 0, 0])]);
+    expect(codes({ ...shelled, assets: [...shelled.assets, asset('room', 4, 3, 2.5, 'place')], room: { ...shelled.room, shell: 'room' } })).toEqual([]);
+  });
+
   it('turns an asset\'s footprint with its rotation', () => {
     expect(placedBox(desk, at('desk', [0, 0, 0], 90)).max.map((n) => Number(n.toFixed(3)))).toEqual([0.3, 0.6, 0.75]);
     // Turned a quarter, the desk is 0.6 wide and fits where 1.2 would cross the wall.
