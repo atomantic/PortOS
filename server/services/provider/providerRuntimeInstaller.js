@@ -44,7 +44,7 @@ import { spawn } from '../../lib/childProcess.js';
 import { killProcessTree, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { commandOutput } from '../../lib/commandExists.js';
 import { adoptNpmGlobalBinDir, inspectNpmGlobalCommand } from '../../lib/npmGlobalBin.js';
-import { artifactDownloadEnv, cliProbeEnv, findCommandOnPath, safeChildProcessEnv, safeChildProcessOptions } from '../../lib/processEnv.js';
+import { artifactDownloadEnv, cliProbeEnv, findCommandOnPath, HOMEBREW_SINGLE_PACKAGE_ENV, safeChildProcessEnv, safeChildProcessOptions } from '../../lib/processEnv.js';
 import { PROVIDER_VENDORS } from '../../lib/provider/providerVendors.js';
 import { isTestRunner } from '../../lib/runtimeEnv.js';
 
@@ -572,7 +572,7 @@ export function spawnRuntimeInstaller(id, { spawnImpl = spawn, action = 'install
   if (!invocation) return null;
   const runtime = getProviderRuntime(id);
   if (verifiedCommand && (action !== 'update' || !runtime?.selfUpdate || invocation.command !== runtime.command)) throw new Error('Verified command is not valid for this updater');
-  const env = safeChildProcessEnv({ HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1' });
+  const env = safeChildProcessEnv(HOMEBREW_SINGLE_PACKAGE_ENV);
   if (verifiedGrokVersion) {
     if (action !== 'update' || runtime.vendor !== 'grok' || !verifiedCommand || verifiedCommand !== managedGrokCommand()) {
       throw new Error('The reviewed Grok installation changed.');

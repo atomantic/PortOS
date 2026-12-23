@@ -274,7 +274,7 @@ function AnimaticBasePicture({ project, film, shot, filmGap, filmClip, picture, 
   }
   if (cardInFrame && !picture?.videoHistoryId) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-1 p-4 text-center">
+      <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-port-card p-4 text-center">
         <span className="text-sm font-medium text-port-text">{label}</span>
         {shot?.visualIntent && <span className="line-clamp-3 text-xs text-port-text-muted">{shot.visualIntent}</span>}
       </div>

@@ -30,7 +30,6 @@ import { applyFilmPosters, nowIso, badRequest, notFound, wrWorkDir, wrDraftPath,
 import { writersRoomStore } from './store.js';
 import { WRITERS_ROOM_WORK_KIND } from './syncLogic.js';
 import { publishFilmWorkFiles } from './filmBundleWorkFiles.js';
-import { contentHash } from './textIndex.js';
 import { buildDraftMeta } from './drafts.js';
 import { getWork, saveManifest, announceWorkChanged } from './workManifest.js';
 import { readScriptText, matchingScriptLine } from './search/scriptText.js';
@@ -177,7 +176,8 @@ export async function countWorks() {
 }
 
 
-export async function createWork({ folderId = null, title, kind = 'short-story', universeId = null }) {
+/** `body` is the first draft's text, stored exactly as given. */
+export async function createWork({ folderId = null, title, kind = 'short-story', universeId = null, body = '' }) {
   if (!title || !title.trim()) throw badRequest('Work title required');
   if (!WORK_KINDS.includes(kind)) throw badRequest(`Invalid kind: ${kind}`);
   if (folderId) {
@@ -195,26 +195,21 @@ export async function createWork({ folderId = null, title, kind = 'short-story',
     ...(universeId ? { universeId } : {}),
     status: 'drafting',
     activeDraftVersionId: draftId,
-    drafts: [
-      {
-        id: draftId,
-        label: 'Draft 1',
-        contentFile: `drafts/${draftId}.md`,
-        contentHash: contentHash(''),
-        wordCount: 0,
-        segmentIndex: [],
-        createdAt: now,
-        createdFromVersionId: null,
-      },
-    ],
+    drafts: [buildDraftMeta(body, {
+      id: draftId,
+      label: 'Draft 1',
+      contentFile: `drafts/${draftId}.md`,
+      createdAt: now,
+      createdFromVersionId: null,
+    }, kind)],
     createdAt: now,
     updatedAt: now,
   };
-  // The empty first draft body and the manifest naming it are one backup-admitted
+  // The first draft body and the manifest naming it are one backup-admitted
   // workflow (#9982): a snapshot never dumps a work whose draft file its copy missed.
   await withBackupAssetPublication(async () => {
     await ensureDir(`${wrWorkDir(id)}/drafts`);
-    await atomicWrite(wrDraftPath(id, draftId), '');
+    await atomicWrite(wrDraftPath(id, draftId), body);
     await saveManifest(id, manifest);
   });
   announceWorkChanged(id, draftId, 'meta');

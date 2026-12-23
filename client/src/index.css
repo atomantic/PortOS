@@ -375,6 +375,20 @@ a:focus-visible,
   box-shadow: var(--port-focus-shadow);
 }
 
+/* A box that clips its content also cuts the ring of a control that fills it
+   (media tiles, button groups, tab strips), so draw the ring inside there (#25847).
+   Unlayered for the same reason as the rules above. */
+:where(.overflow-hidden, .overflow-auto, .overflow-x-auto, .overflow-y-auto, .port-dock-tabs, .port-dock-rail)
+  > :is(a, button, summary, [role="button"], [role="tab"]):focus-visible {
+  outline-offset: -2px;
+}
+
+/* On a solid fill the inside ring would blend into it; the ink is made to contrast. */
+:where(.overflow-hidden, .overflow-auto, .overflow-x-auto, .overflow-y-auto, .port-dock-tabs)
+  > :is(.bg-port-accent, .bg-port-error, .bg-port-success, .bg-port-warning, .port-btn-primary, .port-studio-btn-primary):focus-visible {
+  outline-color: currentColor;
+}
+
 /* Field + button/link focus glow, tokenized (#6248) — was 3 per-theme copies
    of this exact `:is(input, textarea, select):focus, button:focus-visible,
    a:focus-visible` block. Kept theme-scoped rather than folded into the bare

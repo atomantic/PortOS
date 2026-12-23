@@ -28,9 +28,20 @@ export const ROLE_FOR_RUN_KIND = Object.freeze({
 /** The kinds a person can start today; the others arrive with their stages. */
 export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'rig', 'assemble', 'animate', 'direct', 'review', 'improve']);
 
-// Runs kept on a project, newest last.
+// Runs kept on a project, newest last. A queued or running one is never dropped: its record is how it starts, stops and reports.
 export const MAX_WORLD_RUNS = 40;
-export const trimWorldRuns = (runs) => runs.slice(-MAX_WORLD_RUNS);
+// Design runs kept on top of those while one of their proposals is not saved to the catalog, newest first.
+export const MAX_UNSAVED_DESIGN_RUNS = 20;
+const hasUnsavedProposal = (run) => run.kind === 'concept' && (run.proposals || []).some((proposal) => !proposal.catalogId);
+export function trimWorldRuns(runs) {
+  const held = new Set(runs.filter(hasUnsavedProposal).slice(-MAX_UNSAVED_DESIGN_RUNS));
+  let excess = runs.length - held.size - MAX_WORLD_RUNS;
+  return runs.filter((run) => {
+    if (excess <= 0 || held.has(run) || run.status === 'queued' || run.status === 'running') return true;
+    excess -= 1;
+    return false;
+  });
+}
 
 export const FINDING_SEVERITIES = Object.freeze(['blocker', 'major', 'minor']);
 const findingSchema = z.object({

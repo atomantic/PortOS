@@ -20,6 +20,7 @@ import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerSty
 import StudioEditor from '../studio/StudioEditor';
 import { selectErrorLine } from '../CodePanelEditor';
 import { activeRenderId, arrangementSeconds } from './dawArrangement.js';
+import { ApplyCodeButton } from './DawFields';
 import DawLaneCodeWriter from './DawLaneCodeWriter';
 import { DAW_SUPERCOLLIDER_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
 
@@ -90,20 +91,21 @@ export function TakeHistory({ trackId, currentRenderId, refreshKey, onUse, onOpe
         )}
       </div>
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
-      {takes === null && !error && <p className="text-xs text-gray-500">Loading takes…</p>}
+      {takes === null && !error && <p role="status" className="text-xs text-gray-500">Loading takes…</p>}
       <ul className="space-y-1">
-        {(takes ?? []).map((take) => (
+        {(takes ?? []).map((take) => {
+          const name = `${take.engine || 'Take'} · ${take.createdAt ? formatDateTime(take.createdAt) : take.audioFilename}`;
+          return (
           <li key={take.id} className="flex items-center justify-between gap-2 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
-            <span className="min-w-0 truncate">
-              {take.engine || 'Take'} · {take.createdAt ? formatDateTime(take.createdAt) : take.audioFilename}
-            </span>
+            <span className="min-w-0 truncate">{name}</span>
             {take.id === currentRenderId ? <span className="text-port-success">On the lane</span> : (
-              <button type="button" className={GHOST_BTN} disabled={!!using} onClick={() => use(take.id)}>
+              <button type="button" className={GHOST_BTN} aria-label={`Use ${name}`} disabled={!!using} onClick={() => use(take.id)}>
                 {using === take.id ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Use
               </button>
             )}
           </li>
-        ))}
+          );
+        })}
       </ul>
     </div>
   );
@@ -209,9 +211,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
       <div>
         <div className="mb-1 flex items-center justify-between gap-2">
           <label htmlFor={`daw-lane-${lane.id}-sc`} className={LABEL_CLASS}>SuperCollider code</label>
-          {draft !== source && (
-            <button type="button" className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commitDraft}>Apply</button>
-          )}
+          <ApplyCodeButton dirty={draft !== source} onApply={commitDraft} />
         </div>
         <StudioEditor
           editorRef={editorRef}
@@ -257,7 +257,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
       )}
       {phase === 'saving' && <p role="status" className="text-xs text-gray-400">Saving the take…</p>}
       {setupLog !== null && (
-        <pre aria-label="SuperCollider setup log" className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded border border-port-border bg-port-bg p-2 text-[11px] text-gray-400">
+        <pre role="log" aria-label="SuperCollider setup log" className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded border border-port-border bg-port-bg p-2 text-[11px] text-gray-400">
           {setupLog.slice(-24).join('\n') || 'Starting SuperCollider setup…'}
         </pre>
       )}

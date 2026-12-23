@@ -1,16 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Clapperboard, Download, LayoutGrid, Mountain, Plus, RefreshCw, Send } from '../icons';
 import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
+import { isSceneBusy, sceneRunBlocker } from '../../lib/worldBuilder.js';
 import {
-  addNewWorldSceneModels, createWorldScene, getWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
+  addNewWorldSceneModels, createWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
 } from '../../services/apiWorldBuilder.js';
 import { codeAnimationFilmApi, promoteFilm } from '../../services/apiCodeAnimation.js';
 import { listTrackSummaries } from '../../services/apiTracks.js';
 import AlbumTrackPicker from '../music/AlbumTrackPicker';
 import { sampleText } from './reviewSample.js';
+import { useWorldScene } from './useWorldScene.js';
 
 const filmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
 const meters = (n) => `${Number(n.toFixed(2))} m`;
@@ -31,45 +34,34 @@ const placeText = (p) => (p ? `at ${p.position.map((n) => Number(n.toFixed(2))).
  * starter, holding each built concept's model, the room and the named anchors
  * in its world.json. Renders, Blender and the files live on the film's page.
  */
-export default function WorldSceneTab({ project, onSaved }) {
-  const [scene, setScene] = useState(null);
-  const [loadError, setLoadError] = useState(null);
-  const filmId = project.scene?.filmId || null;
+export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
+  const { data: scene, filmId, filmDeleted, error, refetch, updateData } = useWorldScene(project);
   const builtCount = (project.concepts || []).filter((c) => c.blenderModelId).length;
 
-  // Read again when the project changes (a new film, a build that finished); the film's own edits show on reopen.
-  useEffect(() => {
-    let current = true;
-    setLoadError(null);
-    getWorldScene(project.id, { silent: true })
-      .then((next) => { if (current) setScene(next); })
-      .catch((error) => { if (current) setLoadError(error?.message || 'Could not read the scene'); });
-    return () => { current = false; };
-  }, [project.id, project.updatedAt]);
-
-  const [act, busy] = useAsyncAction(async (call) => setScene(await call()), { errorMessage: 'Could not change the scene' });
+  const [act, busy] = useAsyncAction(async (call) => updateData(await call(), { reconcilePending: true }), { errorMessage: 'Could not change the scene' });
   const [make, making] = useAsyncAction(async () => onSaved(await createWorldScene(project.id, { silent: true })), { errorMessage: 'Could not make the scene' });
   const [assemble, starting] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'assemble' }, { silent: true })),
     { errorMessage: 'Could not start assembling the scene' });
   const lastAssemble = (project.runs || []).filter((run) => run.kind === 'assemble').at(-1) || null;
-  const [brief, setBrief] = useState('');
   const [animate, startingAnimate] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'animate', brief: brief.trim() }, { silent: true })),
     { errorMessage: 'Could not start animating the scene' });
   const lastAnimate = (project.runs || []).filter((run) => run.kind === 'animate').at(-1) || null;
   const animating = lastAnimate?.status === 'running' || lastAnimate?.status === 'queued';
   const assembling = lastAssemble?.status === 'running' || lastAssemble?.status === 'queued';
-  // Assemble and Animate both rewrite world.json and render the film, one at a time.
-  const sceneBusy = assembling || animating;
+  const sceneBusy = isSceneBusy(project);
+  const sceneReady = scene?.dataValid === true;
+  const runBlocker = sceneRunBlocker(project, scene);
   const runsPath = `/world-builder/${encodeURIComponent(project.id)}/runs`;
   const names = new Map((scene?.assets || []).map((a) => [a.slug, a.name]));
 
   if (!filmId) {
     return (
       <div className="max-w-3xl space-y-3">
+        {filmDeleted && <p role="status" className="text-sm text-port-warning">The scene film was deleted. Make the scene again to go on.</p>}
         <p className="text-sm text-port-text-muted">
           The scene is a Blender film of the whole world: the room from the environment concept, every built model standing in it, and named anchors that later stages aim at. It starts with each model on the floor, and its layout lives in the film's world.json.
         </p>
-        <button type="button" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={making || builtCount === 0} onClick={() => make()}>
+        <button type="button" className="port-btn port-btn-primary" disabled={making || builtCount === 0} onClick={() => make()}>
           <Mountain size={14} aria-hidden="true" /> Make scene
         </button>
         {builtCount === 0 && <p className="text-xs text-port-text-muted">Build a model for at least one concept on the <Link to={`/world-builder/${encodeURIComponent(project.id)}/concepts`} className="text-port-accent hover:underline">Concepts tab</Link> first.</p>}
@@ -81,12 +73,12 @@ export default function WorldSceneTab({ project, onSaved }) {
   return (
     <div className="max-w-4xl min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Link to={filmPath(filmId)} className="port-btn-primary text-sm">Open the scene film</Link>
-        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={starting || sceneBusy || scene?.dataValid === false}
+        <Link to={filmPath(filmId)} className="port-btn port-btn-primary">Open the scene film</Link>
+        <button type="button" className="port-btn port-btn-secondary" disabled={starting || sceneBusy || !sceneReady || Boolean(runBlocker)} title={runBlocker || undefined}
           onClick={() => assemble()}>
           <LayoutGrid size={14} aria-hidden="true" /> Assemble
         </button>
-        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={busy}
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy || sceneBusy || !sceneReady}
           onClick={() => act(() => addNewWorldSceneModels(project.id, { silent: true }))}>
           <Plus size={14} aria-hidden="true" /> Add new models
         </button>
@@ -97,13 +89,19 @@ export default function WorldSceneTab({ project, onSaved }) {
       {scene?.starter?.edited?.length > 0 && (
         <div role="status" className="space-y-1 rounded border border-port-warning p-2 text-xs">
           <p className="text-port-warning">
-            The scene film's own code was edited ({scene.starter.edited.join(', ')}), so it may not build everything in world.json, such as doors, windows and the ceiling. Assemble waits until the starter is refreshed.
+            The scene film's own code was edited ({scene.starter.edited.join(', ')}), so it may not build everything in world.json, such as doors, windows and the ceiling. Assemble, Animate and Direct wait until the starter is refreshed, which discards those edits.
           </p>
-          <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0" disabled={busy}
+          <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || sceneBusy}
             onClick={() => act(() => refreshWorldSceneStarter(project.id, { silent: true }))}>
             Replace the edited files with the current starter
           </button>
         </div>
+      )}
+      {sceneBusy && !assembling && !animating && (
+        <p role="status" className="text-xs text-port-text-muted">
+          The director is working on the scene now.{' '}
+          <Link to={runsPath} className="text-port-accent hover:underline">See it on the Runs tab</Link>
+        </p>
       )}
       {lastAssemble && (
         <p role="status" className={`text-xs ${lastAssemble.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
@@ -127,7 +125,7 @@ export default function WorldSceneTab({ project, onSaved }) {
           </ul>
         </section>
       )}
-      {loadError && <p role="alert" className="text-sm text-port-error">{loadError}</p>}
+      {error && <ListLoadError what="the scene" error={error} onRetry={refetch} />}
       {scene?.dataValid === false && (
         <p role="alert" className="text-sm text-port-error">The scene's world.json is missing or not valid. Fix it in the film's Files tab.</p>
       )}
@@ -158,7 +156,7 @@ export default function WorldSceneTab({ project, onSaved }) {
                   <p className="text-xs text-port-text-muted">{sizeText(asset.sizeMeters)} · {placeText(asset.placement)}{asset.sourceMissing ? ' · its model is gone from the library' : ''}</p>
                 </div>
                 {asset.updateAvailable && (
-                  <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1" disabled={busy}
+                  <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || sceneBusy}
                     onClick={() => act(() => updateWorldSceneModel(project.id, asset.slug, { silent: true }))}>
                     <RefreshCw size={12} aria-hidden="true" /> Update model
                   </button>
@@ -187,8 +185,8 @@ export default function WorldSceneTab({ project, onSaved }) {
           <LimitedTextarea value={brief} limit={BRIEF_LIMIT} rows={2} onChange={(event) => setBrief(event.target.value)}
             className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
         </FormField>
-        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1"
-          disabled={startingAnimate || sceneBusy || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT) || scene?.dataValid === false}
+        <button type="button" className="port-btn port-btn-secondary"
+          disabled={startingAnimate || sceneBusy || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT) || !sceneReady || Boolean(runBlocker)} title={runBlocker || undefined}
           onClick={() => animate()}>
           <Clapperboard size={14} aria-hidden="true" /> Animate
         </button>
@@ -206,7 +204,7 @@ export default function WorldSceneTab({ project, onSaved }) {
         )}
       </section>
 
-      <ShareScene project={project} filmId={filmId} />
+      <ShareScene project={project} filmId={filmId} sceneReady={sceneReady} />
     </div>
   );
 }
@@ -215,7 +213,7 @@ export default function WorldSceneTab({ project, onSaved }) {
  * Take the scene elsewhere (#25624): a game / asset pack, the film's own bundle, or a Music Video
  * made from the scene film with a chosen song. The film itself is already a Code Animation film.
  */
-function ShareScene({ project, filmId }) {
+function ShareScene({ project, filmId, sceneReady }) {
   const [tracks, setTracks] = useState(null);
   const [promotion, setPromotion] = useState(null);
   const [pickTrack, picking] = useAsyncAction(async () => {
@@ -230,13 +228,13 @@ function ShareScene({ project, filmId }) {
     <section aria-labelledby="world-scene-share" className="space-y-2 rounded border border-port-border p-3">
       <h2 id="world-scene-share" className="text-sm font-semibold text-port-text">Share and export</h2>
       <div className="flex flex-wrap items-center gap-2">
-        <a href={`/api/world-builder/projects/${encodeURIComponent(project.id)}/scene/asset-pack`} download className="port-btn-secondary text-sm inline-flex items-center gap-1">
+        <a href={sceneReady ? `/api/world-builder/projects/${encodeURIComponent(project.id)}/scene/asset-pack` : undefined} aria-disabled={!sceneReady} download className="port-btn port-btn-secondary">
           <Download size={14} aria-hidden="true" /> Asset pack
         </a>
-        <a href={`/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`} download className="port-btn-secondary text-sm inline-flex items-center gap-1">
+        <a href={`/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`} download className="port-btn port-btn-secondary">
           <Download size={14} aria-hidden="true" /> Film bundle
         </a>
-        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={picking || promoting} onClick={() => pickTrack()}>
+        <button type="button" className="port-btn port-btn-secondary" disabled={picking || promoting} onClick={() => pickTrack()}>
           <Send size={14} aria-hidden="true" /> Send to Music Video
         </button>
       </div>

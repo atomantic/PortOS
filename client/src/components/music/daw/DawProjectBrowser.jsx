@@ -16,7 +16,8 @@ import Modal from '../../ui/Modal';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import FilePickerButton from '../../ui/FilePickerButton';
 import LoadFailedState from '../../ui/LoadFailedState';
-import TabPills from '../../ui/TabPills';
+import TabPills, { TabPanel } from '../../ui/TabPills';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatDurationSec, formatTimecode, timeAgo } from '../../../lib/formatters';
 import {
   createDawSession, deleteDawSession, importDawBundle, openDawTrackProject,
@@ -71,7 +72,7 @@ function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake }) 
     return () => { live = false; };
   }, [trackId]);
 
-  if (state.status === 'loading') return <p className="px-3 py-1.5 text-[11px] text-port-text-muted">Loading takes…</p>;
+  if (state.status === 'loading') return <p role="status" className="px-3 py-1.5 text-[11px] text-port-text-muted">Loading takes…</p>;
   if (state.status === 'error') return <p role="alert" className="px-3 py-1.5 text-[11px] text-port-error">{state.error}</p>;
   const renders = (state.track?.renders ?? []).filter((take) => take.audioFilename || take.codeProvenance?.source).toReversed();
   if (!renders.length) return <p className="px-3 py-1.5 text-[11px] text-port-text-muted">No saved takes on this track.</p>;
@@ -81,17 +82,18 @@ function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake }) 
         const lang = render.codeProvenance?.language;
         const label = LANGUAGE_LABELS[lang] || render.engine || render.source || 'audio';
         const isActive = render.audioFilename && render.audioFilename === state.track.audioFilename;
+        const name = `${label}${render.durationSec ? ` · ${formatTimecode(render.durationSec)}` : ''}${isActive ? ' · active' : ''}`;
         return (
           <li key={render.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="min-w-0 truncate text-gray-300">
-              {label}{render.durationSec ? ` · ${formatTimecode(render.durationSec)}` : ''}{isActive ? ' · active' : ''}
+              {name}
             </span>
             <span className="flex items-center gap-1">
-              <button type="button" className="port-studio-btn text-[11px]" disabled={busy} onClick={() => onOpenTake(trackId, render.id)}>
+              <button type="button" className="port-studio-btn text-[11px]" aria-label={`Open in DAW, ${name}`} disabled={busy} onClick={() => onOpenTake(trackId, render.id)}>
                 Open in DAW
               </button>
               {hasSession && render.audioFilename && (
-                <button type="button" className="port-studio-btn text-[11px]" disabled={busy} onClick={() => onAddTake({ trackId, renderId: render.id })}>
+                <button type="button" className="port-studio-btn text-[11px]" aria-label={`Add lane, ${name}`} disabled={busy} onClick={() => onAddTake({ trackId, renderId: render.id })}>
                   <Plus className="h-3 w-3" /> Add lane
                 </button>
               )}
@@ -239,6 +241,9 @@ function BrowserBody({
     matchesQuery(file.label, file.filename, file.title, file.artist)
   )), [filesState.files, query]);
 
+  // On the page the browser sits under the page title; in its dialog, under the dialog's.
+  const SectionHeading = embedded ? 'h2' : 'h3';
+
   return (
     <div className={embedded ? 'flex h-full flex-col gap-3 p-4' : 'flex max-h-[78vh] flex-col gap-3'}>
       <div className="flex flex-wrap items-center gap-2">
@@ -253,7 +258,7 @@ function BrowserBody({
             className={`${FIELD_CLASS} pl-8`}
           />
         </div>
-        <button type="button" className={PRIMARY_BTN} onClick={() => setShowNew((prev) => !prev)}>
+        <button type="button" className={PRIMARY_BTN} aria-expanded={showNew} onClick={() => setShowNew((prev) => !prev)}>
           <Plus className="h-4 w-4" aria-hidden="true" /> New project
         </button>
       </div>
@@ -307,7 +312,7 @@ function BrowserBody({
 
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
+      <TabPanel prefix="daw-browser" tabId={tab} className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
         {tab === 'projects' && (
           list.status === 'error' ? (
             <LoadFailedState title="Could not load DAW projects" hint={list.error} onRetry={list.reload} />
@@ -319,9 +324,9 @@ function BrowserBody({
             <>
               {filteredSessions.length > 0 && (
                 <section aria-label="DAW projects" className="space-y-1.5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-port-text-muted">
+                  <SectionHeading className="text-[11px] font-semibold uppercase tracking-wider text-port-text-muted">
                     DAW projects ({filteredSessions.length})
-                  </h3>
+                  </SectionHeading>
                   <ul className={listClass}>
                     {filteredSessions.map((session) => {
                       const active = session.id === currentSessionId;
@@ -354,12 +359,13 @@ function BrowserBody({
                               href={`/api/daw/sessions/${encodeURIComponent(session.id)}/bundle-stream`}
                               download="portos-daw.zip"
                               title="Export project bundle (preview)"
+                              aria-label={`Export ${session.title}`}
                             >
                               <Download className="h-3 w-3" /> Export
                             </a>
                             {confirmDeleteId === session.id ? (
                               <ConfirmButtonPair prompt="Delete?" confirmText="Delete" tone="error" ariaLabel={`Confirm delete ${session.title}`}
-                                onConfirm={() => handleDeleteSession(session.id)} onCancel={() => setConfirmDeleteId(null)} />
+                                onConfirm={(event) => { focusGroup(event.currentTarget.closest('[role="tabpanel"]')); handleDeleteSession(session.id); }} onCancel={() => setConfirmDeleteId(null)} />
                             ) : (
                               <button type="button" className="port-studio-btn pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Delete ${session.title}`} onClick={() => setConfirmDeleteId(session.id)}>
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -375,9 +381,9 @@ function BrowserBody({
 
               {filteredLibrary.length > 0 && (
                 <section aria-label="Library tracks" className="space-y-1.5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-port-text-muted">
+                  <SectionHeading className="text-[11px] font-semibold uppercase tracking-wider text-port-text-muted">
                     Music library ({filteredLibrary.length})
-                  </h3>
+                  </SectionHeading>
                   <ul className={listClass}>
                     {filteredLibrary.map((item) => {
                       const isOpening = busyKey === `track:${item.trackId}`;
@@ -409,6 +415,7 @@ function BrowserBody({
                                 <button
                                   type="button"
                                   className="port-studio-btn text-[11px]"
+                                  aria-label={`Add lane from ${item.title || 'Untitled'}`}
                                   disabled={!!busyKey}
                                   onClick={() => runAction(`add:${item.trackId}`, async () => {
                                     await onAddTakeToSession({ trackId: item.trackId });
@@ -422,6 +429,7 @@ function BrowserBody({
                                 <button
                                   type="button"
                                   className="port-studio-btn text-[11px]"
+                                  aria-label={`Takes of ${item.title || 'Untitled'}`}
                                   aria-expanded={isExpanded}
                                   onClick={() => setExpandedTrackId(isExpanded ? null : item.trackId)}
                                 >
@@ -466,7 +474,7 @@ function BrowserBody({
                   <p className="truncate text-sm font-medium text-white">{demo.title}</p>
                   <p className="text-[11px] text-port-text-muted">{kindLabel(demo.language)} · Built-in demo</p>
                 </div>
-                <button type="button" className="port-studio-btn port-studio-btn-primary shrink-0" disabled={!!busyKey} onClick={() => handleOpenDemo(demo)}>
+                <button type="button" className="port-studio-btn port-studio-btn-primary shrink-0" aria-label={`Open ${demo.title}`} disabled={!!busyKey} onClick={() => handleOpenDemo(demo)}>
                   {busyKey === `demo:${demo.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderOpen className="h-3.5 w-3.5" />} Open
                 </button>
               </li>
@@ -483,16 +491,19 @@ function BrowserBody({
             <p className="text-xs text-port-text-muted">No supported audio files match.</p>
           ) : (
             <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
-              {filteredFiles.map((file) => (
+              {filteredFiles.map((file) => {
+                const name = file.label || file.title || file.filename;
+                return (
                 <li key={file.filename} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                   <span className="min-w-0 flex-1 truncate text-gray-200" title={file.filename}>
-                    {file.label || file.title || file.filename}
+                    {name}
                   </span>
                   <div className="flex items-center gap-1">
                     {currentSessionId && onAddTakeToSession && (
                       <button
                         type="button"
                         className="port-studio-btn text-[11px]"
+                        aria-label={`Add lane from ${name}`}
                         disabled={!!busyKey}
                         onClick={() => runAction(`addfile:${file.filename}`, async () => {
                           await onAddTakeToSession({ libraryFilename: file.filename });
@@ -502,12 +513,13 @@ function BrowserBody({
                         <Plus className="h-3 w-3" /> Add lane
                       </button>
                     )}
-                    <button type="button" className="port-studio-btn text-[11px]" disabled={!!busyKey} onClick={() => handleOpenAudioFile(file.filename)}>
+                    <button type="button" className="port-studio-btn text-[11px]" aria-label={`Open project from ${name}`} disabled={!!busyKey} onClick={() => handleOpenAudioFile(file.filename)}>
                       Open project
                     </button>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )
         )}
@@ -533,7 +545,7 @@ function BrowserBody({
             </div>
           </div>
         )}
-      </div>
+      </TabPanel>
     </div>
   );
 }

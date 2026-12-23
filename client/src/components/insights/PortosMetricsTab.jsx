@@ -166,7 +166,7 @@ export default function PortosMetricsTab() {
           type="button"
           onClick={load}
           disabled={loading}
-          className="port-btn-secondary inline-flex items-center gap-1 text-xs shrink-0"
+          className="port-btn port-btn-secondary text-xs shrink-0"
           title={`Updated ${timeAgo(report.generatedAt)}`}
         >
           <RefreshCw size={14} aria-hidden="true" className={loading ? 'animate-spin' : ''} />

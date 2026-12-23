@@ -81,7 +81,7 @@ export const WIDGETS = [
   { id: 'on-this-day',       label: 'On This Day',           Component: OnThisDayWidget,        width: 'third',   needs: ['brainOnThisDay'], defaultH: 4, gate: (s) => (s.brainOnThisDay?.total ?? 0) > 0 },
   { id: 'open-threads',      label: 'Open Threads',          Component: OpenThreadsWidget,      width: 'third',   defaultH: 4 },
   { id: 'autofix-metrics',   label: 'Auto-Fix Telemetry',    Component: AutoFixMetricsWidget,   width: 'quarter', defaultH: 5 },
-  { id: 'creative-in-progress', label: 'Creative in Progress', Component: CreativeInProgressWidget, width: 'half', defaultH: 5 },
+  { id: 'creative-in-progress', label: 'Continue (creative projects)', Component: CreativeInProgressWidget, width: 'full', defaultH: 9 },
   { id: 'active-processing', label: 'Active Processing',     Component: ActiveProcessingWidget, width: 'half',    defaultH: 5 },
 ];
 

@@ -10,7 +10,12 @@ import { Router } from '../../lib/http/index.js';
 import * as tasteService from '../../services/taste-questionnaire.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
+import { readTasteReactions } from '../../services/digitalTwin/tasteReactions.js';
+import * as tasteMemory from '../../services/digitalTwin/tasteMemory.js';
+import { memoryEntryInputSchema, memoryEntryPatchSchema } from '../../lib/digitalTwin/tasteMemory.js';
 import {
+  tasteLearnInputSchema,
+  tasteReactionsQuerySchema,
   tasteAnswerInputSchema,
   tasteSkipInputSchema,
   tasteSummaryInputSchema,
@@ -27,6 +32,46 @@ const router = Router();
 router.get('/taste', asyncHandler(async (req, res) => {
   const profile = await tasteService.getTasteProfile();
   res.json(profile);
+}));
+
+/**
+ * GET /api/digital-twin/taste/reactions
+ * What the user's ratings, boards, picks and release notes say, newest first. No model call.
+ */
+router.get('/taste/reactions', asyncHandler(async (req, res) => {
+  res.json(await readTasteReactions(validateRequest(tasteReactionsQuerySchema, req.query)));
+}));
+
+/**
+ * GET /api/digital-twin/taste/memory
+ * What the user likes and avoids, the open questions, and the last learning run on this machine.
+ */
+router.get('/taste/memory', asyncHandler(async (req, res) => {
+  res.json(await tasteMemory.getTasteMemory());
+}));
+
+/**
+ * POST /api/digital-twin/taste/memory/learn
+ * Start one learning run. It makes a model call when there are enough new reactions.
+ */
+router.post('/taste/memory/learn', asyncHandler(async (req, res) => {
+  res.status(202).json(await tasteMemory.startLearning(validateRequest(tasteLearnInputSchema, req.body ?? {})));
+}));
+
+/** POST /api/digital-twin/taste/memory/entries - add a like or a dislike by hand. */
+router.post('/taste/memory/entries', asyncHandler(async (req, res) => {
+  res.status(201).json(await tasteMemory.addTasteEntry(validateRequest(memoryEntryInputSchema, req.body)));
+}));
+
+/** PATCH /api/digital-twin/taste/memory/entries/:id - edit or pin an entry, or answer a question. */
+router.patch('/taste/memory/entries/:id', asyncHandler(async (req, res) => {
+  res.json(await tasteMemory.updateTasteEntry(req.params.id, validateRequest(memoryEntryPatchSchema, req.body)));
+}));
+
+/** DELETE /api/digital-twin/taste/memory/entries/:id - remove an entry on every machine. */
+router.delete('/taste/memory/entries/:id', asyncHandler(async (req, res) => {
+  await tasteMemory.deleteTasteEntry(req.params.id);
+  res.status(204).end();
 }));
 
 /**
@@ -89,16 +134,11 @@ router.get('/taste/:section/responses', asyncHandler(async (req, res) => {
 
 /**
  * POST /api/digital-twin/taste/summary
- * Generate a taste profile summary (section or overall)
+ * Generate the summary of one section
  */
 router.post('/taste/summary', asyncHandler(async (req, res) => {
   const { section, providerId, model } = validateRequest(tasteSummaryInputSchema, req.body);
-
-  const result = section
-    ? await tasteService.generateSectionSummary(section, providerId, model)
-    : await tasteService.generateOverallSummary(providerId, model);
-
-  res.json(result);
+  res.json(await tasteService.generateSectionSummary(section, providerId, model));
 }));
 
 /**

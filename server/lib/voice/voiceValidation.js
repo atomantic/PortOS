@@ -131,7 +131,7 @@ export const voiceConfigPatchSchema = z.object({
     }).partial().optional(),
   }).partial().optional(),
   llm: z.object({
-    provider: z.string().max(80).optional(),
+    provider: z.string().max(200).optional(),
     model: z.string().max(128).optional(),
     visionModel: z.string().max(128).optional(),
     systemPrompt: z.string().max(4000).optional(),
@@ -150,7 +150,7 @@ export const voiceConfigPatchSchema = z.object({
     }).partial().optional(),
     codeAgent: z.object({
       enabled: z.boolean().optional(),
-      provider: z.string().max(80).optional(),
+      provider: z.string().max(200).optional(),
       model: z.string().max(128).optional(),
       announceOnComplete: z.boolean().optional(),
     }).partial().optional(),

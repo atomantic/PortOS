@@ -8,7 +8,8 @@ import { assertSafeRef } from '../../lib/gitArgs.js';
 import { branchUpdateSkipReason } from '../../lib/gitOutputParsers.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withCheckoutMutation, SEQUENCER_STATE, SHARED_REBASE_RECOVERY, gitResultOutput, gitResultError, rebaseInProgress } from './checkoutMutation.js';
-import { execGitMutation, throwMergeRefusal } from './mutationRefusal.js';
+import { execGitMutation, pushDiagnostic, throwMergeRefusal } from './mutationRefusal.js';
+import { GIT_PUSH_OPTIONS } from '../worktree/gitErrors.js';
 import { getStatus, getBranch, getBranches, getDefaultBranch, getRemote } from './status.js';
 import { prepareSharedCheckoutDirt, reportSharedCheckoutMergeFailure } from './sharedCheckoutDirt.js';
 import { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches } from './fetch.js';
@@ -55,17 +56,15 @@ async function updateBranchesAdmitted(dir) {
   return results;
 }
 
-/**
- * Push to origin
- */
-export async function push(dir, branch = null) {
-  return withCheckoutMutation(dir, () => pushAdmitted(dir, branch));
+/** Push to origin. `skipHook` is for a caller that has already run the repository's gate on this commit. */
+export async function push(dir, branch = null, { skipHook = false } = {}) {
+  return withCheckoutMutation(dir, () => pushAdmitted(dir, branch, skipHook));
 }
 
-async function pushAdmitted(dir, branch = null) {
+async function pushAdmitted(dir, branch, skipHook) {
   if (branch) assertSafeRef(branch);
-  const args = branch ? ['push', 'origin', branch] : ['push'];
-  const result = await execGitMutation(args, dir, 'GIT_PUSH_FAILED');
+  const args = ['push', ...(skipHook ? ['--no-verify'] : []), ...(branch ? ['origin', branch] : [])];
+  const result = await execGitMutation(args, dir, 'GIT_PUSH_FAILED', GIT_PUSH_OPTIONS);
   return { success: true, output: result.stdout + result.stderr };
 }
 
@@ -92,7 +91,7 @@ async function pushAllAdmitted(dir) {
   let failed = 0;
 
   for (const [index, branch] of pushable.entries()) {
-    const r = await execGit(['push', 'origin', branch.name], dir, { ignoreExitCode: true })
+    const r = await execGit(['push', 'origin', branch.name], dir, { ...GIT_PUSH_OPTIONS, ignoreExitCode: true })
       .catch((err) => { if (err.code !== 'GIT_TIMEOUT' || index === 0) throw err; return { timeout: err }; });
     if (r.timeout) { // every further branch would wait out the same stalled origin
       results[branch.name] = { success: false, timedOut: true, output: r.timeout.message };
@@ -424,14 +423,14 @@ async function rebaseAndPushDefaultBranchAdmitted(dir) {
   if (await getBranch(dir) !== branch) return refused('The checked-out branch changed; nothing was pushed.');
   const verifiedHead = (await execGit(['rev-parse', '--verify', `refs/heads/${branch}^{commit}`], dir)).stdout.trim();
   if (!/^[a-f0-9]{40,64}$/.test(verifiedHead)) return refused('Could not verify the default-branch commit; nothing was pushed.');
-  const pushed = await execGit(['push', 'origin', `${verifiedHead}:refs/heads/${branch}`], dir, { ignoreExitCode: true });
+  const pushed = await execGit(['push', 'origin', `${verifiedHead}:refs/heads/${branch}`], dir, { ...GIT_PUSH_OPTIONS, ignoreExitCode: true });
   return {
     success: pushed.exitCode === 0,
     branch,
     pulled: true,
     pushed: pushed.exitCode === 0,
     output: gitResultOutput(rebased) + gitResultOutput(pushed),
-    error: pushed.exitCode === 0 ? null : gitResultError(pushed, 'Push failed; rebased commits remain local.'),
+    error: pushed.exitCode === 0 ? null : pushDiagnostic(pushed) || 'Push failed; rebased commits remain local.',
   };
 }
 
@@ -478,14 +477,14 @@ async function syncBranchAdmitted(dir, branch = null) {
     return refused(`Re-applying autostashed local changes conflicted in: ${unmerged.stdout.trim()}. Resolve the conflicts before syncing again; nothing was pushed.`);
   }
 
-  const pushResult = await execGit(['push', 'origin', currentBranch], dir, { ignoreExitCode: true });
+  const pushResult = await execGit(['push', 'origin', currentBranch], dir, { ...GIT_PUSH_OPTIONS, ignoreExitCode: true });
   const pushSuccess = pushResult.exitCode === 0 && !pushResult.terminated;
   return {
     success: pushSuccess,
     pulled: true,
     pushed: pushSuccess,
     output: gitResultOutput(pullResult) + gitResultOutput(pushResult),
-    error: pushSuccess ? null : gitResultError(pushResult, 'Push failed; local commits remain in the checkout.')
+    error: pushSuccess ? null : pushDiagnostic(pushResult) || 'Push failed; local commits remain in the checkout.'
   };
 }
 

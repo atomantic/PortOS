@@ -22,7 +22,9 @@ export async function openWorktreePullRequest(context, publicationHolds) {
   const { agentId, sourceWorkspace, worktreeBranch, worktreePath, warnings, description, agentOutput } = context;
   emitLog('info', `🌳 Opening PR for worktree agent ${agentId} branch ${worktreeBranch}`, { agentId, branchName: worktreeBranch });
 
-  if (context.originalTask?.metadata?.app === PORTOS_APP_ID) {
+  // PortOS's pre-push hook is the same gate, so a validated head is pushed past it.
+  const gated = context.originalTask?.metadata?.app === PORTOS_APP_ID;
+  if (gated) {
     try {
       publicationHolds.set(agentId, { status: 'running' });
       await updateAgent(agentId, { metadata: { publicationValidation: { status: 'running', startedAt: new Date().toISOString() } } });
@@ -43,7 +45,7 @@ export async function openWorktreePullRequest(context, publicationHolds) {
   }
 
   const [pushResult, branchInfo] = await Promise.all([
-    push(worktreePath, worktreeBranch).then(() => true).catch(err => {
+    push(worktreePath, worktreeBranch, { skipHook: gated }).then(() => true).catch(err => {
       emitLog('warn', `🌳 Failed to push worktree branch ${worktreeBranch}: ${err.message}`, { agentId });
       return false;
     }),

@@ -7,7 +7,7 @@ import { request } from '../lib/testHelper.js';
 const apps = { getAllApps: vi.fn(), getAppById: vi.fn() };
 vi.mock('./apps.js', () => apps);
 const brain = { markInboxDone: vi.fn() };
-const ideaDrafts = { listDrafts: vi.fn() };
+const ideaDrafts = { listSketches: vi.fn() };
 const brainStorage = { getInboxLog: vi.fn(), getThreadListRows: vi.fn(), getThreadById: vi.fn(), updateWith: vi.fn() };
 const askConversations = { listConversations: vi.fn() };
 const cosTaskStore = { getCosApprovalView: vi.fn(), approveTask: vi.fn(), getTaskById: vi.fn() };
@@ -58,7 +58,7 @@ const reviewQueueTriageStore = {
 };
 
 vi.mock('./brain/brain.js', () => brain);
-vi.mock('./brain/ideaWorkbenchStore.js', () => ideaDrafts);
+vi.mock('./creativeSketches/store.js', () => ideaDrafts);
 vi.mock('./brain/brainStorage.js', () => brainStorage);
 vi.mock('./askConversations.js', () => askConversations);
 vi.mock('./cos/cosTaskStore.js', () => cosTaskStore);
@@ -108,7 +108,7 @@ async function readQueueResponse() {
 
 // Default: every producer returns "nothing needs attention".
 function resetEmpty() {
-  ideaDrafts.listDrafts.mockResolvedValue([]);
+  ideaDrafts.listSketches.mockResolvedValue([]);
   scheduleStatus.getScheduleStatus.mockResolvedValue({ tasks: {} });
   sharingWatcher.getWatcherStates.mockReturnValue(new Map());
   sharingBuckets.listBuckets.mockResolvedValue([]);
@@ -463,8 +463,8 @@ describe('reviewQueue.buildQueue', () => {
           id: 'daily-post',
           type: 'post_engagement',
           severity: 'high',
-          title: 'Daily POST is waiting',
-          detail: 'No POST activity today.',
+          title: 'Daily POST',
+          detail: 'A short brain exercise.',
           link: '/post/launcher',
           occurrence: '2026-09-20',
         },
@@ -495,6 +495,8 @@ describe('reviewQueue.buildQueue', () => {
         required: false,
         isRecommendation: true,
         occurrence: '2026-09-20',
+        drillTo: '/post/launcher?start=one&from=review',
+        drillLabel: 'One drill, about a minute',
         triageOperations: [
           { id: 'snooze', label: 'Snooze', available: true },
           { id: 'dismiss', label: 'Dismiss', available: true },
@@ -536,8 +538,8 @@ describe('reviewQueue.buildQueue', () => {
     const action = {
       id: 'daily-post',
       type: 'post_engagement',
-      title: 'Daily POST is waiting',
-      detail: 'No POST activity today.',
+      title: 'Daily POST',
+      detail: 'A short brain exercise.',
       occurrence: '2026-09-20',
     };
     productMetrics.getProductEngagement.mockResolvedValue({
@@ -2034,14 +2036,14 @@ it('surfaces source watch changes with the matched rule, link and mark-seen oper
 
 it('links a ready idea draft to its exact private Workbench review', async () => {
   await readQueueResponse();
-  ideaDrafts.listDrafts.mockResolvedValue([{ id: 'draft-example', title: 'A quiet room', version: 2, updated_at: '2026-01-05T00:00:00Z' }]);
+  ideaDrafts.listSketches.mockResolvedValue([{ id: 'draft-example', title: 'A quiet room', version: 2, updated_at: '2026-01-05T00:00:00Z' }]);
   const queue = await readQueueResponse();
   expect(queue.items).toEqual(expect.arrayContaining([expect.objectContaining({
     id: 'idea-workbench:draft-example', actionKind: 'brain.idea-draft',
     summary: 'Idea draft v2 is ready for feedback.',
     drillTo: '/brain/ideas?view=workbench&draft=draft-example',
   })]));
-  expect(ideaDrafts.listDrafts).toHaveBeenLastCalledWith(expect.any(Number), ['ready', 'failed']);
+  expect(ideaDrafts.listSketches).toHaveBeenLastCalledWith({ source: 'idea', statuses: ['ready', 'failed'], limit: expect.any(Number) });
 });
 
 it('shows only the newest actionable incident per system task with an agent handoff, not a mutation', async () => {

@@ -22,6 +22,7 @@ import {
   toggleDockCollapse,
   toggleDockFold,
 } from '../../../lib/dockLayout.js';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { ChevronLeft, ChevronRight } from '../../icons';
 import TabPills, { tabButtonId, tabPanelId } from '../TabPills.jsx';
 import DockPaneChrome from './DockPaneChrome.jsx';
@@ -37,7 +38,7 @@ export default function DockWorkspace({
   ariaLabel = 'Dockable workspace',
   mobileBreakpoint = 768,
   mobileOverride = null,
-  mobileFocus = null,
+  panelRequest = null,
   interactivePanelId = null,
   gap = DOCK_GAP_PX,
   headerSize = DOCK_HEADER_PX,
@@ -51,11 +52,15 @@ export default function DockWorkspace({
   const [measured, setMeasured] = useState({ width: 0, height: 0 });
   const [selectedMobilePanel, setMobilePanelId] = useState(() => panels[0]?.id ?? '');
   const mobilePanelId = mobileOverride ?? selectedMobilePanel;
-  // A header shortcut selects a tab once per request. Recording still takes
-  // precedence and the user can freely switch tabs after the shortcut.
-  useEffect(() => {
-    if (mobileFocus) setMobilePanelId(mobileFocus.panelId);
-  }, [mobileFocus]);
+  // Where focus goes after a keyboard action has removed the control it was on:
+  // applied once the new layout is on the page. A pointer never moves it to a control.
+  const [focusNext, setFocusNext] = useState(null); // { id, group? }
+  useLayoutEffect(() => {
+    if (!focusNext) return;
+    const target = document.getElementById(focusNext.id);
+    if (focusNext.group) focusGroup(target);
+    else target?.focus();
+  }, [focusNext]);
   // Track panels that have been shown at least once so inactive tabs and
   // collapsed/folded panes don't mount until first visibility, yet never
   // unmount afterward (preserving players, audio engines, and draft state).
@@ -90,6 +95,31 @@ export default function DockWorkspace({
   // every active pane stays mounted and reachable without collapsing to single-tab mobile mode.
   const isMobile = measured.width > 0 && measured.width < mobileBreakpoint;
   const effectiveSize = measured.width > 0 && measured.height > 0 ? measured : DEFAULT_VIRTUAL_SIZE;
+  const mobileIdPrefix = `${idPrefix}-m`;
+
+  // A header shortcut selects a tab once per request. Recording still takes
+  // precedence and the user can freely switch tabs after the shortcut. A dock
+  // that mounts with an earlier request shows its panel but leaves focus alone.
+  // In one column the panel on screen gives way, so focus inside it moves to the
+  // new panel, which takes no keys.
+  const mountRequest = useRef(panelRequest);
+  useEffect(() => {
+    if (!panelRequest) return;
+    const { panelId, takeFocus } = panelRequest;
+    const givesWay = isMobile && panelId !== mobilePanelId && canvasRef.current.contains(document.activeElement);
+    setMobilePanelId(panelId);
+    if (panelRequest === mountRequest.current) return;
+    if (takeFocus) setFocusNext({ id: tabButtonId(isMobile ? mobileIdPrefix : idPrefix, panelId) });
+    else if (givesWay) setFocusNext({ id: tabPanelId(mobileIdPrefix, panelId), group: true });
+  }, [panelRequest]);
+
+  // A panel opened by code can cover the one that holds focus ("Open Code" in the DAW's inspector): go on in the new panel, not at the top of the page.
+  useLayoutEffect(() => {
+    const covered = document.activeElement?.closest('[role="tabpanel"][hidden]');
+    if (isMobile || !covered || !canvasRef.current.contains(covered)) return;
+    const pane = allPanes.find(({ tabs }) => tabs.some((id) => tabPanelId(idPrefix, id) === covered.id));
+    if (pane) focusGroup(document.getElementById(tabPanelId(idPrefix, pane.activeTab)));
+  }, [allPanes, isMobile, idPrefix]);
 
   const rects = useMemo(
     () => computeDockRects(layout, effectiveSize, { gap, headerSize, railSize }),
@@ -246,11 +276,12 @@ export default function DockWorkspace({
     onLayoutChange((prev) => activateDockTab(prev, paneId, tabId));
   }, [onLayoutChange]);
 
-  const handleMoveTab = useCallback((panelId, target) => {
+  const handleMoveTab = useCallback((panelId, target, takeFocus) => {
     onLayoutChange((prev) => moveDockTab(prev, panelId, target));
+    if (takeFocus) setFocusNext({ id: tabButtonId(idPrefix, panelId) });
     const name = panelMap.get(panelId)?.title || panelId;
     setAnnouncement(`Moved ${name}`);
-  }, [onLayoutChange, panelMap]);
+  }, [onLayoutChange, panelMap, idPrefix]);
 
   const handleResize = useCallback((splitId, index, deltaFraction, extentPx) => {
     onLayoutChange((prev) => resizeDockSplit(prev, splitId, index, deltaFraction, 0.08, extentPx));
@@ -265,13 +296,16 @@ export default function DockWorkspace({
     onLayoutChange((prev) => toggleDockFold(prev, paneId));
   }, [onLayoutChange]);
 
-  const handleToggleCollapse = useCallback((nodeId, side) => {
+  const railButtonId = (paneId) => `${idPrefix}-rail-${paneId}`;
+  const handleToggleCollapse = (nodeId, side, paneId, takeFocus) => {
     onLayoutChange((prev) => toggleDockCollapse(prev, nodeId, side));
-  }, [onLayoutChange]);
+    if (takeFocus) setFocusNext({ id: railButtonId(paneId) });
+  };
 
-  const handleExpandRailPanel = useCallback((panelId) => {
+  const handleExpandRailPanel = (panelId, takeFocus) => {
     onLayoutChange((prev) => focusDockPanel(prev, panelId));
-  }, [onLayoutChange]);
+    if (takeFocus) setFocusNext({ id: tabButtonId(idPrefix, panelId) });
+  };
 
   // Freeze dock controls without unmounting players or locking the one live panel.
   const locked = interactivePanelId != null;
@@ -282,10 +316,10 @@ export default function DockWorkspace({
     () => panels.map((panel) => ({ id: panel.id, label: panel.title, icon: panel.icon, count: panel.badge })),
     [panels],
   );
-  const mobileIdPrefix = `${idPrefix}-m`;
 
   return (
     <div
+      role="region"
       aria-label={ariaLabel}
       className={`port-dock-workspace ${flush ? '' : 'p-1.5'} ${className}`}
     >
@@ -365,11 +399,12 @@ export default function DockWorkspace({
                 return (
                   <button
                     key={pane.id}
+                    id={railButtonId(pane.id)}
                     type="button"
                     className="port-dock-rail-btn"
                     aria-label={`Expand ${panel.title}`}
                     title={`Expand ${panel.title}`}
-                    onClick={() => handleExpandRailPanel(panel.id)}
+                    onClick={(event) => handleExpandRailPanel(panel.id, event.detail === 0)}
                   >
                     {rail.side === 'left'
                       ? <ChevronRight size={13} aria-hidden="true" />
@@ -416,6 +451,7 @@ export default function DockWorkspace({
             <DockSplitter
               key={splitter.id}
               splitter={splitter}
+              label={`Resize ${splitter.panelIds.map((id) => panelMap.get(id)?.title ?? id).join(' and ')}`}
               onResize={handleResize}
               onEqualize={handleEqualize}
             />

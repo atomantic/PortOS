@@ -23,7 +23,6 @@ vi.mock('../../services/timeCapsule.js', () => ({
 vi.mock('../../services/twinEnrichment.js', () => ({
   getObservedEvidence: vi.fn(),
   aggregateTwinEvidence: vi.fn(),
-  interpretConsumption: vi.fn(),
 }));
 
 const base = '/api/digital-twin';
@@ -116,7 +115,7 @@ describe('Digital Twin snapshots', () => {
 });
 
 describe('Digital Twin observed evidence', () => {
-  it('preserves the never-computed state without recalculating or interpreting', async () => {
+  it('preserves the never-computed state without recalculating', async () => {
     const observed = {
       taste: null,
       chronotype: null,
@@ -128,7 +127,6 @@ describe('Digital Twin observed evidence', () => {
     expect(response.status).toBe(200);
     expect(response.body).toEqual(observed);
     expect(evidence.aggregateTwinEvidence).not.toHaveBeenCalled();
-    expect(evidence.interpretConsumption).not.toHaveBeenCalled();
   });
 
   it('recomputes with no request body and returns the refreshed evidence', async () => {
@@ -140,21 +138,10 @@ describe('Digital Twin observed evidence', () => {
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ summary, evidence: observed });
     expect(evidence.getObservedEvidence).toHaveBeenCalledAfter(evidence.aggregateTwinEvidence);
-    expect(evidence.interpretConsumption).not.toHaveBeenCalled();
-  });
-
-  it('interprets evidence only with a valid provider choice and forwards the model', async () => {
-    const interpretation = { text: 'Example interpretation.' };
-    evidence.interpretConsumption.mockResolvedValueOnce(interpretation);
-    const response = await request(app).post(base + '/twin-evidence/interpret').send(picker);
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({ interpretation });
-    expect(evidence.interpretConsumption).toHaveBeenCalledExactlyOnceWith(picker);
   });
 
   it.each([
     { path: '/twin-evidence/recompute', input: picker, service: evidence.aggregateTwinEvidence },
-    { path: '/twin-evidence/interpret', input: { model: picker.model }, service: evidence.interpretConsumption },
   ])('POST $path rejects invalid input before calling the service', async ({ path, input, service }) => {
     const response = await request(app).post(base + path).send(input);
     expect(response.status).toBe(400);

@@ -10,7 +10,7 @@ export const THREAD_REF_KINDS = Object.freeze({
   'brain.project': { label: 'Project', external: false, navPath: '/brain/memory' },
   'brain.person': { label: 'Person', external: false, navPath: '/brain/memory' },
   'brain.admin': { label: 'Admin', external: false, navPath: '/brain/memory' },
-  'brain.memory': { label: 'Memory', external: false, navPath: '/brain/memory' },
+  'brain.memory': { label: 'Memory', external: false, navPath: '/brain/memory', basePath: '/brain/memory/memories', segment: true },
   'brain.link': { label: 'Link', external: false, navPath: '/brain/links' },
   'brain.journal': { label: 'Journal', external: false, navPath: '/brain/daily-log', param: 'date' },
   'brain.song': { label: 'Song', external: false, navPath: '/songbook', segment: true },

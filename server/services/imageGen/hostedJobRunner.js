@@ -13,6 +13,7 @@ import { atomicWrite, PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { createHostedJobRunner } from '../../lib/hostedJobRunner.js';
 import { providerFailureEvidence } from '../../lib/provider/providerFailureEvidence.js';
+import { unsavedResultReason } from '../../lib/provider/remoteMediaJobPoll.js';
 import { autoCleanGeneratedImage } from '../../lib/image/imageClean.js';
 import { renderTimingFields } from '../../lib/renderTiming.js';
 import { broadcastSse, closeJobAfterDelay, dispatchTerminalEvent } from '../../lib/sseUtils.js';
@@ -123,7 +124,7 @@ export function createHostedImageJobRunner({ mode, provider, logName = provider,
   const failRun = async (job, entry, reason, err = null) => {
     if (cancelRemote) await cancelRemote(entry);
     if (entry.aborted) return finalizeCanceled(job, job.id);
-    return finalizeJobFailure(job, job.id, null, reason, { force: true, evidence: providerFailureEvidence(err) });
+    return finalizeJobFailure(job, job.id, null, unsavedResultReason(reason, err, entry, provider), { force: true, evidence: providerFailureEvidence(err) });
   };
 
   return { ...runner, jobMeta, start, publish, failRun };

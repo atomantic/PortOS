@@ -158,6 +158,7 @@ async function runHiggsfield(job, jobId, {
     if (Date.now() >= deadline) throw new Error('Higgsfield image render deadline elapsed before submission');
     const request = buildHiggsfieldImageRequest({ modelId: family.textEndpoint, prompt: fullPrompt, negativePrompt, width, height, imageUrls, seed });
     const submitted = await submitHiggsfieldRequest({ apiKey, endpoint: request.endpointId, body: request.body, signal });
+    runner.markSubmitted(job);
     entry.requestId = submitted.requestId;
     entry.cancelUrl = submitted.cancelUrl;
     meta.higgsfieldRequestId = submitted.requestId;

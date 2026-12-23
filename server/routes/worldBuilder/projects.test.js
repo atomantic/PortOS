@@ -8,7 +8,7 @@ import express from '../../lib/http/index.js';
 import { errorMiddleware, ServerError } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 
-const world = vi.hoisted(() => ({ rows: new Map(), universes: {}, boards: {}, execution: null, items: {}, media: {}, models: {}, saved: [] }));
+const world = vi.hoisted(() => ({ rows: new Map(), universes: {}, boards: {}, execution: null, items: {}, merged: {}, media: {}, models: {}, saved: [] }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -43,7 +43,11 @@ vi.mock('../../services/universeBuilder/crud.js', () => ({
   }),
 }));
 vi.mock('../../services/moodBoard/db.js', () => ({ getBoard: vi.fn(async (id) => world.boards[id] ?? null) }));
-vi.mock('../../services/catalogDB/ingredients.js', () => ({ getIngredient: vi.fn(async (id) => world.items[id] ?? null) }));
+// `world.merged` maps an item merged away to the one it was merged into.
+vi.mock('../../services/catalogDB/ingredients.js', () => ({
+  getIngredient: vi.fn(async (id) => world.items[world.merged[id] ?? id] ?? null),
+  getIngredientIdentityIds: vi.fn(async (id) => [id, ...Object.keys(world.merged).filter((from) => world.merged[from] === id)]),
+}));
 vi.mock('../../services/catalogDB/media.js', () => ({ listMediaForIngredient: vi.fn(async (id) => world.media[id] ?? []) }));
 vi.mock('../../services/blenderModels/models.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -75,6 +79,7 @@ const patch = (id, body) => request(app).patch(`${BASE}/${id}`).send(body);
 beforeEach(() => {
   world.rows.clear();
   world.saved = [];
+  world.merged = {};
   world.models = {
     'bmodel-lamp': { id: 'bmodel-lamp', name: 'Brass lamp', publishedBuildId: 'build-1' },
     'bmodel-draft': { id: 'bmodel-draft', name: 'Draft lamp', publishedBuildId: null },
@@ -205,6 +210,19 @@ describe('World Projects', () => {
       { id: first, name: 'Reading room', catalogId: 'lamp' }, { id: second, name: 'Study', catalogId: 'lamp' },
     ]) });
     expect(uses.body['bmodel-lamp']).toHaveLength(2);
+  });
+
+  it('knows an item merged into another by the id a world linked: it is not added twice, and its model is still found', async () => {
+    const first = (await create({ name: 'Reading room' })).id;
+    const second = (await create({ name: 'Study' })).id;
+    await request(app).post(`${BASE}/${first}/concepts`).send({ catalogId: 'lamp' });
+    await request(app).put(`${BASE}/${first}/concepts/lamp/model`).send({ blenderModelId: 'bmodel-lamp' });
+    world.items['brass-lamp'] = { id: 'brass-lamp', name: 'Brass lamp', type: 'object', payload: {} };
+    world.merged = { lamp: 'brass-lamp' };
+    const again = await request(app).post(`${BASE}/${first}/concepts`).send({ catalogId: 'brass-lamp' });
+    expect(again.body.concepts.map((c) => c.catalogId)).toEqual(['lamp']);
+    expect((await request(app).post(`${BASE}/${second}/concepts`).send({ catalogId: 'brass-lamp' })).body.concepts)
+      .toEqual([expect.objectContaining({ catalogId: 'brass-lamp', blenderModelId: 'bmodel-lamp', modelShared: true })]);
   });
 
   it('links catalog items as concepts, reports what each holds, approves and unlinks them', async () => {

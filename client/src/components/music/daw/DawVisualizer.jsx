@@ -13,6 +13,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Circle, Pause, Play, Square, X } from '../../icons';
 import toast from '../../ui/Toast';
+import { useEscLayer } from '../../../hooks/useEscLayer.js';
+import useFocusTrap from '../../../hooks/useFocusTrap.js';
 import { synthBufferKey } from './dawAudioEngine.js';
 import { articulation, barBeatAt, formantPeaks, hueOf, recorderMimeType, trackLevelAt, visualizerTracks } from './visualizerScene.js';
 
@@ -254,8 +256,12 @@ function stepBreath(g, particles, dt) {
 }
 
 export default function DawVisualizer({ session, engine, controls, transport, live, sources, onClose }) {
+  const dialogRef = useRef(null);
+  const playRef = useRef(null);
   const canvasRef = useRef(null);
   const recorderRef = useRef(null);
+  useFocusTrap(true, dialogRef, { initialFocusRef: playRef });
+  useEscLayer(true, () => { if (!recorderRef.current) onClose(); });
   const [recording, setRecording] = useState(false);
   const stateRef = useRef({});
   stateRef.current = { session, engine, playing: transport.playing, live, sources };
@@ -396,28 +402,17 @@ export default function DawVisualizer({ session, engine, controls, transport, li
     if (!transport.playing) controls?.start?.();
   };
 
-  // The parent passes a fresh `onClose` each render: read it through a ref so
-  // these listeners (and the unmount stop below) are set up once, not per render.
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => {
-    const onKey = (event) => { if (event.key === 'Escape' && !recorderRef.current) onCloseRef.current(); };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      // Closing mid-recording still saves what was captured.
-      const rec = recorderRef.current;
-      if (rec && rec.state !== 'inactive') rec.stop();
-    };
-  }, []);
+  // Closing mid-recording still saves what was captured.
+  useEffect(() => () => stopRecording(), []);
 
   return (
-    <div className="fixed inset-0 z-50 always-dark flex flex-col bg-black" role="dialog" aria-modal="true" aria-label="DAW visualizer">
+    // A mouse press leaves focus on Play/Pause, so Space stays play and pause while recording too.
+    <div ref={dialogRef} onMouseDown={(event) => event.preventDefault()} className="fixed inset-0 z-50 always-dark flex flex-col bg-black" role="dialog" aria-modal="true" aria-label="DAW visualizer">
       <div className="flex min-h-0 flex-1 items-center justify-center">
-        <canvas ref={canvasRef} width={W} height={H} className="max-h-full max-w-full" style={{ aspectRatio: '16 / 9' }} />
+        <canvas ref={canvasRef} width={W} height={H} role="img" aria-label="Song visualizer" className="max-h-full max-w-full" style={{ aspectRatio: '16 / 9' }} />
       </div>
       <div className="flex items-center justify-center gap-2 p-2 text-sm">
-        <button type="button" className="port-studio-btn" onClick={() => (transport.playing ? controls?.pause?.() : (transport.paused ? controls?.resume?.() : controls?.start?.()))}>
+        <button ref={playRef} type="button" className="port-studio-btn" onClick={() => (transport.playing ? controls?.pause?.() : (transport.paused ? controls?.resume?.() : controls?.start?.()))}>
           {transport.playing ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
           {transport.playing ? 'Pause' : 'Play'}
         </button>

@@ -21,7 +21,6 @@ vi.mock('../services/portosMetrics/report.js', () => ({
 }));
 
 vi.mock('../services/insightsService.js', () => ({
-  generateThemeAnalysis: vi.fn(async () => ({})),
   refreshCrossDomainNarrative: vi.fn(async () => ({})),
 }));
 
@@ -50,7 +49,6 @@ it.each(['2026-13-45', '2026-02-30', '0000-00-00', '2025-02-29'])(
 );
 
 it.each([
-  ['/themes/refresh', insightsService.generateThemeAnalysis],
   ['/narrative/refresh', insightsService.refreshCrossDomainNarrative],
   ['/goal-scorecard/narrative', goalScorecard.refreshScorecardNarrative],
 ])('validates and normalizes provider references for %s', async (path, generate) => {

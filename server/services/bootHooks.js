@@ -113,6 +113,7 @@ const mediaTerminalHooks = [
   [tag('musicStudio'), () => import('./musicStudioHook.js'), m => m.initMusicStudioHook()],
   [tag('spriteRef'), () => import('./spriteReferenceImageHook.js'), m => m.initSpriteReferenceImageHook()],
   [tag('moodBoardRender'), () => import('./moodBoardItemRenderHook.js'), m => m.initMoodBoardItemRenderHook()],
+  [tag('creativeSketch'), () => import('./creativeSketchRenderHook.js'), m => m.initCreativeSketchRenderHook()],
   [tag('storyboardPanelRender'), () => import('./storyboardPanelImageHook.js'), m => m.initStoryboardPanelImageHook()],
   [tag('deckCard'), () => import('./deckRenderHook.js'), m => m.initDeckRenderHook()],
   [tag('conceptExplore'), () => import('./conceptExplorer/conceptExplorerImageHook.js'), m => m.initConceptExplorerImageHook()],

@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, GraduationCap, Play, Plus, Trash2 } from '../../icons';
 import {
   addLearnCards,
+  addStarterDeck,
   createLearnDeck,
   deleteLearnCard,
   deleteLearnDeck,
   getLearnDeck,
   getLearnDecks,
+  getStarterDecks,
 } from '../../../services/apiMeatspace.js';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
@@ -15,12 +17,15 @@ import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useListResource from '../../../hooks/useListResource';
 import { formatDateShort, plural } from '../../../lib/formatters.js';
 import LearnCardForm from './LearnCardForm';
+import ColorSwatch from './ColorSwatch';
 import { countDueCards } from './constants';
+import { Link } from '../../../lib/router/index.js';
 
 const PRACTICE_COUNT = 10;
 const ICON_BUTTON = 'min-h-[44px] min-w-[44px] shrink-0 inline-flex items-center justify-center rounded-lg text-port-text-muted hover:text-port-text transition-colors';
 
 const fetchDecks = () => getLearnDecks({ silent: true });
+const fetchStarters = () => getStarterDecks({ silent: true });
 
 // Cards are practiced in the shared POST runner, as a training run.
 const practiceRun = (deckId) => ({
@@ -55,7 +60,7 @@ export default function LearnCards({ deckId, onOpenDeck, onExitDeck, onBack, onP
 }
 
 function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
-  const { items: decks, state, error, retry } = useListResource(fetchDecks);
+  const { items: decks, setItems: setDecks, state, error, retry } = useListResource(fetchDecks);
   const [adding, setAdding] = useState(false);
   const dueCount = countDueCards(decks);
   // With no deck yet, adding one is the whole page.
@@ -76,6 +81,12 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
 
       {state === 'loading' && <p className="text-sm text-port-text-muted">Loading decks...</p>}
       {state === 'error' && <ListLoadError what="Learn decks" error={error} onRetry={retry} />}
+      {state === 'ready' && decks.length === 0 && (
+        <p className="text-sm text-port-text-muted">
+          You have no cards yet. Add a deck below, or{' '}
+          <Link to="/post/launcher?start=one" className="py-3 text-port-accent hover:underline">do a one-minute drill</Link>.
+        </p>
+      )}
 
       {decks.length > 0 && (
         <>
@@ -113,12 +124,56 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
         </>
       )}
 
+      {state === 'ready' && <StarterDecks decks={decks} onAdded={(deck) => setDecks([...decks, deck])} />}
+
       {showForm && (
         <LearnCardForm withTitle submitLabel="Create deck" onSubmit={handleCreate} onCancel={decks.length > 0 ? () => setAdding(false) : undefined} />
       )}
     </div>
   );
 }
+
+/** Shipped decks not added yet, each one click away. */
+function StarterDecks({ decks, onAdded }) {
+  const { items: starters, state, error, retry } = useListResource(fetchStarters);
+  const [addingId, setAddingId] = useState(null);
+  const available = starters.filter((starter) => !decks.some((deck) => deck.starterId === starter.id));
+
+  async function add(starter) {
+    setAddingId(starter.id);
+    // A failed add is reported by the request layer and leaves the row in place.
+    const deck = await addStarterDeck(starter.id).catch(() => null);
+    setAddingId(null);
+    if (!deck) return;
+    toast.success(`${plural(deck.cardCount, 'card')} added`);
+    onAdded(deck);
+  }
+
+  if (state === 'error') return <ListLoadError what="starter decks" error={error} onRetry={retry} />;
+  if (available.length === 0) return null;
+  return (
+    <section aria-labelledby="starter-decks" className="space-y-2">
+      <h3 id="starter-decks" className="text-sm font-medium text-port-text">Starter decks</h3>
+      <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
+        {available.map((starter) => (
+          <li key={starter.id} className="flex items-center gap-3 p-3">
+            <span className="min-w-0 flex-1">
+              <span className="block break-words text-sm text-port-text">{starter.title}</span>
+              <span className="block text-xs text-port-text-muted">{starter.description} {plural(starter.cardCount, 'card')}.</span>
+            </span>
+            <button type="button" disabled={addingId !== null} onClick={() => add(starter)} aria-label={`Add ${starter.title}`} className="port-btn port-btn-secondary min-h-11 shrink-0 flex gap-1.5">
+              <Plus size={14} />
+              {addingId === starter.id ? 'Adding...' : 'Add'}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+// Color cards share a prompt, so their answer tells them apart.
+const cardName = (card) => (card.color ? card.answer : card.prompt);
 
 function cardStatus(card) {
   if (card.state === 'new') return 'New';
@@ -199,7 +254,9 @@ function LearnDeck({ deckId, onExit, onPractice }) {
         {deck.cards.map((card) => (
           <li key={card.id} className="flex flex-wrap items-center gap-2 py-1 pl-3 pr-1">
             <div className="min-w-0 flex-1 py-1 text-sm">
-              <p className="break-words text-port-text">{card.prompt}</p>
+              <p className="break-words text-port-text">
+                {card.color && <ColorSwatch color={card.color} className="mr-1.5 h-3.5 w-6 align-middle" />}{card.prompt}
+              </p>
               <p className="break-words text-port-text-muted">{card.answer}</p>
               <p className="text-xs text-port-text-muted">{cardStatus(card)}</p>
             </div>
@@ -207,12 +264,12 @@ function LearnDeck({ deckId, onExit, onPractice }) {
               <ConfirmButtonPair
                 prompt="Delete?"
                 confirmIcon={Trash2}
-                ariaLabel={`Confirm delete ${card.prompt}`}
+                ariaLabel={`Confirm delete ${cardName(card)}`}
                 onConfirm={() => confirmDelete(() => removeCard(card.id))}
                 onCancel={cancelDelete}
               />
             ) : (
-              <button type="button" aria-label={`Delete ${card.prompt}`} onClick={() => requestDelete(card.id)} className={ICON_BUTTON}>
+              <button type="button" aria-label={`Delete ${cardName(card)}`} onClick={() => requestDelete(card.id)} className={ICON_BUTTON}>
                 <Trash2 size={14} />
               </button>
             )}

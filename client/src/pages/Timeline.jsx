@@ -30,7 +30,7 @@ function Histogram({ histogram, hour, onSelect }) {
                   aria-label={label}
                   title={label}
                   aria-pressed={hour === bucket.hour}
-                  className="flex h-full flex-1 flex-col items-center justify-end rounded-t hover:bg-port-border aria-pressed:bg-port-accent/20 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-port-accent"
+                  className="flex h-full flex-1 flex-col items-center justify-end rounded-t hover:bg-port-border aria-pressed:bg-port-accent/20 focus-visible:outline focus-visible:-outline-offset-2! focus-visible:outline-port-accent"
                 >
                   <div
                     className={`w-full rounded-t ${bucket.count ? 'bg-port-accent' : 'bg-port-border'}`}

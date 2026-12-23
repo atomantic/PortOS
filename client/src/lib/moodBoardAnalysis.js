@@ -76,13 +76,6 @@ export function isMoodBoardItemAnalyzed(item) {
 }
 
 /**
- * Returns true if the item has been analyzed OR already has a prompt.
- */
-export function moodBoardItemHasPrompt(item) {
-  return isMoodBoardItemAnalyzed(item) || Boolean(moodBoardItemPrompt(item));
-}
-
-/**
  * Split a board's items into the ones prompt-from-media can still read and
  * the ones that already carry a saved visual analysis. External URL pins can't be read, so
  * they count as skipped rather than pending.

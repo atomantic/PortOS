@@ -673,9 +673,8 @@ async function runStageLLMOnce(issueId, stageId, template, ctx, options, persist
   const result = await runStagedLLM(template, ctx, {
     providerOverride: options.providerId,
     // Soft run-level default (Series Autopilot, #1514): unlike providerId it
-    // loses to a per-stage pin and soft-falls-through to active when
-    // unavailable. Route callers pass providerId (hard); autopilot passes
-    // providerIdDefault (soft).
+    // loses to a per-stage pin. Route callers pass providerId (hard);
+    // autopilot passes providerIdDefault (soft).
     providerDefault: options.providerIdDefault,
     modelOverride: options.model,
     // Soft run-level model default (Series Autopilot, #1558): loses to a

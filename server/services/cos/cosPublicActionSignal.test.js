@@ -1,11 +1,10 @@
 /**
- * The public-action signal through `resolveConfidenceApproval`, over the real
+ * The public-action signal through `resolveTaskApproval`, over the real
  * safety-kind classifier, own-text rung, router, registry and engine order.
  *
  * Only the edges are doubled: the two engines (status reads and scoring), the
- * feature flag, the settings read, the task type's stored prompt, the success
- * record the confidence gate reads, and the data root the counters are written
- * under.
+ * feature flag, the settings read, the task type's stored prompt, and the data
+ * root the counters are written under.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFile, rm } from 'fs/promises';
@@ -14,14 +13,13 @@ import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(), decide: vi.fn(), laya: vi.fn(), feature: vi.fn(), jevStatus: vi.fn(), layaStatus: vi.fn(),
-  prompt: vi.fn(), confidence: vi.fn(),
+  prompt: vi.fn(),
 }));
 vi.mock('../settings.js', () => ({ readSettingsStrict: mocks.read }));
 vi.mock('../jev.js', () => ({ decide: mocks.decide, getJevStatus: mocks.jevStatus }));
 vi.mock('../layaMlx.js', () => ({ scoreLayaQuestions: mocks.laya, getLayaStatus: mocks.layaStatus }));
 vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.feature }));
 vi.mock('../taskPromptService.js', () => ({ getTaskPromptTemplate: mocks.prompt }));
-vi.mock('../taskLearning.js', () => ({ getTaskTypeConfidence: mocks.confidence }));
 vi.mock('../ownTextDecisions.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, measureOwnTextDecision: vi.fn(actual.measureOwnTextDecision) };
@@ -33,7 +31,7 @@ vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('.
 import { DEFAULT_ALWAYS_APPROVE_KINDS } from '../../lib/cos/cosSafetyKinds.js';
 import { JEV_DECISIONS } from '../../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer.
-const { resolveConfidenceApproval } = await import('./cosImprovementPolicy.js');
+const { resolveTaskApproval } = await import('./cosImprovementPolicy.js');
 const { PUBLIC_ACTION_DECISION_ID: DECISION, PUBLIC_ACTION_PROMPT_CHARS, observePublicActionSignal } = await import('./cosPublicActionSignal.js');
 const { resetJevShadowCache } = await import('../jevRouter.js');
 const { resetDecisionEngineStates } = await import('../decisionEngines.js');
@@ -75,10 +73,10 @@ const jevSays = (value, margin = 0.95) => mocks.decide.mockResolvedValue({
   ok: true, abstained: false, confidence: 0.97, margin,
   choice: JEV_DECISIONS[DECISION].options.find((option) => option.value === value).hypothesis,
 });
-const stateWith = ({ safety = { enabled: true, alwaysApproveKinds: [...DEFAULT_ALWAYS_APPROVE_KINDS] }, confidence = { enabled: false } } = {}) => ({
-  config: { safetyKindApproval: safety, confidenceAutoApproval: confidence },
+const stateWith = ({ safety = { enabled: true, alwaysApproveKinds: [...DEFAULT_ALWAYS_APPROVE_KINDS] } } = {}) => ({
+  config: { safetyKindApproval: safety },
 });
-const decide = (state = stateWith(), key = KEY, metadata = METADATA) => resolveConfidenceApproval(state, key, 'Task', metadata);
+const decide = (state = stateWith(), key = KEY, metadata = METADATA) => resolveTaskApproval(state, key, 'Task', metadata);
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -86,7 +84,6 @@ beforeEach(async () => {
   resetJevShadowCache();
   mocks.feature.mockResolvedValue(true);
   mocks.prompt.mockResolvedValue(PROMPT);
-  mocks.confidence.mockResolvedValue({ autoApprove: true, tier: 'high', reason: 'synthetic record' });
   withSettings();
   enginesReady({ jev: true, laya: false });
 });
@@ -97,11 +94,6 @@ describe('public-action signal', () => {
   // stored mode or gate setting may move any field away from it.
   describe.each([
     ['the default gates', () => stateWith()],
-    ['the confidence gate on and passing', () => stateWith({ confidence: { enabled: true } })],
-    ['the confidence gate on and holding', () => {
-      mocks.confidence.mockResolvedValue({ autoApprove: false, tier: 'low', reason: 'synthetic record' });
-      return stateWith({ confidence: { enabled: true } });
-    }],
     ['every outward kind held', () => stateWith({ safety: { enabled: true, alwaysApproveKinds: ['content', 'outbound-message', 'publish', 'federation', 'external-pr'] } })],
   ])('with %s', (_label, arrange) => {
     it.each([
@@ -121,7 +113,7 @@ describe('public-action signal', () => {
 
       expect(withVerdict).toEqual(withoutClassifier);
       expect(withVerdict.safetyKind).toBe('reversible');
-      expect(withVerdict.approvalReason === undefined || withVerdict.approvalReason.startsWith('confidence:')).toBe(true);
+      expect(withVerdict.approvalReason).toBeUndefined();
       // The verdict existed and was counted as a disagreement with the keywords: the case is not vacuous.
       await countersLanded();
       expect((await counters()).jev).toMatchObject({ observed: 1, decided: 1, compared: 1, agreed: 0 });

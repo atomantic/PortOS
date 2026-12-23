@@ -23,7 +23,7 @@ const REMOTE = 'https://example.com/team/repo.git';
 const ok = (stdout = '') => ({ stdout, stderr: '', exitCode: 0 });
 // The delete addresses `origin` by name after confirming it still resolves to
 // the endpoint the merge evidence was read from (services/git/remoteBranch.js).
-const leasedDelete = branch => ['push', '--no-follow-tags', `--force-with-lease=refs/heads/${branch}:${HEAD}`, '--', 'origin', `:refs/heads/${branch}`];
+const leasedDelete = branch => ['push', '--no-verify', '--no-follow-tags', `--force-with-lease=refs/heads/${branch}:${HEAD}`, '--', 'origin', `:refs/heads/${branch}`];
 const remoteGitOptions = expect.objectContaining({ ignoreExitCode: true, env: expect.objectContaining({ GIT_TERMINAL_PROMPT: '0' }) });
 let local, remote, fetchFailed, moved, held, fetchEndpoints, pushEndpoints;
 beforeEach(() => {

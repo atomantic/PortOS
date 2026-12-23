@@ -1159,6 +1159,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
             <ProviderModelSelector
               label="Provider"
               providers={providers}
+              composeMethods={['api']}
               selectedProviderId={llmProviderId}
               selectedModel={llmModel}
               availableModels={availableModels}

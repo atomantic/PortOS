@@ -21,10 +21,12 @@ import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { LEARN_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
-import { LEARN_LIMITS, isLearnAnswerCorrect } from '../../lib/post/postLearnCards.js';
+import { LEARN_LIMITS, isLearnAnswerCorrect, learnCardKey } from '../../lib/post/postLearnCards.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { applyReviewResult, isReviewDue } from './meatspacePostReview.js';
+// Shipped decks, added only when the user asks for one.
+import starterDecks from '../../../data.reference/meatspace/post-starter-decks.json' with { type: 'json' };
 
 const DECKS_FILE = join(PATHS.meatspace, 'post-learn-decks.json');
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -60,10 +62,17 @@ function findDeck(decks, deckId) {
   return deck;
 }
 
-const newCard = ({ prompt, answer }, nowIso) => ({
-  id: randomUUID(),
+// A card's own fields: what is shown, what is right, an optional swatch and other right spellings.
+const cardFields = ({ prompt, answer, color, accept }) => ({
   prompt,
   answer,
+  ...(color ? { color } : {}),
+  ...(accept ? { accept } : {}),
+});
+
+const newCard = (card, nowIso) => ({
+  id: randomUUID(),
+  ...cardFields(card),
   addedAt: nowIso,
   firstPracticedAt: null,
   // First recall review taken at least a week after the introduction.
@@ -101,6 +110,7 @@ function presentDeck(deck, now, timezone, { withCards = false } = {}) {
   return {
     id: deck.id,
     title: deck.title,
+    ...(deck.starterId ? { starterId: deck.starterId } : {}),
     createdAt: deck.createdAt,
     cardCount: deck.cards.length,
     dueCount: deck.cards.filter(card => isCardDue(card, now, timezone)).length,
@@ -109,8 +119,7 @@ function presentDeck(deck, now, timezone, { withCards = false } = {}) {
     ...(withCards ? {
       cards: deck.cards.map(card => ({
         id: card.id,
-        prompt: card.prompt,
-        answer: card.answer,
+        ...cardFields(card),
         state: cardState(card, now, timezone),
         nextReviewAt: card.review.nextReviewAt,
       })),
@@ -139,22 +148,32 @@ async function editDecks(edit, now) {
   });
 }
 
-export async function createLearnDeck({ title, cards }, now = new Date()) {
-  const created = await editDecks((decks, nowIso) => {
-    const deck = { id: randomUUID(), title, createdAt: nowIso, cards: cards.map(card => newCard(card, nowIso)) };
+/** Create a deck. A starter deck already added comes back as it is, with its progress. */
+export async function createLearnDeck({ title, cards, starterId }, now = new Date()) {
+  return editDecks((decks, nowIso) => {
+    const existing = starterId && decks.find(deck => deck.starterId === starterId);
+    if (existing) return existing;
+    const deck = { id: randomUUID(), title, ...(starterId ? { starterId } : {}), createdAt: nowIso, cards: cards.map(card => newCard(card, nowIso)) };
     decks.push(deck);
+    console.log(`🗂️ Learn deck created: ${deck.id} (${deck.cards.length} cards)`);
     return deck;
   }, now);
-  console.log(`🗂️ Learn deck created: ${created.id} (${created.cardCount} cards)`);
-  return created;
+}
+
+export const listStarterDecks = () => starterDecks.decks.map(({ id, title, description, cards }) => ({ id, title, description, cardCount: cards.length }));
+
+export async function addStarterDeck(starterId, now = new Date()) {
+  const starter = starterDecks.decks.find(({ id }) => id === starterId);
+  if (!starter) throw notFound('Starter deck');
+  return createLearnDeck({ title: starter.title, cards: starter.cards, starterId }, now);
 }
 
 /** Add cards to a deck. A card already in it is left alone, so re-pasting an extended list keeps earned progress. */
 export async function addLearnCards(deckId, cards, now = new Date()) {
   return editDecks((decks, nowIso) => {
     const deck = findDeck(decks, deckId);
-    const known = new Set(deck.cards.map(card => JSON.stringify([card.prompt, card.answer])));
-    const added = cards.filter(card => !known.has(JSON.stringify([card.prompt, card.answer])));
+    const known = new Set(deck.cards.map(learnCardKey));
+    const added = cards.filter(card => !known.has(learnCardKey(card)));
     if (deck.cards.length + added.length > LEARN_LIMITS.cardsPerDeck) {
       throw new ServerError(`A deck holds at most ${LEARN_LIMITS.cardsPerDeck} cards. Start another deck for the rest.`, { status: 400, code: 'LEARN_DECK_FULL' });
     }
@@ -207,6 +226,8 @@ export async function generateLearnDrill({ count = DEFAULT_COUNT, deckId } = {},
       promptLabel: deckTitle,
       expected: card.answer,
       cardId: card.id,
+      ...(card.color ? { color: card.color } : {}),
+      ...(card.accept ? { accept: card.accept } : {}),
     })),
   };
 }
@@ -219,12 +240,13 @@ const isLearnTask = (task) => LEARN_DRILL_TYPES.includes(task?.type ?? task?.dri
  */
 export async function scoreLearnTasks(tasks) {
   if (!tasks.some(isLearnTask)) return tasks;
-  const answers = new Map((await loadDecks()).flatMap(deck => deck.cards.map(card => [card.id, card.answer])));
+  const cards = new Map((await loadDecks()).flatMap(deck => deck.cards.map(card => [card.id, card])));
   return tasks.map((task) => {
     if (!isLearnTask(task)) return task;
     const questions = (task.questions || []).map((question) => {
-      const expected = answers.get(question.cardId) ?? question.expected;
-      return { ...question, expected, correct: question.hintUsed !== true && isLearnAnswerCorrect(question.answered, expected) };
+      const card = cards.get(question.cardId);
+      const expected = card?.answer ?? question.expected;
+      return { ...question, expected, correct: question.hintUsed !== true && isLearnAnswerCorrect(question.answered, expected, card?.accept) };
     });
     const total = questions.length;
     const correct = questions.filter(question => question.correct).length;

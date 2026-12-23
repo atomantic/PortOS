@@ -3,7 +3,7 @@
 import { ymdShift } from './postStreak.js';
 
 // Surfaces that prompt for POST, and so the only values accepted from `?from=`.
-export const POST_PROMPT_SURFACES = ['dashboard', 'review', 'reminder'];
+export const POST_PROMPT_SURFACES = ['dashboard', 'review', 'reminder', 'render'];
 // Practice on a day when the launcher was not opened from any prompt.
 const POST_DIRECT_SURFACE = 'direct';
 const POST_FUNNEL_STEPS = ['shown', 'opened', 'started', 'completed'];
