@@ -6,6 +6,7 @@ import {
 } from '../../../../server/lib/musicVideo/musicVideoTitleCard.js';
 import { onRadioGroupKeyDown } from '../../lib/a11yKeyboard.js';
 import { formatTimecode } from '../../lib/formatters.js';
+import DraftNumber from '../ui/DraftNumber';
 
 const POSITIONS = [['lower-left', 'Bottom left'], ['lower-right', 'Bottom right'], ['upper-left', 'Top left'], ['upper-right', 'Top right'], ['lower-center', 'Bottom centre'], ['center', 'Centre']];
 
@@ -42,7 +43,6 @@ const WHERE = { blender: 'In cuts and the final render' };
 const inputCls = 'w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm min-h-[44px] pointer-fine:sm:min-h-0';
 const labelCls = 'mb-0.5 block text-xs text-port-text-muted';
 const clock = (sec) => formatTimecode(sec, 1);
-const toNumber = (value) => (value === '' || !Number.isFinite(Number(value)) ? undefined : Number(value));
 
 /** The first timed lyric line that shares the screen with the card's window, if any. */
 function lyricDuringCard(project, card) {
@@ -152,23 +152,27 @@ export default function TitleCardPanel({ project, onEditLocal, onSave, onPreview
           <div className="grid grid-cols-2 gap-2 @min-[30rem]:grid-cols-4">
             <div>
               <label htmlFor="mv-title-card-start" className={labelCls}>In (s)</label>
-              <input id="mv-title-card-start" type="number" min={0} max={TITLE_CARD_LIMITS.startMax} step={0.1} value={field('startSec')}
-                onChange={(e) => edit({ startSec: toNumber(e.target.value) })} onBlur={() => commit()} className={inputCls} />
+              <DraftNumber value={field('startSec')} min={0} max={TITLE_CARD_LIMITS.startMax} onCommit={(startSec) => edit({ startSec })} onBlur={() => commit()}>
+                {(input) => <input id="mv-title-card-start" type="number" step={0.1} {...input} className={inputCls} />}
+              </DraftNumber>
             </div>
             <div>
               <label htmlFor="mv-title-card-end" className={labelCls}>Out (s)</label>
-              <input id="mv-title-card-end" type="number" min={0} step={0.1} value={field('endSec')}
-                onChange={(e) => edit({ endSec: toNumber(e.target.value) })} onBlur={() => commit()} className={inputCls} />
+              <DraftNumber value={field('endSec')} min={0} onCommit={(endSec) => edit({ endSec })} onBlur={() => commit()}>
+                {(input) => <input id="mv-title-card-end" type="number" step={0.1} {...input} className={inputCls} />}
+              </DraftNumber>
             </div>
             <div>
               <label htmlFor="mv-title-card-fade" className={labelCls}>Fade in (s)</label>
-              <input id="mv-title-card-fade" type="number" min={0} max={TITLE_CARD_LIMITS.fadeMax} step={0.1} value={field('fadeSec')}
-                onChange={(e) => editFadeIn(toNumber(e.target.value))} onBlur={() => commit()} className={inputCls} />
+              <DraftNumber value={field('fadeSec')} min={0} max={TITLE_CARD_LIMITS.fadeMax} onCommit={editFadeIn} onBlur={() => commit()}>
+                {(input) => <input id="mv-title-card-fade" type="number" step={0.1} {...input} className={inputCls} />}
+              </DraftNumber>
             </div>
             <div>
               <label htmlFor="mv-title-card-fade-out" className={labelCls}>Fade out (s)</label>
-              <input id="mv-title-card-fade-out" type="number" min={0} max={TITLE_CARD_LIMITS.fadeMax} step={0.1} value={field('fadeOutSec')}
-                onChange={(e) => edit({ fadeOutSec: toNumber(e.target.value) })} onBlur={() => commit()} className={inputCls} />
+              <DraftNumber value={field('fadeOutSec')} min={0} max={TITLE_CARD_LIMITS.fadeMax} onCommit={(fadeOutSec) => edit({ fadeOutSec })} onBlur={() => commit()}>
+                {(input) => <input id="mv-title-card-fade-out" type="number" step={0.1} {...input} className={inputCls} />}
+              </DraftNumber>
             </div>
           </div>
           <div className="grid grid-cols-2 items-end gap-2 @min-[30rem]:grid-cols-3">
@@ -182,13 +186,15 @@ export default function TitleCardPanel({ project, onEditLocal, onSave, onPreview
               <>
                 <div>
                   <label htmlFor="mv-title-card-slide-sec" className={labelCls}>Slide time (s)</label>
-                  <input id="mv-title-card-slide-sec" type="number" min={TITLE_CARD_LIMITS.slideSecMin} max={TITLE_CARD_LIMITS.slideSecMax} step={0.1} value={field('slideSec')}
-                    onChange={(e) => edit({ slideSec: toNumber(e.target.value) })} onBlur={() => commit()} className={inputCls} />
+                  <DraftNumber value={field('slideSec')} min={TITLE_CARD_LIMITS.slideSecMin} max={TITLE_CARD_LIMITS.slideSecMax} onCommit={(slideSec) => edit({ slideSec })} onBlur={() => commit()}>
+                    {(input) => <input id="mv-title-card-slide-sec" type="number" step={0.1} {...input} className={inputCls} />}
+                  </DraftNumber>
                 </div>
                 <div>
                   <label htmlFor="mv-title-card-slide-pct" className={labelCls}>Slide distance (% of frame width)</label>
-                  <input id="mv-title-card-slide-pct" type="number" min={TITLE_CARD_LIMITS.slidePctMin} max={TITLE_CARD_LIMITS.slidePctMax} step={1} value={field('slidePct')}
-                    onChange={(e) => edit({ slidePct: toNumber(e.target.value) })} onBlur={() => commit()} className={inputCls} />
+                  <DraftNumber value={field('slidePct')} min={TITLE_CARD_LIMITS.slidePctMin} max={TITLE_CARD_LIMITS.slidePctMax} onCommit={(slidePct) => edit({ slidePct })} onBlur={() => commit()}>
+                    {(input) => <input id="mv-title-card-slide-pct" type="number" step={1} {...input} className={inputCls} />}
+                  </DraftNumber>
                 </div>
               </>
             )}
@@ -204,13 +210,15 @@ export default function TitleCardPanel({ project, onEditLocal, onSave, onPreview
               <div className="grid grid-cols-3 items-end gap-2">
                 <div>
                   <label htmlFor="mv-title-card-outro-start" className={labelCls}>End in (s)</label>
-                  <input id="mv-title-card-outro-start" type="number" min={0} max={TITLE_CARD_LIMITS.outroMax} step={0.1} value={field('outroStartSec')}
-                    onChange={(e) => edit({ outroStartSec: toNumber(e.target.value) ?? null })} onBlur={() => commit()} className={inputCls} />
+                  <DraftNumber value={field('outroStartSec')} min={0} max={TITLE_CARD_LIMITS.outroMax} onCommit={(outroStartSec) => edit({ outroStartSec })} onBlur={() => commit()}>
+                    {(input) => <input id="mv-title-card-outro-start" type="number" step={0.1} {...input} className={inputCls} />}
+                  </DraftNumber>
                 </div>
                 <div>
                   <label htmlFor="mv-title-card-outro-end" className={labelCls}>End out (s)</label>
-                  <input id="mv-title-card-outro-end" type="number" min={0} step={0.1} value={field('outroEndSec')}
-                    onChange={(e) => edit({ outroEndSec: toNumber(e.target.value) ?? null })} onBlur={() => commit()} className={inputCls} />
+                  <DraftNumber value={field('outroEndSec')} min={0} onCommit={(outroEndSec) => edit({ outroEndSec })} onBlur={() => commit()}>
+                    {(input) => <input id="mv-title-card-outro-end" type="number" step={0.1} {...input} className={inputCls} />}
+                  </DraftNumber>
                 </div>
                 {onPreview && typeof card.outroStartSec === 'number' && (
                   <button type="button" onClick={() => onPreview(Math.max(0, card.outroStartSec - 0.5))}

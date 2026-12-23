@@ -10,6 +10,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import PageSkeleton from '../ui/PageSkeleton';
 import ToggleSwitch from '../ToggleSwitch';
 import FolderPicker from '../FolderPicker';
+import DraftNumber from '../ui/DraftNumber';
 import { useBackupRun } from '../../hooks/useBackupRun';
 import Banner from '../ui/Banner';
 import BackupExclusionsSection from './BackupExclusionsSection';
@@ -137,9 +138,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
     slicePath: 'backup',
     load: loadBackup,
     onLoaded: ({ settings, status, statusLoadError }) => {
-      const savedRetention = settings.backup.retentionCount;
       patchLoadFailures({ status: statusLoadError, exclusions: statusLoadError });
-      setRetentionInputText(savedRetention === null ? '' : String(savedRetention));
       setDefaultExcludes(asArray(status?.defaultExcludes));
       setPgBackup(status?.pgBackup ?? null);
       setBackupStatus(status?.status ?? 'never');
@@ -156,13 +155,6 @@ export function BackupTab({ initialHistoryOpen = false }) {
   const savedDestPath = saved.destPath;
   const savedEnabled = saved.enabled;
   const savedCronExpression = saved.cronExpression;
-  // The number input's own DISPLAYED text, decoupled from the committed
-  // `retentionCount`. A controlled `value` bound directly to a clamped
-  // number snaps back to the old value the instant the field is cleared
-  // (parseInt('') is NaN), which makes it impossible to select-all and type
-  // a replacement. Free-typing lives here; `retentionCount` (used for dirty
-  // checking and the save payload) only updates once the text parses.
-  const [retentionInputText, setRetentionInputText] = useState('');
   const [defaultExcludes, setDefaultExcludes] = useState([]);
   const [pgBackup, setPgBackup] = useState(null);
   const [backupStatus, setBackupStatus] = useState('never');
@@ -506,7 +498,6 @@ export function BackupTab({ initialHistoryOpen = false }) {
         label="Discard unsaved backup settings"
         onDiscard={() => {
           discard();
-          setRetentionInputText(saved.retentionCount === null ? '' : String(saved.retentionCount));
           guard.proceed();
         }}
       />
@@ -612,39 +603,24 @@ export function BackupTab({ initialHistoryOpen = false }) {
             <div className="space-y-1">
               <label htmlFor={retentionId} className="block text-sm text-gray-400">Retention (snapshots kept on this machine)</label>
               <div className="flex flex-wrap items-center gap-3">
-                <input
-                  id={retentionId}
-                  type="number"
-                  min={MIN_RETENTION_COUNT}
-                  max={MAX_RETENTION_COUNT}
-                  step={1}
-                  disabled={retentionCount === null}
-                  value={retentionInputText}
-                  onChange={e => {
-                    const raw = e.target.value;
-                    // Let the field show exactly what was typed — including a
-                    // momentarily empty or out-of-range value — so clearing it to
-                    // type a replacement never snaps back to the old digits.
-                    setRetentionInputText(raw);
-                    const parsed = Number.parseInt(raw, 10);
-                    if (Number.isNaN(parsed)) return;
-                    set('retentionCount', Math.min(MAX_RETENTION_COUNT, Math.max(MIN_RETENTION_COUNT, parsed)));
-                  }}
-                  onBlur={() => {
-                    // Reconcile the displayed text with the committed (clamped)
-                    // value once editing stops, so an out-of-range or blank entry
-                    // doesn't linger on screen looking accepted.
-                    setRetentionInputText(retentionCount === null ? '' : String(retentionCount));
-                  }}
-                  className="w-24 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
-                />
+                <DraftNumber value={retentionCount} min={MIN_RETENTION_COUNT} max={MAX_RETENTION_COUNT} integer onCommit={count => set('retentionCount', count)}>
+                  {field => (
+                    <input
+                      id={retentionId}
+                      type="number"
+                      step={1}
+                      disabled={retentionCount === null}
+                      {...field}
+                      className="w-24 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+                    />
+                  )}
+                </DraftNumber>
                 <span className="inline-flex items-center gap-2 text-sm text-gray-400">
                   <ToggleSwitch
                     enabled={retentionCount === null}
                     onChange={() => {
                       const next = retentionCount === null ? DEFAULT_RETENTION_COUNT : null;
                       set('retentionCount', next);
-                      setRetentionInputText(next === null ? '' : String(next));
                     }}
                     size="sm"
                     ariaLabel="Unlimited retention"

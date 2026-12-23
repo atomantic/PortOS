@@ -6,6 +6,7 @@ import {
 import { BEAT_TOGGLE_RATES, BEAT_TOGGLE_RATE_LABELS } from '../../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { formatCount } from '../../../lib/formatters.js';
 import MediaImage from '../../MediaImage';
+import DraftNumber from '../../ui/DraftNumber';
 
 const CONTROL = 'min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1 text-xs disabled:opacity-50 pointer-fine:sm:min-h-0';
 
@@ -94,15 +95,14 @@ export default function ScenePhotoSequence({ scene, fieldId, onChange, disabled 
           </select>
           {rate === 'frames' && <>
             <label className="sr-only" htmlFor={fieldId('photo-interval')}>Photo interval</label>
-            <input id={fieldId('photo-interval')} type="number" min={1 / perUnit} max={720 / perUnit}
-              step={1 / perUnit} className={`w-24 ${CONTROL}`} disabled={disabled}
-              value={shown(frames)}
-              onChange={e => { const next = Math.round(Number(e.target.value) * perUnit); if (next >= 1 && next <= 720) save({ intervalFrames: next }); }} />
+            <DraftNumber value={shown(frames)} min={1 / perUnit} max={720 / perUnit} onCommit={next => save({ intervalFrames: Math.round(next * perUnit) })}>
+              {field => <input id={fieldId('photo-interval')} type="number" step={1 / perUnit} className={`w-24 ${CONTROL}`} disabled={disabled} {...field} />}
+            </DraftNumber>
           </>}
           <label htmlFor={fieldId('photo-overlap')}>Overlap</label>
-          <input id={fieldId('photo-overlap')} type="number" min={0} max={PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES / perUnit}
-            step={1 / perUnit} className={`w-24 ${CONTROL}`} disabled={disabled} value={shown(overlap)}
-            onChange={e => { const next = Math.round(Number(e.target.value) * perUnit); if (next >= 0 && next <= PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES) save({ overlapFrames: next }); }} />
+          <DraftNumber value={shown(overlap)} min={0} max={PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES / perUnit} onCommit={next => save({ overlapFrames: Math.round(next * perUnit) })}>
+            {field => <input id={fieldId('photo-overlap')} type="number" step={1 / perUnit} className={`w-24 ${CONTROL}`} disabled={disabled} {...field} />}
+          </DraftNumber>
           <label className="sr-only" htmlFor={fieldId('photo-unit')}>Photo interval unit</label>
           <select id={fieldId('photo-unit')} value={unit} disabled={disabled} className={CONTROL} onChange={e => setUnit(e.target.value)}>
             <option value="frames">Frames</option><option value="seconds">Seconds</option>
@@ -124,12 +124,10 @@ export default function ScenePhotoSequence({ scene, fieldId, onChange, disabled 
                   const range = PHOTO_LAYOUT_RANGES[key];
                   return <div key={key} className="flex items-center gap-1 text-xs">
                     <label htmlFor={fieldId(`photo-layout-${key}`)}>{label}</label>
-                    <input id={fieldId(`photo-layout-${key}`)} type="number" className={`w-20 ${CONTROL}`} disabled={disabled}
-                      min={range.min * factor} max={range.max * factor} step={step} value={Number((editingLayout[key] * factor).toFixed(2))}
-                      onChange={e => {
-                        const value = Number(e.target.value) / factor;
-                        if (Number.isFinite(value) && value >= range.min && value <= range.max) setLayout(editing, { ...editingLayout, [key]: value });
-                      }} />
+                    <DraftNumber value={Number((editingLayout[key] * factor).toFixed(2))} min={range.min * factor} max={range.max * factor}
+                      onCommit={next => setLayout(editing, { ...editingLayout, [key]: next / factor })}>
+                      {field => <input id={fieldId(`photo-layout-${key}`)} type="number" className={`w-20 ${CONTROL}`} disabled={disabled} step={step} {...field} />}
+                    </DraftNumber>
                     <span aria-hidden="true">{suffix}</span>
                   </div>;
                 })}
