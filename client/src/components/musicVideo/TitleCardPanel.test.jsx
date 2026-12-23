@@ -64,7 +64,7 @@ describe('TitleCardPanel', () => {
   it('flags a sung line under the card and ends the card before it in one tap', async () => {
     const onSave = vi.fn().mockResolvedValue({});
     render(<Harness initial={{ ...base, titleCard: { enabled: true, title: 'Example Song', startSec: 2, endSec: 10 } }} onSave={onSave} />);
-    expect(screen.getByText(/A sung line starts at 0:07 /)).toBeInTheDocument();
+    expect(screen.getByText(/A sung line starts at 0:07\.0 /)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'end it at 0:06.5' }));
     expect(onSave).toHaveBeenLastCalledWith({ titleCard: expect.objectContaining({ startSec: 2, endSec: 6.5 }) });
     expect(screen.queryByText(/A sung line starts/)).toBeNull();
@@ -171,7 +171,7 @@ describe('TitleCardPanel', () => {
   it('says where a Blender film shows the card, and flags a render style that never draws it', () => {
     const titleCard = { enabled: true, title: 'Example Song', startSec: 1, endSec: 5 };
     const { unmount } = render(<Harness initial={{ ...base, composition: { mode: 'blender' }, titleCard }} onSave={vi.fn()} />);
-    expect(screen.getByLabelText(/In cuts and the final render · 0:01–0:05/)).toBeChecked();
+    expect(screen.getByLabelText(/In cuts and the final render · 0:01\.0–0:05\.0/)).toBeChecked();
     expect(screen.queryByText(/does not draw the title card/)).toBeNull();
     unmount();
     render(<Harness initial={{ ...base, composition: { mode: 'concat' }, titleCard }} onSave={vi.fn()} />);
