@@ -32,7 +32,7 @@ import { GENERATION_MODE_LABELS, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT, VIDEO_G
 import { buildPrompt } from './promptService.js';
 import { PORTOS_API_URL_TOKEN } from '../lib/portosUrls.js';
 import { directorChoosesLength, hostedClipLengths, videoShotClipOptions } from '../lib/creative/creativeDirectorVideoCompiler.js';
-import { FRAME_OPTIONS, frameOptionsForModel } from '../lib/video/videoFrameOptions.js';
+import { FRAME_OPTIONS, fpsForModel, frameOptionsForModel } from '../lib/video/videoFrameOptions.js';
 import { GENERATION_KEY_DEFS } from '../lib/creative/creativeCommissionSpec.js';
 
 // Shared project-block view used by both prompt stages. Defaults out
@@ -128,10 +128,9 @@ function chosenLengthRange(project, videoModel, { videoBackend, videoModelId }) 
   const presetFps = QUALITY_PRESETS[project.quality]?.fps;
   // The render tool stops at the longest frame count, read at the quality's frame rate.
   const max = FRAME_OPTIONS.at(-1) / presetFps;
-  const fps = videoModel?.fpsOptions?.length && !videoModel.fpsOptions.includes(presetFps) ? videoModel.fpsOptions[0] : presetFps;
   const lengths = videoBackend && videoBackend !== VIDEO_GEN_MODE.LOCAL
     ? hostedClipLengths({ mode: videoBackend, modelId: videoModelId })
-    : frameOptionsForModel(videoModel).map((frames) => frames / fps);
+    : frameOptionsForModel(videoModel).map((frames) => frames / fpsForModel(videoModel, presetFps));
   const usable = lengths.filter((seconds) => seconds >= min && seconds <= max).map(Math.round);
   const [shortest, longest] = [usable[0] ?? project.targetDurationSeconds, usable.at(-1) ?? project.targetDurationSeconds];
   return shortest === longest ? `${longest} seconds, the only length it has` : `between ${shortest} and ${longest} seconds`;

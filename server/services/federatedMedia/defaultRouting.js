@@ -245,6 +245,9 @@ export function routedJobParams(params, { request, remoteMedia }) {
     ...(effectiveRequest.fps !== undefined ? { fps: effectiveRequest.fps } : {}),
     ...(effectiveRequest.width !== undefined ? { width: effectiveRequest.width } : {}),
     ...(effectiveRequest.height !== undefined ? { height: effectiveRequest.height } : {}),
+    // The other machine can change the frames, and the length with them.
+    ...(jobParams.durationSeconds && effectiveRequest.numFrames && effectiveRequest.fps
+      ? { durationSeconds: effectiveRequest.numFrames / effectiveRequest.fps } : {}),
     remoteMedia,
   };
 }

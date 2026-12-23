@@ -149,6 +149,11 @@ describe('the length of a commission', () => {
     expect(seconds(await videoFor(manual(30), { durationSeconds: 5 }))).toBe(30);
   });
 
+  it('says on the job how long the clip will be, not how long it was asked to be', async () => {
+    const params = await videoFor(manual(60, { modelId: 'example-listed' }), {});
+    expect(params).toMatchObject({ numFrames: 362, fps: 24, durationSeconds: 362 / 24 });
+  });
+
   it('renders a grid model on a frame count it accepts, at the frame rate it has', async () => {
     const { numFrames, fps } = await videoFor(manual(10, { modelId: 'example-grid', quality: 'high' }), {});
     expect({ numFrames, fps }).toEqual({ numFrames: 161, fps: 16 });
