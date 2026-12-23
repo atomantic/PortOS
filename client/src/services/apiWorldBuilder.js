@@ -67,3 +67,6 @@ export const addNewWorldSceneModels = (id, options) => request(`${scenePath(id)}
 /** Re-copy one asset whose model was published again; answers the scene. */
 export const updateWorldSceneModel = (id, slug, options) =>
   request(`${scenePath(id)}/models/${encodeURIComponent(slug)}/update`, { ...json('POST', {}), ...options });
+
+// Replaces the scene film's starter files with the current starter, edited ones included → the scene.
+export const refreshWorldSceneStarter = (id, options) => request(`${scenePath(id)}/starter`, { ...json('POST', {}), ...options });

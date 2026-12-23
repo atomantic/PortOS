@@ -425,4 +425,37 @@ describe('World Builder scene', () => {
       expect((await worldJson()).anchors).toEqual([userSpot]);
     });
   });
+
+  it('brings a starter copy an earlier PortOS shipped up to date, and refuses to assemble over an edited one until the person refreshes it', async () => {
+    const { fileURLToPath } = await import('node:url');
+    const OLD = fileURLToPath(new URL('../../services/worldBuilder/fixtures/world-starter-1/', import.meta.url));
+    const STARTER = fileURLToPath(new URL('../../services/film/py/world/', import.meta.url));
+    const FILES = ['film.py', 'kit/layout.py', 'kit/stage.py'];
+    const src = join(world.root, 'film-1', 'src');
+    await request(app).post(`${BASE}/scene`).send({});
+    for (const file of FILES) await writeFile(join(src, file), await readFile(join(OLD, `${file}.txt`), 'utf8'));
+    expect((await request(app).get(`${BASE}/scene`)).body.starter).toEqual({ edited: [] });
+
+    expect((await request(app).post(`${BASE}/scene/models`).send({})).status).toBe(200);
+    for (const file of FILES) expect(await readFile(join(src, file), 'utf8'), file).toBe(await readFile(join(STARTER, file), 'utf8'));
+
+    // Someone's own edit is never replaced on its own: the scene reports it and assembling waits for a refresh.
+    const mine = `${await readFile(join(src, 'kit', 'stage.py'), 'utf8')}\n# my lighting tweak\n`;
+    await writeFile(join(src, 'kit', 'stage.py'), mine);
+    expect((await request(app).post(`${BASE}/scene/models`).send({})).body.starter).toEqual({ edited: ['kit/stage.py'] });
+    expect(await readFile(join(src, 'kit', 'stage.py'), 'utf8')).toBe(mine);
+    const api = { providerId: 'api', model: null, effort: null };
+    world.rows.get('world-1').roles = { assembler: api, reviewer: api };
+    world.prompt = vi.fn();
+    const refused = await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('WORLD_SCENE_STARTER_EDITED');
+    expect(world.prompt).not.toHaveBeenCalled();
+    expect(orchestratorState.assembling.size).toBe(0);
+
+    const refreshed = await request(app).post(`${BASE}/scene/starter`).send({});
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.starter).toEqual({ edited: [] });
+    expect(await readFile(join(src, 'kit', 'stage.py'), 'utf8')).toBe(await readFile(join(STARTER, 'kit/stage.py'), 'utf8'));
+  });
 });

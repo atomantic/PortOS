@@ -15,7 +15,7 @@ vi.mock('../services/apiWorldBuilder.js', () => ({
   listWorldProjects: vi.fn(), createWorldProject: vi.fn(), getWorldProject: vi.fn(), updateWorldProject: vi.fn(), deleteWorldProject: vi.fn(),
   addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
   setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(), buildAllWorldConcepts: vi.fn(),
-  saveWorldProposal: vi.fn(), getWorldScene: vi.fn(), createWorldScene: vi.fn(), addNewWorldSceneModels: vi.fn(), updateWorldSceneModel: vi.fn(),
+  saveWorldProposal: vi.fn(), getWorldScene: vi.fn(), createWorldScene: vi.fn(), refreshWorldSceneStarter: vi.fn(), addNewWorldSceneModels: vi.fn(), updateWorldSceneModel: vi.fn(),
 }));
 vi.mock('../components/worldBuilder/WorldAgentPicker', () => ({ default: ({ label, value, onChange }) => (
   <button type="button" onClick={() => onChange({ providerId: 'example-cli', model: '', effort: 'high' })}>
@@ -317,6 +317,19 @@ describe('World Project workspace', () => {
     expect(within(layouts).getByText(/Layout 3: passed the checks and saved. Desk by the wall./)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/Review 1: passes/)).toBeInTheDocument();
     expect(screen.getByText(/· the scene/)).toBeInTheDocument();
+  });
+
+  it('says when the scene film\'s own code was edited and refreshes the starter on request', async () => {
+    const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));
+    const base = { filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] };
+    api.getWorldScene.mockResolvedValue({ ...base, starter: { edited: ['kit/stage.py'] } });
+    api.refreshWorldSceneStarter.mockResolvedValue({ ...base, starter: { edited: [] } });
+    renderAt(`/world-builder/${ID}/scene`);
+    expect(await screen.findByText(/own code was edited \(kit\/stage.py\)/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Replace the edited files with the current starter' }));
+    expect(api.refreshWorldSceneStarter).toHaveBeenCalledWith(ID, { silent: true });
+    await waitFor(() => expect(screen.queryByText(/own code was edited/)).toBeNull());
   });
 
   it('holds Make scene until a concept has a built model', async () => {

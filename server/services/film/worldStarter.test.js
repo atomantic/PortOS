@@ -108,3 +108,28 @@ it('builds the plain room as floor, three walls with each door and window cut ou
   const left = wide.filter((b) => b.name.startsWith('Left') && Math.abs(b.location[1]) < 1e-9);
   expect(left.map((b) => [b.location[2], Number(b.size[2].toFixed(6))])).toEqual([[0, 0.9], [1.9, 0.6]]);
 }, PY_TEST_TIMEOUT_MS);
+
+it('leaves both openings of a transom (a window right above a door) empty', async () => {
+  const door = { wall: 'back', kind: 'door', offsetM: 1, widthM: 0.9, heightM: 2.1, sillM: 0 };
+  const transom = { wall: 'back', kind: 'window', offsetM: 1, widthM: 0.9, heightM: 0.25, sillM: 2.2 };
+  // A wider window over part of the door's span on the right wall, to cut slices of different holes.
+  const right = [{ wall: 'right', kind: 'door', offsetM: 0, widthM: 0.8, heightM: 2, sillM: 0 }, { wall: 'right', kind: 'window', offsetM: 0.3, widthM: 1, heightM: 0.3, sillM: 2.1 }];
+  const room = { ...world.room, openings: [door, transom, ...right] };
+  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', SHELL_SCRIPT, WORLD, JSON.stringify(room)], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+  const walls = JSON.parse(stdout).wide.filter((b) => / wall /.test(b.name));
+  const span = (b) => {
+    const back = b.name.startsWith('Back');
+    const centre = back ? b.location[0] : b.location[1];
+    const half = (back ? b.size[0] : b.size[1]) / 2;
+    return { wall: b.name.split(' ')[0].toLowerCase(), a0: centre - half, a1: centre + half, z0: b.location[2], z1: b.location[2] + b.size[2] };
+  };
+  for (const o of room.openings) {
+    const hole = { a0: o.offsetM - o.widthM / 2, a1: o.offsetM + o.widthM / 2, z0: o.sillM, z1: o.sillM + o.heightM };
+    const filling = walls.map(span).filter((w) => w.wall === o.wall
+      && Math.min(w.a1, hole.a1) - Math.max(w.a0, hole.a0) > 1e-6 && Math.min(w.z1, hole.z1) - Math.max(w.z0, hole.z0) > 1e-6);
+    expect(filling, `${o.kind} on the ${o.wall} wall`).toEqual([]);
+  }
+  const face = (b) => (b.name.startsWith('Back') ? b.size[0] : b.size[1]) * b.size[2];
+  const holes = room.openings.reduce((sum, o) => sum + o.widthM * o.heightM, 0);
+  expect(walls.reduce((sum, b) => sum + face(b), 0)).toBeCloseTo(4 * 2.5 + 2 * 3 * 2.5 - holes, 6);
+}, PY_TEST_TIMEOUT_MS);

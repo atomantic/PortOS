@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { LayoutGrid, Mountain, Plus, RefreshCw } from '../icons';
 import useAsyncAction from '../../hooks/useAsyncAction';
-import { addNewWorldSceneModels, createWorldScene, getWorldScene, startWorldRun, updateWorldSceneModel } from '../../services/apiWorldBuilder.js';
+import {
+  addNewWorldSceneModels, createWorldScene, getWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
+} from '../../services/apiWorldBuilder.js';
 import { codeAnimationFilmApi } from '../../services/apiCodeAnimation.js';
 
 const filmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
@@ -77,6 +79,17 @@ export default function WorldSceneTab({ project, onSaved }) {
       <p className="text-xs text-port-text-muted">
         Assemble has the assembler lay out the room and name its anchors from the environment's views, checks the layout, renders it, and has the reviewer compare the renders with the environment. It needs Blender in Trusted local mode.
       </p>
+      {scene?.starter?.edited?.length > 0 && (
+        <div role="status" className="space-y-1 rounded border border-port-warning p-2 text-xs">
+          <p className="text-port-warning">
+            The scene film's own code was edited ({scene.starter.edited.join(', ')}), so it may not build everything in world.json, such as doors, windows and the ceiling. Assemble waits until the starter is refreshed.
+          </p>
+          <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0" disabled={busy}
+            onClick={() => act(() => refreshWorldSceneStarter(project.id, { silent: true }))}>
+            Replace the edited files with the current starter
+          </button>
+        </div>
+      )}
       {lastAssemble && (
         <p role="status" className={`text-xs ${lastAssemble.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
           {assembling ? 'Assembling the scene now.'

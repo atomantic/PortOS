@@ -25,6 +25,7 @@ import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
+import { editedWorldStarterFiles, updateWorldStarter } from './worldStarter.js';
 
 const WORLD_JSON = 'world.json';
 // world.json is read, changed and written back: one change per project at a time.
@@ -209,6 +210,8 @@ async function requireScene(project) {
 export const addNewWorldSceneModels = (projectId) => queueSceneWrite(projectId, async () => {
   const project = await requireProject(projectId);
   const owner = await requireScene(project);
+  // A starter copy still as an earlier PortOS shipped it learns what world.json can now hold.
+  await updateWorldStarter(owner);
   const previous = await readWorldData(owner);
   if (!previous) {
     throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
@@ -275,6 +278,8 @@ export async function getWorldScene(projectId) {
     anchors: data.anchors,
     findings: checkSceneLayout(data),
     renders: (await sceneStills(owner)).map(({ shotId, label, path }) => ({ shotId, label, path })),
+    // Starter files someone edited, so the film may not build all of world.json.
+    starter: { edited: await editedWorldStarterFiles(owner) },
   };
 }
 
@@ -322,3 +327,19 @@ export const applyWorldLayout = (projectId, layout, { expectedRevision, signal }
   // Files-tab edit is not queued here, so it can only race those few milliseconds.
   return { saved: true, changed: false, findings, revision: await writeWorldData(owner, parsed.data) };
 });
+
+/**
+ * Before an assembly: bring unedited starter files up to date, and return the
+ * edited ones, which may not build everything world.json now holds.
+ */
+export async function readySceneStarter(projectId) {
+  const owner = await requireScene(await requireProject(projectId));
+  return (await updateWorldStarter(owner)).edited;
+}
+
+/** The person's refresh: replace every starter file in the scene film with the current starter, edited ones included. */
+export async function refreshWorldSceneStarter(projectId) {
+  const owner = await requireScene(await requireProject(projectId));
+  await updateWorldStarter(owner, { replaceEdited: true });
+  return getWorldScene(projectId);
+}

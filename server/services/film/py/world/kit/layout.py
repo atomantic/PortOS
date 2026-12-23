@@ -104,20 +104,20 @@ def shell_boxes(room, kind):
     boxes = [{"name": "Floor", "size": (width, depth, WALL_THICK_M), "location": (0.0, 0.0, -WALL_THICK_M)}]
     openings = room.get("openings") or []
     for wall, length, place in _wall_frames(room):
-        cuts = sorted((max(-length / 2.0, o["offsetM"] - o["widthM"] / 2.0), min(length / 2.0, o["offsetM"] + o["widthM"] / 2.0),
-                       max(0.0, o["sillM"]), min(height, o["sillM"] + o["heightM"])) for o in openings if o["wall"] == wall)
+        holes = [(max(-length / 2.0, o["offsetM"] - o["widthM"] / 2.0), min(length / 2.0, o["offsetM"] + o["widthM"] / 2.0),
+                  max(0.0, o["sillM"]), min(height, o["sillM"] + o["heightM"])) for o in openings if o["wall"] == wall]
+        # Slice the wall at every opening's side edges; in each slice, the wall is what the openings there leave.
+        edges = sorted({-length / 2.0, length / 2.0, *(a for hole in holes for a in hole[:2] if -length / 2.0 < a < length / 2.0)})
         spans = []
-        cursor = -length / 2.0
-        for a0, a1, bottom, top in cuts:
-            if a0 > cursor:
-                spans.append((cursor, a0, 0.0, height))
-            if bottom > 0.0:
-                spans.append((a0, a1, 0.0, bottom))
-            if top < height:
-                spans.append((a0, a1, top, height))
-            cursor = max(cursor, a1)
-        if cursor < length / 2.0:
-            spans.append((cursor, length / 2.0, 0.0, height))
+        for a0, a1 in zip(edges, edges[1:]):
+            middle = (a0 + a1) / 2.0
+            cursor = 0.0
+            for bottom, top in sorted((h[2], h[3]) for h in holes if h[0] < middle < h[1]):
+                if bottom > cursor:
+                    spans.append((a0, a1, cursor, bottom))
+                cursor = max(cursor, top)
+            if cursor < height:
+                spans.append((a0, a1, cursor, height))
         for index, (a0, a1, z0, z1) in enumerate(spans):
             if a1 - a0 <= 1e-6 or z1 - z0 <= 1e-6:
                 continue
