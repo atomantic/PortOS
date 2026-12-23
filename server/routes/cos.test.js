@@ -36,6 +36,8 @@ vi.mock('../services/cos/cos.js', () => ({
   pause: vi.fn(),
   resume: vi.fn(),
   updateConfig: vi.fn(),
+  isRunning: vi.fn(() => true),
+  isPaused: vi.fn(async () => false),
   forceSpawnTask: vi.fn()
 }));
 vi.mock('../services/cos/cosState.js', () => ({
@@ -161,7 +163,7 @@ import { getBriefing, getWhileAwayActivity, listBriefings, } from '../services/c
 import { getCompletedAgentPage } from '../services/cos/cosAgentIndex.js';
 import { getPendingAgentFeedback, submitAgentFeedback } from '../services/cos/cosAgentFeedback.js';
 import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonitor.js';
-import { pause, resume, start, stop, updateConfig } from '../services/cos/cos.js';
+import { isPaused, isRunning, pause, resume, start, stop, updateConfig } from '../services/cos/cos.js';
 import * as agentOrchestrator from '../services/agent/agentOrchestrator.js';
 import { enhanceTaskPrompt } from '../services/taskEnhancer.js';
 import { loadSlashdoCommand } from '../services/subAgentSpawner.js';
@@ -546,7 +548,28 @@ describe('CoS Routes', () => {
       const response = await request(app).post('/api/cos/evaluate');
 
       expect(response.status).toBe(200);
-      expect(response.body.success).toBe(true);
+      expect(response.body).toEqual({ success: true, paused: false, message: 'Evaluation triggered' });
+      expect(evaluateTasks).toHaveBeenCalled();
+    });
+
+    it('refuses while CoS is stopped, without an evaluation', async () => {
+      isRunning.mockReturnValueOnce(false);
+
+      const response = await request(app).post('/api/cos/evaluate');
+
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe('COS_NOT_RUNNING');
+      expect(evaluateTasks).not.toHaveBeenCalled();
+    });
+
+    it('still runs the pass while CoS is paused, and says what it covered', async () => {
+      isPaused.mockResolvedValueOnce(true);
+
+      const response = await request(app).post('/api/cos/evaluate');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ success: true, paused: true });
+      expect(response.body.message).toMatch(/Only Run Now requests/);
       expect(evaluateTasks).toHaveBeenCalled();
     });
   });
