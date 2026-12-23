@@ -299,14 +299,14 @@ export default function EpisodeVideoStage({ issue, onStageUpdate }) {
         <div className="p-4 bg-port-card border border-port-border rounded-lg space-y-3">
           <div className="flex items-center justify-between text-sm">
             <div className="flex items-center gap-2">
-              {isComplete ? (
-                <CheckCircle2 size={16} aria-hidden="true" className="text-port-success" />
-              ) : isFailed ? (
-                <AlertCircle size={16} aria-hidden="true" className="text-port-error" />
-              ) : (
-                <Loader2 size={16} aria-hidden="true" className={generating ? 'animate-spin text-port-accent' : 'text-gray-500'} />
-              )}
-              <span role="status" className="text-white">
+              <span role="status" className="flex items-center gap-2 text-white">
+                {isComplete ? (
+                  <CheckCircle2 size={16} aria-hidden="true" className="text-port-success" />
+                ) : isFailed ? (
+                  <AlertCircle size={16} aria-hidden="true" className="text-port-error" />
+                ) : (
+                  <Loader2 size={16} aria-hidden="true" className={generating ? 'animate-spin text-port-accent' : 'text-gray-500'} />
+                )}
                 {STATUS_LABEL[cdProject?.status || 'draft'] || cdProject?.status || 'Preparing'}
               </span>
               {total > 0 && (

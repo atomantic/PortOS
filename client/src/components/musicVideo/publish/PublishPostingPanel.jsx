@@ -123,7 +123,7 @@ function FittedCutNotice({ project, cut, excerpts }) {
           </button>
         )
       )}
-      {canRender && !excerpts.rendering && failed && <p className="text-port-error break-words">The last 9:16 render failed: {failed.error}</p>}
+      {canRender && !excerpts.rendering && failed && <p role="status" className="text-port-error break-words">The last 9:16 render failed: {failed.error}</p>}
       {project?.composition?.mode === 'blender' && (
         <p className="text-port-text-muted">
           A Blender film has one frame size, set under Settings in Blender film on Shots. A native vertical cut means rendering the film at 9:16 there.
