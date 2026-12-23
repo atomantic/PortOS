@@ -8,7 +8,6 @@ import DailyDriverWidget from './DailyDriverWidget';
 const mocks = vi.hoisted(() => ({
   getInstanceFeatures: vi.fn(),
   getPostStats: vi.fn(),
-  getPostRecommendations: vi.fn(),
   getGoals: vi.fn(),
   markDailyDriverHandled: vi.fn(),
 }));
@@ -16,7 +15,6 @@ const mocks = vi.hoisted(() => ({
 // The widget imports each domain module directly, not the api barrel (#16813).
 vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostStats: mocks.getPostStats,
-  getPostRecommendations: mocks.getPostRecommendations,
 }));
 vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
 vi.mock('../../../services/apiGoals.js', () => ({ getGoals: mocks.getGoals }));
@@ -40,17 +38,16 @@ beforeEach(() => {
   __resetInstanceFeatureCache();
   mocks.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
   mocks.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 3 });
-  mocks.getPostRecommendations.mockResolvedValue({ recommendations: [{ title: 'Morse copy drill' }] });
   mocks.getGoals.mockResolvedValue({ goals: [] });
   mocks.markDailyDriverHandled.mockResolvedValue({ handledToday: true });
 });
 
 describe('DailyDriverWidget', () => {
-  it('renders the POST row with the top recommendation and one-tap drill link when not completed', async () => {
+  it('renders the POST row with the generic one-tap drill subtitle and link when not completed', async () => {
     renderWidget();
     const title = await screen.findByText('Daily Brain Training');
     expect(title).toBeTruthy();
-    expect(screen.getByText(/Up next: Morse copy drill/)).toBeTruthy();
+    expect(screen.getByText('One drill, about a minute')).toBeTruthy();
     expect(title.closest('a')).toHaveAttribute('href', '/post/launcher?start=one&from=dashboard');
   });
 
@@ -74,7 +71,6 @@ describe('DailyDriverWidget', () => {
     expect(screen.queryByText('Daily Brain Training')).toBeNull();
     expect(screen.queryByText('Memory')).toBeTruthy();
     expect(mocks.getPostStats).not.toHaveBeenCalled();
-    expect(mocks.getPostRecommendations).not.toHaveBeenCalled();
   });
 
   it('does not collect or prompt for POST when feature participation cannot be read', async () => {
@@ -85,7 +81,6 @@ describe('DailyDriverWidget', () => {
     expect(await screen.findByText('Define your goals')).toBeTruthy();
     expect(screen.queryByText('Daily Brain Training')).toBeNull();
     expect(mocks.getPostStats).not.toHaveBeenCalled();
-    expect(mocks.getPostRecommendations).not.toHaveBeenCalled();
   });
 
   it('removes the mounted POST prompt after participation changes', async () => {
@@ -234,11 +229,10 @@ describe('DailyDriverWidget', () => {
 
 it('offers a retry when POST stats fail without suggesting a session', async () => {
   mocks.getPostStats.mockRejectedValue(new Error('Offline'));
-  mocks.getPostRecommendations.mockResolvedValue({ recommendations: [] });
   renderWidget();
 
   expect(await screen.findByText('Unavailable')).toBeInTheDocument();
-  expect(screen.queryByText('Start your cognitive session')).not.toBeInTheDocument();
+  expect(screen.queryByText('One drill, about a minute')).not.toBeInTheDocument();
   mocks.getPostStats.mockResolvedValue({ completedToday: true, currentStreak: 3 });
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Done today · 3 day streak')).toBeInTheDocument();

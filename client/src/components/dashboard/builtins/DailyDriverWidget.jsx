@@ -8,7 +8,7 @@ import {
 import { markDailyDriverHandled } from '../../../services/apiDashboard.js';
 import { getAutobiographyConfig } from '../../../services/apiDigitalTwin.js';
 import { getGoals } from '../../../services/apiGoals.js';
-import { getPostRecommendations, getPostStats } from '../../../services/apiMeatspace.js';
+import { getPostStats } from '../../../services/apiMeatspace.js';
 import { getGoalFeatureAreas } from '../../../lib/goalFeatureMap.js';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
 import WidgetUnavailable from '../WidgetUnavailable.jsx';
@@ -25,7 +25,7 @@ const AREA_ICONS = {
 // Daily Driver (issue #2666): a self-dismissing card that, on the first visit
 // of the day, sequences the user through their daily POST → per-goal
 // next-actions → (no goals) a "define your goals" nudge. It COMPOSES existing
-// signals (POST stats/recommendations, goals + the deterministic
+// signals (POST stats, goals + the deterministic
 // goal→feature map) — it makes ZERO LLM calls on render (AI Provider Usage
 // Policy); the goal check-in remains an explicit action on the Goals page.
 //
@@ -35,7 +35,6 @@ const AREA_ICONS = {
 export default function DailyDriverWidget({ dashboardState }) {
   const [attempt, setAttempt] = useState(0);
   const [post, setPost] = useState(null);
-  const [topRec, setTopRec] = useState(null);
   const [autobiography, setAutobiography] = useState(null);
   const [goals, setGoals] = useState([]);
   // Sentinel: distinguish "goals failed to load" from "no goals exist" so a
@@ -69,13 +68,11 @@ export default function DailyDriverWidget({ dashboardState }) {
     setLoadedForFeature(null);
     Promise.all([
       postEnabled ? getPostStats(undefined, { silent: true }).catch(() => null) : Promise.resolve(null),
-      postEnabled ? getPostRecommendations(1, { silent: true }).catch(() => null) : Promise.resolve(null),
       autobiographyEnabled ? getAutobiographyConfig({ silent: true }).catch(() => null) : Promise.resolve(null),
       getGoals({ silent: true }).catch(() => null),
-    ]).then(([stats, recs, autobiographyConfig, goalsData]) => {
+    ]).then(([stats, autobiographyConfig, goalsData]) => {
       if (!active) return;
       setPost(stats);
-      setTopRec(recs?.recommendations?.[0] || null);
       setAutobiography(autobiographyConfig);
       // `goalsData?.goals` present => authoritative list; null => fetch failed.
       if (Array.isArray(goalsData?.goals)) {
@@ -154,9 +151,7 @@ export default function DailyDriverWidget({ dashboardState }) {
               <div className="text-xs text-gray-500 truncate">
                 {completedToday
                   ? `Done today · ${streak} day streak`
-                  : topRec
-                    ? `Up next: ${topRec.title}`
-                    : 'Start your cognitive session'}
+                  : 'One drill, about a minute'}
               </div>
             </div>
             {completedToday ? (
