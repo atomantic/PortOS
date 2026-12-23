@@ -40,6 +40,7 @@ import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard.js';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import MarkdownOutput from '../../cos/MarkdownOutput.jsx';
+import { createWikilinkResolver } from '../../../../../server/lib/notes/wikilinkResolver.js';
 import FullDiskAccessSteps from '../../ui/FullDiskAccessSteps';
 
 function UnavailableState({ title, message, onRetry, fullDiskAccess, retrying }) {
@@ -351,12 +352,43 @@ export default function NotesTab() {
     updateParams({ note: notePath });
   });
 
-  const findWikilinkPath = target => notes.find(note => note.name.toLowerCase() === target.toLowerCase())?.path;
+  // A scan that finishes late must navigate with the current dirty state.
+  const selectNoteRef = useRef(handleSelectNote);
+  selectNoteRef.current = handleSelectNote;
+  const linkSeqRef = useRef(0);
 
-  const openPreviewWikilink = target => {
-    // The scan is bounded and may be scoped to a folder. Keep direct paths usable outside it.
-    handleSelectNote(findWikilinkPath(target) ?? `${target}.md`);
+  // The listed notes are bounded and may be scoped to a folder, where an exact
+  // filename elsewhere would lose to a listed title. Resolve over the whole
+  // vault; `null` means it could not be read, which is not "no such page".
+  const loadLinkCandidates = async () => {
+    if (hasCurrentNotes && !folderFilter && notes.length >= totalNotes) return notes;
+    const collected = [];
+    let page;
+    do {
+      page = await scanNotesVault(selectedVaultId, { limit: 1000, offset: collected.length, silent: true }).catch(() => null);
+      if (!page) return null;
+      collected.push(...page.notes);
+    } while (page.notes.length && collected.length < page.total);
+    return collected;
   };
+
+  const openWikilink = async (target, onMissing) => {
+    const scope = vaultScopeRef.current;
+    const selection = selectSeqRef.current;
+    const request = ++linkSeqRef.current;
+    const candidates = await loadLinkCandidates();
+    if (!isCurrentScope(scope) || selection !== selectSeqRef.current || request !== linkSeqRef.current) return;
+    if (!candidates) {
+      toast.error(`Could not check the vault for “${target}”. Try again.`);
+      return;
+    }
+    const match = createWikilinkResolver(candidates)(target);
+    if (match) selectNoteRef.current(match.path);
+    else onMissing();
+  };
+
+  // A direct path still opens, and reports its own load error when nothing is there.
+  const openPreviewWikilink = target => openWikilink(target, () => selectNoteRef.current(`${target}.md`));
 
   const closeNote = () => guardLeave(() => {
     clearSelection();
@@ -754,11 +786,7 @@ export default function NotesTab() {
             <>
               <LinkSection icon={<Link2 size={10} />} label="Links" items={note.wikilinks}
                 getKey={link => link} getLabel={link => link}
-                onClickItem={link => {
-                  const path = findWikilinkPath(link);
-                  if (path) handleSelectNote(path);
-                  else toast.warning(`Note "${link}" not found in vault`);
-                }} />
+                onClickItem={link => openWikilink(link, () => toast.warning(`Note "${link}" not found in vault`))} />
               <LinkSection icon={<ArrowLeft size={10} />} label="Backlinks" items={note.backlinks}
                 getKey={bl => bl.path} getLabel={bl => bl.name}
                 onClickItem={bl => handleSelectNote(bl.path)} />
