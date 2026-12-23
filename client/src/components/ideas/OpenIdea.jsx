@@ -11,7 +11,7 @@ import { normalizeImage } from '../media/normalize';
 import Modal from '../ui/Modal';
 import IdeaDetails, { IdeaReaction } from './IdeaDetails';
 import TunePlayer from './TunePlayer';
-import { KINDS, WAITING, ideaPicture, mediaRef } from './ideaRows';
+import { KINDS, ideaPicture, mediaRef, waitingText } from './ideaRows';
 
 /** The lightbox item: the sketch's file at once, then its gallery record with the exact prompt. */
 function useMediaItem({ media_key: key, title, premise }) {
@@ -86,11 +86,12 @@ function Reader({ sketch, nav, onKeyDown, onClose, footer, children }) {
 }
 
 function Words({ sketch }) {
-  if (WAITING[sketch.status]) {
+  const waiting = waitingText(sketch);
+  if (waiting) {
     return (
       <>
         {sketch.premise && <p className="text-port-text-muted">{sketch.premise}</p>}
-        <p role="status" className="text-port-text-muted">{WAITING[sketch.status]}.</p>
+        <p role="status" className="text-port-text-muted">{waiting}.</p>
       </>
     );
   }
@@ -128,7 +129,7 @@ export default function OpenIdea({ sketch, error, nav, onClose, onKeyDown, onRea
   const details = <IdeaDetails sketch={sketch} {...actions} />;
   if (ideaPicture(sketch)) return <Picture sketch={sketch} nav={nav} onClose={onClose} onKeyDown={onKeyDown} reaction={reaction} details={details} />;
   return (
-    <Reader sketch={sketch} nav={nav} onClose={onClose} onKeyDown={onKeyDown} footer={!WAITING[sketch.status] && reaction}>
+    <Reader sketch={sketch} nav={nav} onClose={onClose} onKeyDown={onKeyDown} footer={!waitingText(sketch) && reaction}>
       <h2 className="text-2xl font-semibold leading-tight text-port-text [overflow-wrap:anywhere]">{sketch.title}</h2>
       <Words sketch={sketch} />
       <div className="border-t border-port-border pt-4">{details}</div>

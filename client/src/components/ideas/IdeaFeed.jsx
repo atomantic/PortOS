@@ -127,7 +127,7 @@ export default function IdeaFeed({ source: fixedSource = null, autoLoad = false,
         ))}
         {openId && <OpenIdea sketch={open} error={openError} nav={nav} onKeyDown={onKeyDown} onClose={() => setOpenId(null)} onOpen={setOpenId}
           onReact={actions.react} onToggleKeep={actions.toggleKeep} onRestore={actions.restore}
-          onPark={(sketch) => actions.park(sketch, order[at + 1] ?? order[at - 1])} onRevise={actions.revise} />}
+          onPark={(sketch) => actions.park(sketch, order[at + 1] ?? order[at - 1])} onRetry={actions.retry} onRevise={actions.revise} />}
       </div>
 
       {!loaded && !error && (
