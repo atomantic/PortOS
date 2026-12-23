@@ -139,14 +139,3 @@ export function getFallbackProvider(primaryProviderId, providers, taskFallbackId
 export function getTimeUntilRecovery(providerId) {
   return getProviderStatusService().getTimeUntilRecovery(providerId);
 }
-
-// Backwards-compatible direct-service facade. Property access resolves against
-// the current toolkit, and methods are bound so implementations using `this`
-// (such as isAvailable -> getStatus) continue to work.
-export const providerStatusService = new Proxy({}, {
-  get(_target, property) {
-    const service = getProviderStatusService();
-    const value = service[property];
-    return typeof value === 'function' ? value.bind(service) : value;
-  }
-});
