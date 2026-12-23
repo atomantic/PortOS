@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useId } from 'react';
 import { Save, Download, ExternalLink, CheckCircle2, AlertCircle } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import ToggleSwitch from '../ToggleSwitch';
 import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
@@ -196,7 +197,7 @@ export function MortalLoomTab() {
     }
   };
 
-  if (state === 'loading') return <BrailleSpinner text="Loading MortalLoom settings" />;
+  if (state === 'loading') return <PageSkeleton header="none" label="Loading MortalLoom settings" cards={3} sidebar={false} />;
 
   const effectivePath = status?.path || saved.path.trim() || status?.defaultPath || '';
   const fileState = status?.state ?? (status?.exists ? 'ready' : 'missing');

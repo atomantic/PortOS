@@ -649,7 +649,7 @@ describe('VoiceTab initial load failures', () => {
   it('still renders the form when only the status probe fails', async () => {
     voiceApi.getVoiceStatus.mockRejectedValue(new Error('status down'));
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
-    await waitFor(() => expect(screen.queryByText(/Loading voice settings/)).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Loading voice settings' })).toBeNull());
     expect(screen.queryByText(/Could not load voice settings/)).toBeNull();
   });
 });

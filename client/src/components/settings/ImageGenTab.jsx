@@ -20,6 +20,7 @@ import {
 import toast from '../ui/Toast';
 import TabPills, { tabButtonId } from '../ui/TabPills';
 import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useDrawerTab from '../../hooks/useDrawerTab';
@@ -549,7 +550,7 @@ export function ImageGenTab({ onDirtyStateChange }) {
   const handleSave = () => save({ onSaved: (next) => { void syncImageTools(next); } });
   const form = { values, saved, isDirty, set };
 
-  if (state === 'loading') return <BrailleSpinner text="Loading image gen settings" />;
+  if (state === 'loading') return <PageSkeleton header="none" label="Loading image generation settings" cards={3} sidebar={false} />;
   if (state === 'load-failed') return <ListLoadError what="image generation settings" error={loadError} onRetry={retry} />;
 
   return (
