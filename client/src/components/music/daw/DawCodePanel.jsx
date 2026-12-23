@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Loader2, Music, Play, Plus, Save, Square } from '../../icons';
 import toast from '../../ui/Toast';
 import useMounted from '../../../hooks/useMounted';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatTimecode } from '../../../lib/formatters';
 import { createTrack, renderTrackCode } from '../../../services/apiTracks.js';
 import { DAW_CODE_SOURCE_MAX, DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
@@ -79,6 +80,7 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
     if (section) selectErrorLine(editorRef.current, section.startLine + 1);
   }, [focusTrack]);
 
+  // Leaving the editor commits too, which removes the Apply button: the button is for the pointer, ⌘↵ for the keyboard.
   const commit = () => {
     if (draft !== source) onChange({ synthSource: draft });
   };
@@ -161,7 +163,7 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
           <label htmlFor={`daw-code-${lane.id}`} className={LABEL_CLASS}>PortOS Synth source</label>
           <div className="flex items-center gap-1.5">
             {dirty && (
-              <button type="button" className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commit}>
+              <button type="button" tabIndex={-1} className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commit}>
                 Apply (⌘↵)
               </button>
             )}
@@ -367,7 +369,7 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <label htmlFor={`daw-code-${lane.id}`} className={LABEL_CLASS}>{lang.label} code</label>
           {draft !== source && (
-            <button type="button" className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commit}>Apply (⌘↵)</button>
+            <button type="button" tabIndex={-1} className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commit}>Apply (⌘↵)</button>
           )}
         </div>
         <StudioEditor
@@ -519,7 +521,7 @@ export default function DawCodePanel({
         </p>
         <div className="flex flex-wrap gap-1.5">
           {ENGINE_OPTIONS.map((item) => (
-            <button key={item.id} type="button" className="port-studio-btn" onClick={() => onAddCodeLane(item.id)}>
+            <button key={item.id} type="button" className="port-studio-btn" onClick={(event) => { focusGroup(event.currentTarget.closest('[role="tabpanel"]')); onAddCodeLane(item.id); }}>
               <Plus className="h-3 w-3" aria-hidden="true" /> {item.label}
             </button>
           ))}
@@ -529,7 +531,7 @@ export default function DawCodePanel({
             <span className={LABEL_CLASS}>Built-in PortOS Synth demos</span>
             <div className="flex flex-wrap gap-1.5">
               {LIBRARY_DEMOS.map((demo) => (
-                <button key={demo.id} type="button" className="port-studio-btn" onClick={() => onStartDemo(demo)}>
+                <button key={demo.id} type="button" className="port-studio-btn" onClick={(event) => { focusGroup(event.currentTarget.closest('[role="tabpanel"]')); onStartDemo(demo); }}>
                   <Music className="h-3 w-3" aria-hidden="true" /> {demo.title}
                 </button>
               ))}

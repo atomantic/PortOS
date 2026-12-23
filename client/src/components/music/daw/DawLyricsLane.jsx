@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { ChevronDown, ChevronRight, Pencil } from '../../icons';
 import toast from '../../ui/Toast';
 import { trackLyricExportUrl } from '../../../services/apiTracks.js';
@@ -28,29 +29,39 @@ const editCue = (cues, index, change) => cues.map((cue, i) => {
   return { ...rest, ...change(cue) };
 });
 
-function CueEditor({ cue, left, onSave, onStartAtPlayhead, onClose }) {
+function CueEditor({ cue, index, left, onSave, onStartAtPlayhead, onClose }) {
   const [text, setText] = useState(cue.text);
   const [saving, setSaving] = useState(false);
+  const formRef = useRef(null);
+  const inputRef = useRef(null);
+  useEffect(() => inputRef.current.focus({ preventScroll: true }), []);
+  const close = () => {
+    // Focus is in the form, or fell off a button that saving disabled. A control the user moved on to keeps it.
+    const at = document.activeElement;
+    const form = formRef.current;
+    if (form && (at === document.body || form.contains(at))) focusGroup(form.parentElement.querySelector(`[data-line="${index}"]`));
+    onClose();
+  };
   const run = async (action) => {
     setSaving(true);
     try {
       await action();
-      onClose();
+      close();
     } catch (err) {
       toast.error(err?.message || 'Could not save the lyric line');
       setSaving(false);
     }
   };
   return (
-    <form className="absolute top-0 z-30 flex min-w-72 flex-wrap items-center gap-1 rounded border border-port-accent bg-port-bg p-1 shadow-lg" style={{ left }}
+    <form ref={formRef} aria-label={`Edit line ${index + 1}`} className="absolute top-0 z-30 flex min-w-72 flex-wrap items-center gap-1 rounded border border-port-accent bg-port-bg p-1 shadow-lg" style={{ left }}
       onSubmit={(event) => { event.preventDefault(); if (text.trim() && !saving) run(() => onSave(text.trim())); }}
-      onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}>
+      onKeyDown={(event) => { if (event.key === 'Escape') close(); }}>
       <label className="sr-only" htmlFor="daw-lyric-edit">Lyric line</label>
-      <input id="daw-lyric-edit" className="min-w-40 flex-1 rounded border border-port-border bg-port-card px-2 py-1 text-xs text-white" value={text} maxLength={500}
+      <input ref={inputRef} id="daw-lyric-edit" className="min-w-40 flex-1 rounded border border-port-border bg-port-card px-2 py-1 text-xs text-white" value={text} maxLength={500}
         onChange={(event) => setText(event.target.value)} />
       <button type="submit" className={BTN} disabled={saving || !text.trim()}>Save</button>
       <button type="button" className={BTN} disabled={saving} title="Start this line where the playhead is" onClick={() => run(onStartAtPlayhead)}>Start at playhead</button>
-      <button type="button" className={BTN} onClick={onClose}>Cancel</button>
+      <button type="button" className={BTN} onClick={close}>Cancel</button>
     </form>
   );
 }
@@ -129,7 +140,7 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
               const { cue, index, startSec } = entry;
               const width = px(lineEnd(entry, timed[position + 1]) - startSec);
               return (
-                <div key={cue.id ?? index} className={`absolute top-10 flex h-8 items-stretch overflow-hidden rounded-sm border ${index === active ? 'border-port-accent bg-port-accent/30 text-port-text' : 'border-port-border bg-port-bg text-gray-300'}`}
+                <div key={cue.id ?? index} role="group" aria-label={`Line ${index + 1}`} data-line={index} className={`absolute top-10 flex h-8 items-stretch overflow-hidden rounded-sm border ${index === active ? 'border-port-accent bg-port-accent/30 text-port-text' : 'border-port-border bg-port-bg text-gray-300'}`}
                   style={{ left: px(startSec), width }}>
                   <button type="button" className="min-w-0 flex-1 truncate px-1 text-left text-xs hover:bg-port-card" aria-current={index === active ? 'true' : undefined}
                     title={cue.text} onClick={() => onSeek(Math.max(0, startSec))}>{cue.text}</button>
@@ -140,7 +151,7 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
               );
             })}
             {editing !== null && cues?.[editing] && (
-              <CueEditor key={editing} cue={cues[editing]} left={px(Math.max(0, mapper.toTimeline(cues[editing].startSec ?? 0)))}
+              <CueEditor key={editing} cue={cues[editing]} index={editing} left={px(Math.max(0, mapper.toTimeline(cues[editing].startSec ?? 0)))}
                 onSave={(text) => saveText(editing, text)} onStartAtPlayhead={() => startAtPlayhead(editing)} onClose={() => setEditing(null)} />
             )}
             {!sections.length && !chords.length && !hasTiming && (
