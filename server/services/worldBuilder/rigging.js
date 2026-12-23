@@ -65,9 +65,20 @@ export async function rigContext(project, catalogId) {
     publishedBuildId: published.id,
     modelPy,
     size: report?.describe?.sizeMeters ?? null,
-    // The shape is the rigged model's, so the rig is as up to date as it was (newest model first).
-    builtFrom: modelMedia(media)[0]?.library?.builtFrom ?? null,
+    builtFrom: publishedProvenance(project, concept, published.id, media),
   };
+}
+
+/**
+ * The view images the published model was built from, so the rig is as up to
+ * date as that model was: the catalog media the run that published it saved.
+ * Null (unknown, never flagged out of date) when that run or media is gone or
+ * published another build.
+ */
+function publishedProvenance(project, concept, publishedBuildId, media) {
+  const run = project.runs.find((r) => r.id === concept.modelBuildId);
+  if (!run?.modelMediaKey || run.publishedBuildId !== publishedBuildId) return null;
+  return modelMedia(media).find((m) => m.mediaKey === run.modelMediaKey)?.library?.builtFrom ?? null;
 }
 
 const RIG_CONTRACT = [

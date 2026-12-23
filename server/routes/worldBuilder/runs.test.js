@@ -68,7 +68,7 @@ vi.mock('../../services/codeAnimation/execution.js', () => ({ getCodeAnimationEx
 // Blender model doubles: a build settles on the next tick with the report the test queues.
 const blender = vi.hoisted(() => ({ models: new Map(), reports: [], uploads: [], asset: null, toolReady: true, holdStart: null, onStart: null, renders: true, holdBuild: false, srcHash: 'src-1' }));
 // The hash of a model's source as it is now (a rig refuses source that is not the published build's).
-vi.mock('../../services/blenderWorkspace/treeHash.js', async (original) => ({ ...await original(), hashSourceEntries: vi.fn(async () => ({ tree: blender.srcHash })) }));
+vi.mock('../../services/blenderWorkspace/treeHash.js', async (original) => ({ ...await original(), hashSourceEntries: vi.fn(async () => ({ tree: blender.hashOf?.() ?? blender.srcHash })) }));
 vi.mock('../../services/blenderWorkspace/sourceTree.js', async (original) => ({ ...await original(), walkSourceTree: vi.fn(async () => []) }));
 vi.mock('../../services/blenderModels/store.js', async () => {
   const { modelLifecycleEvents } = await import('../../services/modelLifecycleEvents.js');
@@ -436,6 +436,7 @@ describe('World Builder asset build (#25620)', () => {
     blender.toolReady = true;
     blender.holdStart = null;
     blender.onStart = null;
+    blender.hashOf = null;
     blender.renders = true;
     blender.holdBuild = false;
     const { mkdtemp, writeFile } = await import('node:fs/promises');
@@ -742,10 +743,14 @@ describe('World Builder asset build (#25620)', () => {
 
     beforeEach(() => {
       blender.srcHash = 'src-1';
+      // The source hash follows Kim's model.py: the published one hashes as its build recorded.
+      blender.hashOf = () => (blender.models.get(KIM_MODEL)?.files['model.py'] === MODEL_PY ? 'src-1' : 'src-edited');
       world.items.kim = { id: 'kim', name: 'Kim', type: 'character', payload: { dimensions: { heightM: 1.7 } } };
       world.media.kim = [
         { mediaKey: 'kim-front.png', kind: 'reference', library: { view: { slot: 'front' } } },
         { mediaKey: 'kim-depth.png', kind: 'reference', role: 'map:depth', library: { derivedFrom: { mediaKey: 'kim-front.png' }, map: { type: 'depth', source: { mode: 'codex' }, check: { ok: true, reasons: [] } } } },
+        // A newer, unrelated model attached to the item, built from today's view.
+        { mediaKey: 'models/kim-other.glb', kind: 'model', library: { builtFrom: { front: 'kim-front.png' } } },
         // The published model, built from a front view since replaced: the rig stays as out of date as it.
         { mediaKey: 'models/kim.glb', kind: 'model', library: { builtFrom: { front: 'kim-front-old.png' } } },
       ];
@@ -754,6 +759,8 @@ describe('World Builder asset build (#25620)', () => {
         builds: [{ id: 'build-20261201T000000Z-00000000', status: 'complete', publishable: true, srcHash: 'src-1', report: rigReport({ actions: [] }) }],
       });
       world.rows.get(ID).concepts.push({ catalogId: 'kim', type: 'character', approved: true, modelBuildId: 'run-old', blenderModelId: KIM_MODEL });
+      world.rows.get(ID).runs.push({ id: 'run-old', kind: 'build', status: 'complete', agent: null, startedAt: null, finishedAt: null, error: null,
+        target: kim, blenderModelId: KIM_MODEL, publishedBuildId: 'build-20261201T000000Z-00000000', modelMediaKey: 'models/kim.glb' });
       world.rows.get(ID).roles.rigger = { providerId: 'codex', model: 'gpt-5.5', effort: 'medium' };
     });
 
@@ -797,19 +804,47 @@ describe('World Builder asset build (#25620)', () => {
       expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ rigRunId: null, rigActions: null });
     });
 
-    it('keeps the last good model when no rig builds cleanly: a changed size and missing hands count as errors', async () => {
+    it('keeps the last good model and its source when no rig builds cleanly, so Rig runs again', async () => {
       blender.reports = [
         rigReport({ size: { ...SIZE, z: 1.9 } }),
         rigReport({ parts: ['torso', 'hand_right'] }),
         { publishable: false, findings: [{ severity: 'error', code: 'sweep-overlap', message: 'forearm_r and torso pass through each other' }] },
       ];
-      say(answer(RIGGED_PY, {}));
+      const scripts = [1, 2, 3].map((n) => answer(RIGGED_PY.replace('return {}', `return {"try": ${n}}`), {}));
+      say(() => scripts.shift());
       await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
       await settled();
       expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('The rig still had build errors after 3 attempts') });
       expect(lastRun().attempts.map((a) => a.findings.map((f) => f.code))).toEqual([['rig-size-changed'], ['rig-hands-missing'], ['sweep-overlap']]);
       expect(blender.models.get(KIM_MODEL).publishedBuildId).toBe('build-20261201T000000Z-00000000');
       expect(blender.uploads).toEqual([]);
+      // The failed rig's last script is taken back out, so the workspace is the published source again.
+      expect(blender.models.get(KIM_MODEL).files['model.py']).toBe(MODEL_PY);
+      blender.reports = [rigReport()];
+      say(answer(RIGGED_PY, {}));
+      const again = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      expect(again.status, JSON.stringify(again.body)).toBe(200);
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'complete' });
+    });
+
+    it('keeps an edit a person made while the rig failed', async () => {
+      blender.reports = [1, 2, 3].map(() => ({ publishable: false, findings: [{ severity: 'error', code: 'sweep-overlap', message: 'overlap' }] }));
+      blender.onStart = () => { if (blender.reports.length === 0) blender.models.get(KIM_MODEL).files['model.py'] = 'edited by hand'; };
+      say(answer(RIGGED_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'failed' });
+      expect(blender.models.get(KIM_MODEL).files['model.py']).toBe('edited by hand');
+    });
+
+    it('leaves the rig\'s view provenance unknown when the run that published the model is gone', async () => {
+      world.rows.get(ID).runs = [];
+      blender.reports = [rigReport()];
+      say(answer(RIGGED_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      await settled();
+      expect(blender.uploads[0].library).toEqual({ builtFrom: null, motion: { controls: ['elbow_r', 'knee_l'], actions: ['walk', 'sit', 'reach', 'carry'] } });
     });
 
     it('refuses an environment, an unbuilt concept, a model whose source changed since publishing, and a second run on the concept', async () => {
@@ -818,9 +853,9 @@ describe('World Builder asset build (#25620)', () => {
       const start = (target) => request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target });
       expect((await start({ type: 'concept', catalogId: 'hall' })).body.code).toBe('WORLD_RIG_TYPE');
       expect((await start(lamp)).body.code).toBe('WORLD_RIG_NO_MODEL');
-      blender.srcHash = 'src-2';
+      blender.models.get(KIM_MODEL).files['model.py'] = 'edited by hand';
       expect((await start(kim)).body.code).toBe('WORLD_RIG_SOURCE_CHANGED');
-      blender.srcHash = 'src-1';
+      blender.models.get(KIM_MODEL).files['model.py'] = MODEL_PY;
       let release;
       runPromptThroughProvider.mockImplementationOnce(() => new Promise((_resolve, reject) => { release = reject; }));
       await start(kim);

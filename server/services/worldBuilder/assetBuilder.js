@@ -233,73 +233,96 @@ export async function runAssetBuild({
   checkBuild = async () => [],
   catalogLibrary = async () => ({}),
   noun = 'model',
+  restoreSource = false,
 }) {
   const { startBlenderModelBuild, cancelBlenderModelBuild } = await import('../blenderModels/build.js');
-  const { publishBlenderModelBuild, writeBlenderModelFile } = await import('../blenderModels/models.js');
+  const { publishBlenderModelBuild, readBlenderModelFile, writeBlenderModelFile } = await import('../blenderModels/models.js');
   const modelId = await ensureBlenderModel(concept, context.item);
   await onModel(modelId);
-  const attempts = [];
-  let nextPrompt = prompt;
-  let choice = { mapsUsed: {}, notes: '' };
-  let reviewRounds = 0;
-  let clean = null;
-  let written = null;
-  for (let attempt = 1; attempt <= MAX_BUILD_ATTEMPTS + MAX_REVIEW_ROUNDS; attempt += 1) {
-    signal.throwIfAborted();
-    const answer = parseModelerAnswer(await ask(nextPrompt));
-    if (!answer) throw new Error('The modeler did not answer with a model.py that defines describe(ctx) and build(ctx).');
-    signal.throwIfAborted();
-    choice = { mapsUsed: answer.mapsUsed, notes: answer.notes };
-    await writeBlenderModelFile(modelId, 'model.py', answer.modelPy);
-    written = answer.modelPy;
-    const { build: started } = await startBlenderModelBuild(modelId, { quality: 'draft' });
-    // Stop may have come while the build was starting: an abort listener added now would never fire.
-    const stop = () => Promise.resolve().then(() => cancelBlenderModelBuild(modelId, started.id))
-      .catch((error) => console.log(`⚠️ World Builder could not stop build ${started.id}: ${error.message}`));
-    if (signal.aborted) {
-      await stop();
+  // A rig starts from the published source; one that publishes nothing puts it back, so the
+  // workspace stays the published model's source. A person's edit since the last write is kept.
+  const original = restoreSource ? (await readBlenderModelFile(modelId, 'model.py')).content : null;
+  let published = false;
+  let lastWrite = null;
+  try {
+    return await buildLoop();
+  } finally {
+    if (restoreSource && !published && lastWrite !== null) {
+      const now = await readBlenderModelFile(modelId, 'model.py').then((file) => file.content, () => null);
+      if (now === lastWrite) {
+        await writeBlenderModelFile(modelId, 'model.py', original)
+          .catch((error) => console.log(`⚠️ World Builder could not restore ${modelId} model.py: ${error.message}`));
+      }
+    }
+  }
+
+  async function buildLoop() {
+    const attempts = [];
+    let nextPrompt = prompt;
+    let choice = { mapsUsed: {}, notes: '' };
+    let reviewRounds = 0;
+    let clean = null;
+    for (let attempt = 1; attempt <= MAX_BUILD_ATTEMPTS + MAX_REVIEW_ROUNDS; attempt += 1) {
       signal.throwIfAborted();
-    }
-    signal.addEventListener('abort', stop, { once: true });
-    const build = await waitForBlenderBuild(modelId, started.id, signal).finally(() => signal.removeEventListener('abort', stop));
-    const findings = await buildFindings(modelId, build);
-    // What World Builder needs beyond a clean build (a rig's actions) counts as errors too.
-    const extra = build.publishable === true ? await checkBuild(modelId, build) : [];
-    findings.push(...extra);
-    const entry = { buildId: build.id, status: build.status, publishable: build.publishable === true && !extra.length, error: build.error ?? null, findings };
-    attempts.push(entry);
-    await record({ attempts, ...choice });
-    const errorAttempts = attempts.filter((a) => !a.publishable).length;
-    if (!entry.publishable) {
-      if (errorAttempts >= MAX_BUILD_ATTEMPTS) break;
-      nextPrompt = await retryPrompt({ modelPy: answer.modelPy, error: build.error, findings: findings.filter((f) => f.severity === 'error') });
-      continue;
-    }
-    clean = { build, choice, modelPy: answer.modelPy };
-    if (!review) break;
-    const renders = await buildRenders(modelId, build.id, signal);
-    if (!renders.length) {
-      entry.review = { verdict: null, findings: [], note: 'No review renders were made, so the model was not reviewed.' };
+      const answer = parseModelerAnswer(await ask(nextPrompt));
+      if (!answer) throw new Error('The modeler did not answer with a model.py that defines describe(ctx) and build(ctx).');
+      signal.throwIfAborted();
+      choice = { mapsUsed: answer.mapsUsed, notes: answer.notes };
+      await writeBlenderModelFile(modelId, 'model.py', answer.modelPy);
+      lastWrite = answer.modelPy;
+      const { build: started } = await startBlenderModelBuild(modelId, { quality: 'draft' });
+      // Stop may have come while the build was starting: an abort listener added now would never fire.
+      const stop = () => Promise.resolve().then(() => cancelBlenderModelBuild(modelId, started.id))
+        .catch((error) => console.log(`⚠️ World Builder could not stop build ${started.id}: ${error.message}`));
+      if (signal.aborted) {
+        await stop();
+        signal.throwIfAborted();
+      }
+      signal.addEventListener('abort', stop, { once: true });
+      const build = await waitForBlenderBuild(modelId, started.id, signal).finally(() => signal.removeEventListener('abort', stop));
+      const findings = await buildFindings(modelId, build);
+      // What World Builder needs beyond a clean build (a rig's actions) counts as errors too.
+      const extra = build.publishable === true ? await checkBuild(modelId, build) : [];
+      findings.push(...extra);
+      const entry = { buildId: build.id, status: build.status, publishable: build.publishable === true && !extra.length, error: build.error ?? null, findings };
+      attempts.push(entry);
       await record({ attempts, ...choice });
-      break;
+      const errorAttempts = attempts.filter((a) => !a.publishable).length;
+      if (!entry.publishable) {
+        if (errorAttempts >= MAX_BUILD_ATTEMPTS) break;
+        nextPrompt = await retryPrompt({ modelPy: answer.modelPy, error: build.error, findings: findings.filter((f) => f.severity === 'error') });
+        continue;
+      }
+      clean = { build, choice, modelPy: answer.modelPy };
+      if (!review) break;
+      const renders = await buildRenders(modelId, build.id, signal);
+      if (!renders.length) {
+        entry.review = { verdict: null, findings: [], note: 'No review renders were made, so the model was not reviewed.' };
+        await record({ attempts, ...choice });
+        break;
+      }
+      const verdict = await review(buildModelReviewPrompt(context, renders), modelReviewImages(context, renders).map((image) => image.path));
+      entry.review = verdict;
+      await record({ attempts, ...choice });
+      if (!needsWork(verdict) || reviewRounds >= MAX_REVIEW_ROUNDS) break;
+      reviewRounds += 1;
+      nextPrompt = await retryPrompt({ modelPy: answer.modelPy, review: verdict.findings });
     }
-    const verdict = await review(buildModelReviewPrompt(context, renders), modelReviewImages(context, renders).map((image) => image.path));
-    entry.review = verdict;
-    await record({ attempts, ...choice });
-    if (!needsWork(verdict) || reviewRounds >= MAX_REVIEW_ROUNDS) break;
-    reviewRounds += 1;
-    nextPrompt = await retryPrompt({ modelPy: answer.modelPy, review: verdict.findings });
+    if (!clean) {
+      throw new ServerError(`The ${noun} still had build errors after ${MAX_BUILD_ATTEMPTS} attempts. Open it in the Blender model editor, or run it again.`,
+        { status: 422, code: 'WORLD_BUILD_UNRESOLVED' });
+    }
+    signal.throwIfAborted();
+    // A later round may have left another model.py in the workspace; put back the one being
+    // published, so the workspace is the published model's source (a rig starts from it).
+    if (clean.modelPy !== lastWrite) {
+      await writeBlenderModelFile(modelId, 'model.py', clean.modelPy);
+      lastWrite = clean.modelPy;
+    }
+    await publishBlenderModelBuild(modelId, clean.build.id);
+    published = true;
+    signal.throwIfAborted();
+    const modelMediaKey = await saveModelToCatalog(context.item, context.views, modelId, clean.build.id, await catalogLibrary(modelId, clean.build));
+    return { attempts, ...clean.choice, blenderModelId: modelId, publishedBuildId: clean.build.id, modelMediaKey };
   }
-  if (!clean) {
-    throw new ServerError(`The ${noun} still had build errors after ${MAX_BUILD_ATTEMPTS} attempts. Open it in the Blender model editor, or run it again.`,
-      { status: 422, code: 'WORLD_BUILD_UNRESOLVED' });
-  }
-  signal.throwIfAborted();
-  // A later round may have left another model.py in the workspace; put back the one being
-  // published, so the workspace is the published model's source (a rig starts from it).
-  if (clean.modelPy !== written) await writeBlenderModelFile(modelId, 'model.py', clean.modelPy);
-  await publishBlenderModelBuild(modelId, clean.build.id);
-  signal.throwIfAborted();
-  const modelMediaKey = await saveModelToCatalog(context.item, context.views, modelId, clean.build.id, await catalogLibrary(modelId, clean.build));
-  return { attempts, ...clean.choice, blenderModelId: modelId, publishedBuildId: clean.build.id, modelMediaKey };
 }

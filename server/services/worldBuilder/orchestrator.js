@@ -384,9 +384,11 @@ async function executeRig(projectId, runId, input, prepared, signal) {
     checkBuild: (modelId, build) => rigBuildFindings(context, modelId, build),
     catalogLibrary: async (modelId, build) => {
       motion = await rigMotion(modelId, build);
-      return { motion, ...(context.builtFrom ? { builtFrom: context.builtFrom } : {}) };
+      // Unknown provenance stays unknown (null), never today's views.
+      return { motion, builtFrom: context.builtFrom };
     },
     noun: 'rig',
+    restoreSource: true,
   });
   const { mapsUsed: _maps, ...fields } = result;
   await finishRun(projectId, runId, { status: 'complete', ...fields, rigActions: motion.actions },
