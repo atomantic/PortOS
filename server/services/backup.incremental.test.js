@@ -264,7 +264,8 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     await native.mkdir(join(source(), 'nested'));
     await put('nested/record', 'restored bytes');
     const first = await nextRun();
-    await native.rm(source(), { recursive: true });
+    // Moved out instead of deleted: a filesystem can give a deleted directory's inode to its replacement.
+    await native.rename(source(), join(dest, 'removed'));
     await expect(restoreSnapshot(dest, first.snapshotId, { dryRun: false })).resolves.toMatchObject({ verification: { status: 'verified' } });
     const second = await nextRun({ excludePaths: [...excludes, '/voice-timers.json'] });
     expect(second).toMatchObject({
