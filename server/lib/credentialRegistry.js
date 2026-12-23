@@ -285,7 +285,7 @@ export const CREDENTIALS = Object.freeze([
   }),
   Object.freeze({
     id: 'stitch', label: 'Google Stitch', privateStore: true,
-    unlocks: 'Daily PortOS Metrics reporting to your Stitch Loop workspace. A `stitch login` on this machine also works.',
+    unlocks: 'Daily PortOS Metrics reporting to your Stitch Loop workspace. Sign in with Google on the reporting card; a key is only a fallback.',
     tier: 'none',
     getUrl: 'https://stitch.withgoogle.com', envVars: Object.freeze(['STITCH_API_KEY']),
     settingsPath: 'portosMetricsStitch.apiKey', configurePath: '/insights/portos-metrics',

@@ -12,6 +12,8 @@ vi.mock('../services/portosMetrics/stitchReporting.js', () => ({
   getStitchReportingStatus: vi.fn(async () => ({ enabled: false, workspaceId: null })),
   saveStitchWorkspace: vi.fn(async (workspaceId) => ({ enabled: true, workspaceId })),
   sendStitchReport: vi.fn(async () => ({ enabled: true, workspaceId: 'w' })),
+  startStitchLogin: vi.fn(async () => ({ url: 'https://accounts.google.com/o/oauth2/v2/auth?x=1' })),
+  listStitchWorkspaces: vi.fn(async () => ({ workspaces: [{ id: 'w', label: 'W' }] })),
 }));
 
 vi.mock('../services/portosMetrics/report.js', () => ({
@@ -101,4 +103,13 @@ it('validates Stitch workspace ids and send options before calling the service',
   expect((await request(app).post('/api/insights/portos-metrics/stitch/send').send({ dryRun: 'yes' })).status).toBe(400);
   expect((await request(app).post('/api/insights/portos-metrics/stitch/send').send({ dryRun: true })).status).toBe(200);
   expect(stitchReporting.sendStitchReport).toHaveBeenCalledWith({ dryRun: true, reason: 'dry-run' });
+});
+
+it('starts the Stitch sign-in and lists workspaces, refusing unexpected input', async () => {
+  expect((await request(app).post('/api/insights/portos-metrics/stitch/login').send({ port: 1 })).status).toBe(400);
+  expect(stitchReporting.startStitchLogin).not.toHaveBeenCalled();
+  const login = await request(app).post('/api/insights/portos-metrics/stitch/login').send({});
+  expect(login.body.url).toMatch(/^https:\/\/accounts\.google\.com\//);
+  expect((await request(app).get('/api/insights/portos-metrics/stitch/workspaces?all=1')).status).toBe(400);
+  expect((await request(app).get('/api/insights/portos-metrics/stitch/workspaces')).body).toEqual({ workspaces: [{ id: 'w', label: 'W' }] });
 });
