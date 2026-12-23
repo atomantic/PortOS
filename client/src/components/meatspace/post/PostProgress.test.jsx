@@ -205,6 +205,68 @@ describe('PostProgress — benchmark trend', () => {
   });
 });
 
+describe('PostProgress — partial sub-store unavailability', () => {
+  it('shows an unavailable message instead of empty copy when mastery.memoryItems is null', async () => {
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        memoryItems: null,
+        delayedRecall: null,
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByText('Memory Mastery')).toBeInTheDocument());
+    expect(screen.getByText('Memory items could not be read. This is not zero progress.')).toBeInTheDocument();
+    expect(screen.queryByText('No memory items yet.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/\d+ due/)).not.toBeInTheDocument();
+    // Healthy sections from the same partial-success payload still render.
+    expect(screen.getByText('Time in Training')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Score Trend' })).toBeInTheDocument();
+  });
+
+  it('retains the empty-list copy when mastery.memoryItems is an empty array', async () => {
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        memoryItems: [],
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByText('Memory Mastery')).toBeInTheDocument());
+    expect(screen.getByText('No memory items yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/Memory items could not be read/)).not.toBeInTheDocument();
+  });
+
+  it('renders an unavailable Skill Retention card when mastery.reviews is null', async () => {
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        reviews: null,
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Skill Retention' })).toBeInTheDocument());
+    expect(screen.getByText('Skill retention could not be read.')).toBeInTheDocument();
+  });
+
+  it('omits Skill Retention when mastery.reviews is a valid empty report', async () => {
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        reviews: { trackedCount: 0, dueCount: 0, retentionPct: null, skills: [] },
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByText('Memory Mastery')).toBeInTheDocument());
+    expect(screen.queryByRole('heading', { name: 'Skill Retention' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Skill retention could not be read/)).not.toBeInTheDocument();
+  });
+});
+
 describe('PostProgress load failure', () => {
   it('shows a load error with Retry instead of the empty copy, and Retry recovers', async () => {
     getPostProgress.mockReset();

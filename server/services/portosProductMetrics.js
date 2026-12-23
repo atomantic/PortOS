@@ -233,23 +233,29 @@ export function toProductMetricsAggregate(metrics) {
  * so a failed read cannot masquerade as an empty history and trigger a false
  * user reminder or a misleading LI recommendation.
  */
-export async function getProductEngagement({ now = new Date(), timezone: configuredTimezone } = {}) {
+export async function getProductEngagement({ now = new Date(), timezone: configuredTimezone, includePostHistory = false } = {}) {
   const nowDate = now instanceof Date ? now : new Date(now);
+  let timezoneReadFailed = false;
   const timezoneResult = configuredTimezone
     ? Promise.resolve(configuredTimezone)
-    : getUserTimezone().catch(() => null);
+    : getUserTimezone().catch(() => {
+      timezoneReadFailed = true;
+      return null;
+    });
   const [timezone, postEnabled] = await Promise.all([
     timezoneResult,
     isInstanceFeatureEnabled('post'),
   ]);
   const today = timezone ? todayInTimezone(timezone, nowDate) : null;
 
+  let postHistory = null;
   const postPromise = postEnabled && timezone && today
     ? Promise.all([
       getPostSessions(undefined, undefined, { strict: true }),
       getAllTrainingEntries({ strict: true }),
     ])
       .then(async ([sessions, trainingEntries]) => {
+        postHistory = { sessions, training: trainingEntries };
         const activeDates = [...new Set([
           ...asArray(sessions).map((record) => dateKey(record, timezone)),
           ...asArray(trainingEntries).map((record) => dateKey(record, timezone)),
@@ -274,11 +280,19 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
     .catch(() => null);
 
   const [postData, creativeData] = await Promise.all([postPromise, creativePromise]);
+  let post;
+  if (!postEnabled) {
+    post = { status: 'disabled', reason: 'instance-feature-disabled' };
+  } else if (timezoneReadFailed || !timezone) {
+    post = unavailableMetrics('timezone-read-failed');
+  } else if (!today) {
+    post = unavailableMetrics('missing-local-day');
+  } else {
+    post = postData || unavailableMetrics('post-read-failed');
+  }
   const metrics = {
     today,
-    post: postEnabled
-      ? postData || unavailableMetrics('post-read-failed')
-      : { status: 'disabled', reason: 'instance-feature-disabled' },
+    post,
     creativeCommissions: creativeData || unavailableMetrics('creative-read-failed'),
   };
   return {
@@ -286,6 +300,7 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
     actions: buildProductActions(metrics),
     checkedAt: nowDate.toISOString(),
     timezone: timezone || null,
+    ...(includePostHistory && postData ? { postHistory } : {}),
   };
 }
 
