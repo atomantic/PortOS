@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import ProviderModelSelector from '../ProviderModelSelector';
-import MaintenanceRunStatus, { maintenanceRunProgress } from '../cos/tabs/schedule/MaintenanceRunStatus';
+import MaintenanceRunStatus, { maintenanceRoutineReason, maintenanceRunProgress, maintenanceStepName } from '../cos/tabs/schedule/MaintenanceRunStatus';
 import useProviderModels from '../../hooks/useProviderModels';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount } from '../../lib/formatters';
@@ -167,8 +167,8 @@ export default function AppQualityRunner({ app, children }) {
     {showArchived && <p className="text-xs text-gray-400">Archived history retains evidence and findings. Restoring a card does not restart its run.</p>}
     {showArchived && visibleRuns.length === 0 && !loading && !loadError && <p className="text-xs text-gray-400">No archived runs yet.</p>}
     {visibleRuns.filter((run, index) => showArchived || (run.status !== 'completed' && (run.status === 'running' || run.auditDepth === 'deep' || index === 0))).map(run => <div key={run.id} className="space-y-2">
-      <MaintenanceRunStatus run={run} />
-      {run.reason && !(run.auditDepth === 'deep' && !run.auditWorkflow) && <p className="text-xs break-words">{run.reason} <Link className="text-port-accent underline" to="/cos/schedule">Open runner settings</Link></p>}
+      <MaintenanceRunStatus run={run} stepLabel={categories.find(category => category.id === maintenanceRunProgress(run).step)?.label} hideReason />
+      {run.reason && !maintenanceRoutineReason(run) && !(run.auditDepth === 'deep' && !run.auditWorkflow) && <p className="text-xs break-words">{run.reason} <Link className="text-port-accent underline" to="/cos/schedule">Open runner settings</Link></p>}
       {run.auditDepth === 'deep' && !run.auditWorkflow && <p className="text-xs text-gray-400">Historical exhaustive audit — evidence retained; start a new Deep run above.</p>}
       {run.status !== 'running' && <button type="button" className={RUNNER_ACTION} disabled={busy} onClick={() => archive(run.id, !run.archivedAt)}>{run.archivedAt ? 'Restore run history' : 'Archive run history'}</button>}
       {run.status === 'running' && <button type="button" className={RUNNER_ACTION} disabled={busy} onClick={() => stop(run.id)}>Stop remaining checks</button>}
@@ -185,7 +185,7 @@ function QualityRunStatus({ runs, categories, loadError, error, busy, onStop, on
     const active = ['running', 'in_progress'].includes(run.active?.status) ? 1 : 0;
     const pending = Math.max(0, total - done - active);
     const state = active ? 'Active' : run.active?.status === 'blocked' ? 'Blocked' : run.active ? 'Queued' : 'Waiting';
-    const label = categories.find(category => category.id === step)?.label || step || 'Quality checks';
+    const label = categories.find(category => category.id === step)?.label || maintenanceStepName(step) || 'Quality checks';
     return { run, done, total, active, pending, state, label };
   });
   const active = batches.reduce((sum, batch) => sum + batch.active, 0);
@@ -206,15 +206,16 @@ function QualityRunStatus({ runs, categories, loadError, error, busy, onStop, on
       <button type="button" className="rounded border border-port-border px-2.5 py-1 pointer-coarse:min-h-11 text-port-accent hover:border-port-accent" onClick={onDismiss}>Dismiss</button>
     </p>}
     {batches.length > 0 && <>
-      <ul className="space-y-2" aria-label="Check batches">
+      <ul className="space-y-1" aria-label="Check batches">
         {batches.map(({ run, done, total, pending: remaining, state, label }) => <li key={run.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <div className="flex-1 min-w-0 basis-48 space-y-1">
-            <p className="break-words"><span className="font-medium">{label}</span> · {state} · {formatCount(done)}/{formatCount(total)} complete · {formatCount(remaining)} pending</p>
-            {run.reason && <p className="text-gray-400 break-words">{run.reason}</p>}
-            {run.active?.agentId && <Link className="text-port-accent underline" to={`/cos/agents/${encodeURIComponent(run.active.agentId)}`}>View active agent</Link>}
+            <p className="break-words"><span className="font-medium">{label}</span> · {state} · {formatCount(done)}/{formatCount(total)} complete · {formatCount(remaining)} pending
+              {run.active?.agentId && <> · <Link className="text-port-accent underline pointer-coarse:inline-block pointer-coarse:py-3 pointer-coarse:-my-3" to={`/cos/agents/${encodeURIComponent(run.active.agentId)}`}>View active agent</Link></>}
+            </p>
+            {run.reason && !maintenanceRoutineReason(run) && <p className="text-gray-400 break-words">{run.reason}</p>}
           </div>
-          <button type="button" disabled={busy} onClick={() => onStop(run.id)}
-            className="min-h-[44px] rounded border border-port-border px-3 text-port-accent hover:border-port-accent disabled:opacity-50">Stop remaining checks</button>
+          <button type="button" disabled={busy} onClick={() => onStop(run.id)} aria-label="Stop remaining checks"
+            className="min-h-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border px-3 text-port-accent hover:border-port-accent disabled:opacity-50">Stop<span className="hidden sm:inline"> remaining checks</span></button>
         </li>)}
       </ul>
       <p className="text-gray-400">Stopping prevents later checks. Work already queued or running can still finish.</p>

@@ -226,7 +226,8 @@ it('leaves checks a running batch has not finished out of a new batch', async ()
 it('shows active, queued and held checks on the status card and stops only the selected batch', async () => {
   const running = { id: 'active', appId: app.id, status: 'running',
     steps: ['done', 'security', 'ux'].map(id => ({ id, taskRef: { taskType: id } })),
-    completed: { done: '2026-10-01T00:00:00Z' }, active: { stepId: 'security', taskType: 'security', status: 'in_progress', agentId: 'agent-example' } };
+    completed: { done: '2026-10-01T00:00:00Z' }, active: { stepId: 'security', taskType: 'security', status: 'in_progress', agentId: 'agent-example', taskId: 'task-example' },
+    reason: 'waiting for in progress task task-example' };
   const queued = { id: 'queued', appId: app.id, status: 'running',
     steps: ['performance', 'security'].map(id => ({ id, taskRef: { taskType: id } })),
     active: { stepId: 'performance', taskType: 'performance', status: 'queued' }, reason: 'Waiting for capacity' };
@@ -247,6 +248,7 @@ it('shows active, queued and held checks on the status card and stops only the s
   expect(batches[1]).toHaveTextContent('Performance · Queued · 0/2 complete · 2 pending');
   expect(batches[2]).toHaveTextContent('UX · Waiting · 0/1 complete · 1 pending');
   expect(card.getByText('Waiting for capacity')).toBeInTheDocument();
+  expect(card.queryByText(/task-example/)).not.toBeInTheDocument();
   expect(card.getByRole('link', { name: 'View active agent' })).toHaveAttribute('href', '/cos/agents/agent-example');
   expect(card.getAllByRole('listitem')).toHaveLength(3);
 
@@ -410,8 +412,8 @@ it('does not show completed runs in current view, but displays running runs', as
   getMaintenanceRuns.mockResolvedValue({ runs: [runningRun, completedRun] });
   render(<MemoryRouter><AppQualityRunner app={app} /></MemoryRouter>);
   await waitFor(() => expect(screen.queryByText('Loading runner status…')).not.toBeInTheDocument());
-  expect(screen.getByText(/running · 1\/1 steps · ux/)).toBeInTheDocument();
-  expect(screen.queryByText(/completed · 2\/2 steps/)).not.toBeInTheDocument();
+  expect(screen.getByText(/Running · 1\/1 steps · UX/)).toBeInTheDocument();
+  expect(screen.queryByText(/Completed · 2\/2 steps/)).not.toBeInTheDocument();
   expect(screen.queryByText(/maintenance sequence complete/)).not.toBeInTheDocument();
 });
 

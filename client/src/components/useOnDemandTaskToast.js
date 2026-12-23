@@ -6,7 +6,7 @@
 
 import { createElement, useEffect } from 'react';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navShell.js';
-import MaintenanceRunStatus, { maintenanceRunProgress } from './cos/tabs/schedule/MaintenanceRunStatus';
+import MaintenanceRunStatus, { maintenanceRoutineReason, maintenanceRunProgress, maintenanceStatusName } from './cos/tabs/schedule/MaintenanceRunStatus';
 import toast from './ui/Toast';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
@@ -51,19 +51,11 @@ const PR_REVIEWER_REASON_LABELS = {
   'security-guard-not-ready': `the local model-abuse classifier (${ABUSE_GUARD_PAGE_BREADCRUMB}) isn't ready — finish or repair its setup, then try again`,
 };
 
-// Maintenance also records ordinary queue waits in `reason`. Only these exact
-// server messages are routine; unfamiliar reasons must remain actionable.
 function maintenanceNeedsAttention(run) {
   if (run.status === 'stopped') return run.reason !== 'stopped by the user';
   if (run.status !== 'running') return false;
-  const active = run.active;
-  if (active?.status === 'blocked') return true;
-  if (!run.reason) return false;
-  if (active?.taskId && ['pending', 'in_progress'].includes(active.status)
-    && run.reason === `waiting for ${active.status.replace('_', ' ')} task ${active.taskId}`) return false;
-  if (active?.requestId && (run.reason === `waiting for request preparation ${active.requestId}`
-    || run.reason === `waiting for the CoS daemon to accept request ${active.requestId} (${active.taskType})`)) return false;
-  return true;
+  if (run.active?.status === 'blocked') return true;
+  return Boolean(run.reason) && !maintenanceRoutineReason(run);
 }
 
 /**
@@ -81,13 +73,13 @@ export function useOnDemandTaskToast() {
     const handleMaintenance = run => {
       if (run.historyOnly) return;
       const { current, total } = maintenanceRunProgress(run);
-      const label = `Maintenance · ${current}/${total} · ${run.status}`;
+      const label = `Maintenance · ${current}/${total} · ${maintenanceStatusName(run.status)}`;
       const signature = JSON.stringify([run.status, run.completed, run.active, run.reason]);
       const previous = maintenanceStates.get(run.id);
       if (previous?.signature === signature) return;
       const attention = maintenanceNeedsAttention(run);
       const attentionKey = attention ? JSON.stringify([run.status, run.active?.status === 'blocked', run.reason]) : null;
-      const state = { status: run.status, signature, attentionKey, submissionShown: previous?.submissionShown || false, toastId: previous?.toastId };
+      const state = { status: run.status, signature, attentionKey, toastId: previous?.toastId };
       maintenanceStates.set(run.id, state);
       // Bound settled history without forgetting a still-running submission or
       // a dismissed hold: later progress must not resurrect either notice.
@@ -100,10 +92,10 @@ export function useOnDemandTaskToast() {
       if (attention && previous?.attentionKey === attentionKey) return;
       if (run.status === 'running' && !attention) {
         if (previous?.attentionKey) toast.dismiss(previous.toastId);
-        // This is a submission receipt, not the live run view. Replacing it on
-        // progress would restart Toast's timer or resurrect a dismissed notice.
-        if (state.submissionShown) return;
-        state.submissionShown = true;
+        // This is a submission receipt, not the live run view: only the event a
+        // new run is inserted with shows it. The server re-sends running runs, so
+        // anything later would repeat it on every page load.
+        if (run.updatedAt !== run.startedAt) return;
       }
       const toastId = run.status === 'running' ? `maintenance-${run.id}` : `maintenance-${run.id}-${run.updatedAt}`;
       if (previous?.toastId && previous.toastId !== toastId) toast.dismiss(previous.toastId);

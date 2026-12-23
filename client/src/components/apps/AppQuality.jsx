@@ -7,7 +7,7 @@ import QualityPeerWarning, { instancePeerLink } from './QualityPeerWarning';
 import { useState } from 'react';
 import { CalendarClock, Play } from '../icons';
 import { Link, useSearchParams } from '../../lib/router/index.js';
-import { formatDateShort } from '../../lib/formatters';
+import { formatDateShort, plural } from '../../lib/formatters';
 import { publishAppQualitySnapshot } from '../../services/apiApps';
 import toast from '../ui/Toast';
 import InfoTooltip from '../ui/InfoTooltip';
@@ -144,7 +144,7 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
                 </p>}
                 <div className="flex flex-wrap items-center gap-x-1.5">
                   <span className="tabular-nums" title={`${quality?.ratedCategories ?? 0} of ${categoryCount} applicable categories contribute`}>
-                    {quality?.ratedCategories ?? 0}/{categoryCount} rated{federation && ` · ${federation.available ?? 0} peers`}
+                    {quality?.ratedCategories ?? 0}/{categoryCount} rated{federation && ` · ${plural(federation.available ?? 0, 'peer')}`}
                   </span>
                   {score != null && score < QUALITY_HEALTHY_THRESHOLD && <span>Target: {QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX}</span>}
                   <InfoTooltip label="How the quality score works" placement="below" align="start" width={320}>
