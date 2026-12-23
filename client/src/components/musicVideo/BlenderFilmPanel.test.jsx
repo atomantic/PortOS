@@ -636,6 +636,7 @@ describe('BlenderFilmPanel: a maintenance hold', () => {
     expect(await screen.findByText(/Maintenance is holding new renders. The waiting shots keep their place and start on their own when it ends./)).toBeInTheDocument();
     expect(screen.getByText('1 job at work')).toBeInTheDocument();
     expect(screen.getByText('2 shots waiting')).toBeInTheDocument();
+    expect(screen.getByText('Waiting 2')).toBeInTheDocument();
     openTab(/Jobs/);
     expect(screen.getByRole('link', { name: 'View maintenance' })).toHaveAttribute('href', '/settings/general');
 
