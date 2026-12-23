@@ -84,6 +84,28 @@ describe('CreativeCommissions live updates', () => {
   });
 });
 
+describe('CreativeCommissions project updates', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('updates the outcome in place when the project of the newest run settles', async () => {
+    const at = '2026-12-12T00:00:00.000Z';
+    const row = (state) => [{
+      id: 'commission-1', name: 'Example Commission', enabled: true, schedule: {},
+      runs: [{ ranAt: at, status: 'started', projectId: 'cd-1' }], lastOutcome: { state, reason: null, at },
+    }];
+    let finish;
+    listCommissions.mockResolvedValueOnce(row('rendering')).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await renderPage();
+    expect(await screen.findByText('Rendering')).toBeInTheDocument();
+    await act(async () => { socketHandlers['creative-director:project:changed']({ id: 'cd-other' }); });
+    expect(listCommissions).toHaveBeenCalledTimes(1);
+    await act(async () => { socketHandlers['creative-director:project:changed']({ id: 'cd-1' }); });
+    expect(screen.getByText('Rendering')).toBeInTheDocument();
+    await act(async () => { finish(row('complete')); });
+    expect(screen.getByText('Complete')).toBeInTheDocument();
+  });
+});
+
 describe('CreativeCommissions failed list read', () => {
   beforeEach(() => vi.clearAllMocks());
 

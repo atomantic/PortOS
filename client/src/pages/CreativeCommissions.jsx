@@ -146,7 +146,11 @@ export default function CreativeCommissions() {
   const location = useLocation();
   const { items: commissions, setItems: setCommissions, state, error, retry } = useListResource(fetchCommissions, { retainOnRetry: true });
   useSocketEvent('commission:changed', retry, { reconcile: retry });
-  const loading = state === 'loading';
+  // A row states what its newest run came to, and that run's project settles later.
+  useSocketEvent('creative-director:project:changed', (event) => {
+    if (commissions.some((c) => c.runs?.at(-1)?.projectId === event?.id)) retry();
+  });
+  const loading = state === 'loading' && commissions.length === 0;
   const [runningIds, setRunningIds] = useState(() => new Set()); // per-card "Run Now" in flight
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
