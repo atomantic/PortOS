@@ -34,9 +34,10 @@ const readCandidates = async () => (await import('../creativeSketches/seedSource
 const skipped = (reason) => ({ status: 'skipped', reason });
 
 async function countToday() {
-  const since = localDayWindowUtc(await getUserTimezone()).startDate;
-  const [sketches, { entries }] = await Promise.all([countSketches({ source: 'mind', sourceId: MADE_BY, since }), readTaste()]);
-  return sketches + entries.filter(({ askedAt }) => askedAt >= since).length;
+  // The day has an end too: a row or a question dated ahead by a wrong clock must not use up every day until then.
+  const day = localDayWindowUtc(await getUserTimezone());
+  const [sketches, { entries }] = await Promise.all([countSketches({ source: 'mind', sourceId: MADE_BY, day }), readTaste()]);
+  return sketches + entries.filter(({ askedAt }) => askedAt >= day.startDate && askedAt <= day.endDate).length;
 }
 
 async function isGpuBusy() {
