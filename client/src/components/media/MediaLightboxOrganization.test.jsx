@@ -111,6 +111,7 @@ describe('lightbox organization keyboard ownership', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(row).toHaveAttribute('aria-pressed', 'true'));
     expect(document.activeElement).toBe(row);
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Pin to mood board' }));
     expect(screen.queryByRole('dialog', { name: 'Collections' })).toBeNull();
     expect(document.activeElement.closest('[role="dialog"]')).toHaveAttribute('aria-label', 'Mood boards');

@@ -2,6 +2,7 @@
 
 import { z } from '../schema/index.js';
 import { goalHorizonEnum } from '../identityValidation.js';
+import { askSourceId } from '../askConversationIds.js';
 import {
   isVoiceSourceHref, MAX_VOICE_SOURCE_CARDS, mergeVoiceSourceCards, voiceBrainRecordHref, voiceGoalHref, voiceInboxHref,
 } from './voiceSourceRoutes.js';
@@ -44,7 +45,7 @@ const askCard = ({ id, kind, title, href }) => {
   }
   if (kind === 'brain-note') {
     const [, subkind, recordId] = id.split(':');
-    if (id !== `brain-note:${subkind}:${recordId}`) return null;
+    if (id !== askSourceId('brain-note', `${subkind}:${recordId}`)) return null;
     if (subkind === 'inbox' && href === voiceInboxHref(recordId)) return inboxCard({ id: recordId, text: title });
     const type = { idea: 'ideas', project: 'projects' }[subkind];
     if (href === voiceBrainRecordHref(type, recordId)) return makeCard('brain_record', recordId, title, href);

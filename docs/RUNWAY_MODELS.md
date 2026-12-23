@@ -110,6 +110,22 @@ after consent. No public callback, API key or developer credit purchase is neede
 Disconnect removes the local credential; revoke the PortOS connection in Runway
 if you want to revoke it remotely as well.
 
+### Credits used
+
+PortOS asks Runway to quote each generation right before it is sent and keeps
+that quote on this machine. A generation Runway refuses or fails counts as
+**Refunded** (0 credits). One Runway did not quote counts as unpriced, not free.
+A submit whose answer was lost counts as **Unconfirmed**, outside the total.
+
+- **Media Gen → Runway** shows the total and recent generations.
+- **Media History** shows **Runway credits** on an imported image or clip.
+- A Music Video's **Spend** panel and a Film's **Spent** total list the credits
+  apart from USD. A Film's own Runway submissions always count for that film.
+  Any other result counts in each project that uses the saved file.
+
+These are quotes, not charges: Runway's billing page is the source of truth.
+Generations sent before this tracking are not included.
+
 Check the connection to load the workspace's current Runway Creative model
 catalog. PortOS offers compatible images, videos,
 and Seed Audio models that are available to the connected workspace. Seedream variants can

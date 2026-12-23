@@ -26,7 +26,7 @@ never the key), backs off five minutes after a failure, and refetches when the k
 changes. The Video Gen settings panel shows both balances and a Refresh models button
 (`POST /api/video-gen/vivix-models/refresh`). A model the live list omits is marked in the
 picker and refused before any paid upload. Without a live read the full shipped list is
-offered. Listed models PortOS does not render yet (the streaming sessions) are named as
+offered. Listed models PortOS does not use yet (Streaming World sessions) are named as
 unsupported.
 
 ## W1.2 video
@@ -46,6 +46,27 @@ There is no cancel endpoint: a canceled PortOS job may still finish and bill.
 and an audio upload) and as the lip-sync lane for Music Video performance shots on the
 Vivix backend, which send the shot's song window. PortOS caps one take at 30 s of audio.
 An HLS (`.m3u8`) result is remuxed to MP4 with ffmpeg.
+
+## Avatar Studio (live sessions)
+
+**Media Gen → Avatar Studio** (`/media/avatar-studio`) runs `vivix-a1-stream`, Vivix's
+Streaming Avatar beta, which a key must be enabled for. The server opens the session
+(`POST /v1/realtime-avatar/sessions`) from a gallery portrait, a persona and a voice from
+`GET /v1/voices`, and closes it (`POST .../sessions/{id}/close`). The key never reaches the
+browser: the page receives only that session's control socket secret and Tencent RTC (TRTC)
+room credentials. Each session has a length cap (1 to 20 minutes, default 5) and Vivix closes
+it a minute after the page disconnects. It bills 2.5 A credits a second while open, whether or
+not the avatar is speaking.
+
+The page directs the avatar over the control socket. A line is spoken exactly as written,
+an uploaded WAV or MP3 is performed, and an optional English motion prompt drives movement.
+Chat asks the avatar to answer in character. Vivix documents no download for a session
+recording, so **Record take** records the received stream in the browser with MediaRecorder.
+Stopping saves it to Media History as H.264/AAC MP4, with the session id, persona and the
+lines sent during the take.
+
+The TRTC Web SDK (`trtc-sdk-v5`, ISC) is an optional runtime (`server/runtimes/vivix-live`).
+It is downloaded the first time a session starts, never at install or boot.
 
 ## Limits
 

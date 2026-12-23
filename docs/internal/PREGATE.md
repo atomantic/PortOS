@@ -5,6 +5,16 @@ Run `npm run pregate` before every push and again after rebasing. Use
 the repository's `exec.cmd` shim. Hosted checks remain required.
 See [GitHub Actions](GITHUB_ACTIONS.md).
 
+## Automatic pre-push hook
+
+`npm run setup` (and `npm run setup:hooks` for existing clones) configures
+`core.hooksPath` to `.githooks` and ensures `.githooks/pre-push` is executable
+on POSIX hosts. On `git push`, `.githooks/pre-push` resolves the active
+checkout or linked worktree root with `git rev-parse --show-toplevel` and runs
+`node scripts/pregate.js` directly. Delete-only pushes (all-zero local object
+names) skip pregate and exit 0. Use `git push --no-verify` for the standard
+Git bypass.
+
 ## Focused and full runs
 
 | Command | Runs |

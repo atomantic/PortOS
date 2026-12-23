@@ -10,12 +10,31 @@ import { getMediaJob } from '../services/apiMediaJobs';
 import { usePreviousSync } from './usePrevious.js';
 import useMounted from './useMounted';
 
-// Event names are built as `${prefix}:<phase>` below; naming the audio set here
-// keeps them greppable for the socket event inventory's client-listener check
-// (server/lib/socketEventInventory.js scans client source for literal names).
-export const MEDIA_JOB_EVENT_NAMES = {
-  audio: ['audio-gen:started', 'audio-gen:progress', 'audio-gen:completed', 'audio-gen:failed', 'audio-gen:canceled'],
-};
+// Literal event names per media kind so server/lib/socketEventInventory.js
+// detects every client listener without relying on dynamic template strings.
+const MEDIA_JOB_EVENT_NAMES = Object.freeze({
+  image: Object.freeze({
+    started: 'image-gen:started',
+    progress: 'image-gen:progress',
+    completed: 'image-gen:completed',
+    failed: 'image-gen:failed',
+    canceled: 'image-gen:canceled',
+  }),
+  video: Object.freeze({
+    started: 'video-gen:started',
+    progress: 'video-gen:progress',
+    completed: 'video-gen:completed',
+    failed: 'video-gen:failed',
+    canceled: 'video-gen:canceled',
+  }),
+  audio: Object.freeze({
+    started: 'audio-gen:started',
+    progress: 'audio-gen:progress',
+    completed: 'audio-gen:completed',
+    failed: 'audio-gen:failed',
+    canceled: 'audio-gen:canceled',
+  }),
+});
 
 /**
  * Subscribe to live progress for a single mediaJobQueue job. `kind`
@@ -120,7 +139,7 @@ export default function useMediaJobProgress(jobId, { kind = 'image' } = {}) {
       if (!['completed', 'failed', 'canceled'].includes(statusRef.current)) hydrate();
     };
 
-    const evtPrefix = kind === 'video' ? 'video-gen' : kind === 'audio' ? 'audio-gen' : 'image-gen';
+    const events = Object.hasOwn(MEDIA_JOB_EVENT_NAMES, kind) ? MEDIA_JOB_EVENT_NAMES[kind] : MEDIA_JOB_EVENT_NAMES.image;
     const onStarted = (data) => {
       if (data.generationId !== jobId) return;
       revision += 1;
@@ -188,11 +207,11 @@ export default function useMediaJobProgress(jobId, { kind = 'image' } = {}) {
       setState((prev) => (prev.status === 'canceled' ? prev : { ...prev, status: 'canceled' }));
     };
 
-    const stopStarted = subscribeSocketEvent(`${evtPrefix}:started`, onStarted);
-    const stopProgress = subscribeSocketEvent(`${evtPrefix}:progress`, onProgress);
-    const stopCompleted = subscribeSocketEvent(`${evtPrefix}:completed`, onCompleted);
-    const stopFailed = subscribeSocketEvent(`${evtPrefix}:failed`, onFailed);
-    const stopCanceled = subscribeSocketEvent(`${evtPrefix}:canceled`, onCanceled);
+    const stopStarted = subscribeSocketEvent(events.started, onStarted);
+    const stopProgress = subscribeSocketEvent(events.progress, onProgress);
+    const stopCompleted = subscribeSocketEvent(events.completed, onCompleted);
+    const stopFailed = subscribeSocketEvent(events.failed, onFailed);
+    const stopCanceled = subscribeSocketEvent(events.canceled, onCanceled);
     const stopReconcile = subscribeSocketReconcile(onReconnect);
     return () => {
       canceled = true;

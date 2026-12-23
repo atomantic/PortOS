@@ -12,7 +12,7 @@ import { faviconUrl } from './bucketColors';
  * the caller so the drag id carries the chip's bucket + index) turns the
  * grip icon into the pointer/keyboard drag activator.
  */
-export default function LinkChip({ link, onRemove, dragHandleProps, watch, onOpenWatch }) {
+export default function LinkChip({ link, onRemove, dragHandleProps, reorderControls, watch, onOpenWatch }) {
   const [iconFailed, setIconFailed] = useState(false);
   const hasSafeUrl = isSafeHref(link.url);
   const favicon = hasSafeUrl ? faviconUrl(link.url) : null;
@@ -54,6 +54,7 @@ export default function LinkChip({ link, onRemove, dragHandleProps, watch, onOpe
         <span className="truncate">{link.title}</span>
       </LinkLabel>
       {onOpenWatch && <SourceWatchButton source={link} watch={watch} onOpen={onOpenWatch} />}
+      {reorderControls}
       {onRemove && (
         <button
           onClick={() => onRemove(link)}

@@ -13,12 +13,10 @@ import { watch as fsWatch } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFileAsync } from './fileCore.js';
+import { execFileAsync, sleep } from './fileCore.js';
 
 /** The host capability an agent may name in `recovery: { mode: 'host', capability }`. */
 export const NATIVE_FILE_NOTIFICATIONS = 'native-file-notifications';
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Spread writes over a couple of seconds: an FSEvents stream goes live

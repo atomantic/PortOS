@@ -629,6 +629,15 @@ describe('Apps CRUD Routes', () => {
 
       expect(response.status).toBe(400);
     });
+
+    it('rejects editorCommand with extra arguments or flags', async () => {
+      const response = await request(app)
+        .post('/api/apps')
+        .send({ name: 'Test', repoPath: '/path/to/repo', editorCommand: 'vim -u NONE -es -S marker.vim' });
+
+      expect(response.status).toBe(400);
+      expect(appsService.createApp).not.toHaveBeenCalled();
+    });
   });
 
   describe('PUT /api/apps/:id', () => {
@@ -657,6 +666,15 @@ describe('Apps CRUD Routes', () => {
       appsService.updateApp.mockClear();
       const bad = await request(app).put('/api/apps/app-001').send({ featurePriorities: [{ ...featurePriorities[0], paths: ["src/it's"] }] });
       expect(bad.status).toBe(400);
+      expect(appsService.updateApp).not.toHaveBeenCalled();
+    });
+
+    it('rejects editorCommand with Windows metacharacters or flags on update', async () => {
+      const response = await request(app)
+        .put('/api/apps/app-001')
+        .send({ editorCommand: 'code %WINDIR% ^arg' });
+
+      expect(response.status).toBe(400);
       expect(appsService.updateApp).not.toHaveBeenCalled();
     });
 

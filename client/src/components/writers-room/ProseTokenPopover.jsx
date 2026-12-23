@@ -104,7 +104,8 @@ export default function ProseTokenPopover({
   const [pos, setPos] = useState(null);
   const cardRef = useRef(null);
   const profile = resolveProfile({ kind, refId, characters, places, objects });
-  useFocusTrap(open && pinned && Boolean(pos) && Boolean(profile), cardRef);
+  // Non-modal when pinned: users intentionally scroll and read the prose behind the popover.
+  useFocusTrap(open && pinned && Boolean(pos) && Boolean(profile), cardRef, { isolateBackground: false });
 
   const dismiss = useCallback(() => {
     onClose?.();

@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from '../icons';
 import { buildSettingsDiff } from '../../lib/mediaSettingsDiff.js';
 import Modal from '../ui/Modal.jsx';
 import SideBySideDiff from '../ui/SideBySideDiff.jsx';
@@ -10,6 +11,7 @@ const BUTTON = 'port-btn port-btn-secondary';
 const SLOTS = ['A', 'B'];
 const MIN_SCALE = 1;
 const MAX_SCALE = 8;
+const PAN_STEP = 60;
 const RESET_VIEW = { scale: 1, x: 0, y: 0 };
 
 function ratioOf(item) {
@@ -24,6 +26,10 @@ function useSharedView() {
     const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.scale * factor));
     return scale === MIN_SCALE ? RESET_VIEW : { ...v, scale };
   });
+  const pan = (dx, dy) => setView((v) => (
+    v.scale <= MIN_SCALE ? v : { ...v, x: v.x + dx, y: v.y + dy }
+  ));
+  const resetPan = () => setView((v) => (v.x === 0 && v.y === 0 ? v : { ...v, x: 0, y: 0 }));
   const stageProps = {
     onPointerDown: (event) => {
       if (view.scale === 1) return;
@@ -40,7 +46,7 @@ function useSharedView() {
     onDoubleClick: () => setView(RESET_VIEW),
   };
   const style = { transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, transformOrigin: 'center' };
-  return { view, zoom, reset: () => setView(RESET_VIEW), stageProps, style };
+  return { view, zoom, pan, resetPan, reset: () => setView(RESET_VIEW), stageProps, style };
 }
 
 function SettingsDiff({ a, b }) {
@@ -159,6 +165,54 @@ export default function MediaCompareDialog({ items, annotations, onToggleStar, o
                 <button type="button" className={BUTTON} aria-label="Zoom in" onClick={() => shared.zoom(1.5)}>+</button>
                 <button type="button" className={BUTTON} aria-label="Zoom out" onClick={() => shared.zoom(1 / 1.5)}>−</button>
                 <button type="button" className={BUTTON} disabled={shared.view.scale === 1} onClick={shared.reset}>Reset zoom</button>
+                {shared.view.scale > 1 && (
+                  <div role="group" aria-label="Pan view" className="inline-flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      className={`${BUTTON} min-h-[44px] min-w-[44px] inline-flex items-center justify-center`}
+                      aria-label="Pan up"
+                      title="Pan up"
+                      onClick={() => shared.pan(0, PAN_STEP)}
+                    >
+                      <ArrowUp size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`${BUTTON} min-h-[44px] min-w-[44px] inline-flex items-center justify-center`}
+                      aria-label="Pan down"
+                      title="Pan down"
+                      onClick={() => shared.pan(0, -PAN_STEP)}
+                    >
+                      <ArrowDown size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`${BUTTON} min-h-[44px] min-w-[44px] inline-flex items-center justify-center`}
+                      aria-label="Pan left"
+                      title="Pan left"
+                      onClick={() => shared.pan(PAN_STEP, 0)}
+                    >
+                      <ArrowLeft size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`${BUTTON} min-h-[44px] min-w-[44px] inline-flex items-center justify-center`}
+                      aria-label="Pan right"
+                      title="Pan right"
+                      onClick={() => shared.pan(-PAN_STEP, 0)}
+                    >
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`${BUTTON} min-h-[44px] min-w-[44px]`}
+                      disabled={shared.view.x === 0 && shared.view.y === 0}
+                      onClick={shared.resetPan}
+                    >
+                      Reset pan
+                    </button>
+                  </div>
+                )}
                 <button type="button" className={BUTTON} aria-pressed={swipe} onClick={() => setSwipe((on) => !on)}>Swipe divider</button>
                 {swipe && (
                   <label className="flex min-w-40 flex-1 items-center gap-2">

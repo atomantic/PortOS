@@ -10,7 +10,7 @@ import { execFile, spawn } from './childProcess.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { arch, homedir, platform, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { PATHS } from './fileUtils.js';
 import { isAppleSilicon } from './platform.js';
@@ -27,9 +27,9 @@ const safePythonChildOptions = ({ env, ...rest } = {}) =>
 const IS_WIN = platform() === 'win32';
 const IS_DARWIN = platform() === 'darwin';
 // Node's os.arch() is 'arm64' or 'x64'. Python's platform.machine() is
-// 'arm64' / 'x86_64'. HOST_ARCH is the Node process in Python's spelling,
-// for interpreter-vs-process compares (isArchMismatch). It is x86_64 when
-// Node itself is under Rosetta. "Can this Mac run MLX?" is hostIsAppleSilicon().
+// 'arm64' / 'x86_64'. HOST_ARCH is the Node process in Python's spelling;
+// it is x86_64 when Node itself is under Rosetta. "Can this Mac run MLX?"
+// is hostIsAppleSilicon().
 export const HOST_ARCH = ({ arm64: 'arm64', x64: 'x86_64' })[arch()] || arch();
 
 export function hostIsAppleSilicon() {
@@ -170,13 +170,6 @@ export async function probePythonArch(pythonPath) {
     '-c', 'import platform; print(platform.machine())'
   ], safePythonChildOptions({ timeout: 10_000 })).catch(() => ({ stdout: '' }));
   return stdout.trim() || null;
-}
-
-export async function isArchMismatch(pythonPath) {
-  if (!IS_DARWIN) return false;
-  const interp = await probePythonArch(pythonPath);
-  if (!interp) return false;
-  return interp !== HOST_ARCH;
 }
 
 // Find first candidate matching `predicate(arch)` by probing arches in parallel.
@@ -458,22 +451,11 @@ export function invalidateFlux2Health() {
   flux2Health.clear();
 }
 
-// mflux's `mflux-train` LoRA trainer CLI is a console script installed beside
-// whichever Python pip-installed mflux. Historically that's the system /
-// image-gen Python (`pip install --user`), but on a box whose system Python
-// can't host mflux (too old, or PEP 668 externally-managed),
-// `scripts/setup-image-video.sh` instead builds a dedicated venv at
-// ~/.portos/venv-mflux — which we auto-discover here, mirroring
-// resolveFlux2Python. macOS/Linux only in practice (mflux is MLX/Apple-Silicon;
-// there's no Windows trainer), but the candidate list stays Windows-shaped for
-// symmetry with the other resolvers.
-const MFLUX_TRAIN_BIN = IS_WIN ? 'mflux-train.exe' : 'mflux-train';
-
-// Historical console-script probe retained for shared image-runtime discovery.
-// Retirement never uninstalls or changes which existing venv is selected.
-export const hasMfluxTrain = (pythonPath) =>
-  !!pythonPath && existsSync(join(dirname(pythonPath), MFLUX_TRAIN_BIN));
-
+// Dedicated mflux venv paths provisioned by `scripts/setup-image-video.sh`
+// when the system Python can't host mflux (too old, or PEP 668
+// externally-managed). macOS/Linux only in practice (mflux is MLX/Apple-Silicon),
+// but the candidate list stays Windows-shaped for symmetry with the other
+// resolvers. Listed directly in NUMPY_PYTHON_RESOLVERS below.
 const MFLUX_VENV_CANDIDATES = IS_WIN
   ? [
       join(HOME, '.portos', 'venv-mflux', 'Scripts', 'python.exe'),
@@ -483,20 +465,6 @@ const MFLUX_VENV_CANDIDATES = IS_WIN
       join(HOME, '.portos', 'venv-mflux', 'bin', 'python3'),
       join(PATHS.data, 'python', 'venv-mflux', 'bin', 'python3'),
     ];
-
-// Resolve the existing shared mflux Python. Preserve the historical preference
-// order: (1) an explicitly-configured image-gen Python
-// that actually ships mflux-train — the historical `pip --user` layout, so
-// existing installs behave exactly as before; (2) the first dedicated
-// ~/.portos/venv-mflux that ships it. When neither ships mflux-train, return
-// the configured path unchanged (or null) rather than inventing a venv path.
-export function resolveMfluxPython(configuredPath = null) {
-  if (hasMfluxTrain(configuredPath)) return configuredPath;
-  for (const p of MFLUX_VENV_CANDIDATES) {
-    if (hasMfluxTrain(p)) return p;
-  }
-  return configuredPath || null;
-}
 
 // MusicGen (Pipeline Audio Phase 4c.2) runs in its own venv at
 // ~/.portos/venv-musicgen — mlx + numpy + transformers, kept apart from the
@@ -698,12 +666,10 @@ export const HF_HUB_PYTHON_RESOLVERS = Object.freeze([
 // The LTX-2.x video venvs are deliberately NOT here — their paths are owned by
 // services/videoGen/runtimes.js, and lib/ must not import from services/. The
 // probe prepends them itself; this list is everything pythonSetup can see.
-// NOTE the mflux entries resolve venv PATHS directly rather than going through
-// `resolveMfluxPython`: that resolver answers "which interpreter can run
-// mflux-train", so it returns null on an mflux install without the trainer
-// package — an interpreter that has numpy and would have measured fine. Both
-// candidates are listed, not just the default, because an install provisioned
-// under data/python/ is exactly as capable as one under ~/.portos/.
+// NOTE the mflux entries resolve venv PATHS directly: any dedicated mflux
+// venv carries numpy regardless of which console scripts are installed, and
+// both candidates are listed (not just the default) because an install
+// provisioned under data/python/ is as capable as one under ~/.portos/.
 export const NUMPY_PYTHON_RESOLVERS = Object.freeze([
   resolveFlux2Python,
   ...MFLUX_VENV_CANDIDATES.map((path) => () => path),

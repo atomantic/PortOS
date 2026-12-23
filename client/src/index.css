@@ -186,11 +186,29 @@ html[data-port-theme] h1 {
   text-transform: var(--port-title-transform);
 }
 
+@layer base {
+  html[data-port-theme] :where(input, textarea, select) {
+    border-color: var(--port-control-border);
+  }
+}
+
+@layer utilities {
+  /* Form controls carrying the generic `border-port-border` utility use the
+     >= 3:1 `--port-control-border` token rather than the subtler card/divider
+     border color. Zero-specificity `:where()` wrappers keep total specificity
+     at (0,1,0) so state variants (`focus:border-port-accent` at 0,2,0) and
+     semantic border utilities (`border-port-error`) override cleanly. */
+  :where(html[data-port-theme] :is(input, textarea, select)).border-port-border:where(
+    :not(.border-port-error, .border-port-accent, .border-port-success, .border-port-warning)
+  ) {
+    border-color: var(--port-control-border);
+  }
+}
+
 html[data-port-theme] input,
 html[data-port-theme] textarea,
 html[data-port-theme] select {
   background: var(--port-input-bg) !important;
-  border-color: var(--port-control-border) !important;
   color: rgb(var(--port-text));
   transition:
     border-color var(--port-motion-fast) ease,

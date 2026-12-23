@@ -9,6 +9,7 @@ const MediaGen = lazyWithReload(() => import('../pages/MediaGen'));
 const ImageGen = lazyWithReload(() => import('../pages/ImageGen'));
 const VideoGen = lazyWithReload(() => import('../pages/VideoGen'));
 const RunwayCreative = lazyWithReload(() => import('../pages/RunwayCreative'));
+const AvatarStudio = lazyWithReload(() => import('../pages/AvatarStudio'));
 const GifGen = lazyWithReload(() => import('../pages/GifGen'));
 const PromptFromMediaPage = lazyWithReload(() => import('../pages/PromptFromMediaPage'));
 const MediaHistory = lazyWithReload(() => import('../pages/MediaHistory'));
@@ -32,6 +33,7 @@ export default function MediaRoutes() {
           <Route path="image" element={<ImageGen />} />
           <Route path="video" element={<VideoGen />} />
           <Route path="runway" element={<RunwayCreative />} />
+          <Route path="avatar-studio" element={<AvatarStudio />} />
           <Route path="gif" element={<GifGen />} />
           <Route path="gif/:videoId" element={<GifGen />} />
           <Route path="prompt" element={<PromptFromMediaPage />} />

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
-import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import ToggleSwitch from '../ToggleSwitch';
 import RiggingRuntimeCard from './RiggingRuntimeCard';
 import DockerContainmentCard from './DockerContainmentCard';
@@ -190,7 +190,7 @@ export function InstanceFeaturesTab() {
     );
   }
 
-  if (features === null) return <BrailleSpinner text="Loading instance features" />;
+  if (features === null) return <PageSkeleton header="none" label="Loading instance features" cards={3} sidebar={false} />;
 
   // Ungrouped features render unchanged, one card each. A grouped feature
   // renders once, as part of its group's card, at the position of the first

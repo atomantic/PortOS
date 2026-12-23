@@ -34,7 +34,7 @@ import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useFableLoomAiRun from '../hooks/useFableLoomAiRun';
 import useContainerWidth from '../hooks/useContainerWidth';
-import useFocusTrap from '../hooks/useFocusTrap';
+import useFocusTrap, { useFocusTrapPortalRef } from '../hooks/useFocusTrap';
 import useMediaQuery from '../hooks/useMediaQuery';
 import { useEscLayer } from '../hooks/useEscLayer';
 import { useScrollLock } from '../hooks/useScrollLock';
@@ -526,6 +526,7 @@ export default function FableLoomStory({ view = 'graph' }) {
   const desktopRail = useMediaQuery('(min-width: 64rem)');
   const sceneSheetOpen = Boolean(node) && !desktopRail;
   const sceneSheetRef = useRef(null);
+  const sceneSheetBackdropRef = useFocusTrapPortalRef(sceneSheetRef);
   const sceneSheetCloseRef = useRef(null);
   useFocusTrap(sceneSheetOpen, sceneSheetRef, { initialFocusRef: sceneSheetCloseRef });
   useEscLayer(sceneSheetOpen, clearNodeSelection);
@@ -782,7 +783,7 @@ export default function FableLoomStory({ view = 'graph' }) {
         // units ignored the header and pushed the rail's content off-screen
         // (the graph claimed 55vh while only ~70vh was left to split).
         <div className="relative flex-1 min-h-0 flex flex-col lg:flex-row">
-          <section inert={sceneSheetOpen} className="relative min-h-0 min-w-0 flex-1">
+          <section className="relative min-h-0 min-w-0 flex-1">
             {episode.nodes.length ? (
               <LoomCanvas
                 episode={episode}
@@ -825,6 +826,7 @@ export default function FableLoomStory({ view = 'graph' }) {
           </section>
           {node && (
             <button
+              ref={sceneSheetBackdropRef}
               type="button"
               tabIndex={-1}
               aria-label="Return to graph"

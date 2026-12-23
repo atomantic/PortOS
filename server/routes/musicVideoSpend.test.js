@@ -26,6 +26,7 @@ const projects = await import('../services/musicVideo/projects/projects.js');
 const { mediaJobEvents } = await import('../services/mediaJobQueue/index.js');
 const { initMusicVideoRenderSpendHook, __testing: hook } = await import('../services/musicVideoRenderSpendHook.js');
 const { musicVideoEvents } = await import('../services/musicVideo/events.js');
+const credits = await import('../services/runwayCreative/credits.js');
 
 const app = express();
 app.use(express.json());
@@ -103,6 +104,27 @@ describe('music video render spend', () => {
       jobId: 'job-fal', costUsd: 0.45, spendKind: 'manual', costModelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video',
     });
     expect((await spend()).spend.spentUsd).toBe(0.5);
+  });
+
+  it('counts the Runway Creative credits of a clip once it is a take, beside the USD lanes (#25420)', async () => {
+    seedClip('upload-rc', undefined, 'runway-creative:gen-4.5');
+    await credits.recordRunwayCreativeSubmission({ taskId: 'task-used-1', kind: 'video', model: 'gen-4.5', credits: 40, status: 'submitted' });
+    await credits.linkRunwayCreativeAssets('task-used-1', ['upload-rc', 'upload-rc.mp4']);
+    // Refunded and never-used generations belong to no project.
+    await credits.recordRunwayCreativeSubmission({ taskId: 'task-other-1', kind: 'video', model: 'gen-4.5', credits: 90, status: 'submitted' });
+    expect((await spend()).spend.runwayCredits).toBeUndefined();
+
+    const pushed = [];
+    const onSpend = (event) => pushed.push(event.renderSpend.runwayCredits);
+    musicVideoEvents.on('render-spend', onSpend);
+    const added = await request(app).post(`/api/music-video/${project.id}/scenes/${scene.sceneId}/takes`).send({ kind: 'video', assetId: 'upload-rc' });
+    expect(added.status).toBe(201);
+    await vi.waitFor(() => expect(pushed).toEqual([expect.objectContaining({ used: 40, count: 1 })]));
+    musicVideoEvents.off('render-spend', onSpend);
+
+    const body = await spend();
+    expect(body.spend.runwayCredits).toMatchObject({ used: 40, count: 1, unquoted: 0 });
+    expect(body.spend.spentUsd).toBe(0);
   });
 
   it('shows a count of unpriced renders for a lane with no price instead of adding $0 silently', async () => {

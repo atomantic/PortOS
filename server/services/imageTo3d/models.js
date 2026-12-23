@@ -21,8 +21,8 @@ import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js
 
 import { randomUUID } from 'crypto';
 import { join } from 'node:path';
-import { access } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
+import { pathExists } from '../../lib/fileCore.js';
 import { PATHS, resolveGalleryImage, ensureDir, rmGuarded, writeFileGuarded } from '../../lib/fileUtils.js';
 import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
 import { noteSystemActivity } from '../systemActivityNotify.js';
@@ -64,9 +64,6 @@ const stopRender = (operationId) => {
 };
 
 export { getActiveModelOperationCount } from './operations.js';
-
-/** Injectable existence probe — `access` resolves/rejects rather than returning. */
-const pathExists = (p) => access(p).then(() => true, () => false);
 
 const cleanError = (error) => String(error?.message || error || 'Render failed').slice(0, 2_000);
 

@@ -38,11 +38,31 @@ const REPULSION_ANCHORED = 500;
 const COLLIDE_PAD = 14;
 const COLLIDE_PAD_LABELLED = 46;
 const DAMPING = 0.85;
-const ALPHA_DECAY = 0.985;
+const ALPHA_DECAY = 0.982;
 const SETTLE_ITERATIONS = 320;
-const SETTLE_ALPHA_MIN = 0.004;
+const SETTLE_ALPHA_MIN = 0.008;
+// Keep exact pairwise forces for small graphs so small layouts stay identical.
+const BARNES_HUT_THRESHOLD = 64;
+const BARNES_HUT_THETA2 = 0.7 * 0.7;
+const MAX_QUADTREE_DEPTH = 24;
+const SETTLE_EPSILON_SQ = 0.15 * 0.15;
+const MIN_SETTLE_ITERATIONS = 20;
+const SETTLE_STABLE_STEPS = 3;
 
 export const radiusFor = (node, degree = 0) => kindDef(node.kind).radius + Math.min(9, degree * 0.45);
+
+/**
+ * Synchronous settling iteration budget for initial paint / layout switches.
+ * Anchored layouts and larger graphs do a bounded synchronous pass and let the
+ * animation loop finish cooling so the main thread stays responsive.
+ */
+export function syncSettleBudget(nodeCount, layout = 'force') {
+  if (nodeCount <= 0) return 0;
+  if (layout !== 'force') return nodeCount > 250 ? 60 : 120;
+  if (nodeCount > 500) return 60;
+  if (nodeCount > 200) return 120;
+  return SETTLE_ITERATIONS;
+}
 
 /**
  * Seed every node onto a phyllotaxis spiral — deterministic, so a reload puts
@@ -115,65 +135,372 @@ export const timelineGeometry = Object.freeze({
   top: TIMELINE_TOP,
 });
 
-/**
- * One simulation step. Returns the decayed alpha so the caller can drive the
- * loop (and stop it) without owning the constants.
- */
-export function stepLayout(nodes, edges, {
-  alpha = 1, layout = 'force', degree, dragId = null, aspect = 1,
-} = {}) {
-  const anchored = layout !== 'force';
-  const repulsion = anchored ? REPULSION_ANCHORED : REPULSION_FORCE;
-  const deg = (id) => (degree?.get(id) || 0);
-  const radius = (node) => radiusFor(node, deg(node.id));
+function createQuadtreeScratch(nodeCount) {
+  const capacity = Math.max(16, nodeCount * 4);
+  const child = new Int32Array(capacity * 4);
+  child.fill(-1);
+  return {
+    capacity,
+    count: 0,
+    cx: new Float64Array(capacity),
+    cy: new Float64Array(capacity),
+    size: new Float64Array(capacity),
+    mass: new Int32Array(capacity),
+    comX: new Float64Array(capacity),
+    comY: new Float64Array(capacity),
+    body: new Int32Array(capacity),
+    child,
+    nextBody: new Int32Array(nodeCount),
+    stack: new Int32Array(MAX_QUADTREE_DEPTH * 4 + 16),
+  };
+}
 
-  for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
-      const p = nodes[i];
-      const q = nodes[j];
-      let dx = q.x - p.x;
-      let dy = q.y - p.y;
-      let d2 = dx * dx + dy * dy;
-      if (d2 < 1) {
-        // Perfectly coincident nodes have no direction to push along; nudge
-        // them apart deterministically by index parity rather than randomly.
-        dx = i % 2 ? 0.7 : -0.7;
-        dy = j % 2 ? 0.7 : -0.7;
-        d2 = 1;
+function growQuadtree(tree) {
+  const nextCap = tree.capacity * 2;
+  const growF64 = (arr) => { const out = new Float64Array(nextCap); out.set(arr); return out; };
+  const growI32 = (arr, fill) => {
+    const out = new Int32Array(nextCap);
+    if (fill !== undefined) out.fill(fill, arr.length);
+    out.set(arr);
+    return out;
+  };
+  tree.cx = growF64(tree.cx);
+  tree.cy = growF64(tree.cy);
+  tree.size = growF64(tree.size);
+  tree.mass = growI32(tree.mass);
+  tree.comX = growF64(tree.comX);
+  tree.comY = growF64(tree.comY);
+  tree.body = growI32(tree.body);
+  const nextChild = new Int32Array(nextCap * 4);
+  nextChild.fill(-1, tree.child.length);
+  nextChild.set(tree.child);
+  tree.child = nextChild;
+  tree.capacity = nextCap;
+}
+
+function allocQuadCell(tree, cx, cy, size) {
+  if (tree.count >= tree.capacity) growQuadtree(tree);
+  const idx = tree.count++;
+  tree.cx[idx] = cx;
+  tree.cy[idx] = cy;
+  tree.size[idx] = size;
+  tree.mass[idx] = 0;
+  tree.comX[idx] = 0;
+  tree.comY[idx] = 0;
+  tree.body[idx] = -1;
+  const base = idx * 4;
+  tree.child[base] = -1;
+  tree.child[base + 1] = -1;
+  tree.child[base + 2] = -1;
+  tree.child[base + 3] = -1;
+  return idx;
+}
+
+function ensureQuadChild(tree, parentIdx, quad) {
+  const slot = parentIdx * 4 + quad;
+  const existing = tree.child[slot];
+  if (existing !== -1) return existing;
+  const half = tree.size[parentIdx] * 0.5;
+  const quarter = half * 0.5;
+  const cx = tree.cx[parentIdx] + (quad & 1 ? quarter : -quarter);
+  const cy = tree.cy[parentIdx] + (quad & 2 ? quarter : -quarter);
+  const childIdx = allocQuadCell(tree, cx, cy, half);
+  tree.child[parentIdx * 4 + quad] = childIdx;
+  return childIdx;
+}
+
+function insertQuadBody(tree, nodes, bodyIdx) {
+  const bx = nodes[bodyIdx].x;
+  const by = nodes[bodyIdx].y;
+  tree.nextBody[bodyIdx] = -1;
+  let q = 0;
+  let depth = 0;
+  for (;;) {
+    if (tree.mass[q] === 0) {
+      tree.body[q] = bodyIdx;
+      tree.mass[q] = 1;
+      tree.comX[q] = bx;
+      tree.comY[q] = by;
+      return;
+    }
+    if (tree.body[q] >= 0) {
+      const half = tree.size[q] * 0.5;
+      if (depth >= MAX_QUADTREE_DEPTH || half < 1e-4) {
+        tree.nextBody[bodyIdx] = tree.body[q];
+        tree.body[q] = bodyIdx;
+        tree.mass[q] += 1;
+        tree.comX[q] += bx;
+        tree.comY[q] += by;
+        return;
       }
-      const d = Math.sqrt(d2);
-      const f = (repulsion / d2) * alpha;
-      p.vx -= (dx / d) * f; p.vy -= (dy / d) * f;
-      q.vx += (dx / d) * f; q.vy += (dy / d) * f;
-      const pad = p.kind === 'character' && q.kind === 'character' ? COLLIDE_PAD_LABELLED : COLLIDE_PAD;
-      const minD = radius(p) + radius(q) + pad;
-      if (d < minD) {
-        const push = (minD - d) * 0.5;
-        p.x -= (dx / d) * push; p.y -= (dy / d) * push;
-        q.x += (dx / d) * push; q.y += (dy / d) * push;
-      }
+      const existing = tree.body[q];
+      tree.body[q] = -1;
+      const ex = nodes[existing].x;
+      const ey = nodes[existing].y;
+      const eQuad = (ex >= tree.cx[q] ? 1 : 0) | (ey >= tree.cy[q] ? 2 : 0);
+      const eChild = ensureQuadChild(tree, q, eQuad);
+      tree.body[eChild] = existing;
+      tree.mass[eChild] = 1;
+      tree.comX[eChild] = ex;
+      tree.comY[eChild] = ey;
+    }
+    tree.mass[q] += 1;
+    tree.comX[q] += bx;
+    tree.comY[q] += by;
+    const quad = (bx >= tree.cx[q] ? 1 : 0) | (by >= tree.cy[q] ? 2 : 0);
+    q = ensureQuadChild(tree, q, quad);
+    depth += 1;
+  }
+}
+
+function applyBarnesHutRepulsion(nodes, tree, repulsion, alpha, minX, maxX, minY, maxY) {
+  const n = nodes.length;
+  const span = Math.max(maxX - minX, maxY - minY, 1);
+  tree.count = 0;
+  allocQuadCell(tree, (minX + maxX) * 0.5, (minY + maxY) * 0.5, span + 1);
+  for (let i = 0; i < n; i++) insertQuadBody(tree, nodes, i);
+
+  const { mass, comX, comY, size, body, child, nextBody, stack } = tree;
+  for (let c = 0; c < tree.count; c++) {
+    const m = mass[c];
+    if (m > 1) {
+      comX[c] /= m;
+      comY[c] /= m;
     }
   }
 
-  for (const edge of edges) {
+  for (let i = 0; i < n; i++) {
+    const p = nodes[i];
+    const px = p.x;
+    const py = p.y;
+    let vx = 0;
+    let vy = 0;
+    let top = 0;
+    stack[top++] = 0;
+    while (top > 0) {
+      const q = stack[--top];
+      const m = mass[q];
+      if (m === 0) continue;
+      const b = body[q];
+      if (b >= 0) {
+        for (let j = b; j !== -1; j = nextBody[j]) {
+          if (j === i) continue;
+          let dx = nodes[j].x - px;
+          let dy = nodes[j].y - py;
+          let d2 = dx * dx + dy * dy;
+          if (d2 < 1) {
+            // Preserve deterministic index-parity separation for coincident nodes.
+            const lo = i < j ? i : j;
+            const hi = i < j ? j : i;
+            const sign = i < j ? 1 : -1;
+            dx = (lo % 2 ? 0.7 : -0.7) * sign;
+            dy = (hi % 2 ? 0.7 : -0.7) * sign;
+            d2 = 1;
+          }
+          const d = Math.sqrt(d2);
+          const f = (repulsion / d2) * alpha;
+          vx -= (dx / d) * f;
+          vy -= (dy / d) * f;
+        }
+      } else {
+        const dx = comX[q] - px;
+        const dy = comY[q] - py;
+        const d2 = dx * dx + dy * dy;
+        const s = size[q];
+        if (s * s < BARNES_HUT_THETA2 * d2) {
+          const d = Math.sqrt(d2);
+          const f = ((repulsion * m) / d2) * alpha;
+          vx -= (dx / d) * f;
+          vy -= (dy / d) * f;
+        } else {
+          const base = q * 4;
+          for (let k = 3; k >= 0; k--) {
+            const c = child[base + k];
+            if (c !== -1) stack[top++] = c;
+          }
+        }
+      }
+    }
+    p.vx += vx;
+    p.vy += vy;
+  }
+}
+
+function applySpatialGridCollision(nodes, radii, isCharacter, maxRadius, cellHead, cellNext, minX, maxX, minY, maxY) {
+  const n = nodes.length;
+  const cellSize = Math.max(1, maxRadius * 2 + COLLIDE_PAD_LABELLED);
+  const cols = Math.floor((maxX - minX) / cellSize) + 1;
+  const rows = Math.floor((maxY - minY) / cellSize) + 1;
+  const useIntKey = cols < 1e7 && rows < 1e7;
+
+  cellHead.clear();
+  for (let i = 0; i < n; i++) {
+    const gx = Math.min(cols - 1, Math.floor((nodes[i].x - minX) / cellSize));
+    const gy = Math.min(rows - 1, Math.floor((nodes[i].y - minY) / cellSize));
+    const key = useIntKey ? gy * cols + gx : `${gx},${gy}`;
+    const prev = cellHead.get(key);
+    cellNext[i] = prev === undefined ? -1 : prev;
+    cellHead.set(key, i);
+  }
+
+  for (let i = 0; i < n; i++) {
+    const p = nodes[i];
+    const gx = Math.min(cols - 1, Math.floor((p.x - minX) / cellSize));
+    const gy = Math.min(rows - 1, Math.floor((p.y - minY) / cellSize));
+    const ri = radii[i];
+    const pChar = isCharacter[i];
+    for (let oy = -1; oy <= 1; oy++) {
+      const ny = gy + oy;
+      if (ny < 0 || ny >= rows) continue;
+      for (let ox = -1; ox <= 1; ox++) {
+        const nx = gx + ox;
+        if (nx < 0 || nx >= cols) continue;
+        const key = useIntKey ? ny * cols + nx : `${nx},${ny}`;
+        let j = cellHead.get(key);
+        while (j !== undefined && j !== -1) {
+          if (j > i) {
+            const q = nodes[j];
+            let dx = q.x - p.x;
+            let dy = q.y - p.y;
+            let d2 = dx * dx + dy * dy;
+            if (d2 < 1) {
+              dx = i % 2 ? 0.7 : -0.7;
+              dy = j % 2 ? 0.7 : -0.7;
+              d2 = 1;
+            }
+            const pad = pChar && isCharacter[j] ? COLLIDE_PAD_LABELLED : COLLIDE_PAD;
+            const minD = ri + radii[j] + pad;
+            if (d2 < minD * minD) {
+              const d = Math.sqrt(d2);
+              const push = (minD - d) * 0.5;
+              p.x -= (dx / d) * push; p.y -= (dy / d) * push;
+              q.x += (dx / d) * push; q.y += (dy / d) * push;
+            }
+          }
+          j = cellNext[j];
+        }
+      }
+    }
+  }
+}
+
+function prepareLayoutData(nodes, edges, { degree, anchored, trackDisplacement = false }) {
+  const n = nodes.length;
+  const radii = new Float64Array(n);
+  const isCharacter = new Uint8Array(n);
+  let maxRadius = 0;
+  for (let i = 0; i < n; i++) {
+    const node = nodes[i];
+    const r = radiusFor(node, degree?.get(node.id) || 0);
+    radii[i] = r;
+    if (r > maxRadius) maxRadius = r;
+    isCharacter[i] = node.kind === 'character' ? 1 : 0;
+  }
+
+  const m = edges.length;
+  const edgeRest = new Float64Array(m);
+  const edgeK = new Float64Array(m);
+  for (let i = 0; i < m; i++) {
+    const edge = edges[i];
     const group = edgeDef(edge.type).group;
-    const ds = Math.max(1, deg(edge.source));
-    const dt = Math.max(1, deg(edge.target));
-    const rest = (group === 'relationship' ? 90 : group === 'imageref' ? 30 : 70)
+    const ds = Math.max(1, degree?.get(edge.source) || 0);
+    const dt = Math.max(1, degree?.get(edge.target) || 0);
+    edgeRest[i] = (group === 'relationship' ? 90 : group === 'imageref' ? 30 : 70)
       * (1 + 0.18 * Math.sqrt(ds + dt));
     const base = group === 'relationship' ? 0.02
       : group === 'imageref' ? 0.05
         : group === 'attachment' ? 0.012 : 0.004;
-    const k = (anchored ? 0.003 : base) / Math.sqrt(Math.min(ds, dt));
+    edgeK[i] = (anchored ? 0.003 : base) / Math.sqrt(Math.min(ds, dt));
+  }
+
+  const useBarnesHut = n > BARNES_HUT_THRESHOLD;
+  return {
+    radii,
+    isCharacter,
+    maxRadius,
+    edgeRest,
+    edgeK,
+    tree: useBarnesHut ? createQuadtreeScratch(n) : null,
+    cellHead: useBarnesHut ? new Map() : null,
+    cellNext: useBarnesHut ? new Int32Array(n) : null,
+    prevX: trackDisplacement ? new Float64Array(n) : null,
+    prevY: trackDisplacement ? new Float64Array(n) : null,
+  };
+}
+
+function runStep(nodes, edges, data, { alpha, anchored, dragId, aspect }) {
+  const n = nodes.length;
+  if (n === 0) return { alpha: alpha * ALPHA_DECAY, maxDisp2: 0 };
+
+  const repulsion = anchored ? REPULSION_ANCHORED : REPULSION_FORCE;
+  const { radii, isCharacter, maxRadius, edgeRest, edgeK, tree, cellHead, cellNext, prevX, prevY } = data;
+
+  if (prevX) {
+    for (let i = 0; i < n; i++) {
+      prevX[i] = nodes[i].x;
+      prevY[i] = nodes[i].y;
+    }
+  }
+
+  if (n <= BARNES_HUT_THRESHOLD) {
+    for (let i = 0; i < n; i++) {
+      const p = nodes[i];
+      const ri = radii[i];
+      const pChar = isCharacter[i];
+      for (let j = i + 1; j < n; j++) {
+        const q = nodes[j];
+        let dx = q.x - p.x;
+        let dy = q.y - p.y;
+        let d2 = dx * dx + dy * dy;
+        if (d2 < 1) {
+          // Perfectly coincident nodes have no direction to push along; nudge
+          // them apart deterministically by index parity rather than randomly.
+          dx = i % 2 ? 0.7 : -0.7;
+          dy = j % 2 ? 0.7 : -0.7;
+          d2 = 1;
+        }
+        const d = Math.sqrt(d2);
+        const f = (repulsion / d2) * alpha;
+        p.vx -= (dx / d) * f; p.vy -= (dy / d) * f;
+        q.vx += (dx / d) * f; q.vy += (dy / d) * f;
+        const pad = pChar && isCharacter[j] ? COLLIDE_PAD_LABELLED : COLLIDE_PAD;
+        const minD = ri + radii[j] + pad;
+        if (d < minD) {
+          const push = (minD - d) * 0.5;
+          p.x -= (dx / d) * push; p.y -= (dy / d) * push;
+          q.x += (dx / d) * push; q.y += (dy / d) * push;
+        }
+      }
+    }
+  } else {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const { x, y } = nodes[i];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    applyBarnesHutRepulsion(nodes, tree, repulsion, alpha, minX, maxX, minY, maxY);
+    applySpatialGridCollision(nodes, radii, isCharacter, maxRadius, cellHead, cellNext, minX, maxX, minY, maxY);
+  }
+
+  for (let i = 0; i < edges.length; i++) {
+    const edge = edges[i];
     const dx = edge.targetNode.x - edge.sourceNode.x;
     const dy = edge.targetNode.y - edge.sourceNode.y;
     const d = Math.sqrt(dx * dx + dy * dy) || 1;
-    const f = (d - rest) * k * alpha;
+    const f = (d - edgeRest[i]) * edgeK[i] * alpha;
     edge.sourceNode.vx += (dx / d) * f; edge.sourceNode.vy += (dy / d) * f;
     edge.targetNode.vx -= (dx / d) * f; edge.targetNode.vy -= (dy / d) * f;
   }
 
-  for (const node of nodes) {
+  let maxDisp2 = 0;
+  for (let i = 0; i < n; i++) {
+    const node = nodes[i];
     if (dragId && node.id === dragId) { node.vx = 0; node.vy = 0; continue; }
     if (anchored && node.tx != null) {
       node.vx += (node.tx - node.x) * 0.06 * alpha;
@@ -184,20 +511,71 @@ export function stepLayout(nodes, edges, {
     }
     node.vx *= DAMPING; node.vy *= DAMPING;
     node.x += node.vx; node.y += node.vy;
+    if (prevX) {
+      const dx = node.x - prevX[i];
+      const dy = node.y - prevY[i];
+      const disp2 = dx * dx + dy * dy;
+      if (disp2 > maxDisp2) maxDisp2 = disp2;
+    }
   }
-  return alpha * ALPHA_DECAY;
+  return { alpha: alpha * ALPHA_DECAY, maxDisp2 };
+}
+
+/**
+ * One simulation step. Returns the decayed alpha so the caller can drive the
+ * loop (and stop it) without owning the constants.
+ */
+export function stepLayout(nodes, edges, {
+  alpha = 1, layout = 'force', degree, dragId = null, aspect = 1,
+} = {}) {
+  if (!nodes.length) return alpha * ALPHA_DECAY;
+  const anchored = layout !== 'force';
+  const data = prepareLayoutData(nodes, edges, { degree, anchored });
+  return runStep(nodes, edges, data, { alpha, anchored, dragId, aspect }).alpha;
 }
 
 /**
  * Run the simulation to rest synchronously so the first paint shows a settled
- * graph rather than an expanding blob. Cheap enough at PortOS canon sizes
- * (hundreds of nodes); the animation loop takes over for later interactions.
+ * graph rather than an expanding blob. Precomputes node/edge invariants once
+ * and exits early when displacement converges or the iteration cap is reached.
  */
 export function settleLayout(nodes, edges, options = {}) {
-  let alpha = 1;
-  for (let i = 0; i < SETTLE_ITERATIONS && alpha > SETTLE_ALPHA_MIN; i++) {
-    alpha = stepLayout(nodes, edges, { ...options, alpha });
+  const {
+    layout = 'force',
+    degree,
+    dragId = null,
+    aspect = 1,
+    maxIterations = SETTLE_ITERATIONS,
+    onComplete,
+  } = options;
+  if (!nodes.length || maxIterations <= 0) {
+    onComplete?.({ alpha: 0, iterations: 0, converged: true });
+    return nodes;
   }
+  const anchored = layout !== 'force';
+  const data = prepareLayoutData(nodes, edges, { degree, anchored, trackDisplacement: true });
+  let alpha = 1;
+  let iterations = 0;
+  let stableSteps = 0;
+  let converged = false;
+  for (let i = 0; i < maxIterations && alpha > SETTLE_ALPHA_MIN; i++) {
+    const res = runStep(nodes, edges, data, { alpha, anchored, dragId, aspect });
+    alpha = res.alpha;
+    iterations = i + 1;
+    if (iterations >= MIN_SETTLE_ITERATIONS) {
+      if (res.maxDisp2 < SETTLE_EPSILON_SQ) {
+        stableSteps += 1;
+        if (stableSteps >= SETTLE_STABLE_STEPS) {
+          converged = true;
+          break;
+        }
+      } else {
+        stableSteps = 0;
+      }
+    }
+  }
+  if (alpha <= SETTLE_ALPHA_MIN) converged = true;
+  onComplete?.({ alpha: converged ? 0 : alpha, iterations, converged });
   return nodes;
 }
 

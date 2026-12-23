@@ -72,7 +72,7 @@ html[data-port-theme] [class~="hover:bg-port-card/80"]:hover { background-color:
 html[data-port-theme] [class~="hover:bg-port-card/90"]:hover { background-color: rgb(var(--port-card) / calc(var(--port-card-alpha) * 0.9)) !important; }
 html[data-port-theme] [class~="hover:bg-port-card/95"]:hover { background-color: rgb(var(--port-card) / calc(var(--port-card-alpha) * 0.95)) !important; }
 
-html[data-port-theme] .border-port-border,
+html[data-port-theme] .border-port-border:not(input, textarea, select),
 html[data-port-theme] .divide-port-border > :not([hidden]) ~ :not([hidden]) {
   border-color: rgb(var(--port-border) / var(--port-border-alpha)) !important;
   border-style: var(--port-border-style);

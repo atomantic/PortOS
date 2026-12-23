@@ -4,8 +4,11 @@ import { describe, it, expect } from 'vitest'
 import {
   ALLOWED_COMMANDS,
   ALLOWED_COMMANDS_SORTED,
+  ALLOWED_EDITORS,
+  ALLOWED_EDITORS_SORTED,
   DANGEROUS_SHELL_CHARS,
   validateCommand,
+  validateEditorCommand,
   validateUnattendedCommand,
   validatePm2Command,
   redactOutput,
@@ -599,6 +602,44 @@ describe('commandSecurity', () => {
       for (const cmd of ['git commit -m "x"', 'gh pr merge 1', 'git reset --hard', 'find . -delete']) {
         expect(validateCommand(cmd).valid).toBe(true)
       }
+    })
+  })
+
+  describe('validateEditorCommand', () => {
+    it('exports a sorted allowlist matching ALLOWED_EDITORS', () => {
+      expect(ALLOWED_EDITORS_SORTED).toEqual([...ALLOWED_EDITORS].sort())
+      expect(ALLOWED_EDITORS.has('code')).toBe(true)
+      expect(ALLOWED_EDITORS.has('cursor')).toBe(true)
+      expect(ALLOWED_EDITORS.has('xed')).toBe(true)
+      expect(ALLOWED_EDITORS.has('sh')).toBe(false)
+    })
+
+    it.each([
+      ['blank string', '', null],
+      ['whitespace only', '   ', null],
+      ['bare allowlisted editor', 'code', 'code'],
+      ['legacy dot form', 'code .', 'code'],
+      ['legacy cursor dot form', 'cursor .', 'cursor'],
+      ['legacy xed dot form', 'xed .', 'xed'],
+      ['trimmed spaces', '  nvim   .  ', 'nvim'],
+    ])('accepts %s (%j)', (_label, input, expectedEditor) => {
+      expect(validateEditorCommand(input)).toEqual({ valid: true, editor: expectedEditor })
+    })
+
+    it.each([
+      ['non-string', 123, 'INVALID_EDITOR'],
+      ['disallowed binary', 'sh -x', 'INVALID_EDITOR'],
+      ['vim flag injection', 'vim -u NONE -es -S marker.vim', 'INVALID_EDITOR_ARGS'],
+      ['Windows cmd metacharacters', 'code %WINDIR% ^arg', 'INVALID_EDITOR_ARGS'],
+      ['shell chaining on dot', 'code .&calc', 'INVALID_EDITOR_ARGS'],
+      ['extra flag before dot', 'code --new-window .', 'INVALID_EDITOR_ARGS'],
+      ['parent path arg', 'code ..', 'INVALID_EDITOR_ARGS'],
+      ['newline injection', 'code\n.', 'INVALID_EDITOR_ARGS'],
+      ['null byte injection', 'code\0.', 'INVALID_EDITOR_ARGS'],
+    ])('rejects %s', (_label, input, expectedCode) => {
+      const result = validateEditorCommand(input)
+      expect(result.valid).toBe(false)
+      expect(result.code).toBe(expectedCode)
     })
   })
 })
