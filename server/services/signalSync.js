@@ -18,6 +18,9 @@
  *   The macOS keychain read shells to the system `security` CLI.
  * - **Fail closed.** If the driver cannot load or a query fails, sync reports
  *   the failure and holds the cursor.
+ * - **Disappearing messages are never kept** (#25712): rows with an expire timer,
+ *   view-once or erased flag are skipped, and copies stored by earlier versions
+ *   are deleted once.
  * - **Machine-local.** The incremental cursor lives in a `data/` JSON file — the DB
  *   and its rowids are per-machine. Derived events land in the already-machine-local
  *   `human_activity_events` table (excluded from peer sync).
@@ -41,7 +44,7 @@ import { createPeriodicSyncRunner } from '../lib/periodicSync/periodicSyncRunner
 import { getUserTimezone } from './userTimezone.js';
 import { identityFromHandle } from '../lib/tribeMatch.js';
 import { decryptSafeStorageValue, isRawHexKey } from '../lib/signalCrypto.js';
-import { shortSummary, recordEvents } from './humanActivity.js';
+import { shortSummary, recordEvents, deleteEventsByDedupeKey } from './humanActivity.js';
 import { withConsistentSnapshot } from './signalSnapshot.js';
 import { listAccounts } from './messageAccounts.js';
 import { getSettings } from './settings.js';
@@ -361,13 +364,34 @@ export async function readSignalBridgeBlocklist() {
   return { blocklist, backfilled: true };
 }
 
+// Columns marking a message its sender wants gone: disappearing timer, view-once, deleted.
+const EPHEMERAL_COLUMNS = ['expireTimer', 'isViewOnce', 'isErased'];
+
+function ephemeralColumns(db) {
+  const cols = new Set(db.prepare('PRAGMA table_xinfo(messages)').all().map(row => row.name));
+  return EPHEMERAL_COLUMNS.filter(column => cols.has(column));
+}
+
+/** True when a Signal `messages` row carries a disappearing timer, view-once or erased flag. */
+export const isEphemeralSignalRow = row => EPHEMERAL_COLUMNS.some(column => Number(row?.[column]) > 0);
+
+// Ids of every flagged row still in Signal's database, or `null` when the schema carries no flag.
+function readEphemeralIds(db) {
+  const columns = ephemeralColumns(db);
+  if (!columns.length) return null;
+  return db.prepare(`SELECT id FROM messages WHERE ${columns.map(column => `${column} > 0`).join(' OR ')}`)
+    .all().map(row => row.id).filter(Boolean);
+}
+
 // Read normalized messages plus the highest cursor, including rows skipped by policy.
 function readMessages(db, cursorRowid, limit) {
+  const flags = ephemeralColumns(db);
   const convById = new Map(readConversations(db).map(row => [row.id, row]));
 
   const rows = db.prepare(
     `SELECT m.rowid AS rowid, m.id AS id, m.conversationId AS conversation_id,
             m.type AS type, m.sent_at AS sent_at, m.received_at AS received_at, m.body AS body
+            ${flags.map(column => `, m.${column} AS ${column}`).join('')}
        FROM messages m
       WHERE m.rowid > ?
       ORDER BY m.rowid ASC
@@ -379,6 +403,7 @@ function readMessages(db, cursorRowid, limit) {
   for (const row of rows) {
     const rowid = Number(row.rowid);
     if (rowid > maxRowid) maxRowid = rowid;
+    if (isEphemeralSignalRow(row)) continue;
     const at = signalTimestampToDate(row.sent_at) || signalTimestampToDate(row.received_at);
     if (!at) continue;
     const conv = row.conversation_id ? convById.get(row.conversation_id) : null;
@@ -456,11 +481,23 @@ async function doRunSync({ state, saveResult }) {
     return { ok: false, error, remediation: keyResult.remediation };
   }
 
-  const batch = await readSignalDb(dbPath(), keyResult.key, (db) => readMessages(db, state.cursorRowid, SCAN_LIMIT));
+  // One-time cleanup of copies stored before flagged rows were skipped; the flag lives in the state file.
+  let ephemeralPurged = state.lastResult?.ephemeralPurged === true;
+  const batch = await readSignalDb(dbPath(), keyResult.key, (db) => ({
+    ...readMessages(db, state.cursorRowid, SCAN_LIMIT),
+    ephemeralIds: ephemeralPurged ? null : readEphemeralIds(db),
+  }));
   if (!batch.ok) {
     const error = scrubHomePath(batch.error);
     console.error(`❌ Signal sync: ${error}`);
     return { ...batch, error };
+  }
+
+  // A failure leaves the flag unset so the next sync retries; ordinary ingestion continues.
+  if (batch.ephemeralIds) {
+    await deleteEventsByDedupeKey('signal', batch.ephemeralIds.map(id => `signal:${id}`))
+      .then(() => { ephemeralPurged = true; })
+      .catch(err => console.error(`❌ Signal disappearing-message cleanup failed, retrying next sync: ${scrubHomePath(err?.message || err)}`));
   }
 
   const timezone = await getUserTimezone();
@@ -498,6 +535,7 @@ async function doRunSync({ state, saveResult }) {
     cursorRowid: nextCursor,
     keySource: keyResult.source,
     hasMore: batch.scanned === SCAN_LIMIT,
+    ephemeralPurged,
   };
   await saveResult(result);
   console.log(`🔒 Signal sync: scanned ${result.scanned}, recorded ${result.recorded} event(s), ${result.touchpointsCreated} touchpoint(s), cursor→${result.cursorRowid}${result.hasMore ? ' (more remaining)' : ''}${persistFailed ? ' — PERSIST FAILED, cursor held' : ''}`);
