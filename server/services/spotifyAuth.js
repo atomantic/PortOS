@@ -126,21 +126,6 @@ async function ensureAuthDir() {
   await ensureSecureDir(AUTH_DIR);
 }
 
-/**
- * Live restore of `spotify/`: holds the auth lock for the transfer, then
- * advances the generation so in-flight refreshes and OAuth states from before
- * the restore are rejected.
- */
-export function withLiveRestore(restore) {
-  return withAuthLock(async () => {
-    try {
-      return await restore();
-    } finally {
-      advanceAuthGeneration();
-    }
-  });
-}
-
 export async function getCredentials() {
   await ensureAuthDir();
   const raw = await tryReadFile(CREDENTIALS_FILE);

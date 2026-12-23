@@ -141,7 +141,9 @@ function inheritProviderPins(sourceMeta) {
  * resolve, so without it the follow-up is queued and then blocked at workspace
  * prep for exactly the PRs external contributors open (#6064). Persisted beside
  * the branch name and threaded back out by `agentWorkspacePrep`; a same-repo PR
- * passes null and nothing changes.
+ * passes null and nothing changes. A fork also needs `trustedForkHeadSha`, the
+ * head commit whose author the caller verified: workspace prep refuses a fork
+ * without it and pins the first checkout to it.
  *
  * `dispatch` decides WHO starts the task:
  *   `'queue'`     (default) — the autonomous lane. The task is persisted and the
@@ -180,7 +182,7 @@ function narrowReviewerPins(effectiveReviewers, pins, roster) {
 }
 
 function buildFollowUpTaskPayload({
-  followUpTaskId, originalAgentId, originalTask, prUrl, prBranch, forkHead, parsedPr,
+  followUpTaskId, originalAgentId, originalTask, prUrl, prBranch, forkHead, trustedForkHeadSha, parsedPr,
   prCompletion, kind, effectiveReviewers, effectiveUsernames, effectiveOptionalReviewers,
   reviewerIdentityFaults, effectiveReviewerMaxRounds, reviewStopMode, reviewerModels,
   reviewerEfforts, mergeOnly, selfReviewMerge, leaveOpen, reviewTarget, reviewLoopForkTarget, appResolve,
@@ -244,6 +246,7 @@ function buildFollowUpTaskPayload({
       // shared reader is `resolveTaskForkHead`, so this key is the generic
       // `forkHead` rather than a review-loop-specific one.
       forkHead: normalizeForkHead(forkHead),
+      ...(forkHead ? { trustedForkHeadSha } : {}),
       reviewLoopForkTarget,
       reviewLoopPRNumber: parsedPr?.number ?? null,
       reviewLoopPRHost: parsedPr?.host ?? null,
@@ -282,7 +285,7 @@ function buildFollowUpTaskPayload({
   };
 }
 
-export async function spawnReviewLoopFollowUp({ originalAgentId, originalTask, prUrl, prBranch, forkHead = null, sourceWorkspace, prCompletion = PR_COMPLETIONS.REVIEW_THEN_MERGE, reviewers = DEFAULT_REVIEWERS, usernames = [], optionalReviewers = [], reviewerMaxRounds = {}, reviewStopMode = DEFAULT_REVIEW_STOP_MODE, reviewerModels = null, reviewerEfforts = null, leaveOpen = false, selfReview = false, dispatch = 'queue', reviewTarget = null, appResolve = false }) {
+export async function spawnReviewLoopFollowUp({ originalAgentId, originalTask, prUrl, prBranch, forkHead = null, trustedForkHeadSha = null, sourceWorkspace, prCompletion = PR_COMPLETIONS.REVIEW_THEN_MERGE, reviewers = DEFAULT_REVIEWERS, usernames = [], optionalReviewers = [], reviewerMaxRounds = {}, reviewStopMode = DEFAULT_REVIEW_STOP_MODE, reviewerModels = null, reviewerEfforts = null, leaveOpen = false, selfReview = false, dispatch = 'queue', reviewTarget = null, appResolve = false }) {
   if (!prUrl || !prBranch) return null;
   if (prCompletion === PR_COMPLETIONS.LEAVE_OPEN) return null;
 
@@ -344,7 +347,7 @@ export async function spawnReviewLoopFollowUp({ originalAgentId, originalTask, p
 
   const followUpTaskId = `sys-rl-${Date.now().toString(36)}`;
   const followUpTask = buildFollowUpTaskPayload({
-    followUpTaskId, originalAgentId, originalTask, prUrl, prBranch, forkHead, parsedPr,
+    followUpTaskId, originalAgentId, originalTask, prUrl, prBranch, forkHead, trustedForkHeadSha, parsedPr,
     prCompletion, kind, effectiveReviewers, effectiveUsernames, effectiveOptionalReviewers,
     reviewerIdentityFaults, effectiveReviewerMaxRounds, reviewStopMode, reviewerModels,
     reviewerEfforts, mergeOnly, selfReviewMerge, leaveOpen, reviewTarget, reviewLoopForkTarget, appResolve,

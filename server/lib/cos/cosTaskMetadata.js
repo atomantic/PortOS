@@ -188,7 +188,7 @@ const ALLOWED_BOOLEAN_METADATA_KEYS = [
 
 const BIBLE_HANDLER_SCOPES = ['all', 'characters', 'places', 'objects', 'variations', 'canon', 'sheets'];
 const BIBLE_HANDLER_DEPTHS = ['core', 'full'];
-// Mirrors QUOTA_BURN_BOUNDS.maxEntries in lib/quota/quotaBurnConfig.js, which
+// Mirrors ENTRY_BOUNDS in services/scheduledHandlers/universeBacklog.js, which
 // the universe backlog handlers clamp to. Both bound the same batch.
 const BIBLE_HANDLER_MAX_ENTRIES = { min: 1, max: 50 };
 const UNIVERSE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;

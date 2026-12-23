@@ -21,7 +21,8 @@ const ONE_SHOT_COPY = {
   },
 };
 
-export default function CollectionPrimaryControl({ collectionId, oneShot = false }) {
+// `open` shows the panel; it also shows itself while a consolidation runs or has failed, so the panel stays mounted and tracks the run either way.
+export default function CollectionPrimaryControl({ collectionId, oneShot = false, open = true }) {
   const copy = oneShot ? ONE_SHOT_COPY[collectionId] ?? ONE_SHOT_COPY.unsorted : null;
   const id = useId();
   const { data: status, error, refetch: reload } = useSocketResource(
@@ -46,9 +47,10 @@ export default function CollectionPrimaryControl({ collectionId, oneShot = false
   const busy = saving || status?.run?.running;
   const destination = status?.machines.find((machine) => machine.instanceId === chosen);
   const run = status?.run;
+  const shown = open || Boolean(run?.running) || run?.failed > 0;
 
   return (
-    <section className="rounded-lg border border-port-border bg-port-card p-3 space-y-2" aria-label="Collection storage">
+    <section hidden={!shown} className="rounded-lg border border-port-border bg-port-card p-3 space-y-2" aria-label="Collection storage">
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={id} className="text-sm font-medium">{copy?.label ?? 'Primary machine'}</label>
         <select

@@ -4,8 +4,9 @@ import { CAST_SETS_WORKING } from '../cast/castAndSets.js';
 import { SONG_CHANGED_DURING_RENDER } from '../render/renderSettlement.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { productionTargets } from '../production/productionPlan.js';
-import { AUTONOMOUS_LIMIT_BOUNDS, isOrchestratedRun } from '../../../lib/musicVideo/musicVideoAutonomous.js';
+import { AUTONOMOUS_LIMIT_BOUNDS, AUTONOMOUS_MAINTENANCE_STEP, isOrchestratedRun } from '../../../lib/musicVideo/musicVideoAutonomous.js';
 import { getProject } from '../projects/projects.js';
+import { isMaintenanceHold, maintenance } from '../../../lib/maintenanceAdmission.js';
 import { musicVideoEvents } from '../events.js';
 import { musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
 import {
@@ -20,6 +21,7 @@ import {
   park,
   logParkedRun,
   parkReconcileFailure,
+  resumeAfterMaintenance,
 } from './autonomousRunStore.js';
 import {
   rendersFromCode,
@@ -189,9 +191,11 @@ export async function reconcileCastAndSets(projectId, advanceInBackground) {
 const matchesFinalRender = (current, run) => current?.id === run.id && current.status === 'running'
   && current.stage === 'produce' && current.output.renderJobId === run.output.renderJobId;
 
-// The revision step outlives the child ID while the replacement render starts.
+// The revision step outlives the child ID while the replacement render starts, and a
+// refused render is still owed: in both the recorded job is the earlier film.
 const ownsFinalRender = (current, run) => matchesFinalRender(current, run)
-  && !current.output.finalAutoReviewId && current.stages.produce?.step !== FINAL_REVISION_STEP;
+  && !current.output.finalAutoReviewId
+  && ![FINAL_REVISION_STEP, AUTONOMOUS_MAINTENANCE_STEP].includes(current.stages.produce?.step);
 
 /** Park the run as failed on its final render, with the stage marked failed so Retry re-renders only. */
 async function failFinalRender(projectId, message, ownsCheckpoint, errorCode = 'FINAL_RENDER_FAILED') {
@@ -313,6 +317,15 @@ export async function startFinalRender(projectId, run) {
   if (!await settleOverlayText(projectId, run)) return;
   if (!rendersFromCode(await getProject(projectId), run)) await ensureFootageComposition(projectId);
   const render = await deps.renderVideo(projectId).catch((err) => ({ error: err }));
+  if (render.error && isMaintenanceHold(render.error) && maintenance.held()) {
+    let waiting = false;
+    await patchRun(projectId, (r) => {
+      waiting = matchesFinalRender(r, run);
+      return waiting ? stagePatch(r, 'produce', { status: 'running', error: null, step: AUTONOMOUS_MAINTENANCE_STEP }) : {};
+    });
+    if (waiting) resumeAfterMaintenance(projectId, () => reconcileFinalRender(projectId, { restart: true }));
+    return;
+  }
   if (render.error) return failFinalRender(projectId, `The final render did not start: ${render.error.message}`,
     (current) => matchesFinalRender(current, run), render.error.code || 'FINAL_RENDER_FAILED');
   let stopped = false;

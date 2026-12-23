@@ -66,8 +66,6 @@ export function buildInitialAppForm(app) {
     prReviewerAuthors: Array.isArray(app.prReviewerAuthorPolicy?.logins) ? app.prReviewerAuthorPolicy.logins.join(', ') : '',
     trustedIssueAuthors: Array.isArray(app.trustedIssueAuthorPolicy?.logins) ? app.trustedIssueAuthorPolicy.logins.join(', ') : '',
     defaultUseWorktree: useWorktree,
-    // Unset means ON server-side, so an app that has never been saved shows checked.
-    verifyRepoStateOnCompletion: app.verifyRepoStateOnCompletion !== false,
     // Opt-in: publishing writes to the app's own repo, so an app that has never
     // been saved must render unchecked.
     publishQualitySnapshot: app.publishQualitySnapshot === true,

@@ -14,7 +14,7 @@ import { execFile } from '../../../lib/childProcess.js';
 import { safeChildProcessOptions } from '../../../lib/processEnv.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { sunoSongUrl } from '../../../lib/musicVideo/musicVideoAutonomous.js';
-import { SUNO_SONG_MENU_SELECTOR, markSunoSongMenu, openMarkedSunoSongMenu, sunoDownloadDialogSong } from '../../../lib/sunoPage.js';
+import { openMarkedSunoSongMenu, sunoDownloadDialogSong, waitForSunoSongPage } from '../../../lib/sunoPage.js';
 import { escapeRegExp } from '../../../lib/textUtils.js';
 import { sleep as defaultSleep } from '../../../lib/fileCore.js';
 import { PUBLISH_STEP_TIMEOUT_MS as T, connectPortosBrowser, loginRequired, serializeBrowserOperation as serialize, step } from '../publish/browser.js';
@@ -31,8 +31,6 @@ const SUNO_GENERATION_TIMEOUT_MS = 10 * 60 * 1000;
 const SUNO_RENDER_POLL_MS = 3000;
 // How long an opened version menu may take to list its items.
 const SUNO_MENU_WAIT_MS = 5000;
-// How often the song page is asked whether this song's own options menu has rendered.
-const SUNO_SONG_MENU_POLL_MS = 250;
 // Second argument to the render-readiness probe. Tests key off it; the page never sees it as DOM.
 const SUNO_RENDER_PROBE = 'portos-suno-render';
 
@@ -361,28 +359,25 @@ async function watchDownloadsDir({ listDownloads, baseline, signal, pollMs, song
 }
 
 /**
- * Open the requested song's own options menu on its page. The page lists other
+ * Mark the requested song's own options menu on its page. The page lists other
  * songs too (More by this creator, Similar, the playbar), each with its own
- * menu, and the first one on the page belongs to another song: mark the one
- * tied to this song and click only that. Resolves `opened`, `not-found` when
- * no menu could be tied to the song, or `not-opened`.
+ * menu, and the first one on the page belongs to another song. Resolves false
+ * when no menu could be tied to the song; a sign-in page is its own error.
  */
-async function openSunoSongMenu(page, songId, { remaining, signal }) {
-  const marked = await page.waitForFunction(markSunoSongMenu, { songId, menuSelector: SUNO_SONG_MENU_SELECTOR }, {
-    timeout: Math.min(remaining(), T), polling: SUNO_SONG_MENU_POLL_MS,
-  }).then(() => true, (err) => {
-    if (err?.name === 'TimeoutError') return false;
+async function findSunoSongMenu(page, songId, timeoutMs) {
+  const state = await waitForSunoSongPage(page, { songId, timeoutMs }).catch((err) => {
+    if (err?.name === 'TimeoutError') return 'not-found';
     throw err;
   });
-  if (!marked) return 'not-found';
-  const opened = await openMarkedSunoSongMenu(page, { remaining, signal });
-  return opened ? 'opened' : 'not-opened';
+  if (state === 'signed-out') throw loginRequired(LABEL, SUNO_CREATE_URL);
+  return state === 'ready';
 }
 
 /** One bounded export, including waiting for the browser to finish saving. */
 async function downloadSunoAudio(page, songId, path, {
   timeoutMs = SUNO_AUDIO_TIMEOUT_MS, signal, validateAudio = validateSunoAudio, readAudioSongId = readSunoAudioSongId,
-  listDownloads = defaultListDownloads, downloadPollMs = DOWNLOAD_POLL_MS, onProgress, onSongPage, allowUnlock = true,
+  listDownloads = defaultListDownloads, downloadPollMs = DOWNLOAD_POLL_MS, onProgress, onStage, onSongPage, allowUnlock = true,
+  linked = false,
 } = {}) {
   const controller = new AbortController();
   const deadline = Date.now() + timeoutMs;
@@ -423,9 +418,10 @@ async function downloadSunoAudio(page, songId, path, {
   const timer = setTimeout(() => stop(error('SUNO_AUDIO_TIMEOUT', 'deadline-exceeded', 504)), timeoutMs);
   signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) abort();
+  const enter = (name) => { stage = name; onStage?.(name); };
   const bounded = async (name, fn) => {
-    stage = name;
     if (stopped) throw stopped;
+    enter(name);
     return Promise.race([Promise.resolve().then(fn), stopPromise]);
   };
   let onDownload;
@@ -439,12 +435,23 @@ async function downloadSunoAudio(page, songId, path, {
       const html = await bounded('read-page', () => page.content()).catch(() => null);
       if (html) { try { onSongPage(html); } catch { /* advisory */ } }
     }
-    const menu = await bounded('open-options', () => openSunoSongMenu(page, songId, { remaining, signal: controller.signal }));
-    if (menu === 'not-found') {
+    const requireMenu = async () => {
+      if (await bounded('find-song-menu', () => findSunoSongMenu(page, songId, Math.min(remaining(), T)))) return;
       throw error('SUNO_AUDIO_DOWNLOAD_FAILED', 'song-menu-not-found', 502,
         "this song's own options menu was not found on its page, so nothing was exported");
+    };
+    await requireMenu();
+    if (linked) {
+      let waited = false;
+      await bounded('check-song', () => waitForSunoRender(page, songId, {
+        linked, signal: controller.signal, onPending: () => { waited = true; enter('generating'); },
+      }));
+      // The page redraws when the song finishes.
+      if (waited) await requireMenu();
     }
-    if (menu !== 'opened') {
+    // A click waits for its button to settle, which never happens in a tab behind another one.
+    await bounded('open-options', () => page.bringToFront());
+    if (!await bounded('open-options', () => openMarkedSunoSongMenu(page, { remaining, signal: controller.signal }))) {
       throw error('SUNO_AUDIO_DOWNLOAD_FAILED', 'song-menu-did-not-open', 502,
         "this song's options menu did not open, so nothing was exported");
     }
@@ -521,6 +528,8 @@ async function downloadSunoAudio(page, songId, path, {
 // we never retry that click, and an aborted operation can never import audio.
 const BUSY_RENDER_STATUS = new Set(['submitted', 'queued', 'streaming', 'generating', 'running', 'processing']);
 const FAILED_RENDER_STATUS = new Set(['error', 'failed']);
+// What collectSunoRenderSnapshot, which runs in the page, notes for a progress bar without words.
+const UNLABELLED_PROGRESS = 'progress';
 
 /**
  * Whether a workspace row or song page says this render is finished.
@@ -528,14 +537,19 @@ const FAILED_RENDER_STATUS = new Set(['error', 'failed']);
  * is not, even when a partial clock is already visible — Suno can show one
  * before the download dialog will complete, and that click is never repeated.
  * A positive duration with no in-progress marker counts as finished.
+ * A `linked` song, one the user gave the link of, is finished unless its page
+ * says otherwise: the page may show no length, and an unlabelled progress bar
+ * there can be the player's.
  * Returns `ready`, `failed`, or `pending`.
  */
-function sunoRenderPhase(snapshot) {
+function sunoRenderPhase(snapshot, { linked = false } = {}) {
   const status = String(snapshot?.status || '').toLowerCase();
   if (FAILED_RENDER_STATUS.has(status)) return 'failed';
   if (status === 'complete') return 'ready';
   if (BUSY_RENDER_STATUS.has(status)) return 'pending';
-  if (Array.isArray(snapshot?.busyLabels) && snapshot.busyLabels.some((label) => String(label || '').trim())) return 'pending';
+  const busyLabels = (Array.isArray(snapshot?.busyLabels) ? snapshot.busyLabels : []).map((label) => String(label || '').trim());
+  if (busyLabels.some((label) => label && !(linked && label === UNLABELLED_PROGRESS))) return 'pending';
+  if (linked) return 'ready';
   const clocks = Array.isArray(snapshot?.clocks) ? snapshot.clocks : [];
   const finished = clocks.some((text) => {
     const match = /^(\d+):(\d{2})$/.exec(String(text).trim());
@@ -627,7 +641,7 @@ function generationError(reason, code, status) {
  * and the Unlock & Download click is not repeated.
  */
 async function waitForSunoRender(page, songId, {
-  sleep = defaultSleep, now = Date.now, signal, onPending,
+  sleep = defaultSleep, now = Date.now, signal, onPending, linked = false,
   generationTimeoutMs = SUNO_GENERATION_TIMEOUT_MS, renderPollMs = SUNO_RENDER_POLL_MS,
 } = {}) {
   const deadline = now() + generationTimeoutMs;
@@ -645,10 +659,10 @@ async function waitForSunoRender(page, songId, {
       if (/sign-?in|login|accounts\./i.test(url)) throw loginRequired(LABEL, SUNO_CREATE_URL);
       continue;
     }
-    const phase = snapshot ? sunoRenderPhase(snapshot) : 'pending';
+    const phase = snapshot ? sunoRenderPhase(snapshot, { linked }) : 'pending';
     if (phase === 'ready') return;
     if (phase === 'failed') throw generationError('failed', 'SUNO_GENERATION_FAILED', 502);
-    if (!notedPending) {
+    if (snapshot && !notedPending) {
       notedPending = true;
       try { onPending?.(); } catch { /* progress is advisory */ }
     }
@@ -695,6 +709,11 @@ export async function submitSunoSongOnly(fields, deps = {}) {
  * deadline; `exporting` starts only after that render is finished. A throwing
  * reporter never fails the song.
  * `deps.exportSongId` exports that song instead of the default render of `deps.songIds`.
+ * `deps.linked` marks `deps.songIds` as a song the user gave the link of rather than one this
+ * install created: it is taken as finished unless its page says otherwise, and the export's own
+ * deadline covers the whole visit.
+ * `deps.onStage(name)` names every single browser step as it starts, `connect-browser` first
+ * (the browser queue is behind it), for a caller that shows or times them.
  */
 export async function generateSunoSong(fields, deps = {}) {
   const report = (name) => { try { deps.onProgress?.(name); } catch { /* progress is advisory */ } };
@@ -710,6 +729,7 @@ export async function generateSunoSong(fields, deps = {}) {
     const songIds = await serialize(async () => {
       deps.signal?.throwIfAborted();
       report('opening');
+      deps.onStage?.('connect-browser');
       const { browser, context } = await connect();
       let page;
       try {
@@ -721,10 +741,12 @@ export async function generateSunoSong(fields, deps = {}) {
         // A fresh submit already reported `generating`. A resume that finds the
         // render still in progress should say so too; an already-finished song
         // goes straight to export.
-        await waitForSunoRender(page, songId, {
-          ...deps,
-          onPending: () => { if (deps.songIds?.length) report('generating'); },
-        });
+        if (!deps.linked) {
+          await waitForSunoRender(page, songId, {
+            ...deps,
+            onPending: () => { if (deps.songIds?.length) report('generating'); },
+          });
+        }
         report('exporting');
         await downloadSunoAudio(page, songId, path, exportDeps);
         return ids;

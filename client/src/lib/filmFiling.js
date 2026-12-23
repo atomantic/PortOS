@@ -52,10 +52,13 @@ export function withRecordFiling(searchParams, record, { keepSlot = false, repla
   return next;
 }
 
-/** The request field that files a render onto the Film shot named in the URL. */
-export function filmFilingFields(searchParams) {
+/** Whether a render from this page belongs to a Film or Music Video shot, so it gets the house rules. */
+export const filesOntoShot = (searchParams) => Boolean(filmShotOf(searchParams) || musicVideoShotOf(searchParams)?.sceneId);
+
+/** The request field that files a render onto the Film shot named in the URL. `houseRules` false leaves the house rules out of it. */
+export function filmFilingFields(searchParams, { houseRules = true } = {}) {
   const filmShot = filmShotOf(searchParams);
-  return filmShot ? { filmShot } : {};
+  return filmShot ? { filmShot: { ...filmShot, ...(houseRules ? {} : { houseRules: false }) } } : {};
 }
 
 /**

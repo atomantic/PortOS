@@ -23,7 +23,7 @@ import LightboxNoteEditor from './LightboxNoteEditor.jsx';
 import LightboxPromptSection from './LightboxPromptSection.jsx';
 import LightboxFooter from './LightboxFooter.jsx';
 import LightboxPaneHeader from './LightboxPaneHeader.jsx';
-import { PeerNotes, UsedIn, NegativePrompt, VariantSwitch, VideoSourceImages, MetaList } from './LightboxDetails.jsx';
+import { PeerNotes, MadeFrom, UsedIn, NegativePrompt, VariantSwitch, VideoSourceImages, MetaList } from './LightboxDetails.jsx';
 
 // Viewport-edge navigation sits outside the card, so the lightbox owns its
 // dialog semantics and uses the shared focus trap and Escape stack directly.
@@ -55,7 +55,8 @@ const FILM_LOOK_ASIDE_SIZE = 'md:w-96 lg:w-[28rem] xl:w-[32rem] [--dvh-cap:50vh]
 // pageActions — optional node with the hosting page's own controls for this
 // item (a catalog reference's rating, guide and remove buttons). It sits at the
 // top of the details pane so page-specific actions stay in place beside the
-// standard ones.
+// standard ones. A page that shows more than a media file names the pane with
+// `paneTitle` ("Idea"); without it the pane is "Image settings" or "Video settings".
 //
 // onDelete(item, { force }) / onToggleHidden(item) — optional; the host's own
 // gallery delete and hide (the same handlers its cards use). The lightbox
@@ -100,6 +101,7 @@ export default function MediaLightbox({
   filmLookProject = null,
   onVerificationChange = null,
   pageActions = null,
+  paneTitle = null,
   ratingControl = null,
   imageCollectionName = null,
   quickEditParams = null,
@@ -375,6 +377,7 @@ export default function MediaLightbox({
             onRefine={item.compact ? undefined : () => setRefineOpen(true)}
             onPromptFrom={item.filename || item.id ? () => setPromptFromOpen(true) : undefined}
             pageActions={pageActions}
+            paneTitle={paneTitle}
             rating={ratingControl || (onAnnotationChange ? { value: annotation?.rating ?? null, onRate: (next) => onAnnotationChange({ rating: next }) } : null)}
             annotation={annotation}
             onAnnotationChange={onAnnotationChange}
@@ -407,7 +410,7 @@ function SettingsPane({
   onClose, onRemix, onSendToImage, onSendToVideo, onSendTo3d, onContinue, onClean, onRegenerate, onRemoveWatermark, regenAvailable, regenBounds,
   copy, onRefine, onPromptFrom, imageUpscale,
   annotation, onAnnotationChange, onPromptChange, onPosterChange, getPlayhead, onTrimClip, onDelete, onToggleHidden, videoRef,
-  variantGroup, onSelectVariant, onFilmLook, pageActions, rating,
+  variantGroup, onSelectVariant, onFilmLook, pageActions, paneTitle, rating,
   quickEditParams, onQuickEditQueued, quickEditReferenceChoices, onVerificationChange,
 }) {
   // One subscription for the pane: feeds both the "Used in" list and the
@@ -427,7 +430,7 @@ function SettingsPane({
       onKeyDown={(e) => { if (e.key !== 'Escape' && e.key !== 'Tab') e.stopPropagation(); }}
     >
       {item.raw?.appId && <a className="block p-3 text-port-accent" href={`/apps/${encodeURIComponent(item.raw.appId)}/overview`}>Open source app</a>}
-      <LightboxPaneHeader item={item} isVideo={isVideo} rating={rating} starred={!!annotation?.starred}
+      <LightboxPaneHeader item={item} title={paneTitle ?? `${isVideo ? 'Video' : 'Image'} settings`} rating={rating} starred={!!annotation?.starred}
         onAnnotationChange={onAnnotationChange} onClose={onClose} />
 
       <LightboxFooter
@@ -442,6 +445,7 @@ function SettingsPane({
       >
         {pageActions && <div data-testid="page-actions">{pageActions}</div>}
         <UsedIn usages={usages} onClose={onClose} />
+        <MadeFrom item={item} onClose={onClose} />
         <LightboxPromptSection item={item} onPromptChange={onPromptChange} copy={copy} />
 
         {!item.compact && (

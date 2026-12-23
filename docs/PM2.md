@@ -8,7 +8,7 @@ installation checkout.
 | --- | --- |
 | `npm run pm2:start` | Start production apps and remove any old PortOS Vite process |
 | `npm run dev` | Start development apps, including Vite on port 5554 |
-| `npm run pm2:restart` | Restart production apps |
+| `npm run pm2:restart` | Restart production apps and apply changes to `.env` |
 | `npm run pm2:stop` | Stop the PortOS processes managed by the ecosystem |
 | `npm run pm2:status` | List processes |
 | `npm run pm2:logs -- <process-name>` | Read one process's logs |

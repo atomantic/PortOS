@@ -60,7 +60,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `periodicSync/` | Single-flight personal-data sync, machine-local cursors, and run status persistence. |
 | `persistent/` | Persistent Mind capabilities, validation, policy, and runtime data projections. Orchestration lives in `server/services/persistent/`. |
 | `provider/` | Provider models, execution options, harness and gateway registries, and configuration projections. Orchestration lives in `server/services/provider/`. |
-| `ui/` | Browser-safe shared UI copy glossary (`copyGlossary.js`) used by navigation, headers, widgets, and local model controls. |
+| `ui/` | Browser-safe shared UI copy glossary (`copyGlossary.js`) used by navigation, headers, widgets, local model controls, and advice about `.env` settings. |
 | `universe/` | Universe bible completeness and limits, canon, markdown, prompt renderers, starters, visual profile and style, and builder validation. |
 | `uv/` | The pinned uv release: version and per-target archive digests shared by every uv bootstrap. |
 | `print/` | Print layout shared by the board game studio and the deck designer: paper sizes, card trims, bleed, N-up imposition with duplex backs, board tiling, crop marks and print resolution (`printLayout.js`, re-exported by `client/src/lib/printLayout.js`), the print-ready PDF builder (`printSheetPdf.js`) and the print query schema (`printValidation.js`). |
@@ -103,7 +103,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `greybox/` | Greybox scene, capture, layout revision, Blender script, prompt, sequence sampling, starter, and vocabulary helpers. |
 | `peer/` | Federation peer URL, pairing, self-host, HTTP client, probe diagnostics, execution authority, sync event schema, and admin/sync validation helpers. Orchestration lives in `server/services/sharing/` and `server/services/instances*`. |
 | `post/` | POST cognitive training config, drill types, adaptive scoring, progression, rotation, rhetoric, numeracy/powers/multiplication ladders, streaks, topics, LLM contracts, and request schemas. Orchestration lives in `server/services/meatspace/`. |
-| `quota/` | Quota burn configuration, presets, origin, dispatch caps, task references, legacy conversion, validation schemas, quota reset, and rolling window helpers. Orchestration lives in `server/services/quotaBurn*`. |
+| `quota/` | Quota burn configuration, presets, dispatch caps, task references, legacy conversion, validation schemas, quota reset, and rolling window helpers. Orchestration lives in `server/services/quotaBurn*`. |
 | `x/` | Pure X growth feedback-loop helpers (draft-to-post matching, breakout detection, follower deltas, and 30-post batch reviews). Orchestration lives in `server/services/x.js` and `server/services/x/`. |
 
 ## Notes

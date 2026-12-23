@@ -1,7 +1,7 @@
 import { openProject, openStage, stagePreloads } from './MusicVideo.testFixtures.jsx';
 import { openDisclosure } from '../test/openDisclosure.js';
 import { afterEach, beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
-import { PROJECT_WITH_CLIP, providerModelsState, PROJECT_NO_CLIP, PROJECT_ANALYZED, MV_ROUTES, settle, STAGE_TABS, openSettings, closeSettings, LocationProbe, NavTo, installMusicVideoPageHooks } from '../test/musicVideoPageMocks.jsx';
+import { PROJECT_WITH_CLIP, providerModelsState, PROJECT_NO_CLIP, PROJECT_ANALYZED, MV_ROUTES, settle, STAGE_TABS, openSettings, chooseProjectAction, closeSettings, LocationProbe, NavTo, installMusicVideoPageHooks } from '../test/musicVideoPageMocks.jsx';
 import { MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
@@ -171,7 +171,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     fireEvent.click(screen.getByRole('tab', { name: STAGE_TABS.board }));
     await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/music-video/mv-1/board'));
     expect(selectedTab()).toHaveTextContent(/^Storyboard/);
-    expect(screen.getByText('Start the storyboard')).toBeTruthy();
+    expect(screen.getByText('No storyboard for this video')).toBeTruthy();
   });
 
   // Uniquely catches a stage container left unwired from the shell: each step opens from its own deep link.
@@ -216,7 +216,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
       },
       story: { Concept: (root) => root.queryByRole('textbox', { name: 'Concept' }) },
       'cast-sets': { 'Cast & Sets check-in': (root) => root.queryByLabelText('Cast & Sets check-in') },
-      board: { 'Start the storyboard': (root) => root.queryByText('Start the storyboard') },
+      board: { 'No storyboard for this video': (root) => root.queryByText('No storyboard for this video') },
       // Shots: the scene board, its timing tools, the footage, then the composition over it.
       produce: { 'Add scene': (root) => root.queryByRole('button', { name: /Add scene/ }), 'AI Plan': (root) => root.queryByRole('button', { name: /AI Plan/ }),
         Footage: () => document.getElementById('mv-generation'), Typography: (root) => root.queryByText(/^Typography —/) },
@@ -330,14 +330,17 @@ describe('MusicVideo stage tabs (#9243)', () => {
       expect(within(banner).getByText('Production needs you')).toBeTruthy();
     });
 
-    it('starts the kit from the publish checklist with one click and prevents duplicate builds', async () => {
+    it('builds the kit from the Release assets card once; the checklist row has no build button', async () => {
       await openProject({ ...PROJECT_WITH_CLIP, renderHistoryId: 'rh-9' }, 'publish');
       expect(buildMusicVideoPublishKit).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('button', { name: 'Build the kit' }));
+      const build = await screen.findByRole('button', { name: 'Build publishing kit' });
+      expect(screen.queryByRole('button', { name: 'Build the kit' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Open release assets' })).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: /Build (the )?publishing kit/ }).length).toBeLessThanOrEqual(2);
+      fireEvent.click(build);
       await waitFor(() => expect(buildMusicVideoPublishKit).toHaveBeenCalledTimes(1));
-      expect(buildMusicVideoPublishKit).toHaveBeenCalledWith(PROJECT_WITH_CLIP.id, { silent: true });
-      expect(screen.getByRole('button', { name: 'Build the kit' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: /Build publishing kit/ })).toBeDisabled();
+      expect(buildMusicVideoPublishKit.mock.calls[0][0]).toBe(PROJECT_WITH_CLIP.id);
+      expect(build).toBeDisabled();
     });
 
     it('keeps the build shortcut disabled while creative setup is being edited, then runs after Cancel', async () => {
@@ -790,8 +793,9 @@ describe('Music Video native bundles', () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
     getMusicVideoProject.mockResolvedValue(PROJECT_WITH_CLIP);
     render(<MemoryRouter initialEntries={['/music-video/mv-1/board']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+    await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
     checkMusicVideoBundle.mockResolvedValue({ ok: true, omitted: ['Excerpt renders'] });
-    fireEvent.click(await screen.findByRole('button', { name: 'Export project bundle (preview)' }));
+    chooseProjectAction('Export project bundle (preview)');
     expect(await screen.findByRole('link', { name: 'Download bundle' })).toHaveAttribute('href', '/api/music-video/mv-1/bundle-stream');
   });
 });

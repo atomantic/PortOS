@@ -52,6 +52,164 @@ function DailyStrip({ daily }) {
   );
 }
 
+const formatLadderLevel = (ladder) => {
+  if (!ladder || (ladder.level == null && ladder.floorLevel == null)) return '—';
+  const current = ladder.level != null ? `L${ladder.level}` : '—';
+  const floor = ladder.floorLevel != null ? `floor L${ladder.floorLevel}` : null;
+  return floor ? `${current} (${floor})` : current;
+};
+
+const drillLadderLookup = (difficulty, drill) => {
+  if (!difficulty) return null;
+  if (drill === 'multiplication') return difficulty.multiplication ?? null;
+  if (drill === 'powers') return difficulty.powers ?? null;
+  if (drill === 'applied-numeracy') return difficulty.appliedNumeracy ?? null;
+  return difficulty.cognitive?.[drill] ?? null;
+};
+
+function DrillDifficulty({ drills, difficulty }) {
+  const drillList = Array.isArray(drills) ? drills : [];
+  const ladderRows = [];
+  if (difficulty) {
+    if (difficulty.multiplication) ladderRows.push(['multiplication', difficulty.multiplication]);
+    if (difficulty.powers) ladderRows.push(['powers', difficulty.powers]);
+    if (difficulty.appliedNumeracy) ladderRows.push(['applied-numeracy', difficulty.appliedNumeracy]);
+    for (const [type, ladder] of Object.entries(difficulty.cognitive || {})) {
+      if (ladder) ladderRows.push([type, ladder]);
+    }
+  }
+  if (!drillList.length && !ladderRows.length) return null;
+  return (
+    <div className="space-y-4">
+      {drillList.length > 0 && (
+        <Section title="Score by drill (last 14 days vs 14 before)">
+          <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
+            {drillList.map((entry) => {
+              const ladder = drillLadderLookup(difficulty, entry.drill);
+              return (
+                <li key={entry.drill} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                  <span className="min-w-0 truncate text-port-text">{entry.drill}</span>
+                  <span className="flex items-center gap-3 shrink-0">
+                    {ladder && (
+                      <span className="text-xs text-port-text-muted">{formatLadderLevel(ladder)}</span>
+                    )}
+                    <span className="text-port-text font-medium">{entry.recentScore ?? '—'}</span>
+                    <Change value={entry.change} />
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
+      {ladderRows.length > 0 && (
+        <Section title="Difficulty ladders">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {ladderRows.map(([name, ladder]) => (
+              <Stat
+                key={name}
+                label={name}
+                value={ladder.level != null ? `L${ladder.level}` : '—'}
+                hint={ladder.floorLevel != null ? `Floor L${ladder.floorLevel}` : 'No samples yet'}
+              />
+            ))}
+          </div>
+        </Section>
+      )}
+    </div>
+  );
+}
+
+function RecallHorizons({ recallHorizons }) {
+  if (!recallHorizons) return null;
+  const { skills, learn, memory } = recallHorizons;
+  return (
+    <Section title="Recall horizons">
+      <div className="space-y-3">
+        {skills?.status === 'unavailable' ? (
+          <p className="text-sm text-port-warning">
+            Skill review schedule could not be read ({skills.reason}). This is not zero retention.
+          </p>
+        ) : skills?.status === 'ok' ? (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-3 text-xs text-port-text-muted">
+              <span>Skills:</span>
+              <span>Fresh {formatCount(skills.states?.fresh, { fallback: '0' })}</span>
+              <span>Due {formatCount(skills.states?.due, { fallback: '0' })}</span>
+              <span>Needs refresh {formatCount(skills.states?.['needs-refresh'], { fallback: '0' })}</span>
+              <span>Permanent {formatCount(skills.states?.permanent, { fallback: '0' })}</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {(skills.stages || []).map((stage) => (
+                <Stat
+                  key={`skill-${stage.intervalDays}`}
+                  label={`Skill ${stage.intervalDays}d`}
+                  value={pct(stage.retentionPct)}
+                  hint={`${formatCount(stage.tracked, { fallback: '0' })} tracked · ${formatCount(stage.reviewsTaken, { fallback: '0' })} rev`}
+                />
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {learn?.status === 'unavailable' ? (
+          <p className="text-sm text-port-warning">
+            Learn recall horizons could not be read ({learn.reason}). This is not zero progress.
+          </p>
+        ) : learn?.status === 'ok' ? (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {(learn.intervals || []).map((bucket) => (
+              <Stat
+                key={`learn-${bucket.intervalDays}`}
+                label={`Learn ${bucket.intervalDays}d`}
+                value={pct(bucket.recallPct)}
+                hint={`${formatCount(bucket.reviews, { fallback: '0' })} rev · ${formatCount(bucket.cards, { fallback: '0' })} cards`}
+              />
+            ))}
+          </div>
+        ) : null}
+
+        {memory?.status === 'unavailable' ? (
+          <p className="text-sm text-port-warning">
+            Memory recall checks could not be read ({memory.reason}). This is not zero retention.
+          </p>
+        ) : memory?.status === 'ok' ? (
+          <div className="grid grid-cols-2 gap-2">
+            {(memory.horizons || []).map((horizon) => (
+              <Stat
+                key={`memory-${horizon.windowDays}`}
+                label={`Memory recall (${horizon.windowDays}d)`}
+                value={pct(horizon.recallPct)}
+                hint={`${formatCount(horizon.reviews, { fallback: '0' })} checks`}
+              />
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </Section>
+  );
+}
+
+function BenchmarkTrend({ benchmark }) {
+  if (!benchmark) return null;
+  const protocolMeta = [
+    benchmark.protocolId,
+    benchmark.protocolVersion != null ? `v${benchmark.protocolVersion}` : null,
+    benchmark.scorerVersion,
+  ].filter(Boolean).join(' · ');
+  return (
+    <Section title="Benchmark trend">
+      {protocolMeta && <p className="text-xs text-port-text-muted">{protocolMeta}</p>}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <Stat label="Benchmark sessions" value={formatCount(benchmark.sessions, { fallback: '0' })} />
+        <Stat label="Latest benchmark" value={benchmark.latestScore ?? '—'} />
+        <Stat label="Delta from first" value={<Change value={benchmark.deltaFromFirst} />} />
+        <Stat label="Excluded (legacy)" value={formatCount(benchmark.excludedCount, { fallback: '0' })} />
+      </div>
+    </Section>
+  );
+}
+
 function PostMetrics({ post, daily }) {
   if (post.status === 'disabled') {
     return <p className="text-sm text-gray-400">POST is turned off on this install, so it is not measured.</p>;
@@ -60,6 +218,8 @@ function PostMetrics({ post, daily }) {
     return <p className="text-sm text-port-warning">POST history could not be read ({post.reason}). This is not zero activity.</p>;
   }
   const learning = post.learning;
+  const memoryUnavailable = learning?.memory?.status === 'unavailable';
+  const skillRetentionUnavailable = learning?.skillRetention?.status === 'unavailable';
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -93,12 +253,37 @@ function PostMetrics({ post, daily }) {
               </ul>
             </Section>
           )}
+          <DrillDifficulty drills={learning.drills} difficulty={learning.difficulty} />
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <Stat label="Memory items" value={formatCount(learning.memory.items, { fallback: '0' })} hint={`${formatCount(learning.memory.due, { fallback: '0' })} due`} />
-            <Stat label="Memory mastery" value={pct(learning.memory.averageMasteryPct)} />
-            <Stat label="Skill retention" value={pct(learning.skillRetentionPct)} />
-            <Stat label="Delayed recall (30 days)" value={pct(learning.memory.delayedRecallPct)} hint="First try on due items" />
+            <Stat
+              label="Memory items"
+              value={memoryUnavailable ? '—' : formatCount(learning.memory?.items, { fallback: '0' })}
+              hint={memoryUnavailable ? 'Unavailable' : `${formatCount(learning.memory?.due, { fallback: '0' })} due`}
+            />
+            <Stat
+              label="Memory mastery"
+              value={memoryUnavailable ? '—' : pct(learning.memory?.averageMasteryPct)}
+              hint={memoryUnavailable ? 'Unavailable' : undefined}
+            />
+            <Stat
+              label="Skill retention"
+              value={skillRetentionUnavailable ? '—' : pct(learning.skillRetention?.retentionPct ?? learning.skillRetentionPct)}
+              hint={skillRetentionUnavailable ? 'Unavailable' : undefined}
+            />
+            <Stat
+              label="Delayed recall (30 days)"
+              value={memoryUnavailable ? '—' : pct(learning.memory?.delayedRecallPct)}
+              hint={memoryUnavailable ? 'Unavailable' : 'First try on due items'}
+            />
           </div>
+          {memoryUnavailable && (
+            <p className="text-sm text-port-warning">Memory items could not be read. This is not zero progress.</p>
+          )}
+          {skillRetentionUnavailable && (
+            <p className="text-sm text-port-warning">Skill retention could not be read. This is not zero progress.</p>
+          )}
+          <RecallHorizons recallHorizons={learning.recallHorizons} />
+          <BenchmarkTrend benchmark={learning.benchmark} />
           <NewMaterial learn={learning.newMaterial} />
         </>
       ) : (

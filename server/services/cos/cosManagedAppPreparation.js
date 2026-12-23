@@ -359,7 +359,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // cadence advances. An on-demand request is not gated here — whether the
   // drain or idle review serves it: a manual Run is an explicit choice, and the
   // automated on-demand callers (maintenance runs, quota-burn steps) gate in
-  // `resolveQuotaBurnStep` before they queue. `runInapplicableAudit` is the
+  // `resolveScheduledStep` before they queue. `runInapplicableAudit` is the
   // user's recorded override from the schedule form.
   if (!skipPreconditions && !onDemand && isAuditTaskType(taskType) && metadata.runInapplicableAudit !== true
     && await skipInapplicableAudit(app, taskType, taskSchedule)) return skipped('audit-inapplicable');
@@ -397,7 +397,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     });
     return skipped('security-preflight', { reason: securityPreflight.reason, detail: note });
   }
-  if (securityPreflight.skipped) return skipped('security-preflight', { reason: securityPreflight.reason || null });
+  if (securityPreflight.skipped) return skipped('security-preflight', { reason: securityPreflight.reason || null, detail: securityPreflight.detail || null });
   if (!skipPreconditions && shouldSkipForPrecondition(metadata, app, taskType)) return skipped('precondition');
 
   // Programmatic-I/O input hook. A task type may register a buildTaskInput hook

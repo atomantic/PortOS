@@ -26,7 +26,7 @@ import { isTruthyMeta, isFalsyMeta } from './agentState.js';
 import { PATHS, ensureDir } from '../../lib/fileUtils.js';
 import { resolveSpawnCwd, usesCreativeDirectorScratchCwd, creativeDirectorScratchCwd, usesDoReviewScratchCwd, doReviewScratchCwd } from '../../lib/spawnCwd.js';
 import { resolveTaskTargetBranch } from '../../lib/taskTargetBranch.js';
-import { canRunHostPrRemediation } from '../../lib/prHandbackPolicy.js';
+import { canRunHostPrRemediation, hasTrustedForkHead } from '../../lib/prHandbackPolicy.js';
 import { resolveTaskForkHead } from '../../lib/forkHead.js';
 import { getAppWorkspace } from './agentAppWorkspace.js';
 import { INVESTIGATION_TASK_DELIVERY, isInvestigationTask } from '../../lib/investigationTasks.js';
@@ -50,6 +50,12 @@ export async function prepareAgentWorkspace({ agentId, task, inboxEnv, onPrepare
   if (isTruthyMeta(task.metadata?.prRemediationFollowUp)
     && !canRunHostPrRemediation(task.metadata.prRemediationWriteAccess, task.metadata.forkHead)) {
     const reason = 'Local PR remediation requires a verified same-repository head. Returning the PR to its opener.';
+    await blockTask(task, reason, 'pr-validation-unavailable');
+    return onPrepared({ outcome: 'blocked', reason });
+  }
+  // Covers a task saved before PortOS recorded this, and every retry of it.
+  if (resolveTaskForkHead(task.metadata) && !hasTrustedForkHead(task.metadata)) {
+    const reason = 'This pull request comes from a fork, and this task has no record that PortOS checked its author. Delete this task, then press Resolve & merge or Untrusted:Review for the pull request on the app\'s PRs / MRs tab.';
     await blockTask(task, reason, 'pr-validation-unavailable');
     return onPrepared({ outcome: 'blocked', reason });
   }

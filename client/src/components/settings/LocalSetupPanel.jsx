@@ -6,6 +6,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import { usePrevious } from '../../hooks/usePrevious.js';
 import { useInstallStream } from '../../hooks/useInstallStream.js';
 import useMounted from '../../hooks/useMounted.js';
+import useBaselineDraft from '../../hooks/useBaselineDraft.js';
 import QueueInstallInvestigationButton from '../install/QueueInstallInvestigationButton';
 import { checkImageGenSetup, detectImageGenPython, createImageGenVenv } from '../../services/apiImageVideo.js';
 import { failureMessage } from '../messages/failureMessage';
@@ -26,7 +27,9 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
   // keystroke. Typed edits commit on debounce/blur; programmatic updates
   // (Detect, Switch-to-arm64, Create-venv) still call onPythonPathChange
   // directly so they take effect immediately.
-  const [draftPath, setDraftPath] = useState(pythonPath || '');
+  const { draft, setDraft } = useBaselineDraft({ path: pythonPath || '' });
+  const draftPath = draft.path;
+  const setDraftPath = (path) => setDraft({ path });
   const commitTimerRef = useRef(null);
   // Track mount + the latest in-flight /setup/check abort controller so a fetch
   // that's still resolving after unmount (or superseded by a newer check)
@@ -34,7 +37,6 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
   const mountedRef = useMounted();
   const checkAbortRef = useRef(null);
   useEffect(() => () => checkAbortRef.current?.abort(), []);
-  useEffect(() => { setDraftPath(pythonPath || ''); }, [pythonPath]);
   useEffect(() => () => clearTimeout(commitTimerRef.current), []);
   const commitDraft = (value) => {
     clearTimeout(commitTimerRef.current);
@@ -121,6 +123,14 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
     if (allInstalled && prevHadMissing) onPackagesChanged?.();
   }, [allInstalled, prevHadMissing, onPackagesChanged]);
 
+  // A path picked for the user replaces whatever is in the field, so the field
+  // goes back to following the saved path and shows it when it arrives.
+  const applyPath = (path) => {
+    clearTimeout(commitTimerRef.current);
+    setDraftPath(pythonPath || '');
+    onPythonPathChange(path);
+  };
+
   const handleDetect = async () => {
     setDetecting(true);
     try {
@@ -128,7 +138,7 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
       if (!result) { toast.error('Detection failed'); return; }
       const { path } = result;
       if (path) {
-        onPythonPathChange(path);
+        applyPath(path);
         toast.success(`Detected ${path}`);
       } else {
         toast.error('No Python 3 found on this system');
@@ -152,7 +162,7 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
     setCreatingVenv(true);
     try {
       const { pythonPath: venvPython } = await createImageGenVenv({ silent: true });
-      onPythonPathChange(venvPython);
+      applyPath(venvPython);
       toast.success(`Created venv at ${venvPython}`);
     } catch (err) {
       if (!err?.toasted) toast.error(err.message || 'Failed to create venv');
@@ -215,7 +225,7 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
                   {check.suggestedArm64Python && (
                     <button
                       type="button"
-                      onClick={() => onPythonPathChange(check.suggestedArm64Python)}
+                      onClick={() => applyPath(check.suggestedArm64Python)}
                       className="port-studio-btn port-studio-btn-primary mt-2 gap-1.5"
                     >
                       <Wand2 size={12} /> Switch to {check.suggestedArm64Python}

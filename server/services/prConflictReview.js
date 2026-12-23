@@ -6,6 +6,7 @@ import { execGh } from './github/github.js';
 import { getSelfLogin } from './prWatcher/discovery.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
+import { readPullRequestDiff } from '../lib/github/ghRawOutput.js';
 import { findAddedConflictMarkers, matchesConflictMarkerBlock } from '../lib/prConflictMarkers.js';
 import { MODEL_ABUSE_GUARD_MAX_INPUT_CHARS } from '../lib/modelAbuseGuard.js';
 
@@ -60,7 +61,7 @@ export async function publishConflictReview({ app, target, pr } = {}) {
       && review.user?.login?.toLowerCase() === selfLogin.toLowerCase()
       && review.state === 'COMMENTED' && typeof review.body === 'string' && review.body.startsWith(MARKER)))) return 'already-posted';
 
-    const diff = await runGh(['pr', 'diff', String(number), '--repo', repoSpec]);
+    const diff = await readPullRequestDiff(runGh, number, repoSpec);
     if (typeof diff !== 'string' || diff.length > MODEL_ABUSE_GUARD_MAX_INPUT_CHARS) return 'unavailable';
     const candidates = findAddedConflictMarkers(diff);
     if (!candidates.length) return 'changed';

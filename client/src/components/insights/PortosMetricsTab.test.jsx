@@ -110,3 +110,199 @@ it('says unreadable Learn cards are not zero progress', async () => {
   renderTab();
   expect(await screen.findByText(/Learn cards could not be read/)).toBeTruthy();
 });
+
+it('renders drill difficulty, recall horizons, and benchmark trends when data is present', async () => {
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 55,
+      domains: [],
+      drills: [{ drill: 'multiplication', recentScore: 91, priorScore: 84, change: 7, recentDays: 4 }],
+      difficulty: {
+        multiplication: { level: 3, floorLevel: 2 },
+        powers: { level: 1, floorLevel: 1 },
+        appliedNumeracy: { level: null, floorLevel: null },
+        cognitive: { 'n-back': { level: 4, floorLevel: 3 } },
+      },
+      memory: { items: 2, due: 0, averageMasteryPct: 80, delayedRecallPct: 75 },
+      skillRetentionPct: 80,
+      recallHorizons: {
+        skills: {
+          status: 'ok',
+          windowDays: 90,
+          trackedCount: 4,
+          dueCount: 1,
+          retentionPct: 80,
+          states: { fresh: 1, due: 1, 'needs-refresh': 1, permanent: 1 },
+          stages: [
+            { intervalDays: 7, tracked: 2, due: 1, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+            { intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 1, reviewsPassed: 0, retentionPct: 0 },
+            { intervalDays: 90, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+          ],
+        },
+        learn: {
+          status: 'ok',
+          windowDays: 30,
+          intervals: [
+            { intervalDays: 1, cards: 3, reviews: 4, passed: 3, recallPct: 75 },
+            { intervalDays: 3, cards: 1, reviews: 0, passed: 0, recallPct: null },
+            { intervalDays: 7, cards: 2, reviews: 2, passed: 2, recallPct: 100 },
+            { intervalDays: 30, cards: 0, reviews: 0, passed: 0, recallPct: null },
+            { intervalDays: 90, cards: 0, reviews: 0, passed: 0, recallPct: null },
+          ],
+        },
+        memory: {
+          status: 'ok',
+          horizons: [
+            { windowDays: 30, reviews: 2, recallPct: 75 },
+            { windowDays: 90, reviews: 5, recallPct: 82 },
+          ],
+        },
+      },
+      benchmark: {
+        protocolId: 'post-foundation-battery',
+        protocolVersion: 1,
+        scorerVersion: 'post-deterministic-v2',
+        sessions: 3,
+        latestScore: 88,
+        deltaFromFirst: 12,
+        excludedCount: 2,
+      },
+    },
+  }));
+  renderTab();
+  expect(await screen.findByText('Score by drill (last 14 days vs 14 before)')).toBeTruthy();
+  expect(screen.getByText('L3 (floor L2)')).toBeTruthy();
+  expect(screen.getByText('+7')).toBeTruthy();
+  expect(screen.getByText('Difficulty ladders')).toBeTruthy();
+  expect(screen.getByText('L4')).toBeTruthy();
+  expect(screen.getByText('Recall horizons')).toBeTruthy();
+  expect(screen.getByText('Skill 7d')).toBeTruthy();
+  expect(screen.getByText('Learn 1d')).toBeTruthy();
+  expect(screen.getByText('Memory recall (90d)')).toBeTruthy();
+  expect(screen.getByText('82%')).toBeTruthy();
+  expect(screen.getByText('Benchmark trend')).toBeTruthy();
+  expect(screen.getByText('post-foundation-battery · v1 · post-deterministic-v2')).toBeTruthy();
+  expect(screen.getByText('+12')).toBeTruthy();
+});
+
+it('renders unavailable warnings and null dashes cleanly for recall horizons and empty benchmarks', async () => {
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: false,
+    learning: {
+      status: 'ok',
+      minutesLast30: 0,
+      domains: [],
+      drills: [],
+      difficulty: { multiplication: null, powers: null, appliedNumeracy: { level: null, floorLevel: null }, cognitive: {} },
+      memory: { items: 0, due: 0, averageMasteryPct: null, delayedRecallPct: null },
+      skillRetentionPct: null,
+      recallHorizons: {
+        skills: { status: 'unavailable', reason: 'review-schedule-read-failed' },
+        learn: { status: 'unavailable', reason: 'learn-cards-read-failed' },
+        memory: { status: 'unavailable', reason: 'memory-items-read-failed' },
+      },
+      benchmark: {
+        protocolId: 'post-foundation-battery',
+        protocolVersion: 1,
+        scorerVersion: 'post-deterministic-v2',
+        sessions: 0,
+        latestScore: null,
+        deltaFromFirst: null,
+        excludedCount: 0,
+      },
+    },
+  }));
+  renderTab();
+  expect(await screen.findByText(/Skill review schedule could not be read \(review-schedule-read-failed\)/)).toBeTruthy();
+  expect(screen.getByText(/Learn recall horizons could not be read \(learn-cards-read-failed\)/)).toBeTruthy();
+  expect(screen.getByText(/Memory recall checks could not be read \(memory-items-read-failed\)/)).toBeTruthy();
+  expect(screen.getByText('Latest benchmark').nextSibling.textContent).toBe('—');
+  expect(screen.getByText('Delta from first').nextSibling.textContent).toBe('—');
+});
+
+it('shows unavailable memory and skill retention as dashes instead of zero', async () => {
+  const statCard = (label) => {
+    const labelEl = screen.getByText(label);
+    return {
+      value: labelEl.nextSibling?.textContent,
+      hint: labelEl.nextSibling?.nextSibling?.textContent ?? null,
+    };
+  };
+
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 25,
+      domains: [{ domain: 'math', recentScore: 80, priorScore: 70, change: 10, recentDays: 2 }],
+      memory: { status: 'unavailable', reason: 'memory-items-read-failed' },
+      skillRetention: { status: 'unavailable', reason: 'review-schedule-read-failed' },
+      skillRetentionPct: null,
+    },
+  }));
+  renderTab();
+  await screen.findByText(/Memory items could not be read/);
+
+  expect(statCard('Memory items')).toEqual({ value: '—', hint: 'Unavailable' });
+  expect(statCard('Memory mastery')).toEqual({ value: '—', hint: 'Unavailable' });
+  expect(statCard('Skill retention')).toEqual({ value: '—', hint: 'Unavailable' });
+  expect(statCard('Delayed recall (30 days)')).toEqual({ value: '—', hint: 'Unavailable' });
+  expect(screen.getByText(/Skill retention could not be read/)).toBeTruthy();
+  expect(screen.queryByText('0 due')).toBeNull();
+  expect(screen.getByText('+10')).toBeTruthy();
+});
+
+it('retains zero counts for real empty memory and supports older reports without status', async () => {
+  const statCard = (label) => {
+    const labelEl = screen.getByText(label);
+    return {
+      value: labelEl.nextSibling?.textContent,
+      hint: labelEl.nextSibling?.nextSibling?.textContent ?? null,
+    };
+  };
+
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 10,
+      domains: [],
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null, delayedRecallPct: null, delayedRecallReviews: 0 },
+      skillRetention: { status: 'ok', retentionPct: null },
+      skillRetentionPct: null,
+    },
+  }));
+  const { unmount } = renderTab();
+  await screen.findByText('Memory items');
+  expect(statCard('Memory items')).toEqual({ value: '0', hint: '0 due' });
+  expect(statCard('Memory mastery')).toEqual({ value: '—', hint: null });
+  expect(statCard('Skill retention')).toEqual({ value: '—', hint: null });
+  expect(statCard('Delayed recall (30 days)')).toEqual({ value: '—', hint: 'First try on due items' });
+  expect(screen.queryByText(/Memory items could not be read/)).toBeNull();
+  expect(screen.queryByText(/Skill retention could not be read/)).toBeNull();
+  unmount();
+
+  // Older report without status fields on memory or skillRetention.
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 10,
+      domains: [],
+      memory: { items: 0, due: 0, averageMasteryPct: null },
+      skillRetentionPct: 82,
+    },
+  }));
+  renderTab();
+  await screen.findByText('Memory items');
+  expect(statCard('Memory items')).toEqual({ value: '0', hint: '0 due' });
+  expect(statCard('Skill retention')).toEqual({ value: '82%', hint: null });
+  expect(screen.queryByText(/could not be read/)).toBeNull();
+});

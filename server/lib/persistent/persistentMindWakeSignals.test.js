@@ -7,9 +7,13 @@ import {
 } from './persistentMindWakeSignals.js';
 
 describe('persistent mind wake-signal settings', () => {
-  it('defaults every signal on with a bounded item count', () => {
+  it('defaults the saved posts on and creative play off, each with its own bounded number', () => {
     expect(normalizePersistentMindWakeSignals(undefined)).toEqual(createDefaultPersistentMindWakeSignals());
-    expect(createDefaultPersistentMindWakeSignals().signals['x-saved']).toEqual({ enabled: true, maxItems: 10 });
+    expect(createDefaultPersistentMindWakeSignals().signals).toEqual({
+      'x-saved': { enabled: true, maxItems: 10 }, 'creative-play': { enabled: false, timesPerDay: 2 },
+    });
+    const timesPerDay = (value) => normalizePersistentMindWakeSignals({ signals: { 'creative-play': { timesPerDay: value } } }).signals['creative-play'].timesPerDay;
+    expect([0, 6, 90, '3'].map(timesPerDay)).toEqual([1, 6, 6, 2]);
   });
 
   it('merges a one-field patch over the stored signal and clamps item counts', () => {
@@ -38,5 +42,8 @@ describe('persistent mind wake-signal settings', () => {
     expect(persistentMindWakeSignalsSchema.safeParse({ signals: { other: { enabled: true } } }).success).toBe(false);
     expect(persistentMindWakeSignalsSchema.safeParse({ signals: { 'x-saved': { maxItems: 0 } } }).success).toBe(false);
     expect(persistentMindWakeSignalsSchema.safeParse({ signals: { 'x-saved': { enabled: false } } }).success).toBe(true);
+    expect(persistentMindWakeSignalsSchema.safeParse({ signals: { 'creative-play': { enabled: true, timesPerDay: 6 } } }).success).toBe(true);
+    expect(persistentMindWakeSignalsSchema.safeParse({ signals: { 'creative-play': { timesPerDay: 7 } } }).success).toBe(false);
+    expect(persistentMindWakeSignalsSchema.safeParse({ signals: { 'creative-play': { maxItems: 5 } } }).success).toBe(false);
   });
 });

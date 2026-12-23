@@ -13,6 +13,9 @@ import { buildFastVideoArgs } from './renderArgs/fastvideo.js';
 import { buildWan22Args, buildWan22CudaArgs } from './renderArgs/wan22.js';
 import { buildMiniMaxH3Args, buildMiniMaxH3CudaArgs, buildMiniMaxH3Ref2vaArgs } from './renderArgs/minimaxH3.js';
 import { buildLegacyArgs } from './renderArgs/legacy.js';
+import { getNavPageForPath } from '../../lib/navManifest.js';
+
+const videoPage = () => getNavPageForPath('/media/video')?.breadcrumb || 'the video generation page';
 
 export { assertRenderModeContract } from './modeContract.js';
 export { buildFastVideoArgs, FASTVIDEO_FAMILIES, fastvideoFamily, FASTVIDEO_MLX_FORMATS, fastvideoMlxFormat } from './renderArgs/fastvideo.js';
@@ -129,13 +132,13 @@ export const buildArgs = async ({ continuityStrategy, contextFrames, historyCont
   // cannot load the checkpoint.
   if (model.runtime === 'hunyuan') {
     throw new ServerError(
-      `The "hunyuan" runtime was retired — model "${modelId}" can no longer be rendered. Pick a supported model such as FastMetal in data/media-models.json.`,
+      `The "hunyuan" runtime was retired — model "${modelId}" can no longer be rendered. Pick another model in ${videoPage()}.`,
       { status: 400, code: 'VIDEO_RUNTIME_RETIRED' },
     );
   }
   if (Array.isArray(keyframes) && keyframes.length >= 2) {
     throw new ServerError(
-      'Multi-keyframe mode (keyframes array) is only supported on the ltx2 runtime. Pick a model with runtime: "ltx2" in data/media-models.json.',
+      `Multi-keyframe mode (keyframes array) is only supported on the ltx2 runtime. In ${videoPage()}, render without keyframes, or pick an LTX-2.3 dgrauet model if you have one (PortOS no longer offers it as a new download).`,
       { status: 400, code: 'KEYFRAMES_REQUIRE_LTX2' },
     );
   }

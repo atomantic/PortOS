@@ -9,7 +9,7 @@ import { withTransaction } from '../../lib/db.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
+import { restampRetainedMedia, sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
 import { stageStoredBundle } from '../../lib/projectBundles/stageStoredBundle.js';
 import { stableImportId } from '../../lib/projectBundles/stableImportId.js';
 import { exportSliceForRef } from '../catalogDB/facets.js';
@@ -213,23 +213,26 @@ export async function checkMusicVideoBundle(id) {
   return { ok: true, omitted, sizeBytes: await storedBytes(packed) };
 }
 
-export async function streamMusicVideoBundle(id, res, { signal } = {}) {
+export async function streamMusicVideoBundle(id, res, { signal, omitLocations } = {}) {
   return withStagedBundleExport(async ({ snapshot }) => {
     const plan = await planMusicVideoExport(id);
     const { source, project, references, collection, catalog, history } = plan;
     const assets = [], contents = new Map(), byName = new Map();
+    const assertRetained = (ref, { sha256, size }) => {
+      if (ref.expectedSha && (sha256 !== ref.expectedSha || size !== ref.expectedSize)) throw conflict('Retained Music Video media changed');
+    };
     for (const ref of references) {
       const key = keyOf(ref.area, ref.filename), prior = byName.get(key);
       if (prior) {
-        if (ref.expectedSha && (prior.sha256 !== ref.expectedSha || prior.size !== ref.expectedSize)) throw conflict('Retained Music Video media changed');
-        if (ref.provenance !== undefined) prior.provenance = ref.provenance;
+        assertRetained(ref, prior.source);
+        if (ref.provenance !== undefined) prior.asset.provenance = ref.provenance;
         continue;
       }
       const staged = await snapshot(join(PATHS[ref.area], ref.filename));
-      if (ref.expectedSha && (staged.sha256 !== ref.expectedSha || staged.size !== ref.expectedSize)) throw conflict('Retained Music Video media changed');
+      assertRetained(ref, staged.source);
       const provenance = ref.provenance ?? (ref.area === 'images' ? await imageSidecars(ref.filename, snapshot) : undefined);
       const asset = { area: ref.area, filename: ref.filename, sha256: staged.sha256, size: staged.size, ...(provenance === undefined ? {} : { provenance }) };
-      assets.push(asset); byName.set(key, asset); contents.set(staged.sha256, staged.path);
+      assets.push(asset); byName.set(key, { asset, source: staged.source }); contents.set(staged.sha256, staged.path);
     }
     const devFiles = [];
     for (const file of plan.devSources) {
@@ -239,7 +242,10 @@ export async function streamMusicVideoBundle(id, res, { signal } = {}) {
     }
     const docSnapshot = hasDocumentVersions(project) ? await snapshotDocuments(project, snapshot, { signal }) : null;
     if (docSnapshot) for (const [digest, path] of docSnapshot.contents) contents.set(digest, path);
-    const manifest = { ...plan.manifest, assets, ...(devFiles.length ? { devFiles } : {}), ...(docSnapshot ? { documents: docSnapshot.documents } : {}) };
+    const { bundleImport } = plan.manifest.project;
+    const packedProject = { ...plan.manifest.project,
+      ...(bundleImport?.media ? { bundleImport: { ...bundleImport, media: restampRetainedMedia(bundleImport.media, assets) } } : {}) };
+    const manifest = { ...plan.manifest, project: packedProject, assets, ...(devFiles.length ? { devFiles } : {}), ...(docSnapshot ? { documents: docSnapshot.documents } : {}) };
     validateMusicVideoBundle(manifest);
     if (!isDeepStrictEqual(await requireSource(id), source)) throw conflict('Music Video changed during export');
     const afterCatalog = await exportSliceForRef('music-video', id);
@@ -251,7 +257,7 @@ export async function streamMusicVideoBundle(id, res, { signal } = {}) {
     const afterHistory = allAfterHistory.filter(row => afterRefs.videos.has(row?.id));
     if (!isDeepStrictEqual(afterHistory, history)) throw conflict('Music Video history changed during export');
     await sendStagedBundle(res, { manifest, contents, filename: 'portos-music-video.zip', signal });
-  }, { signal });
+  }, { signal, omitLocations });
 }
 
 /** Add the packaged library tracks under installation-scoped ids, in the project's own transaction. */

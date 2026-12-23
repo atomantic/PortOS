@@ -138,6 +138,29 @@ describe('VideoEraseDrawer', () => {
     expect(screen.getByRole('button', { name: 'Start VOID erase' })).toBeDisabled();
   });
 
+  it('shows the text VOID gets while the background description is empty', async () => {
+    const text = 'Example default background';
+    getVideoErasePlan.mockResolvedValue({ plan: {
+      ...READY_PLAN, emptyPrompt: { sentPrompt: text, promptAdditions: [{ id: 'default-background', label: 'Default background description', text }] },
+    } });
+    render(<VideoEraseDrawer item={SAMPLE_ITEM} onClose={vi.fn()} />);
+
+    expect(await screen.findByText('If empty, PortOS sends:')).toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ Default background description' })).toBeInTheDocument();
+
+    const description = screen.getByLabelText(/Clean background description/i);
+    fireEvent.change(description, { target: { value: 'empty street' } });
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
+    fireEvent.change(description, { target: { value: '  ' } });
+    expect(screen.getByText(text)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText(/Bria Video Eraser/i));
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
+    // Let the plan for Bria settle before the test ends.
+    await waitFor(() => expect(getVideoErasePlan).toHaveBeenLastCalledWith(SAMPLE_ITEM.id, expect.objectContaining({ method: 'fal-bria' })));
+  });
+
   it('switches to Bria Video Eraser and exposes keypoint tools', async () => {
     getVideoErasePlan.mockResolvedValue({
       plan: {

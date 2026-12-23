@@ -4,13 +4,18 @@ import {
   PORTOS_METRICS_VERSION,
   buildDailySeries,
   buildPortosMetricsReport,
+  summarizeBenchmark,
+  summarizeDifficulty,
   summarizeDomainTrends,
+  summarizeDrillTrends,
   summarizeMemory,
+  summarizeRecallHorizons,
+  summarizeSkillRetention,
 } from './report.js';
 
 const today = '2026-08-30';
 const okPost = { status: 'ok', today, completedToday: true, activeDaysLast30: 2, adherenceLast30Percent: 100 };
-const creative = { status: 'ok', unreviewedRenders: 1, pendingReviews: [{ commissionName: 'Private brief' }] };
+const creative = { status: 'ok', unreviewedRenders: 1 };
 
 describe('summarizeDomainTrends', () => {
   it('compares the last two weeks with the two before and keeps idle domains visible', () => {
@@ -31,13 +36,188 @@ describe('summarizeDomainTrends', () => {
   });
 });
 
+describe('summarizeDrillTrends', () => {
+  it('summarizes built-in drill enums over 14-day windows and drops non-enum keys', () => {
+    const trends = summarizeDrillTrends({
+      multiplication: [
+        { date: '2026-08-10', score: 70 },
+        { date: '2026-08-25', score: 80 },
+        { date: '2026-08-30', score: 90 },
+      ],
+      'n-back': [{ date: '2026-08-01', score: 60 }],
+      'private-user-drill-name': [{ date: '2026-08-30', score: 100 }],
+    }, today);
+    expect(trends).toEqual([
+      { drill: 'multiplication', recentScore: 85, priorScore: 70, change: 15, recentDays: 2 },
+      { drill: 'n-back', recentScore: null, priorScore: null, change: null, recentDays: 0 },
+    ]);
+  });
+});
+
+describe('summarizeDifficulty', () => {
+  it('exposes level and floorLevel for ladders and filters cognitive keys by built-in enum', () => {
+    expect(summarizeDifficulty({
+      multiplication: { level: 3, floorLevel: 2, description: '2x2-digit' },
+      powers: { level: 2, floorLevel: 1, description: 'Double up' },
+      appliedNumeracy: { level: 2, floorLevel: 1, levels: [] },
+      cognitive: {
+        'n-back': { level: 4, floorLevel: 3, label: 'ignored' },
+        'custom-secret-key': { level: 9, floorLevel: 9 },
+      },
+    })).toEqual({
+      multiplication: { level: 3, floorLevel: 2 },
+      powers: { level: 2, floorLevel: 1 },
+      appliedNumeracy: { level: 2, floorLevel: 1 },
+      cognitive: { 'n-back': { level: 4, floorLevel: 3 } },
+    });
+
+    expect(summarizeDifficulty({ appliedNumeracy: { level: null, floorLevel: null } })).toEqual({
+      multiplication: null,
+      powers: null,
+      appliedNumeracy: { level: null, floorLevel: null },
+      cognitive: {},
+    });
+  });
+});
+
+describe('summarizeRecallHorizons', () => {
+  it('summarizes [7, 30, 90] skill stages, [1, 3, 7, 30, 90] learn intervals, and 30/90d memory checks', () => {
+    const horizons = summarizeRecallHorizons({
+      reviews: {
+        windowDays: 90,
+        trackedCount: 4,
+        dueCount: 1,
+        retentionPct: 80,
+        states: { fresh: 1, due: 1, 'needs-refresh': 1, permanent: 1 },
+        stages: [
+          { intervalDays: 7, tracked: 2, due: 1, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+          { intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 1, reviewsPassed: 0, retentionPct: 0 },
+          { intervalDays: 90, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+        ],
+      },
+      newMaterial: {
+        windowDays: 30,
+        intervals: [
+          { intervalDays: 1, cards: 4, reviews: 5, passed: 4, recallPct: 80 },
+          { intervalDays: 7, cards: 2, reviews: 2, passed: 2, recallPct: 100 },
+        ],
+      },
+      memoryItems: [{ id: 'm1', title: 'Private Poem Title', overallPct: 90, dueCount: 0 }],
+      delayedRecall: { reviews: 2, recallPct: 75 },
+      delayedRecall90: { reviews: 5, recallPct: 82 },
+    });
+
+    expect(horizons.skills).toEqual({
+      status: 'ok',
+      windowDays: 90,
+      trackedCount: 4,
+      dueCount: 1,
+      retentionPct: 80,
+      states: { fresh: 1, due: 1, 'needs-refresh': 1, permanent: 1 },
+      stages: [
+        { intervalDays: 7, tracked: 2, due: 1, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+        { intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 1, reviewsPassed: 0, retentionPct: 0 },
+        { intervalDays: 90, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      ],
+    });
+    expect(horizons.learn).toEqual({
+      status: 'ok',
+      windowDays: 30,
+      intervals: [
+        { intervalDays: 1, cards: 4, reviews: 5, passed: 4, recallPct: 80 },
+        { intervalDays: 3, cards: 0, reviews: 0, passed: 0, recallPct: null },
+        { intervalDays: 7, cards: 2, reviews: 2, passed: 2, recallPct: 100 },
+        { intervalDays: 30, cards: 0, reviews: 0, passed: 0, recallPct: null },
+        { intervalDays: 90, cards: 0, reviews: 0, passed: 0, recallPct: null },
+      ],
+    });
+    expect(horizons.memory).toEqual({
+      status: 'ok',
+      horizons: [
+        { windowDays: 30, reviews: 2, recallPct: 75 },
+        { windowDays: 90, reviews: 5, recallPct: 82 },
+      ],
+    });
+  });
+
+  it('marks unreadable backing stores as unavailable with explicit reasons', () => {
+    const horizons = summarizeRecallHorizons({
+      reviews: null,
+      newMaterial: null,
+      memoryItems: null,
+      delayedRecall: null,
+      delayedRecall90: null,
+    });
+    expect(horizons).toEqual({
+      skills: { status: 'unavailable', reason: 'review-schedule-read-failed' },
+      learn: { status: 'unavailable', reason: 'learn-cards-read-failed' },
+      memory: { status: 'unavailable', reason: 'memory-items-read-failed' },
+    });
+  });
+});
+
+describe('summarizeBenchmark', () => {
+  it('computes sessions, latestScore, deltaFromFirst, and excludedCount', () => {
+    expect(summarizeBenchmark({
+      protocolId: 'post-foundation-battery',
+      protocolVersion: 1,
+      scorerVersion: 'post-deterministic-v2',
+      byDay: [
+        { date: '2026-08-05', score: 70, sessions: 1 },
+        { date: '2026-08-20', score: 84, sessions: 2 },
+      ],
+      excludedCount: 3,
+    })).toEqual({
+      protocolId: 'post-foundation-battery',
+      protocolVersion: 1,
+      scorerVersion: 'post-deterministic-v2',
+      sessions: 3,
+      latestScore: 84,
+      deltaFromFirst: 14,
+      excludedCount: 3,
+    });
+
+    expect(summarizeBenchmark({
+      protocolId: 'post-foundation-battery',
+      protocolVersion: 1,
+      scorerVersion: 'post-deterministic-v2',
+      byDay: [{ date: '2026-08-20', score: 84, sessions: 1 }],
+      excludedCount: 0,
+    })).toMatchObject({ sessions: 1, latestScore: 84, deltaFromFirst: null, excludedCount: 0 });
+
+    expect(summarizeBenchmark({
+      protocolId: 'post-foundation-battery',
+      protocolVersion: 1,
+      scorerVersion: 'post-deterministic-v2',
+      byDay: [],
+      excludedCount: 2,
+    })).toMatchObject({ sessions: 0, latestScore: null, deltaFromFirst: null, excludedCount: 2 });
+
+    expect(summarizeBenchmark(null)).toBeNull();
+  });
+});
+
 describe('summarizeMemory', () => {
-  it('reports counts and mastery without item titles', () => {
+  it('reports counts and mastery without item titles, preserving real zeros and unavailable states', () => {
     const memory = summarizeMemory([
       { id: 'a', title: 'Private poem', overallPct: 40, dueCount: 1 },
       { id: 'b', title: 'Another', overallPct: 80, dueCount: 0 },
     ]);
-    expect(memory).toEqual({ items: 2, due: 1, averageMasteryPct: 60 });
+    expect(memory).toEqual({ status: 'ok', items: 2, due: 1, averageMasteryPct: 60 });
+  });
+
+  it('distinguishes unavailable memory data from an empty memory list', () => {
+    expect(summarizeMemory(null)).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
+    expect(summarizeMemory(undefined)).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
+    expect(summarizeMemory([])).toEqual({ status: 'ok', items: 0, due: 0, averageMasteryPct: null });
+  });
+});
+
+describe('summarizeSkillRetention', () => {
+  it('distinguishes unavailable review data from a valid empty review report', () => {
+    expect(summarizeSkillRetention(null)).toEqual({ status: 'unavailable', reason: 'review-schedule-read-failed' });
+    expect(summarizeSkillRetention({ retentionPct: null })).toEqual({ status: 'ok', retentionPct: null });
+    expect(summarizeSkillRetention({ retentionPct: 82 })).toEqual({ status: 'ok', retentionPct: 82 });
   });
 });
 
@@ -55,11 +235,58 @@ describe('buildDailySeries', () => {
 describe('buildPortosMetricsReport', () => {
   const progress = {
     totals: { minutesTrained: 42 },
-    series: { byDay: [{ date: today, score: 72, minutes: 9, sessions: 1 }], byDomain: {} },
-    mastery: { memoryItems: [], reviews: { retentionPct: 75 } },
+    series: {
+      byDay: [{ date: today, score: 72, minutes: 9, sessions: 1 }],
+      byDomain: {},
+      byDrill: {
+        multiplication: [{ date: today, score: 92 }],
+        'Secret custom drill': [{ date: today, score: 100 }],
+      },
+      benchmark: {
+        protocolId: 'post-foundation-battery',
+        protocolVersion: 1,
+        scorerVersion: 'post-deterministic-v2',
+        byDay: [
+          { date: '2026-08-10', score: 76, sessions: 1 },
+          { date: today, score: 88, sessions: 1 },
+        ],
+        excludedCount: 1,
+      },
+    },
+    mastery: {
+      multiplication: { level: 2, floorLevel: 1, description: 'Secret note' },
+      powers: { level: 1, floorLevel: 0 },
+      appliedNumeracy: { level: 2, floorLevel: 1 },
+      cognitive: { 'n-back': { level: 3, floorLevel: 2 } },
+      memoryItems: [{ id: 'm1', title: 'Top Secret Memory Title', overallPct: 80, dueCount: 1 }],
+      reviews: {
+        windowDays: 90,
+        trackedCount: 1,
+        dueCount: 0,
+        retentionPct: 75,
+        skills: [{ skillId: 'multiplication:L0', label: 'Private Skill Label' }],
+        states: { fresh: 1, due: 0, 'needs-refresh': 0, permanent: 0 },
+        stages: [{ intervalDays: 7, tracked: 1, due: 0, reviewsTaken: 4, reviewsPassed: 3, retentionPct: 75 }],
+      },
+      delayedRecall: { reviews: 1, recallPct: 90 },
+      delayedRecall90: { reviews: 2, recallPct: 85 },
+      newMaterial: {
+        windowDays: 30,
+        cardsAdded: 3,
+        reviews: 5,
+        recallPct: 80,
+        cardsCheckedAt7Days: 2,
+        cardsRetainedAt7Days: 2,
+        deckTitle: 'Private Deck Title',
+        prompt: 'Private Card Prompt',
+        answer: 'Private Card Answer',
+        notes: 'Private User Note',
+        intervals: [{ intervalDays: 1, cards: 2, reviews: 3, passed: 2, recallPct: 67 }],
+      },
+    },
   };
 
-  it('builds a versioned aggregate report and drops record names', () => {
+  it('builds a versioned aggregate report with additive v1 rollups and drops personal content', () => {
     const report = buildPortosMetricsReport({
       engagement: { today, post: okPost, creativeCommissions: creative },
       progress,
@@ -69,12 +296,80 @@ describe('buildPortosMetricsReport', () => {
       schema: PORTOS_METRICS_SCHEMA,
       version: PORTOS_METRICS_VERSION,
       today,
-      post: { status: 'ok', adherenceLast30Percent: 100, learning: { status: 'ok', minutesLast30: 42, skillRetentionPct: 75 } },
+      post: {
+        status: 'ok',
+        adherenceLast30Percent: 100,
+        learning: {
+          status: 'ok',
+          minutesLast30: 42,
+          memory: { status: 'ok', items: 1, due: 1, averageMasteryPct: 80, delayedRecallPct: 90, delayedRecallReviews: 1 },
+          skillRetention: { status: 'ok', retentionPct: 75 },
+          skillRetentionPct: 75,
+          drills: [{ drill: 'multiplication', recentScore: 92, priorScore: null, change: null, recentDays: 1 }],
+          difficulty: {
+            multiplication: { level: 2, floorLevel: 1 },
+            powers: { level: 1, floorLevel: 0 },
+            appliedNumeracy: { level: 2, floorLevel: 1 },
+            cognitive: { 'n-back': { level: 3, floorLevel: 2 } },
+          },
+          benchmark: {
+            protocolId: 'post-foundation-battery',
+            protocolVersion: 1,
+            scorerVersion: 'post-deterministic-v2',
+            sessions: 2,
+            latestScore: 88,
+            deltaFromFirst: 12,
+            excludedCount: 1,
+          },
+        },
+      },
     });
     expect(report.daily).toHaveLength(30);
     const outputs = { mediaGen: { status: 'unavailable', reason: 'mediaGen-read-failed' } };
     expect(buildPortosMetricsReport({ engagement: { today, post: okPost }, progress, outputs }).outputs).toBe(outputs);
-    expect(JSON.stringify(report)).not.toContain('Private brief');
+
+    const serialized = JSON.stringify(report);
+    for (const forbidden of [
+      'Private brief',
+      'Top Secret Memory Title',
+      'Private Deck Title',
+      'Private Card Prompt',
+      'Private Card Answer',
+      'Private User Note',
+      'Private Skill Label',
+      'Secret custom drill',
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+  });
+
+  it('degrades only memory or skill retention when those sub-stores are null', () => {
+    const memoryFailed = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: { memoryItems: null, delayedRecall: null, reviews: { retentionPct: 75 }, newMaterial: { windowDays: 30, cardsAdded: 2, reviews: 4, recallPct: 75, cardsCheckedAt7Days: 2, cardsRetainedAt7Days: 1 } },
+      },
+    });
+    expect(memoryFailed.post.learning.status).toBe('ok');
+    expect(memoryFailed.post.learning.minutesLast30).toBe(42);
+    expect(memoryFailed.post.learning.memory).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
+    expect(memoryFailed.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: 75 });
+    expect(memoryFailed.post.learning.skillRetentionPct).toBe(75);
+    expect(memoryFailed.daily).toHaveLength(30);
+
+    const reviewsFailed = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: { memoryItems: [], delayedRecall: { reviews: 0, recallPct: null }, reviews: null },
+      },
+    });
+    expect(reviewsFailed.post.learning.status).toBe('ok');
+    expect(reviewsFailed.post.learning.skillRetention).toEqual({ status: 'unavailable', reason: 'review-schedule-read-failed' });
+    expect(reviewsFailed.post.learning.skillRetentionPct).toBeNull();
+    expect(reviewsFailed.post.learning.memory).toMatchObject({ status: 'ok', items: 0, due: 0 });
+    expect(reviewsFailed.daily).toHaveLength(30);
   });
 
   it('keeps disabled and failed reads distinct from empty history', () => {
@@ -96,5 +391,51 @@ describe('buildPortosMetricsReport', () => {
       progress: null,
     });
     expect(unreadable.post).toEqual({ status: 'unavailable', reason: 'post-read-failed' });
+  });
+
+  it('keeps partial unavailable sub-stores consistent across summary fields and recall horizons, while preserving real zeros', () => {
+    const partial = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: {
+          ...progress.mastery,
+          memoryItems: null,
+          delayedRecall: null,
+          delayedRecall90: null,
+          reviews: null,
+        },
+      },
+    });
+    expect(partial.post.learning.memory).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
+    expect(partial.post.learning.skillRetention).toEqual({ status: 'unavailable', reason: 'review-schedule-read-failed' });
+    expect(partial.post.learning.skillRetentionPct).toBeNull();
+    expect(partial.post.learning.recallHorizons.memory).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
+    expect(partial.post.learning.recallHorizons.skills).toEqual({ status: 'unavailable', reason: 'review-schedule-read-failed' });
+
+    const empty = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: {
+          ...progress.mastery,
+          memoryItems: [],
+          delayedRecall: { reviews: 0, recallPct: null },
+          delayedRecall90: { reviews: 0, recallPct: null },
+          reviews: { windowDays: 90, trackedCount: 0, dueCount: 0, retentionPct: null, states: { fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 }, stages: [] },
+        },
+      },
+    });
+    expect(empty.post.learning.memory).toEqual({
+      status: 'ok',
+      items: 0,
+      due: 0,
+      averageMasteryPct: null,
+      delayedRecallPct: null,
+      delayedRecallReviews: 0,
+    });
+    expect(empty.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: null });
+    expect(empty.post.learning.recallHorizons.memory.status).toBe('ok');
+    expect(empty.post.learning.recallHorizons.skills.status).toBe('ok');
   });
 });

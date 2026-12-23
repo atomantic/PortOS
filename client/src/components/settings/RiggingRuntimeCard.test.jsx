@@ -1,11 +1,14 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const mock = vi.hoisted(() => ({ getRiggingReadiness: vi.fn() }));
-vi.mock('../../services/apiRigging.js', () => ({ getRiggingReadiness: mock.getRiggingReadiness }));
-
-const copyToClipboard = vi.hoisted(() => vi.fn());
-vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard }));
+const mock = vi.hoisted(() => ({ getRiggingReadiness: vi.fn(), installRiggingRuntime: vi.fn(), handlers: {} }));
+vi.mock('../../services/apiRigging.js', () => ({
+  getRiggingReadiness: mock.getRiggingReadiness,
+  installRiggingRuntime: mock.installRiggingRuntime,
+}));
+vi.mock('../../hooks/useSocketEvent', () => ({
+  useSocketEvent: (event, handler) => { mock.handlers[event] = handler; },
+}));
 
 import RiggingRuntimeCard from './RiggingRuntimeCard';
 
@@ -17,7 +20,11 @@ const READY = {
   module: 'bpy',
   moduleVersion: '4.2.0',
   modulePin: 'bpy==4.2.0',
-  installCommand: null,
+  installable: false,
+  canInstall: false,
+  blockedReason: null,
+  job: null,
+  lastJob: null,
 };
 
 const HALF_INSTALLED = {
@@ -28,7 +35,11 @@ const HALF_INSTALLED = {
   module: 'bpy',
   moduleVersion: null,
   modulePin: 'bpy==4.2.0',
-  installCommand: 'conda create -y -n rigging python=3.11 && conda run -n rigging pip install "bpy==4.2.0"',
+  installable: true,
+  canInstall: true,
+  blockedReason: null,
+  job: null,
+  lastJob: null,
 };
 
 describe('RiggingRuntimeCard', () => {
@@ -42,23 +53,50 @@ describe('RiggingRuntimeCard', () => {
     expect(await screen.findByText('Runtime installed')).toBeInTheDocument();
     expect(screen.getByText(READY.interpreter)).toBeInTheDocument();
     expect(screen.getByText('4.2.0')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Copy command' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Install runtime' })).not.toBeInTheDocument();
   });
 
   // The failure this lane exists to name: an env that resolves but cannot import.
   // Rendering it as ready would be the silent-success bug.
-  it('names a half-installed runtime and prints the pinned install command', async () => {
+  it('names a half-installed runtime and installs it from PortOS, with no command to copy', async () => {
     mock.getRiggingReadiness.mockResolvedValue(HALF_INSTALLED);
-    render(<RiggingRuntimeCard />);
+    mock.installRiggingRuntime.mockResolvedValue({ started: true, jobId: 'job-1' });
+    render(<RiggingRuntimeCard enabled />);
 
     expect(await screen.findByText('The rigging runtime is only half installed')).toBeInTheDocument();
     expect(screen.getByText(HALF_INSTALLED.detail)).toBeInTheDocument();
-    // The version must read as unknown, never as an empty-but-fine value.
-    expect(screen.getByText('Not reported (pinned to bpy==4.2.0)')).toBeInTheDocument();
-    expect(screen.getByText(HALF_INSTALLED.installCommand)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /copy/i })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy command' }));
-    expect(copyToClipboard).toHaveBeenCalledWith(HALF_INSTALLED.installCommand, 'Install command copied');
+    fireEvent.click(screen.getByRole('button', { name: 'Install runtime' }));
+    await waitFor(() => expect(mock.installRiggingRuntime).toHaveBeenCalledTimes(1));
+  });
+
+  it('offers no install while the feature is off: the toggle is the control', async () => {
+    mock.getRiggingReadiness.mockResolvedValue(HALF_INSTALLED);
+    render(<RiggingRuntimeCard />);
+    await screen.findByText(HALF_INSTALLED.detail);
+    expect(screen.queryByRole('button', { name: 'Install runtime' })).not.toBeInTheDocument();
+  });
+
+  it('streams job output and rechecks when the job ends', async () => {
+    mock.getRiggingReadiness.mockResolvedValue({ ...HALF_INSTALLED, job: { id: 'job-1', lines: [] } });
+    render(<RiggingRuntimeCard enabled />);
+    expect(await screen.findByText('Working on the rigging runtime')).toBeInTheDocument();
+    const frame = { kind: 'rigging-install', jobId: 'job-1', startedAt: '2026-12-23T00:00:00.000Z' };
+    await act(async () => mock.handlers['software:rigging']({ ...frame, event: 'progress', sequence: 1, message: 'Installing the Blender rigging runtime…' }));
+    expect(screen.getByText('Installing the Blender rigging runtime…')).toBeInTheDocument();
+
+    mock.getRiggingReadiness.mockResolvedValue(READY);
+    await act(async () => mock.handlers['software:rigging']({ ...frame, event: 'complete', sequence: 2, message: 'Rigging runtime installed' }));
+    expect(await screen.findByText('Runtime installed')).toBeInTheDocument();
+    expect(mock.getRiggingReadiness).toHaveBeenLastCalledWith({ refresh: true, silent: true });
+  });
+
+  it('shows why PortOS cannot install here', async () => {
+    mock.getRiggingReadiness.mockResolvedValue({ ...HALF_INSTALLED, canInstall: false, blockedReason: 'Install Homebrew first.' });
+    render(<RiggingRuntimeCard enabled />);
+    expect(await screen.findByText('Install Homebrew first.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Install runtime' })).not.toBeInTheDocument();
   });
 
   it('probes on mount without a refresh, and forces one only on an explicit recheck', async () => {

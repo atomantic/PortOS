@@ -4,7 +4,7 @@
  *
  * Both sides read one ladder now (`evaluateOnDemandEligibility`), but they fill
  * its inputs from different places — the page through
- * `getQuotaBurnTaskCatalog`, dispatch through the live schedule — and that is
+ * `getScheduledStepCatalog`, dispatch through the live schedule — and that is
  * where a drift would reappear. So this suite runs BOTH real implementations
  * over one mocked world and asserts they agree: the page's `reason` is exactly
  * the error `triggerOnDemandTask` refuses with, and a step the page clears is a
@@ -12,7 +12,7 @@
  *
  * It exists as its own file because no single module owns the contract: the
  * ladder is in `lib/`, one consumer is `taskSchedule.js` and the other is
- * `quotaBurnInvoke.js`, and only the store boundary underneath all three is
+ * `scheduledStepInvoke.js`, and only the store boundary underneath all three is
  * doubled.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -54,8 +54,8 @@ vi.mock('./cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn() }, emitLog: vi
 vi.mock('./userActions.js', () => ({ recordUserAction: vi.fn() }));
 
 const { ON_DEMAND_ORIGINS, triggerOnDemandTask } = await import('./taskSchedule.js');
-const { getQuotaBurnTaskCatalog } = await import('./quotaBurnInvoke.js');
-const { resolveQuotaBurnStepAvailability } = await import('../lib/quota/quotaBurnTaskRef.js');
+const { getScheduledStepCatalog } = await import('./scheduledStepInvoke.js');
+const { resolveStepAvailability } = await import('../lib/onDemandEligibility.js');
 
 const burn = { family: 'grok', stepId: 'step-1', limitingResetAt: 1700000000000, overrides: { providerId: 'grok-tui', model: null, effort: null } };
 const burnStep = (taskType, appId = null) => ({
@@ -68,8 +68,8 @@ const burnStep = (taskType, appId = null) => ({
  * already asserted that they say the same thing. `null` on both sides means
  * "runnable", and the schedule proves it by queueing a request.
  */
-async function agreedVerdict(taskType, appId = null, { origin = ON_DEMAND_ORIGINS.QUOTA_BURN } = {}) {
-  const page = resolveQuotaBurnStepAvailability(burnStep(taskType, appId), await getQuotaBurnTaskCatalog());
+async function agreedVerdict(taskType, appId = null, { origin = ON_DEMAND_ORIGINS.SCHEDULED_STEP } = {}) {
+  const page = resolveStepAvailability(burnStep(taskType, appId), await getScheduledStepCatalog());
   const dispatch = await triggerOnDemandTask(taskType, appId, { emit: false, origin, burn });
   expect(dispatch.error ?? null).toBe(page?.reason ?? null);
   expect(Boolean(dispatch.id)).toBe(!page);
@@ -146,11 +146,11 @@ describe('manual runs with schedules disabled', () => {
     world.tasks.security.enabled = false;
     world.apps[0].taskTypeOverrides.security = { enabled: false };
     const manualBurn = { ...burn, maintenanceRunId: 'manual-1' };
-    const catalog = await getQuotaBurnTaskCatalog({ manual: true });
-    expect(resolveQuotaBurnStepAvailability(burnStep('security', 'app-1'), catalog)).toBeNull();
+    const catalog = await getScheduledStepCatalog({ manual: true });
+    expect(resolveStepAvailability(burnStep('security', 'app-1'), catalog)).toBeNull();
     const request = await triggerOnDemandTask('security', 'app-1', {
       emit: false,
-      ...(kind === 'maintenance' ? { origin: ON_DEMAND_ORIGINS.QUOTA_BURN, burn: manualBurn } : {}),
+      ...(kind === 'maintenance' ? { origin: ON_DEMAND_ORIGINS.SCHEDULED_STEP, burn: manualBurn } : {}),
     });
     expect(request).toMatchObject({ id: expect.any(String), appId: 'app-1' });
     expect(world.tasks.security.enabled).toBe(false);

@@ -250,6 +250,10 @@ describe('automatic update gates', () => {
     await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: true });
     expect(deps.selfUpdate).toHaveBeenCalledWith(expect.objectContaining({ automatic: true }));
   });
+  it('waits for a film batch, also between two of its shots', async () => {
+    deps.processing.mockResolvedValue({ activity: { idle: false, blockers: [{ kind: 'render-queued:film', label: '3 film jobs queued', count: 3 }] } });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'busy', detail: '3 film jobs queued' });
+  });
   it('does nothing while the feature is off', async () => {
     deps.settings.mockResolvedValue({ autoUpdate: { enabled: false } });
     await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'disabled' });

@@ -198,8 +198,8 @@ export function recordRecallCheck(item, results, now) {
  * review weighs the same, so one long text cannot drown out the others.
  * `recallPct` is null when no due review was taken.
  */
-export function summarizeDelayedRecall(items, now = new Date()) {
-  const cutoff = now.getTime() - RECALL_WINDOW_DAYS * DAY_MS;
+export function summarizeDelayedRecall(items, now = new Date(), windowDays = RECALL_WINDOW_DAYS) {
+  const cutoff = now.getTime() - windowDays * DAY_MS;
   const ratios = (Array.isArray(items) ? items : [])
     .flatMap(item => (Array.isArray(item?.mastery?.recallChecks) ? item.mastery.recallChecks : []))
     .filter(check => Date.parse(check?.at ?? '') >= cutoff && check.total > 0)

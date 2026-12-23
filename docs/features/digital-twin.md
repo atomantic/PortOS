@@ -7,6 +7,7 @@ Open **Digital Twin** to capture identity and calibrate how a model represents d
 - **Personality** shows trait scores and confidence. Low confidence and gap recommendations identify where to add observations or feedback. Review the underlying evidence before changing trait weights.
 - **Personas** adds named context-specific adjustments to the base profile. Only one is active at a time. Use persona-specific test runs before adopting a profile.
 - **Test** covers behavioral, multi-turn, values-alignment and adversarial-boundary suites. The run history records the selected persona and grader verdict. Compare runs with their persona and model in view.
+- Older installs kept "sounds like me" ratings from the retired feedback loop in `digital-twin/feedback.json`. Ratings no longer change the twin. Erase the excerpts under Privacy, or delete the file under Data Manager → Retired feature data.
 - Paste a transcript for interview analysis or compare spoken and written samples for qualitative style guidance. Upload an image deliberately when using image identity analysis.
 
 ## Bring in your data
@@ -21,7 +22,7 @@ Manage this context in **Personas** and **Documents**. These workflows send the 
 
 ## See what your choices say
 
-**Digital Twin → Taste → What your choices say** lists what you liked, disliked and picked, newest first, with a link to each: commission reactions, stars, ratings and notes on media, mood board looks and pins, music video marks and take notes, takes you chose over others in finished videos and how a release was received. It calls no model. One project or board adds at most 20 rows, and an item without a prompt or a note is counted but not listed. The same list is at `GET /api/digital-twin/taste/reactions`.
+**Digital Twin → Taste → What your choices say** lists what you liked, disliked and picked, newest first, with a link to each: commission reactions, stars, ratings and notes on media, mood board looks and pins, music video marks and take notes, Music Video and Film takes rejected for **Wrong era or look**, takes you chose over others in finished videos and how a release was received. It calls no model. A take rejected only for a fault of the render, such as extra people or a talking mouth, is not listed: it says nothing about your taste. One project or board adds at most 20 rows, and an item without a prompt or a note is counted but not listed. The same list is at `GET /api/digital-twin/taste/reactions`.
 
 ## Teach PortOS what you like and avoid
 

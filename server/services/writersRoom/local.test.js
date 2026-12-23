@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
@@ -461,6 +461,105 @@ describe('draft body and versioning', () => {
     expect(latest.activeDraftVersionId).toBe(d2);
     expect(await getDraftBody(work.id, d1)).toBe('Draft 1 revised.');
     expect(await getDraftBody(work.id, d2)).toBe('Draft 2 prose.');
+  });
+});
+
+// Peer sync merges the row first and downloads the text afterwards (#25940).
+describe('a draft whose latest text has not arrived from another machine', () => {
+  const OLD = 'The bell rang.';
+  const NEWER = 'The bell rang twice.\n\nNobody came.';
+  const pending = { status: 409, code: 'DRAFT_TEXT_PENDING' };
+
+  /** Merge a newer row for the active draft; its text is not here. `file` is what this machine holds (null: no file). */
+  async function mergeRowOnly({ file = OLD, text = NEWER } = {}) {
+    const { id, activeDraftVersionId: draftId } = await createWork({ title: 'Shared work' });
+    const { manifest } = await saveDraftBody(id, OLD);
+    const updatedAt = new Date(Date.parse(manifest.updatedAt) + 1).toISOString();
+    await sync.mergeWorksFromSync([{ ...manifest, updatedAt, drafts: manifest.drafts.map((d) => ({ ...d, contentHash: contentHash(text) })) }]);
+    if (file === null) rmSync(wrDraftPath(id, draftId));
+    else writeFileSync(wrDraftPath(id, draftId), file);
+    const arrive = () => local.applyPulledDraftBody({ workId: id, draftId, sha256: contentHash(text) }, Buffer.from(text), { via: 'peer-sync', peerId: 'peer-a' });
+    const unchanged = async () => {
+      expect(existsSync(wrDraftPath(id, draftId)) ? getDraftBody(id, draftId) : null).toBe(file);
+      expect(await getWork(id)).toMatchObject({ activeDraftVersionId: draftId, updatedAt, drafts: [{ id: draftId, contentHash: contentHash(text) }] });
+    };
+    return { id, draftId, arrive, unchanged };
+  }
+  const opened = async (id) => {
+    const work = await local.getWorkForEditor(id);
+    const { contentHash: hash } = work.drafts.find((d) => d.id === work.activeDraftVersionId);
+    return { work, baseDraft: { id: work.activeDraftVersionId, contentHash: hash } };
+  };
+
+  it.each([['old', OLD], ['missing', null]])('refuses an editor save and a new version while the file is %s, then takes both on the arrived text', async (_name, file) => {
+    const { id, draftId, arrive, unchanged } = await mergeRowOnly({ file });
+    const { work, baseDraft } = await opened(id);
+    expect(work).toMatchObject({ activeDraftBody: file ?? '', activeDraftTextPending: true });
+    await expect(saveDraftBody(id, `${file ?? ''} Mine.`, { baseDraft })).rejects.toMatchObject(pending);
+    await expect(snapshotDraft(id, { baseDraft })).rejects.toMatchObject(pending);
+    await expect(snapshotDraft(id)).rejects.toMatchObject(pending);
+    await unchanged();
+
+    expect(await arrive()).toBe(true);
+    expect(getDraftBody(id, draftId)).toBe(NEWER);
+    // The page still shows the old text: neither its save nor its "save anyway" may replace the text that arrived.
+    await expect(saveDraftBody(id, `${file ?? ''} Mine.`, { baseDraft })).rejects.toMatchObject({ code: ERR_DRAFT_CONFLICT });
+    await expect(saveDraftBody(id, `${file ?? ''} Mine.`, { baseDraft, replacePendingText: true })).rejects.toMatchObject({ code: ERR_DRAFT_CONFLICT });
+    const fresh = await opened(id);
+    expect(fresh.work.activeDraftTextPending).toBeUndefined();
+    const { manifest } = await saveDraftBody(id, `${NEWER} Mine.`, { baseDraft: fresh.baseDraft });
+    expect((await snapshotDraft(id, { baseDraft: { id: draftId, contentHash: manifest.drafts[0].contentHash } })).drafts).toHaveLength(2);
+    expect((await getWorkWithBody(id)).body).toBe(`${NEWER} Mine.`);
+  });
+
+  it('names the pending text to an editor opened before the row arrived, and saves its text when the writer says so', async () => {
+    const { id, unchanged } = await mergeRowOnly();
+    const baseDraft = { id: (await getWork(id)).activeDraftVersionId, contentHash: contentHash(OLD) };
+    await expect(saveDraftBody(id, 'Mine.', { baseDraft })).rejects.toMatchObject(pending);
+    await unchanged();
+    await saveDraftBody(id, 'Mine.', { baseDraft, replacePendingText: true });
+    expect((await opened(id)).work).toMatchObject({ activeDraftBody: 'Mine.', drafts: [{ contentHash: contentHash('Mine.') }] });
+  });
+
+  it('saves a file edited by hand once the writer asks for it, but not from a page that never showed it', async () => {
+    const work = await createWork({ title: 'Edited in a text editor' });
+    const { manifest } = await saveDraftBody(work.id, OLD);
+    const before = { id: work.activeDraftVersionId, contentHash: manifest.drafts[0].contentHash };
+    writeFileSync(wrDraftPath(work.id, work.activeDraftVersionId), 'By hand.');
+    await expect(saveDraftBody(work.id, 'Older page.', { baseDraft: before, replacePendingText: true })).rejects.toMatchObject({ code: ERR_DRAFT_CONFLICT });
+    const { work: page, baseDraft } = await opened(work.id);
+    await saveDraftBody(work.id, page.activeDraftBody, { baseDraft, replacePendingText: true });
+    const saved = await opened(work.id);
+    expect(saved.work.activeDraftTextPending).toBeUndefined();
+    expect(saved.baseDraft.contentHash).toBe(contentHash('By hand.'));
+  });
+
+  it('keeps a sprint until the text arrives, then adds it once', async () => {
+    const { id, arrive, unchanged } = await mergeRowOnly({ file: null });
+    const sprint = await createExercise({ workId: id });
+    await finishExercise(sprint.id, { endingWords: 2, appendedText: 'Sprint text.' });
+    await expect(promoteExercise(sprint.id)).rejects.toMatchObject(pending);
+    await expect(promoteExercise(sprint.id)).rejects.toMatchObject(pending);
+    await unchanged();
+    expect((await listExercises({ workId: id }))[0]).toMatchObject({ status: 'finished', appendedText: 'Sprint text.' });
+
+    await arrive();
+    await vi.waitFor(async () => expect((await listExercises({ workId: id }))[0].promotedAt).toBeTruthy());
+    expect((await getWorkWithBody(id)).body).toBe(`${NEWER}\n\nSprint text.\n`);
+  });
+
+  it('still restores a draft from Sync conflicts', async () => {
+    const { id, draftId } = await mergeRowOnly();
+    await saveDraftBody(id, 'Restored.', { draftId });
+    expect(await getWorkWithBody(id)).toMatchObject({ body: 'Restored.', textPending: false });
+  });
+
+  it('does not call a new empty draft pending', async () => {
+    const { id, activeDraftVersionId } = await createWork({ title: 'Blank' });
+    rmSync(wrDraftPath(id, activeDraftVersionId));
+    const { work, baseDraft } = await opened(id);
+    expect(work.activeDraftTextPending).toBeUndefined();
+    expect((await saveDraftBody(id, 'First line.', { baseDraft })).body).toBe('First line.');
   });
 });
 

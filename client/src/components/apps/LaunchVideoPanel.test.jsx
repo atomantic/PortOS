@@ -14,6 +14,7 @@ vi.mock('../../services/apiCodeAnimation.js', () => ({
   getFilmStyle: vi.fn(async () => ({ id: 'example-style', nativeMoves: [] })),
 }));
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
+import socket from '../../services/socket';
 vi.mock('../../lib/clipboard', () => ({ copyToClipboard: vi.fn() }));
 // The picker's tool-use annotation fetches from apiLocalLlm; park it unresolved.
 vi.mock('../../services/apiLocalLlm', () => ({ getToolUseModels: () => new Promise(() => {}), getVisionModels: async () => ({ models: [] }) }));
@@ -88,6 +89,29 @@ describe('launch video drawer', () => {
     fireEvent.click(screen.getByRole('button', { name: /Close/ }));
     expect(screen.queryByText('Launch video queued. Closing this drawer leaves the run active.')).toBeNull();
     expect(createAppLaunchVideo).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a written brief through Escape, an outside click and Close, and starts empty after the run is queued', async () => {
+    createAppLaunchVideo.mockReset().mockResolvedValue({ taskId: 'task-example' });
+    renderPanel();
+    const direction = () => screen.getByLabelText('Direction (optional)');
+    fireEvent.click(screen.getByRole('button', { name: 'Make launch video' }));
+    fireEvent.change(direction(), { target: { value: 'Open on the empty state' } });
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    expect(direction()).toHaveValue('Open on the empty state');
+    fireEvent.click(screen.getByRole('dialog').previousElementSibling);
+    expect(direction()).toHaveValue('Open on the empty state');
+    fireEvent.click(screen.getByRole('button', { name: /Close/ }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Make launch video' }));
+    expect(direction()).toHaveValue('Open on the empty state');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Queue launch video' }));
+    await screen.findByText(/^Launch video queued/);
+    fireEvent.click(screen.getByRole('button', { name: /Close/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make launch video' }));
+    expect(direction()).toHaveValue('');
+    await act(async () => {});
   });
 
   it('installs and enables motion skills from the form', async () => {
@@ -242,4 +266,31 @@ it('revises the selected older take with feedback and a model pin, without dupli
   finish({ taskId: 'task-revise' });
   expect((await screen.findByRole('status')).textContent).toContain('Revision queued');
   expect(screen.getByLabelText('Selected launch video').getAttribute('src')).toBe('/data/videos/older.mp4');
+});
+
+it('keeps the selected video and the typed feedback when a newer video arrives, and falls back when it is deleted', async () => {
+  const older = { id: 'older', filename: 'older.mp4', createdAt: '2026-01-01', caption: 'Older caption.' };
+  const newer = { id: 'newer', filename: 'newer.mp4', createdAt: '2026-01-02', caption: 'Newer caption.' };
+  const shown = () => screen.getByLabelText('Selected launch video').getAttribute('src');
+  const listener = socket.on.mock.calls.length;
+  getAppLaunchVideos.mockResolvedValueOnce({ videos: [older] });
+  renderPanel();
+  fireEvent.change(await screen.findByLabelText('Feedback'), { target: { value: 'Slow the ending' } });
+  const finished = socket.on.mock.calls.slice(listener).find(([event]) => event === 'video-gen:completed')[1];
+
+  getAppLaunchVideos.mockResolvedValueOnce({ videos: [newer, older] });
+  await act(async () => { finished({ appId: 'example' }); });
+  const takes = await screen.findByRole('list', { name: 'Launch video takes' });
+  expect(shown()).toBe('/data/videos/older.mp4');
+  expect(screen.getByLabelText('Feedback')).toHaveValue('Slow the ending');
+
+  fireEvent.click(within(takes).getAllByRole('button')[0]);
+  expect(shown()).toBe('/data/videos/newer.mp4');
+  expect(screen.getByLabelText('Feedback')).toHaveValue('');
+  fireEvent.click(within(takes).getAllByRole('button')[1]);
+  expect(screen.getByLabelText('Feedback')).toHaveValue('Slow the ending');
+
+  getAppLaunchVideos.mockResolvedValueOnce({ videos: [newer] });
+  await act(async () => { finished({ appId: 'example' }); });
+  await waitFor(() => expect(shown()).toBe('/data/videos/newer.mp4'));
 });

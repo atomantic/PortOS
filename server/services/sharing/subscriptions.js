@@ -54,7 +54,6 @@ export const ERR_VALIDATION = 'SHARING_SUBSCRIPTION_VALIDATION';
 export const ERR_DUPLICATE = 'SHARING_SUBSCRIPTION_DUPLICATE';
 
 const queueStateWrite = createFileWriteQueue();
-export const withLiveRestore = (restore) => queueStateWrite(() => restore());
 
 const STATE_PATH = () => join(PATHS.data, 'sharing', 'subscriptions.json');
 

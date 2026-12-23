@@ -57,9 +57,10 @@ export const promoteWritersRoomWorkToPipeline = (id, { force } = {}, options = {
   });
 
 // Drafts
-export const saveWritersRoomDraft = (id, body, { baseDraft, ...options } = {}) => request(`/writers-room/works/${enc(id)}/draft`, {
+// `replacePendingText` saves over a text that has not arrived from another machine (409 DRAFT_TEXT_PENDING without it).
+export const saveWritersRoomDraft = (id, body, { baseDraft, replacePendingText, ...options } = {}) => request(`/writers-room/works/${enc(id)}/draft`, {
   method: 'PUT',
-  body: JSON.stringify({ body, baseDraft }),
+  body: JSON.stringify({ body, baseDraft, replacePendingText }),
   ...options,
 });
 export const snapshotWritersRoomDraft = (id, label, { baseDraft, ...options } = {}) => request(`/writers-room/works/${enc(id)}/versions`, {

@@ -10,6 +10,7 @@ import MediaImage from '../MediaImage.jsx';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import MediaComparePane from '../media/MediaComparePane.jsx';
+import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
@@ -63,7 +64,7 @@ const matchesGroup = (item, group) => group === 'all' || Boolean(item.video) ===
 const repairTake = (take, version) => (take && !take.file && take.filename
   ? { kind: take.video ? 'clip' : 'still', id: take.filename, label: take.name, request: {}, version } : null);
 
-function TakeActions({ take, current, first, busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine, repair = null, version = null }) {
+function TakeActions({ take, reasonTake = null, current, first, busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine, repair = null, version = null }) {
   const selected = take && !take.file && take.src === current?.src;
   // A rejected saved take is skipped by filmDefaultTake until its rejection is cleared.
   const rejected = Boolean(take && !take.file && take.review === 'rejected');
@@ -78,6 +79,7 @@ function TakeActions({ take, current, first, busy, dirty, onChoose, onReview, on
           ))}
         </div>
       )}
+      <FilmTakeReasons take={rejected ? take : reasonTake} shown={take} onReview={onReview} disabled={busy} />
       <button type="button" className="port-btn port-btn-secondary" disabled={!take || busy || rejected || (selected && take === first)}
         title={rejected ? 'Clear the rejection first to use this take as default.' : undefined}
         onClick={() => onChoose(take)}>{take?.file ? 'Try on stage' : 'Use as default'}</button>
@@ -239,7 +241,8 @@ export default function FilmShotEditor({
   // The repair pin (#25126): `repairOwner` is { workId, version, proposed }, the request the shot's next render would send.
   const repair = useTakeRepairPin({ domain: 'film', ownerId: repairOwner?.workId ?? null, shotId: shot.sceneId });
   const version = repairOwner?.version ?? null;
-  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine, repair: repairOwner ? repair : null, version };
+  const { review, reasonTake } = useFilmTakeReasons(choices, onReview);
+  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview: review, onKeep, onRemove, onRefine, repair: repairOwner ? repair : null, version };
   const savedFinishing = finishingShots?.[shot.sceneId] ?? null;
   const activeStartSec = scrubStartSec ?? savedFinishing?.clipStartSec ?? 0;
   const previewDuration = preview?.src ? clipDurations[preview.src] ?? null : null;
@@ -300,7 +303,7 @@ export default function FilmShotEditor({
       <span className="mr-auto min-w-0 truncate text-xs text-port-text-muted" role="status">
         {dirty ? 'Unsaved draft changes' : 'In draft'} · {current?.name || 'No linked take'}
       </span>
-      {!comparing && <TakeActions take={preview} {...actions} />}
+      {!comparing && <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} />}
       <button type="button" className="port-btn port-btn-primary" disabled={!dirty || busy}
         onClick={() => onSave()}>{busy ? 'Saving…' : 'Save draft'}</button>
     </div>

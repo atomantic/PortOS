@@ -16,7 +16,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { toAgentListItems } from '../lib/cos/cosAgentListProjection.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { isFederatableCosAgent } from '../lib/cos/cosFederationPolicy.js';
-import { isDeliveryCleanupHeld, retryHoldOwnerId } from '../lib/taskRetryHold.js';
+import { retryHoldOwnerId } from '../lib/taskRetryHold.js';
 import { getDeliveryActivity } from '../services/agent/agentDeliveryActivity.js';
 import { securityScanRequestSchema } from '../lib/securityScanEvidence.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -26,7 +26,6 @@ import {
   cosAgentFeedbackBodySchema,
   cosAgentBtwBodySchema,
   claimOwnershipSchema,
-  cosAgentCleanupRecheckSchema,
   cosAgentClaimSelectionSchema,
   cosAgentListQuerySchema,
   cosAgentPendingFeedbackQuerySchema,
@@ -38,16 +37,6 @@ import {
 
 import { updateClaimOwnership, checkReconcileOwnership } from '../services/cos/cosClaimOwnership.js';
 const router = Router();
-
-router.post('/agents/:id/recheck-cleanup', asyncHandler(async (req, res) => {
-  const { taskId } = validateRequest(cosAgentCleanupRecheckSchema, req.body ?? {});
-  const { recheckAgentCleanup } = await import('../services/agent/agentRepoStateVerification.js');
-  const result = await recheckAgentCleanup(req.params.id, taskId);
-  if (!result.ok) throw new ServerError(result.reason === 'cleanup-already-running'
-    ? 'Cleanup is already running' : 'The cleanup owner changed; refresh this task before retrying',
-  { status: 409, code: 'CLEANUP_RECHECK_REFUSED', context: { reason: result.reason } });
-  res.json(result);
-}));
 
 router.post('/agents/:id/security-scan', asyncHandler(async (req, res) => {
   const input = validateRequest(securityScanRequestSchema, req.body ?? {});
@@ -139,13 +128,11 @@ router.get('/agents', asyncHandler(async (req, res) => {
   const visible = new Map(agents.filter(agent => agent.status !== 'completed').map(agent => [agent.id, agent]));
   const runningTasks = new Set(agents.filter(agent => agent.status === 'running').map(agent => agent.taskId));
   const tasks = [...(taskView.user?.tasks || []), ...(taskView.cos?.tasks || [])];
-  // Execution can finish before delivery does. Follow only the task's exact
-  // cleanup owner, including archived records, without loading transcripts or
+  // Execution can finish before its cleanup does. Follow only the task's exact
+  // retry owner, including archived records, without loading transcripts or
   // changing the run's terminal status (and therefore scheduler capacity).
-  const owners = tasks.filter(task => task.status === 'in_progress' && !runningTasks.has(task.id)).flatMap(task => {
-    const ids = [isDeliveryCleanupHeld(task.metadata) && task.metadata.deliveryRecoveryAgentId, retryHoldOwnerId(task.metadata)].filter(Boolean);
-    return [...new Set(ids)].map(id => ({ task, id }));
-  });
+  const owners = tasks.filter(task => task.status === 'in_progress' && !runningTasks.has(task.id))
+    .map(task => ({ task, id: retryHoldOwnerId(task.metadata) })).filter(({ id }) => id);
   await Promise.all(owners.map(async ({ task, id }) => {
     if (visible.has(id)) return;
     const agent = resident.get(id) || await getAgentRecord(id);

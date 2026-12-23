@@ -303,7 +303,8 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
         const reason = code === 24 ? ' (source files vanished during transfer)' : '';
         const examples = affectedPaths.values().take(5).map(path => JSON.stringify(path)).toArray().join(', ');
         const details = examples ? ` (${affectedPaths.size} identified path(s)): ${examples}` : '';
-        reject(Object.assign(new Error(`rsync ${failure}${reason}${details}`), { exitCode: code }));
+        const diskFull = /no space left on device/i.test(stderrTail);
+        reject(Object.assign(new Error(`rsync ${failure}${reason}${details}`), { exitCode: code, ...(diskFull && { code: 'ENOSPC' }) }));
       }
     });
 

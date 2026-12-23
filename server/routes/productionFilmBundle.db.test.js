@@ -1,7 +1,7 @@
 /** Disposable end-to-end native Production Film import/export over HTTP. */
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, existsSync, openAsBlob } from 'node:fs';
-import { mkdir, open, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -46,6 +46,7 @@ const { staticImportSpecifiersFromSource } = await import('../lib/staticImportGr
 const { createIngredient } = await import('../services/catalogDB/ingredients.js');
 const { createFilmProject, requireFilmProject } = await import('../services/codeAnimation/films.js');
 const { mutateFilmProject } = await import('../services/codeAnimation/projectStore.js');
+const { resumeInterruptedFilmBatches } = await import('../services/film/bootResume.js');
 const { mutateVideoHistory, readHistorySnapshot } = await import('../services/videoGen/history.js');
 const { findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg/discovery.js');
 const { runFfmpegProcess } = await import('../lib/ffmpeg/process.js');
@@ -117,9 +118,10 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
   const server = await startLoopbackServer(app), base = `http://127.0.0.1:${server.address().port}/api/code-animation/films`;
   try {
     const pending = join(workspace, 'renders', 'pending.json');
-    await writeFile(pending, '[]');
+    // A batch at its restart limit: the next boot clears it, and the film can be exported again.
+    await writeFile(pending, JSON.stringify([{ quality: 'preview', shotIds: ['s010'], attempt: 2 }]));
     expect((await fetch(`${base}/${source.id}/bundle-stream`)).status).toBe(400);
-    await unlink(pending);
+    await resumeInterruptedFilmBatches();
     const indexPath = join(workspace, 'manifest.json'), originalIndex = await readFile(indexPath);
     const missingIndex = JSON.parse(originalIndex.toString()); missingIndex.shots[0].deps.push('missing.glb');
     await writeFile(indexPath, JSON.stringify(missingIndex));
@@ -149,10 +151,11 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
       const chunks = []; for await (const chunk of streamStoredZip(entries)) chunks.push(chunk);
       return Buffer.concat(chunks);
     });
-    const malformedIndex = await withTemporaryStoredZip64(join(sourceRoot, 'archive.zip'), async archive => {
+    // The bundle again, with the workspace index at `path` replaced by `change(index)`.
+    const withIndex = (path, change) => withTemporaryStoredZip64(join(sourceRoot, 'archive.zip'), async archive => {
       const manifest = JSON.parse((await archive.readSmall('manifest.json', 4 * 1024 * 1024)).toString());
-      const indexed = manifest.workspace.files.find(file => file.path === 'manifest.json');
-      const oldSha = indexed.sha256, bytes = Buffer.from('{"shots":[null]}');
+      const indexed = manifest.workspace.files.find(file => file.path === path), oldSha = indexed.sha256;
+      const bytes = Buffer.from(JSON.stringify(change(JSON.parse((await readFile(await archive.extract(`assets/${oldSha}`, oldSha))).toString()))));
       indexed.sha256 = createHash('sha256').update(bytes).digest('hex'); indexed.size = bytes.length;
       const entries = [{ name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest)) }, { name: `assets/${indexed.sha256}`, data: bytes }];
       for (const entry of archive.entries.filter(value => value.name.startsWith('assets/') && value.name !== `assets/${oldSha}`)) {
@@ -161,27 +164,19 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
       const chunks = []; for await (const chunk of streamStoredZip(entries)) chunks.push(chunk);
       return Buffer.concat(chunks);
     });
-    const missingDependency = await withTemporaryStoredZip64(join(sourceRoot, 'archive.zip'), async archive => {
-      const manifest = JSON.parse((await archive.readSmall('manifest.json', 4 * 1024 * 1024)).toString());
-      const indexed = manifest.workspace.files.find(file => file.path === 'manifest.json');
-      const oldSha = indexed.sha256;
-      const index = JSON.parse((await readFile(await archive.extract(`assets/${oldSha}`, oldSha))).toString());
-      index.shots[0].deps.push('not-in-workspace.png');
-      const bytes = Buffer.from(JSON.stringify(index));
-      indexed.sha256 = createHash('sha256').update(bytes).digest('hex'); indexed.size = bytes.length;
-      const entries = [{ name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest)) }, { name: `assets/${indexed.sha256}`, data: bytes }];
-      for (const entry of archive.entries.filter(value => value.name.startsWith('assets/') && value.name !== `assets/${oldSha}`)) {
-        entries.push({ name: entry.name, path: await archive.extract(entry.name, entry.name.slice('assets/'.length)) });
-      }
-      const chunks = []; for await (const chunk of streamStoredZip(entries)) chunks.push(chunk);
-      return Buffer.concat(chunks);
-    });
+    const malformedIndex = await withIndex('manifest.json', () => ({ shots: [null] }));
+    const missingDependency = await withIndex('manifest.json', index => { index.shots[0].deps.push('not-in-workspace.png'); return index; });
+    const outsideStill = await withIndex('renders/s010/stills/stills.json', stills => [...stills, { file: '../../../../settings.json' }]);
     const missingForm = new FormData(); missingForm.append('file', new Blob([missingDependency]), 'missing.zip');
     const missingResponse = await fetch(`${base}/import-bundle`, { method: 'POST', body: missingForm });
     expect(missingResponse.status).toBe(400);
     expect((await missingResponse.json()).error).toContain('unresolved workspace dependency');
     const invalidIndexForm = new FormData(); invalidIndexForm.append('file', new Blob([malformedIndex]), 'unsafe.zip');
     expect((await fetch(`${base}/import-bundle`, { method: 'POST', body: invalidIndexForm })).status).toBe(400);
+    const outsideForm = new FormData(); outsideForm.append('file', new Blob([outsideStill]), 'outside.zip');
+    const outsideResponse = await fetch(`${base}/import-bundle`, { method: 'POST', body: outsideForm });
+    expect(outsideResponse.status).toBe(400);
+    expect((await outsideResponse.json()).error).toContain('Invalid Film render index');
     const unsafeForm = new FormData(); unsafeForm.append('file', new Blob([unsafeZip]), 'unsafe.zip');
     expect((await fetch(`${base}/import-bundle`, { method: 'POST', body: unsafeForm })).status).toBe(400);
     expect(existsSync(join(PATHS.data, 'code-animation', 'films'))).toBe(false);

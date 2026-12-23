@@ -17,8 +17,30 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { limitQuerySchema, parsePagination } from '../lib/queryValidation.js';
 import { runningAgentsByTaskId, withoutSpawningTasks } from '../lib/cos/cosSpawnWindow.js';
 import { peekIdleLeftoverBranches } from '../services/userActionDetectors.js';
+import { peekSpaceRecovery, STORAGE_PATH } from '../services/spaceRecovery/spaceRecovery.js';
+import { formatBytes } from '../lib/fileCore.js';
 
 const router = Router();
+
+/** The low-space card. Its ids let the client clear every recommended cache in one click. */
+function spaceRecoveryInsight({ level, freeBytes, plan }) {
+  if (level !== 'low' && level !== 'critical') return null;
+  const ids = plan?.recommended.map((item) => item.id) ?? [];
+  const reviewCount = plan?.review.length ?? 0;
+  return {
+    type: 'space-recovery',
+    priority: level === 'critical' ? 'critical' : 'high',
+    icon: 'HardDrive',
+    title: `Low disk space: ${formatBytes(freeBytes)} free`,
+    description: !plan ? 'Looking for space to recover.' : [
+      ids.length ? `Clears ${plan.recommended.map((item) => item.label).join(', ')}. Each one is rebuilt when needed.` : 'No rebuildable cache is left to clear.',
+      reviewCount ? `${reviewCount} larger item${reviewCount === 1 ? '' : 's'} need${reviewCount === 1 ? 's' : ''} your decision.` : '',
+    ].filter(Boolean).join(' '),
+    action: { label: 'Review storage', route: STORAGE_PATH },
+    ...(ids.length ? { recovery: { ids, estimatedBytes: plan.recommendedBytes } } : {}),
+    count: ids.length + reviewCount,
+  };
+}
 
 // GET /api/cos/activity-calendar - Runs-per-day heatmap for the dashboard widget
 router.get('/activity-calendar', asyncHandler(async (req, res) => {
@@ -88,7 +110,10 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
 
   // 3. Health issues
   const healthUnavailable = !Array.isArray(healthCheck?.issues);
-  const healthIssues = healthUnavailable ? [] : healthCheck.issues;
+  const spaceInsight = spaceRecoveryInsight(peekSpaceRecovery());
+  // The low-space card already covers the disk issue.
+  const healthIssues = healthUnavailable ? [] : healthCheck.issues.filter((issue) => !(spaceInsight && issue.category === 'disk'));
+  if (spaceInsight) insights.push(spaceInsight);
   if (healthUnavailable) {
     insights.push({
       type: 'health-unavailable',

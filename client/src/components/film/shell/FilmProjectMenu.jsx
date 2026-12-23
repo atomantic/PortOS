@@ -46,7 +46,7 @@ export default function FilmProjectMenu({ work, draft, renaming, setRenaming, bu
             {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
-        <FilmReleaseLink work={work} busy={busy} draft={draft} />
+        <FilmReleaseLink key={work.id} work={work} busy={busy} draft={draft} />
         <FilmLinks work={work} busy={busy} draft={draft} />
         <FilmSpend workId={work.id} />
         {revision && <FilmVersionList workId={work.id} drafts={work.drafts} activeId={revision.id} disabled={slotsBusy} onPick={(target) => {

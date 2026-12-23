@@ -26,6 +26,7 @@ import {
 } from '../../lib/imageGenBackends';
 import { clampImageEdge } from '../../lib/imageGenResolutions';
 import { localImageInputLimits, localImageInputProblem, localImageRequestInputs } from '../../../../server/lib/localImageInputRules.js';
+import { withoutAddedHouseRules } from '../../../../server/lib/productionRules/houseRules.js';
 import { peerModelRequiresInput } from '../../lib/federatedMediaReadiness.js';
 import { resolveCleanersFromConfig } from '../../lib/imageCleaners';
 import useMounted from '../../hooks/useMounted';
@@ -279,7 +280,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
     const image = item?.raw || item;
     setStylePreset(null);
     setSelectedUniverse(null);
-    setPrompt(image.prompt ?? image.metadata?.prompt ?? '');
+    setPrompt(withoutAddedHouseRules(image.prompt ?? image.metadata?.prompt ?? '', image.promptAdditions ?? image.metadata?.promptAdditions));
     setNegativePrompt(image.negativePrompt ?? image.negative_prompt ?? image.metadata?.negativePrompt ?? '');
     if (image.seed != null) setSeed(String(image.seed));
     if (image.steps) setSteps(String(image.steps));

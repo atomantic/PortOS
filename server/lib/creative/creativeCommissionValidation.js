@@ -134,8 +134,8 @@ export const creativeCommissionBriefSchema = z.object({
   category: z.string().trim().max(COMMISSION_BRIEF_TAG_MAX).nullable().optional(),
   styleSpec: z.string().max(COMMISSION_STYLE_SPEC_MAX).default(''),
   constraints: commissionConstraintsSchema.default({}),
-  // Catalog ingredient ids to seed future generations from (Phase 3+ folds these
-  // into the CD cast). Accepted now so the record shape is forward-stable.
+  // Catalog ingredient ids each run builds from: the planner gets their names and
+  // summaries (the first COMMISSION_SEED_REFS_USED; scheduler.js).
   seedRefs: z.array(z.string().trim().max(64)).max(50).default([]),
   musicTaste: creativeCommissionMusicTasteSchema.nullable().optional(),
 });

@@ -68,6 +68,22 @@ it('compares any pair, with independent review, promotion and removal actions', 
   expect(screen.queryByRole('region', { name: 'Right take' })).not.toBeInTheDocument();
 });
 
+it('keeps asking why about the take just rejected after the next take comes on screen', () => {
+  const onReview = vi.fn();
+  const still = saved(null);
+  const editor = (choices) => <FilmShotEditor shot={shot} scenes={[shot]} choices={choices} shortfalls={new Map()} onReview={onReview}
+    onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditText={vi.fn()} onSave={vi.fn()} />;
+  const { rerender } = render(editor([still, secondStill]));
+  fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+  expect(onReview).toHaveBeenLastCalledWith(still, 'rejected');
+  const rejected = { ...still, review: 'rejected', reasons: ['extra-people'] };
+  rerender(editor([secondStill, rejected]));
+  const why = within(screen.getByRole('group', { name: 'Why not Still?' }));
+  expect(why.getByRole('button', { name: 'Extra people' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(why.getByRole('button', { name: 'Wrong direction' }));
+  expect(onReview).toHaveBeenLastCalledWith(rejected, 'rejected', ['extra-people', 'wrong-direction']);
+});
+
 it('steps within the modal and leaves select, video and repeated keys alone', () => {
   const next = { ...shot, sceneId: 'next', startSec: 4, endSec: 8 };
   const onSelect = vi.fn();

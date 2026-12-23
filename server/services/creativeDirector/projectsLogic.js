@@ -24,6 +24,7 @@ import { pickLlmRoutePinLayer } from '../../lib/llmRoutePin.js';
 import { localImageFilename } from '../../lib/localImageFilename.js';
 import { sanitizeProjectForSync } from '../../lib/projectStoreKit.js';
 import { isStr } from '../../lib/textUtils.js';
+import { interruptedScenePatch } from './sceneRetryPolicy.js';
 
 // Preserve the existing validation export for callers on the project-store surface.
 
@@ -401,7 +402,8 @@ function releasePeerRunState(project) {
     released.plan = { ...project.plan, steps: project.plan.steps.map((s) => (s.status === 'running' ? { ...s, status: 'pending' } : s)) };
   }
   if (Array.isArray(project.treatment?.scenes)) {
-    released.treatment = { ...project.treatment, scenes: project.treatment.scenes.map((s) => (s.status === 'rendering' || s.status === 'evaluating' ? { ...s, status: 'pending' } : s)) };
+    released.treatment = { ...project.treatment, scenes: project.treatment.scenes.map((s) => (s.status === 'rendering' || s.status === 'evaluating'
+      ? { ...s, ...(s.status === 'rendering' ? interruptedScenePatch(s, null, 'the project was taken over from another machine') : { status: 'pending' }) } : s)) };
   }
   if (Array.isArray(project.runs)) {
     const completedAt = new Date().toISOString();
@@ -508,7 +510,7 @@ export function restoreProjectRecord(project, patch) {
   // Otherwise what is running now stays running: released, it would be sent again while its job is live.
   if (!takenOver) {
     if (next.treatment?.scenes) {
-      next.treatment = { ...next.treatment, scenes: keepInFlight(next.treatment.scenes, project.treatment?.scenes, 'sceneId', ['rendering', 'evaluating'], ['status', 'renderedJobId']) };
+      next.treatment = { ...next.treatment, scenes: keepInFlight(next.treatment.scenes, project.treatment?.scenes, 'sceneId', ['rendering', 'evaluating'], ['status', 'renderedJobId', 'renderAttempt']) };
     }
     if (next.plan?.steps) {
       next.plan = { ...next.plan, steps: keepInFlight(next.plan.steps, project.plan?.steps, 'stepId', ['running'], ['status']) };

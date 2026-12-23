@@ -11,6 +11,7 @@ import { classifyPrFailure } from '../layeredIntelligenceRejections.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { githubRepoSpec, githubApiHost } from '../../lib/workTracker.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
+import { readPullRequestDiff } from '../../lib/github/ghRawOutput.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { PR_COMPLETIONS, prHeldForOperator, resolvePrCompletion } from '../../lib/prDisposition.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
@@ -252,6 +253,17 @@ Repair only the blocker for this checkout and leave removal to the retirement se
 }
 
 async function finishMergedReceipt(app, entry, binding) {
+  const outcome = await retireMergedReceipt(app, entry, binding);
+  // The run that opened this pull request ended before it merged.
+  const agentId = binding?.agentId || entry.sourceAgentId;
+  if (!outcome && agentId) {
+    await loadLateBoundService('agentReleasedCompletion').then(({ finishReleasedCompletion }) => finishReleasedCompletion(agentId))
+      .catch(error => console.warn(`⚠️ Completion of ${agentId} not settled after PR #${entry.prNumber} merged: ${error.message}`));
+  }
+  return outcome;
+}
+
+async function retireMergedReceipt(app, entry, binding) {
   // Legacy queue records did not bind a checkout. Their existing branch
   // reconciliation remains the cleanup owner; never infer a deletion target.
   if (!binding?.worktreePath) return null;
@@ -439,8 +451,9 @@ async function mergeAssessedHead(entry, binding, { app, origin, repoSpec, forgeE
     return { merge: { success: false, error: 'Current head is not the handed-off head' }, assessed: NOT_ASSESSED };
   }
   const { assessPullRequestForAction } = await import('../prReviewerSecurity.js');
-  const readDiff = () => execGh(['pr', 'diff', String(entry.prNumber), '--repo', repoSpec],
-    undefined, { ...forgeExec, backoffKey: repoSpec }).catch(() => null);
+  const readDiff = () => readPullRequestDiff(
+    (args) => execGh(args, undefined, { ...forgeExec, backoffKey: repoSpec }), entry.prNumber, repoSpec,
+  ).catch(() => null);
   const assessment = await assessPullRequestForAction({
     pr: currentPr, diff: await readDiff(), repoFullName: origin.fullName,
     readPr: () => readPendingPullRequest(repoSpec, entry.prNumber, forgeExec),
