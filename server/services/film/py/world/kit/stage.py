@@ -1,7 +1,7 @@
 """The world scene in Blender: the room, its lights, every placed asset and the anchors.
 
 `build` makes the whole scene once per shot from world.json; `pose` sets the
-camera for one frame. A room with an environment model (`room.shell`) uses
+camera for one frame and `act` poses the cast and props for it. A room with an environment model (`room.shell`) uses
 that model instead of the plain floor and walls.
 
 Each model keeps the size it was built at. The layout checks in PortOS work on
@@ -74,10 +74,13 @@ def _room(room, kind, collection):
         _box(box["name"], box["size"], box["location"], floor if box["name"] == "Floor" else wall, collection)
 
 
-def _light(name, kind, energy, location, target, collection, size=None):
+def _light(name, kind, energy, location, target, collection, size=None, color=(1.0, 1.0, 1.0)):
     data = bpy.data.lights.new(name, kind)
     data.energy = energy
-    if size is not None:
+    data.color = color
+    if size is not None and kind == "POINT":
+        data.shadow_soft_size = size
+    elif size is not None:
         data.size = size
     made = bpy.data.objects.new(name, data)
     made.location = location
@@ -111,15 +114,16 @@ def build(ctx, data, kind):
     world = bpy.data.worlds.new("World sky")
     if world.node_tree is None:
         world.use_nodes = True
-    world.node_tree.nodes.get("Background").inputs["Strength"].default_value = 0.6
+    lit = layout.lights(data)
+    world.node_tree.nodes.get("Background").inputs["Strength"].default_value = lit["world"]
     scene.world = world
 
     if not room.get("shell"):
         _room(room, kind, collection)
-    height = room["heightM"]
-    _light("Ceiling", "AREA", 120.0 * room["widthM"] * room["depthM"], (0.0, 0.0, height - 0.05), (0.0, 0.0, 0.0), collection,
-           size=max(room["widthM"], room["depthM"]) * 0.6)
-    _light("Window", "SUN", 2.0, (room["widthM"], -room["depthM"], height * 2.0), (0.0, 0.0, 0.0), collection)
+    # The lights world.json's direction asks for (the scene's first two lights without one).
+    for light in lit["lights"]:
+        _light(light["name"], light["type"], light["energy"], light["location"], light["target"], collection,
+               size=light["size"], color=light["color"])
 
     placed = {}
     bases = {}
@@ -155,10 +159,15 @@ def build(ctx, data, kind):
                            sizes={asset["slug"]: asset["sizeMeters"] for asset in data.get("assets") or []})
 
 
-def act(stage, t):
-    """Pose the cast and props as the beats have them at `t` (portos_film/actions.py)."""
-    if stage.timeline["beats"]:
-        actions.apply(actions.state_at(stage.data, stage.timeline, t), stage.placed, stage.bases, stage.sizes)
+def state(stage, t):
+    """Where the beats have the cast and props at `t` (portos_film/actions.py), or None without beats."""
+    return actions.state_at(stage.data, stage.timeline, t) if stage.timeline["beats"] else None
+
+
+def act(stage, now):
+    """Pose the cast and props as `now` (from `state`) has them."""
+    if now is not None:
+        actions.apply(now, stage.placed, stage.bases, stage.sizes)
 
 
 def pose(stage, cam):

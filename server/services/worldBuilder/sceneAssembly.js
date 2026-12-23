@@ -22,6 +22,7 @@ import {
   DEFAULT_CAMERA, DEFAULT_ROOM, WORLD_SCENE_FPS, WORLD_SCENE_SCHEMA, WORLD_SCENE_SECONDS, autoPlace, catalogSize, checkSceneLayout, worldSceneSchema,
 } from '../../lib/worldBuilder/sceneLayout.js';
 import { beatsSchema, planBeats } from '../../lib/worldBuilder/sceneBeats.js';
+import { checkDirection, directionSchema } from '../../lib/worldBuilder/sceneDirection.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
@@ -145,7 +146,9 @@ async function worldData(project, copies, previous) {
     // A newly chosen shell stands at the center, wherever it stood as an ordinary asset.
     placements: autoPlace(room, kept, (previous?.placements || []).filter((p) => p.slug !== room.shell || room.shell === previous.room.shell)),
     anchors,
+    // What the cast does and how the scene is shot and lit stay through model changes; the checks flag what they lose.
     ...(previous?.beats ? { beats: previous.beats } : {}),
+    ...(previous?.direction ? { direction: previous.direction } : {}),
   };
 }
 
@@ -316,6 +319,67 @@ export async function sceneStills(owner) {
 }
 
 /**
+ * Bring the film's starter code up to the one that plays everything world.json can hold, so a saved
+ * direction is never ignored by a starter an earlier PortOS shipped. A starter someone edited is left
+ * as it is, and the save is refused until they refresh it on the Scene tab.
+ */
+async function requirePlayingStarter(owner) {
+  const { edited } = await updateWorldStarter(owner);
+  if (edited.length) {
+    throw new ServerError(`The scene film's own code was edited (${edited.join(', ')}), so it may not shoot or light the scene as directed. Refresh the starter on the Scene tab first.`,
+      { status: 409, code: 'WORLD_SCENE_STARTER_EDITED' });
+  }
+}
+
+/**
+ * Set how the scene is shot and lit (#25623): world.json's `direction`, or none (null), which gives the
+ * scene back its Wide, Plan and Hero shots and its first lights. Nothing else in the file changes, so no
+ * model is rebuilt. Returns `{ saved, changed, findings, revision }`: nothing is written when the
+ * direction is not in its shape or a finding about it is an error, when `signal` (a stopped run) aborted,
+ * or when world.json is no longer at `expectedRevision` (`changed`: an edit made meanwhile is never replaced unseen).
+ */
+export const applyWorldDirection = (projectId, direction, { expectedRevision, signal } = {}) => queueSceneWrite(projectId, async () => {
+  signal?.throwIfAborted();
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
+  // Upgrade first, so the revision checked below is the last read before the write.
+  await requirePlayingStarter(owner);
+  const { data, revision } = await readWorldFile(owner);
+  if (!data) {
+    throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
+  }
+  if (expectedRevision !== undefined && revision !== expectedRevision) return { saved: false, changed: true, findings: [], revision };
+  let parsed = null;
+  if (direction !== null) {
+    const result = directionSchema.safeParse(direction);
+    if (!result.success) {
+      const issue = result.error.issues[0];
+      return { saved: false, changed: false, revision: null, findings: [{ severity: 'error', code: 'DIRECTION_INVALID', target: 'direction',
+        message: `The direction is not in world.json's shape${issue ? ` (${issue.path.join('.') || 'direction'}: ${issue.message})` : ''}.` }] };
+    }
+    parsed = result.data;
+  }
+  const { direction: _previous, ...rest } = data;
+  const next = parsed ? { ...rest, direction: parsed } : rest;
+  const findings = checkDirection(next);
+  if (findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings, revision: null };
+  signal?.throwIfAborted();
+  return { saved: true, changed: false, findings, revision: await writeWorldData(owner, next) };
+});
+
+/**
+ * The person's edit of the direction on the Direct tab (`applyWorldDirection`), saved onto the world.json
+ * `expectedRevision` they read: a newer file refuses it. Returns `{ saved, findings, scene }`.
+ */
+export async function saveWorldDirection(projectId, direction, { expectedRevision } = {}) {
+  const result = await applyWorldDirection(projectId, direction, { expectedRevision });
+  if (result.changed) {
+    throw new ServerError('The scene changed since it was opened. Look at it again and redo the change.', { status: 409, code: 'WORLD_SCENE_CHANGED' });
+  }
+  return { saved: result.saved, findings: result.findings, scene: await getWorldScene(projectId) };
+}
+
+/**
  * The scene film's stills at song times `times` (seconds), as rendered by a still job asking
  * for those times: `[{ time, shotId, label, absolute }]` in the order asked, a time with no
  * still left out. Each time is in exactly one shot, so its still is found by its file name.
@@ -350,8 +414,11 @@ export async function sceneStillsAt(owner, times) {
 export async function getWorldScene(projectId) {
   const project = await requireProject(projectId);
   if (!project.scene?.filmId) return { filmId: null, assets: [], anchors: [], room: null, findings: [], renders: [], dataValid: null };
-  const owner = await requireScene(project);
-  const [{ listFilmModels }, data] = await Promise.all([filmModels(), readWorldData(owner)]);
+  return sceneOf(project, await requireScene(project));
+}
+
+async function sceneOf(project, owner) {
+  const [{ listFilmModels }, { data, revision }] = await Promise.all([filmModels(), readWorldFile(owner)]);
   const copies = new Map((await listFilmModels(owner)).models.map((m) => [m.slug, m]));
   if (!data) return { filmId: project.scene.filmId, assets: [], anchors: [], room: null, findings: [], renders: [], dataValid: false };
   const placed = new Map(data.placements.map((p) => [p.slug, p]));
@@ -368,6 +435,9 @@ export async function getWorldScene(projectId) {
     })),
     anchors: data.anchors,
     beats: data.beats ? planBeats(data).beats : [],
+    direction: data.direction ?? null,
+    // The world.json this answer read, for an edit to be saved onto (saveWorldDirection).
+    revision,
     findings: checkSceneLayout(data),
     renders: (await sceneStills(owner)).map(({ shotId, label, path }) => ({ shotId, label, path })),
     // Starter files someone edited, so the film may not build all of world.json.

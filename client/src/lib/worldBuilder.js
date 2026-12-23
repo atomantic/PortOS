@@ -8,7 +8,7 @@ export const WORLD_BUILDER_TABS = [
   { id: 'concepts', label: 'Concepts' },
   { id: 'assets', label: 'Assets', holds: 'the Blender models built from approved concepts, with their real size and triangle budget' },
   { id: 'scene', label: 'Scene' },
-  { id: 'direct', label: 'Direct', holds: 'shots with their action, camera and lighting, and preview renders' },
+  { id: 'direct', label: 'Direct' },
   { id: 'runs', label: 'Runs' },
 ];
 

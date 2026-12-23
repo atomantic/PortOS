@@ -68,5 +68,9 @@ export const addNewWorldSceneModels = (id, options) => request(`${scenePath(id)}
 export const updateWorldSceneModel = (id, slug, options) =>
   request(`${scenePath(id)}/models/${encodeURIComponent(slug)}/update`, { ...json('POST', {}), ...options });
 
+/** Save how the scene is shot and lit (null clears it) onto the world.json `revision` read; answers `{ saved, findings, scene }`. */
+export const saveWorldDirection = (id, direction, revision, options) =>
+  request(`${scenePath(id)}/direction`, { ...json('PUT', { direction, ...(revision ? { revision } : {}) }), ...options });
+
 // Replaces the scene film's starter files with the current starter, edited ones included → the scene.
 export const refreshWorldSceneStarter = (id, options) => request(`${scenePath(id)}/starter`, { ...json('POST', {}), ...options });

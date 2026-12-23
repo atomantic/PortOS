@@ -40,6 +40,7 @@ const ROLE_CAPABILITY = {
   rigger: { allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok); it answers with the model script' },
   assembler: { allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok); it answers with the layout as data' },
   animator: { allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI); it answers with the beats as data' },
+  director: { allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI); it answers with the shots and lights as data' },
   reviewer: { allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok)' },
   editor: { allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI)' },
 };
