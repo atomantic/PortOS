@@ -1,0 +1,207 @@
+/**
+ * The Assembler (#25621): an agent lays out the world's scene (where each
+ * asset stands, the named anchors later stages aim at, and the wide camera)
+ * as data for src/world.json, never as code.
+ *
+ * Each answer is checked by `checkSceneLayout` before it is saved; a layout
+ * that fails goes back to the agent with the findings, up to
+ * MAX_ASSEMBLE_ATTEMPTS times. A saved layout is rendered (the scene film's
+ * Wide, Plan and Hero shots, one still each) and the reviewer compares the
+ * stills with the environment's views; blocker or major findings send the
+ * layout back for up to MAX_REVIEW_ROUNDS more rounds. The last layout that
+ * passed the checks is what stays. Prompts are built here and nowhere else, so
+ * the compose preview and the run send the same text.
+ */
+import { ServerError } from '../../lib/errorHandler.js';
+import { viewImages } from '../../lib/catalog/catalogSurfaceMaps.js';
+import { resolveImageInputPath } from '../../lib/pathSafety.js';
+import { MAX_ASSEMBLE_ATTEMPTS, MAX_REVIEW_ROUNDS, findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
+import { getIngredient } from '../catalogDB/ingredients.js';
+import { listMediaForIngredient } from '../catalogDB/media.js';
+import { conceptContext } from './reviewLoop.js';
+import { applyWorldLayout, readWorldScene, sceneStills } from './sceneAssembly.js';
+
+// Assets whose front view is attached, so the agent sees which way each faces.
+const MAX_ASSET_IMAGES = 8;
+const DESCRIPTION_CHARS = 400;
+
+const describe = (item) => String(item?.payload?.description || item?.payload?.physicalDescription || '').trim().slice(0, DESCRIPTION_CHARS);
+const fixed = (n) => Number(n.toFixed(2));
+
+/**
+ * What the assembler works from: the world, the scene's data, each asset's
+ * description, and the images in order: the environment's views and depth
+ * map, then each asset's front view.
+ */
+export async function assemblerContext(projectId) {
+  const { project, owner, data } = await readWorldScene(projectId);
+  const items = new Map();
+  for (const asset of data.assets) items.set(asset.catalogId, await getIngredient(asset.catalogId).catch(() => null));
+  const images = [];
+  const place = project.concepts.find((c) => c.type === 'place');
+  if (place) {
+    const room = await conceptContext(place.catalogId, { mapsPerType: 1, skipFailed: true }).catch(() => null);
+    for (const image of room?.images || []) {
+      if (image.type && image.type !== 'depth') continue;
+      images.push({ label: `environment ${image.label}`, mediaKey: image.mediaKey, path: image.path });
+    }
+  }
+  for (const asset of data.assets.filter((a) => a.slug !== data.room.shell).slice(0, MAX_ASSET_IMAGES)) {
+    const front = viewImages(await listMediaForIngredient(asset.catalogId).catch(() => [])).front;
+    const path = front ? resolveImageInputPath(front.mediaKey) : null;
+    if (path) images.push({ label: `${asset.slug} front view`, mediaKey: front.mediaKey, path });
+  }
+  return { project, owner, data, items, images };
+}
+
+const imageList = (images) => images.map((image, i) => `Image ${i + 1}: ${image.label}`).join('\n');
+
+function sceneLines({ project, data, items }) {
+  const { room } = data;
+  const placed = new Map(data.placements.map((p) => [p.slug, p]));
+  return [
+    `World: ${project.name}${project.description ? `. ${project.description}` : ''}`,
+    `Room: ${fixed(room.widthM)} m wide (X), ${fixed(room.depthM)} m deep (Y), ${fixed(room.heightM)} m high (Z). `
+      + (room.shell ? `The environment model "${room.shell}" is the room itself: it stays at [0, 0, 0], rotation 0.` : 'Plain floor and walls; the front (-Y) is open.'),
+    `Wide camera: ${fixed(room.cameraHeightM)} m high, ${fixed(room.fovDeg)} degree field of view, standing at the open front looking toward +Y.`,
+    'Coordinates are meters with Z up. The floor is Z = 0, centered on X = Y = 0: X runs from the left wall (-width/2) to the right wall (+width/2), Y from the open front (-depth/2) to the back wall (+depth/2).',
+    'A placement\'s position is the center of the asset\'s footprint at its base. rotationDeg turns it about Z, counterclockwise from above: 0 faces its front toward -Y (the camera), 90 toward +X, 180 toward the back wall, -90 toward -X.',
+    'Assets (slug, name, type, size X by Y by Z when unturned, current placement, description):',
+    ...data.assets.map((asset) => {
+      const p = placed.get(asset.slug);
+      const where = p ? `at [${p.position.map(fixed).join(', ')}] turned ${p.rotationDeg}` : 'not placed';
+      const text = describe(items.get(asset.catalogId));
+      return `- ${asset.slug}: ${asset.name} (${asset.type}), ${fixed(asset.sizeMeters.x)} x ${fixed(asset.sizeMeters.y)} x ${fixed(asset.sizeMeters.z)} m, ${where}${text ? `. ${text}` : ''}`;
+    }),
+    data.anchors.length ? `Current anchors: ${data.anchors.map((a) => a.id).join(', ')}.` : 'No anchors yet.',
+  ];
+}
+
+/**
+ * The assembler prompt. `layoutFindings` are the checks the last answer failed;
+ * `reviewFindings` are what the reviewer saw in renders of the last saved layout.
+ */
+export function buildAssemblerPrompt(context, { layoutFindings = [], reviewFindings = [] } = {}) {
+  return [
+    'You are laying out a 3D scene in Blender: where each asset stands in the room, and the named anchors the animation and camera stages will use.',
+    ...sceneLines(context),
+    '',
+    context.images.length ? 'The attached images, in order:' : 'No images are attached.',
+    ...(context.images.length ? [imageList(context.images)] : []),
+    '',
+    'Arrange the room as the environment images show and as such a place is really used: furniture against walls or where it would stand, facing the way it is used, chairs at their tables, things that sit on furniture resting on top of it, characters standing or sitting where they would be. Keep clear paths to walk.',
+    'Rules: place every asset exactly once; keep each inside the room; each stands on the floor (Z = 0) or exactly on top of another asset (Z = that asset\'s top); no two assets pass through each other.',
+    'Anchors are named points the later stages aim at: where a character stands or sits to use something (in front of a shelf, at a chair), spots on surfaces where an item is put down, and where characters enter or wait. Give each an id in lowercase snake_case (such as desk_chair or shelf_front), a short label, a position (Z = the floor for a standing spot, the surface height for an item spot), facingDeg (the way a figure there faces, same convention as rotationDeg) and the slug of the asset it belongs to, or null. Keep anchors that still fit and add the ones the scene needs.',
+    'You may also set the wide camera\'s height and field of view so the shot shows the room as the environment\'s front view does.',
+    ...(layoutFindings.length ? ['', 'Your last layout failed these checks; fix every one:', ...layoutFindings.map((f) => `- ${f.message}`)] : []),
+    ...(reviewFindings.length ? ['', 'A reviewer looked at renders of the last layout and found:', findingsBrief(reviewFindings)] : []),
+    '',
+    'Answer with JSON only: {"placements":[{"slug":"…","position":[x,y,z],"rotationDeg":0}],"anchors":[{"id":"…","label":"…","position":[x,y,z],"facingDeg":0,"slug":"…"|null}],"camera":{"cameraHeightM":0,"fovDeg":0},"notes":"<one or two sentences on the arrangement>"}. Omit camera to keep it.',
+  ].join('\n');
+}
+
+/** The reviewer prompt for renders of a laid-out scene. */
+export function buildSceneReviewPrompt(context, references, stills) {
+  return [
+    'You are reviewing the layout of a 3D scene built in Blender.',
+    ...sceneLines(context),
+    '',
+    'The attached images, in order:',
+    imageList([...references, ...stills]),
+    '',
+    `The first ${references.length} image(s) are references: the environment and the assets as designed. The rest are renders of the scene: Wide from the camera, Plan from above, Hero closer in.`,
+    'Check that the arrangement matches the environment images and reads as a real, usable place: furniture where it would stand and facing the way it is used, nothing floating, sunk into the floor, through a wall or through another asset, sizes plausible beside each other, and the wide shot framing the room. Name a missing asset as a finding too.',
+    'Answer with JSON only: {"verdict":"pass"|"needs-work","findings":[{"severity":"blocker"|"major"|"minor","target":"<asset slug, anchor id or camera>","summary":"<what is wrong>","suggestedFix":"<what to move and where>"}]}. Use an empty findings list when the layout is right.',
+  ].join('\n');
+}
+
+const TERMINAL = new Set(['done', 'error', 'canceled']);
+
+/** Wait for one of the scene film's Blender jobs to finish; Stop cancels it. Throws unless it ends done. */
+async function waitForFilmJob(filmId, owner, jobId, signal) {
+  const [{ codeAnimationEvents }, { blenderJobEntry }, { cancelBlenderJob }] = await Promise.all([
+    import('../codeAnimation/events.js'), import('../film/jobs.js'), import('../film/queue.js'),
+  ]);
+  const settled = await new Promise((resolve, reject) => {
+    const finish = (fn) => {
+      codeAnimationEvents.off('film', onEvent);
+      signal.removeEventListener('abort', onAbort);
+      fn();
+    };
+    const check = (job) => { if (job && TERMINAL.has(job.status)) finish(() => resolve(job)); };
+    const onEvent = (event) => { if (event.projectId === filmId && event.kind === 'job' && event.job?.id === jobId) check(event.job); };
+    const onAbort = () => {
+      Promise.resolve().then(() => cancelBlenderJob(owner, jobId)).catch(() => {});
+      finish(() => reject(signal.reason ?? new Error('aborted')));
+    };
+    if (signal.aborted) { onAbort(); return; }
+    codeAnimationEvents.on('film', onEvent);
+    signal.addEventListener('abort', onAbort, { once: true });
+    // A job that finished before the listener was added is read from the registry.
+    const entry = blenderJobEntry(owner, jobId);
+    if (!entry) finish(() => reject(new Error('The scene render job was lost.')));
+    else check(entry.job);
+  });
+  if (settled.status !== 'done') throw new Error(settled.error || `The scene ${settled.kind} was ${settled.status === 'canceled' ? 'canceled' : 'not finished'}.`);
+}
+
+/** Sync the scene film and render one still of each shot; returns `[{ label, path }]`. */
+export async function renderSceneStills(filmId, owner, signal) {
+  const [{ startBlenderSync }, { enqueueBlenderRenders }] = await Promise.all([import('../film/sync.js'), import('../film/queue.js')]);
+  const sync = await startBlenderSync(owner);
+  await waitForFilmJob(filmId, owner, sync.job.id, signal);
+  const { jobs } = await enqueueBlenderRenders(owner, { quality: 'still' });
+  await Promise.all(jobs.map((job) => waitForFilmJob(filmId, owner, job.id, signal)));
+  const stills = (await sceneStills(owner)).map(({ label, absolute }) => ({ label: `${label} render`, path: absolute }));
+  if (!stills.length) throw new Error('The scene rendered no stills to review.');
+  return stills;
+}
+
+const blocking = (findings) => findings.filter((f) => f.severity === 'blocker' || f.severity === 'major');
+
+/**
+ * Lay out the scene, check it, render and review it. `ask(prompt, screenshots)`
+ * returns the assembler's parsed answer and `review(prompt, screenshots)` the
+ * reviewer's; `record(patch)` keeps progress on the run. Returns the run's result.
+ */
+export async function runSceneAssembly({ projectId, context, ask, review, record, signal, render = renderSceneStills }) {
+  const references = context.images.map(({ label, path }) => ({ label, path }));
+  const attempts = [];
+  const reviews = [];
+  let reviewFindings = [];
+  let saved = null;
+  for (let round = 0; round <= MAX_REVIEW_ROUNDS; round += 1) {
+    let layoutFindings = [];
+    let clean = null;
+    for (let attempt = 1; attempt <= MAX_ASSEMBLE_ATTEMPTS && !clean; attempt += 1) {
+      signal.throwIfAborted();
+      // Each round works from the scene as it stands now, with the last saved layout in it.
+      const current = round === 0 && attempt === 1 ? context : { ...context, data: (await readWorldScene(projectId)).data };
+      const answer = await ask(buildAssemblerPrompt(current, { layoutFindings, reviewFindings }), references.map((image) => image.path));
+      signal.throwIfAborted();
+      const result = await applyWorldLayout(projectId, answer);
+      attempts.push({ round, attempt, saved: result.saved, notes: answer.notes || '', findings: result.findings });
+      await record({ attempts });
+      if (result.saved) clean = answer;
+      else layoutFindings = result.findings.filter((f) => f.severity === 'error');
+    }
+    if (!clean) {
+      if (saved) break;
+      throw new Error(`The assembler's layouts kept failing the checks: ${layoutFindings.map((f) => f.message).join(' ')}`.slice(0, 1500));
+    }
+    saved = clean;
+    const stills = await render(context.project.scene.filmId, context.owner, signal);
+    const current = { ...context, data: (await readWorldScene(projectId)).data };
+    const verdict = await review(buildSceneReviewPrompt(current, references, stills), [...references, ...stills].map((image) => image.path));
+    reviews.push({ round, verdict: verdict.verdict, findings: verdict.findings });
+    await record({ reviews });
+    reviewFindings = blocking(verdict.findings);
+    if (!reviewFindings.length) break;
+  }
+  return { attempts, reviews, verdict: reviews.at(-1)?.verdict ?? null, findings: reviews.at(-1)?.findings ?? [] };
+}
+
+/** Refuse an assemble run without a scene to lay out. */
+export function requireSceneForAssembly(project) {
+  if (!project.scene?.filmId) throw new ServerError('Make the scene first, on the Scene tab.', { status: 409, code: 'WORLD_SCENE_MISSING' });
+}

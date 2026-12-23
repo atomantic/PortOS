@@ -13,7 +13,8 @@
  *
  * Explicit actions only; machine-local, like the film and its models.
  */
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { viewImages } from '../../lib/catalog/catalogSurfaceMaps.js';
 import {
@@ -213,14 +214,40 @@ export async function updateWorldSceneModel(projectId, slug) {
   return getWorldScene(projectId);
 }
 
+/**
+ * The newest still of each of the scene film's shots, in shot order:
+ * `[{ shotId, label, absolute, path }]` (`path` under renders/, for the film's media route).
+ */
+export async function sceneStills(owner) {
+  const [{ readBlenderManifest }, { blenderMediaPath, blenderShotDir }, { blenderStillsFile }] = await Promise.all([
+    import('../film/manifest.js'), import('../film/workspace.js'), import('../film/renderIndex.js'),
+  ]);
+  const manifest = await readBlenderManifest(owner).catch(() => null);
+  const stills = [];
+  for (const shot of manifest?.shots || []) {
+    let listed;
+    try {
+      listed = JSON.parse(await readFile(blenderStillsFile(owner, shot.id), 'utf8'));
+    } catch {
+      continue;
+    }
+    // The newest still is first.
+    const newest = Array.isArray(listed) ? listed[0] : null;
+    if (typeof newest?.file !== 'string' || !/^t(?:m\d{9,}|\d{9,})\.png$/.test(newest.file)) continue;
+    const absolute = join(blenderShotDir(owner, shot.id, 'stills'), newest.file);
+    stills.push({ shotId: shot.id, label: shot.label || shot.id, absolute, path: blenderMediaPath(owner, absolute) });
+  }
+  return stills;
+}
+
 /** The scene for the Scene tab: its film, each asset with its copy's state, the layout's anchors and its checks. */
 export async function getWorldScene(projectId) {
   const project = await requireProject(projectId);
-  if (!project.scene?.filmId) return { filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null };
+  if (!project.scene?.filmId) return { filmId: null, assets: [], anchors: [], room: null, findings: [], renders: [], dataValid: null };
   const owner = await requireScene(project);
   const [{ listFilmModels }, data] = await Promise.all([filmModels(), readWorldData(owner)]);
   const copies = new Map((await listFilmModels(owner)).models.map((m) => [m.slug, m]));
-  if (!data) return { filmId: project.scene.filmId, assets: [], anchors: [], room: null, findings: [], dataValid: false };
+  if (!data) return { filmId: project.scene.filmId, assets: [], anchors: [], room: null, findings: [], renders: [], dataValid: false };
   const placed = new Map(data.placements.map((p) => [p.slug, p]));
   return {
     filmId: project.scene.filmId,
@@ -235,5 +262,40 @@ export async function getWorldScene(projectId) {
     })),
     anchors: data.anchors,
     findings: checkSceneLayout(data),
+    renders: (await sceneStills(owner)).map(({ shotId, label, path }) => ({ shotId, label, path })),
   };
 }
+
+/** The scene's film owner and its checked world.json, for the assembler. */
+export async function readWorldScene(projectId) {
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
+  const data = await readWorldData(owner);
+  if (!data) {
+    throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
+  }
+  return { project, owner, data };
+}
+
+/**
+ * Lay the scene out as the assembler answered: its placements and anchors, and
+ * the wide camera when it gave one. The room's size, shell and assets stay.
+ * Saved only when the layout passes every check; returns the findings and
+ * whether it was saved.
+ */
+export const applyWorldLayout = (projectId, layout) => queueSceneWrite(projectId, async () => {
+  const { owner, data } = await readWorldScene(projectId);
+  const parsed = worldSceneSchema.safeParse({
+    ...data,
+    room: { ...data.room, ...(layout.camera || {}) },
+    placements: layout.placements,
+    anchors: layout.anchors,
+  });
+  if (!parsed.success) {
+    return { saved: false, findings: [{ severity: 'error', code: 'LAYOUT_INVALID', target: 'layout', message: 'The layout is not in world.json\'s shape.' }] };
+  }
+  const findings = checkSceneLayout(parsed.data);
+  if (findings.some((f) => f.severity === 'error')) return { saved: false, findings };
+  await writeWorldData(owner, parsed.data);
+  return { saved: true, findings };
+});

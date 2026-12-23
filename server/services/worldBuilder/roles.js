@@ -37,6 +37,7 @@ async function enabledProvider(providerId) {
 const ROLE_CAPABILITY = {
   concept: { allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI)' },
   modeler: { allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok); it answers with the model script' },
+  assembler: { allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok); it answers with the layout as data' },
   reviewer: { allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok)' },
   editor: { allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI)' },
 };

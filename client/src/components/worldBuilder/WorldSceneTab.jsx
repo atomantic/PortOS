@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Mountain, Plus, RefreshCw } from '../icons';
+import { LayoutGrid, Mountain, Plus, RefreshCw } from '../icons';
 import useAsyncAction from '../../hooks/useAsyncAction';
-import { addNewWorldSceneModels, createWorldScene, getWorldScene, updateWorldSceneModel } from '../../services/apiWorldBuilder.js';
+import { addNewWorldSceneModels, createWorldScene, getWorldScene, startWorldRun, updateWorldSceneModel } from '../../services/apiWorldBuilder.js';
+import { codeAnimationFilmApi } from '../../services/apiCodeAnimation.js';
 
 const filmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
 const meters = (n) => `${Number(n.toFixed(2))} m`;
@@ -32,6 +33,11 @@ export default function WorldSceneTab({ project, onSaved }) {
 
   const [act, busy] = useAsyncAction(async (call) => setScene(await call()), { errorMessage: 'Could not change the scene' });
   const [make, making] = useAsyncAction(async () => onSaved(await createWorldScene(project.id, { silent: true })), { errorMessage: 'Could not make the scene' });
+  const [assemble, starting] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'assemble' }, { silent: true })),
+    { errorMessage: 'Could not start assembling the scene' });
+  const lastAssemble = (project.runs || []).filter((run) => run.kind === 'assemble').at(-1) || null;
+  const assembling = lastAssemble?.status === 'running' || lastAssemble?.status === 'queued';
+  const runsPath = `/world-builder/${encodeURIComponent(project.id)}/runs`;
 
   if (!filmId) {
     return (
@@ -52,11 +58,40 @@ export default function WorldSceneTab({ project, onSaved }) {
     <div className="max-w-4xl min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Link to={filmPath(filmId)} className="port-btn-primary text-sm">Open the scene film</Link>
+        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={starting || assembling || scene?.dataValid === false}
+          onClick={() => assemble()}>
+          <LayoutGrid size={14} aria-hidden="true" /> Assemble
+        </button>
         <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={busy}
           onClick={() => act(() => addNewWorldSceneModels(project.id, { silent: true }))}>
           <Plus size={14} aria-hidden="true" /> Add new models
         </button>
       </div>
+      <p className="text-xs text-port-text-muted">
+        Assemble has the assembler lay out the room and name its anchors from the environment's views, checks the layout, renders it, and has the reviewer compare the renders with the environment. It needs Blender in Trusted local mode.
+      </p>
+      {lastAssemble && (
+        <p role="status" className={`text-xs ${lastAssemble.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
+          {assembling ? 'Assembling the scene now.'
+            : lastAssemble.status === 'failed' ? `The last assembly failed: ${lastAssemble.error}`
+              : lastAssemble.status === 'canceled' ? 'The last assembly was stopped.'
+                : `Last assembled ${lastAssemble.verdict === 'pass' ? 'and passed review' : 'with review findings'}.`}{' '}
+          <Link to={runsPath} className="text-port-accent hover:underline">See it on the Runs tab</Link>
+        </p>
+      )}
+      {(scene?.renders || []).length > 0 && (
+        <section aria-labelledby="world-scene-renders" className="space-y-1">
+          <h2 id="world-scene-renders" className="text-sm font-semibold text-port-text">Renders</h2>
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label="Scene renders">
+            {scene.renders.map((still) => (
+              <li key={still.shotId} className="space-y-1">
+                <img src={codeAnimationFilmApi.musicVideoBlenderMediaUrl(filmId, still.path)} alt={`${still.label} render of the scene`} className="w-full rounded border border-port-border" loading="lazy" />
+                <p className="text-xs text-port-text-muted">{still.label}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {loadError && <p role="alert" className="text-sm text-port-error">{loadError}</p>}
       {scene?.dataValid === false && (
         <p role="alert" className="text-sm text-port-error">The scene's world.json is missing or not valid. Fix it in the film's Files tab.</p>
@@ -74,7 +109,7 @@ export default function WorldSceneTab({ project, onSaved }) {
             : <div role="status"><ul className="space-y-1 text-xs" aria-label="Layout problems">{scene.findings.map((f) => (
                 <li key={`${f.code}-${f.target}`} className={f.severity === 'error' ? 'text-port-error' : 'text-port-warning'}>{f.message}</li>
               ))}</ul>
-              <p className="text-xs text-port-text-muted">Fix the layout in world.json from the film's Files tab.</p></div>}
+              <p className="text-xs text-port-text-muted">Assemble again, or fix the layout in world.json from the film's Files tab.</p></div>}
         </section>
       )}
       <section aria-labelledby="world-scene-assets" className="space-y-1">
@@ -101,7 +136,7 @@ export default function WorldSceneTab({ project, onSaved }) {
       <section aria-labelledby="world-scene-anchors" className="space-y-1">
         <h2 id="world-scene-anchors" className="text-sm font-semibold text-port-text">Anchors</h2>
         {(scene?.anchors || []).length === 0
-          ? <p className="text-xs text-port-text-muted">No named positions yet. Add them to world.json, such as a chair a figure sits in or the spot in front of a shelf.</p>
+          ? <p className="text-xs text-port-text-muted">No named positions yet. Assemble names them, such as a chair a figure sits in or the spot in front of a shelf, or add them to world.json.</p>
           : <ul className="space-y-0.5 text-xs" aria-label="Scene anchors">{scene.anchors.map((a) => (
               <li key={a.id}><span className="font-mono text-port-text">{a.id}</span> · {a.label} · {placeText({ position: a.position, rotationDeg: 0 })}, facing {a.facingDeg}°</li>
             ))}</ul>}
