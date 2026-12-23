@@ -9,8 +9,9 @@ import FilmProjectLibrary from '../FilmLibrary.jsx';
 import useMounted from '../../../hooks/useMounted';
 import useAsyncAction from '../../../hooks/useAsyncAction';
 import StartFromIdea from '../../threads/StartFromIdea';
-import { developIdea } from '../../../services/apiBrainThreads.js';
-import { createWritersRoomWork, importFilmBundle } from '../../../services/apiWritersRoom';
+import { showBoardUndoToast } from '../../ui/BoardUndoToast';
+import { developIdea, undevelopIdea } from '../../../services/apiBrainThreads.js';
+import { createWritersRoomWork, deleteWritersRoomWork, importFilmBundle } from '../../../services/apiWritersRoom';
 
 export default function FilmLibraryPage() {
   const navigate = useNavigate();
@@ -37,6 +38,13 @@ export default function FilmLibraryPage() {
   const [startFrom, starting] = useAsyncAction(async (idea) => {
     const { target } = await developIdea(idea.source, 'screenplay', { silent: true });
     if (mounted.current) navigate(target.openPath);
+    // One click made a screenplay; one click takes it back and leaves the idea open.
+    showBoardUndoToast(`Screenplay started from “${idea.title}”`, async () => {
+      const undone = await undevelopIdea(idea.source, { kind: target.kind, id: target.id })
+        .then(() => deleteWritersRoomWork(target.id)).then(() => true, () => false);
+      if (undone) navigate('/film');
+      return undone;
+    });
   });
   return (
     <PageLayout
