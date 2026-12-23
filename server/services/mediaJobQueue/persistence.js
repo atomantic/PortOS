@@ -262,10 +262,11 @@ function captureQueueSnapshot() {
   const canWriteOutcome = (job) => completionAdmitted || job.durabilityPending?.status !== 'completed';
   const hasDeferredCompletion = [...pendingTransitions.keys()].some((job) => !canWriteOutcome(job));
   // Strip non-serializable bits.
-  const serializable = live.map((job) => (canWriteOutcome(job) ? { ...job, ...job.durabilityPending } : job)).map(({ id, kind, owner, status, queuedAt, startedAt, completedAt, params, result, error, position, progress, statusMsg, etaMs, durabilityPending, imported, referenceImageFilenames, videoExecution, videoExecutions, cancelRequested, visualProfileFinishing, transientAttempts, transientRetryAt }) =>
+  const serializable = live.map((job) => (canWriteOutcome(job) ? { ...job, ...job.durabilityPending } : job)).map(({ id, kind, owner, status, queuedAt, startedAt, completedAt, params, result, error, position, progress, statusMsg, etaMs, durabilityPending, imported, referenceImageFilenames, videoExecution, videoExecutions, cancelRequested, visualProfileFinishing, transientAttempts, transientRetryAt, remoteSubmittedAt }) =>
     ({ id, kind, owner, status, queuedAt, startedAt, completedAt, params, result, error, position, progress, statusMsg, etaMs,
       ...((status === 'running' && visualProfileFinishing || kind === 'video-upscale' && params?.mode === 'topaz') && cancelRequested === true ? { cancelRequested: true } : {}),
       ...(imported === true ? { imported } : {}),
+      ...(remoteSubmittedAt ? { remoteSubmittedAt } : {}),
       ...(Array.isArray(referenceImageFilenames) ? { referenceImageFilenames } : {}),
       ...(videoExecution ? { videoExecution } : {}),
       ...(videoExecutions ? { videoExecutions } : {}),
@@ -302,15 +303,18 @@ let completionRecoveryDeferred = false;
 // Jobs the restore archived as `interrupted by restart`, held until hooks are
 // armed. `failed` never fires for them (every direct `failed` listener, Creative
 // Director's included, assumes they stay out of it), so they go out once on the
-// separate `restartFailed` event that only an opted-in
-// createMediaJobImageHook({ deliverRestartFailures: true }) subscribes to.
+// separate `restartFailed` event, which the render spend hook and an opted-in
+// createMediaJobImageHook({ deliverRestartFailures: true }) subscribe to.
 const stagedRestartFailures = [];
 
-function deliverRestartFailures() {
+async function deliverRestartFailures() {
   for (const job of stagedRestartFailures.splice(0)) {
     // Outside the request lifecycle: one listener's throw must not strand the rest.
-    try { mediaJobEvents.emit('restartFailed', { ...job, restartFailure: true }); }
-    catch (err) { console.log(`⚠️ media-job restart failure delivery for ${job.id?.slice(0, 8)} threw: ${err?.message || err}`); }
+    try {
+      // Its listeners load on demand, and nothing else has asked for them yet this boot.
+      if (prepareHooks) await prepareHooks(job);
+      mediaJobEvents.emit('restartFailed', { ...job, restartFailure: true });
+    } catch (err) { console.log(`⚠️ media-job restart failure delivery for ${job.id?.slice(0, 8)} threw: ${err?.message || err}`); }
   }
 }
 
@@ -319,7 +323,7 @@ function deliverRestartFailures() {
 // from a newly dispatched job during that startup window.
 export function resumeMediaJobCompletions() {
   completionRecoveryDeferred = false;
-  deliverRestartFailures();
+  void deliverRestartFailures();
   if ([...pendingTransitions.keys()].some(job => job.durabilityPending?.status === 'completed')) {
     recoverCompletionsUnderAdmission();
   }

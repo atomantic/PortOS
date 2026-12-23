@@ -173,14 +173,18 @@ function googleErrorDetail(payload) {
  * unsettled; a 4xx refusal does not. An unbilled read's refusal carries
  * `upstreamStatus` for the poller; a billed one never does, because the media
  * queue would read it as evidence for resending the paid request.
+ * `onAccepted()` runs once Google has taken the request on: it answered with success,
+ * or a cancel or timeout ended the wait for an answer (Google cannot be told to stop).
  */
-export async function googlePost(config, url, body, { signal, timeoutMs = GOOGLE_REQUEST_TIMEOUT_MS, billed = true } = {}) {
-  signal?.throwIfAborted();
+export async function googlePost(config, url, body, { signal, timeoutMs = GOOGLE_REQUEST_TIMEOUT_MS, billed = true, onAccepted } = {}) {
   const headers = { ...(await authHeaders(config)), 'Content-Type': 'application/json' };
+  signal?.throwIfAborted();
   const res = await fetchWithTimeout(url, { method: 'POST', headers, body: JSON.stringify(body), signal }, timeoutMs).catch((err) => {
     if (billed) maintenance.markCurrentUnsettled();
+    if (signal?.aborted || err?.name === 'TimeoutError') onAccepted?.();
     throw err;
   });
+  if (res.ok) onAccepted?.();
   const payload = await res.json().catch(() => null);
   if (!res.ok) {
     if (billed && res.status >= 500) maintenance.markCurrentUnsettled();

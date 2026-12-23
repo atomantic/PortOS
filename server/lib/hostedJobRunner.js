@@ -63,6 +63,14 @@ export function createHostedJobRunner({ name, label, events, cancelRemote = null
       activeRequests.set(jobId, entry);
       return entry;
     },
+    /**
+     * The provider accepted `job`'s request, so one that bills on submit charges for it from now on, however
+     * the job ends (#24697). The queue saves the time at once; a failed or canceled event repeats it.
+     */
+    markSubmitted: (job) => {
+      job.remoteSubmittedAt = new Date().toISOString();
+      events.emit('submitted', { generationId: job.id, remoteSubmittedAt: job.remoteSubmittedAt });
+    },
     /** A finished render's bytes. A dropped transfer starts over; `timeoutMs` bounds all attempts, and the job's cancel ends them. */
     download: (entry, url, { timeoutMs, label: what }) => readHostedResult(async (remainingMs) => {
       const response = await fetchWithTimeout(url, { signal: entry.controller.signal }, remainingMs);
