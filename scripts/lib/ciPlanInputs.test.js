@@ -15,7 +15,7 @@ import {
 } from './ciPlanOutput.js';
 import { buildCiTestPlan } from '../ci-test-plan.js';
 import { BROWSER_SUITES } from './browserSuites.js';
-import { isRouteOnlyAppDiff, LINUX_CONTAINMENT_TESTS } from './ciPlanRules.js';
+import { LINUX_CONTAINMENT_TESTS } from './ciPlanRules.js';
 import { collectPlanInputs } from './ciPlanInputs.js';
 import { planTestMemo } from './testMemoRunner.js';
 import { serverTestSelectors } from './workspaceTests.js';
@@ -142,7 +142,6 @@ it('builds the same plan from an explicit working-tree override as from the equi
   };
   const build = (inputs) => buildCiTestPlan(inputs.changedFiles, {
     trackedFiles: inputs.trackedFiles,
-    appRouteOnly: isRouteOnlyAppDiff(inputs.appDiff),
     pathContractTests: inputs.pathContractTests,
   });
 
@@ -309,6 +308,7 @@ it('sizes server related shards from diff-dependent reach rather than cold uncer
       'server/services/film/sources.js': 'export const drop = (dirs, path) => deleteSourceFile(dirs, path);\n',
       'server/services/models/builds.js': 'export const clear = (dir) => rm(dir, { recursive: true });\n',
       'server/services/notes/rows.js': 'export const drop = (id) => query(`DELETE FROM notes WHERE id = $1`, [id]);\n',
+      'server/services/repos/tidy.js': "export const tidy = (ref) => execGit(['stash', 'drop', ref]);\n",
     };
     const ordinary = 'server/services/notes/ask.js';
     for (const [path, text] of Object.entries(deleting)) write(path, text);
@@ -573,7 +573,7 @@ it('short-circuits heavy walks on early-exit diffs while retaining gated-job clo
     git('init', '-q');
     write('.quality.json', '{"score": 100}\n');
     write('docs/notes.md', '# Notes\n');
-    write('server/index.js', 'export const app = 1;\n');
+    write('client/vitest.config.js', 'export default {};\n');
     write('server/services/heavy.js', 'export const heavy = 1;\n');
     write('client/src/pages/Page.jsx', 'export const Page = () => null;\n');
     write('client/src/components/s0.browser.test.js', "export const suite = 1;\n");
@@ -601,7 +601,7 @@ it('short-circuits heavy walks on early-exit diffs while retaining gated-job clo
       console.log(JSON.stringify({
         quality: run(['.quality.json']),
         docs: run(['docs/notes.md']),
-        fullTrigger: run(['server/index.js']),
+        fullTrigger: run(['client/vitest.config.js']),
       }));
     `], { cwd: root, encoding: 'utf8' }));
 
