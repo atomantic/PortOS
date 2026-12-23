@@ -21,8 +21,12 @@ vi.mock('../settings.js', async () => {
 });
 vi.mock('../genome.js', () => ({ getGenomeSummary: async () => null, getSnpIndex: async () => null }));
 
+// Mirroring goal edits into the store is not under test.
+vi.mock('../mortalLoomStore.js', async (original) => ({ ...await original(), mlApplyGoalChanges: async () => false }));
+
 const { PATHS } = await import('../../lib/fileUtils.js');
-const { getGoals, getGoalsTree } = await import('./goals.js');
+const { getGoals, getGoalsTree, updateGoal } = await import('./goals.js');
+const { getIdentityStatus } = await import('./status.js');
 const { readLongevity } = await import('./longevity.js');
 
 const goalsFile = () => join(PATHS.digitalTwin, 'goals.json');
@@ -72,6 +76,8 @@ it('reads a synced clear as unset and drops the horizons', async () => {
   expect(goals.timeHorizons).toBeNull();
   expect(goals.flat[0].urgency).toBeNull();
   expect(goals).not.toHaveProperty('birthDateUnreadable');
+  expect((await updateGoal('g1', { title: 'Renamed' })).urgency).toBeNull();
+  expect((await getIdentityStatus()).sections.goals.hasBirthDate).toBe(false);
 });
 
 it('reports an unreadable synced store rather than unset, and serves a local date if there is one', async () => {

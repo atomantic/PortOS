@@ -9,6 +9,15 @@ vi.mock('../../../services/apiGoals.js', () => ({
   setBirthDate: vi.fn(),
 }));
 
+const socketHandlers = vi.hoisted(() => new Map());
+vi.mock('../../../services/socket', () => ({
+  default: {
+    on: (event, handler) => socketHandlers.set(event, handler),
+    off: (event) => socketHandlers.delete(event),
+    emit: vi.fn(),
+  },
+}));
+
 import { getGoals, getLongevity, deriveLongevity, setBirthDate } from '../../../services/apiGoals.js';
 import GoalsTab from './GoalsTab.jsx';
 
@@ -96,6 +105,20 @@ describe('GoalsTab', () => {
 
     expect(await screen.findByText(/could not be read/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Birth date')).not.toBeInTheDocument();
+  });
+
+  it('refreshes on goals:changed, keeping a typed draft until the stored date changes', async () => {
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Update Birth Date' }));
+    const input = screen.getByLabelText('Birth date');
+    fireEvent.change(input, { target: { value: '1985-02-02' } });
+
+    await act(async () => { socketHandlers.get('goals:changed')(); });
+    expect(input).toHaveValue('1985-02-02');
+
+    getGoals.mockResolvedValue({ birthDate: '1975-05-05', goals: [] });
+    await act(async () => { socketHandlers.get('goals:changed')(); });
+    expect(input).toHaveValue('1975-05-05');
   });
 
   it('the add link opens the Goals page ready to create', async () => {
