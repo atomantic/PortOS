@@ -129,8 +129,16 @@ describe('firePostReminderIfIncomplete', () => {
     expect(addNotification).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores a session missing startedAt rather than crashing', async () => {
+  it('falls back to stored date when a legacy session has no timestamp instant', async () => {
     getPostSessions.mockResolvedValue([{ date: '2026-07-01' }]); // no startedAt
+
+    await firePostReminderIfIncomplete();
+
+    expect(addNotification).not.toHaveBeenCalled();
+  });
+
+  it('ignores an undatable session missing both timestamps and date rather than crashing', async () => {
+    getPostSessions.mockResolvedValue([{}]);
 
     await firePostReminderIfIncomplete();
 

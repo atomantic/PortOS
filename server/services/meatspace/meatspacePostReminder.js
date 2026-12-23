@@ -14,7 +14,7 @@
  */
 
 import { createDailyReminderScheduler } from '../dailyReminderScheduler.js';
-import { isLocalDay } from '../../lib/timezone.js';
+import { recordDayKey } from '../../lib/post/postStreak.js';
 import { getPostConfig, postConfigEvents } from './postConfig.js';
 import { getPostSessions } from './postSessionHistory.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
@@ -31,18 +31,17 @@ const scheduler = createDailyReminderScheduler({
   featureId: 'post',
   notificationType: NOTIFICATION_TYPES.DAILY_POST_REMINDER,
   readReminderSlice: async () => (await getPostConfig()).reminder,
-  // Sessions are day-bucketed server-side via `session.date`, stamped from the
-  // raw UTC date — a bucket that does NOT line up with local calendar days in
-  // any non-UTC zone. So the local day is derived from each session's precise
-  // `startedAt` instead, which is correct whatever time of day, relative to
-  // either boundary, a session actually completed.
+  // Derive each record's local calendar day via `recordDayKey` (preferring
+  // precise `startedAt` / `completedAt` / `timestamp` instants over any stored
+  // `date` bucket, with legacy date-only fallback), matching
+  // `summarizePostEngagement`.
   alreadyHandledToday: async ({ timezone, todayStr }) => {
     const [sessions, trainingEntries] = await Promise.all([
       getPostSessions(),
       getAllTrainingEntries(),
     ]);
-    return sessions.some(s => isLocalDay(s?.startedAt, timezone, todayStr))
-      || trainingEntries.some(e => isLocalDay(e?.timestamp ?? e?.startedAt ?? e?.completedAt, timezone, todayStr));
+    return sessions.some(s => recordDayKey(s, timezone) === todayStr)
+      || trainingEntries.some(e => recordDayKey(e, timezone) === todayStr);
   },
   notify: async ({ todayStr }) => {
     const delivery = await claimQueueDelivery('product:daily-post', 'scheduled', todayStr);
