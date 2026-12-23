@@ -7,6 +7,7 @@ import PageLayout from '../components/PageLayout';
 import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import WorldConceptsTab from '../components/worldBuilder/WorldConceptsTab.jsx';
 import WorldOverviewTab from '../components/worldBuilder/WorldOverviewTab.jsx';
 import WorldRunsTab from '../components/worldBuilder/WorldRunsTab.jsx';
@@ -14,8 +15,9 @@ import WorldSceneTab from '../components/worldBuilder/WorldSceneTab.jsx';
 import WorldDirectTab from '../components/worldBuilder/WorldDirectTab.jsx';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import useRecordTitle from '../hooks/useRecordTitle.js';
+import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard.js';
 import { useValidTab } from '../hooks/useValidTab';
-import { WORLD_BUILDER_TABS, WORLD_PROJECT_EVENTS, worldProjectPath } from '../lib/worldBuilder.js';
+import { WORLD_BUILDER_TABS, WORLD_PROJECT_EVENTS, overviewEdited, worldProjectPath } from '../lib/worldBuilder.js';
 import { getWorldProject } from '../services/apiWorldBuilder.js';
 
 const ICONS = { overview: SlidersHorizontal, concepts: Images, scene: Mountain, direct: Clapperboard, runs: Activity };
@@ -37,6 +39,10 @@ function WorldProjectPage({ id }) {
   const [briefs, setBriefs] = useState({ concept: '', animate: '', direct: '' });
   const briefProps = (kind) => ({ brief: briefs[kind], setBrief: (text) => setBriefs((current) => ({ ...current, [kind]: text })) });
   useRecordTitle(project?.name);
+  // Leaving the world would drop these edits, so it asks first; a tab of the same world keeps them.
+  const unsaved = project ? [overviewEdited(project, draft) && 'Overview fields', direction && 'shots and lights'].filter(Boolean) : [];
+  const leaveGuard = useUnsavedChangesGuard(unsaved.length > 0, { scopePath: worldProjectPath(id) });
+  const discardEdits = () => { setDraft({}); setDirection(null); };
   const back = <Link to="/world-builder" className="port-btn port-btn-secondary"><ArrowLeft size={14} aria-hidden="true" /> All projects</Link>;
 
   if (!project) {
@@ -53,7 +59,10 @@ function WorldProjectPage({ id }) {
       header={(
         <>
           <PageHeader icon={Boxes} title={project.name} subtitle="World Builder" actions={back} />
-          <div className="shrink-0 px-3 py-1.5 sm:px-4"><BlenderModelReadiness tool={project.tool} /></div>
+          <div className="shrink-0 px-3 py-1.5 sm:px-4"><BlenderModelReadiness tool={project.tool} />
+            <UnsavedChangesConfirm guard={leaveGuard} question={`Leave and discard your unsaved ${unsaved.join(' and ')}?`}
+              label={`Discard unsaved changes to ${project.name}`} onDiscard={() => { discardEdits(); leaveGuard.proceed(); }} />
+          </div>
         </>
       )}
       navigation={<TabPills tabs={TABS} activeTab={tab} onChange={(next) => navigate(worldProjectPath(id, next))} mobileCompact ariaLabel="World Project" controlsIdPrefix="world-project-panel" />}
@@ -68,7 +77,8 @@ function WorldProjectPage({ id }) {
               ? <WorldSceneTab project={project} {...briefProps('animate')} onSaved={updateData} />
               : tab === 'direct'
                 ? <WorldDirectTab project={project} draft={direction} setDraft={setDirection} {...briefProps('direct')} onSaved={updateData} />
-                : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={updateData} />}
+                : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={updateData}
+                  onDeleted={() => { discardEdits(); navigate('/world-builder'); }} />}
       </TabPanel>
     </PageLayout>
   );

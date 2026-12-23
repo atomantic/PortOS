@@ -1,3 +1,5 @@
+import { boardChoiceFromRecord } from './styleSourceChoice.js';
+
 export const WORLD_PROJECT_EVENTS = ['world-project:changed'];
 
 /** World Builder's workspace tabs. */
@@ -22,3 +24,14 @@ export const sceneRunBlocker = (project, scene) => {
 };
 
 export const worldProjectPath = (id, tab) => `/world-builder/${encodeURIComponent(id)}${tab ? `/${tab}` : ''}`;
+
+/** The Overview tab's fields as saved. */
+export const savedOverview = ({ name, description, style }) => ({
+  name, description, universeId: style.universeId ?? '', moodBoardChoice: boardChoiceFromRecord(style.moodBoardId),
+});
+
+/** Whether `draft`, the Overview tab's edited fields, changes any of `keys`. */
+export const overviewEdited = (project, draft, keys = Object.keys(draft)) => {
+  const saved = savedOverview(project);
+  return keys.some((key) => (draft[key] ?? saved[key]).trim() !== saved[key]);
+};
