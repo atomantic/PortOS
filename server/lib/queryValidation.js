@@ -32,11 +32,14 @@ export const boundedPaginationQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
-/** `?view=summary` on a 3D model list: list-row fields only, no `spec`/`builds[]`/`runs[]`. */
-export const modelListQuerySchema = z.object({ view: z.enum(['summary']).optional() });
+/** `summary` is the card row, `full` the stored record. */
+export const listViewSchema = z.enum(['summary', 'full']);
 
-/** The same, with the image-to-3D route's opt-in `?limit=&offset=` page. */
-export const pagedModelListQuerySchema = boundedPaginationQuerySchema.extend({ view: z.enum(['summary']).optional() });
+/** `?view=` on a list of large records: the card row unless the caller asks for `full`. */
+export const listViewQuerySchema = z.object({ view: listViewSchema.default('summary') });
+
+/** `?view=` with the image-to-3D route's opt-in `?limit=&offset=` page. */
+export const pagedModelListQuerySchema = boundedPaginationQuerySchema.extend(listViewQuerySchema.shape);
 
 /** Build the `{ items, total, limit, offset }` envelope shared by every paginated list. */
 export function pageEnvelope(items, total, { limit = BOUNDED_PAGE_DEFAULT_LIMIT, offset = 0 } = {}) {

@@ -14,11 +14,10 @@ export const trackAudioUrl = (filename) => `/data/music/${encodeURIComponent(fil
 // a pointer (`audioFilename`) into the shared music library; the bytes are
 // uploaded/generated there. `options` lets a caller suppress request()'s
 // auto-toast with `{ silent: true }`.
-export const listTracks = (options = {}) => request('/tracks', options);
 // Picker rows only — `{ id, title, artist, durationSec, audioFilename, createdAt }`, no takes or
-// lyrics. Use for any chooser that does not read other track fields; `listTracks` is the full record.
-export const listTrackSummaries = (options = {}) => request('/tracks?view=summary', options);
-export const searchTrackSummaries = (page, options = {}) => request(`/tracks${queryString({ view: 'summary', ...page })}`, options);
+// lyrics. Use for any chooser that does not read other track fields.
+export const listTrackSummaries = (options = {}) => request('/tracks', options);
+export const searchTrackSummaries = (page, options = {}) => request(`/tracks${queryString(page)}`, options);
 export const getTrack = (id, options = {}) => request(`/tracks/${encodeURIComponent(id)}`, options);
 // What would lose its song if this track were deleted: `{ musicVideos: [{ id, name }], games: [{ id, name }] }`.
 export const getTrackUsage = (id, options = {}) => request(`/tracks/${encodeURIComponent(id)}/usage`, options);
