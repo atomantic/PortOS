@@ -11,7 +11,6 @@ import { retryTasksResolvedByInvestigation } from '../investigationRetry.js';
 import { reconcileCompletedReviewInvestigation } from '../reviewInfrastructureFailure.js';
 import { handBackBlockedPrRemediation } from '../blockedPrRemediation.js';
 import { notifyCriticalHealth, clearCriticalHealthIfRecovered } from '../healthCriticalNotifier.js';
-import { initializeAgentFeedback } from './cosAgentFeedback.js';
 import { scheduleNextImprovementCheck, queueDependentsOfFinishedTask, registerSingleJobSchedule, clearSpawningJob, handleJobSpawnFailed, handleJobAgentCompleted } from './cosJobScheduler.js';
 import { dequeueNextTask, scheduleDequeue, tryImmediateSpawn } from './cosDequeue.js';
 import { isActiveTaskStatus } from './cosImprovementQueuePolicy.js';
@@ -32,7 +31,6 @@ export { getStatus } from './cosStatusRead.js';
  */
 export async function init() {
   await ensureDirectories();
-  initializeAgentFeedback();
 
   // Settles once every completion continuation started so far is done.
   let completionWork = Promise.resolve();

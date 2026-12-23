@@ -98,8 +98,8 @@ describe('Chief of Staff dashboard', () => {
           tasks: [{ id: 'task-a', description: 'Deploy the API' }, { id: 'task-b', description: 'Rotate logs' }] },
         { type: 'blocked', priority: 'high', icon: 'XCircle', title: '1 blocked task', action: { label: 'Unblock', route: '/cos/tasks' },
           tasks: [{ id: 'sys-1', description: 'Prune memories', blocker: 'disk full', taskType: 'internal' }] },
-        { type: 'agent-feedback', priority: 'medium', icon: 'MessageSquare', title: '3 completed runs need feedback',
-          description: 'Rate them', action: { label: 'Review runs', route: '/cos/agents?feedback=needs-feedback' } },
+        { type: 'briefing', priority: 'low', icon: 'Newspaper', title: 'New briefing available',
+          description: 'Your daily briefing is ready for review', action: { label: 'Read Briefing', route: '/cos/briefing' } },
         { type: 'tasks', priority: 'info', icon: 'ListTodo', title: '4 pending tasks', action: { label: 'View Tasks', route: '/cos/tasks' } },
       ],
     });
@@ -107,7 +107,7 @@ describe('Chief of Staff dashboard', () => {
     const decisions = within(panel('Decisions'));
 
     expect(decisions.getByText('2 tasks awaiting approval')).toBeInTheDocument();
-    expect(decisions.getByText('3 completed runs need feedback')).toBeInTheDocument();
+    expect(decisions.getByText('New briefing available')).toBeInTheDocument();
     expect(decisions.queryByText('4 pending tasks')).not.toBeInTheDocument();
     expect(decisions.getByRole('button', { name: 'Approve Deploy the API' })).toBeInTheDocument();
     expect(decisions.getByRole('button', { name: 'Approve Rotate logs' })).toBeInTheDocument();

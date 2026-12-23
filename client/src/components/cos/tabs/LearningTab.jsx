@@ -16,7 +16,6 @@ import LoadFailedState from '../../ui/LoadFailedState';
 import ReviewerVerdictSummary from './ReviewerVerdictSummary';
 import { formatDateTime } from '../../../lib/formatters';
 import LearningTaskTable from './learning/LearningTaskTable';
-import FeedbackSummary from './learning/FeedbackSummary';
 import { getSuccessRateColor } from './learning/learningPresentation';
 
 export default function LearningTab() {
@@ -25,7 +24,7 @@ export default function LearningTab() {
   const [verdictsFailed, setVerdictsFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [learningFailed, setLearningFailed] = useState(false);
-  const { totals, tasks, feedback, lastUpdated } = dashboard ?? {};
+  const { totals, tasks, lastUpdated } = dashboard ?? {};
   const [backfilling, setBackfilling] = useState(false);
   const [resettingType, setResettingType] = useState(null);
   // Refresh, Retry and the post-mutation reloads can overlap; only the newest
@@ -103,7 +102,6 @@ export default function LearningTab() {
 
   const hasData = totals?.completed > 0;
   const sectionFailures = [
-    feedback === null && 'feedback',
     verdictsFailed && 'reviewer verdicts',
   ].filter(Boolean);
   // Verdicts come from agent records, not task-learning totals, so the panel
@@ -186,8 +184,6 @@ export default function LearningTab() {
           </dl>
 
           <LearningTaskTable tasks={tasks} resettingType={resettingType} onResetTaskType={handleResetTaskType} />
-
-          <FeedbackSummary feedback={feedback} />
 
           {verdictPanel}
 

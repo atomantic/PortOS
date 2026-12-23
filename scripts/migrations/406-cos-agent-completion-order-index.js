@@ -3,12 +3,10 @@
  *
  * `data/cos/agents/index.json` records only agentId → YYYY-MM-DD, so paging the
  * completed-run history had to read every `metadata.json` in each day it visited
- * just to order it — a busy day paid that read again for every page inside it —
- * and the pending-feedback badge read one archive record per reference to produce
- * a single number. The sidecar written here (`index.order.json`) carries each
- * archived run's completion timestamp plus a completed / still-needs-feedback
- * bitfield, so both readers answer from memory and hydrate only the rows they
- * return.
+ * just to order it — a busy day paid that read again for every page inside it.
+ * The sidecar written here (`index.order.json`) carries each archived run's
+ * completion timestamp plus a completed flag, so paging answers from memory and
+ * hydrates only the rows it returns.
  *
  * Gated on the presence of its INPUT (`index.json`), never on the absence of its
  * output: `setup-data.js` runs first, so an output-absence gate plus a shipped

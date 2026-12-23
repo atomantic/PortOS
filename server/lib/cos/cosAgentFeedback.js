@@ -1,11 +1,11 @@
 /**
  * Shared CoS feedback eligibility rules.
  *
- * Pure shared eligibility, rating, update-target, and archive-locator predicates for durable CoS
- * feedback actions; mirrored to the client so the queue and Agents tab use the server contract.
+ * Pure shared eligibility, rating, update-target, and archive-locator predicates for the optional
+ * run rating; mirrored to the client so the run card and completion toast use the server contract.
  *
- * The queue, pending-feedback store, server submission boundary, and Agents
- * tab must agree on exactly which completed runs can receive a human rating.
+ * The server submission boundary and the run card must agree on exactly which
+ * completed runs can receive a human rating.
  * Keep this module pure so the client can re-export the same predicates.
  */
 
@@ -46,9 +46,9 @@ export function isAgentFeedbackEligible(agent) {
 }
 
 /**
- * A legacy handoff may already carry a rating from before handoffs left the
- * feedback queue. Keep that existing card editable without making an unrated
- * handoff actionable again.
+ * A legacy handoff may already carry a rating from before handoffs stopped being
+ * ratable. Keep that existing card editable without making an unrated handoff
+ * ratable again.
  */
 export function isAgentFeedbackUpdateTarget(agent) {
   return isAgentFeedbackTarget(agent) || (

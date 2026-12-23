@@ -239,7 +239,11 @@ describe('taskPromptDefaults integrity snapshot', () => {
     const current = DEFAULT_TASK_PROMPTS[key];
     expect(current).toContain('{portosApiUrl}');
     expect(current).not.toContain('localhost:5555');
-    const retired = current.replaceAll('{portosApiUrl}', 'http://localhost:5555');
+    // Put the removed feedback step back: that is the body those installs stored.
+    const retired = current
+      .replaceAll('{portosApiUrl}', 'http://localhost:5555')
+      .replace('4. **Leftover', '5. **Leftover')
+      .replace('3. **Settings churn**', '3. **Negative feedback clusters** — `cos.agent.feedback` events with low ratings concentrated on one task type, provider, or model. Propose the configuration change worth trying (different model/effort, a prompt fix), as a proposal the operator applies.\n4. **Settings churn**');
     expect(promptMatchesShippedDefault(retired, key)).toBe(true);
   });
 

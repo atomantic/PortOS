@@ -71,11 +71,8 @@ router.post('/queue/delivery', asyncHandler(async (req, res) => {
 // place. Source-owned approvals carry an explicit operation so the mutation
 // revalidates the owning domain instead of using generic Review completion.
 router.post('/queue/resolve', asyncHandler(async (req, res) => {
-  const { id, operation, rating, comment } = validateRequest(resolveQueueSchema, req.body);
-  const input = { ...(rating ? { rating } : {}), ...(comment !== undefined ? { comment } : {}) };
-  const result = operation
-    ? (Object.keys(input).length ? await resolveQueueItem(id, operation, input) : await resolveQueueItem(id, operation))
-    : await resolveQueueItem(id);
+  const { id, operation } = validateRequest(resolveQueueSchema, req.body);
+  const result = operation ? await resolveQueueItem(id, operation) : await resolveQueueItem(id);
   reviewService.reviewEvents.emit('queue:changed');
   res.json(result);
 }));

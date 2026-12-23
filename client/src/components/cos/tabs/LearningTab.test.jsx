@@ -39,7 +39,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   dashboard.totals = { completed: 12, succeeded: 10, failed: 2, successRate: 83, avgDurationMin: 1 };
   dashboard.tasks = [];
-  dashboard.feedback = { total: 0 };
   dashboard.reviewerVerdicts = { runs: 0, reports: 0, byReviewer: [], bySize: [] };
   api.getCosLearningDashboard.mockImplementation(async () => ({ ...dashboard }));
   api.getReviewerVerdictStats.mockImplementation(async () => dashboard.reviewerVerdicts);
@@ -63,10 +62,10 @@ describe('LearningTab failed reads', () => {
   });
 
   it('names a failed section while keeping the rest of the dashboard visible', async () => {
-    api.getCosLearningDashboard.mockResolvedValueOnce({ ...dashboard, feedback: null });
+    api.getCosLearningDashboard.mockResolvedValueOnce({ ...dashboard, reviewerVerdicts: null });
     renderTab();
 
-    expect(await screen.findByText(/Could not load some learning sections \(feedback\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load some learning sections \(reviewer verdicts\)/)).toBeInTheDocument();
     expect(screen.getByText('Tasks Analyzed')).toBeInTheDocument();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Retry' })));
     expect(screen.queryByText(/Could not load some learning sections/)).not.toBeInTheDocument();

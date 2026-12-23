@@ -332,9 +332,9 @@ describe('long-lived toasts stop blocking the page', () => {
   });
 
   it('folds on the content\'s own schedule when it passes collapseAfter', () => {
-    // The agent-feedback card sets duration: Infinity only because it runs a
-    // 15s dismiss of its own. Folding at the 8s default would hide its rating
-    // buttons for the last 7s of a life the caller did bound.
+    // The agent-completion card sets duration: Infinity only because it runs a
+    // 15s dismiss of its own. Folding at the 8s default would hide its controls
+    // for the last 7s of a life the caller did bound.
     const OWN_BOUND = COLLAPSE_AFTER_MS * 2;
     act(() => {
       toast(() => <button type="button">Rate</button>, {

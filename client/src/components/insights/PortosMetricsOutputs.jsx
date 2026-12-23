@@ -15,7 +15,17 @@ function formatHours(hours) {
   return hours < 48 ? `${Math.round(hours)}h` : `${Math.round(hours / 24)}d`;
 }
 
-function SourceBody({ block }) {
+const count = (value) => formatCount(value, { fallback: '0' });
+const VERDICT_COLUMNS = [
+  ['Made', (window) => count(window.produced)],
+  ['Rated', (window) => count(window.rated)],
+  ['Approved', (window) => formatPercent(window.approvalRatePct, { decimals: 0 })],
+  ['Median wait', (window) => formatHours(window.medianFeedbackHours)],
+];
+// CoS runs are not rated on request; their own outcome is the signal.
+const RUN_COLUMNS = [VERDICT_COLUMNS[0], ['Succeeded', (window) => count(window.succeeded)]];
+
+function SourceBody({ block, columns }) {
   if (block?.status === 'disabled') return <p className="text-xs text-port-text-muted">Turned off, so not measured.</p>;
   if (block?.status !== 'ok') return <p className="text-xs text-port-warning">Could not be read. This is not zero activity.</p>;
   return (
@@ -23,7 +33,7 @@ function SourceBody({ block }) {
       <thead>
         <tr className="text-port-text-muted">
           <th scope="col" className="text-left font-normal"><span className="sr-only">Window</span></th>
-          {['Made', 'Rated', 'Approved', 'Median wait'].map((heading) => (
+          {columns.map(([heading]) => (
             <th key={heading} scope="col" className="text-right font-normal">{heading}</th>
           ))}
         </tr>
@@ -32,10 +42,7 @@ function SourceBody({ block }) {
         {WINDOWS.map(([key, label]) => (
           <tr key={key} className="text-port-text">
             <th scope="row" className="text-left font-normal text-port-text-muted">{label}</th>
-            <td className="text-right">{formatCount(block[key].produced, { fallback: '0' })}</td>
-            <td className="text-right">{formatCount(block[key].rated, { fallback: '0' })}</td>
-            <td className="text-right">{formatPercent(block[key].approvalRatePct, { decimals: 0 })}</td>
-            <td className="text-right">{formatHours(block[key].medianFeedbackHours)}</td>
+            {columns.map(([heading, value]) => <td key={heading} className="text-right">{value(block[key])}</td>)}
           </tr>
         ))}
       </tbody>
@@ -50,7 +57,7 @@ export default function PortosMetricsOutputs({ outputs }) {
       {SOURCES.map(([key, label]) => (
         <li key={key} className="min-w-0 rounded-lg border border-port-border bg-port-card px-3 py-2 space-y-1">
           <h4 className="text-sm text-port-text">{label}</h4>
-          <SourceBody block={outputs[key]} />
+          <SourceBody block={outputs[key]} columns={key === 'cosAgentRuns' ? RUN_COLUMNS : VERDICT_COLUMNS} />
         </li>
       ))}
     </ul>

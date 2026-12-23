@@ -118,13 +118,6 @@ export const cosAgentClaimSelectionSchema = z.object({
 
 export const cosAgentListQuerySchema = z.object({ active: z.literal('1').optional() });
 
-export const cosAgentPendingFeedbackQuerySchema = z.object({
-  countOnly: z.literal('1').optional(),
-  q: agentHistorySearch,
-  limit: z.coerce.number().int().min(1).max(100).optional(),
-  cursor: z.string().max(512).optional(),
-});
-
 const claimBranchSchema = z.string().min(1).max(200);
 export const claimOwnershipSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('bind'), agentId: z.string().min(1).max(200), branch: claimBranchSchema }),

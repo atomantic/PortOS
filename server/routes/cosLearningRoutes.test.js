@@ -14,7 +14,6 @@ vi.mock('../services/taskLearning/store.js', async (importOriginal) => ({
   ...await importOriginal(),
   loadLearningData: vi.fn()
 }));
-vi.mock('../services/cos/cosAgentFeedback.js', () => ({ getFeedbackStats: vi.fn() }));
 vi.mock('../services/reviewerVerdicts.js', () => ({ getReviewerVerdictStats: vi.fn() }));
 
 vi.mock('../services/weeklyDigest.js', () => ({
@@ -28,7 +27,6 @@ import * as taskLearning from '../services/taskLearning.js';
 import * as weeklyDigest from '../services/weeklyDigest.js';
 
 import { loadLearningData } from '../services/taskLearning/store.js';
-import { getFeedbackStats } from '../services/cos/cosAgentFeedback.js';
 import { getReviewerVerdictStats } from '../services/reviewerVerdicts.js';
 
 describe('CoS Learning Routes', () => {
@@ -51,11 +49,10 @@ describe('CoS Learning Routes', () => {
         byTaskType: { deploy: task },
         errorPatterns: {},
       });
-      getFeedbackStats.mockResolvedValue({ total: 1, positive: 1 });
       getReviewerVerdictStats.mockResolvedValue({ runs: 1, reports: 1 });
     });
 
-    it('projects the totals, one row per task type, feedback and verdicts from one learning read', async () => {
+    it('projects the totals, one row per task type and verdicts from one learning read', async () => {
       const response = await request(app).get('/api/cos/learning/dashboard');
 
       expect(response.status).toBe(200);
@@ -63,11 +60,9 @@ describe('CoS Learning Routes', () => {
         lastUpdated: '2026-01-03T00:00:00.000Z',
         totals: { completed: 8, succeeded: 1, failed: 7, successRate: 13, avgDurationMin: 1 },
         tasks: [expect.objectContaining({ taskType: 'deploy', completed: 8, successRate: 13, avgDurationMs: 60000, maxDurationMs: null, lastFailure: null })],
-        feedback: { total: 1, positive: 1 },
         reviewerVerdicts: { runs: 1, reports: 1 },
       });
       expect(loadLearningData).toHaveBeenCalledTimes(1);
-      expect(getFeedbackStats).toHaveBeenCalledTimes(1);
       expect(getReviewerVerdictStats).toHaveBeenCalledTimes(1);
     });
 
@@ -79,7 +74,6 @@ describe('CoS Learning Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.reviewerVerdicts).toBeNull();
       expect(response.body.totals.completed).toBe(8);
-      expect(response.body.feedback.total).toBe(1);
     });
   });
 

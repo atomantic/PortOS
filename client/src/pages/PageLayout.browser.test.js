@@ -28,7 +28,6 @@ const responses = {
   '/cos/tasks': { user: [], cos: [] },
   '/cos/agents': [],
   '/cos/agents/completed': { items: [], total: 0, nextCursor: null },
-  '/cos/agents/feedback/pending': { agents: [], count: 0 },
   '/cos/health': { issues: [] },
   '/cos/activity/today': { isRunning: false, stats: { completed: 0 } },
   '/cos/learning': null,

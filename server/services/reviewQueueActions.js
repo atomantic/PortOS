@@ -129,12 +129,6 @@ const SOURCE_ACTIONS = Object.freeze({
       return result;
     },
   }),
-  feedback: Object.freeze({
-    rate: async (id, input) => {
-      const { submitAgentFeedback } = await import('./cos/cosAgentFeedback.js');
-      return submitAgentFeedback(id, input);
-    },
-  }),
   plan: Object.freeze({
     complete: (id) => resolveSourceOwnedHold('plan', id),
   }),
@@ -160,7 +154,7 @@ const SOURCE_ACTIONS = Object.freeze({
  * source is unknown, has no inline resolve, or the underlying primitive can't
  * find the record — so the route surfaces a clean status instead of a 500.
  */
-export async function resolveQueueItem(queueItemId, operation = 'resolve', input = {}) {
+export async function resolveQueueItem(queueItemId, operation = 'resolve') {
   const sep = String(queueItemId).indexOf(':');
   const source = sep === -1 ? queueItemId : queueItemId.slice(0, sep);
   const rawId = sep === -1 ? '' : queueItemId.slice(sep + 1);
@@ -173,7 +167,7 @@ export async function resolveQueueItem(queueItemId, operation = 'resolve', input
         code: 'BAD_REQUEST',
       });
     }
-    const result = await resolver(rawId, input);
+    const result = await resolver(rawId);
     if (result == null) {
       throw new ServerError(`${source} item not found: ${rawId}`, { status: 404, code: 'NOT_FOUND' });
     }

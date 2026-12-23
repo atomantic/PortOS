@@ -64,17 +64,25 @@ describe('summarizeOutputItems', () => {
 });
 
 describe('source summarizers', () => {
-  it('rates user-task agent runs, keeping an archived rating the live record lacks', () => {
+  it('counts user-task agent runs made and succeeded, never ratings', () => {
     const result = summarizeCosAgentRuns({
-      archived: [{ id: 'a', completedAt: at(29), feedback: { rating: 'positive', submittedAt: at(29, 13) } }],
+      archived: [
+        { id: 'a', completedAt: at(29), succeeded: true },
+        { id: 'old', completedAt: at(10), succeeded: true },
+      ],
       live: [
-        run('a', at(29)),
-        run('b', at(29), { feedback: { rating: 'neutral', submittedAt: at(29, 15) } }),
-        run('sys-c', at(29), { taskId: 'sys-c' }),
+        run('a', at(29), { result: { success: true }, feedback: { rating: 'negative' } }),
+        run('b', at(29), { result: { success: false } }),
+        run('handoff', at(29), { result: { success: false, resumed: true } }),
+        run('sys-c', at(29), { taskId: 'sys-c', result: { success: true } }),
       ],
       now,
     });
-    expect(result.last7).toEqual({ produced: 2, rated: 2, approvalRatePct: 50, medianFeedbackHours: 2 });
+    expect(result).toEqual({
+      status: 'ok',
+      last7: { produced: 2, succeeded: 1 },
+      last30: { produced: 3, succeeded: 2 },
+    });
   });
 
   it('treats a merged proposal as approved and ignores observed close times', () => {

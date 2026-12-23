@@ -1,11 +1,9 @@
-import { useState, useEffect } from 'react';
 import {
   AlertTriangle,
   AtSign,
   Check,
   X,
   Crown,
-  Eye,
   Clock3,
   Inbox,
   ArrowRight,
@@ -22,7 +20,6 @@ import {
   CalendarClock
 } from '../icons';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton';
-import AgentCard from '../cos/tabs/AgentCard';
 import HarnessUpdateControl from './HarnessUpdateControl';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
 import QuestionActions from '../brain/QuestionActions';
@@ -31,7 +28,6 @@ import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
 import { timeAgo, formatCount } from '../../lib/formatters';
 import PostMoreOptionsLink from '../meatspace/post/PostMoreOptionsLink.jsx';
 import PostPromptShown from '../meatspace/post/PostPromptShown.jsx';
-import { getCosAgent } from '../../services/apiAgents.js';
 
 // Cross-domain queue source → icon + accent (M42 P5 inbox-zero aggregator).
 const QUEUE_SOURCE_CONFIG = {
@@ -41,7 +37,6 @@ const QUEUE_SOURCE_CONFIG = {
   cos: { icon: Crown, color: 'text-port-accent' },
   drafts: { icon: Mail, color: 'text-port-accent' },
   x: { icon: AtSign, color: 'text-port-accent' },
-  feedback: { icon: MessageCircle, color: 'text-port-warning' },
   health: { icon: Activity, color: 'text-port-warning' },
   watch: { icon: Bell, color: 'text-port-accent' },
   'music-video': { icon: Film, color: 'text-port-warning' },
@@ -66,7 +61,7 @@ const QUEUE_PRIORITY_STYLE = {
   LOW: 'text-gray-400 border-gray-500/30 bg-gray-500/10'
 };
 
-const INLINE_RESOLUTION_OPERATIONS = new Set(['resolve', 'approve', 'reject', 'complete', 'dismiss', 'reopen', 'rate']);
+const INLINE_RESOLUTION_OPERATIONS = new Set(['resolve', 'approve', 'reject', 'complete', 'dismiss', 'reopen']);
 
 const QUEUE_SNOOZE_OPTIONS = [
   { value: 60 * 60 * 1000, label: '1 hour' },
@@ -200,25 +195,6 @@ function QueueMetaChips({ meta }) {
   }
   if (!chips.length) return null;
   return <div className="flex items-center gap-1.5 flex-wrap mt-1">{chips}</div>;
-}
-
-export function AgentFeedbackReview({ item, onSaved }) {
-  const [agent, setAgent] = useState(null);
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setAgent(null);
-    setError(false);
-    getCosAgent(item.sourceRef, { lines: 1, silent: true })
-      .then((record) => { if (active) setAgent(record); })
-      .catch(() => { if (active) setError(true); });
-    return () => { active = false; };
-  }, [item.sourceRef, attempt]);
-
-  if (error) return <p role="alert">Could not load this agent run. <button type="button" className="underline min-h-[44px]" onClick={() => setAttempt(value => value + 1)}>Retry</button></p>;
-  if (!agent) return <p role="status">Loading agent run…</p>;
-  return <AgentCard agent={agent} completed initiallyExpanded onFeedbackChange={onSaved} />;
 }
 
 export function QueueTriageControls({ item, onTriage, disabled = false }) {
@@ -379,7 +355,6 @@ export default function ActionQueueRow({
   onResolve,
   onPromoteAsk,
   onTriage,
-  onFeedbackSaved,
   onGitHubUpdated,
   onNodeUpdate,
   nodeUpdatePending,
@@ -422,15 +397,9 @@ export default function ActionQueueRow({
   const sourceOperations = !item.promoteTargets?.length && Array.isArray(item.operations)
     ? item.operations.filter(isInlineResolution)
     : [];
-  const rateOperation = sourceOperations.find((operation) => operation.id === 'rate' && operation.input?.type === 'rating');
-  // Agent-run feedback renders the shared agent card right in the queue so the
-  // rating can be submitted without opening the detail drawer. While that drawer
-  // is open it hosts the card, so the row defers to it (one live card at a time).
-  const feedbackRun = item.source === 'feedback' && item.available !== false && item.availability !== 'unavailable';
-  const inlineFeedback = feedbackRun && !detailOpen;
   const inlineActions = item.action
     ? [{ id: 'resolve', label: item.action }]
-    : sourceOperations.filter((operation) => operation.id !== 'rate');
+    : sourceOperations;
 
   return (
     <div className={`grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 p-3 rounded-lg border bg-port-card ${borderTone}`}>
@@ -476,11 +445,6 @@ export default function ActionQueueRow({
           </p>
         )}
       </div>
-      {inlineFeedback && (
-        <div className="col-span-2 min-w-0 border-t border-port-border/50 pt-2">
-          <AgentFeedbackReview key={item.sourceRef} item={item} onSaved={onFeedbackSaved} />
-        </div>
-      )}
       <div className="col-span-2 flex min-w-0 items-center gap-2 flex-wrap border-t border-port-border/50 pt-2 sm:col-start-2 sm:col-span-1 [&_button]:min-h-[44px] [&_select]:min-h-[44px]">
         {item.source === 'updates' && item.nodeUpdateVersion && !item.unverified && onNodeUpdate && (
           <button type="button" onClick={() => onNodeUpdate(item.nodeUpdateVersion)} disabled={resolving || nodeUpdatePending}
@@ -491,11 +455,6 @@ export default function ActionQueueRow({
         {item.source === 'updates' && item.harnessUpdate?.updatable && !item.unverified && onHarnessUpdate && <HarnessUpdateControl
           harness={item.harnessUpdate} warningDays={harnessWarningDays} onWarningDays={onHarnessWarningDays} onUpdate={onHarnessUpdate} disabled={resolving || harnessUpdatePending} />}
         <QueueInvestigation item={item} />
-        {onResolve && rateOperation && !feedbackRun && (
-          <button type="button" onClick={() => onSelect?.(item)} className="inline-flex items-center gap-2 rounded border border-port-accent/30 px-3 py-2 text-sm text-port-accent">
-            <Eye size={14} /> Review run and give feedback
-          </button>
-        )}
         {onResolve && inlineActions.map(action => (
           <button
             key={action.id}

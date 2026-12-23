@@ -537,11 +537,6 @@ CREATE TABLE IF NOT EXISTS autonomous_job_notepads (
     PRIMARY KEY (job_id, key)
   );
 
-CREATE TABLE IF NOT EXISTS cos_pending_agent_feedback (
-    agent_id TEXT PRIMARY KEY,
-    archive_date TEXT
-  );
-
 CREATE TABLE IF NOT EXISTS cos_tasks (
     source TEXT NOT NULL CHECK (source IN ('user', 'internal')),
     task_id TEXT COLLATE "C" NOT NULL,

@@ -29,7 +29,7 @@ export const COS_SOCKET_CONTRACTS = {
   },
   'cos:agent:feedback': {
     direction: 'server-to-client',
-    summary: 'Persisted agent feedback after the pending-feedback index has been updated; CoS subscribers only.',
+    summary: 'Persisted agent feedback; CoS subscribers only.',
     payloadSchema: {
       type: 'object', required: ['agentId', 'feedback'],
       properties: {

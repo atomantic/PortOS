@@ -31,7 +31,6 @@ const OPERATION_LABELS = Object.freeze({
   'brain-question': 'Answer',
   todo: 'Complete',
   history: 'History',
-  feedback: 'Rate',
   github: 'Review',
   watch: 'Mark seen',
 });

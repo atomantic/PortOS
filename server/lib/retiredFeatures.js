@@ -75,6 +75,14 @@ export const RETIRED_FEATURES = Object.freeze([
     dataDirs: Object.freeze(['brain/digests.jsonl', 'brain/reviews.jsonl']),
     tables: Object.freeze([]),
   }),
+  Object.freeze({
+    id: 'agent-rating-requests',
+    label: 'Agent run rating requests',
+    retiredIn: 'v10.0.0',
+    description: 'The list of finished agent runs that were waiting for a rating. Ratings you gave stay on their runs.',
+    dataDirs: Object.freeze([]),
+    tables: Object.freeze(['cos_pending_agent_feedback']),
+  }),
 ]);
 
 export const RETIRED_FEATURE_IDS = Object.freeze(RETIRED_FEATURES.map(({ id }) => id));
