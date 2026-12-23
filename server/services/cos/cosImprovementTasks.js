@@ -803,11 +803,8 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
       emitLog('info', `Processing on-demand app task request: ${nextType} for ${app.name}`, { requestId: request.id });
     } else {
       // Use the schedule service to determine the next task type
-      const { tasks } = await getCosTasks();
-      const { verifiedCleanupSwarmTaskIds } = await import('../swarmCleanupDelivery.js');
-      const cleanupOnlyIds = await verifiedCleanupSwarmTaskIds(tasks || []).catch(() => new Set());
       const nextTypeResult = await taskSchedule.getNextTaskType(app.id, {
-        hasActiveTask: createActiveTypeCheck(tasks || [], { ignoreTaskId, cleanupOnlyIds })
+        hasActiveTask: await taskSchedule.loadActiveTypeCheck({ ignoreTaskId })
       });
 
       if (!nextTypeResult) {

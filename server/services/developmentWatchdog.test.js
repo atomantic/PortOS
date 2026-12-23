@@ -442,6 +442,7 @@ it('creates no batch while the task it runs after is still running', async () =>
   expect(m.adds).toEqual([]);
   expect(m.prepare).not.toHaveBeenCalled();
 });
+
 it('defers to a queued schedule request or an existing pinned claim', async () => {
   m.backlog = [{ ref: '42' }, { ref: '43' }];
   m.requests = [{ appId: 'app', taskType: 'claim-issue' }];
