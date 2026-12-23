@@ -7,7 +7,7 @@ import { ServerError } from '../errorHandler.js';
 import { ensureDir, PATHS } from '../fileUtils.js';
 import { BT709_CONTAINER_ARGS, bt709TagFilter, findFfmpeg, vfrSyncArgs } from './discovery.js';
 import { FFMPEG_FRAME_TIMEOUT_MS, FFMPEG_SCAN_TIMEOUT_MS, installEncodedVideo, runFfmpegProcess } from './process.js';
-import { hasAudioStream, probeFrameCount, probeVideoDuration, probeVideoStreamInfo } from './probe.js';
+import { hasAudioStream, probeFrameCount, probeMediaTags, probeVideoDuration, probeVideoStreamInfo } from './probe.js';
 
 // The standard H.264 encode profile re-encoding paths share. Visually
 // lossless to most viewers and plays everywhere — but the reason it's a
@@ -677,4 +677,15 @@ export const stripMediaContainerMetadata = async (sourcePath, outPath, { kind = 
   }
   await chmod(outPath, 0o600);
   return outPath;
+};
+
+/**
+ * The file to hand to someone else. A file with a filming location (a phone clip's GPS tag) is copied to
+ * `outPath` without it and without its other tags; any other file is returned as it is. The source never changes.
+ * A file whose tags cannot be read is copied too, so a location is never passed on unseen.
+ */
+export const withoutLocationTag = async (sourcePath, outPath, { kind = 'video', signal } = {}) => {
+  const tags = await probeMediaTags(sourcePath);
+  if (tags && !Object.keys(tags).some(tag => /location/i.test(tag))) return sourcePath;
+  return stripMediaContainerMetadata(sourcePath, outPath, { kind, signal });
 };

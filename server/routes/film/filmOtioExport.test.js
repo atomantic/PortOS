@@ -25,6 +25,8 @@ vi.mock('../../lib/ffmpeg.js', async importOriginal => {
   probeFrameCount: async path => (tools.noFfprobe ? null : real.probeFrameCount(path)),
   probeVideoDuration: async path => (path.endsWith('three.mp4') ? 6 : path.endsWith('short.wav') ? 3 : path.endsWith('brief.wav') ? 1 : path.endsWith('.wav') ? 20 : 10),
   hasAudioStream: async () => false,
+  // A stub has no readable tags, which a real export refuses.
+  withoutLocationTag: async (path, ...rest) => (await real.probeMediaTags(path) ? real.withoutLocationTag(path, ...rest) : path),
   };
 });
 vi.mock('../../services/videoGen/history.js', async importOriginal => ({

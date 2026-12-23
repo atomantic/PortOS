@@ -610,6 +610,12 @@ in place.
 | Festival variants | Add a festival to make a copy of the film that names it on the opening title card's extra line and as a credits line. Each renders from the approved edit into its own file and never replaces the final. Publish a current render to YouTube as Unlisted (link-only) for the submission form, or download the file. A changed final or line makes the render and its link out of date. Destinations are pluggable for password-protected screener hosts. |
 | Festival packet | Save editable credits, rights declarations and festival notes. An empty field means unknown. The packet assists submission preparation. |
 
+A phone clip records where it was filmed. Finished renders, publishing-kit
+files and sharing copies leave that out. When a file made earlier still carries
+it, a filled draft, a festival upload and a share bucket get a copy without it;
+your own file stays as it is. A share bucket filled by an earlier version keeps
+the video it already holds until you delete it there.
+
 Authenticated agents may prepare private drafts and render final files within
 the configured authorization, quotas and budgets. The human reviews and
 submits public Suno publication or social posts on the destination platform.

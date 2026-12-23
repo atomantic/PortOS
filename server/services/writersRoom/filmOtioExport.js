@@ -6,7 +6,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { pipeline } from 'node:stream/promises';
 import { timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpans.js';
 import { buildOtioTimeline } from '../../lib/video/otioExport.js';
-import { bt709TagFilter, findFfmpeg, findFfprobe, probeFrameCount, probeMediaTags, probeVideoDuration, runFfmpegProcess, stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
+import { bt709TagFilter, findFfmpeg, findFfprobe, probeFrameCount, probeVideoDuration, runFfmpegProcess, withoutLocationTag } from '../../lib/ffmpeg.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { streamStoredZip } from '../../lib/streamingZip.js';
 import { resolveFilmCut } from './filmChapterCut.js';
@@ -132,9 +132,11 @@ export async function streamFilmOtioExport(workId, input, res, { signal } = {}) 
     // An uploaded take keeps the place its phone recorded. The package gets a copy without it; the library file stays as it is.
     await mapWithConcurrency([...files], 4, async ([path, target]) => {
       const kind = /^media\/(audio|video)-/.exec(target)?.[1];
-      if (!kind || !Object.keys(await probeMediaTags(path) ?? {}).some(tag => /location/i.test(tag))) return;
+      if (!kind) return;
+      const shared = await withoutLocationTag(path, join(dir, basename(target)), { kind, signal });
+      if (shared === path) return;
       files.delete(path);
-      files.set(await stripMediaContainerMetadata(path, join(dir, basename(target)), { kind, signal }), target);
+      files.set(shared, target);
     });
     async function* entries() {
       yield { name: 'timeline.otio', data: JSON.stringify(timeline, null, 2) };
