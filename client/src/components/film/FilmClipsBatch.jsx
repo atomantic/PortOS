@@ -115,7 +115,8 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
       .then((data) => { if (current) setPreview({ status: 'ready', data, error: null }); })
       .catch((error) => { if (current) setPreview({ status: 'error', data: null, error: error.message || 'Could not prepare the clips' }); });
     return () => { current = false; };
-  }, [wantsPreview, workId, input]);
+    // A saved finishing change (speed, start offset) changes the lengths and prices the server would queue.
+  }, [wantsPreview, workId, input, revision?.finishing?.revision]);
 
   const close = () => { setOpen(false); setAccepted(false); };
   const data = preview.status === 'ready' ? preview.data : null;
