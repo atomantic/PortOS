@@ -14,11 +14,12 @@
  * `--non-interactive` is for callers with no TTY (the update scripts): a Linux
  * install then uses `sudo -n` and gives up with a manual hint when passwordless
  * sudo is unavailable, instead of blocking on a password prompt nobody can answer.
- * Windows has no automated install; it prints a manual hint.
+ * Windows installs through winget (Gyan.FFmpeg) with every prompt and
+ * agreement answered, so a spawned child never waits on a person.
  *
  * Node builtins only: scripts/setup.js runs this on a clone with no node_modules.
  */
-import { accessSync, constants, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { delimiter, join } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
@@ -42,14 +43,37 @@ export function commandExists(name, { platform = process.platform, env = process
   return false;
 }
 
+/**
+ * Where a winget install of ffmpeg lands: the Links alias directory (user and machine scope), or, when winget
+ * could not create the alias, the package's own versioned bin directory. A server started before the install
+ * has neither on PATH, so discovery looks here too (server/lib/ffmpeg/discovery.js).
+ */
+export function wingetFfmpegCandidates(env = process.env) {
+  const roots = [env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Microsoft', 'WinGet'), env.ProgramFiles && join(env.ProgramFiles, 'WinGet')].filter(Boolean);
+  const candidates = roots.map((root) => join(root, 'Links', 'ffmpeg.exe'));
+  for (const root of roots) {
+    const packages = join(root, 'Packages');
+    const listDirs = (dir) => { try { return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name); } catch { return []; } };
+    for (const pkg of listDirs(packages).filter((name) => name.startsWith(`${FFMPEG_WINGET_ID}_`))) {
+      for (const build of listDirs(join(packages, pkg))) candidates.push(join(packages, pkg, build, 'bin', 'ffmpeg.exe'));
+    }
+  }
+  return candidates;
+}
+
 /** Runs `[command, ...args]` with the parent's stdio; true on exit 0. */
 function runCommand([command, ...args]) {
   const result = spawnSync(command, args, { stdio: 'inherit', windowsHide: true });
   return result.status === 0;
 }
 
+/** The winget package and the flags that keep winget from waiting on a prompt nobody can answer. */
+export const FFMPEG_WINGET_ID = 'Gyan.FFmpeg';
+export const WINGET_FFMPEG_INSTALL = Object.freeze(['winget', 'install', '--id', FFMPEG_WINGET_ID, '--exact',
+  '--disable-interactivity', '--accept-source-agreements', '--accept-package-agreements']);
+
 const MANUAL_HINTS = {
-  win32: 'Install ffmpeg manually so media/video features work: winget install Gyan.FFmpeg (or https://ffmpeg.org/download.html), then restart PortOS.',
+  win32: 'winget (App Installer from the Microsoft Store) is not installed, so ffmpeg cannot be installed automatically.',
   darwin: 'Install Homebrew (https://brew.sh) then run: brew install ffmpeg',
   other: 'Unrecognized platform — install ffmpeg manually so media/video features work.'
 };
@@ -127,6 +151,11 @@ export function ensureFfmpeg({
       const installed = plan.commands.every((command) => run(command));
       if (!installed) log(`⚠️  ${manager.bin} install ffmpeg failed — install manually: ${isRoot ? '' : 'sudo '}${manager.bin} install ffmpeg`);
     }
+  } else if (platform === 'win32' && has('winget')) {
+    log('📦 Installing ffmpeg via winget...');
+    if (!run(WINGET_FFMPEG_INSTALL)) log('⚠️  winget install of ffmpeg failed');
+    // winget links the binary into a directory this process's PATH predates.
+    if (wingetFfmpegCandidates().some((candidate) => existsSync(candidate))) return 'installed';
   } else {
     log(`⚠️  ${MANUAL_HINTS[platform] ?? MANUAL_HINTS.other}`);
   }
