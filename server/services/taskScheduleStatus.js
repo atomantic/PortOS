@@ -118,7 +118,9 @@ async function predictRun(scopes, checkScope, now) {
     ready: checks.some(check => check.shouldRun),
     nextAt: later.length ? Math.min(...later.map(candidate => candidate.at)) : null,
     waitsOutsidePark: later.some(candidate => candidate.reason !== TASK_READINESS_REASON.PERPETUAL_PARKED),
-    pendingDeps: [...new Set(checks.flatMap(check => check.pendingDeps ?? []))]
+    pendingDeps: [...new Set(checks.flatMap(check => check.pendingDeps ?? []))],
+    // A due scope's verdict when there is one, for a card whose global one is wrong.
+    sample: checks.find(check => check.shouldRun) ?? checks[0]
   };
 }
 
@@ -135,11 +137,13 @@ async function predictRun(scopes, checkScope, now) {
 async function statusForScopes(taskType, interval, scopes, check, { checkScope, hasActiveTask, now }) {
   if (!interval.enabled) return check;
   if (scopes.length === 0) return { shouldRun: false, reason: TASK_READINESS_REASON.ON_DEMAND_ONLY };
-  const { ready, nextAt, waitsOutsidePark, pendingDeps } = await predictRun(scopes, checkScope, now);
-  const { nextRunAt: _globalNextRunAt, ...verdict } = check;
-  // The global check reads only the task's global cadence, so it can call a task
-  // due while every scope that is not parked or cooling down is held.
-  if (!ready && check.shouldRun && pendingDeps.length) {
+  const { ready, nextAt, waitsOutsidePark, pendingDeps, sample } = await predictRun(scopes, checkScope, now);
+  // The global check reads the dependencies' global cadence and any app's runs.
+  // It can miss a hold on every dispatched scope, or report one that none has.
+  const heldOnlyGlobally = check.reason === TASK_READINESS_REASON.WAITING_ON_DEPENDENCIES
+    && (ready || !pendingDeps.length);
+  const { nextRunAt: _globalNextRunAt, ...verdict } = heldOnlyGlobally ? sample : check;
+  if (!ready && pendingDeps.length && check.reason !== TASK_READINESS_REASON.FAILURE_PARKED) {
     return {
       shouldRun: false, reason: TASK_READINESS_REASON.WAITING_ON_DEPENDENCIES, pendingDeps,
       ...(nextAt !== null && { nextRunAt: new Date(nextAt).toISOString() })
