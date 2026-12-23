@@ -583,11 +583,24 @@ async function ensureLatestUnserialized(dir) {
     return { success: true, branch: currentBranch, conflict: false, error: null, upToDate: true };
   }
 
-  const dirty = await prepareSharedCheckoutDirt(dir, currentBranch, localHead, remoteHead);
+  // The PortOS checkout is the running install: agent work moves it no further
+  // than an automatic update would.
+  let target = `origin/${currentBranch}`;
+  let targetHead = remoteHead;
+  if (await isPortosCheckout(dir)) {
+    const { ciPassedTarget } = await import('../ciPassedCommit.js'); // deferred: boot closure is capped
+    const ci = await ciPassedTarget(currentBranch);
+    if (ci.waiting || ci.unknown) {
+      return { success: true, branch: currentBranch, conflict: false, error: null, skipped: ci.waiting ? 'waiting-for-ci' : `ci-check-unavailable: ${ci.unknown}` };
+    }
+    if (ci.commit) target = targetHead = ci.commit;
+  }
+
+  const dirty = await prepareSharedCheckoutDirt(dir, currentBranch, localHead, targetHead);
   if (dirty.skip) return dirty.skip;
 
   // Try fast-forward merge first (safest — no rewrite)
-  const mergeResult = await execGit(['merge', '--ff-only', dirty.recovered ? remoteHead : `origin/${currentBranch}`], dir, { ignoreExitCode: true });
+  const mergeResult = await execGit(['merge', '--ff-only', dirty.recovered ? targetHead : target], dir, { ignoreExitCode: true });
   if (await rebaseInProgress(dir) || mergeResult.terminated) {
     return { success: false, branch: currentBranch, conflict: true, error: `${summarizeRebaseConflict(mergeResult)} ${SHARED_REBASE_RECOVERY}` };
   }
@@ -614,7 +627,7 @@ async function ensureLatestUnserialized(dir) {
   if (dirty.recovered) return reportSharedCheckoutMergeFailure(dir, currentBranch, dirty.behind, mergeResult);
 
   // Fast-forward failed — local branch has diverged. Try rebase.
-  const rebaseResult = await execGit(['rebase', `origin/${currentBranch}`], dir, { ignoreExitCode: true });
+  const rebaseResult = await execGit(['rebase', target], dir, { ignoreExitCode: true });
   const activeRebase = await rebaseInProgress(dir);
   if (rebaseResult.exitCode !== 0 || rebaseResult.terminated || activeRebase) {
     const rebaseLock = Number.isInteger(rebaseResult.exitCode) && !rebaseResult.terminated && !activeRebase
@@ -633,11 +646,14 @@ async function ensureLatestUnserialized(dir) {
   return { success: true, branch: currentBranch, conflict: false, error: null };
 }
 
+const isPortosCheckout = async (dir) =>
+  await realpath(dir).catch(() => resolve(dir)) === await realpath(PATHS.root).catch(() => resolve(PATHS.root));
+
 // Advancing the PortOS source checkout never reinstalls, so a range that changes
 // a workspace lockfile leaves node_modules stale for every linked claim. Record
 // it for the idle updater (#17511); managed apps' checkouts are not ours to reconcile.
 async function noteLockfileChanges(dir, before) {
-  if (await realpath(dir).catch(() => resolve(dir)) !== await realpath(PATHS.root).catch(() => resolve(PATHS.root))) return;
+  if (!await isPortosCheckout(dir)) return;
   // Deferred: the boot import closure is capped (lib/importScoping.test.js).
   const { changedDependencyLockfiles, markDependencyReconcilePending } = await import('../../../scripts/lib/dependencyReconcile.js');
   const diff = await execGit(['diff', '--name-only', before, 'HEAD'], dir, { ignoreExitCode: true });

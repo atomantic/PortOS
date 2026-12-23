@@ -1,6 +1,7 @@
 /**
  * The newest commit on origin's default branch that CI passed: what an
- * automatic update on the `main` channel installs.
+ * automatic update on the `main` channel installs, and the furthest an agent
+ * task may move the PortOS checkout.
  *
  * Three answers that must never collapse into each other:
  *   - `passed`  — GitHub named a commit.
@@ -11,6 +12,8 @@
  */
 
 import { CI_WORKFLOW_FILE } from '../../scripts/ci-base-sha.js';
+import { execGit } from '../lib/execGit.js';
+import { PATHS } from '../lib/fileUtils.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { isForgeNoAccessError } from '../lib/forgeAccessErrors.js';
@@ -80,6 +83,27 @@ export async function readCiPassedCommit(branch) {
     if (isForgeNoAccessError(error)) return none();
     return unknown('could not read the CI runs from GitHub');
   }
+}
+
+/**
+ * Where the PortOS checkout may move on `branch`: to the newest commit CI passed.
+ * Fetch origin first.
+ *
+ * @returns {Promise<{commit: string|null} | {waiting: true} | {unknown: string}>}
+ *   a null commit follows origin's branch, because there is no CI to wait for.
+ */
+export async function ciPassedTarget(branch) {
+  const answer = await readCiPassedCommit(branch);
+  if (answer.state === 'none') return { commit: null };
+  if (answer.state !== 'passed') return { unknown: answer.detail };
+  const ancestryOf = (ref) => execGit(['merge-base', '--is-ancestor', answer.sha, ref], PATHS.root, { ignoreExitCode: true })
+    .then((result) => result.exitCode, () => null);
+  if (await ancestryOf(`refs/remotes/origin/${branch}`) !== 0) {
+    return { unknown: `the commit CI passed (${answer.sha.slice(0, 10)}) is not on origin/${branch}` };
+  }
+  const held = await ancestryOf('HEAD');
+  if (held === 0) return { waiting: true };
+  return held === 1 ? { commit: answer.sha } : { unknown: `could not compare ${answer.sha.slice(0, 10)} with this checkout` };
 }
 
 /** Test-only: forget how the last `gh` read failed. */

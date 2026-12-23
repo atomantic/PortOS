@@ -33,6 +33,8 @@ The scheduler asks GitHub for the newest successful push run of `ci.yml` on orig
 | No successful push run, a 404, or an origin that is not on GitHub (a fork without Actions) | Follow `origin/main`, because there is nothing to wait for |
 | The call failed, or the commit is not on `origin/main` | No update. The scheduler tries again on its next check |
 
+An agent task that runs in the PortOS checkout instead of its own worktree follows the same table when it pulls before it starts.
+
 **Update app**, **Reconcile Now** and the terminal entry points are the way to take a fix before CI has finished. A fork that ran CI once and then turned Actions off keeps waiting on that last run; use them to update it, or delete the old `ci.yml` runs. A PortOS app record with its own update command cannot be held to one commit, so automatic main-channel updates refuse it while CI results exist.
 
 ## Releases, origin and forks
