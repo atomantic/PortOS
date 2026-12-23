@@ -47,7 +47,8 @@ describe('DailyPostWidget', () => {
     render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
 
     expect(await screen.findByRole('link')).toHaveAttribute('href', href);
-    expect(reportPostFunnelStep.mock.calls).toEqual(calls);
+    // The report is sent from an effect, which can run after the link is in the document.
+    await waitFor(() => expect(reportPostFunnelStep.mock.calls).toEqual(calls));
   });
 
   it('offers a retry instead of a zero streak when stats fail', async () => {
