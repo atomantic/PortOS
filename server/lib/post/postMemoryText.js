@@ -11,21 +11,35 @@ const MIN_FILL_BLANK_WORDS = 3;
 export const memoryLineText = (line) => (typeof line === 'string' ? line : line?.text) || '';
 
 /**
- * Comparable form of recalled text. Only the words count: case, punctuation and
- * the curly quotes phone keyboards insert do not. Accents do.
+ * Comparable form of recalled text. Only the words count: case, punctuation, the
+ * curly quotes phone keyboards insert and the accents many keyboards lack do not.
+ * Accents are dropped from Latin letters only, because in other scripts a mark can
+ * be a vowel or make another letter.
  */
 export function normalizeRecall(value) {
   return String(value ?? '')
-    .normalize('NFKC')
+    .normalize('NFKD')
+    .replace(/(?<=\p{Script=Latin})\p{M}+/gu, '')
+    .normalize('NFC')
     .toLowerCase()
     .replace(/['’‘ʼ`]/g, '')
+    .replace(/&/g, ' and ')
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();
 }
 
+/** Right answers for a text: all its words or, as an ad-lib in brackets is optional, the words outside them. */
+export function recallForms(expected) {
+  const text = String(expected ?? '');
+  return [...new Set([text, text.replace(/\([^)]*\)/g, ' ')].map(normalizeRecall))].filter(Boolean);
+}
+
+// "heart-beat", "heart beat" and "heartbeat" are the same recalled word.
+const unspaced = (text) => text.replaceAll(' ', '');
+
 export function isRecallMatch(answered, expected) {
-  const given = normalizeRecall(answered);
-  return given !== '' && given === normalizeRecall(expected);
+  const given = unspaced(normalizeRecall(answered));
+  return given !== '' && recallForms(expected).some(form => unspaced(form) === given);
 }
 
 /** Indexes of the words that can be hidden. A lone dash or symbol cannot be recalled. */
@@ -46,7 +60,8 @@ export function fillBlankLines(lines) {
 /**
  * Indexes of the lines that can be asked "what comes next?". A repeated line, such
  * as a chorus hook, is left out when different lines follow it, because one right
- * answer would be marked wrong, and when it is followed by itself.
+ * answer would be marked wrong, and when it is followed by itself. A line without
+ * words, such as `***`, is neither asked nor expected.
  */
 export function sequenceStarts(lines) {
   const starts = new Map();
@@ -56,5 +71,5 @@ export function sequenceStarts(lines) {
     if (known) known.next.add(keys[index + 1]);
     else starts.set(key, { index, next: new Set([keys[index + 1]]) });
   });
-  return [...starts].filter(([key, { next }]) => next.size === 1 && !next.has(key)).map(([, { index }]) => index);
+  return [...starts].filter(([key, { next }]) => key && next.size === 1 && !next.has(key) && !next.has('')).map(([, { index }]) => index);
 }
