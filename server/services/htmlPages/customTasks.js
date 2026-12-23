@@ -27,7 +27,6 @@ async function readTasks() {
 
 // Writes are serialized so two quick edits never lose one another.
 const queueWrite = createFileWriteQueue();
-export const withLiveRestore = (restore) => queueWrite(() => restore());
 const mutate = (change) => queueWrite(async () => {
   const { tasks, result } = change(await readTasks());
   await atomicWrite(TASKS_FILE, `${JSON.stringify({ tasks }, null, 2)}\n`);

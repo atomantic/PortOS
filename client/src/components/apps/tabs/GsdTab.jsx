@@ -285,7 +285,8 @@ export default function GsdTab({ appId, repoPath }) {
     fetchData();
   }, [fetchData]);
 
-  if (loading) {
+  // A refresh keeps the project on screen: the documents panel may hold typed text.
+  if (loading && !project) {
     return <BrailleSpinner text="Loading GSD project" />;
   }
 
@@ -342,6 +343,7 @@ export default function GsdTab({ appId, repoPath }) {
         appId={appId}
         selectedDoc={selectedDoc}
         onSelectDoc={setSelectedDoc}
+        reloadKey={project}
       />
     </div>
   );

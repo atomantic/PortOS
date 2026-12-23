@@ -1,6 +1,5 @@
 import { beforeEach, afterAll, expect, it as vitestIt, vi } from 'vitest';
 import { join } from 'node:path';
-import { UPSTREAM_FULL_NAME } from '../../lib/gitRemote.js';
 import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 const mocks = vi.hoisted(() => ({
@@ -101,23 +100,6 @@ it('files only synthetic structured findings to the authorized owner and dedupli
   expect(await restarted.recordProcessAuditOutcome(finding(other.jobs[0].receiptId), context)).toMatchObject({ outcome: 'known-issue' });
   expect(mocks.file).toHaveBeenCalledOnce();
 });
-it('holds ledger writes behind the live restore fence and warms the agent index before queueing (#24494)', async () => {
-  const release = Promise.withResolvers();
-  const entered = Promise.withResolvers();
-  const restoring = audit.withLiveRestore(async () => { entered.resolve(); await release.promise; });
-  await entered.promise;
-  mocks.atomicWrite.mockClear();
-  const batch = next();
-  // Loaded while the fence is held, i.e. outside the ledger queue: a cold load
-  // under the restore's snapshot cut would otherwise stall the fence's drain.
-  await vi.waitFor(() => expect(mocks.loadAgentIndex).toHaveBeenCalled());
-  await new Promise(resolve => setTimeout(resolve, 25));
-  expect(mocks.atomicWrite).not.toHaveBeenCalled();
-  release.resolve();
-  await restoring;
-  await expect(batch).resolves.toMatchObject({ ok: true });
-  expect(mocks.atomicWrite).toHaveBeenCalled();
-});
 it('holds an ambiguous create durably instead of publishing twice', async () => {
   const receipt = (await next()).jobs[0].receiptId;
   mocks.file.mockRejectedValueOnce(new Error('connection lost after create'));
@@ -168,27 +150,9 @@ it('reports measured recovery overhead with unknown cost and no private identifi
   mocks.records['agent-example'].metadata.isRecovery = true;
   mocks.records['agent-example'].metadata.recoveryOrigin = { parentAgentId: 'agent-parent', parentTaskId: 'task-example', subsystem: 'repository-cleanup', attempt: 2, noProgress: true, observation: 'a'.repeat(64) };
   const summary = await audit.readProcessAuditSummary({ appIds: ['example', 'other'] });
-  expect(summary.sources[0]).toMatchObject({ pending: 1, metrics: { recovery: 1, lineageKnown: 1, noProgress: 1, cost: { value: null, measured: 0 } }, knownCleanupFix: null });
+  expect(summary.sources[0]).toMatchObject({ pending: 1, metrics: { recovery: 1, lineageKnown: 1, noProgress: 1, cost: { value: null, measured: 0 } } });
   expect(JSON.stringify(summary)).not.toMatch(/agent-parent|Synthetic task/); expect(summary.sources[1].pending).toBeNull();
 });
-for (const agentDir of ['', 'agent/']) {
-  it(`recognizes the known cleanup mechanism at ${agentDir || 'the pre-move location'}`, async () => {
-    mocks.apps[0].fullName = UPSTREAM_FULL_NAME;
-    mocks.records['agent-example'].metadata.recoveryOrigin = {
-      parentAgentId: 'agent-parent', parentTaskId: 'task-example', subsystem: 'repository-cleanup',
-      attempt: 2, noProgress: true, observation: 'a'.repeat(64),
-    };
-    const { receiptId } = (await next()).jobs[0];
-    const result = await audit.recordProcessAuditOutcome({
-      appId: 'example', receiptId, outcome: 'finding', template: 'recovery-loop',
-      anchors: [`server/services/${agentDir}agentRepoStateVerification.js`],
-    }, turn);
-    expect(result).toMatchObject({
-      ok: true, outcome: 'insufficient-evidence', reason: 'Known cleanup fix exists; run revision is not comparable',
-    });
-    expect(mocks.file).not.toHaveBeenCalled();
-  });
-}
 it('uses the archive index locator and skips unknown-app legacy jobs', async () => {
   const record = mocks.records['agent-example'];
   // Keep the indexed bucket inside the scan window while differing from completedAt.

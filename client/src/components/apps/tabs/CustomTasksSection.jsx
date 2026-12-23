@@ -2,6 +2,8 @@ import { useState, useEffect, useMemo } from 'react';
 import { Plus } from '../../icons';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import useUnsavedEditors from '../../../hooks/useUnsavedEditors';
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
 import { createCosJob } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
@@ -27,6 +29,7 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
   const [showCreate, setShowCreate] = useState(false);
   // Held here so closing and reopening the create form keeps a half-written draft; cleared after a create.
   const [draft, setDraft] = useState(null);
+  const { guard, report } = useUnsavedEditors();
   const [rawProviders, setRawProviders] = useState(providerCatalog || []);
   const [activeProviderId, setActiveProviderId] = useState(inheritedActiveProviderId);
 
@@ -62,7 +65,8 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
+      <UnsavedChangesConfirm guard={guard} question="Discard your unsaved custom task?" label="Discard unsaved custom task" onDiscard={guard.proceed} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold text-white">Custom Tasks</h2>
           <p className="text-sm text-gray-500">Your own prompt + schedule, run by a CoS agent against this app</p>
@@ -82,7 +86,9 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
             mode="create"
             onDraftChange={setDraft}
             showTaskMetadata
-            initialValues={draft?.appId === appId ? draft : appTaskDefaults(appId)}
+            initialValues={appTaskDefaults(appId)}
+            draft={draft?.appId === appId ? draft : null}
+            onDirtyChange={dirty => report('new', dirty)}
             lockedFields={APP_TASK_LOCKED_FIELDS}
             providers={providers}
             activeProviderId={activeProviderId}
@@ -121,6 +127,7 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
               onTrigger={trigger}
               onDelete={remove}
               onUpdate={fetchTasks}
+              onDirtyChange={report}
               fixedAppId={appId}
               fixedType="agent"
               showTaskMetadata

@@ -121,8 +121,8 @@ export function resolveFailedTaskDecision(task, errorAnalysis, { agentId = null,
 }
 
 /** An unfinished deliverable is recoverable work, not a permanent process failure.
- * Reuse the existing bounded retry/cleanup fence, without spawning investigations
- * about an agent's prose. Cleanup-only handoffs are settled by repository proofs.
+ * Reuse the existing bounded retry, without spawning investigations about an
+ * agent's prose.
  */
 export function resolveUndeliveredTaskUpdate(task, outcome, agentId, now = Date.now(), { hostUnavailable = nativeFileNotificationsUnavailable } = {}) {
   if (outcome.recovery?.mode === 'host') {
@@ -132,7 +132,7 @@ export function resolveUndeliveredTaskUpdate(task, outcome, agentId, now = Date.
     // fall back to the ordinary blocked handling, which does count.
     if (!hostUnavailable()) return resolveUndeliveredTaskUpdate(task, { ...outcome, recovery: undefined }, agentId, now, { hostUnavailable });
     return { status: 'blocked', metadata: { ...task.metadata, ...clearedRetryHoldMetadata(),
-      deliveryDecisionAgentId: agentId, deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined, taskOutcome: outcome,
+      deliveryDecisionAgentId: agentId, taskOutcome: outcome,
       blockedCategory: TASK_BLOCKED_WAIT_CATEGORY, hostCapabilityWait: outcome.recovery.capability,
       blockedReason: `${outcome.reason}\nWaiting for this machine's ${outcome.recovery.capability} to return; the retry budget is unchanged.`,
       blockedAt: new Date(now).toISOString(), cooldownUntil: new Date(now + HOST_WAIT_RECHECK_MS).toISOString(),
@@ -140,10 +140,6 @@ export function resolveUndeliveredTaskUpdate(task, outcome, agentId, now = Date.
   }
   const approval = outcome.recovery?.mode === 'approval';
   const decision = resolveFailedTaskDecision(task, { category: `task-${outcome.status}`, message: outcome.reason }, { agentId, now });
-  if (!approval && outcome.recovery?.mode === 'cleanup') {
-    return { status: 'in_progress', metadata: { ...task.metadata,
-      deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: agentId, deliveryDecisionAgentId: agentId, taskOutcome: outcome } };
-  }
   // These continuations already start from a reported publication. Give the
   // existing task one chance to act on the findings, not successive runs to
   // confirm the same release. An explicit operator reset can start a new attempt.
@@ -157,7 +153,7 @@ export function resolveUndeliveredTaskUpdate(task, outcome, agentId, now = Date.
   if (checkpoint && (repeated || decision.status === 'blocked')) {
     return { status: 'blocked', metadata: { ...task.metadata, ...decision.metadataUpdates, ...clearedRetryHoldMetadata(),
       taskOutcome: retainedOutcome, deliveryDecisionAgentId: agentId,
-      deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined, blockedCategory: RELEASE_REMEDIATION_REQUIRED,
+      blockedCategory: RELEASE_REMEDIATION_REQUIRED,
       blockedAt: new Date(now).toISOString(),
       blockedReason: `${checkpoint.tag} was reported published, but ${checkpoint.check} did not pass.\n${outcome.reason}\nContinue the retained remediation or prepare a separate fix and version if authorized. Do not republish this tag. No further verification-only retry was queued.`,
     } };
@@ -165,13 +161,13 @@ export function resolveUndeliveredTaskUpdate(task, outcome, agentId, now = Date.
   if (outcome.status === 'blocked' && !retainedOutcome.recovery?.mode && decision.status === 'in_progress') {
     const waitMs = decision.metadataUpdates.failureCount <= 1 ? FIRST_BLOCK_WAIT_MS : NEXT_BLOCK_WAIT_MS;
     return { status: 'blocked', metadata: { ...task.metadata, ...decision.metadataUpdates, ...clearedRetryHoldMetadata(),
-      deliveryDecisionAgentId: agentId, deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined, taskOutcome: retainedOutcome,
+      deliveryDecisionAgentId: agentId, taskOutcome: retainedOutcome,
       blockedCategory: TASK_BLOCKED_WAIT_CATEGORY, blockedReason: outcome.reason, blockedAt: new Date(now).toISOString(),
       cooldownUntil: new Date(now + waitMs).toISOString(),
     } };
   }
   if (!approval && decision.status !== 'blocked') return { status: decision.status,
-    metadata: { ...task.metadata, ...decision.metadataUpdates, deliveryDecisionAgentId: agentId, blockedReason: undefined, blockedCategory: undefined, blockedAt: undefined, deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined, taskOutcome: retainedOutcome } };
+    metadata: { ...task.metadata, ...decision.metadataUpdates, deliveryDecisionAgentId: agentId, blockedReason: undefined, blockedCategory: undefined, blockedAt: undefined, taskOutcome: retainedOutcome } };
   const options = approval ? outcome.recovery.options : [
     'Fix the reported cause and retry the retained work with a fresh retry budget.',
     'Keep the task stopped and preserve its work; do not spend more agent runs.',

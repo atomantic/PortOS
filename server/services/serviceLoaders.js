@@ -9,6 +9,7 @@ import { registerCreativeDirectorProjectStarter } from './creativeDirector/proje
 
 export const SERVICE_LOADERS = Object.freeze({
   agentManagement: () => import('./agent/agentManagement.js'),
+  agentReleasedCompletion: () => import('./agent/agentReleasedCompletion.js'),
   agentWorktreeCleanup: () => import('./agent/agentWorktreeCleanup.js'),
   cosAgentLifecycle: () => import('./cos/cosAgentLifecycle.js'),
   cosToolRegistry: () => import('./cos/cosToolRegistry.js'),

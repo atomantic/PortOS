@@ -152,12 +152,14 @@ export async function updateProject(id, patch, { userStop = false } = {}) {
   const backend = await selectBackend();
   // A manual pause carries no reason. Read first so only the transition announces.
   const blocks = !userStop && (patch.status === 'failed' || (patch.status === 'paused' && Boolean(patch.failureReason)));
-  const completes = patch.status === 'complete';
-  const before = blocks || completes ? await backend.getProject(id) : null;
+  // A music commission's tune is saved by its own hook, before or after the plan is complete.
+  const finishes = patch.status === 'complete' || Boolean(patch.musicBed);
+  const before = blocks || finishes ? await backend.getProject(id) : null;
   const next = await backend.updateProject(id, patch);
   const changed = before?.status !== next.status;
   if (blocks && next.commissionId && changed) await surfaceCommissionProjectBlocked(next);
-  if (completes && next.commissionId && (changed || before.finalVideoId !== next.finalVideoId)) {
+  if (finishes && next.status === 'complete' && next.commissionId
+    && (changed || before.finalVideoId !== next.finalVideoId || before.musicBed?.filename !== next.musicBed?.filename)) {
     const { fileFinishedCommissionProject } = await loadLateBoundService('commissionFinishedRun');
     await fileFinishedCommissionProject(next);
   }

@@ -341,6 +341,11 @@ describe('mediaJobs routes', () => {
     });
     expect(preview.body.sentPrompt).toContain('look up');
     expect(preview.body.promptAdditions[0].label).toBe('Grok video tool instructions');
+
+    jobStore.set('long', { id: 'long', kind: 'video', status: 'failed', params: { ...params, duration: 15, chainDurations: [15, 15] } });
+    const long = await request(app).post('/api/media-jobs/long/retry/preview').send(overrides);
+    expect(long.body.promptAdditions.map(({ label }) => label)).toEqual(['Grok video tool instructions', 'Continue from the previous clip']);
+    expect(long.body.segmentPrompts).toHaveLength(2);
   });
 
   it('previews edited chain beats and inherits the main prompt for saved blank beats', async () => {

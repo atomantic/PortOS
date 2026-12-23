@@ -399,4 +399,17 @@ describe('updateProject — commission notifications', () => {
     await updateProject('cd-1', { status: 'complete', finalVideoId: 'v-2' });
     expect(finishedMock.mock.calls.map(([project]) => project.finalVideoId)).toEqual(['v-1', 'v-2']);
   });
+
+  it.each([
+    ['before', [{ musicBed: { filename: 'tune.wav' } }, { status: 'complete' }]],
+    ['after', [{ status: 'complete' }, { musicBed: { filename: 'tune.wav' } }]],
+  ])('hands over a finished tune that is saved %s the plan is complete, with its audio file', async (_when, patches) => {
+    let rows = [{ id: 'cd-1', status: 'rendering', name: 'Nightly', commissionId: 'commission-1' }];
+    mockReadJSONFile.mockImplementation(async () => structuredClone(rows));
+    mockAtomicWrite.mockImplementation(async (_path, data) => { rows = data; });
+    finishedMock.mockClear();
+
+    for (const patch of patches) await updateProject('cd-1', patch);
+    expect(finishedMock.mock.calls.filter(([project]) => project.musicBed)).toHaveLength(1);
+  });
 });

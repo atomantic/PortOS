@@ -2,7 +2,6 @@ import { spawnBudgetCount as spawnCount } from '../cos/cosSpawnBudget.js';
 
 /** Crash-safe task handoff inside the original completion receipt. No branch discovery. */
 const DISPATCH_KEYS = ['claimedBy', 'claimedAt', 'lastSpawnedAt', 'totalSpawnCount'];
-const VERSION_KEYS = [...DISPATCH_KEYS, 'updatedAt', 'deliveryRecovery', 'deliveryRecoveryAgentId'];
 const entries = (metadata, keys) => keys.map(key => [key, metadata?.[key] ?? null]);
 // Dispatch sees the count as a number, while a legacy row or receipt holds its
 // text, so counts compare by value (`spawnCount`) and never by identity.
@@ -132,7 +131,7 @@ export async function bindCompletionTaskDispatch(agentId, task, previousTask = n
 }
 
 /** Persist BEFORE terminal agent publication; the two stores are not atomic. */
-export async function prepareCompletionTaskHandoff(agent, metadataPatch = {}) {
+export async function prepareCompletionTaskHandoff(agent) {
   const binding = agent?.metadata?.completionTaskDispatch;
   if (!binding || binding.taskId !== agent.taskId || agent.status !== 'running') return false;
   const { getTaskById } = await import('../cos/cosTaskStore.js');
@@ -141,35 +140,7 @@ export async function prepareCompletionTaskHandoff(agent, metadataPatch = {}) {
   const { updateAgent } = await import('../cos/cosAgentLifecycle.js');
   const saved = await updateAgent(agent.id, { metadata: { completionCleanup: { ...agent.metadata.completionCleanup, taskHandoff: {
     version: 1, taskId: task.id, taskType: task.taskType || 'user', startedAt: agent.startedAt,
-    expected: entries(task.metadata, VERSION_KEYS),
-    metadataPatch: Object.entries(metadataPatch).filter(([key]) => !VERSION_KEYS.includes(key))
-      .map(([key, value]) => value === undefined ? { key, remove: true } : { key, value }),
+    expected: entries(task.metadata, DISPATCH_KEYS),
   } } } });
   return saved?.status === 'running';
-}
-
-/** Replay only the missing task write, never finalization/hooks or another owner's work. */
-export async function recoverCompletionTaskHandoff(agent) {
-  const { getTaskById, updateTask } = await import('../cos/cosTaskStore.js');
-  const current = await getTaskById(agent.taskId);
-  if (current?.status === 'in_progress' && current.metadata?.deliveryRecovery === 'cleanup'
-    && current.metadata.deliveryRecoveryAgentId === agent.id) return current;
-  const intent = agent.metadata?.completionCleanup?.taskHandoff;
-  if (!agent.result?.cleanupPending || intent?.version !== 1 || intent.taskId !== agent.taskId
-    || intent.startedAt !== agent.startedAt || current?.status !== 'in_progress'
-    || !matches(current.metadata, intent.expected)) return null;
-  const { readAgentsStateForSafetyCheck } = await import('../cos/cosState.js');
-  const owners = await readAgentsStateForSafetyCheck();
-  if (!owners.trusted || Object.values(owners.agents).some(owner => owner.id !== agent.id
-    && owner.taskId === agent.taskId && owner.status === 'running')) return null;
-  const { activeAgents, runnerAgents } = await import('./agentState.js');
-  for (const map of [activeAgents, runnerAgents]) {
-    if ([...map].some(([id, owner]) => id !== agent.id && (owner.taskId || owner.task?.id) === agent.taskId)) return null;
-  }
-  const saved = await updateTask(current.id, { status: 'in_progress', metadata: {
-    ...Object.fromEntries((intent.metadataPatch || []).map(({ key, value, remove }) => [key, remove ? undefined : value])),
-    deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: agent.id, taskOutcome: agent.result.taskOutcome,
-  } }, intent.taskType, { expectedStatus: 'in_progress',
-    expectedMetadata: Object.fromEntries(intent.expected.map(([key]) => [key, current.metadata?.[key]])) });
-  return saved?.error || saved?.statusChanged ? null : saved;
 }

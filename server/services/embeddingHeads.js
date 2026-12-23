@@ -39,9 +39,6 @@ const queueHeadWork = createFileWriteQueue();
 /** Test seam. */
 export const resetEmbeddingHeadCache = () => { adoptedCache = null; };
 
-/** Backup restore holds head work while it replaces `jev/embedding-heads/`, then forgets every cached head. */
-export const withLiveRestore = (restore) => queueHeadWork(() => restore(resetEmbeddingHeadCache));
-
 async function readHeadFile(path) {
   const content = await tryReadFile(path);
   if (content === null) return failure('embedding-head-not-found');

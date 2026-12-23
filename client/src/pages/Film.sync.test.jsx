@@ -45,7 +45,7 @@ describe('Film changes made elsewhere', () => {
     getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: edited });
     await pushWorkChanged({ draftId: 'one', part: 'body' });
     expect(await screen.findByText('A boat sinks.')).toBeInTheDocument();
-    expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
+    expect(screen.queryByText(/saved text changed elsewhere/)).not.toBeInTheDocument();
   });
 
   it('ignores another work\'s change', async () => {
@@ -65,16 +65,16 @@ describe('Film changes made elsewhere', () => {
     typeInShot('A boat sails.');
     getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: edited });
     await pushWorkChanged({ draftId: 'one', part: 'body' });
-    expect(await screen.findByText('Saved text changed elsewhere')).toBeInTheDocument();
+    expect(await screen.findByText(/saved text changed elsewhere/)).toBeInTheDocument();
     expect(screen.getByLabelText('Shot pier text')).toHaveValue('A boat sails.');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Keep editing (cannot save until reloaded)' }));
-    expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText(/saved text changed elsewhere/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Shot pier text')).toHaveValue('A boat sails.');
 
     await pushWorkChanged({ draftId: 'one', part: 'body' });
     fireEvent.click(await screen.findByRole('button', { name: 'Reload (discard mine)' }));
-    await waitFor(() => expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/saved text changed elsewhere/)).not.toBeInTheDocument());
     expect(screen.getByText(/Saved in Writers Room/)).toBeInTheDocument();
     // The reload refetches asynchronously: open the editor only once the new text has rendered.
     await screen.findAllByText('A boat sinks.');
@@ -94,7 +94,7 @@ describe('Film changes made elsewhere', () => {
     await waitFor(() => expect(getWritersRoomWork.mock.calls.length).toBeGreaterThan(1));
     await act(async () => {});
     expect(screen.getByLabelText('Shot pier text').value).toContain('A boat sails.');
-    expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
+    expect(screen.queryByText(/saved text changed elsewhere/)).not.toBeInTheDocument();
 
     saveWritersRoomDraft.mockClear();
     saveWritersRoomDraft.mockResolvedValueOnce({ ...base, activeDraftBody: filed.replace('A boat drifts.', 'A boat sails.') });
@@ -112,12 +112,22 @@ describe('Film changes made elsewhere', () => {
     typeInShot('A boat sails.');
     getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: edited });
     await pushWorkChanged({ draftId: 'one', part: 'body' });
-    await screen.findByText('Saved text changed elsewhere');
-    fireEvent.click(screen.getByRole('button', { name: 'Keep editing (cannot save until reloaded)' }));
-    expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
+    await screen.findByText(/saved text changed elsewhere/);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText(/saved text changed elsewhere/)).not.toBeInTheDocument();
     saveWritersRoomDraft.mockRejectedValueOnce(Object.assign(new Error('This draft changed elsewhere'), { status: 409, code: 'DRAFT_CONFLICT' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save script' }));
-    expect(await screen.findByText('Saved text changed elsewhere')).toBeInTheDocument();
+    expect(await screen.findByText(/saved text changed elsewhere/)).toBeInTheDocument();
+  });
+
+  it('says the latest script text is still on its way, and drops the notice when it arrives', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...base, activeDraftTextPending: true });
+    open('/film/example');
+    expect(await screen.findByText(/not on this machine yet/)).toBeInTheDocument();
+    getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: edited });
+    await pushWorkChanged({ draftId: 'one', part: 'body' });
+    expect(await screen.findByText('A boat sinks.')).toBeInTheDocument();
+    expect(screen.queryByText(/not on this machine yet/)).not.toBeInTheDocument();
   });
 
   it('merges a soundtrack saved elsewhere while the script has unsaved text', async () => {
@@ -132,7 +142,7 @@ describe('Film changes made elsewhere', () => {
     getWritersRoomWork.mockResolvedValue(withTrack('r2', true));
     await pushWorkChanged({ draftId: 'one', part: 'soundtrack' });
     await waitFor(() => expect(screen.getByLabelText('Mute Score')).toBeChecked());
-    expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
+    expect(screen.queryByText(/saved text changed elsewhere/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /Shots/ }));
     expect(screen.getByLabelText('Shot pier text')).toHaveValue('A boat sails.');
   });

@@ -61,12 +61,26 @@ export function summarizeDomainTrends(byDomain, today) {
 
 /** Memory practice rollup. Item titles stay out; only counts and mastery. */
 export function summarizeMemory(memoryItems) {
-  const items = Array.isArray(memoryItems) ? memoryItems : [];
-  const pcts = items.map((item) => item?.overallPct).filter(finite);
+  if (!Array.isArray(memoryItems)) {
+    return { status: 'unavailable', reason: 'memory-items-read-failed' };
+  }
+  const pcts = memoryItems.map((item) => item?.overallPct).filter(finite);
   return {
-    items: items.length,
-    due: items.reduce((sum, item) => sum + (item?.dueCount ? 1 : 0), 0),
+    status: 'ok',
+    items: memoryItems.length,
+    due: memoryItems.reduce((sum, item) => sum + (item?.dueCount ? 1 : 0), 0),
     averageMasteryPct: round(mean(pcts)),
+  };
+}
+
+/** Skill retention rollup from the POST review schedule. */
+export function summarizeSkillRetention(reviews) {
+  if (!reviews || typeof reviews !== 'object') {
+    return { status: 'unavailable', reason: 'review-schedule-read-failed' };
+  }
+  return {
+    status: 'ok',
+    retentionPct: finite(reviews.retentionPct) ? reviews.retentionPct : null,
   };
 }
 
@@ -113,20 +127,25 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
     // and say which half is missing instead of reporting empty learning.
     post = { ...engagement.post, learning: { status: 'unavailable', reason: 'post-progress-read-failed' } };
   } else {
+    const memorySummary = summarizeMemory(progress.mastery?.memoryItems);
+    const skillRetention = summarizeSkillRetention(progress.mastery?.reviews);
     post = {
       ...engagement.post,
       learning: {
         status: 'ok',
         minutesLast30: progress.totals?.minutesTrained ?? null,
         domains: summarizeDomainTrends(progress.series?.byDomain, today),
-        memory: {
-          ...summarizeMemory(progress.mastery?.memoryItems),
-          // First-attempt recall when mastered items come due; null when none did.
-          delayedRecallPct: progress.mastery?.delayedRecall?.recallPct ?? null,
-          delayedRecallReviews: progress.mastery?.delayedRecall?.reviews ?? null,
-        },
+        memory: memorySummary.status === 'ok'
+          ? {
+            ...memorySummary,
+            // First-attempt recall when mastered items come due; null when none did.
+            delayedRecallPct: progress.mastery?.delayedRecall?.recallPct ?? null,
+            delayedRecallReviews: progress.mastery?.delayedRecall?.reviews ?? null,
+          }
+          : memorySummary,
         newMaterial: summarizeNewMaterial(progress.mastery?.newMaterial),
-        skillRetentionPct: progress.mastery?.reviews?.retentionPct ?? null,
+        skillRetention,
+        skillRetentionPct: skillRetention.status === 'ok' ? skillRetention.retentionPct : null,
       },
     };
   }
@@ -143,15 +162,22 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
 }
 
 export async function getPortosMetricsReport({ now = new Date() } = {}) {
-  const [engagement, outputs] = await Promise.all([getProductEngagement({ now }), getOutputMetrics({ now })]);
-  const postReadable = engagement.post?.status === 'ok';
+  const [engagement, outputs] = await Promise.all([
+    getProductEngagement({ now, includePostHistory: true }),
+    getOutputMetrics({ now }),
+  ]);
+  const { postHistory, ...engagementReport } = engagement;
+  const postReadable = engagementReport.post?.status === 'ok';
   const progress = postReadable
     ? await import('../meatspace/postProgress.js')
-      .then(({ getPostProgress }) => getPostProgress({ days: PORTOS_METRICS_SERIES_DAYS }))
+      .then(({ getPostProgress }) => getPostProgress({
+        days: PORTOS_METRICS_SERIES_DAYS,
+        ...(postHistory ? { history: postHistory } : {}),
+      }))
       .catch((error) => {
         console.log(`⚠️ PortOS metrics: POST progress unavailable (${error?.message || error})`);
         return null;
       })
     : null;
-  return buildPortosMetricsReport({ engagement, progress, outputs, generatedAt: engagement.checkedAt });
+  return buildPortosMetricsReport({ engagement: engagementReport, progress, outputs, generatedAt: engagementReport.checkedAt });
 }

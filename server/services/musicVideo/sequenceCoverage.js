@@ -16,15 +16,17 @@ import {
   planProjectSequenceCoverage, SEQUENCE_PROMPT_EXPANSION, sequenceGroupInput, sequenceModelId,
 } from '../../lib/musicVideo/musicVideoSequenceCoverage.js';
 import { assertShotActionContract } from '../../lib/musicVideo/musicVideoActionContract.js';
+import { withMusicVideoHouseRules } from '../productionRules/houseRules.js';
 
 const refuse = (status, code, message) => { throw new ServerError(message, { status, code }); };
 
 /**
  * Queue the one fal request for the planned run whose scenes are exactly
  * `sceneIds`. Every member needs its reference frame; nothing is sent when the
- * run no longer matches the plan. Returns `{ jobId, sceneIds, prompt }`.
+ * run no longer matches the plan. Returns `{ jobId, sceneIds, prompt }`, or with `dryRun` the prompt
+ * and its additions alone. `houseRules: false` leaves the house rules out.
  */
-export async function submitSequenceCoverage(projectId, { sceneIds } = {}) {
+export async function submitSequenceCoverage(projectId, { sceneIds, houseRules = true, dryRun = false } = {}) {
   const [{ requireProject }, { musicVideoGenerationAllowance, musicVideoNoVideoMessage }, { captureTakeDependencies },
     { resolveGalleryImage }, { musicVideoAspect }] = await Promise.all([
     import('./requireProject.js'), import('../../lib/musicVideo/musicVideoMediumPlan.js'),
@@ -45,8 +47,22 @@ export async function submitSequenceCoverage(projectId, { sceneIds } = {}) {
   const group = planProjectSequenceCoverage(project, { modelId }).groups.find((g) => g.sceneIds.join('\u0000') === wanted);
   if (!group) refuse(409, 'SEQUENCE_NOT_PLANNED', 'Those shots are not a planned sequence run any more. Reload the sequence preview.');
 
+  const { members, prompt: composed, promptAdditions: expansion, resolution, spans } = sequenceGroupInput(project, group);
+  // A planned run holds cutaways only, so nobody in it sings.
+  const { prompt, promptAdditions = [] } = await withMusicVideoHouseRules({ prompt: composed }, { kind: 'clip', projectId, scene: members[0], off: !houseRules });
+  let built = null;
+  if (backend !== 'grok' && backend !== 'local') {
+    try {
+      built = buildFalVideoRequest({
+        modelId, prompt, seconds: group.durationSec, resolution, promptExpansion: SEQUENCE_PROMPT_EXPANSION,
+        referenceImageUrls: members.map((_, index) => `pending:reference-${index + 1}`),
+      });
+    } catch (err) {
+      refuse(400, 'VALIDATION_ERROR', err.message);
+    }
+  }
   // fal records the prompt-expansion chip on the clip itself (videoGen/fal.js falVideoSentPrompt).
-  const { members, prompt, resolution, spans } = sequenceGroupInput(project, group);
+  if (dryRun) return { dryRun: true, sceneIds: group.sceneIds, sentPrompt: prompt, promptAdditions: [...promptAdditions, ...expansion] };
   const referenceImagePaths = await Promise.all(members.map(async (scene) => {
     assertShotActionContract(scene);
     const path = scene.referenceImageId ? resolveGalleryImage(scene.referenceImageId) : null;
@@ -69,6 +85,7 @@ export async function submitSequenceCoverage(projectId, { sceneIds } = {}) {
       ? {
         mode: 'grok',
         prompt,
+        promptAdditions,
         duration: group.requestSec,
         sourceImagePath: referenceImagePaths[0],
         ...(present(settings.imageGen?.grok?.grokPath) ? { grokPath: settings.imageGen.grok.grokPath } : {}),
@@ -79,6 +96,7 @@ export async function submitSequenceCoverage(projectId, { sceneIds } = {}) {
       : {
         mode: 'image',
         prompt,
+        promptAdditions,
         numFrames: group.numFrames,
         modelId: project.videoSettings.modelId,
         fps: 24,
@@ -90,19 +108,12 @@ export async function submitSequenceCoverage(projectId, { sceneIds } = {}) {
       };
     loggedSeconds = backend === 'grok' ? group.requestSec : group.durationSec;
   } else {
-    let built;
-    try {
-      built = buildFalVideoRequest({
-        modelId, prompt, seconds: group.durationSec, resolution, referenceImageUrls: referenceImagePaths, promptExpansion: SEQUENCE_PROMPT_EXPANSION,
-      });
-    } catch (err) {
-      refuse(400, 'VALIDATION_ERROR', err.message);
-    }
     params = {
       mode: 'fal',
       videoMode: 'text',
       modelId,
       prompt,
+      promptAdditions,
       negativePrompt: '',
       duration: built.seconds,
       ...(resolution ? { resolution } : {}),

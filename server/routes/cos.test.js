@@ -36,6 +36,8 @@ vi.mock('../services/cos/cos.js', () => ({
   pause: vi.fn(),
   resume: vi.fn(),
   updateConfig: vi.fn(),
+  isRunning: vi.fn(() => true),
+  isPaused: vi.fn(async () => false),
   forceSpawnTask: vi.fn()
 }));
 vi.mock('../services/cos/cosState.js', () => ({
@@ -161,7 +163,7 @@ import { getBriefing, getWhileAwayActivity, listBriefings, } from '../services/c
 import { getCompletedAgentPage } from '../services/cos/cosAgentIndex.js';
 import { getPendingAgentFeedback, submitAgentFeedback } from '../services/cos/cosAgentFeedback.js';
 import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonitor.js';
-import { pause, resume, start, stop, updateConfig } from '../services/cos/cos.js';
+import { isPaused, isRunning, pause, resume, start, stop, updateConfig } from '../services/cos/cos.js';
 import * as agentOrchestrator from '../services/agent/agentOrchestrator.js';
 import { enhanceTaskPrompt } from '../services/taskEnhancer.js';
 import { loadSlashdoCommand } from '../services/subAgentSpawner.js';
@@ -546,7 +548,28 @@ describe('CoS Routes', () => {
       const response = await request(app).post('/api/cos/evaluate');
 
       expect(response.status).toBe(200);
-      expect(response.body.success).toBe(true);
+      expect(response.body).toEqual({ success: true, paused: false, message: 'Evaluation triggered' });
+      expect(evaluateTasks).toHaveBeenCalled();
+    });
+
+    it('refuses while CoS is stopped, without an evaluation', async () => {
+      isRunning.mockReturnValueOnce(false);
+
+      const response = await request(app).post('/api/cos/evaluate');
+
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe('COS_NOT_RUNNING');
+      expect(evaluateTasks).not.toHaveBeenCalled();
+    });
+
+    it('still runs the pass while CoS is paused, and says what it covered', async () => {
+      isPaused.mockResolvedValueOnce(true);
+
+      const response = await request(app).post('/api/cos/evaluate');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ success: true, paused: true });
+      expect(response.body.message).toMatch(/Only Run Now requests/);
       expect(evaluateTasks).toHaveBeenCalled();
     });
   });
@@ -1740,7 +1763,7 @@ describe('CoS Routes', () => {
     });
   });
 describe('CoS scoped collections', () => {
-  it('keeps the exact delivery cleanup owners visible, including archived system runs', async () => {
+  it('keeps the exact retry-cleanup owners visible, including archived system runs', async () => {
     const user = { id: 'agent-user', taskId: 'task-example', status: 'completed', output: ['transcript'] };
     const system = { id: 'agent-system', taskId: 'sys-rl-example', status: 'completed', metadata: { taskDescription: 'Finish example delivery' } };
     getAgents.mockResolvedValue([
@@ -1749,7 +1772,7 @@ describe('CoS scoped collections', () => {
       { id: 'agent-old', taskId: user.taskId, status: 'completed' },
       user,
     ]);
-    const cleanupTask = agent => ({ id: agent.taskId, status: 'in_progress', metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: agent.id } });
+    const cleanupTask = agent => ({ id: agent.taskId, status: 'in_progress', metadata: { retryPendingCleanup: agent.id } });
     getTaskView.mockResolvedValue({ user: { tasks: [cleanupTask(user)] }, cos: { tasks: [cleanupTask(system)] } });
     getAgentRecord.mockResolvedValue(system);
 
@@ -1772,7 +1795,7 @@ describe('CoS scoped collections', () => {
 
   it('does not revive finished, missing, mismatched or superseded cleanup owners', async () => {
     getAgents.mockResolvedValue([{ id: 'agent-running', taskId: 'task-running', status: 'running' }]);
-    const task = (id, owner, status = 'in_progress') => ({ id, status, metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: owner } });
+    const task = (id, owner, status = 'in_progress') => ({ id, status, metadata: { retryPendingCleanup: owner } });
     getTaskView.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [
       task('task-done', 'agent-done', 'completed'),
       task('task-running', 'agent-older'),
@@ -1793,7 +1816,7 @@ describe('CoS scoped collections', () => {
     const owner = { id: 'agent-cleanup-owner', taskId: 'task-held', status: 'completed' };
     getAgents.mockResolvedValue([owner]);
     getTaskView.mockResolvedValue({ user: { tasks: [{ id: owner.taskId, status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: owner.id } }] }, cos: { tasks: [] } });
+      metadata: { retryPendingCleanup: owner.id } }] }, cos: { tasks: [] } });
     let reject;
     const recovery = withDeliveryActivity(owner.id, 'Checking preservation', () => new Promise((_, fail) => { reject = fail; }));
     const outcome = recovery.catch(error => error.message);

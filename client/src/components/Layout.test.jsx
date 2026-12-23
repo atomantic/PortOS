@@ -98,10 +98,6 @@ const api = vi.hoisted(() => ({
   listUniverseNames: vi.fn(() => Promise.resolve([])),
   listMusicVideoProjectNames: vi.fn(() => Promise.resolve([])),
   getReviewQueue: vi.fn(() => new Promise(() => {})),
-  getGettingStarted: vi.fn(async () => ({ recipes: [{
-    id: 'example', title: 'Example feature', group: 'Core', state: 'not_set_up', suggest: true, route: '/settings/example',
-  }] })),
-  decideSetupRecipe: vi.fn(async () => ({ decision: 'not_interested' })),
   getInstanceFeatures: vi.fn(() => Promise.resolve({ features: featureMock.features })),
 }));
 vi.mock('../services/apiNavNames.js', () => ({
@@ -114,8 +110,6 @@ vi.mock('../services/apiReview.js', () => ({ getReviewQueue: api.getReviewQueue 
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getInstanceFeatures: api.getInstanceFeatures,
-  getGettingStarted: api.getGettingStarted,
-  decideSetupRecipe: api.decideSetupRecipe,
   getSelfInstance: vi.fn(() => Promise.resolve({ name: 'Test' })),
 }));
 
@@ -876,10 +870,9 @@ describe('Layout — persistent mobile touch targets', () => {
 });
 
 describe('Layout — nav footer', () => {
-  it('opens release notes with a direct link to /capabilities without mounting GettingStarted', async () => {
+  it('opens release notes with a direct link to /capabilities', async () => {
     localStorage.setItem('portos-sidebar-collapsed', 'true');
     await renderLayout();
-    expect(api.getGettingStarted).not.toHaveBeenCalled();
     const version = screen.getByRole('button', { name: /PortOS vtest: What's new and setup/ });
     fireEvent.click(version);
 
@@ -888,7 +881,6 @@ describe('Layout — nav footer', () => {
     expect(guide.getByRole('link', { name: 'Setup & Capabilities' })).toHaveAttribute('href', '/capabilities');
     expect(guide.getByRole('link', { name: 'Manage updates' })).toHaveAttribute('href', '/apps/portos-default/update');
     expect(guide.queryByRole('button', { name: '2. Set up features' })).not.toBeInTheDocument();
-    expect(api.getGettingStarted).not.toHaveBeenCalled();
 
     fireEvent.click(guide.getByRole('link', { name: 'Setup & Capabilities' }));
     expect(screen.getByTestId('current-path')).toHaveTextContent('/capabilities');

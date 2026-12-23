@@ -28,6 +28,7 @@ import ToggleSwitch from '../components/ToggleSwitch';
 import DuplicatesTab from '../components/sharing/DuplicatesTab';
 import SharingProfileForm from '../components/sharing/SharingProfileForm.jsx';
 import ConflictsTab from '../components/sharing/ConflictsTab';
+import BucketLocations from '../components/sharing/BucketLocations.jsx';
 import BucketWatchWarning from '../components/sharing/BucketWatchWarning.jsx';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketResource } from '../hooks/useSocketResource';
@@ -689,6 +690,7 @@ function SettingsPanel({ bucket, onToggleMode, onRequestDelete, onConfirmDelete,
           To move a bucket to a different folder, remove this bucket and register a new one at the target path.
         </p>
       </div>
+      <BucketLocations key={bucket.id} bucketId={bucket.id} />
       <div className="p-4 bg-port-card border border-port-error/30 rounded-lg">
         <h3 className="text-sm font-medium text-port-error mb-2">Remove bucket</h3>
         <p className="text-[11px] text-gray-500 mb-3">

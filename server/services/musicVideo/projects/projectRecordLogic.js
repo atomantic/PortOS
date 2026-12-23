@@ -649,13 +649,13 @@ export { mirrorTimestamp };
  */
 /**
  * An older peer rebuilds takes from an explicit field list and drops the take
- * fields it predates: `castInputs` and a "Still matches" for an older character
- * reference (`characterReferenceAcceptance`, #16473). Copy each back onto a take
- * that peer still sends, before newest `updatedAt` wins, so the loss is not
+ * fields it predates: `castInputs`, a "Still matches" for an older character
+ * reference (`characterReferenceAcceptance`, #16473) and the `reasons` a take was
+ * rejected for (#25770). Copy each back onto a take that peer still sends, before newest `updatedAt` wins, so the loss is not
  * written back. A take the peer omitted entirely stays omitted. A body that
  * includes a field keeps its own value.
  */
-const PEER_PRESERVED_TAKE_FIELDS = ['castInputs', 'characterReferenceAcceptance'];
+const PEER_PRESERVED_TAKE_FIELDS = ['castInputs', 'characterReferenceAcceptance', 'reasons'];
 
 function preserveOmittedTakeFields(local, remote) {
   const kept = new Map();

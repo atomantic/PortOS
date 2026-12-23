@@ -54,12 +54,13 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
   useSocketEvent('creative-sketch:changed', ({ ids = [] } = {}) => {
     const { items, openId: open } = latest.current;
     const others = ids.filter((id) => !own.current.delete(id));
-    const known = others.filter((id) => id === open || items.some((row) => row.id === id));
-    known.forEach(read);
-    if (known.length < others.length) mergeFirst();
+    const onPage = others.filter((id) => items.some((row) => row.id === id));
+    others.filter((id) => id === open || onPage.includes(id)).forEach(read);
+    if (onPage.length < others.length) mergeFirst();
   }, { reconcile: () => { own.current.clear(); syncFirst(); if (latest.current.openId) read(latest.current.openId); } });
 
   const actions = useMemo(() => {
+    const put = (sketch) => setItems((rows) => [...rows.filter((row) => row.id !== sketch.id), sketch]);
     // Shows the change at once, and takes it back when the server refuses it.
     const change = async (sketch, patch, send) => {
       const before = Object.fromEntries(Object.keys(patch).map((field) => [field, sketch[field]]));
@@ -95,11 +96,25 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
         if (latest.current.openId === sketch.id) latest.current.setOpenId(nextId ?? null);
         const undo = async () => {
           const back = await decideSketch(sketch.id, { action: 'restore' }, { silent: true }).catch((error) => { toast.error(error?.message || 'That could not be undone'); });
-          if (back) setItems((rows) => [...rows.filter((row) => row.id !== sketch.id), { ...sketch, status: back.status }]);
+          if (back) put({ ...sketch, status: back.status });
           return !!back;
         };
         // A draft that never got its text has nothing to bring back.
         showBoardUndoToast('Parked', undo, !!(sketch.excerpt || sketch.media_key));
+      },
+      /** Renders a failed picture or clip again. It is off the page until there is something to see, or a new reason. */
+      retry: async (sketch) => {
+        own.current.add(sketch.id);
+        drop(sketch.id);
+        store(sketch.id, { status: 'queued' });
+        const now = await decideSketch(sketch.id, { action: 'retry' }, { silent: true }).then(listed, (error) => {
+          own.current.delete(sketch.id);
+          toast.error(error?.message || 'This could not be started again');
+          return sketch;
+        });
+        store(sketch.id, now);
+        if (belongs(now.status)) put(now);
+        if (now === sketch) read(sketch.id); // Another screen may have been faster.
       },
       revise: async (sketch, feedback) => {
         own.current.add(sketch.id);
@@ -110,7 +125,7 @@ export default function useIdeas({ source, kind, statuses, openId, setOpenId }) 
         latest.current.setOpenId(next.id);
       },
     };
-  }, [belongs, drop, setItems, store]);
+  }, [belongs, drop, read, setItems, store]);
 
   const row = page.items.find(({ id }) => id === openId) ?? null;
   const record = opened?.id === openId ? opened : null;

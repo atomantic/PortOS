@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ project: null, references: vi.fn(), hydrate: vi.fn() }));
 vi.mock('./projects/projects.js', () => ({ getProject: async () => m.project }));
+vi.mock('../productionRules/store.js', () => ({ loadProductionRules: async () => ({ rules: [], dismissed: {}, projects: {} }) }));
 vi.mock('./clipCastReferences.js', async (original) => ({ ...(await original()), musicVideoClipReferences: (...args) => m.references(...args) }));
 vi.mock('./catalogCheckin.js', async (original) => ({ ...(await original()), withCatalogCheckin: (...args) => m.hydrate(...args) }));
 vi.mock('./greyboxReferences.js', () => ({ loadMusicVideoGreybox: async () => null }));

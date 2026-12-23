@@ -110,6 +110,7 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
     draftId: active.id,
     frame: frameSize(active.finishing?.frame),
     negativePrompt: work.imageStyle?.negativePrompt || '',
+    houseRules: input.houseRules,
     skipped,
     shots: shots.map(shot => composeFilmShot(work, active, shot, { characters, places })),
   };
@@ -199,7 +200,7 @@ function stillBody(workId, plan, shot, target) {
     prompt: shot.prompt, promptAdditions: [...shot.promptAdditions, ...sheets],
     ...(sent.length ? { referenceImageFiles: sent.map(reference => reference.filename) } : {}),
     ...(plan.negativePrompt ? { negativePrompt: plan.negativePrompt } : {}),
-    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId },
+    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules },
   };
 }
 

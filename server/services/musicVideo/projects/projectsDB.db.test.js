@@ -598,7 +598,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
         status: 'complete', autonomousRun: { status: 'completed', stages: 'x'.repeat(64) }, description: 'A guitar', lyricCues: [{ text: 'first line' }, { startSec: 2 }, { text: 'second line' }],
         scenes: [{ sceneId: 's-1', videoHistoryId: 'clip-1', takes: [
           { takeId: 't-1', kind: 'video', assetId: 'clip-1', note: null, status: 'candidate', createdAt: '2026-01-01T00:00:00.000Z' },
-          { takeId: 't-2', kind: 'video', assetId: 'clip-2', note: 'Too stiff', status: 'rejected', createdAt: '2026-01-02T00:00:00.000Z' },
+          { takeId: 't-2', kind: 'video', assetId: 'clip-2', note: 'Too stiff', reasons: ['broken-motion'], status: 'rejected', createdAt: '2026-01-02T00:00:00.000Z' },
         ] }, { sceneId: 's-2' }] },
       { id: `${PRUNE_PREFIX}f-bare`, name: 'Bare' },
       { id: `${PRUNE_PREFIX}f-gone`, name: 'Gone', deleted: true },
@@ -616,6 +616,15 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
     expect(JSON.stringify(await db.listProjectFields('publishPosts'))).not.toContain('xxxx');
     expect((await db.listProjectFields('tasteChoices'))[0].takes.map(({ sceneId, assetId, selected }) => [sceneId, assetId, selected]))
       .toEqual([['s-1', 'clip-1', true], ['s-1', 'clip-2', false]]);
+    // A caller that keeps its rows gets a changed project read again, an unchanged one as it was and a deleted one no more.
+    const held = new Map();
+    const before = await db.refreshProjectFields('tasteChoices', held);
+    await query(`UPDATE music_video_projects SET data = jsonb_set(data, '{scenes,0,takes,1,reasons}', '["talking-mouth"]') WHERE id = $1`, [records[0].id]);
+    const after = await db.refreshProjectFields('tasteChoices', held);
+    expect(after).toEqual(await db.listProjectFields('tasteChoices'));
+    expect([after[0].takes[1].reasons, after[1] === before[1]]).toEqual([['talking-mouth'], true]);
+    await query('UPDATE music_video_projects SET deleted = TRUE WHERE id = $1', [records[0].id]);
+    expect((await db.refreshProjectFields('tasteChoices', held)).map(({ id }) => id)).toEqual([records[1].id]);
   });
 
   it('rejects persistence when the project id is missing', async () => {

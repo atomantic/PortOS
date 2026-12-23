@@ -28,9 +28,8 @@ export function createTaskQueueContext({ agents = [], agentsLoaded = true, agent
   const taskAgent = (task) => {
     const running = runningAgentByTaskId.get(task.id);
     if (running) return running;
-    const owners = [task.metadata?.deliveryRecoveryAgentId, retryHoldOwnerId(task.metadata)]
-      .map(ownerId => agentById.get(ownerId)).filter(owner => owner?.taskId === task.id);
-    return owners.find(owner => owner.deliveryActivity) || owners[0] || null;
+    const owner = agentById.get(retryHoldOwnerId(task.metadata));
+    return owner?.taskId === task.id ? owner : null;
   };
   const isWorking = (task) => {
     if (agentsLoaded && !agentsError && isSpawning(task)) return true;

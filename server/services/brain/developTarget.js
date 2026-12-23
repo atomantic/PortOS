@@ -3,9 +3,11 @@
  *
  * An idea is `{ title, text, universeId?, ingredient? }`. A sketch adds what it already has: `prompt`,
  * `image` (a gallery filename), `video` (its Media History entry), `track`, and `boards` (the mood
- * boards it started from). Each function resolves `{ id, label, openPath, truncated?, nextAction? }`.
+ * boards it started from). A project that starts from a picture gets the first frame of a clip.
+ * Each function resolves `{ id, label, openPath, truncated?, nextAction? }`.
  */
 import { effectiveRecipe } from '../../lib/storyboard/storyboardRecipe.js';
+import { resolveGalleryVideo } from '../../lib/pathSafety.js';
 import { CONCEPT_MAX } from '../../lib/trackLimits.js';
 import { PLAN_SCENES_ACTION } from '../../lib/brain/developTargets.js';
 import { createStoryboard } from '../storyboards/index.js';
@@ -127,4 +129,27 @@ const CREATE = {
   'catalog-idea': createCatalogIdea,
 };
 
-export const createDevelopTarget = (target, idea) => CREATE[target](idea);
+const STARTS_FROM_A_PICTURE = ['storyboard', 'screenplay', 'music-video'];
+
+// The first frame of a clip as a gallery image. The project is worth making without it, so a failure is only logged.
+async function clipStill({ filename }) {
+  try {
+    const videoPath = resolveGalleryVideo(filename);
+    if (!videoPath) throw new Error('the clip is not in the gallery');
+    const [{ extractHandoffFrame }, { writeLocalImageSidecarIfMissing }] = await Promise.all([
+      import('../../lib/video/handoffFrame.js'), import('../imageGen/imageRecords.js'),
+    ]);
+    return await extractHandoffFrame({
+      videoPath, clipId: filename.replace(/\.[^.]+$/, ''), atSec: 0, stampSidecar: writeLocalImageSidecarIfMissing,
+      source: { handoffFrom: { clip: filename, atSec: 0 } }, describe: 'the first frame of the clip',
+    });
+  } catch (err) {
+    console.log(`⏭️ Developed without a still of ${filename}: ${err.message}`);
+    return null;
+  }
+}
+
+export async function createDevelopTarget(target, idea) {
+  const still = idea.video && !idea.image && STARTS_FROM_A_PICTURE.includes(target) ? await clipStill(idea.video) : null;
+  return CREATE[target](still ? { ...idea, image: still } : idea);
+}

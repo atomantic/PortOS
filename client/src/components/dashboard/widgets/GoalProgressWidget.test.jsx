@@ -61,8 +61,9 @@ describe('GoalProgressWidget related pages', () => {
     await renderWidget();
 
     expect(screen.getByRole('link', { name: 'Writers Room' }).getAttribute('href')).toBe('/writers-room');
-    expect(screen.getByRole('link', { name: 'Universes' }).getAttribute('href')).toBe('/universes');
-    expect(screen.getByRole('link', { name: 'Series Pipeline' }).getAttribute('href')).toBe('/pipeline');
+    expect(screen.getByRole('link', { name: 'Music Video' }).getAttribute('href')).toBe('/music-video');
+    expect(screen.getByRole('link', { name: 'Film' }).getAttribute('href')).toBe('/film');
+    expect(screen.getByRole('link', { name: 'Music' }).getAttribute('href')).toBe('/music');
     await waitFor(() => expect(screen.getByRole('link', { name: 'Daily POST' })).toBeTruthy());
   });
 
@@ -105,6 +106,6 @@ describe('GoalProgressWidget stalled goals', () => {
 
     await renderWidget();
 
-    expect(screen.getByText('2 goals stalled (14+ days idle)')).toBeTruthy();
+    expect(screen.getByText('2 goals stalled (14+ days without an update)')).toBeTruthy();
   });
 });

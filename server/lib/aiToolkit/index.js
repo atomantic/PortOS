@@ -122,15 +122,13 @@ export function createAIToolkit(config) {
   }
   const routeOptions = { Router, asyncHandler, ServerError };
 
-  let withLiveProvidersRestore;
   const providerService = createProviderService({
     dataDir,
     providersFile,
     sampleFile: sampleProvidersFile,
     onProvidersSaved,
     cachedModelIds,
-    resolveCompositeProvider,
-    registerProviderRestore: restore => { withLiveProvidersRestore = restore; }
+    resolveCompositeProvider
   });
 
   let providerStatusService = null;
@@ -185,7 +183,6 @@ export function createAIToolkit(config) {
   }
 
   return {
-    withLiveProvidersRestore,
     services: {
       providers: providerService,
       runner: runnerService,

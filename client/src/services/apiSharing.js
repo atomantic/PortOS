@@ -31,6 +31,14 @@ export const deleteShareBucket = (id, options) => request(`/sharing/buckets/${en
   ...options,
 });
 
+// ---- Filming locations ----
+export const checkShareBucketLocations = (id, options) => request(`/sharing/buckets/${encodeURIComponent(id)}/locations`, options);
+
+export const replaceShareBucketLocations = (id, options) => request(`/sharing/buckets/${encodeURIComponent(id)}/locations/replace`, {
+  method: 'POST',
+  ...options,
+});
+
 // ---- Export ----
 // body: { kind: 'series'|'universe'|'media', ids?: string[], items?: [{kind,ref}] }
 export const exportToShareBucket = (bucketId, body, options) => request(`/sharing/buckets/${encodeURIComponent(bucketId)}/export`, {
