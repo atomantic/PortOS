@@ -3,6 +3,7 @@ import portraitUrl from './call-portrait.webp';
 import AvatarPortrait from './AvatarPortrait';
 import ConnectingPortrait from './ConnectingPortrait';
 import { avatarImageSrc } from './useAvatarLibrary';
+import { imageThumbnailSrc } from '../../lib/imageThumbnailSrc';
 import { bindVoiceOutputVisualizer } from '../../services/voiceClient';
 import { streamVoiceAvatar, streamVoiceAvatarIdle } from '../../services/apiVoiceAvatar';
 
@@ -302,15 +303,17 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
     restartIdleStageRef.current?.();
   }, [running, idleStage]);
 
+  const originalSrc = avatarImageSrc(avatarFilename);
   return <div className={fill ? 'w-full max-w-full' : 'w-[min(64vw,15rem)] max-w-full'}>
     <div className={`relative aspect-square overflow-hidden bg-port-card ${fill ? 'w-full' : 'rounded-lg shadow-lg'}`}>
       <AvatarPortrait
         filename={avatarFilename}
+        cover
         alt={avatarFilename ? 'Channel avatar portrait' : 'Radio operator portrait'}
         className="block size-full object-cover"
       />
       <canvas ref={canvas} role="presentation" width={512} height={512} style={{ visibility: 'hidden' }} className="pointer-events-none absolute inset-0 size-full motion-reduce:invisible!" />
-      {connecting && <ConnectingPortrait src={avatarFilename ? avatarImageSrc(avatarFilename) : portraitUrl} />}
+      {connecting && <ConnectingPortrait src={imageThumbnailSrc(originalSrc) ?? originalSrc ?? portraitUrl} fallbackSrc={originalSrc ?? undefined} />}
     </div>
     {running && unavailable && <p role="status" className="px-2 pt-1.5 pb-1 text-center font-mono text-[11px] text-port-text-muted">
       No avatar frames arrived. Voice audio still works.
