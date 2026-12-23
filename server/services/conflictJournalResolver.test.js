@@ -738,6 +738,28 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     expect((await resolver.getConflict(entryId)).status).toBe('pending');
   });
 
+  // A conflict whose archived copy is `archived`, over a record now in `current`.
+  const overwrittenRun = async (archived, current) => {
+    const { id, entryId } = await overwrittenDirector({ name: 'My name' }, { name: 'Their name' });
+    const entry = await resolver.getConflict(entryId);
+    await cj.conflictJournalStore().saveOne(entryId, { ...entry, localSnapshot: { ...entry.localSnapshot, ...archived } });
+    await setDirectorState(id, current);
+    return { id, entryId };
+  };
+
+  it.each(['rendering', 'evaluating'])('keeps a scene that is %s now, so its job is not sent twice', async (status) => {
+    const work = (who, sceneStatus, stepStatus, renderedJobId) => ({
+      treatment: { logline: who, scenes: [{ sceneId: 'scene-1', status: sceneStatus, renderedJobId }] },
+      plan: { steps: [{ stepId: 'step-1', status: stepStatus, note: who }] },
+    });
+    const { id, entryId } = await overwrittenRun(
+      work('mine', 'rendering', 'running', null),
+      { status: 'rendering', ...work('theirs', status, 'running', 'job-live') },
+    );
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    expect(await directorSvc.getProject(id)).toMatchObject(work('mine', status, 'running', 'job-live'));
+  });
+
   it('drops the Video cuts made from the treatment it replaces', async () => {
     const { id, entryId } = await overwrittenDirector({ treatment: treatment('accepted', 'mine') }, { treatment: treatment('accepted', 'theirs') });
     await setDirectorState(id, { workspace: 'video', status: 'complete', videoRoughCut: { jobId: 'job-1' } });

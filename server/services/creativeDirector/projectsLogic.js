@@ -410,6 +410,14 @@ function releasePeerRunState(project) {
   return released;
 }
 
+// `items` with `fields` taken from whichever of `current` is in one of the `inFlight` states.
+function keepInFlight(items, current, idKey, inFlight, fields) {
+  const live = new Map((current || []).filter((item) => inFlight.includes(item.status)).map((item) => [item[idKey], item]));
+  return items.map((item) => (live.has(item[idKey])
+    ? { ...item, ...Object.fromEntries(fields.map((field) => [field, live.get(item[idKey])[field]])) }
+    : item));
+}
+
 /** Preserve rendered cuts in history and clear active cut pointers on invalidation. */
 export function invalidateVideoCuts(project) {
   return {
@@ -489,12 +497,21 @@ export function restoreProjectRecord(project, patch) {
   // An archived "running" step or "rendering" scene has no process to finish it.
   Object.assign(changed, releasePeerRunState(changed));
   const next = applyProjectPatch(project, changed);
+  const takenOver = project.peerReplica && !next.peerReplica;
   // An edit marks the current treatment stale; the archived one already matches the archived settings.
   if (Object.hasOwn(patch, 'treatment')) {
     const archived = changed.treatment ?? patch.treatment;
     // Taking over a peer replica releases the sender's in-flight scenes, whichever copy is kept.
-    const takenOver = project.peerReplica && !next.peerReplica;
     next.treatment = (takenOver && releasePeerRunState({ treatment: archived }).treatment) || archived;
+  }
+  // Otherwise what is running now stays running: released, it would be sent again while its job is live.
+  if (!takenOver) {
+    if (next.treatment?.scenes) {
+      next.treatment = { ...next.treatment, scenes: keepInFlight(next.treatment.scenes, project.treatment?.scenes, 'sceneId', ['rendering', 'evaluating'], ['status', 'renderedJobId']) };
+    }
+    if (next.plan?.steps) {
+      next.plan = { ...next.plan, steps: keepInFlight(next.plan.steps, project.plan?.steps, 'stepId', ['running'], ['status']) };
+    }
   }
   // Cuts made from the overwritten treatment or plan do not show the returned one.
   if (project.workspace === 'video' && ['treatment', 'plan'].some((key) => Object.hasOwn(changed, key))) {
