@@ -32,7 +32,6 @@ export function requiresManagedAppTarget(taskType) {
  * `taskScheduleRegistry.programmatic.test.js` asserts it matches the handler registry. Here, not in the registry, because `requiresInstallWideTarget` needs it and `lib` can't import upward.
  */
 export const PROGRAMMATIC_SCHEDULED_TASK_TYPES = Object.freeze([
-  'development-watchdog',
   'quality-audit-batch',
   'music-video-autopilot',
   'code-animation-benchmark',

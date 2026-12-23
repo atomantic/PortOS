@@ -157,7 +157,7 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'DELETE /api/apple-health/days/:date',
     // docs/internal/CODE_ANIMATION_PACKAGES.md: stage owner-supplied audio into a package revision.
     'POST /api/code-animation/projects/:id/sound-assets',
-    // docs/features/development-watchdog.md: run a dry scan and inspect its receipt.
+    // docs/features/development-watchdog.md: read the last saved maintenance scan.
     'GET /api/cos/mind/maintainer/watchdog',
     // docs/QUOTA-BURN.md: CLI-only maintenance resume and pending-step re-pinning.
     'POST /api/cos/schedule/maintenance-runs/:id/resume',

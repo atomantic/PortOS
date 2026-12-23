@@ -11,7 +11,7 @@ The owner should be able to explain a wake without reading its whole prompt.
   Operations briefing for a decision-focused report, or Continuous play for
   Eidoverse work. Instance operator prioritizes available evidence about
   agents, automations, managed software and Eidoverse; it does not enable the
-  maintainer watchdog, add new evidence or grant access. A playbook changes
+  maintainer role, add new evidence or grant access. A playbook changes
   instructions, not authority.
 - **Identity** owns the operator's instructions. **Inspect context** shows
   observed runtime state, context budget, exact input, and memory provenance.
@@ -45,10 +45,10 @@ The owner should be able to explain a wake without reading its whole prompt.
   Use the individual switches there to revoke access.
 - To evaluate a maintainer, save the app scope while the role is off, review
   permissions in Tools, and choose **Rehearse maintenance**.
-  This checks the saved scope through the existing watchdog without
-  writing its history, dispatching a task, or running a model. Candidates
-  can still be held by admission checks at execution time.
-- Enable the role only when the owner wants the existing watchdog to run.
+  This reads issues and pull requests in the saved scope without saving the
+  result or running a model.
+- Enable the role only when the owner wants Mind to check those repositories
+  on its wakes. The role never starts issue claims.
   Saving a playbook is not the same as enabling the role or starting a wake.
   Task scheduling, branch reconciliation, credentials, and PR review and
   merge gates stay in the systems that already own them.
