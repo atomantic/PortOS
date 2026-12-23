@@ -7,10 +7,12 @@
     "coLocatedGroups": [
       {
         "id": "ctc-numpy-venv",
-        "reason": "Both provision the CTC numpy venv; one shard owns them so a single job saves the ctc-venv cache instead of racing another shard for the key.",
+        "reason": "All provision the CTC numpy venv; one shard owns them so a single job saves the ctc-venv cache instead of racing another shard for the key.",
         "files": [
           "scripts/ml/align_lyrics_ctc.test.js",
-          "scripts/ml/avatarforcing/avatarforcing.test.js"
+          "scripts/ml/avatarforcing/avatarforcing.test.js",
+          "scripts/ml/_minimax_h3_mlx_history.test.js",
+          "scripts/ml/generate_wan22_cuda.test.js"
         ]
       }
     ]
@@ -30,8 +32,10 @@
     "scripts/lib/testMemoRunner.sharding.test.js": 4,
     "scripts/lib/testMemoRunner.test.js": 2,
     "scripts/lib/testMemoRunner.vitestRecord.test.js": 3,
+    "scripts/ml/_minimax_h3_mlx_history.test.js": 4,
     "scripts/ml/align_lyrics_ctc.test.js": 4,
     "scripts/ml/avatarforcing/avatarforcing.test.js": 4,
+    "scripts/ml/generate_wan22_cuda.test.js": 4,
     "scripts/pregate.test.js": 1,
     "scripts/run-ci-tests.launcherIntegration.test.js": 2,
     "scripts/run-ci-tests.selection.test.js": 1,
