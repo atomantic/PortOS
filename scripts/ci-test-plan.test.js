@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix } from 'node:path';
+import { basename, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDbTestFiles } from './lib/dbTestFiles.js';
 import { CLIENT_FANOUT_TEST_FILES, emitGitHubPlan, githubPlanOutput } from './lib/ciPlanOutput.js';
@@ -25,6 +25,7 @@ import {
 } from './lib/ciPlanRules.js';
 import { classifyDependencyChange } from './lib/ciPlanDependencies.js';
 import { collectPlanInputs, collectSuperColliderLiveInputs } from './lib/ciPlanInputs.js';
+import { LOCK_PROFILES } from '../server/lib/pythonLockProfiles.js';
 import { staticImportClosure } from '../server/lib/staticImportGraph.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
@@ -70,6 +71,34 @@ it('requires every fixture owner rule to match a tracked file', () => {
   for (const { re } of FIXTURE_OWNERS) {
     expect(trackedFiles.some((path) => re.test(path)), String(re)).toBe(true);
   }
+});
+
+it.each([
+  ['requirements-mkserve-mlx.lock.txt', 'server/services/mkserveRuntimeInstall.test.js'],
+  ['requirements-demucs.lock.txt', 'server/services/stemSeparation/demucsRuntime.test.js'],
+  ['requirements-avatarforcing-mps.lock.txt', 'server/services/voice/avatarInstall.test.js'],
+  ['requirements-sophon-mlx.lock.txt', 'server/services/voice/realtimeInstall.test.js'],
+  ['requirements-auk-mlx.lock.txt', 'server/services/voice/aukRuntime.test.js'],
+  ['requirements-reactor.txt', 'server/services/videoGen/reactorRuntime.test.js'],
+  // Compares the direct pin with the lock, so either file alone must select it.
+  ['requirements-reactor.txt', 'scripts/setup-reactor.test.js'],
+  ['requirements-reactor.lock.txt', 'scripts/setup-reactor.test.js'],
+  ['requirements-mtplx-mlx.lock.txt', 'server/services/mtplxServerManager.test.js'],
+  ['requirements-conversational-gemma-converter.lock.txt', 'server/services/voice/conversationalGemmaSetup.test.js'],
+  ['requirements-qwen3-tts-mlx.lock.txt', 'server/services/voice/qwen3TtsInstall.test.js'],
+  ['requirements-uv-bootstrap.lock.txt', 'server/lib/privateUv.test.js'],
+  ['requirements-flux3-mlx.lock.txt', 'server/services/imageGen/flux3Runtime.test.js'],
+  ['requirements-lyric-align.lock.txt', 'server/services/musicVideo/lyrics/lyricForcedAlign.test.js'],
+])('selects a test exercising the fixed-path lock reader for a lock-only change to %s', (lock, test) => {
+  const plan = buildCiTestPlan([`scripts/ml/requirements/${lock}`], realTree());
+  expect(plan).toMatchObject({ full: false });
+  expect(plan.server.files).toContain(test);
+});
+
+it.each(Object.values(LOCK_PROFILES))('selects the lock-content suite for a lock-only change to the $id profile', ({ lockFile }) => {
+  const plan = buildCiTestPlan([`scripts/ml/requirements/${basename(lockFile)}`], realTree());
+  expect(plan).toMatchObject({ full: false });
+  expect(plan.server.files).toContain('server/lib/pythonLockProfiles.test.js');
 });
 
 it('scopes prompt-surface fixture changes to the repo guard without selecting Windows', () => {
