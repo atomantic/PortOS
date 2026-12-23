@@ -682,6 +682,12 @@ export const refuseIdeaMatchSchema = z.object({
   projectId: z.string().trim().min(1).max(128),
 }).strict();
 
+// GET /api/brain/idea-suggestions: today's ideas to start from, or a search over every open one (#25755).
+export const ideaSuggestionsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(20).optional(),
+  q: z.string().trim().max(200).optional(),
+}).strict();
+
 // =============================================================================
 // YOUTUBE INGEST SCHEMAS (POST /api/brain/youtube/*)
 // =============================================================================

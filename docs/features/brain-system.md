@@ -76,3 +76,12 @@ above; a finished video or film, or one an autonomous run is making, adds nothin
 Today's Actions. **Not this** is remembered for every version of that project. Nothing
 is linked until you say so. A project older than the idea, a done idea and an idea that
 is already developed are never proposed.
+
+### Start from an idea
+
+**New music video** and the Film library have a closed **Start from an idea** row. It
+opens to your newest open idea, one older idea and one imported Catalog idea (the last
+two change each day), plus a search over every open idea in both stores. In the music
+video form the idea's text becomes the concept, which you can edit before creating. In
+Film, one click makes the screenplay. Both record the link described above. No model
+runs. The row is absent when no idea is open.

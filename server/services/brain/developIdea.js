@@ -14,6 +14,7 @@
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { DEVELOP_TARGETS } from '../../lib/brain/developTargets.js';
+import { brainIdeaText, catalogIdeaText } from '../../lib/brain/ideaText.js';
 import * as brainStorage from './brainStorage.js';
 import { linkThroughThread } from './threadLinks.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
@@ -25,7 +26,7 @@ import { createProject } from '../musicVideo/projects/projects.js';
 import { createStorySession, SEED_MAX, TITLE_MAX } from '../storyBuilder/crud.js';
 import { resolveThreadRefs } from '../threadRefs.js';
 import { readSketch } from '../creativeSketches/store.js';
-import { isSettledProject } from './ideaProjects.js';
+import { remainingAction } from './ideaProjects.js';
 
 const THREAD_TAGS_MAX = 50;
 const THREAD_TAG_MAX_CHARS = 50;
@@ -39,8 +40,7 @@ const CONCEPT_PROMPT_LIMIT = 8000;
 const DRAFT_SEEDABLE = ['ready', 'kept'];
 const notFound = () => new ServerError('Source not found', { status: 404, code: 'NOT_FOUND' });
 
-// Resolve the source to its display title and the idea's text, in the order the
-// author wrote it: one-liner (or summary) first, then notes.
+// Resolve the source to its display title and the idea's text.
 async function loadSource({ kind, id }) {
   if (kind === 'brain.workbench-draft') {
     const draft = await readSketch(id);
@@ -51,19 +51,18 @@ async function loadSource({ kind, id }) {
     // would thread a dead ref, so it is a 404; the idea also supplies the tags the draft does not carry.
     const idea = await brainStorage.getById('ideas', draft.idea_id);
     if (!idea) throw notFound();
-    return { title: draft.title, text: [draft.output], tags: cleanTags(idea.tags), threadRef: { kind: 'brain.idea', id: draft.idea_id } };
+    return { title: draft.title, text: draft.output, tags: cleanTags(idea.tags), threadRef: { kind: 'brain.idea', id: draft.idea_id } };
   }
   if (kind === 'brain.idea') {
     const idea = await brainStorage.getById('ideas', id);
     if (!idea) throw notFound();
-    return { title: idea.title, text: [idea.oneLiner, idea.notes], tags: cleanTags(idea.tags) };
+    return { title: idea.title, text: brainIdeaText(idea), tags: cleanTags(idea.tags) };
   }
   const ingredient = await getIngredient(id);
   if (!ingredient || ingredient.type !== 'idea') throw notFound();
-  const payload = ingredient.payload || {};
   return {
     title: ingredient.name,
-    text: [payload.summary ?? payload.description, payload.notes],
+    text: catalogIdeaText(ingredient),
     tags: cleanTags(ingredient.tags),
     universeId: ingredient.owningUniverse?.id || null,
     ingredient: { id: ingredient.id, type: ingredient.type },
@@ -75,11 +74,10 @@ async function resolveExistingTarget(target, targetId) {
   const { refKind } = DEVELOP_TARGETS[target];
   const [hit] = await resolveThreadRefs([{ kind: refKind, id: targetId }]);
   if (!hit?.resolved) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  return { id: targetId, label: hit.label, openPath: hit.url, truncated: null, settled: await isSettledProject(refKind, targetId) };
+  return { id: targetId, label: hit.label, openPath: hit.url, truncated: null, nextAction: await remainingAction(target, targetId) };
 }
 
-async function createTarget(target, { title, text, universeId, ingredient }) {
-  const body = text.filter((part) => typeof part === 'string' && part.trim()).join('\n\n');
+async function createTarget(target, { title, text: body, universeId, ingredient }) {
   if (target === 'story-builder') {
     const session = await createStorySession({
       title: clip(title, TITLE_MAX) || 'Untitled idea',
@@ -124,8 +122,9 @@ async function createTarget(target, { title, text, universeId, ingredient }) {
 
 export async function developIdea({ source, target, targetId }) {
   const loaded = await loadSource(source);
-  const { refKind: targetKind, nextAction } = DEVELOP_TARGETS[target];
+  const { refKind: targetKind, nextAction: firstAction } = DEVELOP_TARGETS[target];
   const created = targetId ? await resolveExistingTarget(target, targetId) : await createTarget(target, loaded);
+  const nextAction = created.nextAction ?? firstAction;
   // Record the development on the Catalog idea so its usage and "Used in" reflect it.
   if (loaded.ingredient) {
     await linkIngredientToRef(loaded.ingredient.id, targetKind, created.id, catalogReferenceRole(loaded.ingredient.type, targetKind));
@@ -139,7 +138,7 @@ export async function developIdea({ source, target, targetId }) {
     targetRef,
     title: clip(loaded.title, 200) || refId,
     tags: loaded.tags,
-    nextAction: created.settled ? '' : nextAction,
+    nextAction,
   });
   console.log(`🧵 Developed ${source.kind} as ${target}; ${threadCreated ? 'created thread' : 'added ref to thread'} ${thread.id}`);
   return { thread, created: threadCreated, truncated: created.truncated, target: { ...targetRef, openPath: created.openPath } };

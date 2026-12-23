@@ -1,4 +1,4 @@
-/** API client for Brain ideas and the projects made from them: proposed idea-to-project matches and their refusal. */
+/** API client for Brain ideas and the projects made from them: ideas to start from, and proposed idea-to-project matches. */
 
 import { request } from './apiCore.js';
 
@@ -9,3 +9,7 @@ export const getIdeaMatches = (options) => request('/brain/idea-matches', option
 // "Not this": the server remembers it on the idea, for this project and its other versions.
 export const refuseIdeaMatch = (ideaId, projectId, options) =>
   request('/brain/idea-matches/refuse', { method: 'POST', body: JSON.stringify({ ideaId, projectId }), ...options });
+
+// Resolves `{ ideas: [{ source: { kind, id }, title, text, excerpt, createdAt }] }` over open Brain ideas and Catalog
+// ideas: today's three, or with `q` a search. `developIdea(source, target)` makes one into a project.
+export const getIdeaSuggestions = (query = {}, options) => request(`/brain/idea-suggestions?${new URLSearchParams(query)}`, options);
