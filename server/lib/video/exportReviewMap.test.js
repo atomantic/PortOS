@@ -23,6 +23,19 @@ describe('videoTimelineEditMap', () => {
   });
 });
 
+describe('videoTimelineEditMap rounding', () => {
+  // At quarter speed the 1 ms rounding of a source point is 4 ms of output.
+  const slow = (inSec, outSec) => videoTimelineEditMap({ segments: [
+    clip(0, 'slow', { speedFps: -18, inSec, outSec, duration: (outSec - inSec) * 4 }),
+  ] });
+
+  it('invents no hold and maps nothing past the end of the export', () => {
+    expect(editHolds(slow(0, 26 / 24))).toEqual([]);
+    const map = slow(2 / 24, 25 / 24);
+    expect(mapSourceSpan(map, { takeFile: 'slow.mp4', startSec: 0, endSec: 2 }).ranges[0].endSec).toBe(map.durationSec);
+  });
+});
+
 describe('musicVideoEditMap', () => {
   it('maps a retimed, trimmed clip after a cold open and in a changed order', () => {
     const map = musicVideoEditMap([

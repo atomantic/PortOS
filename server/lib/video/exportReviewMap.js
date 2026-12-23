@@ -19,8 +19,13 @@ const fileOf = (path) => (typeof path === 'string' ? path.split(/[\\/]/).at(-1) 
 
 /** The output second that source second `sourceSec` of segment `s` plays at. */
 const outputAt = (s, sourceSec) => s.outStartSec + (sourceSec - s.sourceInSec) / s.rate;
-/** Where the segment's source playback ends on the output; anything after it up to `outEndSec` holds a frame. */
-export const playedEndSec = (s) => Math.min(s.outEndSec, outputAt(s, s.sourceOutSec));
+/**
+ * Where the segment's source playback ends on the output; anything after it up to `outEndSec` holds a frame.
+ * A recorded `holdSec` wins: slow motion magnifies the millisecond rounding of the source points.
+ */
+export const playedEndSec = (s) => (Number.isFinite(s.holdSec)
+  ? round3(s.outEndSec - s.holdSec)
+  : Math.min(s.outEndSec, outputAt(s, s.sourceOutSec)));
 
 /**
  * The edit map of a resolved Video Timeline (videoTimeline/local.js `resolveTimeline`): segments play
@@ -94,7 +99,8 @@ export function mapSourceSpan(editMap, { takeFile, startSec, endSec }) {
     const from = Math.max(startSec, s.sourceInSec);
     const to = Math.min(endSec, s.sourceOutSec);
     if (to - from <= EPS) continue;
-    ranges.push({ segmentIndex: s.index, startSec: round3(outputAt(s, from)), endSec: round3(outputAt(s, to)), sourceStartSec: round3(from), sourceEndSec: round3(to) });
+    const onOutput = (sec) => round3(Math.min(playedEndSec(s), outputAt(s, sec)));
+    ranges.push({ segmentIndex: s.index, startSec: onOutput(from), endSec: onOutput(to), sourceStartSec: round3(from), sourceEndSec: round3(to) });
   }
   if (!ranges.length) return { status: 'trimmed-out', ranges };
   if (ranges.length > 1) return { status: 'repeated', ranges };
