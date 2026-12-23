@@ -60,6 +60,20 @@ describe('conflictJournalResolver', () => {
     cj.__resetBaseHashCacheForTests();
   });
 
+  it('flags pending entries whose record is deleted, and leaves uncheckable kinds unflagged', async () => {
+    const live = await universeSvc.createUniverse({ name: 'Live' });
+    const gone = await universeSvc.createUniverse({ name: 'Gone' });
+    await universeSvc.deleteUniverse(gone.id);
+    const liveEntry = await seedEntry(live.id, { name: 'Live' });
+    const goneEntry = await seedEntry(gone.id, { name: 'Gone' });
+    const unknownEntry = await seedEntry('x-1', {}, 'futureKind');
+
+    const byId = new Map((await resolver.listConflicts({ status: 'pending' })).map((e) => [e.id, e]));
+    expect(byId.get(goneEntry).recordMissing).toBe(true);
+    expect(byId.get(liveEntry).recordMissing).toBeUndefined();
+    expect(byId.get(unknownEntry).recordMissing).toBeUndefined();
+  });
+
   it('restores universe `factual` in BOTH directions, including the absent-means-false clear', async () => {
     // Regression (#7616): sanitizeTemplate persists `factual` only when true, so
     // a fiction snapshot simply has no key. `pick`'s plain `in` check dropped it,

@@ -71,7 +71,7 @@ describe('conflict-journal routes', () => {
     expect(list.body.conflicts).toEqual([{
       id: 'e1', recordKind: 'universe', recordId: 'u1', detectedAt: '2026-01-01T00:00:00Z',
       source: { via: 'sync' }, status: 'pending', localUpdatedAt: 'a', remoteUpdatedAt: 'b',
-      diffSummary: [{ field: 'name', changed: 'both' }],
+      diffSummary: [{ field: 'name', changed: 'both' }], recordMissing: false,
     }]);
     const one = await request(makeApp()).get('/api/conflict-journal/e1');
     expect(one.body).toEqual(full);
