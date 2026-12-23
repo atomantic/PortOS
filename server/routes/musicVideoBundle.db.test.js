@@ -1,8 +1,9 @@
 /** Disposable endpoint round trip for the footage-based Music Video bundle. */
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { copyFile, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
+import sharp from 'sharp';
 import { browserSuiteCanRun, resolveTestChrome, resolveClientBundler } from '../lib/browserSuiteGate.js';
 import { buildRecordedViteFixture } from '../../scripts/lib/browserServedFiles.js';
 import { afterAll, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { createTempDataRoot, makePathsProxy, mockNoPeers, mockNoPeerSync } from '../lib/mockPathsDataRoot.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
+import { assertSongAudioCurrent } from '../lib/musicVideo/musicVideoSongAudio.js';
 
 const fixture = vi.hoisted(() => ({ root: '', instance: 'fictional-mv-bundle', fail: false }));
 const space = vi.hoisted(() => ({ calls: 0, exhaustAfter: Infinity }));
@@ -53,15 +55,18 @@ const { findOrCreateMusicVideoCollection, addItem, getCollection, musicVideoColl
 const { findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg/discovery.js');
 const { runFfmpegProcess } = await import('../lib/ffmpeg/process.js');
 const { probeVideoDuration } = await import('../lib/ffmpeg/probe.js');
+const { sharedMediaKind, withoutLocation } = await import('../lib/sharing/withoutLocation.js');
 const { default: routes } = await import('./musicVideo/index.js');
 const { withTemporaryStoredZip64 } = await import('../lib/projectBundles/seekableStoredZip64.js');
 const { streamStoredZip } = await import('../lib/streamingZip.js');
-const roots = [], projectIds = [], catalogIds = [], mergeIds = [];
+const { resolveSoundBedPath } = await import('../services/musicVideo/render/renderPlan.js');
+const roots = [], projectIds = [], catalogIds = [], mergeIds = [], trackIds = [];
 afterAll(async () => {
   if (ready) {
     await query("DELETE FROM media_assets WHERE data->>'musicVideoImportProjectId' = ANY($1)", [projectIds]);
     await query("DELETE FROM catalog_ingredient_refs WHERE ref_kind = 'music-video' AND ref_id = ANY($1)", [projectIds]);
     await query('DELETE FROM music_video_projects WHERE id = ANY($1)', [projectIds]);
+    await query('DELETE FROM tracks WHERE id = ANY($1)', [trackIds]);
     await query('DELETE FROM catalog_ingredient_media WHERE ingredient_id = ANY($1)', [catalogIds]);
     await query('DELETE FROM catalog_ingredient_merges WHERE id = ANY($1)', [mergeIds]);
     await query('DELETE FROM catalog_ingredient_revisions WHERE ingredient_id = ANY($1)', [catalogIds]);
@@ -258,4 +263,233 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
     expect(trustedImport.project.importedCodeInert).toBe(true);
     expect((await fetch(`${base}/${trustedImport.project.id}/code/document`)).status).toBe(409);
   } finally { fixture.fail = false; __resetSubscriptionAdapter(); recordEvents.off('updated', onUpdated); await closeLoopbackServer(server); }
+}, 120000);
+
+it.skipIf(!ready)('leaves rebuildable state out, lists it first, and carries the sound files and development files', async () => {
+  const sourceRoot = createTempDataRoot('mv-bundle-omit-source-'), targetRoot = createTempDataRoot('mv-bundle-omit-target-');
+  roots.push(sourceRoot, targetRoot); fixture.root = sourceRoot; fixture.instance = 'fictional-mv-omit';
+  await Promise.all([PATHS.music, PATHS.videoThumbnails].map(path => mkdir(path, { recursive: true })));
+  const bin = await findFfmpegWithLimiterLatency();
+  for (const [name, hz] of [['song.wav', 440], ['line.wav', 500], ['stem.wav', 600], ['bed.wav', 300], ['voice.wav', 700]]) {
+    expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', `sine=frequency=${hz}:duration=1`, '-c:a', 'pcm_s16le', join(PATHS.music, name)] })).ok).toBe(true);
+  }
+  await writeFile(join(PATHS.videoThumbnails, 'cover.jpg'), 'fictional cover');
+  const bedId = `track-${randomUUID()}`; trackIds.push(bedId);
+  await query('INSERT INTO tracks (id, title, data, created_at, updated_at, deleted) VALUES ($1,$2,$3::jsonb,NOW(),NOW(),FALSE)',
+    [bedId, 'Fictional rain', JSON.stringify({ id: bedId, title: 'Fictional rain', audioFilename: 'bed.wav' })]);
+  const project = await projects.createProject({ name: `Fictional omissions ${randomUUID()}`, uploadedAudioFilename: 'song.wav' }); projectIds.push(project.id);
+  const sheet = `music-video/${project.id}/dev/mvd-sheet/v1.md`;
+  await mkdir(join(PATHS.data, sheet, '..'), { recursive: true }); await writeFile(join(PATHS.data, sheet), '# Fictional sheet');
+  const version = { version: 1, file: sheet, mimeType: 'text/markdown', bytes: 17 };
+  await projects.mutateProjectRecord(project.id, current => ({ project: { ...current,
+    concept: { universeId: 'fictional-universe', universeStyle: 'Kept style text' },
+    soundBed: { trackId: bedId, volume: 0.4 },
+    audioLayers: [{ id: 'l1', filename: 'stem.wav', label: 'Line', startSec: 0, durationSec: 1, volume: 1, muted: false, originalFilename: 'line.wav', originalDurationSec: 1 }],
+    devArtifacts: [{ id: 'mvd-sheet', kind: 'treatment', title: 'Sheet', status: 'pending', deleted: false, ...version, versions: [version], notes: [] }],
+    audioAnalysis: { bpm: 120, durationSec: 1, beats: [], sections: [], masterFilename: 'song.wav' }, lyricTimingMasterFilename: 'song.wav',
+    lyricCues: [{ id: 'c1', text: 'Fictional line', startSec: 0, endSec: 1 }],
+    excerpts: [{ id: 'e1', status: 'complete', filename: 'gone.mp4' },
+      { id: 'e2', status: 'complete', filename: 'gone-too.mp4', contactSheetFilename: 'gone.jpg', startSec: 0, endSec: 1, sections: [{ sceneId: 's1', layer: 'footage', startSec: 0, endSec: 1, performance: { takeId: 'gone' } }],
+        notes: [{ id: 'n1', atSec: 0.5, note: 'Fictional hand is wrong', verdict: 'flagged' }] }],
+    festivalVariants: [{ id: 'fv-example', festival: 'Fictional Fest', titleCardLine: 'Fictional line', creditsRole: '', creditsLine: '', createdAt: '',
+      render: { historyId: 'gone', filename: 'gone.mp4' }, published: { youtube: { url: 'https://example.invalid/f' } } }],
+    productionReview: { feedback: [], approvals: {}, proof: { excerptId: 'e1' } },
+    autonomousRun: { id: 'run-1', status: 'completed' }, vocalStemFilename: 'voice.wav', vocalStemMasterFilename: 'song.wav', vocalStemDerived: false, performanceConditioningSource: 'vocal-stem',
+    publishKit: { copy: { youtube: { title: 'Fictional title' } }, posts: { youtube: { url: 'https://example.invalid/v' } }, exports: [{ filename: 'gone-export.mp4' }], youtubeThumbnail: { filename: 'gone-thumb.jpg', title: 'Fictional' },
+      coverArt: { filename: 'cover.jpg', source: { kind: 'image', filename: 'gone-source.png' }, title: 'Fictional' } } } }));
+  const app = express(); app.use(express.json()); app.use('/api/music-video', routes); app.use(errorMiddleware);
+  const server = await startLoopbackServer(app), base = `http://127.0.0.1:${server.address().port}/api/music-video`;
+  try {
+    const expected = ['Excerpt renders (your notes and verdicts are kept)', 'Finished or stopped run records', 'Publish kit posts and built files', 'YouTube thumbnail design',
+      'Production proof and its approval', 'Which render and upload belong to each festival version (its text is kept)', 'Link to a universe'];
+    const check = await (await fetch(`${base}/${project.id}/bundle-check`)).json();
+    const sizeOf = async (area, name) => (await stat(join(PATHS[area], name))).size;
+    const sizes = await Promise.all(['song.wav', 'line.wav', 'stem.wav', 'bed.wav', 'voice.wav'].map(name => sizeOf('music', name)));
+    expect(check).toEqual({ ok: true, omitted: expect.arrayContaining(expected),
+      sizeBytes: sizes.reduce((sum, size) => sum + size, 'fictional cover'.length + '# Fictional sheet'.length) });
+    expect(check.omitted).toHaveLength(expected.length);
+    const exported = await fetch(`${base}/${project.id}/bundle-stream`); expect(exported.status, await exported.clone().text()).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer());
+    fixture.root = targetRoot;
+    const form = new FormData(); form.append('file', new Blob([zip]), 'music-video.zip');
+    const response = await fetch(`${base}/import-bundle`, { method: 'POST', body: form }), { project: imported, ...rest } = await response.json();
+    expect(response.status, JSON.stringify(rest)).toBe(201); projectIds.push(imported.id); trackIds.push(imported.soundBed.trackId);
+    expect(imported.bundleImport.omitted).toEqual(check.omitted);
+    expect(imported.excerpts).toEqual([expect.objectContaining({ id: 'e2', status: 'complete', filename: null, contactSheetFilename: null,
+      notes: [{ id: 'n1', atSec: 0.5, note: 'Fictional hand is wrong', verdict: 'flagged' }] })]);
+    expect(imported.festivalVariants).toEqual([expect.objectContaining({ festival: 'Fictional Fest', render: null, published: {} })]);
+    // The renamed song still owns its beat grid, lyric timing and uploaded stem, so a render is not refused.
+    expect(() => assertSongAudioCurrent(imported, imported.uploadedAudioFilename)).not.toThrow();
+    expect(imported.lyricTimingMasterFilename).toBe(imported.uploadedAudioFilename);
+    expect(imported.vocalStemMasterFilename).toBe(imported.uploadedAudioFilename);
+    expect(imported.performanceConditioningSource).toBe('vocal-stem');
+    expect(await sizeOf('music', imported.vocalStemFilename)).toBe(sizes[4]);
+    expect(imported.concept).toEqual({ universeStyle: 'Kept style text' });
+    expect(imported.autonomousRun).toBeUndefined();
+    expect(imported.productionReview.proof).toBeNull();
+    expect(imported.publishKit).toEqual({ copy: { youtube: { title: 'Fictional title' } }, coverArt: { filename: expect.stringMatching(/\.jpg$/), title: 'Fictional' } });
+    expect(await readFile(join(PATHS.videoThumbnails, imported.publishKit.coverArt.filename), 'utf8')).toBe('fictional cover');
+    expect(imported.soundBed.trackId).not.toBe(bedId);
+    const mix = await resolveSoundBedPath(imported);
+    expect(mix.path).toContain(targetRoot);
+    expect(mix.layers).toEqual([expect.objectContaining({ layerId: 'l1', durationSec: expect.closeTo(1, 1) })]);
+    expect((await readFile(join(PATHS.music, imported.audioLayers[0].originalFilename))).length).toBeGreaterThan(0);
+    expect(imported.devArtifacts[0].file).toBe(`music-video/${imported.id}/dev/mvd-sheet/v1.md`);
+    const artifact = await fetch(`${base}/${imported.id}/dev-artifacts/mvd-sheet/file`);
+    expect(artifact.status).toBe(200);
+    expect(await artifact.text()).toBe('# Fictional sheet');
+    // The imported copy exports again, and a removed layer file is not pinned as retained media.
+    await rm(join(PATHS.music, imported.audioLayers[0].originalFilename));
+    await projects.mutateProjectRecord(imported.id, current => ({ project: { ...current, audioLayers: [] } }));
+    const again = await fetch(`${base}/${imported.id}/bundle-check`);
+    expect(again.status, await again.clone().text()).toBe(200);
+    await projects.mutateProjectRecord(imported.id, current => ({ project: { ...current, composition: { mode: 'blender' } } }));
+    for (const path of ['bundle-check', 'bundle-stream']) {
+      const refused = await fetch(`${base}/${imported.id}/${path}`);
+      expect(refused.status).toBe(422);
+      expect(refused.headers.get('content-disposition')).toBeNull();
+      expect((await refused.json()).error).toMatch(/Blender film/);
+    }
+  } finally { await closeLoopbackServer(server); }
+}, 120000);
+
+it.skipIf(!ready)('says the true size of a project with document versions, keeps no derived stem, and refuses a damaged copy', async () => {
+  const sourceRoot = createTempDataRoot('mv-bundle-size-source-'), targetRoot = createTempDataRoot('mv-bundle-size-target-');
+  roots.push(sourceRoot, targetRoot); fixture.root = sourceRoot; fixture.instance = 'fictional-mv-size';
+  await mkdir(PATHS.music, { recursive: true });
+  const bin = await findFfmpegWithLimiterLatency();
+  for (const [name, hz] of [['song.wav', 440], ['separated.wav', 550]]) {
+    expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', `sine=frequency=${hz}:duration=1`, '-c:a', 'pcm_s16le', join(PATHS.music, name)] })).ok).toBe(true);
+  }
+  const name = `Fictional sizes ${randomUUID()}`;
+  const project = await projects.createProject({ name, uploadedAudioFilename: 'song.wav' }); projectIds.push(project.id);
+  const versions = ['doc-active', 'doc-draft'].map(version => `music-video/${project.id}/composition/${version}`);
+  for (const directory of versions) {
+    const path = join(PATHS.data, ...directory.split('/')); await mkdir(join(path, 'media'), { recursive: true });
+    await writeFile(join(path, 'index.html'), `<p>${directory.split('/').at(-1)}</p>`);
+    await writeFile(join(path, 'manifest.json'), JSON.stringify({ version: 1, basis: 'fictional', sections: [], baseDocumentDirectory: versions[0] }));
+    // Both versions use the same picture, which the ZIP holds once.
+    await writeFile(join(path, 'media', 'shared.bin'), Buffer.alloc(300_000, 7));
+  }
+  const pointer = directory => ({ directory, entry: 'index.html', source: { kind: 'generated', name: null }, revisionNotes: [] });
+  await projects.mutateProjectRecord(project.id, current => ({ project: { ...current,
+    vocalStemFilename: 'separated.wav', vocalStemMasterFilename: 'song.wav', vocalStemDerived: true, performanceConditioningSource: 'vocal-stem',
+    composition: { mode: 'document', document: pointer(versions[0]), documentDraft: pointer(versions[1]) } } }));
+  const app = express(); app.use(express.json()); app.use('/api/music-video', routes); app.use(errorMiddleware);
+  const server = await startLoopbackServer(app), base = `http://127.0.0.1:${server.address().port}/api/music-video`;
+  const upload = bytes => { const form = new FormData(); form.append('file', new Blob([bytes]), 'music-video.zip'); return fetch(`${base}/import-bundle`, { method: 'POST', body: form }); };
+  try {
+    const check = await (await fetch(`${base}/${project.id}/bundle-check`)).json();
+    expect(check.omitted).toEqual(['Vocal stem (separate it from the song again)']);
+    const exported = await fetch(`${base}/${project.id}/bundle-stream`); expect(exported.status, await exported.clone().text()).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer()), archivePath = join(sourceRoot, 'fixture.zip');
+    await writeFile(archivePath, zip);
+    const packed = await withTemporaryStoredZip64(archivePath, async archive => archive.entries.filter(entry => entry.name.startsWith('assets/')).reduce((sum, entry) => sum + entry.size, 0));
+    expect(check.sizeBytes).toBe(packed);
+
+    fixture.root = targetRoot;
+    const changed = Buffer.from(zip); changed[changed.indexOf(Buffer.alloc(64, 7)) + 1000] ^= 1;
+    for (const damaged of [changed, zip.subarray(0, zip.length - 200), zip.subarray(0, 5000)]) {
+      const refused = await upload(damaged);
+      expect(refused.status).toBe(400);
+      expect((await refused.json()).error).toEqual(expect.any(String));
+    }
+    expect((await query("SELECT id FROM music_video_projects WHERE data->>'name' = $1", [name])).rows).toEqual([{ id: project.id }]);
+    expect(await readdir(PATHS.data).catch(() => [])).not.toContain('music-video');
+
+    const response = await upload(zip), { project: imported, ...rest } = await response.json();
+    expect(response.status, JSON.stringify(rest)).toBe(201); projectIds.push(imported.id);
+    expect(imported.vocalStemFilename ?? null).toBeNull();
+    expect(imported.performanceConditioningSource).toBe('master');
+    expect(await readFile(join(PATHS.data, ...imported.composition.documentDraft.directory.split('/'), 'index.html'), 'utf8')).toBe('<p>doc-draft</p>');
+    const again = await (await fetch(`${base}/${imported.id}/bundle-check`)).json();
+    expect(again).toMatchObject({ ok: true, sizeBytes: packed });
+  } finally { await closeLoopbackServer(server); }
+}, 120000);
+
+it.skipIf(!ready)('leaves out filming locations only when asked, from every media file, and the copy exports again', async () => {
+  const sourceRoot = createTempDataRoot('mv-bundle-place-source-');
+  roots.push(sourceRoot); fixture.root = sourceRoot; fixture.instance = 'fictional-mv-place';
+  await Promise.all([PATHS.images, PATHS.videos, PATHS.music].map(path => mkdir(path, { recursive: true })));
+  const bin = await findFfmpegWithLimiterLatency();
+  const ffmpeg = async (...args) => expect((await runFfmpegProcess({ bin, args: ['-v', 'error', ...args] })).ok).toBe(true);
+  const place = '+12.3456-045.6789/', plainClip = join(PATHS.videos, 'plain.mov'), located = { videos: 'phone.mov', images: 'phone.jpg', music: 'song.m4a' };
+  await ffmpeg('-f', 'lavfi', '-i', 'testsrc2=s=64x32:r=10', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', plainClip);
+  await ffmpeg('-display_rotation', '90', '-i', plainClip, '-c', 'copy', '-metadata', `location=${place}`, join(PATHS.videos, located.videos));
+  await ffmpeg('-i', plainClip, '-vn', '-c:a', 'copy', '-movflags', 'use_metadata_tags', '-metadata', `com.apple.quicktime.location.ISO6709=${place}`, join(PATHS.music, located.music));
+  const picture = () => sharp({ create: { width: 8, height: 4, channels: 3, background: 'blue' } });
+  await picture().withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '12/1 34/1 56/1' } }).toFile(join(PATHS.images, located.images));
+  await picture().png().toFile(join(PATHS.images, 'plain.png'));
+  const project = await projects.createProject({ name: `Fictional places ${randomUUID()}`, uploadedAudioFilename: located.music }); projectIds.push(project.id);
+  const documentDirectory = `music-video/${project.id}/composition/doc-place`, documentRoot = join(PATHS.data, ...documentDirectory.split('/'));
+  await mkdir(documentRoot, { recursive: true });
+  await writeFile(join(documentRoot, 'index.html'), '<video src="inside.mov"></video>');
+  await writeFile(join(documentRoot, 'manifest.json'), JSON.stringify({ version: 1, basis: 'fictional', sections: [] }));
+  await copyFile(join(PATHS.videos, located.videos), join(documentRoot, 'inside.mov'));
+  await projects.mutateProjectRecord(project.id, current => ({ project: { ...current,
+    composition: { mode: 'document', document: { directory: documentDirectory, entry: 'index.html', source: { kind: 'generated', name: null }, revisionNotes: [] } },
+    scenes: [{ sceneId: 's1', order: 0, label: 'Opening', startSec: 0, endSec: 1, referenceImageId: located.images, videoHistoryId: 'phone-take',
+      takes: [{ takeId: 't1', kind: 'image', assetId: 'plain.png', source: 'manual', status: 'candidate' }] }] } }));
+  await mutateVideoHistory(rows => [...rows, { id: 'phone-take', filename: located.videos, modelId: 'example', prompt: 'Phone take', createdAt: '2026-01-01T00:00:00.000Z',
+    musicVideo: { projectId: project.id, sceneId: 's1' } }], { stampOrigin: false });
+  const app = express(); app.use(express.json()); app.use('/api/music-video', routes); app.use(errorMiddleware);
+  const server = await startLoopbackServer(app), base = `http://127.0.0.1:${server.address().port}/api/music-video`;
+  /** Export a project and unpack the media into its own folder, one file for each manifest entry. */
+  const unpack = async (id, query, folder) => {
+    const exported = await fetch(`${base}/${id}/bundle-stream${query}`); expect(exported.status, await exported.clone().text()).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer()), root = join(sourceRoot, folder), archivePath = join(root, 'bundle.zip');
+    await mkdir(root); await writeFile(archivePath, zip);
+    const files = await withTemporaryStoredZip64(archivePath, async archive => {
+      const manifest = JSON.parse((await archive.readSmall('manifest.json', 4 * 1024 * 1024)).toString()), found = [];
+      const entries = [...manifest.assets.map(asset => [asset.filename, asset.sha256]), ...manifest.documents[0].files.map(file => [`document-${file.path}`, file.sha256])];
+      for (const [name, sha256] of entries) {
+        const path = join(root, name);
+        await copyFile(await archive.extract(`assets/${sha256}`, sha256), path);
+        found.push(path);
+      }
+      return found;
+    });
+    return { zip, files, media: files.filter(path => sharedMediaKind(path)) };
+  };
+  const importInto = async (zip, name) => {
+    const root = createTempDataRoot(`mv-bundle-place-${name}-`); roots.push(root); fixture.root = root; fixture.instance = `fictional-mv-place-${name}`;
+    const form = new FormData(); form.append('file', new Blob([zip]), 'music-video.zip');
+    const response = await fetch(`${base}/import-bundle`, { method: 'POST', body: form }), { project: imported, ...rest } = await response.json();
+    expect(response.status, JSON.stringify(rest)).toBe(201); projectIds.push(imported.id);
+    return imported;
+  };
+  const expectNoPlace = async (media) => {
+    expect(media.length).toBe(5);
+    for (const path of media) {
+      expect((await readFile(path)).includes('12.3456'), path).toBe(false);
+      expect(await withoutLocation(path, `${path}-unused`, { kind: sharedMediaKind(path) })).toBe(path);
+    }
+  };
+  try {
+    const libraryFiles = Object.entries(located).map(([area, name]) => join(PATHS[area], name));
+    const library = await Promise.all(libraryFiles.map(path => readFile(path)));
+    expect(library[0].includes('12.3456')).toBe(true);
+    const exact = await unpack(project.id, '', 'exact');
+    for (const [index, path] of libraryFiles.entries()) expect(await readFile(exact.media.find(file => basename(file) === basename(path)))).toEqual(library[index]);
+
+    const clean = await unpack(project.id, '?locations=omit', 'clean');
+    await expectNoPlace(clean.media);
+    expect(await readFile(join(sourceRoot, 'clean', 'plain.png'))).toEqual(await readFile(join(PATHS.images, 'plain.png')));
+    expect(await Promise.all(libraryFiles.map(path => readFile(path)))).toEqual(library);
+    expect(await probeVideoDuration(join(sourceRoot, 'clean', located.videos))).toBeCloseTo(1, 1);
+
+    const refused = await fetch(`${base}/${project.id}/bundle-stream?locations=no`); expect(refused.status).toBe(400);
+    await writeFile(join(PATHS.images, 'plain.png'), 'not a picture');
+    const unchecked = await fetch(`${base}/${project.id}/bundle-stream?locations=omit`);
+    expect(unchecked.headers.get('content-disposition')).toBeNull();
+    expect((await unchecked.json()).error).toMatch(/^plain\.png: .*cannot check/);
+
+    const importedClean = await importInto(clean.zip, 'clean');
+    await expectNoPlace((await unpack(importedClean.id, '', 'clean-again')).media);
+    // A project from an exact bundle keeps the located files' digests as provenance; its own clean export replaces them.
+    const importedExact = await importInto(exact.zip, 'exact');
+    const cleanAgain = await unpack(importedExact.id, '?locations=omit', 'exact-again');
+    await expectNoPlace(cleanAgain.media);
+    await importInto(cleanAgain.zip, 'last');
+  } finally { await closeLoopbackServer(server); }
 }, 120000);

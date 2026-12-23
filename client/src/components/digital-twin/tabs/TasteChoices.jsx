@@ -12,6 +12,7 @@ const SOURCE_LABELS = {
   annotation: 'Stars, ratings and notes',
   board: 'Mood board looks and pins',
   mark: 'Music video marks and take notes',
+  film: 'Film takes rejected for their look',
   pick: 'Picks in finished videos',
   release: 'Release notes',
   sketch: 'Sketches',

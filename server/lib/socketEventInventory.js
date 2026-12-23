@@ -15,12 +15,17 @@ const SERVER_ROOT = 'server';
 const CLIENT_ROOT = 'client/src';
 const FILE_READ_CONCURRENCY = 32;
 const EXCLUDED_DIRECTORY_NAMES = new Set(['node_modules', 'coverage', 'dist']);
-const EXCLUDED_SERVER_PREFIXES = Object.freeze(['server/cos-runner/', 'server/lib/realtime/']);
+// `cosRunnerClient.js` is PortOS's own connection to the isolated runner, so its events
+// are not ones PortOS accepts from clients.
+const EXCLUDED_SERVER_PREFIXES = Object.freeze(['server/cos-runner/', 'server/lib/realtime/', 'server/services/cos/cosRunnerClient.js']);
+// Server files that are the client end of a connection to another PortOS: their
+// `on`/`emit` calls run in the client direction.
+const CLIENT_SIDE_SERVER_FILES = new Set(['server/services/peer/peerSocketRelay.js']);
 // Socket.IO transport lifecycle hooks (RESERVED_EVENTS in server/lib/realtime/protocol.js)
 // and raw Node net.Socket / stream / HTTP upgrade lifecycle events are never application events.
 const TRANSPORT_LIFECYCLE_EVENTS = new Set([
   'connect', 'connect_error', 'disconnect', 'disconnecting', 'newListener', 'removeListener',
-  'close', 'end', 'timeout', 'error', 'data', 'drain', 'lookup', 'ready', 'readable',
+  'close', 'end', 'finish', 'timeout', 'error', 'data', 'drain', 'lookup', 'ready', 'readable',
 ]);
 const EVENT_NAME_SOURCE = /(`(?:[^`\\]|\\.)*`|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/.source;
 const IDENT_SOURCE = /[A-Za-z_$][\w$]*/.source;
@@ -283,7 +288,7 @@ const scanForOfLoops = (code, blanked, bindings, env, emitEvent, expandedTemplat
 
 const scanSocketEventSource = (source, filePath, repoRoot, prelexed = null) => {
   const path = toPosix(relative(repoRoot, filePath));
-  const side = path.startsWith('server/') ? 'server' : 'client';
+  const side = path.startsWith('server/') && !CLIENT_SIDE_SERVER_FILES.has(path) ? 'server' : 'client';
   const { code, blanked } = prelexed ?? blankLiterals(source, { includeCommentOnly: true });
   const declarations = [];
   const expandedTemplates = new Set();
@@ -359,22 +364,24 @@ export async function buildSocketEventInventory({ repoRoot = DEFAULT_REPO_ROOT }
   const scans = await mapWithConcurrency(files, FILE_READ_CONCURRENCY, async (filePath) => {
     const source = await readFile(filePath, 'utf8');
     const prelexed = blankLiterals(source, { includeCommentOnly: true });
-    const isClient = toPosix(relative(repoRoot, filePath)).startsWith(`${CLIENT_ROOT}/`);
+    const path = toPosix(relative(repoRoot, filePath));
+    const isClient = path.startsWith(`${CLIENT_ROOT}/`);
     return {
       isClient,
+      isClientEnd: CLIENT_SIDE_SERVER_FILES.has(path),
       declarations: scanSocketEventSource(source, filePath, repoRoot, prelexed),
       literals: isClient ? [...prelexed.code.matchAll(CLIENT_EVENT_LITERAL_RE)].map((match) => match[2]) : [],
     };
   });
-  for (const { isClient, declarations, literals } of scans) {
+  for (const { isClient, isClientEnd, declarations, literals } of scans) {
     if (declarations.length) sourceFileCount += 1;
     for (const event of literals) clientReferenced.add(event);
     for (const declaration of declarations) {
       const directions = byEvent.get(declaration.event) || new Set();
       directions.add(declaration.direction);
       byEvent.set(declaration.event, directions);
-      // A server file only declares server-to-client through an emit/broadcast.
-      if (!isClient && declaration.direction === 'server-to-client') serverEmitted.add(declaration.event);
+      // Outside client-end files, a server file declares server-to-client only through an emit/broadcast.
+      if (!isClient && !isClientEnd && declaration.direction === 'server-to-client') serverEmitted.add(declaration.event);
     }
   }
 
@@ -387,7 +394,7 @@ export async function buildSocketEventInventory({ repoRoot = DEFAULT_REPO_ROOT }
     }))
     .sort((a, b) => a.event.localeCompare(b.event));
   return {
-    derivedFrom: ['server/**/*.js', '!server/cos-runner/**', '!server/lib/realtime/**', 'client/src/**/*.{js,jsx}'],
+    derivedFrom: ['server/**/*.js', ...EXCLUDED_SERVER_PREFIXES.map((prefix) => (prefix.endsWith('/') ? `!${prefix}**` : `!${prefix}`)), 'client/src/**/*.{js,jsx}'],
     events,
     stats: {
       events: events.length,

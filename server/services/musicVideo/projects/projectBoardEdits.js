@@ -13,6 +13,7 @@
 
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
+import { digitalTwinEvents } from '../../digitalTwin/digitalTwinEvents.js';
 import { plateFrameRole } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { fileAppendedTakes, markPoolAssets, projectTakeAssets } from '../mediaPool.js';
 import { getProject, getStoredProjectRecord, mutateProjectRecord, updateProjectForEdit } from './projects.js';
@@ -361,6 +362,9 @@ async function takeDecisionWrite(id, transform) {
   return withEditResult(outcome, edit);
 }
 
+// Another reason can be the one that suggests a house rule.
+const reasonsSaved = ({ reasons }) => { if (reasons?.length) digitalTwinEvents.emit('production-rules:reasons'); };
+
 /**
  * Mark assets ★ ingredient or ✕ bad (null clears). Answers the project's marks, the shots whose
  * takes a bad mark rejected or moved, the per-shot changes list and the edit result.
@@ -372,6 +376,7 @@ export async function markMediaPoolAssets(id, keys, mark, options = {}) {
     changes = outcome.changes || [];
     return outcome;
   });
+  reasonsSaved(options);
   return { assetMarks: project.assetMarks || {}, scenes, changes, edit };
 }
 
@@ -492,6 +497,7 @@ export async function swapProjectSceneFrames(id, sceneId) {
  */
 export async function reviewSceneTake(id, sceneId, takeId, review) {
   const { scene, edit } = await takeDecisionWrite(id, (current) => reviewTake(current, sceneId, takeId, review));
+  reasonsSaved(review);
   return { scene: presentedScene(edit, sceneId, scene), edit };
 }
 

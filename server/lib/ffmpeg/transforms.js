@@ -7,7 +7,7 @@ import { ServerError } from '../errorHandler.js';
 import { ensureDir, PATHS } from '../fileUtils.js';
 import { BT709_CONTAINER_ARGS, bt709TagFilter, findFfmpeg, vfrSyncArgs } from './discovery.js';
 import { FFMPEG_FRAME_TIMEOUT_MS, FFMPEG_SCAN_TIMEOUT_MS, installEncodedVideo, runFfmpegProcess } from './process.js';
-import { hasAudioStream, probeFrameCount, probeVideoDuration, probeVideoStreamInfo } from './probe.js';
+import { hasAudioStream, mediaNamesLocation, probeFrameCount, probeVideoDuration, probeVideoStreamInfo } from './probe.js';
 
 // The standard H.264 encode profile re-encoding paths share. Visually
 // lossless to most viewers and plays everywhere — but the reason it's a
@@ -655,7 +655,7 @@ export const stripMediaContainerMetadata = async (sourcePath, outPath, { kind = 
   }
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) {
-    throw new ServerError('ffmpeg is required to strip media metadata before upload', { status: 500, code: 'FFMPEG_MISSING' });
+    throw new ServerError('FFmpeg is required to remove private tags before this file leaves PortOS. Install it from Settings → Software.', { status: 500, code: 'FFMPEG_MISSING' });
   }
   await ensureDir(dirname(outPath));
   const args = kind === 'audio'
@@ -678,3 +678,12 @@ export const stripMediaContainerMetadata = async (sourcePath, outPath, { kind = 
   await chmod(outPath, 0o600);
   return outPath;
 };
+
+/**
+ * The file to hand to someone else. A file that can carry a filming location (a phone clip's GPS tag, a drone's or
+ * action camera's position track), or that cannot be read, is copied to `outPath` with only its picture and sound and
+ * without its tags; any other file is returned as it is. The source never changes.
+ */
+export const withoutLocationTag = async (sourcePath, outPath, { kind = 'video', signal } = {}) => (
+  await mediaNamesLocation(sourcePath) === false ? sourcePath : stripMediaContainerMetadata(sourcePath, outPath, { kind, signal })
+);

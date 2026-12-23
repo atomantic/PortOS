@@ -41,7 +41,7 @@ vi.mock('fs/promises', async () => {
   };
 });
 
-import { loadAgentIndex, moveAgentDir, reloadAgentIndexAfterRestore } from './cosAgentIndex.js';
+let loadAgentIndex, moveAgentDir;
 
 // Not valid UTF-8: a text round-trip would replace these with U+FFFD.
 const GZIP_BYTES = Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xff, 0xfe, 0x80, 0x81, 0xc3, 0x28]);
@@ -54,7 +54,9 @@ describe('moveAgentDir copy fallback (rename failed)', () => {
   beforeEach(async () => {
     mock.failCp = false;
     mock.failPublish = false;
-    await reloadAgentIndexAfterRestore();
+    // The index is read once per process.
+    vi.resetModules();
+    ({ loadAgentIndex, moveAgentDir } = await import('./cosAgentIndex.js'));
     await rm(mock.agentsDir, { recursive: true, force: true });
     await mkdir(join(flatDir, 'nested'), { recursive: true });
     await mkdir(join(mock.agentsDir, '2026-01-02'), { recursive: true });

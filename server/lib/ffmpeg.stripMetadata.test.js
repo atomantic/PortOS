@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BT709_CONTAINER_ARGS, findFfmpeg, findFfprobe, STRIP_METADATA_ARGS, stripMediaContainerMetadata } from './ffmpeg.js';
+import { BT709_CONTAINER_ARGS, findFfmpeg, findFfprobe, STRIP_METADATA_ARGS, stripMediaContainerMetadata, withoutLocationTag } from './ffmpeg.js';
 
 const ffmpeg = await findFfmpeg();
 const ffprobe = await findFfprobe();
@@ -158,5 +158,59 @@ describe.skipIf(!ffmpeg || !ffprobe)('stripMediaContainerMetadata', () => {
       code: 'MEDIA_METADATA_STRIP_FAILED',
     });
     await expect(stat(dst)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
+
+describe.skipIf(!ffmpeg || !ffprobe)('withoutLocationTag', () => {
+  const make = (name, tag) => {
+    const path = join(dir, name);
+    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=64x64:d=0.4:r=10', '-c:v', 'libx264', '-metadata', tag, '-y', path]);
+    return path;
+  };
+
+  it('copies a clip with a location, and returns any other file as it is', async () => {
+    const located = make('located.mp4', 'location=+12.3456-045.6789/');
+    const before = await readFile(located);
+    const out = join(dir, 'located-shared.mp4');
+    expect(await withoutLocationTag(located, out)).toBe(out);
+    expect(probeAllTags(located).format.tags).toHaveProperty('location');
+    expect(probeAllTags(out).format.tags ?? {}).not.toHaveProperty('location');
+    expect((await readFile(located)).equals(before)).toBe(true);
+
+    const plain = make('plain.mp4', 'title=Example');
+    expect(await withoutLocationTag(plain, join(dir, 'unused.mp4'))).toBe(plain);
+  });
+
+  it('finds each spot where a phone or editor writes the place, and copies picture, sound, length and rotation unchanged', async () => {
+    const place = '+12.3456-045.6789/', plain = join(dir, 'phone-plain.mov'), rotated = ['-v', 'error', '-display_rotation', '90', '-i', plain, '-c', 'copy'];
+    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=64x32:r=10', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '1',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-y', plain]);
+    const xyzAtom = join(dir, 'phone-xyz.mov'), appleKey = join(dir, 'phone-key.mov'), xmpPacket = join(dir, 'phone-xmp.mov');
+    execFileSync(ffmpeg, [...rotated, '-metadata', `location=${place}`, '-y', xyzAtom]);
+    execFileSync(ffmpeg, [...rotated, '-movflags', 'use_metadata_tags', '-metadata', `com.apple.quicktime.location.ISO6709=${place}`, '-y', appleKey]);
+    execFileSync(ffmpeg, [...rotated, '-y', xmpPacket]);
+    const xmp = Buffer.concat([Buffer.from('BE7ACFCB97A942E89C71999491E3AFAC', 'hex'), Buffer.from('<x:xmpmeta xmlns:x="adobe:ns:meta/" exif:GPSLatitude="12.3456N"/>')]);
+    const header = Buffer.alloc(8); header.writeUInt32BE(xmp.length + 8); header.write('uuid', 4);
+    await appendFile(xmpPacket, Buffer.concat([header, xmp]));
+
+    const contents = (file) => {
+      const { streams, format } = JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file], { encoding: 'utf8' }));
+      return { duration: format.duration, rotation: streams[0].side_data_list?.map((d) => d.rotation), color: streams[0].color_space, codecs: streams.map((st) => st.codec_name),
+        packets: execFileSync(ffmpeg, ['-v', 'error', '-i', file, '-map', '0', '-c', 'copy', '-f', 'streamhash', '-'], { encoding: 'utf8' }) };
+    };
+    for (const source of [xyzAtom, appleKey, xmpPacket]) {
+      const out = source.replace('.mov', '-clean.mov');
+      expect((await readFile(source)).includes('12.3456'), source).toBe(true);
+      expect(await withoutLocationTag(source, out), source).toBe(out);
+      expect((await readFile(out)).includes('12.3456'), source).toBe(false);
+      expect(contents(out)).toEqual(contents(source));
+      expect(contents(out).rotation).toEqual([90]);
+    }
+  });
+
+  it('refuses a file it cannot read instead of passing it on', async () => {
+    const broken = join(dir, 'broken.mp4');
+    await writeFile(broken, 'not a video');
+    await expect(withoutLocationTag(broken, join(dir, 'broken-shared.mp4'))).rejects.toMatchObject({ code: 'MEDIA_METADATA_STRIP_FAILED' });
   });
 });

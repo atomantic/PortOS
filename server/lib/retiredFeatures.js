@@ -41,6 +41,16 @@ export const RETIRED_FEATURES = Object.freeze([
     dataDirs: Object.freeze(['cache/walzer-samples']),
     tables: Object.freeze([]),
   }),
+  // The Daily Driver card's first-visit and handled-today flags. Its one file sits at the
+  // top of data/, so it is listed among the data paths (removed with the same rm).
+  Object.freeze({
+    id: 'daily-driver',
+    label: 'Daily Driver',
+    retiredIn: 'v10.0.0',
+    description: 'The first-visit and handled-today flags behind the removed Daily Driver dashboard card.',
+    dataDirs: Object.freeze(['daily-driver.json']),
+    tables: Object.freeze([]),
+  }),
   Object.freeze({
     id: 'openclaw',
     label: 'OpenClaw',

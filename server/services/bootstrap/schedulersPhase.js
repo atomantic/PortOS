@@ -27,12 +27,14 @@ import { startTasteMemoryScheduler } from '../digitalTwin/tasteMemoryScheduler.j
 import { startOrphanShellGc } from '../importerOrphanGc.js';
 import { startImageRefsGc } from '../imageRefsGc.js';
 import { startImageCleanTmpGc } from '../imageCleanTmpGc.js';
+import { startSharedCopyGc } from '../sharedCopyGc.js';
 import { startOrphanedPartialGc } from '../orphanedPartialGc.js';
 import { startTribePurge } from '../tribePurge.js';
 import { startScreenshotsGc } from '../screenshotsGc.js';
 import { startContinuityReportFrameGc } from '../continuityAudit/reportFrameGc.js';
 import { initBridge as initBrainMemoryBridge } from '../brain/brainMemoryBridge.js';
 import { initBrainAskErasure } from '../brain/brainAskSources.js';
+import { initConversationErasure } from '../brain/conversationErasure.js';
 import { initDrillCache } from '../meatspace/meatspacePostDrillCache.js';
 import { registerPostReminderSchedule } from '../meatspace/meatspacePostReminder.js';
 import { registerAutobiographyReminderSchedule } from '../autobiographyReminder.js';
@@ -64,6 +66,8 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   initBrainMemoryBridge();
   // Deleting a Brain record also blanks its copies in saved Ask conversations.
   initBrainAskErasure();
+  // Deleting an imported conversation on another machine also removes its text and images here.
+  void initConversationErasure();
   // Load any on-disk POST drill cache into memory. Does NOT trigger LLM calls —
   // cache fill only happens on explicit user request (see meatspacePostRoutes.js).
   initDrillCache().catch(err => logBootstrapFailure('❌ POST drill cache init failed', err));
@@ -172,6 +176,8 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // mask/original) that land in data/image-clean-tmp and are never long-lived
   // (issue #2264). Age-gate only — nothing here is referenced after the fetch.
   startImageCleanTmpGc();
+  // Copies made without a location for an upload or a share.
+  startSharedCopyGc();
   // Periodically GC leftover `${dest}.partial` files from resumable weight
   // downloads (issue #5855). Age-gated (7 days) so an overnight pause-and-resume
   // is not punished; in-flight spec-decode dests are also pinned. Fire-and-forget

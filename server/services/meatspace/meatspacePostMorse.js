@@ -85,7 +85,6 @@ async function saveMorseProgress(data) {
 // the just-finished round). atomicWrite makes each file write atomic but not the
 // surrounding read-modify-write — see AGENTS.md "serialize writes server-side".
 const withMorseWriteTail = createFileWriteQueue();
-export const withLiveRestore = (restore) => withMorseWriteTail(() => restore());
 
 function normalizeItems(items) {
   return (Array.isArray(items) ? items : []).map((it) => {

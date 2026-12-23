@@ -406,7 +406,7 @@ describe('GlobalConfigControls — file issues only', () => {
     expect(screen.queryByRole('button', { name: /File issues only/i })).not.toBeInTheDocument();
   });
 
-  it('toggles fileIssues and forces the no-code posture on', () => {
+  it('keeps the worktree, PR and /simplify choices for when the task goes back to fixing', () => {
     const onUpdate = renderControls({
       taskType: 'security',
       taskMetadata: { useWorktree: true, openPR: true, simplify: true, fileIssues: false },
@@ -414,20 +414,20 @@ describe('GlobalConfigControls — file issues only', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /File issues only/i }));
     expect(onUpdate).toHaveBeenCalledWith('security', {
-      taskMetadata: { useWorktree: false, openPR: false, simplify: false, fileIssues: true },
+      taskMetadata: { useWorktree: true, openPR: true, simplify: true, fileIssues: true },
     });
   });
 
-  it('restores required worktree isolation when module-hygiene switches to do-work mode', () => {
-    const onUpdate = renderControls({
-      taskType: 'module-hygiene',
-      taskMetadata: { useWorktree: false, openPR: false, simplify: false, fileIssues: true },
-      config: { fileIssuesCapable: true, defaultFileIssues: true, doWorkRequiresWorktree: true },
+  it('shows worktree and PR off, with no PR policy, while the task only files issues', () => {
+    renderControls({
+      taskType: 'security',
+      taskMetadata: { useWorktree: true, openPR: true, simplify: true, fileIssues: true },
+      config: { fileIssuesCapable: true, defaultFileIssues: false },
     });
-    fireEvent.click(screen.getByRole('button', { name: /File issues only/i }));
-    expect(onUpdate).toHaveBeenCalledWith('module-hygiene', {
-      taskMetadata: { useWorktree: true, openPR: false, simplify: false, fileIssues: false },
-    });
+    for (const label of ['Worktree', 'Open PR', 'Run /simplify']) {
+      expect(screen.getByRole('button', { name: `${label} (managed by task)` })).toHaveAttribute('aria-pressed', 'false');
+    }
+    expect(screen.queryByText('After opening PR')).not.toBeInTheDocument();
   });
 });
 

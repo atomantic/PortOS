@@ -41,6 +41,8 @@ export {
   probeVideoGeometry,
   probeVideoGeometryResult,
   verifyVideoPlayable,
+  mediaNamesLocation,
+  PLACE_TEXT,
   probeMediaTags,
 } from './ffmpeg/probe.js';
 export {
@@ -67,4 +69,5 @@ export {
   upscaleVideo2x,
   optimizeForStreaming,
   stripMediaContainerMetadata,
+  withoutLocationTag,
 } from './ffmpeg/transforms.js';

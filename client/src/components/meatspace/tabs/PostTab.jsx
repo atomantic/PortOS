@@ -117,6 +117,13 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
 
   useEffect(() => { loadData(); }, []);
 
+  // Background saves persist while the user stays on the results screen;
+  // refresh launcher stats/history immediately so leaving without clicking
+  // Done still reflects the completed session.
+  useEffect(() => {
+    if (session.state === 'saved') loadData();
+  }, [session.state]);
+
   // A live/restored run is the source of truth for /post/session/run; if we land
   // there with nothing to run (direct nav, or after reset), bounce to launcher.
   useEffect(() => {
@@ -181,7 +188,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   async function startRun(options) {
     const started = await session.startSession(options);
     if (hereRef.current === location.pathname) return { started };
-    if (hereRef.current) session.reset();
+    if (hereRef.current && started) session.reset();
     return { left: true };
   }
 
@@ -249,11 +256,23 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   // scored-session detail endpoint deliberately excludes them, so they return
   // to the launcher instead of navigating to a guaranteed not-found route.
   async function handleSaved(savedSession, { continueDaily = false } = {}) {
+    const savedGeneration = session.runGeneration;
+    const isStale = () => (
+      savedGeneration !== undefined
+      && typeof session.isCurrentRun === 'function'
+      && !session.isCurrentRun(savedGeneration)
+    );
     await loadData();
+    if (isStale()) return;
     // The router moves in a transition. Clearing the run in one too lands both at once;
     // on its own it would first show an idle run, which bounces to the launcher.
     const left = hereRef.current !== location.pathname;
-    if (hereRef.current) startTransition(() => session.reset());
+    if (hereRef.current) {
+      startTransition(() => {
+        if (savedGeneration !== undefined) session.reset(savedGeneration);
+        else session.reset();
+      });
+    }
     if (left) return;
     if (continueDaily) await continueDailyRoutine();
     else if (savedSession?.id && !savedSession.training) {
@@ -302,13 +321,14 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
           />
         );
       }
-      // Completed but not yet saved → live results screen with the Save button.
-      if (session.state === 'complete' || session.state === 'saving') {
+      // Completed, saving, or background-saved → live results screen with completion actions.
+      if (session.state === 'complete' || session.state === 'saving' || session.state === 'saved') {
         return (
           <PostSessionResults
+            key={session.runId || 'results'}
             session={session}
             conditions={{}}
-            autoSave={isOneDrillRun(location.search) && !session.lapsed}
+            autoNavigate={isOneDrillRun(location.search)}
             onSaved={handleSaved}
             onBack={handleBack}
           />

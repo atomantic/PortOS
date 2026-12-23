@@ -101,7 +101,6 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/creative-director': 'open',
   // Sketches quote private notes, boards and the user's own reactions.
   '/api/creative-sketches': 'operator',
-  '/api/daily-driver': 'operator',
   '/api/dashboard/layouts': 'open',
   // Private storage inventory and raw CoS recordings (#18851).
   '/api/data': 'operator',
@@ -200,6 +199,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/peer-sync': 'operator',
   '/api/pipeline': 'open',
   '/api/privacy': 'operator',
+  '/api/production-rules': 'open',
   // Director review findings and run state for Film and Music Video projects, as open as the projects themselves.
   '/api/project-reviews': 'open',
   '/api/prompts': 'open',
@@ -386,6 +386,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/writers-room/works/:id/film-bundle-stream',
   'GET /api/code-animation/films/:id/bundle-stream',
   'GET /api/code-animation/films/:id/video-history',
+  'GET /api/music-video/:id/bundle-check',
   'GET /api/music-video/:id/bundle-stream',
   // Private performance directions and their saved briefs.
   'GET /api/catalog/voice-designs',

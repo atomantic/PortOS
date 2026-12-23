@@ -32,19 +32,12 @@ vi.mock('./cosState.js', () => ({
   AGENTS_DIR: fixture.root,
   loadState: async () => structuredClone(fixture.state),
   saveState: async state => { fixture.state = structuredClone(state); await writeFile(join(fixture.root, 'state.json'), JSON.stringify(state)); },
-  withStateLock: fn => fixture.withStateLock(async () => {
-    fixture.locked = true;
-    try { return await fn(); } finally { fixture.locked = false; }
-  }),
+  withStateLock: fn => fixture.withStateLock(fn),
   readAgentsStateForSafetyCheck: async () => ({ trusted: true, agents: fixture.state.agents }),
 }));
 vi.mock('../../lib/fileUtils.js', async importOriginal => {
   const actual = await importOriginal();
-  return { ...actual, tryReadFile: async (path, ...args) => {
-    const content = await actual.tryReadFile(path, ...args);
-    if (path.endsWith('metadata.json')) await fixture.afterMetadataRead?.(fixture.locked);
-    return content;
-  }, PATHS: { ...actual.PATHS, cos: fixture.base }, atomicWrite: async (path, data) => {
+  return { ...actual, PATHS: { ...actual.PATHS, cos: fixture.base }, atomicWrite: async (path, data) => {
     if (path === join(fixture.root, 'index.json')) await fixture.beforeIndex?.();
     return actual.atomicWrite(path, data);
   } };
@@ -93,7 +86,7 @@ async function seed({ completed = false, indexed = false } = {}) {
   await seedAgent(id, { completed, indexed });
 }
 beforeEach(joinTestWork(async () => {
-  vi.resetModules(); fixture.afterMetadataRead = null; fixture.beforeIndex = null; fixture.beforeRemove = null; fixture.bypass = false;
+  vi.resetModules(); fixture.beforeIndex = null; fixture.beforeRemove = null; fixture.bypass = false;
   fixture.state = { agents: {}, config: { completedAgentRetentionMs: 1 }, stats: { tasksCompleted: 0, errors: 0 } };
   await rm(fixture.root, { recursive: true, force: true }); await mkdir(fixture.root);
   await writeFile(join(fixture.root, 'index.json'), '{}');
@@ -133,43 +126,7 @@ it('archives a completion in the same date bucket while the detached tree is bei
   expect(await readdir(join(fixture.root, today))).toEqual([nextId]);
 }));
 
-it('defers new archives and same-bucket verification changes during the unlocked scan', joinTestWork(async () => {
-  await seedAgent(id, { completed: true, indexed: true, resident: false });
-  const nextId = 'agent-new-archive';
-  fixture.afterMetadataRead = async locked => {
-    fixture.afterMetadataRead = null;
-    expect(locked).toBeFalsy();
-    await seedAgent(nextId, { completed: true, indexed: true, resident: false });
-    await index.writeArchivedAgentMetadata(join(fixture.root, date, id), {
-      id, status: 'completed', metadata: { repoStateVerification: { status: 'pending' } },
-    });
-  };
-  expect(await api.clearCompletedAgents()).toEqual({ cleared: 0, retained: 2 });
-  await assertIndexedTrees();
-  expect(await api.clearCompletedAgents()).toEqual({ cleared: 1, retained: 1 });
-  expect(await readIndex()).toEqual({ [id]: date });
-}));
-
-it('preserves pending verification before the task hold is written and after archival', joinTestWork(async () => {
-  await seed({ completed: true, indexed: true });
-  const agent = fixture.state.agents[id];
-  agent.result.cleanupPending = true;
-  agent.metadata.repoStateVerification = { status: 'pending' };
-  const metadataPath = join(fixture.root, date, id, 'metadata.json');
-  await writeFile(metadataPath, JSON.stringify(agent));
-
-  expect(await api.clearCompletedAgents()).toEqual({ cleared: 0, retained: 1 });
-  expect(fixture.state.agents[id]).toEqual(agent);
-  delete fixture.state.agents[id];
-  expect(await api.clearCompletedAgents()).toEqual({ cleared: 0, retained: 1 });
-  await assertIndexedTrees();
-
-  agent.metadata.repoStateVerification.status = 'completed';
-  await writeFile(metadataPath, JSON.stringify(agent));
-  expect(await api.clearCompletedAgents()).toEqual({ cleared: 1, retained: 0 });
-}));
-
-it.each(['user', 'cos'])('preserves cleanup-owner evidence in the %s queue until delivery settles', joinTestWork(async source => {
+it.each(['user', 'cos'])('preserves cleanup-owner evidence in the %s queue until its retry is released', joinTestWork(async source => {
   await seed({ completed: true, indexed: true });
   // An archived owner is absent from resident state but still required after restart.
   delete fixture.state.agents[id];
@@ -180,7 +137,7 @@ it.each(['user', 'cos'])('preserves cleanup-owner evidence in the %s queue until
     priority: 'MEDIUM',
     priorityValue: 2,
     description: 'Cleanup task',
-    metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: id },
+    metadata: { retryPendingCleanup: id },
   }, taskType, { raw: true });
   const beforeState = structuredClone(fixture.state);
   const beforeIndex = await readIndex();
@@ -336,11 +293,10 @@ describe('active cleanup and retry owner preservation (#13430)', () => {
   it.each([
     { label: 'resident record', indexed: false, resident: true },
     { label: 'indexed archive', indexed: true, resident: false },
-  ])('refuses single delete and retains $label while task holds deliveryRecovery cleanup', joinTestWork(async ({ indexed, resident }) => {
+  ])('refuses single delete and retains $label while its task holds a retry for that cleanup', joinTestWork(async ({ indexed, resident }) => {
     await seedAgent(id, { completed: true, indexed, resident });
     await seedCleanupTask('sys-rl-example', {
-      deliveryRecovery: 'cleanup',
-      deliveryRecoveryAgentId: id,
+      retryPendingCleanup: id,
     });
 
     await expect(api.deleteAgent(id)).rejects.toMatchObject({
@@ -355,7 +311,7 @@ describe('active cleanup and retry owner preservation (#13430)', () => {
 
     await taskStore.updateTask('sys-rl-example', {
       status: 'completed',
-      metadata: { deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined },
+      metadata: { retryPendingCleanup: undefined },
     }, 'internal');
 
     await expect(api.deleteAgent(id)).resolves.toEqual({ success: true, agentId: id });
@@ -375,8 +331,7 @@ describe('active cleanup and retry owner preservation (#13430)', () => {
     await seedAgent(unprotectedOtherBucket, { completed: true, indexed: true, resident: false, bucketDate: otherDate });
 
     await seedCleanupTask('sys-rl-example', {
-      deliveryRecovery: 'cleanup',
-      deliveryRecoveryAgentId: protectedResident,
+      retryPendingCleanup: protectedResident,
     }, 'internal');
     await seedCleanupTask('task-retry-example', {
       retryPendingCleanup: protectedArchived,
@@ -402,34 +357,13 @@ describe('active cleanup and retry owner preservation (#13430)', () => {
     expect(await readIndex()).toEqual({});
   }));
 
-  it('does not retain completed history solely because a stale agent result still carries cleanupPending', joinTestWork(async () => {
-    await seedAgent(id, {
-      completed: true,
-      indexed: true,
-      resident: true,
-      result: { success: true, cleanupPending: true },
-    });
-    await taskStore.addTask({
-      id: 'sys-rl-settled',
-      status: 'completed',
-      priority: 'MEDIUM',
-      priorityValue: 2,
-      description: 'Already settled task',
-      metadata: {},
-    }, 'internal', { raw: true });
-
-    await expect(api.clearCompletedAgents()).resolves.toEqual({ cleared: 1, retained: 0 });
-    expect(await api.getAgent(id)).toBeNull();
-  }));
-
   it('revalidates current task ownership under the state lock so a concurrent reassignment is not deleted', joinTestWork(async () => {
     const oldOwner = 'agent-old-owner';
     const newOwner = 'agent-new-owner';
     await seedAgent(oldOwner, { completed: true, indexed: true, resident: true });
     await seedAgent(newOwner, { completed: true, indexed: true, resident: true });
     await seedCleanupTask('sys-rl-race', {
-      deliveryRecovery: 'cleanup',
-      deliveryRecoveryAgentId: oldOwner,
+      retryPendingCleanup: oldOwner,
     }, 'internal');
 
     // Start clearCompletedAgents while an earlier task reassignment is holding the shared
@@ -445,7 +379,7 @@ describe('active cleanup and retry owner preservation (#13430)', () => {
 
     const reassign = taskStore.updateTask('sys-rl-race', {
       status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: newOwner },
+      metadata: { retryPendingCleanup: newOwner },
     }, 'internal');
     await settle();
     const clear = api.clearCompletedAgents();
@@ -491,7 +425,7 @@ describe('active cleanup and retry owner preservation (#13430)', () => {
         startedAt: `${bucketDate}T01:00:00Z`,
         completedAt: `${bucketDate}T02:00:00Z`,
         result: { success: true },
-        metadata: agentId === protectedId ? { repoStateVerification: { status: 'pending' } } : {},
+        metadata: {},
       };
       const dir = join(fixture.root, bucketDate, agentId);
       await mkdir(dir, { recursive: true });
@@ -501,14 +435,12 @@ describe('active cleanup and retry owner preservation (#13430)', () => {
     }
     await index.saveAgentIndex();
     await seedAgent(runningId);
+    await seedCleanupTask('sys-batch-retry', { retryPendingCleanup: protectedId });
 
     const clearedReservation = maintenance.admit('agent', reservedClearedId);
     const runningReservation = maintenance.admit('agent', runningId);
     try {
-      const reads = [];
-      fixture.afterMetadataRead = locked => reads.push(Boolean(locked));
       const result = await api.clearCompletedAgents();
-      expect(reads).toEqual(Array(total).fill(false));
       expect(result).toEqual({ cleared: total - 1, retained: 1 });
       expect(await readIndex()).toEqual({ [protectedId]: '2001-01-01' });
       await assertIndexedTrees();

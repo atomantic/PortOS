@@ -7,6 +7,16 @@ description: Drive a footage Music Video (plan, stills, review, Cast & Sets, cli
 
 Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../portos-api/SKILL.md)). `:id` is the project id and `:sceneId` a shot's id. Read `GET /api/music-video/:id` after a step to see the board. A take its shot does not use has `promptOmitted: true` there; read its prompt at `GET /api/music-video/:id/scenes/:sceneId/takes`, or every prompt with `?view=full`. Provider calls spend quota, so run each stage only when asked.
 
+## House rules
+
+Read the house rules first; add a rule here instead of in your own notes.
+
+- **Read.** `GET /api/production-rules` returns `{ rules, projectsOff, suggestions }`. Each enabled rule is added after the shot's own prompt as one `house-rules` entry in `promptAdditions`, so do not repeat it in a prompt. A rule tagged `silent` stays out of shots where someone sings or speaks.
+- **Add or change.** `POST /api/production-rules` with `{"text":"Nobody speaks. Mouths stay closed.","appliesTo":"still|clip|both","tags":["silent"]}`, `PATCH /api/production-rules/:id` with `text`, `appliesTo`, `tags` or `enabled`. A rule reaches every later video and film, so write one line that holds for all of them; a fact about one shot belongs in its prompt or the continuity ledger.
+- **Leave out.** `"houseRules": false` in one `.../frame`, `.../clip`, `.../sequence-takes` or `.../sequence-coverage/render` body (the `musicVideo` fields of `/api/image-gen`, `/api/video-gen` and a clip's `extend`), or `PUT /api/production-rules/projects/music-video/:id` with `{"off":true}` for the whole video.
+- **Say why.** When you reject a take (`PATCH /api/music-video/:id/scenes/:sceneId/takes/:takeId` with `{"status":"rejected","reasons":[...]}`) or mark one bad, send its `reasons`: `extra-people`, `wrong-face-or-outfit`, `wrong-direction`, `talking-mouth`, `wrong-era-or-look` or `broken-motion`. Five takes with one reason over two projects suggest a rule; adding or dismissing it is the operator's choice.
+- `GET /api/production-rules/keep-rates` shows how many of each model's stills and clips the operator used in the last 90 days.
+
 ## Stage order
 
 1. **Plan.** `POST /api/music-video` creates the project, `POST /api/music-video/:id/analyze` reads the song, `POST /api/music-video/:id/plan` tiles it into timed shots. `productionReview.draft.cameraEnergy` (`match-song` default, `restrained`) keeps snap and high-energy camera moves out of the plan.
@@ -17,6 +27,14 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 5. **Clips.** `POST /api/music-video/:id/scenes/:sceneId/clip` queues a shot's clip. Outside the board, `POST /api/video-gen` takes JSON with `sourceImageFile` (a gallery image name).
 5a. **Refine a clip.** `GET /api/music-video/:id/scenes/:sceneId/clips/:sourceId/refine` lists models and offered images. `POST .../refine/preview` with `{"backend":"gemini","prompt":"..."}` or `{"backend":"fal-kling-o3","intent":"lighting","lighting":{"change":"...","where":"...","when":"..."}}` is a dry run (no upload, no queue) showing the exact sent prompt, attachments, sound and price. Submit the same body plus `"expectedSourceRevision"` from the preview to `POST .../refine` (202) only when asked; the take lands unselected. See [Refine a clip](../../../docs/features/music-video.md#refine-a-clip).
 5b. **Test the riskiest shot first.** `POST /api/music-video/:id/shot-tests/suggest` names the shot whose own words show the most risk (a handoff, a required angle, a reaction). `POST .../shot-tests/preview` with `{"sceneId","condition","window"?,"constraints"?,"requirements"?,"route"?,"tier"?,"model"?,"productionModel"?,"batchSceneIds"?}` returns the plan (route `still` or `clip` and why, price or unknown, dependents, fallback, rehearsal vs production model, a reusable current result or the production pilot's own passing review) and queues nothing. `POST .../shot-tests` (same body) queues only that shot's still or clip. `POST .../shot-tests/:testId/record` with `{"coverage":"final-pose|still|clip","media":"<take assetId>","observations":[{"requirementId","result":"met|violated|unseen"}]}` files pass, fail or inconclusive; motion, reaction and audio need `coverage:"clip"`, and a finished job proves nothing. `refused:true` records a provider refusal separately. `GET .../shot-tests` lists tests with `current`, `stale` and the shot's pilot review record. A pilot review (including a director's manual acceptance) stays the authority for a shot it judged; changed direction, prompts, references, style, video settings, model or length make a test stale, renames and takes do not. The Footage section of the Shots stage shows the same plan and result.
+5c. **Bring in outside footage.** One call uploads a clip or still made outside PortOS, adds it to a shot and, with `"use":true`, selects it:
+
+   ```bash
+   node scripts/portos-api.js upload /api/video-gen/upload clip.mp4 \
+     '{"origin":{"prompt":"<exact prompt>","model":"<model id>","provider":"<slug>","sourceIds":["<media id or image file>"],"note":""},"target":{"kind":"music-video","projectId":"<id>","sceneId":"<sceneId>","use":true}}'
+   ```
+
+   A still goes to `/api/image-gen/upload`. State the prompt and model that made the file; leave out what you do not know. The answer is the saved media item with `take` and `placement`. When `placement.placed` is false the file is already saved: read `placement.error` and do not upload it again. A zip handoff still goes through `POST /api/music-video/:id/handoff/import`.
 6. **Draft excerpt.** `POST /api/music-video/:id/excerpt` renders a cheap song window to check timing and look before the full render.
 7. **Approve.** `POST /api/music-video/:id/production-review/approve` after readiness is clear. Final public posting stays with the human.
 8. **Render.** `POST /api/music-video/:id/render` joins the clips with the song. `GET /api/music-video/:id/render` reports its state. To check the final against its shot actions and voice-over cues, follow [portos-review-cut](../portos-review-cut/SKILL.md).

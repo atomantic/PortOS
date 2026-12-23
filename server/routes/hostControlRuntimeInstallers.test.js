@@ -25,7 +25,9 @@ const effects = vi.hoisted(() => ({
   isMuscriptorRuntimeReady: vi.fn(async () => true),
   installYtDlp: vi.fn(async () => ({ success: true, version: '1.0.1' })),
   updateYtDlp: vi.fn(async () => ({ success: true, version: '1.0.1' })),
+  startFfmpegInstall: vi.fn(() => ({ started: true })),
 }));
+vi.mock('../services/ffmpegInstall.js', () => ({ startFfmpegInstall: effects.startFfmpegInstall }));
 vi.mock('../lib/setupScript/setupScriptRunner.js', async (importOriginal) => ({
   ...await importOriginal(), stopSetupScript: vi.fn(), spawnSetupScript: vi.fn(),
 }));
@@ -60,6 +62,7 @@ const mounts = [
   ['/api/image-to-3d', (await import('./imageTo3d.js')).default],
   ['/api/midi-runtime', (await import('./midiRuntime.js')).default],
   ['/api/devtools/video-download', (await import('./videoDownload.js')).default],
+  ['/api/update', (await import('./update.js')).default],
 ];
 
 beforeEach(() => {
@@ -70,11 +73,13 @@ beforeEach(() => {
 describe('runtime installers behind the default-deny gate (#16114)', () => {
   it('refuses remote installation on a password-free host', async () => {
     await expectRemoteRefusal(mounts, ['post', '/api/devtools/video-download/yt-dlp/install', undefined, effects.installYtDlp]);
+    await expectRemoteRefusal(mounts, ['post', '/api/update/software/ffmpeg', undefined, effects.startFfmpegInstall]);
   });
 
   it('still runs each installer for a local operator and a delegated agent session', async () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [
       ['post', '/api/image-to-3d/targets/trellis2/install', {}, effects.isInstalled, 200],
+      ['post', '/api/update/software/ffmpeg', undefined, effects.startFfmpegInstall, 202],
       ['post', '/api/midi-runtime/install', {}, effects.isMuscriptorRuntimeReady, 200],
       ['post', '/api/devtools/video-download/yt-dlp/install', undefined, effects.installYtDlp, 202],
       ['post', '/api/devtools/video-download/yt-dlp/update', {}, effects.updateYtDlp, 202],
