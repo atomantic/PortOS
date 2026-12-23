@@ -14,7 +14,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { EventEmitter } from 'events';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'fs';
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
@@ -284,8 +284,6 @@ describe('generateWeeklyDigest — summary assembly', () => {
     expect(december.weekId).toBe('2026-W01');
     expect(december.summary.totalTasks).toBe(2);
     expect(december.accomplishments.map(a => a.id).sort()).toEqual(['dec', 'jan']);
-    expect(existsSync(join(DIGESTS_DIR, '2026-W01.json'))).toBe(true);
-    expect(existsSync(join(DIGESTS_DIR, '2025-W01.json'))).toBe(false);
 
     // Same ISO week, three days later — the SAME digest, not a second one.
     vi.setSystemTime(new Date(2026, 0, 1, 12, 0, 0));
@@ -293,7 +291,11 @@ describe('generateWeeklyDigest — summary assembly', () => {
 
     expect(january.weekId).toBe('2026-W01');
     expect(january.summary.totalTasks).toBe(2);
-    expect(existsSync(join(DIGESTS_DIR, '2025-W01.json'))).toBe(false);
+
+    // Finished, it is stored under that one id.
+    vi.setSystemTime(new Date(2026, 0, 5, 12, 0, 0));
+    await digestService.getWeeklyDigest('2026-W01');
+    expect(readdirSync(DIGESTS_DIR)).toEqual(['2026-W01.json']);
 
     // And the former collision: the week of 2025-01-02 is its own id, holds only
     // its own agent, and leaves the December/January digest intact.
@@ -302,8 +304,7 @@ describe('generateWeeklyDigest — summary assembly', () => {
       agent('jan', { year: 2026, month: 1, day: 1 }),
       agent('jan2025', { year: 2025, month: 1, day: 2 }),
     ]);
-    vi.setSystemTime(new Date(2025, 0, 2, 12, 0, 0));
-    const earlyJanuary = await digestService.generateWeeklyDigest();
+    const earlyJanuary = await digestService.generateWeeklyDigest('2025-W01');
 
     expect(earlyJanuary.weekId).toBe('2025-W01');
     expect(earlyJanuary.summary.totalTasks).toBe(1);
@@ -332,13 +333,15 @@ describe('generateWeeklyDigest — summary assembly', () => {
     expect(digest.accomplishments.map(a => a.id)).toEqual(['w15']);
   });
 
-  it('persists the digest', async () => {
-    onDates([agent('a1', { day: 16 })]);
+  it('stores a finished week, and no part of the current one', async () => {
+    onDates([agent('a1', { day: 16 }), agent('l1', { day: 10 })]);
 
     await digestService.generateWeeklyDigest();
+    await digestService.getWeeklyDigest();
+    expect(readdirSync(DIGESTS_DIR)).toEqual([]);
 
-    expect(existsSync(join(DIGESTS_DIR, `${THIS_WEEK}.json`))).toBe(true);
-    expect(readDigest(THIS_WEEK).summary.totalTasks).toBe(1);
+    await digestService.generateWeeklyDigest(LAST_WEEK);
+    expect(readDigest(LAST_WEEK).summary.totalTasks).toBe(1);
   });
 });
 
@@ -517,7 +520,6 @@ describe('getWeeklyDigest', () => {
     const digest = await digestService.getWeeklyDigest();
 
     expect(digest.summary.totalTasks).toBe(1);
-    expect(readDigest(THIS_WEEK).summary.totalTasks).toBe(1);
   });
 });
 
@@ -528,8 +530,8 @@ describe('listWeeklyDigests', () => {
 
     const list = await digestService.listWeeklyDigests();
 
-    expect(list.map(d => d.weekId)).toEqual([LAST_WEEK, '2026-W10']);
-    expect(list[0]).toEqual({
+    expect(list.map(d => d.weekId)).toEqual([THIS_WEEK, LAST_WEEK, '2026-W10']);
+    expect(list[1]).toEqual({
       weekId: LAST_WEEK,
       weekStart: '2026-03-09',
       weekEnd: '2026-03-15',
@@ -539,8 +541,10 @@ describe('listWeeklyDigests', () => {
     });
   });
 
-  it('returns an empty list when nothing has been generated', async () => {
-    expect(await digestService.listWeeklyDigests()).toEqual([]);
+  it('lists the current week before anything has run in it', async () => {
+    expect(await digestService.listWeeklyDigests()).toEqual([{
+      weekId: THIS_WEEK, weekStart: '2026-03-16', weekEnd: '2026-03-22', totalTasks: 0, successRate: 0, generatedAt: null,
+    }]);
   });
 
   it('lists a stored digest that has no summary without throwing (#7009)', async () => {
@@ -548,14 +552,14 @@ describe('listWeeklyDigests', () => {
 
     const list = await digestService.listWeeklyDigests();
 
-    expect(list).toEqual([{
+    expect(list.at(-1)).toEqual({
       weekId: '2026-W09',
       weekStart: '2026-02-23',
       weekEnd: '2026-03-01',
       totalTasks: undefined,
       successRate: undefined,
       generatedAt: at(1, 0, 3),
-    }]);
+    });
   });
 });
 
@@ -638,6 +642,7 @@ describe('a finished week is counted whole (#26026)', () => {
     onDates(lastWeek);
 
     expect((await digestService.getWeeklyDigest(LAST_WEEK)).summary.totalTasks).toBe(9);
+    expect((await digestService.generateWeeklyDigest(LAST_WEEK)).summary.totalTasks).toBe(9);
     expect(readDigest(LAST_WEEK).summary.totalTasks).toBe(9);
   });
 
@@ -660,7 +665,7 @@ describe('a finished week is counted whole (#26026)', () => {
     swapped.result = { success: false, duration: 1, resumed: true, resumedTaskId: 'task-swap' };
     onDates([...lastWeek, swapped]);
 
-    const [listed, ...rest] = await digestService.listWeeklyDigests();
+    const [, listed, ...rest] = await digestService.listWeeklyDigests();
 
     expect(rest).toEqual([]);
     expect(listed).toEqual({
@@ -679,7 +684,7 @@ describe('a finished week is counted whole (#26026)', () => {
   it('leaves a digest once saved for a week that does not exist out of the list', async () => {
     writeDigest('2026-W99', storedDigest('2026-W99', { totalTasks: 3, successRate: 100, totalWorkTimeMs: 1 }));
 
-    expect(await digestService.listWeeklyDigests()).toEqual([]);
+    expect((await digestService.listWeeklyDigests()).map(d => d.weekId)).toEqual([THIS_WEEK]);
   });
 });
 
@@ -739,6 +744,6 @@ describe('the week follows the user\'s timezone (#26027)', () => {
     const dates = { weekStart: '2026-03-09', weekEnd: '2026-03-15' };
 
     expect(await digestService.getWeeklyDigest(LAST_WEEK)).toMatchObject(dates);
-    expect((await digestService.listWeeklyDigests())[0]).toMatchObject(dates);
+    expect((await digestService.listWeeklyDigests()).find(d => d.weekId === LAST_WEEK)).toMatchObject(dates);
   });
 });
