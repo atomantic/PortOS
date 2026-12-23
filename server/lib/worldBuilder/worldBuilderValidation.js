@@ -162,5 +162,8 @@ const targetRunInput = z.object({
 }).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, 'an improve run names the review it acts on');
 export const startWorldRunSchema = z.union([conceptRunInput, targetRunInput]);
 
+/** Build every approved concept without an up-to-date model; `agent` overrides the modeler for these runs. */
+export const buildAllWorldConceptsSchema = z.object({ agent: agentInput.optional() }).strict();
+
 /** A follow-up review of a finished run's target, optionally with another agent. */
 export const followUpWorldRunSchema = z.object({ agent: agentInput.optional() }).strict();

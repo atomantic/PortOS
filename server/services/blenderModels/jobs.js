@@ -44,6 +44,11 @@ export function trackJob(id, key, work) {
   return done;
 }
 
+/** Wait, without canceling anything, until every job `id` runs has settled (a build hands over to its review first). */
+export async function blenderModelJobsSettled(id) {
+  while (settling.get(id)?.size) await Promise.all(settling.get(id));
+}
+
 /** Cancel everything `id` runs and wait for it to settle (a delete calls this first). */
 export async function settleBlenderModelJobs(id) {
   // A build may hand over to its review while the cancel is in flight.

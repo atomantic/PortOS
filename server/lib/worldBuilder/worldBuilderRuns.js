@@ -86,6 +86,8 @@ export const isConceptResponse = (value) => conceptResponseSchema.safeParse(valu
 // The modeler's answer (#25620): the whole src/model.py in a ```python fence, then a
 // ```json fence naming the candidate map it used per view and map type.
 export const MAX_BUILD_ATTEMPTS = 3;
+// Rebuilds after the reviewer finds blocker or major problems in a clean build's renders.
+export const MAX_REVIEW_ROUNDS = 2;
 export const MAX_MODEL_SOURCE_BYTES = 200_000;
 const mapKey = z.string().trim().min(1).max(512).nullable().optional();
 export const modelerChoicesSchema = z.object({

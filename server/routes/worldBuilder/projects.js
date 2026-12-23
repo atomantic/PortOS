@@ -7,7 +7,7 @@ import { Router } from '../../lib/http/index.js';
 import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
-  addWorldConceptSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema,
+  addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema,
   putWorldRolesSchema, startWorldRunSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
@@ -72,6 +72,13 @@ router.post('/projects/:id/runs/compose', asyncHandler(async (req, res) => {
 router.post('/projects/:id/runs', asyncHandler(async (req, res) => {
   const input = validateRequest(startWorldRunSchema, req.body ?? {});
   await answer(res, await (await orchestrator()).startWorldRun(req.params.id, input));
+}));
+
+// Build every approved concept that has no up-to-date model (#25620); over the concurrency cap they wait queued.
+router.post('/projects/:id/runs/build-all', asyncHandler(async (req, res) => {
+  const input = validateRequest(buildAllWorldConceptsSchema, req.body ?? {});
+  const { project, started, skipped } = await (await orchestrator()).buildAllWorldConcepts(req.params.id, input);
+  res.json({ ...await (await projects()).withTool(project), buildAll: { started, skipped } });
 }));
 
 router.post('/projects/:id/runs/:runId/cancel', asyncHandler(async (req, res) => {
