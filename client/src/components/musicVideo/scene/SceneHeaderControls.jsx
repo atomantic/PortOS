@@ -117,7 +117,8 @@ export default function SceneHeaderControls({
               onCancel={job.jobId ? () => cancelClip(job.jobId) : null} canceling={canceling.has(job.jobId)}
               onRunNext={job.jobId && !job.running ? () => runNext(job.jobId) : null} movingNext={movingNext.has(job.jobId)} />
           ))}
-          <RenderPracticeOffer />
+          {/* Clips take minutes. A frame is done too soon to offer anything. */}
+          {clipJobs.length > 0 && <RenderPracticeOffer />}
         </span>
       )}
     </header>
