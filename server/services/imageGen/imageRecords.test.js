@@ -20,7 +20,7 @@ vi.mock('../../lib/maintenanceAdmission.js', async (importOriginal) => ({
   maintenance: new Proxy({}, { get: (_target, property) => admission[property] }),
 }));
 vi.mock('../../lib/fileUtils.js', async () => makePathsProxy(await vi.importActual('../../lib/fileUtils.js'), { dataRoot: () => dataRoot }));
-vi.mock('../../lib/pythonSetup.js', () => ({ resolveFlux2Python: () => null, FLUX2_VENV_DEFAULT: '/fake/venv/bin/python3' }));
+vi.mock('../../lib/pythonSetup.js', () => ({ resolveFlux2Python: () => null, FLUX2_VENV_DEFAULT: '/fake/venv/bin/python3', REQUIRED_PACKAGES: [], pipNameFor: (name) => name }));
 vi.mock('../mediaAssetIndex/index.js', () => ({ indexImage: vi.fn(async () => {}), unindexImage: vi.fn(async () => {}) }));
 vi.mock('../instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'local-inst' }));
 vi.mock('../instances.js', async (importOriginal) => ({ ...(await importOriginal()), getPeers: async () => [] }));
