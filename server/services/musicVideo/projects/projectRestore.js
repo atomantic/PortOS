@@ -77,7 +77,10 @@ function keepPostedThreads(current, archived) {
 /** What a restore did beyond writing the archived values, for the person who asked for it. */
 export function restoreEffects(project, archived, next) {
   const effects = {};
-  if (project.storyboardSync === true && next.storyboardSync !== true) effects.storyboardSyncStopped = true;
+  // Also when the archived copy followed its board and this record had stopped: the restore leaves it off.
+  if ((project.storyboardSync === true || archived.storyboardSync === true) && next.storyboardSync !== true) {
+    effects.storyboardSyncStopped = true;
+  }
   const leftOut = (key) => {
     const kept = new Set((next.makingOfStory?.[key] || []).map((entry) => entry.id));
     return (archived.makingOfStory?.[key] || []).filter((entry) => !kept.has(entry.id)).length;
