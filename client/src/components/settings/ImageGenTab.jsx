@@ -468,10 +468,10 @@ export function ImageGenTab({ onDirtyStateChange }) {
     const agyToolData = {
       name: 'Agy Imagegen',
       category: 'image-generation',
-      description: 'Generate text-to-image renders through the Antigravity CLI generate_image tool.',
+      description: 'Generate and edit images through the Antigravity CLI image tool.',
       enabled: agyEnabled,
       config: { agyPath: next.agyPath || undefined, model: next.agyModel || undefined },
-      promptHints: 'Use POST /api/image-gen/generate with { prompt, mode: "agy" } — or call image_generate with provider: "agy". Image editing is not supported.',
+      promptHints: 'Use POST /api/image-gen/generate with { prompt, mode: "agy" } — or call image_generate with provider: "agy". For an edit, add initImageFile and/or referenceImageFiles.',
     };
 
     const syncTool = async ({ id, registered, data, shouldCreate, onCreated, errLabel }) => {

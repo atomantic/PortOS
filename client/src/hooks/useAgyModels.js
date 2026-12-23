@@ -23,10 +23,13 @@ import { listAgyImageModels } from '../services/apiImageVideo.js';
 
 /**
  * @param {boolean} enabled - only probe while the Agy backend is in play
- * @returns {{ models: string[], error: string|null, loading: boolean, refresh: () => void }}
+ * @returns {{ models: string[], presetDefault: string|null, error: string|null, loading: boolean, refresh: () => void }}
+ *   `presetDefault` is the Antigravity provider preset's default model, which a render with no
+ *   agent model of its own drives with (null when agy picks its own default).
  */
 export function useAgyModels(enabled) {
   const [models, setModels] = useState([]);
+  const [presetDefault, setPresetDefault] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -39,6 +42,7 @@ export function useAgyModels(enabled) {
     listAgyImageModels({ silent: true })
       .then((result) => {
         setModels(Array.isArray(result?.models) ? result.models : []);
+        setPresetDefault(typeof result?.presetDefault === 'string' && result.presetDefault ? result.presetDefault : null);
         setError(result?.error || null);
       })
       .catch((err) => {
@@ -50,7 +54,7 @@ export function useAgyModels(enabled) {
 
   useEffect(() => { refresh(); }, [refresh]);
 
-  return { models, error, loading, refresh };
+  return { models, presetDefault, error, loading, refresh };
 }
 
 export default useAgyModels;

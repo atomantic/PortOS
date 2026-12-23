@@ -27,6 +27,7 @@ import {
 } from '../../lib/antigravity.js';
 import {
   antigravityCatalogListsModel,
+  isConfiguredDefaultModel,
   pickAntigravityRelayModel,
   splitAntigravityModel,
 } from '../../lib/provider/providerModels.js';
@@ -77,6 +78,15 @@ const appendBounded = (buf, chunk) => {
   const text = chunk.toString();
   return text.length <= remaining ? buf + text : buf + text.slice(0, remaining);
 };
+
+/**
+ * The live `agy models` list plus the Antigravity preset's default model, which a render with no
+ * agent model of its own drives with (`presetDefault` is null when agy picks its own default).
+ */
+export async function listModelsWithPresetDefault({ agyPath } = {}) {
+  const [listed, preset] = await Promise.all([listModels({ agyPath }), readAntigravityPreset()]);
+  return { ...listed, presetDefault: agyPresetDefaultModel(preset) };
+}
 
 // `agy models` waits for stdin EOF before printing its catalog, so this probe
 // intentionally owns the child instead of using bufferedSpawn.
@@ -188,44 +198,48 @@ ${noFabricationClause(AGY_TOOL, { subagent: AGY_SUBAGENT })}
 Do not create any other files, do not modify any code or workspace content, and do not run unrelated tools. When ${OUTPUT_NAME} is written, you are done.`;
 }
 
+// The Antigravity provider preset (Settings → Providers), read through the provider service's
+// cache. The deferred import keeps `services/provider/providers.js` and the toolkit behind it out
+// of every image-gen suite closure (server suite import budget, `lib/importScoping.test.js`);
+// `.catch` covers an uninitialized toolkit.
+const readAntigravityPreset = () => import('../provider/providers.js')
+  .then(({ getProviderById }) => getProviderById(ANTIGRAVITY_CLI_ID))
+  .catch(() => null);
+
+/**
+ * The agent model Agy runs a render on when neither the render nor Media Gen Settings names one:
+ * the Antigravity provider preset's default model. Null when the preset leaves the choice to agy
+ * (the configured-default sentinel) or names nothing, so the CLI's own default applies.
+ * @param {{defaultModel?: unknown}|null|undefined} preset
+ * @returns {string|null}
+ */
+export function agyPresetDefaultModel(preset) {
+  const id = typeof preset?.defaultModel === 'string' ? preset.defaultModel.trim() : '';
+  return id && !isConfiguredDefaultModel(id) ? id : null;
+}
+
 /**
  * The agy session model + catalog this render should drive.
  *
- * Two things want the catalog, and only a model carrying a baked effort tier
- * can need either — so an id with no tier (and a render with no pin at all)
- * skips the read. The shipped default does carry one, so a default-config
- * render always pays it; that is one cached provider-record read against a
- * multi-second CLI spawn.
- *
- *  - agy validates the (model, effort) PAIR and rejects a tier the base does
- *    not offer ("gemini-3.1-pro has no 'medium' effort"), so
- *    `ensureAntigravityPrintArgs` has to see `models` to clamp the ladder down
- *    to the tiers that base really has. Without it every suffixed id resolves
- *    against the full low/medium/high ladder and can emit an unsupported pair.
- *    Image gen was the last agy spawn site not passing the catalog through.
- *  - a SHIPPED default the vendor has retired is ours to re-point — see
- *    `AGY_IMAGEGEN_DEFAULT_MODEL` for the incident. `shippedDefault` is the
- *    provenance flag `cloudProviderConfig` sets, NOT a comparison against the
- *    constant: a user who types today's shipped id into Settings still owns
- *    that pin, and substituting it would hide agy's own "unknown model" error
- *    behind a silently different render. The re-point lands on the job's
- *    sidecar and returned record, which is what regen and provenance read.
- *
- * The catalog comes from the install's provider record (cache-fronted by the
- * provider service), NOT from an `agy models` spawn: the render path must not
- * pay a second child process, and a probe failure would stall it behind a
- * timeout. The deferred import keeps `services/provider/providers.js` and the toolkit
- * subtree behind it out of every image-gen suite closure (server suite import
- * budget, `lib/importScoping.test.js`); `.catch` covers the uninitialized
- * toolkit, and no catalog means "leave the caller's model alone".
+ *  - No model chosen for the render or in Settings (`shippedDefault`): drive with the
+ *    Antigravity preset's default model, so image renders follow the provider the user already
+ *    configured instead of a PortOS pin that the vendor can retire. Without a readable preset,
+ *    the shipped `AGY_IMAGEGEN_DEFAULT_MODEL` stays, and is re-pointed to the cheapest listed
+ *    tier when the catalog no longer lists it.
+ *  - agy validates the (model, effort) PAIR and rejects a tier the base does not offer, so
+ *    `ensureAntigravityPrintArgs` gets the catalog to clamp the ladder to the tiers the base has.
+ *  - A model the user chose is never substituted: agy's own "unknown model" error, explained by
+ *    `describeAgyFailure`, is more honest than a silently different render.
  */
 async function resolveAgyDriverModel(model, shippedDefault) {
-  if (!model || !splitAntigravityModel(model).effort) return { model: model || null, models: null };
-  const models = await import('../provider/providers.js')
-    .then(({ getProviderById }) => getProviderById(ANTIGRAVITY_CLI_ID))
-    .then((provider) => provider?.models)
-    .catch(() => null);
-  if (shippedDefault && !antigravityCatalogListsModel(model, models)) {
+  const preset = await readAntigravityPreset();
+  const models = Array.isArray(preset?.models) ? preset.models : null;
+  // A preset that names a default (a model, or the sentinel that leaves it to agy) decides.
+  if (shippedDefault && typeof preset?.defaultModel === 'string' && preset.defaultModel.trim()) {
+    return { model: agyPresetDefaultModel(preset), models };
+  }
+  if (!model) return { model: null, models };
+  if (shippedDefault && splitAntigravityModel(model).effort && !antigravityCatalogListsModel(model, models)) {
     const replacement = pickAntigravityRelayModel(models);
     if (replacement) {
       console.log(`🔀 agy default model ${model} is no longer listed — driving with ${replacement}`);
@@ -233,6 +247,23 @@ async function resolveAgyDriverModel(model, shippedDefault) {
     }
   }
   return { model, models };
+}
+
+// agy refuses a model id it no longer offers, or an --effort the model does not take, before
+// generating anything. Name the fix instead of quoting the CLI's model dump.
+const AGY_MODEL_REFUSED = /invalid model selection|is not recognized as a known model|--effort is not supported for model|conflicts with --effort/i;
+
+/**
+ * A short, actionable error for an agy exit that refused the model, or null to keep the default.
+ * @param {string} [stdoutTail]
+ * @param {string} [stderrTail]
+ * @param {string|null} [model] - the agent model this render drove
+ * @returns {string|null}
+ */
+export function describeAgyFailure(stdoutTail = '', stderrTail = '', model = null) {
+  if (!AGY_MODEL_REFUSED.test(`${stderrTail}\n${stdoutTail}`)) return null;
+  const which = model ? `the agent model ${model}` : 'its default agent model';
+  return `Agy refused ${which}, so no image was made. Agy no longer offers it, or it does not take that effort level. In Media Gen Settings → Agy, pick a listed model or Preset default, then retry.`;
 }
 
 /**
@@ -336,6 +367,7 @@ async function generateImagePrepared({
   runner.run(job, {
     bin: agyPath || undefined, args, scratchDir, meta, cleanC2PA, denoise,
     prepareAttempt: () => ({
+      describeFailure: (stdoutTail, stderrTail) => describeAgyFailure(stdoutTail, stderrTail, driverModel),
       discover: ({ stdoutTail }) => runner.discoverStagedImage({
         stagingPath, harvestTimeoutMs, scratchDir, toolName: AGY_TOOL, noImageReason, stdoutTail,
       }),

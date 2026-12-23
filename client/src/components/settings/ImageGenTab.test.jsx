@@ -798,21 +798,25 @@ describe('ImageGenTab — Test Render backend picker (#4128)', () => {
 });
 
 describe('ImageGenTab — Agy CLI section', () => {
-  it('loads installed models, allows a custom model id, and saves the Agy slice', async () => {
+  it('offers the models Agy lists, defaults to the preset model, and saves the Agy slice', async () => {
+    listAgyImageModels.mockResolvedValueOnce({ models: ['gemini-image', 'custom/image-v2'], presetDefault: 'gemini-preset', error: null });
     getSettings.mockResolvedValue({
       imageGen: {
         mode: 'agy',
-        agy: { enabled: true, agyPath: '/opt/agy', model: 'gemini-image' },
+        agy: { enabled: true, agyPath: '/opt/agy', model: 'gemini-retired' },
       },
     });
     await renderTab(['/media/image?mediaTab=agy']);
     await waitFor(() => expect(listAgyImageModels).toHaveBeenCalledWith({ silent: true }));
-    const modelInput = screen.getByLabelText(/^Agent model/);
-    expect(modelInput.value).toBe('gemini-image');
-    fireEvent.change(modelInput, { target: { value: 'custom/image-v3' } });
+    const modelSelect = screen.getByLabelText(/^Agent model/);
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Preset default (gemini-preset)' })).toBeTruthy());
+    // A saved model Agy no longer lists stays selected and is marked.
+    expect(modelSelect.value).toBe('gemini-retired');
+    expect(screen.getByRole('option', { name: 'gemini-retired (not offered by Agy now)' })).toBeTruthy();
+    fireEvent.change(modelSelect, { target: { value: 'custom/image-v2' } });
     fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
     await awaitSave();
-    expect(sentSlices()).toEqual({ 'imageGen.agy': { model: 'custom/image-v3' } });
+    expect(sentSlices()).toEqual({ 'imageGen.agy': { model: 'custom/image-v2' } });
   });
 
   it('render-defaults tab pins a backend + model per surface and saves the slice (#3231)', async () => {
@@ -871,9 +875,10 @@ describe('ImageGenTab — Agy CLI section', () => {
     expect(screen.getByText(/not selectable through the CLI/i)).toBeTruthy();
   });
 
-  it('states that Agy is text-to-image only', async () => {
+  it('states that Agy can edit images', async () => {
     await renderTab(['/media/image?mediaTab=agy']);
-    expect(screen.getByText(/Image editing is not supported/i)).toBeTruthy();
+    expect(screen.getByText(/image generation and image edits/i)).toBeTruthy();
+    expect(screen.queryByText(/Image editing is not supported/i)).toBeNull();
   });
 });
 
