@@ -338,35 +338,40 @@ const fixturePath = (path) => path
   .replace(/[:*][A-Za-z]+\??/g, 'fixture-id');
 
 /** Reads a path already read once, and reports the work this repeat did. */
-const repeatRead = async (get, path, wait) => {
+const repeatRead = async (read, path, wait) => {
   const route = `GET ${path}`;
   const repeated = meter();
-  await get(fixturePath(path));
+  await read(path);
   await wait();
   const unreviewed = repeated().filter((entry) => !PER_REQUEST_BY_DESIGN[route]?.includes(entry));
   return unreviewed.length ? [`${route}: ${unreviewed.join('; ')}`] : [];
 };
 
 /** Reads each path, then reads it again and charges the repeat's work to it. */
-const readOneByOne = async (get, paths) => {
+const readOneByOne = async (read, paths) => {
   const offenders = [];
   for (const path of paths) {
-    await get(fixturePath(path));
+    await read(path);
     await settle();
     await BACKGROUND_REFRESHES[`GET ${path}`]?.();
-    offenders.push(...await repeatRead(get, path, settle));
+    offenders.push(...await repeatRead(read, path, settle));
   }
   return offenders;
 };
 
 /** `get` must not settle per read. */
 const probeRepeatedReads = async (get, paths) => {
-  const timedOut = [];
+  const timedOut = new Set();
   const unexercised = [];
+  // Every pass reads through here: a repeat that never answers shows nothing about its cost.
+  const read = async (path) => {
+    const response = await get(fixturePath(path));
+    if (response.status === null) timedOut.add(`GET ${path}: timed out with no answer`);
+    return response;
+  };
   await pooled(paths, async (path) => {
-    const first = await get(fixturePath(path));
-    if (first.status === null) timedOut.push(`GET ${path}: timed out with no answer`);
-    else if (first.status === 404 && first.text.includes('Cannot GET')) unexercised.push(`GET ${path}`);
+    const first = await read(path);
+    if (first.status === 404 && first.text.includes('Cannot GET')) unexercised.push(`GET ${path}`);
   });
   await quiet();
   const refreshes = paths.map((path) => BACKGROUND_REFRESHES[`GET ${path}`]).filter(Boolean);
@@ -378,19 +383,19 @@ const probeRepeatedReads = async (get, paths) => {
   const offenders = [];
   const rest = [];
   for (const path of paths) {
-    if (PER_REQUEST_BY_DESIGN[`GET ${path}`]) offenders.push(...await repeatRead(get, path, quiet));
+    if (PER_REQUEST_BY_DESIGN[`GET ${path}`]) offenders.push(...await repeatRead(read, path, quiet));
     else rest.push(path);
   }
   const repeated = meter();
-  await pooled(rest, (path) => get(fixturePath(path)));
+  await pooled(rest, read);
   await quiet();
   const unattributed = repeated();
   if (unattributed.length) {
-    const named = await readOneByOne(get, rest);
+    const named = await readOneByOne(read, rest);
     // Work that does not recur one route at a time still failed the repeat.
     offenders.push(...(named.length ? named : [`no single route repeats it: ${unattributed.join('; ')}`]));
   }
-  return { timedOut, unexercised, offenders };
+  return { timedOut: [...timedOut].sort(), unexercised, offenders };
 };
 
 describe('open GET routes', () => {
@@ -410,13 +415,21 @@ describe('open GET routes', () => {
     const { Router } = await import('../lib/http/index.js');
     const router = Router();
     router.get('/hang', () => {});
+    let reads = 0;
+    router.get('/hang-on-repeat', (_req, res) => {
+      reads += 1;
+      if (reads === 1) res.json({});
+    });
     const routers = [['/api/fixture', router]];
     const patient = await serve(harness.REMOTE_ADDRESS, { routers, settled: false });
     const impatient = await serve(harness.REMOTE_ADDRESS, { routers, settled: false, hangMs: 100 });
-    const get = (path) => (path.endsWith('/hang') ? impatient : patient)(path);
+    const get = (path) => (path.includes('/hang') ? impatient : patient)(path);
 
-    expect(await probeRepeatedReads(get, ['/api/fixture/hang', '/api/fixture/absent'])).toEqual({
-      timedOut: ['GET /api/fixture/hang: timed out with no answer'],
+    expect(await probeRepeatedReads(get, ['/api/fixture/hang', '/api/fixture/hang-on-repeat', '/api/fixture/absent'])).toEqual({
+      timedOut: [
+        'GET /api/fixture/hang-on-repeat: timed out with no answer',
+        'GET /api/fixture/hang: timed out with no answer',
+      ],
       unexercised: ['GET /api/fixture/absent'],
       offenders: [],
     });
