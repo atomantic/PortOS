@@ -103,4 +103,35 @@ export const CREATIVE_COMMISSION_MUSIC_TASTE_WINDOWS = Object.freeze(['week', 'm
 
 /** Only failed or skipped attempts with no linked output can be removed from history. */
 export const canRemoveCommissionRun = (run) =>
-  (run?.status === 'failed' || run?.status === 'skipped') && !run.projectId && !run.synthTrackId && !run.musicOutput;
+  (run?.status === 'failed' || run?.status === 'skipped') && !run.projectId && !run.synthTrackId && !run.musicOutput && !run.sketchIds?.length;
+
+// ── Sketch sets ─────────────────────────────────────────────────────────────
+// A commission with a `sketchSet` makes a few small ideas with one text call instead of one
+// finished piece through the Creative Director. The field is machine-local.
+
+export const SKETCH_SET_KINDS = Object.freeze(['image', 'clip', 'synth', 'text']);
+export const SKETCH_SET_MAX = 8;
+// No `auto` here: the install's video default can be a paid API, so a clip backend is always the user's own pick.
+export const SKETCH_SET_CLIP_MODES = VIDEO_GEN_MODES;
+export const SKETCH_SET_DEFAULTS = Object.freeze({
+  counts: Object.freeze({ image: 3, clip: 0, synth: 0, text: 1 }),
+  imageMode: COMMISSION_RENDER_BACKEND_AUTO,
+  clipMode: 'local',
+});
+
+export const sketchSetTotal = (counts) => SKETCH_SET_KINDS.reduce((total, kind) => total + (counts?.[kind] || 0), 0);
+
+/** The stored shape of a commission's `sketchSet`, or null when the commission is not a sketch set. */
+export function normalizeSketchSet(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const counts = Object.fromEntries(SKETCH_SET_KINDS.map((kind) => {
+    const count = raw.counts?.[kind];
+    return [kind, Number.isInteger(count) && count > 0 ? count : 0];
+  }));
+  const total = sketchSetTotal(counts);
+  return {
+    counts: total >= 1 && total <= SKETCH_SET_MAX ? counts : { ...SKETCH_SET_DEFAULTS.counts },
+    imageMode: CREATIVE_COMMISSION_IMAGE_MODES.includes(raw.imageMode) ? raw.imageMode : SKETCH_SET_DEFAULTS.imageMode,
+    clipMode: SKETCH_SET_CLIP_MODES.includes(raw.clipMode) ? raw.clipMode : SKETCH_SET_DEFAULTS.clipMode,
+  };
+}

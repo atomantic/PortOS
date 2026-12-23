@@ -51,7 +51,7 @@
  * scheduler graph.
  */
 
-import { canRemoveCommissionRun } from '../../lib/creative/creativeCommissionSpec.js';
+import { canRemoveCommissionRun, normalizeSketchSet } from '../../lib/creative/creativeCommissionSpec.js';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
@@ -251,6 +251,7 @@ export function sanitizeCommission(raw) {
   const assignmentModel = assignmentProviderId && isStr(assignment.model) && assignment.model.trim()
     ? assignment.model.trim() : null;
   const musicTaste = normalizeMusicTasteConfig(brief.musicTaste);
+  const sketchSet = normalizeSketchSet(raw.sketchSet);
   return {
     id: raw.id,
     name: isStr(raw.name) ? raw.name : 'Untitled Commission',
@@ -262,6 +263,7 @@ export function sanitizeCommission(raw) {
       dailySynthPreset: true,
       dailySynth: { styleNotes: (raw.dailySynth?.styleNotes || []).filter(isStr).map((note) => note.trim().slice(0, 500)).filter(Boolean).slice(0, 20) },
     } : {}),
+    ...(sketchSet ? { sketchSet } : {}),
     brief: {
       intent: isStr(brief.intent) ? brief.intent : '',
       genre: isStr(brief.genre) ? brief.genre : null,
@@ -347,7 +349,7 @@ export function sanitizeCommissionForSync(raw) {
 // inserted commission must NOT arm a cron on the receiver, so each machine decides
 // whether/when it runs. `feedback` is preserved so a remote brief-win can't wipe a
 // commission's un-migrated legacy inline reactions before the boot backfill runs.
-const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback', 'dailySynth'];
+const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback', 'dailySynth', 'sketchSet'];
 // The federated brief fields — a patch touching any of these advances the brief
 // LWW clock (`briefUpdatedAt`); a machine-local-only patch does not.
 const FEDERATED_COMMISSION_FIELDS = ['name', 'targetAbility', 'brief', 'generation', 'feedbackWindow'];
@@ -611,8 +613,15 @@ export async function getCommission(id) {
   return rec;
 }
 
+// A set runs unattended, so a provider that cannot answer without tools is refused at the save, not at 7 a.m.
+async function assertSketchWriter(assignment) {
+  const { resolveSketchWriter } = await import('../creativeSketches/sketchWriter.js');
+  await resolveSketchWriter(assignment);
+}
+
 export async function createCommission(input) {
   assertValidSchedule(input.schedule);
+  if (input.sketchSet) await assertSketchWriter(input.assignment);
   const now = new Date().toISOString();
   const id = `commission-${randomUUID()}`;
   // sanitizeCommission defaults runs/feedback to [] and the create schema carries
@@ -634,6 +643,10 @@ const nextAddsSynth = (patch) => Array.isArray(patch.dailySynth?.styleNotes);
 export async function updateCommission(id, patch) {
   if (patch.schedule) assertValidSchedule(patch.schedule);
   const store = commissionStore();
+  if (patch.sketchSet || patch.assignment) {
+    const current = sanitizeCommission(await store.readRaw(id));
+    if (patch.sketchSet || current?.sketchSet) await assertSketchWriter(patch.assignment ?? current?.assignment);
+  }
   // Serialize the load→merge→save on the per-id write queue so a concurrent
   // scheduler fire (recordCommissionRun, also queued) can't have its run-history
   // append clobbered by a stale pre-read here — the scheduler-vs-request race
@@ -768,6 +781,7 @@ export async function recordCommissionRun(id, runEntry) {
       ...(runEntry.status === 'skipped' ? { skippedCount: 1 } : {}),
       ...(tasteRecipe ? { tasteRecipe } : {}),
       ...(musicGeneration ? { musicGeneration } : {}),
+      ...(runEntry.sketchIds?.length ? { sketchIds: runEntry.sketchIds } : {}),
       ...(runEntry.synthTrackId ? { synthTrackId: runEntry.synthTrackId, synthDay: runEntry.synthDay } : {}),
     };
     const notes = current.dailySynth?.styleNotes;
@@ -886,11 +900,12 @@ export async function submitCommissionFeedback(id, input) {
     throw codedError(`Run not found on commission: ${input.runId}`, ERR_VALIDATION);
   }
   // Write to the FEDERATED feedback store (#2686): one record per reaction,
-  // deterministic id per run so a re-rating LWW-updates in place (one reaction
-  // per run) and the change propagates to every sync peer — the machine-local
-  // commission no longer carries feedback inline.
+  // deterministic id per run (or per sketch, since one set's run holds several) so a
+  // re-rating LWW-updates in place and the change propagates to every sync peer — the
+  // machine-local commission no longer carries feedback inline.
   const rec = await recordFeedback({
     commissionId: id,
+    sketchId: input?.sketchId ?? null,
     runId: input?.runId ?? null,
     rating: input?.rating,
     note: input?.note,
@@ -902,9 +917,9 @@ export async function submitCommissionFeedback(id, input) {
   return commission;
 }
 
-/** Take back the reaction to one run. A tombstone, so peers drop it too. */
-export async function clearCommissionFeedback(id, runId) {
-  await deleteCommissionFeedback(deterministicFeedbackId(runId));
+/** Take back the reaction to one sketch. A tombstone, so peers drop it too. */
+export async function clearCommissionFeedback(id, sketchId) {
+  await deleteCommissionFeedback(deterministicFeedbackId(sketchId));
   emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
 }
 

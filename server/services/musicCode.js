@@ -223,9 +223,10 @@ function extractCode(text) {
 
 /**
  * Ask the chosen provider to write the piece as code. `current` (the code in
- * the editor) turns the call into a revision of it.
+ * the editor) turns the call into a revision of it. `unattended` runs without
+ * tools and without a fallback provider; `localOnly` also stays on this machine.
  */
-export async function writeMusicCode({ language = 'strudel', providerId, model, effort, localOnly = false, allowSourceDownload = false, ...brief } = {}) {
+export async function writeMusicCode({ language = 'strudel', providerId, model, effort, unattended = false, localOnly = false, allowSourceDownload = false, ...brief } = {}) {
   assertWritableLanguage(language);
   if (localOnly && (!providerId || !model)) {
     throw new ServerError('A pinned local model is required.', { status: 409, code: 'MUSIC_CODE_LOCAL_PROVIDER_REQUIRED' });
@@ -248,7 +249,8 @@ export async function writeMusicCode({ language = 'strudel', providerId, model, 
     effort,
     prompt: withCreativeLatitude(buildMusicCodePrompt({ ...brief, language })),
     source: 'music-code',
-    ...(localOnly ? { allowFallback: false, toolFree: true, timeout: LOCAL_SKETCH_STALL_MS, absoluteTimeoutMs: LOCAL_SKETCH_RUNTIME_MS, allowExtendedAbsoluteTimeout: true } : {}),
+    ...(unattended || localOnly ? { allowFallback: false, toolFree: true } : {}),
+    ...(localOnly ? { timeout: LOCAL_SKETCH_STALL_MS, absoluteTimeoutMs: LOCAL_SKETCH_RUNTIME_MS, allowExtendedAbsoluteTimeout: true } : {}),
   });
 
   const code = extractCode(run.text);

@@ -93,9 +93,9 @@ function feedbackStore() {
  * commission/run existence before calling this). Serialized per-id so a
  * concurrent sync-receive merge of the same record can't clobber it.
  */
-export async function recordFeedback({ commissionId, runId = null, rating, note = '', tags = [] }) {
+export async function recordFeedback({ commissionId, runId = null, sketchId = null, rating, note = '', tags = [] }) {
   const store = feedbackStore();
-  const id = deterministicFeedbackId(runId) || `cfeedback-${randomUUID()}`;
+  const id = deterministicFeedbackId(sketchId ?? runId) || `cfeedback-${randomUUID()}`;
   const result = await store.queueRecordWrite(id, async () => {
     const existing = await store.readRaw(id, { includeDeleted: true });
     const now = new Date().toISOString();

@@ -57,6 +57,13 @@ export async function insertSketches(sketches) {
   return rows;
 }
 
+/** A tune is written in this process, so a restart ends it; a render's own queue job survives one. */
+export async function failInterruptedTunes() {
+  const { rows } = await query(`UPDATE creative_sketches SET status = 'failed', failure_reason = 'PortOS restarted before this tune was finished.', updated_at = NOW()
+    WHERE kind = 'synth' AND status = 'running' AND instance_id = $1 RETURNING id`, [await owner()]);
+  if (rows.length) await announce(rows.map(row => row.id));
+}
+
 export async function setSketchJob(id, jobId) {
   await query('UPDATE creative_sketches SET job_id = $2 WHERE id = $1 AND instance_id = $3', [id, jobId, await owner()]);
   await announce([id]);
@@ -76,7 +83,7 @@ export async function settleSketch(id, { status, output = null, mediaKey = null,
  * One page, latest work first: `updated_at` moves when a sketch's own text or render lands, never on
  * a reaction, so a card stays put while the user goes through a page. `before` is the last id seen.
  */
-export async function listSketches({ source = null, kind = null, statuses = null, unrated = false, limit = 30, before = null } = {}) {
+export async function listSketches({ source = null, kind = null, runId = null, statuses = null, unrated = false, limit = 30, before = null } = {}) {
   const { rows } = await query(`SELECT id, kind, source, source_id, run_id, idea_id, version, title, status,
       request->>'premise' AS premise, LEFT(output, 600) AS excerpt, seed, media_key, job_id, failure_reason,
       rating, note, rated_at, created_at, updated_at
@@ -84,7 +91,16 @@ export async function listSketches({ source = null, kind = null, statuses = null
     WHERE instance_id = $1 AND ($2::text IS NULL OR source = $2) AND ($3::text IS NULL OR kind = $3)
       AND ($4::text[] IS NULL OR status = ANY($4)) AND (NOT $5::boolean OR (status = 'ready' AND rating IS NULL))
       AND ($6::uuid IS NULL OR (updated_at, id) < (SELECT updated_at, id FROM creative_sketches WHERE id = $6))
-    ORDER BY updated_at DESC, id DESC LIMIT $7`, [await owner(), source, kind, statuses, unrated, before, limit]);
+      AND ($8::text IS NULL OR run_id = $8)
+    ORDER BY updated_at DESC, id DESC LIMIT $7`, [await owner(), source, kind, statuses, unrated, before, limit, runId]);
+  return rows;
+}
+
+/** What one commission made before and what the user said about it, newest first: about ten days of a daily set of four. */
+export async function listEarlierSketches(commissionId) {
+  const { rows } = await query(`SELECT title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches
+    WHERE instance_id = $1 AND source = 'commission' AND source_id = $2
+    ORDER BY created_at DESC, id LIMIT 40`, [await owner(), commissionId]);
   return rows;
 }
 
@@ -139,11 +155,11 @@ export async function rateSketch(id, input) {
   return sketch;
 }
 
-async function rateCommissionRun({ source_id: commissionId, run_id: runId, rating, note }) {
+async function rateCommissionRun({ id: sketchId, source_id: commissionId, run_id: runId, rating, note }) {
   const { submitCommissionFeedback, clearCommissionFeedback, ERR_NOT_FOUND, ERR_VALIDATION } = await import('../creativeCommissions/store.js');
   const write = rating
-    ? submitCommissionFeedback(commissionId, { runId, rating: rating === 'good' ? 'up' : 'down', note: note ?? '' })
-    : clearCommissionFeedback(commissionId, runId);
+    ? submitCommissionFeedback(commissionId, { runId, sketchId, rating: rating === 'good' ? 'up' : 'down', note: note ?? '' })
+    : clearCommissionFeedback(commissionId, sketchId);
   // A deleted commission, or a run its history no longer holds, has nothing left to steer.
   await write.catch(err => { if (![ERR_NOT_FOUND, ERR_VALIDATION].includes(err?.code)) throw err; });
 }
