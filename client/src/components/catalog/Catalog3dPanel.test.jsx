@@ -1,0 +1,76 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
+vi.mock('../../services/apiCatalog', () => ({ generateCatalogSurfaceMap: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn() }));
+vi.mock('../../hooks/useModelInputPreview', () => ({ useModelInputPreview: () => ({ preview: { sentPrompt: 'example' }, error: null }) }));
+vi.mock('../../hooks/useImageRenderSettings', () => {
+  const Icon = () => null;
+  return { default: () => ({
+    backends: [{ id: 'codex', label: 'Codex', icon: Icon }, { id: 'gemini', label: 'Gemini', icon: Icon }], imageCfg: { mode: 'codex' },
+  }) };
+});
+vi.mock('../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
+import Catalog3dPanel from './Catalog3dPanel';
+import { generateCatalogSurfaceMap, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+
+const ref = (mediaKey, library = {}, extra = {}) => ({ mediaKey, kind: 'reference', library, ...extra });
+const depth = (mediaKey, source, check) => ref(mediaKey, { derivedFrom: { mediaKey: source, kind: 'reference' },
+  map: { type: 'depth', source: { mode: 'codex', model: 'example-image-model' }, check } }, { role: 'map:depth' });
+const media = [
+  ref('front.png', { view: { slot: 'front' } }),
+  ref('spare.png'),
+  depth('good-depth.png', 'front.png', { ok: true, reasons: [] }),
+  depth('bad-depth.png', 'front.png', { ok: false, reasons: ['The depth map is nearly flat.'] }),
+  depth('old-depth.png', 'replaced.png', { ok: true, reasons: [] }),
+];
+const mount = (props = {}) => render(<MemoryRouter>
+  <Catalog3dPanel record={{ id: 'prop', type: 'object', payload: { size: 'about 2 m tall' } }} media={media} missingMedia={new Set()}
+    onChanged={vi.fn()} onDetach={vi.fn()} {...props} />
+</MemoryRouter>);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  generateCatalogSurfaceMap.mockResolvedValue({ jobId: 'job' });
+  updateCatalogIngredientMediaLibrary.mockResolvedValue({});
+});
+
+describe('Catalog3dPanel', () => {
+  it('shows the size, each view, every candidate with its check, and out-of-date maps', () => {
+    mount();
+    expect(screen.getByText('about 2 m tall')).toBeTruthy();
+    expect(screen.getByText('No side view yet.')).toBeTruthy();
+    expect(screen.getByText('Depth map · 2')).toBeTruthy();
+    expect(screen.getAllByText('Passed')).toHaveLength(2);
+    expect(screen.getAllByText('The depth map is nearly flat.').length).toBeGreaterThan(0);
+    expect(screen.getByText('Out of date')).toBeTruthy();
+  });
+
+  it('puts an image in a view slot', async () => {
+    const onChanged = vi.fn();
+    mount({ onChanged });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Choose image' })[0]);
+    const picker = screen.getByRole('list', { name: 'Images for the side view' });
+    fireEvent.click(picker.querySelectorAll('button')[1]);
+    await waitFor(() => expect(updateCatalogIngredientMediaLibrary).toHaveBeenCalledWith('prop', { mediaKey: 'spare.png', kind: 'reference', view: { slot: 'side' } }));
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('composes a map with the chosen model before sending it, and runs local depth straight away', async () => {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Gemini' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Make' })[1]);
+    expect(generateCatalogSurfaceMap).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'normals', mode: 'gemini' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Local' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenLastCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'depth', mode: 'local-depth' }));
+  });
+
+  it('asks for camera height and field of view on an environment view', async () => {
+    mount({ record: { id: 'place', type: 'place', payload: {} } });
+    expect(screen.getByText('No real-world size yet. Add one on the Profile tab.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Camera height (m)'), { target: { value: '1.7' } });
+    fireEvent.blur(screen.getByLabelText('Camera height (m)'));
+    await waitFor(() => expect(updateCatalogIngredientMediaLibrary).toHaveBeenCalledWith('place', { mediaKey: 'front.png', kind: 'reference', view: { slot: 'front', cameraHeightM: 1.7 } }));
+  });
+});

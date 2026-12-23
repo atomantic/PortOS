@@ -27,6 +27,8 @@ vi.mock('./catalogDB.js', () => ({ attachGeneratedMedia, getIngredient, updateMe
 vi.mock('./catalogMedia.js', () => ({ readImageGenerationMetadata: async () => ({}) }));
 const publishComparisonSheet = vi.hoisted(() => vi.fn(async () => null));
 vi.mock('./catalogComparisonSheet.js', () => ({ publishComparisonSheet }));
+const checkCatalogSurfaceMap = vi.hoisted(() => vi.fn(async () => ({ ok: true, reasons: [] })));
+vi.mock('./catalogSurfaceMaps.js', () => ({ checkCatalogSurfaceMap }));
 
 const { mediaJobEvents } = await import('../mediaJobQueue/index.js');
 const { catalogEvents } = await import('./catalogEvents.js');
@@ -105,6 +107,22 @@ describe('catalogImageAttachHook', () => {
   // Uniquely catches a reference sheet taking the portrait slot of a record
   // A comparison render belongs to two records: without this hand-off the
   // partner never gets the shared sheet and neither record gets its half.
+  // A map an image model drew is only useful once checked against its view image.
+  it('checks a filed surface map, and still files it when the check cannot run', async () => {
+    const events = [];
+    const onChanged = (event) => events.push(event.ingredientId);
+    catalogEvents.on('primitive-changed', onChanged);
+    await emit({ catalogAttach: { ingredientId: 'ing-m', kind: 'reference', role: 'map:depth', surfaceMap: 'depth' } }, 'depth.png');
+    checkCatalogSurfaceMap.mockRejectedValueOnce(new Error('unreadable'));
+    await emit({ catalogAttach: { ingredientId: 'ing-m', kind: 'reference', role: 'map:mask', surfaceMap: 'mask' } }, 'mask.png');
+    await emit({ catalogAttach: { ingredientId: 'ing-m', kind: 'reference', role: 'sheet:face' } }, 'face.png');
+    await hook.__testing.settled();
+    catalogEvents.off('primitive-changed', onChanged);
+    expect(checkCatalogSurfaceMap.mock.calls).toEqual([['ing-m', 'depth.png'], ['ing-m', 'mask.png']]);
+    expect(attachedKeys().map((r) => r.mediaKey)).toEqual(expect.arrayContaining(['depth.png', 'mask.png']));
+    expect(events.filter((id) => id === 'ing-m')).toHaveLength(3);
+  });
+
   it('hands a comparison sheet on to its partner, and only a comparison sheet', async () => {
     const events = [];
     const onChanged = (event) => events.push(event.ingredientId);

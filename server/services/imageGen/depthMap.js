@@ -23,11 +23,11 @@ import {
   DEPTH_MAP_PYTHON_IMPORTS,
   DEPTH_MAP_PYTHON_PACKAGES,
   DEPTH_MAP_REQUIRED_FILES,
-  assessDepthMap,
   depthMapStageReadiness,
   depthModelInputSize,
   normalizeDepthMapSource,
 } from '../../lib/image/depthMap.js';
+import { assessSurfaceMap } from '../../lib/image/surfaceMapChecks.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { findCachedRepoFiles } from '../../lib/hfCache.js';
 import { detectVenvBasePythonSync, isBasePythonSupported } from '../../lib/pythonSetup.js';
@@ -43,6 +43,9 @@ const RUNTIME_PROBE_TIMEOUT_MS = 30_000;
 const CHECK_SAMPLE_PX = 256;
 const CLIP_LOW = 2;
 const CLIP_HIGH = 253;
+// A mask pixel within this distance of pure black or white counts as binary.
+const MASK_LOW = 16;
+const MASK_HIGH = 239;
 
 const failure = (code, extra = {}) => ({ ok: false, code, ...extra });
 
@@ -127,10 +130,14 @@ async function imageSize(path) {
   return { width: autoOrient?.width || width, height: autoOrient?.height || height };
 }
 
-/** Measure a candidate depth map for `assessDepthMap`. */
-export async function measureDepthMap(depthPath) {
-  const meta = await sharp(depthPath).autoOrient().metadata();
-  const { data, info } = await sharp(depthPath).autoOrient().removeAlpha().toColourspace('srgb')
+/**
+ * Measure a candidate surface map (depth, normals or mask) for the assessors in
+ * `lib/image/depthMap.js` and `lib/image/surfaceMapChecks.js`. Every value is
+ * on the 0-255 scale except the fractions and `unitError`.
+ */
+export async function measureSurfaceMap(mapPath) {
+  const meta = await sharp(mapPath).autoOrient().metadata();
+  const { data, info } = await sharp(mapPath).autoOrient().removeAlpha().toColourspace('srgb')
     .resize(CHECK_SAMPLE_PX, CHECK_SAMPLE_PX, { fit: 'inside' }).raw().toBuffer({ resolveWithObject: true });
   const pixels = info.width * info.height;
   const sums = [0, 0, 0];
@@ -139,6 +146,10 @@ export async function measureDepthMap(depthPath) {
   let min = 255;
   let max = 0;
   let clipped = 0;
+  let binary = 0;
+  let foreground = 0;
+  let blueFacing = 0;
+  let unitErrorSum = 0;
   for (let i = 0; i < pixels; i++) {
     const r = data[i * 3];
     const g = data[i * 3 + 1];
@@ -150,6 +161,13 @@ export async function measureDepthMap(depthPath) {
     if (luma < min) min = luma;
     if (luma > max) max = luma;
     if (luma <= CLIP_LOW || luma >= CLIP_HIGH) clipped += 1;
+    if (luma <= MASK_LOW || luma >= MASK_HIGH) binary += 1;
+    if (luma >= 128) foreground += 1;
+    if (b > 128) blueFacing += 1;
+    const x = r / 127.5 - 1;
+    const y = g / 127.5 - 1;
+    const z = b / 127.5 - 1;
+    unitErrorSum += Math.abs(1 - Math.sqrt(x * x + y * y + z * z));
   }
   const mean = lumaSum / pixels;
   return {
@@ -160,14 +178,21 @@ export async function measureDepthMap(depthPath) {
     min,
     max,
     clippedFraction: clipped / pixels,
+    binaryFraction: binary / pixels,
+    foregroundFraction: foreground / pixels,
+    blueFacing: blueFacing / pixels,
+    unitError: unitErrorSum / pixels,
   };
 }
 
-/** Does a depth map the image model returned line up with its image? `{ ok, reasons, stats }`. */
-export async function checkDepthMap({ imagePath, depthPath }) {
-  const [image, stats] = await Promise.all([imageSize(imagePath), measureDepthMap(depthPath).catch(() => null)]);
-  return { ...assessDepthMap({ imageWidth: image.width, imageHeight: image.height, stats }), stats };
+/** Does a map of `type` line up with its image? `{ ok, reasons, stats }`. */
+export async function checkSurfaceMap({ type, imagePath, mapPath }) {
+  const [image, stats] = await Promise.all([imageSize(imagePath), measureSurfaceMap(mapPath).catch(() => null)]);
+  return { ...assessSurfaceMap(type, { imageWidth: image.width, imageHeight: image.height, stats }), stats };
 }
+
+/** Does a depth map the image model returned line up with its image? `{ ok, reasons, stats }`. */
+export const checkDepthMap = ({ imagePath, depthPath }) => checkSurfaceMap({ type: 'depth', imagePath, mapPath: depthPath });
 
 /** Write a checked image-model depth map as 16-bit grayscale at the image's exact size. */
 async function writeNormalizedDepth({ depthPath, width, height, outPath }) {

@@ -105,6 +105,13 @@ export const DEPTH_MAP_CHECK = Object.freeze({
   maxClippedFraction: 0.6,
 });
 
+/** A sentence when a derived map's aspect ratio does not match its image, else null. */
+export function aspectMismatchReason(label, { imageWidth, imageHeight, stats }, limits = DEPTH_MAP_CHECK) {
+  const imageAspect = imageWidth / imageHeight;
+  if (Math.abs(stats.width / stats.height - imageAspect) / imageAspect <= limits.maxAspectDrift) return null;
+  return `The ${label} is ${stats.width}x${stats.height} but the image is ${imageWidth}x${imageHeight}, so they do not line up.`;
+}
+
 /**
  * Judge a candidate depth map from measured facts. `stats` is
  * `{ width, height, channelMeans: number[], stdev, min, max, clippedFraction }`
@@ -112,13 +119,8 @@ export const DEPTH_MAP_CHECK = Object.freeze({
  * reason is one sentence a person can act on.
  */
 export function assessDepthMap({ imageWidth, imageHeight, stats }, limits = DEPTH_MAP_CHECK) {
-  const reasons = [];
   if (!stats || !(stats.width > 0 && stats.height > 0)) return { ok: false, reasons: ['The depth map could not be read as an image.'] };
-  const imageAspect = imageWidth / imageHeight;
-  const depthAspect = stats.width / stats.height;
-  if (Math.abs(depthAspect - imageAspect) / imageAspect > limits.maxAspectDrift) {
-    reasons.push(`The depth map is ${stats.width}x${stats.height} but the image is ${imageWidth}x${imageHeight}, so they do not line up.`);
-  }
+  const reasons = [aspectMismatchReason('depth map', { imageWidth, imageHeight, stats }, limits)].filter(Boolean);
   const means = Array.isArray(stats.channelMeans) ? stats.channelMeans : [];
   if (means.length >= 3 && Math.max(...means) - Math.min(...means) > limits.maxChannelGap) {
     reasons.push('The depth map is in color, so it is probably another render of the image rather than depth.');

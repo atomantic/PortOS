@@ -344,6 +344,10 @@ export const updateCatalogIngredientMediaLibrary = (id, body, options) =>
 export const refineCatalogMedia = (id, body, { preview = false, ...options } = {}) =>
   request(`/catalog/ingredients/${enc(id)}/media/refine${preview ? '/compose' : ''}`, { method: 'POST', body: JSON.stringify(body), ...options });
 
+// 3D tab (#25639): one candidate depth map, normal map or cutout mask for a view image.
+export const generateCatalogSurfaceMap = (id, body, { preview = false, ...options } = {}) =>
+  request(`/catalog/ingredients/${enc(id)}/media/maps${preview ? '/compose' : ''}`, { method: 'POST', body: JSON.stringify(body), ...options });
+
 // Casting > Design: provider-written face lines, then one round of takes.
 export const spreadCatalogDesign = (id, body, { preview = false, ...options } = {}) =>
   request(`/catalog/ingredients/${enc(id)}/design/spread${preview ? '/compose' : ''}`, { method: 'POST', body: JSON.stringify(body), ...options });

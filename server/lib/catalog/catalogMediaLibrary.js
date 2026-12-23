@@ -16,6 +16,7 @@
  */
 
 import { normalizeLookAroundAngle } from './catalogLookAround.js';
+import { normalizeMapInfo, normalizeView } from './catalogSurfaceMaps.js';
 
 export const MAX_CAST_GUIDES = 4;
 export const CAST_ERAS = Object.freeze(['child', 'teen', 'adult', 'elder']);
@@ -92,6 +93,11 @@ export function normalizeLibrary(value) {
   // A place's look-around angle plate: the clip, moment and main plate it came from (#16145).
   const angle = normalizeLookAroundAngle(value.angle);
   if (angle) out.angle = angle;
+  // 3D references (#25639): the view slot an image fills, and a surface map's type, source and check.
+  const view = normalizeView(value.view);
+  if (view) out.view = view;
+  const map = normalizeMapInfo(value.map);
+  if (map) out.map = map;
   return out;
 }
 

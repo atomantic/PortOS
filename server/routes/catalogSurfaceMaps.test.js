@@ -1,0 +1,104 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { basename } from 'node:path';
+import express from '../lib/http/index.js';
+import { request } from '../lib/testHelper.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+
+const state = vi.hoisted(() => ({
+  get: vi.fn(), media: vi.fn(), attach: vi.fn(), updateLibrary: vi.fn(), enqueue: vi.fn(), writable: vi.fn(),
+  estimate: vi.fn(), check: vi.fn(), save: vi.fn(), emit: vi.fn(),
+}));
+vi.mock('../services/catalogDB/ingredients.js', () => ({ getIngredient: state.get }));
+vi.mock('../services/catalogDB/media.js', () => ({
+  listMediaForIngredient: state.media, listMediaHoldersByKey: vi.fn(async () => []),
+  attachGeneratedMedia: state.attach, updateMediaLibrary: state.updateLibrary,
+}));
+vi.mock('../services/catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: state.writable }));
+vi.mock('../services/catalog/catalogPrimitives.js', () => ({
+  getPrimitiveContext: async () => ({ owner: null }), setPrimitiveOwner: vi.fn(), forkPrimitive: vi.fn(),
+}));
+vi.mock('../services/catalog/catalogEvents.js', () => ({ catalogEvents: { emit: state.emit, on: vi.fn(), off: vi.fn() } }));
+vi.mock('../services/settings.js', () => ({ getSettings: async () => ({ imageGen: {
+  mode: 'codex', codex: { enabled: true }, local: { modelId: 'dev', pythonPath: '/example/python' },
+} }) }));
+vi.mock('../lib/mediaModels.js', async original => ({ ...await original(), getImageModels: () => [
+  { id: 'dev', runner: 'mflux', hardwareCompatibility: { state: 'available' } },
+] }));
+vi.mock('../services/universeBuilder/crud.js', () => ({ getUniverse: vi.fn(), getUniverseRenderPin: vi.fn() }));
+vi.mock('../services/imageGen/regen.js', () => ({ readImageDimensions: async () => ({ width: 768, height: 1024 }) }));
+vi.mock('../services/imageGen/depthMap.js', () => ({ estimateDepthLocal: state.estimate, checkSurfaceMap: state.check }));
+vi.mock('../services/imageGen/localGallery.js', () => ({ saveUploadedGalleryImage: state.save }));
+vi.mock('../services/mediaJobQueue/index.js', async original => ({ ...await original(), enqueueJob: state.enqueue, assertMediaQueueRoom: vi.fn() }));
+vi.mock('../lib/pathSafety.js', async original => ({
+  ...await original(), resolveImageInputPath: path => (path ? `/tmp/example-media/${basename(path)}` : null),
+}));
+vi.mock('../lib/fileUtils.js', async original => ({
+  ...await original(), resolveGalleryImage: filename => `/tmp/example-media/${filename}`,
+}));
+const { default: router } = await import('./catalogPrimitives.js');
+const { checkCatalogSurfaceMap, __testing } = await import('../services/catalog/catalogSurfaceMaps.js');
+const app = express(); app.use(express.json()); app.use('/ingredients/:id', router); app.use(errorMiddleware);
+
+const front = { mediaKey: 'front.png', kind: 'reference', library: { view: { slot: 'front' } } };
+const input = { mediaKey: 'front.png', kind: 'reference', type: 'normals', mode: 'codex' };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  __testing.localRuns.clear();
+  state.writable.mockResolvedValue('prop');
+  state.get.mockResolvedValue({ id: 'prop', name: 'Example prop', type: 'object', payload: {} });
+  state.media.mockResolvedValue([front]);
+  state.enqueue.mockResolvedValue({ jobId: 'map-job', position: 1 });
+  state.save.mockResolvedValue({ filename: 'depth-out.png' });
+  state.attach.mockResolvedValue({ attached: true });
+});
+
+describe('catalog surface maps boundary', () => {
+  it('previews the exact edit instruction, then queues the same input filed as a map candidate of its view image', async () => {
+    const preview = await request(app).post('/ingredients/prop/media/maps/compose').send(input);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(state.enqueue).not.toHaveBeenCalled();
+    expect(preview.body.sentPrompt).toMatch(/normal map/);
+    const render = await request(app).post('/ingredients/prop/media/maps').send(input);
+    expect(render.status, JSON.stringify(render.body)).toBe(200);
+    const params = state.enqueue.mock.calls[0][0].params;
+    expect(basename(params.initImagePath)).toBe('front.png');
+    expect(params).toMatchObject({ width: 768, height: 1024, catalogAttach: {
+      ingredientId: 'prop', kind: 'reference', role: 'map:normals', surfaceMap: 'normals',
+      library: { derivedFrom: { mediaKey: 'front.png', kind: 'reference' }, likeness: false, guide: false, map: { type: 'normals', source: { mode: 'codex' } } },
+    } });
+    expect(params.promptAdditions.map((a) => a.text)).toEqual([expect.stringMatching(/normal map/)]);
+  });
+
+  it('refuses a map as the source, an unknown type, and local estimates of anything but depth', async () => {
+    state.media.mockResolvedValue([front, { mediaKey: 'map.png', kind: 'reference', role: 'map:depth', library: {} }]);
+    expect((await request(app).post('/ingredients/prop/media/maps').send({ ...input, mediaKey: 'map.png' })).status).toBe(404);
+    expect((await request(app).post('/ingredients/prop/media/maps').send({ ...input, type: 'albedo' })).status).toBe(400);
+    expect((await request(app).post('/ingredients/prop/media/maps').send({ ...input, mode: 'local-depth' })).status).toBe(400);
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('estimates depth on this machine in the background and files the checked result', async () => {
+    state.estimate.mockResolvedValue({ ok: true });
+    state.check.mockResolvedValue({ ok: false, reasons: ['Too flat.'] });
+    const res = await request(app).post('/ingredients/prop/media/maps').send({ ...input, type: 'depth', mode: 'local-depth' });
+    expect(res.body).toEqual({ started: true, local: true });
+    await vi.waitFor(() => expect(state.emit).toHaveBeenCalledWith('primitive-changed', { ingredientId: 'prop' }));
+    expect(state.attach).toHaveBeenCalledWith('prop', 'depth-out.png', expect.objectContaining({ role: 'map:depth', library: expect.objectContaining({
+      map: { type: 'depth', source: { mode: 'local-depth', model: expect.any(String) }, check: { ok: false, reasons: ['Too flat.'] } },
+      review: { status: 'bad', feedback: 'Too flat.' },
+    }) }));
+  });
+
+  it('records a failed check on an image-model map and rates it bad, keeping it', async () => {
+    const row = { mediaKey: 'n.png', kind: 'reference', role: 'map:normals', library: { derivedFrom: { mediaKey: 'front.png' }, map: { type: 'normals', source: { mode: 'codex' } } } };
+    state.media.mockResolvedValue([front, row]);
+    state.check.mockResolvedValue({ ok: false, reasons: ['Not blue.'] });
+    await checkCatalogSurfaceMap('prop', 'n.png');
+    expect(state.check).toHaveBeenCalledWith({ type: 'normals', imagePath: '/tmp/example-media/front.png', mapPath: '/tmp/example-media/n.png' });
+    expect(state.updateLibrary).toHaveBeenCalledWith('prop', 'n.png', 'reference', {
+      map: { type: 'normals', source: { mode: 'codex' }, check: { ok: false, reasons: ['Not blue.'] } },
+      review: { status: 'bad', feedback: 'Not blue.' },
+    });
+  });
+});

@@ -169,7 +169,7 @@ export async function getIngredientMediaCover(ingredientId) {
   const { rows } = await query(`SELECT DISTINCT ON (kind) kind, media_key
     FROM catalog_identity_read_media
     WHERE ingredient_id = ANY(catalog_identity_member_ids($1)) AND deleted = false
-      AND (kind = 'portrait' OR (kind = 'reference' AND (role IS NULL OR NOT (role LIKE 'archive:%'
+      AND (kind = 'portrait' OR (kind = 'reference' AND (role IS NULL OR NOT (role LIKE 'archive:%' OR role LIKE 'map:%'
         OR (role LIKE 'design:%' AND COALESCE(library->>'guide', '') <> 'true')))))
     ORDER BY kind, ingredient_id, created_at DESC`, [ingredientId]);
   return { portraitKey: rows.find((row) => row.kind === 'portrait')?.media_key || null,
@@ -268,7 +268,16 @@ export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {
       ...(hasOwn(effective, 'likeness') ? { likeness: effective.likeness } : {}),
       ...(hasOwn(effective, 'review') ? { review: { ...prev.review, ...effective.review } } : {}),
       ...(hasOwn(effective, 'derivedFrom') ? { derivedFrom: effective.derivedFrom } : {}),
+      ...(hasOwn(effective, 'view') ? { view: effective.view ?? undefined } : {}),
+      ...(hasOwn(effective, 'map') ? { map: effective.map } : {}),
     });
+    // One image per view slot (#25639): taking a slot frees it on every other image of the record.
+    if (next.view && next.view.slot !== prev.view?.slot) {
+      await client.query(`UPDATE catalog_ingredient_media SET library = library - 'view'
+        WHERE ingredient_id = catalog_resolve_ingredient_id($1) AND deleted = false
+          AND NOT (media_key = $2 AND kind = $3) AND library->'view'->>'slot' = $4`,
+      [ingredientId, mediaKey, kind, next.view.slot]);
+    }
     if (['bad', 'rejected'].includes(next.review?.status)) {
       await client.query(`UPDATE catalog_ingredient_media SET library = jsonb_set(COALESCE(library, '{}'::jsonb), '{guide}', 'false'::jsonb, true)
         WHERE ingredient_id = catalog_resolve_ingredient_id($1) AND media_key = $2 AND kind <> $3 AND deleted = false

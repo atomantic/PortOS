@@ -25,6 +25,7 @@ const PhotorealPanel = lazyWithReload(() => import('../PhotorealPanel'));
 const CatalogLooksPanel = lazyWithReload(() => import('../CatalogLooksPanel'));
 const CatalogDesignPanel = lazyWithReload(() => import('../CatalogDesignPanel'));
 const CatalogRelatedImages = lazyWithReload(() => import('../CatalogRelatedImages'));
+const Catalog3dPanel = lazyWithReload(() => import('../Catalog3dPanel'));
 const MediaPanel = lazyWithReload(() => import('./MediaPanel'));
 
 const MEDIA_FALLBACK = <BrailleSpinner text="Loading media panel" />;
@@ -111,6 +112,18 @@ export default function IngredientMediaTabs({ record, draft, activeTab, hasTabs,
 
       {activeTab === 'plates' && mediaReady && record.type === 'place' && (
         <LookAroundPanel key={record.id} ingredientId={record.id} media={media} readOnly={readOnly} onSaved={refreshMedia} />
+      )}
+
+      {activeTab === '3d' && mediaReady && (
+        <Catalog3dPanel
+          key={record.id}
+          record={record}
+          media={media.map(protectMedia)}
+          missingMedia={missingMedia}
+          readOnly={readOnly}
+          onChanged={refreshMedia}
+          onDetach={readOnly ? undefined : actions.detach}
+        />
       )}
 
       {activeTab === 'greybox' && mediaReady && (

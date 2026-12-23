@@ -534,7 +534,7 @@ async function decorateIngredientPage(ids) {
          JOIN catalog_identity_read_media m ON m.ingredient_id = pm.member_id
         WHERE m.ingredient_id = ANY(ARRAY(SELECT DISTINCT member_id FROM page_members))
           AND m.deleted = false AND m.kind IN ('portrait', 'reference')
-          AND (m.role IS NULL OR NOT (m.role LIKE 'look:%' OR m.role LIKE 'archive:%' OR m.role = 'plate'
+          AND (m.role IS NULL OR NOT (m.role LIKE 'look:%' OR m.role LIKE 'archive:%' OR m.role LIKE 'map:%' OR m.role = 'plate'
             OR (m.role LIKE 'design:%' AND COALESCE(m.library->>'guide', '') <> 'true')))
         ORDER BY pm.cid, (m.kind = 'portrait') DESC, COALESCE(m.role LIKE 'sheet:%', false), m.created_at DESC
      )

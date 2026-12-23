@@ -116,6 +116,16 @@ const hook = createMediaJobImageHook({
     const status = await attachGeneratedImage({
       ingredientId, kind: tag.kind, role: tag.role, library: tag.library, filename, queuedAt, job, inspect: tag.inspect,
     });
+    // A surface map (#25639) is checked against its view image once it is filed.
+    if (typeof tag.surfaceMap === 'string' && status !== 'gone') {
+      const { checkCatalogSurfaceMap } = await import('./catalogSurfaceMaps.js');
+      // A check that cannot run leaves the map unchecked; it must not block the filing below.
+      const check = await checkCatalogSurfaceMap(ingredientId, filename).catch((error) => {
+        console.log(`⚠️ ${tag.surfaceMap} map ${filename} left unchecked: ${error.message}`);
+        return null;
+      });
+      if (check) console.log(`🧭 ${tag.surfaceMap} map ${filename} ${check.ok ? 'passed' : `failed: ${check.reasons.join(' ')}`}`);
+    }
     // A comparison sheet also lands on the partner, and each record gets its own half.
     const partnerId = typeof tag.comparison?.partnerId === 'string' ? tag.comparison.partnerId : null;
     if (partnerId && status !== 'gone') {
