@@ -14,6 +14,8 @@ import { withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { synthesizeAuk } from './aukRuntime.js';
 import { getUniverse } from '../universeBuilder/crud.js';
+import { ERR_NOT_FOUND as UNIVERSE_NOT_FOUND } from '../universeBuilder/sanitize.js';
+import { nullIfMissing } from '../../lib/codedError.js';
 import { getVoiceProfileRequired, sanitizeVoiceProfile, persistVoiceProfile, profileArtifactDirectory, withVoiceProfileAssignment } from './profiles.js';
 
 export async function createStudioVoice({ label, instructions, text, seed = 42, rate = 1, pitchSemitones = 0, genSeconds = 4 }) {
@@ -52,7 +54,7 @@ export async function createStudioVoice({ label, instructions, text, seed = 42, 
 }
 
 export async function assignStudioVoice(profileId, { universeId, characterId, enableInteractive = false }) {
-  const universe = await getUniverse(universeId);
+  const universe = await getUniverse(universeId).catch(nullIfMissing(UNIVERSE_NOT_FOUND));
   if (!universe?.characters?.some(character => character.id === characterId)) {
     throw new ServerError('Choose an existing character in this universe.', { status: 404 });
   }

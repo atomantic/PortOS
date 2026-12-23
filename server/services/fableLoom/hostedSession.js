@@ -28,7 +28,7 @@ import {
 import {
   resolvePlayRoute,
 } from './weave.js';
-import { getUniverse } from '../universeBuilder.js';
+import { findLinkedUniverse } from './linkedRecords.js';
 import {
   activeSessions, beginHostedSessionCreation, DEFAULT_SESSION_TTL_MINUTES,
   endHostedSession, MAX_SESSION_TTL_MINUTES, sanitizeHostedSession,
@@ -105,7 +105,7 @@ export async function checkHostedSessionReadiness({ loomId, episodeId, loom: cus
   try {
     let universe = null;
     if (loom.universeId) {
-      universe = await getUniverse(loom.universeId).catch(() => null);
+      universe = await findLinkedUniverse(loom.universeId);
     }
     const protagonistChar = protagonistVoiceCharacter(loom, universe);
     if (protagonistChar) {

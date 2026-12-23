@@ -35,7 +35,7 @@ import {
 // import is cycle-safe — unlike canonUsage.js, which back-imports this module.
 import { listSeries } from '../pipeline/series.js';
 import { isNonBlankStr, isStr, trimTo } from '../../lib/textUtils.js';
-import { codedError } from '../../lib/codedError.js';
+import { universeError as codedError } from './sanitize.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { withTransaction } from '../../lib/db.js';
 

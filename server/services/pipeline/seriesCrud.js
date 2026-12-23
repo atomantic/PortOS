@@ -13,7 +13,6 @@ import {
 } from '../sharing/recordEvents.js';
 import { renameCollectionForSeries, unlinkCollectionsForSeries } from '../mediaCollections.js';
 import { isNonBlankStr, isStr, trimTo } from '../../lib/textUtils.js';
-import { codedError } from '../../lib/codedError.js';
 import { SERIES_NAME_MAX as NAME_MAX, UNIVERSE_ID_MAX } from '../../lib/pipeline/pipelineSeriesConfig.js';
 import {
   seriesStore as store,
@@ -22,6 +21,7 @@ import {
   ERR_VALIDATION,
   ERR_DUPLICATE,
   SERIES_ID_RE,
+  seriesError as codedError,
 } from './seriesSanitize.js';
 
 export async function listSeries({ includeDeleted = false } = {}) {

@@ -46,6 +46,7 @@ import {
   VISUAL_STAGE_IDS,
 } from '../../lib/pipeline/pipelineStages.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
+import { codedErrorFor } from '../../lib/codedError.js';
 import {
   ISSUE_TITLE_MAX as TITLE_MAX,
   SEASON_ID_MAX,
@@ -149,6 +150,14 @@ export const ERR_DUPLICATE = 'PIPELINE_ISSUE_DUPLICATE';
 export const ERR_SEASON_LOCKED = 'PIPELINE_ISSUE_SEASON_LOCKED';
 export const ERR_ARC_POSITION_CONFLICT = 'PIPELINE_ISSUE_ARC_POSITION_CONFLICT';
 export const ERR_STAGE_LOCKED = 'PIPELINE_STAGE_LOCKED';
+// Carries its HTTP status, so a route in any area answers it correctly.
+export const issueError = codedErrorFor({
+  [ERR_NOT_FOUND]: 404,
+  [ERR_VALIDATION]: 400,
+  [ERR_DUPLICATE]: 409,
+  [ERR_SEASON_LOCKED]: 409,
+  [ERR_ARC_POSITION_CONFLICT]: 409,
+});
 
 const ISSUE_ID_RE = /^iss-[A-Za-z0-9-]+$/;
 

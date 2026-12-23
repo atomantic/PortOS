@@ -4,8 +4,8 @@ import {
   NAME_MAX_LENGTH, ERR_VALIDATION, COLLECTION_SOURCES, DESCRIPTION_MAX_LENGTH, store,
   announceNewCollection, getCollection, ITEMS_MAX, assertCollectionId, sanitizePrimaryInstanceId,
   ERR_NOT_FOUND, ERR_DUPLICATE, stampAfter, sanitizeRemovedItems, listCollections,
+  collectionError as codedError,
 } from './collectionStore.js';
-import { codedError } from '../../lib/codedError.js';
 import { randomUUID } from 'crypto';
 import { itemKey, ITEM_KIND, REF_MAX_LENGTH } from '../../lib/mediaItemKey.js';
 import { compareEarlierWins } from '../../lib/lwwTimestamp.js';

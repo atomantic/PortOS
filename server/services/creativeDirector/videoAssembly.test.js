@@ -319,6 +319,8 @@ it('authors, regenerates, and delivers the accepted composition on beat-snapped 
   state.project.userStory = 'Animate the studio title.';
   state.project.styleSpec = 'Kinetic type over the selected shots.';
   state.project.videoDraft.composition = { snapToBeats: true };
+  // The linked source issue no longer exists: the rough cut still has to run.
+  state.project.sourceIssueId = 'iss-deleted-source';
   state.project.videoDraft.audio = { mode: 'imported', trackId: 'example-track' };
   state.project.videoExecution.choices.audio = { ...state.project.videoDraft.audio, filename: 'example-bed.wav' };
   state.project.videoExecution.limits = { maxAgentCalls: 2 };

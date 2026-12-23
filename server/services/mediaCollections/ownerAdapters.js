@@ -2,9 +2,8 @@
 
 import {
   NAME_MAX_LENGTH, ERR_VALIDATION, DESCRIPTION_MAX_LENGTH, UNIVERSE_ID_MAX, store,
-  announceNewCollection, SERIES_ID_MAX, assertCollectionId,
+  announceNewCollection, SERIES_ID_MAX, assertCollectionId, collectionError as codedError,
 } from './collectionStore.js';
-import { codedError } from '../../lib/codedError.js';
 import { randomUUID } from 'crypto';
 import { updateCollection } from './collectionEdits.js';
 

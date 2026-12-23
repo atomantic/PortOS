@@ -13,8 +13,7 @@
 
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { getUniverse } from '../universeBuilder.js';
-import { getSeries } from '../pipeline/series.js';
+import { findLinkedSeries, findLinkedUniverse } from './linkedRecords.js';
 import { autoSubscribeRecordToAllPeers, emitRecordDeleted, emitRecordUpdated } from '../sharing/recordEvents.js';
 import { isValidLoomId, listRaw, listSummaries, queueLoomWrite, readRaw, writeRaw } from './store.js';
 import { LOOM_LIMITS } from './limits.js';
@@ -37,8 +36,8 @@ const notFound = (what = 'Loom') => new ServerError(`${what} not found`, { statu
 // non-HTTP caller can reach (games' requireApp precedent).
 async function assertRefsExist({ universeId, seriesId } = {}) {
   const [universe, series] = await Promise.all([
-    universeId ? getUniverse(universeId).catch(() => null) : null,
-    seriesId ? getSeries(seriesId).catch(() => null) : null,
+    universeId ? findLinkedUniverse(universeId) : null,
+    seriesId ? findLinkedSeries(seriesId) : null,
   ]);
   if (universeId && !universe) {
     throw new ServerError('Linked universe not found', { status: 400, code: 'INVALID_UNIVERSE' });

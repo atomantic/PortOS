@@ -44,6 +44,7 @@ import {
 } from '../../lib/universe/universeBibleLimits.js';
 import { persistedRenderPinFields } from '../../lib/renderTargets.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
+import { codedErrorFor } from '../../lib/codedError.js';
 
 // RECORD-shape schema version, stamped INSIDE each universe record. Distinct
 // from the type-level (storage layout) schemaVersion carried by
@@ -67,6 +68,13 @@ export const ERR_DUPLICATE = 'DUPLICATE';
 // thrown error carries `blockingSeries: [{id,name}]` so the route can tell the
 // user which series to move or delete first. Maps to HTTP 409.
 export const ERR_HAS_LIVE_SERIES = 'UNIVERSE_HAS_LIVE_SERIES';
+// Carries its HTTP status, so a route in any area answers it correctly.
+export const universeError = codedErrorFor({
+  [ERR_NOT_FOUND]: 404,
+  [ERR_VALIDATION]: 400,
+  [ERR_DUPLICATE]: 409,
+  [ERR_HAS_LIVE_SERIES]: 409,
+});
 
 // Universe ids are bare UUIDs (no prefix). Accept any reasonable alphanumeric
 // id 8–80 chars so future id-scheme changes upstream still round-trip; the

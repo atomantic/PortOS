@@ -23,9 +23,8 @@ import { imageRuntimeFor } from '../imageGen/isolatedRuntimes.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { isFlux2 } from '../../lib/runners.js';
 import { buildFableLoomVisualPrompts } from '../../lib/fableLoom/fableLoomVisualPrompts.js';
-import { getUniverse } from '../universeBuilder.js';
 import { resolveCharacterLoras } from '../characterLoraResolver.js';
-import { getSeries } from '../pipeline/series.js';
+import { findLinkedSeries, findLinkedUniverse } from './linkedRecords.js';
 import { getLoom } from './records.js';
 import { assertReactorNegativePromptSupported } from '../videoGen/negativePrompt.js';
 
@@ -357,7 +356,7 @@ const blockedError = (messages, manifest) => new ServerError(
  */
 export async function compileFableLoomVisualRequest({
   tag, kind, capability, visualProfileOverride, authoredPrompt = '', authoredNegativePrompt = '', sourceImagePath = null,
-  loadLoom = getLoom, loadUniverse = getUniverse, loadSeries = getSeries,
+  loadLoom = getLoom, loadUniverse, loadSeries,
   resolveLoras = resolveCharacterLoras,
   hashFile = sha256File, resolveAsset = resolveImageInputPath,
   now = () => new Date().toISOString(),
@@ -368,9 +367,9 @@ export async function compileFableLoomVisualRequest({
   const episode = loom?.episodes?.find((item) => item.id === tag.episodeId);
   const node = episode?.nodes?.find((item) => item.id === tag.nodeId);
   if (!loom || !episode || !node) throw new ServerError('FableLoom scene not found', { status: 404, code: 'NOT_FOUND' });
-  const series = loom.seriesId ? await loadSeries(loom.seriesId).catch(() => null) : null;
+  const series = loom.seriesId ? await findLinkedSeries(loom.seriesId, loadSeries) : null;
   const universeId = loom.universeId || series?.universeId || null;
-  const loadedUniverse = universeId ? await loadUniverse(universeId) : null;
+  const loadedUniverse = universeId ? await findLinkedUniverse(universeId, loadUniverse) : null;
   const universe = loadedUniverse ? { ...loadedUniverse, visualProfile: resolveUniverseVisualProfile(loadedUniverse, visualProfileOverride, series) } : null;
   // Legacy/unlinked scenes keep their pre-compiler prompt-only behavior. A
   // scene carrying explicit canon bindings must resolve the canon it names.

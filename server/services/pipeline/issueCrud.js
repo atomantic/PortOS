@@ -19,10 +19,9 @@ import {
   saveIssueNow, saveIssuesNow, renumberInline, sanitizeIssue,
   snapshotRunHistory, ISSUE_ID_RE,
   ERR_NOT_FOUND, ERR_VALIDATION, ERR_DUPLICATE, ERR_SEASON_LOCKED, ERR_ARC_POSITION_CONFLICT,
-  TITLE_MAX, SERIES_ID_MAX, ISSUES_PER_RESPONSE_MAX,
+  TITLE_MAX, SERIES_ID_MAX, ISSUES_PER_RESPONSE_MAX, issueError as codedError,
 } from './issuesShared.js';
 import { isNonBlankStr, isStr, trimTo } from '../../lib/textUtils.js';
-import { codedError } from '../../lib/codedError.js';
 
 export async function listIssues({
   seriesId = null,

@@ -26,7 +26,7 @@ import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { cancelOperationSchema } from '../lib/sharedSchemas.js';
 import { emptyQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
-import { asyncHandler, ServerError, createServiceErrorMapper } from '../lib/errorHandler.js';
+import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { mediaCollectionBulkItemsSchema, mediaCollectionJoinSchema, mediaCollectionPrimarySchema } from '../lib/mediaValidation.js';
 import * as svc from '../services/mediaCollections.js';
@@ -34,15 +34,6 @@ import { resolveMediaLocations, unmarkHostedBatch, findHostPeer } from '../servi
 import { pullMissingAssetsFromPeer } from '../services/sharing/peerSyncAssets.js';
 
 const router = Router();
-
-const SERVICE_ERROR_STATUS = {
-  [svc.ERR_NOT_FOUND]: 404,
-  [svc.ERR_DUPLICATE]: 409,
-  [svc.ERR_VALIDATION]: 400,
-  [svc.ERR_INCOMPLETE_INVENTORY]: 503,
-};
-
-const mapServiceError = createServiceErrorMapper(SERVICE_ERROR_STATUS);
 
 const joinSchema = mediaCollectionJoinSchema(svc.NAME_MAX_LENGTH);
 
@@ -94,13 +85,13 @@ router.get('/', asyncHandler(async (req, res) => {
 
 router.post('/', asyncHandler(async (req, res) => {
   const body = validateRequest(createSchema, req.body ?? {});
-  const collection = await svc.createCollection(body).catch((err) => { throw mapServiceError(err); });
+  const collection = await svc.createCollection(body);
   res.status(201).json(collection);
 }));
 
 router.post('/join', asyncHandler(async (req, res) => {
   const body = validateRequest(joinSchema, req.body ?? {});
-  const collection = await svc.joinCollections(body).catch((err) => { throw mapServiceError(err); });
+  const collection = await svc.joinCollections(body);
   res.status(201).json(collection);
 }));
 
@@ -110,7 +101,7 @@ router.post('/auto-organize', asyncHandler(async (_req, res) => {
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
-  const c = await svc.getCollection(req.params.id).catch((err) => { throw mapServiceError(err); });
+  const c = await svc.getCollection(req.params.id);
   const locations = await resolveMediaLocations(c.items);
   res.json({ ...c, items: c.items.map((item, i) => ({ ...item, ...locations[i] })) });
 }));
@@ -120,7 +111,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
 // collection page listens for, so there is nothing to poll.
 router.post('/:id/localize', asyncHandler(async (req, res) => {
   const { keys } = validateRequest(localizeSchema, req.body ?? {});
-  const c = await svc.getCollection(req.params.id).catch((err) => { throw mapServiceError(err); });
+  const c = await svc.getCollection(req.params.id);
   const wanted = keys ? new Set(keys) : null;
   const items = c.items.filter((item) => !wanted || wanted.has(svc.itemKey(item)));
   const locations = await resolveMediaLocations(items, { includeFilename: true });
@@ -150,14 +141,13 @@ router.post('/:id/localize', asyncHandler(async (req, res) => {
 
 router.get('/:id/primary', asyncHandler(async (req, res) => {
   const { getCollectionPrimaryStatus } = await import('../services/mediaCollectionPrimary.js');
-  res.set('Cache-Control', 'no-store').json(await getCollectionPrimaryStatus(req.params.id).catch((err) => { throw mapServiceError(err); }));
+  res.set('Cache-Control', 'no-store').json(await getCollectionPrimaryStatus(req.params.id));
 }));
 
 router.post('/:id/primary', asyncHandler(async (req, res) => {
   const { instanceId } = validateRequest(mediaCollectionPrimarySchema, req.body ?? {});
   const { startCollectionPrimary } = await import('../services/mediaCollectionPrimary.js');
-  res.status(202).json(await startCollectionPrimary(req.params.id, instanceId)
-    .catch((err) => { throw mapServiceError(err); }));
+  res.status(202).json(await startCollectionPrimary(req.params.id, instanceId));
 }));
 
 router.post('/:id/primary/cancel', asyncHandler(async (req, res) => {
@@ -169,18 +159,18 @@ router.post('/:id/primary/cancel', asyncHandler(async (req, res) => {
 
 router.patch('/:id', asyncHandler(async (req, res) => {
   const body = validateRequest(patchSchema, req.body ?? {});
-  const c = await svc.updateCollection(req.params.id, body).catch((err) => { throw mapServiceError(err); });
+  const c = await svc.updateCollection(req.params.id, body);
   res.json(c);
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
-  const r = await svc.deleteCollection(req.params.id).catch((err) => { throw mapServiceError(err); });
+  const r = await svc.deleteCollection(req.params.id);
   res.json(r);
 }));
 
 router.post('/:id/items', asyncHandler(async (req, res) => {
   const body = validateRequest(itemSchema, req.body ?? {});
-  const c = await svc.addItem(req.params.id, body).catch((err) => { throw mapServiceError(err); });
+  const c = await svc.addItem(req.params.id, body);
   res.json(c);
 }));
 
@@ -189,8 +179,7 @@ router.post('/:id/items', asyncHandler(async (req, res) => {
 // confirmations without re-deriving the diff client-side.
 router.post('/:id/items/bulk', asyncHandler(async (req, res) => {
   const body = validateRequest(mediaCollectionBulkItemsSchema, req.body ?? {});
-  const result = await svc.bulkUpdateCollectionItems(req.params.id, body)
-    .catch((err) => { throw mapServiceError(err); });
+  const result = await svc.bulkUpdateCollectionItems(req.params.id, body);
   res.json(result);
 }));
 
@@ -204,7 +193,7 @@ router.delete('/:id/items/:key', asyncHandler(async (req, res) => {
   const kind = key.slice(0, idx);
   const ref = key.slice(idx + 1);
   validateRequest(itemSchema, { kind, ref });
-  const c = await svc.removeItem(req.params.id, key).catch((err) => { throw mapServiceError(err); });
+  const c = await svc.removeItem(req.params.id, key);
   res.json(c);
 }));
 
