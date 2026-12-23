@@ -9,14 +9,15 @@
  * fire-time re-read, the day-scoped duplicate guard, the missed-slot catch-up
  * and its `updatedAt` floors, the timezone reconcile — lives in
  * dailyReminderScheduler.js. This module is the two things that are actually
- * specific to POST: what "already handled today" means (today's session
- * completed) and what the nudge says.
+ * specific to POST: what "already handled today" means (any scored session or
+ * training entry on today's local day) and what the nudge says.
  */
 
 import { createDailyReminderScheduler } from '../dailyReminderScheduler.js';
-import { isLocalDay } from '../../lib/timezone.js';
+import { hasPostActivityOnDay } from '../../lib/post/postStreak.js';
 import { getPostConfig, postConfigEvents } from './postConfig.js';
 import { getPostSessions } from './postSessionHistory.js';
+import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { claimQueueDelivery } from '../reviewQueueDelivery.js';
 import { recordPostFunnelStep } from './meatspacePostFunnel.js';
@@ -30,14 +31,16 @@ const scheduler = createDailyReminderScheduler({
   featureId: 'post',
   notificationType: NOTIFICATION_TYPES.DAILY_POST_REMINDER,
   readReminderSlice: async () => (await getPostConfig()).reminder,
-  // Sessions are day-bucketed server-side via `session.date`, stamped from the
-  // raw UTC date — a bucket that does NOT line up with local calendar days in
-  // any non-UTC zone. So the local day is derived from each session's precise
-  // `startedAt` instead, which is correct whatever time of day, relative to
-  // either boundary, a session actually completed.
+  // Derive each scored session and training entry's local calendar day via the
+  // shared `recordDayKey` helper (through `hasPostActivityOnDay`) so evening
+  // activity in any timezone matches the user's local day consistently with
+  // `getPostStats` and `summarizePostEngagement`.
   alreadyHandledToday: async ({ timezone, todayStr }) => {
-    const sessions = await getPostSessions();
-    return sessions.some(s => isLocalDay(s?.startedAt, timezone, todayStr));
+    const [sessions, trainingEntries] = await Promise.all([
+      getPostSessions(),
+      getAllTrainingEntries(),
+    ]);
+    return hasPostActivityOnDay(sessions, trainingEntries, todayStr, timezone);
   },
   notify: async ({ todayStr }) => {
     const delivery = await claimQueueDelivery('product:daily-post', 'scheduled', todayStr);
