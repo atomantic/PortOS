@@ -23,6 +23,8 @@ const MACHINE_LOCAL_PATHS = Object.freeze([
   { path: 'datadog.json', reason: 'Machine-local DataDog API and application keys — never export credentials', atomicTemp: true, tempReason: 'Unpublished DataDog credential writes' },
   { path: 'auth-sessions.json', reason: 'Machine-local authentication session hashes — never export active sessions', atomicTemp: true, tempReason: 'Unpublished authentication session writes' },
   { path: 'cos/.runner-auth-token', reason: 'Machine-local CoS runner bearer authentication secret — never export or restore', atomicTemp: true, tempReason: 'Unpublished CoS runner bearer token writes' },
+  // The runner keeps running over the restart of a file restore, and these are its live processes.
+  { path: 'cos/runner-state.json', reason: 'Process numbers of the agents the CoS runner of this machine runs', atomicTemp: true },
   // The retired OpenClaw integration's directory holds its runtime auth token until the user deletes it.
   { path: 'openclaw', kind: 'directory', reason: 'Machine-local credentials of the retired OpenClaw integration' },
   // Restore keeps the local login even after the Social Agents feature was retired.
@@ -30,6 +32,7 @@ const MACHINE_LOCAL_PATHS = Object.freeze([
   { path: 'digital-twin/taste-memory-run.json', reason: 'Machine-local record of the last aesthetic memory run, with its prompt', atomicTemp: true },
   { path: 'homebrew-checkpoints', kind: 'directory', reason: 'Machine-local PostgreSQL rollback dump for Homebrew upgrades' },
   { path: 'backup-admission', kind: 'directory', reason: 'Machine-local publication ownership and snapshot fences' },
+  { path: 'backup-restore', kind: 'directory', reason: 'Machine-local file restore waiting for a PortOS start, and the result of the last one' },
   { path: 'cos/agents/.branch-policy-revision', suffixGlob: true, reason: 'Machine-local archive policy index revision' },
   // The journal itself is backed up and restored with data/cos (it is the only record of what the mind still owes the user); only unpublished atomic writes stay local.
   { pattern: 'cos/persistent-mind-journal.json.*.tmp', reason: 'Unpublished atomic writes of the persistent mind decision journal' },

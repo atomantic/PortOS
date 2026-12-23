@@ -32,6 +32,9 @@ describe('cosTaskStore.updateTask expectedStatus', () => {
     } }, 'internal');
     expect(isReapableBlockedFailure(await getTaskById('sys-deep-cleanup'))).toBe(false);
     expect(await reviveBlockedTask('sys-deep-cleanup', {}, 'internal')).toMatchObject({ error: expect.stringContaining('cleanup') });
+    expect(await updateTask('sys-deep-cleanup', { status: 'pending' }, 'internal')).toEqual({
+      error: 'Deep checkpoint cleanup is still pending; resume after cleanup finishes', code: 'TASK_UPDATE_REFUSED',
+    });
     const patch = { status: 'blocked', metadata: { retryPendingCleanup: undefined, blockedCategory: 'deep-audit-partial', existingBranch: 'cos/retained' } };
     expect(await updateTask('sys-deep-cleanup', patch, 'internal', {
       expectedStatus: 'in_progress', expectedMetadata: { retryPendingCleanup: 'agent-old' },
@@ -44,6 +47,14 @@ describe('cosTaskStore.updateTask expectedStatus', () => {
     expect(resumed).toMatchObject({ status: 'pending', metadata: {
       existingBranch: 'cos/retained', resumedFromAgentId: 'agent-current', resumeWorktreePath: '/fixture/retained',
     } });
+  });
+
+  it('refuses to requeue a task that waits for runtime verification', async () => {
+    await addTask({ id: 'sys-verify', description: 'Verify the fix', status: 'blocked', metadata: { blockedCategory: 'runtime-verification' } }, 'internal', { raw: true });
+    expect(await updateTask('sys-verify', { status: 'pending' }, 'internal')).toEqual({
+      error: 'Runtime verification prerequisite must be released by its server coordinator', code: 'TASK_UPDATE_REFUSED',
+    });
+    expect((await getTaskById('sys-verify')).status).toBe('blocked');
   });
 
   it('releases an extended Deep retry through the real persisted adapter, preserving the branch', async () => {
@@ -421,73 +432,6 @@ describe('cosTaskStore.updateTask', () => {
     for (const key of ['blocker', 'blockedReason', 'blockedCategory', 'blockedAt', 'failureCount', 'lastErrorCategory', 'lastFailureAt']) {
       expect(revived.metadata[key]).toBeUndefined();
     }
-  });
-
-  it('keeps the charged recovery budget durable if completion stops immediately after the recovery write', async () => {
-    const { recoverLegacyDeliveryBlocks } = await import('../deliveryRecovery.js');
-    const outcome = { status: 'incomplete', reason: 'Remaining delivery validation.' };
-    await addTask({ description: 'recover charged delivery', id: 'task-delivery-budget' }, 'user');
-    const dispatch = (count, at, agentId) => {
-      mock.state.agents[agentId] = { id: agentId, taskId: 'task-delivery-budget', status: 'running', startedAt: at };
-      return updateTask('task-delivery-budget', { status: 'in_progress', metadata: {
-        totalSpawnCount: count, claimedBy: 'fixture-instance', claimedAt: at, lastSpawnedAt: at,
-      } }, 'user');
-    };
-    await dispatch(1, '2026-10-22T00:00:00.000Z', 'agent-first');
-    mock.state.agents['agent-first'].status = 'completed';
-    await updateTask('task-delivery-budget', { status: 'pending' }, 'user');
-    const latest = await dispatch(2, '2026-10-23T00:00:00.000Z', 'agent-delivery-budget');
-    await updateTask('task-delivery-budget', { status: 'blocked', metadata: {
-      blockedCategory: 'task-incomplete', blockedAt: '2026-10-23T00:00:00.000Z', failureCount: 1, taskOutcome: outcome,
-    } }, 'user');
-    const task = await getTaskById('task-delivery-budget');
-    const owner = { id: 'agent-delivery-budget', taskId: task.id, status: 'completed', startedAt: '2026-10-23T00:00:00.000Z',
-      result: { taskOutcome: outcome }, metadata: { completionTaskDispatch: { taskId: task.id, taskType: 'user',
-        expected: ['claimedBy', 'claimedAt', 'lastSpawnedAt', 'totalSpawnCount'].map(key => [key, latest.metadata[key]]) } } };
-    mock.state.agents[owner.id] = owner;
-    mock.afterWrite = () => { throw new Error('interrupted after committed recovery transition'); };
-    const release = vi.fn();
-    await expect(recoverLegacyDeliveryBlocks([owner], { readTasks: async () => [task], update: updateTask, release })).rejects.toThrow('interrupted after committed recovery transition');
-    const saved = (await stored('user')).find(row => row.id === task.id);
-    expect(saved.status).toBe('in_progress');
-    expect(Number(saved.metadata.failureCount)).toBe(2);
-    expect(Number(saved.metadata.totalSpawnCount)).toBe(2);
-    expect(saved.metadata.retryPendingCleanup).toBe(owner.id);
-    expect(saved.metadata.legacyDeliveryRecovery).toBe(owner.id);
-    expect(release).not.toHaveBeenCalled();
-  });
-
-  it.each(['manual-blocker', 'new-owner'])('preserves a %s arriving after delivery recovery reads its task', async race => {
-    const { recoverLegacyDeliveryBlocks } = await import('../deliveryRecovery.js');
-    const outcome = { status: 'incomplete', reason: 'Remaining delivery validation.' };
-    await addTask({ description: 'recover ownership', id: 'task-delivery-owner' }, 'user');
-    mock.state.agents['agent-delivery-owner'] = { id: 'agent-delivery-owner', taskId: 'task-delivery-owner', status: 'running',
-      startedAt: '2026-10-23T00:00:00.000Z' };
-    const latest = await updateTask('task-delivery-owner', { status: 'in_progress', metadata: {
-      totalSpawnCount: 1, claimedBy: 'fixture-instance', claimedAt: '2026-10-23T00:00:00.000Z',
-      lastSpawnedAt: '2026-10-23T00:00:00.000Z',
-    } }, 'user');
-    await updateTask('task-delivery-owner', { status: 'blocked', metadata: {
-      blockedCategory: 'task-incomplete', blockedAt: '2026-10-23T00:00:00.000Z', failureCount: 1, taskOutcome: outcome,
-    } }, 'user');
-    const task = await getTaskById('task-delivery-owner');
-    const owner = { id: 'agent-delivery-owner', taskId: task.id, status: 'completed', startedAt: '2026-10-23T00:00:00.000Z',
-      result: { taskOutcome: outcome }, metadata: { completionTaskDispatch: { taskId: task.id, taskType: 'user',
-        expected: ['claimedBy', 'claimedAt', 'lastSpawnedAt', 'totalSpawnCount'].map(key => [key, latest.metadata[key]]) } } };
-    mock.state.agents[owner.id] = owner;
-    if (race === 'manual-blocker') await updateTask(task.id, { metadata: { blocker: 'Operator hold' } }, 'user');
-    else mock.state.agents.newOwner = { id: 'newOwner', taskId: task.id, status: 'running' };
-    const release = vi.fn();
-    const fencedUpdate = vi.fn(updateTask);
-    expect(await recoverLegacyDeliveryBlocks([owner], { readTasks: async () => [task], update: fencedUpdate, release })).toEqual({ recovered: 0 });
-    expect(fencedUpdate).toHaveBeenCalledOnce();
-    expect(fencedUpdate.mock.calls[0][3]).toMatchObject({ expectedStatus: 'blocked', expectedTask: { metadata: task.metadata },
-      recoveryOwner: { id: owner.id, startedAt: owner.startedAt } });
-    const saved = await getTaskById(task.id);
-    expect(saved.status).toBe('blocked');
-    if (race === 'manual-blocker') expect(saved.metadata.blocker).toBe('Operator hold');
-    expect(saved.metadata.legacyDeliveryRecovery).toBeUndefined();
-    expect(release).not.toHaveBeenCalled();
   });
 
   // A requeue releases the in-flight-only markers in the SAME write that makes

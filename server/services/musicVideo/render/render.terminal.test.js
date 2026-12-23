@@ -484,7 +484,7 @@ describe('recoverStuckMusicVideoRenders (#8430)', () => {
     logSpy.mockRestore();
   });
 
-  it('starts an interrupted shot-by-shot render again from its cached shots, a bounded number of times', async () => {
+  it('starts an interrupted shot-by-shot render again once maintenance is over, a bounded number of times', async () => {
     const { recoverStuckMusicVideoRenders } = await import('./render.js');
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.useFakeTimers({ toFake: ['setTimeout'] });
@@ -503,12 +503,15 @@ describe('recoverStuckMusicVideoRenders (#8430)', () => {
     await recoverStuckMusicVideoRenders();
     expect(statusOf(store)).toEqual({ 'resume-1': 'ready', 'spent-1': 'ready', 'plain-2': 'ready' });
     expect(store.get('resume-1').renderResume).toBeNull();
-    expect(seg.plans).toHaveLength(0);
+    const { hold } = maintenance.begin({ reason: 'Update', owner: 'Operator' });
 
     await vi.runOnlyPendingTimersAsync();
     vi.useRealTimers();
     await tick();
-    expect(seg.plans.map((plan) => plan.project.id)).toEqual(['resume-1']);
+    expect(seg.plans).toHaveLength(0);
+
+    maintenance.resume({ id: hold.id, revision: hold.revision });
+    await expect.poll(() => seg.plans.map((plan) => plan.project.id)).toEqual(['resume-1']);
     expect(updateProject).toHaveBeenCalledWith('resume-1', expect.objectContaining({ status: 'rendering', renderResume: { attempt: 1 } }));
     logSpy.mockRestore();
     await finishFakeSegments();

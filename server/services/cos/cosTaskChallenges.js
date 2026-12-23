@@ -167,6 +167,7 @@ export function createTaskChallenges({ addTask, writeTaskUpdateLocked }) {
       ].filter(Boolean).join('\n');
       await addTask({
         description: escalationDescription,
+        ...(task.metadata?.app ? { app: task.metadata.app } : {}),
         priority: 'HIGH',
         context: escalationContext,
         approvalRequired: true,

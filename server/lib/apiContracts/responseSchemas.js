@@ -157,7 +157,6 @@ export const cosStatusResponse = open({
   activeAgents: z.number(),
   pausedAgents: z.number(),
   pendingTasks: z.number(),
-  completionRecovery: open({ blockedReason: z.string().nullable(), nextRunAt: z.unknown().nullable(), batchSize: z.number() }),
   provider: open({ id: z.string(), name: z.string() }).nullable(),
 });
 export const cosLifecycleResponse = open({ success: z.boolean(), unchanged: z.boolean().optional() });

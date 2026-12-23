@@ -493,7 +493,7 @@ export default function ActionQueueRow({
         <QueueInvestigation item={item} />
         {onResolve && rateOperation && !feedbackRun && (
           <button type="button" onClick={() => onSelect?.(item)} className="inline-flex items-center gap-2 rounded border border-port-accent/30 px-3 py-2 text-sm text-port-accent">
-            <Eye size={14} /> {item.actionKind === 'media.research-ready' ? 'Rate draft' : 'Review run and give feedback'}
+            <Eye size={14} /> Review run and give feedback
           </button>
         )}
         {onResolve && inlineActions.map(action => (

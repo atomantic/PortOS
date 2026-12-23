@@ -24,7 +24,6 @@ import { getProviderById } from './provider/providers.js';
 
 const presetsFile = () => join(PATHS.data, 'moa-presets.json');
 const queueWrite = createFileWriteQueue();
-export const withLiveRestore = (restore) => queueWrite(() => restore());
 
 async function readRaw() {
   const stored = await readJSONFile(presetsFile(), null, { allowArray: false, strict: true });

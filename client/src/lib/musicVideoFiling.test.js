@@ -8,6 +8,7 @@ describe('musicVideoFilingFields', () => {
     const fields = musicVideoFilingFields(search('musicVideo=mv-a&musicVideoShot=shot-1'));
     expect(fields).toEqual({ musicVideo: { projectId: 'mv-a', sceneId: 'shot-1', promptAsTyped: true, candidate: true } });
     expect(fields.musicVideo).not.toHaveProperty('replaceSelection');
+    expect(musicVideoFilingFields(search('musicVideo=mv-a&musicVideoShot=shot-1'), { houseRules: false }).musicVideo.houseRules).toBe(false);
   });
 
   it('files into the video alone without a shot, and sends nothing without a video', () => {

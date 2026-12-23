@@ -35,15 +35,6 @@ vi.mock('../services/prWatcher.js', () => ({ clearPendingMergeAssessmentHolds })
 const syncSoftwareAutoMaintenanceSchedule = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('../services/software/softwareAutoMaintenance.js', () => ({ syncSoftwareAutoMaintenanceSchedule }));
 
-const onboardingMocks = vi.hoisted(() => ({
-  getGettingStarted: vi.fn(),
-  reserveSetupPresentation: vi.fn(),
-  acknowledgeSetupPresentation: vi.fn(),
-  setSetupRecipeDecision: vi.fn(),
-  setRecoveryCoverage: vi.fn(),
-}));
-vi.mock('../services/gettingStarted.js', () => ({ getGettingStarted: onboardingMocks.getGettingStarted }));
-
 const listLocalMediaShareCandidates = vi.hoisted(() => vi.fn());
 vi.mock('../services/federatedMediaProvider.js', () => ({ listLocalMediaShareCandidates }));
 
@@ -60,10 +51,6 @@ vi.mock('../services/settings.js', async () => {
   const settingsEvents = new EventEmitter();
   return {
     settingsEvents,
-    reserveSetupPresentation: onboardingMocks.reserveSetupPresentation,
-    acknowledgeSetupPresentation: onboardingMocks.acknowledgeSetupPresentation,
-    setSetupRecipeDecision: onboardingMocks.setSetupRecipeDecision,
-    setRecoveryCoverage: onboardingMocks.setRecoveryCoverage,
     refreshSettingsIfChangedOnDisk: vi.fn(),
     getSettings: vi.fn(async () => ({ ...store })),
     getSettingsWithStatus: vi.fn(async () => ({ corrupt: false, settings: { ...store } })),

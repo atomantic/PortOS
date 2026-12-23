@@ -313,13 +313,6 @@ describe('handleOrphanedTask — persisted outcome shapes and guard precedence (
     vi.useRealTimers();
   });
 
-  it('does not rescue commits or requeue a task owned by repository cleanup after restart', async () => {
-    await run(taskWith({ deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-dead' }));
-    expect(updateTask).not.toHaveBeenCalled();
-    expect(committedDuringRun).not.toHaveBeenCalled();
-    expect(resolveTaskResumePatch).not.toHaveBeenCalled();
-  });
-
   // Only the run that is still the task's latest dispatch may grant its retry.
   // Every other orphan keeps its breadcrumb and checkout for an explicit decision.
   it.each([

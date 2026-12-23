@@ -193,7 +193,7 @@ export const AUTONOMOUS_LYRICS_STEP_LABELS = Object.freeze({
 export const AUTONOMOUS_SONG_STEP_LABELS = Object.freeze({
   opening: 'Opening Suno in the PortOS Browser',
   generating: 'Generating the song on Suno',
-  exporting: 'Exporting the M4A',
+  exporting: 'Exporting the WAV',
   validating: 'Validating the audio',
   importing: 'Importing into the music library',
   'pick-take': 'Waiting for you to pick the song to download',

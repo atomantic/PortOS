@@ -18,7 +18,6 @@
  */
 import { resolve } from 'path';
 import { bindClaimBranch, ownsClaimBranch, releaseClaimBranch, reserveReconcileBranch, reconcileAssignedTarget, reconcileMergeTarget, claimCheckoutOwnerReason } from '../../lib/claimContinuation.js';
-import { isTruthyMeta } from '../../lib/metadataFlags.js';
 import { withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 
 import { withClaimOwnershipLock, readClaimOwnershipAgents } from './cosClaimOwnershipState.js';
@@ -107,18 +106,12 @@ const agentRepoPath = agent => agent?.sourceWorkspace || agent?.metadata?.source
 export async function updateClaimOwnership({ agentId, action, branch, handoff }) {
   const done = action === 'bind' ? 'bound' : 'released';
   const { cosEvents } = await import('./cosEvents.js');
-  let wakeRecovery = false;
-  const result = await ownershipTransaction(action === 'bind' ? 'bind' : 'release', done, async (state, save) => {
+  return ownershipTransaction(action === 'bind' ? 'bind' : 'release', done, async (state, save) => {
     const agent = state.agents?.[agentId];
     if (!agent || agent.id !== agentId) return { [done]: false, reason: 'owner-unknown' };
     const repoPath = agentRepoPath(agent);
     if (!repoPath) return { [done]: false, reason: 'ownership-unreadable' };
     const meta = agent.metadata || {};
-    const released = meta.claimReleasedBranches ?? agent.claimReleasedBranches ?? [];
-    const bound = meta.claimBranches ?? agent.claimBranches ?? [];
-    wakeRecovery = action === 'release' ? !released.includes(branch)
-      : isTruthyMeta(agent.claimSelectionPending ?? meta.claimSelectionPending)
-        || (isTruthyMeta(agent.claimPicksOwnBranch ?? meta.claimPicksOwnBranch) && !bound.length && !released.length);
     return withGitMutationLifetime(async () => {
       const patch = action === 'bind'
         ? bindClaimBranch(agent, branch, Object.values(state.agents))
@@ -137,14 +130,9 @@ export async function updateClaimOwnership({ agentId, action, branch, handoff })
       state.agents[agentId] = updated;
       await save();
       cosEvents.emit('agent:updated', state.agents[agentId]);
-      return { [done]: true, branch, repository: repoPath };
+      return { [done]: true, branch };
     });
   });
-  // Wake completion recovery only after the ownership transaction releases its
-  // locks. A picker settling its selection can unblock unrelated old claims.
-  if (result[done] && wakeRecovery) cosEvents.emit('claim:ownership-changed', { agentId, repository: result.repository });
-  const { repository: _repository, ...outcome } = result;
-  return outcome;
 }
 
 /**

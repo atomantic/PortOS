@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 
@@ -103,6 +103,51 @@ describe('PersistentMindWakeSignalsPanel', () => {
     expect(await screen.findByText(/Matches the rule: 5% remaining/)).toBeInTheDocument();
     expect(api.previewMindGrokVideoRule).toHaveBeenCalledOnce();
     expect(api.updateCosConfig).not.toHaveBeenCalled();
+  });
+
+  describe('creative play', () => {
+    const play = (overrides) => ({
+      id: 'creative-play', label: 'Creative play', description: 'On a quiet wake, the Mind may make one sketch.', link: '/creative-commission',
+      enabled: true, timesPerDay: 2, missingCapabilities: [], total: 0, items: [], error: '', ...overrides,
+    });
+    const showPlay = async (overrides) => {
+      api.getPersistentMindSignals.mockResolvedValue({ ...response(), signals: [signal(), play(overrides)] });
+      renderPanel();
+      return within(await screen.findByRole('region', { name: 'Creative play' }));
+    };
+
+    it('turns on, takes a number of times per day, and is not counted as something waiting', async () => {
+      const user = userEvent.setup();
+      const card = await showPlay({ enabled: false });
+      const count = card.getByRole('combobox', { name: 'Times per day' });
+      expect(count).toBeDisabled();
+      const toggle = card.getByRole('switch', { name: 'Creative play' });
+      expect(toggle).not.toBeChecked();
+      api.getPersistentMindSignals.mockResolvedValue({ ...response(), signals: [signal(), play({ total: 1, usedToday: 0, hold: null })] });
+      await user.click(toggle);
+      expect(api.updateCosConfig).toHaveBeenLastCalledWith({ persistentMindWakeSignals: { signals: { 'creative-play': { enabled: true } } } }, { silent: true });
+      expect(await card.findByText('Ready for the next quiet wake.')).toBeInTheDocument();
+      expect(screen.getByText(/3 items reach the Mind on its next wake/)).toBeInTheDocument();
+      await user.selectOptions(count, '6');
+      expect(api.updateCosConfig).toHaveBeenLastCalledWith({ persistentMindWakeSignals: { signals: { 'creative-play': { timesPerDay: 6 } } } }, { silent: true });
+    });
+
+    it.each([
+      [{ usedToday: 2, hold: 'day-used' }, 'Used 2 of 2 today. That is all for today.'],
+      [{ usedToday: 1, hold: 'awaiting-reaction' }, 'Used 1 of 2 today. Paused while three ideas from the Mind have no like or dislike.'],
+      [{ usedToday: 0, hold: 'gpu-busy' }, 'The GPU is busy right now.'],
+      [{ usedToday: 1, hold: null, total: 1 }, 'Used 1 of 2 today.'],
+      [{ hold: 'work-waiting' }, 'Other work waits, so the next wake does that first.'],
+      [{ total: null, error: 'Unavailable right now' }, 'Unavailable right now'],
+    ])('says what %o means', async (state, text) => {
+      expect((await showPlay(state)).getByText(text)).toBeInTheDocument();
+    });
+
+    it('names the grant it needs', async () => {
+      const card = await showPlay({ missingCapabilities: ['createTasks'] });
+      expect(card.getByRole('link', { name: 'Create tasks' })).toHaveAttribute('href', '/cos/mind?panel=tools');
+      expect(card.queryByText('Ready for the next quiet wake.')).toBeNull();
+    });
   });
 
   it('saves a signal switch through the CoS config and reloads', async () => {

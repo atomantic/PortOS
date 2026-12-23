@@ -8,7 +8,8 @@ import { classifySafetyKind, requiresSafetyApproval, NO_SIGNATURE_BASIS } from '
 import { observePublicActionSignal } from './cosPublicActionSignal.js';
 import { resolveAppPrCompletion } from '../../lib/prDisposition.js';
 import { applyStageExecution } from '../../lib/pipeline/pipelineStageExecution.js';
-import { isTruthyMeta, isFalsyMeta } from '../../lib/metadataFlags.js';
+import { isTruthyMeta } from '../../lib/metadataFlags.js';
+import { resolveAppTaskDelivery } from '../../lib/cos/appTaskDelivery.js';
 
 export function isConfiguredApprovalRequired(metadata) {
   return metadata?.requireApproval === true;
@@ -152,51 +153,13 @@ export function initializePipelineMetadata(metadata) {
   applyStageExecution(metadata, stage0, { taskDefaults });
 }
 
-// Apply app-level worktree/PR defaults only when not already set by task-type metadata.
-// openPR is applied first since it implies useWorktree — this prevents defaultUseWorktree: false
-// from blocking defaultOpenPR: true when both are app-level defaults.
+// Settle the task's worktree and PR from its own choice and the app's defaults.
 export function applyAppWorktreeDefault(metadata, app) {
-  const taskTypeDisabledWorktree = isFalsyMeta(metadata.useWorktree);
-
-  // Apply defaultOpenPR first (since openPR implies useWorktree)
-  if (metadata.openPR === undefined) {
-    if (app.defaultOpenPR === true && !taskTypeDisabledWorktree) {
-      metadata.openPR = true;
-      metadata.useWorktree = true; // openPR implies useWorktree
-    } else if (app.defaultOpenPR === false || taskTypeDisabledWorktree) {
-      metadata.openPR = false;
-    } else if ((app.defaultUseWorktree === true || isTruthyMeta(metadata.useWorktree)) && app.defaultOpenPR !== false) {
-      metadata.openPR = true;
-      metadata.useWorktree = true;
-    }
-  }
-
-  // Apply defaultUseWorktree (only if not already set by task-type or openPR above)
-  if (metadata.useWorktree === undefined) {
-    // openPR implies useWorktree — don't let app default override explicit openPR: true
-    const explicitOpenPR = isTruthyMeta(metadata.openPR);
-    if (explicitOpenPR) {
-      metadata.useWorktree = true;
-    } else if (app.defaultUseWorktree === true) {
-      metadata.useWorktree = true;
-    } else if (app.defaultUseWorktree === false) {
-      metadata.useWorktree = false;
-    }
-  }
-
-  // Final invariant: openPR implies useWorktree (normalize in both directions)
-  const finalOpenPR = isTruthyMeta(metadata.openPR);
-  const finalWorktreeOff = isFalsyMeta(metadata.useWorktree);
-  if (finalOpenPR && finalWorktreeOff) {
-    // openPR wins — force useWorktree on
-    metadata.useWorktree = true;
-  } else if (finalWorktreeOff) {
-    metadata.openPR = false;
-  }
+  Object.assign(metadata, resolveAppTaskDelivery(metadata, app));
 
   // Pin the policy on new PR tasks so later app-default changes cannot change
   // a running task's authority. Stored legacy tasks are resolved separately.
-  if ((finalOpenPR || isTruthyMeta(metadata.claimFlow)) && metadata.prCompletion === undefined) {
+  if ((isTruthyMeta(metadata.openPR) || isTruthyMeta(metadata.claimFlow)) && metadata.prCompletion === undefined) {
     metadata.prCompletion = resolveAppPrCompletion(app, metadata);
   }
 }

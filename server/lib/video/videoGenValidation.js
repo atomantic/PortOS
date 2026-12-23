@@ -428,6 +428,8 @@ export const generateBodySchema = z.object({
       takeNote: z.boolean().optional(),
       // The shot card's "People in frame" chip: false leaves the cast-lock addition out of this render.
       castLock: z.boolean().optional(),
+      // The shot card's "House rules" chip: false leaves the owner's rules out of this render (#25770).
+      houseRules: z.boolean().optional(),
       // The shot card's "Start frame for layout only" (Grok): the frame is sent as a
       // scene reference instead of the locked first frame, so its people can take the references' likeness.
       startFrameLayout: z.boolean().optional(),

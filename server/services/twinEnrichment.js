@@ -41,9 +41,6 @@ const queueTasteObservedWrite = createFileWriteQueue();
 const queueChronotypeObservedWrite = createFileWriteQueue();
 const CHRONOTYPE_OBSERVED_FILE = join(DIR, 'chronotype-observed.json');
 
-/** Live restore holds both evidence files: their writes never nest, so either order is safe. */
-export const withLiveRestore = (restore) => queueTasteObservedWrite(() => queueChronotypeObservedWrite(() => restore()));
-
 /** Peer-sync entry: run `mergeFn(local) -> { merged, changed }` inside the queue. */
 export function applyTasteObservedMerge(mergeFn) {
   return queueTasteObservedWrite(async () => {

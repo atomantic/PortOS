@@ -17,7 +17,6 @@ import { findWatchMatches, observeSource, sourceHttpUrl } from './sourceWatchObs
 
 const store = createCachedStore(join(PATHS.data, 'brain', 'source-watches.json'),
   { watches: {}, alerts: {} }, { context: 'source watches' });
-export const withLiveRestore = store.withLiveRestore;
 
 const MAX_SEEN = 4000;
 const CHECK_BATCH_SIZE = 2;

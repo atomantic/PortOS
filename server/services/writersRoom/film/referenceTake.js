@@ -21,12 +21,13 @@ import { referenceLegend, referenceOmissions, tagReferences } from '../../../lib
 import { resolveGalleryImage, resolveGalleryVideo, resolveImageRef } from '../../../lib/pathSafety.js';
 import { listSheetPointers } from '../../../lib/sheetPointers.js';
 import { applyContinuityText, continuityForRender } from '../../continuityAudit/renderInputs.js';
+import { withFilmHouseRules } from '../../productionRules/houseRules.js';
 import { runwayCreativeStatus } from '../../runwayCreative/auth.js';
 import { readCreativeImageReference } from '../../runwayCreative/imageReferences.js';
 import { getRunwayCreativeTask, importRunwayCreativeTask } from '../../runwayCreative/media.js';
 import { inspectMotionReference, previewMotionReference, submitMotionReference } from '../../runwayCreative/motionReference.js';
 import { getHistoryItem } from '../../videoGen/history.js';
-import { editDescendantDraftBody } from '../drafts.js';
+import { editDescendantDraftBody, onceDraftTextArrives } from '../drafts.js';
 import { checkedFilmScript, composeFilmShot } from '../filmStills.js';
 import { loadWorkCast } from '../workCast.js';
 import { getWorkWithBody } from '../workManifest.js';
@@ -147,11 +148,13 @@ async function planReferenceTake(workId, shotId, input) {
   const [motion, selected] = await Promise.all([motionInput(context.shot, input.source), imageInputs(context.guides, input.images)]);
   const images = tagReferences(selected);
   const files = images.map((item) => item.filename);
-  const compose = (tagged) => {
+  const compose = async (tagged) => {
     const legend = referenceLegend(images, { tagged });
-    return applyContinuityText({ prompt: [input.prompt, legend.text].join('\n\n'), promptAdditions: [legend] }, context.chips, files);
+    const ruled = await withFilmHouseRules({ prompt: [input.prompt, legend.text].join('\n\n'), promptAdditions: [legend] },
+      { kind: 'clip', filmShot: { workId, draftId: active.id, shotId, houseRules: input.houseRules } });
+    return applyContinuityText(ruled, context.chips, files);
   };
-  const [tagged, plain] = [compose(true), compose(false)];
+  const [tagged, plain] = await Promise.all([compose(true), compose(false)]);
   const request = {
     model: input.model, prompts: { tagged: tagged.prompt, plain: plain.prompt }, ...settingsOf(input),
     video: { path: motion.path, size: motion.size, durationSeconds: motion.durationSeconds },
@@ -246,6 +249,10 @@ async function fileTake(workId, run) {
     return insertFilmTake(body, run.shotId, run.filename, `Clip ${count} · Motion reference · ${run.model}`);
   });
   if (result.status === 'saved') return patchReferenceRun(workId, run.id, { status: 'filed', message: null });
+  if (result.status === 'text-pending') {
+    onceDraftTextArrives(result.draftId, run.id, () => actOnFilmReferenceRun(workId, run.shotId, run.id, { action: 'check' }));
+    return patchReferenceRun(workId, run.id, { message: 'The latest script text is not on this machine yet. The clip is in Media History and joins the shot when the text is here.' });
+  }
   // Already listed by an earlier attempt whose status write was lost.
   if (result.status === 'unchanged' && !shotGone) return patchReferenceRun(workId, run.id, { status: 'filed', message: null });
   return patchReferenceRun(workId, run.id, { message: 'The shot or its draft is no longer in the film. The clip is in Media History.' });

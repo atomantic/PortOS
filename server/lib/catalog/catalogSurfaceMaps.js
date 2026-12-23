@@ -2,7 +2,8 @@
  * Catalog 3D references (#25639): matching views and their surface maps.
  *
  * A cast member, object or environment can mark up to one reference image per
- * view slot (front, side, back) in `library.view`. Environments may also give a
+ * view slot (front, side, back) in `library.view`, plus one reference sheet that
+ * shows several views at once (slot `sheet`; chosen, never made here). Environments may also give a
  * view the camera height and field of view it was shot with. Each view can hold
  * any number of candidate surface maps: reference media with role `map:<type>`
  * whose `library.derivedFrom` names the view image and whose `library.map`
@@ -18,7 +19,12 @@
  * longer the image in that view slot is out of date. Pure: no I/O.
  */
 
+// Slots a view image can be made for, turned from the front view.
 export const VIEW_SLOTS = Object.freeze(['front', 'side', 'back']);
+// Every reference slot: the turned views and one multi-view reference sheet.
+export const REFERENCE_SHEET_SLOT = 'sheet';
+export const REFERENCE_SLOTS = Object.freeze([...VIEW_SLOTS, REFERENCE_SHEET_SLOT]);
+export const REFERENCE_SLOT_LABELS = Object.freeze({ front: 'front view', side: 'side view', back: 'back view', sheet: 'reference sheet' });
 export const SURFACE_MAP_TYPES = Object.freeze(['depth', 'normals', 'mask']);
 export const MAP_ROLE_PREFIX = 'map:';
 // The pseudo image mode for an on-machine estimate (depth only).
@@ -39,7 +45,7 @@ export const VIEW_CAMERA_LIMITS = Object.freeze({ cameraHeightM: [0, 1000], fovD
 
 /** `library.view`: `{ slot, cameraHeightM?, fovDeg? }`, or undefined. */
 export function normalizeView(value) {
-  if (!isObj(value) || !VIEW_SLOTS.includes(value.slot)) return undefined;
+  if (!isObj(value) || !REFERENCE_SLOTS.includes(value.slot)) return undefined;
   const out = { slot: value.slot };
   const cameraHeightM = inRange(value.cameraHeightM, ...VIEW_CAMERA_LIMITS.cameraHeightM);
   if (cameraHeightM !== undefined) out.cameraHeightM = cameraHeightM;
@@ -68,7 +74,7 @@ export function normalizeDimensions(value) {
 export function normalizeBuiltFrom(value) {
   if (!isObj(value)) return undefined;
   const out = {};
-  for (const slot of VIEW_SLOTS) {
+  for (const slot of REFERENCE_SLOTS) {
     const key = cleanStr(value[slot], 300);
     if (key) out[slot] = key;
   }
@@ -98,9 +104,9 @@ export function normalizeMapInfo(value) {
 const live = (media) => (Array.isArray(media) ? media : []).filter((m) => m && !m.deleted);
 const isViewImage = (m) => (m.kind === 'portrait' || m.kind === 'reference') && !isMapRole(m.role);
 
-/** The image in each view slot: `{ front, side, back }`, each a media row or null. */
+/** The image in each reference slot: `{ front, side, back, sheet }`, each a media row or null. */
 export function viewImages(media) {
-  const out = Object.fromEntries(VIEW_SLOTS.map((slot) => [slot, null]));
+  const out = Object.fromEntries(REFERENCE_SLOTS.map((slot) => [slot, null]));
   for (const m of live(media)) {
     const slot = m.library?.view?.slot;
     if (slot && isViewImage(m) && !out[slot]) out[slot] = m;
