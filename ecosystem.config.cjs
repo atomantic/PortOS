@@ -42,15 +42,16 @@ const SERVER_HOST = process.env.HOST || envValue('HOST') || '0.0.0.0';
 // An unset one is passed as '' (every reader treats that as unset) because PM2 merges env on
 // a restart: with the key left out, a value deleted from .env would stay in force.
 const optionalSetting = (key) => process.env[key] || envValue(key) || '';
-const SERVER_OPTIONAL_SETTINGS = Object.fromEntries([
-  'PORTOS_ALLOWED_HOSTS',
-  'PORTOS_COS_TRUSTED_BIN_DIRS', // GET /api/providers reports the same verdict as portos-cos
-  'PORTOS_PGDUMP',
-  'PORTOS_PSQL',
-  'PORTOS_VNC_PORT',
-  'PORTOS_WORKSPACE_ROOTS',
-  'FFLF_LTX2_PIXEL_BUDGET'
-].map((key) => [key, optionalSetting(key)]));
+// Spelled out key by key, so the app port editor can see that none of them is a port.
+const SERVER_OPTIONAL_SETTINGS = {
+  PORTOS_ALLOWED_HOSTS: optionalSetting('PORTOS_ALLOWED_HOSTS'),
+  PORTOS_COS_TRUSTED_BIN_DIRS: optionalSetting('PORTOS_COS_TRUSTED_BIN_DIRS'), // GET /api/providers reports the same verdict as portos-cos
+  PORTOS_PGDUMP: optionalSetting('PORTOS_PGDUMP'),
+  PORTOS_PSQL: optionalSetting('PORTOS_PSQL'),
+  PORTOS_VNC_PORT: optionalSetting('PORTOS_VNC_PORT'),
+  PORTOS_WORKSPACE_ROOTS: optionalSetting('PORTOS_WORKSPACE_ROOTS'),
+  FFLF_LTX2_PIXEL_BUDGET: optionalSetting('FFLF_LTX2_PIXEL_BUDGET')
+};
 
 // The Node binary every PortOS app runs on. A bare 'node' is resolved against
 // the pm2 DAEMON's PATH, which is how an install ends up running an older

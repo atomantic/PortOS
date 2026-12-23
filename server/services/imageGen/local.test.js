@@ -1400,7 +1400,7 @@ describe('local render failure delivery', () => {
     child.stderr.emit('data', Buffer.from("ModuleNotFoundError: No module named 'mflux.models.flux.cli'\n"));
     child.emit('close', 1);
     expect((await failed).error).toContain('Your mflux install is incomplete');
-    expect(mockInvalidateSetupCheck).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(mockInvalidateSetupCheck).toHaveBeenCalledOnce());
   });
 });
 
