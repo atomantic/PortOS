@@ -290,7 +290,7 @@ export default function AutomationTab({ app }) {
         </Banner>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-4 min-w-0">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 min-w-0 sm:flex-nowrap">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-white">Scheduled Task Options</h2>
             <p className="text-sm text-gray-500 max-w-3xl">

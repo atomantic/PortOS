@@ -66,7 +66,7 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
   return (
     <div className="space-y-3">
       <UnsavedChangesConfirm guard={guard} question="Discard your unsaved custom task?" label="Discard unsaved custom task" onDiscard={guard.proceed} />
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold text-white">Custom Tasks</h2>
           <p className="text-sm text-gray-500">Your own prompt + schedule, run by a CoS agent against this app</p>
