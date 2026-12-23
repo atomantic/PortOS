@@ -10,7 +10,7 @@ vi.mock('../services/writersRoom/local.js', () => ({
   listWorksPage: vi.fn(),
   listWorks: vi.fn(async () => [{ id: 'wr-work-1', title: 'A' }]),
   createWork: vi.fn(async (data) => ({ id: 'wr-work-new', title: data.title, kind: data.kind || 'short-story' })),
-  getWorkWithBody: vi.fn(),
+  getWorkForEditor: vi.fn(async (id) => ({ id, title: 'A', activeDraftBody: 'prose' })),
   updateWork: vi.fn(async (id, patch) => ({ id, ...patch })),
   deleteWork: vi.fn(async () => ({ ok: true })),
   saveDraftBody: vi.fn(async (id, body) => ({ manifest: { id }, body })),
@@ -188,15 +188,11 @@ describe('writersRoom routes', () => {
       expect(svc.createWork).toHaveBeenCalledWith({ title: 'Untitled', kind: 'short-story' });
     });
 
-    it('GET /works/:id flattens manifest + activeDraftBody', async () => {
-      svc.getWorkWithBody.mockResolvedValue({
-        manifest: { id: 'wr-work-1', title: 'A' },
-        body: 'prose',
-      });
-      const r = await request(app).get('/api/writers-room/works/wr-work-1');
-      expect(r.status).toBe(200);
-      expect(r.body.title).toBe('A');
-      expect(r.body.activeDraftBody).toBe('prose');
+    it('GET /works/:id and the version switch answer the work as an editor opens it', async () => {
+      const opened = { id: 'wr-work-1', title: 'A', activeDraftBody: 'prose' };
+      expect((await request(app).get('/api/writers-room/works/wr-work-1')).body).toEqual(opened);
+      expect((await request(app).patch('/api/writers-room/works/wr-work-1/versions/wr-draft-2')).body).toEqual(opened);
+      expect(svc.setActiveDraft).toHaveBeenCalledWith('wr-work-1', 'wr-draft-2');
     });
 
     it('PATCH /works/:id rejects unknown status', async () => {

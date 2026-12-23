@@ -11,6 +11,7 @@ import {
   CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, GOAL_TYPE_OPTIONS, DEFAULT_NEW_GOAL
 } from './goalConstants';
 import { useGoalDetail } from './useGoalDetail';
+import GoalEvidence from './GoalEvidence';
 import ProgressSlider from './ProgressSlider';
 import GoalEditForm from './GoalEditForm';
 import GoalTodoList from './GoalTodoList';
@@ -47,7 +48,7 @@ const READING_PROVENANCE = {
     'Updating your health timeline, the goal\'s horizon or target date, or the activities linked to it shifts these readings.',
 };
 
-export default function GoalDetailPanel({ goal: treeGoal, allGoals, onClose, onRefresh }) {
+export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, onClose, onRefresh }) {
   const s = useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh });
   const { goal } = s;
   const editGuard = useUnsavedChangesGuard(s.isEditDirty && !s.saving);
@@ -166,6 +167,8 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, onClose, onR
               {goal.status}
             </Pill>
           </div>
+
+          <GoalEvidence evidence={evidence} showNewest />
 
           {/* Progress Bar */}
           <ProgressSlider goal={goal} onCommit={s.handleProgressChange} />

@@ -12,6 +12,7 @@ function ROOT() { return lazyTempDataRoot('code-film-route-'); }
 const state = vi.hoisted(() => ({ projects: new Map(), history: [], blender: null, ffmpeg: [], beforeFfmpeg: null }));
 vi.mock('../lib/paths.js', async load => makePathsProxy(await load(), { dataRoot: ROOT }));
 vi.mock('../services/codeAnimation/projectStore.js', () => ({
+  listFilmProjectIds: vi.fn(async () => [...state.projects.values()].filter(({ kind }) => kind === 'film').map((film) => film.id)),
   getProjectRecord: vi.fn(async id => structuredClone(state.projects.get(id) || null)),
   createProjectRecord: vi.fn(async (id, data) => { const project = { id, ...data }; state.projects.set(id, project); return structuredClone(project); }),
   mutateFilmProject: vi.fn(async (id, change) => {
@@ -54,6 +55,7 @@ import { listBlenderJobs, __resetBlenderJobsForTests } from '../services/film/jo
 import { runPromptThroughProvider } from '../services/promptRunner.js';
 import { analyzeAudioFile } from '../lib/audioAnalysis.js';
 import { BLENDER_NEEDS_TRUSTED_LOCAL } from '../services/film/state.js';
+import { resumeInterruptedFilmBatches } from '../services/film/bootResume.js';
 
 const appFor = (address = '127.0.0.1') => {
   const app = express();
@@ -96,6 +98,37 @@ async function scaffoldAndSync() {
   const response = await post(api('/sync'));
   expect(response.status).toBe(202); await settled([response.body.job]);
 }
+
+it('resumes the batches a restart interrupted, past a film that cannot be read, and clears what cannot be resumed', async () => {
+  await create();
+  const unreadable = id;
+  await create();
+  await scaffoldAndSync();
+  // As a restart leaves it: no jobs in memory, the batches on disk. A later sync removed shot s099 from the film.
+  __resetBlenderJobsForTests();
+  const pending = join(ROOT(), 'code-animation', 'films', id, 'renders', 'pending.json');
+  mkdirSync(join(pending, '..'), { recursive: true });
+  writeFileSync(pending, JSON.stringify([
+    { quality: 'preview', shotIds: ['s010', 's099', 's020'], attempt: 1 }, { quality: 'final', shotIds: ['s010'], attempt: 2 },
+  ]));
+  const read = getProjectRecord.getMockImplementation();
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  getProjectRecord.mockImplementation(async (projectId) => {
+    if (projectId === unreadable) throw new Error('Fixture row unreadable');
+    return read(projectId);
+  });
+  try {
+    await resumeInterruptedFilmBatches();
+    expect(errors.mock.calls).toEqual([[expect.stringContaining(`${unreadable} was skipped: Fixture row unreadable`)]]);
+    const jobs = (await request(app).get(api())).body.jobs;
+    expect(jobs.map((job) => [job.shotId, job.quality])).toEqual([['s010', 'preview'], ['s020', 'preview']]);
+    await settled(jobs);
+    await vi.waitFor(() => expect(existsSync(pending)).toBe(false));
+  } finally {
+    getProjectRecord.mockImplementation(read);
+    errors.mockRestore();
+  }
+});
 
 it('keeps imported source inert through edits, promotion and Music Video cloning', async () => {
   await create();

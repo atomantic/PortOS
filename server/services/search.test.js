@@ -202,7 +202,7 @@ describe('search service', () => {
           ['/brain/ideas?view=lists&list=li-1', 'Ember lantern'],
           ['/brain/ideas?view=lists&list=li-2', 'Ember list'],
         ]],
-        ['ideaWorkbench', 'Lightbulb', [['/brain/ideas?view=workbench&draft=d+%231', 'Ember draft']]],
+        ['ideaWorkbench', 'Lightbulb', [['/brain/ideas?view=workbench&sketch=d+%231', 'Ember draft']]],
       ]);
     });
 

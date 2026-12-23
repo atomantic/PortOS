@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   userBlocked: [],
   sweep: vi.fn(async () => ({ merged: 0, escalated: 0, timedOut: 0 })),
   retryInvestigation: vi.fn(async () => {}),
+  finishFollowUpSource: vi.fn(async () => {}),
   recordDecision: vi.fn(async () => {}),
   queueImprovements: vi.fn(async () => {}),
   runnerReachable: true,
@@ -111,6 +112,7 @@ vi.mock('./cosLocalEndpointSlots.js', async (importActual) => ({
 
 vi.mock('../prWatcher.js', async original => ({ ...await original(), sweepPendingMergePrs: mocks.sweep }));
 vi.mock('../investigationRetry.js', async original => ({ ...await original(), retryTasksResolvedByInvestigation: mocks.retryInvestigation }));
+vi.mock('../agent/agentReleasedCompletion.js', () => ({ finishFollowUpSource: mocks.finishFollowUpSource }));
 vi.mock('../investigationDependencyWait.js', () => ({
   bindInvestigationDependencyEvents: vi.fn(),
   reconcileInvestigationDependencies: vi.fn(async () => {}),
@@ -463,13 +465,14 @@ describe('tasks:changed scheduler wake', () => {
     expect(readyIds(emit)).toEqual([]);
   });
 
-  it('only hands a transition into completed to the investigation retry service', async () => {
+  it('hands only a transition into completed to the investigation retry and to the run behind a follow-up', async () => {
     const task = { id: 'investigation', status: 'completed', metadata: { isInvestigation: true } };
     cosEvents.emit('tasks:changed', { action: 'updated', previousStatus: 'in_progress', task });
     cosEvents.emit('tasks:changed', { action: 'updated', previousStatus: 'completed', task });
     await drainCallbacks();
 
     expect(mocks.retryInvestigation).toHaveBeenCalledExactlyOnceWith(task);
+    await vi.waitFor(() => expect(mocks.finishFollowUpSource).toHaveBeenCalledExactlyOnceWith(task));
   });
 });
 

@@ -152,9 +152,17 @@ export async function updateProject(id, patch, { userStop = false } = {}) {
   const backend = await selectBackend();
   // A manual pause carries no reason. Read first so only the transition announces.
   const blocks = !userStop && (patch.status === 'failed' || (patch.status === 'paused' && Boolean(patch.failureReason)));
-  const before = blocks ? await backend.getProject(id) : null;
+  // A music commission's tune is saved by its own hook, before or after the plan is complete.
+  const finishes = patch.status === 'complete' || Boolean(patch.musicBed);
+  const before = blocks || finishes ? await backend.getProject(id) : null;
   const next = await backend.updateProject(id, patch);
-  if (blocks && next.commissionId && before?.status !== next.status) await surfaceCommissionProjectBlocked(next);
+  const changed = before?.status !== next.status;
+  if (blocks && next.commissionId && changed) await surfaceCommissionProjectBlocked(next);
+  if (finishes && next.status === 'complete' && next.commissionId
+    && (changed || before.finalVideoId !== next.finalVideoId || before.musicBed?.filename !== next.musicBed?.filename)) {
+    const { fileFinishedCommissionProject } = await loadLateBoundService('commissionFinishedRun');
+    await fileFinishedCommissionProject(next);
+  }
   // A standalone project reaches peers only via its per-record subscription —
   // without this emit a structural edit never propagates after the initial
   // subscribe. The hot-path render mutators (recordRun/updateRun) deliberately

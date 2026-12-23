@@ -64,7 +64,7 @@ export const taskEntryNeedsApp = (entry) => entry?.kind === QUOTA_BURN_TASK_REF_
 
 /**
  * Whether a burn may invoke a custom job at all — the client mirror of
- * `isBurnEligibleCustomJob`. A `shell` job runs an allowlisted command and a
+ * `isInvokableCustomJob` in `scheduledStepInvoke.js`. A `shell` job runs an allowlisted command and a
  * `script` job runs a built-in handler; neither spends provider quota, which is
  * the only thing a burn is for. A job written before `type` existed is an agent.
  */
