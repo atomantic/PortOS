@@ -9,8 +9,8 @@
  *
  * The section is the whole delivery mechanism for the per-step reasoning rung:
  * PortOS cannot intercept an agent's own sub-agent dispatch, so the contract is
- * stated here and the architect writes `REASONING: <rung>` into each spec, which
- * `orchestrationProfile.resolveStepEffort` then reads back without rounding.
+ * stated here and the architect writes `REASONING: <rung>` into each spec for
+ * the lane it dispatches. PortOS never reads that line back.
  *
  * Renders '' for every `direct`-mode task, which is every task by default.
  */
