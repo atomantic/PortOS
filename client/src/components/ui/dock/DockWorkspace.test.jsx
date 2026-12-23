@@ -173,11 +173,15 @@ describe('dock menus', () => {
 
 describe('keyboard focus after a layout change', () => {
   const panelIds = ['shots', 'prompt', 'stage', 'script', 'cast'];
-  const panels = panelIds.map((id) => ({ id, title: id[0].toUpperCase() + id.slice(1), content: <p>{id} body</p> }));
+  const titleOf = (id) => id[0].toUpperCase() + id.slice(1);
   const presets = [{ id: 'studio', label: 'Studio', layout: initialLayout() }];
 
   function Page() {
     const dock = useDockLayout({ workspaceId: 'focus-test', defaultLayout: presets[0].layout, presets, panelIds });
+    const panels = panelIds.map((id) => ({
+      id, title: titleOf(id), content: id === 'stage' ? <button type="button" onClick={() => dock.showPanel('script')}>Edit script</button>
+        : id === 'script' ? <button type="button" onClick={() => dock.showPanel('script')}>Open file</button> : <p>{id} body</p>,
+    }));
     return (
       <>
         <button type="button" onClick={() => dock.focusPanel('script')}>Open script from code</button>
@@ -244,6 +248,13 @@ describe('keyboard focus after a layout change', () => {
     expect(tab('Cast')).not.toHaveFocus();
   });
 
+  it('goes on in the panel that covers the one with focus', async () => {
+    const user = userEvent.setup();
+    render(<Page />);
+    await activate(user, 'button', 'Edit script');
+    expect(screen.getByRole('tabpanel', { name: 'Script' })).toHaveFocus();
+  });
+
   it('selects and focuses a chosen panel in one column', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(420);
     try {
@@ -253,6 +264,13 @@ describe('keyboard focus after a layout change', () => {
       await activate(user, 'menuitem', 'Cast');
       expect(screen.getByText('cast body')).toBeVisible();
       expect(tab('Cast')).toHaveFocus();
+
+      // A panel that asks for itself (a file opened by its link) keeps focus where it is.
+      await activate(user, 'tab', 'Stage');
+      await activate(user, 'button', 'Edit script');
+      expect(screen.getByRole('tabpanel', { name: 'Script' })).toHaveFocus();
+      await activate(user, 'button', 'Open file');
+      expect(screen.getByRole('button', { name: 'Open file' })).toHaveFocus();
     } finally { width.mockRestore(); }
   });
 });
