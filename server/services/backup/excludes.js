@@ -30,6 +30,7 @@ const MACHINE_LOCAL_PATHS = Object.freeze([
   { path: 'digital-twin/taste-memory-run.json', reason: 'Machine-local record of the last aesthetic memory run, with its prompt', atomicTemp: true },
   { path: 'homebrew-checkpoints', kind: 'directory', reason: 'Machine-local PostgreSQL rollback dump for Homebrew upgrades' },
   { path: 'backup-admission', kind: 'directory', reason: 'Machine-local publication ownership and snapshot fences' },
+  { path: 'backup-restore', kind: 'directory', reason: 'Machine-local file restore waiting for a PortOS start, and the result of the last one' },
   { path: 'cos/agents/.branch-policy-revision', suffixGlob: true, reason: 'Machine-local archive policy index revision' },
   // The journal itself is backed up and restored with data/cos (it is the only record of what the mind still owes the user); only unpublished atomic writes stay local.
   { pattern: 'cos/persistent-mind-journal.json.*.tmp', reason: 'Unpublished atomic writes of the persistent mind decision journal' },

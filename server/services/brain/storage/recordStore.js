@@ -30,7 +30,7 @@
  * gate; brain is intentionally ungated there).
  */
 import { join } from 'path';
-import { BRAIN_ENTITY_TYPES, brainEvents } from '../brainEvents.js';
+import { BRAIN_ENTITY_TYPES, BRAIN_STORE_SCHEMA_VERSION, brainEvents } from '../brainEvents.js';
 import { v4 as uuidv4 } from '../../../lib/uuid.js';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { createFileWorkFence } from '../../../lib/fileWriteQueue.js';
@@ -42,12 +42,7 @@ import { isLiveBrainRecord, isTombstone } from './liveRecord.js';
 
 const DATA_DIR = PATHS.brain;
 
-export { BRAIN_ENTITY_TYPES, brainEvents };
-
-// The type-level storage-layout version. Bumped by a migration that changes the
-// on-disk layout; distinct from any per-record field-shape version (brain
-// records carry none). Migration 200 stamps this on every brain type index.
-export const BRAIN_STORE_SCHEMA_VERSION = 1;
+export { BRAIN_ENTITY_TYPES, BRAIN_STORE_SCHEMA_VERSION, brainEvents };
 
 // One collectionStore per entity type, rooted at data/brain/<type>/. No
 // `sanitizeRecord` — brain records (and their in-place tombstones) are stored
