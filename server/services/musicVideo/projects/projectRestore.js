@@ -5,6 +5,7 @@
  * that still exist, and clears lyric marks a changed line no longer earns.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { assertMusicVideoMediaSelections } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { emptyMakingOfStory } from '../../../lib/musicVideo/musicVideoMakingOfStoryShared.js';
 // Reuse the frozen v53 -> v54 transform for a snapshot archived before it ran.
@@ -19,6 +20,11 @@ const AUDIO_SOURCE_FIELDS = ['trackId', 'uploadedAudioFilename'];
 // Sync never carries these, so the snapshot says nothing about them and this machine keeps its own.
 const LOCAL_SUB_FIELDS = { composition: ['document', 'documentDraft'], videoSettings: ['backend', 'renderPool'] };
 const pickDefined = (source, keys) => Object.fromEntries(keys.filter((key) => source?.[key] !== undefined).map((key) => [key, source[key]]));
+
+// What a storyboard sync writes onto a shot (storyboardShotSyncPlan); takes, prompts and effects stay the shot's.
+const BOARD_SHOT_FIELDS = ['sceneId', 'panelId', 'order', 'startSec', 'endSec', 'preMusic', 'lyricText', 'label',
+  'sectionIndex', 'sectionLabel', 'setReference', 'visualIntent', 'panelRev', 'panelArt'];
+const boardView = (scenes) => (scenes || []).map((scene) => pickDefined(scene, BOARD_SHOT_FIELDS));
 
 /**
  * The archived making-of story with every thread posted since kept as posted, and the media it
@@ -78,5 +84,9 @@ export function restoreProjectRecord(project, archived, { replace = false } = {}
   // `automation` counts too: its tool list sets the media mode of a film that names none.
   const touchesMedia = 'mediaMode' in patch || patch.automation || patch.scenes || patch.visualSpec || patch.styleReferences;
   if (!replace && touchesMedia) assertMusicVideoMediaSelections(next);
+  // A board that times the shots would write over the returned ones at its next edit, so stop following it.
+  if (next.storyboardSync === true && Object.hasOwn(patch, 'scenes') && !isDeepStrictEqual(boardView(next.scenes), boardView(project.scenes))) {
+    next.storyboardSync = false;
+  }
   return next;
 }
