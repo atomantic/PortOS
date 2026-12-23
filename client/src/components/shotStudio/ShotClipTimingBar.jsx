@@ -52,7 +52,8 @@ export function CutWindowScrubber({
   const direction = offsetFromEnd ? -1 : 1;
 
   const clampStart = (sec, originSec) => {
-    const floor = Math.max(minStartSec, Math.min(0, originSec));
+    // Down to the file's start, or an existing hold. `0 - inSec` avoids a saved -0.
+    const floor = Math.max(minStartSec, Math.min(0 - inSec, originSec));
     return roundFrameSec(clamp(sec, floor, Math.max(floor, clipSec - inSec - 1 / fps)), fps);
   };
 
@@ -75,13 +76,13 @@ export function CutWindowScrubber({
     return (offsetFromEnd ? clipSec - fileSec : fileSec) - inSec;
   };
 
-  const draggedSec = (drag, clientX, width) => drag.originStart + direction * ((clientX - drag.originX) / width) * trackTotal;
+  const draggedSec = (drag, clientX, width) => drag.originStart + direction * ((clientX - drag.originX) / width) * drag.trackTotal;
 
   const onWindowPointerDown = (event) => {
     if (disabled) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    dragRef.current = { pointerId: event.pointerId, originX: event.clientX, originStart: activeStart };
+    dragRef.current = { pointerId: event.pointerId, originX: event.clientX, originStart: activeStart, trackTotal };
     setDraggingSec(activeStart);
   };
 
