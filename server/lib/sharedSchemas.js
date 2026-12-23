@@ -158,7 +158,7 @@ export function anchorUserExcludes(patterns) {
 /**
  * Which update action the scheduler performs, each EXACTLY the action a button performs via the same service:
  *   - `release`: the Update page's "Update Now" (`startPortosSelfUpdate`, gated on a newer release tag).
- *   - `main`: App Management's "Update app" for the PortOS record (`runAppUpdate`), gated on origin being ahead so it doesn't reinstall the same revision every interval.
+ *   - `main`: App Management's "Update app" for the PortOS record (`runAppUpdate`), gated on origin holding a commit CI passed that the checkout lacks.
  */
 export const AUTO_UPDATE_CHANNELS = ['release', 'main'];
 export const DEFAULT_AUTO_UPDATE_CHANNEL = 'release';
