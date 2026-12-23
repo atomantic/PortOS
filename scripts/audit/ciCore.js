@@ -179,7 +179,8 @@ function summarizeCancelled(runs, jobsByRunId) {
       if (otherMs > createdMs && otherMs < successorMs && concurrencyKey(other) === concurrencyKey(run)) successorMs = otherMs;
     }
     const endMs = Math.max(...ran.map((job) => Date.parse(job.completed_at)).filter(Number.isFinite));
-    if (Number.isFinite(successorMs) && Number.isFinite(endMs)) holds.push(Math.max(0, (endMs - successorMs) / 1000));
+    // A run that finished before its successor existed held nothing.
+    if (endMs > successorMs) holds.push((endMs - successorMs) / 1000);
   }
   return {
     ...summary,
