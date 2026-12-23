@@ -638,7 +638,7 @@ describe('submitVideoGenJob', () => {
       };
       const silent = await send();
       expect(silent).toEqual({ prompt: 'a harbor at dawn\n\nNobody speaks.\nOnly the people named here.', rules: 'Nobody speaks.\nOnly the people named here.' });
-      expect((await send({}, { shotMode: 'performance' })).rules).toBe('Only the people named here.');
+      for (const performanceStyle of ['words', 'music']) expect((await send({}, { shotMode: 'performance', performanceStyle })).rules).toBe('Only the people named here.');
       expect(await send({ houseRules: false })).toEqual({ prompt: 'a harbor at dawn', rules: undefined });
       expect(await send()).toEqual(silent);
       await setProjectHouseRules('music-video:mv-1', true);
