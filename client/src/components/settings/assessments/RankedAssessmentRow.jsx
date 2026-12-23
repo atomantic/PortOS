@@ -6,7 +6,7 @@ import { BarChart3, RefreshCw, SlidersHorizontal, Trash2 } from '../../icons';
 import { TestCell } from '../ModelTestCell.jsx';
 import CapabilityBadges from '../../models/CapabilityBadges.jsx';
 import { reasoningHiddenTitle } from '../ModelThroughputReport';
-import { formatContextTokens, formatDurationMs, throughputLabel } from '../../../lib/formatters';
+import { formatContextTokens, formatRuntime, throughputLabel } from '../../../lib/formatters';
 import { localModelAssessmentPath } from '../../../lib/localModelAssessmentKey';
 import { StalePill, VerdictPill } from './AssessmentBadges';
 
@@ -155,7 +155,7 @@ export default function RankedAssessmentRow({ entry, rank, runtimeLabel, runtime
             : <NotMeasured />)}
         </Stat>
         <Stat label="First token">
-          {Number.isFinite(perf.meanTtftMs) ? formatDurationMs(perf.meanTtftMs) : <NotMeasured />}
+          {Number.isFinite(perf.meanTtftMs) ? formatRuntime(Math.round(perf.meanTtftMs)) || '0ms' : <NotMeasured />}
         </Stat>
         <Stat label="Max context">
           {Number.isFinite(perf.maxWorkingContextTokens)

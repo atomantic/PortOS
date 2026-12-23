@@ -166,7 +166,7 @@ describe('content safety policy configuration', () => {
     expect(screen.getByLabelText('Minimum benign score')).toHaveValue(0.98);
     fireEvent.click(screen.getByRole('button', { name: 'Use message defaults for this source' }));
     expect(screen.getByLabelText('Classifier requirement')).toHaveValue('');
-    expect(screen.getByRole('option', { name: 'Inherit message defaults (required)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Inherit message defaults (Required)' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
       defaults: { providerId: 'cloud-api', model: 'cloud-model', minBenignScore: 0.9 },
@@ -240,6 +240,8 @@ it('asks before unsaved policies are left behind, but not when only the source c
   fireEvent.change(await screen.findByLabelText('Classifier requirement'), { target: { value: 'optional' } });
   fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'email' } });
   expect(screen.queryByRole('button', { name: 'Keep editing' })).not.toBeInTheDocument();
+  // An unset mode is stored as "off", which the menu calls Shadow.
+  expect(within(screen.getByLabelText('Local scorer')).getByRole('option', { name: 'Inherit message defaults (Shadow)' })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('link', { name: 'Status' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));

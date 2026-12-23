@@ -602,7 +602,7 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
                     <button
                       onClick={() => openTarget(entry)}
                       disabled={busy}
-                      className="flex items-center gap-1 px-2 py-1 text-[11px] rounded border border-port-border text-gray-300 hover:border-port-accent hover:text-white transition-colors disabled:opacity-50 shrink-0"
+                      className="flex items-center gap-1 px-2 py-1 pointer-coarse:min-h-11 text-xs rounded border border-port-border text-port-text hover:border-port-accent transition-colors disabled:opacity-50 shrink-0"
                     >
                       <Play size={11} /> Measure
                     </button>

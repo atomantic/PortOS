@@ -177,7 +177,7 @@ export default function ModelAbuseGuardPanel() {
           </a>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <button type="button" onClick={loadGuardStatus} disabled={installing} className="px-2.5 py-1 text-xs border border-port-border text-gray-300 rounded flex items-center gap-1 disabled:opacity-50">
+          <button type="button" onClick={loadGuardStatus} disabled={installing} className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs border border-port-border text-gray-300 rounded flex items-center gap-1 disabled:opacity-50">
             <RefreshCw size={12} /> Refresh status
           </button>
           {overallReady ? (
@@ -188,7 +188,7 @@ export default function ModelAbuseGuardPanel() {
               <button
                 type="button"
                 onClick={cancel}
-                className="px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-gray-300 rounded"
+                className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border hover:bg-port-border/70 text-gray-300 rounded"
               >
                 Cancel
               </button>
@@ -198,7 +198,7 @@ export default function ModelAbuseGuardPanel() {
               type="button"
               onClick={install}
               disabled={!guardStatus || tokenPresent !== true || guardStatus.pythonAvailable !== true}
-              className="px-2.5 py-1 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+              className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
             >
               <Download size={12} /> {incomplete ? 'Repair model-abuse guard' : 'Install model-abuse guard'}
             </button>
@@ -226,7 +226,7 @@ export default function ModelAbuseGuardPanel() {
           onChange={(event) => { setScanText(event.target.value); setScanResult(null); setScanError(''); }}
           rows={5} className="w-full rounded border border-port-border bg-port-bg p-2 text-sm text-white" />
         <p className="text-xs text-gray-400">{formatCount(scanText.length)} / {formatCount(MANUAL_SCAN_MAX_CHARS)} characters{scanText.length > MANUAL_SCAN_MAX_CHARS ? ' — shorten the text before checking.' : ''}</p>
-        <button type="submit" disabled={scanning || !scanText.trim() || scanText.length > MANUAL_SCAN_MAX_CHARS} className="px-3 py-2 text-xs border border-port-border rounded text-port-accent disabled:opacity-50">
+        <button type="submit" disabled={scanning || !scanText.trim() || scanText.length > MANUAL_SCAN_MAX_CHARS} className="px-3 py-2 pointer-coarse:min-h-11 text-xs border border-port-border rounded text-port-accent disabled:opacity-50">
           {scanning ? 'Checking…' : 'Check content'}
         </button>
         {scanError && <p role="alert" className="text-xs text-port-warning">{scanError}</p>}
