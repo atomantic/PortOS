@@ -2,19 +2,19 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import migration from './522-retire-memory-transcript-scan.js';
+import migration from './524-retire-memory-transcript-scan.js';
 import { cosConfigSchema } from '../../server/lib/cos/cosConfigValidation.js';
 import { decisionClassifierSettingsSchema } from '../../server/lib/decisionEngineSettings.js';
 import { isKnownSettingsRoot } from '../../server/lib/settingsSlices.js';
 
-describe('migration 522: retire the memory transcript scan', () => {
+describe('migration 524: retire the memory transcript scan', () => {
   let rootDir;
   const file = (name) => join(rootDir, 'data', name);
   const write = (name, value) => writeFileSync(file(name), JSON.stringify(value));
   const read = (name) => JSON.parse(readFileSync(file(name), 'utf-8'));
 
   beforeEach(() => {
-    rootDir = mkdtempSync(join(tmpdir(), 'migration-522-'));
+    rootDir = mkdtempSync(join(tmpdir(), 'migration-524-'));
     mkdirSync(join(rootDir, 'data', 'cos'), { recursive: true });
   });
   afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
