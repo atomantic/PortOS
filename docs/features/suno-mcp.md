@@ -69,8 +69,9 @@ and back.
      Suno Create**, then upload it yourself. This needs no browser automation.
 4. **Bring a result back.** Each upload's drafts are listed with their
    suno.com links. **Import to lane** imports a song (or any pasted Suno link)
-   as a track, the same way Music › Tracks imports one, and adds it as a lane.
-   The track keeps the Suno song ID. With **Match the session tempo** on,
+   as a new song or a new take of one (**Import as**, preset to the open track),
+   and adds it as a lane. The take keeps the Suno song ID, so the same song is
+   never stored twice. With **Match the session tempo** on,
    PortOS measures the song's tempo and sets the clip's playback rate to
    `session BPM / song BPM` when the two are within 15%. **Split vocals** then
    separates the imported song into vocal and instrumental lanes.
