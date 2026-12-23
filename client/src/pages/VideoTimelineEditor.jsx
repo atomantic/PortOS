@@ -100,17 +100,18 @@ function TimelineProjectEditor({ projectId }) {
   }, [audio.tracks]);
 
   const clipIndex = selection?.lane === 'segment' ? segments.findIndex((segment) => segment._key === selection.key) : -1;
-  const stepClip = (delta) => setSelection({ lane: 'segment', key: segments[clipIndex + delta]._key, show: true });
+  // `inPlace`: pressed in the inspector, so its buttons stay under the finger.
+  const stepClip = (delta) => setSelection({ lane: 'segment', key: segments[clipIndex + delta]._key, show: true, inPlace: true });
   const moveClip = (delta) => {
     updateLanes((prev) => ({ ...prev, segments: arrayMove(prev.segments, clipIndex, clipIndex + delta) }));
     // The preview and the lanes follow the clip to its new place.
-    setSelection({ ...selection, show: true });
+    setSelection({ ...selection, show: true, inPlace: true });
   };
 
   const ready = !loading && !error && !!project;
   useEffect(() => {
     const inspector = inspectorRef.current;
-    if (!ready || !selection || !inspector) return;
+    if (!ready || !selection || selection.inPlace || !inspector) return;
 
     // A stacked inspector starts below the grid's first row. Let the browser
     // reveal it only as far as needed within the media page's scroll area.
