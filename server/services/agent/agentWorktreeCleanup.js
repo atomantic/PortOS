@@ -17,6 +17,7 @@ import { DEFAULT_REVIEW_STOP_MODE } from '../../lib/reviewerConfig.js';
 import { findPullRequestForBranch } from '../github/github.js';
 import { lockfileDeliverable } from './agentResumePointers.js';
 import { cleanupClaimBranchWorktrees } from './agentClaimBranchCleanup.js';
+import { readCheckoutPathPresence } from '../repoCleanupObservation.js';
 import { deferFollowUpWhileBranchHeld, handoffFollowUpAfterRelease, openWorktreePullRequest } from './agentWorktreePrDelivery.js';
 
 export { releaseRetryHold } from './agentRetryHoldRelease.js';
@@ -108,7 +109,7 @@ export function resolveWorktreeDisposition({ isWorktree, success, prCreation, di
       else name = prClaimWasVerified(prClaimVerdict) ? 'stand-down' : 'stand-down-uncertain';
     } else if (prClaimVerdict?.mergedExactHead === true) {
       name = 'delivered-pr';
-    } else if (prClaimVerdict?.status === 'found' && prClaimVerdict.url) {
+    } else if (prClaimVerdict?.status === 'found' && prClaimVerdict.url && String(prClaimVerdict.detail).toUpperCase() === 'OPEN') {
       name = 'stranded-pr-handoff';
     }
   } else if (success && prCreation === PR_CREATION.ALWAYS) name = 'open-pr';
@@ -161,6 +162,7 @@ async function worktreeCleanupContext(agentId, options) {
     isWorktree: true, agentId, sourceWorkspace, worktreeBranch, claimBranches,
     discardWorktree: isTruthyMeta(normalized.originalTask?.metadata?.discardWorktree),
     worktreePath: metadata.workspacePath || join(PATHS.worktrees, agentId),
+    publishedPrUrl: metadata.publishedPrUrl, handedOffPrUrl: metadata.handedOffPrUrl,
     publicationValidation: publicationHolds.get(agentId) || metadata.publicationValidation,
     securityScan: metadata.securityScan,
     securityScanControl: metadata.securityScanControl,
@@ -227,6 +229,8 @@ async function runCleanupAgentWorktree(agentId, success, options = {}) {
   if (['running', 'blocked'].includes(context.publicationValidation?.status)) {
     return [`Publication validation ${context.publicationValidation.status} for ${context.worktreeBranch}; worktree preserved at ${context.worktreePath}. Resume the task after resolving the validation outcome.`];
   }
+  context.checkoutGone = context.isWorktree && await readCheckoutPathPresence(context.worktreePath) === false;
+  if (success && context.publishedPrUrl) return settlePublishedPullRequest(context);
   const verdict = await probeWorktreePr(context, success);
   const disposition = resolveWorktreeDisposition({ ...context, success, prClaimVerdict: verdict });
   reportWorktreeDisposition(context, disposition, verdict);
@@ -261,7 +265,20 @@ async function runCleanupAgentWorktree(agentId, success, options = {}) {
   return context.warnings;
 }
 
-function reportWorktreeDisposition({ agentId, worktreeBranch, prCreation, warnings }, { disposition }, verdict) {
+/** PortOS already opened this run's pull request, so a replay only finishes what
+ * is left. Publishing again would restore the merged branch and open a second one.
+ */
+async function settlePublishedPullRequest(context) {
+  if (context.handedOffPrUrl !== context.publishedPrUrl) {
+    const { probePrForBranch } = await import('../prProbe.js');
+    const pr = await probePrForBranch(context.sourceWorkspace, context.worktreeBranch).catch(() => null);
+    if (pr?.readable && pr.prState === 'OPEN') return openWorktreePullRequest(context, publicationHolds);
+  }
+  await mergeOrPreserveWorktree({ ...context, skipMerge: true }, { merge: false });
+  return context.warnings;
+}
+
+function reportWorktreeDisposition({ agentId, worktreeBranch, prCreation, warnings, checkoutGone }, { disposition }, verdict) {
   switch (disposition) {
     case 'open-pr':
       if (prCreation !== PR_CREATION.IF_MISSING) break;
@@ -272,6 +289,8 @@ function reportWorktreeDisposition({ agentId, worktreeBranch, prCreation, warnin
       emitLog('info', `🌳 ${agentId} opened its own pull request for ${worktreeBranch} — PortOS is standing down`, { agentId, branchName: worktreeBranch });
       break;
     case 'stand-down-uncertain': {
+      // An earlier pass removed the checkout with merge evidence: nothing is left to confirm.
+      if (checkoutGone) break;
       const why = verdict?.category || 'nothing to verify against';
       emitLog('warn', `🌳 Could not confirm a pull request for ${worktreeBranch} (${why}) — keeping the branch rather than opening a possible duplicate`, { agentId, branchName: worktreeBranch });
       warnings.push(`Could not confirm a pull request for ${worktreeBranch} (${why}); the branch was preserved for manual follow-up rather than risking a duplicate PR.`);
@@ -309,7 +328,15 @@ async function discardAgentWorktree({ agentId, sourceWorkspace, worktreeBranch }
 const preservedPrState = (pr) => (pr?.mergeHandoffQueued === true ? 'pending-merge handoff'
   : pr?.autoMergeEnabled === true ? 'pending GitHub auto-merge' : 'unconfirmed PR recovery');
 
-async function mergeOrPreserveWorktree({ agentId, sourceWorkspace, worktreeBranch, warnings, skipMerge, originalTask }, disposition) {
+/** Why this checkout stays, in the words the run's card shows. */
+function keptPrWarning(pr, branch) {
+  if (!pr?.readable) return `The pull request for ${branch} could not be read; the branch and its worktree were kept.`;
+  const request = `Pull request ${pr.prUrl || `for ${branch}`}`;
+  return pr.prState === 'CLOSED' ? `${request} was closed without merging; the branch and its worktree were kept.`
+    : `${request} is still open; the branch and its worktree are kept until it merges.`;
+}
+
+async function mergeOrPreserveWorktree({ agentId, sourceWorkspace, worktreeBranch, warnings, skipMerge, originalTask, prCompletion, publishedPrUrl, checkoutGone }, disposition) {
   // Default: auto-merge on success, just cleanup on failure.
   // Review-loop follow-up agents pass skipMerge: true because gh pr merge already
   // handled the merge upstream — re-merging the worktree branch into the local
@@ -324,8 +351,11 @@ async function mergeOrPreserveWorktree({ agentId, sourceWorkspace, worktreeBranc
         : probePrForBranch(sourceWorkspace, worktreeBranch)).catch(() => null);
     if (!pr?.readable || (pr.prState && pr.prState !== 'MERGED')) {
       // Failed/unreadable CI or unpublished commits need recovery, which needs this
-      // branch. Once its PR merges, branch reconcile removes the checkout.
+      // branch. The warning keeps this step pending, so a later merge finishes it.
+      // A request left open on purpose is the finished result, not a held cleanup.
       emitLog('info', `🌳 Preserving ${preservedPrState(pr)} worktree for ${agentId}`, { agentId, branchName: worktreeBranch });
+      const expected = prCompletion === PR_COMPLETIONS.LEAVE_OPEN && !publishedPrUrl;
+      if (!expected && !checkoutGone) warnings.push(keptPrWarning(pr, worktreeBranch));
       return;
     }
   }

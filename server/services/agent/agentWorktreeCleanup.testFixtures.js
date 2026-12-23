@@ -23,7 +23,8 @@ vi.mock('fs/promises', () => ({
   readFile: vi.fn().mockResolvedValue(''),
   readdir: vi.fn().mockResolvedValue([]),
   rm: vi.fn().mockResolvedValue(undefined),
-  stat: vi.fn().mockResolvedValue({ isDirectory: () => true })
+  stat: vi.fn().mockResolvedValue({ isDirectory: () => true }),
+  lstat: vi.fn().mockResolvedValue({ isDirectory: () => true })
 }));
 
 vi.mock('fs', () => ({

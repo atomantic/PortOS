@@ -195,6 +195,7 @@ async function completeOpenedPullRequest(context, prResult, { adopted = false, p
     }
   }
 
+  await updateAgent(agentId, { metadata: { publishedPrUrl: prResult.url } });
   const { recordBranchCompletionPolicy } = await import('../branchCompletionPolicy.js');
   await recordBranchCompletionPolicy({ agentId, task: originalTask, repoPath: sourceWorkspace,
     branch: worktreeBranch, prUrl: prResult.url });
@@ -284,12 +285,9 @@ async function completeReleasedPullRequest(context, prResult, resolvedPrCompleti
     emitLog('info', `🤝 Leaving ${prResult.url} open by task completion policy`, { agentId, prUrl: prResult.url });
   } else if (leaveOpen && !runsReviewLoop) {
     emitLog('info', `🤝 Leaving ${prResult.url} open for a human — JIRA-tracked task, no reviewers configured`, { agentId, prUrl: prResult.url });
-  } else {
-    const queuedDeterministicMerge = await queueWorktreeMerge(context, prResult, resolvedPrCompletion);
-
-    if (!queuedDeterministicMerge && branchHeld) {
-      deferFollowUpWhileBranchHeld(context, prResult.url);
-    } else if (!queuedDeterministicMerge) {
+  } else if (!await queueWorktreeMerge(context, prResult, resolvedPrCompletion)) {
+    if (branchHeld) deferFollowUpWhileBranchHeld(context, prResult.url);
+    else {
       await handoffFollowUpAfterRelease(context, prResult.url, {
         prCompletion: resolvedPrCompletion,
         reviewers: runsReviewLoop ? reviewerList : [],
@@ -298,7 +296,9 @@ async function completeReleasedPullRequest(context, prResult, resolvedPrCompleti
         reviewerMaxRounds: runsReviewLoop ? context.reviewerMaxRounds : {},
       });
     }
+    return;
   }
+  await updateAgent(agentId, { metadata: { handedOffPrUrl: prResult.url } });
 }
 
 async function queueWorktreeMerge({ agentId, worktreeBranch, originalTask, description }, prResult, resolvedPrCompletion) {
@@ -365,13 +365,15 @@ export async function handoffFollowUpAfterRelease(context, prUrl, overrides, fai
   const { agentId, worktreeBranch, sourceWorkspace, warnings, originalTask,
     prCompletion, reviewers, usernames, optionalReviewers, reviewerMaxRounds,
     reviewStopMode, reviewerModels, reviewerEfforts } = context;
+  // A replay after the follow-up ended would otherwise queue the next one, for ever.
+  if (context.handedOffPrUrl === prUrl) return;
   await spawnReviewLoopFollowUp({
     originalAgentId: agentId, originalTask, prUrl, prBranch: worktreeBranch,
     sourceWorkspace, prCompletion, reviewers, usernames, optionalReviewers,
     reviewerMaxRounds, reviewStopMode, reviewerModels, reviewerEfforts,
     leaveOpen: leavesPrForHuman(originalTask),
     ...overrides,
-  }).catch(err => {
+  }).then(() => updateAgent(agentId, { metadata: { handedOffPrUrl: prUrl } })).catch(err => {
     if (failureKind === 'orphaned') {
       emitLog('warn', `🌳 Failed to spawn a follow-up for orphaned ${prUrl}: ${err.message}`, { agentId });
       warnings.push(`Could not queue a follow-up for ${prUrl}: ${err.message}`);

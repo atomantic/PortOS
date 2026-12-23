@@ -496,9 +496,9 @@ async function performCompletionCleanupSteps(context, onStepError) {
     // Workspace retirement revalidates identity, ownership, delivery and bytes on
     // every attempt. A pre-release hold is not an unknown external side effect.
     !priorWorktree || priorWorktree.retryable === true || priorWorktree.status === 'held');
-  if (priorWorktree?.status === 'held' && stages[COMPLETION_STAGE.WORKTREE].status === 'done') {
+  if (priorWorktree?.status === 'held' && ['done', 'held'].includes(stages[COMPLETION_STAGE.WORKTREE].status) && cleanupWarnings) {
     const { result } = await getAgentRecord(context.agentId);
-    await updateAgent(context.agentId, { result: { ...result, warnings: [] } });
+    await updateAgent(context.agentId, { result: { ...result, warnings: cleanupWarnings } });
   }
   if (['done', 'held'].includes(stages[COMPLETION_STAGE.WORKTREE]?.status)) {
     await runStep(COMPLETION_STAGE.REPORT, 'Cleanup warning reporting', () => reportWorktreeCleanupWarnings({ ...context, cleanupWarnings }));
