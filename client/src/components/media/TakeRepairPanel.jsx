@@ -146,7 +146,8 @@ function CheckForm({ pin, candidate, busy, onRecord }) {
 
 /**
  * The shared repair baseline panel of the Film shot editor's Compare and Music Video's Compare takes (#25126).
- * `candidate` is the compared take that is not the pin; `mediaStatus` is resolveTakeRepairPin's status: `missing` when the pinned file left the shot's takes.
+ * `candidate` is the compared take that is not the pin, with `request: null` while what it was made from is still
+ * being read, so it cannot become the baseline yet; `mediaStatus` is resolveTakeRepairPin's status: `missing` when the pinned file left the shot's takes.
  */
 export default function TakeRepairPanel({
   repair, candidate = null, proposed = null, mediaStatus = 'available', baselineSec = null, candidateSec = null, onSeek = null, neighbors = null, seekLimits = null,
@@ -184,7 +185,7 @@ export default function TakeRepairPanel({
         </div>
         <div className="flex flex-wrap gap-2">
           {comparing && (
-            <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => repair.keep(comparing, { request: comparing.request, version: comparing.version })}>
+            <button type="button" className="port-btn port-btn-secondary" disabled={busy || !comparing.request} onClick={() => repair.keep(comparing, { request: comparing.request, version: comparing.version })}>
               Make {comparing.label} the baseline
             </button>
           )}

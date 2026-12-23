@@ -13,6 +13,7 @@ import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 import { applyMusicVideoEdit } from '../lib/musicVideo/musicVideoEditResult.js';
+import { shotDownloadBasis } from '../lib/musicVideo/musicVideoShotDownloadBasis.js';
 
 const ROOT = () => lazyTempDataRoot('mv-edit-result-');
 vi.mock('../lib/paths.js', async (original) => makePathsProxy(await original(), { dataRoot: ROOT }));
@@ -97,6 +98,56 @@ it('persists the preferred workflow and prices and queues only an approved shot 
   expect(run.body.results).toEqual([{ sceneId: 'a', method: 'upscale', ok: true, jobId: 'upscale-a', status: 'queued' }]);
   expect(queueSeedvr2).toHaveBeenCalledWith('clip-a', {
     targetResolution: '1080p', musicVideo: { projectId: project.id, sceneId: 'a', tier: 'final', selectOnComplete: true },
+  });
+});
+
+describe('takes a shot does not use open without their prompt (#25799)', () => {
+  const shotB = (body) => body.scenes.find((scene) => scene.sceneId === 'b');
+  const takeOf = (body, assetId) => shotB(body).takes.find((take) => take.assetId === assetId);
+  beforeEach(async () => {
+    const { appended } = await boardEdits.appendSceneTakes(project.id, 'b', [['a.png', 'First wording'], ['c.png', 'Second wording']]
+      .map(([assetId, prompt]) => ({ kind: 'image', assetId, source: 'generated', provider: 'portos', prompt })));
+    await request(app).post(`${base()}/scenes/b/takes/${appended[0].takeId}/select`).send({});
+    await request(app).patch(`${base()}/scenes/b`).send({ framePrompt: 'Third wording' });
+  });
+
+  it('says which prompts are left out, serves them for one shot or all, and changes no staleness', async () => {
+    const [open, full] = [await read(), (await request(app).get(`${base()}?view=full`)).body];
+    expect(takeOf(open, 'a.png').prompt).toBe('First wording');
+    expect(takeOf(open, 'c.png')).toMatchObject({ promptOmitted: true });
+    expect(takeOf(open, 'c.png')).not.toHaveProperty('prompt');
+    // An imported take recorded no prompt, which is not the same as one left out.
+    expect(takeOf(open, 'spare.png').prompt).toBeNull();
+    expect(takeOf(open, 'spare.png')).not.toHaveProperty('promptOmitted');
+
+    expect(takeOf(full, 'c.png')).toMatchObject({ prompt: 'Second wording' });
+    expect((await request(app).get(`${base()}/scenes/b/takes`)).body).toEqual({ takes: shotB(full).takes });
+    expect((await request(app).get(`${base()}/scenes/missing/takes`)).status).toBe(404);
+    expect((await request(app).get(`${base()}?view=other`)).status).toBe(400);
+
+    // Nothing else differs, take staleness included.
+    const restored = { ...open, scenes: open.scenes.map((scene, i) => ({ ...scene, takes: scene.takes.map(({ promptOmitted, ...take }, j) => (
+      promptOmitted ? { ...take, prompt: full.scenes[i].takes[j].prompt } : take)) })) };
+    expect(restored).toEqual(full);
+    expect(takeOf(open, 'a.png').dependencyState.status).toBe('stale');
+  });
+
+  it('brings the prompt back in the answer to choosing that take, and leaves out the one it replaced', async () => {
+    const { takeId } = takeOf(await read(), 'c.png');
+    const { after, reply } = await expectReloadParity(() => request(app).post(`${base()}/scenes/b/takes/${takeId}/select`).send({}));
+    const edited = reply.edit.scenes.find((scene) => scene.sceneId === 'b');
+    expect(edited.takes.find((take) => take.assetId === 'c.png')).toMatchObject({ prompt: 'Second wording' });
+    expect(takeOf(after, 'a.png')).toMatchObject({ promptOmitted: true });
+  });
+
+  // The board computes the download basis from what it opened; the server compares it with the stored record.
+  it('accepts a shot download prepared from the open project, whose request lists no unused take', async () => {
+    const open = await read();
+    const download = (basis) => request(app).post(`${base()}/scenes/b/download`).send({ basis });
+    const basis = shotDownloadBasis(open, shotB(open));
+    expect(basis).not.toContain('c.png');
+    expect((await download(basis)).body.code).not.toBe('SHOT_CHANGED');
+    expect((await download(shotDownloadBasis(open, { ...shotB(open), endSec: 9 }))).body.code).toBe('SHOT_CHANGED');
   });
 });
 
