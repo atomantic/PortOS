@@ -18,7 +18,7 @@ const silent = { silent: true };
 const INPUT = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
 const ICON_BUTTON = 'inline-flex h-11 w-11 items-center justify-center rounded-lg border border-port-border text-gray-300 hover:text-white disabled:opacity-30';
 
-export default function TabletopRulebookPanel({ game, mutate, onDirtyChange }) {
+export default function TabletopRulebookPanel({ game, mutate, onDirtyChange, writer }) {
   const [newTitle, setNewTitle] = useState('');
   const [adding, setAdding] = useState(false);
   const addingRef = useRef(false);
@@ -41,6 +41,7 @@ export default function TabletopRulebookPanel({ game, mutate, onDirtyChange }) {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <TabletopWriterPanel
+        writer={writer}
         game={game}
         target="rulebook"
         placeholder="Write the full rulebook: components overview, setup, turn structure, scoring and end of game."

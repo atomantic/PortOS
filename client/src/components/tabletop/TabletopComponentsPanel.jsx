@@ -47,7 +47,7 @@ function readInitialDensity() {
   return TABLETOP_GALLERY_DENSITIES.some((d) => d.id === saved) ? saved : 'medium';
 }
 
-export default function TabletopComponentsPanel({ game, setGame, mutate, onDirtyChange, discardPrompt, guardBlocked = false }) {
+export default function TabletopComponentsPanel({ game, setGame, mutate, onDirtyChange, discardPrompt, guardBlocked = false, writer }) {
   const [params, updateParams] = useUrlParams();
   const kindParam = params.get('kind');
   const filter = FILTERS.includes(kindParam) ? kindParam : 'all';
@@ -310,7 +310,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
               <TabletopDeckImport game={game} mutate={mutate} />
             </form>
             <TabletopWriterPanel
-              key={filter}
+              writer={writer}
               game={game}
               target="components"
               kind={filter === 'all' ? null : filter}

@@ -422,6 +422,33 @@ describe('Tabletop page', () => {
     expect(await screen.findByDisplayValue('Turn order')).toBeInTheDocument();
   });
 
+  it('keeps a draft in flight and its ticked proposals across filter, gallery and tab changes', async () => {
+    let finish;
+    api.runTabletopWriter.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    api.addTabletopComponents.mockResolvedValueOnce(baseGame);
+    renderAt('/tabletop/tabletop-1/components?kind=card');
+    fireEvent.change(await screen.findByLabelText(/draft with ai/i), { target: { value: 'Two storms' } });
+    fireEvent.click(screen.getByRole('button', { name: /^draft$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Tokens/ }));
+    expect(screen.getByRole('button', { name: 'Drafting…' })).toBeDisabled();
+    expect(screen.getByLabelText(/draft with ai/i)).toHaveValue('Two storms');
+
+    fireEvent.click(screen.getByRole('tab', { name: /rulebook/i }));
+    const proposal = (name) => ({ kind: 'card', name, group: '', quantity: 1, text: '', prompt: '', size: null, status: 'draft' });
+    await act(async () => { finish({ components: [proposal('Squall'), proposal('Gale')], sentPrompt: 'full prompt', promptAdditions: [], llm: { providerId: 'provider-a' } }); });
+    fireEvent.click(screen.getByRole('tab', { name: /components/i }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /gale/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Box/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gallery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gallery' }));
+    expect(screen.getByRole('checkbox', { name: /squall/i })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /gale/i })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 selected' }));
+    await waitFor(() => expect(api.addTabletopComponents).toHaveBeenCalledWith('tabletop-1', [proposal('Squall')], { silent: true }));
+  });
+
   it('gates art rendering on unsaved component edits and adopts the saved values', async () => {
     api.updateTabletopComponent.mockImplementationOnce(async (_game, _id, patch) => ({
       ...baseGame,

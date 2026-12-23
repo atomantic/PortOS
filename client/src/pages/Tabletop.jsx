@@ -58,6 +58,7 @@ const TABS = [
 const TAB_IDS = TABS.map((t) => t.id);
 const SUBTITLE = 'Design a board or card game: components, art, rulebook, playable rules, balance tests and print-ready files.';
 const TITLE = 'Board & Card Games';
+const EMPTY_WRITER = { request: '', running: false, preview: null, result: null, kept: new Set(), adding: false };
 // How a new card game's cards start: empty, a standard roster, or a deck from Decks (`deck:<id>`).
 const START_EMPTY = '';
 const START_PLAYING = 'roster:playing';
@@ -234,6 +235,15 @@ function TabletopEditor({ id }) {
   const [dirtyDrafts, setDirtyDrafts] = useState(() => new Set());
   // Set once the game is deleted: disarms the guard so the navigation away is not parked as an unsaved-changes exit.
   const [deleted, setDeleted] = useState(false);
+  // AI writer state per target. It lives with the open game so a draft survives filter, gallery and tab changes.
+  const [writers, setWriters] = useState({});
+  const writerFor = (target) => ({
+    ...(writers[target] || EMPTY_WRITER),
+    update: (change) => setWriters((all) => {
+      const slot = all[target] || EMPTY_WRITER;
+      return { ...all, [target]: { ...slot, ...(typeof change === 'function' ? change(slot) : change) } };
+    }),
+  });
   const onDirtyChange = useCallback((key, dirty) => {
     setDirtyDrafts((previous) => {
       if (previous.has(key) === dirty) return previous;
@@ -391,9 +401,9 @@ function TabletopEditor({ id }) {
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div key={pathname} id={`tabletop-panel-${tab}`} role="tabpanel" aria-labelledby={tabButtonId('tabletop-panel', tab)}>
           {tab === 'overview' && <TabletopOverview game={game} mutate={mutate} onDirtyChange={onDirtyChange} />}
-          {tab === 'components' && <TabletopComponentsPanel game={game} setGame={setGame} mutate={mutate} onDirtyChange={onDirtyChange} discardPrompt={discardPrompt} guardBlocked={routeGuard.blocked} />}
-          {tab === 'rulebook' && <TabletopRulebookPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} />}
-          {tab === 'rules' && <TabletopRulesPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} />}
+          {tab === 'components' && <TabletopComponentsPanel game={game} setGame={setGame} mutate={mutate} onDirtyChange={onDirtyChange} discardPrompt={discardPrompt} guardBlocked={routeGuard.blocked} writer={writerFor('components')} />}
+          {tab === 'rulebook' && <TabletopRulebookPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} writer={writerFor('rulebook')} />}
+          {tab === 'rules' && <TabletopRulesPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} writer={writerFor('rules')} />}
           {tab === 'play' && <TabletopPlayPanel game={game} />}
           {tab === 'simulate' && <TabletopSimulatePanel game={game} />}
           {tab === 'print' && <TabletopPrintPanel game={game} />}
