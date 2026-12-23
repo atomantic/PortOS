@@ -83,8 +83,14 @@ describe.skipIf(!ready)('attachSurfaceMapMedia', () => {
     expect((await live(item.id, plain))[0].role).toBeNull();
 
     // A check computed for another source never lands on the map.
-    expect(await updateMediaLibrary(item.id, m, 'reference', { map: { ...row.library.map, check: { ok: false, reasons: ['x'] } } }, { onlyIfDerivedFrom: b })).toBeNull();
+    const check = { map: { ...row.library.map, check: { ok: false, reasons: ['x'] } } };
+    const mapOf = { mediaKey: a, kind: 'reference', role: 'map:depth' };
+    expect(await updateMediaLibrary(item.id, m, 'reference', check, { onlyIfMapOf: { ...mapOf, mediaKey: b } })).toBeNull();
+    expect(await updateMediaLibrary(item.id, m, 'reference', check, { onlyIfMapOf: { ...mapOf, kind: 'portrait' } })).toBeNull();
+    expect(await updateMediaLibrary(item.id, m, 'reference', check, { onlyIfMapOf: { ...mapOf, role: 'map:normals' } })).toBeNull();
     expect((await live(item.id, m))[0].library.map.check).toBeUndefined();
+    await updateMediaLibrary(item.id, m, 'reference', check, { onlyIfMapOf: mapOf });
+    expect((await live(item.id, m))[0].library.map.check).toEqual({ ok: false, reasons: ['x'] });
   });
 
   it('adding an image that is already a map to its record keeps its map role and source', async () => {

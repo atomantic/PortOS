@@ -104,7 +104,7 @@ describe('catalog surface maps boundary', () => {
     expect(state.updateLibrary).toHaveBeenCalledWith('prop', 'n.png', 'reference', {
       map: { type: 'normals', source: { mode: 'codex' }, check: { ok: false, reasons: ['Not blue.'] } },
       review: { status: 'bad', feedback: 'Not blue.' },
-    }, { onlyIfDerivedFrom: 'front.png' });
+    }, { onlyIfMapOf: { mediaKey: 'front.png', kind: undefined, role: 'map:normals' } });
   });
 });
 

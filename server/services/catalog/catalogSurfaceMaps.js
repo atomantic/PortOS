@@ -189,7 +189,7 @@ export async function checkCatalogSurfaceMap(ingredientId, filename) {
   await updateMediaLibrary(ingredientId, filename, row.kind, {
     map: { ...row.library.map, check: { ok: check.ok, reasons: check.reasons } },
     ...(check.ok ? {} : { review: { status: 'bad', feedback: check.reasons.join(' ') } }),
-  }, { onlyIfDerivedFrom: row.library.derivedFrom.mediaKey });
+  }, { onlyIfMapOf: { mediaKey: row.library.derivedFrom.mediaKey, kind: row.library.derivedFrom.kind, role: row.role } });
   return check;
 }
 

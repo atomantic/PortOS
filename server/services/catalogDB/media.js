@@ -262,7 +262,7 @@ export async function listLiveMediaFileKeys() {
 // Casting reference library: merge a variant/tags/guide patch into one live
 // media row. Turning a guide ON is serialized on the owning ingredient row and
 // refused (409) past MAX_CAST_GUIDES so the render picker's cap holds.
-export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {}, { preserveExisting = false, onlyIntoEmptyViewSlot = false, onlyIfDerivedFrom } = {}) {
+export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {}, { preserveExisting = false, onlyIntoEmptyViewSlot = false, onlyIfMapOf } = {}) {
   ingredientId = await assertCatalogIdentityWritable(ingredientId);
   const media = await withTransaction(async (client) => {
     await lockIngredient(client, ingredientId);
@@ -287,9 +287,10 @@ export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {
       throw err;
     }
     const prev = normalizeLibrary(row.library);
-    // A result computed for one source image (a map's check) must not land on a
-    // row that has since been filed against another.
-    if (onlyIfDerivedFrom !== undefined && prev.derivedFrom?.mediaKey !== onlyIfDerivedFrom) return null;
+    // A result computed for one map of one source (a map's check) must not land on a
+    // row that has since been filed against another source, source kind or map role.
+    if (onlyIfMapOf && (prev.derivedFrom?.mediaKey !== onlyIfMapOf.mediaKey || prev.derivedFrom?.kind !== onlyIfMapOf.kind
+      || row.role !== onlyIfMapOf.role)) return null;
     // A completion hook may race a user's edits after an optimistic attach.
     // Edited rows keep their whole library, including fields cleared to an
     // absent key by normalization; only the missing lineage can be filled.
