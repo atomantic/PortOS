@@ -1751,7 +1751,7 @@ describe('tiered CI placement (docs/TESTING_STRATEGY.md)', () => {
     const jobs = readCiJobs();
     expect(jobs.impact).toContain('CI_EVENT_TIER:');
     expect(jobs.client).toContain('PORTOS_CI_SKIP_CLIENT_BROWSER:');
-    expect(jobs.server).toContain('PORTOS_ENFORCE_TEMP_LEAK_GUARD:');
-    expect(jobs.client).toContain('PORTOS_ENFORCE_TEMP_LEAK_GUARD:');
+    expect(jobs.server).toContain('PORTOS_TEMP_LEAK_WARN_ONLY:');
+    expect(jobs.client).toContain('PORTOS_TEMP_LEAK_WARN_ONLY:');
   });
 });

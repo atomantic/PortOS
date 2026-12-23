@@ -377,8 +377,8 @@ jobs:
           PGPASSWORD: portos
           # Fail, rather than skip, when a selected suite needs ffmpeg and none runs.
           CI_EXPECT_FFMPEG: 'true'
-          # Enforce strict temp-leak exit on full/scheduled/push runs; ordinary PRs warn.
-          PORTOS_ENFORCE_TEMP_LEAK_GUARD: ${{ (inputs.full == true || github.event_name != 'pull_request' || fromJSON(needs.impact.outputs.plan).release_version_changed) && '1' || '' }}
+          # Warn instead of failing on leaked temp entries in ephemeral ordinary PR containers; push/schedule/release stay fail-closed.
+          PORTOS_TEMP_LEAK_WARN_ONLY: ${{ github.event_name == 'pull_request' && inputs.full != true && !fromJSON(needs.impact.outputs.plan).release_version_changed && '1' || '' }}
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 25
           # Record per-file durations on full runs on main so shard owners can be regenerated from measured timings (#24221).
@@ -466,7 +466,7 @@ jobs:
           CI_TEST_SOURCES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).client_sources) }}
           CI_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           PORTOS_CI_SKIP_CLIENT_BROWSER: ${{ fromJSON(needs.impact.outputs.plan).skip_client_browser && '1' || '' }}
-          PORTOS_ENFORCE_TEMP_LEAK_GUARD: ${{ (inputs.full == true || github.event_name != 'pull_request' || fromJSON(needs.impact.outputs.plan).release_version_changed) && '1' || '' }}
+          PORTOS_TEMP_LEAK_WARN_ONLY: ${{ github.event_name == 'pull_request' && inputs.full != true && !fromJSON(needs.impact.outputs.plan).release_version_changed && '1' || '' }}
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 25
           # Record per-file durations on complete (non-skipped-browser) main runs so client shard owners reflect full 6-shard timings (#24829).
@@ -714,8 +714,8 @@ jobs:
           PORTOS_CI_PREPLANNED_RUN: ${{ runner.temp }}/portos-db-run.json
           # Fail, rather than skip, when a selected suite needs ffmpeg and none runs.
           CI_EXPECT_FFMPEG: 'true'
-          # Enforce strict temp-leak exit on full/scheduled/push runs; ordinary PRs warn.
-          PORTOS_ENFORCE_TEMP_LEAK_GUARD: ${{ (inputs.full == true || github.event_name != 'pull_request' || fromJSON(needs.impact.outputs.plan).release_version_changed) && '1' || '' }}
+          # Warn instead of failing on leaked temp entries in ephemeral ordinary PR containers; push/schedule/release stay fail-closed.
+          PORTOS_TEMP_LEAK_WARN_ONLY: ${{ github.event_name == 'pull_request' && inputs.full != true && !fromJSON(needs.impact.outputs.plan).release_version_changed && '1' || '' }}
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 15
         run: node scripts/run-ci-tests.js db

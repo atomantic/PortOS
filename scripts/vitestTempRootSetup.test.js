@@ -336,12 +336,10 @@ describe('vitestTempRootSetup teardown', () => {
     }
   });
 
-  it('warns without failing exit code on pull_request unless PORTOS_ENFORCE_TEMP_LEAK_GUARD=1', () => {
-    const prevEvent = process.env.GITHUB_EVENT_NAME;
-    const prevEnforce = process.env.PORTOS_ENFORCE_TEMP_LEAK_GUARD;
+  it('warns without failing exit code only when PORTOS_TEMP_LEAK_WARN_ONLY=1', () => {
+    const prevWarnOnly = process.env.PORTOS_TEMP_LEAK_WARN_ONLY;
     try {
-      process.env.GITHUB_EVENT_NAME = 'pull_request';
-      delete process.env.PORTOS_ENFORCE_TEMP_LEAK_GUARD;
+      process.env.PORTOS_TEMP_LEAK_WARN_ONLY = '1';
       const warnOnly = runTeardown((root) => {
         mkdirSync(join(root, 'fixture-pr-Abc123'));
         writeFileSync(join(root, 'fixture-pr-Abc123', 'data.json'), '{}');
@@ -350,7 +348,7 @@ describe('vitestTempRootSetup teardown', () => {
       expect(warnOnly.errors).toEqual([]);
       expect(warnOnly.warnings.some((line) => line.includes('warn-only on pull_request'))).toBe(true);
 
-      process.env.PORTOS_ENFORCE_TEMP_LEAK_GUARD = '1';
+      delete process.env.PORTOS_TEMP_LEAK_WARN_ONLY;
       const enforced = runTeardown((root) => {
         mkdirSync(join(root, 'fixture-pr-enforced-Abc123'));
         writeFileSync(join(root, 'fixture-pr-enforced-Abc123', 'data.json'), '{}');
@@ -358,10 +356,8 @@ describe('vitestTempRootSetup teardown', () => {
       expect(enforced.exitCode).toBe(1);
       expect(enforced.errors).toHaveLength(1);
     } finally {
-      if (prevEvent === undefined) delete process.env.GITHUB_EVENT_NAME;
-      else process.env.GITHUB_EVENT_NAME = prevEvent;
-      if (prevEnforce === undefined) delete process.env.PORTOS_ENFORCE_TEMP_LEAK_GUARD;
-      else process.env.PORTOS_ENFORCE_TEMP_LEAK_GUARD = prevEnforce;
+      if (prevWarnOnly === undefined) delete process.env.PORTOS_TEMP_LEAK_WARN_ONLY;
+      else process.env.PORTOS_TEMP_LEAK_WARN_ONLY = prevWarnOnly;
     }
   });
 });
