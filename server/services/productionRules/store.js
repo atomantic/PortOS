@@ -16,7 +16,7 @@ import { emptyProductionRules, liveRules, mergeProductionRules } from '../../lib
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { digitalTwinEvents } from '../digitalTwin/digitalTwinEvents.js';
 
-const store = createCachedStore(join(PATHS.digitalTwin, 'production-rules.json'), emptyProductionRules(), { context: 'productionRules', mode: 0o600, dirMode: 0o700 });
+const store = createCachedStore(join(PATHS.digitalTwin, 'production-rules.json'), emptyProductionRules(), { context: 'house rules', mode: 0o600, dirMode: 0o700 });
 
 export const loadProductionRules = store.load;
 export const withLiveRestore = store.withLiveRestore;
