@@ -1,11 +1,12 @@
 /** Brain records as Ask sources: their source ids, and erasure of saved copies on delete. */
 import { brainEvents, getById } from './brainStorage.js';
 import { eraseSourceIds } from '../askConversations.js';
+import { askSourceId } from '../../lib/askConversationIds.js';
 
 // Brain store name → the subkind in an Ask source id, for every store Ask cites.
 export const BRAIN_ASK_SUBKINDS = Object.freeze({ ideas: 'idea', projects: 'project', inbox: 'inbox' });
 
-export const brainAskSourceId = (subkind, recordId) => `brain-note:${subkind}:${recordId}`;
+export const brainAskSourceId = (subkind, recordId) => askSourceId('brain-note', `${subkind}:${recordId}`);
 
 // `sync:applied` also reports upserts, so only a record that no longer reads back
 // (absent or tombstoned) was deleted.

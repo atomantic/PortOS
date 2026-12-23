@@ -5,7 +5,6 @@ import {
   isProviderAvailable,
   markProviderAvailable,
   providerStatusEvents,
-  providerStatusService,
   setAIToolkit
 } from './providerStatus.js';
 
@@ -26,16 +25,15 @@ afterEach(() => {
 });
 
 describe('provider status compatibility shim', () => {
-  it('delegates reads, recovery, and the direct-service facade to the toolkit cache', async () => {
+  it('delegates reads and recovery to the toolkit cache', async () => {
     const { toolkit, service, status } = makeToolkit();
     setAIToolkit(toolkit);
 
     expect(getProviderStatus('example-provider')).toBe(status);
     expect(isProviderAvailable('example-provider')).toBe(false);
     await expect(markProviderAvailable('example-provider')).resolves.toEqual({ available: true, reason: 'ok' });
-    expect(providerStatusService.getStatus('example-provider')).toBe(status);
 
-    expect(service.getStatus).toHaveBeenCalledTimes(2);
+    expect(service.getStatus).toHaveBeenCalledTimes(1);
     expect(service.isAvailable).toHaveBeenCalledWith('example-provider');
     expect(service.markAvailable).toHaveBeenCalledWith('example-provider');
   });

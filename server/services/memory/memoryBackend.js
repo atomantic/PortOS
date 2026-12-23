@@ -186,11 +186,6 @@ export async function purgeMemory(id) {
   return b.purgeMemory(id);
 }
 
-/** @deprecated Call archiveMemory or purgeMemory so the call site says whether it destroys data. */
-export async function deleteMemory(id, hard) {
-  return hard ? purgeMemory(id) : archiveMemory(id);
-}
-
 export async function approveMemory(id) {
   const b = await getBackend();
   return b.approveMemory(id);

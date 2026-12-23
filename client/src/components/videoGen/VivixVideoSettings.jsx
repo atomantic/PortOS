@@ -1,4 +1,5 @@
 import { FormField } from '../ui/FormField';
+import { Link } from '../../lib/router/index.js';
 import HostedClipFields from './HostedClipFields.jsx';
 import VivixCatalogStatus from './VivixCatalogStatus.jsx';
 import { hostedVideoClipOptions } from '../../lib/hostedVideoClipOptions.js';
@@ -35,6 +36,7 @@ export default function VivixVideoSettings({ vivixModel, vivixAvatar, clip, setC
         </select>
       </FormField>
       <VivixCatalogStatus className="col-span-2 -mt-1" />
+      <Link to="/media/avatar-studio" className="col-span-2 -mt-1 text-xs text-port-accent underline">Direct a live avatar and record takes</Link>
       {!vivixAvatar && (
         <HostedClipFields
           backend="vivix"

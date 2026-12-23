@@ -106,7 +106,8 @@ it('sends the selected track without analysis and links to the new Music Video w
   render(<MemoryRouter initialEntries={[`/code-animation/production/films/${id}/shots`]}><Routes>
     <Route path="/code-animation/production/films/:filmId/:tab?" element={<ProductionFilm />} />
   </Routes></MemoryRouter>);
-  const send = await screen.findByRole('button', { name: 'Send to Music Video' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Film actions' }));
+  const send = await screen.findByRole('menuitem', { name: 'Send to Music Video' });
   await act(async () => { fireEvent.click(send); });
   const picker = within(screen.getByRole('dialog', { name: 'Send to Music Video' }));
   const track = picker.getByRole('radio', { name: 'Select Example song' });

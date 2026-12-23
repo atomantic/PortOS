@@ -363,6 +363,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/image-to-3d/targets/:targetId/install',
   'GET /api/video-gen/status',
   'GET /api/video-gen/runway-creative/status',
+  // Spends the stored Vivix key on every call.
+  'GET /api/video-gen/vivix-live/voices',
   'GET /api/video-gen/setup/runtime-status',
   'GET /api/video-gen/setup/runtime-install',
   // Reattaches to an operator's download, including its live file names and logs.

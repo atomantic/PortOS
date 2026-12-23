@@ -26,7 +26,6 @@ import {
   modeContractFor,
   applyAuditModeWrapper,
   DO_BETTER_SCOPE_COVERAGE,
-  DO_BETTER_LENS_COVERAGE,
   AUDIT_RUN_GUIDANCE,
   AUDIT_SUGGESTED_AFTER,
   AUDIT_REDACTION_RULE,
@@ -266,10 +265,6 @@ describe('DO_BETTER_SCOPE_COVERAGE', () => {
       }
       expect(new Set(owners).size, `${scope} lists a duplicate owner`).toBe(owners.length);
     }
-  });
-
-  it('keeps the former exported name as the same coverage map', () => {
-    expect(DO_BETTER_LENS_COVERAGE).toBe(DO_BETTER_SCOPE_COVERAGE);
   });
 
   // The seeded schedule row ALWAYS sets taskMetadata.fileIssues, so for a

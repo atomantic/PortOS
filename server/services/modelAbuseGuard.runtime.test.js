@@ -101,6 +101,22 @@ describe('Prompt Guard runtime lifecycle', () => {
     expect(mock.createVenv).not.toHaveBeenCalled();
   });
 
+  it('maps gated_repo download failures to security-guard-huggingface-access-required', async () => {
+    mock.cached = false;
+    mock.downloadHfRepo.mockReturnValueOnce({
+      promise: Promise.resolve({ ok: false, errorKind: 'gated_repo', errorMessage: '403 gated repo' }),
+      kill: vi.fn(),
+    });
+    const { installModelAbuseGuard } = await import('./modelAbuseGuard.js');
+    await expect(installModelAbuseGuard()).resolves.toMatchObject({
+      ok: false,
+      passed: false,
+      safe: false,
+      code: 'security-guard-huggingface-access-required',
+      diagnostic: { stage: 'model' },
+    });
+  });
+
   it('exposes a scan process failure as unhealthy and recovers after a verified repair', async () => {
     const healthySpawn = mock.spawn.getMockImplementation();
     mock.spawn.mockImplementationOnce(() => {

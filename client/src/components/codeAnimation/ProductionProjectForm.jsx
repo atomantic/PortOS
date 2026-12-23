@@ -57,58 +57,73 @@ export default function ProductionProjectForm({ project, onSave, busy, onDirtyCh
       }
     });
   }}>
-    <fieldset disabled={busy} className="min-w-0 space-y-3">
-      {field('title', 'Title', manifest.title, title => setManifest(previous => ({ ...previous, title })), 'text', { maxLength: 200 })}
-      <div>
-        <label htmlFor="cap-concept" className="mb-1 block text-xs text-gray-400">Film brief</label>
-        <LimitedTextarea id="cap-concept" rows={3} limit={CONCEPT_LIMIT} value={manifest.brief.concept} onChange={event => setManifest(previous => ({ ...previous, brief: { ...previous.brief, concept: event.target.value } }))} className={inputClass} />
-      </div>
-      <div>
-        <label htmlFor="cap-style" className="mb-1 block text-xs text-gray-400">Style and reference intent</label>
-        <LimitedTextarea id="cap-style" rows={2} limit={STYLE_LIMIT} value={manifest.styleGuide} onChange={event => setManifest(previous => ({ ...previous, styleGuide: event.target.value }))} className={inputClass} />
-      </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <fieldset disabled={busy} className="min-w-0 space-y-4">
+      <div className="space-y-3">
+        {field('title', 'Title', manifest.title, title => setManifest(previous => ({ ...previous, title })), 'text', { maxLength: 200 })}
         <div>
-          <label htmlFor="cap-renderer" className="mb-1 block text-xs text-gray-400">Renderer</label>
-          <select id="cap-renderer" className={inputClass} value={manifest.renderer.kind} onChange={event => chooseRenderer(event.target.value)}>
-            <option value="browser">Browser</option><option value="blender">Blender</option>
-          </select>
-        </div>
-        {manifest.renderer.kind === 'blender' && <div>
-          <label htmlFor="cap-project-engine" className="mb-1 block text-xs text-gray-400">Blender engine</label>
-          <select id="cap-project-engine" className={inputClass} value={manifest.renderer.engine || 'CYCLES'} onChange={event => setManifest(previous => ({ ...previous, renderer: { ...previous.renderer, engine: event.target.value } }))}>
-            <option value="CYCLES">Cycles CPU</option><option value="BLENDER_EEVEE_NEXT">EEVEE GPU</option>
-          </select>
-        </div>}
-        {field('version', 'Renderer version', manifest.renderer.version, version => setManifest(previous => ({ ...previous, renderer: { ...previous.renderer, version } })), 'text', { required: true, maxLength: 128 })}
-        {Object.entries({ width: 'Width (pixels)', height: 'Height (pixels)', fps: 'Frames per second', durationSeconds: 'Duration (seconds)' }).map(([name, label]) =>
-          field(name, label, manifest.format[name], value => setManifest(previous => ({ ...previous, format: { ...previous.format, [name]: value } })), 'number', { required: true, min: name === 'width' || name === 'height' ? 2 : 1, step: name === 'width' || name === 'height' ? 2 : 1 }))}
-        <div>
-          <label htmlFor="cap-seed" className="mb-1 block text-xs text-gray-400">Deterministic seed (optional)</label>
-          <input id="cap-seed" type="number" min={0} max={4294967295} step={1} value={manifest.seed ?? ''} className={inputClass} onChange={event => setManifest(previous => ({ ...previous, seed: event.target.value === '' ? null : Number(event.target.value) }))} />
+          <label htmlFor="cap-concept" className="mb-1 block text-xs text-gray-400">Film brief</label>
+          <LimitedTextarea id="cap-concept" rows={3} limit={CONCEPT_LIMIT} value={manifest.brief.concept} onChange={event => setManifest(previous => ({ ...previous, brief: { ...previous.brief, concept: event.target.value } }))} className={inputClass} />
         </div>
         <div>
-          <label htmlFor="cap-audio" className="mb-1 block text-xs text-gray-400">Soundtrack policy</label>
-          <select id="cap-audio" value={manifest.audio.kind} className={inputClass} onChange={event => setManifest(previous => ({ ...previous, audio: event.target.value === 'silence' ? { kind: 'silence' } : { kind: event.target.value, notes: '' } }))}>
-            <option value="silence">Intentional silence</option><option value="procedural">Procedural sound</option><option value="external">External soundtrack</option>
-            {manifest.audio.kind === 'file' && <option value="file">Packaged audio file</option>}
-          </select>
+          <label htmlFor="cap-style" className="mb-1 block text-xs text-gray-400">Style and reference intent</label>
+          <LimitedTextarea id="cap-style" rows={2} limit={STYLE_LIMIT} value={manifest.styleGuide} onChange={event => setManifest(previous => ({ ...previous, styleGuide: event.target.value }))} className={inputClass} />
         </div>
       </div>
-      <h3 className="text-sm font-medium">Authoring agent</h3>
-      <ProviderModelSelector providers={providers} selectedProviderId={localSettings.providerId || ''}
-        selectedModel={localSettings.model || ''} effort={localSettings.effort || ''}
-        emptyProviderOption="Select an authoring provider" emptyModelOption="Select a model"
-        onProviderChange={providerId => setLocalSettings({ providerId: providerId || null, model: null, effort: null, mode: null, connectionId: null })}
-        onModelChange={model => setLocalSettings(previous => ({ ...previous, model: model || null }))}
-        onEffortChange={effort => setLocalSettings(previous => ({ ...previous, effort: effort || null }))} />
-      <p className="text-xs text-gray-400">Saved on this machine. Renderer selection does not change the authoring agent. Reasoning effort is independent of the budgets below.</p>
-      <h3 className="text-sm font-medium">Independent budgets</h3>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {Object.entries({ iterations: 'Iterations', timeSeconds: 'Elapsed time (seconds)', tokens: 'Tokens', renderSeconds: 'Render time (seconds)', diskBytes: 'Retained source and render disk (bytes)' }).map(([name, label]) =>
-          field(name, label, limits[name], value => setLimits(previous => ({ ...previous, [name]: value })), 'number', { required: true, min: 1, step: 1 }))}
+      <fieldset className="min-w-0 space-y-2">
+        <legend className="text-sm font-medium">Format</legend>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="cap-renderer" className="mb-1 block text-xs text-gray-400">Renderer</label>
+            <select id="cap-renderer" className={inputClass} value={manifest.renderer.kind} onChange={event => chooseRenderer(event.target.value)}>
+              <option value="browser">Browser</option><option value="blender">Blender</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="cap-audio" className="mb-1 block text-xs text-gray-400">Soundtrack policy</label>
+            <select id="cap-audio" value={manifest.audio.kind} className={inputClass} onChange={event => setManifest(previous => ({ ...previous, audio: event.target.value === 'silence' ? { kind: 'silence' } : { kind: event.target.value, notes: '' } }))}>
+              <option value="silence">Intentional silence</option><option value="procedural">Procedural sound</option><option value="external">External soundtrack</option>
+              {manifest.audio.kind === 'file' && <option value="file">Packaged audio file</option>}
+            </select>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {Object.entries({ width: 'Width (px)', height: 'Height (px)', fps: 'Frames/sec', durationSeconds: 'Seconds' }).map(([name, label]) =>
+            field(name, label, manifest.format[name], value => setManifest(previous => ({ ...previous, format: { ...previous.format, [name]: value } })), 'number', { required: true, min: name === 'width' || name === 'height' ? 2 : 1, step: name === 'width' || name === 'height' ? 2 : 1 }))}
+        </div>
+      </fieldset>
+      <fieldset className="min-w-0 space-y-2">
+        <legend className="text-sm font-medium">Authoring agent</legend>
+        <ProviderModelSelector providers={providers} selectedProviderId={localSettings.providerId || ''}
+          selectedModel={localSettings.model || ''} effort={localSettings.effort || ''}
+          emptyProviderOption="Select an authoring provider" emptyModelOption="Select a model"
+          onProviderChange={providerId => setLocalSettings({ providerId: providerId || null, model: null, effort: null, mode: null, connectionId: null })}
+          onModelChange={model => setLocalSettings(previous => ({ ...previous, model: model || null }))}
+          onEffortChange={effort => setLocalSettings(previous => ({ ...previous, effort: effort || null }))} />
+        <p className="text-xs text-gray-400">Saved on this machine.</p>
+      </fieldset>
+      <details className="min-w-0 rounded border border-port-border p-3">
+        <summary className="cursor-pointer text-sm font-medium">Advanced: renderer version, seed and budgets</summary>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {field('version', 'Renderer version', manifest.renderer.version, version => setManifest(previous => ({ ...previous, renderer: { ...previous.renderer, version } })), 'text', { required: true, maxLength: 128 })}
+          {manifest.renderer.kind === 'blender' && <div>
+            <label htmlFor="cap-project-engine" className="mb-1 block text-xs text-gray-400">Blender engine</label>
+            <select id="cap-project-engine" className={inputClass} value={manifest.renderer.engine || 'CYCLES'} onChange={event => setManifest(previous => ({ ...previous, renderer: { ...previous.renderer, engine: event.target.value } }))}>
+              <option value="CYCLES">Cycles CPU</option><option value="BLENDER_EEVEE_NEXT">EEVEE GPU</option>
+            </select>
+          </div>}
+          <div>
+            <label htmlFor="cap-seed" className="mb-1 block text-xs text-gray-400">Deterministic seed (optional)</label>
+            <input id="cap-seed" type="number" min={0} max={4294967295} step={1} value={manifest.seed ?? ''} className={inputClass} onChange={event => setManifest(previous => ({ ...previous, seed: event.target.value === '' ? null : Number(event.target.value) }))} />
+          </div>
+          {Object.entries({ iterations: 'Iterations', timeSeconds: 'Elapsed time (seconds)', tokens: 'Tokens', renderSeconds: 'Render time (seconds)', diskBytes: 'Retained source and render disk (bytes)' }).map(([name, label]) =>
+            field(name, label, limits[name], value => setLimits(previous => ({ ...previous, [name]: value })), 'number', { required: true, min: 1, step: 1 }))}
+        </div>
+        <p className="mt-2 text-xs text-gray-400">Each budget stops a run on its own. Reasoning effort is separate from these budgets.</p>
+      </details>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="submit" disabled={overLimit || (project && !dirty)} className="port-btn port-btn-primary min-h-[44px]">{busy ? 'Saving…' : project ? 'Save settings' : 'Create package project'}</button>
+        {project && dirty && <span role="status" className="text-xs text-port-warning">Unsaved changes</span>}
       </div>
-      <button type="submit" disabled={overLimit} className="port-btn port-btn-primary">{busy ? 'Saving…' : project ? 'Save project settings' : 'Create Production project'}</button>
     </fieldset>
   </form>;
 }

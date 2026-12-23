@@ -19,10 +19,6 @@ import { ServerError } from '../errorHandler.js';
 
 export const DIRECTOR_REVIEW_MODES = Object.freeze(['review', 'action']);
 export const DIRECTOR_REVIEW_KINDS = Object.freeze(['music-video', 'film']);
-// `stopping`: the director canceled a run whose agent may still be editing; it
-// stays open (busy, findings held) until Chief of Staff confirms the agent ended.
-export const DIRECTOR_REVIEW_STATUSES = Object.freeze(['queued', 'running', 'stopping', 'reported', 'failed', 'canceled']);
-export const FINDING_STATUSES = Object.freeze(['open', 'applied', 'dismissed', 'queued', 'skipped']);
 export const FINDING_AREAS = Object.freeze([
   'story', 'script', 'shots', 'pacing', 'edit', 'camera', 'performance', 'continuity', 'visual', 'sound', 'titles', 'prompts', 'workflow',
 ]);
@@ -40,6 +36,8 @@ export const MAX_REVIEW_FINDINGS = 30;
 export const MAX_REVIEW_CHANGES = 40;
 export const MAX_REVIEW_LINKS = 20;
 
+// `stopping`: the director canceled a run whose agent may still be editing; it
+// stays open (busy, findings held) until Chief of Staff confirms the agent ended.
 const OPEN_STATUSES = new Set(['queued', 'running', 'stopping']);
 
 // A run whose agent stopped without reporting can still take its report from a

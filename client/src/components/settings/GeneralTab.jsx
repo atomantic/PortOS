@@ -3,7 +3,7 @@ import { useContext, useMemo } from 'react';
 import { Clock3, MapPin, Palette, Save } from '../icons';
 import FormField from '../ui/FormField';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
-import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import ListLoadError from '../ui/ListLoadError';
 import ThemePickerPanel from '../ThemePickerPanel';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
@@ -137,7 +137,7 @@ export function GeneralTab() {
     routeGuard.proceed();
   };
 
-  if (state === 'loading') return <BrailleSpinner />;
+  if (state === 'loading') return <PageSkeleton header="none" label="Loading general settings" layout="grid" gridColsClass="sm:grid-cols-2" cards={4} sidebar={false} />;
   if (state === 'load-failed') return <ListLoadError what="general settings" error={loadError} onRetry={retry} />;
 
   return (

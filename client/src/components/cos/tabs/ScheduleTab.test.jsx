@@ -141,9 +141,9 @@ describe('ScheduleTab on-demand feedback', () => {
       'code-simplification': { type: 'on-demand', enabled: true, displayName: 'Code simplification' },
     } });
     render(<MemoryRouter><ScheduleTab apps={[]} providers={[]} /></MemoryRouter>);
-    expect(screen.getByRole('status')).toHaveTextContent('Loading schedule');
+    expect(screen.getByRole('status', { name: 'Loading task schedule' })).toHaveAttribute('aria-busy', 'true');
     expect(await screen.findByText('Code simplification')).toBeVisible();
-    expect(screen.queryByText('Loading schedule...')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading task schedule' })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Show all legacy audit profiles' })).not.toBeInTheDocument();
   });
 
@@ -174,10 +174,11 @@ describe('ScheduleTab on-demand feedback', () => {
     api.getCodeReviewDefaults.mockResolvedValue({});
     api.getCosSchedule.mockRejectedValueOnce(new Error('app registry unavailable')).mockResolvedValueOnce({ tasks: {} });
     render(<MemoryRouter><ScheduleTab apps={[]} providers={[]} /></MemoryRouter>);
-    expect(await screen.findByText('Failed to load task schedule')).toBeVisible();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load task schedule — app registry unavailable');
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Task Schedule')).toBeVisible();
-    expect(screen.queryByText('Failed to load task schedule')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('names the selected app and paints the returned request before the refresh settles', async () => {

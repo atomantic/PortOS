@@ -9,7 +9,7 @@
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { OPERATOR_SCRIPT_CALLER_FILES } from '../../server/lib/apiRouteCallerAllowlist.js';
-import { SERVER_LINT_RE } from './serverLintSurface.js';
+import { CLIENT_LINT_RE, SERVER_LINT_RE } from './serverLintSurface.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardTestFiles, isGuardTest } from './guardScanners.js';
 import { BROWSER_SUITES } from './browserSuites.js';
@@ -34,11 +34,9 @@ const TEST_FILE_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
 // over-matching here costs nothing.
 export const TEST_FILE_GLOBS = ['*.test.*', '*.spec.*'];
 export const PROMPT_STAGE_GUARD = 'scripts/generate-prompt-stage-call-sites.test.js';
-// The server rule set lints server/ whole, plus scripts/, lib/ (not the slashdo
-// submodule) and autofixer/ (fast, ~1s). SERVER_LINT_RE lives in
-// scripts/lib/serverLintSurface.js so the planner and the runner cannot drift,
-// and so a pregate fixture can stub the lint runner without unloading the planner.
-const CLIENT_LINT_RE = /^client\/src\/.*\.(?:js|jsx)$/i;
+// CLIENT_LINT_RE and SERVER_LINT_RE live in scripts/lib/serverLintSurface.js
+// so the planner and the runner cannot drift, and so a pregate fixture can stub
+// the lint runner without unloading the planner.
 export const isLintSurface = (path) => CLIENT_LINT_RE.test(path) || SERVER_LINT_RE.test(path);
 const EXECUTABLE_RE = /\.(?:cjs|css|html|js|jsx|json|mjs|sql|ts|tsx|ya?ml)$/i;
 export const MAX_CHANGED_CODE_FILES = 30;

@@ -61,7 +61,7 @@ function HoldTail({ holdSec, duration }) {
 // to a width derived from `pxPerSec` so longer segments visibly take more
 // horizontal space.
 export const TimelineBlock = memo(function TimelineBlock({
-  clip, clipMeta, isSelected, isMissing, pxPerSec, onSelect, onRemove,
+  clip, clipMeta, isSelected, isMissing, pxPerSec, onSelect, onRemove, reorderControls,
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: clip._key });
   const isStill = clip.type === 'still';
@@ -122,6 +122,7 @@ export const TimelineBlock = memo(function TimelineBlock({
           <X className="w-3 h-3" />
         </span>
       </button>
+      {reorderControls}
     </div>
   );
 });

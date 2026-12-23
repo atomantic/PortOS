@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { _createVivixModelCatalog, parseVivixBalances, parseVivixModels } from './vivixModelCatalog.js';
 
 describe('parseVivixModels', () => {
-  it('enables every W1.2 speed from the bare family, A1 only by name, and lists the rest as unsupported', () => {
-    const out = parseVivixModels({ models: [{ name: 'vivix-w1.2' }, { name: 'vivix-a1-stream' }, { name: 'vivix-w1.2', tag: 'preview' }] });
-    expect(out.available).toEqual(['vivix-w1.2', 'vivix-w1.2-auto', 'vivix-w1.2-fast', 'vivix-w1.2-ultrafast']);
-    expect(out.unsupported).toEqual([{ id: 'vivix-a1-stream', reason: expect.stringMatching(/Streaming Avatar/) }]);
+  it('enables every W1.2 speed from the bare family, A1 and live sessions only by name, and lists the rest as unsupported', () => {
+    const out = parseVivixModels({ models: [{ name: 'vivix-w1.2' }, { name: 'vivix-a1-stream' }, { name: 'vivix-w1-stream' }, { name: 'vivix-w1.2', tag: 'preview' }] });
+    expect(out.available).toEqual(['vivix-w1.2', 'vivix-w1.2-auto', 'vivix-w1.2-fast', 'vivix-w1.2-ultrafast', 'vivix-a1-stream']);
+    expect(out.unsupported).toEqual([{ id: 'vivix-w1-stream', reason: expect.stringMatching(/Streaming World/) }]);
     expect(parseVivixModels({ models: [{ name: 'vivix-a1' }] }).available).toEqual(['vivix-a1']);
     expect(() => parseVivixModels({})).toThrow(/Malformed/);
   });

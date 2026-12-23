@@ -8,6 +8,7 @@ import { overlapsSyncWindow } from '../lib/calendarSyncWindow.js';
 import { calendarTouchpointDedupeKey } from '../lib/tribeMatch.js';
 import { resolveCalendarInstant, resolveEventInstant } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
+import { askSourceId } from '../lib/askConversationIds.js';
 import { getAccount, updateSyncStatus, listAccounts } from './calendarAccounts.js';
 
 export const CACHE_DIR = join(PATHS.calendar, 'cache');
@@ -43,25 +44,46 @@ function eventMs(event, field, timezone) {
 // A point event (no later end) still counts when its start is inside the
 // window. The window end stays inclusive — callers pass either the last
 // millisecond of the local day or a zoneless `T23:59:59`.
-function filterByDateRange(events, startDate, endDate, timezone) {
-  if (!startDate && !endDate) return events;
-  const rangeStart = startDate ? boundMs(startDate, timezone) : null;
-  const rangeEnd = endDate ? boundMs(endDate, timezone) : null;
-  // A bound the caller asked for but we cannot read must not widen into
-  // "no bound" and return the whole calendar.
-  if ((startDate && rangeStart == null) || (endDate && rangeEnd == null)) return [];
-  return events.filter((event) => {
-    const start = eventMs(event, 'startTime', timezone) ?? eventMs(event, 'endTime', timezone);
-    if (start == null) return false;
-    const end = eventMs(event, 'endTime', timezone) ?? start;
-    if (rangeEnd != null && start > rangeEnd) return false;
-    if (rangeStart == null) return true;
-    return end > start ? end > rangeStart : start >= rangeStart;
-  });
-}
+// Precomputes each event's numeric start timestamp once so sorting is O(N) in
+// timezone resolution instead of O(N log N).
+function filterAndSortByDateRange(events, startDate, endDate, timezone) {
+  const hasDateFilter = Boolean(startDate || endDate);
+  let rangeStart = null;
+  let rangeEnd = null;
+  if (hasDateFilter) {
+    rangeStart = startDate ? boundMs(startDate, timezone) : null;
+    rangeEnd = endDate ? boundMs(endDate, timezone) : null;
+    // A bound the caller asked for but we cannot read must not widen into
+    // "no bound" and return the whole calendar.
+    if ((startDate && rangeStart == null) || (endDate && rangeEnd == null)) return [];
+  }
 
-function compareEventStart(timezone) {
-  return (a, b) => (eventMs(a, 'startTime', timezone) ?? 0) - (eventMs(b, 'startTime', timezone) ?? 0);
+  const entries = [];
+  for (const event of events) {
+    const startTimeMs = eventMs(event, 'startTime', timezone);
+    if (hasDateFilter) {
+      let endTimeMs;
+      let hasEndTime = false;
+      const getEndTimeMs = () => {
+        if (!hasEndTime) {
+          endTimeMs = eventMs(event, 'endTime', timezone);
+          hasEndTime = true;
+        }
+        return endTimeMs;
+      };
+      const start = startTimeMs ?? getEndTimeMs();
+      if (start == null) continue;
+      if (rangeEnd != null && start > rangeEnd) continue;
+      if (rangeStart != null) {
+        const end = getEndTimeMs() ?? start;
+        if (!(end > start ? end > rangeStart : start >= rangeStart)) continue;
+      }
+    }
+    entries.push({ event, startMs: startTimeMs ?? 0 });
+  }
+
+  entries.sort((a, b) => a.startMs - b.startMs);
+  return entries;
 }
 
 const DEFAULT_CACHE = { syncCursor: null, events: [] };
@@ -143,10 +165,10 @@ export async function getEvents(options = {}) {
     events = filterByEnabledSubcalendars(events, account);
     events = filterBySearch(events, search);
     const timezone = await getUserTimezone();
-    events = filterByDateRange(events, startDate, endDate, timezone);
+    const entries = filterAndSortByDateRange(events, startDate, endDate, timezone);
     return {
-      events: events.sort(compareEventStart(timezone)).slice(offset, offset + limit),
-      total: events.length
+      events: entries.slice(offset, offset + limit).map(entry => entry.event),
+      total: entries.length
     };
   }
 
@@ -174,11 +196,10 @@ export async function getEvents(options = {}) {
   }
   allEvents = filterBySearch(allEvents, search);
   const timezone = await getUserTimezone();
-  allEvents = filterByDateRange(allEvents, startDate, endDate, timezone);
-  allEvents.sort(compareEventStart(timezone));
+  const entries = filterAndSortByDateRange(allEvents, startDate, endDate, timezone);
   return {
-    events: allEvents.slice(offset, offset + limit),
-    total: allEvents.length,
+    events: entries.slice(offset, offset + limit).map(entry => entry.event),
+    total: entries.length,
     ...(forModel && accounts.some(account => account.type === 'google-calendar' && account.enabled !== false) ? { googleAccountsExcluded: true } : {})
   };
 }
@@ -227,7 +248,7 @@ export async function purgeDisabledSubcalendars(accountId) {
     }
     if (removed.length > 0) {
       const { eraseSources } = await import('./askConversations.js');
-      const askIds = new Set(removed.map(e => `calendar:${e.id}`));
+      const askIds = new Set(removed.map(e => askSourceId('calendar', e.id)));
       await eraseSources((source) => askIds.has(source.id));
     }
 

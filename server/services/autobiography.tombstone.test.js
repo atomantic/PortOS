@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { existsSync, rmSync } from 'fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
@@ -47,7 +47,7 @@ const readStoriesFile = async () => {
 const peerSnapshotWith = (stories) => ({ autobiography: { stories: { version: 1, stories, usedPrompts: [], deletedStories: [] } } });
 
 beforeEach(() => {
-  rmSync(twinDir, { recursive: true, force: true });
+  for (const dir of [twinDir, join(tempRoot, 'ask-conversations'), join(tempRoot, 'runs')]) rmSync(dir, { recursive: true, force: true });
 });
 
 afterAll(() => rmSync(tempRoot, { recursive: true, force: true }));
@@ -87,6 +87,46 @@ describe('autobiography story tombstones (#3531)', () => {
     const [erased, kept] = (await getConversation(conv.id)).turns[0].sources;
     expect(erased).toMatchObject({ title: '', snippet: '', erased: true });
     expect(kept.snippet).toBe('Another example story.');
+  });
+
+  /** A story cited in a pinned Ask chat, with a stored AI run that quotes it. */
+  const seedCopies = async () => {
+    const story = await newStory('An example childhood memory.');
+    const { createConversation, appendTurn, setPromoted } = await import('./askConversations.js');
+    const conv = await createConversation({ mode: 'ask' });
+    await appendTurn(conv.id, { role: 'assistant', content: 'Answer [1]', sources: [
+      { id: `autobiography:${story.id}`, kind: 'autobiography', title: 'Story title', snippet: story.content },
+    ] });
+    await setPromoted(conv.id, true);
+    const runDir = join(tempRoot, 'runs', 'example-run');
+    mkdirSync(runDir, { recursive: true });
+    writeFileSync(join(runDir, 'metadata.json'), JSON.stringify({ id: 'example-run', source: 'autobiography-followups' }));
+    return { story, conv, runDir };
+  };
+
+  it('erases the citation and stored runs when the delete arrives from a peer', async () => {
+    const { story, conv, runDir } = await seedCopies();
+
+    await applyDigitalTwinRemote({
+      autobiography: { stories: { stories: [], deletedStories: [{ id: story.id, deletedAt: new Date(Date.now() + 60_000).toISOString() }] } },
+    });
+
+    const { getConversation } = await import('./askConversations.js');
+    expect((await getConversation(conv.id)).turns[0].sources[0]).toMatchObject({ title: '', snippet: '', erased: true });
+    expect(existsSync(runDir)).toBe(false);
+    expect(await getStories()).toEqual([]);
+  });
+
+  it('completes a local delete when the Ask erase fails', async () => {
+    const { story } = await seedCopies();
+    writeFileSync(join(tempRoot, 'ask-conversations', 'ask_000000001_abcdef01.json'), '{ not json');
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(await deleteStory(story.id)).toMatchObject({ id: story.id });
+
+    expect(await getStories()).toEqual([]);
+    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('Ask source erase failed'));
+    errorLog.mockRestore();
   });
 
   it('ships tombstones in the snapshot so peers can see the delete', async () => {
@@ -136,6 +176,10 @@ describe('autobiography story tombstones (#3531)', () => {
       { id: 'peer-story-1', themeId: 'family', content: 'Example', createdAt: '2026-01-01T00:00:00.000Z' },
     ]));
     expect((await getStories()).map((s) => s.id)).toEqual(['peer-story-1']);
+  });
+
+  it('does not abort the sync on a malformed peer story list when this machine has no stories file', async () => {
+    await expect(applyDigitalTwinRemote({ autobiography: { stories: { stories: {} } } })).resolves.toMatchObject({ applied: true });
   });
 
   it('preserves local and peer stories when their writes start concurrently', async () => {
