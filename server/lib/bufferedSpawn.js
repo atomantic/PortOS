@@ -221,11 +221,13 @@ function hasProcessGroup(pid) {
  * @param {boolean} [options.processGroup] - isolate and stop the POSIX group; on Windows use taskkill
  * @param {AbortSignal} [options.signal] - request cancellation; returns aborted: true
  * @param {string|Buffer} [options.stdin] - finite input sent through a pipe, never argv
+ * @param {number} [options.maxStdoutBytes] - raise the stdout tail cap for a caller that parses the whole output
  * @param {(chunk: Buffer, stream: string) => void} [options.onOutput] - observe raw output chunks
  * @returns {Promise<object>} structured result (never rejects)
  */
 export function bufferedSpawn(cmd, args, {
   cwd, env = process.env, timeoutMs, killGraceMs = 8000, shell, processGroup = false, signal, onOutput, stdin,
+  maxStdoutBytes = MAX_OUTPUT_BYTES,
 } = {}) {
   const aborted = { success: false, code: -1, signal: null, timedOut: false, aborted: true };
   if (signal?.aborted) return Promise.resolve({ ...aborted, stdout: '', stderr: '' });
@@ -284,7 +286,7 @@ export function bufferedSpawn(cmd, args, {
     const collect = (stream, chunk) => {
       if (settled) return;
       const text = chunk.toString();
-      if (stream === 'stdout') stdout = (stdout + text).slice(-MAX_OUTPUT_BYTES);
+      if (stream === 'stdout') stdout = (stdout + text).slice(-maxStdoutBytes);
       else stderr = (stderr + text).slice(-MAX_OUTPUT_BYTES);
       try { onOutput?.(chunk, stream); }
       catch (err) { console.error(`❌ spawn: ${cmd} output hook failed: ${err.message}`); }

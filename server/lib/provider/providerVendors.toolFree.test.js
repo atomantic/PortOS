@@ -47,8 +47,8 @@ describe('toolFreeOneShotArgs', () => {
   });
 
   it('pins grok to plan mode with every built-in tool removed, keeping its stdin prompt file', () => {
-    const { args } = toolFreeOneShotArgs(cli('grok'), ['--output-format', 'plain', '--permission-mode=bypassPermissions', '--disallowed-tools', 'write', '--prompt-file', '/dev/stdin']);
-    expect(args).toEqual(['--output-format', 'plain', '--prompt-file', '/dev/stdin', '--permission-mode', 'plan', '--disallowed-tools', GROK_BUILTIN_TOOLS.join(',')]);
+    const { args } = toolFreeOneShotArgs(cli('grok'), ['--output-format', 'plain', '--permission-mode=bypassPermissions', '--tools', 'grep', '--disallowed-tools', 'write', '--prompt-file', '/dev/stdin']);
+    expect(args).toEqual(['--output-format', 'plain', '--prompt-file', '/dev/stdin', '--permission-mode', 'plan', '--tools', 'read_file', '--disallowed-tools', GROK_BUILTIN_TOOLS.join(',')]);
   });
 
   it.each([

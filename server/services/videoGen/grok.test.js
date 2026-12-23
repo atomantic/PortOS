@@ -414,7 +414,9 @@ describe('videoGen/grok — generateVideo', () => {
     expect(args.slice(0, 2)).toEqual(['--sandbox', 'disabled']);
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('bypassPermissions');
     const tools = args[args.indexOf('--tools') + 1].split(',');
-    expect(tools).toContain('run_terminal_command');
+    // The displayed name `run_terminal_command` would void the whole allowlist (#25656).
+    expect(tools).toContain('run_terminal_cmd');
+    expect(tools).not.toContain('run_terminal_command');
     expect(tools).not.toContain('use_tool');
     expect(tools).not.toContain('task');
     await closeChild();

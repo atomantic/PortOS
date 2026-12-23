@@ -335,11 +335,12 @@ export function runCliProviderPrompt(args = {}) {
       // grok's transcript is reduced here to its final message; the other
       // stream formats stay raw for the caller to settle.
       if (streamFormat === GROK_STREAMING_JSON_FORMAT) {
-        // Drift probe: a tool grok shipped after GROK_BUILTIN_TOOLS was written
-        // is still offered to this no-tool run (#14476). An offer alone moved no
-        // data; a call may have read host content into a verdict that gets
-        // published, so that run's answer is refused.
-        const { offered, called } = grokToolsEscapingNoToolPosture(text);
+        // Drift probe: a grok release may rename or add tools the no-tool posture
+        // does not cover (#14476). An offer alone moved no data; a call may have
+        // read host content into a verdict that gets published, so that run's
+        // answer is refused.
+        const { offered, called, allowlistIgnored } = grokToolsEscapingNoToolPosture(text, stderr);
+        if (allowlistIgnored) console.warn('⚠️ grok ignored the no-tool allowlist, so tools may still be offered — update GROK_NO_TOOL_ALLOWLIST to a tool ID this CLI knows');
         const escaped = [...new Set([...offered, ...called])];
         if (escaped.length) console.warn(`⚠️ grok no-tool run still offered or called tools: ${escaped.join(', ')} — add them to GROK_BUILTIN_TOOLS`);
         if (called.length) {

@@ -30,6 +30,7 @@ describe('imageReadOneShotArgs', () => {
     const disallowed = args[args.indexOf('--disallowed-tools') + 1].split(',');
     expect(disallowed).not.toContain('read_file');
     expect(disallowed).toEqual(GROK_BUILTIN_TOOLS.filter((tool) => tool !== 'read_file'));
+    expect(args[args.indexOf('--tools') + 1]).toBe('read_file');
     expect(args).toContain('/dev/stdin');
   });
 

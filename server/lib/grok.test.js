@@ -12,6 +12,9 @@ import {
   GROK_CODE_REVIEW_JSON_SCHEMA,
   withGrokCodeReviewOutput,
   _withGrokStreamingJsonOutput,
+  GROK_NO_TOOL_ARGS,
+  GROK_IMAGE_READ_ARGS,
+  grokToolsEscapingNoToolPosture,
   grokSpeedTarget,
   grokServiceTierModel,
 } from './grok.js';
@@ -231,6 +234,45 @@ describe('grok — streaming-json final message', () => {
       '--json-schema', JSON.stringify(GROK_CODE_REVIEW_JSON_SCHEMA),
     ]);
     expect(JSON.parse(args.at(-1)).properties.verdict.enum).toEqual(['clean', 'findings']);
+  });
+});
+
+// #25656: names and warnings observed on grok 1.0.112, 1.0.116, 2.0.21 and 2.0.25.
+describe('grok — no-tool posture', () => {
+  const listed = (args, flag) => args[args.indexOf(flag) + 1].split(',');
+
+  it('removes the unified CLI tools by name and allowlists nothing that stays', () => {
+    const denied = listed(GROK_NO_TOOL_ARGS, '--disallowed-tools');
+    expect(denied).toEqual(expect.arrayContaining([
+      'Shell', 'Await', 'Execute', 'StrReplace', 'EditNotebook', 'Delete', 'CreateGoal', 'UpdateGoal', 'SwitchMode',
+      'CreatePlan', 'AskQuestion', 'Task', 'GetMcpTools', 'CallMcpTool', 'ListMcpResources', 'FetchMcpResource',
+      'GenerateImage', 'GenerateVideo', 'XSearch', 'SendFeedback',
+    ]));
+    // The allowlist keeps out tools the deny flag has no name for, such as SendToCall.
+    const allowed = listed(GROK_NO_TOOL_ARGS, '--tools');
+    expect(allowed).toEqual(['read_file']);
+    expect(allowed.filter((tool) => !denied.includes(tool))).toEqual([]);
+  });
+
+  it('leaves only the read tool in the image-read posture', () => {
+    const denied = listed(GROK_IMAGE_READ_ARGS, '--disallowed-tools');
+    expect(listed(GROK_IMAGE_READ_ARGS, '--tools').filter((tool) => !denied.includes(tool))).toEqual(['read_file']);
+  });
+
+  it('reports a unified tool call that the empty available_commands list hides', () => {
+    const stream = [
+      { type: 'available_commands', tools: [], commands: ['compact'] },
+      { type: 'tool_call', toolCallId: 'call_1', title: 'CreateGoal', kind: 'other', status: 'pending', toolName: 'CreateGoal', rawInput: null },
+      { type: 'tool_call', toolCallId: 'call_2', title: 'use_tool', kind: 'use_tool', status: 'pending', toolName: 'use_tool' },
+    ].map((event) => JSON.stringify(event)).join('\n');
+    expect(grokToolsEscapingNoToolPosture(stream)).toEqual({ offered: [], called: ['CreateGoal', 'use_tool'], allowlistIgnored: false });
+  });
+
+  it('reports an allowlist the CLI ignored, but not a denied name it does not know', () => {
+    const ignored = (stderr) => grokToolsEscapingNoToolPosture('', stderr).allowlistIgnored;
+    expect(ignored('warning: --tools "read_file" names no tool, so other tools stay available\n')).toBe(true);
+    expect(ignored('warning: --disallowed-tools "Execute", "XSearch" name no tool, so they remove nothing\n')).toBe(false);
+    expect(ignored('')).toBe(false);
   });
 });
 
