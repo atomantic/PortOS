@@ -10,6 +10,16 @@
 /** Task types whose "Run Now" with NO app is the REAL run (they sweep every managed app in one dispatch). Surfaced per task on `getScheduleStatus()` so the schedule UI can offer an "All apps" entry instead of forcing the app picker (which would make the install-wide lane unreachable on any install with apps). */
 export const INSTALL_WIDE_TASK_TYPES = new Set(['repo-sync', 'user-action-review', 'model-comparison-refresh', 'error-log-triage']);
 
+// Cron handler types the queue path claims from the global scope and runs itself.
+const GLOBAL_CRON_HANDLER_TASK_TYPES = new Set(['music-video-autopilot', 'quality-audit-batch']);
+
+/**
+ * Whether the scheduler's queue path dispatches this type without an app. It and
+ * the schedule views both ask here; every other type runs only for enabled apps.
+ */
+export const isQueuedWithoutApp = (taskType) =>
+  INSTALL_WIDE_TASK_TYPES.has(taskType) || GLOBAL_CRON_HANDLER_TASK_TYPES.has(taskType);
+
 // Task types that only make sense pointed at a managed app; beside the install-wide registry so the on-demand request gate and global generator share one target-scope contract rather than inferring from a task name or generator.
 export const MANAGED_APP_TARGET_TASK_TYPES = new Set(['private-security-assessment', 'pr-reviewer', 'issue-watcher', 'pr-watcher', 'issue-reconcile', 'branch-reconcile', 'repo-maintenance']);
 

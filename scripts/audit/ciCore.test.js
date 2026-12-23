@@ -39,10 +39,60 @@ describe('audit:ci core', () => {
     expect(report.window).toEqual({
       oldest: { at: '2026-12-20T06:00:00.000Z', sha: 'bbbbbbb' },
       newest: { at: '2026-12-20T12:00:00.000Z', sha: 'ccccccc' },
+      hours: 6,
       sinceMatched: true,
     });
     expect(renderCiAuditMarkdown(report)).toContain('Window: oldest 2026-12-20 06:00 UTC bbbbbbb, newest 2026-12-20 12:00 UTC ccccccc.');
     expect(renderCiAuditMarkdown(buildCiAuditReport({ runs, sinceMatched: false }))).toContain('raise --runs');
+  });
+
+  it('warns about a window under 24 hours only', () => {
+    const at = (created_at) => ({ created_at, conclusion: 'success' });
+    const md = (runs) => renderCiAuditMarkdown(buildCiAuditReport({ runs }));
+    expect(md([at('2026-12-20T00:00:00Z'), at('2026-12-20T00:46:00Z')])).toContain('Length: 0.8 hours. Warning: under 24 hours');
+    expect(md([at('2026-12-20T00:00:00Z'), at('2026-12-21T00:00:00Z')])).not.toContain('Warning:');
+  });
+
+  it('reports never-started and superseded cancelled runs apart, with the hold on the next branch run', async () => {
+    const run = (id, minute, conclusion, head_branch = 'topic') => ({
+      id, conclusion, head_branch, event: 'pull_request', created_at: `2026-12-20T00:${minute}:00Z`,
+    });
+    const runs = [
+      // Finished before the next run on its branch existed, so it held nothing.
+      run(7, '15', 'success', 'done'),
+      run(6, '10', 'cancelled', 'done'),
+      run(5, '30', 'cancelled'),
+      // A re-run cancelled long after run 4: only its latest attempt can hold anything.
+      { ...run(8, '02', 'cancelled'), run_attempt: 2, run_started_at: '2026-12-20T00:40:00Z' },
+      run(4, '05', 'success'),
+      run(3, '03', 'success', 'other'),
+      // Re-run much later; its first attempt is still what run 1 held.
+      { ...run(2, '01', 'cancelled'), run_attempt: 2, run_started_at: '2026-12-20T00:50:00Z' },
+      run(1, '00', 'cancelled'),
+    ];
+    const job = (runner_id, start, end) => ({
+      conclusion: 'cancelled', runner_id, started_at: `2026-12-20T00:${start}:00Z`, completed_at: `2026-12-20T00:${end}:00Z`,
+    });
+    const jobs = { 1: [job(7, '00', '09'), job(0, '00', '20')], 2: [job(0, '01', '02')], 6: [job(7, '10', '12')], 8: [job(7, '40', '41')] };
+    const report = await runCiAudit({
+      runs: 8,
+      gh: async ([command, path]) => {
+        if (command === 'auth') return '';
+        if (path.includes('/workflows/')) return JSON.stringify({ workflow_runs: runs });
+        const id = /runs\/(\d+)\/jobs/.exec(path)?.[1];
+        if (id === '5') throw new Error('HTTP 500');
+        return JSON.stringify({ jobs: jobs[id] ?? [] });
+      },
+    });
+    // Run 1 is followed on its branch by run 2 (created 00:01) and ran until 00:09.
+    expect(report.cancelled).toEqual({
+      neverStarted: 1,
+      startedThenSuperseded: 3,
+      unknown: 1,
+      jobSeconds: 720,
+      hold: { runs: 1, totals: 480, p50s: 480, maxs: 480 },
+    });
+    expect(renderCiAuditMarkdown(report)).toContain('Never started: 1. Started then superseded: 3 (720 job-seconds). Jobs not fetched: 1.');
   });
 
   it('normalizes job families and computes linear-interpolated percentiles', () => {

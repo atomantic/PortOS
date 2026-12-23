@@ -7,19 +7,20 @@
  *
  * Writes ALWAYS go through the normal `update*` service path so updatedAt bumps and the push pipeline propagates.
  *
- * restore-all is a FAITHFUL replace ("restore your whole version"): universe `categories`, which
- * `updateUniverse` normally unions per-key, is replaced wholesale via `{ replaceCategories: true }`, dropping
- * categories gained since the conflict. merge-fields stays ADDITIVE, so a selected `categories` unions per-key.
+ * restore-all is a FAITHFUL replace ("restore your whole version"): values an edit normally merges per
+ * key (universe `categories`; series `exportSettings`; Music Video `concept`, `visualSpec`, `automation`
+ * and the like) are replaced wholesale, dropping keys gained since the conflict. merge-fields stays
+ * ADDITIVE, so a selected `categories` unions per-key.
  */
 
 import { existsSync } from 'fs';
-import { ABSENT_RESTORE_VALUES, conflictJournalStore, RESTORABLE_FIELDS, WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND } from '../lib/conflictJournal.js';
+import { ABSENT_RESTORE_VALUES, conflictJournalStore, RESTORABLE_FIELDS, RESTORE_COMPANIONS, withCurrentDiff, WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND } from '../lib/conflictJournal.js';
 import { updateUniverse, ERR_NOT_FOUND as UNIVERSE_NOT_FOUND } from './universeBuilder.js';
-import { updateSeries, ERR_NOT_FOUND as SERIES_NOT_FOUND } from './pipeline/series.js';
+import { updateSeries, ERR_NOT_FOUND as SERIES_NOT_FOUND, ERR_VALIDATION as SERIES_INVALID } from './pipeline/series.js';
 import { updateCollection, getCollection, ERR_NOT_FOUND as COLLECTION_NOT_FOUND } from './mediaCollections.js';
 import { updateIssue, ERR_NOT_FOUND as ISSUE_NOT_FOUND } from './pipeline/issues.js';
-import { updateProject } from './creativeDirector/local.js';
-import { updateProject as updateMusicVideoProject } from './musicVideo/projects/projects.js';
+import { restoreProject as restoreCreativeDirectorProject } from './creativeDirector/local.js';
+import { restoreProject as restoreMusicVideoProject } from './musicVideo/projects/projects.js';
 import { restoreBoard } from './moodBoard/index.js';
 import { updateWork, saveDraftBody, restoreFolder, restoreExercise } from './writersRoom/local.js';
 import { restoreCommissionFeedback } from './creativeCommissions/feedbackStore.js';
@@ -44,8 +45,9 @@ export const ERR_TARGET_GONE = 'CONFLICT_TARGET_GONE';
 // `kind` selects ABSENT_RESTORE_VALUES: an `in` check alone would make restoring "no value" a silent no-op.
 const pick = (obj, fields, kind) => {
   const whenAbsent = ABSENT_RESTORE_VALUES[kind] || {};
+  const companions = RESTORE_COMPANIONS[kind] || {};
   const out = {};
-  for (const f of fields) {
+  for (const f of fields.flatMap((field) => [field, ...(companions[field] || [])])) {
     if (obj && f in obj) out[f] = obj[f];
     else if (Object.hasOwn(whenAbsent, f)) out[f] = whenAbsent[f];
   }
@@ -57,13 +59,13 @@ const store = () => conflictJournalStore();
 export async function listConflicts({ status = null } = {}) {
   const all = await store().loadAll();
   const filtered = status ? all.filter((e) => e.status === status) : all;
-  return [...filtered].sort((a, b) => (b.detectedAt || '').localeCompare(a.detectedAt || ''));
+  return filtered.map(withCurrentDiff).sort((a, b) => (b.detectedAt || '').localeCompare(a.detectedAt || ''));
 }
 
 export async function getConflict(id) {
   const entry = await store().loadOne(id);
   if (!entry) throw codedError(`Conflict entry not found: ${id}`, ERR_NOT_FOUND);
-  return entry;
+  return withCurrentDiff(entry);
 }
 
 const goneError = (kind) => codedError(`The ${kind} this conflict targets no longer exists — discard the entry.`, ERR_TARGET_GONE);
@@ -74,14 +76,14 @@ const restoredOrGone = (kind) => (restored) => {
 };
 
 // Dispatch map keyed by conflict kind. Each applier receives (recordId, patch, { replace }) and applies the patch
-// through the service's normal update path. `replace` (restore-all only) makes per-key-merged fields replace
-// wholesale, currently just universe `categories`. Parity with RESTORABLE_FIELDS is pinned by a test so a kind
-// cannot declare restorable fields without an applier.
+// through the service's update or restore path. `replace` (restore-all only) makes per-key-merged fields replace
+// wholesale. Parity with RESTORABLE_FIELDS is pinned by a test so a kind cannot declare restorable fields
+// without an applier.
 const RECORD_APPLIERS = Object.assign(Object.create(null), {
   // Mutator form bypasses the literal-patch reference-sheet guard (the snapshot is the trusted writer);
   // `replace` swaps the additive categories merge for a wholesale replace.
   universe: (id, patch, { replace }) => updateUniverse(id, () => patch, { replaceCategories: replace }),
-  series: (id, patch) => updateSeries(id, patch),
+  series: (id, patch, { replace }) => updateSeries(id, patch, { replace }),
   // A linked collection (universeId/seriesId set) locks `name` to its owner: updateCollection rejects a
   // name change, and such a "conflict" is an owner-rename cascade artifact. Drop `name` for linked
   // collections so restore still applies the editable scalars instead of 500ing.
@@ -101,13 +103,13 @@ const RECORD_APPLIERS = Object.assign(Object.create(null), {
   // shapes, so the snapshot always carries every stage and its value wins: restore-all equals a wholesale
   // replace without a flag. (`runHistory` is intentionally recomputed, not rolled back.)
   issue: (id, patch) => updateIssue(id, patch),
-  // updateProject does a wholesale spread, so restorable scalars + treatment overwrite the live values.
-  // It validates `status` and rejects a tombstoned row (generic 'NOT_FOUND').
-  creativeDirectorProject: (id, patch) => updateProject(id, patch),
+  // Wholesale values under the same guards as an edit (running Video production, status); rejects a
+  // tombstoned row (generic 'NOT_FOUND').
+  creativeDirectorProject: (id, patch) => restoreCreativeDirectorProject(id, patch),
   // restoreBoard applies name/description/items wholesale (the route's applyBoardPatch skips items[]).
   moodBoard: (id, patch) => restoreBoard(id, patch),
-  // Wholesale spread (applyProjectPatch -> touch): restorable scalars + scenes[] overwrite the live values.
-  musicVideoProject: (id, patch) => updateMusicVideoProject(id, patch),
+  // Not the edit path, which merges sub-fields and re-derives marks and style snapshots.
+  musicVideoProject: (id, patch, { replace }) => restoreMusicVideoProject(id, patch, { replace }),
   writersRoomCharacters: (id, patch) => restoreBible(id, 'writersRoomCharacters', patch),
   writersRoomPlaces: (id, patch) => restoreBible(id, 'writersRoomPlaces', patch),
   writersRoomObjects: (id, patch) => restoreBible(id, 'writersRoomObjects', patch),
@@ -158,6 +160,8 @@ async function applyToRecord(kind, recordId, patch, { replace = false } = {}) {
     await applier(recordId, patch, { replace });
   } catch (err) {
     if (GONE_CODES.has(err?.code)) throw goneError(kind);
+    // A series refusal (a locked arc's design) is the user's to act on, not a server fault.
+    if (err?.code === SERIES_INVALID) throw codedError(err.message, ERR_VALIDATION);
     throw err;
   }
 }

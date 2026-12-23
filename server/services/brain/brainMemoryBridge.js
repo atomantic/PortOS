@@ -338,7 +338,6 @@ export async function syncBrainRecord(brainType, record, {
  * Used for initial migration and catch-up.
  *
  * @param {object}  [opts]
- * @param {boolean} [opts.dryRun=false]  Report what would sync without writing.
  * @param {boolean} [opts.refresh=false] Re-embed records that ALREADY have a
  *   bridge-map entry instead of skipping them. This is the recovery path for
  *   records that diverged before the per-record sync:applied signal existed
@@ -358,11 +357,10 @@ const makeEmbeddedChecker = (map, missingMemIds) => (key) => {
   return !!memId && !missingMemIds.has(memId);
 };
 
-export async function syncAllBrainData({ dryRun = false, refresh = false, onlyMissing = false } = {}) {
+export async function syncAllBrainData({ refresh = false, onlyMissing = false } = {}) {
   // Revalidate cached ids once per bulk walk: a memory can be purged after
   // this process loaded the cache. A stale key must not count as embedded.
-  const map = await memory.getBrainMemoryLinks(
-    await loadBridgeMap({ readOnly: dryRun }), { readOnly: dryRun });
+  const map = await memory.getBrainMemoryLinks(await loadBridgeMap(), { readOnly: false });
   const stats = { synced: 0, skipped: 0, errors: 0, archived: 0 };
   let bridgeMapChanged = false;
   const inactiveKeys = new Set();
@@ -399,13 +397,8 @@ export async function syncAllBrainData({ dryRun = false, refresh = false, onlyMi
       const key = bridgeKey(type, record.id);
       if (onlyMissing) {
         if (isEmbedded(key)) { stats.skipped++; continue; }
-      } else if (map[key] && !dryRun && !refresh) {
+      } else if (map[key] && !refresh) {
         stats.skipped++;
-        continue;
-      }
-      if (dryRun) {
-        console.log(`🧠🔗 [dry-run] Would sync ${type}/${record.id}`);
-        stats.synced++;
         continue;
       }
       const memoryId = await syncBrainRecord(type, record, deferredMapSave).catch(err => {
@@ -425,18 +418,11 @@ export async function syncAllBrainData({ dryRun = false, refresh = false, onlyMi
   {
     for await (const record of iterateJournals()) {
       const key = bridgeKey('journals', record.id);
-      // Already-mapped days are skipped in both real and dry-run modes so
-      // dry-run stats match actual-run stats (rather than claiming to
-      // re-sync every day every time) — unless refresh is forcing a re-embed.
+      // Already-mapped days are skipped unless refresh is forcing a re-embed.
       if (onlyMissing) {
         if (isEmbedded(key)) { stats.skipped += 1; continue; }
       } else if (map[key] && !refresh) {
         stats.skipped += 1;
-        continue;
-      }
-      if (dryRun) {
-        console.log(`🧠🔗 [dry-run] Would sync journals/${record.date}`);
-        stats.synced += 1;
         continue;
       }
       const memoryId = await syncBrainRecord('journals', record, deferredMapSave).catch((err) => {
@@ -455,13 +441,8 @@ export async function syncAllBrainData({ dryRun = false, refresh = false, onlyMi
       const key = bridgeKey(type, record.id);
       if (onlyMissing) {
         if (isEmbedded(key)) { stats.skipped++; continue; }
-      } else if (map[key] && !dryRun && !refresh) {
+      } else if (map[key] && !refresh) {
         stats.skipped++;
-        continue;
-      }
-      if (dryRun) {
-        console.log(`🧠🔗 [dry-run] Would sync ${type}/${record.id}`);
-        stats.synced++;
         continue;
       }
       const memoryId = await syncBrainRecord(type, record, deferredMapSave).catch(err => {
@@ -483,7 +464,7 @@ export async function syncAllBrainData({ dryRun = false, refresh = false, onlyMi
   // canonical record no longer resolves as live. Only for deletable, bridge-
   // mirrored stores: digests/reviews are append-only (never deleted) and
   // links/buckets/inbox aren't mirrored, so neither can orphan a memory entry.
-  if (refresh && !dryRun) {
+  if (refresh) {
     const reconcilableTypes = new Set(RECONCILABLE_TYPES);
     for (const mapKey of Object.keys(map)) {
       const sep = mapKey.indexOf(':');

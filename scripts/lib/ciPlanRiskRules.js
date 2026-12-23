@@ -57,8 +57,8 @@ export const FULL_TRIGGER_RULES = [
   { re: /^scripts\/(?:lib\/(?:githubOutput|ciNpmRunner|ciTestDiagnosticsFormat)|ci-base-sha|run-ci-tests(?:\.(?:launcherIntegration|selection|admission|memoShards|guardBudget|ctcAndTimings|workflow))?)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true },
   // The planner, the modules it is split into and the module graph it walks (#16998).
   { re: /^scripts\/(?:ci-test-plan|lib\/(?:ciPlan[A-Za-z]+|moduleGraph))(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true },
-  { re: /^scripts\/(?:run-ci-lint|run-actionlint|scan-diff-hidden-content|verify-ci-status|release-version-change)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: false },
-  { re: /^scripts\/(?:lib\/actionlint|fixtures\/actionlint\/.+)(?:\.test)?\.(?:js|yml)$/, reason: 'CI pipeline script changed', windowsRelevant: false },
+  { re: /^scripts\/(?:run-ci-lint|run-actionlint|run-shellcheck|scan-diff-hidden-content|verify-ci-status|release-version-change)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: false },
+  { re: /^scripts\/(?:lib\/(?:actionlint|shellcheck)|fixtures\/(?:actionlint|shellcheck)\/.+)(?:\.test)?\.(?:js|sh|yml)$/, reason: 'CI pipeline script changed', windowsRelevant: false },
 ];
 
 // Native Windows coverage is intentionally limited to CLI/TUI execution,

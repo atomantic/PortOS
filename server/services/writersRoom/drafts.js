@@ -231,7 +231,7 @@ export function snapshotDraft(workId, { label, baseDraft } = {}) {
       }
       await saveManifest(workId, manifest);
       announceWorkChanged(workId, newDraftId, 'body');
-      console.log(`📚 wr: snapshot ${draftLabel} for ${manifest.title}`);
+      console.log(`📚 wr: snapshot ${newDraftId.slice(0, 14)}… for work ${workId}`);
       return manifest;
     });
   });

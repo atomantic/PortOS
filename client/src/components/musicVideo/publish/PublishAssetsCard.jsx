@@ -45,7 +45,7 @@ function KitDownloads({ kit }) {
           <div className="flex items-center justify-between">
             <span className="text-port-text-muted flex items-center gap-1"><ListOrdered size={12} /> YouTube chapters (paste into the description)</span>
             <button type="button" onClick={() => copyToClipboard(chaptersText(kit.chapters), 'Chapters copied')} aria-label="Copy chapters"
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted min-h-[44px] sm:min-h-0 px-1"><Copy size={12} /></button>
+              className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted min-h-[44px] sm:min-h-0 px-1"><Copy size={12} /></button>
           </div>
           <pre className="bg-port-bg border border-port-border rounded p-2 whitespace-pre-wrap break-words font-mono text-[11px]">{chaptersText(kit.chapters)}</pre>
         </div>

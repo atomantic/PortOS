@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { SECTION_GROUPS, TABS } from './constants';
+import { TABS } from './constants';
+import { buildPageNavGroups } from '../../lib/pageNavTabs.js';
 import { expectPageNavTabs } from '../../test/pageNavTabAssertions.js';
 
 // Digital Twin derives its section strip from the nav manifest's
@@ -20,11 +21,14 @@ describe('Digital Twin TABS ↔ nav manifest', () => {
     ]);
   });
 
-  // The two-level nav (#3795) slices the SAME ids back out of the manifest
-  // order, so a section added to the tabGroup without a group lands nowhere.
-  it('assigns every section to exactly one SECTION_GROUPS group', () => {
-    const grouped = SECTION_GROUPS.flatMap((group) => group.sectionIds);
-    expect([...grouped].sort()).toEqual(TABS.map((tab) => tab.id).sort());
-    expect(new Set(grouped).size).toBe(grouped.length);
+  it('assigns every section to a manifest navGroup for GroupedRouteTabsHeader', () => {
+    expect(TABS.every((tab) => Boolean(tab.navGroup))).toBe(true);
+    const groups = buildPageNavGroups(TABS);
+    expect(groups.map((group) => group.label)).toEqual([
+      'Profile', 'Sources', 'Assessment', 'Presence', 'Legacy',
+    ]);
+    const groupedIds = groups.flatMap((group) => group.tabs.map((tab) => tab.id));
+    expect([...groupedIds].sort()).toEqual(TABS.map((tab) => tab.id).sort());
+    expect(new Set(groupedIds).size).toBe(groupedIds.length);
   });
 });

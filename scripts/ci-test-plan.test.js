@@ -1076,6 +1076,27 @@ describe('path-gated single-purpose jobs', () => {
     }
   });
 
+  it('gates shellcheck execution and fixture proof on shell script coverage', () => {
+    const shellScript = 'scripts/db.sh';
+    const lint = (mode, files) => githubPlanOutput({
+      ...buildCiTestPlan(['docs/README.md']),
+      lint: { mode, files },
+    }).shell_lint;
+    expect(lint('full', [])).toBe(true);
+    expect(lint('files', [shellScript])).toBe(true);
+    expect(lint('files', ['shell/ghostty.sh'])).toBe(false);
+    expect(lint('files', ['client/src/App.test.jsx'])).toBe(false);
+    expect(lint('skip', [])).toBe(false);
+    expect(githubPlanOutput(buildCiTestPlan([shellScript], { trackedFiles: [shellScript] })).shell_lint).toBe(true);
+    expect(githubPlanOutput(buildCiTestPlan(['scripts/run-shellcheck.js'], { trackedFiles: ['scripts/run-shellcheck.js'] })).full).toBe(true);
+    expect(githubPlanOutput(buildCiTestPlan(['scripts/lib/shellcheck.js'], { trackedFiles: ['scripts/lib/shellcheck.js'] })).full).toBe(true);
+    expect(githubPlanOutput(buildCiTestPlan(['scripts/fixtures/shellcheck/unquoted-expansion.sh'], { trackedFiles: ['scripts/fixtures/shellcheck/unquoted-expansion.sh'] })).full).toBe(true);
+    const { lint: job } = readCiJobs();
+    for (const name of ['Lint shell scripts with shellcheck', 'Prove shellcheck rejects the known-bad fixture']) {
+      expect(job).toContain(`- name: ${name}\n        if: fromJSON(needs.impact.outputs.plan).shell_lint`);
+    }
+  });
+
   it('selects the Docker containment live job for the profile, executor and engine resolver only', () => {
     for (const file of ['server/lib/dockerContainment.js', 'server/lib/dockerEgressProxy.js', 'server/services/dockerContainment.js', 'server/services/dockerEngine.js', 'server/lib/bufferedSpawn.js']) {
       expect(realPlan([file]).dockerContainmentLive, file).toBe(true);

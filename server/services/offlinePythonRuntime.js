@@ -18,7 +18,7 @@ import {
   buildRuntimeProbeScript,
   emitInstallEvent,
   offlineVenvPaths,
-} from '../lib/offlinePythonRuntime.js';
+} from '../lib/setupScript/offlinePythonRuntime.js';
 import { safeChildProcessOptions } from '../lib/processEnv.js';
 import { diagnosePythonRuntimeText } from '../lib/pythonRuntimeDiagnosis.js';
 import { createVenv, detectVenvBasePythonSync, installLockedRuntime, isBasePythonSupported } from '../lib/pythonSetup.js';

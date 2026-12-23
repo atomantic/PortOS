@@ -88,6 +88,7 @@ import {
   resetSelfInstanceIdCache,
 } from './peerHttpClient.js';
 import { RESPONSE_TOO_LARGE } from '../httpClient.js';
+import { withAbortTimeout } from '../abortTimeout.js';
 
 describe('peerHttpClient', () => {
   it('peerSocketOptions disables cert validation for Socket.IO peer connections', () => {
@@ -424,6 +425,16 @@ describe('peerHttpClient', () => {
       } finally {
         process.off('unhandledRejection', recordUnhandled);
       }
+    });
+
+    it.each([
+      ['before the headers', () => {}],
+      ['mid-body', (_req, res) => { res.writeHead(200); res.write('partial'); }],
+    ])('rejects a TLS peer that stalls %s with the deadline’s TimeoutError', async (_when, handler) => {
+      fixture = await startHttpsServer(handler);
+
+      await expect(withAbortTimeout(250, (signal) => peerFetch(`${fixture.url}/stalled`, { signal })))
+        .rejects.toMatchObject({ name: 'TimeoutError' });
     });
   });
 

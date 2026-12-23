@@ -26,6 +26,7 @@ export const PREGATE_CLI_FILES = [
   'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateTreeStability.js', 'scripts/lib/pregateGitState.js',
   'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js',
   'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js',
+  'scripts/lib/shellcheck.js', 'scripts/run-shellcheck.js',
   'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js', 'scripts/migrations/shippedPromptHistory.js',
   'server/lib/aiToolkit/internal/windowsSafeSpawn.js', 'server/lib/diffHiddenContentScan.js',
   'server/lib/modelAbuseGuard.js', 'server/lib/textUtils.js', 'server/lib/workspaceTestCacheRoots.js',

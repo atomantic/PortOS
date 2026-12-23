@@ -81,7 +81,7 @@ describe('Film timeline editing (#24805)', () => {
     });
     timeline.props.onSplitShot('a', 1);
     expect(filmScript(onReplaceBody.mock.calls[0][0]).scenes[1].takes[0].filename).toBe('a.mp4');
-    expect(splitShot).toHaveBeenCalledWith('a', 'a-2', 1, { video: true });
+    expect(splitShot).toHaveBeenCalledWith('a', 'a-2', 1, { video: true, lengthSec: 4 });
     expect(commit.mock.calls[0][0]({ cast: [], shots: { a: shot } }).shots['a-2']).toEqual(shot);
   });
 

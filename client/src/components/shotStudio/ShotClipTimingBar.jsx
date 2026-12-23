@@ -9,44 +9,80 @@ const roundSec = (value) => Math.round(value * 100) / 100;
 const roundFrameSec = (sec, fps) => Math.round(Math.round(sec * fps) / fps * 1000) / 1000;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+// The source a cut reads, in seconds on the playback clock (after any reverse, before speed). A
+// negative start holds the first frame for that long, so less footage is read.
+const cutSource = ({ startSec, inSec, shotSec, rate }) => {
+  const playStart = inSec + startSec;
+  const from = Math.max(0, playStart);
+  return { from, to: from + Math.max(0, shotSec - Math.max(0, -playStart)) * rate };
+};
+
+/**
+ * The draggable source window. `startSec` is the clip offset the caller saves, counted from `inSec`.
+ * With `offsetFromEnd` (a reversed Music Video shot) it counts back from the file's last frame, so
+ * the window is drawn and dragged mirrored on the file's timeline.
+ * `onPreviewStartSec(offsetSec, fileSec)` also gets the file time of the frame the cut opens on.
+ * A drag never deepens a lead hold; `minStartSec` below zero lets an existing one survive it.
+ */
 export function CutWindowScrubber({
   clipSec, shotSec, startSec, rate, fps, playheadSec, disabled, onPreviewStartSec, onChangeStartSec,
+  inSec = 0, offsetFromEnd = false, minStartSec = 0,
 }) {
   const trackRef = useRef(null);
   const dragRef = useRef(null);
   const [draggingSec, setDraggingSec] = useState(null);
   const activeStart = draggingSec ?? startSec;
-  const sourceSpan = Math.max(0.05, shotSec * rate);
-  const windowEnd = activeStart + sourceSpan;
-  const trackTotal = Math.max(clipSec, windowEnd);
-  const maxStart = Math.max(0, clipSec - 1 / fps);
+  const source = cutSource({ startSec: activeStart, inSec, shotSec, rate });
+  const sourceTo = Math.max(source.to, source.from + 0.05);
+  // The window on the file's own timeline.
+  const windowStart = offsetFromEnd ? clipSec - sourceTo : source.from;
+  const windowEnd = offsetFromEnd ? clipSec - source.from : sourceTo;
+  const trackStart = Math.min(0, windowStart);
+  const trackTotal = Math.max(clipSec, windowEnd) - trackStart;
+  const pct = (sec) => ((clamp(sec, trackStart, trackStart + trackTotal) - trackStart) / trackTotal) * 100;
 
-  const sourceEndRightPct = (1 - clipSec / trackTotal) * 100;
-  const leftPct = (clamp(activeStart, 0, trackTotal) / trackTotal) * 100;
-  const coveredEndSec = Math.min(clipSec, windowEnd);
-  const coveredRightPct = Math.max(0, Math.min(100 - leftPct - 2, (1 - coveredEndSec / trackTotal) * 100));
-  const overhangLeftPct = (clipSec / trackTotal) * 100;
-  const overhangRightPct = Math.max(0, (1 - windowEnd / trackTotal) * 100);
-  const hasOverhang = windowEnd - clipSec > 0.05;
-  const playheadPct = playheadSec != null ? (clamp(playheadSec, 0, trackTotal) / trackTotal) * 100 : null;
+  const leftPct = pct(Math.max(0, windowStart));
+  const coveredRightPct = Math.max(0, Math.min(100 - leftPct - 2, 100 - pct(Math.min(clipSec, windowEnd))));
+  // Footage the cut wants beyond the file: past its end, or before its start when reversed.
+  const overhang = offsetFromEnd
+    ? { from: windowStart, to: 0 }
+    : { from: clipSec, to: windowEnd };
+  const hasOverhang = overhang.to - overhang.from > 0.05;
+  const playheadPct = playheadSec != null ? pct(playheadSec) : null;
+  const direction = offsetFromEnd ? -1 : 1;
 
-  const commit = (sec) => {
-    const next = roundFrameSec(clamp(sec, 0, maxStart), fps);
-    setDraggingSec(null);
-    if (next !== startSec) onChangeStartSec?.(next);
+  const clampStart = (sec, originSec) => {
+    // Down to the file's start, or an existing hold. `0 - inSec` avoids a saved -0.
+    const floor = Math.max(minStartSec, Math.min(0 - inSec, originSec));
+    return roundFrameSec(clamp(sec, floor, Math.max(floor, clipSec - inSec - 1 / fps)), fps);
   };
 
-  const secFromClientX = (clientX) => {
+  const preview = (next) => {
+    const playSec = clamp(inSec + next, 0, Math.max(0, clipSec - 1 / fps));
+    onPreviewStartSec?.(next, offsetFromEnd ? Math.max(0, clipSec - 1 / fps - playSec) : playSec);
+  };
+
+  // `originSec` is the saved start the gesture began on; a live preview may already have moved `startSec`.
+  const commit = (sec, originSec = startSec) => {
+    const next = clampStart(sec, originSec);
+    setDraggingSec(null);
+    if (next !== roundFrameSec(originSec, fps)) onChangeStartSec?.(next);
+  };
+
+  const startFromClientX = (clientX) => {
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return startSec;
-    return clamp((clientX - rect.left) / rect.width, 0, 1) * trackTotal;
+    const fileSec = trackStart + clamp((clientX - rect.left) / rect.width, 0, 1) * trackTotal;
+    return (offsetFromEnd ? clipSec - fileSec : fileSec) - inSec;
   };
+
+  const draggedSec = (drag, clientX, width) => drag.originStart + direction * ((clientX - drag.originX) / width) * drag.trackTotal;
 
   const onWindowPointerDown = (event) => {
     if (disabled) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    dragRef.current = { pointerId: event.pointerId, originX: event.clientX, originStart: activeStart };
+    dragRef.current = { pointerId: event.pointerId, originX: event.clientX, originStart: activeStart, trackTotal };
     setDraggingSec(activeStart);
   };
 
@@ -55,10 +91,9 @@ export function CutWindowScrubber({
     if (!drag || drag.pointerId !== event.pointerId) return;
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return;
-    const deltaSec = ((event.clientX - drag.originX) / rect.width) * trackTotal;
-    const next = roundFrameSec(clamp(drag.originStart + deltaSec, 0, maxStart), fps);
+    const next = clampStart(draggedSec(drag, event.clientX, rect.width), drag.originStart);
     setDraggingSec(next);
-    onPreviewStartSec?.(next);
+    preview(next);
   };
 
   const onWindowPointerUp = (event) => {
@@ -68,21 +103,20 @@ export function CutWindowScrubber({
     event.currentTarget.releasePointerCapture?.(event.pointerId);
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) { setDraggingSec(null); return; }
-    const deltaSec = ((event.clientX - drag.originX) / rect.width) * trackTotal;
-    commit(drag.originStart + deltaSec);
+    commit(draggedSec(drag, event.clientX, rect.width), drag.originStart);
   };
 
   const onTrackPointerDown = (event) => {
     if (disabled) return;
-    const clicked = secFromClientX(event.clientX);
-    commit(clicked);
+    commit(startFromClientX(event.clientX));
   };
 
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums text-port-text-muted">
         <span>Source {roundSec(clipSec)}s ({Math.round(clipSec * fps)} fr)</span>
-        <span>Cut {roundSec(activeStart)}s → {roundSec(Math.min(clipSec, windowEnd))}s</span>
+        {/* Read in play order, so a reversed cut counts down the file. */}
+        <span>Cut {roundSec(clamp(offsetFromEnd ? windowEnd : windowStart, 0, clipSec))}s → {roundSec(clamp(offsetFromEnd ? windowStart : windowEnd, 0, clipSec))}s</span>
       </div>
       <div
         ref={trackRef}
@@ -93,8 +127,8 @@ export function CutWindowScrubber({
       >
         {/* Available source footage */}
         <div
-          className="pointer-events-none absolute inset-y-0 left-0 bg-port-border/40"
-          style={{ right: `${sourceEndRightPct}%` }}
+          className="pointer-events-none absolute inset-y-0 bg-port-border/40"
+          style={{ left: `${pct(0)}%`, right: `${100 - pct(clipSec)}%` }}
         />
         {/* Draggable cut window */}
         <div
@@ -102,7 +136,12 @@ export function CutWindowScrubber({
           onPointerDown={onWindowPointerDown}
           onPointerMove={onWindowPointerMove}
           onPointerUp={onWindowPointerUp}
-          onPointerCancel={() => { dragRef.current = null; setDraggingSec(null); }}
+          onPointerCancel={() => {
+            // Nothing is saved, so put a live preview back where the gesture began.
+            if (dragRef.current) preview(dragRef.current.originStart);
+            dragRef.current = null;
+            setDraggingSec(null);
+          }}
           className={`touch-none absolute inset-y-0.5 flex rounded-sm border border-port-accent bg-port-accent/30 ${disabled ? '' : 'cursor-grab active:cursor-grabbing'}`}
           style={{ left: `${leftPct}%`, right: `${coveredRightPct}%` }}
         />
@@ -110,8 +149,8 @@ export function CutWindowScrubber({
         {hasOverhang && (
           <div
             data-testid="clip-window-overhang"
-            className="pointer-events-none absolute inset-y-0.5 rounded-r-sm border border-l-0 border-port-warning bg-port-warning/35"
-            style={{ left: `${overhangLeftPct}%`, right: `${overhangRightPct}%` }}
+            className={`pointer-events-none absolute inset-y-0.5 border border-port-warning bg-port-warning/35 ${offsetFromEnd ? 'rounded-l-sm border-r-0' : 'rounded-r-sm border-l-0'}`}
+            style={{ left: `${pct(overhang.from)}%`, right: `${100 - pct(overhang.to)}%` }}
           />
         )}
         {/* Current preview playhead needle */}
@@ -138,6 +177,8 @@ export default function ShotClipTimingBar({
   fps = CLIP_TIMING_FPS,
   startSec = 0,
   minStartSec = 0,
+  inSec = 0,
+  offsetFromEnd = false,
   speedFps = 0,
   reverse = false,
   mirror = false,
@@ -158,8 +199,7 @@ export default function ShotClipTimingBar({
   onScreenTravelChange = null,
 }) {
   const rate = clipSpeedRate({ speedFps });
-  const sourceNeeded = shotSec * rate;
-  const shortSource = clipSec != null ? startSec + sourceNeeded - clipSec : 0;
+  const shortSource = clipSec != null ? cutSource({ startSec, inSec, shotSec, rate }).to - clipSec : 0;
   const shortBy = clipSec != null ? roundSec(shortSource / rate) : 0;
   const [startText, setStartText] = useState(String(roundSec(startSec)));
 
@@ -167,7 +207,7 @@ export default function ShotClipTimingBar({
     setStartText(String(roundSec(startSec)));
   }, [startSec]);
 
-  const maxStart = clipSec != null ? Math.max(0, clipSec - 1 / fps) : 3600;
+  const maxStart = clipSec != null ? Math.max(0, clipSec - inSec - 1 / fps) : 3600;
 
   const commitStart = (next) => {
     if (!onChangeStartSec) return;
@@ -213,6 +253,9 @@ export default function ShotClipTimingBar({
           disabled={disabled}
           onPreviewStartSec={onPreviewStartSec}
           onChangeStartSec={onChangeStartSec}
+          inSec={inSec}
+          offsetFromEnd={offsetFromEnd}
+          minStartSec={minStartSec}
         />
       )}
 

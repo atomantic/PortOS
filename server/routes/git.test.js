@@ -222,6 +222,21 @@ describe('git route refusals', () => {
       logError.mockRestore();
     }
   });
+
+  it.each([
+    ['/push', gitSyncService.push, {}],
+    ['/push-all', gitSyncService.pushAll, {}],
+    ['/sync', gitSyncService.syncBranch, {}],
+    ['/submodules/update', gitSubmoduleService.updateSubmodule, { path: 'lib/dep' }],
+  ])('answers 504 GIT_TIMEOUT when %s runs out of time', async (route, service, data) => {
+    allowWorkspace();
+    service.mockRejectedValueOnce(Object.assign(new Error('git command timed out after 30s'), { code: 'GIT_TIMEOUT' }));
+
+    const res = await request(makeApp()).post(`/api/git${route}`).send({ path: '/example/project', ...data });
+
+    expect(res.status).toBe(504);
+    expect(res.body).toMatchObject({ error: 'git command timed out after 30s', code: 'GIT_TIMEOUT' });
+  });
 });
 
 describe('git routes — active agent branch exclusion', () => {

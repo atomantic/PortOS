@@ -83,7 +83,7 @@ fi
 # interactive shell defaults to "skip" instead of aborting.
 if [ -t 0 ]; then
     setup_ghostty=""
-    read -p "Set up Ghostty terminal themes? (y/N): " setup_ghostty || true
+    read -r -p "Set up Ghostty terminal themes? (y/N): " setup_ghostty || true
     if [[ $setup_ghostty =~ ^[Yy]$ ]]; then
         node scripts/setup-ghostty.js
     fi
@@ -100,7 +100,7 @@ start_now=0
 if [ -t 0 ]; then
     while true; do
         answer=""
-        if ! read -p "Start PortOS now via pm2? (Y/n): " answer; then
+        if ! read -r -p "Start PortOS now via pm2? (Y/n): " answer; then
             start_now=0
             break
         fi

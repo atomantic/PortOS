@@ -101,6 +101,17 @@ node server/scripts/recoverLegacyImports.js --id series:ser-example --id issue:i
 
 Restore parents and drafts by explicit ID. The script reads canonical and parked sources and inserts only missing records, preserving existing and soft-deleted rows. Recover pruned artifacts from a backup first.
 
+## Importing file-backed memories
+
+An install that still has memories in `data/cos/memory/` can import them into PostgreSQL with the explicit script below. It reads `index.json`, `embeddings.json` and each memory record. It requires a running database with the schema initialized and never runs on boot. The default is a dry run.
+
+```sh
+node server/scripts/migrateMemoryToPg.js
+node server/scripts/migrateMemoryToPg.js --execute
+```
+
+Existing rows with the same ID are left as they are, so a replay is safe. Adding `--clear` deletes every memory and memory link in PostgreSQL before importing. Back up first.
+
 ## Catalog generated-column rewrite
 
 Upgrading a pre-v2 catalog rebuilds the stored `catalog_ingredients.search_tsv` column and GIN index at startup. Expect a size-dependent lock window. For large catalogs, back up first, stop other local DB writers, and allow the normal update and startup to finish before resuming. An interrupted startup can retry the schema upgrade. Fresh and already upgraded catalogs skip the data rewrite.

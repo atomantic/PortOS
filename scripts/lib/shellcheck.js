@@ -1,0 +1,81 @@
+/**
+ * Shellcheck helper shared by the CI impact planner, pregate, and run-shellcheck.js.
+ *
+ * Checks standalone POSIX `sh` and `bash` scripts for quoting, conditional, and
+ * syntax defects before merge, excluding `zsh` scripts (which shellcheck does
+ * not support and rejects with SC1071) and known-bad test fixtures.
+ *
+ * Builtins only: ci-test-plan.js imports this before `npm ci` runs.
+ */
+import { spawnSync } from 'node:child_process';
+import { closeSync, openSync, readSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const SHELL_FILE_RE = /\.sh$/;
+
+// Known-bad fixtures are only linted when passed explicitly as positional paths.
+// shell/ghostty.sh uses #!/bin/zsh, which shellcheck does not support (SC1071).
+const EXCLUDED_SHELL_FILE_RE = /^(?:scripts\/fixtures\/shellcheck\/|shell\/ghostty\.sh$)/;
+const ZSH_SHEBANG_RE = /^#!.*\bzsh\b/;
+
+/** True when a script's leading line declares a zsh interpreter. */
+export function isZshShebang(content) {
+  const firstLine = String(content ?? '').split(/\r?\n/, 1)[0] ?? '';
+  return ZSH_SHEBANG_RE.test(firstLine);
+}
+
+function readFirstLine(filePath) {
+  let fd;
+  try {
+    fd = openSync(filePath, 'r');
+    const buf = Buffer.alloc(128);
+    const bytes = readSync(fd, buf, 0, buf.length, 0);
+    return buf.toString('utf8', 0, bytes);
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/**
+ * Repo-relative POSIX sh / bash files eligible for shellcheck.
+ *
+ * Pure over path strings when `repoRoot` is omitted. When `repoRoot` is given,
+ * existing files whose shebang targets `zsh` are also excluded.
+ */
+export function selectShellFiles(repoFiles, { repoRoot } = {}) {
+  return repoFiles.filter((path) => {
+    if (!SHELL_FILE_RE.test(path) || EXCLUDED_SHELL_FILE_RE.test(path)) return false;
+    if (repoRoot) {
+      const head = readFirstLine(join(repoRoot, path));
+      if (head !== null && isZshShebang(head)) return false;
+    }
+    return true;
+  });
+}
+
+/** Extract the version number from `shellcheck --version` output, or null. */
+export function parseShellcheckVersion(output) {
+  const match = String(output ?? '').match(/^version:\s*(\d+\.\d+\.\d+(?:[-+][^\s]+)?)/m);
+  return match ? match[1] : null;
+}
+
+function defaultRun(command, args) {
+  const result = spawnSync(command, args, { encoding: 'utf8' });
+  return result.error || result.status !== 0 ? null : result.stdout;
+}
+
+/** Can this machine run shellcheck? Pure given `run`. */
+export function probeShellcheck({ env = process.env, run = defaultRun } = {}) {
+  const bin = env.SHELLCHECK_BIN || 'shellcheck';
+  const output = run(bin, ['--version']);
+  if (output === null) {
+    return {
+      ok: false,
+      bin,
+      reason: `no shellcheck at ${env.SHELLCHECK_BIN ? 'SHELLCHECK_BIN' : 'PATH'}`,
+    };
+  }
+  return { ok: true, bin, version: parseShellcheckVersion(output) };
+}

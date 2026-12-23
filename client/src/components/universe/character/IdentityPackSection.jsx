@@ -52,7 +52,7 @@ export default function IdentityPackSection({ entry, onPatch, disabled }) {
               <button
                 type="button" disabled={disabled} onClick={() => commit({ assets: assets.filter((_, i) => i !== idx) })}
                 title="Remove identity asset" aria-label={`remove identity asset ${idx + 1}`}
-                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 text-gray-500 hover:text-port-error disabled:opacity-30"
+                className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 text-gray-500 hover:text-port-error disabled:opacity-30"
               >
                 <Trash2 size={12} />
               </button>

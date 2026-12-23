@@ -60,7 +60,7 @@ const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3
 const SECTION_CLASS = 'bg-port-card border border-port-border rounded-xl p-6 space-y-4';
 const FIELD_LABEL_CLASS = 'block text-xs font-medium text-gray-400 mb-1';
 
-export default function ImageGenProviderSections({ mediaTab, form, parallelBounds = PARALLEL_FALLBACK, falCredential, higgsfieldCredential, googleCredential, runwayCredential, localRuntime, onStatusRecheck }) {
+export default function ImageGenProviderSections({ mediaTab, form, parallelBounds = PARALLEL_FALLBACK, falCredential, higgsfieldCredential, googleCredential, runwayCredential, vivixCredential, localRuntime, onStatusRecheck }) {
   const { values, set } = form;
   const {
     mode, sdapiUrl, pythonPath, localModelId, localVideoModelId, codexEnabled, codexModel, agyEnabled,
@@ -354,7 +354,38 @@ export default function ImageGenProviderSections({ mediaTab, form, parallelBound
           toggleProvider={toggleProvider}
         />
       )}
+
+      {mediaTab === 'vivix' && (
+        <VivixSection form={form} parallelBounds={parallelBounds} credential={vivixCredential} />
+      )}
     </>
+  );
+}
+
+function VivixSection({ form, parallelBounds, credential }) {
+  const { values, set } = form;
+  const { vivixVideoParallelLimit } = values;
+
+  return (
+    <ProviderSection title="Vivix Videogen">
+      <p className="text-xs text-gray-500">
+        Hosted W1.2 clips and A1 lip-sync avatars through Vivix&rsquo;s API, billed to your Vivix account.
+      </p>
+      <ProviderCredentialBanner
+        credential={credential}
+        checking="Checking Vivix key"
+        configured="Vivix API key configured"
+        missing="No Vivix API key — add it in Settings → Credentials first."
+      />
+      <ParallelLimitField
+        label="Parallel video render limit"
+        value={vivixVideoParallelLimit}
+        onChange={(v) => set('vivixVideoParallelLimit', v)}
+        bounds={parallelBounds}
+        helpText="How many Vivix renders run at once. Default 1."
+        warningText={`${formatCount(vivixVideoParallelLimit)} concurrent video renders can spend Vivix credit quickly.`}
+      />
+    </ProviderSection>
   );
 }
 

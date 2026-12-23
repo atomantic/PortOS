@@ -158,7 +158,7 @@ export async function generateRound({ title, artist, brief, mood, existingRound,
     throw new ServerError('The AI produced an unusable song. Try rerunning.', { status: 502, code: 'LLM_EMPTY' });
   }
   const { id: _drop, createdAt: _c, updatedAt: _u, ...fields } = song;
-  console.log(`🎵 Generated song "${fields.title}" via ${provider.id}/${ranModel || 'default'}`);
+  console.log(`🎵 Generated a song via ${provider.id}/${ranModel || 'default'}`);
   return { song: fields, llm: { provider: provider.id, model: ranModel || null }, sentPrompt: prompt, promptAdditions };
 }
 
@@ -231,7 +231,7 @@ export async function evaluateRound({ song, providerId, model } = {}) {
 
   const parsed = parseOrThrow(raw, isVerdictShape, 'evaluation');
   const verdict = normalizeVerdict(parsed);
-  console.log(`🎼 Evaluated song "${clean(song.title) || song.id}" → ${verdict.score}/100 via ${provider.id}/${ranModel || 'default'}`);
+  console.log(`🎼 Evaluated song ${song.id} → ${verdict.score}/100 via ${provider.id}/${ranModel || 'default'}`);
   return { evaluation: verdict, llm: { provider: provider.id, model: ranModel || null } };
 }
 
@@ -385,6 +385,6 @@ export async function deriveRoundParts({ song, partIds, providerId, model } = {}
   if (!scoreParts.length) {
     throw new ServerError('The AI returned no usable harmony parts. Try a different model or rerun.', { status: 502, code: 'LLM_EMPTY' });
   }
-  console.log(`🎶 Derived ${scoreParts.length} harmony part(s) for "${clean(song.title) || song.id}" via ${provider.id}/${ranModel || 'default'}`);
+  console.log(`🎶 Derived ${scoreParts.length} harmony part(s) for song ${song.id} via ${provider.id}/${ranModel || 'default'}`);
   return { scoreParts, llm: { provider: provider.id, model: ranModel || null }, sentPrompt: prompt, promptAdditions };
 }

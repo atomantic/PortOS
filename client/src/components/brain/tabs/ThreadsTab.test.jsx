@@ -3,6 +3,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { Link, MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import Brain from '../../../pages/Brain';
 
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: vi.fn().mockResolvedValue({ features: [] }),
+}));
 vi.mock('../../../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
   return { default: new EventEmitter() };
@@ -319,7 +323,7 @@ describe('ThreadsTab', () => {
     );
 
     expect(await screen.findByText('Pinned loop')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Threads', selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Threads', current: 'page' })).toBeInTheDocument();
   });
 });
 

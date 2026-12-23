@@ -75,14 +75,11 @@ describe('fetchOrigin', () => {
     await expect(fetchOrigin('/repo')).rejects.toBe(cause);
   });
 
-  it('answers a timed-out fetch as 504 without replacing the error', async () => {
+  it('leaves a timed-out fetch unchanged', async () => {
     const cause = Object.assign(new Error('git command timed out after 30s'), { code: 'GIT_TIMEOUT', settlement: 'held' });
     execGitMock.mockRejectedValueOnce(cause);
 
-    const error = await fetchOrigin('/repo').catch(err => err);
-
-    expect(error).toBe(cause);
-    expect(error).toMatchObject({ status: 504, code: 'GIT_TIMEOUT', settlement: 'held' });
+    await expect(fetchOrigin('/repo')).rejects.toBe(cause);
   });
 
   it('preserves the lock error after the retry budget is exhausted', async () => {

@@ -550,6 +550,22 @@ describe('take decisions', () => {
     withCatalogCheckin.mockImplementation(actual);
   });
 
+  // A conflict restore returns subjects the replaced record lacked, so that record's check-in cannot
+  // vouch for their picks; an ordinary write would clear them as deleted catalog images (#25494).
+  it('keeps the catalog picks of a subject a conflict restore brings back', async () => {
+    const actual = withCatalogCheckin.getMockImplementation();
+    withCatalogCheckin.mockImplementation(async (project) => ({ ...project, castAndSets: { ...project.castAndSets, catalogCheckin: { items: [], problems: [] } } }));
+    const p = await projects.createProject({ name: 'Restored cast' });
+    await projects.mutateProjectRecord(p.id, (current) => ({ project: { ...current, castAndSets: { source: 'catalog' } } }), { sceneOnly: true });
+    const picks = ['mvr-catalog-0000000000000001'];
+    const restored = await projects.restoreProject(p.id, {
+      concept: { subjects: [{ id: 'subj-a', kind: 'character', name: 'Ada', ingredientId: 'cat-chr-a' }] },
+      scenes: [{ sceneId: 'scene-1', order: 0, frameReferenceIds: picks }],
+    }, { replace: true });
+    expect(restored.scenes[0].frameReferenceIds).toEqual(picks);
+    withCatalogCheckin.mockImplementation(actual);
+  });
+
   // Uniquely catches a board take decision's edit result presenting takes without the catalog check-in:
   // a frame whose stamp only the check-in recognises would read stale until the next reload (#16270).
   it('answers board take decisions on a catalog project with the take states the next read shows', async () => {

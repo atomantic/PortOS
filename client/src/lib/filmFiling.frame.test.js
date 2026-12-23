@@ -8,6 +8,10 @@ describe('filmGeneratorPath frame handoff', () => {
     const url = new URL(filmGeneratorPath('video', 'w1', 'd1', shot, { aspect: '16:9', height: 720 }), 'http://x');
     expect(Object.fromEntries(url.searchParams)).toMatchObject({ width: '1280', height: '720', shotSec: '4.2', filmShot: 'room' });
   });
+  it('asks Video Gen for the take seconds a retimed shot plays', () => {
+    const url = new URL(filmGeneratorPath('video', 'w1', 'd1', shot, undefined, { clipStartSec: 1, speedFps: 24 }), 'http://x');
+    expect(url.searchParams.get('shotSec')).toBe('9.4');
+  });
   it('sends the frame size to Image Gen, defaulting to 16:9 at 1080, even without a saved draft', () => {
     const url = new URL(filmGeneratorPath('image', 'w1', null, shot), 'http://x');
     expect(Object.fromEntries(url.searchParams)).toEqual({ width: '1920', height: '1080' });

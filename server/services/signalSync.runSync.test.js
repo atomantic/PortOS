@@ -1,12 +1,10 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import crypto from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, createTempDataRoot, lazyTempDataRoot } from '../lib/mockPathsDataRoot.js';
-import { decryptSqlcipherDatabase, deriveSqlcipherKeys, sqlcipherPageHmac,
-  SQLCIPHER_PAGE_SIZE, SQLCIPHER_RESERVE_BYTES, SQLCIPHER_SALT_BYTES,
-  SQLCIPHER_IV_BYTES } from '../lib/signalCrypto.js';
+import { decryptFixtureUnverified, deriveSqlcipherKeys, encryptFixtureDatabase,
+  SQLCIPHER_PAGE_SIZE, SQLCIPHER_RESERVE_BYTES } from './__fixtures__/signalSync.testFixtures.js';
 
 const mocks = vi.hoisted(() => ({
   root: '', snapshotDirAttempts: [], recordEvents: vi.fn(), autoLogTouchpoints: vi.fn(),
@@ -89,27 +87,7 @@ function createFixture(type = 'incoming', conversationId = 'fixture-chat', addLi
   return readFileSync(path);
 }
 
-// Encryption uses the production KDF pinned by signalCrypto's independent
-// known-answer vectors; this fixture exercises service wiring, not KDF accuracy.
-function encrypt(plain) {
-  const salt = Buffer.alloc(SQLCIPHER_SALT_BYTES, 7);
-  const { encKey, hmacKey } = deriveSqlcipherKeys(KEY, salt);
-  const out = Buffer.alloc(plain.length);
-  for (let page = 1; page <= plain.length / SQLCIPHER_PAGE_SIZE; page += 1) {
-    const start = (page - 1) * SQLCIPHER_PAGE_SIZE;
-    const bodyStart = start + (page === 1 ? SQLCIPHER_SALT_BYTES : 0);
-    const end = start + SQLCIPHER_PAGE_SIZE - SQLCIPHER_RESERVE_BYTES;
-    const iv = Buffer.alloc(SQLCIPHER_IV_BYTES, page);
-    const cipher = crypto.createCipheriv('aes-256-cbc', encKey, iv);
-    cipher.setAutoPadding(false);
-    const ciphertext = Buffer.concat([cipher.update(plain.subarray(bodyStart, end)), cipher.final()]);
-    if (page === 1) salt.copy(out, start);
-    ciphertext.copy(out, bodyStart);
-    iv.copy(out, end);
-    sqlcipherPageHmac(hmacKey, Buffer.concat([ciphertext, iv]), page).copy(out, end + SQLCIPHER_IV_BYTES);
-  }
-  return out;
-}
+const encrypt = (plain) => encryptFixtureDatabase(plain, KEY);
 
 beforeAll(async () => {
   // Stage the test dependency before watching for plaintext snapshot writes.
@@ -284,21 +262,18 @@ describe('Signal authenticated snapshot ingestion', () => {
     expect(bodyOffset).toBeGreaterThan(SQLCIPHER_PAGE_SIZE);
     encrypted[bodyOffset + 128] ^= 1;
     writeFileSync(process.env.SIGNAL_DB_PATH, encrypted);
-    const partial = decryptSqlcipherDatabase(encrypted, KEY, { verify: 'first' });
-    expect(partial.ok).toBe(true);
     const readablePath = join(mocks.root, 'damaged-readable.sqlite');
-    writeFileSync(readablePath, partial.plaintext);
+    writeFileSync(readablePath, decryptFixtureUnverified(encrypted, KEY));
     const readable = new DatabaseSync(readablePath, { readOnly: true });
     try {
       expect(readable.prepare('PRAGMA integrity_check').get().integrity_check).toBe('ok');
       expect(readable.prepare('SELECT body FROM messages').get().body).not.toBe(BODY);
     } finally { readable.close(); }
 
-    // verify:'first' still produces a readable database whose integrity_check
-    // passes and whose body is wrong. The SQLCipher snapshot must refuse that
-    // file (the driver reports the damaged page as malformed) and must not
-    // ingest it or move the cursor. The old main-file copy named this as a
-    // page HMAC mismatch; the snapshot failure is the same refusal.
+    // Without the page HMAC the database is readable, passes integrity_check and
+    // has a wrong body. The SQLCipher snapshot must refuse that file (the driver
+    // reports the damaged page as malformed) and must not ingest it or move the
+    // cursor.
     vi.spyOn(console, 'error').mockImplementation(() => {});
     for (const result of [await checkSetup(), await runSync()]) {
       expect(result.ok).toBe(false);
@@ -310,5 +285,17 @@ describe('Signal authenticated snapshot ingestion', () => {
     expect(mocks.autoLogTouchpoints).not.toHaveBeenCalled();
     expect(readFileSync(statePath, 'utf8')).toBe(state);
     expect((await readSyncState()).cursorRowid).toBe(7);
+  });
+});
+
+describe('Signal fixture key derivation', () => {
+  it('matches an independently generated known-answer vector', () => {
+    // Raw-key mode: encKey is the 32 bytes verbatim; the salt is 16 x 0x09, so
+    // the HMAC salt is 16 x 0x33. Generated outside this codebase, never regenerate
+    // it from the fixture:
+    // python3 -c "import hashlib; print(hashlib.pbkdf2_hmac('sha512', bytes.fromhex('aa'*32), bytes.fromhex('33'*16), 2, 32).hex())"
+    const { encKey, hmacKey } = deriveSqlcipherKeys('a'.repeat(64), Buffer.alloc(16, 9));
+    expect(encKey.toString('hex')).toBe('a'.repeat(64));
+    expect(hmacKey.toString('hex')).toBe('3108bc4e02b717113520682a69e67022b92e37416c26b9ae904bb7ca3ae94182');
   });
 });

@@ -14,7 +14,7 @@ login() {
     curl --fail --silent --show-error -c "$cookies" -H 'Content-Type: application/json' --data-binary @- "$base/api/auth/login" >/dev/null
 }
 ready() {
-  for i in $(seq 1 180); do
+  for _ in $(seq 1 180); do
     if curl --max-time 2 --silent --fail "$base/api/system/health" >/dev/null; then return 0; fi
     sleep 1
   done

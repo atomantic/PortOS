@@ -3,6 +3,7 @@ import { constants } from 'node:os';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import { needsBrowserFidelity } from './browserFidelity.js';
 import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles } from './actionlint.js';
+import { probeShellcheck, selectShellFiles } from './shellcheck.js';
 import { RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './pregateFocusedPlan.js';
 import { runStage } from './pregateProcessGroup.js';
 import { GUARD_AGGREGATE_RUNNERS } from '../vitestCiPool.js';
@@ -35,6 +36,7 @@ export function hygieneAffected(changedFiles, presentFiles) {
  */
 export const UNCOVERED_SUITES = Object.freeze({
   actionlint: `set ACTIONLINT_BIN to a pinned actionlint ${ACTIONLINT_VERSION} binary (the rhysd/actionlint v${ACTIONLINT_VERSION} release, checked against its checksums file) and put shellcheck on PATH; CI runs the same check`,
+  shellcheck: 'install shellcheck on PATH (or set SHELLCHECK_BIN); CI runs the same check',
   db: 'needs a reachable test Postgres: npm run setup:db:test && npm run test:db (never against the real `portos` database)',
   browser: 'needs Chrome, ffmpeg and the client bundler; run `npm run pregate -- --full` once they are installed',
   build: 'npm run build',
@@ -69,6 +71,11 @@ export function workflowLintSelected(plan) {
   return plan.lint.mode === 'full' || (plan.lint.mode === 'files' && selectWorkflowFiles(plan.lint.files).length > 0);
 }
 
+/** Does the plan lint any eligible shell script? A full plan lints them all. */
+export function shellLintSelected(plan) {
+  return plan.lint.mode === 'full' || (plan.lint.mode === 'files' && selectShellFiles(plan.lint.files).length > 0);
+}
+
 /**
  * Every known CI suite omitted here, with the reason.
  *
@@ -97,6 +104,9 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
   }
   if (workflowLintSelected(plan) && !options.skipLint && prerequisites.actionlint?.ok === false) {
     uncovered.push({ suite: 'actionlint', reason: `prerequisite missing: ${prerequisites.actionlint.reason}`, remedy: UNCOVERED_SUITES.actionlint });
+  }
+  if (shellLintSelected(plan) && !options.skipLint && prerequisites.shellcheck?.ok === false) {
+    uncovered.push({ suite: 'shellcheck', reason: `prerequisite missing: ${prerequisites.shellcheck.reason}`, remedy: UNCOVERED_SUITES.shellcheck });
   }
   if (suiteSelected(plan, 'windows')) {
     uncovered.push({ suite: 'windows', reason: 'a Windows runner has no local equivalent', remedy: UNCOVERED_SUITES.windows });
@@ -216,6 +226,16 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
       name: 'workflow lint (actionlint)',
       suite: 'actionlint',
       script: 'run-actionlint.js',
+      args: [],
+      env: { CI_LINT_MODE: plan.lint.mode, CI_LINT_FILES: JSON.stringify(plan.lint.files) },
+    });
+  }
+
+  if (!skipLint && !skip.shellcheck && shellLintSelected(plan)) {
+    stages.push({
+      name: 'shell lint (shellcheck)',
+      suite: 'shellcheck',
+      script: 'run-shellcheck.js',
       args: [],
       env: { CI_LINT_MODE: plan.lint.mode, CI_LINT_FILES: JSON.stringify(plan.lint.files) },
     });
@@ -373,9 +393,18 @@ function stageOutcomeVerdict(name, outcome, duration) {
 
 /** Stages for the suites that stay here, with actions for covered prerequisites. */
 export function planPregateStages(plan, { options, downgraded, baseSha, guardPlan, hygiene = true }, prerequisites = {}, databaseEnv = {}) {
-  // actionlint is a local tool probe, not a resource suite: it needs no Chrome or DB.
+  // actionlint and shellcheck are local tool probes, not resource suites: they need no Chrome or DB.
   const { actionlint = !options.skipLint && !options.guardsOnly && workflowLintSelected(plan) ? probeActionlint() : null } = prerequisites;
-  const uncovered = uncoveredSuites(plan, { options, downgraded, prerequisites: { ...prerequisites, actionlint } });
+  // probeActionlint() already verified `shellcheck --version` on PATH when it succeeded.
+  const reusedShellcheck = actionlint?.ok && !process.env.SHELLCHECK_BIN
+    ? { ok: true, bin: 'shellcheck', version: null }
+    : null;
+  const {
+    shellcheck = !options.skipLint && !options.guardsOnly && shellLintSelected(plan)
+      ? (reusedShellcheck ?? probeShellcheck())
+      : null,
+  } = prerequisites;
+  const uncovered = uncoveredSuites(plan, { options, downgraded, prerequisites: { ...prerequisites, actionlint, shellcheck } });
   const skip = Object.fromEntries(uncovered.map(({ suite }) => [suite, true]));
   const shareGuardSlot = process.platform === 'darwin' && !process.env.CI;
   // Give the filesystem-heavy aggregate runners their own stage in ordinary
@@ -390,7 +419,11 @@ export function planPregateStages(plan, { options, downgraded, baseSha, guardPla
     const stage = stages.find(({ suite }) => suite === 'actionlint');
     if (stage) stage.env.PORTOS_PREGATE_ACTIONLINT_BIN = actionlint.bin;
   }
-  return { uncovered, actionlint, stages: options.guardsOnly
+  if (shellcheck?.ok) {
+    const stage = stages.find(({ suite }) => suite === 'shellcheck');
+    if (stage) stage.env.PORTOS_PREGATE_SHELLCHECK_BIN = shellcheck.bin;
+  }
+  return { uncovered, actionlint, shellcheck, stages: options.guardsOnly
     ? stages.filter(stage => stage.suite === 'server' || stage.suite === 'client')
       .map(stage => ({ ...stage, env: { ...stage.env, PORTOS_TEST_MEMO: 'off' } }))
     : stages };
@@ -430,7 +463,7 @@ export async function runPregateStages(plan, stagePlanOptions, initialStages, ru
 
   const { prerequisites, databaseEnv } = await probeResourceSuites(plan, stagePlanOptions, repoRoot);
   const { uncovered, stages } = planPregateStages(plan, stagePlanOptions, {
-    ...prerequisites, actionlint: initialStages.actionlint,
+    ...prerequisites, actionlint: initialStages.actionlint, shellcheck: initialStages.shellcheck,
   }, databaseEnv);
   announceUncovered(uncovered, downgraded);
   const deferred = stages.slice(firstDeferred).map(stageResult);

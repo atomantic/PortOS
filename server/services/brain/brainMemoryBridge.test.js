@@ -532,8 +532,8 @@ describe('brainMemoryBridge — journal re-embed debounce (daily-log autosave)',
   });
 });
 
-describe('brainMemoryBridge — migration preview safety', () => {
-  it('previews every source without writes or embeddings, even when refresh would archive an orphan', async () => {
+describe('brainMemoryBridge — bulk sync across sources', () => {
+  it('refresh embeds every source and archives an orphaned entry', async () => {
     const bridge = await loadBridge();
     const person = { id: 'preview-person', name: 'Example Person' };
     const journal = { id: '2026-01-01', date: '2026-01-01', content: 'Example daily log' };
@@ -542,24 +542,11 @@ describe('brainMemoryBridge — migration preview safety', () => {
     getDigests.mockResolvedValue([{ id: 'preview-digest', digestText: 'Example digest' }]);
     getReviews.mockResolvedValue([]);
     getJournal.mockResolvedValue(journal);
-    const originalMap = JSON.stringify({
+    bridgeFileContents = JSON.stringify({
       [bridge.bridgeKey('people', 'deleted-person')]: 'mem-orphan',
     });
-    bridgeFileContents = originalMap;
 
-    expect(await bridge.syncAllBrainData({ dryRun: true, refresh: true })).toEqual({
-      synced: 3, skipped: 0, errors: 0, archived: 0,
-    });
-    for (const write of [createMemory, updateMemory, purgeMemory, updateMemoryEmbedding,
-      generateMemoryEmbedding, atomicWrite]) {
-      expect(write).not.toHaveBeenCalled();
-    }
-    const { writeFile } = await import('fs/promises');
-    expect(writeFile).not.toHaveBeenCalled();
-    expect(bridgeFileContents).toBe(originalMap);
-
-    // Execute the same fixture to prove the adapters and orphan are reachable.
-    expect(await bridge.syncAllBrainData({ dryRun: false, refresh: true })).toEqual({
+    expect(await bridge.syncAllBrainData({ refresh: true })).toEqual({
       synced: 3, skipped: 0, errors: 0, archived: 1,
     });
     expect(createMemory).toHaveBeenCalledTimes(3);
@@ -1015,12 +1002,12 @@ describe('brain bridge durable identity (#11007)', () => {
     });
   });
 
-  it('keeps a cold dry run write-free and still imports links on the subsequent write', async () => {
+  it('keeps a cold coverage read write-free and still imports links on the subsequent write', async () => {
     const backend = await import('../memory/memoryBackend.js');
     getById.mockResolvedValue({ id: 'example', name: 'Example' });
     bridgeFileContents = JSON.stringify({ 'people:example': 'legacy-1' });
     const bridge = await loadBridge();
-    await bridge.syncAllBrainData({ dryRun: true });
+    await bridge.getEmbeddingCoverage();
     expect(backend.getBrainMemoryLinks).toHaveBeenLastCalledWith(
       { 'people:example': 'legacy-1' }, { readOnly: true });
     expect(atomicWrite).not.toHaveBeenCalled();

@@ -96,7 +96,7 @@ export default function RelationsPanel({ record, relations, evidence, onAdd, onR
                         ) : (
                           <button type="button" onClick={() => setArmedRelation(relationKey)}
                             aria-label={`Remove relation to ${relationName}`}
-                            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-port-error">
+                            className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-port-error">
                             <X size={12} aria-hidden="true" />
                           </button>
                         ))}

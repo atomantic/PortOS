@@ -365,6 +365,20 @@ describe('production scene dispatch (#9066)', () => {
     expect(submitVideoGenJob.mock.calls[1][0].musicVideo).not.toHaveProperty('tier');
   });
 
+  it('starts a Vivix cutaway at the draft size on the route\'s model, and leaves a performance shot untiered', async () => {
+    const clipTag = { ...tag, productionStepKey: 'clip:mvs-a:base:1' };
+    const vivixProject = { ...project, videoSettings: { backend: 'vivix', vivixResolution: '1440p', vivixModelId: 'vivix-w1.2' } };
+    const route = { kind: 'video', mode: 'vivix', model: 'vivix-w1.2-fast' };
+    await dispatchProductionStep({ stepKind: 'clip', project: vivixProject, scene, route, tag: clipTag, settings });
+    const draft = submitVideoGenJob.mock.calls[0][0];
+    expect(draft).toMatchObject({ backend: 'vivix', vivixModelId: 'vivix-w1.2-fast', vivixResolution: '720p', vivixDuration: 5 });
+    expect(draft.musicVideo.tier).toBe('draft');
+    await dispatchProductionStep({ stepKind: 'clip', project: vivixProject, scene: { ...scene, shotMode: 'performance' }, route, tag: clipTag, settings });
+    const performance = submitVideoGenJob.mock.calls[1][0];
+    expect(performance).not.toHaveProperty('vivixResolution');
+    expect(performance.musicVideo).not.toHaveProperty('tier');
+  });
+
   it('refuses a production clip whose end frame is out of date (#20700)', async () => {
     const clipTag = { ...tag, productionStepKey: 'clip:mvs-a:base:1' };
     const stale = { ...scene, endFramePrompt: 'a pencil sketch', endImageId: 'end-example.png',
