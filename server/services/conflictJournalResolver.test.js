@@ -595,9 +595,39 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     expect((await directorSvc.getProject(id)).plan).toEqual(plan('pending', 'mine'));
   });
 
+  const setDirectorState = (id, fields) => directorSvc.mutateVideoProject(id, (project) => ({ project: { ...project, ...fields } }));
+  const treatment = (status, logline) => ({ logline, scenes: [{ sceneId: 'scene-1', status }] });
+
+  it('releases the in-flight scenes of a replica whose treatment already matches', async () => {
+    const { id, entryId } = await overwrittenDirector({ treatment: treatment('rendering', 'mine') }, { name: 'Their name' });
+    await setDirectorState(id, { peerReplica: true });
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    expect((await directorSvc.getProject(id)).treatment.scenes[0].status).toBe('pending');
+  });
+
+  it('drops the Video cuts made from the treatment it replaces', async () => {
+    const { id, entryId } = await overwrittenDirector({ treatment: treatment('accepted', 'mine') }, { treatment: treatment('accepted', 'theirs') });
+    await setDirectorState(id, { workspace: 'video', status: 'paused', videoRoughCut: { jobId: 'job-1' } });
+    await resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['treatment'] });
+    const restored = await directorSvc.getProject(id);
+    expect(restored.treatment.logline).toBe('mine');
+    expect(restored.videoRoughCut).toBeNull();
+  });
+
+  it('refuses to merge shots whose media the film\'s media mode forbids', async () => {
+    // A path-like id is not looked up in the gallery, so only the media policy is under test.
+    const { id, entryId } = await overwrittenFilm(
+      { scenes: [{ sceneId: 'scene-1', referenceImageId: 'refs/example.png' }] },
+      { scenes: [], mediaMode: 'code-only' },
+    );
+    await expect(resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['scenes'] }))
+      .rejects.toMatchObject({ code: 'MUSIC_VIDEO_MEDIA_POLICY' });
+    expect((await videoSvc.getProject(id)).scenes).toEqual([]);
+  });
+
   it('refuses to change voice-over while Video production runs, then restores once paused', async () => {
     const { id, entryId } = await overwrittenDirector({ voiceOverLines: voiceOver('my line') }, { voiceOverLines: voiceOver('their line') });
-    const setState = (fields) => directorSvc.mutateVideoProject(id, (project) => ({ project: { ...project, ...fields } }));
+    const setState = (fields) => setDirectorState(id, fields);
     await setState({ workspace: 'video', status: 'rendering' });
     await expect(resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['voiceOverLines'] }))
       .rejects.toMatchObject({ code: 'INVALID_STATE' });
