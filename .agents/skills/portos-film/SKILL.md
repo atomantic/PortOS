@@ -40,7 +40,7 @@ Work top to bottom: check facts, try one risky shot, then batch. The checks are 
 
    Now pilot one clip (step 4, route `clip`), and watch it before batching the rest.
 
-8. **Clips.** `POST .../film/clips/preview` (step 7), then `POST .../film/clips`, with `{"draftVersionId","expectedContentHash","lane","model"?,"onlyApproved"?,"fromShot"?,"toShot"?,"acceptUnpriced"?}`. `lane` is `local`, `grok`, `fal`, `runway`, `higgsfield` or `google`; none is preselected, so ask the operator. Only shots with an approved still and no clip qualify (`onlyApproved:false` accepts any non-rejected still). One batch queues at most 40; the rest come back as skipped. A lane with no price (Grok) answers `409 FILM_CLIPS_PRICE_UNKNOWN` until `acceptUnpriced:true`, which only the operator's go-ahead justifies. Same list, cancel-queued and retry-failed routes under `.../film/clips`.
+8. **Clips.** `POST .../film/clips/preview` (step 7), then `POST .../film/clips`, with `{"draftVersionId","expectedContentHash","lane","model"?,"onlyApproved"?,"fromShot"?,"toShot"?,"acceptUnpriced"?}`. `lane` is `local`, `grok`, `fal`, `runway`, `higgsfield`, `google` or `vivix`; none is preselected, so ask the operator. Only shots with an approved still and no clip qualify (`onlyApproved:false` accepts any non-rejected still). One batch queues at most 40; the rest come back as skipped. A lane with no price (Grok) answers `409 FILM_CLIPS_PRICE_UNKNOWN` until `acceptUnpriced:true`, which only the operator's go-ahead justifies. Same list, cancel-queued and retry-failed routes under `.../film/clips`.
 
 9. **Refine a clip take.** `GET .../film/shots/:shotId/refine?source=<take file>` lists the models, the shot's stills and `draft` (`draftVersionId`, `expectedContentHash`). Dry run first, then submit the same body only when the operator asks for the render:
 
@@ -142,7 +142,7 @@ Stills, clips and Image/Video Gen handoffs add the facts in effect for the shot 
 - Soundtrack, finishing and previz saves send `baseRevision` (`null` when the draft has none) and answer 409 when it is stale. Adopt the revision that won, then re-apply your edit. Previz also sends `baseContentHash` and uses `PREVIZ_CONFLICT`, `PREVIZ_DRAFT_CONFLICT` and `PREVIZ_SHOT_ID_REQUIRED`.
 - A shot may carry a repair pin. Before rerendering it, `POST /api/writers-room/works/:id/film/shots/:shotId/take-repair-pin/compare` with `{ proposed }` and read `diff.flagged` and `mediaStatus`; record checks at `.../take-repair-pin/checks`. Never move the pin to the newest take yourself.
 - A render for a shot that left the script, or whose draft is not in the active draft's lineage, is not filed; it stays in Media History. `retry-failed` lists such shots as `changed`; queue them again from the batch.
-- Paid renderers (fal, Runway, Higgsfield, Google, Grok) need the operator's choice of provider and model. Do not pick one for them, and do not queue a batch that was not asked for.
+- Paid renderers (fal, Runway, Higgsfield, Google, Vivix, Grok) need the operator's choice of provider and model. Do not pick one for them, and do not queue a batch that was not asked for.
 - Grok clips are 6, 10 or 15 s. A shot longer than 15 s cannot be covered by one Grok clip and is skipped; split the shot.
 - Stills use the film's frame format and attach matched characters' reference sheets; do not hand-compose that.
 - Keep live records out of the repo: no work ids, titles, scripts or media from `data/` in source, docs, fixtures or issues.
