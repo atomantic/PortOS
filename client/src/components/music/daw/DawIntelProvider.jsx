@@ -17,7 +17,7 @@ import { downloadBlob } from '../../../lib/downloadBlob';
 import { DEFAULT_MUSCRIPTOR_MODEL } from '../../../lib/muscriptorModels.js';
 import { cancelTrackMidiTranscription, fetchTrackMidiBytes, getTrackMidi, trackMidiEventsUrl, transcribeTrackMidi } from '../../../services/apiTrackMidi.js';
 import {
-  analyzeTrack, cancelTrackLyricAlign, cancelTrackStems, getTrack, getTrackIntel, getTrackLyricCues, listTrackStems,
+  analyzeTrack, cancelTrackLyricAlign, checkTrackMix, cancelTrackStems, getTrack, getTrackIntel, getTrackLyricCues, listTrackStems,
   saveTrackLyricCues, separateTrackStems, startTrackLyricAlign, trackLyricAlignEventsUrl, trackStemEventsUrl,
 } from '../../../services/apiTracks.js';
 import { alignStemLanes, clipTimeMapper, intelTargetKey, midiSynthLanes, samplerLane, sessionSyncPatch } from './dawIntel.js';
@@ -135,6 +135,15 @@ export default function DawIntelProvider({ target, session, edit, importTake, so
     toast.success('Track analyzed');
   }, { errorMessage: 'Could not analyze the track' });
 
+  // The report belongs to one take: a check that finishes after the selection moved is dropped.
+  const targetKey = intelTargetKey(target);
+  const [runMixCheck, checkingMix] = useAsyncAction(async () => {
+    const key = targetKey;
+    const { bpm, timeSignature } = sessionRef.current;
+    const report = await checkTrackMix(trackId, renderQuery, { bpm, beats: timeSignature[0] * (4 / timeSignature[1]) }, quiet);
+    setData((current) => ({ ...current, mixCheck: { key, report } }));
+  }, { errorMessage: 'Could not check the mix' });
+
   const split = useSseJobSlot({
     startRequest: ({ mode }) => separateTrackStems(trackId, { mode, ...(renderId && { renderId }) }, quiet),
     eventsUrl: trackStemEventsUrl,
@@ -194,6 +203,8 @@ export default function DawIntelProvider({ target, session, edit, importTake, so
     target, state: remote, data, mapper, analysis, model, setModel,
     reload: () => setAttempt((n) => n + 1),
     analyzing, analyze: runAnalyze,
+    checkingMix, checkMix: runMixCheck,
+    mixCheck: data.mixCheck?.key === targetKey ? data.mixCheck.report : null,
     canSync: !!analysis && (analysis.bpm > 0 || !!analysis.sections?.length),
     syncSession: () => {
       edit((current) => sessionSyncPatch(current, analysis, mapper));

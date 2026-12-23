@@ -189,6 +189,8 @@ export const trackListQuerySchema = paginationQuerySchema.extend({ view: z.enum(
 
 export const trackRenderQuerySchema = z.object({ renderId: z.string().trim().min(1).max(tracks.RENDER_ID_MAX).optional() }).strict();
 export const trackAnalyzeSchema = z.object({ refresh: z.boolean().optional() }).strict();
+// The session tempo lets a mix check report loudness section by section.
+export const trackMixCheckSchema = z.object({ bpm: z.number().min(30).max(300).optional(), beats: z.number().min(0.5).max(16).optional() }).strict();
 // MuScriptor audio → MIDI for the active take or `renderId` (services/trackAudioIntel/midi.js).
 export const trackTranscribeMidiSchema = z.object({
   model: z.enum(MUSCRIPTOR_MODELS).optional(),

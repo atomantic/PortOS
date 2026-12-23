@@ -1,6 +1,9 @@
 /** Configures and processes Synth mix buses, including vocoders, delay and multiband color. */
 
 import { automationValue, clamp, makeSvf, runSvf, tuneSvf, TWO_PI } from './synthDsp.js';
+import { makeReverb, runReverb } from './synthReverb.js';
+
+const BLOCK = 64;
 
 /** Same value as the language's `signalAt`, with no compiler dependency. */
 function signalValue(spec, bars) {
@@ -183,6 +186,39 @@ export function configureEffects(layer, bus, sampleRate) {
   layer.coarse = bus.coarse === undefined ? null : layer.coarse ?? { count: 0, holdL: 0, holdR: 0 };
   layer.delay = bus.delay === undefined ? null : layer.delay ?? (bus.delay ? makeDelay(sampleRate) : null);
   layer.transient = bus.transient === undefined ? null : layer.transient ?? { fast: 0, slow: 0 };
+  layer.gated = bus.gatedverb === undefined ? null : layer.gated ?? makeGatedVerb(sampleRate);
+}
+
+// The 1980s gated snare: a dense, bright private reverb whose tail holds level
+// for `gatetime` after each of the part's own hits, then shuts in about 15 ms.
+function makeGatedVerb(sampleRate) {
+  return {
+    reverb: makeReverb({ size: 0.82, damp: 0.18, fade: 2.4, predelay: 0.003, lowcut: 180 }, sampleRate),
+    wetL: new Float32Array(BLOCK), wetR: new Float32Array(BLOCK),
+    gate: 0, hold: 0,
+    open: 1 - Math.exp(-1 / (0.0015 * sampleRate)),
+    close: Math.exp(-1 / (0.015 * sampleRate)),
+  };
+}
+
+function runGatedVerb(layer, frames, bars, sampleRate) {
+  const state = layer.gated;
+  const amount = busValue(layer.bus.gatedverb, bars, 0);
+  const holdFrames = Math.round(busValue(layer.bus.gatetime, bars, 0.25) * sampleRate);
+  const { reverb, wetL, wetR } = state;
+  const { left, right } = layer;
+  for (let i = 0; i < frames; i += 1) { reverb.inL[i] = left[i]; reverb.inR[i] = right[i]; }
+  wetL.fill(0, 0, frames); wetR.fill(0, 0, frames);
+  runReverb(reverb, wetL, wetR, frames);
+  // Each hit of this part reopens the gate; with no hit the tail keeps closing.
+  const onset = layer.onset ?? -1;
+  for (let i = 0; i < frames; i += 1) {
+    if (i === onset) state.hold = holdFrames;
+    if (state.hold > 0) { state.gate += (1 - state.gate) * state.open; state.hold -= 1; } else state.gate *= state.close;
+    const level = state.gate * amount * 1.6;
+    left[i] += wetL[i] * level;
+    right[i] += wetR[i] * level;
+  }
 }
 
 // A default cutoff or sample hold is not a bypass. Inserting a filter on a
@@ -315,6 +351,7 @@ export function runBus(layer, frames, bars, sampleRate, duckOffset, elapsedBars,
     const steps = 2 ** (16 - crush * 13) / 2;
     for (let i = 0; i < frames; i += 1) { left[i] = Math.round(left[i] * steps) / steps; right[i] = Math.round(right[i] * steps) / steps; }
   }
+  if (layer.gated) runGatedVerb(layer, frames, bars, sampleRate);
   const duck = busValue(bus.duck, bars, 0);
   if (duck > 0) {
     const releaseMul = Math.exp(-1 / (busValue(bus.duckrelease, bars, 0.18) * 0.4 * sampleRate));

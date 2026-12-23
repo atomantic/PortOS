@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/in
 import { encodeMidiFile } from '../../../../../server/lib/midiFile.js';
 import { readStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import {
-  analyzeTrack, getTrack, getTrackIntel, getTrackLyricCues, listTrackStems, saveTrackLyricCues, separateTrackStems, startTrackLyricAlign,
+  analyzeTrack, checkTrackMix, getTrack, getTrackIntel, getTrackLyricCues, listTrackStems, saveTrackLyricCues, separateTrackStems, startTrackLyricAlign,
 } from '../../../services/apiTracks.js';
 import { fetchTrackMidiBytes, getTrackMidi } from '../../../services/apiTrackMidi.js';
 import { createMusicVideoFromTrack } from '../../../services/apiMusicVideoProjects.js';
@@ -16,7 +16,7 @@ import DawIntelTimeline from './DawIntelTimeline';
 vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getTrack: vi.fn(), getTrackIntel: vi.fn(), listTrackStems: vi.fn(), getTrackLyricCues: vi.fn(), saveTrackLyricCues: vi.fn(),
-  analyzeTrack: vi.fn(), separateTrackStems: vi.fn(), startTrackLyricAlign: vi.fn(),
+  analyzeTrack: vi.fn(), checkTrackMix: vi.fn(), separateTrackStems: vi.fn(), startTrackLyricAlign: vi.fn(),
 }));
 vi.mock('../../../services/apiTrackMidi.js', async (importOriginal) => ({
   ...(await importOriginal()), getTrackMidi: vi.fn(), fetchTrackMidiBytes: vi.fn(), transcribeTrackMidi: vi.fn(),
@@ -105,6 +105,21 @@ describe('DawIntelPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sync Session BPM & Sections' }));
     expect(edit).toHaveBeenCalledTimes(1);
     expect(applied(edit)).toMatchObject({ bpm: 128, key: 'A minor', sections: [{ label: 'Verse', startSec: 2, endSec: 10 }] });
+  });
+
+  it('checks the mix with the session tempo and shows the readings and notes', async () => {
+    checkTrackMix.mockResolvedValue({
+      integratedLufs: -15.3, loudnessRange: 6.4, truePeakDb: -1.2, peakToLoudnessDb: 14.1, tiltDbPerOctave: -5.2, correlation: 0.83, lowCorrelation: 0.99,
+      bands: { sub: { shareDb: -6.7 }, mids: { shareDb: -8.2 } }, sections: [{ fromBar: 0, toBar: 8, lufs: -21.2 }, { fromBar: 8, toBar: 16, lufs: -15.5 }],
+      findings: [{ level: 'warn', text: 'True peak -0.4 dBTP is above −1 dBTP.' }],
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check Mix' }));
+    expect(await screen.findByText('-15.3 LUFS')).toBeInTheDocument();
+    expect(checkTrackMix).toHaveBeenCalledWith('track-1', 'take-1', { bpm: 100, beats: 4 }, { silent: true });
+    expect(screen.getByText(/-21.2 → -15.5 LUFS/)).toBeInTheDocument();
+    expect(screen.getByText('True peak -0.4 dBTP is above −1 dBTP.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
   });
 
   it('splits into stems, then lays them over the clip and mutes the full mix', async () => {
