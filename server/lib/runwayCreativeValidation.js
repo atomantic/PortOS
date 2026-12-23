@@ -87,7 +87,7 @@ export const runwayCreativeImportSchema = z.union([
   z.object({ kind: z.literal('image'), id, prompt: prompt.optional(), model: runwayCreativeModelIdSchema.optional(), ...stillSettings }).strict(),
   z.object({ kind: z.literal('video'), id, prompt: prompt.optional(), model: runwayCreativeModelIdSchema.optional(), ...videoSettings }).strict().refine(framesInOrder, FRAME_ORDER_MESSAGE),
   z.object({
-    kind: z.literal('audio'), id, model: z.enum(RUNWAY_SEED_AUDIO_MODELS), prompt: audioPrompt,
+    kind: z.literal('audio'), id, model: z.enum(RUNWAY_SEED_AUDIO_MODELS), prompt: audioPrompt.optional(),
     referenceTaskId: id.optional(), uploadedReference: z.boolean().optional(), outputIndex: z.number().int().min(0).max(31).default(0),
   }).strict(),
 ]);
