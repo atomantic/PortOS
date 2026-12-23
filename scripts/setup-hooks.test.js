@@ -64,6 +64,18 @@ describe('setupHooks', () => {
     expect(git(repo, 'config', '--get', 'core.hooksPath')).toBe('.githooks');
   });
 
+  it('replaces every earlier hooks path and names the one it switched off', () => {
+    const repo = makeTempDir('portos-setup-hooks-replace-');
+    initRepo(repo);
+    git(repo, 'config', 'core.hooksPath', 'first-hooks');
+    git(repo, 'config', '--add', 'core.hooksPath', 'own-hooks');
+
+    const logs = [];
+    expect(setupHooks({ root: repo, log: (msg) => logs.push(msg) })).toBe(0);
+    expect(git(repo, 'config', '--get-all', '--local', 'core.hooksPath')).toBe('.githooks');
+    expect(logs.join('\n')).toContain('own-hooks');
+  });
+
   it('works inside a linked git worktree and shares core.hooksPath via common config', () => {
     const repo = makeTempDir('portos-setup-hooks-primary-');
     const worktree = makeTempDir('portos-setup-hooks-wt-');

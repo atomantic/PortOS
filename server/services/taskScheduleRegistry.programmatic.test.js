@@ -63,7 +63,6 @@ describe('programmatic scheduled handlers — shipped params', () => {
       'quality-audit-batch': { qualityAuditBatch: {
         appId: 'portos-default', selection: 'all', mode: 'file-issues', auditDepth: 'deep', prCompletion: 'inherit',
       } },
-      'development-watchdog': null,
       'code-animation-benchmark': { codeAnimationBenchmark: { taskId: 'story-baseline-v5' } },
       'universe-bible-describe': { universeId: 'all', scope: 'all', depth: 'full', maxEntries: 10 },
       'universe-bible-images': { universeId: 'all', scope: 'all', maxEntries: 10, requireDescribed: false },

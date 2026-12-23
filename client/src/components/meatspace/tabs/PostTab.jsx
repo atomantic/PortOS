@@ -1,4 +1,4 @@
-import { Suspense, useState, useEffect } from 'react';
+import { Suspense, startTransition, useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from '../../../lib/router/index.js';
 import { Loader } from '../../icons';
 import {
@@ -19,6 +19,7 @@ import { LLM_DRILL_TYPES, COGNITIVE_DRILL_TYPES, WORDPLAY_LLM_DRILL_TYPES } from
 import { ELEMENTS_MODE_IDS, MEMORY_PRACTICE_MODE_IDS, MORSE_MODE_IDS, RHETORIC_MODES } from '../post/trainerModes';
 import BrailleSpinner from '../../BrailleSpinner';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
+import { readReturnPath } from '../../../lib/returnPath.js';
 
 const PostSessionResults = lazyWithReload(() => import('../post/PostSessionResults'));
 const PostSessionDetail = lazyWithReload(() => import('../post/PostSessionDetail'));
@@ -84,6 +85,11 @@ function isTrainerRun(tab, subtab, mode) {
 // Query param carrying the restart nonce (see `restartInPlace` below).
 const RUN_PARAM = 'run';
 
+// `?start=one` runs one short drill straight away and saves it by itself, unless its time
+// ran out while nobody was there. The run keeps the params in its URL, so a reload still
+// saves and still knows `?returnTo=`.
+const isOneDrillRun = (search) => new URLSearchParams(search).get('start') === 'one';
+
 export default function PostTab({ tab = 'launcher', subtab, mode }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -96,6 +102,13 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   const [stats, setStats] = useState(null);
   const [statsWeek, setStatsWeek] = useState(null);
   const session = usePostSession();
+  // The page on screen, null once POST is left. A slow start or save compares it with the
+  // page it began on, so its answer never pulls back someone who has moved on.
+  const hereRef = useRef(null);
+  useEffect(() => {
+    hereRef.current = location.pathname;
+    return () => { hereRef.current = null; };
+  }, [location.pathname]);
   // Seed items handed to the routed practice surfaces so a click from the list
   // skips the refetch. The URL is still the source of truth — a seed is only
   // used when its id matches the route, and a cold deep link has none.
@@ -158,11 +171,31 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     <ListLoadError what="POST configuration" error={configError} onRetry={loadData} />
   );
 
-  async function handleStart(options) {
+  // `started` is the generated first drill, `left` that nobody is waiting for it any more.
+  async function startRun(options) {
     const started = await session.startSession(options);
+    if (hereRef.current === location.pathname) return { started };
+    if (hereRef.current) session.reset();
+    return { left: true };
+  }
+
+  async function handleStart(options) {
+    const { started } = await startRun(options);
     if (!started) return;
     reportPostFunnelStep('started');
     navigate('/post/session/run');
+  }
+
+  // Replaces the start link in history, so Back leaves POST instead of starting another drill.
+  async function handleStartOne(drill) {
+    const { started, left } = drill ? await startRun({ drills: [drill] }) : {};
+    if (left) return;
+    if (!started) {
+      navigate('/post/launcher', { replace: true });
+      return;
+    }
+    reportPostFunnelStep('started');
+    navigate(`/post/session/run${location.search}`, { replace: true });
   }
 
   // The top recommendation deep-links to the page already in view — which a
@@ -205,9 +238,17 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   // to the launcher instead of navigating to a guaranteed not-found route.
   async function handleSaved(savedSession, { continueDaily = false } = {}) {
     await loadData();
-    session.reset();
+    // The router moves in a transition. Clearing the run in one too lands both at once;
+    // on its own it would first show an idle run, which bounces to the launcher.
+    const left = hereRef.current !== location.pathname;
+    if (hereRef.current) startTransition(() => session.reset());
+    if (left) return;
     if (continueDaily) await continueDailyRoutine();
-    else if (savedSession?.id && !savedSession.training) navigate(`/post/session/${savedSession.id}`);
+    else if (savedSession?.id && !savedSession.training) {
+      const oneDrill = isOneDrillRun(location.search);
+      const returnTo = oneDrill && readReturnPath(location.search);
+      navigate(`/post/session/${savedSession.id}${returnTo ? `?${new URLSearchParams({ returnTo })}` : ''}`, { replace: oneDrill });
+    }
     else navigate('/post/launcher');
   }
 
@@ -240,7 +281,14 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     if (tab === 'session') {
       if (!isRunSubroute(subtab)) {
         // Any non-`run` subtab is a saved session id.
-        return <PostSessionDetail id={subtab} onBack={() => navigate('/post/history')} />;
+        const returnPath = readReturnPath(location.search);
+        return (
+          <PostSessionDetail
+            id={subtab}
+            onBack={() => navigate('/post/history')}
+            returnPath={returnPath}
+          />
+        );
       }
       // Completed but not yet saved → live results screen with the Save button.
       if (session.state === 'complete' || session.state === 'saving') {
@@ -248,6 +296,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
           <PostSessionResults
             session={session}
             conditions={{}}
+            autoSave={isOneDrillRun(location.search) && !session.lapsed}
             onSaved={handleSaved}
             onBack={handleBack}
           />
@@ -480,6 +529,8 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               stats={stats}
               statsWeek={statsWeek}
               onStart={handleStart}
+              startOne={isOneDrillRun(location.search)}
+              onStartOne={handleStartOne}
               autoStartRecommendationId={new URLSearchParams(location.search).get('continue')}
               onAutoStartConsumed={() => navigate('/post/launcher', { replace: true })}
               onNavigate={navigate}

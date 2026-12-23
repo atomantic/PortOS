@@ -53,6 +53,7 @@ export {
 export {
   H264_ENCODE_ARGS,
   AAC_ENCODE_ARGS,
+  STRIP_METADATA_ARGS,
   generateThumbnail,
   extractEvaluationFrames,
   trimVideoFromFrame,

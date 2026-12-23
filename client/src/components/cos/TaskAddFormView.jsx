@@ -294,6 +294,7 @@ function TaskTypeFields({ form, compact, queueFirst }) {
                       compact
                       label={`${label} provider`}
                       providers={enabledProviders}
+                      composeMethods={['cli', 'tui']}
                       selectedProviderId={roleData.provider || ''}
                       onProviderChange={(id) => updateOrchestrationRoleField(key, 'provider', id)}
                       emptyProviderOption="Auto / Default"

@@ -28,6 +28,7 @@ const OPERATION_LABELS = Object.freeze({
   review: 'Review',
   notifications: 'Review',
   threads: 'Complete',
+  'brain-question': 'Answer',
   todo: 'Complete',
   history: 'History',
   feedback: 'Rate',

@@ -2,10 +2,10 @@
  * Task Learning — shared persistence layer
  *
  * Owns the on-disk learning data file (load/save with a short-lived in-memory
- * cache), the dismissed-recommendations file, the write mutex, and the small
- * pure helpers (`calculateDurationETA`, `extractTaskType`) that every other
- * taskLearning submodule depends on. Keeping these here avoids circular
- * imports between the metrics / routing / insights modules.
+ * cache), the write mutex, and the small pure helpers (`calculateDurationETA`,
+ * `extractTaskType`) that every other taskLearning submodule depends on.
+ * Keeping these here avoids circular imports between the metrics / performance /
+ * durations modules.
  */
 
 import { join } from 'path';
@@ -21,7 +21,6 @@ export const withLock = createMutex();
 const DATA_DIR = PATHS.cos;
 const LEARNING_FILE = join(DATA_DIR, 'learning.json');
 export const AGENTS_DIR = join(DATA_DIR, 'agents'); // consumed by metrics.js
-const DISMISSED_RECS_FILE = join(DATA_DIR, 'dismissed-recommendations.json');
 
 // Re-export the infra that sibling modules consume so they import from one
 // place. (ensureDir / readJSONFile / atomicWrite stay internal to this file.)
@@ -175,7 +174,7 @@ export function isSkipCandidate(metrics) {
 // Environmental/infrastructure failure categories (#2618): outage, exhausted quota,
 // revoked key, dead network, agent never started. They say nothing about the task or
 // model, so they are EXCLUDED from every success-rate aggregate (byTaskType,
-// byModelTier, routingAccuracy, totals, recentOutcomes) and counted
+// totals, recentOutcomes) and counted
 // in `data.environmentalFailures`; they still feed errorPatterns / failureSignatures.
 //
 // Covers both classifier vocabularies that stamp `errorAnalysis.category`
@@ -231,9 +230,6 @@ const DEFAULT_LEARNING_DATA = {
   // EXECUTION_BUCKET_CAP sweep in `saveLearningData`.
   byTaskTypeExecution: {},
 
-  // Metrics by model tier
-  byModelTier: {},
-
   // Metrics by error category
   errorPatterns: {},
 
@@ -243,14 +239,10 @@ const DEFAULT_LEARNING_DATA = {
   // category. Additive: older learning.json files predate this key and load fine.
   failureSignatures: {},
 
-  // Routing accuracy: taskType → modelTier → { succeeded, failed }
-  // Records which model tiers work/fail for each task type
-  routingAccuracy: {},
-
   // Environmental/infrastructure failures (issue #2618): category →
   // { count, lastOccurred, taskTypes } for rate-limit/auth/billing/startup-class
   // failures, which are kept OUT of every success-rate aggregate above so an
-  // outage can't poison routing/skip decisions (see ENVIRONMENTAL_ERROR_CATEGORIES
+  // outage can't poison health alerts (see ENVIRONMENTAL_ERROR_CATEGORIES
   // in metrics.js). Additive: older learning.json files predate this key and load
   // fine — the recording path initializes it on first use.
   environmentalFailures: {},
@@ -298,7 +290,7 @@ export async function loadLearningData() {
   // Strict (#4115): every mutation is `loadLearningData → mutate →
   // saveLearningData`, so a swallowed unreadable file hands the caller a fresh
   // DEFAULT_LEARNING_DATA and the next save atomicWrites it over the whole
-  // routing/outcome history. It also feeds the CoS learning counts. Throwing
+  // outcome history. It also feeds the CoS learning counts. Throwing
   // skips the cycle and leaves the file intact.
   const data = await readJSONFile(LEARNING_FILE, structuredClone(DEFAULT_LEARNING_DATA), { strict: true });
   if (generation !== _learningCacheGeneration) return loadLearningData();
@@ -375,132 +367,4 @@ export async function saveLearningData(data) {
   _learningCacheTime = Date.now();
   cosEvents.emit('goals:changed', {});
   cosEvents.emit('learning:changed');
-}
-
-/**
- * Summarize `failureSignatures` (#2329/#2333) into a ranked, display-ready list with
- * provider/model attribution and validation-miss counts the coarser `errorPatterns`
- * can't express. Pure. With `taskType`, only that type's samples count (categories
- * with none are dropped), so a recommendation never inherits another type's failures.
- *
- * @param {Object} failureSignatures - `data.failureSignatures`: `{ [category]: { count, lastOccurred, recent: [] } }`
- * @param {Object} [opts]
- * @param {string|null} [opts.taskType] - restrict samples to this task type
- * @param {number} [opts.limit] - max categories returned (ranked by count desc)
- * @returns {Array<{category, count, samples, lastOccurred, providers, validationMissed, sampleSnippet}>}
- */
-export function summarizeFailureSignatures(failureSignatures, { taskType = null, limit = 5 } = {}) {
-  const map = failureSignatures && typeof failureSignatures === 'object' ? failureSignatures : {};
-  const summaries = [];
-
-  for (const [category, bucket] of Object.entries(map)) {
-    const recent = Array.isArray(bucket?.recent) ? bucket.recent : [];
-    const matched = taskType ? recent.filter((s) => s?.taskType === taskType) : recent;
-    // Task-type-scoped view drops categories with no sample for that type.
-    if (taskType && matched.length === 0) continue;
-
-    const attribution = new Map();
-    let validationMissed = 0;
-    for (const s of matched) {
-      const key = s?.provider
-        ? `${s.provider}${s.model ? `/${s.model}` : ''}`
-        : (s?.modelTier || 'unknown');
-      attribution.set(key, (attribution.get(key) || 0) + 1);
-      // Explicit === false so an absent/undefined criterion (null) isn't a miss.
-      if (s?.validationPassed === false) validationMissed++;
-    }
-
-    const providers = [...attribution.entries()]
-      .map(([key, count]) => ({ key, count }))
-      .sort((a, b) => b.count - a.count);
-    const latest = matched.length ? matched[matched.length - 1] : null;
-
-    summaries.push({
-      category,
-      // Per-type count reflects the matched samples; the global view prefers the
-      // lifetime `count` (recent[] is capped) and falls back to the sample size.
-      count: taskType ? matched.length : (Number(bucket?.count) || matched.length),
-      samples: matched.length,
-      lastOccurred: bucket?.lastOccurred || latest?.recordedAt || null,
-      providers,
-      validationMissed,
-      sampleSnippet: latest?.messageSnippet || null
-    });
-  }
-
-  return summaries.sort((a, b) => b.count - a.count).slice(0, Math.max(0, limit));
-}
-
-// Human-readable insights (#2443): the ONE prose channel in the learning store, runtime
-// data in `data/cos/learning.json` (never committed or federated). Auto-recorded text
-// must come only from controlled labels (category, counts, task type, provider/model
-// ids, agent id), never the raw error message, which can embed paths/PII.
-
-// Cap on retained insights (oldest pruned first). Matches the pre-existing cap
-// that `recordLearningInsight` enforced before it was factored out here.
-export const INSIGHT_CAP = 50;
-
-// Recurrence counts (of a single error category) at which the failure path
-// auto-records a standing insight. Exact-equality matching over these ascending
-// milestones makes recording idempotent — the per-category count only increments
-// by one per categorized failure, so each milestone fires exactly once and then
-// escalates, rather than spamming an insight on every subsequent failure.
-export const RECURRENCE_INSIGHT_MILESTONES = [3, 10, 25, 50, 100];
-
-/** True when a category's post-increment recurrence count lands on a milestone. */
-export function recurrenceMilestoneReached(count) {
-  return RECURRENCE_INSIGHT_MILESTONES.includes(count);
-}
-
-/**
- * Append an insight to `data.insights`, stamping `recordedAt` and defaulting `origin`
- * to `'user'` (`'auto-incident'` for the failure-path recorder). Mutates and returns
- * `data`; enforces `INSIGHT_CAP` (oldest pruned).
- */
-export function appendInsight(data, insight) {
-  if (!Array.isArray(data.insights)) data.insights = [];
-  data.insights.push({ origin: 'user', ...insight, recordedAt: new Date().toISOString() });
-  if (data.insights.length > INSIGHT_CAP) {
-    data.insights = data.insights.slice(-INSIGHT_CAP);
-  }
-  return data;
-}
-
-/**
- * Build a privacy-safe insight for a recurring failure category (#2443). Pure. Uses
- * only controlled fields and never echoes the raw error message (can embed paths/PII);
- * `origin: 'auto-incident'` distinguishes it from user-authored notes.
- */
-export function buildRecurrenceInsight({ category, count, taskType, agentId = null, failureSignatures = {} } = {}) {
-  const summary = summarizeFailureSignatures(failureSignatures, { taskType })
-    .find((s) => s.category === category);
-  const topProvider = summary?.providers?.[0]?.key || null;
-  const via = topProvider ? `, most recently via ${topProvider}` : '';
-  const message = `Recurring failure: "${category}" errors have occurred ${count} times for ${taskType} tasks${via}. Auto-flagged at ${count} occurrences — investigate the root cause or route this task type away from the failing path.`;
-
-  return {
-    type: 'recurring-failure',
-    origin: 'auto-incident',
-    category,
-    taskType,
-    recurrenceCount: count,
-    provider: topProvider,
-    originatingAgentId: agentId,
-    message
-  };
-}
-
-/**
- * Load dismissed recommendations map: { [id]: { dismissedAt, snapshot } }
- */
-export async function loadDismissedRecommendations() {
-  await ensureDir(DATA_DIR);
-  // Strict (#4115): `dismissRecommendation` / `restoreRecommendation` load this
-  // map, mutate one key, and write the whole thing back — an unreadable file
-  // would silently un-dismiss every recommendation on the next dismissal.
-  return await readJSONFile(DISMISSED_RECS_FILE, {}, { strict: true });
-}
-
-export async function saveDismissedRecommendations(map) {
-  await atomicWrite(DISMISSED_RECS_FILE, map);
 }

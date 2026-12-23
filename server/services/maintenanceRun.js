@@ -380,7 +380,7 @@ async function holdForOutstandingWork(id, run, ignoreTaskId) {
   // Pre-upgrade requests have no handoff receipt. Absence is uncertainty,
   // never proof that it is safe to automatically repeat a Deep invocation.
   if (run.auditDepth === 'deep' && run.active?.status === 'queued' && run.active.requestId && run.acknowledgedRequestId !== run.active.requestId && !outcome) {
-    return holdRun(id, run, 'Request outcome is unavailable; resume explicitly.', {
+    return holdRun(id, run, 'Request outcome is unavailable; start the check again.', {
       status: MAINTENANCE_RUN_STATUS.STOPPED, finishedAt: new Date().toISOString(),
     });
   }
@@ -535,7 +535,7 @@ function onMaintenanceAgentCompleted(agent) {
             deepCheckpointTaskIds: [...new Set([...(current.deepCheckpointTaskIds || []), agent.taskId].filter(Boolean))],
             deepCheckpointAgentIds: [...(current.deepCheckpointAgentIds || []), agent.id].filter(Boolean),
             ...(proof.complete && success ? { completed: { [stepId]: new Date().toISOString() } } : {}),
-            reason: proof.complete && success ? 'Deep step complete; resume to continue remaining checks' : `Deep audit partial — ${proof.reason || 'required evidence or delivery missing'}. Resume explicitly to continue.`,
+            reason: proof.complete && success ? 'Deep step complete; start the remaining checks again' : `Deep audit partial — ${proof.reason || 'required evidence or delivery missing'}. Start the check again to continue.`,
             finishedAt: new Date().toISOString() });
         });
       }

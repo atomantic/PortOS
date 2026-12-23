@@ -72,10 +72,18 @@ project, or import/export project bundles.
 - Drag a clip to move it and drag its edges to trim it. The small handles at
   its top corners set the fade-in and fade-out. Moves and trims snap to the
   grid chosen in **Snap** (bar, beat, 1/4 beat, or off). Fades do not snap.
-- Select a clip to edit its label, start, gain, playback rate, fades and loop.
+- Select a clip to edit its label, start, length, start trim, gain, playback
+  rate, fades and loop.
   **S** splits it at the playhead, **D** duplicates it after itself, and
-  **Delete** removes it. A looped clip cannot be split.
-- Drag along the ruler to set the loop range and click it to seek.
+  **Delete** removes it. A looped clip cannot be split. With the keyboard they
+  act on the clip that has focus.
+- Drag along the ruler to set the loop range and click it to seek. **Loop**
+  beside the ruler starts a four-bar loop at the playhead, and the first and
+  last bar selectors there change it by keyboard.
+- Select a Synth track to set the first and last bar it plays in from the
+  inspector, or drag its bar windows.
+- **Space** plays and pauses, also right after you click a clip, button or tab
+  or move a slider. A button reached with the keyboard keeps Space for itself.
 - ⌘/Ctrl+Z undoes and ⇧⌘/Ctrl+Z (or Ctrl+Y) redoes. Each drag or committed
   field is one step.
 

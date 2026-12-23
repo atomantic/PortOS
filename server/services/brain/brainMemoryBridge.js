@@ -1,7 +1,7 @@
 /**
  * Brain → CoS Memory Bridge
  *
- * Mirrors brain records (projects, ideas, admin, memories/journal, digests, reviews, people,
+ * Mirrors brain records (projects, ideas, admin, memories/journal, people,
  * songs) into the CoS memory system so agents can semantically search user-captured thoughts.
  *
  * Brain JSON files remain the operational data store for the brain UI.
@@ -39,34 +39,23 @@ const TYPE_MAP = {
   ideas:    { type: 'observation', category: 'ideas' },
   admin:    { type: 'fact',        category: 'admin' },
   memories: { type: 'observation', category: 'personal' },
-  digests:  { type: 'context',     category: 'digest' },
-  reviews:  { type: 'context',     category: 'review' },
   journals: { type: 'observation', category: 'daily-log' },
   songs:    { type: 'context',     category: 'songbook' }
 };
 
-// Append-only JSONL stores — no per-record events, no deletes, walked with
-// their own getters rather than brainStorage.getAll.
-const JSONL_TYPES = ['digests', 'reviews'];
-
-// Explicit whole-store read; UI getters retain their latest-page default.
-const readJsonlStore = (type) =>
-  (type === 'digests' ? brainStorage.getDigests : brainStorage.getReviews)(Infinity);
-
 // The id-keyed entity stores the bridge mirrors. DERIVED from TYPE_MAP (minus
-// the JSONL stores and the Daily Log, both of which have their own walk) so
+// the Daily Log, which has its own walk) so
 // adding a type to the map above automatically enrolls it in the bulk sync, the
 // embedding-coverage tally, the refresh reconcile, and the live event
 // listeners. Those four sites used to restate the list, and a new type wired
 // into TYPE_MAP but missed in one of them would sync but never re-embed (or
 // count, or archive) — silently.
 const BRIDGED_ENTITY_TYPES = Object.keys(TYPE_MAP)
-  .filter((type) => type !== 'journals' && !JSONL_TYPES.includes(type));
+  .filter((type) => type !== 'journals');
 
 // Entity stores plus the Daily Log: everything keyed by a canonical record the
 // bridge can re-read, which is what the coverage tally and the refresh
-// reconcile walk. (JSONL stores are append-only, so they can never orphan a
-// mapped memory entry.)
+// reconcile walk.
 const RECONCILABLE_TYPES = [...BRIDGED_ENTITY_TYPES, 'journals'];
 const bridgeWork = createFileWorkFence();
 const queueCommitByKey = createKeyedFileWriteQueue();
@@ -185,25 +174,6 @@ function composeJournalContent(r) {
   return parts.join('\n');
 }
 
-function composeDigestContent(r) {
-  const parts = [];
-  if (r.digestText) parts.push(r.digestText);
-  if (r.topActions?.length) parts.push(`Top actions: ${r.topActions.join('; ')}`);
-  if (r.stuckThing) parts.push(`Stuck on: ${r.stuckThing}`);
-  if (r.smallWin) parts.push(`Small win: ${r.smallWin}`);
-  return parts.join('\n');
-}
-
-function composeReviewContent(r) {
-  const parts = [];
-  if (r.reviewText) parts.push(r.reviewText);
-  if (r.whatHappened?.length) parts.push(`What happened: ${r.whatHappened.join('; ')}`);
-  if (r.biggestOpenLoops?.length) parts.push(`Open loops: ${r.biggestOpenLoops.join('; ')}`);
-  if (r.suggestedActionsNextWeek?.length) parts.push(`Suggested actions: ${r.suggestedActionsNextWeek.join('; ')}`);
-  if (r.recurringTheme) parts.push(`Recurring theme: ${r.recurringTheme}`);
-  return parts.join('\n');
-}
-
 function composeDailyLogContent(r) {
   const parts = [`Daily Log — ${r.date}`];
   if (r.content) parts.push(r.content);
@@ -241,8 +211,6 @@ export const CONTENT_COMPOSERS = {
   ideas: composeIdeaContent,
   admin: composeAdminContent,
   memories: composeJournalContent,
-  digests: composeDigestContent,
-  reviews: composeReviewContent,
   journals: composeDailyLogContent,
   songs: composeSongContent
 };
@@ -434,26 +402,6 @@ export async function syncAllBrainData({ refresh = false, onlyMissing = false } 
     }
   }
 
-  // JSONL stores (digests, reviews)
-  for (const type of JSONL_TYPES) {
-    const records = await readJsonlStore(type);
-    for (const record of records) {
-      const key = bridgeKey(type, record.id);
-      if (onlyMissing) {
-        if (isEmbedded(key)) { stats.skipped++; continue; }
-      } else if (map[key] && !refresh) {
-        stats.skipped++;
-        continue;
-      }
-      const memoryId = await syncBrainRecord(type, record, deferredMapSave).catch(err => {
-        console.error(`❌ Failed to sync ${type}/${record.id}: ${err.message}`);
-        stats.errors++;
-        return null;
-      });
-      if (memoryId) stats.synced++;
-    }
-  }
-
   // Refresh-mode reconcile (issue #1080 recovery): the live-record walks above
   // re-embed edited records, but they iterate ONLY live records — getAll /
   // listJournals strip tombstones and archived entities are skipped — so a
@@ -462,8 +410,8 @@ export async function syncAllBrainData({ refresh = false, onlyMissing = false } 
   // The going-forward sync:applied path archives those, but it can't reach the
   // pre-fix backlog. Walk the bridge map and archive any mapped entry whose
   // canonical record no longer resolves as live. Only for deletable, bridge-
-  // mirrored stores: digests/reviews are append-only (never deleted) and
-  // links/buckets/inbox aren't mirrored, so neither can orphan a memory entry.
+  // mirrored stores: links/buckets/inbox aren't mirrored, so they cannot orphan
+  // a memory entry.
   if (refresh) {
     const reconcilableTypes = new Set(RECONCILABLE_TYPES);
     for (const mapKey of Object.keys(map)) {
@@ -526,13 +474,6 @@ export async function getEmbeddingCoverage() {
   // `listJournals({ limit: 10000 })` silently stopped counting past 10k days).
   for (const type of RECONCILABLE_TYPES) {
     for (const id of await brainStorage.listLiveIds(type)) tally(bridgeKey(type, id));
-  }
-
-  // digests/reviews are append-only JSONL: one whole-file read each, behind
-  // brainStorage's own cache — not a per-record disk walk, so they stay as-is.
-  for (const type of JSONL_TYPES) {
-    const records = await readJsonlStore(type);
-    for (const record of records) tally(bridgeKey(type, record.id));
   }
 
   return { total, missing };
@@ -669,9 +610,7 @@ function reconcileBrainRecord(brainType, id, options = {}) {
   const key = bridgeKey(brainType, id);
   return queueBridgeCommit(key, async () => {
     const map = await readBridgeMap();
-    const record = JSONL_TYPES.includes(brainType)
-      ? (await readJsonlStore(brainType)).find(entry => entry.id === id)
-      : await readCanonicalRecord(brainType, id);
+    const record = await readCanonicalRecord(brainType, id);
     if (record && !record.archived) return { record, archived: false };
     const archived = await reconcileInactiveMemory(brainType, id, map, key, record, options);
     return { record: null, archived };
@@ -778,17 +717,6 @@ export function queueResync(records) {
   if (typeof resyncTimer.unref === 'function') resyncTimer.unref();
 }
 
-// ─── Event Handlers ─────────────────────────────────────────────────────────
-// Entity stores emit "{type}:upserted" / "{type}:deleted" with the single
-// affected record. Both are routed through the debounced+sequential
-// queueResync path (not handled inline) — see initBridge for why.
-// JSONL stores still emit "{type}:added" with a single record.
-
-function handleJsonlAdded(brainType, record) {
-  if (!record?.id) return;
-  queueResync([{ type: brainType, id: record.id }]);
-}
-
 // ─── Init ───────────────────────────────────────────────────────────────────
 
 /**
@@ -816,11 +744,6 @@ export function initBridge() {
     // applyRemoteRecord is event-silent), so hard-prune the mapped vector row
     // rather than soft-archive it forever (issue #1318).
     brainEvents.on(`${type}:deleted`, ({ id }) => queueResync([{ type, id, hardDelete: true }]));
-  }
-
-  // JSONL appends (digests, reviews)
-  for (const type of JSONL_TYPES) {
-    brainEvents.on(`${type}:added`, (record) => handleJsonlAdded(type, record));
   }
 
   // Daily log — per-entry events so a single append doesn't re-embed every

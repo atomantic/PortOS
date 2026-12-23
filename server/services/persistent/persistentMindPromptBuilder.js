@@ -241,7 +241,7 @@ async function loadMaintenancePromptSections({ config, visibility, wake }) {
   let maintenanceWakeSummary;
   if (config?.persistentMindMaintainer?.enabled) {
     const maintenance = await import('./persistentMindMaintenanceContext.js');
-    const evidence = await maintenance.readPersistentMindMaintenanceContext({ visibility, scheduledFailureEvidence });
+    const evidence = await maintenance.readPersistentMindMaintenanceContext({ visibility, scheduledFailureEvidence, waitForScan: false });
     maintenancePrompt = maintenance.buildPersistentMindMaintenancePrompt(evidence);
     if (wake?.kind === 'self') {
       const priorities = await import('./persistentMindOperatorPriorities.js');

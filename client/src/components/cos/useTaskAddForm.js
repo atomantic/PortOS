@@ -140,7 +140,7 @@ const templateProfile = (profile) => ({
   },
 });
 
-export function createTaskAddFormState({ initialDraft, defaultApp = '', apps, queueFirst = false, defaultExpanded = false }) {
+export function createTaskAddFormState({ initialDraft, defaultApp = '', apps, queueFirst = false }) {
   return {
     newTask: {
       description: initialDraft.description,
@@ -180,7 +180,7 @@ export function createTaskAddFormState({ initialDraft, defaultApp = '', apps, qu
     attachments: [],
     templates: [],
     showTemplates: readQuickTemplatesExpanded(queueFirst),
-    expanded: defaultExpanded,
+    expanded: false,
     configurationOpen: false,
     templateNameInput: '',
     showTemplateSave: false,
@@ -213,7 +213,6 @@ export default function useTaskAddForm({
   providersLoaded = true,
   apps,
   onTaskAdded,
-  defaultExpanded = false,
   defaultApp = '',
   queueFirst = false,
 }) {
@@ -223,7 +222,7 @@ export default function useTaskAddForm({
   const pendingDraftAppRef = useRef(Boolean(initialDraft.app) && !apps?.length);
   const [state, dispatch] = useReducer(
     taskAddFormReducer,
-    { initialDraft, defaultApp, apps, queueFirst, defaultExpanded },
+    { initialDraft, defaultApp, apps, queueFirst },
     createTaskAddFormState,
   );
 

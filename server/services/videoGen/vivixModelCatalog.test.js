@@ -1,8 +1,18 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { _createVivixModelCatalog, parseVivixBalances, parseVivixModels } from './vivixModelCatalog.js';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { _createVivixModelCatalog, assertVivixCatalogModel, getVivixModelCatalog, parseVivixBalances, parseVivixModels } from './vivixModelCatalog.js';
+
+// The catalog reads its cache path from here; a mock of `fileUtils.js` would leave it on the real install.
+vi.mock('../../lib/paths.js', async (load) => {
+  const root = lazyTempDataRoot('portos-vivix-catalog-');
+  return makePathsProxy(await load(), { dataRoot: root, extraOverrides: { installRoot: root } });
+});
+vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn() }));
+vi.mock('../settings.js', () => ({ getSettings: async () => ({ videoGen: { vivix: { apiKey: 'example-key' } } }) }));
 
 describe('parseVivixModels', () => {
   it('enables every W1.2 speed from the bare family, A1 and live sessions only by name, and lists the rest as unsupported', () => {
@@ -53,5 +63,19 @@ describe('_createVivixModelCatalog', () => {
     const view = await catalog.cached();
     expect(view.bundled).toBe(true);
     expect(view.available).toContain('vivix-w1.2');
+  });
+});
+
+describe('assertVivixCatalogModel', () => {
+  afterAll(cleanupTempDataRoots);
+
+  it('refuses a model the live list no longer enables, and allows any offered model until a list is read', async () => {
+    await expect(assertVivixCatalogModel('vivix-w1.2')).resolves.toBeUndefined();
+    fetchWithTimeout.mockImplementation(async (url) => Response.json({
+      code: 0, data: url.endsWith('/v1/models') ? { models: [{ name: 'vivix-a1' }] } : { balances: [] },
+    }));
+    await getVivixModelCatalog({ refresh: true });
+    await expect(assertVivixCatalogModel('vivix-a1')).resolves.toBeUndefined();
+    await expect(assertVivixCatalogModel('vivix-w1.2')).rejects.toMatchObject({ status: 400, code: 'VIVIX_MODEL_UNAVAILABLE' });
   });
 });

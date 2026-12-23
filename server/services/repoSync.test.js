@@ -71,6 +71,7 @@ const {
   summarizeSync,
   syncRepo
 } = await import('./repoSync.js');
+const { GIT_PUSH_OPTIONS } = await import('./worktree/gitErrors.js');
 
 /** A snapshot in the fully-synced end state; each test perturbs one thing. */
 const cleanState = (over = {}) => ({
@@ -632,8 +633,8 @@ describe('syncRepo — the argv it issues is the non-destructive form', () => {
     expect(result.escalations.map((e) => e.kind)).toEqual([ESCALATION_KINDS.ACTION_FAILED]);
     expect(result.escalations[0].detail).toContain('rejected');
     // Pushed to the resolved upstream, as an explicit <local>:<remote-ref> refspec.
-    const pushCall = execGitMock.mock.calls.map(([a]) => a).find((a) => a[0] === 'push');
-    expect(pushCall).toEqual(['push', 'origin', 'feature/x:feature/x']);
+    const pushCall = execGitMock.mock.calls.find(([a]) => a[0] === 'push');
+    expect(pushCall).toEqual([['push', 'origin', 'feature/x:feature/x'], SANDBOX, { ...GIT_PUSH_OPTIONS, ignoreExitCode: true }]);
   });
 
   it('re-verifies a stash sha before dropping it and skips a shifted ref', async () => {

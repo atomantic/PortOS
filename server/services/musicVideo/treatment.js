@@ -248,7 +248,7 @@ function normalizeTreatment(input, now = new Date().toISOString()) {
     compiledAt: typeof input.compiledAt === 'string' ? input.compiledAt : null,
     compiledWith: input.compiledWith && typeof input.compiledWith === 'object' ? {
       source: input.compiledWith.source === 'ai' ? 'ai' : 'deterministic',
-      providerId: isNonBlankStr(input.compiledWith.providerId) ? input.compiledWith.providerId.slice(0, 64) : null,
+      providerId: isNonBlankStr(input.compiledWith.providerId) ? input.compiledWith.providerId.slice(0, 200) : null,
       model: isNonBlankStr(input.compiledWith.model) ? input.compiledWith.model.slice(0, 200) : null,
     } : null,
     appliedRevision: Number.isInteger(input.appliedRevision) ? input.appliedRevision : null,

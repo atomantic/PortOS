@@ -43,7 +43,7 @@ export const musicVideoTakeInputSchema = z.object({
 });
 
 export const musicVideoCodeGenerateSchema = z.object({
-  providerId: z.string().max(120).optional(),
+  providerId: z.string().max(200).optional(),
   model: z.string().max(200).optional(),
   effort: z.enum(EFFORT_LEVELS).optional(),
 }).strict();
@@ -71,7 +71,7 @@ export const devArtifactNoteTarget = z.string().trim().max(120).nullable().optio
 
 // Optional provider pin for Cast & Sets, production review, and song revision.
 export const musicVideoCastAndSetsStartSchema = z.object({
-  providerId: z.string().min(1).max(64).optional(),
+  providerId: z.string().min(1).max(200).optional(),
   model: z.string().min(1).max(200).optional(),
   effort: z.enum(EFFORT_LEVELS).optional(),
 }).strict();

@@ -33,7 +33,7 @@ function MediaGalleryTile({
 
   return (
     <div
-      className={`group relative min-w-0 ${aspectClass} rounded-lg overflow-hidden bg-port-bg border transition-colors ${
+      className={`group relative min-w-0 ${aspectClass} rounded-lg overflow-hidden bg-port-bg border transition-colors [&_button:focus-visible]:-outline-offset-2! ${
         selected ? 'border-port-accent ring-2 ring-port-accent/60' : 'border-port-border/60 hover:border-port-accent/70'
       }`}
     >
@@ -45,7 +45,7 @@ function MediaGalleryTile({
         aria-describedby={onClick && selected && selectionLabel != null ? selectionOrderId : undefined}
         title={prompt || undefined}
         disabled={disabled}
-        className="block w-full h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent disabled:cursor-not-allowed disabled:opacity-40"
+        className="block w-full h-full disabled:cursor-not-allowed disabled:opacity-40"
       >
         {previewUrl || videoPreviewUrl ? (
           <MediaImage

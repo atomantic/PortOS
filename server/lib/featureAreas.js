@@ -18,8 +18,8 @@
 // load, and a password-free install cannot tell an agent's request from a human's. Usage is page dwell on a nav route.
 //
 // test/guards/repo/featureAreaCatalog.test.js is the contract: every nav path resolves, every instance feature has an area (or is listed in
-// INSTANCE_FEATURES_WITHOUT_AREA), every glob still matches a tracked file, and feature-layer directories
-// are either owned or explicitly shared.
+// INSTANCE_FEATURES_WITHOUT_AREA), every glob still matches a tracked file, and no file has two areas.
+// An unowned file is allowed; `npm run audit:areas` lists them.
 import { posix } from 'node:path';
 import { getNavCommandForPath } from './navManifest.js';
 
@@ -32,61 +32,6 @@ const area = ({ navSections = [], navPathPrefixes = [], codeGlobs, ...rest }) =>
 
 // `cos-task-templates` is a form toggle inside Chief of Staff with no code of its own to rank.
 export const INSTANCE_FEATURES_WITHOUT_AREA = Object.freeze(['cos-task-templates']);
-
-// Feature-layer directories intentionally used across areas. Add a reason when introducing a shared directory.
-export const SHARED_CODE_DIRS = Object.freeze({
-  'server/services/portosMetrics': 'Builds the PortOS Metrics report read by Insights, agents and the Persistent Mind; only its Stitch reporter belongs to the stitch-loop area.',
-  'client/src/components/featureUsage': 'Records page dwell across all ranked areas.',
-  'client/src/components/graphCanvas': 'Provides canvas and drag controls for several graph editors.',
-  'client/src/components/greebles': 'Provides theme-aware canvas telemetry instruments across dashboard, health, CoS, usage, and federation views.',
-  'client/src/components/icons': 'Provides icons to the entire client.',
-  'client/src/components/install': 'Provides runtime installation dialogs across creation and provider pages.',
-  'client/src/components/integrations': 'Shares integration management UI between DataDog and Jira.',
-  'client/src/components/micrographics': 'Provides miniature chart primitives to multiple surfaces.',
-  'client/src/components/shotStudio': 'Shares visual take bins, cut-window offset scrubbing, and shot preview controls between Film and Music Video.',
-  'client/src/components/videoEditor': 'Shares the timeline workspace and recording controls between Film and Music Video.',
-  'client/src/components/ui': 'Provides reusable UI primitives across the client.',
-  'server/services/optionalRuntimes': 'Provisions locked on-demand runtimes for messaging and remote desktop.',
-  'server/services/promptRunner': 'Runs prompts for consumers across feature areas.',
-  'server/services/socket': 'Bridges realtime events from multiple feature areas.',
-  'server/services/tuiPromptRunner': 'Runs terminal-provider prompts for multiple feature areas.',
-});
-
-// Single feature-layer files intentionally shared across areas. Add a reason when introducing one.
-export const SHARED_CODE_FILES = Object.freeze({
-  'server/routes/clientErrors.js': 'Collects browser-side error reports from every client page.',
-  'server/routes/commands.js': 'Executes host and PM2 commands across developer and system views.',
-  'server/routes/featurePriorities.js': 'Serves priority tiers and records focused page dwell across all ranked areas.',
-  'server/routes/logs.js': 'Streams PM2 logs for registered processes across areas.',
-  'server/routes/palette.js': 'Serves the global command palette manifest and dispatches palette actions.',
-  'server/routes/tools.js': 'Manages the onboard tools registry shared across agent surfaces.',
-  'client/src/routes/lazyDomainRoutes.jsx': 'Wraps the domain route modules in lazy loading with a shell-shaped Suspense boundary for App.jsx.',
-  'client/src/routes/RedirectWithSearch.jsx': 'Preserves query and hash on hand-written redirects across App.jsx and route modules.',
-  'server/sockets/logs.js': 'Streams PM2 logs per socket for registered processes across areas.',
-  'server/sockets/processes.js': 'Shares one PM2 process sampling loop across socket viewers.',
-  'client/src/pages/NotFound.jsx': 'Renders the catch-all 404 route for every unmatched path.',
-  'client/src/services/actionFeedback.js': 'Marks pending action buttons and counts in-flight requests for every client request.',
-  'client/src/services/apiAppShell.js': 'Serves the always-mounted application shell reads and actions.',
-  'client/src/services/apiBatch.js': 'Batch-fetches records by id through list routes for any client service.',
-  'client/src/services/apiBlenderFilm.js': 'Builds the Blender film API shared by Music Video and Code Animation.',
-  'client/src/services/apiTakeRepairPins.js': 'Reads and writes the take repair pins shared by Film and Music Video shots.',
-  'client/src/services/apiCommands.js': 'Dispatches CLI commands for developer and system views.',
-  'client/src/services/apiCore.js': 'Provides the request layer every client API module builds on.',
-  'client/src/services/apiDownload.js': 'Reads binary export attachments for any feature page.',
-  'client/src/services/apiNavNames.js': 'Loads sidebar sub-nav names and app navigation metadata across feature areas.',
-  'client/src/services/apiPlanCoverage.js': 'Calls the read-only Plan coverage API shared by the Film and Music Video editors.',
-  'client/src/services/apiSystem.js': 'Groups system, usage, update and settings-slice calls consumed by several areas.',
-  'client/src/services/appUrls.js': 'Computes candidate launch URLs for apps from page context.',
-  'client/src/services/databaseStatus.js': 'Tracks PostgreSQL availability across HTTP and socket error channels for the global outage banner.',
-  'client/src/services/domIndex.js': 'Indexes interactable DOM elements for voice accessibility mode on every page.',
-  'client/src/services/executionSelectionCache.js': 'Hands a saved execution selection to model hooks while provider lists refresh.',
-  'client/src/services/navReadInvalidation.js': 'Clears shared nav read snapshots when record events make them stale.',
-  'client/src/services/shellBootstrap.js': 'Shares the initial shell response with its live owners at startup.',
-  'client/src/services/socket.js': 'Owns the shared Socket.IO connection used by every realtime feature.',
-  'client/src/services/socketWriteOrigin.js': 'Tags a write with its originating tab so the change broadcast is not refetched there.',
-  'client/src/services/staleBuildToast.jsx': 'Shows a sticky toast when the server build differs from the client build.',
-  'client/src/services/uiInteract.js': 'Executes voice ui_click, ui_fill and ui_select commands against the live DOM.',
-});
 
 const LOCAL_RUNTIME_SETTINGS_COMPONENTS = [
   'HardwareLlmRecommendation*',
@@ -457,10 +402,10 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'creative-director', label: 'Creative director',
     navPathPrefixes: ['/creative-director', '/creative-commission'],
     codeGlobs: [
-      'server/routes/{creativeDirector,creativeCommissions}*',
+      'server/routes/{creativeDirector,creativeCommissions,creativeSketches}*',
       'server/lib/creative/**',
       'server/services/creative*',
-      'server/services/{creativeDirector,creativeCommissions,creative}/**',
+      'server/services/{creativeDirector,creativeCommissions,creativeSketches,creative}/**',
       'client/src/pages/Creative*',
       'client/src/components/{creative-director,creative-commission,creative}/**',
       'client/src/lib/creative*',
@@ -526,6 +471,7 @@ export const FEATURE_AREAS = Object.freeze([
     codeGlobs: [
       'server/routes/{brain,memory,notes,feeds,rapidReader,spotify,youtube,timeline,search}*',
       'server/lib/brain*',
+      'server/lib/brain/**',
       'server/lib/{memory,spaced}*',
       'server/lib/humanActivity/**',
       'server/services/{feeds,rapidReader,spotify,youtube,ytdlp,thread,obsidian,localMemory,contextMemory,idealoom}*',

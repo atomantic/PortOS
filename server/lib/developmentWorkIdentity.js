@@ -3,7 +3,7 @@
  */
 
 import { isTruthyMeta } from './metadataFlags.js';
-/** Structured work ownership shared by scheduler, manual actions and watchdog. */
+/** Structured work ownership shared by scheduler, manual actions and the maintenance scan. */
 export const DEVELOPMENT_ACTIVE_STATUSES = new Set(['pending', 'queued', 'running', 'in_progress', 'finalizing', 'blocked', 'paused']);
 
 export function developmentWorkIdentity(task) {

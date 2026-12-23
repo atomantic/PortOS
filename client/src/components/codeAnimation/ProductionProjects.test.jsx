@@ -8,7 +8,7 @@ vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), 
 vi.mock('../../services/apiCodeAnimation', () => ({
   preflightCodeAnimationProject: vi.fn(), getCodeAnimationBlenderStarter: vi.fn(), importProductionFilmBundle: vi.fn(),
   findCodeAnimationBlender: vi.fn(), getCodeAnimationExecution: vi.fn(), updateCodeAnimationExecutionTools: vi.fn(), probeCodeAnimationExecution: vi.fn(),
-  listCodeAnimationProjects: vi.fn(), createCodeAnimationProject: vi.fn(), getCodeAnimationProject: vi.fn(),
+  listCodeAnimationProjects: vi.fn(), deleteCodeAnimationProject: vi.fn(), createCodeAnimationProject: vi.fn(), getCodeAnimationProject: vi.fn(),
   updateCodeAnimationProject: vi.fn(), importCodeAnimationPackage: vi.fn(), acceptCodeAnimationSource: vi.fn(),
   getCodeAnimationProjectBrief: vi.fn(), getCodeAnimationRevisionPackage: vi.fn(), listCodeAnimationProjectHistory: vi.fn(),
   startCodeAnimationStageRun: vi.fn(), cancelCodeAnimationStageRun: vi.fn(),
@@ -334,6 +334,29 @@ describe('Production project rendered interactions', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByLabelText('Film title')).toBeNull();
     expect(executionPanel().open).toBe(false);
+  });
+
+  it('deletes a package after asking, returns to Productions, and drops one deleted elsewhere from the list', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Delete production' }));
+    const confirm = within(screen.getByRole('group', { name: 'Confirm deleting Example Production' }));
+    expect(confirm.getByText(/Finished videos in Media History.*are kept/)).toBeInTheDocument();
+    api.deleteCodeAnimationProject.mockRejectedValueOnce(new Error('A job is still running for this production.'));
+    await user.click(confirm.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(confirm.getByRole('button', { name: 'Delete' })).toBeEnabled());
+    const other = { ...project, id: '00000000-0000-4000-8000-000000000009', title: 'Another production' };
+    api.listCodeAnimationProjects.mockResolvedValue(page([other]));
+    api.deleteCodeAnimationProject.mockResolvedValue({ id: project.id, deleted: true });
+    await user.click(confirm.getByRole('button', { name: 'Delete' }));
+    expect(api.deleteCodeAnimationProject).toHaveBeenLastCalledWith(project.id, { silent: true });
+    expect(await screen.findByRole('link', { name: /Another production/ })).toBeInTheDocument();
+
+    api.listCodeAnimationProjects.mockResolvedValue(page([]));
+    await act(async () => {
+      for (const [event, handler] of socket.on.mock.calls) if (event === 'code-animation:changed') handler({ id: other.id, kind: 'deleted' });
+    });
+    expect(await screen.findByText(/No productions yet/)).toBeInTheDocument();
   });
 
   it('links an open package project back to the index and leaves Blender setup to the index for the browser renderer', async () => {

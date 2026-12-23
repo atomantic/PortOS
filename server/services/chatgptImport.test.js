@@ -423,6 +423,13 @@ describe('chatgptImport service', () => {
       expect(existsSync(join(ASSETS_DIR, 'file-b.mp3'))).toBe(false);
     });
 
+    it('keeps the images of a conversation whose story is in the Writers Room', async () => {
+      await writeAsset('file-a.png');
+      const memory = { id: 'mem-1', source: 'chatgpt-import', sourceRef: 'gone.json', content: '![a](/data/brain-imports/file-a.png)' };
+      await deleteMemoryAssets(memory, [], { keepAssets: true });
+      expect(existsSync(join(ASSETS_DIR, 'file-a.png'))).toBe(true);
+    });
+
     it('keeps an asset that a surviving import memory still references', async () => {
       await writeAsset('file-shared.png');
       await writeAsset('file-solo.png');

@@ -51,7 +51,7 @@
  * scheduler graph.
  */
 
-import { canRemoveCommissionRun } from '../../lib/creative/creativeCommissionSpec.js';
+import { canRemoveCommissionRun, normalizeSketchSet } from '../../lib/creative/creativeCommissionSpec.js';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
@@ -85,7 +85,9 @@ import {
   listFeedbackByCommissionIds,
   backfillInlineFeedback,
   tombstoneFeedbackForCommission,
+  deleteCommissionFeedback,
 } from './feedbackStore.js';
+import { deterministicFeedbackId } from './feedbackLogic.js';
 import { isStr } from '../../lib/textUtils.js';
 import { codedError } from '../../lib/codedError.js';
 
@@ -214,6 +216,8 @@ function sanitizeRunHistoryEntry(raw) {
   return next;
 }
 
+const DAILY_SYNTH_INTENT = 'Make an original instrumental Synth sketch from one listening note.';
+
 /**
  * Normalize a raw record into the canonical stored shape. Returns null for a
  * non-object / id-less record (so a malformed on-disk / on-row record can't
@@ -249,6 +253,10 @@ export function sanitizeCommission(raw) {
   const assignmentModel = assignmentProviderId && isStr(assignment.model) && assignment.model.trim()
     ? assignment.model.trim() : null;
   const musicTaste = normalizeMusicTasteConfig(brief.musicTaste);
+  // A Daily Synth Sketch, from before sketch sets, reads as a set of one tune that keeps its unused
+  // notes. Its brief was PortOS's own words about a note, which a run without one would contradict.
+  const dailySynth = !raw.sketchSet && (raw.dailySynthPreset === true || Array.isArray(raw.dailySynth?.styleNotes));
+  const sketchSet = normalizeSketchSet(dailySynth ? { counts: { synth: 1 }, notes: raw.dailySynth?.styleNotes } : raw.sketchSet);
   return {
     id: raw.id,
     name: isStr(raw.name) ? raw.name : 'Untitled Commission',
@@ -256,12 +264,9 @@ export function sanitizeCommission(raw) {
     // Preserve the resolved output type as-is (#2769) — known types pass through,
     // an unknown forward-version type round-trips untouched (see above).
     targetAbility: resolvedAbility,
-    ...(raw.dailySynthPreset === true || Array.isArray(raw.dailySynth?.styleNotes) ? {
-      dailySynthPreset: true,
-      dailySynth: { styleNotes: (raw.dailySynth?.styleNotes || []).filter(isStr).map((note) => note.trim().slice(0, 500)).filter(Boolean).slice(0, 20) },
-    } : {}),
+    ...(sketchSet ? { sketchSet } : {}),
     brief: {
-      intent: isStr(brief.intent) ? brief.intent : '',
+      intent: isStr(brief.intent) && !(dailySynth && brief.intent === DAILY_SYNTH_INTENT) ? brief.intent : '',
       genre: isStr(brief.genre) ? brief.genre : null,
       category: isStr(brief.category) ? brief.category : null,
       styleSpec: isStr(brief.styleSpec) ? brief.styleSpec : '',
@@ -345,7 +350,7 @@ export function sanitizeCommissionForSync(raw) {
 // inserted commission must NOT arm a cron on the receiver, so each machine decides
 // whether/when it runs. `feedback` is preserved so a remote brief-win can't wipe a
 // commission's un-migrated legacy inline reactions before the boot backfill runs.
-const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback', 'dailySynth'];
+const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback', 'sketchSet'];
 // The federated brief fields — a patch touching any of these advances the brief
 // LWW clock (`briefUpdatedAt`); a machine-local-only patch does not.
 const FEDERATED_COMMISSION_FIELDS = ['name', 'targetAbility', 'brief', 'generation', 'feedbackWindow'];
@@ -398,7 +403,7 @@ export function mergeCommissionRecord(local, remoteRaw, { senderSchemaVersions =
     // Dormant insert: enabled:false + the sanitizer's null-time schedule (no cron)
     // so editing only the synced brief on the receiver can't silently arm a daily
     // run. The user explicitly enables + schedules it locally to activate.
-    return { next: { ...remote, ...(remote.dailySynthPreset ? { dailySynth: { styleNotes: [] } } : {}), enabled: false }, inserted: true, remoteWins: true, changed: true };
+    return { next: { ...remote, enabled: false }, inserted: true, remoteWins: true, changed: true };
   }
   const sanitizedLocal = sanitizeCommission(local);
   const remoteWins = compareNewerWins(remote.briefUpdatedAt, sanitizedLocal.briefUpdatedAt);
@@ -514,13 +519,43 @@ async function clearInlineFeedback(id) {
 }
 
 export async function listCommissions({ strict = false } = {}) {
-  return hydrateCommissions(await commissionStore().listRaw(), { strict });
+  return attachLastOutcome(await hydrateCommissions(await commissionStore().listRaw(), { strict }));
 }
 
 /** One bounded page of hydrated commissions (oldest first) with the live total (#17475). */
 export async function listCommissionsPage({ limit, offset }) {
   const { rows, total } = await commissionStore().listRawPage({ limit, offset });
-  return { items: await hydrateCommissions(rows), total };
+  return { items: await attachLastOutcome(await hydrateCommissions(rows)), total };
+}
+
+/**
+ * Add `lastOutcome: { state, reason, at }` for the newest run, derived on read:
+ * a `started` row never changes, so its Creative Director project holds the
+ * answer. `null` means unknown (no run, or the project is gone or unreadable).
+ */
+async function attachLastOutcome(recs) {
+  const projectIds = recs.map((r) => r.runs.at(-1))
+    .filter((run) => run?.status === 'started' && run.projectId)
+    .map((run) => run.projectId);
+  let projects = [];
+  if (projectIds.length) {
+    const { getProjectsByIds } = await import('../creativeDirector/local.js');
+    projects = await getProjectsByIds(projectIds).catch((err) => {
+      console.log(`⚠️ Commission run outcomes unavailable: ${err.message}`);
+      return [];
+    });
+  }
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  return recs.map((rec) => {
+    const run = rec.runs.at(-1);
+    const project = byId.get(run?.projectId);
+    let outcome = null;
+    if (run?.status === 'skipped') outcome = { state: 'skipped', reason: run.reason };
+    else if (run?.status === 'failed') outcome = { state: 'failed', reason: run.error };
+    else if (run?.status === 'completed') outcome = { state: 'completed', reason: null };
+    else if (project) outcome = { state: project.status, reason: project.failureReason || null };
+    return { ...rec, lastOutcome: outcome && { ...outcome, at: run.ranAt } };
+  });
 }
 
 async function hydrateCommissions(raw, { strict = false } = {}) {
@@ -579,8 +614,15 @@ export async function getCommission(id) {
   return rec;
 }
 
+// A set runs unattended, so a provider that cannot answer without tools is refused at the save, not at 7 a.m.
+async function assertSketchWriter(assignment) {
+  const { resolveSketchWriter } = await import('../creativeSketches/sketchWriter.js');
+  await resolveSketchWriter(assignment);
+}
+
 export async function createCommission(input) {
   assertValidSchedule(input.schedule);
+  if (input.sketchSet) await assertSketchWriter(input.assignment);
   const now = new Date().toISOString();
   const id = `commission-${randomUUID()}`;
   // sanitizeCommission defaults runs/feedback to [] and the create schema carries
@@ -597,11 +639,13 @@ export async function createCommission(input) {
   return record;
 }
 
-const nextAddsSynth = (patch) => Array.isArray(patch.dailySynth?.styleNotes);
-
 export async function updateCommission(id, patch) {
   if (patch.schedule) assertValidSchedule(patch.schedule);
   const store = commissionStore();
+  if (patch.sketchSet || patch.assignment) {
+    const current = sanitizeCommission(await store.readRaw(id));
+    if (patch.sketchSet || current?.sketchSet) await assertSketchWriter(patch.assignment ?? current?.assignment);
+  }
   // Serialize the load→merge→save on the per-id write queue so a concurrent
   // scheduler fire (recordCommissionRun, also queued) can't have its run-history
   // append clobbered by a stale pre-read here — the scheduler-vs-request race
@@ -610,10 +654,6 @@ export async function updateCommission(id, patch) {
     const currentRaw = await store.readRaw(id);
     if (!currentRaw) return null;
     const current = sanitizeCommission(currentRaw);
-    if (patch.dailySynth?.expectedNotes
-      && JSON.stringify(patch.dailySynth.expectedNotes) !== JSON.stringify(current.dailySynth?.styleNotes ?? [])) {
-      throw codedError('The Synth queue changed while you were editing. Reload the commission before saving your notes.', ERR_VALIDATION);
-    }
     const nowIso = new Date().toISOString();
     const next = sanitizeCommission({
       ...current,
@@ -651,8 +691,7 @@ export async function updateCommission(id, patch) {
       // it could push a stale brief to peers / make a real brief edit lose. When it
       // DOES advance, it equals `updatedAt` (same `nowIso`); a local-only edit
       // leaves it at the prior value (< updatedAt).
-      briefUpdatedAt: FEDERATED_COMMISSION_FIELDS.some((k) => k in patch) || (!current.dailySynthPreset && nextAddsSynth(patch))
-        ? nowIso : current.briefUpdatedAt,
+      briefUpdatedAt: FEDERATED_COMMISSION_FIELDS.some((k) => k in patch) ? nowIso : current.briefUpdatedAt,
     });
     await store.writeRaw(id, next);
     // The keys whose VALUE actually changed — not the keys the patch mentioned.
@@ -733,19 +772,37 @@ export async function recordCommissionRun(id, runEntry) {
       promptUsed: isStr(runEntry.promptUsed) ? clampRunPrompt(runEntry.promptUsed) : null,
       reason: isStr(runEntry.reason) ? runEntry.reason : null,
       error: isStr(runEntry.error) ? runEntry.error : null,
+      ...(runEntry.status === 'skipped' ? { skippedCount: 1 } : {}),
       ...(tasteRecipe ? { tasteRecipe } : {}),
       ...(musicGeneration ? { musicGeneration } : {}),
-      ...(runEntry.synthTrackId ? { synthTrackId: runEntry.synthTrackId, synthDay: runEntry.synthDay } : {}),
+      ...(runEntry.sketchIds?.length ? { sketchIds: runEntry.sketchIds } : {}),
     };
-    const notes = current.dailySynth?.styleNotes;
-    const consumedIndex = notes && runEntry.synthTrackId ? notes.indexOf(runEntry.consumedStyleNote) : -1;
-    const dailySynth = consumedIndex >= 0
-      ? { styleNotes: notes.filter((_, index) => index !== consumedIndex) }
-      : current.dailySynth;
-    const runs = [...(current.runs || []), run].slice(-MAX_PERSISTED_RUNS);
-    await store.writeRaw(id, { ...current, ...(dailySynth ? { dailySynth } : {}), runs, updatedAt: new Date().toISOString() });
+    // A scheduled skip that repeats the previous reason counts on that row, so a
+    // blocked commission cannot push its real runs out of the capped history. A row
+    // from before the count existed was never announced, so its first repeat is 1.
+    const previous = current.runs.at(-1);
+    const repeat = run.status === 'skipped' && run.trigger === 'schedule'
+      && previous?.status === 'skipped' && previous.reason === run.reason;
+    const saved = repeat
+      ? { ...previous, ranAt: run.ranAt, trigger: run.trigger, skippedCount: (previous.skippedCount || 0) + 1 }
+      : run;
+    const runs = [...(repeat ? current.runs.slice(0, -1) : current.runs), saved].slice(-MAX_PERSISTED_RUNS);
+    await store.writeRaw(id, { ...current, runs, updatedAt: new Date().toISOString() });
     emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
-    return run;
+    return saved;
+  });
+}
+
+/** Drop the note a sketch set has used. A list the user changed meanwhile keeps everything else. */
+export async function removeSketchNote(id, note) {
+  const store = commissionStore();
+  await store.queueRecordWrite(id, async () => {
+    const current = sanitizeCommission(await store.readRaw(id));
+    const at = current?.sketchSet?.notes.indexOf(note) ?? -1;
+    if (at < 0) return;
+    const sketchSet = { ...current.sketchSet, notes: current.sketchSet.notes.toSpliced(at, 1) };
+    await store.writeRaw(id, { ...current, sketchSet, updatedAt: new Date().toISOString() });
+    emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
   });
 }
 
@@ -844,11 +901,12 @@ export async function submitCommissionFeedback(id, input) {
     throw codedError(`Run not found on commission: ${input.runId}`, ERR_VALIDATION);
   }
   // Write to the FEDERATED feedback store (#2686): one record per reaction,
-  // deterministic id per run so a re-rating LWW-updates in place (one reaction
-  // per run) and the change propagates to every sync peer — the machine-local
-  // commission no longer carries feedback inline.
+  // deterministic id per run (or per sketch, since one set's run holds several) so a
+  // re-rating LWW-updates in place and the change propagates to every sync peer — the
+  // machine-local commission no longer carries feedback inline.
   const rec = await recordFeedback({
     commissionId: id,
+    sketchId: input?.sketchId ?? null,
     runId: input?.runId ?? null,
     rating: input?.rating,
     note: input?.note,
@@ -858,6 +916,12 @@ export async function submitCommissionFeedback(id, input) {
   emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
   commission.feedback = await listFeedbackForCommission(id).catch(() => []);
   return commission;
+}
+
+/** Take back the reaction to one sketch. A tombstone, so peers drop it too. */
+export async function clearCommissionFeedback(id, sketchId) {
+  await deleteCommissionFeedback(deterministicFeedbackId(sketchId));
+  emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
 }
 
 /**

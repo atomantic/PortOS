@@ -44,8 +44,14 @@ vi.mock('./store.js', () => ({
 const surfaceMock = vi.fn(async () => {});
 const surfaceLossMock = vi.fn(async () => {});
 vi.mock('./surface.js', () => ({
-  surfaceCommissionRun: (...a) => surfaceMock(...a),
+  surfaceCommissionBlocked: (...a) => surfaceMock(...a),
   surfaceCommissionHistoryLoss: (...a) => surfaceLossMock(...a),
+}));
+
+const resolveIngredientsMock = vi.fn(async () => []);
+vi.mock('../catalog/catalogDB.js', () => ({
+  resolveIngredientsByIds: (...a) => resolveIngredientsMock(...a),
+  cdRefRoleForType: () => 'reference',
 }));
 
 // CD graph + autonomy/budget mocks (dynamic-imported inside the fire handler).
@@ -57,12 +63,8 @@ vi.mock('../mediaCollections.js', () => ({ findOrCreateCommissionCollection: (..
 vi.mock('../creativeDirector/planAdvance.js', () => ({ advanceAfterPlanStepSettled: (...a) => advanceMock(...a) }));
 vi.mock('../videoGen/local.js', () => ({ defaultVideoModelId: () => 'ltx-default' }));
 
-// Provider resolution for the fire-time pin guard (dynamic-imported inside the
-// fire handler). Default: an agent-capable (tui) provider, so a pinned
-// commission fans its override onto both stages. Tests override per-case.
-const getProviderByIdMock = vi.fn(async (id) => ({ id, type: 'tui' }));
-vi.mock('../provider/providers.js', () => ({ getProviderById: (...a) => getProviderByIdMock(...a) }));
-vi.mock('../../lib/aiToolkit/constants.js', () => ({ PROVIDER_TYPES: { CLI: 'cli', TUI: 'tui', API: 'api' } }));
+const providerProblemMock = vi.fn(async () => null);
+vi.mock('../creativeDirector/agentBridge.js', () => ({ stageProviderProblem: (...a) => providerProblemMock(...a) }));
 
 const tasteProfileMock = vi.fn(async () => ({ sections: [{ id: 'music', summary: 'Example stated preference' }], lastSessionAt: '2026-08-15T00:00:00.000Z' }));
 const tasteEvidenceMock = vi.fn(async () => ({
@@ -311,9 +313,6 @@ describe('runScheduledCommission gates', () => {
     expect(commissionCollectionMock).toHaveBeenCalledWith({ commissionId: 'commission-1', commissionName: videoCommission().name });
     expect(advanceMock).toHaveBeenCalledWith('cd-xyz');
     expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'started', projectId: 'cd-xyz' }));
-    // Phase 2: a successful fire surfaces the run (notification + brain inbox) so
-    // the user can rate it — the reaction steers the next fire.
-    expect(surfaceMock).toHaveBeenCalledTimes(1);
     // The planner's cos action is accounted by completeAgent on completion — the
     // fire handler must NOT pre-charge (that would double-count).
     expect(recordUsageMock).not.toHaveBeenCalled();
@@ -331,8 +330,17 @@ describe('runScheduledCommission gates', () => {
     const [params] = createProjectMock.mock.calls[0];
     expect(params.commissionId).toBe('commission-1');
     expect(params).not.toHaveProperty('modelOverrides');
-    // Resolving the pin is not this path's job any more — it must not even look.
-    expect(getProviderByIdMock).not.toHaveBeenCalled();
+  });
+
+  it('skips with the reason, before minting a project, when the picked provider is unavailable', async () => {
+    getCommissionMock.mockResolvedValue(videoCommission({ assignment: { providerId: 'retired' } }));
+    recordRunMock.mockResolvedValueOnce({ id: 'run-1' });
+    providerProblemMock.mockResolvedValueOnce('The plan provider "retired" is missing.');
+    await runScheduledCommission('commission-1');
+    expect(providerProblemMock).toHaveBeenCalledWith('plan', { commissionId: 'commission-1' });
+    expect(createProjectMock).not.toHaveBeenCalled();
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: 'The plan provider "retired" is missing.' }));
+    expect(surfaceMock).toHaveBeenCalledTimes(1);
   });
 
   it('hands the configured universe style to both the planner goal and the project styleSpec', async () => {
@@ -377,11 +385,29 @@ describe('runScheduledCommission gates', () => {
     expect(createProjectMock.mock.calls[0][0].styleReferenceImages).toBeUndefined();
   });
 
-  it('does NOT surface when the fire is skipped (nothing was generated)', async () => {
+  it('announces a scheduled skip once, not its repeats or a manual one', async () => {
     creativeModeMock.mockReturnValue('off');
     getCommissionMock.mockResolvedValue(videoCommission());
+    recordRunMock.mockResolvedValueOnce({ id: 'run-1' });
     await runScheduledCommission('commission-1');
-    expect(surfaceMock).not.toHaveBeenCalled();
+    recordRunMock.mockResolvedValueOnce({ id: 'run-1', skippedCount: 2 });
+    await runScheduledCommission('commission-1');
+    recordRunMock.mockResolvedValueOnce({ id: 'run-2' });
+    await runCommissionNow('commission-1');
+    expect(surfaceMock).toHaveBeenCalledTimes(1);
+    creativeModeMock.mockReturnValue('execute');
+  });
+
+  it('sends the seed catalog entries to the planner and skips missing ids', async () => {
+    resolveIngredientsMock.mockResolvedValueOnce([
+      { id: 'ing-1', name: 'Example Lighthouse', type: 'place', payload: { description: 'A keeper who never sleeps' } },
+    ]);
+    getCommissionMock.mockResolvedValue(videoCommission({ brief: { intent: 'surreal', seedRefs: ['ing-1', 'ing-gone'] } }));
+    await runScheduledCommission('commission-1');
+    expect(resolveIngredientsMock).toHaveBeenCalledWith(['ing-1', 'ing-gone']);
+    const { goal } = createProjectMock.mock.calls[0][0].directive;
+    expect(goal).toContain('Example Lighthouse');
+    expect(goal).toContain('A keeper who never sleeps');
   });
 
   it('caps the derived project name so createCollection (80-char limit) never fails', async () => {
@@ -569,7 +595,7 @@ describe('runCommissionNow (manual "Run Now")', () => {
     expect(outcome).toMatchObject({ status: 'started', projectId: 'cd-xyz' });
     expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'started', trigger: 'manual' }));
     expect(advanceMock).toHaveBeenCalledWith('cd-xyz');
-    expect(surfaceMock).toHaveBeenCalledTimes(1);
+    expect(surfaceMock).not.toHaveBeenCalled();
   });
 
   it('fires even a PAUSED commission (a test run before enabling)', async () => {
@@ -753,6 +779,6 @@ describe('a lost run-history write reaches an unattended user (#7529)', () => {
     recordRunMock.mockResolvedValueOnce({ id: 'run-1', status: 'started', projectId: 'cd-xyz' });
     await runScheduledCommission('commission-1');
     expect(surfaceLossMock).not.toHaveBeenCalled();
-    expect(surfaceMock).toHaveBeenCalledTimes(1);
+    expect(surfaceMock).not.toHaveBeenCalled();
   });
 });

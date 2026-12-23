@@ -5,6 +5,12 @@ import { ServerError } from './errorHandler.js';
 const MAX_LINES = 200;
 const MAX_LINE_LENGTH = 2000;
 
+// A restart counts as a change: a Node or pm2 update finishes by restarting PortOS.
+let changedAt = performance.timeOrigin;
+/** When a job last finished that may have changed installed software, successful or not. */
+export const softwareChangedAt = () => changedAt;
+export const markSoftwareChanged = () => { changedAt = Date.now(); };
+
 export function createSoftwareJobLog(kind, current = null) {
   const id = randomUUID();
   const startedAt = new Date().toISOString();
@@ -69,6 +75,7 @@ export function createSoftwareJobRunner({ reserve, busyError, recordMaintenance 
         const finalFrame = append(terminal);
         recent = log;
         active = null;
+        markSoftwareChanged();
         lease?.release();
         try {
           emit(finalFrame);

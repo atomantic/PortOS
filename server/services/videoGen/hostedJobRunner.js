@@ -12,6 +12,7 @@ import { probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { providerFailureEvidence } from '../../lib/provider/providerFailureEvidence.js';
+import { unsavedResultReason } from '../../lib/provider/remoteMediaJobPoll.js';
 import { createHostedJobRunner } from '../../lib/hostedJobRunner.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { closeJobAfterDelay } from '../../lib/sseUtils.js';
@@ -93,18 +94,11 @@ export function createHostedVideoJobRunner({
       }
     })());
 
-    /**
-     * Stamp the moment the provider accepted the request. A job that ends failed or canceled
-     * after this point was still billed, so the terminal event carries it to the spend hook (#24697).
-     */
-    const markSubmitted = () => { entry.remoteSubmittedAt = new Date().toISOString(); };
-
     const finishFailure = async (reason, code, evidence) => {
       await stage?.cleanup();
       await settleInputs();
-      const submitted = entry.remoteSubmittedAt ? { remoteSubmittedAt: entry.remoteSubmittedAt } : null;
-      if (entry.aborted) return finalizeCanceled(job, jobId, null, submitted);
-      return finalizeJobFailure(job, jobId, null, reason, { force: true, code, evidence: { ...evidence, ...submitted } });
+      if (entry.aborted) return finalizeCanceled(job, jobId);
+      return finalizeJobFailure(job, jobId, null, reason, { force: true, code, evidence });
     };
 
     /**
@@ -146,10 +140,10 @@ export function createHostedVideoJobRunner({
     const fail = async (err) => {
       if (abandonRemote) await abandonRemote(entry);
       const { reason, code } = failureReason(err);
-      return finishFailure(reason, code, providerFailureEvidence(err));
+      return finishFailure(unsavedResultReason(reason, err, entry, provider), code, providerFailureEvidence(err));
     };
 
-    return { entry, stageOutput, finishFailure, publish, fail, markSubmitted };
+    return { entry, stageOutput, finishFailure, publish, fail, markSubmitted: () => runner.markSubmitted(job) };
   };
 
   return { ...runner, start, begin };

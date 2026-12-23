@@ -3,7 +3,7 @@ import { formatCount } from '../../../../lib/formatters';
 import MaintenanceStepChecklist from './MaintenanceStepChecklist';
 
 /**
- * Live status is 1-based ("running · 3/7 steps · module-hygiene") so it matches
+ * Live status is 1-based ("Running · 3/7 steps · module hygiene") so it matches
  * the checklist numbering. The progress bar still uses completed-count.
  */
 export function maintenanceRunProgress(run = {}) {
@@ -24,12 +24,27 @@ export function maintenanceRunProgress(run = {}) {
   return { current, done, total, step };
 }
 
+// Maintenance also records ordinary queue waits in `reason`. Only these exact
+// server messages are routine; unfamiliar reasons must remain visible.
+export function maintenanceRoutineReason({ reason, active } = {}) {
+  if (!reason || !active) return false;
+  if (active.taskId && ['pending', 'in_progress'].includes(active.status)
+    && reason === `waiting for ${active.status.replace('_', ' ')} task ${active.taskId}`) return true;
+  return Boolean(active.requestId) && (reason === `waiting for request preparation ${active.requestId}`
+    || reason === `waiting for the CoS daemon to accept request ${active.requestId} (${active.taskType})`);
+}
+
+const STATUS_NAMES = { running: 'Running', in_progress: 'Running', pending: 'Queued', queued: 'Queued', blocked: 'Blocked', stopped: 'Stopped', completed: 'Completed' };
+export const maintenanceStatusName = status => STATUS_NAMES[status] || status;
+/** Fallback check name where the audit catalog is not loaded (startup bundle). */
+export const maintenanceStepName = type => type?.replaceAll('-', ' ');
+
 /** Shared live progress content for the schedule card and corner notification. */
-export default function MaintenanceRunStatus({ run, showSteps = false, renderStepSettings, onDismiss }) {
+export default function MaintenanceRunStatus({ run, stepLabel, hideReason = false, showSteps = false, renderStepSettings, onDismiss }) {
   const { current, done, total, step } = maintenanceRunProgress(run);
   return <div className={`space-y-1 text-xs min-w-0 ${showSteps ? 'w-full' : ''}`} role="status">
     <div className="flex items-center justify-between gap-2">
-      <p className="min-w-0 flex-1">{run.status} · {current}/{total} steps{run.status === 'running' && step ? ` · ${step}` : ''}</p>
+      <p className="min-w-0 flex-1">{maintenanceStatusName(run.status)} · {current}/{total} steps{run.status === 'running' && step ? ` · ${stepLabel || maintenanceStepName(step)}` : ''}</p>
       {onDismiss && (
         <button
           type="button"
@@ -51,10 +66,10 @@ export default function MaintenanceRunStatus({ run, showSteps = false, renderSte
     </div>)}
     {run.active && <p className="flex items-center gap-2">
       {run.active.status === 'running' && <span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-accent motion-safe:animate-pulse" />}
-      {run.active.status || 'queued'}
+      {maintenanceStatusName(run.active.status || 'queued')}
       {run.active.agentId && <a className="underline" href={`/cos/agents/${encodeURIComponent(run.active.agentId)}`} target="_blank" rel="noopener noreferrer">Open agent in new tab</a>}
     </p>}
-    {run.reason && !(run.auditDepth === 'deep' && !run.auditWorkflow) && <details><summary className="cursor-pointer">Run details</summary><p className="break-all max-h-36 overflow-y-auto">{run.reason}</p></details>}
+    {run.reason && !hideReason && !maintenanceRoutineReason(run) && !(run.auditDepth === 'deep' && !run.auditWorkflow) && <details><summary className="cursor-pointer">Run details</summary><p className="break-all max-h-36 overflow-y-auto">{run.reason}</p></details>}
     {showSteps && <MaintenanceStepChecklist steps={run.steps} completed={run.completed} activeStepId={run.active?.stepId} renderStepSettings={renderStepSettings} />}
   </div>;
 }

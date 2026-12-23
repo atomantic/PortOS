@@ -26,7 +26,7 @@ beforeEach(() => {
   mock.root = { config: { persistentMindMaintainer: { enabled: true, appIds: ['example'] }, persistentMindCapabilities: { readPortos: true, allowedAppIds: ['example'] } } };
   mock.scan.mockResolvedValue({ id: 'receipt', checkedAt: new Date(now).toISOString(), complete: true, blockers: [], apps: [{ appId: 'example', complete: true, blockers: [],
     pullRequests: [{ number: 12, disposition: 'actively-owned', url: 'private-url', headBranch: 'private-branch' }],
-    issues: [{ number: 34, disposition: 'blocked' }] }], decisions: [], recoveryByApp: {}, counts: { dispatched: 0, duplicateAdmissionsPrevented: 0, deterministicActions: 0 }, availableSlots: 2 });
+    issues: [{ number: 34, disposition: 'blocked' }] }], recoveryByApp: {} });
   mock.actions.mockResolvedValue([{ actor: 'user', type: 'cos.schedule.trigger', summary: 'private-summary' }, { actor: 'system', type: 'cos.task.create' }]);
   mock.reviewAlerts.mockResolvedValue({ alert: 0 });
   mock.queue.mockResolvedValue({ generatedAt: new Date(now).toISOString(), partial: false, nextCursor: null,
@@ -34,7 +34,7 @@ beforeEach(() => {
     sources: { cos: { availability: 'available', total: 0, lowerBound: 0, truncation: false } } });
 });
 
-it('does no collection or dispatch without both opt-in and current scoped read grant', async () => {
+it('does no collection without both opt-in and current scoped read grant', async () => {
   mock.root.config.persistentMindCapabilities.readPortos = false;
   expect(await read({ now })).toEqual({ enabled: true, granted: false });
   expect(mock.scan).not.toHaveBeenCalled(); expect(mock.actions).not.toHaveBeenCalled();
@@ -46,13 +46,13 @@ it('does no collection or dispatch without both opt-in and current scoped read g
 
 it('uses the shared cadence-aware watchdog, excludes automation/prose, and honors canonical settled totals', async () => {
   const result = await read({ visibility, now });
-  expect(mock.scan).toHaveBeenCalledWith({ source: 'mind-wake' });
+  expect(mock.scan).toHaveBeenCalledExactlyOnceWith();
   expect(mock.actions).toHaveBeenCalledWith(expect.objectContaining({ actor: 'user', limit: 201 }));
   expect(mock.queue).toHaveBeenCalledWith(expect.objectContaining({ query: { view: 'today' }, limit: 25 }));
   expect(result.sources.operator.maintenanceInterventions).toBe(1);
   expect(result.sources.actions.sources.cos.total).toBe(0);
-  expect(result.sources.watchdog.apps[0]).toMatchObject({ pullRequests: { 'actively-owned': 1 }, issues: { blocked: 1 } });
-  expect(result.metrics.current).toMatchObject({ actualDuplicateDispatches: null, savedCognitiveTime: null });
+  expect(result.sources.watchdog).toMatchObject({ observedAt: new Date(now).toISOString(), ageMinutes: 0, apps: [{ appId: 'example', pullRequests: { 'actively-owned': 1 }, issues: { blocked: 1 } }] });
+  expect(result.metrics.current).toMatchObject({ savedCognitiveTime: null });
   expect(JSON.stringify(result)).not.toMatch(/private-summary|private-obligation|private-url|private-branch|private-id/);
   expect(prompt(result)).toContain('Treat verified Eidoverse health or stewardship as a possible priority');
 });
@@ -90,7 +90,7 @@ it('retires the legacy recovery baseline and compares scoped inventory across re
   mock.root.persistentMindMaintenanceContext = {
     scopeKey: '["example"]', baseline: { observedAt: 'old', recoveryFollowUps: 2, manualInterventions: 3 },
   };
-  const old = await read({ visibility, now, refresh: false });
+  const old = await read({ visibility, now });
   expect(old.metrics.baseline).toMatchObject({ recoveryFollowUps: null, manualInterventions: 3 });
   expect(old.metrics.current.recoveryFollowUps).toBeNull();
   const example = { total: 1, completed: 1, byKind: { recovery: 1 }, byJobType: { 'claim-issue': 1 } };
@@ -114,7 +114,6 @@ it('marks failed and truncated sources explicitly rather than reporting zero wor
   expect(result.partial).toBe(true);
   expect(result.sources.watchdog.state).toBe('unavailable');
   expect(result.sources.operator).toMatchObject({ partial: true, nextOffset: 200, maintenanceInterventions: 200 });
-  expect(result.metrics.current.dispatched).toBeNull();
   expect(prompt(result)).not.toContain('private-error');
 });
 
@@ -154,7 +153,7 @@ it('reports observed checks, not a synthetic all-clear, even when the model did 
   expect(result.sources.automations).toMatchObject({ armed: 1, recentJobs: 1, failedLatest: 1 });
   expect(summarize(result)).toContain('1 armed CoS job, 1 failed timer run across 1 recently observed job; 0 recorded schedule failure scopes; 2 active agents; 2 blocked tasks');
   expect(summarize(result)).toContain('software update items unverified');
-  expect(summarize(result)).toContain('Latest watchdog: 0 dispatched. No Mind tools run.');
+  expect(summarize(result)).toContain('No Mind tools run.');
   expect(summarize(result)).not.toContain('private-scheduler-error');
   expect(summarize({ ...result, changed: false }, [{ state: 'failed' }])).toContain('No new evidence');
   expect(summarize(result, [{ state: 'failed' }])).toContain('Mind tools: 0/1 completed.');

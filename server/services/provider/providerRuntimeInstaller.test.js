@@ -207,7 +207,7 @@ describe('provider runtime installer', () => {
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: !IS_WIN,
-      env: expect.objectContaining({ HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1' }),
+      env: expect.objectContaining({ HOMEBREW_FORCE_API_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1' }),
     }));
   });
 

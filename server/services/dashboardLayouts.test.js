@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { rmSync, writeFileSync, readFileSync, existsSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import migration502 from '../../scripts/migrations/502-seed-creative-in-progress-widget.js';
+import migration515 from '../../scripts/migrations/515-open-dashboard-on-creative-work.js';
 
 // The service captures STATE_PATH at module-load time, so the scratch dir
 // must exist before the import resolves. vi.hoisted runs before any imports
@@ -77,26 +78,29 @@ describe('dashboardLayouts service', () => {
     expect(state.activeLayoutId).toBe('default');
   });
 
-  it('ships the creative in progress widget in Everything and a built-in Studio layout', async () => {
+  it('opens Everything and the built-in Studio layout on full-width creative work', async () => {
     const { layouts } = await svc.getState();
     const everything = layouts.find(layout => layout.id === 'default');
     expect(everything.widgets).toContain('creative-in-progress');
-    expect(everything.grid.some(item => item.id === 'creative-in-progress')).toBe(true);
+    for (const id of ['default', 'studio']) {
+      expect(layouts.find(layout => layout.id === id).grid[0]).toMatchObject({ id: 'creative-in-progress', x: 0, w: 12, order: 0 });
+    }
     const studio = layouts.find(layout => layout.id === 'studio');
     expect(studio).toMatchObject({ name: 'Studio', builtIn: true });
     expect(studio.widgets).toEqual(expect.arrayContaining(['creative-in-progress', 'open-threads']));
     expect(studio.grid.map(item => item.id).sort()).toEqual([...studio.widgets].sort());
   });
 
-  it('migration 502 seeds the same Studio and Everything entries a fresh install ships', async () => {
+  it('migrations 502 and 515 give an existing install the Studio and Everything entries a fresh install ships', async () => {
     const shipped = (await svc.getState()).layouts;
     writeJson(STATE_FILE, { activeLayoutId: 'default', layouts: [{ id: 'default', name: 'Everything', builtIn: true, widgets: [], grid: [] }] });
     await migration502.up({ rootDir: scratch.dir });
+    await migration515.up({ rootDir: scratch.dir });
     const migrated = (await svc.getState()).layouts;
     const pick = ({ id, name, widgets, grid }) => ({ id, name, widgets, grid });
     expect(pick(migrated.find(l => l.id === 'studio'))).toEqual(pick(shipped.find(l => l.id === 'studio')));
     const entry = (layouts) => layouts.find(l => l.id === 'default').grid.find(i => i.id === 'creative-in-progress');
-    expect({ ...entry(migrated), order: 0 }).toEqual({ ...entry(shipped), order: 0 });
+    expect(entry(migrated)).toEqual(entry(shipped));
   });
 
   it('seeds one Actions preview while preserving saved legacy widget IDs and geometry', async () => {

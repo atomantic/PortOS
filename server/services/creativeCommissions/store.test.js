@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { sanitizeRecordForWire } from '../../lib/syncWire.js';
 import { creativeCommissionCreateSchema, creativeCommissionUpdateSchema } from '../../lib/creative/creativeCommissionValidation.js';
 
 // In-memory collectionStore so CRUD is exercised without touching the filesystem.
@@ -21,6 +22,8 @@ const makeMemStore = (type) => {
     verifySchemaVersion: async () => ({ ok: true }),
   };
 };
+const projectsMock = vi.hoisted(() => ({ getProjectsByIds: vi.fn(async () => []) }));
+vi.mock('../creativeDirector/local.js', () => projectsMock);
 vi.mock('../../lib/collectionStore.js', () => ({ createCollectionStore: ({ type }) => makeMemStore(type) }));
 vi.mock('../../lib/fileUtils.js', () => ({ PATHS: { data: '/tmp/portos-test-data' } }));
 // Keep peer push inert, but model the conflict-journal batch boundary so the
@@ -53,6 +56,7 @@ const conflictJournalMock = vi.hoisted(() => {
   };
 });
 vi.mock('../../lib/conflictJournal.js', () => conflictJournalMock);
+vi.mock('../creativeSketches/sketchWriter.js', () => ({ resolveSketchWriter: async () => ({}) }));
 
 const {
   sanitizeCommission,
@@ -66,6 +70,7 @@ const {
   listCommissionsForIntegrity,
   recordCommissionRun,
   removeCommissionRun,
+  removeSketchNote,
   getCommissionMusicContextForProject,
   recordCommissionMusicOutput,
   submitCommissionFeedback,
@@ -409,6 +414,35 @@ describe('updateCommission', () => {
 });
 
 describe('recordCommissionRun', () => {
+  it('counts a repeated scheduled skip on one row and reports the newest outcome', async () => {
+    const created = await createCommission(validInput());
+    const skip = { status: 'skipped', reason: 'budget' };
+    await recordCommissionRun(created.id, { ...skip, ranAt: '2026-01-01T00:00:00.000Z' });
+    await recordCommissionRun(created.id, { ...skip, ranAt: '2026-01-02T00:00:00.000Z' });
+    await recordCommissionRun(created.id, { ...skip, ranAt: '2026-01-03T00:00:00.000Z' });
+    let [listed] = await listCommissions();
+    expect(listed.runs).toHaveLength(1);
+    expect(listed.runs[0].skippedCount).toBe(3);
+    expect(listed.lastOutcome).toEqual({ state: 'skipped', reason: 'budget', at: '2026-01-03T00:00:00.000Z' });
+
+    await recordCommissionRun(created.id, { status: 'started', projectId: 'cd-1' });
+    projectsMock.getProjectsByIds.mockResolvedValueOnce([{ id: 'cd-1', status: 'paused', failureReason: 'Needs a model' }]);
+    [listed] = await listCommissions();
+    expect(listed.lastOutcome).toMatchObject({ state: 'paused', reason: 'Needs a model' });
+
+    const next = await recordCommissionRun(created.id, skip);
+    expect(next.skippedCount).toBe(1);
+  });
+
+  it('announces a streak that began before skips were counted', async () => {
+    const created = await createCommission(validInput());
+    const legacy = { id: 'run-old', status: 'skipped', reason: 'budget', trigger: 'schedule', ranAt: '2026-01-01T00:00:00.000Z' };
+    await commissionStore().writeRaw(created.id, { ...created, runs: [legacy] });
+    const skip = { status: 'skipped', reason: 'budget' };
+    expect(await recordCommissionRun(created.id, skip)).toMatchObject({ id: 'run-old', skippedCount: 1 });
+    expect(await recordCommissionRun(created.id, skip)).toMatchObject({ id: 'run-old', skippedCount: 2 });
+  });
+
   it('appends a run and caps history', async () => {
     const created = await createCommission(validInput());
     await recordCommissionRun(created.id, { status: 'started', projectId: 'cd-1', promptUsed: 'g' });
@@ -956,12 +990,12 @@ it('keeps effort on a valid commission assignment and clears orphaned effort', (
 describe('removeCommissionRun', () => {
   it('removes failed/skipped entries only and preserves notes, schedules, and outputs', async () => {
     const commission = await createCommission({
-      ...validInput(), targetAbility: 'music', dailySynth: { styleNotes: ['glassy tones'] },
+      ...validInput(), targetAbility: 'image', brief: { intent: '' }, sketchSet: { counts: { text: 1 }, notes: ['glassy tones'] },
     });
     const bad = await recordCommissionRun(commission.id, { status: 'failed' });
     const skipped = await recordCommissionRun(commission.id, { status: 'skipped' });
     const project = await recordCommissionRun(commission.id, { status: 'failed', projectId: 'project-to-keep' });
-    const song = await recordCommissionRun(commission.id, { status: 'completed', synthTrackId: 'track-to-keep', synthDay: '2026-12-11' });
+    const song = await recordCommissionRun(commission.id, { status: 'completed', sketchIds: ['sketch-to-keep'] });
     await expect(removeCommissionRun(commission.id, project.id)).rejects.toMatchObject({ code: ERR_VALIDATION });
     await expect(removeCommissionRun(commission.id, song.id)).rejects.toMatchObject({ code: ERR_VALIDATION });
     await expect(removeCommissionRun(commission.id, skipped.id)).resolves.toMatchObject({ deleted: true });
@@ -972,8 +1006,48 @@ describe('removeCommissionRun', () => {
     expect(removed).toEqual({ id: bad.id, deleted: true });
     const refreshed = await getCommission(commission.id);
     expect(refreshed.runs.map(run => run.id)).toEqual([project.id, song.id, added.id]);
-    expect(refreshed.dailySynth.styleNotes).toEqual(['glassy tones']);
+    expect(refreshed.sketchSet.notes).toEqual(['glassy tones']);
     expect(refreshed.schedule).toEqual(commission.schedule);
     await expect(removeCommissionRun(commission.id, bad.id)).rejects.toMatchObject({ code: ERR_NOT_FOUND });
+  });
+});
+
+describe('a Daily Synth Sketch from before sketch sets', () => {
+  const schedule = { kind: 'DAILY', atLocalTime: '09:00', timezone: 'UTC' };
+  const stored = (patch = {}) => ({
+    id: 'commission-old-synth', name: 'Daily Synth Sketch', enabled: true, targetAbility: 'music', schedule,
+    brief: { intent: 'Make an original instrumental Synth sketch from one listening note.' },
+    dailySynthPreset: true, dailySynth: { styleNotes: ['Tape wobble', 'Dry drums'] },
+    runs: [{ id: 'run-old', status: 'completed', ranAt: '2026-01-01T09:00:00.000Z', synthTrackId: 'track-old', synthDay: '2026-01-01' }],
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', ...patch,
+  });
+
+  it('reads as a set of one tune with its schedule, state, unused notes and old runs', async () => {
+    records.set('commission-old-synth', stored());
+    const commission = await getCommission('commission-old-synth');
+    expect(commission).toMatchObject({
+      enabled: true, brief: { intent: '' }, sketchSet: { counts: { image: 0, clip: 0, synth: 1, text: 0 }, notes: ['Tape wobble', 'Dry drums'] },
+      runs: [{ synthTrackId: 'track-old' }],
+    });
+    expect(commission.schedule).toMatchObject(schedule);
+    expect(Object.keys(commission).filter((key) => key.startsWith('daily'))).toEqual([]);
+    expect(sanitizeCommission(stored({ enabled: false, brief: { intent: 'Only slow ones.' } }))).toMatchObject({ enabled: false, brief: { intent: 'Only slow ones.' } });
+
+    await removeSketchNote(commission.id, 'Tape wobble');
+    expect((await getCommission(commission.id)).sketchSet.notes).toEqual(['Dry drums']);
+    await updateCommission(commission.id, { enabled: false });
+    expect(await getCommission(commission.id)).toMatchObject({ enabled: false, sketchSet: { counts: { synth: 1 }, notes: ['Dry drums'] } });
+  });
+
+  it('keeps the notes on this machine, and takes an older peer\'s copy switched off', () => {
+    const wire = sanitizeRecordForWire('creativeCommission', sanitizeCommission(stored()));
+    expect(JSON.stringify(wire)).not.toMatch(/Tape wobble|dailySynth|sketchSet/);
+    const { dailySynth: _notes, enabled: _enabled, schedule: _schedule, runs: _runs, ...older } = stored();
+    const { next } = mergeCommissionRecord(null, older);
+    expect(next).toMatchObject({ enabled: false, sketchSet: { counts: { synth: 1 }, notes: [] } });
+    // A later brief from that peer leaves this machine's own set alone.
+    const local = sanitizeCommission(stored());
+    const later = mergeCommissionRecord(local, { ...older, name: 'Renamed', updatedAt: '2026-02-01T00:00:00.000Z', briefUpdatedAt: '2026-02-01T00:00:00.000Z' });
+    expect(later.next).toMatchObject({ name: 'Renamed', enabled: true, sketchSet: { notes: ['Tape wobble', 'Dry drums'] } });
   });
 });

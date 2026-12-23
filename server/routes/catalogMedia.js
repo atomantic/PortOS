@@ -8,7 +8,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import {
   catalogMediaAttachSchema, catalogMediaLibraryPatchSchema, catalogMediaFromMoodBoardSchema,
   catalogMediaLibraryQuerySchema, catalogMediaDetachSchema, catalogMediaFileUploadSchema,
-  catalogMediaVoiceMemoSchema, catalogPortraitSetSchema, catalogGeneratedImageAttachSchema,
+  catalogMediaVoiceMemoSchema, catalogPortraitSetSchema, catalogGeneratedImageAttachSchema, catalogImageHoldersQuerySchema,
 } from '../lib/catalog/catalogValidation.js';
 import { resolveImageInputPath } from '../lib/fileUtils.js';
 import { readImageGenerationMetadata, uploadIngredientMediaFile, recordIngredientVoiceMemo } from '../services/catalog/catalogMedia.js';
@@ -28,6 +28,12 @@ const router = Router();
 // Only image kinds resolve against the gallery today; audio/video/document
 // keys have no library resolver yet, so they skip the existence guard.
 const IMAGE_MEDIA_KINDS = new Set(['portrait', 'reference']);
+
+// The records holding a library image, each with the depth maps, normal maps and masks made from it there.
+router.get('/media/holders', asyncHandler(async (req, res) => {
+  const { mediaKey } = validateRequest(catalogImageHoldersQuerySchema, req.query);
+  res.json(await catalogDB.listRecordsHoldingImage(mediaKey));
+}));
 
 router.get('/ingredients/:id/media', asyncHandler(async (req, res) => {
   const ing = await catalogDB.getIngredient(req.params.id);

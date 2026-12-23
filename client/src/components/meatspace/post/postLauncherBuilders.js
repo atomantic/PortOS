@@ -1,5 +1,5 @@
 import { DOMAINS, DRILL_TO_DOMAIN, isTopicEnabled, selectMemoryItemForDrill, resolveTopicForDrillType } from './constants';
-import { QUICK_DURATION_TOLERANCE_SEC, deriveQuickObservedDurations, composeQuickSession } from '../../../lib/postQuickSession.js';
+import { QUICK_DURATION_TOLERANCE_SEC, buildQuickDrillConfig, deriveQuickObservedDurations, composeQuickSession } from '../../../lib/postQuickSession.js';
 
 // Canonical domain visiting order for interleaved "Full POST" composition
 // (issue #2100): alternate domains — math → cognitive → memory → learn → verbal — so a
@@ -311,6 +311,41 @@ export function buildQuickSessionDrills(quickPlan, { llmProviderId, llmModel }) 
     }
     return drillConfig;
   });
+}
+
+const ONE_DRILL_HISTORY_MS = 90 * 24 * 60 * 60 * 1000;
+
+/**
+ * The single drill a one-tap start runs, in its short Quick form: a due review,
+ * else the drill done most in the last 90 days, else the first recommended drill,
+ * else the first enabled one. Provider drills are left out because they cannot
+ * start at once. With no history to go on, a drill whose how-to card has not been
+ * read (`needsHowTo`) waits behind the ones that can be answered cold.
+ * Returns `{ drill, known }` (`known`: practiced before), or null when none can run.
+ */
+export function buildOneDrill(drillCatalog, { recentSessions, recommendations, needsHowTo }) {
+  const { sessionEnabledDomains, enabledMemoryItems, allowedReviewReps } = drillCatalog;
+  const [review] = allowedReviewReps;
+  if (review) {
+    const candidate = { ...review, kind: 'review', reviewLabel: review.label };
+    return { drill: buildQuickSessionDrills({ selected: [candidate] }, drillCatalog)[0], known: true };
+  }
+
+  const runnable = Object.values(sessionEnabledDomains).flat().filter(entry => entry.source !== 'llm');
+  const counts = new Map();
+  // Newest first, so a tie goes to the drill done most recently.
+  for (const session of [...(recentSessions || [])].reverse()) {
+    if (Date.now() - Date.parse(session.startedAt || session.date) > ONE_DRILL_HISTORY_MS) continue;
+    for (const task of session.tasks || []) counts.set(task.type, (counts.get(task.type) || 0) + 1);
+  }
+  const mostDone = [...counts].sort((a, b) => b[1] - a[1])
+    .map(([type]) => runnable.find(entry => entry.type === type))
+    .find(Boolean);
+  const fresh = [...(recommendations || []).map(rec => runnable.find(entry => entry.type === rec.drillType)).filter(Boolean), ...runnable];
+  const pick = mostDone || fresh.find(entry => !needsHowTo(entry.type)) || fresh[0];
+  if (!pick) return null;
+  const quickConfig = buildQuickDrillConfig({ ...pick, memoryItemId: selectMemoryItemForDrill(enabledMemoryItems, pick.type)?.id });
+  return { drill: buildQuickSessionDrills({ selected: [{ ...pick, quickConfig }] }, drillCatalog)[0], known: Boolean(mostDone) };
 }
 
 // Build a full-length (non-abbreviated) drill config for a single enabled

@@ -198,7 +198,7 @@ describe('awaitFalCompletion', () => {
 
     await vi.advanceTimersByTimeAsync(stopAt * minuteMs);
     if (reason) {
-      await expect(poll).resolves.toEqual({ outcome: 'failed', reason });
+      await expect(poll).resolves.toEqual({ outcome: 'failed', reason: expect.stringContaining(reason) });
       expect(cancel).toHaveBeenCalledExactlyOnceWith(entry.cancelUrl);
     } else {
       await expect(poll).resolves.toEqual({ outcome: 'completed' });
@@ -407,18 +407,16 @@ describe('fal.ai unread response bodies', () => {
   });
 
   it('readCompletedFalResult rejects promptly when aborted during transient retry backoff', async () => {
+    vi.useFakeTimers();
     const controller = new AbortController();
-    vi.stubGlobal('fetch', vi.fn(async () => {
-      setTimeout(() => controller.abort(), 10);
-      return { ok: false, status: 503, body: bodyWithCancel() };
-    }));
-
-    const start = Date.now();
-    await expect(readCompletedFalResult('https://queue.fal.run/example/requests/abc', {
-      signal: controller.signal,
-      deadline: Date.now() + 30_000,
-      label: 'result retrieval',
+    const fetch = vi.fn(async () => ({ ok: false, status: 503, body: bodyWithCancel() }));
+    vi.stubGlobal('fetch', fetch);
+    const read = expect(readCompletedFalResult('https://queue.fal.run/example/requests/abc', {
+      signal: controller.signal, timeoutMs: 30_000, label: 'result retrieval',
     })).rejects.toThrow();
-    expect(Date.now() - start).toBeLessThan(350);
+    await vi.advanceTimersByTimeAsync(10);
+    controller.abort();
+    await read;
+    expect(fetch).toHaveBeenCalledOnce();
   });
 });

@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { ingredientIdPrefix } from '../../lib/catalog/catalogTypes.js';
 import { MAX_CONCEPT_PROPOSALS } from '../../lib/worldBuilder/worldBuilderRuns.js';
-import { createIngredient, getIngredient } from '../catalogDB/ingredients.js';
+import { createIngredient, getIngredient, getIngredientIdentityIds } from '../catalogDB/ingredients.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
 const TYPE_WORDS = { character: 'person', object: 'object', place: 'place' };
@@ -97,10 +97,12 @@ export async function saveConceptProposal(projectId, runId, index) {
   const item = proposal.catalogId ? await getIngredient(proposal.catalogId)
     : await ensureProposalRecord(proposal, `cat-${ingredientIdPrefix(proposal.record.type)}-${uuid}`, uuid);
   if (!item) throw new ServerError('The saved catalog item no longer exists.', { status: 409, code: 'WORLD_PROPOSAL_ITEM_MISSING' });
+  // Once the item is merged, the proposal and the concept still name it by the id they were saved with.
+  const ids = await getIngredientIdentityIds(item.id);
   return mutateWorldProject(projectId, (current) => {
     const bound = requireProposal(current, runId, index).catalogId;
-    if (bound && bound !== item.id) throw new ServerError('This proposal was already saved as another item.', { status: 409, code: 'WORLD_PROPOSAL_SAVED' });
-    const linked = current.concepts.some((c) => c.catalogId === item.id);
+    if (bound && !ids.includes(bound)) throw new ServerError('This proposal was already saved as another item.', { status: 409, code: 'WORLD_PROPOSAL_SAVED' });
+    const linked = current.concepts.some((c) => ids.includes(c.catalogId));
     return {
       ...current,
       concepts: linked ? current.concepts : [...current.concepts, { catalogId: item.id, type: item.type, approved: false, modelBuildId: null }],

@@ -28,6 +28,8 @@ vi.mock('../brain/brainStorage.js', () => ({
   getAdminById: vi.fn(),
   getPersonById: vi.fn(),
 }));
+// The archive decides what an imported conversation sends; its own suite covers the reading.
+vi.mock('../chatgptImport.js', () => ({ importedConversationText: vi.fn() }));
 vi.mock('../voice/stt.js', () => ({
   transcribe: vi.fn(),
 }));
@@ -59,6 +61,7 @@ const catalogDB = await import('./catalogDB.js');
 const catalogExtraction = await import('./catalogExtraction.js');
 const browserService = await import('../browserService.js');
 const brainStorage = await import('../brain/brainStorage.js');
+const { importedConversationText } = await import('../chatgptImport.js');
 const _fsp = await import('fs/promises');
 const dnsp = await import('dns/promises');
 const fileUtils = await import('../../lib/fileUtils.js');
@@ -330,6 +333,28 @@ describe('ingestFromBrain', () => {
   it('throws when the brain record is missing', async () => {
     brainStorage.getMemoryEntryById.mockResolvedValue(null);
     await expect(ingestFromBrain({ brainType: 'memories', brainId: 'gone' })).rejects.toThrow(/not found/);
+    expect(catalogDB.createChunkedScrap).not.toHaveBeenCalled();
+  });
+
+  it('sends an imported conversation whole, not the preview its memory holds', async () => {
+    const record = { id: 'm1', title: 'Long talk', content: 'The first page…', source: 'chatgpt-import', sourceRef: 'talk.json' };
+    const whole = Array.from({ length: 3000 }, (_, n) => `Invented line ${n}.`).join('\n\n');
+    brainStorage.getMemoryEntryById.mockResolvedValue(record);
+    importedConversationText.mockResolvedValue({ text: whole, cut: false });
+    const result = await ingestFromBrain({ brainType: 'memories', brainId: 'm1' });
+    expect(catalogDB.createChunkedScrap.mock.calls[0][0].rawText).toBe(`Long talk\n\n${whole}`);
+    expect(result).not.toHaveProperty('sourceCut');
+  });
+
+  it('says so when only the preview could be sent', async () => {
+    brainStorage.getMemoryEntryById.mockResolvedValue({ id: 'm1', title: 'Long talk', content: 'The first page…', source: 'chatgpt-import', sourceRef: 'talk.json' });
+    importedConversationText.mockResolvedValue({ text: 'The first page…', cut: true });
+    expect(await ingestFromBrain({ brainType: 'memories', brainId: 'm1' })).toMatchObject({ sourceCut: true });
+  });
+
+  it('refuses an entry over the limit instead of sending its beginning', async () => {
+    brainStorage.getMemoryEntryById.mockResolvedValue({ id: 'm1', title: 'Huge', content: 'x'.repeat(2_000_001) });
+    await expect(ingestFromBrain({ brainType: 'memories', brainId: 'm1' })).rejects.toThrow(/at most 2,000,000/);
     expect(catalogDB.createChunkedScrap).not.toHaveBeenCalled();
   });
 

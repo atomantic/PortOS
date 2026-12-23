@@ -82,7 +82,7 @@ const pageRenderParamProps = {
 // (a from-self refine renders the LLM-adjusted prompt verbatim, has no proof-vs-
 // final base choice, and does no fresh character matching).
 const pageRefineOptionsShape = {
-  providerId: z.string().max(80).optional(),
+  providerId: z.string().max(200).optional(),
   model: z.string().max(200).optional(),
   target: z.enum(['proof', 'final']).optional(),
   initImageStrength: z.number().min(0).max(1).optional(),

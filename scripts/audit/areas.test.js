@@ -19,15 +19,15 @@ describe('areas audit', () => {
     }
   });
 
-  it('formats each directory with its unowned count, shared count and sample file names', async () => {
+  it('formats each directory with its unowned count and sample file names', async () => {
     const { formatAreaDrift } = await import('./areas.js');
     const text = formatAreaDrift({
       directories: [
-        { directory: 'lib', total: 4, shared: 1, unowned: 2, examples: ['lib/a.js', 'lib/b.js'] },
-        { directory: 'scripts', total: 3, shared: 0, unowned: 0, examples: [] },
+        { directory: 'lib', total: 4, unowned: 2, examples: ['lib/a.js', 'lib/b.js'] },
+        { directory: 'scripts', total: 3, unowned: 0, examples: [] },
       ],
     });
-    expect(text).toBe('lib: 2 unowned (1 declared shared) — a.js, b.js\nscripts: 0 unowned');
+    expect(text).toBe('lib: 2 unowned — a.js, b.js\nscripts: 0 unowned');
   });
 
   it('prints one tier and path per line, and refuses an unknown area id', async () => {
@@ -66,7 +66,7 @@ describe('areas audit', () => {
     const { directories } = collectAreaDrift();
     expect(directories.length).toBeGreaterThan(0);
     for (const entry of directories) {
-      expect(entry.unowned + entry.shared).toBeLessThanOrEqual(entry.total);
+      expect(entry.unowned).toBeLessThanOrEqual(entry.total);
       expect(entry.examples.length).toBeLessThanOrEqual(entry.unowned);
     }
   });

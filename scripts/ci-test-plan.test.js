@@ -1732,16 +1732,22 @@ describe('tiered CI placement (docs/TESTING_STRATEGY.md)', () => {
       expect(buildCiTestPlan([path], { trackedFiles: [...trackedFiles, versionSlice], ciTier: 'pr' }), path)
         .toMatchObject({ db: true, dbLiveRestore: true });
     }
+  });
 
-    // Client-only App.jsx edits scope to 2-shard happy-dom client + lint/build without server or DB.
-    const appOnly = buildCiTestPlan(['client/src/App.jsx'], { trackedFiles, ciTier: 'pr' });
-    expect(appOnly.full).toBe(false);
-    expect(appOnly.server.mode).toBe('skip');
-    expect(appOnly.client.mode).toBe('full');
-    expect(appOnly.shards.client).toEqual([1, 2]);
-    expect(appOnly.build).toBe(true);
-    expect(appOnly.db).toBe(false);
-    expect(appOnly.smoke).toBe(false);
+  it('pr tier runs only the suite of the workspace whose manifests or test configuration changed', () => {
+    const plan = (...changed) => buildCiTestPlan(changed, { trackedFiles: [...trackedFiles, ...changed], ciTier: 'pr' });
+    const full = { mode: 'full' }, skip = { mode: 'skip' };
+    // A new linter version or rule can flag files the diff leaves alone, so lint covers everything.
+    const client = plan('client/package.json', 'client/package-lock.json', 'client/src/pages/Weather.jsx');
+    expect(client).toMatchObject({ full: false, client: full, server: skip, lint: full, build: true, smoke: false, db: false });
+    expect(client.shards.client).toEqual([1, 2]);
+    expect(plan('server/package.json', 'server/package-lock.json', 'server/services/weather.js'))
+      .toMatchObject({ full: false, server: full, client: skip, lint: full, build: false, smoke: true, db: false });
+
+    // The client imports server/lib too, and a change outside the workspace belongs to neither suite alone.
+    for (const other of ['server/lib/bufferedSpawn.js', 'client/src/App.jsx', 'package.json']) {
+      expect(plan('server/package-lock.json', other), other).toMatchObject({ full: true, server: full, client: full });
+    }
   });
 
   it('pr tier runs the tests a pull request edits, its contracts and the guards, and leaves the other tests that reach a source to main', () => {

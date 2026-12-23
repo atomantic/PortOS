@@ -49,7 +49,7 @@ export default function CatalogImagePreview({ src, fallbackSrc, alt, className =
   if (!item || !setPreview) return thumbnail;
   return (
     <button type="button" onClick={() => setPreview(item)} aria-label={`Enlarge ${alt}`}
-      className="block w-full rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-port-accent">
+      className="block w-full rounded focus-visible:outline-2 focus-visible:outline-port-accent">
       {thumbnail}
     </button>
   );

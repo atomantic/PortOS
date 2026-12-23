@@ -13,7 +13,6 @@ import { useValidTab } from '../hooks/useValidTab';
 import { sameJsonShape } from '../lib/sameJsonShape';
 
 import { TABS, FULL_BLEED_TAB_IDS } from '../components/brain/constants';
-import { timeAgo } from '../lib/formatters';
 
 const TAB_LOADERS = {
   inbox: () => import('../components/brain/tabs/InboxTab'),
@@ -21,7 +20,7 @@ const TAB_LOADERS = {
   memory: () => import('../components/brain/tabs/MemoryTab'),
   meditation: () => import('../components/brain/tabs/MeditationTab'),
   ideas: () => import('../components/brain/tabs/IdeasTab'),
-  digest: () => import('../components/brain/tabs/DigestTab'),
+  question: () => import('../components/brain/tabs/QuestionTab'),
   feeds: () => import('../components/brain/tabs/FeedsTab'),
   trust: () => import('../components/brain/tabs/TrustTab'),
   notes: () => import('../components/brain/tabs/NotesTab'),
@@ -41,7 +40,7 @@ const LinksTab = lazyWithReload(TAB_LOADERS.links);
 const MemoryTab = lazyWithReload(TAB_LOADERS.memory);
 const MeditationTab = lazyWithReload(TAB_LOADERS.meditation);
 const IdeasTab = lazyWithReload(TAB_LOADERS.ideas);
-const DigestTab = lazyWithReload(TAB_LOADERS.digest);
+const QuestionTab = lazyWithReload(TAB_LOADERS.question);
 const FeedsTab = lazyWithReload(TAB_LOADERS.feeds);
 const TrustTab = lazyWithReload(TAB_LOADERS.trust);
 const NotesTab = lazyWithReload(TAB_LOADERS.notes);
@@ -111,8 +110,8 @@ export default function Brain() {
         return <DailyLogTab />;
       case 'graph':
         return <BrainGraph />;
-      case 'digest':
-        return <DigestTab onRefresh={refetch} />;
+      case 'question':
+        return <QuestionTab />;
       case 'feeds':
         return <FeedsTab onRefresh={refetch} />;
       case 'trust':
@@ -184,11 +183,6 @@ export default function Brain() {
             <span className="hidden sm:inline text-gray-500">
               {summary.counts?.people || 0} people
             </span>
-            {summary.lastDailyDigest && (
-              <span className="hidden md:inline text-gray-500">
-                Last digest: {timeAgo(summary.lastDailyDigest)}
-              </span>
-            )}
           </div>
         )}
       />

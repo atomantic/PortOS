@@ -1,7 +1,7 @@
 import { extractNonPlaceholderJson } from "./jsonExtract.js";
 import { describe, it, expect } from 'vitest';
 import { findAllBalancedBlocks, findBalancedBlocks, tryParseWithRepair, extractJson } from './jsonExtract.js';
-import { BRAIN_DIGEST_ECHO_FIXTURE } from '../test/fixtures/brainDigestEcho.js';
+import { BRAIN_CLASSIFIER_ECHO_FIXTURE } from '../test/fixtures/brainClassifierEcho.js';
 
 describe('jsonExtract.findBalancedBlocks', () => {
   it('returns the single top-level brace-balanced block', () => {
@@ -236,12 +236,12 @@ describe('jsonExtract.extractJson', () => {
   });
 
   it('skips a fenced echoed schema before the real caller response', () => {
-    const { value } = extractJson(BRAIN_DIGEST_ECHO_FIXTURE.raw, {
+    const { value } = extractJson(BRAIN_CLASSIFIER_ECHO_FIXTURE.raw, {
       skipInnerFence: true,
       shapePredicate: (candidate) => candidate && typeof candidate === 'object'
-        && Array.isArray(candidate.topActions),
+        && typeof candidate.confidence === 'number',
     });
-    expect(value).toEqual(BRAIN_DIGEST_ECHO_FIXTURE.actual);
+    expect(value).toEqual(BRAIN_CLASSIFIER_ECHO_FIXTURE.actual);
   });
 
   it('falls back to the first parseable block when shapePredicate matches nothing', () => {

@@ -180,6 +180,7 @@ const htmlCompositionRoutes = createLazyRouter(() => import('./routes/htmlCompos
 const continuityRoutes = createLazyRouter(() => import('./routes/continuity.js'));
 const creativeDirectorRoutes = createLazyRouter(() => import('./routes/creativeDirector.js'));
 const creativeCommissionRoutes = createLazyRouter(() => import('./routes/creativeCommissions.js'));
+const creativeSketchRoutes = createLazyRouter(() => import('./routes/creativeSketches.js'));
 const gamesRoutes = createLazyRouter(() => import('./routes/games.js'));
 const tabletopRoutes = createLazyRouter(() => import('./routes/tabletop.js'));
 const fableLoomRoutes = createLazyRouter(() => import('./routes/fableLoom.js'));
@@ -480,6 +481,7 @@ app.use('/api/peer-administration', peerAdminOperatorRoutes);
 app.use('/api/continuity', continuityRoutes);
 app.use('/api/creative-director', creativeDirectorRoutes);
 app.use('/api/creative-commission', creativeCommissionRoutes);
+app.use('/api/creative-sketches', creativeSketchRoutes);
 app.use('/api/games', gamesRoutes);
 app.use('/api/tabletop', tabletopRoutes);
 app.use('/api/fableloom', fableLoomRoutes);

@@ -88,9 +88,9 @@ it('explains when the composite score is unavailable for below-score selection',
   </MemoryRouter>);
 
   await waitFor(() => expect(screen.queryByText('Loading runner status…')).not.toBeInTheDocument());
-  expect(screen.getByRole('button', { name: 'Run 0 checks now' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
   fireEvent.click(screen.getByText('Selected checks (0)'));
-  expect(screen.getByText(/No overall composite score is available/)).toBeInTheDocument();
+  expect(screen.getAllByText(/No overall composite score is available/)).not.toHaveLength(0);
 });
 
 it('allows one category and recovers from launch failure without reporting a run', async () => {
@@ -151,8 +151,8 @@ it('excludes known unavailable and N/A assessments from suggestions while allowi
   startMaintenanceRun.mockResolvedValue({ run: { id: 'run-3', status: 'running', steps: [] } });
   const { rerender } = render(<MemoryRouter><AppQualityRunner app={{ ...app, quality: { categories } }} /></MemoryRouter>);
   await waitFor(() => expect(screen.queryByText('Loading runner status…')).not.toBeInTheDocument());
-  expect(screen.getByRole('button', { name: 'Run 0 checks now' })).toBeDisabled();
-  expect(screen.getByText(/No checks need evidence/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
+  expect(screen.getAllByText(/No checks need evidence/)).not.toHaveLength(0);
 
   // The same unavailable coverage without an assessment means it has never run.
   rerender(<MemoryRouter><AppQualityRunner app={{ ...app, quality: { categories: [...categories,
@@ -202,10 +202,52 @@ it('leaves audits that cannot apply to this repository out of batch runs, but ru
   await waitFor(() => expect(startMaintenanceRun).toHaveBeenLastCalledWith(expect.objectContaining({ taskTypes: ['accessibility'], explicitCheck: true }), { silent: true }));
 });
 
+it('leaves checks a running batch has not finished out of a new batch', async () => {
+  const quality = { categories: ['security', 'ux', 'performance'].map(id => ({ id, label: id.toUpperCase(), score: null })) };
+  getMaintenanceRuns.mockResolvedValue({ runs: [{ id: 'busy', appId: app.id, status: 'running',
+    steps: ['security', 'ux'].map(id => ({ id, taskRef: { taskType: id } })), completed: { security: '2026-10-01T00:00:00Z' } }] });
+  startMaintenanceRun.mockResolvedValue({ run: { id: 'next', appId: app.id, status: 'running',
+    steps: ['security', 'performance'].map(id => ({ id, taskRef: { taskType: id } })) } });
+  render(<MemoryRouter><AppQualityRunner app={{ ...app, quality }} /></MemoryRouter>);
+  await screen.findByText('Left out: 1 already in another batch.');
+
+  fireEvent.change(screen.getByLabelText('Checks'), { target: { value: 'ux' } });
+  expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
+  expect(screen.getByText('This check is already running or queued.')).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText('Checks'), { target: { value: 'all' } });
+  fireEvent.click(await findEnabledByRole('button', { name: 'Run 2 checks now' }));
+  await waitFor(() => expect(startMaintenanceRun).toHaveBeenCalledWith(expect.objectContaining({ taskTypes: ['security', 'performance'] }), { silent: true }));
+  // The new batch now holds the rest, so nothing matching is left to start.
+  expect((await screen.findAllByText('Every matching check is already in another batch.')).length).toBeGreaterThan(0);
+  expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
+});
+
+it('explains a blocked check, and lets it run again once its batch is stopped', async () => {
+  const held = { id: 'held', appId: app.id, status: 'running', steps: [{ id: 'step', taskRef: { taskType: 'security' } }],
+    active: { stepId: 'step', taskType: 'security', status: 'blocked', taskId: 'task-example' }, reason: 'waiting for blocked task task-example' };
+  getMaintenanceRuns.mockResolvedValue({ runs: [held] });
+  stopMaintenanceRun.mockResolvedValue({ run: { ...held, status: 'stopped', reason: 'stopped by the user' } });
+  render(<MemoryRouter initialEntries={['/apps/example/quality?qualityCheck=security']}><AppQualityRunner app={app} /></MemoryRouter>);
+  expect(await screen.findByText(/This check is blocked in another batch/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Stop remaining checks' }));
+  await findEnabledByRole('button', { name: 'Run now' });
+});
+
+it('does not start checks before it knows which ones other batches hold', async () => {
+  getMaintenanceRuns.mockRejectedValueOnce(new Error('Offline'));
+  render(<MemoryRouter><AppQualityRunner app={app} /></MemoryRouter>);
+  expect(screen.getByRole('button', { name: 'Run 2 checks now' })).toBeDisabled();
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+  await findEnabledByRole('button', { name: 'Run 2 checks now' });
+});
+
 it('shows active, queued and held checks on the status card and stops only the selected batch', async () => {
   const running = { id: 'active', appId: app.id, status: 'running',
     steps: ['done', 'security', 'ux'].map(id => ({ id, taskRef: { taskType: id } })),
-    completed: { done: '2026-10-01T00:00:00Z' }, active: { stepId: 'security', taskType: 'security', status: 'in_progress', agentId: 'agent-example' } };
+    completed: { done: '2026-10-01T00:00:00Z' }, active: { stepId: 'security', taskType: 'security', status: 'in_progress', agentId: 'agent-example', taskId: 'task-example' },
+    reason: 'waiting for in progress task task-example' };
   const queued = { id: 'queued', appId: app.id, status: 'running',
     steps: ['performance', 'security'].map(id => ({ id, taskRef: { taskType: id } })),
     active: { stepId: 'performance', taskType: 'performance', status: 'queued' }, reason: 'Waiting for capacity' };
@@ -226,6 +268,7 @@ it('shows active, queued and held checks on the status card and stops only the s
   expect(batches[1]).toHaveTextContent('Performance · Queued · 0/2 complete · 2 pending');
   expect(batches[2]).toHaveTextContent('UX · Waiting · 0/1 complete · 1 pending');
   expect(card.getByText('Waiting for capacity')).toBeInTheDocument();
+  expect(card.queryByText(/task-example/)).not.toBeInTheDocument();
   expect(card.getByRole('link', { name: 'View active agent' })).toHaveAttribute('href', '/cos/agents/agent-example');
   expect(card.getAllByRole('listitem')).toHaveLength(3);
 
@@ -323,10 +366,11 @@ it('discards a previous app read when the selected app changes', async () => {
 
 it('keeps a start response when an older status request resolves afterwards', async () => {
   let resolveRead;
-  getMaintenanceRuns.mockImplementationOnce(() => new Promise(resolve => { resolveRead = resolve; }));
   startMaintenanceRun.mockResolvedValue({ run: { id: 'started', appId: app.id, status: 'running', steps: [] } });
   render(<MemoryRouter><AppQualityRunner app={app} /></MemoryRouter>);
-  await act(async () => {});
+  await findEnabledByRole('button', { name: 'Run 2 checks now' });
+  getMaintenanceRuns.mockImplementationOnce(() => new Promise(resolve => { resolveRead = resolve; }));
+  await act(async () => socket.fire('cos:maintenance:updated', { appId: app.id }));
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Run 2 checks now' })));
   expect(screen.getByRole('button', { name: 'Stop remaining checks' })).toBeInTheDocument();
   await act(async () => resolveRead({ runs: [] }));
@@ -389,8 +433,8 @@ it('does not show completed runs in current view, but displays running runs', as
   getMaintenanceRuns.mockResolvedValue({ runs: [runningRun, completedRun] });
   render(<MemoryRouter><AppQualityRunner app={app} /></MemoryRouter>);
   await waitFor(() => expect(screen.queryByText('Loading runner status…')).not.toBeInTheDocument());
-  expect(screen.getByText(/running · 1\/1 steps · ux/)).toBeInTheDocument();
-  expect(screen.queryByText(/completed · 2\/2 steps/)).not.toBeInTheDocument();
+  expect(screen.getByText(/Running · 1\/1 steps · UX/)).toBeInTheDocument();
+  expect(screen.queryByText(/Completed · 2\/2 steps/)).not.toBeInTheDocument();
   expect(screen.queryByText(/maintenance sequence complete/)).not.toBeInTheDocument();
 });
 

@@ -1,47 +1,36 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// notifications is lazy-imported inside surfaceCommissionRun, so mock it. The
+// notifications is lazy-imported inside the surfaces, so mock it. The
 // mock lets us assert the surfacing shape without file I/O.
 const addNotificationMock = vi.fn(async () => {});
 vi.mock('../notifications.js', () => ({
   addNotification: (...a) => addNotificationMock(...a),
   NOTIFICATION_TYPES: { CREATIVE_COMMISSION: 'creative_commission' },
-  PRIORITY_LEVELS: { LOW: 'low' },
+  PRIORITY_LEVELS: { MEDIUM: 'medium' },
 }));
 
-const { surfaceCommissionRun } = await import('./surface.js');
+const { surfaceCommissionBlocked } = await import('./surface.js');
 
-const commission = { id: 'commission-1', name: 'Nightly Surreal', targetAbility: 'video' };
-const run = { id: 'run-A', projectId: 'cd-1' };
+const commission = { id: 'commission-1', name: 'Nightly Surreal' };
+const run = { id: 'run-A', reason: 'budget' };
 
 beforeEach(() => vi.clearAllMocks());
 
-describe('surfaceCommissionRun', () => {
-  it('emits a deep-linked, machine-local notification', async () => {
-    await surfaceCommissionRun(commission, run);
+// The brain inbox federates and commissions do not, so only the local
+// notification store is written.
+describe('surfaceCommissionBlocked', () => {
+  it('links the commission and states the reason', async () => {
+    await surfaceCommissionBlocked(commission, run);
     expect(addNotificationMock).toHaveBeenCalledWith(expect.objectContaining({
       type: 'creative_commission',
-      link: '/creative-commission/commission-1?run=run-A',
-      metadata: expect.objectContaining({ commissionId: 'commission-1', runId: 'run-A', projectId: 'cd-1' }),
+      description: 'budget',
+      link: '/creative-commission/commission-1',
+      metadata: { commissionId: 'commission-1', runId: 'run-A' },
     }));
-  });
-
-  it('does NOT write to the (federated) brain inbox for a machine-local commission', async () => {
-    // A brain inbox entry federates to peers where the commission does not exist;
-    // surfacing must stay to the local notifications store only. Guard: importing
-    // brainStorage would throw here (not mocked), so surfacing must never touch it.
-    await expect(surfaceCommissionRun(commission, run)).resolves.toBeUndefined();
-    expect(addNotificationMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('is a no-op for a missing commission/run', async () => {
-    await surfaceCommissionRun(null, run);
-    await surfaceCommissionRun(commission, null);
-    expect(addNotificationMock).not.toHaveBeenCalled();
   });
 
   it('never throws even if the notification store fails', async () => {
     addNotificationMock.mockRejectedValueOnce(new Error('notif store down'));
-    await expect(surfaceCommissionRun(commission, run)).resolves.toBeUndefined();
+    await expect(surfaceCommissionBlocked(commission, run)).resolves.toBeUndefined();
   });
 });

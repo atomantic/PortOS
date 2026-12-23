@@ -233,7 +233,7 @@ async function doRunSync({ state, saveResult }, generation) {
   const committed = await commitSpotifyGrantWrite(generation, async () => {
     let recordResult;
     try {
-      recordResult = await recordEvents(candidates);
+      recordResult = await recordEvents(candidates, { fromSync: true });
     } catch (err) {
       console.error(`❌ Spotify activity record failed: ${err?.message || err}`);
       result = await persistFailure({
