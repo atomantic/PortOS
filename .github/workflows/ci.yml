@@ -272,13 +272,23 @@ jobs:
 
       # Plans the test step's own selection (related reach minus memo hits), so
       # it runs after the memo restore and under the same keyed environment.
-      - name: Check CTC test selection
-        id: ctc-selection
+      - name: Check tool-gated test selection
+        id: tool-selection
         env:
           PORTOS_TEST_MEMO_DIR: ${{ runner.temp }}/portos-test-memo
           CI_EXPECT_SLASHDO_SUBMODULE: ${{ fromJSON(needs.impact.outputs.plan).slashdo }}
           PORTOS_TEST_QUIET: 1
-        run: node scripts/run-ci-tests.js server --check-ctc
+        run: node scripts/run-ci-tests.js server --check-tools
+
+      # The ffmpeg-backed suites skip themselves without it. Only a shard that
+      # reaches one installs, and the test step fails if one would still skip.
+      # Restore only: the browser job writes the daily APT cache.
+      - name: Install audio verification tools
+        if: steps.tool-selection.outputs.ffmpeg == 'true'
+        timeout-minutes: 9
+        uses: ./.github/actions/db-tools
+        with:
+          include-postgres: 'false'
 
       # scripts/ml/align_lyrics_ctc_test.py skips its Viterbi cases without numpy
       # and still exits 0 (issue #15676); scripts/ml/avatarforcing/test_audio_io.py
@@ -287,7 +297,7 @@ jobs:
       # than skip if no numpy interpreter resolves. Never touches system Python.
       - name: Restore CTC numpy virtualenv
         id: ctc-venv-restore
-        if: steps.ctc-selection.outputs.required == 'true' && (github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+        if: steps.tool-selection.outputs.numpy == 'true' && (github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ctc-venv
@@ -295,14 +305,14 @@ jobs:
 
       - name: Cache CTC numpy virtualenv
         id: ctc-venv-cache
-        if: steps.ctc-selection.outputs.required == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        if: steps.tool-selection.outputs.numpy == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ctc-venv
           key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt') }}
 
       - name: Provide numpy for the CTC Viterbi tests
-        if: steps.ctc-selection.outputs.required == 'true'
+        if: steps.tool-selection.outputs.numpy == 'true'
         run: |
           if [ "${{ steps.ctc-venv-restore.outputs.cache-hit || steps.ctc-venv-cache.outputs.cache-hit }}" != "true" ]; then
             awk '/^numpy==/ { if (collecting) print stanza; stanza = $0; collecting = 1; found = 1; next }
@@ -334,6 +344,8 @@ jobs:
           # The documented local fallback; setting it avoids one warning per
           # isolated test file without changing DB selection or credentials.
           PGPASSWORD: portos
+          # Fail, rather than skip, when a selected suite needs ffmpeg and none runs.
+          CI_EXPECT_FFMPEG: 'true'
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 25
           # Record per-file durations on full runs on main so shard owners can be regenerated from measured timings (#24221).
@@ -663,6 +675,8 @@ jobs:
           PORTOS_CI_DIAGNOSTICS_DIR: ${{ runner.temp }}/portos-ci-diagnostics
           CI_TEST_MODE: full
           PORTOS_CI_PREPLANNED_RUN: ${{ runner.temp }}/portos-db-run.json
+          # Fail, rather than skip, when a selected suite needs ffmpeg and none runs.
+          CI_EXPECT_FFMPEG: 'true'
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 15
         run: node scripts/run-ci-tests.js db

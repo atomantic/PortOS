@@ -14,21 +14,30 @@ describe('ci.yml shard wiring', () => {
 
   it('uses one shard selection and only restores the CTC NumPy cache on pull requests', () => {
     const steps = workflowJobs(WORKFLOW).server.split(/^ {6}- name: /m).slice(1);
-    const ctc = steps.filter(step => /^(Check CTC test selection|(?:Restore|Cache) CTC numpy virtualenv|Provide numpy for the CTC Viterbi tests)\n/.test(step));
+    const ctc = steps.filter(step => /^(Check tool-gated test selection|(?:Restore|Cache) CTC numpy virtualenv|Provide numpy for the CTC Viterbi tests)\n/.test(step));
     expect(ctc).toHaveLength(4);
     const [select, restore, cache, install] = ctc;
-    expect(select).toContain('id: ctc-selection\n');
-    expect(select).toContain('run: node scripts/run-ci-tests.js server --check-ctc');
+    expect(select).toContain('id: tool-selection\n');
+    expect(select).toContain('run: node scripts/run-ci-tests.js server --check-tools');
     // The check plans against the restored memo under the test step's keyed environment.
     const names = steps.map(step => step.split('\n')[0]);
-    expect(names.indexOf('Restore the test memo')).toBeLessThan(names.indexOf('Check CTC test selection'));
+    expect(names.indexOf('Restore the test memo')).toBeLessThan(names.indexOf('Check tool-gated test selection'));
     const testStep = steps.find(step => step.startsWith('Run server tests\n'));
     for (const name of ['PORTOS_TEST_MEMO_DIR', 'CI_EXPECT_SLASHDO_SUBMODULE', 'PORTOS_TEST_QUIET']) {
       const line = testStep.split('\n').find(text => text.trim().startsWith(`${name}:`));
       expect(line, name).toBeTruthy();
       expect(select).toContain(line);
     }
-    for (const step of [restore, cache, install]) expect(step).toContain("if: steps.ctc-selection.outputs.required == 'true'");
+    for (const step of [restore, cache, install]) expect(step).toContain("if: steps.tool-selection.outputs.numpy == 'true'");
+    // ffmpeg installs only where the selection reaches a suite that needs it, and before that suite runs.
+    const ffmpeg = steps.find(step => step.startsWith('Install audio verification tools\n'));
+    expect(ffmpeg).toContain("if: steps.tool-selection.outputs.ffmpeg == 'true'");
+    expect(ffmpeg).toContain('uses: ./.github/actions/db-tools');
+    expect(ffmpeg).toContain("include-postgres: 'false'");
+    expect(ffmpeg).not.toContain('continue-on-error');
+    expect(names.indexOf('Install audio verification tools')).toBeLessThan(names.indexOf('Run server tests'));
+    expect(testStep).toContain("CI_EXPECT_FFMPEG: 'true'");
+    expect(workflowJobs(WORKFLOW).database).toContain("CI_EXPECT_FFMPEG: 'true'");
     expect(restore).toContain("&& (github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch))");
     expect(restore).toContain('uses: actions/cache/restore@');
     expect(cache).toContain("&& github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
