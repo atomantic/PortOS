@@ -159,7 +159,8 @@ describe('a11y conventions: landmarks', () => {
   // arrow key counts — a `menubar` legitimately answers Left/Right where a
   // `menu` answers Up/Down. Comments are masked before this runs, so a doc
   // comment mentioning ArrowDown can't forge the exemption.
-  const implementsArrowKeys = (src) => /\bArrow(?:Up|Down|Left|Right)\b/.test(src);
+  // `onRovingMenuKeyDown` (lib/a11yKeyboard.js) is the shared implementation.
+  const implementsArrowKeys = (src) => src.includes('onRovingMenuKeyDown') || /\bArrow(?:Up|Down|Left|Right)\b/.test(src);
 
   // Every element whose `role` attribute literally reads a menu-family role.
   // Reading the answer off the parsed tag covers `role="menu"`, `role='menu'`
@@ -199,6 +200,7 @@ describe('a11y conventions: landmarks', () => {
     // A menu WITH arrow-key handling keeps its contract — allowed anywhere.
     expect(probe('const onKey = (e) => e.key === "ArrowDown" && focusNext();\n<div role="menu" onKeyDown={onKey} />')).toEqual([]);
     expect(probe('const onKey = (e) => e.key === "ArrowRight" && focusNext();\n<div role="menubar" onKeyDown={onKey} />')).toEqual([]);
+    expect(probe('<div role="menu" onKeyDown={(e) => onRovingMenuKeyDown(e, close)} />')).toEqual([]);
     // The allowlisted primitives are exempt by name.
     expect(probe('<div role="menu" />', 'src/components/ui/OverflowMenu.jsx')).toEqual([]);
     expect(probe('<div role="menuitemradio" />', 'src/components/ThemeSwitcher.jsx')).toEqual([]);

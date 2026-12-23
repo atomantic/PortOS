@@ -11,6 +11,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Gauge } from '../icons';
+import useDismissablePopover from '../../hooks/useDismissablePopover';
 import { LENGTH_PROFILES, summarizeLengthProfile, clampInt, CUSTOM_PAGE_MIN, CUSTOM_PAGE_MAX, CUSTOM_MINUTE_MIN, CUSTOM_MINUTE_MAX } from '../../lib/issueLength';
 
 const PRESET_ORDER = ['teaser', 'standard', 'extended', 'finale'];
@@ -18,6 +19,7 @@ const PRESET_ORDER = ['teaser', 'standard', 'extended', 'finale'];
 export default function LengthProfilePicker({ issue, onChange, disabled = false }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
+  const triggerRef = useRef(null);
   const profile = issue?.lengthProfile || 'standard';
   const summary = summarizeLengthProfile(issue);
 
@@ -27,20 +29,7 @@ export default function LengthProfilePicker({ issue, onChange, disabled = false 
     if (disabled && open) setOpen(false);
   }, [disabled, open]);
 
-  // Close on outside click or Escape.
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDoc = (e) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
-    };
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDoc);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  useDismissablePopover(open, () => setOpen(false), { triggerRef, ref: wrapRef });
 
   const choose = (next) => {
     // For presets we send just `lengthProfile`; pageTarget / minutesTarget
@@ -81,6 +70,7 @@ export default function LengthProfilePicker({ issue, onChange, disabled = false 
   return (
     <div ref={wrapRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         disabled={disabled}

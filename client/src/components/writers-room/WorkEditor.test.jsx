@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 // Header layout contract for #3568: on a ~375px phone the WorkEditor header
@@ -186,6 +187,19 @@ describe('WorkEditor header layout (#3568)', () => {
       rect.mockRestore();
       vi.unstubAllGlobals();
     }
+  });
+
+  it('closes the Work menu on Escape and focuses its trigger', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    const menuButton = screen.getByLabelText('Work menu');
+    await user.click(menuButton);
+    screen.getByRole('button', { name: 'Versions' }).focus();
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+    expect(menuButton).toHaveFocus();
   });
 
   it('gives the header controls a 44px touch target on mobile', async () => {

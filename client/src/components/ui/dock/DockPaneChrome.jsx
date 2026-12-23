@@ -6,9 +6,10 @@ import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Move,
 } from '../../icons';
 import TabPills from '../TabPills.jsx';
+import useDismissablePopover from '../../../hooks/useDismissablePopover.js';
+import { MENU_ITEM_SELECTOR, onRovingMenuKeyDown } from '../../../lib/a11yKeyboard.js';
 
 const ICON_BTN = 'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-port-text-muted hover:bg-port-border/40 hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11';
-const MENU_ITEM_SELECTOR = '[role^="menuitem"]:not(:disabled)';
 
 function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, onMove, onClose }) {
   const menuRef = useRef(null);
@@ -24,49 +25,14 @@ function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, on
     setPos({ top, left });
   }, [triggerRef]);
 
+  // Mount only: a parent re-render must not pull focus back to the first item.
   useEffect(() => {
-    const first = menuRef.current?.querySelector(MENU_ITEM_SELECTOR);
-    first?.focus();
-    const onKey = (event) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-        triggerRef.current?.focus();
-      }
-    };
-    const onPointerDown = (event) => {
-      if (menuRef.current?.contains(event.target) || triggerRef.current?.contains(event.target)) return;
-      onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [onClose, triggerRef]);
+    menuRef.current?.querySelector(MENU_ITEM_SELECTOR)?.focus();
+  }, []);
 
-  const onMenuKeyDown = (event) => {
-    const nodes = Array.from(menuRef.current?.querySelectorAll(MENU_ITEM_SELECTOR) || []);
-    if (!nodes.length) return;
-    const idx = nodes.indexOf(document.activeElement);
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      nodes[idx === -1 ? 0 : (idx + 1) % nodes.length]?.focus();
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      nodes[idx === -1 ? nodes.length - 1 : (idx - 1 + nodes.length) % nodes.length]?.focus();
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      nodes[0]?.focus();
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      nodes[nodes.length - 1]?.focus();
-    } else if (event.key === 'Tab') {
-      onClose();
-      triggerRef.current?.focus();
-    }
-  };
+  useDismissablePopover(true, onClose, { triggerRef, ref: [menuRef, triggerRef], event: 'pointerdown' });
+
+  const closeToTrigger = () => { onClose(); triggerRef.current?.focus(); };
 
   const tabIndex = pane.tabs.indexOf(activePanel.id);
   const otherPanes = allPanes.filter((candidate) => candidate.id !== pane.id);
@@ -78,7 +44,7 @@ function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, on
       ref={menuRef}
       role="menu"
       aria-label={`Arrange ${activePanel.title}`}
-      onKeyDown={onMenuKeyDown}
+      onKeyDown={(event) => onRovingMenuKeyDown(event, closeToTrigger)}
       className="port-opaque-surface fixed z-[9980] w-54 max-w-[calc(100vw-1rem)] rounded-lg border border-port-border p-1.5 shadow-xl"
       style={{ top: pos.top, left: pos.left }}
     >

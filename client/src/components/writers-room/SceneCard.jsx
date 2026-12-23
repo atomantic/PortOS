@@ -4,7 +4,6 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react
 import {
   Image as ImageIcon,
   Loader2,
-  MoreHorizontal,
   Sparkles,
   Users,
   FileSignature,
@@ -16,7 +15,7 @@ import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { createOrphanTerminalBuffer } from '../../lib/orphanTerminalBuffer';
 import { getWritersRoomAnalysis } from '../../services/apiWritersRoom';
 import useMediaJobReconnectSettle from '../../hooks/useMediaJobReconnectSettle';
-import useClickOutside from '../../hooks/useClickOutside';
+import OverflowMenu from '../ui/OverflowMenu.jsx';
 import { WR_IMAGE_DEFAULTS, buildSceneRenderPayload } from '../../lib/wrImageDefaults';
 import {
   buildScenePromptParts,
@@ -75,11 +74,9 @@ function SceneCard({
     : null);
   const [error, setError] = useState(null);
   const [progress, setProgress] = useState(null);
-  const [showDebugMenu, setShowDebugMenu] = useState(false);
   const jobIdRef = useRef(null);
   // A terminal event that beats the kickoff response (a still that fails at once) is kept until the id is known.
   const [orphanTerminals] = useState(createOrphanTerminalBuffer);
-  const debugMenuRef = useRef(null);
   // Terminal handlers of the live socket effect, reused by the reconnect settle below.
   const terminalHandlersRef = useRef(null);
   // Picture a render replaced when it started. A failed or refused render puts
@@ -102,8 +99,6 @@ function SceneCard({
     });
     setGenStatus('done');
   }, [initialImage?.filename]);
-
-  useClickOutside(debugMenuRef, showDebugMenu, () => setShowDebugMenu(false));
 
   useEffect(() => {
     const onStarted = (data) => {
@@ -349,24 +344,16 @@ function SceneCard({
           {genStatus === 'running' ? '…' : genStatus === 'done' ? '↻' : 'Image'}
         </button>
         {onDebug && (
-          <div className="relative" ref={debugMenuRef}>
-            <button
-              onClick={() => setShowDebugMenu((v) => !v)}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center -my-1 text-gray-500 hover:text-white"
-              aria-label="Debug this scene"
-              title="Debug this scene"
-            >
-              <MoreHorizontal size={14} />
-            </button>
-            {showDebugMenu && (
-              <div className="absolute right-0 top-full mt-1 z-30 w-48 rounded-md border border-port-border bg-port-card shadow-lg py-1 text-[11px]">
-                <DebugMenuItem icon={Sparkles} label="Why this image?" onClick={() => { setShowDebugMenu(false); onDebug({ kind: 'why-image', scene }); }} />
-                <DebugMenuItem icon={Users} label="Check characters" onClick={() => { setShowDebugMenu(false); onDebug({ kind: 'check-characters', scene }); }} />
-                <DebugMenuItem icon={FileSignature} label="Editorial pass" onClick={() => { setShowDebugMenu(false); onDebug({ kind: 'editorial', scene }); }} />
-                <DebugMenuItem icon={Crosshair} label="Jump to prose" onClick={() => { setShowDebugMenu(false); onJumpToProse?.(); }} />
-              </div>
-            )}
-          </div>
+          <OverflowMenu
+            label="Debug this scene"
+            triggerClassName="min-w-[44px] min-h-[44px] flex items-center justify-center -my-1 text-gray-500 hover:text-white"
+            items={[
+              { id: 'why-image', label: 'Why this image?', icon: Sparkles, onSelect: () => onDebug({ kind: 'why-image', scene }) },
+              { id: 'check-characters', label: 'Check characters', icon: Users, onSelect: () => onDebug({ kind: 'check-characters', scene }) },
+              { id: 'editorial', label: 'Editorial pass', icon: FileSignature, onSelect: () => onDebug({ kind: 'editorial', scene }) },
+              { id: 'jump', label: 'Jump to prose', icon: Crosshair, onSelect: () => onJumpToProse?.() },
+            ]}
+          />
         )}
       </div>
 
@@ -479,15 +466,3 @@ function SceneCard({
 }
 
 export default SceneCard;
-
-function DebugMenuItem({ icon: Icon, label, onClick }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-gray-300 hover:bg-port-bg hover:text-white"
-    >
-      <Icon size={11} className="text-gray-500" /> {label}
-    </button>
-  );
-}

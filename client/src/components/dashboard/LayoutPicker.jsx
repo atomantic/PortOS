@@ -1,5 +1,6 @@
-import { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { useState, useRef, useLayoutEffect } from 'react';
 import { LayoutGrid, Check, Pencil } from '../icons';
+import useDismissablePopover from '../../hooks/useDismissablePopover';
 
 export default function LayoutPicker({ layouts, activeLayoutId, onSelect, onEdit }) {
   const [open, setOpen] = useState(false);
@@ -12,22 +13,7 @@ export default function LayoutPicker({ layouts, activeLayoutId, onSelect, onEdit
   const btnRef = useRef(null);
   const active = layouts.find((l) => l.id === activeLayoutId) || layouts[0];
 
-  useEffect(() => {
-    if (!open) return;
-    const onDocClick = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
-    const onKey = (e) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      setOpen(false);
-      btnRef.current?.focus();
-    };
-    document.addEventListener('mousedown', onDocClick);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDocClick);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  useDismissablePopover(open, () => setOpen(false), { triggerRef: btnRef, ref });
 
   useLayoutEffect(() => {
     if (!open) {
