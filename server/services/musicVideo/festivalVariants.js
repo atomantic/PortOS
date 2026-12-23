@@ -136,19 +136,20 @@ const truncate = (text, max) => (text.length <= max ? text : `${text.slice(0, ma
 
 /** Upload through YouTube Studio in the PortOS Browser and save it Unlisted. */
 async function publishYoutubeUnlisted({ project, variant, videoPath }, deps) {
-  const [{ buildPublishPayload }, { resolvePublishFiles }, { youtubeAdapter }, browser] = await Promise.all([
+  const [{ buildPublishPayload }, { resolvePublishFiles, withoutFilmingLocations }, { youtubeAdapter }, browser] = await Promise.all([
     import('./publish/payloads.js'), import('./publish/files.js'), import('./publish/youtube.js'), import('./publish/browser.js'),
   ]);
   // The kit's copy, thumbnail and captions; the festival's own render as the video.
   const { video: _master, ...kit } = buildPublishPayload('youtube', project, {
     youtubeAiDisclosure: project.publishKit?.postOptions?.youtube?.youtubeAiDisclosure,
   });
-  const payload = {
+  // The tab outlives this call and may still be reading the file, so any copy stays in the temporary folder.
+  const { payload } = await withoutFilmingLocations({
     ...resolvePublishFiles(kit),
     video: { path: videoPath },
     title: truncate(`${kit.title} (${variant.festival})`, 100),
     visibility: 'unlisted',
-  };
+  });
   const adapter = deps.youtubeAdapter || youtubeAdapter;
   return (deps.serialize || browser.serializeBrowserOperation)(async () => {
     const { browser: session, context } = await (deps.connect || browser.connectPortosBrowser)();
