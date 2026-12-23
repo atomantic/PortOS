@@ -66,6 +66,31 @@ describe('migration 512 — retire the Daily Driver dashboard widget', () => {
     ]);
   });
 
+  it('drops the widget without adding a second daily card when the saved Actions card already covers it', async () => {
+    // The first-read Morning Review defaults save `actions` (not `daily-actions`) beside the Daily Driver.
+    writeJson(layoutsPath, {
+      layouts: [{
+        id: 'morning-review',
+        widgets: ['actions', 'upcoming-tasks', 'daily-driver', 'today-agenda'],
+        grid: [
+          { id: 'actions', x: 0, w: 12, order: 0, h: 4 },
+          { id: 'upcoming-tasks', x: 0, w: 5, order: 1, h: 8 },
+          { id: 'daily-driver', x: 0, w: 12, order: 2, h: 6 },
+          { id: 'today-agenda', x: 0, w: 4, order: 3, h: 4 },
+        ],
+      }],
+    });
+
+    await expect(migration.up({ rootDir })).resolves.toEqual({ updated: 1 });
+    const after = readJson(layoutsPath).layouts[0];
+    expect(after.widgets).toEqual(['actions', 'upcoming-tasks', 'today-agenda']);
+    expect(after.grid).toEqual([
+      { id: 'actions', x: 0, w: 12, order: 0, h: 4 },
+      { id: 'upcoming-tasks', x: 0, w: 5, order: 1, h: 8 },
+      { id: 'today-agenda', x: 0, w: 4, order: 2, h: 4 },
+    ]);
+  });
+
   it('is idempotent: a second run leaves the replaced layout unchanged', async () => {
     writeJson(layoutsPath, {
       layouts: [{ id: 'default', widgets: ['daily-driver'], grid: [{ id: 'daily-driver', x: 0, w: 12, order: 0, h: 6 }] }],

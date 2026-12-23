@@ -3,11 +3,13 @@
  * action links now live on the Daily POST, Today's Actions and Goal Progress
  * cards, so saved layouts stop naming `daily-driver`.
  *
- * Where a layout has no `daily-actions` card yet, the Daily Driver id is replaced
- * in place, keeping its position. Where it already has one, the Daily Driver
- * entry is dropped and the grid order is renumbered so no cell is left empty.
- * Custom layouts get the same treatment, since the id no longer resolves to a
- * widget. Re-runs find no `daily-driver` and change nothing.
+ * A layout already shows the daily actions when it holds `daily-actions` or the
+ * combined `actions` card (ReviewHubCard, an unfiltered action queue that includes
+ * the product recommendations). Such a layout drops the `daily-driver` entry and
+ * its grid order is renumbered so no cell is left empty. Only a layout with
+ * neither card gets `daily-driver` replaced in place by `daily-actions`, keeping
+ * its position. Custom layouts get the same treatment, since the id no longer
+ * resolves to a widget. Re-runs find no `daily-driver` and change nothing.
  */
 
 import { readLayoutsDoc, writeLayoutsDoc } from './_lib.js';
@@ -15,6 +17,8 @@ import { readLayoutsDoc, writeLayoutsDoc } from './_lib.js';
 const LABEL = 'migration 512';
 const RETIRED_ID = 'daily-driver';
 const REPLACEMENT_ID = 'daily-actions';
+// The combined Actions card already lists the daily product recommendations.
+const COVERING_IDS = ['daily-actions', 'actions'];
 
 const hasId = (items, id) => items.some((item) => item?.id === id);
 
@@ -33,8 +37,8 @@ function retireInLayout(layout) {
   const hasRetired = (widgets?.includes(RETIRED_ID) ?? false) || (grid !== null && hasId(grid, RETIRED_ID));
   if (!hasRetired) return false;
 
-  const hasReplacement = (widgets?.includes(REPLACEMENT_ID) ?? false) || (grid !== null && hasId(grid, REPLACEMENT_ID));
-  if (!hasReplacement) {
+  const isCovered = COVERING_IDS.some((id) => (widgets?.includes(id) ?? false) || (grid !== null && hasId(grid, id)));
+  if (!isCovered) {
     if (widgets) layout.widgets = widgets.map((id) => (id === RETIRED_ID ? REPLACEMENT_ID : id));
     if (grid) layout.grid = grid.map((item) => (item?.id === RETIRED_ID ? { ...item, id: REPLACEMENT_ID } : item));
     return true;
