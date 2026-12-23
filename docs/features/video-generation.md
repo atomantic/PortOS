@@ -84,6 +84,10 @@ Steps, guidance and the pipeline chosen for each mode are unchanged. The upstrea
 
 Under the old fork, 41-frame renders from the same start frame drifted into other objects within about a second. The default stays the two-stage 30-step pipeline for image- and audio-to-video, including Music Video clips. Keep **Fast** for drafts.
 
+## LTX remix modes
+
+The Control, Colorize and Ingredients modes run on the `ltx2` runtime, which the shipped catalog covers only with LTX-2.3. PortOS no longer offers those weights as a new download, so Video Gen lists these modes only when an `ltx2` model is installed: LTX-2.3 weights already on disk, or a model you added. LTX 2.5 References is unaffected.
+
 ## LTX audio-to-video LoRA stages
 
 On a supported local LTX MLX audio-to-video runtime, select a user LoRA and set separate **Motion** and **Detail refinement** multipliers between 0 and 1. The default `[1, 1]` keeps each adapter's selected strength. **Motion-friendly** `[0, 1]` suppresses user adapters for motion generation and restores their strength for refinement.

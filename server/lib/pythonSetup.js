@@ -8,7 +8,7 @@
 
 import { execFile, spawn } from './childProcess.js';
 import { existsSync, readdirSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { arch, homedir, platform, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -720,7 +720,14 @@ export async function isMuscriptorRuntimeReady() {
   if (cachedMuscriptorReady) return true;
   const py = resolveMuscriptorPython();
   if (!py) return false;
-  const ok = await execFileAsync(py, ['-c', 'from muscriptor import TranscriptionModel'], safePythonChildOptions({ timeout: 30_000 }))
+  // A venv left on an older pin imports fine but the sidecar refuses it, so
+  // readiness must fail here for the installer to be offered. Same pin file as
+  // `_check_runtime_version` in scripts/ml/transcribe_muscriptor.py.
+  const profile = process.platform === 'darwin' ? 'mlx' : 'cuda';
+  const pins = await readFile(join(PATHS.root, 'scripts', 'ml', 'requirements', `requirements-muscriptor-${profile}.txt`), 'utf8');
+  const pin = pins.match(/^muscriptor==(\S+)/m)?.[1];
+  const probe = 'import sys; from importlib.metadata import version; from muscriptor import TranscriptionModel; sys.exit(version("muscriptor") != sys.argv[1])';
+  const ok = await execFileAsync(py, ['-c', probe, pin], safePythonChildOptions({ timeout: 30_000 }))
     .then(() => true)
     .catch(() => false);
   cachedMuscriptorReady = ok;
