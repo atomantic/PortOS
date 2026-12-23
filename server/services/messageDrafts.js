@@ -314,16 +314,27 @@ export async function approveDraft(id, verifyDestination) {
   return writeDraftUpdate(id, { status: 'approved' }, { verifyDestination });
 }
 
+// Privacy Center reads a missing opt-out draft as never sent: it reopens the
+// case and drafts the same request again (recoverMissingOptOutDrafts).
+const isRetainedOptOut = d => d.status === 'sent' && d.generatedBy === 'privacy-optout';
+
 export async function deleteDraftsByAccountId(accountId) {
   return queueWrite(async () => {
     const drafts = await loadDrafts();
     if (drafts.some(d => d.accountId === accountId && ['sending', 'delivery_unknown'].includes(d.status))) {
       throw new ServerError('Account has a draft sending or awaiting delivery reconciliation', { status: 409, code: 'DRAFT_STATE_CONFLICT' });
     }
-    const remaining = drafts.filter(d => d.accountId !== accountId);
-    if (remaining.length < drafts.length) {
+    // A sent opt-out draft is the only record of the send, so it outlives the
+    // account, stripped to what stops Privacy Center from repeating the request.
+    const remaining = drafts.flatMap(d => {
+      if (d.accountId !== accountId) return [d];
+      if (!isRetainedOptOut(d)) return [];
+      return [d.privacyErased ? d : erasedPrivacyDraft(d, d.to?.[0])];
+    });
+    const deleted = drafts.length - remaining.length;
+    if (deleted || remaining.some((d, i) => d !== drafts[i])) {
       await saveDrafts(remaining);
-      console.log(`🗑️ Deleted ${drafts.length - remaining.length} drafts for account ${accountId}`);
+      console.log(`🗑️ Deleted ${deleted} drafts for account ${accountId}`);
     }
   });
 }
@@ -336,9 +347,7 @@ export async function deleteDraft(id) {
     if (['sending', 'delivery_unknown'].includes(drafts[idx].status)) {
       throw new ServerError('Draft is sending or awaiting delivery reconciliation', { status: 409, code: 'DRAFT_STATE_CONFLICT' });
     }
-    // Privacy Center reads a missing opt-out draft as never sent: it reopens the
-    // case and drafts the same request again (recoverMissingOptOutDrafts).
-    if (drafts[idx].status === 'sent' && drafts[idx].generatedBy === 'privacy-optout') {
+    if (isRetainedOptOut(drafts[idx])) {
       throw new ServerError('Privacy Center keeps sent opt-out requests to track them and prevent a repeat send', {
         status: 409, code: 'DRAFT_SENT_OPT_OUT_RETAINED'
       });
