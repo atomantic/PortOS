@@ -413,8 +413,8 @@ A house rule is one prompt line that holds for every video and film, such as
 not to a project, and syncs between your machines.
 
 Every enabled rule that fits the render is added after your own text as one
-**House rules** chip. The chip opens to its exact text and is saved with the sent
-prompt. A rule applies to stills, clips or both. A rule with the `silent` tag is
+**House rules** addition. **Read** opens its exact text, which is saved with the
+sent prompt. A rule applies to stills, clips or both. A rule with the `silent` tag is
 left out of a shot where someone sings or speaks. Your prompt is never changed,
 and a rule already written in it is not repeated.
 
@@ -433,8 +433,11 @@ takes led to it. **Keep rates** below it show how many of each model's stills an
 clips from the last 90 days a shot uses. A picture or clip counts once, even when
 several versions of a video hold it. A model with under 20 takes reads "too few".
 
-Refining a take, extending a clip, sequence coverage and a one-take prompt you
-typed yourself are sent without house rules.
+They go to every new still and clip of a shot: from its card, a batch, **Render
+sequence**, a one-take render, **Extend this clip**, and Image Gen or Video Gen
+opened from the shot. **Remix** takes the rules out of the old prompt and adds
+them as they are now. Refining a take, a one-take prompt you typed yourself,
+Creative Director runs and the pictures on Cast & Sets are sent without them.
 
 API: `GET /api/production-rules` lists `{ rules, projectsOff, suggestions }`. `POST` adds
 `{ text, appliesTo, tags, enabled }`, `PATCH /:id` changes one and `DELETE /:id`

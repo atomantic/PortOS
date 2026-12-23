@@ -76,7 +76,7 @@ import { useModelInputPreview } from '../hooks/useModelInputPreview';
 import useListResource from '../hooks/useListResource';
 import { generateVideo, listLorasFull, previewVideoPrompt } from '../services/apiImageVideo.js';
 import { musicVideoFilingFields } from '../lib/musicVideoFiling';
-import { filmFilingFields } from '../lib/filmFiling';
+import { filesOntoShot, filmFilingFields } from '../lib/filmFiling';
 
 // Stable fetcher for useListResource — the hook re-runs on identity change.
 const loadLoraLibrary = () => listLorasFull({ silent: true });
@@ -212,7 +212,7 @@ export default function VideoGen() {
   const shot = continuityShotOf(searchParams);
   const [continuityRevision, setContinuityRevision] = useState(0);
   const [houseRules, setHouseRules] = useState(true);
-  const generatePayload = () => ({ ...actions.buildGeneratePayload(), ...musicVideoFilingFields(searchParams), ...filmFilingFields(searchParams, { houseRules }), ...continuity });
+  const generatePayload = () => ({ ...actions.buildGeneratePayload(), ...musicVideoFilingFields(searchParams, { houseRules }), ...filmFilingFields(searchParams, { houseRules }), ...continuity });
 
   // The same request as Generate, each upload named instead of attached (#11317).
   const previewBody = (() => {
@@ -316,7 +316,7 @@ export default function VideoGen() {
             generating={run.generating}
           />
           {!runwayPerformance && (
-            <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} houseRules={{ on: houseRules, onChange: setHouseRules }} />
+            <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} houseRules={filesOntoShot(searchParams) ? { on: houseRules, onChange: setHouseRules } : null} />
           )}
 
           {shot && <ShotContinuityLedger kind={shot.kind} projectId={shot.id} draftId={shot.draftId} shotId={shot.shotId}

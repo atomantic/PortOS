@@ -442,6 +442,8 @@ export const musicVideoTreatmentCompileSchema = z.object({
 // #14241: the planned run to render as one timed request, named by its scenes in timeline order.
 export const musicVideoSequenceRenderSchema = z.object({
   sceneIds: z.array(z.string().min(1).max(200)).min(2).max(30),
+  houseRules: z.boolean().optional(),
+  dryRun: z.boolean().optional(),
 });
 
 // #16128: one hosted take across 2-6 consecutive board shots. `prompt` replaces

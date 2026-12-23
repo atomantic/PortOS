@@ -118,7 +118,8 @@ export default function HouseRulesTab() {
         <div>
           <h2 id="house-rules" className="text-lg font-semibold text-white">House rules</h2>
           <p className="mt-1 text-sm text-port-text-muted">
-            Lines that every Music Video and Film render gets after your own prompt. They show as one &ldquo;House rules&rdquo; chip you can open or switch off.
+            Lines that every new still and clip of a Music Video or Film shot gets after your own prompt. Read them or switch them off with &ldquo;House rules&rdquo; under the prompt.
+            An edit of a picture or clip, a one-take prompt you typed yourself and the pictures on Cast &amp; Sets go out without them.
           </p>
         </div>
         {error && !data && <Banner tone="error" size="sm" role="alert" actions={<button type="button" className="port-btn port-btn-secondary" onClick={refetch}>Retry</button>}>{error.message}</Banner>}
