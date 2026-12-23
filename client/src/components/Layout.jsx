@@ -11,6 +11,7 @@ import { useSharingNotifications } from './useSharingNotifications';
 import { useAIStatusNotifications } from './useAIStatusNotifications';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { openCmdKSearch } from '../hooks/useCmdKSearch.js';
+import { useFocusTrapPortalRef } from '../hooks/useFocusTrap.js';
 import ActionActivityBar from './ui/ActionActivityBar';
 import CmdKSearchGate from './CmdKSearchGate';
 import DocumentTitleContext from './DocumentTitleContext.js';
@@ -45,6 +46,8 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
   const [showVersionGuide, setShowVersionGuide] = useState(false);
   const [desktopNav, setDesktopNav] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   const menuButtonRef = useRef(null);
+  const sidebarRef = useRef(null);
+  const mobileScrimRef = useFocusTrapPortalRef(sidebarRef);
   const mobileNavActive = mobileOpen && !desktopNav;
   useEffect(() => {
     const media = window.matchMedia('(min-width: 1024px)');
@@ -117,6 +120,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
             {/* Pointer-only scrim: the drawer's own button and Esc are the accessible dismissals. */}
             {mobileNavActive && (
               <div
+                ref={mobileScrimRef}
                 aria-hidden="true"
                 data-testid="mobile-nav-scrim"
                 className="fixed inset-0 bg-black/50 z-40 lg:hidden"
@@ -125,6 +129,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
             )}
 
             <SidebarNav
+              sidebarRef={sidebarRef}
               collapsed={collapsed}
               setCollapsed={setCollapsed}
               mobileOpen={mobileOpen}
@@ -135,8 +140,6 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
 
             {/* Main area — print drops the sidebar offset so printed pages aren't shifted right */}
             <div
-              inert={mobileNavActive}
-              aria-hidden={mobileNavActive || undefined}
               className={`flex-1 flex flex-col min-w-0 max-w-full transition-all duration-300 print:ml-0 ${collapsed ? 'lg:ml-16' : 'lg:ml-64'}`}
             >
               {/* Mobile header */}

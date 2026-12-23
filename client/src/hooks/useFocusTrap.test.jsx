@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 
-import useFocusTrap from './useFocusTrap.js';
+import useFocusTrap, { useFocusTrapPortalRef } from './useFocusTrap.js';
 import { noPointerFocusSurfaceProps } from '../lib/a11yKeyboard.js';
 import Modal from '../components/ui/Modal.jsx';
 import OverflowMenu from '../components/ui/OverflowMenu.jsx';
@@ -207,13 +207,158 @@ describe('useFocusTrap', () => {
     expect(document.activeElement).toBe(child);
   });
 
-  it.each(['menu', 'tooltip'])('yields to a portaled %s outside the trapped container', role => {
+  it('isolates background siblings by default without passing isolateBackground', () => {
+    const { rerender } = render(
+      <>
+        <button data-testid="bg-btn">Background action</button>
+        <Dialog active={false} />
+      </>,
+    );
+    const bg = screen.getByTestId('bg-btn');
+    bg.focus();
+    expect(bg).not.toHaveAttribute('inert');
+    expect(bg).not.toHaveAttribute('aria-hidden');
+
+    rerender(
+      <>
+        <button data-testid="bg-btn">Background action</button>
+        <Dialog active />
+      </>,
+    );
+    expect(bg).toHaveAttribute('inert');
+    expect(bg).toHaveAttribute('aria-hidden', 'true');
+    expect(document.activeElement).toBe(screen.getByText('first'));
+
+    rerender(
+      <>
+        <button data-testid="bg-btn">Background action</button>
+        <Dialog active={false} />
+      </>,
+    );
+    expect(bg).not.toHaveAttribute('inert');
+    expect(bg).not.toHaveAttribute('aria-hidden');
+    expect(document.activeElement).toBe(bg);
+  });
+
+  it('isolates ancestor siblings up to document.body for in-tree overlays while preserving Toaster and anchored backdrops', async () => {
+    function InTreeOverlay({ open, upperOpen = false }) {
+      const panelRef = useRef(null);
+      const backdropRef = useFocusTrapPortalRef(panelRef);
+      useFocusTrap(open, panelRef);
+      return (
+        <div id="root-shell">
+          <header data-testid="app-header"><button>Header</button></header>
+          <div data-testid="workspace">
+            <aside data-testid="sidebar"><button>Nav</button></aside>
+            <div data-testid="stage">
+              <div data-testid="canvas" aria-hidden="false"><button>Canvas</button></div>
+              {open && (
+                <>
+                  <div ref={backdropRef} data-testid="scrim" aria-hidden="true" />
+                  <section ref={panelRef} role="dialog" aria-modal="true" aria-label="In-tree panel">
+                    <button>Panel action</button>
+                  </section>
+                </>
+              )}
+            </div>
+          </div>
+          {createPortal(<Toaster />, document.body)}
+          <Modal open={upperOpen} ariaLabel="Upper modal"><button>Upper action</button></Modal>
+        </div>
+      );
+    }
+
+    const bodySibling = render(<div data-testid="body-sibling">Body sibling</div>).container;
+    const { container, rerender } = render(<InTreeOverlay open={false} />);
+    const header = screen.getByTestId('app-header');
+    const sidebar = screen.getByTestId('sidebar');
+    const canvas = screen.getByTestId('canvas');
+    canvas.setAttribute('inert', 'keep-inert');
+    expect(canvas).toHaveAttribute('inert', 'keep-inert');
+    expect(canvas).toHaveAttribute('aria-hidden', 'false');
+
+    rerender(<InTreeOverlay open />);
+    expect(header).toHaveAttribute('inert');
+    expect(header).toHaveAttribute('aria-hidden', 'true');
+    expect(sidebar).toHaveAttribute('inert');
+    expect(sidebar).toHaveAttribute('aria-hidden', 'true');
+    expect(canvas).toHaveAttribute('inert');
+    expect(canvas).toHaveAttribute('aria-hidden', 'true');
+    expect(bodySibling).toHaveAttribute('inert');
+    expect(bodySibling).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByTestId('scrim')).not.toHaveAttribute('inert');
+    expect(screen.getByRole('dialog', { name: 'In-tree panel' })).toContainElement(document.activeElement);
+
+    act(() => toast('In-tree toast', { id: 'in-tree-toast' }));
+    try {
+      expect(await screen.findByRole('status')).toHaveTextContent('In-tree toast');
+
+      // A portaled modal on top isolates the entire #root container and unwinds cleanly.
+      rerender(<InTreeOverlay open upperOpen />);
+      expect(container).toHaveAttribute('inert');
+      expect(container).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.getByRole('dialog', { name: 'Upper modal' })).toContainElement(document.activeElement);
+
+      rerender(<InTreeOverlay open upperOpen={false} />);
+      expect(container).not.toHaveAttribute('inert');
+      expect(container).not.toHaveAttribute('aria-hidden');
+      expect(header).toHaveAttribute('inert');
+      expect(sidebar).toHaveAttribute('inert');
+      expect(screen.getByTestId('scrim')).not.toHaveAttribute('inert');
+
+      // Closing the in-tree overlay restores pre-existing attributes exactly.
+      rerender(<InTreeOverlay open={false} upperOpen={false} />);
+      expect(header).not.toHaveAttribute('inert');
+      expect(header).not.toHaveAttribute('aria-hidden');
+      expect(sidebar).not.toHaveAttribute('inert');
+      expect(sidebar).not.toHaveAttribute('aria-hidden');
+      expect(bodySibling).not.toHaveAttribute('inert');
+      expect(bodySibling).not.toHaveAttribute('aria-hidden');
+      expect(canvas).toHaveAttribute('inert', 'keep-inert');
+      expect(canvas).toHaveAttribute('aria-hidden', 'false');
+    } finally {
+      act(() => toast.dismiss('in-tree-toast'));
+    }
+  });
+
+  it('skips background isolation when isolateBackground is explicitly false', () => {
+    function NonModalPopover() {
+      const ref = useRef(null);
+      useFocusTrap(true, ref, { isolateBackground: false });
+      return (
+        <div ref={ref} role="dialog" aria-label="Non-modal">
+          <button>Popover button</button>
+        </div>
+      );
+    }
     render(
       <>
-        <Dialog active />
-        {createPortal(<div role={role} tabIndex={-1} />, document.body)}
-      </>
+        <button data-testid="bg">Still interactive</button>
+        <NonModalPopover />
+      </>,
     );
+    const bg = screen.getByTestId('bg');
+    expect(bg).not.toHaveAttribute('inert');
+    expect(bg).not.toHaveAttribute('aria-hidden');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Popover button' }));
+  });
+
+  it.each(['menu', 'tooltip'])('yields to a portaled %s outside the trapped container', role => {
+    function DialogWithPortaledLayer() {
+      const ref = useRef(null);
+      const layerRef = useFocusTrapPortalRef(ref);
+      useFocusTrap(true, ref);
+      return (
+        <>
+          <div ref={ref} data-testid="dialog">
+            <button>first</button>
+            <button>last</button>
+          </div>
+          {createPortal(<div ref={layerRef} role={role} tabIndex={-1} />, document.body)}
+        </>
+      );
+    }
+    render(<DialogWithPortaledLayer />);
     const layer = screen.getByRole(role);
     layer.focus();
 
