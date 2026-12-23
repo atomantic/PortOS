@@ -330,7 +330,7 @@ function AppDetail() {
       case 'jira':
         return <JiraTab app={app} onRefresh={refetch} />;
       case 'launch-video':
-        return <LaunchVideoPanel app={app} />;
+        return <LaunchVideoPanel key={app.id} app={app} />;
       case 'processes':
         return app.lifecycle
           ? <p className="text-sm text-port-text-muted">View process logs in this app’s own service manager.</p>
