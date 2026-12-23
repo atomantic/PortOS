@@ -1,0 +1,77 @@
+/**
+ * The world starter (py/world/, #25621): film.py describes three shots that tile
+ * the scene timeline into a valid manifest, and kit/layout.py's cameras are pure
+ * functions of time that frame the room from world.json (standard library only,
+ * so this runs without Blender).
+ */
+import { expect, it } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { execFile } from '../../lib/childProcess.js';
+import { resolveTestPython, PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS } from '../../lib/testHelper.js';
+import { blenderFilmProblems, validateBlenderManifest } from './manifest.js';
+import { WORLD_SCENE_FPS, WORLD_SCENE_SECONDS } from '../../lib/worldBuilder/sceneLayout.js';
+
+const PY = fileURLToPath(new URL('./py/', import.meta.url));
+const WORLD = fileURLToPath(new URL('./py/world/', import.meta.url));
+
+const SCRIPT = `
+import json, sys, random
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
+from types import SimpleNamespace
+import film
+from kit import layout
+out = []
+for duration in json.loads(sys.argv[4]):
+    ctx = SimpleNamespace(src=sys.argv[3], fps=24, song={"durationSec": duration}, options={}, width=1920, height=1080)
+    described = film.describe(ctx)
+    data = layout.load(ctx.src)
+    entries = layout.shots(ctx)
+    frames = [(entry, f / 24.0) for entry in entries for f in range(round(entry["start"] * 24), round(entry["end"] * 24), 2)]
+    forward = [json.dumps(layout.camera(data, e, t, 16 / 9), sort_keys=True) for e, t in frames]
+    order = list(range(len(frames))); random.Random(3).shuffle(order)
+    pure = all(json.dumps(layout.camera(data, frames[i][0], frames[i][1], 16 / 9), sort_keys=True) == forward[i] for i in order)
+    first = {e["kind"]: layout.camera(data, e, e["start"], 16 / 9) for e in entries}
+    out.append({"duration": duration, "described": described, "pure": pure, "first": first, "lens50": layout.lens_for_fov(50, 16 / 9)})
+print(json.dumps(out))
+`;
+
+const world = {
+  schema: 1, title: 'Study scene',
+  room: { widthM: 4, depthM: 3, heightM: 2.5, cameraHeightM: 1.4, fovDeg: 50, shell: null },
+  assets: [{ slug: 'desk', catalogId: 'cat-desk', name: 'Desk', type: 'object', sizeMeters: { x: 1.2, y: 0.6, z: 0.75 } }],
+  placements: [{ slug: 'desk', position: [0, 1, 0], rotationDeg: 0 }],
+  anchors: [{ id: 'desk_chair', label: 'Desk chair', position: [0, 0.4, 0], facingDeg: 180, slug: 'desk' }],
+};
+
+it('tiles the timeline into Wide, Plan and Hero and frames the room as a pure function of time', async () => {
+  const src = await mkdtemp(join(tmpdir(), 'world-starter-'));
+  try {
+    await writeFile(join(src, 'world.json'), JSON.stringify(world));
+    const durations = [WORLD_SCENE_SECONDS, 4.1, 30];
+    const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', SCRIPT, PY, WORLD, src, JSON.stringify(durations)], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+    const runs = JSON.parse(stdout);
+    expect(runs).toHaveLength(3);
+    for (const run of runs) {
+      const timeline = { durationSec: run.duration, fps: WORLD_SCENE_FPS };
+      const checked = validateBlenderManifest(run.described, timeline);
+      expect(checked.errors).toEqual([]);
+      expect(blenderFilmProblems({ ...checked.manifest, fps: WORLD_SCENE_FPS }, timeline)).toEqual([]);
+      expect(run.described.shots.map((s) => s.label)).toEqual(['Wide', 'Plan', 'Hero']);
+      expect(run.described.title).toBe('Study scene');
+      expect(run.pure).toBe(true);
+      // The wide camera stands at the environment's camera height, outside the open front, at its field of view.
+      expect(run.first.wide.location[2]).toBe(1.4);
+      expect(run.first.wide.location[1]).toBeLessThan(-world.room.depthM / 2);
+      expect(run.first.wide.lens).toBeCloseTo(run.lens50, 6);
+      expect(run.first.plan.location[2]).toBeGreaterThan(world.room.heightM);
+    }
+    // 50 degrees across a 36 mm sensor.
+    expect(runs[0].lens50).toBeCloseTo(18 / Math.tan((25 * Math.PI) / 180), 6);
+  } finally {
+    await rm(src, { recursive: true, force: true });
+  }
+}, PY_TEST_TIMEOUT_MS);

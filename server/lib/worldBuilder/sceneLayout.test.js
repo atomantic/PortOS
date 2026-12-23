@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { autoPlace, checkSceneLayout, placedBox, worldSceneSchema } from './sceneLayout.js';
+
+const room = { widthM: 4, depthM: 3, heightM: 2.5, cameraHeightM: 1.6, fovDeg: 50, shell: null };
+const asset = (slug, x, y, zz, type = 'object') => ({ slug, catalogId: `cat-${slug}`, name: slug, type, sizeMeters: { x, y, z: zz } });
+const desk = asset('desk', 1.2, 0.6, 0.75);
+const lamp = asset('lamp', 0.2, 0.2, 0.5);
+const chair = asset('chair', 0.5, 0.5, 0.9);
+const layout = (placements, extra = {}) => ({ schema: 1, title: 'Room', room, assets: [desk, lamp, chair], placements, anchors: [], ...extra });
+const at = (slug, position, rotationDeg = 0) => ({ slug, position, rotationDeg });
+const codes = (data) => checkSceneLayout(data).map((f) => `${f.code}:${f.target}`);
+
+describe('autoPlace', () => {
+  it('places new assets on the floor in rows from the back wall without overlaps, and keeps placements already made', () => {
+    const placed = autoPlace(room, [desk, lamp, chair, asset('shelf', 2.5, 0.4, 1.8)], [at('lamp', [1, -1, 0.75], 90)]);
+    expect(placed.find((p) => p.slug === 'lamp')).toEqual(at('lamp', [1, -1, 0.75], 90));
+    const data = layout(placed, { assets: [desk, lamp, chair, asset('shelf', 2.5, 0.4, 1.8)] });
+    expect(codes(data).filter((c) => !c.startsWith('FLOATING:lamp'))).toEqual([]);
+    for (const p of placed.filter((q) => q.slug !== 'lamp')) expect(p.position[2]).toBe(0);
+    // The shelf did not fit beside the desk and chair, so it starts a second row nearer the front.
+    expect(placed.find((p) => p.slug === 'shelf').position[1]).toBeLessThan(placed.find((p) => p.slug === 'desk').position[1]);
+  });
+
+  it('stands the environment shell at the center and drops placements of assets no longer in the scene', () => {
+    const shell = asset('room', 4, 3, 2.5, 'place');
+    expect(autoPlace({ ...room, shell: 'room' }, [shell, lamp], [at('gone', [0, 0, 0])]))
+      .toEqual([at('room', [0, 0, 0]), expect.objectContaining({ slug: 'lamp' })]);
+  });
+});
+
+describe('checkSceneLayout', () => {
+  it('passes a grounded layout with the lamp resting on the desk', () => {
+    expect(codes(layout([at('desk', [0, 1, 0]), at('lamp', [0.3, 1, 0.75]), at('chair', [0, 0.2, 0])]))).toEqual([]);
+  });
+
+  it('finds unplaced, doubled and unknown placements, buried and floating assets, overlaps and assets outside the room', () => {
+    const found = codes(layout([
+      at('desk', [0, 1, -0.1]), at('desk', [1, 1, 0]), at('lamp', [-1.5, -1, 0.4]), at('ghost', [0, 0, 0]),
+    ]));
+    expect(found).toEqual(['PLACED_TWICE:desk', 'UNKNOWN_ASSET:ghost', 'NOT_PLACED:chair', 'BURIED:desk', 'FLOATING:lamp']);
+    expect(codes(layout([at('desk', [0, 1, 0]), at('lamp', [1.95, -1, 0]), at('chair', [0.2, 1, 0])])))
+      .toEqual(['OUT_OF_ROOM:lamp', 'OVERLAP:desk+chair']);
+  });
+
+  it('turns an asset\'s footprint with its rotation', () => {
+    expect(placedBox(desk, at('desk', [0, 0, 0], 90)).max.map((n) => Number(n.toFixed(3)))).toEqual([0.3, 0.6, 0.75]);
+    // Turned a quarter, the desk is 0.6 wide and fits where 1.2 would cross the wall.
+    expect(codes(layout([at('desk', [1.65, 0, 0], 90), at('lamp', [0, 0, 0]), at('chair', [-1, 0, 0])]))).toEqual([]);
+  });
+
+  it('checks anchors: inside the room, declared once, on a placed asset', () => {
+    const anchors = [
+      { id: 'desk_chair', label: 'Desk chair', position: [0, 0.5, 0], facingDeg: 180, slug: 'desk' },
+      { id: 'desk_chair', label: 'Again', position: [0, 0.4, 0], facingDeg: 0, slug: null },
+      { id: 'outside', label: 'Out', position: [5, 0, 0], facingDeg: 0, slug: null },
+      { id: 'shelf_front', label: 'Shelf', position: [1, 0, 0], facingDeg: 0, slug: 'shelf' },
+    ];
+    const placements = [at('desk', [0, 1, 0]), at('lamp', [0.3, 1, 0.75]), at('chair', [0, 0.2, 0])];
+    expect(codes(layout(placements, { anchors }))).toEqual(['ANCHOR_TWICE:desk_chair', 'ANCHOR_OUT_OF_ROOM:outside', 'ANCHOR_ASSET_MISSING:shelf_front']);
+  });
+
+  it('holds world.json to its schema', () => {
+    expect(worldSceneSchema.safeParse(layout([at('desk', [0, 0, 0])])).success).toBe(true);
+    expect(worldSceneSchema.safeParse(layout([at('Desk!', [0, 0, 0])])).success).toBe(false);
+    expect(worldSceneSchema.safeParse({ ...layout([]), room: { ...room, fovDeg: 200 } }).success).toBe(false);
+  });
+});

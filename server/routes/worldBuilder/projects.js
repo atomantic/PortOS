@@ -8,7 +8,7 @@ import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
   addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema,
-  putWorldRolesSchema, startWorldRunSchema,
+  putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
 const router = Router();
@@ -96,6 +96,28 @@ router.post('/projects/:id/runs/:runId/proposals/:index/save', asyncHandler(asyn
   if (!Number.isInteger(index) || index < 0) throw new ServerError('Proposal not found', { status: 404, code: 'NOT_FOUND' });
   const { saveConceptProposal } = await import('../../services/worldBuilder/conceptDesign.js');
   await answer(res, await saveConceptProposal(req.params.id, req.params.runId, index));
+}));
+
+// The world's scene (#25621): a film made from the world starter, its assets, layout checks and model updates.
+const scene = () => import('../../services/worldBuilder/sceneAssembly.js');
+
+router.get('/projects/:id/scene', asyncHandler(async (req, res) => {
+  res.json(await (await scene()).getWorldScene(req.params.id));
+}));
+
+router.post('/projects/:id/scene', asyncHandler(async (req, res) => {
+  validateRequest(worldSceneActionSchema, req.body ?? {});
+  await answer(res, await (await scene()).createWorldScene(req.params.id));
+}));
+
+router.post('/projects/:id/scene/models', asyncHandler(async (req, res) => {
+  validateRequest(worldSceneActionSchema, req.body ?? {});
+  res.json(await (await scene()).addNewWorldSceneModels(req.params.id));
+}));
+
+router.post('/projects/:id/scene/models/:slug/update', asyncHandler(async (req, res) => {
+  validateRequest(worldSceneActionSchema, req.body ?? {});
+  res.json(await (await scene()).updateWorldSceneModel(req.params.id, req.params.slug));
 }));
 
 router.delete('/projects/:id', asyncHandler(async (req, res) => {

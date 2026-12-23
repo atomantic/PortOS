@@ -52,3 +52,18 @@ export const followUpWorldRun = (id, runId, input, options) =>
 /** Save a concept proposal as a catalog item in the world; a retry resumes the same item. */
 export const saveWorldProposal = (id, runId, index, options) =>
   request(`/world-builder/projects/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/proposals/${encodeURIComponent(index)}/save`, { ...json('POST', {}), ...options });
+
+// The world's scene (#25621): a film made from the world starter, its placed assets, anchors and layout checks.
+const scenePath = (id) => `/world-builder/projects/${encodeURIComponent(id)}/scene`;
+
+export const getWorldScene = (id, options) => request(scenePath(id), options);
+
+/** Make the scene film; answers the project with `scene.filmId`. */
+export const createWorldScene = (id, options) => request(scenePath(id), { ...json('POST', {}), ...options });
+
+/** Copy in models built since; answers the scene. */
+export const addNewWorldSceneModels = (id, options) => request(`${scenePath(id)}/models`, { ...json('POST', {}), ...options });
+
+/** Re-copy one asset whose model was published again; answers the scene. */
+export const updateWorldSceneModel = (id, slug, options) =>
+  request(`${scenePath(id)}/models/${encodeURIComponent(slug)}/update`, { ...json('POST', {}), ...options });
