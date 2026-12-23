@@ -57,7 +57,7 @@ function StillRow({ shot, onOpenShot }) {
  * `rendering` is the set of shots with a queued or running still, `waiting` the `{ jobId, shotId }` still queued, `failed` the failed stills by shot id
  * (from `useFilmShotJobs`) and `loadError` why that list could not be read.
  */
-export default function FilmStillsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, waiting = NO_WAITING, failed = NO_FAILED, loadError = null }) {
+export default function FilmStillsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, waiting = NO_WAITING, failed = NO_FAILED, loadError = null, practiceOffer = false }) {
   const [open, setOpen] = useState(null);
   const [picked, setPicked] = useState(() => new Set());
   const [pin, setPin] = useState(NO_PIN);
@@ -133,7 +133,7 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
         </button>
       </div>
       {loadError && <p role="alert" className="mt-1 text-[11px] text-port-error">Could not read the stills in the render queue: {loadError}</p>}
-      <BatchQueueStrip noun="still" rendering={rendering} failedCount={failedShots.size} queue={queue} />
+      <BatchQueueStrip noun="still" rendering={rendering} failedCount={failedShots.size} queue={queue} practiceOffer={practiceOffer} />
       <BatchWaitingList noun="still" waiting={waiting} scenes={scenes} />
       {blocked && <p className="mt-1 text-[11px] text-port-text-muted">{blocked}</p>}
       {open && !blocked && (

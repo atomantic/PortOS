@@ -50,13 +50,11 @@ vi.mock('./settings.js', async () => {
 });
 vi.mock('./cos/cosAgentLifecycle.js', () => ({ getAgents: async () => [] }));
 vi.mock('./digitalTwin/digital-twin-meta.js', () => ({ loadMeta: async () => ({}), saveMeta: vi.fn(), withMetaLock: (fn) => fn(), digitalTwinEvents: { emit: vi.fn() } }));
-vi.mock('./taste-questionnaire.js', () => ({ applyTasteProfileMerge: vi.fn() }));
 
 import { PATHS } from '../lib/fileUtils.js';
 let { mergeIntoDay } = {};
 let { saveStory, updateConfig } = {};
 let { updateCharacterFields } = {};
-let { markDriverHandled } = {};
 let { confirmEvent } = {};
 let { updateBirthDate } = {};
 let { addCustomDrink, logDrink } = {};
@@ -80,7 +78,6 @@ beforeAll(async () => {
   ({ mergeIntoDay } = await import('./appleHealthIngest.js'));
   ({ saveStory, updateConfig } = await import('./autobiography.js'));
   ({ updateCharacterFields } = await import('./character.js'));
-  ({ markDriverHandled } = await import('./dailyDriver.js'));
   ({ confirmEvent } = await import('./dailyReview.js'));
   ({ updateBirthDate } = await import('./meatspace/meatspace.js'));
   ({ addCustomDrink, logDrink } = await import('./meatspace/meatspaceAlcohol.js'));
@@ -121,7 +118,6 @@ const cases = [
   ['autobiography stories', () => join(PATHS.digitalTwin, 'autobiography/stories.json'), () => saveStory({ promptId: 'childhood-0', content: 'Example memory' })],
   ['autobiography config', () => join(PATHS.digitalTwin, 'autobiography/config.json'), () => updateConfig({ enabled: true })],
   ['character', () => join(PATHS.data, 'character.json'), () => updateCharacterFields({ name: 'Example character' })],
-  ['daily driver', () => join(PATHS.data, 'daily-driver.json'), () => markDriverHandled()],
   ['daily review', () => join(PATHS.calendar, 'daily-reviews/2026-01-02.json'), () => confirmEvent('2026-01-02', { eventId: 'example', happened: false })],
   ['meatspace config', () => join(PATHS.meatspace, 'config.json'), () => updateBirthDate('2000-01-01', { syncGoals: false })],
   ['custom drinks', () => join(PATHS.meatspace, 'custom-drinks.json'), () => addCustomDrink({ name: 'Example', oz: 12, abv: 5 })],
@@ -206,6 +202,13 @@ it('blocks Digital Twin merge and export on unreadable local records, then prese
   await seed(path, JSON.stringify({ stories: [{ id: 'retained', content: 'Earlier', createdAt: '2026-01-01' }] }));
   await applyDigitalTwinRemote(incoming);
   expect(JSON.parse(await readFile(path, 'utf8')).stories.map(story => story.id).sort()).toEqual(['incoming', 'retained']);
+});
+
+it('blocks a Digital Twin merge on an unreadable taste record and leaves the file as it is', async () => {
+  const path = join(PATHS.digitalTwin, 'taste-profile.json');
+  await seed(path, '{');
+  await expect(applyDigitalTwinRemote({ taste: { sections: {}, updatedAt: '2026-02-01T00:00:00.000Z' } })).rejects.toThrow(/Unreadable JSON file/);
+  expect(await readFile(path, 'utf8')).toBe('{');
 });
 
 it('checks the legacy goals mirror before changing the canonical birth date', async () => {

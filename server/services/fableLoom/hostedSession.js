@@ -78,7 +78,7 @@ export async function checkHostedSessionReadiness({ loomId, episodeId, loom: cus
     : `http://${joinHost}${joinPort === 80 ? '' : `:${joinPort}`}`;
 
   if (!isHttps) {
-    errors.push('HTTPS is required for mobile device QR microphone join (run npm run setup:cert to enable TLS).');
+    errors.push('HTTPS is required for mobile device QR microphone join. Enable HTTPS in Dev Tools → Instances → Connection settings → Network first.');
   }
 
   // 2. Host / Story Graph check

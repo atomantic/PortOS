@@ -847,7 +847,7 @@ it('settles burn preparation failures and successful task persistence without le
   mocks.prepareManagedAppImprovementTask.mockRejectedValueOnce(new Error('preparation failed'));
   const { adapter } = dequeueAdapter({});
   await expect(drainOnDemandRequests({ state: STATE }, adapter)).rejects.toThrow('preparation failed');
-  expect(settleOnDemandRequest).toHaveBeenLastCalledWith(expect.objectContaining({ request: expect.objectContaining({ id: 'req-1' }) }), { taskId: null, reason: 'Request preparation failed; resume explicitly.' });
+  expect(settleOnDemandRequest).toHaveBeenLastCalledWith(expect.objectContaining({ request: expect.objectContaining({ id: 'req-1' }) }), { taskId: null, reason: 'Request preparation failed; start the check again.' });
   await drainOnDemandRequests({ state: STATE }, adapter);
   expect(settleOnDemandRequest).toHaveBeenLastCalledWith(expect.anything(), { taskId: 'persisted-1', reason: null });
 });
@@ -860,7 +860,7 @@ it('refuses an unrelated active duplicate instead of claiming its delivery', asy
   const { adapter, spawned } = dequeueAdapter({});
   await drainOnDemandRequests({ state: STATE }, adapter);
   expect(spawned).toEqual([]);
-  expect(settleOnDemandRequest).toHaveBeenLastCalledWith(expect.anything(), { taskId: null, reason: 'Request produced no task; resume explicitly.' });
+  expect(settleOnDemandRequest).toHaveBeenLastCalledWith(expect.anything(), { taskId: null, reason: 'This check is already queued or running for this app. Start the remaining checks again when it finishes.' });
 });
 
 

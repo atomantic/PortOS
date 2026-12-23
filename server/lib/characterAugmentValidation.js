@@ -17,7 +17,7 @@ import { AUGMENTABLE_FIELD_PATHS } from './characterIntegrity.js';
 /** Propose sharper values for the named populated fields. Writes nothing. */
 export const characterAugmentProposeSchema = z.object({
   fields: z.array(z.enum(AUGMENTABLE_FIELD_PATHS)).min(1).max(AUGMENTABLE_FIELD_PATHS.length),
-  providerId: z.string().trim().max(64).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(128).optional(),
 });
 

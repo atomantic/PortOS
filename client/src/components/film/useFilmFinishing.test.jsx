@@ -25,6 +25,21 @@ describe('useFilmFinishing clip sound drag (#24926)', () => {
     await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1));
     expect(vi.mocked(saveWritersRoomFinishing).mock.calls[0][2].shots.door.clipVolume).toBe(0.8);
   });
+
+  it('keeps a change to another shot that arrives during the drag (#25765)', async () => {
+    vi.mocked(saveWritersRoomFinishing).mockReset().mockResolvedValue({ revision: 3 });
+    const workAt = (finishing) => ({ id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', finishing }] });
+    const before = workAt({ revision: 1, shots: { hall: { clipVolume: 0.5 } } });
+    const after = workAt({ revision: 2, shots: { hall: { clipVolume: 0.2 }, door: { prompt: 'Rain' } } });
+    const { result, rerender } = renderHook(({ work }) => useFilmFinishing({ work, onChange: vi.fn() }), { initialProps: { work: before } });
+    act(() => { result.current.previewShot('door', { clipVolume: 0.8 }); });
+    rerender({ work: after });
+    const expected = { hall: { clipVolume: 0.2 }, door: { clipVolume: 0.8, prompt: 'Rain' } };
+    expect(result.current.shots).toEqual(expected);
+    act(() => { result.current.settleShot(); });
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(saveWritersRoomFinishing).mock.calls[0][2]).toMatchObject({ shots: expected, baseRevision: 2 });
+  });
 });
 
 describe('useFilmFinishing splitShot (#24977)', () => {

@@ -147,7 +147,7 @@ export function sanitizeSession(raw) {
   const intakeMode = INTAKE_MODES.includes(raw.intakeMode) ? raw.intakeMode : 'seed';
   const currentStep = isValidStepId(raw.currentStep) ? raw.currentStep : STEP_IDS[0];
   const llm = raw.llm && typeof raw.llm === 'object'
-    ? { provider: trimTo(raw.llm.provider, 80) || null, model: trimTo(raw.llm.model, 200) || null }
+    ? { provider: trimTo(raw.llm.provider, 200) || null, model: trimTo(raw.llm.model, 200) || null }
     : { provider: null, model: null };
   const createdAt = isStr(raw.createdAt) ? raw.createdAt : nowIso();
   const updatedAt = isStr(raw.updatedAt) ? raw.updatedAt : createdAt;

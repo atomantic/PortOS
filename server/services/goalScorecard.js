@@ -69,7 +69,7 @@ export const NOMINAL_SECONDS = {
 const DEFAULT_SETTINGS = {
   // Opt-in for the LLM narrative + scheduled/digest side effects. When false the
   // numeric scorecard still computes on demand (it is LLM-free); only the
-  // narrative and the Brain digest slice stay silent.
+  // narrative and the daily-log line stay silent.
   enabled: false,
   // Provider/model for the optional narrative. null → numeric scorecard only.
   provider: null,

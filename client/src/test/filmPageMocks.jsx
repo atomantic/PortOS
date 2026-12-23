@@ -14,6 +14,8 @@ import Film from '../pages/Film.jsx';
 // A stand-in for the server's push channel: tests emit the events the real socket would deliver.
 const socketListeners = vi.hoisted(() => new Map());
 vi.mock('../components/threads/RecordThreadsStrip.jsx', () => ({ default: ({ kind, id }) => <div data-testid="thread-strip" data-kind={kind} data-id={id} /> }));
+// The practice link reads feature and POST state of its own; its suite covers when it shows.
+vi.mock('../components/meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
 vi.mock('../services/socket', () => ({
   default: {
     on: (event, handler) => socketListeners.set(event, [...(socketListeners.get(event) || []), handler]),
@@ -53,7 +55,8 @@ vi.mock('../services/apiFilm.js', () => ({
 vi.mock('../services/apiTakeRepairPins.js', () => ({
   takeRepairPinApi: () => ({ read: async () => ({ pins: {} }), write: vi.fn(), check: vi.fn() }),
 }));
-vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }) }));
+vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }), developIdea: vi.fn() }));
+vi.mock('../services/apiBrainIdeas.js', () => ({ getIdeaSuggestions: vi.fn(async () => ({ ideas: [] })) }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), runMediaJobNext: vi.fn() }));
 
 // The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.

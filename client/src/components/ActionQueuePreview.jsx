@@ -6,9 +6,23 @@ import { useActionQueue } from '../hooks/useActionQueue';
 import { formatCount } from '../lib/formatters';
 
 import { actionSelectionLink, isOptionalSoftwareUpdate } from '../lib/actionQueueMeta';
+import BrainQuestionCard from './brain/BrainQuestionCard';
+import PostMoreOptionsLink from './meatspace/post/PostMoreOptionsLink.jsx';
 import PostPromptShown from './meatspace/post/PostPromptShown.jsx';
 
 export { actionSelectionLink, isOptionalSoftwareUpdate };
+
+const DAILY_POST_ID = 'product:daily-post';
+const isBrainQuestion = (item) => item.source === 'brain-question';
+
+// Reserve one slot inside the preview cap for product:daily-post so higher-severity
+// optional items (e.g. creative-feedback) do not evict it from default dashboards.
+function selectPreviewItems(items, limit) {
+  const visible = items.slice(0, limit);
+  if (visible.some((item) => item.id === DAILY_POST_ID)) return visible;
+  const dailyPost = items.find((item) => item.id === DAILY_POST_ID);
+  return dailyPost ? [...items.slice(0, limit - 1), dailyPost] : visible;
+}
 
 /** The same canonical rows and failure contract in every compact surface. */
 export default function ActionQueuePreview({ title = 'Actions', sources, queue, onSelect, compact = false, summary }) {
@@ -17,7 +31,8 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
   const heading = useId();
   const items = (data?.items || []).filter((item) => !sources || sources.includes(item.source));
   const required = items.filter((item) => item.required === true);
-  const optional = items.filter((item) => item.isRecommendation === true);
+  const question = items.filter(isBrainQuestion);
+  const optional = items.filter((item) => item.isRecommendation === true && !isBrainQuestion(item));
   const sourceStates = Object.entries(data?.sources || {})
     .filter(([source]) => !sources || sources.includes(source));
   const unavailable = sourceStates.filter(([, state]) => state.availability === 'unavailable' || state.available === false);
@@ -34,6 +49,7 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
   const software = compact ? optional.filter(isOptionalSoftwareUpdate) : [];
   const groups = [
     { label: 'Required', items: required },
+    { label: 'Question', items: question },
     { label: 'Software updates', items: software },
     { label: 'Optional recommendations', items: compact ? optional.filter(item => !isOptionalSoftwareUpdate(item)) : optional },
   ];
@@ -58,15 +74,31 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
         <div key={group.label} className={summary ? 'mb-1' : 'mb-3'}>
           {(!summary || group.label === 'Required') && <h3 className="text-xs text-port-text-muted mb-1">{group.label}</h3>}
           <ul aria-label={group.label} className="space-y-1">
-            {group.items.slice(0, summary ? 3 : 5).map((item) => (
-              <li key={item.id} data-action-id={item.id}>
-                {item.id === 'product:daily-post' && <PostPromptShown surface="review" />}
-                <Link to={actionSelectionLink(item.id)} onClick={onSelect} className="block min-h-[44px] p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
+            {selectPreviewItems(group.items, summary ? 3 : 5).map((item) => (item.id === DAILY_POST_ID ? (
+              // Starts the drill itself instead of opening the action's details first.
+              <li key={item.id} data-action-id={item.id} className="flex items-center gap-1">
+                <PostPromptShown surface="review" />
+                <Link to={item.drillTo} onClick={onSelect} className="block min-h-[44px] min-w-0 flex-1 p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
                   <span className="block text-sm text-port-text break-words">{item.title}</span>
-                  {(!summary || item.required) && <span className="block text-xs text-port-text-muted line-clamp-2">{item.reason || item.summary}</span>}
+                  <span className="block text-xs text-port-text-muted">{item.drillLabel}</span>
                 </Link>
+                <PostMoreOptionsLink from="review" onClick={onSelect} />
               </li>
-            ))}
+            ) : (
+              <li key={item.id} data-action-id={item.id}>
+                {isBrainQuestion(item) ? (
+                  <BrainQuestionCard onLeave={onSelect} question={{
+                    id: item.id.slice('brain-question:'.length), title: item.title, summary: item.summary,
+                    link: { to: item.drillTo, label: item.drillLabel },
+                  }} />
+                ) : (
+                  <Link to={actionSelectionLink(item.id)} onClick={onSelect} className="block min-h-[44px] p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
+                    <span className="block text-sm text-port-text break-words">{item.title}</span>
+                    {(!summary || item.required) && <span className="block text-xs text-port-text-muted line-clamp-2">{item.reason || item.summary}</span>}
+                  </Link>
+                )}
+              </li>
+            )))}
           </ul>
         </div>
       ))}

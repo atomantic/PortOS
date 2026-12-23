@@ -151,14 +151,6 @@ it('only runs and reports the programmatic request once across both engine snaps
   expect(eventsFor('schedule:on-demand-handled')).toHaveLength(1);
 });
 
-it('runs the opted-in maintenance handler independently of the Improve toggle', async () => {
-  await drainProgrammaticOnDemandRequests({
-    taskScheduleMod, requests: [request('development-watchdog')],
-    schedule: { tasks: { 'development-watchdog': { enabled: true } } }, state: improvementOff,
-  });
-  expect(runScheduledHandler).toHaveBeenCalledWith(expect.objectContaining({ taskType: 'development-watchdog' }));
-});
-
 describe('emitOnDemandEmpty', () => {
   const stubMod = { getPerpetualParkInfo: async () => null };
 

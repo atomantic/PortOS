@@ -53,6 +53,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `continuityAudit/` | Media continuity audits, render inputs, and audit completion records. |
 | `creative/` | Creative tool registry and run ledger. |
 | `creativeCommissions/` | Commission style inputs, ability adapters, storage, and feedback. |
+| `creativeSketches/` | The store for small creative drafts from Brain ideas, commissions and the Persistent Mind. |
 | `dataSync/` | Federation data categories, snapshots, checksums, merges, peer sync executors, and orchestrator scheduling. |
 | `federatedMedia/` | Peer media routing, remote submission, and execution. |
 | `filmLook/` | Film Look development: reference and take frames, palette measurement and the optional vision read behind the look plan. |

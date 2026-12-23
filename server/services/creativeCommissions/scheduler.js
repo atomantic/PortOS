@@ -25,7 +25,7 @@ import { listCommissions, getCommission, recordCommissionRun, commissionEvents, 
 import { commissionToCron, commissionToRecurrence } from './directive.js';
 import { buildCommissionDirective, getAbilityAdapter } from './abilityAdapters.js';
 import { buildMusicTasteRecipe } from './musicTasteRecipe.js';
-import { surfaceCommissionSkip, surfaceCommissionHistoryLoss } from './surface.js';
+import { surfaceCommissionBlocked, surfaceCommissionHistoryLoss } from './surface.js';
 import { registerCommissionProjectReconciler } from './projectControl.js';
 
 /**
@@ -293,9 +293,19 @@ async function fireCommission(commission, trigger) {
     // The store counts a repeat on the previous row, so a streak announces once.
     // A manual skip is already answered on screen.
     if (trigger === 'schedule' && persisted.run && !(persisted.run.skippedCount > 1)) {
-      await surfaceCommissionSkip(commission, persisted.run).catch(() => {});
+      await surfaceCommissionBlocked(commission, persisted.run).catch(() => {});
     }
     return outcome({ status: 'skipped', reason }, persisted);
+  };
+  // A run that failed before it made a project has nothing else to announce it, so the
+  // first one of a streak does.
+  const fail = async (error, entry = {}) => {
+    const persisted = await persistRun(commissionId, { status: 'failed', error, trigger, ...entry });
+    if (trigger === 'schedule' && persisted.run && !entry.projectId && commission.runs?.at(-1)?.status !== 'failed') {
+      await surfaceCommissionBlocked(commission, persisted.run).catch(() => {});
+    }
+    const { projectId, sketchIds } = entry;
+    return outcome({ status: 'failed', error, ...(sketchIds ? { sketchIds } : { projectId }) }, persisted);
   };
   try {
     // Gate on creative autonomy mode + daily cos budget BEFORE spawning anything
@@ -315,20 +325,14 @@ async function fireCommission(commission, trigger) {
     if (!budget) return skip('budget-unavailable');
     if (!budget.withinBudget) return skip('budget');
 
-    if (commission.dailySynth) {
-      const { runDailySynthSketch } = await import('./dailySynthSketch.js');
-      const sketch = await runDailySynthSketch({
-        commission, trigger, profile: state.config.persistentMindProfile,
-        reload: () => getCommission(commissionId),
-        persist: (entry) => persistRun(commissionId, entry),
-        charge: () => recordDomainUsage('cos', { actions: 1 }),
-      });
-      if (sketch.status === 'completed') return outcome({ status: sketch.status, trackId: sketch.trackId }, sketch.persisted);
-      // Nothing is blocked, so a cron tick is a quiet no-op: no notification, and the
-      // finished sketch stays the newest run.
-      if (sketch.blocked === false && trigger === 'schedule') return { status: 'skipped', reason: sketch.reason, run: null };
-      if (sketch.status === 'skipped') return skip(sketch.reason);
-      return outcome(sketch, await persistRun(commissionId, { ...sketch, trigger }));
+    if (commission.sketchSet) {
+      const { runSketchSet } = await import('../creativeSketches/sketchSet.js');
+      const { runId, sketchIds, status, reason, busy } = await runSketchSet({ commission, charge: () => recordDomainUsage('cos', { actions: 1 }) });
+      // The set being written answers this tick, so nothing is blocked.
+      if (busy && trigger === 'schedule') return { status, reason, run: null };
+      if (status === 'skipped') return skip(reason);
+      if (status === 'failed') return fail(reason, { id: runId, sketchIds });
+      return outcome({ status, sketchIds }, await persistRun(commissionId, { id: runId, status, reason, trigger, sketchIds }));
     }
 
     // Resolve the output-type adapter (#2769). Every supported type (video,
@@ -337,6 +341,10 @@ async function fireCommission(commission, trigger) {
     // is skipped rather than mis-generated as a video.
     const abilityAdapter = getAbilityAdapter(commission.targetAbility);
     if (!abilityAdapter) return skip('unknown-ability');
+
+    const { stageProviderProblem } = await import('../creativeDirector/agentBridge.js');
+    const providerProblem = await stageProviderProblem('plan', { commissionId });
+    if (providerProblem) return skip(providerProblem);
 
     const tasteResult = await resolveMusicTasteRecipe(commission);
     if (tasteResult?.status === 'unavailable') return skip(tasteResult.reason);
@@ -453,13 +461,13 @@ async function fireCommission(commission, trigger) {
     // instead of promising the render will appear in the commission's gallery.
     return outcome({ status: 'started', projectId: project.id }, persisted);
   } catch (err) {
-    console.error(`❌ Creative commission ${commissionId} ${trigger} fire failed: ${err?.message || err}`);
     const error = err?.message || String(err);
-    const persisted = await persistRun(commissionId, {
-      status: 'failed', error, trigger, projectId: startedProjectId,
+    if (err?.status >= 400 && err.status < 500) console.log(`⏭️ Creative commission ${commissionId} ${trigger} fire refused: ${error}`);
+    else console.error(`❌ Creative commission ${commissionId} ${trigger} fire failed: ${error}`);
+    return fail(error, {
+      projectId: startedProjectId,
       ...(startedTasteRecipe ? { tasteRecipe: startedTasteRecipe } : {}),
       ...(startedMusicGeneration ? { musicGeneration: startedMusicGeneration } : {}),
     });
-    return outcome({ status: 'failed', error, projectId: startedProjectId }, persisted);
   }
 }

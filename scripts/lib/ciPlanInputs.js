@@ -20,7 +20,7 @@ import {
 import { BROWSER_SERVED_SHARED_INPUTS } from './browserServedFiles.js';
 import {
   DOCKER_CONTAINMENT_LIVE_ENTRIES, LINUX_CONTAINMENT_ENTRIES, SUPERCOLLIDER_LIVE_ENTRIES, TEST_FILE_GLOBS,
-  browserSuitesIn, fullTriggersFor, isDocumentationOnly, isExecutable, isGeneratedData, isRouteOnlyAppDiff,
+  browserSuitesIn, fullTriggersFor, isDocumentationOnly, isExecutable, isGeneratedData,
   isServerRunnerFile, isSharedClientDependency, isTestFile, sourceReferencePattern, tracedSources, uniqueSorted,
 } from './ciPlanRules.js';
 import { DELETION_RE } from './ciPlanRiskRules.js';
@@ -296,9 +296,8 @@ const isClientBrowserSharedInput = (path) => BROWSER_SERVED_SHARED_INPUTS.client
 // Matches `selectEarlySuitePlan()` in `scripts/ci-test-plan.js`: when any of
 // these hold, `buildSuitePlan` returns before consulting path-contract tests,
 // dependency closures or import-reach walks, so collecting them is wasted work.
-const isEarlyExitDiff = (changed, { forceFull, appRouteOnly, dependencyChanges }) => {
+const isEarlyExitDiff = (changed, { forceFull, dependencyChanges }) => {
   if (forceFull) return true;
-  if (changed.includes('client/src/App.jsx') && !appRouteOnly) return true;
   if (fullTriggersFor(changed, dependencyChanges).fullTriggers.length > 0) return true;
   return changed.every((path) => isDocumentationOnly(path) || isGeneratedData(path));
 };
@@ -342,18 +341,6 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
     ? gitPaths(['ls-files', '-z', '--others', '--exclude-standard'], cwd).filter((path) => existsSync(join(cwd, path)))
     : [];
 
-  let appDiff = null;
-  if (!forceFull && collectedChangedFiles.includes('client/src/App.jsx')) {
-    const committedDiff = execFileSync(
-      'git', ['diff', '--unified=0', `${baseSha}...HEAD`, '--', 'client/src/App.jsx'],
-      { cwd, encoding: 'utf8' },
-    );
-    const workingTreeDiff = hasChangedFilesOverride
-      ? execFileSync('git', ['diff', '--unified=0', 'HEAD', '--', 'client/src/App.jsx'], { cwd, encoding: 'utf8' })
-      : '';
-    appDiff = `${committedDiff}${workingTreeDiff}`;
-  }
-
   const dependencyChanges = collectDependencyChanges(collectedChangedFiles, { cwd, baseSha });
 
   // Two-dot: a tree comparison, so the base need not be an ancestor of HEAD
@@ -376,9 +363,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   const getGraph = () => (moduleGraph ??= createModuleGraph(dependencyFiles, (path) => readFileSync(join(cwd, path), 'utf8')));
 
   const normalizedChanged = collectedChangedFiles.filter(Boolean);
-  const earlyExit = isEarlyExitDiff(normalizedChanged, {
-    forceFull, appRouteOnly: isRouteOnlyAppDiff(appDiff), dependencyChanges,
-  });
+  const earlyExit = isEarlyExitDiff(normalizedChanged, { forceFull, dependencyChanges });
 
   let pathContractTests = {};
   let clientDependencies = [];
@@ -491,7 +476,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
 
   if (onModuleGraph && moduleGraph) onModuleGraph(moduleGraph);
 
-  return { changedFiles: collectedChangedFiles, trackedFiles: presentFiles, appDiff, pathContractTests,
+  return { changedFiles: collectedChangedFiles, trackedFiles: presentFiles, pathContractTests,
     clientDependencies, clientTestDependencies, dbDependencies, dbLiveRestoreInputs, deletingSources, browserDependencies, dependencyChanges,
     linuxContainmentInputs, supercolliderLiveInputs, dockerContainmentLiveInputs, serverReach, clientReach, clientBrowserReach,
     gatedChangedFiles, gatedDependencyChanges };

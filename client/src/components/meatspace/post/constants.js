@@ -19,6 +19,7 @@ export { COGNITIVE_DRILL_TYPES } from '../../../../../server/lib/post/postDrillT
 // as-is. Re-exported from the COGNITIVE_LADDERS keys in
 // server/lib/post/postProgression.js. (Imported, not re-exported directly, because
 // cognitiveRungPending below reads it too.)
+import { fillBlankLines, sequenceStarts } from '../../../../../server/lib/post/postMemoryText.js';
 import { COGNITIVE_LADDER_TYPES } from '../../../../../server/lib/post/postProgression.js';
 export { COGNITIVE_LADDER_TYPES };
 
@@ -65,16 +66,13 @@ export function effectiveCognitiveDrillConfig(drillConfig, progressInfo) {
 // so this remains empty until a future generation-only type needs the guard.
 export const POST_UNSUPPORTED_DRILL_TYPES = [];
 
-// The server generators have item-shape requirements: Sequence Recall needs a
-// successor line, while Element Flash is backed by the built-in periodic-table
+// The server generators have item-shape requirements, shared through
+// `postMemoryText.js`; Element Flash is backed by the built-in periodic-table
 // item. Keep the launcher and Practice Plan preview from advertising a drill
 // that would make generation return null.
 export function memoryItemSupportsDrill(item, drillType) {
-  if (drillType === 'memory-sequence') {
-    return (item?.content?.lines || [])
-      .filter(line => (typeof line === 'string' ? line : line?.text || '').trim())
-      .length >= 2;
-  }
+  if (drillType === 'memory-sequence') return sequenceStarts(item?.content?.lines).length > 0;
+  if (drillType === 'memory-fill-blank') return fillBlankLines(item?.content?.lines).length > 0;
   if (drillType === 'memory-element-flash') return item?.id === 'elements-song';
   return true;
 }

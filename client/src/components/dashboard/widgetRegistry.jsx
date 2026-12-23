@@ -26,7 +26,6 @@ const QuickStatsWidget      = lazyWithReload(() => import('./builtins/QuickStats
 const FeedsWidget           = lazyWithReload(() => import('./builtins/FeedsWidget'));
 const MeatSpaceStreakWidget = lazyWithReload(() => import('./builtins/MeatSpaceStreakWidget'));
 const AutoFixMetricsWidget  = lazyWithReload(() => import('./builtins/AutoFixMetricsWidget'));
-const DailyDriverWidget     = lazyWithReload(() => import('./builtins/DailyDriverWidget'));
 const TodayAgendaWidget     = lazyWithReload(() => import('./builtins/TodayAgendaWidget'));
 const OnThisDayWidget       = lazyWithReload(() => import('./builtins/OnThisDayWidget'));
 const OpenThreadsWidget     = lazyWithReload(() => import('./builtins/OpenThreadsWidget'));
@@ -52,9 +51,6 @@ const DailyActionsWidget   = lazyWithReload(() => import('./widgets/DailyActions
 export const WIDGETS = [
   { id: 'actions',           label: 'Actions',                Component: ReviewHubCard,          width: 'full',    defaultH: 4 },
   { id: 'daily-actions',      label: 'Today\'s Actions',        Component: DailyActionsWidget,      width: 'full',    defaultH: 4 },
-  // Daily Driver self-hides once the day is handled — gated on the per-day
-  // first-visit/handled state so a handled day reserves no grid cell (#2666).
-  { id: 'daily-driver',      label: 'Daily Driver',          Component: DailyDriverWidget,      width: 'third',   needs: ['dailyDriver'], defaultH: 6, gate: (s) => !!s.dailyDriver && !s.dailyDriver.handledToday },
   { id: 'quick-brain',       label: 'Quick Brain Capture',   Component: QuickBrainCapture,      width: 'half',    defaultH: 4 },
   { id: 'quick-idea',        label: 'Quick Idea (Catalog)',  Component: QuickIdeaCapture,       width: 'half',    defaultH: 4 },
   { id: 'quick-image',       label: 'Quick Image Prompt',    Component: QuickImagePrompt,       width: 'half',    defaultH: 6 },
@@ -81,7 +77,7 @@ export const WIDGETS = [
   { id: 'on-this-day',       label: 'On This Day',           Component: OnThisDayWidget,        width: 'third',   needs: ['brainOnThisDay'], defaultH: 4, gate: (s) => (s.brainOnThisDay?.total ?? 0) > 0 },
   { id: 'open-threads',      label: 'Open Threads',          Component: OpenThreadsWidget,      width: 'third',   defaultH: 4 },
   { id: 'autofix-metrics',   label: 'Auto-Fix Telemetry',    Component: AutoFixMetricsWidget,   width: 'quarter', defaultH: 5 },
-  { id: 'creative-in-progress', label: 'Creative in Progress', Component: CreativeInProgressWidget, width: 'half', defaultH: 5 },
+  { id: 'creative-in-progress', label: 'Continue (creative projects)', Component: CreativeInProgressWidget, width: 'full', defaultH: 9 },
   { id: 'active-processing', label: 'Active Processing',     Component: ActiveProcessingWidget, width: 'half',    defaultH: 5 },
 ];
 

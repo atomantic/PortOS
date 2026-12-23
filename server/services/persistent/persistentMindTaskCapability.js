@@ -354,7 +354,7 @@ async function queueOneTask({ request, taskId, apps, allowedAppIds }) {
   if (!capabilities.createTasks) return { success: false, error: 'Persistent mind task creation access is disabled' };
   const maintainer = normalizePersistentMindMaintainer(root.config?.persistentMindMaintainer);
   if (maintainer.enabled && maintainer.appIds.includes(request.appId)) {
-    return { success: false, error: 'Maintainer repository work must use a tracked issue and maintenance.refresh so the watchdog can enforce ownership. File a deduplicated issue through the granted issue or report tools.' };
+    return { success: false, error: 'Maintainer repository work must use a tracked issue. File a deduplicated issue through the granted issue or report tools. The app claim-issue schedule or the operator starts it.' };
   }
   const choice = await validateChoice(request, apps, providers, capabilities);
   if (choice.error) return { success: false, error: choice.error };

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { isCompositeProviderId } from './provider/providerRef.js';
 import {
   LLM_ROUTE_PIN_LIMITS,
   llmRoutePinSchema,
@@ -37,6 +38,13 @@ describe('sanitizeLlmRoutePin', () => {
 });
 
 describe('llmRoutePinSchema', () => {
+  it('takes the longest combination a service and a credential bootstrap can name', () => {
+    const providerId = `opencode.tui@${'s'.repeat(64)}+${'b'.repeat(64)}`;
+    expect(isCompositeProviderId(providerId)).toBe(true);
+    expect(llmRoutePinSchema.parse({ providerId })).toEqual({ providerId });
+    expect(sanitizeLlmRoutePin({ providerId })).toMatchObject({ providerId });
+  });
+
   it('accepts a full pin, a partial pin, and per-field nulls', () => {
     expect(llmRoutePinSchema.safeParse({ providerId: 'claude', model: 'opus', effort: 'high' }).success).toBe(true);
     expect(llmRoutePinSchema.safeParse({ providerId: 'claude' }).success).toBe(true);

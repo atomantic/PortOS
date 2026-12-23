@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { getSettings } from '../settings.js';
 import { BRAIN_SEARCH_TYPES, getBrainProjections } from '../brain/brainSearchIndex.js';
 import { listContexts } from '../workspaceContext.js';
-import { previewLegacyExport, redactSecrets } from '../legacyExport.js';
+import { legacyExportSections, redactSecrets } from '../legacyExport.js';
 import { NAV_COMMANDS_WITH_SEARCH, resolveNavCommand } from '../../lib/navSearchMetadata.js';
 import { PII_REPLACEMENTS, redactPii } from '../../lib/piiRedactionPatterns.js';
 import {
@@ -148,7 +148,7 @@ const createSourceLoaders = ({
   listWorkspaceContexts,
   brainSearchTypes,
   getBrainRecords,
-  previewIdentityExport,
+  getIdentitySections,
   getSourceStatus,
 }) => Object.freeze({
   navigation: async () => ({
@@ -183,7 +183,7 @@ const createSourceLoaders = ({
     };
   },
   identity: async () => {
-    const sections = Object.entries((await previewIdentityExport()).sections ?? {});
+    const sections = Object.entries(await getIdentitySections());
     return {
       items: sections.slice(0, AGENT_CONTEXT_LIMITS.maxSourceItems).map(identityItem),
       sourceTruncated: sections.length > AGENT_CONTEXT_LIMITS.maxSourceItems,
@@ -322,7 +322,7 @@ export function createAgentContextContract({
   listWorkspaceContexts = listContexts,
   brainSearchTypes = BRAIN_SEARCH_TYPES,
   getBrainRecords = getBrainProjections,
-  previewIdentityExport = previewLegacyExport,
+  getIdentitySections = legacyExportSections,
   getSourceStatus = async () => 'fresh',
   readRecipeCatalog = readCosToolRecipeCatalog,
 } = {}) {
@@ -331,7 +331,7 @@ export function createAgentContextContract({
     listWorkspaceContexts,
     brainSearchTypes,
     getBrainRecords,
-    previewIdentityExport,
+    getIdentitySections,
     getSourceStatus,
   });
   const runtime = { sourceLoaders, resolveNavigation, getSourceStatus };

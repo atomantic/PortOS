@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { z } from '../../../lib/schema/index.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS } from '../../../lib/fileUtils.js';
+import { treeEntryPath, walkTree } from '../../../lib/walkTree.js';
 import { MUSIC_VIDEO_DOCUMENT_DIRECTORY, musicVideoCompositionSchema } from '../../../lib/musicVideo/musicVideoValidation.js';
 import { isPortableFilmWorkspacePath, snapshotFilmWorkspace } from '../../film/bundleWorkspaceSnapshot.js';
 import { assertInsideWithoutSymlinks } from '../../film/workspace.js';
@@ -124,6 +125,22 @@ export async function snapshotDocuments(project, snapshot, { signal } = {}) {
   validateDocuments(project, documents);
   await validateGeneratedIndexes(project, documents, contents);
   return { documents, contents };
+}
+
+/** Path and size of every file in the versions a project exports. */
+export async function documentFileSizes(project) {
+  const files = [];
+  for (const directory of documentDirectories(project).directories) {
+    const root = join(PATHS.data, ...directory.split('/'));
+    const info = await lstat(root).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+    if (!info?.isDirectory()) throw fail('A Music Video document revision is missing');
+    for (const entry of await walkTree(root)) {
+      if (!entry.isFile()) continue;
+      const path = treeEntryPath(entry);
+      files.push({ path, size: (await lstat(path)).size });
+    }
+  }
+  return files;
 }
 
 /** Rewrite exact known directory pointers, preserving source records in bundleImport. */

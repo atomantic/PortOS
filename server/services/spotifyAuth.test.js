@@ -60,7 +60,7 @@ describe('clearAuth', () => {
       .map(file => [`/tmp/spotify/${file}`, { force: true }]);
     expect(mocks.rm.mock.calls).toEqual([...files, ...files]);
     expect(mocks.rmdir).toHaveBeenCalledWith('/tmp/spotify/cache');
-    expect(mocks.eraseEvents.mock.calls).toEqual([[{ source: 'spotify' }], [{ source: 'spotify' }]]);
+    expect(mocks.eraseEvents.mock.calls).toEqual(Array.from({ length: 2 }, () => [{ source: 'spotify', allowResync: false }]));
   });
 
   it('retains the grant for retry if timeline erasure fails', async () => {
@@ -360,7 +360,7 @@ describe('handleCallback', () => {
       expect(mocks.rm.mock.calls.some(([path]) => path.endsWith(file))).toBe(erases);
     }
     expect(mocks.rm).toHaveBeenCalledWith('/tmp/spotify/liked-songs.json', { force: true });
-    expect(mocks.eraseEvents.mock.calls).toEqual(erases ? [[{ source: 'spotify' }]] : []);
+    expect(mocks.eraseEvents.mock.calls).toEqual(erases ? [[{ source: 'spotify', allowResync: true }]] : []);
     expect(mocks.writeSecureJson).toHaveBeenCalledWith('/tmp/spotify/tokens.json', expect.objectContaining({
       access_token: 'new-grant', accountId: 'profile-account',
     }));

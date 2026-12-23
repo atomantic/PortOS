@@ -1,28 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { collectOnThisDay, snippetOf } from './brainOnThisDay.js';
+import { collectOnThisDay } from './brainOnThisDay.js';
 
 const TZ = 'America/Los_Angeles';
 const TODAY = '2026-09-01';
-
-describe('snippetOf', () => {
-  it('flattens markdown chrome and collapses whitespace', () => {
-    expect(snippetOf('# Heading\n\n- did a [thing](https://example.com)\n> quote')).toBe('Heading did a thing quote');
-    expect(snippetOf('**Big day** — shipped `it` with ![pic](img.png)')).toBe('Big day — shipped it with pic');
-  });
-
-  it('drops fenced code blocks and truncates with an ellipsis', () => {
-    const long = `intro ${'word '.repeat(60)}`;
-    expect(snippetOf('```js\nsecret()\n```\nafter')).toBe('after');
-    const out = snippetOf(long, 40);
-    expect(out.length).toBeLessThanOrEqual(40);
-    expect(out.endsWith('…')).toBe(true);
-  });
-
-  it('returns empty for non-strings and whitespace-only bodies', () => {
-    expect(snippetOf(null)).toBe('');
-    expect(snippetOf('   \n  ')).toBe('');
-  });
-});
 
 describe('collectOnThisDay', () => {
   it('matches journals by month-day in prior years only', () => {

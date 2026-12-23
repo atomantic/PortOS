@@ -47,7 +47,6 @@ export async function describePersistentMindMaintainerSetup({ config } = {}) {
     ready: role.enabled && prerequisites.length === 0,
     readinessScope: 'configuration-only',
     profile: { enabled: profile.enabled, providerId: profile.providerId, model: profile.model, wakeIntervalMinutes: profile.wakeIntervalMinutes },
-    schedule: { intervalMinutes: role.intervalMinutes, mode: 'programmatic', requiresWatchdog: true },
     instructions: maintainerInstructionBlock({ ...role, enabled: true }),
     machineLocal: true,
   };

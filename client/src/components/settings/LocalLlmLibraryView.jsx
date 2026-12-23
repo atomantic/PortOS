@@ -1,6 +1,6 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from '../../lib/router/index.js';
+import { Link, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import { AlertTriangle, ExternalLink, X } from '../icons';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
@@ -19,6 +19,7 @@ import {
 import { installAudioModel } from '../../services/apiMusic.js';
 import { localLlmBackendLabel as labelFor } from '../../lib/localLlmBackends.js';
 import CatalogBrowser from './library/CatalogBrowser';
+import LibraryHeader from './library/LibraryHeader';
 import ExternalVoiceModels from './library/ExternalVoiceModels';
 import LocalLlmInstalledModels from './LocalLlmInstalledModels.jsx';
 import DownloadPreflightConfirm from '../models/DownloadPreflightConfirm.jsx';
@@ -26,9 +27,12 @@ import { ModelScanProvider } from '../models/ModelScanContext.jsx';
 
 const btnClass = 'flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded transition-colors disabled:opacity-50';
 
+const SOURCES = ['installed', 'recommended', 'huggingface'];
+
 // Find, install, compare and remove the model weights available to Ollama and
-// LM Studio. Mounted only while the Model Library pill is selected, so the
-// catalog is never queried for a reader who is looking at the runtimes.
+// LM Studio. `?source=` picks the list: what is installed, what PortOS
+// recommends, or a Hugging Face search. The catalog is only queried while one
+// of the last two is on screen.
 export default function LocalLlmLibraryView() {
   const navigate = useNavigate();
   // id of the installed model awaiting a delete confirmation (two-step inline
@@ -47,6 +51,25 @@ export default function LocalLlmLibraryView() {
 
   const selectedData = status?.[selected];
   const installedModels = selectedData?.models || [];
+  // A stopped backend or a failed read means "unknown", never "none".
+  const installedCount = selectedData?.available && !selectedData.modelsError ? installedModels.length : null;
+
+  // Without a `source` in the URL the page opens on the installed models, or on the
+  // recommendations when this backend has none. That choice is made once per backend, so the
+  // first install or the last delete does not swap the list under the reader.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [landing, setLanding] = useState({});
+  const nothingInstalled = selectedData && (installedCount === 0 || !selectedData.installed);
+  const landingSource = landing[selected] || (nothingInstalled ? 'recommended' : 'installed');
+  useEffect(() => {
+    if (selectedData) setLanding((previous) => (previous[selected] ? previous : { ...previous, [selected]: landingSource }));
+  }, [landingSource, selected, selectedData]);
+  const source = SOURCES.includes(searchParams.get('source')) ? searchParams.get('source') : landingSource;
+  const setSource = (next) => setSearchParams((previous) => {
+    const params = new URLSearchParams(previous);
+    params.set('source', next);
+    return params;
+  });
 
   // Active auto-upgrade flow (Ollama outdated → 412 on pull). Stays set while we
   // download / install / relaunch so the warning banner can show live status.
@@ -175,8 +198,6 @@ export default function LocalLlmLibraryView() {
     navigate(`/local-llm/playground?${params.toString()}`);
   };
 
-  // Upgrade Ollama in place (direct .app download on macOS; brew elsewhere) and
-
   // Downloads in flight: the one this tab started (its action key) plus any the
   // server reports, so a download survives a reload with its Cancel button.
   const [cancelling, setCancelling] = useState(() => new Set());
@@ -265,48 +286,71 @@ export default function LocalLlmLibraryView() {
           </div>
         </div>
       )}
-      {/* Models — backend picker + catalog/install + installed list */}
       <div className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-4">
 
-        <CatalogBrowser
+        <LibraryHeader
+          source={source}
+          onSourceChange={setSource}
+          installedCount={installedCount}
           selected={selected}
           setSelected={setSelected}
           selectedData={selectedData}
           actionInProgress={actionInProgress}
           busy={busy}
-          install={install}
-          installAudio={installAudio}
           installRuntimeBackend={installRuntimeBackend}
           runAction={runAction}
-          reloadCatalogRef={reloadCatalogRef}
         />
 
-        <ExternalVoiceModels />
-
-        {(statusError || selectedData?.modelsError) && (
-          <ListLoadError
-            what={`installed ${labelFor(selected)} models`}
-            error={statusError || { message: selectedData.modelsError }}
-            onRetry={loadStatus}
-            retrying={statusLoading}
-          />
+        {source === 'installed' ? (
+          <>
+            {(statusError || selectedData?.modelsError) && (
+              <ListLoadError
+                what={`installed ${labelFor(selected)} models`}
+                error={statusError || { message: selectedData.modelsError }}
+                onRetry={loadStatus}
+                retrying={statusLoading}
+              />
+            )}
+            {statusLoading && !selectedData && <BrailleSpinner text="Loading installed models" />}
+            {!statusError && selectedData && !selectedData.modelsError && installedCount == null && (
+              <p className="text-sm text-port-text-muted">
+                {selectedData.disabled
+                  ? <>{labelFor(selected)} is turned off, so PortOS does not list its models. <Link to="/models/llms-runtimes" className="text-port-accent hover:underline">Open Runtimes</Link></>
+                  : selectedData.installed
+                    ? <>PortOS can list these models once {labelFor(selected)} is running. <Link to="/models/status" className="text-port-accent hover:underline">Status</Link> shows what is on the disk.</>
+                    : `${labelFor(selected)} has no models on this machine.`}
+              </p>
+            )}
+            {(installedModels.length > 0 || (installedCount === 0 && !statusError)) && <LocalLlmInstalledModels
+              actionInProgress={actionInProgress}
+              backend={selected}
+              busy={busy}
+              cancelDelete={cancelDelete}
+              compareTargets={compareTargets}
+              confirmDelete={confirmDelete}
+              install={install}
+              isConfirmingDelete={isConfirmingDelete}
+              models={installedModels}
+              onCompare={openCompare}
+              onToggleCompare={toggleCompareTarget}
+              remove={remove}
+              requestDelete={requestDelete}
+            />}
+          </>
+        ) : (
+          <>
+            <CatalogBrowser
+              selected={selected}
+              catalogSource={source}
+              actionInProgress={actionInProgress}
+              busy={busy}
+              install={install}
+              installAudio={installAudio}
+              reloadCatalogRef={reloadCatalogRef}
+            />
+            <ExternalVoiceModels />
+          </>
         )}
-        {statusLoading && !selectedData && <BrailleSpinner text="Loading installed models" />}
-        {(installedModels.length > 0 || (selectedData && !statusError && !selectedData.modelsError)) && <LocalLlmInstalledModels
-          actionInProgress={actionInProgress}
-          backend={selected}
-          busy={busy}
-          cancelDelete={cancelDelete}
-          compareTargets={compareTargets}
-          confirmDelete={confirmDelete}
-          install={install}
-          isConfirmingDelete={isConfirmingDelete}
-          models={installedModels}
-          onCompare={openCompare}
-          onToggleCompare={toggleCompareTarget}
-          remove={remove}
-          requestDelete={requestDelete}
-        />}
       </div>
       <DownloadPreflightConfirm
         open={Boolean(downloadConfirm)}

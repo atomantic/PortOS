@@ -27,6 +27,7 @@ import { randomUUID } from 'crypto';
 import { join } from 'path';
 import * as catalogDB from './catalogDB.js';
 import * as brainStorage from '../brain/brainStorage.js';
+import { importedConversationText } from '../chatgptImport.js';
 import { extractIngredientsForScrap } from './catalogExtraction.js';
 import { transcribe } from '../voice/stt.js';
 import { navigateToUrlPinned } from '../browserService.js';
@@ -290,7 +291,7 @@ export function brainRecordToIngestText(brainType, record) {
       }
   }
   const body = parts.join('\n\n').trim();
-  const rawText = clampText(title ? `${title}\n\n${body}`.trim() : body);
+  const rawText = title ? `${title}\n\n${body}`.trim() : body;
   const tags = Array.isArray(record?.tags) ? record.tags.filter((t) => typeof t === 'string') : [];
   return { title: title || 'Brain entry', rawText, tags };
 }
@@ -302,6 +303,9 @@ export function brainRecordToIngestText(brainType, record) {
  * lands on the identical review phase. This is the brain → catalog bridge: a
  * captured idea/journal/etc. becomes typed catalog ingredients the user reviews
  * and commits, making the catalog the universal sink for creative atoms.
+ *
+ * An imported conversation is sent whole from its archive. When this machine does not hold
+ * all of it, the result says so with `sourceCut: true`.
  */
 export async function ingestFromBrain({ brainType, brainId, providerOverride } = {}) {
   const getter = BRAIN_INGEST_GETTERS[brainType];
@@ -312,9 +316,15 @@ export async function ingestFromBrain({ brainType, brainId, providerOverride } =
   // title), so a falsy check is sufficient to catch a record with no usable
   // text at all (no title AND no body). A title-only record is intentionally
   // ingestible — the user explicitly chose to send it.
-  const { title, rawText, tags } = brainRecordToIngestText(brainType, record);
+  const conversation = brainType === 'memories' && record.source === 'chatgpt-import' && record.sourceRef
+    ? await importedConversationText(record)
+    : null;
+  const { title, rawText, tags } = brainRecordToIngestText(brainType, conversation ? { ...record, content: conversation.text } : record);
   if (!rawText) throw new ServerError('brain entry had no text to ingest', { status: 400, code: 'EMPTY_BRAIN_ENTRY' });
-  return createScrapAndExtract({
+  if (rawText.length > RAW_TEXT_MAX) {
+    throw new ServerError(`This entry has ${rawText.length.toLocaleString('en-US')} characters. The Catalog takes at most ${RAW_TEXT_MAX.toLocaleString('en-US')}.`, { status: 413, code: 'BRAIN_ENTRY_TOO_LONG' });
+  }
+  const result = await createScrapAndExtract({
     title,
     rawText,
     sourceKind: 'brain-bridge',
@@ -322,4 +332,5 @@ export async function ingestFromBrain({ brainType, brainId, providerOverride } =
     providerOverride,
     log: (s) => `🧠 Catalog brain ingest: ${brainType}/${brainId} → scrap ${s.id} (${rawText.length} chars)`,
   });
+  return conversation?.cut ? { ...result, sourceCut: true } : result;
 }

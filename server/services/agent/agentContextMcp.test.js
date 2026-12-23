@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
   settings: {},
   getBrainProjections: vi.fn(),
   listContexts: vi.fn(),
-  previewLegacyExport: vi.fn(),
+  legacyExportSections: vi.fn(),
   executeCosToolCall: vi.fn(),
   getCosToolCatalog: vi.fn(),
   readCosToolRecipeCatalog: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock('../brain/brainSearchIndex.js', () => ({
 }));
 vi.mock('../workspaceContext.js', () => ({ listContexts: mocks.listContexts }));
 vi.mock('../legacyExport.js', () => ({
-  previewLegacyExport: mocks.previewLegacyExport,
+  legacyExportSections: mocks.legacyExportSections,
   redactSecrets: (text) => text.replace(/sk-[A-Za-z0-9_-]{20,}/g, '[REDACTED]'),
 }));
 vi.mock('../../lib/navSearchMetadata.js', () => ({
@@ -55,7 +55,7 @@ describe('agentContextMcp service', () => {
     vi.clearAllMocks();
     mocks.listContexts.mockResolvedValue([]);
     mocks.getBrainProjections.mockResolvedValue([]);
-    mocks.previewLegacyExport.mockResolvedValue({ sections: {} });
+    mocks.legacyExportSections.mockResolvedValue({});
     mocks.readCosToolRecipeCatalog.mockResolvedValue([]);
     mocks.getCosToolCatalog.mockImplementation(({ capabilities, recipes = [] }) => ({
       tools: [...(capabilities?.readPortos ? [{
@@ -224,8 +224,8 @@ describe('agentContextMcp service', () => {
 
   it('resolves navigation and exposes identity presence metadata only', async () => {
     mocks.settings = { agentContext: { enabled: true, scopes: ['navigation', 'identity'] } };
-    mocks.previewLegacyExport.mockResolvedValue({
-      sections: { identity: { label: 'Identity', present: true, privateBody: 'never return this' } },
+    mocks.legacyExportSections.mockResolvedValue({
+      identity: { label: 'Identity', present: true, privateBody: 'never return this' },
     });
     const navigation = await callAgentContextTool('resolve_navigation', { query: 'home' });
     expect(navigation.structuredContent.match).toMatchObject({ title: 'Dashboard', path: '/' });

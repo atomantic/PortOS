@@ -34,6 +34,7 @@ export const SOFTWARE_SOCKET_CONTRACTS = {
   'software:blender': softwareProgress('Managed Blender installation output.', {
     ...softwareStepProperties, version: { type: 'string' },
   }, ['step', 'status', 'version']),
+  'software:ffmpeg': softwareProgress('FFmpeg installation output.'),
   'software:homebrew': softwareProgress('Homebrew upgrade and repair output.', {
     ...softwareStepProperties, name: { type: ['string', 'null'] },
   }, ['step', 'status', 'name']),
@@ -82,6 +83,24 @@ export const SOFTWARE_SOCKET_CONTRACTS = {
         status: { type: 'string', enum: ['running', 'cancelling', 'complete', 'cancelled', 'failed'] },
         suiteVersion: { type: 'integer' },
         candidates: { type: 'array', items: { type: 'object' } },
+      },
+    },
+  }),
+  'localLlm:agent-benchmark:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'The local agent task check in progress and the last result, when a check starts or ends.',
+    payloadSchema: {
+      type: 'object',
+      required: ['active', 'lastResult'],
+      properties: {
+        active: { type: ['object', 'null'], properties: {
+          backend: { type: 'string' }, modelId: { type: 'string' }, cancelling: { type: 'boolean' },
+        } },
+        lastResult: { type: ['object', 'null'], properties: {
+          backend: { type: 'string' }, modelId: { type: 'string' }, completed: { type: 'boolean' },
+          elapsedMs: { type: ['number', 'null'] }, toolCalls: { type: ['integer', 'null'] },
+          error: { type: ['string', 'null'] }, measuredAt: { type: 'number' },
+        } },
       },
     },
   }),

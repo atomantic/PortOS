@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import ListLoadError from '../ui/ListLoadError';
 import Drawer from '../Drawer.jsx';
 import YoutubeImportControls from './YoutubeImportControls.jsx';
-import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import AutomationBriefFields, { AUTOMATION_GUIDANCE_LIMIT } from './AutomationBriefFields.jsx';
 import MoodBoardReferenceStrip from '../moodBoard/MoodBoardReferenceStrip.jsx';
 import { trackSourceLabel } from '../../lib/trackProvenance.js';
@@ -17,6 +17,9 @@ import { universeStyleRefusal } from '../../../../server/lib/universe/universeVi
 import { getUniverse } from '../../services/apiUniverseBuilder.js';
 import { onRadioGroupKeyDown } from '../../lib/a11yKeyboard.js';
 import useTrackRecord from '../../hooks/useTrackRecord.js';
+import StartFromIdea from '../threads/StartFromIdea.jsx';
+
+const CONCEPT_LIMIT = 8000;
 
 const MODES = [
   { id: 'autonomous', label: 'Autopilot', icon: Bot, hint: 'Seed it, pick tools and a budget, let the agent churn' },
@@ -78,6 +81,12 @@ export default function CreateProjectDrawer({
     onFormChange(patch);
   };
 
+  // The idea's own text becomes the concept, visible and editable before anything is created.
+  const handleIdeaPick = ({ source, title, text }) => onFormChange({
+    idea: { source, title }, concept: text || title, ...(!form.name.trim() || form.name === form.idea?.title ? { name: title.slice(0, 200) } : {}),
+  });
+  const tooLong = isTextOverLimit(form.automation?.guidance, AUTOMATION_GUIDANCE_LIMIT) || (form.idea && isTextOverLimit(form.concept, CONCEPT_LIMIT));
+
   const lineCount = detail?.lyrics
     ? detail.lyrics.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^\[[^\]]*\]$/.test(l)).length
     : 0;
@@ -92,8 +101,9 @@ export default function CreateProjectDrawer({
       closeOnEsc={false}
       closeOnBackdrop={false}
     >
+      <StartFromIdea onPick={handleIdeaPick} picked={form.idea?.title} className="mb-4" />
       <form onSubmit={event => {
-        if (isTextOverLimit(form.automation?.guidance, AUTOMATION_GUIDANCE_LIMIT)) event.preventDefault();
+        if (tooLong) event.preventDefault();
         else onSubmit(event);
       }} className="space-y-4">
         {/* 1. Track selection — first element in the creation flow */}
@@ -194,6 +204,18 @@ export default function CreateProjectDrawer({
           />
         </div>
 
+        {form.idea && (
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label htmlFor="mv-concept" className="min-w-0 text-xs text-port-text-muted">Concept, from your idea “{form.idea.title}”</label>
+              <button type="button" onClick={() => onFormChange({ idea: null, concept: '' })}
+                className="min-h-[44px] shrink-0 text-xs text-port-accent pointer-fine:min-h-0">Remove idea</button>
+            </div>
+            <LimitedTextarea id="mv-concept" rows={6} limit={CONCEPT_LIMIT} value={form.concept}
+              onChange={(e) => onFormChange({ concept: e.target.value })} className={inputClass} />
+          </div>
+        )}
+
         {/* 3. Mode Selection */}
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Mode" onKeyDown={onRadioGroupKeyDown}>
           {MODES.map(({ id, label, icon: Icon, hint }, index) => {
@@ -264,7 +286,7 @@ export default function CreateProjectDrawer({
         {/* 6. Submit Button */}
         <button
           type="submit"
-          disabled={youtube.createJob.active || submitting || !form.name.trim() || !!universeRefusal || isTextOverLimit(form.automation?.guidance, AUTOMATION_GUIDANCE_LIMIT)}
+          disabled={youtube.createJob.active || submitting || !form.name.trim() || !!universeRefusal || tooLong}
           className="port-btn port-btn-primary w-full flex gap-1 min-h-[44px] pointer-fine:sm:min-h-0"
         >
           <Plus size={16} /> {submitting ? 'Creating…' : (autopilot ? 'Create autopilot project' : 'Create')}

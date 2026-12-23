@@ -551,6 +551,22 @@ router.get('/post/learn/decks', asyncHandler(async (req, res) => {
 }));
 
 /**
+ * GET /api/meatspace/post/learn/starters
+ * Decks PortOS ships, for adding on request
+ */
+router.get('/post/learn/starters', asyncHandler(async (req, res) => {
+  res.json(learnService.listStarterDecks());
+}));
+
+/**
+ * POST /api/meatspace/post/learn/starters/:id
+ * Add a shipped deck; one already added comes back unchanged
+ */
+router.post('/post/learn/starters/:id', asyncHandler(async (req, res) => {
+  res.status(201).json(await learnService.addStarterDeck(req.params.id));
+}));
+
+/**
  * GET /api/meatspace/post/learn/decks/:id
  * One deck with its cards
  */

@@ -24,6 +24,7 @@ import { onClientDisconnect, openSseStream } from '../lib/sseDownload.js';
 import { createInstallLogger } from '../lib/installLogger.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { acquireSoftwareJob } from './softwareJobLock.js';
+import { markSoftwareChanged } from '../lib/softwareJobLog.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
 import { escapeRegExp } from '../lib/textUtils.js';
 import { recordSoftwareMaintenance } from './softwareHistory.js';
@@ -481,6 +482,7 @@ async function executeHarnessAction({
       if (CAN_SUPERVISE) await waitForGroup(child.pid, () => {
         if (!clientGone && !finished) send({ type: 'log', message: 'Waiting for the updater processes to finish before releasing PortOS work.' });
       });
+      markSoftwareChanged();
       // Read the new ID before releasing the reservation, but keep review
       // storage off the updater's maintenance/stream completion path.
       const currentGrokIdentity = code === 0 && previousGrokIdentity

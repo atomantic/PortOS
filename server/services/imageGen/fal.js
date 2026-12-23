@@ -32,8 +32,6 @@
 import { createHash } from 'crypto';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { withAbortTimeout } from '../../lib/abortTimeout.js';
-import { anyAbortSignal } from '../../lib/requestAbort.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { createConcurrencyGate } from '../../lib/concurrencyGate.js';
 import {
@@ -482,6 +480,7 @@ async function runFal(job, jobId, {
       apiKey, modelId: request.endpointId, body: request.body, signal: entry.controller.signal,
     });
     entry.cancelUrl = submitted.cancel_url;
+    entry.requestId = submitted.request_id;
     meta.falRequestId = submitted.request_id;
     // Canceled after fal accepted the POST but before it resolved: the paid
     // request exists remotely, so cancel it rather than report it as queued.
@@ -503,18 +502,14 @@ async function runFal(job, jobId, {
     if (polled.outcome === 'failed') return finalizeJobFailure(job, jobId, null, formatStepFailure('poll', polled.reason));
 
     currentStep = 'download';
-    const { result, bytes } = await withAbortTimeout(FAL_IMAGE_DOWNLOAD_TIMEOUT_MS, async (timeoutSignal) => {
-      const signal = anyAbortSignal([timeoutSignal, entry.controller.signal]);
-      const retrievalDeadline = Date.now() + FAL_IMAGE_DOWNLOAD_TIMEOUT_MS;
-      const response = await readCompletedFalResult(submitted.response_url, { apiKey, signal, deadline: retrievalDeadline });
-      const imageUrl = firstImageUrl(response);
-      if (!imageUrl) throw new Error('fal.ai completed but returned no image URL');
-      broadcastSse(job, { type: 'status', message: 'Downloading image…' });
-      const downloaded = await readCompletedFalResult(imageUrl, {
-        signal, deadline: retrievalDeadline, binary: true, binaryTimeoutMs: FAL_IMAGE_DOWNLOAD_TIMEOUT_MS, label: 'image download',
-      });
-      return { result: response, bytes: Buffer.from(downloaded) };
-    });
+    const { signal } = entry.controller;
+    const result = await readCompletedFalResult(submitted.response_url, { apiKey, signal, timeoutMs: FAL_IMAGE_DOWNLOAD_TIMEOUT_MS });
+    const imageUrl = firstImageUrl(result);
+    if (!imageUrl) throw new Error('fal.ai completed but returned no image URL');
+    broadcastSse(job, { type: 'status', message: 'Downloading image…' });
+    const bytes = Buffer.from(await readCompletedFalResult(imageUrl, {
+      signal, timeoutMs: FAL_IMAGE_DOWNLOAD_TIMEOUT_MS, binary: true, label: 'image download',
+    }));
     if (entry.aborted) return finalizeCanceled(job, jobId);
 
     const actualSeed = Number.isInteger(result?.seed) ? result.seed : (request.body.seed ?? null);

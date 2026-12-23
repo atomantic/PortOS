@@ -631,9 +631,6 @@ export default function InboxTab({ onRefresh, settings }) {
             ? <span className="text-cyan-400"> That&rsquo;s a repository — it will be saved to Links and cloned.</span>
             : <span className="text-cyan-400"> That&rsquo;s a URL — it will be saved to Links.</span>)}
           {!inputIsUrl && creative && <span className="text-port-accent-2"> Creative mode on — captures are flagged for the Catalog.</span>}
-          {settings?.confidenceThreshold && (
-            <span> Confidence threshold: {Math.round(settings.confidenceThreshold * 100)}%</span>
-          )}
         </p>
         <RepoIntakeOptions
           idPrefix="inbox-capture-repo"

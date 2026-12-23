@@ -14,6 +14,7 @@
  *   GET  /api/code-animation/generate/:id   poll a job (html once completed)
  *   POST /api/code-animation/:id/export     queue a frame-exact MP4 render → 202 media job
  *   GET  /api/code-animation/:id/package    download a portable source package
+ *   DELETE /api/code-animation/projects/:id   delete a film or package project; its files go to the Trash
  *   POST /api/code-animation/projects/:id/stage-runs            start a bounded production run → 202
  *   POST /api/code-animation/projects/:id/stage-runs/:runId/cancel   stop an active run
  *   GET  /api/code-animation/projects/:id/acceptance      accepted output + freshness + run comparison
@@ -67,7 +68,7 @@ import { codeAnimationProjectSchema, codeAnimationProjectPatchSchema, codeAnimat
 import { acceptProductionOutput, getProductionAcceptance } from '../services/codeAnimation/acceptance.js';
 import { startProductionStageRun, cancelProductionStageRun } from '../services/codeAnimation/stages.js';
 import {
-  createProductionProject, getProductionProject, patchProductionProject,
+  createProductionProject, deleteProductionProject, getProductionProject, patchProductionProject,
   listProductionProjects, getProductionHistory, importProductionPackage,
   acceptProductionSource, exportProductionPackage, exportProductionBrief,
 } from '../services/codeAnimation/projects.js';
@@ -169,6 +170,10 @@ router.get('/projects/:id', asyncHandler(async (req, res) => {
 router.patch('/projects/:id', asyncHandler(async (req, res) => {
   const { id } = validateRequest(exportParamsSchema, req.params);
   res.json(await patchProductionProject(id, validateRequest(codeAnimationProjectPatchSchema, req.body)));
+}));
+router.delete('/projects/:id', asyncHandler(async (req, res) => {
+  const { id } = validateRequest(exportParamsSchema, req.params);
+  res.json(await deleteProductionProject(id));
 }));
 router.get('/projects/:id/preflight', asyncHandler(async (req, res) => {
   const { id } = validateRequest(exportParamsSchema, req.params);

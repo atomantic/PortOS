@@ -6,7 +6,7 @@ import { Link } from '../lib/router/index.js';
  * Three concerns share this page:
  *  1. Model catalog (registry): the image/video base models that can be picked
  *     in the gen forms. Built-in entries are read-only; user-added entries
- *     (installed from HuggingFace) are editable/removable. Adding a model here
+ *     (installed from Hugging Face) are editable/removable. Adding a model here
  *     appends a `data/media-models.json` entry and hot-reloads the registry —
  *     no server restart (issue #2124).
  *  2. MiniMax H3 text encoders: selectable prompt conditioners are separately
@@ -26,6 +26,9 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { AlertTriangle, Trash2, Image as ImageIcon, Film, Plus, Pencil, Lock, X, Check, HardDrive } from '../components/icons';
 import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
+import Banner from '../components/ui/Banner.jsx';
+import ListLoadError from '../components/ui/ListLoadError.jsx';
+import BrailleSpinner from '../components/BrailleSpinner.jsx';
 import useConfirmDelete from '../hooks/useConfirmDelete';
 import { useModelDownloadStatus, textEncoderDownloadId } from '../hooks/useModelDownloadStatus';
 import ModelDownloadBadge from '../components/media/ModelDownloadBadge';
@@ -46,7 +49,41 @@ import {
 
 const REQUEST_LIMIT = 4000;
 
-const DESTRUCTIVE_BTN = 'px-3 py-1.5 text-xs bg-port-error/20 hover:bg-port-error/40 text-port-error rounded disabled:opacity-50 flex items-center gap-1';
+const DISK_USAGE_LABELS = { models: 'Hugging Face cache', loras: 'LoRAs', images: 'Generated images', videos: 'Generated videos' };
+const EMPTY_REGISTRY = { video: [], image: [], textEncoders: [] };
+
+/** Disk use per folder and in total. A folder nobody could measure is named, never counted as 0. */
+function DiskUsage({ data }) {
+  const usage = data?.diskUsage || {};
+  const known = Object.values(usage).filter(Number.isFinite);
+  const unsized = (data?.models || []).some((model) => model.size === null);
+  const partial = unsized || known.length < Object.keys(DISK_USAGE_LABELS).length;
+  const figure = (bytes, atLeast) => {
+    if (!data) return 'Measuring…';
+    return Number.isFinite(bytes) ? `${atLeast ? 'at least ' : ''}${formatBytes(bytes)}` : 'Not measured';
+  };
+  return (
+    <dl className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      {[...Object.entries(DISK_USAGE_LABELS), ['total', 'Total']].map(([key, label]) => (
+        <div key={key} className="bg-port-card border border-port-border rounded-xl p-4">
+          <dt className="text-xs text-port-text-muted">{label}</dt>
+          <dd className="text-lg font-semibold text-port-text">
+            {key === 'total'
+              ? figure(known.length ? known.reduce((sum, bytes) => sum + bytes, 0) : null, partial)
+              : figure(usage[key], key === 'models' && unsized)}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+// A delete frees space in one folder, so its figure and the total go down with it.
+const withoutBytes = (usage, key, bytes) => (Number.isFinite(usage?.[key]) && Number.isFinite(bytes)
+  ? { ...usage, [key]: Math.max(0, usage[key] - bytes) }
+  : usage);
+
+const DESTRUCTIVE_BTN = 'px-3 py-1.5 pointer-coarse:min-h-11 text-xs bg-port-error/20 hover:bg-port-error/40 text-port-error rounded disabled:opacity-50 flex items-center gap-1';
 
 /**
  * One arm-then-confirm destructive action. Every delete on this page —
@@ -101,8 +138,10 @@ function DeleteAction({
 }
 
 export default function MediaModels() {
-  const [data, setData] = useState({ models: [], loras: [], hubDir: '', diskUsage: {} });
-  const [registry, setRegistry] = useState({ video: [], image: [], textEncoders: [] });
+  // Null until the disk has been read, which can take a minute. Nothing on the page may call that "none".
+  const [data, setData] = useState(null);
+  const [registry, setRegistry] = useState(EMPTY_REGISTRY);
+  const [registryState, setRegistryState] = useState({ loading: true, error: null });
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
 
@@ -129,6 +168,14 @@ export default function MediaModels() {
   const textEncoderDownloads = useModelDownloadStatus({ kind: 'video' });
   const wasDownloadingTextEncoder = useRef(false);
 
+  const loadRegistry = useCallback(() => {
+    setRegistryState((previous) => ({ ...previous, loading: true }));
+    listMediaModelRegistry({ silent: true }).then(
+      (value) => { setRegistry(value); setRegistryState({ loading: false, error: null }); },
+      (err) => setRegistryState({ loading: false, error: err }),
+    );
+  }, []);
+
   const refresh = useCallback(() => {
     setError(null);
     // silent:true — the failure renders as the page's own full error state;
@@ -137,10 +184,8 @@ export default function MediaModels() {
     listCachedModels({ silent: true })
       .then(setData)
       .catch(err => setError(err?.message || 'Failed to load media models'));
-    listMediaModelRegistry({ silent: true })
-      .then(setRegistry)
-      .catch(() => {}); // registry is secondary — cache view still renders on failure
-  }, []);
+    loadRegistry();
+  }, [loadRegistry]);
 
   useEffect(() => { refresh(); }, [refresh]);
 
@@ -159,12 +204,22 @@ export default function MediaModels() {
     return () => { active = false; };
   }, [textEncoderDownloads.downloading]);
 
+  const dropCachedModel = (id, freedSharedBytes = 0) => setData((d) => {
+    const model = d.models.find((m) => m.id === id);
+    const ownBytes = Number.isFinite(model?.size) ? model.size - (model.sharedBytes || 0) : null;
+    return {
+      ...d,
+      models: d.models.filter((m) => m.id !== id),
+      diskUsage: withoutBytes(d.diskUsage, 'models', ownBytes == null ? null : ownBytes + freedSharedBytes),
+    };
+  });
+
   const handleDeleteModel = async (id) => {
     setBusy(id);
     await deleteCachedModel(id, { silent: true })
-      .then(() => {
+      .then((result) => {
         toast.success('Model deleted — will re-download on next use');
-        setData((d) => ({ ...d, models: d.models.filter((m) => m.id !== id) }));
+        dropCachedModel(id, result?.freedSharedBytes);
       })
       .catch((err) => toast.error(err.message || 'Couldn’t delete cached model'))
       .finally(() => setBusy(null));
@@ -175,7 +230,11 @@ export default function MediaModels() {
     await deleteLora(filename, { silent: true })
       .then(() => {
         toast.success('LoRA deleted');
-        setData((d) => ({ ...d, loras: d.loras.filter((l) => l.filename !== filename) }));
+        setData((d) => ({
+          ...d,
+          loras: d.loras.filter((l) => l.filename !== filename),
+          diskUsage: withoutBytes(d.diskUsage, 'loras', d.loras.find((l) => l.filename === filename)?.size),
+        }));
       })
       .catch((err) => toast.error(err.message || 'Couldn’t delete LoRA'))
       .finally(() => setBusy(null));
@@ -184,9 +243,9 @@ export default function MediaModels() {
   const handleDeleteTextEncoder = async (encoder, cacheId) => {
     setBusy(cacheId);
     await deleteCachedModel(cacheId, { silent: true })
-      .then(async () => {
+      .then(async (result) => {
         toast.success(`${encoder.label} deleted — re-download it before selecting it in Video Gen`);
-        setData((d) => ({ ...d, models: d.models.filter((m) => m.id !== cacheId) }));
+        dropCachedModel(cacheId, result?.freedSharedBytes);
         await textEncoderDownloads.refresh();
       })
       .catch((err) => toast.error(err.message || `Couldn’t delete ${encoder.label}`))
@@ -305,7 +364,8 @@ export default function MediaModels() {
 
   // repo -> cached HF dir entry. Both sides key off `org/name`, so a catalog
   // row can report its own on-disk size and delete its own weights.
-  const cachedByRepo = new Map((data.models || []).filter((m) => m.repo).map((m) => [m.repo, m]));
+  const hubRead = data != null && data.diskUsage?.models !== null;
+  const cachedByRepo = new Map((data?.models || []).filter((m) => m.repo).map((m) => [m.repo, m]));
   // Older servers only returned video/image from this endpoint. Treat an
   // absent textEncoders field as an empty catalog rather than letting a mixed
   // version federation/UI update turn the page into a blank error state.
@@ -316,7 +376,7 @@ export default function MediaModels() {
   // Anything the catalog doesn't cover: repos whose catalog entry was removed
   // but whose (multi-GB) weights are still on disk. Text encoders now have
   // their own first-class rows below rather than hiding in this catch-all list.
-  const unclaimedCached = (data.models || []).filter((m) => !claimedRepos.has(m.repo));
+  const unclaimedCached = (data?.models || []).filter((m) => !claimedRepos.has(m.repo));
 
   const renderRegistryRow = (m) => {
     const isEditing = editId === m.id;
@@ -336,7 +396,7 @@ export default function MediaModels() {
                 type="text"
                 value={editFields.name}
                 onChange={(e) => setEditFields((f) => ({ ...f, name: e.target.value }))}
-                className="w-full px-2 py-1 text-sm bg-port-card border border-port-border rounded text-white"
+                className="w-full px-2 py-1 text-sm bg-port-card border border-port-border rounded text-port-text pointer-coarse:min-h-11"
               />
             </div>
             <div className="flex gap-2">
@@ -349,7 +409,7 @@ export default function MediaModels() {
                   max="200"
                   value={editFields.steps}
                   onChange={(e) => setEditFields((f) => ({ ...f, steps: e.target.value }))}
-                  className="w-full px-2 py-1 text-sm bg-port-card border border-port-border rounded text-white"
+                  className="w-full px-2 py-1 text-sm bg-port-card border border-port-border rounded text-port-text pointer-coarse:min-h-11"
                 />
               </div>
               <div className="flex-1">
@@ -362,15 +422,15 @@ export default function MediaModels() {
                   step="0.5"
                   value={editFields.guidance}
                   onChange={(e) => setEditFields((f) => ({ ...f, guidance: e.target.value }))}
-                  className="w-full px-2 py-1 text-sm bg-port-card border border-port-border rounded text-white"
+                  className="w-full px-2 py-1 text-sm bg-port-card border border-port-border rounded text-port-text pointer-coarse:min-h-11"
                 />
               </div>
             </div>
             <div className="flex gap-2 justify-end">
-              <button type="button" onClick={cancelEdit} disabled={busy === m.id} className="px-3 py-1.5 text-xs bg-port-card border border-port-border rounded text-gray-300 hover:bg-port-bg flex items-center gap-1">
+              <button type="button" onClick={cancelEdit} disabled={busy === m.id} className="px-3 py-1.5 pointer-coarse:min-h-11 text-xs bg-port-card border border-port-border rounded text-gray-300 hover:bg-port-bg flex items-center gap-1">
                 <X className="w-3 h-3" /> Cancel
               </button>
-              <button type="button" onClick={() => saveEdit(m.id)} disabled={busy === m.id} className="px-3 py-1.5 text-xs bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded disabled:opacity-50 flex items-center gap-1">
+              <button type="button" onClick={() => saveEdit(m.id)} disabled={busy === m.id} className="px-3 py-1.5 pointer-coarse:min-h-11 text-xs bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded disabled:opacity-50 flex items-center gap-1">
                 <Check className="w-3 h-3" /> {busy === m.id ? 'Saving…' : 'Save'}
               </button>
             </div>
@@ -393,7 +453,7 @@ export default function MediaModels() {
                 {' · '}
                 {m.runtime || m.runner || m.kind}
                 {m.steps != null && ` · ${m.steps} steps`}
-                {!cached && ' · weights not downloaded'}
+                {!cached && hubRead && ' · weights not downloaded'}
               </div>
               {/* Added from Hugging Face by the user: scanned on add, rescannable here. */}
               {!m.builtIn && m.repo && (
@@ -403,11 +463,11 @@ export default function MediaModels() {
               )}
             </div>
             <div className="flex flex-wrap gap-1 shrink-0">
-              <button type="button" aria-label={`${m.enabled === false ? 'Enable' : 'Disable'} ${m.name}`} aria-pressed={m.enabled !== false} disabled={busy !== null} onClick={() => toggleEnabled(m)} className={`px-2 py-1.5 text-xs border rounded disabled:opacity-50 ${m.enabled === false ? 'bg-port-warning/15 text-port-warning border-port-warning/40' : 'bg-port-success/15 text-port-success border-port-success/40'}`}>
+              <button type="button" aria-label={`${m.enabled === false ? 'Enable' : 'Disable'} ${m.name}`} aria-pressed={m.enabled !== false} disabled={busy !== null} onClick={() => toggleEnabled(m)} className={`px-2 py-1.5 pointer-coarse:min-h-11 text-xs border rounded disabled:opacity-50 ${m.enabled === false ? 'bg-port-warning/15 text-port-warning border-port-warning/40' : 'bg-port-success/15 text-port-success border-port-success/40'}`}>
                 {m.enabled === false ? 'Disabled — enable' : 'Enabled — disable'}
               </button>
               {!m.builtIn && (
-                <button type="button" onClick={() => startEdit(m)} disabled={busy === m.id} className="px-2 py-1.5 text-xs bg-port-card border border-port-border rounded text-gray-300 hover:bg-port-bg disabled:opacity-50 flex items-center gap-1">
+                <button type="button" onClick={() => startEdit(m)} disabled={busy === m.id} className="px-2 py-1.5 pointer-coarse:min-h-11 text-xs bg-port-card border border-port-border rounded text-gray-300 hover:bg-port-bg disabled:opacity-50 flex items-center gap-1">
                   <Pencil className="w-3 h-3" /> Edit
                 </button>
               )}
@@ -436,7 +496,7 @@ export default function MediaModels() {
                   busyText="Removing…"
                   title="Remove this entry from the model catalog"
                   icon={X}
-                  className="px-2 py-1.5 text-xs bg-port-card border border-port-border rounded text-gray-300 hover:bg-port-bg disabled:opacity-50 flex items-center gap-1"
+                  className="px-2 py-1.5 pointer-coarse:min-h-11 text-xs bg-port-card border border-port-border rounded text-gray-300 hover:bg-port-bg disabled:opacity-50 flex items-center gap-1"
                   busy={busy === m.id}
                   onConfirm={() => handleRemoveCustom(m.id)}
                 />
@@ -505,14 +565,15 @@ export default function MediaModels() {
   return (
     <ModelScanProvider>
     <div className="space-y-6">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {Object.entries(data.diskUsage || {}).map(([key, value]) => (
-          <div key={key} className="bg-port-card border border-port-border rounded-xl p-4">
-            <div className="text-xs text-gray-400 capitalize">{key}</div>
-            <div className="text-lg font-semibold text-white">{value}</div>
-          </div>
-        ))}
-      </div>
+      <DiskUsage data={data} />
+      {data && !hubRead && (
+        <Banner tone="warning" icon={AlertTriangle}>
+          PortOS could not read the Hugging Face cache, so this page cannot tell which weights are downloaded. If the folder is on an external drive, connect the drive and reload the page.
+        </Banner>
+      )}
+      <p className="text-xs text-port-text-muted">
+        This page manages image and video models and the Hugging Face cache. <Link to="/models/status" className="text-port-accent hover:underline">Status</Link> lists every downloaded model, whatever runs it.
+      </p>
 
       {/* Model catalog — every pickable model, with its on-disk footprint and
           both of its deletes (weights / entry) on the row itself. Kept ABOVE
@@ -533,8 +594,12 @@ export default function MediaModels() {
             <div className="space-y-2">{registry.image.map(renderRegistryRow)}</div>
           </div>
         )}
-        {registry.video.length === 0 && registry.image.length === 0 && (
-          <p className="text-xs text-gray-500">No models in the catalog yet — add one from HuggingFace below.</p>
+        {registryState.error && (
+          <ListLoadError what="the model catalog" error={registryState.error} onRetry={loadRegistry} retrying={registryState.loading} />
+        )}
+        {registryState.loading && !registryState.error && <BrailleSpinner text="Loading the model catalog" />}
+        {!registryState.loading && !registryState.error && registry.video.length === 0 && registry.image.length === 0 && (
+          <p className="text-xs text-gray-500">No models in the catalog yet — add one from Hugging Face below.</p>
         )}
       </div>
 
@@ -552,11 +617,11 @@ export default function MediaModels() {
 
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
         <h2 className="text-sm font-medium text-gray-300 flex items-center gap-2">
-          <Plus className="w-4 h-4" /> Add a base model from HuggingFace
+          <Plus className="w-4 h-4" /> Add a base model from Hugging Face
         </h2>
         <form onSubmit={handleAddFromHf} className="space-y-2">
           <label htmlFor="hf-model-url" className="block text-xs text-gray-400">
-            HuggingFace repo (URL or <code>org/name</code>) — safetensors/MLX models only
+            Hugging Face repo (URL or <code>org/name</code>) — safetensors/MLX models only
           </label>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
@@ -565,12 +630,12 @@ export default function MediaModels() {
               value={hfUrl}
               onChange={(e) => { setHfUrl(e.target.value); setAddError(null); }}
               placeholder="e.g. notapalindrome/ltx23-mlx-av-q4"
-              className="flex-1 px-3 py-2 text-sm bg-port-bg border border-port-border rounded-lg text-white placeholder-gray-600"
+              className="flex-1 px-3 py-2 pointer-coarse:min-h-11 text-sm bg-port-bg border border-port-border rounded-lg text-white placeholder-gray-600"
             />
             <button
               type="submit"
               disabled={adding || !hfUrl.trim()}
-              className="px-4 py-2 text-sm bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded-lg disabled:opacity-50 flex items-center justify-center gap-1 shrink-0"
+              className="px-4 py-2 pointer-coarse:min-h-11 text-sm bg-port-accent/20 hover:bg-port-accent/40 text-port-accent rounded-lg disabled:opacity-50 flex items-center justify-center gap-1 shrink-0"
             >
               <Plus className="w-4 h-4" /> {adding ? 'Adding…' : 'Add Model'}
             </button>
@@ -586,33 +651,41 @@ export default function MediaModels() {
         </form>
       </div>
 
-      <form onSubmit={requestSupport} className="bg-port-card border border-port-border rounded-xl p-5 space-y-3">
-        <h2 className="text-sm font-medium text-gray-300">Request new model or method support</h2>
-        <p className="text-xs text-gray-400">Ask a CoS agent to research compatibility, implement support, and open a PortOS PR with a shipped catalog option. This queues AI-backed work using your configured CoS provider; progress appears in CoS tasks.</p>
-        <label htmlFor="support-kind" className="block text-xs text-gray-400">Generation type</label>
-        <select id="support-kind" value={supportKind} disabled={requestingSupport} onChange={e => setSupportKind(e.target.value)} className="bg-port-bg border border-port-border rounded p-2 text-white">
-          <option value="image">Image</option><option value="video">Video</option>
-        </select>
-        <label htmlFor="model-support-request" className="block text-xs text-gray-400">Model or method, source links, and desired capabilities</label>
-        <LimitedTextarea id="model-support-request" value={supportRequest} disabled={requestingSupport} onChange={e => setSupportRequest(e.target.value)} limit={REQUEST_LIMIT} rows={3} className="w-full bg-port-bg border border-port-border rounded p-2 text-white" />
-        <button type="submit" disabled={requestingSupport || supportRequest.trim().length < 3 || isTextOverLimit(supportRequest, REQUEST_LIMIT)} className="px-4 py-2 text-sm bg-port-accent/20 text-port-accent rounded disabled:opacity-50">{requestingSupport ? 'Queuing…' : 'Investigate and open PR'}</button>
-        {supportTask && <p role="status" className="text-sm text-port-success">{supportTask.duplicate ? 'Existing request found' : 'Request queued'}: {supportTask.id}. <Link to="/cos/tasks" className="underline">View CoS tasks</Link></p>}
-      </form>
+      <details className="bg-port-card border border-port-border rounded-xl p-5">
+        <summary className="cursor-pointer text-sm font-medium text-gray-300 pointer-coarse:min-h-11 pointer-coarse:content-center">Request new model or method support</summary>
+        <form onSubmit={requestSupport} className="mt-3 space-y-3">
+          <p className="text-xs text-gray-400">Ask a CoS agent to research compatibility, implement support, and open a PortOS PR with a shipped catalog option. This queues AI-backed work using your configured CoS provider; progress appears in CoS tasks.</p>
+          <label htmlFor="support-kind" className="block text-xs text-gray-400">Generation type</label>
+          <select id="support-kind" value={supportKind} disabled={requestingSupport} onChange={e => setSupportKind(e.target.value)} className="bg-port-bg border border-port-border rounded p-2 text-port-text pointer-coarse:min-h-11">
+            <option value="image">Image</option><option value="video">Video</option>
+          </select>
+          <label htmlFor="model-support-request" className="block text-xs text-gray-400">Model or method, source links, and desired capabilities</label>
+          <LimitedTextarea id="model-support-request" value={supportRequest} disabled={requestingSupport} onChange={e => setSupportRequest(e.target.value)} limit={REQUEST_LIMIT} rows={3} className="w-full bg-port-bg border border-port-border rounded p-2 text-white" />
+          <button type="submit" disabled={requestingSupport || supportRequest.trim().length < 3 || isTextOverLimit(supportRequest, REQUEST_LIMIT)} className="px-4 py-2 pointer-coarse:min-h-11 text-sm bg-port-accent/20 text-port-accent rounded disabled:opacity-50">{requestingSupport ? 'Queuing…' : 'Investigate and open PR'}</button>
+          {supportTask && <p role="status" className="text-sm text-port-success">{supportTask.duplicate ? 'Existing request found' : 'Request queued'}: {supportTask.id}. <Link to="/cos/tasks" className="underline">View CoS tasks</Link></p>}
+        </form>
+      </details>
 
-      {data.hubDir && (
+      {data?.hubDir && (
         <p className="text-xs text-gray-500">
-          HuggingFace cache: <code className="text-gray-400">{data.hubDir}</code>
+          Hugging Face cache: <code className="text-gray-400">{data.hubDir}</code>
         </p>
       )}
 
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-3">
         <h2 className="text-sm font-medium text-gray-300 flex items-center gap-2">
-          <HardDrive className="w-4 h-4" /> Other cached weights ({unclaimedCached.length})
+          <HardDrive className="w-4 h-4" /> Other cached weights{hubRead && !registryState.error && !registryState.loading ? ` (${unclaimedCached.length})` : ''}
         </h2>
         <p className="text-[11px] text-gray-600">
           Downloads with no catalog entry, such as models you removed from the catalog above. Text encoders and catalog-model weights are deleted from their own rows.
         </p>
-        {unclaimedCached.length === 0 ? (
+        {!data || registryState.loading ? (
+          <BrailleSpinner text="Reading the Hugging Face cache" />
+        ) : registryState.error ? (
+          <p className="text-xs text-port-text-muted">PortOS needs the model catalog to tell which downloads belong here.</p>
+        ) : !hubRead ? (
+          <p className="text-xs text-port-text-muted">The Hugging Face cache could not be read.</p>
+        ) : unclaimedCached.length === 0 ? (
           <p className="text-xs text-gray-500">Nothing here — every cached download belongs to a model in the catalog above.</p>
         ) : (
           <div className="space-y-2">
@@ -640,9 +713,13 @@ export default function MediaModels() {
 
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-3">
         <h2 className="text-sm font-medium text-gray-300 flex items-center gap-2">
-          <Film className="w-4 h-4" /> LoRAs ({data.loras.length})
+          <Film className="w-4 h-4" /> LoRAs{data && data.diskUsage?.loras !== null ? ` (${data.loras.length})` : ''}
         </h2>
-        {data.loras.length === 0 ? (
+        {!data ? (
+          <BrailleSpinner text="Reading the LoRA folder" />
+        ) : data.diskUsage?.loras === null ? (
+          <p className="text-xs text-port-text-muted">The LoRA folder could not be read. If it is on an external drive, connect the drive and reload the page.</p>
+        ) : data.loras.length === 0 ? (
           <p className="text-xs text-gray-500">
             Drop <code className="text-gray-400">.safetensors</code> LoRA files into <code className="text-gray-400">data/loras/</code> and they'll show up here for use in Image Gen.
           </p>

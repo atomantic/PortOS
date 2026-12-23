@@ -33,7 +33,7 @@ export default function CleanupControl({
         onClick={onRequest}
         disabled={busy || disabled}
         aria-label={`Remove ${candidate.label}`}
-        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-error/40 px-2.5 py-1.5 text-xs text-port-error transition-colors hover:bg-port-error/10 disabled:opacity-50"
+        className="inline-flex min-h-[36px] pointer-coarse:min-h-11 items-center gap-1.5 rounded-lg border border-port-error/40 px-2.5 py-1.5 text-xs text-port-error transition-colors hover:bg-port-error/10 disabled:opacity-50"
       >
         <Trash2 size={13} />
         Remove
@@ -46,7 +46,7 @@ export default function CleanupControl({
       <Link
         to={candidate.managePath}
         aria-label={`Review ${candidate.label}`}
-        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-border px-2.5 py-1.5 text-xs text-gray-300 transition-colors hover:bg-port-border/40"
+        className="inline-flex min-h-[36px] pointer-coarse:min-h-11 items-center gap-1.5 rounded-lg border border-port-border px-2.5 py-1.5 text-xs text-gray-300 transition-colors hover:bg-port-border/40"
       >
         Review <ExternalLink size={12} />
       </Link>

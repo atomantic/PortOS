@@ -1,21 +1,30 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Eye, Palette, Sparkles } from '../../icons';
 import { formatDateNumeric } from '../../../lib/formatters';
-import BrailleSpinner from '../../BrailleSpinner';
 import MarkdownOutput from '../../cos/MarkdownOutput';
 import ListLoadError from '../../ui/ListLoadError';
 import ObservedTasteEvidence from '../ObservedTasteEvidence';
+import TasteChoices from './TasteChoices';
+import TasteMemory from './TasteMemory';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import { iconBadgeClasses } from '../constants';
 import { tasteSectionAppearance } from './tasteSectionAppearance';
 
 export default function TasteOverview({
-  profile, profileError, providersResource, providers, selectedProvider, generatingSummary,
+  profile, profileError, providersResource, providers, selectedProvider,
   expandedSummary, onToggleSummary, onRetry, onStartSection, onReviewSection,
-  onProviderChange, onGenerateSummary,
+  onProviderChange,
 }) {
   return (
     <div className="space-y-6">
+      <TasteMemory onChanged={onRetry} />
+
+      {/* What the user chose, beside what the user listens to and watches */}
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+        <TasteChoices />
+        <ObservedTasteEvidence />
+      </div>
+
       {/* Overall Progress */}
       {profileError && !profile ? (
         <ListLoadError what="your taste profile" error={profileError} onRetry={onRetry} />
@@ -47,9 +56,6 @@ export default function TasteOverview({
           )}
         </div>
       )}
-
-      {/* Observed-behavior evidence (stated vs observed, #2156) */}
-      <ObservedTasteEvidence />
 
       {/* Section Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
@@ -141,62 +147,36 @@ export default function TasteOverview({
         })}
       </div>
 
-      {/* Overall Summary */}
+      {/* A summary saved by an earlier version. The server stops sending it once the memory has an entry. */}
       {profile?.profileSummary && (
-        <div className="bg-port-card rounded-lg border border-port-accent-2/30 p-6">
-          <h3 className="text-lg font-semibold text-white mb-3 flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-port-accent-2" />
-            Unified Taste Profile
-          </h3>
+        <div className="bg-port-card rounded-lg border border-port-border p-4 sm:p-6">
+          <h3 className="text-base font-semibold text-white mb-1">Unified taste profile</h3>
+          <p className="mb-3 text-sm text-port-text-muted">An earlier version wrote this from your answers. What you like and avoid takes its place once it has an entry.</p>
           <div className="text-sm"><MarkdownOutput content={profile.profileSummary} /></div>
         </div>
       )}
-
-      {/* Generate Summary / Provider Selection */}
-      <div className="bg-port-card rounded-lg border border-port-border p-4">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-          <div className="flex-1">
-            <h3 className="font-medium text-white mb-1">Generate Taste Profile</h3>
-            <p className="text-sm text-gray-400">
-              Use AI to analyze your responses and build a unified aesthetic taste profile.
-            </p>
-          </div>
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-            {providersResource.state === 'error' && (
-              <ListLoadError what="AI providers" error={providersResource.error} onRetry={providersResource.retry} />
-            )}
-            <TwinProviderPicker
-              compact
-              className="flex-1 min-w-0"
-              providers={providers}
-              selected={selectedProvider}
-              onChange={onProviderChange}
-            />
-            <button
-              onClick={onGenerateSummary}
-              disabled={generatingSummary || (profile?.completedCount || 0) === 0}
-              className="flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] bg-port-accent-2 text-port-on-accent-2 rounded-lg text-sm hover:bg-port-accent-2/80 disabled:opacity-50 whitespace-nowrap"
-            >
-              {generatingSummary ? <BrailleSpinner /> : <Sparkles size={16} />}
-              {profile?.profileSummary ? 'Regenerate' : 'Generate Profile'}
-            </button>
-          </div>
-        </div>
-      </div>
 
       {/* Info */}
       <div className="bg-port-card rounded-lg border border-port-border p-4">
         <div className="flex items-start gap-4">
           <Palette className="w-6 h-6 text-port-accent-2 shrink-0" />
-          <div>
+          <div className="min-w-0 flex-1">
             <h3 className="font-medium text-white mb-1">How the Taste Questionnaire Works</h3>
             <p className="text-sm text-gray-400">
               Each section explores a different domain of aesthetic taste through a conversational Q&A flow.
               Core questions establish your baseline preferences. Based on your answers, follow-up questions
               dig deeper into specific areas — if you mention visual elements in your movie preferences,
-              you'll get questions about cinematography style. After completing sections, generate an
-              AI-powered taste profile that captures your aesthetic identity across all domains.
+              you'll get questions about cinematography style. A finished section can get a summary, and
+              your answers go into your Aesthetic Preferences document below what you like and avoid.
             </p>
+            <div className="mt-4 max-w-md">
+              {providersResource.state === 'error' ? (
+                <ListLoadError what="AI providers" error={providersResource.error} onRetry={providersResource.retry} />
+              ) : (
+                <TwinProviderPicker label="Model for section summaries and personal questions"
+                  providers={providers} selected={selectedProvider} onChange={onProviderChange} />
+              )}
+            </div>
           </div>
         </div>
       </div>

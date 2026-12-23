@@ -13,6 +13,7 @@ import MoodBoardPicker from '../../../musicVideo/MoodBoardPicker';
 import SongSourcePicker from '../../../musicVideo/SongSourcePicker';
 import useProviderModels from '../../../../hooks/useProviderModels';
 import { filterSelectableModels, providerModelList } from '../../../../lib/providers/providerModels.js';
+import { isCompositeProviderId } from '../../../../lib/providers/providerRef.js';
 import {
   AUTONOMOUS_AUTO_APPROVE_STAGES, AUTONOMOUS_AUTO_APPROVE_LABELS, AUTONOMOUS_CHECKPOINT_IDS, AUTONOMOUS_CHECKPOINT_LABELS, AUTONOMOUS_TARGET_DURATION, autopilotDraftFromParams, autopilotParamsFromDraft,
 } from '../../../../lib/musicVideoAutonomous';
@@ -176,10 +177,10 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
           emptyModelOption="Provider default"
           disabled={updating}
           loading={llm.loading}
-          modelDisabled={orchestratorModels.length === 0}
+          modelDisabled={orchestratorModels.length === 0 && !isCompositeProviderId(draft.orchestrator.providerId)}
           compact
         />
-        {!llm.loading && draft.orchestrator.providerId && !orchestratorProvider && (
+        {!llm.loading && draft.orchestrator.providerId && !orchestratorProvider && !isCompositeProviderId(draft.orchestrator.providerId) && (
           <div className="flex flex-wrap items-center gap-2">
             <p role="status" className="text-xs text-port-warning break-all">Saved orchestrator {draft.orchestrator.providerId} is unavailable.</p>
             <button type="button" onClick={() => selectOrchestrator('')} className="min-h-[44px] pointer-fine:sm:min-h-0 rounded border border-port-border px-2 py-1 text-xs hover:bg-port-border focus-visible:ring-2 focus-visible:ring-port-accent">Clear orchestrator</button>

@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // (composePostRecommendations / weakestSkillsFromStats / stalledProgressions)
 // need no mocks; getPostRecommendations is exercised through the same
 // mocked-fileUtils harness the other POST service tests use.
-const state = { sessions: [], training: [], memoryItems: [], reviewSchedule: { skills: {} }, morse: { kochLevel: null, settings: null, rounds: [] }, config: {} };
+const state = { sessions: [], training: [], memoryItems: [], reviewSchedule: { skills: {} }, morse: { kochLevel: null, settings: null, rounds: [] }, config: {}, learnDecks: [], learnDecksError: null };
 
 vi.mock('../../lib/fileUtils.js', () => ({
   sleep: vi.fn().mockResolvedValue(undefined),
@@ -19,6 +19,10 @@ vi.mock('../../lib/fileUtils.js', () => ({
       if (path.includes('post-review-schedule')) return Promise.resolve(state.reviewSchedule);
       if (path.includes('post-morse')) return Promise.resolve(state.morse);
       if (path.includes('post-config')) return Promise.resolve(state.config);
+      if (path.includes('post-learn-decks')) {
+        if (state.learnDecksError) return Promise.reject(state.learnDecksError);
+        return Promise.resolve({ decks: state.learnDecks });
+      }
     }
     return Promise.resolve(defaultValue);
   }),
@@ -53,6 +57,8 @@ beforeEach(() => {
   state.reviewSchedule = { skills: {} };
   state.morse = { kochLevel: null, settings: null, rounds: [] };
   state.config = {};
+  state.learnDecks = [];
+  state.learnDecksError = null;
   settingsState.timezone = 'UTC';
   atomicWrite.mockClear();
 });
@@ -823,7 +829,7 @@ describe('daily challenge mix', () => {
   it('keeps a fixed five-challenge set through completion, varies by local day, and needs no mastery history', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
-    state.config = { topics: { memory: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } } };
+    state.config = { topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } } };
     const first = (await getPostRecommendations()).dailyRecommendations;
     expect(first).toHaveLength(5);
     expect(new Set(first.map(r => r.id)).size).toBe(5);
@@ -841,7 +847,7 @@ describe('daily challenge mix', () => {
   it('retains a completed memory slot after its review date advances and honors disabled topics', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
-    state.config = { topics: { math: { enabled: false }, cognitive: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } } };
+    state.config = { topics: { math: { enabled: false }, cognitive: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } } };
     const first = (await getPostRecommendations()).dailyRecommendations;
     expect(first).toHaveLength(1);
     expect(first[0].memoryItemId).toBe('elements-song');
@@ -852,5 +858,83 @@ describe('daily challenge mix', () => {
     expect(done[0].practicedToday).toBe(true);
     state.config.topics.memory = { enabled: false };
     expect((await getPostRecommendations()).dailyRecommendations).toEqual([]);
+  });
+
+  it('includes a low-priority Learn setup item linking to /post/learn when Learn is enabled and zero decks exist', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive', 'learn'],
+      topics: { memory: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    state.learnDecks = [];
+
+    const { dailyRecommendations } = await getPostRecommendations();
+    expect(dailyRecommendations).toHaveLength(5);
+    const last = dailyRecommendations[dailyRecommendations.length - 1];
+    expect(last).toMatchObject({
+      id: 'daily:learn-setup',
+      kind: 'learn-setup',
+      deepLink: '/post/learn',
+      drillType: null,
+      practicedToday: false,
+      priority: 4,
+    });
+    // Low-priority setup does not displace the top runnable drill when limit is 1.
+    const topOnly = (await getPostRecommendations({ limit: 1 })).dailyRecommendations;
+    expect(topOnly).toHaveLength(1);
+    expect(topOnly[0].id).not.toBe('daily:learn-setup');
+  });
+
+  it('omits the Learn setup item when the user already has a deck with zero due cards (caught up)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.config = { sessionModules: ['mental-math', 'cognitive', 'learn'] };
+    state.learnDecks = [{
+      id: 'deck-1',
+      title: 'Example Deck',
+      createdAt: '2026-03-01T00:00:00Z',
+      cards: [{
+        id: 'card-1',
+        prompt: 'Example prompt',
+        answer: 'Example answer',
+        addedAt: '2026-03-01T00:00:00Z',
+        firstPracticedAt: '2026-03-01T00:00:00Z',
+        weekCheck: null,
+        review: { reviewStage: 1, status: 'scheduled', nextReviewAt: '2026-03-20T00:00:00Z', verificationPasses: 1, reviewHistory: [] },
+      }],
+    }];
+
+    const { dailyRecommendations } = await getPostRecommendations();
+    expect(dailyRecommendations.some(r => r.kind === 'learn-setup')).toBe(false);
+    expect(dailyRecommendations.some(r => r.id === 'daily:learn-cards')).toBe(false);
+  });
+
+  it('omits the Learn setup item when Learn is disabled or removed from sessionModules', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.learnDecks = [];
+
+    for (const config of [
+      { learn: { enabled: false } },
+      { learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: false } } } },
+      { topics: { learn: { enabled: false } } },
+      { sessionModules: ['mental-math', 'cognitive'] },
+    ]) {
+      state.config = config;
+      const { dailyRecommendations } = await getPostRecommendations();
+      expect(dailyRecommendations.some(r => r.kind === 'learn-setup')).toBe(false);
+    }
+  });
+
+  it('does not treat a Learn deck read failure as a zero-deck state', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.config = { sessionModules: ['mental-math', 'cognitive', 'learn'] };
+    state.learnDecksError = new Error('corrupt decks json');
+
+    const { dailyRecommendations } = await getPostRecommendations();
+    expect(dailyRecommendations.some(r => r.kind === 'learn-setup')).toBe(false);
+    expect(dailyRecommendations.some(r => r.id === 'daily:learn-cards')).toBe(false);
   });
 });

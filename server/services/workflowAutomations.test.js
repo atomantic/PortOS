@@ -22,13 +22,13 @@ describe('system automations on the timeline', () => {
         { id: 'backup-daily', type: 'cron', cron: '0 2 * * *', active: true, metadata: { source: 'backupScheduler' } },
         { id: 'job:job-daily-briefing', type: 'once', nextRunAt: NOW + 1000, active: true },
         { id: 'cos-improvement-check', type: 'once', nextRunAt: NOW + 1000, active: true },
-        { id: 'brain-schedule-check', type: 'interval', intervalMs: 60_000, nextRunAt: NOW + 60_000, active: true },
+        { id: 'brain-source-watch-check', type: 'interval', intervalMs: 60_000, nextRunAt: NOW + 60_000, active: true },
         { id: 'backup-missed-slot-catchup', type: 'once', nextRunAt: null, active: true },
       ],
     });
     expect(nodes.map(node => [node.id, node.background])).toEqual([
       ['automation:backup-daily', false],
-      ['automation:brain-schedule-check', true],
+      ['automation:brain-source-watch-check', true],
     ]);
     expect(nodes[0].schedule.cronExpression).toBe('0 2 * * *');
   });
