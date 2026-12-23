@@ -152,6 +152,22 @@ describe('ShotClipTimingBar', () => {
     drag(100, 125);
     expect(onSave).toHaveBeenCalledWith(-0.25);
   });
+
+  it('drags back to the file start on a shot whose source edit opens later in the clip', () => {
+    const onSave = vi.fn();
+    render(<PreviewingBar clipSec={8} shotSec={4} startSec={0} inSec={2} minStartSec={-10} onSave={onSave} />);
+    drag(400, 300);
+    expect(onSave).toHaveBeenCalledWith(-1);
+  });
+
+  // The track shrinks as the overhang does; the release must save the frame last previewed.
+  it('saves what it previewed when a drag shortens an overhang', () => {
+    const onSave = vi.fn();
+    const onPreview = vi.fn();
+    render(<PreviewingBar clipSec={8} shotSec={4} startSec={5} onSave={onSave} onPreview={onPreview} />);
+    drag(600, 400);
+    expect(onSave).toHaveBeenCalledWith(onPreview.mock.lastCall[0]);
+  });
 });
 
 describe('ShotPreviewPlayer', () => {
