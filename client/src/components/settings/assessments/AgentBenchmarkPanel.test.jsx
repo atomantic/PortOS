@@ -1,16 +1,23 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AgentBenchmarkPanel from './AgentBenchmarkPanel';
 
-const { cancelOpenCodeAgentBenchmark, getCodingTrials, getMtplxServerStatus, runOpenCodeAgentBenchmark } = vi.hoisted(() => ({
+const { cancelOpenCodeAgentBenchmark, getCodingTrials, getMtplxServerStatus, getOpenCodeAgentBenchmarkStatus, listeners, runOpenCodeAgentBenchmark } = vi.hoisted(() => ({
+  listeners: new Map(),
+  getOpenCodeAgentBenchmarkStatus: vi.fn(),
   cancelOpenCodeAgentBenchmark: vi.fn(),
   getCodingTrials: vi.fn(),
   getMtplxServerStatus: vi.fn(),
   runOpenCodeAgentBenchmark: vi.fn(),
 }));
 
-vi.mock('../../../services/apiLocalLlm.js', () => ({ cancelOpenCodeAgentBenchmark, getCodingTrials, getMtplxServerStatus, runOpenCodeAgentBenchmark }));
+vi.mock('../../../services/apiLocalLlm.js', () => ({
+  cancelOpenCodeAgentBenchmark, getCodingTrials, getMtplxServerStatus, getOpenCodeAgentBenchmarkStatus, runOpenCodeAgentBenchmark,
+}));
+vi.mock('../../../services/socket', () => ({
+  default: { on: (event, handler) => listeners.set(event, handler), off: (event) => listeners.delete(event), emit: vi.fn() },
+}));
 vi.mock('../../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const candidates = [
@@ -25,6 +32,7 @@ describe('AgentBenchmarkPanel', () => {
     localStorage.clear();
     getCodingTrials.mockReset().mockResolvedValue({ candidates });
     getMtplxServerStatus.mockReset().mockResolvedValue({ supported: true, cachedModelRows: [], cacheError: null });
+    getOpenCodeAgentBenchmarkStatus.mockReset().mockResolvedValue({ active: null, lastResult: null });
     runOpenCodeAgentBenchmark.mockReset();
     cancelOpenCodeAgentBenchmark.mockReset();
   });
@@ -77,6 +85,24 @@ describe('AgentBenchmarkPanel', () => {
     await waitFor(() => expect(localStorage.length).toBe(1));
     renderPanel();
     expect(await screen.findByText('The model stopped early')).toBeInTheDocument();
+  });
+
+  it('shows a check that an earlier visit started, lets the user cancel it and shows how it ends', async () => {
+    const target = { backend: 'ollama', modelId: 'example-coder:30b' };
+    getOpenCodeAgentBenchmarkStatus.mockResolvedValue({ active: { ...target, cancelling: false }, lastResult: null });
+    cancelOpenCodeAgentBenchmark.mockResolvedValue({ cancelled: true });
+    renderPanel();
+    const first = await card(/OpenCode/);
+    fireEvent.click(await first.findByRole('button', { name: 'Cancel task check' }));
+    await waitFor(() => expect(cancelOpenCodeAgentBenchmark).toHaveBeenCalledOnce());
+    expect(first.getByRole('button', { name: 'Running…' })).toBeDisabled();
+    expect((await card(/Claude Code/)).getByRole('button', { name: 'Run task check' })).toBeDisabled();
+
+    act(() => listeners.get('localLlm:agent-benchmark:changed')({
+      active: null, lastResult: { ...target, completed: true, elapsedMs: 9000, toolCalls: null, error: null, measuredAt: Date.now() },
+    }));
+    expect(first.getByText('Completed in 9s')).toBeInTheDocument();
+    expect(first.getByRole('button', { name: 'Run task check' })).toBeEnabled();
   });
 
   it('cancels the active check, blocks its siblings meanwhile and keeps the previous result', async () => {
