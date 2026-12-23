@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ListOrdered, Plus, Save, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import { getProviders, getProviderFallbacks, saveProviderFallbacks } from '../../services/apiProviders.js';
@@ -18,10 +18,14 @@ import { uuidv4 } from '../../lib/uuid.js';
  * legacy per-preset fallback behavior.
  */
 
+const withRowIds = (chain) => (chain.entries || []).map((entry) => ({ ...entry, rowId: uuidv4() }));
+
 export default function ProviderFallbacks() {
   const [providers, setProviders] = useState([]);
   const [allProviders, setAllProviders] = useState([]);
   const [entries, setEntries] = useState(null);
+  const latestEntries = useRef(null);
+  latestEntries.current = entries;
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState(null);
@@ -39,7 +43,7 @@ export default function ProviderFallbacks() {
         const all = provs.providers || [];
         setAllProviders(all);
         setProviders(all.filter((p) => p.enabled !== false));
-        setEntries((chain.entries || []).map((entry) => ({ ...entry, rowId: uuidv4() })));
+        setEntries(withRowIds(chain));
       })
       .catch((err) => { if (active) setLoadError(err); });
     return () => { active = false; };
@@ -65,9 +69,11 @@ export default function ProviderFallbacks() {
     const result = await saveProviderFallbacks(entries.map(({ rowId, ...entry }) => entry)).catch(() => null);
     setSaving(false);
     if (!result) return;
-    setEntries((result.entries || []).map((entry) => ({ ...entry, rowId: uuidv4() })));
-    setDirty(false);
     toast.success('Fallback list saved');
+    // A step changed while the save ran is not in it, so the list stays unsaved.
+    if (latestEntries.current !== entries) return;
+    setEntries(withRowIds(result));
+    setDirty(false);
   };
 
   if (loadError) {

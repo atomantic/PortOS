@@ -328,6 +328,7 @@ export default function SubscriptionsTab() {
   // catch adds no toast of its own), and the draft stays so the typed value
   // survives for a retry.
   const onSave = (row, patch) => withBusy(row.family, async () => {
+    const draft = drafts[row.family];
     // One request for both maps, and its response IS the refreshed row set —
     // no follow-up GET. Only a PRICE moves the savings figures, so a tier-only
     // edit must not trigger a full report + fleet rebuild.
@@ -337,14 +338,14 @@ export default function SubscriptionsTab() {
     const result = await updateSubscriptions(body).catch(() => null);
     if (!result?.families) return;
     setRows(result.families);
-    if (patch.cost !== undefined) await loadSavings();
-    // Cleared only after the new rows land: dropping the draft first would
-    // flash the pre-save value back onto the row in between.
+    // A field typed into while the save ran holds a newer draft, which stays.
     setDrafts((prev) => {
+      if (prev[row.family] !== draft) return prev;
       const next = { ...prev };
       delete next[row.family];
       return next;
     });
+    if (patch.cost !== undefined) await loadSavings();
   });
 
   const onToggle = (row) => withBusy(row.family, async () => {
