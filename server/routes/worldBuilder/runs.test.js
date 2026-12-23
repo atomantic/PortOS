@@ -9,7 +9,8 @@ import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { resolveCliEffort } from '../../lib/provider/providerModels.js';
 
-const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, items: {}, media: {}, prompt: null, queued: [], failMutate: 0, created: [], holdMutate: null }));
+// `merged` maps a catalog item merged away to the one it was merged into.
+const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, items: {}, merged: {}, media: {}, prompt: null, queued: [], failMutate: 0, created: [], holdMutate: null }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -48,7 +49,8 @@ const makeRecord = async (input) => {
   return world.items[input.id];
 };
 vi.mock('../../services/catalogDB/ingredients.js', () => ({
-  getIngredient: vi.fn(async (id) => world.items[id] ?? null), createIngredient: vi.fn(async (input) => makeRecord(input)),
+  getIngredient: vi.fn(async (id) => world.items[world.merged[id] ?? id] ?? null), createIngredient: vi.fn(async (input) => makeRecord(input)),
+  getIngredientIdentityIds: vi.fn(async (id) => [id, ...Object.keys(world.merged).filter((from) => world.merged[from] === id)]),
 }));
 vi.mock('../../services/catalog/catalogPrimitives.js', () => ({
   createOwnedPrimitive: vi.fn(async (input, universeId, operationKey) => makeRecord({ ...input, universeId, operationKey })),
@@ -169,6 +171,7 @@ beforeEach(() => {
   world.failMutate = 0;
   world.holdMutate = null;
   world.created = [];
+  world.merged = {};
   world.providers = {
     api: { id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' },
     codex: { id: 'codex', name: 'Codex', type: 'cli', command: 'codex', harnessId: 'codex', enabled: true, defaultModel: 'gpt-5.5' },
@@ -388,6 +391,11 @@ describe('World Builder concept design (#25619)', () => {
     expect((await save(1)).status).toBe(200);
     expect(world.created[1]).toMatchObject({ type: 'object', name: 'Key rack', id: expect.stringMatching(/^cat-/) });
     expect(world.created[1].universeId).toBeUndefined();
+    // Merged into another item since: saving once more is still this proposal and adds no second concept.
+    world.items.keys = { ...world.items[made.id], id: 'keys', name: 'Night porter, merged' };
+    world.merged = { [made.id]: 'keys' };
+    expect((await save(0)).status).toBe(200);
+    expect(project().concepts.map((c) => c.catalogId)).toEqual(['lamp', made.id, world.created[1].id]);
     expect((await request(app).post(`${BASE}/${ID}/runs/${run.id}/review`).send({})).body.code).toBe('WORLD_RUN_NO_TARGET');
   });
 
