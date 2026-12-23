@@ -8,7 +8,7 @@ import { getOriginInfo } from '../../lib/gitRemote.js';
 import { leavesPrForHuman } from '../../lib/prDisposition.js';
 import { codexRunMarker, isCodexCommand } from '../../lib/codex.js';
 import { sameCheckoutPath } from '../../lib/pathContainment.js';
-import { deliveredBranches } from './agentReleasedCompletion.js';
+import { deliveredBranches } from '../../lib/agent/agentCompletionStages.js';
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const TIME_SLOP_MS = 5_000;

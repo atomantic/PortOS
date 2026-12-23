@@ -25,3 +25,7 @@ export function isRepositoryHold(reason) {
 export function completionCleanupSettled(status) {
   return ['completed', 'failed', 'abandoned', 'unresolved'].includes(status);
 }
+
+/** The branches a run worked on, claimed or its own. */
+export const deliveredBranches = ({ claimBranches, worktreeBranch } = {}) =>
+  [...new Set([...(claimBranches || []), worktreeBranch].filter(Boolean))];

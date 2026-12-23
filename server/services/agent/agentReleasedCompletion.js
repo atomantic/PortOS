@@ -3,15 +3,12 @@
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
+import { deliveredBranches } from '../../lib/agent/agentCompletionStages.js';
 import { emitLog } from '../cos/cosEvents.js';
 
 const releases = createSingleFlight();
 
 const cleanupPending = agent => agent?.status === 'completed' && agent.metadata?.completionCleanup?.status === 'pending';
-
-/** The branches a run worked on, claimed or its own. */
-export const deliveredBranches = ({ claimBranches, worktreeBranch } = {}) =>
-  [...new Set([...(claimBranches || []), worktreeBranch].filter(Boolean))];
 
 /** Ask the forge which of the run's pull requests merged, and keep the answer on its record. True when one has. */
 async function recordMergedPullRequests(agent) {
