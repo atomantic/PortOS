@@ -19,6 +19,10 @@ Ask Yourself uses your active persona and enabled Soul documents. Writers Room c
 
 Manage this context in **Personas** and **Documents**. These workflows send the briefing to the provider selected for the task. Privacy Center records are excluded. A Chief of Staff task gets this context only when its form ticks **Include Digital Twin**.
 
+## See what your choices say
+
+**Digital Twin → Taste → What your choices say** lists what you liked, disliked and picked, newest first, with a link to each: commission reactions, stars, ratings and notes on media, mood board looks and pins, music video marks and take notes, takes in finished videos and how a release was received. It calls no model. One project or board adds at most 20 rows, and an item without a prompt or a note is counted but not listed. The same list is at `GET /api/digital-twin/taste/reactions`.
+
 ## Use taste in a Music Creative Commission
 
 In the commission editor, opt into the Digital Twin source, set the observation window, anchor count and exploration level, and choose an installed renderer. The scheduled job uses bounded anchors and records the renderer and recipe in run history. If the source has no usable anchors or the renderer is unavailable, the job records a skip. Raw listening history and detailed recipe provenance stay local. Use **more familiar**, **more experimental**, **keep anchors** or **change anchors** feedback to steer later runs.

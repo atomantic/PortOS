@@ -4,6 +4,7 @@ import { errorMiddleware, ServerError } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import * as twin from '../../services/digitalTwin/digital-twin.js';
 import * as taste from '../../services/taste-questionnaire.js';
+import { readTasteReactions } from '../../services/digitalTwin/tasteReactions.js';
 import tasteRoutes from './taste.js';
 import testRoutes from './tests.js';
 
@@ -34,6 +35,8 @@ vi.mock('../../services/taste-questionnaire.js', () => ({
   generatePersonalizedTasteQuestion: vi.fn(),
   resetSection: vi.fn(),
 }));
+
+vi.mock('../../services/digitalTwin/tasteReactions.js', () => ({ readTasteReactions: vi.fn() }));
 
 const base = '/api/digital-twin';
 const app = express();
@@ -133,6 +136,15 @@ describe('Digital Twin behavioral test routes', () => {
 });
 
 describe('Digital Twin taste routes', () => {
+  it('GET /taste/reactions returns the reactions and refuses a wrong limit', async () => {
+    const result = { reactions: [{ key: 'image:a.png' }], sources: [{ source: 'annotation', state: 'ready', count: 1 }] };
+    readTasteReactions.mockResolvedValue(result);
+    const response = await request(app).get(`${base}/taste/reactions?limit=5`);
+    expect(response.body).toEqual(result);
+    expect(readTasteReactions).toHaveBeenCalledWith({ limit: 5 });
+    expect((await request(app).get(`${base}/taste/reactions?limit=0`)).status).toBe(400);
+  });
+
   const section = 'music';
   const questionId = 'example-question';
   const answer = 'Example acoustic tracks.';
