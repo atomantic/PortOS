@@ -13,8 +13,10 @@ import {
 import {
   getMemoryItems,
   getDueMemoryItems,
+  summarizeDelayedRecall,
   MASTERY_TARGET_ACCURACY,
 } from './meatspacePostMemory.js';
+import { getLearnMetrics } from './meatspacePostLearn.js';
 import { applySessionToReviewSchedule, getRetentionReport } from './meatspacePostReview.js';
 import {
   computeUnifiedStreak,
@@ -397,12 +399,17 @@ export async function getPostProgress({ days = 90, history } = {}) {
   // Mastery block: multiplication + cognitive ladder evidence and per-item
   // memory mastery/due. Cognitive entries retain every exact-rung measure used
   // to promote or hold so the Progress UI can explain the decision.
-  const [mulProgress, cognitiveProgress, memoryItems, dueItems, reviews] = await Promise.all([
+  const [mulProgress, cognitiveProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
     getMultiplicationProgress(postHistory),
     getCognitiveProgress(postHistory),
     getMemoryItems(),
     getDueMemoryItems(),
     getRetentionReport(new Date()),
+    // Null, not zeros, when the decks cannot be read; the rest of the page still loads.
+    getLearnMetrics(atDate).catch((error) => {
+      console.log(`⚠️ POST progress: Learn cards unavailable (${error.message})`);
+      return null;
+    }),
   ]);
   const dueIds = new Set(dueItems.map(i => i.id));
   // Skill re-verification retention state (issue #2096): per-skill fresh / due /
@@ -449,6 +456,8 @@ export async function getPostProgress({ days = 90, history } = {}) {
         dueCount: dueIds.has(it.id) ? 1 : 0,
       })),
       reviews,
+      delayedRecall: summarizeDelayedRecall(memoryItems, atDate),
+      newMaterial,
     },
   };
 }

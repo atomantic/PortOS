@@ -10,8 +10,27 @@ Open **POST → Launcher** to practice mental math, memory, wordplay, verbal agi
 
 Adaptive math difficulty is opt-in. Preview its changes before enabling it. While the multiplication ladder is enabled, its current rung determines multiplication difficulty. Wordplay cache fill is an explicit action and shows the selected provider and model. Daily reminders are optional.
 
+## Learn
+
+Open **POST → Learn** to learn new facts from your own cards. Paste a list or choose a text file with one card per line: the prompt, then `|` and the answer. `::` and two tab-separated columns also work. A deck holds up to 500 cards.
+
+A new card is due right away. While you keep recalling it, it comes back after 1, 3, 7, 30 and 90 days, and it is learned after six passes in a row. A miss brings it back the next day. Your first answer decides the result. Showing the answer counts as a miss. Capital letters, spacing and closing punctuation do not matter, but accents do.
+
+Due cards also join Quick and Full sessions in **Test** and **Train**. Turn this off under **Practice Plan** or **Config → Session Composition**. When nothing is due, extra practice leaves the schedule alone.
+
+Cards stay on this machine and are included in backups. Deleting a deck deletes its history.
+
 ## Memory Builder
 
-Add a song, poem, speech or sequence, then practice progressively revealed chunks, fill-in-the-blank, continuation, speed runs or spaced review. The spaced mode brings weaker chunks back sooner. The built-in Elements song has a periodic-table practice view.
+Add a song, poem, speech or sequence, then practice progressively revealed chunks, fill-in-the-blank, continuation, speed runs or spaced review. The spaced mode brings weaker chunks back sooner. A mastered text comes due once more after 30 to 90 days. That recall check scores your first attempt without hints, and reading the text while it is due means the attempt does not count as recalled. The built-in Elements song has a periodic-table practice view.
 
 Use `PUT /api/meatspace/post/memory-items/:id` in the API Explorer to edit an existing memory item by ID.
+
+## Learning outcomes in PortOS Metrics
+
+The PortOS Metrics report under **Insights** covers the last 30 days:
+
+- `post.learning.memory.delayedRecallPct`: average first-attempt recall when mastered texts came due, with `delayedRecallReviews` for how many did.
+- `post.learning.newMaterial`: Learn cards added, first-attempt recall percent and its review count, and how many cards were still recalled in the first check at least 7 days after you started them. The first practice of a card is left out because nothing had been learned yet.
+
+A percentage is `null` when nothing was measured. The report holds counts and percentages only, never card, deck or memory text.

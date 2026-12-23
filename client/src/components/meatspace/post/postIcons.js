@@ -8,12 +8,12 @@
  */
 
 import {
-  Atom, BookMarked, BookOpen, Brain, Calculator, Compass, Feather, History,
+  Atom, BookMarked, BookOpen, Brain, Calculator, Compass, Feather, GraduationCap, History,
   Library, ListChecks, MessageCircle, Mic, Play, Radio, Settings, Sparkles, TrendingUp,
 } from '../../icons';
 
 const ICONS = {
-  Atom, BookMarked, BookOpen, Brain, Calculator, Compass, Feather, History,
+  Atom, BookMarked, BookOpen, Brain, Calculator, Compass, Feather, GraduationCap, History,
   Library, ListChecks, MessageCircle, Mic, Play, Radio, Settings, Sparkles, TrendingUp,
 };
 

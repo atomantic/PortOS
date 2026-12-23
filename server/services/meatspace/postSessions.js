@@ -1,9 +1,10 @@
 /** Scores, saves, and runs post-processing for completed POST sessions. */
 
 import { randomUUID } from 'crypto';
-import { LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from '../../lib/post/postDrillTypes.js';
+import { LEARN_DRILL_TYPES, LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from '../../lib/post/postDrillTypes.js';
 import { normalizePostLlmEvaluation } from '../../lib/post/postLlmContracts.js';
 import { COGNITIVE_DRILL_TYPES, scoreCognitiveDrill } from './meatspacePostCognitive.js';
+import { applySessionToLearnCards, scoreLearnTasks } from './meatspacePostLearn.js';
 import { applySessionToMemoryItems, normalizeMemoryQuestionResults } from './meatspacePostMemory.js';
 import { userLocalToday as localToday } from '../userTimezone.js';
 import { saveStoredPostSession } from '../postRunStore.js';
@@ -40,7 +41,8 @@ export async function submitPostSession(sessionData) {
   // once here; assertBenchmarkSession already confirmed the form exists and
   // matches when sessionData.benchmark is present.
   const benchmarkForm = sessionData.benchmark ? getPostBenchmarkForm(sessionData.benchmark.formId) : null;
-  const rescoredTasks = rawTasks.map(t => {
+  const rescoredTasks = (await scoreLearnTasks(rawTasks)).map(t => {
+    if (LEARN_DRILL_TYPES.includes(t?.type)) return t;
     const {
       score: _score, correct: _correct,
       accuracy: _acc, completion: _comp, avgResponseMs: _avg,
@@ -187,6 +189,11 @@ export async function submitPostSession(sessionData) {
       await applySessionToMemoryItems(memoryTasks, new Date(now));
     } catch (err) {
       console.error(`❌ POST session memory post-processing failed (session ${sessionId} still saved): ${err.message}`);
+    }
+    try {
+      await applySessionToLearnCards(rescoredTasks, new Date(now));
+    } catch (err) {
+      console.error(`❌ POST session Learn card update failed (session ${sessionId} still saved): ${err.message}`);
     }
     // Reconcile the skill re-verification schedule (issue #2096): upsert newly-
     // mastered skills, record any maintenance-review reps in this session, and

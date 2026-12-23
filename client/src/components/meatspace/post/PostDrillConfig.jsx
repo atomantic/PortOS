@@ -602,11 +602,11 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
   // goal. Seeded from saved config; the launcher/widget render progress vs these.
   const [goals, setGoals] = useState(() => ({ ...(config?.goals || {}) }));
   // Which modules a Full/Quick COMPOSED session draws from (issue #2100). The
-  // default (mental-math + cognitive) excludes Memory and LLM drills. Memory is
+  // default (mental-math + cognitive + learn) excludes Memory and LLM drills. Memory is
   // a deliberate composition opt-in; AI drills are never auto-run without
   // provider-cost consent — check "Wit & Memory" to opt them in.
   const [sessionModules, setSessionModules] = useState(
-    () => Array.isArray(config?.sessionModules) ? config.sessionModules : ['mental-math', 'cognitive']
+    () => Array.isArray(config?.sessionModules) ? config.sessionModules : ['mental-math', 'cognitive', 'learn']
   );
   const [providers, setProviders] = useState([]);
   const [memoryItemsState, setMemoryItemsState] = useState({ status: 'loading', items: [] });

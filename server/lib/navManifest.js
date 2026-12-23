@@ -338,6 +338,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.post.config', path: '/post/config', label: 'Config', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'config', navGroup: 'Tracking' },
   { id: 'nav.post.explore', path: '/post/explore', label: 'Explore', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'explore', navGroup: 'Practice' },
   { id: 'nav.post.history', path: '/post/history', label: 'History', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'history', navGroup: 'Tracking' },
+  { id: 'nav.post.learn', path: '/post/learn', label: 'Learn', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'learn', navGroup: 'Trainers' },
   { id: 'nav.post.memory', path: '/post/memory', label: 'Memory', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'memory', navGroup: 'Trainers' },
   { id: 'nav.post.memory.elements', path: '/post/memory/elements', label: 'Elements', section: WORKSPACES.brainTraining.label },
   // Elements practice modes are individually navigable, the way each Morse mode
