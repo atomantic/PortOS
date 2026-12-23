@@ -8,9 +8,12 @@
  * A Workbench draft seeds the target from its output but threads against its parent
  * idea, so "Developed as" shows on the idea. The source is never modified. A source
  * (or an existing `targetId`) that does not resolve throws 404 before anything is created.
+ * Linking a project that needs nothing from the user (finished, or in an autonomous run)
+ * records the link as a done thread, so it adds nothing to Today's Actions.
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { DEVELOP_TARGETS } from '../../lib/brain/developTargets.js';
 import * as brainStorage from './brainStorage.js';
 import { linkThroughThread } from './threadLinks.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
@@ -22,13 +25,8 @@ import { createProject } from '../musicVideo/projects/projects.js';
 import { createStorySession, SEED_MAX, TITLE_MAX } from '../storyBuilder/crud.js';
 import { resolveThreadRefs } from '../threadRefs.js';
 import { readSketch } from '../creativeSketches/store.js';
+import { isSettledProject } from './ideaProjects.js';
 
-const TARGETS = {
-  screenplay: { refKind: 'work', nextAction: 'Write the opening scene' },
-  'music-video': { refKind: 'music-video', nextAction: 'Choose the song' },
-  storyboard: { refKind: 'storyboard', nextAction: 'Sketch the first beats' },
-  'story-builder': { refKind: 'story-builder', nextAction: 'Lock the idea' },
-};
 const THREAD_TAGS_MAX = 50;
 const THREAD_TAG_MAX_CHARS = 50;
 // Thread-schema-safe copy of a source's tags: trimmed, de-duplicated strings within the thread limits.
@@ -74,9 +72,10 @@ async function loadSource({ kind, id }) {
 
 // An existing project to link instead of creating one: 404 when the id does not resolve for the target's kind.
 async function resolveExistingTarget(target, targetId) {
-  const [hit] = await resolveThreadRefs([{ kind: TARGETS[target].refKind, id: targetId }]);
+  const { refKind } = DEVELOP_TARGETS[target];
+  const [hit] = await resolveThreadRefs([{ kind: refKind, id: targetId }]);
   if (!hit?.resolved) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  return { id: targetId, label: hit.label, openPath: hit.url, truncated: null };
+  return { id: targetId, label: hit.label, openPath: hit.url, truncated: null, settled: await isSettledProject(refKind, targetId) };
 }
 
 async function createTarget(target, { title, text, universeId, ingredient }) {
@@ -125,21 +124,22 @@ async function createTarget(target, { title, text, universeId, ingredient }) {
 
 export async function developIdea({ source, target, targetId }) {
   const loaded = await loadSource(source);
+  const { refKind: targetKind, nextAction } = DEVELOP_TARGETS[target];
   const created = targetId ? await resolveExistingTarget(target, targetId) : await createTarget(target, loaded);
   // Record the development on the Catalog idea so its usage and "Used in" reflect it.
   if (loaded.ingredient) {
-    await linkIngredientToRef(loaded.ingredient.id, TARGETS[target].refKind, created.id, catalogReferenceRole(loaded.ingredient.type, TARGETS[target].refKind));
+    await linkIngredientToRef(loaded.ingredient.id, targetKind, created.id, catalogReferenceRole(loaded.ingredient.type, targetKind));
   }
   const { kind: refKind, id: refId } = loaded.threadRef ?? source;
   const sourceRef = { kind: refKind, id: refId, label: clip(loaded.title, 200) || refId };
-  const targetRef = { kind: TARGETS[target].refKind, id: created.id, label: clip(created.label, 200) || created.id };
+  const targetRef = { kind: targetKind, id: created.id, label: clip(created.label, 200) || created.id };
 
   const { thread, created: threadCreated } = await linkThroughThread({
     sourceRef,
     targetRef,
     title: clip(loaded.title, 200) || refId,
     tags: loaded.tags,
-    nextAction: TARGETS[target].nextAction,
+    nextAction: created.settled ? '' : nextAction,
   });
   console.log(`🧵 Developed ${source.kind} as ${target}; ${threadCreated ? 'created thread' : 'added ref to thread'} ${thread.id}`);
   return { thread, created: threadCreated, truncated: created.truncated, target: { ...targetRef, openPath: created.openPath } };
