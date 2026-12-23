@@ -6,7 +6,7 @@ import { dockSplitMinFraction } from '../../../lib/dockLayout.js';
 const KEY_STEP = 0.03;
 const KEY_STEP_LARGE = 0.08;
 
-export default function DockSplitter({ splitter, onResize, onEqualize }) {
+export default function DockSplitter({ splitter, label, onResize, onEqualize }) {
   const { splitId, index, orientation, x, y, width, height, flexTotal, flexWeightSum, valueNow } = splitter;
   const [dragging, setDragging] = useState(false);
   const cleanupRef = useRef(null);
@@ -70,7 +70,7 @@ export default function DockSplitter({ splitter, onResize, onEqualize }) {
       role="separator"
       tabIndex={0}
       aria-orientation={orientation}
-      aria-label={orientation === 'vertical' ? 'Resize adjacent columns' : 'Resize stacked panes'}
+      aria-label={label}
       aria-valuemin={minPct}
       aria-valuemax={100 - minPct}
       aria-valuenow={valueNow}

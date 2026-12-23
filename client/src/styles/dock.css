@@ -90,6 +90,13 @@
   border-radius: 0 !important;
 }
 
+/* The strip, the rail and the panel clip what they hold, so a ring outside these edges would not show. */
+.port-dock-workspace .port-dock-tab:focus-visible,
+.port-dock-workspace .port-dock-rail-btn:focus-visible,
+.port-dock-workspace .port-dock-layer:focus-visible {
+  outline-offset: -2px;
+}
+
 .port-dock-tab:hover {
   color: rgb(var(--port-text));
 }

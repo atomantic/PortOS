@@ -220,8 +220,8 @@ describe('<DawStudio>', () => {
     expect(screen.getByText('Copper Pulse')).toBeInTheDocument();
     expect(screen.queryByText('Field recording')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Takes' }));
-    const openButtons = await screen.findAllByRole('button', { name: 'Open in DAW' });
+    fireEvent.click(screen.getByRole('button', { name: /^Takes of / }));
+    const openButtons = await screen.findAllByRole('button', { name: /^Open in DAW/ });
     fireEvent.click(openButtons[1]); // older take 'old'
     await waitFor(() => expect(openDawTrackProject).toHaveBeenCalledWith('song', { renderId: 'old', silent: true }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`));
@@ -235,7 +235,7 @@ describe('<DawStudio>', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: 'Audio Files' }));
     expect(await screen.findByText('Room tone')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Open project' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open project from / }));
     await waitFor(() => expect(createDawSession).toHaveBeenCalledWith({
       title: 'room tone.wav', bpm: 120, source: { libraryFilename: 'room tone.wav' },
     }, { silent: true }));
@@ -367,7 +367,7 @@ describe('<DawStudio>', () => {
     window.dispatchEvent(closing);
     expect(closing.defaultPrevented).toBe(true);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open DAW project' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open DAW project/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Close project' }));
     expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`);
@@ -397,7 +397,7 @@ describe('<DawStudio>', () => {
     getDawSession.mockImplementation(async (id) => (id === nextId ? { ...session(), id, title: 'Morning edit' } : session()));
     renderAt(`/music/daw/${SESSION_ID}`);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Open DAW project' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Open DAW project/ }));
     const dialog = await screen.findByRole('dialog', { name: 'DAW projects and tracks' });
     fireEvent.click(await within(dialog).findByRole('button', { name: /^Morning edit/ }));
     expect(await screen.findByDisplayValue('Morning edit')).toBeInTheDocument();
@@ -431,7 +431,7 @@ describe('<DawStudio>', () => {
     window.dispatchEvent(saved);
     expect(saved.defaultPrevented).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open DAW project' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open DAW project/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Close project' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
     expect(screen.queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
@@ -449,7 +449,7 @@ describe('<DawStudio>', () => {
     fireEvent.change(bpm, { target: { value: '108' } });
     fireEvent.blur(bpm);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open DAW project' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open DAW project/ }));
     const dialog = await screen.findByRole('dialog', { name: 'DAW projects and tracks' });
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Delete Night drive' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
@@ -475,7 +475,7 @@ describe('<DawStudio>', () => {
     press('Home');
     expect(screen.getByRole('tab', { name: 'Inspector' })).toHaveFocus();
 
-    const splitter = screen.getAllByRole('separator', { name: 'Resize adjacent columns' })[0];
+    const splitter = screen.getByRole('separator', { name: 'Resize Arrangement and Inspector' });
     const before = splitter.getAttribute('aria-valuenow');
     act(() => splitter.focus());
     press('ArrowRight');
@@ -916,7 +916,7 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(importDawTrack).toHaveBeenLastCalledWith(SESSION_ID, { trackId: 'track-ai', renderId: 'take-2', laneId }, { silent: true }));
 
     const earlier = (await within(inspector).findByText(/keys-1\.wav/)).closest('li');
-    fireEvent.click(within(earlier).getByRole('button', { name: 'Use' }));
+    fireEvent.click(within(earlier).getByRole('button', { name: /^Use / }));
     await waitFor(() => expect(importDawTrack).toHaveBeenLastCalledWith(SESSION_ID, { trackId: 'track-ai', renderId: 'take-1', laneId }, { silent: true }));
   });
 

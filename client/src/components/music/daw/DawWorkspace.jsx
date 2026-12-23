@@ -722,7 +722,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
           type="button"
           className="port-studio-btn max-w-[14rem] min-w-0 self-center"
           onClick={() => setBrowserOpen(true)}
-          aria-label="Open DAW project"
+          aria-label={session ? `Open DAW project, now ${session.title}` : undefined}
           title="Switch project, open a library track, or start a new project"
         >
           <FolderOpen className="h-3.5 w-3.5 shrink-0 text-port-accent" aria-hidden="true" />

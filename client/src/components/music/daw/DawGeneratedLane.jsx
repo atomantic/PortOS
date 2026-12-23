@@ -92,18 +92,19 @@ export function TakeHistory({ trackId, currentRenderId, refreshKey, onUse, onOpe
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
       {takes === null && !error && <p role="status" className="text-xs text-gray-500">Loading takes…</p>}
       <ul className="space-y-1">
-        {(takes ?? []).map((take) => (
+        {(takes ?? []).map((take) => {
+          const name = `${take.engine || 'Take'} · ${take.createdAt ? formatDateTime(take.createdAt) : take.audioFilename}`;
+          return (
           <li key={take.id} className="flex items-center justify-between gap-2 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
-            <span className="min-w-0 truncate">
-              {take.engine || 'Take'} · {take.createdAt ? formatDateTime(take.createdAt) : take.audioFilename}
-            </span>
+            <span className="min-w-0 truncate">{name}</span>
             {take.id === currentRenderId ? <span className="text-port-success">On the lane</span> : (
-              <button type="button" className={GHOST_BTN} disabled={!!using} onClick={() => use(take.id)}>
+              <button type="button" className={GHOST_BTN} aria-label={`Use ${name}`} disabled={!!using} onClick={() => use(take.id)}>
                 {using === take.id ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Use
               </button>
             )}
           </li>
-        ))}
+          );
+        })}
       </ul>
     </div>
   );

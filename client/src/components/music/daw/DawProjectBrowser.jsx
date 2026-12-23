@@ -81,17 +81,18 @@ function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake }) 
         const lang = render.codeProvenance?.language;
         const label = LANGUAGE_LABELS[lang] || render.engine || render.source || 'audio';
         const isActive = render.audioFilename && render.audioFilename === state.track.audioFilename;
+        const name = `${label}${render.durationSec ? ` · ${formatTimecode(render.durationSec)}` : ''}${isActive ? ' · active' : ''}`;
         return (
           <li key={render.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="min-w-0 truncate text-gray-300">
-              {label}{render.durationSec ? ` · ${formatTimecode(render.durationSec)}` : ''}{isActive ? ' · active' : ''}
+              {name}
             </span>
             <span className="flex items-center gap-1">
-              <button type="button" className="port-studio-btn text-[11px]" disabled={busy} onClick={() => onOpenTake(trackId, render.id)}>
+              <button type="button" className="port-studio-btn text-[11px]" aria-label={`Open in DAW, ${name}`} disabled={busy} onClick={() => onOpenTake(trackId, render.id)}>
                 Open in DAW
               </button>
               {hasSession && render.audioFilename && (
-                <button type="button" className="port-studio-btn text-[11px]" disabled={busy} onClick={() => onAddTake({ trackId, renderId: render.id })}>
+                <button type="button" className="port-studio-btn text-[11px]" aria-label={`Add lane, ${name}`} disabled={busy} onClick={() => onAddTake({ trackId, renderId: render.id })}>
                   <Plus className="h-3 w-3" /> Add lane
                 </button>
               )}
@@ -352,6 +353,7 @@ function BrowserBody({
                               href={`/api/daw/sessions/${encodeURIComponent(session.id)}/bundle-stream`}
                               download="portos-daw.zip"
                               title="Export project bundle (preview)"
+                              aria-label={`Export ${session.title}`}
                             >
                               <Download className="h-3 w-3" /> Export
                             </a>
@@ -407,6 +409,7 @@ function BrowserBody({
                                 <button
                                   type="button"
                                   className="port-studio-btn text-[11px]"
+                                  aria-label={`Add lane from ${item.title || 'Untitled'}`}
                                   disabled={!!busyKey}
                                   onClick={() => runAction(`add:${item.trackId}`, async () => {
                                     await onAddTakeToSession({ trackId: item.trackId });
@@ -420,6 +423,7 @@ function BrowserBody({
                                 <button
                                   type="button"
                                   className="port-studio-btn text-[11px]"
+                                  aria-label={`Takes of ${item.title || 'Untitled'}`}
                                   aria-expanded={isExpanded}
                                   onClick={() => setExpandedTrackId(isExpanded ? null : item.trackId)}
                                 >
@@ -464,7 +468,7 @@ function BrowserBody({
                   <p className="truncate text-sm font-medium text-white">{demo.title}</p>
                   <p className="text-[11px] text-port-text-muted">{kindLabel(demo.language)} · Built-in demo</p>
                 </div>
-                <button type="button" className="port-studio-btn port-studio-btn-primary shrink-0" disabled={!!busyKey} onClick={() => handleOpenDemo(demo)}>
+                <button type="button" className="port-studio-btn port-studio-btn-primary shrink-0" aria-label={`Open ${demo.title}`} disabled={!!busyKey} onClick={() => handleOpenDemo(demo)}>
                   {busyKey === `demo:${demo.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderOpen className="h-3.5 w-3.5" />} Open
                 </button>
               </li>
@@ -481,16 +485,19 @@ function BrowserBody({
             <p className="text-xs text-port-text-muted">No supported audio files match.</p>
           ) : (
             <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
-              {filteredFiles.map((file) => (
+              {filteredFiles.map((file) => {
+                const name = file.label || file.title || file.filename;
+                return (
                 <li key={file.filename} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                   <span className="min-w-0 flex-1 truncate text-gray-200" title={file.filename}>
-                    {file.label || file.title || file.filename}
+                    {name}
                   </span>
                   <div className="flex items-center gap-1">
                     {currentSessionId && onAddTakeToSession && (
                       <button
                         type="button"
                         className="port-studio-btn text-[11px]"
+                        aria-label={`Add lane from ${name}`}
                         disabled={!!busyKey}
                         onClick={() => runAction(`addfile:${file.filename}`, async () => {
                           await onAddTakeToSession({ libraryFilename: file.filename });
@@ -500,12 +507,13 @@ function BrowserBody({
                         <Plus className="h-3 w-3" /> Add lane
                       </button>
                     )}
-                    <button type="button" className="port-studio-btn text-[11px]" disabled={!!busyKey} onClick={() => handleOpenAudioFile(file.filename)}>
+                    <button type="button" className="port-studio-btn text-[11px]" aria-label={`Open project from ${name}`} disabled={!!busyKey} onClick={() => handleOpenAudioFile(file.filename)}>
                       Open project
                     </button>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )
         )}
