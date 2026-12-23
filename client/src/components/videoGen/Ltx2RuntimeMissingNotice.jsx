@@ -1,4 +1,5 @@
 import { Link } from '../../lib/router/index.js';
+import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
 
 /**
  * Notice for a mode whose model is unavailable: the machine is not an Apple
@@ -15,7 +16,7 @@ export default function Ltx2RuntimeMissingNotice({ subject, model, installedOnly
       {installedOnly
         ? 'PortOS no longer offers this model as a new download. If its weights are already on this Mac, enable it in'
         : 'On one, enable it in'}{' '}
-      <Link to="/models/media" className="underline">Models → Media</Link>, then install its runtime from this page.
+      <Link to="/models/media" className="underline">{getNavPageForPath('/models/media')?.breadcrumb || 'the media models page'}</Link>, then install its runtime from this page.
     </p>
   );
 }
