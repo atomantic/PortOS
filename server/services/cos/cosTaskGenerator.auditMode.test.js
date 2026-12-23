@@ -82,11 +82,6 @@ vi.mock('../codeReview.js', async (importActual) => ({
   getCodeReviewDefaults: vi.fn(async () => ({ reviewers: ['codex'], usernames: [], optionalReviewers: [] })),
 }));
 
-vi.mock('../taskLearning.js', async (importActual) => ({
-  ...(await importActual()),
-  getTaskTypeConfidence: vi.fn(async () => ({ autoApprove: true, tier: 'high', reason: 'test' })),
-}));
-
 // Keeps the real tracker resolver but stops it shelling out `git remote get-url`
 // against the fixture repoPath.
 vi.mock('../../lib/gitRemote.js', async (importActual) => ({
@@ -120,7 +115,7 @@ const makeApp = (overrides = {}) => ({
   ...overrides,
 });
 
-const STATE = { config: { confidenceAutoApproval: { enabled: false }, idleReviewPriority: 'MEDIUM' } };
+const STATE = { config: { idleReviewPriority: 'MEDIUM' } };
 
 /** The ordinary scheduled lane. */
 const generate = async (taskType, options = {}) => {
@@ -632,7 +627,6 @@ describe('programmatic scheduled handlers expose no issues-only toggle', () => {
     }
   });
 });
-
 
 describe('new extended Deep creation boundaries', () => {
   it.each(['schedule', 'manual'])('stamps a new %s task without creating a certification identity', async lane => {
