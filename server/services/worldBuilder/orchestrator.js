@@ -13,7 +13,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import {
-  ROLE_FOR_RUN_KIND, conceptResponseSchema, editorResponseSchema, isConceptResponse, isEditorResponse, isReviewResponse,
+  ROLE_FOR_RUN_KIND, assemblerResponseSchema, conceptResponseSchema, isAssemblerResponse, editorResponseSchema, isConceptResponse, isEditorResponse, isReviewResponse,
   reviewResponseSchema, trimWorldRuns,
 } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { runCancellablePrompt } from '../cancellablePrompt.js';
@@ -24,6 +24,7 @@ import {
 } from './reviewLoop.js';
 import { buildModelerPrompt, modelerContext, runAssetBuild } from './assetBuilder.js';
 import { buildConceptDesignPrompt, proposalRecord } from './conceptDesign.js';
+import { assemblerContext, buildAssemblerPrompt, requireSceneForAssembly, runSceneAssembly } from './sceneAssembler.js';
 import { assertRoleCapable, resolveWorldAgent } from './roles.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
@@ -96,6 +97,16 @@ async function prepareRun(project, { kind, target, agent: override, parentRunId,
     assertRoleCapable(role, provider);
     return { provider, agent, context: null, prompt: await buildConceptDesignPrompt(project, { brief, conceptType }), screenshots: [] };
   }
+  if (kind === 'assemble') {
+    requireSceneForAssembly(project);
+    const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
+    assertRoleCapable(role, provider);
+    // The reviewer role checks renders of each saved layout against the environment.
+    const reviewer = await resolveWorldAgent(project.roles.reviewer || null);
+    assertRoleCapable('reviewer', reviewer.provider);
+    const context = await assemblerContext(project.id);
+    return { provider, agent, reviewer, context, prompt: buildAssemblerPrompt(context), screenshots: context.images.map((image) => image.path) };
+  }
   requireLinkedConcept(project, target);
   if (kind === 'build') {
     requireApprovedConcept(project, target);
@@ -126,6 +137,7 @@ export async function startWorldRun(projectId, input) {
   const project = await requireProject(projectId);
   const prepared = await prepareRun(project, input);
   if (input.kind === 'build') await refuseBuild(project, input.target);
+  if (input.kind === 'assemble') await refuseAssemble(project);
   const runId = `run-${randomUUID()}`;
   // From here to the reservation nothing awaits: the checks and the reservation see the same state.
   let queued = false;
@@ -169,6 +181,7 @@ export async function startWorldRun(projectId, input) {
     active.delete(runId);
     if (queued) pendingQueued -= 1;
     if (releaseBuild(runId)) kickBuildQueue();
+    if (input.kind === 'assemble') assembling.delete(projectId);
     throw error;
   }
   const job = { projectId, runId, input, prepared, controller };
@@ -257,6 +270,23 @@ async function refuseBuild(project, target) {
   await requireBlenderModelTool();
 }
 
+// projectId of every assemble run admitted and not finished: one layout at a time per world.
+const assembling = new Set();
+
+/** An assemble run renders the scene film, so it needs Trusted local Blender, and one runs per world at a time. */
+async function refuseAssemble(project) {
+  const running = settleOrphanedRuns(project.runs).some((run) => run.kind === 'assemble' && run.status === 'running');
+  if (running || assembling.has(project.id)) {
+    throw new ServerError('This scene is already being assembled. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
+  }
+  const { requireBlenderFilmTool } = await import('../film/driver.js');
+  await requireBlenderFilmTool();
+  if (assembling.has(project.id)) {
+    throw new ServerError('This scene is already being assembled. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
+  }
+  assembling.add(project.id);
+}
+
 /** The run's agent answer as text. */
 async function promptAgent({ provider, agent, screenshots }, prompt, { source, predicate }, signal) {
   const result = await runCancellablePrompt(runPromptThroughProvider, {
@@ -319,9 +349,25 @@ async function executeBuild(projectId, runId, input, prepared, signal) {
   await finishRun(projectId, runId, { status: 'complete', ...result }, withConcept(catalogId, { blenderModelId: result.blenderModelId, modelBuildId: runId }));
 }
 
+async function executeAssemble(projectId, runId, prepared, signal) {
+  const result = await runSceneAssembly({
+    projectId,
+    context: prepared.context,
+    ask: (prompt, screenshots) => askAgent({ ...prepared, screenshots },
+      { predicate: isAssemblerResponse, schema: assemblerResponseSchema, source: 'world-builder-assemble' }, signal, prompt),
+    review: (prompt, screenshots) => askAgent({ ...prepared.reviewer, screenshots },
+      { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-assemble-review' }, signal, prompt),
+    record: (patch) => patchRun(projectId, runId, patch),
+    signal,
+  });
+  await finishRun(projectId, runId, { status: 'complete', ...result });
+}
+
 async function executeRun(projectId, runId, input, prepared, signal) {
   try {
-    if (input.kind === 'build') {
+    if (input.kind === 'assemble') {
+      await executeAssemble(projectId, runId, prepared, signal);
+    } else if (input.kind === 'build') {
       await executeBuild(projectId, runId, input, prepared, signal);
     } else if (input.kind === 'concept') {
       const { concepts } = await askAgent(prepared, { predicate: isConceptResponse, schema: conceptResponseSchema, source: 'world-builder-concept' }, signal);
@@ -350,6 +396,7 @@ async function executeRun(projectId, runId, input, prepared, signal) {
     controllers.delete(runId);
     active.delete(runId);
     if (releaseBuild(runId)) kickBuildQueue();
+    if (input.kind === 'assemble') assembling.delete(projectId);
   }
 }
 
@@ -389,4 +436,4 @@ export async function followUpWorldRun(projectId, runId, { agent } = {}) {
   return startWorldRun(projectId, { kind: 'review', target: run.target, agent, parentRunId: run.id });
 }
 
-export const __testing = { controllers, buildQueue, runningBuilds, buildingConcepts };
+export const __testing = { controllers, buildQueue, runningBuilds, buildingConcepts, assembling };

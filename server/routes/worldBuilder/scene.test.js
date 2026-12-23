@@ -12,7 +12,7 @@ import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 
-const world = vi.hoisted(() => ({ rows: new Map(), items: {}, media: {}, models: {}, root: null, films: [], deletedFilms: [] }));
+const world = vi.hoisted(() => ({ rows: new Map(), items: {}, media: {}, models: {}, root: null, films: [], deletedFilms: [], prompt: null, renders: 0, blenderReady: true, holdRead: null, held: false, onRender: null }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -64,7 +64,59 @@ vi.mock('../../services/blenderModels/review.js', () => ({
   readBuildReport: vi.fn(async (id) => ({ describe: { sizeMeters: world.models[id].declared } })),
 }));
 
+vi.mock('../../services/provider/providers.js', () => ({
+  getProviderById: vi.fn(async (id) => (id === 'api' ? { id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' } : null)),
+  getActiveProvider: vi.fn(async () => ({ id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' })),
+}));
+vi.mock('../../services/promptRunner.js', () => ({ runPromptThroughProvider: vi.fn(async (args) => world.prompt(args)) }));
+vi.mock('../../lib/pathSafety.js', async (original) => ({ ...await original(), resolveImageInputPath: (key) => (key ? `/example/images/${key}` : null) }));
+vi.mock('../../services/film/driver.js', async (original) => ({
+  ...await original(),
+  requireBlenderFilmTool: vi.fn(async () => {
+    if (world.blenderReady) return { binary: 'blender' };
+    const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
+    throw new Refusal('Blender needs Trusted local mode.', { status: 409, code: 'CODE_ANIMATION_BLENDER_NOT_READY' });
+  }),
+}));
+// The scene film's sync and still renders: each job is done at once, and a still render leaves one still per shot.
+const SCENE_SHOTS = [{ id: 's010', label: 'Wide' }, { id: 's020', label: 'Plan' }, { id: 's030', label: 'Hero' }];
+vi.mock('../../services/film/sync.js', async (original) => ({ ...await original(), startBlenderSync: vi.fn(async () => ({ job: { id: 'sync-job' } })) }));
+vi.mock('../../services/film/jobs.js', async (original) => ({
+  ...await original(), blenderJobEntry: vi.fn((_owner, id) => ({ job: { id, kind: 'render', status: 'done' } })),
+}));
+vi.mock('../../services/film/manifest.js', async (original) => ({ ...await original(), readBlenderManifest: vi.fn(async () => ({ shots: SCENE_SHOTS })) }));
+vi.mock('../../services/film/queue.js', async (original) => ({
+  ...await original(),
+  cancelBlenderJob: vi.fn(),
+  enqueueBlenderRenders: vi.fn(async (owner) => {
+    const { mkdir } = await import('node:fs/promises');
+    world.renders += 1;
+    await world.onRender?.(owner);
+    for (const shot of SCENE_SHOTS) {
+      const dir = join(owner.workspaceDir, 'renders', shot.id, 'stills');
+      await mkdir(dir, { recursive: true });
+      const file = `t00000000${world.renders}.png`;
+      await writeFile(join(dir, file), 'png');
+      await writeFile(join(dir, 'stills.json'), JSON.stringify([{ file }]));
+    }
+    return { jobs: [{ id: `still-${world.renders}` }] };
+  }),
+}));
+
+// A read of a scene file can be held, to stop a run while its layout waits to be saved.
+vi.mock('../../services/film/sources.js', async (original) => {
+  const real = await original();
+  return {
+    ...real,
+    readBlenderFile: vi.fn(async (...args) => {
+      if (world.holdRead) { world.held = true; await world.holdRead; }
+      return real.readBlenderFile(...args);
+    }),
+  };
+});
+
 const { default: routes } = await import('./projects.js');
+const { __testing: orchestratorState } = await import('../../services/worldBuilder/orchestrator.js');
 
 const app = express();
 app.use(express.json());
@@ -87,6 +139,12 @@ beforeEach(async () => {
   world.films = [];
   world.deletedFilms = [];
   world.models = {};
+  world.renders = 0;
+  world.prompt = null;
+  world.blenderReady = true;
+  world.holdRead = null;
+  world.held = false;
+  world.onRender = null;
   world.items = {
     study: { id: 'study', name: 'Study', type: 'place', payload: { dimensions: { widthM: 4, depthM: 3, heightM: 2.6 } } },
     desk: { id: 'desk', name: 'Writing desk', type: 'object', payload: { dimensions: { widthM: 1.2, depthM: 0.6, heightM: 0.75 } } },
@@ -216,5 +274,150 @@ describe('World Builder scene', () => {
     expect(world.deletedFilms).toEqual(['film-1']);
     expect(project().scene).toBeUndefined();
     expect((await request(app).post(`${BASE}/scene`).send({ force: true })).status).toBe(400);
+  });
+
+  it('assembles the scene: retries a layout that fails the checks, renders the saved one for the reviewer and lays it out again on major findings', async () => {
+    await request(app).post(`${BASE}/scene`).send({});
+    const api = { providerId: 'api', model: null, effort: null };
+    world.rows.get('world-1').roles = { assembler: api, reviewer: api };
+    const desk = (position, rotationDeg = 0) => ({ slug: 'writing-desk', position, rotationDeg });
+    const lamp = { slug: 'desk-lamp', position: [-1, 1.1, 0.75], rotationDeg: 0 };
+    const anchors = [{ id: 'desk_chair', label: 'Desk chair', position: [-1, 0.5, 0], facingDeg: 180, slug: 'writing-desk' }];
+    const answers = [
+      { text: JSON.stringify({ placements: [desk([-1, 1, 0]), { ...lamp, position: [-1, 1, 0] }], anchors, notes: 'Desk by the back wall.' }) },
+      { text: JSON.stringify({ placements: [desk([-1, 1, 0]), lamp], anchors, camera: { fovDeg: 45 }, notes: 'Lamp on the desk.' }) },
+      { text: JSON.stringify({ verdict: 'needs-work', findings: [{ severity: 'major', target: 'writing-desk', summary: 'The desk faces the wall.', suggestedFix: 'Turn it to face the room.' }] }) },
+      { text: JSON.stringify({ placements: [desk([1, 1, 0], 0), { ...lamp, position: [1, 1.1, 0.75] }], anchors: [{ ...anchors[0], position: [1, 0.5, 0] }] }) },
+      { text: JSON.stringify({ verdict: 'pass', findings: [] }) },
+    ];
+    const prompts = [];
+    world.prompt = async (args) => { prompts.push(args); return answers.shift(); };
+
+    const preview = await request(app).post(`${BASE}/runs/compose`).send({ kind: 'assemble' });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body.images.map((image) => image.label)).toEqual(['environment front view']);
+    const res = await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
+
+    const run = world.rows.get('world-1').runs.at(-1);
+    expect(run, JSON.stringify(run)).toMatchObject({ kind: 'assemble', status: 'complete', target: null, verdict: 'pass' });
+    expect(run.prompt).toBe(preview.body.prompt);
+    expect(run.attempts.map((a) => [a.round, a.attempt, a.saved])).toEqual([[0, 1, false], [0, 2, true], [1, 1, true]]);
+    expect(run.attempts[0].findings.map((f) => f.code)).toEqual(['OVERLAP']);
+    expect(run.reviews.map((r) => r.verdict)).toEqual(['needs-work', 'pass']);
+    // The retry names the failed check; the next round carries the reviewer's finding and the saved layout.
+    expect(prompts[1].prompt).toMatch(/failed these checks[\s\S]*pass through each other|failed these checks[\s\S]*overlap/i);
+    expect(prompts[3].prompt).toContain('The desk faces the wall.');
+    expect(prompts[3].prompt).toMatch(/writing-desk: .* at \[-1, 1, 0\]/);
+    // The reviewer sees the environment's view, then one still of each shot.
+    expect(prompts[2].screenshots).toEqual([
+      '/example/images/study-front.png',
+      ...SCENE_SHOTS.map((shot) => join(world.root, 'film-1', 'renders', shot.id, 'stills', 't000000001.png')),
+    ]);
+    const data = await worldJson();
+    expect(data.placements).toEqual([desk([1, 1, 0], 0), { ...lamp, position: [1, 1.1, 0.75] }]);
+    expect(data.anchors.map((a) => a.position)).toEqual([[1, 0.5, 0]]);
+    expect(data.room.fovDeg).toBe(45);
+    expect(orchestratorState.assembling.size).toBe(0);
+    // The Scene tab shows the newest still of each shot.
+    expect((await request(app).get(`${BASE}/scene`)).body.renders)
+      .toEqual(SCENE_SHOTS.map((shot) => ({ shotId: shot.id, label: shot.label, path: `${shot.id}/stills/t000000002.png` })));
+  });
+
+  it('refuses to assemble a world with no scene, and keeps the saved layout when every attempt fails', async () => {
+    const api = { providerId: 'api', model: null, effort: null };
+    world.rows.get('world-1').roles = { assembler: api, reviewer: api };
+    const refused = await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('WORLD_SCENE_MISSING');
+
+    await request(app).post(`${BASE}/scene`).send({});
+    world.blenderReady = false;
+    const notReady = await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
+    expect(notReady.status).toBe(409);
+    expect(notReady.body.code).toBe('CODE_ANIMATION_BLENDER_NOT_READY');
+    expect(orchestratorState.assembling.size).toBe(0);
+    world.blenderReady = true;
+    const before = await worldJson();
+    world.prompt = async () => ({ text: JSON.stringify({ placements: [{ slug: 'writing-desk', position: [0, 0, -1], rotationDeg: 0 }], anchors: [] }) });
+    await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
+    await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
+    const run = world.rows.get('world-1').runs.at(-1);
+    expect(run.status).toBe('failed');
+    expect(run.error).toMatch(/kept failing the checks/);
+    expect(run.attempts).toHaveLength(3);
+    expect(await worldJson()).toEqual(before);
+    expect(world.renders).toBe(0);
+  });
+
+  describe('while the scene changes under an assembly', () => {
+    const api = { providerId: 'api', model: null, effort: null };
+    const layout = (anchors = []) => ({ text: JSON.stringify({
+      placements: [{ slug: 'writing-desk', position: [-1, 1, 0], rotationDeg: 0 }, { slug: 'desk-lamp', position: [-1, 1.1, 0.75], rotationDeg: 0 }], anchors,
+    }) });
+    const userSpot = { id: 'user_spot', label: 'Set by hand', position: [1, -1, 0], facingDeg: 0, slug: null };
+    const editByHand = async () => {
+      const data = await worldJson();
+      data.anchors = [userSpot];
+      await writeFile(join(world.root, 'film-1', 'src', 'world.json'), JSON.stringify(data));
+    };
+    const finished = () => vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
+    beforeEach(async () => {
+      await request(app).post(`${BASE}/scene`).send({});
+      world.rows.get('world-1').roles = { assembler: api, reviewer: api };
+    });
+
+    it('writes nothing and renders nothing when Stop lands while the layout waits to be saved', async () => {
+      const before = await worldJson();
+      let release;
+      world.prompt = async () => {
+        world.holdRead = new Promise((resolve) => { release = resolve; });
+        return layout();
+      };
+      await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
+      await vi.waitFor(() => expect(world.held).toBe(true));
+      const runId = world.rows.get('world-1').runs.at(-1).id;
+      expect((await request(app).post(`${BASE}/runs/${runId}/cancel`).send({})).status).toBe(200);
+      world.holdRead = null;
+      release();
+      await finished();
+      expect(world.rows.get('world-1').runs.at(-1)).toMatchObject({ status: 'canceled' });
+      expect(await worldJson()).toEqual(before);
+      expect(world.renders).toBe(0);
+    });
+
+    it('asks again from the edited scene instead of overwriting an edit made while the agent worked', async () => {
+      const prompts = [];
+      const answers = [
+        async () => { await editByHand(); return layout(); },
+        async () => layout([userSpot]),
+        async () => ({ text: JSON.stringify({ verdict: 'pass', findings: [] }) }),
+      ];
+      world.prompt = async (args) => { prompts.push(args.prompt); return answers.shift()(); };
+      await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
+      await finished();
+      const run = world.rows.get('world-1').runs.at(-1);
+      expect(run, JSON.stringify(run)).toMatchObject({ status: 'complete', verdict: 'pass' });
+      expect(run.attempts.map((a) => [a.attempt, a.saved, a.changed])).toEqual([[1, false, true], [2, true, false]]);
+      expect(prompts[0]).toContain('No anchors yet.');
+      expect(prompts[1]).toContain('Current anchors: user_spot.');
+      expect((await worldJson()).anchors).toEqual([userSpot]);
+    });
+
+    it('stops rather than record a review of renders whose layout changed while they were made', async () => {
+      const answers = [async () => layout(), async () => ({ text: JSON.stringify({ verdict: 'pass', findings: [] }) })];
+      world.prompt = async () => answers.shift()();
+      world.onRender = editByHand;
+      await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
+      await finished();
+      const run = world.rows.get('world-1').runs.at(-1);
+      expect(run.status).toBe('failed');
+      expect(run.error).toMatch(/changed while its layout was rendered/);
+      expect(run.reviews).toBeUndefined();
+      // The reviewer was never asked, and the hand edit stands.
+      expect(answers).toHaveLength(1);
+      expect((await worldJson()).anchors).toEqual([userSpot]);
+    });
   });
 });

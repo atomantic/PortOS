@@ -13,7 +13,9 @@
  *
  * Explicit actions only; machine-local, like the film and its models.
  */
-import { rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { viewImages } from '../../lib/catalog/catalogSurfaceMaps.js';
 import {
@@ -128,26 +130,37 @@ async function worldData(project, copies, previous) {
   };
 }
 
-/** The world.json in the film, checked; null when it is missing or not the current shape. */
-async function readWorldData(owner) {
+/**
+ * The world.json in the film as `{ data, revision }`: `data` checked, null when
+ * it is missing or not the current shape; `revision` a hash of its text (null
+ * when missing), so a write can tell the file changed since it was read.
+ */
+async function readWorldFile(owner) {
   const { readBlenderFile } = await filmSources();
   const file = await readBlenderFile(owner, WORLD_JSON).catch((error) => {
     if (error?.status === 404) return null;
     throw error;
   });
   const text = file?.content;
-  if (typeof text !== 'string') return null;
+  if (typeof text !== 'string') return { data: null, revision: null };
+  const revision = revisionOf(text);
   try {
     const parsed = worldSceneSchema.safeParse(JSON.parse(text));
-    return parsed.success ? parsed.data : null;
+    return { data: parsed.success ? parsed.data : null, revision };
   } catch {
-    return null;
+    return { data: null, revision };
   }
 }
 
+const revisionOf = (text) => createHash('sha256').update(text).digest('hex');
+const readWorldData = async (owner) => (await readWorldFile(owner)).data;
+
+/** Write world.json; returns the written file's revision. */
 async function writeWorldData(owner, data) {
   const { writeBlenderFile } = await filmSources();
-  await writeBlenderFile(owner, WORLD_JSON, `${JSON.stringify(worldSceneSchema.parse(data), null, 2)}\n`);
+  const text = `${JSON.stringify(worldSceneSchema.parse(data), null, 2)}\n`;
+  await writeBlenderFile(owner, WORLD_JSON, text);
+  return revisionOf(text);
 }
 
 /** Make the world's scene film. A world that has one already, or has no built model yet, is refused. */
@@ -213,14 +226,40 @@ export async function updateWorldSceneModel(projectId, slug) {
   return getWorldScene(projectId);
 }
 
+/**
+ * The newest still of each of the scene film's shots, in shot order:
+ * `[{ shotId, label, absolute, path }]` (`path` under renders/, for the film's media route).
+ */
+export async function sceneStills(owner) {
+  const [{ readBlenderManifest }, { blenderMediaPath, blenderShotDir }, { blenderStillsFile }] = await Promise.all([
+    import('../film/manifest.js'), import('../film/workspace.js'), import('../film/renderIndex.js'),
+  ]);
+  const manifest = await readBlenderManifest(owner).catch(() => null);
+  const stills = [];
+  for (const shot of manifest?.shots || []) {
+    let listed;
+    try {
+      listed = JSON.parse(await readFile(blenderStillsFile(owner, shot.id), 'utf8'));
+    } catch {
+      continue;
+    }
+    // The newest still is first.
+    const newest = Array.isArray(listed) ? listed[0] : null;
+    if (typeof newest?.file !== 'string' || !/^t(?:m\d{9,}|\d{9,})\.png$/.test(newest.file)) continue;
+    const absolute = join(blenderShotDir(owner, shot.id, 'stills'), newest.file);
+    stills.push({ shotId: shot.id, label: shot.label || shot.id, absolute, path: blenderMediaPath(owner, absolute) });
+  }
+  return stills;
+}
+
 /** The scene for the Scene tab: its film, each asset with its copy's state, the layout's anchors and its checks. */
 export async function getWorldScene(projectId) {
   const project = await requireProject(projectId);
-  if (!project.scene?.filmId) return { filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null };
+  if (!project.scene?.filmId) return { filmId: null, assets: [], anchors: [], room: null, findings: [], renders: [], dataValid: null };
   const owner = await requireScene(project);
   const [{ listFilmModels }, data] = await Promise.all([filmModels(), readWorldData(owner)]);
   const copies = new Map((await listFilmModels(owner)).models.map((m) => [m.slug, m]));
-  if (!data) return { filmId: project.scene.filmId, assets: [], anchors: [], room: null, findings: [], dataValid: false };
+  if (!data) return { filmId: project.scene.filmId, assets: [], anchors: [], room: null, findings: [], renders: [], dataValid: false };
   const placed = new Map(data.placements.map((p) => [p.slug, p]));
   return {
     filmId: project.scene.filmId,
@@ -235,5 +274,47 @@ export async function getWorldScene(projectId) {
     })),
     anchors: data.anchors,
     findings: checkSceneLayout(data),
+    renders: (await sceneStills(owner)).map(({ shotId, label, path }) => ({ shotId, label, path })),
   };
 }
+
+/** The scene's film owner, its checked world.json and that file's revision, for the assembler. */
+export async function readWorldScene(projectId) {
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
+  const { data, revision } = await readWorldFile(owner);
+  if (!data) {
+    throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
+  }
+  return { project, owner, data, revision };
+}
+
+/**
+ * Lay the scene out as the assembler answered: its placements and anchors, and
+ * the wide camera when it gave one. The room's size, shell and assets stay.
+ * Saved only when world.json is still at `expectedRevision` (the one the
+ * answer was made from) and the layout passes every check. Returns
+ * `{ saved, changed, findings, revision }`: `changed` when the file moved on
+ * (an edit, or models added) and nothing was written. A stopped run (`signal`)
+ * writes nothing, even after waiting behind another scene change.
+ */
+export const applyWorldLayout = (projectId, layout, { expectedRevision, signal }) => queueSceneWrite(projectId, async () => {
+  signal?.throwIfAborted();
+  const { owner, data, revision } = await readWorldScene(projectId);
+  if (revision !== expectedRevision) return { saved: false, changed: true, findings: [], revision };
+  const parsed = worldSceneSchema.safeParse({
+    ...data,
+    room: { ...data.room, ...(layout.camera || {}) },
+    placements: layout.placements,
+    anchors: layout.anchors,
+  });
+  if (!parsed.success) {
+    return { saved: false, changed: false, revision, findings: [{ severity: 'error', code: 'LAYOUT_INVALID', target: 'layout', message: 'The layout is not in world.json\'s shape.' }] };
+  }
+  const findings = checkSceneLayout(parsed.data);
+  if (findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings, revision };
+  signal?.throwIfAborted();
+  // Nothing but the write itself lies between the revision read above and the new file. A film
+  // Files-tab edit is not queued here, so it can only race those few milliseconds.
+  return { saved: true, changed: false, findings, revision: await writeWorldData(owner, parsed.data) };
+});
