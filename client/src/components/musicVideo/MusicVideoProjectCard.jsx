@@ -114,7 +114,7 @@ export default function MusicVideoProjectCard({
                 {pill.label}
               </span>
             )}
-            <Pill size="xs" bordered={false} className="font-medium" tone={STAGE_TONES[project.status] || jobStatusTone(project.status)}>
+            <Pill size="xs" bordered={false} className="font-medium" tone={preview.stale ? jobStatusTone('stale') : STAGE_TONES[project.status] || jobStatusTone(project.status)}>
               {resolveProjectStatusLabel(project.status, preview, draftMedia)}
             </Pill>
           </div>

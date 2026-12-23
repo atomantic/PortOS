@@ -5,7 +5,7 @@ const STATES_BY_TONE = {
   accent: ['running', 'rendering', 'encoding', 'generating'],
   success: ['completed', 'complete', 'done'],
   error: ['failed', 'error'],
-  warning: ['paused', 'interrupted', 'blocked', 'stale', 'partial', 'orphaned'],
+  warning: ['paused', 'interrupted', 'blocked', 'stale', 'partial', 'orphaned', 'held'],
 };
 
 const TONE_BY_STATE = new Map(
