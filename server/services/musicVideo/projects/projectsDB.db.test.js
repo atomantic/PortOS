@@ -613,8 +613,8 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
       expect(await file.listProjectFields(name)).toStrictEqual(projected);
     }
     expect(JSON.stringify(await db.listProjectFields('publishPosts'))).not.toContain('xxxx');
-    expect((await db.listProjectFields('tasteChoices'))[0].takes.map(({ assetId, selected }) => [assetId, selected]))
-      .toEqual([['clip-1', true], ['clip-2', false]]);
+    expect((await db.listProjectFields('tasteChoices'))[0].takes.map(({ sceneId, assetId, selected }) => [sceneId, assetId, selected]))
+      .toEqual([['s-1', 'clip-1', true], ['s-1', 'clip-2', false]]);
   });
 
   it('rejects persistence when the project id is missing', async () => {
