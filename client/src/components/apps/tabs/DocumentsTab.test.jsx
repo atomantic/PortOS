@@ -304,6 +304,22 @@ describe('DocumentsTab', () => {
     expect(saveAppDocument).toHaveBeenCalledWith('app-1', 'ARCHITECTURE.md', { content: '# Second\nmore', baseRevision: 'rev2' }, { silent: true });
   });
 
+  it('keeps the CRLF line endings of a file, and sees typed text taken back as unchanged', async () => {
+    getAppDocument.mockResolvedValue({ filename: 'ARCHITECTURE.md', content: 'one\r\ntwo\r\n', revision: 'rev1' });
+    saveAppDocument.mockResolvedValue({ hash: 'abc1234' });
+    renderTab();
+    const editor = await openEditor();
+    fireEvent.change(editor, { target: { value: 'one\ntwo\nthree\n' } });
+    fireEvent.change(editor, { target: { value: 'one\ntwo\n' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Keep editing' })).not.toBeInTheDocument();
+
+    fireEvent.change(await openEditor(), { target: { value: 'one\ntwo\nthree\n' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save & Commit/ }));
+    await screen.findByRole('button', { name: 'Edit' });
+    expect(saveAppDocument).toHaveBeenCalledWith('app-1', 'ARCHITECTURE.md', { content: 'one\r\ntwo\r\nthree\r\n', baseRevision: 'rev1' }, { silent: true });
+  });
+
   it('does not open the editor when the file cannot be read again', async () => {
     renderTab();
     await screen.findByRole('heading', { name: 'ARCHITECTURE.md' });
