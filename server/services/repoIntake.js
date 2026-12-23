@@ -274,7 +274,7 @@ export async function restudyRepoLink(link, { pull = true, ...study } = {}) {
     ? await pullRepo(link.localPath).then(
       () => ({ ok: true }),
       (err) => {
-        console.log(`⚠️ Pull before repo study failed for link ${link.id}: ${err.message}`);
+        console.log(`⚠️ Pull before repo study failed for link ${link.id}: ${err.code || err.message.replace(/\s+/g, ' ')}`);
         return { ok: false, error: err.message };
       },
     )
