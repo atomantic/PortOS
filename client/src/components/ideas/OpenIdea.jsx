@@ -86,7 +86,14 @@ function Reader({ sketch, nav, onKeyDown, onClose, footer, children }) {
 }
 
 function Words({ sketch }) {
-  if (WAITING[sketch.status]) return <p role="status" className="text-port-text-muted">{WAITING[sketch.status]}.</p>;
+  if (WAITING[sketch.status]) {
+    return (
+      <>
+        {sketch.premise && <p className="text-port-text-muted">{sketch.premise}</p>}
+        <p role="status" className="text-port-text-muted">{WAITING[sketch.status]}.</p>
+      </>
+    );
+  }
   if (sketch.kind === 'synth') {
     if (!sketch.audio_filename) return <p className="text-port-text-muted">The sound of this tune is gone.</p>;
     const { ref } = mediaRef(sketch.media_key);
