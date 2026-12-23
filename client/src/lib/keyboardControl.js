@@ -32,13 +32,16 @@ function remember(element) {
   for (let node = control; node; node = node.parentElement?.closest('fieldset')) {
     observer.observe(node, { attributes: true, attributeFilter: ['disabled'] });
   }
+  // A browser need not send a focusout for a removed control.
+  if (control) observer.observe(document, { childList: true, subtree: true });
 }
 
-function returnFocus() {
+function returnFocus(records) {
   // Gone and nothing took its place in the same change: a later control has no claim to it.
   // Its user gave the page a key meanwhile: the next Space belongs to the player, not to this control.
   if (!control?.isConnected || pageKey?.defaultPrevented) remember(null);
-  else if (!isDisabled(control) && nothingFocused()) control.focus({ preventScroll: true });
+  // Only for a change of `disabled`: a control that was blurred on purpose stays so.
+  else if (records.some(({ type }) => type === 'attributes') && !isDisabled(control) && nothingFocused()) control.focus({ preventScroll: true });
 }
 
 function onKeyboard() {
@@ -65,8 +68,7 @@ const listeners = {
     // Wait for the control to be gone: a removed one says so before it leaves. Only a disabled one is still waited for.
     queueMicrotask(() => {
       if (!left || control !== left || document.activeElement === left) return;
-      if (left.isConnected && isDisabled(left)) observer.observe(document, { childList: true, subtree: true });
-      else remember(null);
+      if (!left.isConnected || !isDisabled(left)) remember(null);
     });
   },
 };
