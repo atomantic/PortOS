@@ -83,7 +83,9 @@ router.put('/schedule/task/:taskType', asyncHandler(async (req, res) => {
   // user's timezone, so return its post-write value instead of making the
   // client keep the old countdown after a schedule edit.
   const hasActiveTask = await taskSchedule.loadActiveTypeCheck();
-  const status = await taskSchedule.shouldRunTask(taskType, null, { hasActiveTask });
+  const verdict = await taskSchedule.shouldRunTask(taskType, null, { hasActiveTask });
+  // The same status the schedule read shows, or a save would flip the card back.
+  const status = await taskSchedule.viewedScheduleStatus(taskType, result, verdict);
   await logCosScheduleUpdate({
     target: taskType,
     patch: settings,

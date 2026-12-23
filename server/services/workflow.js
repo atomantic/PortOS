@@ -352,6 +352,8 @@ export function projectWorkflowTimeline(nodes, { start, end, timezone = 'UTC', c
 function projectGlobalCadence(node, startMs, endMs, timezone, occurrences, windows) {
   const schedule = node.schedule || {};
   if (node.kind === 'task' && schedule.type === 'on-demand' && schedule.autoStart === false) return;
+  // Nothing starts it by itself (no app takes it), whatever its cron says.
+  if (node.kind === 'task' && node.statusReason === TASK_READINESS_REASON.ON_DEMAND_ONLY) return;
   if (node.kind === 'task' && schedule.perpetual) {
     // Every enabled app is manual, so no drain or recheck will happen by itself.
     if (node.perpetualStatus?.manualOnly) return;
