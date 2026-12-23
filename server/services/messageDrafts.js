@@ -319,6 +319,13 @@ export async function approveDraft(id, verifyDestination) {
 const isRetainedOptOut = d => d.status === 'sent' && d.generatedBy === 'privacy-optout';
 
 export async function deleteDraftsByAccountId(accountId) {
+  // Recipients stay editable in Comms, so only the address the case records is
+  // kept. Read outside the queue: a failed lookup leaves every draft in place.
+  const optOuts = (await queueWrite(loadDrafts)).filter(d => d.accountId === accountId
+    && d.generatedBy === 'privacy-optout' && !d.privacyErased);
+  const optOutRecipient = optOuts.length
+    ? await (await import('./privacy/privacyDraftErasure.js')).optOutRecipientsFor(optOuts)
+    : undefined;
   return queueWrite(async () => {
     const drafts = await loadDrafts();
     if (drafts.some(d => d.accountId === accountId && ['sending', 'delivery_unknown'].includes(d.status))) {
@@ -329,7 +336,7 @@ export async function deleteDraftsByAccountId(accountId) {
     const remaining = drafts.flatMap(d => {
       if (d.accountId !== accountId) return [d];
       if (!isRetainedOptOut(d)) return [];
-      return [d.privacyErased ? d : erasedPrivacyDraft(d, d.to?.[0])];
+      return [d.privacyErased ? d : erasedPrivacyDraft(d, optOutRecipient?.(d))];
     });
     const deleted = drafts.length - remaining.length;
     if (deleted || remaining.some((d, i) => d !== drafts[i])) {
