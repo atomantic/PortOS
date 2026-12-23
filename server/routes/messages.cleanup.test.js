@@ -24,7 +24,10 @@ vi.mock('fs/promises', async (importOriginal) => {
   return { ...actual, unlink: vi.fn(actual.unlink) };
 });
 vi.mock('../services/readinessSignal.js', () => ({ noteReadinessChanged: vi.fn() }));
-vi.mock('../services/privacy/privacyBrokers.js', () => ({ transitionCase: vi.fn(async () => ({ skipped: true })) }));
+vi.mock('../services/privacy/privacyBrokers.js', () => ({
+  transitionCase: vi.fn(async () => ({ skipped: true })),
+  listOptOutDraftCases: vi.fn(async () => []),
+}));
 vi.mock('../services/privacy/privacySubjects.js', () => ({ withSubjectConsent: (_id, _purpose, run) => run() }));
 vi.mock('../services/messageEvaluator.js', () => ({ evaluateMessages: vi.fn(), generateReplyBody: vi.fn() }));
 vi.mock('../services/messageSender.js', () => ({ sendDraft: vi.fn() }));
@@ -47,7 +50,8 @@ const drafts = await import('../services/messageDrafts.js');
 const sync = await import('../services/messageSync.js');
 const { sendDraft } = await import('../services/messageSender.js');
 const { recoverMissingOptOutDrafts } = await import('../services/privacy/privacyDraftErasure.js');
-const { transitionCase } = await import('../services/privacy/privacyBrokers.js');
+const { transitionCase, listOptOutDraftCases } = await import('../services/privacy/privacyBrokers.js');
+const { sendDraft: actualSendDraft } = await vi.importActual('../services/messageSender.js');
 const { default: routes } = await import('./messages.js');
 
 const io = recordingOperatorIo();
@@ -66,6 +70,8 @@ beforeEach(() => {
   atomicWrite.mockReset().mockImplementation(persist);
   unlink.mockReset().mockImplementation(remove);
   io.emit.mockClear();
+  vi.mocked(sendDraft).mockReset().mockImplementation(actualSendDraft);
+  vi.mocked(transitionCase).mockClear();
 });
 
 async function seedMailbox() {
@@ -78,11 +84,7 @@ async function seedMailbox() {
 }
 
 describe('draft withdrawal and deletion', () => {
-  // The real dispatcher: both refusals happen before any provider is contacted.
-  beforeEach(async () => {
-    const actual = await vi.importActual('../services/messageSender.js');
-    vi.mocked(sendDraft).mockImplementation(actual.sendDraft);
-  });
+  // `sendDraft` is the real dispatcher: refusals happen before any provider is contacted.
   const create = accountId => drafts.createDraft({ accountId, to: ['recipient@example.com'], body: 'Example draft' });
 
   it('refuses to send a withdrawn draft, and a deleted draft stays unsendable', async () => {
@@ -126,28 +128,42 @@ describe('mailbox deletion cleanup with isolated persisted stores', () => {
       subject: 'Removal request from Alex Example', body: 'Alex Example, 1 Sample Street',
       privacyMeta: { caseId, subjectId, vaultRecordIds: [] },
     });
+    const send = async (draft) => {
+      await drafts.approveDraft(draft.id);
+      const claimed = await drafts.claimDraftForSend(draft.id);
+      await drafts.finishDraftSend(draft.id, claimed.sendAttemptId, true);
+      drafts.releaseDraftSend(draft.id, claimed.sendAttemptId);
+    };
     const sent = await optOut('case-sent');
-    await drafts.approveDraft(sent.id);
-    const claimed = await drafts.claimDraftForSend(sent.id);
-    await drafts.finishDraftSend(sent.id, claimed.sendAttemptId, true);
-    drafts.releaseDraftSend(sent.id, claimed.sendAttemptId);
+    await send(sent);
+    const redirected = await optOut('case-redirected');
+    await drafts.updateDraft(redirected.id, { to: ['alex@personal.example'] });
+    await send(redirected);
     const unsent = await optOut('case-unsent');
+    const openCase = (id, draftId) => ({
+      id, subjectId, state: 'optout_in_progress', channel: 'email',
+      evidence: { draftId, to: 'privacy@broker.example' },
+    });
+    const cases = [openCase('case-sent', sent.id), openCase('case-redirected', redirected.id), openCase('case-unsent', unsent.id)];
+    vi.mocked(listOptOutDraftCases).mockResolvedValueOnce(cases);
 
     expect((await request(app).delete(`/api/messages/accounts/${accountId}`)).status).toBe(204);
     expect(await accounts.getAccount(accountId)).toBeNull();
 
-    const [kept, ...others] = await drafts.listDrafts();
-    expect(others).toEqual([]);
+    const stored = await drafts.listDrafts();
+    expect(stored.map(d => d.id).sort()).toEqual([sent.id, redirected.id].sort());
+    // An address the case does not record is not kept.
+    expect(stored.find(d => d.id === redirected.id)).toMatchObject({ status: 'sent', to: [] });
+    const kept = stored.find(d => d.id === sent.id);
     expect(kept).toMatchObject({
       id: sent.id, status: 'sent', privacyErased: true, to: ['privacy@broker.example'],
       privacyMeta: { caseId: 'case-sent', subjectId },
     });
     expect(kept.sendAttempts).toEqual([expect.objectContaining({ outcome: 'sent', finishedAt: expect.any(String) })]);
-    expect(JSON.stringify(kept)).not.toMatch(/Alex|Sample Street/);
+    expect(JSON.stringify(stored)).not.toMatch(/Alex|alex@|Sample Street/);
 
     // Only the never-sent request returns to `found`, where a pass may draft it.
-    const openCase = (id, draftId) => ({ id, state: 'optout_in_progress', channel: 'email', evidence: { draftId } });
-    await recoverMissingOptOutDrafts([openCase('case-sent', sent.id), openCase('case-unsent', unsent.id)]);
+    await recoverMissingOptOutDrafts(cases);
     expect(transitionCase).toHaveBeenCalledTimes(1);
     expect(transitionCase).toHaveBeenCalledWith('case-unsent', 'found', expect.objectContaining({ expectedDraftId: unsent.id }));
 

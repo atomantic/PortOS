@@ -40,6 +40,14 @@ function optOutRecipientFor(cases) {
   };
 }
 
+/** The case-recorded recipient of each of `optOutDrafts`, for callers that hold drafts rather than cases. */
+export async function optOutRecipientsFor(optOutDrafts) {
+  const subjectIds = [...new Set(optOutDrafts.map(d => metaOf(d).subjectId).filter(Boolean))];
+  if (!subjectIds.length) return () => undefined;
+  const { listOptOutDraftCases } = await import('./privacyBrokers.js');
+  return optOutRecipientFor((await Promise.all(subjectIds.map(id => listOptOutDraftCases(id)))).flat());
+}
+
 export async function recoverMissingOptOutDrafts(cases, now = new Date()) {
   const candidates = cases.filter(c => c.state === 'optout_in_progress' && c.channel === 'email' && c.evidence?.draftId);
   if (!candidates.length) return cases;
