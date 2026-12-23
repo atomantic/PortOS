@@ -16,6 +16,7 @@ import {
 } from '../../services/apiLocalLlm';
 import { formatCount, formatUsd } from '../../lib/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 
 const BENCHMARK_NAME = 'PortOS Task Bench v1 (deterministic)';
@@ -175,6 +176,7 @@ export default function PortosModelBenchmarkPanel() {
   if (loading && !catalog) {
     return <div role="status" className="p-6 text-sm text-port-text-muted">Loading PortOS benchmark data…</div>;
   }
+  if (!catalog) return <ListLoadError what="PortOS benchmark data" error={{ message: error }} onRetry={load} />;
 
   return (
     <div className="min-w-0 space-y-5">

@@ -399,8 +399,6 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
       {/* No refresh control: the report loads with the tab and reloads itself
           after every run, sweep and discard, so a manual refresh only ever
           re-fetched what was already on screen. */}
-      {loading && <BrailleSpinner />}
-
       <TabPills
         tabs={PERFORMANCE_VIEWS}
         activeTab={activeView}
@@ -514,6 +512,7 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
           {INTENTS.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
         </select>
         <span className="text-xs text-gray-500">{activeIntent?.blurb}</span>
+        {loading && report && <BrailleSpinner />}
       </div>
 
       {reportError && <ListLoadError what="assessments" error={reportError} onRetry={() => load(intent)} retrying={loading} />}
