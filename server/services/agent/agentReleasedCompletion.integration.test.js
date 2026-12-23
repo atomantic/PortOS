@@ -23,14 +23,20 @@ vi.mock('../cos/cosState.js', async original => ({
   loadState: async () => ({ agents: fixture.agents, stats: {} }), saveState: async state => { fixture.agents = state.agents; },
   withStateLock: work => work(), readAgentsStateForSafetyCheck: async () => ({ trusted: true, agents: fixture.agents }),
 }));
-vi.mock('../prProbe.js', async original => ({ ...await original(), readMergedPrTip: async () => null,
+vi.mock('../prProbe.js', async original => ({ ...await original(), readMergedPrTip: async () => fixture.pull?.prState === 'MERGED' ? fixture.pull.prHead : null,
   probePrForBranch: async () => fixture.pull || { readable: true, prState: null } }));
+vi.mock('../forgeAuth.js', async original => ({ ...await original(), resolveForgeForRepo: async () => ({ cli: 'gh', env: null }) }));
+vi.mock('../github/github.js', async original => ({ ...await original(), findPullRequestForBranch: async () => fixture.pull
+  ? { status: 'found', url: fixture.pull.prUrl, number: fixture.pull.prNumber, detail: fixture.pull.prState, headRefOid: fixture.pull.prHead } : { status: 'unavailable' } }));
+vi.mock('../git/prs.js', async original => ({ ...await original(), suggestPRTitle: async () => 'Title', generatePRDescription: async () => 'Body', createPR: vi.fn() }));
 vi.mock('../codexAppServer.js', () => ({ archivePortosCodexChat: async ({ binding }) => { fixture.archived.push(binding.token); return 'thread-example'; } }));
 
 const { runAgentCompletionCleanup } = await import('./agentCompletionCleanup.js');
 const { finishFollowUpSource, finishPendingCompletions, finishReleasedCompletion } = await import('./agentReleasedCompletion.js');
 const { captureCompletedCheckouts } = await import('../completedCheckoutEvidence.js');
 const { PATHS } = await import('../../lib/paths.js');
+const { createPR } = await import('../git/prs.js');
+const { addTask } = await import('../cos/cosTaskStore.js');
 
 describe('a completed run after its process released the checkout', () => {
   const id = 'agent-released';
@@ -42,7 +48,7 @@ describe('a completed run after its process released the checkout', () => {
   const run = () => fixture.agents[id];
 
   /** The run ends: its record is stored, and cleanup makes its first attempt. */
-  async function complete(kind, { success = true, metadata = {} } = {}) {
+  async function complete(kind, { success = true, metadata = {}, before } = {}) {
     checkout = kind === 'claim' ? join(sandbox.scratch, 'claim') : join(PATHS.worktrees, id);
     await mkdir(PATHS.worktrees, { recursive: true });
     await git(['worktree', 'add', '-b', branch, checkout, 'main']);
@@ -50,6 +56,7 @@ describe('a completed run after its process released the checkout', () => {
     await git(['add', 'work.txt'], checkout);
     await git(['commit', '-m', 'The work'], checkout);
     head = await git(['rev-parse', 'HEAD'], checkout);
+    await before?.();
     const task = { id: 'task-released', taskType: 'user', status: 'completed', metadata: { claimFlow: kind === 'claim', openPR: kind !== 'claim' } };
     fixture.tasks = { [task.id]: task };
     const agent = { id, taskId: task.id, status: 'running', startedAt: new Date(Date.now() - 60_000).toISOString(), output: [],
@@ -69,7 +76,19 @@ describe('a completed run after its process released the checkout', () => {
     fixture.pull = { readable: true, prState: 'MERGED', prHead: head, prUrl: 'https://github.com/example/repo/pull/42', prNumber: 42, mergedAt: new Date().toISOString() };
   };
 
+  const pullRequest = (prState, prHead = head) => ({ readable: true, prState, prHead, prUrl: 'https://github.com/example/repo/pull/42', prNumber: 42 });
+  /** Every event that replays a cleanup, twice, with the queued follow-up finishing each time. */
+  const replayEverything = async () => {
+    for (let round = 0; round < 2; round++) {
+      await finishReleasedCompletion(id);
+      for (const [task] of [...addTask.mock.calls]) await finishFollowUpSource(task);
+      await finishPendingCompletions(async () => null);
+    }
+  };
+
   beforeEach(async () => {
+    addTask.mockReset().mockResolvedValue(undefined);
+    createPR.mockReset().mockImplementation(async () => { fixture.pull = pullRequest('OPEN'); return { success: true, url: fixture.pull.prUrl, cli: 'gh' }; });
     Object.assign(fixture, { agents: {}, tasks: {}, pull: null, archived: [] });
     sandbox = await makeGitSandbox({ origin: true });
   });
@@ -130,6 +149,30 @@ describe('a completed run after its process released the checkout', () => {
 
     await finishReleasedCompletion(id);
     expect(fixture.archived).toEqual(['example-token']);
+  });
+
+  it('opens one pull request and queues one follow-up, however often the cleanup is replayed', async () => {
+    await complete('worktree', { metadata: { prOpenedBy: 'portos' }, before: () => writeFile(join(checkout, 'unfinished.txt'), 'keep me\n') });
+    await replayEverything();
+    expect(await git(['status', '--porcelain'], checkout)).toContain('?? unfinished.txt');
+    expect(run().result.warnings).toEqual([expect.stringContaining('is still open')]);
+
+    await git(['push', 'origin', '--delete', branch]);
+    await merge();
+    await replayEverything();
+    expect(createPR).toHaveBeenCalledTimes(1);
+    expect(addTask).toHaveBeenCalledTimes(1);
+    expect(await git(['ls-remote', '--heads', 'origin', branch])).toBe('');
+    expect(existsSync(checkout)).toBe(false);
+    expect(run().metadata.completionCleanup.status).toBe('completed');
+  });
+
+  it.each([['OPEN', 1], ['MERGED', 0], ['CLOSED', 0]])('hands the %s pull request of a failed run to %i follow-up', async (prState, followUps) => {
+    await complete('worktree', { success: false, before: () => { fixture.pull = pullRequest(prState, 'b'.repeat(40)); } });
+    await replayEverything();
+    expect(addTask).toHaveBeenCalledTimes(followUps);
+    expect(await git(['rev-parse', `refs/heads/${branch}`])).toBe(head);
+    expect(run().result.warnings).not.toEqual([]);
   });
 
   it('starts no cleanup while the daemon is paused', async () => {
