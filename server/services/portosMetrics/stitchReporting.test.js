@@ -11,12 +11,15 @@ vi.mock('../settings.js', async () => {
   };
 });
 
+vi.mock('../credentialInventory.js', () => ({ loadInstallEnvFile: vi.fn(async () => new Map()) }));
+
 const {
   STITCH_SETTINGS_KEY,
   buildStitchContextPayload,
   isStitchReportDue,
   normalizeStitchSettings,
   parseStitchContextId,
+  resolveStitchAuth,
   reconcileStitchReportingSchedule,
   saveStitchWorkspace,
   sendStitchReport,
@@ -26,7 +29,12 @@ const {
 
 const report = { schema: 'portos.metrics', version: 1, post: { status: 'ok' } };
 const ok = (stdout = '') => ({ success: true, stdout, stderr: '', code: 0 });
-const deps = (spawn) => ({ spawn, loadCli: vi.fn(async () => '/runtime/stitch.js'), readReport: vi.fn(async () => report) });
+const deps = (spawn, apiKey = null) => ({
+  spawn,
+  loadCli: vi.fn(async () => '/runtime/stitch.js'),
+  readReport: vi.fn(async () => report),
+  resolveAuth: vi.fn(async () => ({ source: apiKey ? 'settings' : 'cli', apiKey })),
+});
 
 beforeEach(() => {
   state.enabled = false;
@@ -67,7 +75,7 @@ describe('sendStitchReport', () => {
     await saveStitchWorkspace('workspace-1');
     const failing = vi.fn(async () => ({ success: false, stdout: '', stderr: 'NEEDS_LOOP_AUTH', code: 1 }));
     await expect(sendStitchReport({ deps: deps(failing) })).rejects.toMatchObject({ code: 'STITCH_SEND_FAILED' });
-    expect(state.settings[STITCH_SETTINGS_KEY].lastError).toMatch(/not signed in/);
+    expect(state.settings[STITCH_SETTINGS_KEY].lastError).toMatch(/Save a Stitch API key/);
     expect(state.settings[STITCH_SETTINGS_KEY].lastSentAt).toBeNull();
 
     const before = JSON.stringify(state.settings);
@@ -129,6 +137,38 @@ describe('configuration changes during a send', () => {
   });
 });
 
+describe('Stitch sign-in', () => {
+  it('hands a saved key to the CLI and keeps it through the result write', async () => {
+    state.enabled = true;
+    await saveStitchWorkspace('workspace-1');
+    state.settings[STITCH_SETTINGS_KEY].apiKey = 'saved-key';
+    const spawn = vi.fn(async () => ok('{"id":"ctx-1"}'));
+    await sendStitchReport({ deps: deps(spawn, 'saved-key') });
+    expect(spawn.mock.calls[0][2].env.STITCH_API_KEY).toBe('saved-key');
+    expect(state.settings[STITCH_SETTINGS_KEY]).toMatchObject({ apiKey: 'saved-key', contextId: 'ctx-1' });
+    await saveStitchWorkspace('workspace-2');
+    expect(state.settings[STITCH_SETTINGS_KEY].apiKey).toBe('saved-key');
+  });
+
+  it('prefers the saved key, then the environment, then .env, then a stitch login', async () => {
+    const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const home = await mkdtemp(join(tmpdir(), 'stitch-home-'));
+    const env = { HOME: home };
+    const none = new Map();
+    expect(await resolveStitchAuth({ settings: {}, env, envFile: none })).toEqual({ source: 'none', apiKey: null });
+    await mkdir(join(home, '.stitch'));
+    await writeFile(join(home, '.stitch', 'credentials.json'), '{}');
+    expect(await resolveStitchAuth({ settings: {}, env, envFile: none })).toEqual({ source: 'cli', apiKey: null });
+    expect(await resolveStitchAuth({ settings: {}, env, envFile: new Map([['STITCH_API_KEY', 'file-key']]) })).toEqual({ source: 'env-file', apiKey: 'file-key' });
+    expect(await resolveStitchAuth({ settings: {}, env: { ...env, STITCH_API_KEY: 'env-key' }, envFile: none })).toEqual({ source: 'env', apiKey: 'env-key' });
+    expect(await resolveStitchAuth({ settings: { [STITCH_SETTINGS_KEY]: { apiKey: ' saved ' } }, env: { ...env, STITCH_API_KEY: 'env-key' }, envFile: none }))
+      .toEqual({ source: 'settings', apiKey: 'saved' });
+    await rm(home, { recursive: true, force: true });
+  });
+});
+
 describe('helpers', () => {
   it('changing the workspace forgets the old context', async () => {
     state.settings = { [STITCH_SETTINGS_KEY]: { workspaceId: 'a', contextId: 'ctx', lastSentAt: '2026-08-30T00:00:00.000Z' } };
@@ -137,7 +177,10 @@ describe('helpers', () => {
   });
 
   it('keeps PortOS secrets out of the CLI environment', () => {
-    const env = stitchCliEnv('w', { PATH: '/bin', HOME: '/home/fixture', STITCH_API_KEY: 'key', PORTOS_API_TOKEN: 'secret', PGPASSWORD: 'secret' });
+    const inherited = { PATH: '/bin', HOME: '/home/fixture', STITCH_API_KEY: 'inherited', PORTOS_API_TOKEN: 'secret', PGPASSWORD: 'secret' };
+    // Only the key resolveStitchAuth picked reaches the CLI.
+    expect(stitchCliEnv('w', inherited)).not.toHaveProperty('STITCH_API_KEY');
+    const env = stitchCliEnv('w', inherited, 'key');
     expect(env).toMatchObject({ STITCH_API_KEY: 'key', STITCH_WORKSPACE: 'w', HOME: '/home/fixture' });
     expect(env).not.toHaveProperty('PORTOS_API_TOKEN');
     expect(env).not.toHaveProperty('PGPASSWORD');

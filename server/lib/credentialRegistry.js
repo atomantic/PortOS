@@ -283,6 +283,14 @@ export const CREDENTIALS = Object.freeze([
     configurePath: '/settings/credentials',
     feature: 'eidoverse',
   }),
+  Object.freeze({
+    id: 'stitch', label: 'Google Stitch', privateStore: true,
+    unlocks: 'Daily PortOS Metrics reporting to your Stitch Loop workspace. A `stitch login` on this machine also works.',
+    tier: 'none',
+    getUrl: 'https://stitch.withgoogle.com', envVars: Object.freeze(['STITCH_API_KEY']),
+    settingsPath: 'portosMetricsStitch.apiKey', configurePath: '/insights/portos-metrics',
+    feature: 'stitch-loop',
+  }),
 ]);
 
 export const CREDENTIAL_IDS = Object.freeze(CREDENTIALS.map((credential) => credential.id));
