@@ -216,8 +216,6 @@ async function bootDaemon(state) {
     intervalMs: PENDING_MERGE_SWEEP_INTERVAL_MS,
     handler: async () => {
       if (await pendingMergeSweepBlocked()) return;
-      const { sweepRepoStateVerifications } = await import('../agent/agentRepoStateVerification.js');
-      await sweepRepoStateVerifications().catch(err => console.warn(`⚠️ Completion recovery sweep deferred: ${err.message}`));
       const prWatcher = await import('../prWatcher.js');
       const sweep = await prWatcher.sweepPendingMergePrs().catch((err) => {
         console.warn(`⚠️ sweepPendingMergePrs failed: ${err?.message || err}`);
@@ -226,7 +224,6 @@ async function bootDaemon(state) {
       if (sweep && (sweep.merged || sweep.escalated || sweep.timedOut)) {
         emitLog('info', `🤖 Pending merges: ${sweep.merged} merged, ${sweep.escalated} escalated, ${sweep.timedOut} timed out`);
       }
-
     },
     metadata: { description: 'CoS pending merge-only PR drain' }
   });
@@ -251,9 +248,8 @@ async function bootDaemon(state) {
   cosEvents.emit('status', { running: true });
   emitLog('success', 'CoS daemon started');
 
-  // Recover durable completions from the previous process immediately. The
-  // periodic sweep remains crash fallback, not the first post-restart attempt.
-  void resumeDeferredCompletions().catch(error => emitLog('warn', `Completion recovery deferred after startup: ${error.message}`));
+  // Finish the cleanup the previous process left pending.
+  void resumeDeferredCompletions().catch(error => emitLog('warn', `Completion cleanup deferred after startup: ${error.message}`));
 
   // Queue due improvement tasks shortly after startup (not during initial eval
   // to avoid overwhelming fresh installs, but soon enough to not stall)
@@ -276,16 +272,15 @@ async function bootDaemon(state) {
   });
 }
 
-/** Replay the initial pending snapshot in bounded batches on a lifecycle wake-up.
- * The verifier already coalesces concurrent callers and retains retry backoff.
- * This never starts a paused/stopped daemon or grants investigation authority.
+/** Replay each pending completion cleanup once after a restart or maintenance.
+ * This never starts a paused/stopped daemon.
  */
 export async function resumeDeferredCompletions() {
   if (maintenance.held()) return { checked: 0, skipReason: 'maintenance-held' };
   const reason = await pendingMergeSweepBlocked();
   if (reason) return { checked: 0, skipReason: reason };
-  const { resumeDeferredRepoStateVerifications } = await import('../agent/agentRepoStateVerification.js');
-  return resumeDeferredRepoStateVerifications(async () => maintenance.held()
+  const { finishPendingCompletions } = await import('../agent/agentReleasedCompletion.js');
+  return finishPendingCompletions(async () => maintenance.held()
     ? 'maintenance-held' : pendingMergeSweepBlocked());
 }
 

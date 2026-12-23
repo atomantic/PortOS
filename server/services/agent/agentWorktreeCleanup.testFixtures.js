@@ -8,12 +8,6 @@ import { vi, beforeEach } from 'vitest';
 vi.mock('../publicationValidation.js', () => ({ validatePublication: vi.fn() }));
 import { validatePublication } from '../publicationValidation.js';
 
-// Cleanup launches this audit without awaiting it. Its own suite covers the
-// probes; keep its daemon/provider graph out of these cleanup workflow tests.
-vi.mock('./agentRepoStateVerification.js', () => ({
-  verifyAgentRepoState: vi.fn().mockResolvedValue(undefined)
-}));
-
 vi.mock('../../lib/childProcess.js', () => ({
   spawn: vi.fn(),
   execSync: vi.fn(),
@@ -41,8 +35,6 @@ vi.mock('../../lib/uuid.js', () => ({
 }));
 
 vi.mock('../cos/cosAgentLifecycle.js', () => ({
-  recordCleanupOutcome: vi.fn(async () => true),
-  recordRepoStateVerification: vi.fn(async () => true),
   registerAgent: vi.fn().mockResolvedValue(undefined),
   updateAgent: vi.fn().mockResolvedValue(undefined),
   completeAgent: vi.fn().mockResolvedValue(undefined),
@@ -242,7 +234,7 @@ vi.mock('../runner.js', () => ({
 
 import { join } from 'path';
 import { existsSync as existsSyncMock } from 'fs';
-import { cleanupAgentWorktree, resolveWorktreeDisposition, spawnMergeRecoveryTask, spawnReviewLoopFollowUp, resolveResumePointer, recordTaskResumePointer, releaseRetryHold, resumePointerMetadata } from './agentWorktreeCleanup.js';
+import { cleanupAgentWorktree, resolveWorktreeDisposition, spawnReviewLoopFollowUp, resolveResumePointer, recordTaskResumePointer, releaseRetryHold, resumePointerMetadata } from './agentWorktreeCleanup.js';
 import { getAgent, getAgentRecord, getAgents, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { getAllTasks, getTaskById, addTask, updateTask } from '../cos/cosTaskStore.js';
 import { forceSpawnTask } from '../cos/cos.js';
@@ -322,7 +314,6 @@ export {
   resolveReviewerConfig,
   resolveWorktreeDisposition,
   resumePointerMetadata,
-  spawnMergeRecoveryTask,
   spawnReviewLoopFollowUp,
   updateAgent,
   updateTask,

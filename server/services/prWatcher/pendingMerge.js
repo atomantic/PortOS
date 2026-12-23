@@ -252,6 +252,17 @@ Repair only the blocker for this checkout and leave removal to the retirement se
 }
 
 async function finishMergedReceipt(app, entry, binding) {
+  const outcome = await retireMergedReceipt(app, entry, binding);
+  // The run that opened this pull request ended before it merged.
+  const agentId = binding?.agentId || entry.sourceAgentId;
+  if (!outcome && agentId) {
+    await import('../agent/agentReleasedCompletion.js').then(({ finishReleasedCompletion }) => finishReleasedCompletion(agentId))
+      .catch(error => console.warn(`⚠️ Completion of ${agentId} not settled after PR #${entry.prNumber} merged: ${error.message}`));
+  }
+  return outcome;
+}
+
+async function retireMergedReceipt(app, entry, binding) {
   // Legacy queue records did not bind a checkout. Their existing branch
   // reconciliation remains the cleanup owner; never infer a deletion target.
   if (!binding?.worktreePath) return null;

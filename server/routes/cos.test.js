@@ -1740,7 +1740,7 @@ describe('CoS Routes', () => {
     });
   });
 describe('CoS scoped collections', () => {
-  it('keeps the exact delivery cleanup owners visible, including archived system runs', async () => {
+  it('keeps the exact retry-cleanup owners visible, including archived system runs', async () => {
     const user = { id: 'agent-user', taskId: 'task-example', status: 'completed', output: ['transcript'] };
     const system = { id: 'agent-system', taskId: 'sys-rl-example', status: 'completed', metadata: { taskDescription: 'Finish example delivery' } };
     getAgents.mockResolvedValue([
@@ -1749,7 +1749,7 @@ describe('CoS scoped collections', () => {
       { id: 'agent-old', taskId: user.taskId, status: 'completed' },
       user,
     ]);
-    const cleanupTask = agent => ({ id: agent.taskId, status: 'in_progress', metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: agent.id } });
+    const cleanupTask = agent => ({ id: agent.taskId, status: 'in_progress', metadata: { retryPendingCleanup: agent.id } });
     getTaskView.mockResolvedValue({ user: { tasks: [cleanupTask(user)] }, cos: { tasks: [cleanupTask(system)] } });
     getAgentRecord.mockResolvedValue(system);
 
@@ -1772,7 +1772,7 @@ describe('CoS scoped collections', () => {
 
   it('does not revive finished, missing, mismatched or superseded cleanup owners', async () => {
     getAgents.mockResolvedValue([{ id: 'agent-running', taskId: 'task-running', status: 'running' }]);
-    const task = (id, owner, status = 'in_progress') => ({ id, status, metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: owner } });
+    const task = (id, owner, status = 'in_progress') => ({ id, status, metadata: { retryPendingCleanup: owner } });
     getTaskView.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [
       task('task-done', 'agent-done', 'completed'),
       task('task-running', 'agent-older'),
@@ -1793,7 +1793,7 @@ describe('CoS scoped collections', () => {
     const owner = { id: 'agent-cleanup-owner', taskId: 'task-held', status: 'completed' };
     getAgents.mockResolvedValue([owner]);
     getTaskView.mockResolvedValue({ user: { tasks: [{ id: owner.taskId, status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: owner.id } }] }, cos: { tasks: [] } });
+      metadata: { retryPendingCleanup: owner.id } }] }, cos: { tasks: [] } });
     let reject;
     const recovery = withDeliveryActivity(owner.id, 'Checking preservation', () => new Promise((_, fail) => { reject = fail; }));
     const outcome = recovery.catch(error => error.message);
