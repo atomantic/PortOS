@@ -19,6 +19,7 @@ import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js
 import { deepMerge } from '../lib/objects.js';
 import { recordTombstone } from '../lib/tombstones.js';
 import { countWords } from '../lib/textUtils.js';
+import { eraseDeletedStoryCopies } from './autobiographyDeletedCopies.js';
 import {
   buildStoryCraftEvaluationPrompt,
   normalizeStoryCraftEvaluation
@@ -471,7 +472,7 @@ export async function updateStory(storyId, content) {
  * carries the same id on every peer.
  */
 export async function deleteStory(storyId) {
-  return queueAutobiographyStoriesWrite(async () => {
+  const removed = await queueAutobiographyStoriesWrite(async () => {
     const data = await loadStories();
     const idx = data.stories.findIndex(s => s.id === storyId);
     if (idx === -1) return null;
@@ -479,14 +480,13 @@ export async function deleteStory(storyId) {
     const removed = data.stories.splice(idx, 1)[0];
     data.deletedStories = recordTombstone(data.deletedStories, removed.id, { keyField: 'id' });
     await saveStories(data);
-    const { purgeStoredRunsBySource } = await import('./privacy/runPurge.js');
-    await purgeStoredRunsBySource(source => source.startsWith('autobiography-'), { runsPath: PATHS.runs });
-    const { eraseSources } = await import('./askConversations.js');
-    await eraseSources((source) => source.id === `autobiography:${removed.id}`);
-    console.log(`📖 Autobiography story deleted: ${removed.themeLabel}`);
-
     return removed;
   });
+  if (!removed) return null;
+  // Outside the stories queue: sweeping Ask history must not stall story edits.
+  await eraseDeletedStoryCopies([removed.id]);
+  console.log(`📖 Autobiography story deleted: ${removed.id}`);
+  return removed;
 }
 
 /**

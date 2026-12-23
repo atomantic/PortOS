@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'util';
 import { readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { canonicalStringify } from '../../../lib/objects.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';
+import { askSourceId } from '../../../lib/askConversationIds.js';
 import { mergeTombstones } from '../../../lib/tombstones.js';
 import { GOAL_TOMBSTONES_KEY, reconcileGoalTombstones } from '../../identity/goalTombstones.js';
 import { editGoals } from '../../identity/store.js';
@@ -93,7 +94,7 @@ export async function applyGoalsRemote(remoteData) {
   }, { localOnly: true });
   if (removedIds.length > 0) {
     const { eraseSourceIds } = await import('../../askConversations.js');
-    await eraseSourceIds(removedIds.map((id) => `goal:${id}`));
+    await eraseSourceIds(removedIds.map((id) => askSourceId('goal', id)));
   }
   return result;
 }

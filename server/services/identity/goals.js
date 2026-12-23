@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from '../../lib/uuid.js';
+import { askSourceId } from '../../lib/askConversationIds.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getActivities } from '../meatspace/meatspaceCalendar.js';
 import { callProviderAISimple, parseLLMJSON } from '../aiProvider.js';
@@ -397,7 +398,7 @@ export async function deleteGoal(goalId) {
   // Outside the goals write queue: sweeping Ask history must not stall goal edits.
   if (deleted) {
     const { eraseSourceIds } = await import('../askConversations.js');
-    await eraseSourceIds([`goal:${goalId}`]);
+    await eraseSourceIds([askSourceId('goal', goalId)]);
   }
   return deleted;
 }

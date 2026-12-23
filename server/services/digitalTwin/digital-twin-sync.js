@@ -71,6 +71,7 @@ import { existsSync } from 'fs';
 import { atomicWrite, readJSONFile, PATHS, unreadableStoreError } from '../../lib/fileUtils.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { queueAutobiographyStoriesWrite } from '../autobiographyFileQueues.js';
+import { eraseDeletedStoryCopies } from '../autobiographyDeletedCopies.js';
 
 const DIR = PATHS.digitalTwin;
 const IDENTITY_FILE = join(DIR, 'identity.json');
@@ -392,9 +393,17 @@ export async function applyDigitalTwinRemote(remoteData) {
 
   if (isPlainObject(remoteData.autobiography)) {
     // stories only — config (prompt schedule) is intentionally machine-local.
+    let deletedStoryIds = [];
     count += await queueAutobiographyStoriesWrite(() =>
-      applyMerge(AUTOBIO_STORIES_FILE, remoteData.autobiography.stories, mergeAutobiographyStories, { mode: 0o600, dirMode: 0o700 })
+      applyMerge(AUTOBIO_STORIES_FILE, remoteData.autobiography.stories, (local, remote) => {
+        const result = mergeAutobiographyStories(local, remote);
+        const kept = new Set((result.merged?.stories ?? []).map((story) => story.id));
+        deletedStoryIds = (local?.stories ?? []).map((story) => story.id).filter((id) => !kept.has(id));
+        return result;
+      }, { mode: 0o600, dirMode: 0o700 })
     );
+    // A peer's delete must reach the same copies as a local one, outside the stories queue.
+    await eraseDeletedStoryCopies(deletedStoryIds);
   }
 
   count += await applySocialAccounts(remoteData.socialAccounts);
