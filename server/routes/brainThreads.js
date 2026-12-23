@@ -43,7 +43,7 @@ import { isTerminalThreadStatus as isTerminal, compareThreads } from '../lib/bra
 import { canonicalThreadRefKind } from '../lib/threadRefKinds.js';
 import * as brainStorage from '../services/brain/brainStorage.js';
 import { getBrainProjections } from '../services/brain/brainSearchIndex.js';
-import { resolveThreadRefs } from '../services/threadRefs.js';
+import { resolveThreadRefs, resolveThreadRefsBatch } from '../services/threadRefs.js';
 import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 
 const router = Router();
@@ -154,6 +154,12 @@ router.post('/attach', asyncHandler(async (req, res) => {
 // shape so a client can swap the open record in place instead of re-reading.
 const withResolvedRefs = async (thread) => ({ ...thread, resolvedRefs: await resolveThreadRefs(thread.refs) });
 
+const withResolvedRefsBatch = async (rows) => {
+  if (rows.length === 0) return [];
+  const resolvedLists = await resolveThreadRefsBatch(rows.map((row) => row.refs));
+  return rows.map((row, index) => ({ ...row, resolvedRefs: resolvedLists[index] }));
+};
+
 router.get('/', asyncHandler(async (req, res) => {
   const filters = validateRequest(threadQuerySchema, req.query);
   // The list rows (no `notes`) come from brainStorage's cache, so a warm list
@@ -180,7 +186,7 @@ router.get('/', asyncHandler(async (req, res) => {
   }).sort(compareThreads);
 
   // Display-only hydration (current labels, deleted targets) for record-scoped reads; stored refs stay untouched.
-  const hydrate = (rows) => (filters.resolve === 'links' ? Promise.all(rows.map(withResolvedRefs)) : rows);
+  const hydrate = (rows) => (filters.resolve === 'links' ? withResolvedRefsBatch(rows) : rows);
 
   if (isPaginationRequested(req.query)) {
     const { items, total, limit, offset } = paginateArray(matching, req.query);

@@ -1,4 +1,3 @@
-import GettingStarted from '../components/onboarding/GettingStarted.jsx';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import { useState } from 'react';
@@ -221,7 +220,6 @@ function CapabilityMapContent() {
 export default function CapabilityMap() {
   return (
     <PageLayout header={<PageHeader icon={ListChecks} title="Setup & Capabilities" />}>
-      <GettingStarted quickStart />
       <CapabilityMapContent />
     </PageLayout>
   );

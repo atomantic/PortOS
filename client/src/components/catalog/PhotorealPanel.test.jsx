@@ -696,7 +696,7 @@ describe('PhotorealPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Change/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Pine Floor/ }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Apply look' })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Apply look', hidden: true })).toBeDisabled());
     await act(async () => finishInstall({ id: 'pine_floor', name: 'Pine Floor', sizeM: 2 }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Apply look' })).toBeEnabled());
 

@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from './icons';
 import { useScrollLock } from '../hooks/useScrollLock';
-import useFocusTrap, { FocusTrapParent } from '../hooks/useFocusTrap.js';
+import useFocusTrap, { FocusTrapParent, useFocusTrapPortalRef } from '../hooks/useFocusTrap.js';
 import TabPills, { tabButtonId, tabPanelId } from './ui/TabPills';
 import { useEscLayer } from './ui/Modal';
 
@@ -78,6 +78,7 @@ export default function Drawer({
   // Trap keyboard focus inside the panel while open and restore it to the
   // trigger on close (WCAG 2.4.3 / 2.1.2).
   const panelRef = useRef(null);
+  const backdropRef = useFocusTrapPortalRef(panelRef);
   const bodyRef = useRef(null);
   useFocusTrap(open, panelRef, { isolateBackground: true });
 
@@ -120,6 +121,7 @@ export default function Drawer({
     // above a parent drawer/modal instead of beneath its z-50 panel.
     <div className="fixed inset-0 z-50">
       <div
+        ref={backdropRef}
         className="absolute inset-0 bg-black/60"
         // Stop propagation even when dismissal is disabled so the click cannot
         // reach a parent overlay through the React portal tree.

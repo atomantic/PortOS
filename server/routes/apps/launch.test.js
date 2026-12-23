@@ -1,8 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
 import express from '../../lib/http/index.js';
 import { join } from 'path';
 import { request } from '../../lib/testHelper.js';
-import launchRoutes from './launch.js';
+import launchRoutes, { resolveEditorLaunch } from './launch.js';
 
 vi.mock('../../services/apps.js', () => ({
   getAppById: vi.fn(),
@@ -186,7 +188,27 @@ describe('Apps Launch Routes — POST /:id/open-editor', () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
-  it('spawns an allowlisted editor with the app repo as cwd', async () => {
+  it('refuses allowlisted editors with flag arguments and spawns nothing', async () => {
+    withEditor('vim -u NONE -es -S marker.vim');
+
+    const response = await request(app).post('/api/apps/app-001/open-editor');
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('INVALID_EDITOR_ARGS');
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('refuses Windows cmd.exe metacharacters and extra args and spawns nothing', async () => {
+    withEditor('code %WINDIR% ^arg');
+
+    const response = await request(app).post('/api/apps/app-001/open-editor');
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('INVALID_EDITOR_ARGS');
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('spawns an allowlisted editor with the app repo as cwd and shell disabled', async () => {
     withEditor('code .');
 
     const response = await request(app).post('/api/apps/app-001/open-editor');
@@ -194,15 +216,80 @@ describe('Apps Launch Routes — POST /:id/open-editor', () => {
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({ success: true, command: 'code .', path: REPO_PATH });
     expect(spawn).toHaveBeenCalledTimes(1);
-    expect(spawn).toHaveBeenCalledWith('code', ['.'], expect.objectContaining({ cwd: REPO_PATH, detached: true }));
+    expect(spawn).toHaveBeenCalledWith('code', ['.'], expect.objectContaining({ cwd: REPO_PATH, detached: true, shell: false }));
   });
 
-  it('defaults to `code .` when the app has no editorCommand', async () => {
+  it('accepts bare allowlisted editor IDs and always passes fixed "." argument', async () => {
+    withEditor('cursor');
+
+    const response = await request(app).post('/api/apps/app-001/open-editor');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ success: true, command: 'cursor', path: REPO_PATH });
+    expect(spawn).toHaveBeenCalledWith('cursor', ['.'], expect.objectContaining({ cwd: REPO_PATH, detached: true, shell: false }));
+  });
+
+  it('defaults to `code .` when the app has no editorCommand or an empty string', async () => {
     withEditor(undefined);
 
     const response = await request(app).post('/api/apps/app-001/open-editor');
 
     expect(response.status).toBe(200);
-    expect(spawn).toHaveBeenCalledWith('code', ['.'], expect.objectContaining({ cwd: REPO_PATH }));
+    expect(spawn).toHaveBeenCalledWith('code', ['.'], expect.objectContaining({ cwd: REPO_PATH, shell: false }));
+
+    spawn.mockClear();
+    withEditor('   ');
+
+    const emptyResponse = await request(app).post('/api/apps/app-001/open-editor');
+    expect(emptyResponse.status).toBe(200);
+    expect(emptyResponse.body).toMatchObject({ success: true, command: 'code .', path: REPO_PATH });
+    expect(spawn).toHaveBeenCalledWith('code', ['.'], expect.objectContaining({ cwd: REPO_PATH, shell: false }));
+  });
+});
+
+describe('resolveEditorLaunch', () => {
+  let fakePathDir;
+
+  beforeEach(async () => {
+    fakePathDir = await mkdtemp(join(tmpdir(), 'portos-editor-launch-'));
+  });
+
+  afterEach(async () => {
+    await rm(fakePathDir, { recursive: true, force: true });
+  });
+
+  it('passes fixed "." directly on POSIX', () => {
+    expect(resolveEditorLaunch('code', { isWin32: false })).toEqual({ command: 'code', args: ['.'] });
+  });
+
+  it('resolves native .exe directly on Windows without cmd.exe', async () => {
+    const exePath = join(fakePathDir, 'vim.exe');
+    await writeFile(exePath, '');
+
+    expect(resolveEditorLaunch('vim', { isWin32: true, env: { PATH: fakePathDir } })).toEqual({
+      command: exePath,
+      args: ['.']
+    });
+  });
+
+  it('resolves .cmd shims on Windows via cmd.exe /c with fixed "." argument', async () => {
+    const cmdPath = join(fakePathDir, 'code.cmd');
+    await writeFile(cmdPath, '@echo off\n');
+
+    expect(resolveEditorLaunch('code', { isWin32: true, env: { PATH: fakePathDir } })).toEqual({
+      command: 'cmd.exe',
+      args: ['/c', cmdPath, '.']
+    });
+  });
+
+  it('prefers .exe over .cmd on Windows when both exist', async () => {
+    const exePath = join(fakePathDir, 'cursor.exe');
+    await writeFile(exePath, '');
+    await writeFile(join(fakePathDir, 'cursor.cmd'), '@echo off\n');
+
+    expect(resolveEditorLaunch('cursor', { isWin32: true, env: { PATH: fakePathDir } })).toEqual({
+      command: exePath,
+      args: ['.']
+    });
   });
 });

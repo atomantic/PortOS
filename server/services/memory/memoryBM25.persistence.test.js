@@ -9,13 +9,12 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
 afterAll(cleanupTempDataRoots)
 
 it('persists concurrent removals and drops their private terms after reload', async () => {
-  const { batchIndex, removeMemoryFromIndex, searchBM25 } = await import('./memoryBM25.js')
+  const { flush, indexMemory, removeMemoryFromIndex, searchBM25 } = await import('./memoryBM25.js')
   const { PATHS } = await import('../../lib/fileUtils.js')
-  await batchIndex([
-    { id: 'purged', content: 'zirconium' },
-    { id: 'rejected', content: 'molybdenum' },
-    { id: 'retained', content: 'vanadium' }
-  ])
+  await indexMemory({ id: 'purged', content: 'zirconium' })
+  await indexMemory({ id: 'rejected', content: 'molybdenum' })
+  await indexMemory({ id: 'retained', content: 'vanadium' })
+  await flush()
   expect(await searchBM25('zirconium')).toEqual([{ id: 'purged', score: expect.any(Number) }])
 
   await Promise.all([removeMemoryFromIndex('purged'), removeMemoryFromIndex('rejected')])

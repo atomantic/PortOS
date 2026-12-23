@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useMediaQuery from '../../../hooks/useMediaQuery';
-import useFocusTrap from '../../../hooks/useFocusTrap';
+import useFocusTrap, { useFocusTrapPortalRef } from '../../../hooks/useFocusTrap';
 import { useEscLayer } from '../../../hooks/useEscLayer';
 import useUrlParams from '../../../hooks/useUrlParams';
 import {BookOpen, ChevronLeft, ChevronRight, Mic, MicOff, Save, Volume2, Settings,
@@ -148,6 +148,7 @@ export default function DailyLogTab() {
   const showHistoryRef = useRef(null);
   const closeHistoryRef = useRef(null);
   const historyDrawerRef = useRef(null);
+  const historyBackdropRef = useFocusTrapPortalRef(historyDrawerRef);
   // Below md the drawer is a modal sheet: trap focus, join the Esc stack and
   // inert the editor column behind it.
   const mobileHistoryOpen = historyOpen && !desktopHistory;
@@ -736,6 +737,7 @@ export default function DailyLogTab() {
       {/* Left: history + settings. Drawer on mobile, persistent column on md+. */}
       {historyOpen && (
         <button
+          ref={historyBackdropRef}
           type="button"
           aria-label="Close history"
           tabIndex={-1}
@@ -826,7 +828,7 @@ export default function DailyLogTab() {
       </div>
 
       {/* Right: editor */}
-      <div inert={mobileHistoryOpen} className="flex-1 flex flex-col min-w-0 min-h-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Two stacked clusters under `sm` (date nav, then label + actions), one
             wrapping row from `sm` up. The old flat `flex-wrap` toolbar spilled
             its 11 controls into 4+ rows on a 375px viewport and pushed the

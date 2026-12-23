@@ -157,6 +157,7 @@ it('keeps cold shell requests bounded and isolates bell and rail updates from th
   await waitFor(() => expect(calls.filter(path => path === '/api/review/queue?view=today')).toHaveLength(3));
   fireEvent.click(sidebar.getByRole('button', { name: /Notifications/ }));
   expect(await screen.findByRole('button', { name: /^Unread: Example notification/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Close notifications' }));
 
   await act(async () => fireEvent.mouseEnter(sidebar.getByRole('link', { name: 'Apps', exact: true }).parentElement));
   const flyout = within(screen.getByRole('navigation', { name: 'Apps pages' }));

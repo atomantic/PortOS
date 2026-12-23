@@ -37,7 +37,10 @@ Follow this procedure when running `/do:release` for PortOS.
    `origin/main` and verify the previous stable GitHub Release and its tag.
    If the version on `main` is ahead of the latest published version, find the
    pending or failed Release run for that version and resume publication
-   there. Check that the proposed next tag is unused once you choose a version.
+   there; if no push run exists or the run has expired, manually dispatch
+   `Release` on `main` (`gh workflow run release.yml --ref main`) to publish
+   through CI. Check that the proposed next tag is unused once you choose a
+   version.
 2. Confirm at least two substantive user-visible changes since the last
    published tag. Choose the version from the commit markers: when
    `git log -E --grep='^BREAKING[ -]CHANGE:' --grep='^[a-z]+(\([^)]*\))?!:' <tag>..origin/main`
@@ -67,7 +70,16 @@ Follow this procedure when running `/do:release` for PortOS.
    commit and the stable GitHub Release has the expected title and notes.
    Report the PR, tag, Release URL and workflow result. The merged PR
    completes code delivery. If publication failed, report the workflow run
-   ID and rerun that workflow to publish the same version.
+   ID and rerun that workflow to publish the same version. If no push-triggered
+   Release run exists (for example, when a run was skipped or follow-up commits
+   landed on `main`) or the previous run has expired, dispatch `Release`
+   manually on `main` (`gh workflow run release.yml --ref main` or via the
+   Actions UI). Manual dispatch fails closed on non-`main` refs, validates the
+   committed `package.json` version, reuses or runs full CI, verifies the tag,
+   and skips publication only if that version is already published on the
+   current `main` commit (dispatching an already-published version after
+   unrelated commits land on `main` fails closed on the exact-tag target
+   check).
 5. Retire the release PR worktree through the
    [normal merged-checkout procedure](../.agents/skills/portos-ship/SKILL.md#merge-and-teardown).
    The [quality snapshot](../.agents/skills/portos-ship/SKILL.md#branches-and-releases)
@@ -79,4 +91,6 @@ GitHub Release to decide when to offer the update.
 ## CI Skip
 
 Keep `[skip ci]` out of version-bump commits so their CI and Release workflows
-can run.
+can run. If a version bump was pushed with `[skip ci]` and skipped automatic
+publication, manually dispatch `Release` on `main` to run full CI and publish
+the version.

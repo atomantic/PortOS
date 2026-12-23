@@ -3,7 +3,18 @@
   "root": true,
   "extends": ["../biome.rules.jsonc"],
   "files": {
-    "includes": ["src/**/*.js", "src/**/*.jsx"]
+    // vite.reactRefreshRuntime.js is vendored unchanged from @vitejs/plugin-react
+    // (see LICENSE.vite-plugin-react) and verified for exact parity by
+    // src/test/viteReactPlugin.test.js, so keep it excluded from Biome.
+    "includes": [
+      "src/**/*.js",
+      "src/**/*.jsx",
+      "*.js",
+      "!vite.reactRefreshRuntime.js",
+      "!node_modules",
+      "!dist",
+      "!.cache"
+    ]
   },
   "javascript": {
     // JSX lives in both .jsx and .js files in this tree.

@@ -123,4 +123,17 @@ describe('InfluenceChipsInput — chip-reorder smoke tests', () => {
     expect(screen.queryByLabelText(/Drag alpha to reorder/)).toBeNull();
     expect(screen.queryByLabelText(/Remove alpha/)).toBeNull();
   });
+
+  it('reorders chips with single clicks via ReorderControls and announces the new position', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<InfluenceChipsInput tokens={['alpha', 'bravo', 'charlie']} onChange={onChange} />);
+
+    await user.click(screen.getByRole('button', { name: 'Move alpha' }));
+    expect(screen.getByRole('menuitem', { name: 'Move left' })).toBeDisabled();
+    await user.click(screen.getByRole('menuitem', { name: 'Move right' }));
+
+    expect(onChange).toHaveBeenCalledWith(['bravo', 'alpha', 'charlie']);
+    expect(screen.getByRole('status')).toHaveTextContent('Moved alpha to position 2 of 3.');
+  });
 });

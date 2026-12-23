@@ -1,5 +1,6 @@
 /** Enroll the managed resident and make sure it is an Owner of its world, with no manual step. */
 import { createMutex } from '../../lib/asyncMutex.js';
+import { sleep as defaultSleep } from '../../lib/fileCore.js';
 import { MANAGED_RESIDENT_PATH, readPrivateResidentRecord, validManagedResident } from '../../lib/eidoverse/eidoverseManagedResident.js';
 import { readEidoverseResidentCredential } from '../../lib/eidoverse/eidoverseResidentCredentials.js';
 import { RESIDENT_SETUP_STEPS } from '../../lib/eidoverse/eidoverseResidentSetupCodes.js';
@@ -23,7 +24,6 @@ let lastGrant = null;
 
 const skipped = (reason, extra = {}) => ({ status: 'skipped', reason, ...extra });
 const unavailable = (error) => skipped(`unavailable: ${error?.message || 'unknown error'}`);
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const readImportedNamesake = (world, name) => findImportedNamesake(getEidoversePaths().worldData, world, name);
 
 /** The managed record only when it is the credential PortOS would actually
@@ -106,7 +106,7 @@ async function unboundImportedOwner(config, actor, { connect, findNamesake, sign
 export async function ensureResidentOwnerGrant({ signal, deps = {} } = {}) {
   const {
     connect = createWorldConnection, readConfig = readEidoverseWorldConfig,
-    resident = readManagedResident, identify = verifyResidentIdentity, sleep = delay, settleMs = SETTLE_MS,
+    resident = readManagedResident, identify = verifyResidentIdentity, sleep = defaultSleep, settleMs = SETTLE_MS,
     findNamesake = readImportedNamesake,
   } = deps;
   const config = await readConfig();
@@ -141,7 +141,7 @@ export async function ensureResidentOwnerGrant({ signal, deps = {} } = {}) {
  * unreachable runtime is retried for up to `waitMs` (after an update). */
 export const reconcileManagedResident = ({ signal, waitMs = 0, deps = {} } = {}) => lock(async () => {
   const enroll = deps.enroll ?? (() => ensureManagedResidentEnrolled({ waitMs }));
-  const sleep = deps.sleep ?? delay;
+  const sleep = deps.sleep ?? defaultSleep;
   const enrollment = await enroll();
   if (enrollment.status === 'enrolled') console.log('🪪 Eidoverse resident enrolled');
   let grant = skipped('not-enrolled');

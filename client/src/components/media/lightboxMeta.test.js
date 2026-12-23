@@ -9,6 +9,13 @@ describe('lightboxMeta', () => {
     expect(meta.some(([k]) => k === 'Universe')).toBe(false);
   });
 
+  it('shows the Runway credits a clip was quoted, or that it was not quoted', () => {
+    const rows = (raw) => Object.fromEntries(buildLightboxMeta({ raw }, true))['Runway credits'];
+    expect(rows({ runwayCredits: 40 })).toBe('40 (quoted)');
+    expect(rows({ runwayCredits: null })).toBe('Not quoted');
+    expect(rows({})).toBeUndefined();
+  });
+
   it('never presents an unreported speed profile as applied', () => {
     expect(formatSpeedProfileLabel({ raw: { speedProfileId: 'fast' } })).toBe('fast — outcome not reported');
   });

@@ -626,8 +626,7 @@ if [[ "$INSTALL_MFLUX" == "1" ]]; then
   # interpreter. But when $PYTHON_BIN is too old (e.g. a system python3.8) or
   # externally-managed (PEP 668) so the --user install fails or can't be
   # imported, fall back to a dedicated venv at ~/.portos/venv-mflux — the same
-  # pattern the flux2/ltx/wan runtimes use. PortOS's resolveMfluxPython()
-  # auto-discovers that venv, so no Settings change is needed either way.
+  # pattern the flux2/ltx/wan runtimes use.
   MFLUX_USE_VENV=0
   if "$PYTHON_BIN" -c "import sys; sys.exit(0 if sys.version_info[:2] >= (3, ${MFLUX_MIN_MINOR}) else 1)" 2>/dev/null; then
     # Step 1: force-reinstall mflux's OWN files with --no-deps to flush a stale

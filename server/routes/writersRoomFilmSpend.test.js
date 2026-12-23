@@ -20,6 +20,7 @@ const { default: writersRoomRoutes } = await import('./writersRoom.js');
 const { mediaJobEvents } = await import('../services/mediaJobQueue/index.js');
 const { initMusicVideoRenderSpendHook, __testing: hook } = await import('../services/musicVideoRenderSpendHook.js');
 const { writersRoomEvents } = await import('../services/writersRoomEvents.js');
+const credits = await import('../services/runwayCreative/credits.js');
 
 const app = express();
 app.use(express.json());
@@ -69,6 +70,22 @@ describe('film render spend', () => {
     expect(events).toHaveLength(3);
     expect(events[0]).toEqual({ workId: 'wr-a', draftId: 'draft-1', part: 'spend' });
     expect((await filmSpend('wr-c'))).toMatchObject({ lanes: [], unpriced: 0, since: null });
+  });
+
+  it('counts a film\'s Runway Creative credits: its own submissions and the clips its shots use (#25420)', async () => {
+    const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Film', kind: 'screenplay' })).body;
+    const saved = await request(app).put(`/api/writers-room/works/${work.id}/draft`)
+      .send({ body: 'EXT. PIER - DAY\n\n[[SHOT pier 4s]]\nRain.\n[[TAKE upload-rc.mp4]]\n' });
+    expect(saved.status).toBe(200);
+    const submission = (taskId, extra) => credits.recordRunwayCreativeSubmission({ taskId, kind: 'video', model: 'gen-4.5', status: 'submitted', ...extra });
+    await submission('task-owned-1', { credits: 25, owner: `film:${work.id}` });
+    await submission('task-used-2', { credits: 40 });
+    await credits.linkRunwayCreativeAssets('task-used-2', ['upload-rc', 'upload-rc.mp4']);
+    await submission('task-other-2', { credits: 90 });
+
+    expect((await filmSpend(work.id)).runwayCredits).toMatchObject({ used: 65, count: 2 });
+    await credits.settleRunwayCreativeTask('task-owned-1', 'failed');
+    expect((await filmSpend(work.id)).runwayCredits).toMatchObject({ used: 40, count: 1, refunded: 1 });
   });
 
   it('counts a billed failure apart from the total, as Music Video does', async () => {

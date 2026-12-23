@@ -315,8 +315,6 @@ const batchCache = createForgeListCache({ shouldCache: result => !result?.transi
 
 export const listAppIssuesCached = (app, { refresh = false } = {}) =>
   batchCache.get(app.id, () => listAppIssues(app, { interactive: true }), { refresh });
-export const invalidateAppIssuesCache = (appId) => batchCache.invalidate(appId);
-export const resetAppIssuesCache = () => batchCache.clear();
 
 const MAX_PREFLIGHT_LINKED_ITEMS = 25;
 

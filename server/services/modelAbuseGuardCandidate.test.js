@@ -54,9 +54,6 @@ vi.mock('../lib/downloadPreflight.js', () => ({
   streamResumableDownload: mock.download,
   verifyDownloadHash: mock.verifyHash,
 }));
-vi.mock('./modelAbuseGuard.js', () => ({
-  buildModelAbuseGuardEnv: () => ({ HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1' }),
-}));
 vi.mock('./modelAbuseGuardCandidateWorker.js', () => ({
   requestGuardCandidateWorker: mock.request,
   stopGuardCandidateWorker: mock.stop,

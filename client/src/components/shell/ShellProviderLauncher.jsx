@@ -114,6 +114,9 @@ export default function ShellProviderLauncher({ providers, onLaunch, onOpen, loa
 
   const toggle = () => {
     if (open) { close(); return; }
+    // Safari doesn't focus buttons on pointer activation; focus before opening
+    // so useFocusTrap captures the trigger and restores it after releasing inert.
+    triggerRef.current?.focus();
     setOpen(true);
     onOpen?.();
   };

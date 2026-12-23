@@ -4,7 +4,7 @@ export {
   sceneShotName, stageChecklist, stageHasChecklist, stepNotes, summarizeStoryboardProblems,
 } from './musicVideoChecklists.js';
 export {
-  SPEND_ADJUSTMENT_LANES, boardJobEstimate, failedBilledLabel, projectFalSpend, projectSpend, spendLaneLabel,
+  SPEND_ADJUSTMENT_LANES, boardJobEstimate, failedBilledLabel, projectFalSpend, projectSpend, runwayCreditsDetail, spendLaneLabel,
 } from './musicVideoEstimates.js';
 export { describePreviewSourceChange, listPreviewSources } from './musicVideoPreviewSources.js';
 export {

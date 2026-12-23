@@ -1,13 +1,22 @@
 // Shared search input for list pages. Controlled and data-free: the caller owns the query
 // (usually via `hooks/useSearchQuery`) and filters its own rows.
 
+import { useRef } from 'react';
 import { Search, X } from '../icons';
 
 export default function SearchField({ label, value, onChange, placeholder = 'Search…', className = '' }) {
+  const inputRef = useRef(null);
+
+  const handleClear = () => {
+    onChange('');
+    inputRef.current?.focus();
+  };
+
   return (
     <div className={`relative w-full ${className}`.trim()}>
       <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
       <input
+        ref={inputRef}
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -18,7 +27,7 @@ export default function SearchField({ label, value, onChange, placeholder = 'Sea
       {value ? (
         <button
           type="button"
-          onClick={() => onChange('')}
+          onClick={handleClear}
           aria-label={`Clear ${label}`}
           className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-500 hover:text-white transition-colors"
         >

@@ -20,7 +20,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import {
-  DISPATCH_HINT_GUIDANCE,
+  MANDATORY_DISPATCH_HINT_GUIDANCE,
   JIRA_DISPATCH_HINT_GUIDANCE,
   REFERENCE_WATCH_LABEL_CONTRACT,
   REPO_STUDY_LABEL_CONTRACT,
@@ -322,7 +322,7 @@ export function formatTrackerInstructions(tracker, options = {}) {
   const requiredForgeFlags = issueLabelContract?.forgeFlags || '--label model:<tier> --label effort:<level>';
   const forgeLabelFlags = formatOptionalIssueLabelFlags(requiredForgeFlags);
   const forgeLabelFlagsGlab = formatOptionalIssueLabelFlags(requiredForgeFlags, { cli: 'glab' });
-  const dispatchGuidance = issueLabelContract?.dispatchGuidance || DISPATCH_HINT_GUIDANCE;
+  const dispatchGuidance = issueLabelContract?.dispatchGuidance || MANDATORY_DISPATCH_HINT_GUIDANCE;
   const jiraDispatchGuidance = issueLabelContract?.jiraDispatchGuidance || JIRA_DISPATCH_HINT_GUIDANCE;
   const jiraLabelContract = issueLabelContract
     ? `\n  ${issueLabelContract.instructions.split('\n').join('\n  ')}\n  For JIRA, use the equivalent labels ${issueLabelContract.jiraFlags}.`
