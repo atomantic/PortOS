@@ -40,8 +40,8 @@ export default function SearchTab({ vaultId }) {
           value={query}
           onChange={e => setQuery(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && handleSearch()}
-          placeholder="Search wiki pages and raw sources..."
-          aria-label="Search wiki pages and raw sources"
+          placeholder="Search all notes in this vault..."
+          aria-label="Search all notes in this vault"
           className="flex-1 min-w-0 bg-transparent py-1.5 text-base sm:text-sm text-white placeholder-gray-500 focus:outline-none"
           autoFocus
         />
@@ -117,7 +117,7 @@ export default function SearchTab({ vaultId }) {
       {!results && (
         <div className="text-center py-12 text-gray-500">
           <Search size={32} className="mx-auto mb-3 opacity-30" />
-          <p className="text-sm">Search across all wiki pages and raw sources</p>
+          <p className="text-sm">Search across all notes in this vault</p>
           <p className="text-xs mt-1">Searches titles and content, ranked by relevance</p>
         </div>
       )}
