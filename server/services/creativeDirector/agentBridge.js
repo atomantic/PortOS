@@ -185,10 +185,10 @@ function buildDescription(project, kind, scene) {
   return `Creative Director — ${kind} for "${project.name}" ${tag}`;
 }
 
-async function persistAndEmit(built, project, kind, sceneId) {
+async function persistAndEmit(built, project, kind, sceneId, providerNote = null) {
   const marker = built.record.metadata.videoProduction;
   try {
-    const result = await persistAndEmitTask(built, project, kind, sceneId);
+    const result = await persistAndEmitTask(built, project, kind, sceneId, providerNote);
     if (marker && result?.metadata?.videoProduction?.attemptId !== marker.attemptId) {
       const { settleVideoAttempt } = await import('./videoExecution.js');
       await settleVideoAttempt(project.id, marker.attemptId, { status: 'failed', duplicateTaskId: result?.id });
@@ -204,7 +204,7 @@ async function persistAndEmit(built, project, kind, sceneId) {
   }
 }
 
-async function persistAndEmitTask({ id, runId, record }, project, kind, sceneId) {
+async function persistAndEmitTask({ id, runId, record }, project, kind, sceneId, providerNote) {
   // Persist FIRST and resolve the effective task before recording the run or
   // emitting `task:ready`. CD descriptions are deterministic per project+kind,
   // so addTask's dedup (which also matches blocked tasks, #2614) can return an
@@ -255,6 +255,7 @@ async function persistAndEmitTask({ id, runId, record }, project, kind, sceneId)
     sceneId: sceneId || null,
     status: 'running',
     ...(DELIVERABLE_KINDS.has(kind) ? { deliverableMark: deliverableMark(project, kind) } : {}),
+    ...(providerNote ? { providerNote } : {}),
   }).catch((err) => console.log(`⚠️ CD recordRun(running) failed: ${err.message}`));
   if (project.workspace === 'video') {
     const { settleVideoAttempt } = await import('./videoExecution.js');
@@ -306,9 +307,9 @@ export async function enqueuePlanTask(project) {
   return built ? persistAndEmit(built, project, 'plan', null) : null;
 }
 
-export async function enqueueEvaluateTask(project, scene) {
+export async function enqueueEvaluateTask(project, scene, { providerNote = null } = {}) {
   if (!scene) throw new Error('enqueueEvaluateTask: scene is required');
   const context = await buildEvaluatePrompt(project, scene);
   const built = await buildTaskRecord(project, 'evaluate', scene, context);
-  return built ? persistAndEmit(built, project, 'evaluate', scene.sceneId) : null;
+  return built ? persistAndEmit(built, project, 'evaluate', scene.sceneId, providerNote) : null;
 }

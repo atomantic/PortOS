@@ -419,6 +419,12 @@ describe('deliverable baseline stamped on the run row (#4146)', () => {
   });
 });
 
+it('records on an evaluation run why the coding agent judges the scene', async () => {
+  mocks.buildEvaluatePrompt.mockResolvedValue('evaluate context');
+  const scene = { sceneId: 's1', order: 0, intent: 'x' };
+  await enqueueEvaluateTask({ id: 'cd-1', name: 'p', treatment: { scenes: [scene] } }, scene, { providerNote: 'example note' });
+  expect(mocks.recordRun.mock.calls[0][1]).toMatchObject({ kind: 'evaluate', providerNote: 'example note' });
+});
 
 describe('cognitive effort dispatch', () => {
   it('takes the entire project, live commission, or global pin, including effort', async () => {
