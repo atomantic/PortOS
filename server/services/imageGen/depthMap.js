@@ -27,7 +27,7 @@ import {
   depthMapStageReadiness,
   depthModelInputSize,
   normalizeDepthMapSource,
-} from '../../lib/depthMap.js';
+} from '../../lib/image/depthMap.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { findCachedRepoFiles } from '../../lib/hfCache.js';
 import { detectVenvBasePythonSync, isBasePythonSupported } from '../../lib/pythonSetup.js';

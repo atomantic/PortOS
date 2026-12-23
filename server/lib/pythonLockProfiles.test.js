@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DEPTH_MAP_PYTHON_PACKAGES } from './depthMap.js';
+import { DEPTH_MAP_PYTHON_PACKAGES } from './image/depthMap.js';
 import { JEV_PYTHON_PACKAGES } from './jev.js';
 import { MODEL_ABUSE_GUARD_PYTHON_PACKAGES } from './modelAbuseGuard.js';
 import { PRIVATE_UV_VERSION, privateUvDir } from './privateUv.js';
