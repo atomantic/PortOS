@@ -66,7 +66,7 @@ function reactionLines(earlier, window) {
   return `Find what made the liked ones work and use that on new subjects. Stay away from what the disliked ones did.\n${lines.join('\n')}`;
 }
 
-/** The kind of each item, in the order the prompt asks for them and `parseSketchSet` returns them. */
+/** The kind of each item, in the order the prompt asks for them. */
 export const sketchKinds = counts => SKETCH_SET_KINDS.flatMap(kind => Array(counts[kind]).fill(kind));
 
 /**
@@ -83,7 +83,7 @@ export function buildSketchSetPrompt({ commission, frame, note = '', seeds = [],
     ...(counts.image || counts.clip ? [PICTURES] : []),
     `What each item holds:\n- "title": two to six concrete words.\n- "premise": one sentence of at most 200 characters that says what happens.\n${kinds.map(kind => `- ${FORM[kind](frame)}`).join('\n')}`,
   ].join('\n\n');
-  const answer = `Return only JSON, with no other text: {"items":[{"kind":"${kinds[0]}","title":"...","premise":"...","prompt":"..."}]}`;
+  const answer = `Return only JSON, with no other text: {"items":[{"item":1,"kind":"${kinds[0]}","title":"...","premise":"...","prompt":"..."}]}. "item" is the number of the sketch in that order, from 1 to ${sketchKinds(counts).length}.`;
   const words = [brief.intent, brief.genre && `Genre: ${brief.genre}`, brief.styleSpec && `Style notes: ${brief.styleSpec}`].filter(Boolean).join('\n');
   const noted = note && `Every item of this set follows it.\n${note}`;
   const seeded = seedLines(sketchKinds(counts), seeds, Boolean(words));
@@ -118,22 +118,32 @@ export function buildSketchSetPrompt({ commission, frame, note = '', seeds = [],
   };
 }
 
-const replySchema = z.object({
-  items: z.array(z.object({
-    kind: z.enum(SKETCH_SET_KINDS),
-    title: z.string().trim().min(1).max(200),
-    premise: z.string().trim().min(1).max(1000),
-    prompt: z.string().trim().min(1).max(8000),
-  })),
+const itemSchema = z.object({
+  item: z.number().int().optional().catch(undefined),
+  kind: z.enum(SKETCH_SET_KINDS),
+  title: z.string().trim().min(1).max(200),
+  premise: z.string().trim().min(1).max(1000),
+  prompt: z.string().trim().min(1).max(8000),
 });
 
-/** The reply's items in the order of `sketchKinds`, or a refusal when it is not exactly the set that was asked for. */
+/**
+ * One entry per item that was asked for, in the order of `sketchKinds`, so each keeps its own seed:
+ * the model's answer, or null where that one is missing or unusable. A refusal only when none can be used.
+ */
 export function parseSketchSet(text, counts) {
   let reply = null;
   try { reply = parseLLMJSON(text || ''); } catch { /* reported below with every other bad reply */ }
-  const items = replySchema.safeParse(reply).data?.items ?? [];
-  if (SKETCH_SET_KINDS.some(kind => items.filter(item => item.kind === kind).length !== counts[kind])) {
+  const kinds = sketchKinds(counts);
+  const set = kinds.map(() => null);
+  for (const raw of Array.isArray(reply?.items) ? reply.items : []) {
+    const { data: item } = itemSchema.safeParse(raw);
+    if (!item) continue;
+    const own = item.item - 1;
+    const at = kinds[own] === item.kind && !set[own] ? own : kinds.findIndex((kind, i) => kind === item.kind && !set[i]);
+    if (at >= 0) set[at] = item;
+  }
+  if (!set.some(Boolean)) {
     throw new ServerError('The model did not return the sketches it was asked for. Run it again, or choose a stronger model for this commission.', { status: 502, code: 'SKETCH_REPLY' });
   }
-  return SKETCH_SET_KINDS.flatMap(kind => items.filter(item => item.kind === kind));
+  return set;
 }

@@ -332,7 +332,7 @@ async function fireCommission(commission, trigger) {
       if (busy && trigger === 'schedule') return { status, reason, run: null };
       if (status === 'skipped') return skip(reason);
       if (status === 'failed') return fail(reason, { id: runId, sketchIds });
-      return outcome({ status, sketchIds }, await persistRun(commissionId, { id: runId, status, trigger, sketchIds }));
+      return outcome({ status, sketchIds }, await persistRun(commissionId, { id: runId, status, reason, trigger, sketchIds }));
     }
 
     // Resolve the output-type adapter (#2769). Every supported type (video,

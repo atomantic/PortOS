@@ -96,6 +96,7 @@ export default function SketchSetRun({ run, sketches, onRateSketch, onSketchesLo
     .map(([sketch, { ref }]) => normalizeImage({ filename: ref, prompt: sketch.premise }));
   return (
     <>
+      {run.status === 'completed' && run.reason && <p className="text-xs text-port-warning">{run.reason}</p>}
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {ordered.map((sketch) => (
           <SketchTile key={sketch.id} sketch={sketch} onRate={onRateSketch} onOpen={(filename) => setPreview(images.find((item) => item.filename === filename))} />

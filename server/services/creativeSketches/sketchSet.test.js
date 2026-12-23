@@ -187,9 +187,9 @@ describe('a sketch set', () => {
 
   it.each([
     ['prose', 'Here are some ideas!'],
-    ['too few items', items('image')],
-    ['the wrong kinds', items('image', 'text')],
-    ['an empty prompt', JSON.stringify({ items: [{ kind: 'image', title: 'A', premise: 'B', prompt: ' ' }, { kind: 'image', title: 'A', premise: 'B', prompt: 'C' }] })],
+    ['no list', JSON.stringify({ items: 'none' })],
+    ['only the wrong kinds', items('text', 'clip')],
+    ['only empty prompts', JSON.stringify({ items: [{ kind: 'image', title: 'A', premise: 'B', prompt: ' ' }] })],
   ])('records one failed run and no sketches when the reply is %s', async (_name, reply) => {
     f.reply = reply;
     const { outcome, runs } = await runSet({ image: 2 });
@@ -197,6 +197,19 @@ describe('a sketch set', () => {
     expect(runs).toEqual([expect.objectContaining({ status: 'failed', error: expect.stringContaining('did not return the sketches') })]);
     expect(f.sketches).toEqual([]);
     expect(f.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('makes what can be used of an incomplete reply, each with its own seed, and says how many came', async () => {
+    f.candidates = { boards: ['Kiln', 'Harbour', 'Attic'].map(label => ({ kind: 'mood-board', id: label.toLowerCase(), label, text: `${label} style words` })) };
+    const idea = (item, prompt) => ({ item, kind: 'image', title: `Idea ${item}`, premise: 'It happens.', prompt });
+    f.reply = JSON.stringify({ items: [idea(3, 'Third.'), idea(1, ''), idea(2, 'Second.'), { ...idea(4, 'One too many.'), kind: 'clip' }] });
+    const { outcome, runs } = await runSet({ image: 3 }, { sources: ['board'], explorePercent: 0 });
+    expect(outcome).toMatchObject({ status: 'completed', sketchIds: ['sketch-1', 'sketch-2'] });
+    expect(runs[0]).toMatchObject({ status: 'completed', reason: 'The model wrote 2 of 3 sketches.' });
+    const { prompt } = f.run.mock.calls[0][0];
+    expect(f.sketches.map(({ request }) => request.prompt)).toEqual(['Second.', 'Third.']);
+    f.sketches.forEach(({ seed }, index) => expect(prompt).toContain(`${index + 2}. image: starts from the mood board "${seed.refs[0].label}"`));
+    expect(f.enqueue).toHaveBeenCalledTimes(2);
   });
 
   it('tells the user once when the mornings keep failing', async () => {
