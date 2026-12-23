@@ -932,6 +932,18 @@ describe('ImageGenTab — Grok CLI section (#2859)', () => {
     }), { silent: true }));
   });
 
+  it('loads and saves the Vivix video parallel limit', async () => {
+    getSettings.mockResolvedValue({ imageGen: { mode: 'external' }, videoGen: { vivix: { parallelLimit: 2 } } });
+    await renderTab(['/media/image?mediaTab=vivix']);
+    const input = screen.getByLabelText('Parallel video render limit');
+    expect(input.value).toBe('2');
+    fireEvent.change(input, { target: { value: '3' } });
+    fireEvent.blur(input);
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Image gen settings saved'));
+    expect(sentSlices()['videoGen.vivix']).toEqual({ parallelLimit: 3 });
+  });
+
   it('loads and saves grok image and video parallel limits', async () => {
     getSettings.mockResolvedValue({
       imageGen: {
