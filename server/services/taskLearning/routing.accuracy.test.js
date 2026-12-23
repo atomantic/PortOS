@@ -114,7 +114,8 @@ describe('TaskLearning - summarizeRoutingAccuracy', () => {
         },
         // Legacy `high` resolves to `heavy`, which is misrouted today: never both.
         'legacy-conflict': { high: { succeeded: 3, failed: 0 }, heavy: { succeeded: 0, failed: 3 } },
-        'external/untyped': { light: { succeeded: 9, failed: 0 } }
+        'external/untyped': { light: { succeeded: 9, failed: 0 } },
+        'ultra-only': { ultra: { succeeded: 20, failed: 0 } }
       }
     });
     const byType = Object.fromEntries(summarizeRoutingAccuracy(data).matrix.map((entry) => [entry.taskType, entry]));
@@ -122,6 +123,7 @@ describe('TaskLearning - summarizeRoutingAccuracy', () => {
     expect(byType['user-task'].suggestion).toMatchObject({ tier: 'medium', avoidTiers: ['default'] });
     expect(byType['legacy-conflict'].suggestion).toMatchObject({ tier: null, avoidTiers: ['heavy'] });
     expect(byType['external/untyped'].suggestion).toBeUndefined();
+    expect(byType['ultra-only'].suggestion).toBeUndefined();
   });
 
   it('advises only pinnable tiers: retired thinking-level names map to their tier, user-specified never appears', () => {
