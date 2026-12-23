@@ -20,7 +20,7 @@
  * overwrites an existing job — the user may have edited it since.
  *
  * A step this module cannot convert is left EXACTLY as it was. It normalizes to
- * unavailable with a migration reason (`QUOTA_BURN_UNAVAILABLE.LEGACY_UNMIGRATED`),
+ * unavailable with a migration reason (`STEP_UNAVAILABLE.LEGACY_UNMIGRATED`),
  * which is the deliberate posture: unavailable, with its settings intact, rather
  * than dispatched down a parallel legacy execution path that no longer exists.
  */
