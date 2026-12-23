@@ -523,6 +523,25 @@ it('holds the scheduler during durable preparation, then stops when the request 
 });
 
 
+it('goes on with a run an older version stored after a resume and a step edit (#26039)', async () => {
+  const { readFile, writeFile } = await import('fs/promises');
+  const { getOnDemandHandoffs } = await import('./onDemandHandoff.js');
+  const { run } = await start();
+  const file = join(tempRoot, 'cos', 'maintenance-runs.json');
+  const stored = JSON.parse(await readFile(file, 'utf8'));
+  stored.runs[0].acknowledgedRequestId = run.active.requestId;
+  Object.assign(stored.runs[0].steps[0], { familyId: 'claude', overrides: { ...run.steps[0].overrides, providerId: 'claude' } });
+  await writeFile(file, JSON.stringify(stored));
+  getOnDemandHandoffs.mockResolvedValue({ [run.active.requestId]: {
+    request: { id: run.active.requestId, burn: { maintenanceRunId: run.id } }, claimedAt: new Date().toISOString(), status: 'refused', reason: 'Refused before the resume',
+  } });
+
+  expect(await evaluateMaintenanceRun(run.id)).toMatchObject({ dispatched: true, stepId: run.steps[0].id });
+  expect(state.invoked.at(-1)).toMatchObject({ family: { id: 'claude' }, step: { overrides: { providerId: 'claude' } } });
+  getOnDemandHandoffs.mockResolvedValue({});
+});
+
+
 it('reports the refusal of the exact active request when timestamps tie', async () => {
   const { getOnDemandHandoffs } = await import('./onDemandHandoff.js');
   const { run } = await start();
