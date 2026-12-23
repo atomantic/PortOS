@@ -350,6 +350,20 @@ describe('DocumentsTab', () => {
       expect(saveAppDocument).toHaveBeenLastCalledWith('app-1', 'ARCHITECTURE.md', { content: 'typed text', baseRevision: 'rev2' }, { silent: true });
       expect(screen.queryByRole('textbox', { name: 'Document content' })).not.toBeInTheDocument();
     });
+
+    it('saves once when "Save mine anyway" is clicked twice', async () => {
+      renderTab();
+      await editAndSave();
+      saveAppDocument.mockClear();
+      saveAppDocument.mockResolvedValue({ hash: 'abc1234' });
+
+      const saveAnyway = screen.getByRole('button', { name: 'Save mine anyway' });
+      fireEvent.click(saveAnyway);
+      fireEvent.click(saveAnyway);
+
+      await screen.findByText('typed text');
+      expect(saveAppDocument).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('retries a refused commit from the text it already wrote', async () => {

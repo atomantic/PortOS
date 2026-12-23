@@ -27,8 +27,8 @@ export default function RepoDocumentEditor({ editor }) {
           <span className="min-w-0 flex-1 basis-56">
             {filename} changed after you opened it, so nothing was saved. Your text is still here.
           </span>
-          <button type="button" onClick={editor.loadNewer} disabled={editor.opening} className="port-btn port-btn-secondary min-h-[40px] pointer-coarse:min-h-11">Load the newer version</button>
-          <button type="button" onClick={editor.saveAnyway} disabled={editor.opening} className="port-btn port-btn-tint min-h-[40px] pointer-coarse:min-h-11">Save mine anyway</button>
+          <button type="button" onClick={editor.loadNewer} disabled={editor.saving || editor.opening} className="port-btn port-btn-secondary min-h-[40px] pointer-coarse:min-h-11">Load the newer version</button>
+          <button type="button" onClick={editor.saveAnyway} disabled={editor.saving || editor.opening} className="port-btn port-btn-tint min-h-[40px] pointer-coarse:min-h-11">Save mine anyway</button>
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
