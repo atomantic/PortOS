@@ -504,8 +504,8 @@ const PRODUCERS = [
     source: 'idea-workbench',
     label: 'Idea Workbench',
     async gather(limit) {
-      const { listDrafts } = await import('./brain/ideaWorkbenchStore.js');
-      return listDrafts(limit, ['ready', 'failed']);
+      const { listSketches } = await import('./creativeSketches/store.js');
+      return listSketches({ source: 'idea', statuses: ['ready', 'failed'], limit });
     },
     map(draft) {
       return {
