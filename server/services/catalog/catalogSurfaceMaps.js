@@ -29,7 +29,7 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 import { getSettings } from '../settings.js';
 import { previewImagePrompt } from '../imageGen/promptPreview.js';
 import {
-  catalogImageBackend, enqueueCatalogImage, readEditSourceDimensions, resolveCatalogUniverse, resolveImageTargetLimits,
+  catalogImageBackend, editSourceFields, enqueueCatalogImage, readEditSourceDimensions, resolveCatalogUniverse, resolveImageTargetLimits,
 } from './catalogMediaRefinement.js';
 import { catalogEvents } from './catalogEvents.js';
 
@@ -67,8 +67,7 @@ export async function generateCatalogSurfaceMap(id, { mediaKey, kind, type, mode
   const body = {
     ...catalogImageBackend(target),
     prompt: additions[0].text, promptAdditions: additions,
-    initImageFile: source.mediaKey, referenceImageFiles: [],
-    ...dimensions,
+    ...editSourceFields(target, source.mediaKey, dimensions),
   };
   if (preview) return previewImagePrompt(body);
   const sourceInfo = { mode: target.mode, model: target.cloud?.modelId || target.local?.id };
@@ -119,8 +118,7 @@ export async function generateCatalogView(id, { slot, mode }, { preview = false 
   const body = {
     ...catalogImageBackend(target),
     prompt: additions.map((a) => a.text).join('\n\n'), promptAdditions: additions,
-    initImageFile: source.mediaKey, referenceImageFiles: [],
-    ...dimensions,
+    ...editSourceFields(target, source.mediaKey, dimensions),
   };
   if (preview) return previewImagePrompt(body);
   return enqueueCatalogImage(body, {
@@ -130,14 +128,17 @@ export async function generateCatalogView(id, { slot, mode }, { preview = false 
   });
 }
 
-/** Give a freshly filed view image its slot when no image holds that slot yet. */
+/**
+ * Give a freshly filed view image its slot when no image holds that slot yet.
+ * The emptiness check and the write happen under the record's lock, so a slot
+ * the person filled (or another render claimed) first is kept and this image
+ * stays a candidate.
+ */
 export async function claimEmptyViewSlot(ingredientId, filename, slot) {
   const media = await listMediaForIngredient(ingredientId);
-  if (viewImages(media)[slot]) return false;
   const row = media.find((m) => !m.deleted && m.mediaKey === filename && isPlainImage(m));
   if (!row) return false;
-  await updateMediaLibrary(ingredientId, filename, row.kind, { view: { slot } });
-  return true;
+  return Boolean(await updateMediaLibrary(ingredientId, filename, row.kind, { view: { slot } }, { onlyIntoEmptyViewSlot: true }));
 }
 
 /**

@@ -19,10 +19,13 @@ vi.mock('../services/catalog/catalogPrimitives.js', () => ({
 }));
 vi.mock('../services/catalog/catalogEvents.js', () => ({ catalogEvents: { emit: state.emit, on: vi.fn(), off: vi.fn() } }));
 vi.mock('../services/settings.js', () => ({ getSettings: async () => ({ imageGen: {
-  mode: 'codex', codex: { enabled: true }, local: { modelId: 'dev', pythonPath: '/example/python' },
+  mode: 'codex', codex: { enabled: true }, local: { modelId: state.localModel || 'dev', pythonPath: '/example/python' },
 } }) }));
+// `klein` edits through reference images only; `text-only` takes no input image at all.
 vi.mock('../lib/mediaModels.js', async original => ({ ...await original(), getImageModels: () => [
   { id: 'dev', runner: 'mflux', hardwareCompatibility: { state: 'available' } },
+  { id: 'klein', runner: 'flux3', supportsImg2Img: false, hardwareCompatibility: { state: 'available' } },
+  { id: 'text-only', runner: 'moss-swift', supportsImg2Img: false, hardwareCompatibility: { state: 'available' } },
 ] }));
 vi.mock('../services/universeBuilder/crud.js', () => ({ getUniverse: vi.fn(), getUniverseRenderPin: vi.fn() }));
 vi.mock('../services/imageGen/regen.js', () => ({ readImageDimensions: async () => ({ width: 768, height: 1024 }) }));
@@ -44,6 +47,7 @@ const input = { mediaKey: 'front.png', kind: 'reference', type: 'normals', mode:
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.localModel = null;
   __testing.localRuns.clear();
   state.writable.mockResolvedValue('prop');
   state.get.mockResolvedValue({ id: 'prop', name: 'Example prop', type: 'object', payload: {} });
@@ -140,13 +144,33 @@ describe('catalog view images boundary (#25619)', () => {
     expect(state.enqueue).not.toHaveBeenCalled();
   });
 
-  it('gives a made view its slot only while the slot is empty', async () => {
+  it('asks the store to file a made view in its slot only if the slot is still empty, and reports a lost claim', async () => {
     state.media.mockResolvedValue([cover, { mediaKey: 'made.png', kind: 'reference', library: {} }]);
+    state.updateLibrary.mockResolvedValueOnce({ mediaKey: 'made.png' });
     expect(await claimEmptyViewSlot('prop', 'made.png', 'front')).toBe(true);
-    expect(state.updateLibrary).toHaveBeenCalledWith('prop', 'made.png', 'reference', { view: { slot: 'front' } });
-    state.updateLibrary.mockClear();
-    state.media.mockResolvedValue([front, { mediaKey: 'made.png', kind: 'reference', library: {} }]);
+    expect(state.updateLibrary).toHaveBeenCalledWith('prop', 'made.png', 'reference', { view: { slot: 'front' } }, { onlyIntoEmptyViewSlot: true });
+    // The store found the slot held under its lock and wrote nothing.
+    state.updateLibrary.mockResolvedValueOnce(null);
     expect(await claimEmptyViewSlot('prop', 'made.png', 'front')).toBe(false);
-    expect(state.updateLibrary).not.toHaveBeenCalled();
+  });
+
+  it('hands the source to a reference-only local model as its reference, sized to its bounds, for views and maps alike', async () => {
+    state.localModel = 'klein';
+    state.media.mockResolvedValue([front]);
+    for (const [path, body] of [['views', { slot: 'side', mode: 'local' }], ['maps', { ...input, mode: 'local' }]]) {
+      const preview = await request(app).post(`/ingredients/prop/media/${path}/compose`).send(body);
+      expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+      const queued = await request(app).post(`/ingredients/prop/media/${path}`).send(body);
+      expect(queued.status, JSON.stringify(queued.body)).toBe(200);
+    }
+    for (const [{ params }] of state.enqueue.mock.calls) {
+      expect(params.initImagePath).toBeUndefined();
+      expect(params.referenceImagePaths.map((p) => basename(p))).toEqual(['front.png']);
+      // 768x1024 fits FLUX.3's 1024 edge on its 16px grid.
+      expect(params).toMatchObject({ width: 768, height: 1024 });
+    }
+    state.localModel = 'text-only';
+    const refused = await request(app).post('/ingredients/prop/media/views').send({ slot: 'side', mode: 'local' });
+    expect(refused.body.code).toBe('IMAGE_EDIT_UNSUPPORTED');
   });
 });

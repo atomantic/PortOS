@@ -235,10 +235,18 @@ export async function listLiveMediaFileKeys() {
 // Casting reference library: merge a variant/tags/guide patch into one live
 // media row. Turning a guide ON is serialized on the owning ingredient row and
 // refused (409) past MAX_CAST_GUIDES so the render picker's cap holds.
-export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {}, { preserveExisting = false } = {}) {
+export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {}, { preserveExisting = false, onlyIntoEmptyViewSlot = false } = {}) {
   ingredientId = await assertCatalogIdentityWritable(ingredientId);
   const media = await withTransaction(async (client) => {
     await lockIngredient(client, ingredientId);
+    // A made view (#25619) takes its slot only while no image holds it, decided under
+    // the lock so a person's choice or another render's claim is never displaced.
+    if (onlyIntoEmptyViewSlot && patch.view?.slot) {
+      const held = await client.query(`SELECT 1 FROM catalog_ingredient_media
+        WHERE ingredient_id = catalog_resolve_ingredient_id($1) AND deleted = false AND library->'view'->>'slot' = $2 LIMIT 1`,
+      [ingredientId, patch.view.slot]);
+      if (held.rowCount > 0) return null;
+    }
     const cur = await client.query(
       `SELECT *, (updated_at IS DISTINCT FROM created_at OR updated_at IS NULL OR created_at IS NULL) AS changed_since_creation
          FROM catalog_ingredient_media
@@ -318,7 +326,7 @@ export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {
     );
     return rowToMedia(result.rows[0]);
   });
-  if (IMAGE_KINDS.has(kind)) announceAssetsChanged(ingredientId);
+  if (media && IMAGE_KINDS.has(kind)) announceAssetsChanged(ingredientId);
   return media;
 }
 
