@@ -31,7 +31,7 @@ import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_ASPECTS } from '../lib/geminiWebVideo
 import { GENERATION_MODE_LABELS, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT, VIDEO_GEN_MODE } from '../lib/generationModes.js';
 import { buildPrompt } from './promptService.js';
 import { PORTOS_API_URL_TOKEN } from '../lib/portosUrls.js';
-import { directorChoosesLength, hostedClipLengths, videoShotClipOptions } from '../lib/creative/creativeDirectorVideoCompiler.js';
+import { directorChoosesLength, hostedLengthChoices, videoShotClipOptions } from '../lib/creative/creativeDirectorVideoCompiler.js';
 import { FRAME_OPTIONS, fpsForModel, frameOptionsForModel } from '../lib/video/videoFrameOptions.js';
 import { GENERATION_KEY_DEFS } from '../lib/creative/creativeCommissionSpec.js';
 
@@ -129,11 +129,11 @@ function chosenLengthRange(project, videoModel, { videoBackend, videoModelId }) 
   // The render tool stops at the longest frame count, read at the quality's frame rate.
   const max = FRAME_OPTIONS.at(-1) / presetFps;
   const lengths = videoBackend && videoBackend !== VIDEO_GEN_MODE.LOCAL
-    ? hostedClipLengths({ mode: videoBackend, modelId: videoModelId })
+    ? hostedLengthChoices({ mode: videoBackend, modelId: videoModelId })
     : frameOptionsForModel(videoModel).map((frames) => frames / fpsForModel(videoModel, presetFps));
   const usable = lengths.filter((seconds) => seconds >= min && seconds <= max).map(Math.round);
   const [shortest, longest] = [usable[0] ?? project.targetDurationSeconds, usable.at(-1) ?? project.targetDurationSeconds];
-  return shortest === longest ? `${longest} seconds, the only length it has` : `between ${shortest} and ${longest} seconds`;
+  return shortest === longest ? `${longest} seconds, the only length it has` : `${shortest} to ${longest} seconds`;
 }
 
 // CDO Phase 2 (#2184) — the planner view. `toolSpecs` is the resolved
@@ -159,12 +159,6 @@ function buildPlanView(project, toolSpecs, videoModels, { videoBackend, videoMod
   const modelId = (videoBackend === VIDEO_GEN_MODE.LOCAL && videoModelId) || project.modelId;
   const videoModel = videoModels.find((model) => model.id === modelId) || null;
   const choosesLength = directorChoosesLength(project);
-  const constraints = { ...directive.constraints };
-  if (choosesLength) {
-    // The form stores a length it does not show here. The planner would take it for the user's.
-    const { targetDurationSeconds: _hidden, ...generation } = constraints.generation;
-    constraints.generation = generation;
-  }
   const render = {
     aspectRatio: project.aspectRatio,
     quality: project.quality,
@@ -172,7 +166,7 @@ function buildPlanView(project, toolSpecs, videoModels, { videoBackend, videoMod
     height: aspect.height,
     targetDurationSeconds: project.targetDurationSeconds,
     lengthRange: choosesLength ? chosenLengthRange(project, videoModel, { videoBackend, videoModelId }) : '',
-    hasMusicBed: constraints.targetAbility === 'music-video',
+    hasMusicBed: directive.constraints?.targetAbility === 'music-video',
     modelId,
     modelName: videoModel?.name || modelId,
     supportsNegativePrompt: !VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT.includes(videoBackend) && videoModel?.supportsNegativePrompt !== false,
@@ -191,7 +185,8 @@ function buildPlanView(project, toolSpecs, videoModels, { videoBackend, videoMod
       goal: directive.goal || '',
       hasDeliverables: deliverables.length > 0,
       deliverables: deliverables.map((value) => ({ value })),
-      constraintsJson: JSON.stringify(constraints),
+      // The form stores a length also while it shows none. The planner would take it for the user's.
+      constraintsJson: JSON.stringify(directive.constraints ?? {}, (key, value) => (choosesLength && key === 'targetDurationSeconds' ? undefined : value)),
     },
     tools,
     hasCurrentPlan: currentSteps.length > 0,

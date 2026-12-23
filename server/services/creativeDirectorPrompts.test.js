@@ -88,12 +88,18 @@ describe('buildPlanPrompt — a length left to the Creative Director', () => {
 
   it('names what the renderer can make instead of a ten-second target', async () => {
     const out = await plan('auto');
-    expect(out).toContain('one clip of between 5 and 42 seconds');
+    expect(out).toContain('one clip of 5 to 42 seconds');
     expect(out).toContain('the same length as `durationSec`');
     expect(out).not.toMatch(/target ~|"targetDurationSeconds"/);
     expect(out).not.toMatch(/{{[#/^]?render/);
-    expect(await plan('auto', {}, { videoBackend: 'grok' })).toContain('one clip of between 6 and 15 seconds');
-    expect(await plan('auto', {}, { videoBackend: 'gemini' })).toContain('one clip of 10 seconds, the only length it has');
+  });
+
+  it.each([
+    ['grok', '6 to 10 seconds'],
+    ['google', '6 to 8 seconds'],
+    ['gemini', '10 seconds, the only length it has'],
+  ])('offers %s, which costs money, no clip above ten seconds', async (videoBackend, range) => {
+    expect(await plan('auto', {}, { videoBackend })).toContain(`one clip of ${range}`);
   });
 
   it('keeps the target of a set length', async () => {

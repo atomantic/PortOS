@@ -15,7 +15,7 @@ import { requestTakesInputImages } from '../../../lib/image/imageGenCapabilities
 import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from '../../videoGen/modes.js';
 import { videoBackendJobParams, resolveVideoBackendPin } from '../../videoGen/backendPin.js';
 import { getDefaultVideoModelId, getVideoModels } from '../../../lib/mediaModels.js';
-import { chosenLengthSeconds, directorChoosesLength, hostedClipLengths } from '../../../lib/creative/creativeDirectorVideoCompiler.js';
+import { chosenLengthSeconds, directorChoosesLength, hostedLengthChoices } from '../../../lib/creative/creativeDirectorVideoCompiler.js';
 import { FRAME_OPTIONS, fpsForModel, nearestOption } from '../../../lib/video/videoFrameOptions.js';
 import { COST_RENDER, resolveOwner } from './shared.js';
 
@@ -66,8 +66,8 @@ function enforceVideoRenderPreset(params, project) {
   // Drop the worker-ignored `aspectRatio` key so a stale value can't mislead, and
   // force the locked geometry + quality-derived knobs.
   const { aspectRatio: _ignored, ...rest } = params || {};
-  // A hosted backend reads these two before `durationSeconds`, so a commission's length would not hold.
-  if (isCommission) for (const key of ['duration', 'seconds']) delete rest[key];
+  // A hosted backend reads these before `durationSeconds`, and the last one buys several clips.
+  if (isCommission) for (const key of ['duration', 'seconds', 'chainDurations']) delete rest[key];
   return {
     ...rest,
     durationSeconds,
@@ -229,10 +229,10 @@ export function resolveCommissionImageRoute(settings, params, project) {
   return { mode, needsInputImages };
 }
 
-// A length the planner chose never buys more than one clip: the shortest that covers it, or the backend's longest.
+// A length the planner chose buys one clip: the shortest choice that covers it, or the longest there is.
 // A model whose catalog names no length keeps the project's.
 function oneClipSeconds(videoPin, params, project) {
-  const lengths = hostedClipLengths(videoPin, Boolean(params.sourceImagePath || params.sourceImageFile));
+  const lengths = hostedLengthChoices(videoPin, Boolean(params.sourceImagePath || params.sourceImageFile));
   return lengths.find((seconds) => seconds >= params.durationSeconds) ?? lengths.at(-1) ?? project.targetDurationSeconds;
 }
 

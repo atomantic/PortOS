@@ -206,6 +206,7 @@ describe('CommissionConfigForm video duration controls', () => {
     });
     expect(screen.getByLabelText('Video length')).toHaveValue('auto');
     expect(screen.queryByLabelText('Duration (sec)')).not.toBeInTheDocument();
+    expect(screen.getByText(/at most 10 seconds on a hosted backend/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Video length'), { target: { value: 'manual' } });
     expect(screen.getByLabelText('Duration (sec)')).toHaveValue(10);
   });

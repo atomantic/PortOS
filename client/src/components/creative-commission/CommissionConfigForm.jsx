@@ -28,6 +28,7 @@ import { getSettings } from '../../services/apiSystem.js';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
 import { musicEngineReadinessReason, musicEngineReadinessMessage } from '../../../../server/lib/generationModes.js';
+import { HOSTED_CHOSEN_SECONDS_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 import UniverseMoodBoardPicker, { useStyleSourceLists } from '../media/UniverseMoodBoardPicker';
 import { deriveAvailableBackends } from '../../lib/imageGenBackends';
 import CronSchedulePicker from '../CronSchedulePicker';
@@ -409,7 +410,7 @@ function GenerationSection({ ability, generation, clipLimit, patchForm }) {
               )}
               {limit && <p id={`${id}-limit`} role="status" className={`mt-1 text-xs ${tooLong ? 'text-port-error' : 'text-port-text-muted'}`}>{limit.text}</p>}
               {field.key === 'durationMode' && value === 'auto' && (
-                <p className="text-xs text-gray-500 mt-1">The Creative Director selects a suitable length for each commission.</p>
+                <p className="text-xs text-gray-500 mt-1">The Creative Director picks a length for each run, at most {HOSTED_CHOSEN_SECONDS_MAX} seconds on a hosted backend.</p>
               )}
             </div>
           );

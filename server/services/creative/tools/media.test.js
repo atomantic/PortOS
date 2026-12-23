@@ -160,16 +160,25 @@ describe('the length of a commission', () => {
   });
 
   it.each([
-    ['grok', { imageGen: { grok: { enabled: true, grokPath: '/bin/grok' } } }, 45, { duration: 15 }],
-    ['grok', { imageGen: { grok: { enabled: true, grokPath: '/bin/grok' } } }, 8, { duration: 10 }],
-    ['reactor', { videoGen: { reactor: { apiKey: 'example-test-key' } } }, 45, { seconds: 14.375 }],
-    ['fal', { videoGen: { fal: { apiKey: 'example-test-key' } } }, 400, { duration: 15 }],
-  ])('never buys more than one %s clip for a length the planner chose', async (mode, settings, asked, sent) => {
-    getSettings.mockResolvedValue(settings);
-    const modelId = mode === 'fal' ? 'minimax/h3-max/image-to-video' : null;
-    const params = await videoFor(auto({ renderBackend: { video: { mode, modelId } } }), { durationSeconds: asked, duration: 60, seconds: 60 });
+    [45, 'grok', null, { duration: 10 }],
+    [5, 'grok', null, { duration: 6 }],
+    [45, 'reactor', null, { seconds: 10 }],
+    [400, 'fal', 'minimax/h3-max/image-to-video', { duration: 10 }],
+    [7, 'fal', 'minimax/h3-max/image-to-video', { duration: 7 }],
+  ])('buys one clip of at most ten seconds when the planner asks for %s s from %s', async (asked, mode, modelId, sent) => {
+    getSettings.mockResolvedValue({
+      imageGen: { grok: { enabled: true, grokPath: '/bin/grok' } },
+      videoGen: { reactor: { apiKey: 'example-test-key' }, fal: { apiKey: 'example-test-key' } },
+    });
+    const over = { renderBackend: { video: { mode, modelId } } };
+    const params = await videoFor(auto(over), { durationSeconds: asked, duration: 60, seconds: 60, chainDurations: [15, 15] });
     expect(params).toMatchObject(sent);
     expect(params).not.toHaveProperty('chainDurations');
+  });
+
+  it('buys the longer clip the user set', async () => {
+    getSettings.mockResolvedValue({ imageGen: { grok: { enabled: true, grokPath: '/bin/grok' } } });
+    expect(await videoFor(manual(15, { renderBackend: { video: { mode: 'grok' } } }), { durationSeconds: 6 })).toMatchObject({ duration: 15 });
   });
 
   it('gives the music bed the chosen length, ten seconds without one, or the set length', async () => {

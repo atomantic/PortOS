@@ -22,7 +22,7 @@ import { HIGGSFIELD_DEFAULT_VIDEO_MODEL } from '../higgsfieldVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL } from '../googleVideoModels.js';
 import { VIVIX_DEFAULT_VIDEO_MODEL } from '../video/vivixVideoModels.js';
 import { normalizeRenderPinValue } from '../renderTargets.js';
-import { GENERATION_KEY_DEFS } from './creativeCommissionSpec.js';
+import { GENERATION_KEY_DEFS, HOSTED_CHOSEN_SECONDS_MAX } from './creativeCommissionSpec.js';
 
 export function videoShotClipOptions(pin, hasImage = false) {
   const { mode, modelId } = pin ?? {};
@@ -36,14 +36,10 @@ export function videoShotClipOptions(pin, hasImage = false) {
   return hostedVideoClipOptions(mode, normalizeRenderPinValue(modelId) || defaults[mode]);
 }
 
-/** Every length one clip of a hosted backend can have, in seconds, shortest first. Empty when its catalog names none. */
-export function hostedClipLengths(pin, hasImage = false) {
-  switch (pin?.mode) {
-    case 'grok': return GROK_VIDEO_DURATIONS;
-    case 'reactor': return REACTOR_CLIP_LENGTHS;
-    case 'gemini': return [GEMINI_OMNI_WEB_MODEL.clipSeconds];
-    default: return videoShotClipOptions(pin, hasImage)?.lengths ?? [];
-  }
+/** The lengths of one hosted clip the Creative Director may choose from, shortest first. Empty when the catalog names none. */
+export function hostedLengthChoices(pin, hasImage = false) {
+  const fixed = { grok: GROK_VIDEO_DURATIONS, reactor: REACTOR_CLIP_LENGTHS, gemini: [GEMINI_OMNI_WEB_MODEL.clipSeconds] };
+  return (fixed[pin.mode] ?? videoShotClipOptions(pin, hasImage)?.lengths ?? []).filter((seconds) => seconds <= HOSTED_CHOSEN_SECONDS_MAX);
 }
 
 /** Whether a commission's length is set to "Creative Director chooses", so each plan step says its own. */
