@@ -19,6 +19,12 @@ prompt distinguishes ownership from use, preserves significant unnamed objects,
 and excludes incidental generic props. Quotes are checked against the supplied
 source; semantic support still needs the user's review.
 
+**Send to Catalog** on a Brain entry sends its complete text. For an imported
+ChatGPT conversation that is the archived transcript, because the entry itself
+holds only the beginning of a long one. When the archive is on another machine,
+the response carries `sourceCut: true` and the review says that only the start
+was read. An entry over 2,000,000 characters is refused, not shortened.
+
 ## Context and calls
 
 Planning resolves the stage's actual provider/model first, including explicit
