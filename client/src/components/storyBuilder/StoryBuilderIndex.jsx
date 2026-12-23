@@ -9,7 +9,7 @@ import Banner from '../ui/Banner';
 import TabPills, { TabPanel } from '../ui/TabPills';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
-import useListResource from '../../hooks/useListResource';
+import useSocketListResource from '../../hooks/useSocketListResource';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import useStoryImportIntake from './useStoryImportIntake';
@@ -23,6 +23,8 @@ import ProviderModelPicker from './ProviderModelPicker';
 
 // Intake tabs on the index view. The active one lives in `?intake=` (via
 // useDrawerTab) rather than local state so it's shareable and reload-safe.
+const SESSION_EVENTS = ['story-builder:changed'];
+
 const INTAKE_TABS = ['seed', 'import'];
 const INTAKE_TAB_ITEMS = [
   { id: 'seed', label: 'Start from an idea', icon: Lightbulb },
@@ -202,7 +204,7 @@ export default function StoryBuilderIndex() {
     error: sessionsError,
     retry: retrySessions,
     setItems: setSessions,
-  } = useListResource(fetchSessions);
+  } = useSocketListResource(fetchSessions, { events: SESSION_EVENTS });
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const [deletingId, setDeletingId] = useState(null);
   const [removingId, setRemovingId] = useState(null);

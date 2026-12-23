@@ -39,8 +39,7 @@ const FILM_EVENTS = ['writers-room:work-changed'];
 // Issue writes announce on their series' channel.
 const ISSUE_EVENTS = ['pipeline-series:changed'];
 const CODE_ANIMATION_EVENTS = ['code-animation:changed'];
-// Story Builder announces no change events; it reads on mount and on reconnect or tab show.
-const STORY_EVENTS = [];
+const STORY_EVENTS = ['story-builder:changed'];
 const STORYBOARD_EVENTS = ['storyboard:changed'];
 
 const readLastSeen = () => {
@@ -146,7 +145,7 @@ export default function CreativeInProgressWidget() {
     { suite: 'creative-director', ...useSocketResource(fetchCreativeDirector, { events: CD_EVENTS }) },
     { suite: 'pipeline-issue', ...useSocketResource(fetchPipelineIssues, { events: ISSUE_EVENTS, coalesceMs: 2000 }) },
     { suite: 'code-animation', ...useSocketResource(fetchCodeAnimation, { namespace: 'code-animation', events: CODE_ANIMATION_EVENTS, coalesceMs: 2000 }) },
-    { suite: 'story-builder', ...useSocketResource(fetchStories, { events: STORY_EVENTS }) },
+    { suite: 'story-builder', ...useSocketResource(fetchStories, { events: STORY_EVENTS, coalesceMs: 2000 }) },
     { suite: 'storyboard', ...useSocketResource(fetchStoryboards, { events: STORYBOARD_EVENTS }) },
   ];
   const { threads, index: threadIndex } = useOpenThreadIndex();

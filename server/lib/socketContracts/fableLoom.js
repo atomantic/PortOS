@@ -19,6 +19,11 @@ const loomRunSnapshot = (production) => Object.freeze({
 });
 
 export const FABLE_LOOM_SOCKET_CONTRACTS = {
+  'fableloom:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A loom was created, changed, deleted or synced after persistence; refetch the loom list.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
   'fableloom:export:job': Object.freeze({
     direction: 'server-to-client',
     summary: 'Persisted export job snapshot scoped to its loom and job identifier.',
