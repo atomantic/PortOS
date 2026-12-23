@@ -4,6 +4,7 @@ import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import { needsBrowserFidelity } from './browserFidelity.js';
 import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles } from './actionlint.js';
 import { probeShellcheck, selectShellFiles } from './shellcheck.js';
+import { resolveTestChrome } from './testChrome.js';
 import { RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './pregateFocusedPlan.js';
 import { runStage } from './pregateProcessGroup.js';
 import { GUARD_AGGREGATE_RUNNERS } from '../vitestCiPool.js';
@@ -76,6 +77,17 @@ export function shellLintSelected(plan) {
   return plan.lint.mode === 'full' || (plan.lint.mode === 'files' && selectShellFiles(plan.lint.files).length > 0);
 }
 
+/** The command that runs exactly these client suites from the client workspace. */
+function clientSuiteCommand(files) {
+  return `cd client && PORTOS_TEST_MEMO=off npx --no-install vitest run --configLoader native ${files.map(file => file.slice('client/'.length)).join(' ')}`;
+}
+
+/** Why the edited client browser suites cannot run here, or null. A probe not yet made does not block. */
+function clientBrowserBlock(options, prerequisites) {
+  if (options.skipBrowser) return 'skipped by --skip-browser';
+  return prerequisites.clientBrowser?.ok === false ? `prerequisite missing: ${prerequisites.clientBrowser.reason}` : null;
+}
+
 /**
  * Every known CI suite omitted here, with the reason.
  *
@@ -107,6 +119,14 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
   }
   if (shellLintSelected(plan) && !options.skipLint && prerequisites.shellcheck?.ok === false) {
     uncovered.push({ suite: 'shellcheck', reason: `prerequisite missing: ${prerequisites.shellcheck.reason}`, remedy: UNCOVERED_SUITES.shellcheck });
+  }
+  const { edited = [], related = [] } = plan.clientBrowser ?? {};
+  const blocked = edited.length > 0 ? clientBrowserBlock(options, prerequisites) : null;
+  const unrun = [...(blocked ? edited : []), ...related];
+  if (unrun.length > 0) {
+    const why = blocked ?? 'matched by stem or owning page; only edited client browser suites run locally';
+    uncovered.push({ suite: 'client browser suites', reason: `${why}: ${unrun.join(', ')}`,
+      remedy: `run \`${clientSuiteCommand(unrun)}\` (needs Chrome); CI runs them in the client test jobs` });
   }
   if (suiteSelected(plan, 'windows')) {
     uncovered.push({ suite: 'windows', reason: 'a Windows runner has no local equivalent', remedy: UNCOVERED_SUITES.windows });
@@ -142,13 +162,17 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
  * (`browser_files`). PRs run the smoke profile; the `[fidelity]` cases run in
  * hosted CI on nightly, release and dispatched runs, and locally on request.
  */
-export function describeBrowserSelection(files) {
-  if (files.length === 0) return ['ℹ️ Browser suites: none selected.'];
-  const lines = [`ℹ️ Browser suites: ${files.length} selected (${files.join(', ')}).`];
+export function describeBrowserSelection(files, { edited = [], related = [] } = {}) {
+  const client = [...edited, ...related];
+  if (files.length === 0 && client.length === 0) return ['ℹ️ Browser suites: none selected.'];
+  const lines = [files.length > 0
+    ? `ℹ️ Browser suites: ${files.length} selected (${files.join(', ')}).`
+    : 'ℹ️ Browser suites: no cross-workspace suite selected.'];
   if (needsBrowserFidelity(files)) {
     lines.push('ℹ️ Fidelity cases are selected: CI runs them nightly and on the release PR,'
       + ' not on this PR. To check them now, run `node scripts/browser-fidelity.js --pr NUMBER`.');
   }
+  if (client.length > 0) lines.push(`ℹ️ Client browser suites: ${client.length} matched (${client.join(', ')}).`);
   return lines;
 }
 
@@ -168,7 +192,7 @@ export function describeStageCommand(stage) {
  * (see `uncoveredSuites`); `databaseEnv` is the pinned `portos_test`
  * environment from scripts/lib/pregateResources.js.
  */
-export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, databaseEnv = {}, guardPlan = null, shareGuardSlot = false, hygiene = true } = {}) {
+export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, databaseEnv = {}, guardPlan = null, shareGuardSlot = false, hygiene = true, runClientBrowser = true } = {}) {
   const base = baseSha ? { CI_BASE_SHA: baseSha } : {};
   const stages = [{
     name: 'hidden-content scan',
@@ -282,6 +306,19 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
       stages.push({ ...stage, name: `${stage.name} (shard ${index}/${count})`, env: { ...stage.env, CI_SHARD: `${index}/${count}` } });
     }
   });
+
+  // The focused client selection never holds a real-Chromium suite; an edited one runs here.
+  const editedBrowser = plan.clientBrowser?.edited ?? [];
+  if (runClientBrowser && editedBrowser.length > 0) {
+    stages.push({
+      name: 'edited client browser suites',
+      suite: 'clientBrowser',
+      script: 'run-ci-tests.js',
+      args: ['client'],
+      files: editedBrowser,
+      env: { CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(editedBrowser), CI_TEST_SOURCES: '[]', CI_SHARD: undefined, ...base },
+    });
+  }
 
   if (plan.build && !skip.build) {
     stages.push({ name: 'client build', suite: 'build', npm: ['run', 'build', '--prefix', 'client'], args: [], env: {} });
@@ -404,7 +441,12 @@ export function planPregateStages(plan, { options, downgraded, baseSha, guardPla
       ? (reusedShellcheck ?? probeShellcheck())
       : null,
   } = prerequisites;
-  const uncovered = uncoveredSuites(plan, { options, downgraded, prerequisites: { ...prerequisites, actionlint, shellcheck } });
+  // A client browser suite skips itself without Chrome, so a missing one must be reported, not passed.
+  const { clientBrowser = !options.skipBrowser && plan.clientBrowser?.edited?.length
+    ? (resolveTestChrome() ? { ok: true } : { ok: false, reason: 'Chrome not found (set CHROME_PATH)' })
+    : null } = prerequisites;
+  const probed = { ...prerequisites, actionlint, shellcheck, clientBrowser };
+  const uncovered = uncoveredSuites(plan, { options, downgraded, prerequisites: probed });
   const skip = Object.fromEntries(uncovered.map(({ suite }) => [suite, true]));
   const shareGuardSlot = process.platform === 'darwin' && !process.env.CI;
   // Give the filesystem-heavy aggregate runners their own stage in ordinary
@@ -414,7 +456,8 @@ export function planPregateStages(plan, { options, downgraded, baseSha, guardPla
     ? { server: { files: [...SHARED_SLOT_GUARD_RUNNERS] }, client: { files: [] } }
     : null;
   const stages = resolvePlanStages(plan, { skipLint: options.skipLint, baseSha, skip, databaseEnv,
-    guardPlan: options.full ? guardPlan : localGuardPlan, shareGuardSlot, hygiene });
+    guardPlan: options.full ? guardPlan : localGuardPlan, shareGuardSlot, hygiene,
+    runClientBrowser: clientBrowserBlock(options, probed) === null });
   if (actionlint?.ok) {
     const stage = stages.find(({ suite }) => suite === 'actionlint');
     if (stage) stage.env.PORTOS_PREGATE_ACTIONLINT_BIN = actionlint.bin;
