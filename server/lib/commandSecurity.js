@@ -1,3 +1,5 @@
+import { redactLocalServerKeys } from './localServerKeyToken.js';
+
 // Allowlist of safe commands
 export const ALLOWED_COMMANDS = new Set([
   'npm', 'npx', 'pnpm', 'yarn', 'bun',
@@ -495,7 +497,7 @@ const SENSITIVE_ASSIGNMENT_PATTERN = new RegExp(`^([ \\t]*(?:export[ \\t]+)?(?:[
  */
 export function redactOutput(output) {
   if (!output) return output;
-  return output
+  return redactLocalServerKeys(output)
     .replace(SENSITIVE_ENV_PATTERN, '$1"[REDACTED]"')
     .replace(SENSITIVE_ASSIGNMENT_PATTERN, '$1[REDACTED]');
 }
