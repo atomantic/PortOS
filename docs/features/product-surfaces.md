@@ -73,7 +73,9 @@ shot or tab this browser had open. "Last" means the most recently opened project
 in the sidebar's Recent list, or the newest update when none is there.
 
 Up to eight more projects follow as tiles, newest first, with pinned Brain
-threads leading. They come from Music Video, Film, Creative Director, the
+threads leading. One kind takes at most three of them while others have projects
+to show; pinned projects are never held back. **Show all** lists everything
+without that limit, up to 100 of a kind. The projects come from Music Video, Film, Creative Director, the
 Pipeline, Code Animation, Story Builder, Storyboards, Mood Boards and the DAW,
 and a change saved anywhere shows up without a reload. A tile shows its thread's
 next step when it has one. **Waiting on you** marks a project that needs you (a
