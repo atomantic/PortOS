@@ -11,7 +11,7 @@ const WORKFLOW_FILES = readdirSync(WORKFLOWS_DIR).filter((name) => /\.ya?ml$/i.t
 // using it ends in `startup_failure` before any job condition is read (#25503).
 // It also hands fork-authored PRs a writable token.
 const usesTargetTrigger = (yaml) => yaml.split('\n')
-  .some((line) => !/^\s*#/.test(line) && /\bpull_request_target\b/.test(line));
+  .some((line) => /\bpull_request_target\b/.test(line.replace(/(^|\s)#.*$/, '')));
 
 describe('GitHub Actions trigger contract', () => {
   it('no workflow uses pull_request_target', () => {
@@ -24,5 +24,6 @@ describe('GitHub Actions trigger contract', () => {
     expect(usesTargetTrigger('on:\n  pull_request_target:\n')).toBe(true);
     expect(usesTargetTrigger('on: [push, pull_request_target]')).toBe(true);
     expect(usesTargetTrigger('# pull_request_target is restricted\non: pull_request')).toBe(false);
+    expect(usesTargetTrigger('on: pull_request # not pull_request_target')).toBe(false);
   });
 });
