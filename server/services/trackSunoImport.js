@@ -74,6 +74,8 @@ async function extractAudio(videoPath, outPath, signal) {
 // wait. Where Suno itself works (`patient` below) the export's own deadline
 // applies (autonomousSuno.js).
 const STEP_TIMEOUT_MS = 20_000;
+// Opening a tab and loading Suno's page is slow on a busy machine.
+const OPEN_TIMEOUT_MS = 60_000;
 // A public link has another route to its audio, so it does not queue for long.
 const PUBLIC_QUEUE_TIMEOUT_MS = 2 * 60 * 1000;
 const STYLE_READ_TIMEOUT_MS = 60 * 1000;
@@ -86,10 +88,10 @@ const CHECKING = 'Checking the WAV';
 // page shows meanwhile, and what to say when the import stopped there.
 // `patient: 'private'` waits without a limit only when the song has no other route.
 const BROWSER_STEPS = {
-  'browser-queue': { percent: 10, message: 'Waiting for the PortOS Browser to finish other work', stopped: 'the PortOS Browser was still busy with other work', patient: 'private' },
-  'connect-browser': { percent: 15, message: OPENING, stopped: 'the PortOS Browser did not answer' },
-  'open-song': { percent: 20, message: OPENING, stopped: "the song's Suno page did not open" },
-  'read-page': { percent: 20, message: OPENING, stopped: "the song's Suno page did not load" },
+  'browser-queue': { percent: 10, message: 'Waiting for the PortOS Browser to finish other work', stopped: 'the PortOS Browser was still busy with other work', patient: 'private', timeoutMs: PUBLIC_QUEUE_TIMEOUT_MS },
+  'connect-browser': { percent: 15, message: OPENING, stopped: 'the PortOS Browser did not answer', timeoutMs: OPEN_TIMEOUT_MS },
+  'open-song': { percent: 20, message: OPENING, stopped: "the song's Suno page did not open", timeoutMs: OPEN_TIMEOUT_MS },
+  'read-page': { percent: 20, message: OPENING, stopped: "the song's Suno page did not load", timeoutMs: OPEN_TIMEOUT_MS },
   'find-song-menu': { percent: 25, message: OPENING, stopped: "the song's own menu did not appear on its Suno page" },
   'check-song': { percent: 25, message: OPENING, stopped: "the song's Suno page did not answer" },
   generating: { percent: 25, message: 'Suno is still making this song', stopped: 'Suno did not finish making it', patient: true },
@@ -131,10 +133,9 @@ async function exportThroughBrowser(songId, outPath, { signal, isPublic, onStep 
     if (exportAbort.signal.aborted) return;
     step = name;
     clearTimeout(timer);
-    const { patient } = browserStep(name);
+    const { patient, timeoutMs = STEP_TIMEOUT_MS } = browserStep(name);
     if (patient !== true && !(patient === 'private' && !isPublic)) {
-      timer = setTimeout(() => exportAbort.abort(Object.assign(new Error('step timed out'), { code: 'SUNO_IMPORT_STEP_TIMEOUT' })),
-        name === 'browser-queue' ? PUBLIC_QUEUE_TIMEOUT_MS : STEP_TIMEOUT_MS);
+      timer = setTimeout(() => exportAbort.abort(Object.assign(new Error('step timed out'), { code: 'SUNO_IMPORT_STEP_TIMEOUT' })), timeoutMs);
     }
     onStep(browserStep(name));
   };
