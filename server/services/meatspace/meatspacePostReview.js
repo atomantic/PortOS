@@ -67,10 +67,12 @@ function intervalForStage(stage, intervalsDays = REVIEW_INTERVALS_DAYS) {
 }
 
 function stageForIntervalDays(intervalDays, intervalsDays = REVIEW_INTERVALS_DAYS) {
+  if (typeof intervalDays !== 'number' || !Number.isFinite(intervalDays)) return null;
+  if (intervalDays < intervalsDays[0] - 0.5) return null;
   for (let i = intervalsDays.length - 1; i >= 0; i -= 1) {
     if (intervalDays >= intervalsDays[i] - 0.5) return i;
   }
-  return 0;
+  return null;
 }
 
 // =============================================================================
@@ -167,15 +169,21 @@ export function applyReviewResult(entry, passed, now = new Date(), plan = SKILL_
   const nowMs = now.getTime();
   const nowIso = now.toISOString();
   const priorStage = Number.isInteger(entry.reviewStage) ? entry.reviewStage : 0;
+  const isRefresh = entry.status === 'needs-refresh';
   const historyEntry = {
     date: nowIso,
     passed: !!passed,
-    ...(priorStage >= 0
+    ...(isRefresh
       ? {
-        stage: clampStage(priorStage, plan.intervalsDays),
-        intervalDays: intervalForStage(priorStage, plan.intervalsDays),
+        refresh: true,
+        intervalDays: plan.refreshDays,
       }
-      : {}),
+      : priorStage >= 0
+        ? {
+          stage: clampStage(priorStage, plan.intervalsDays),
+          intervalDays: intervalForStage(priorStage, plan.intervalsDays),
+        }
+        : {}),
   };
   const history = [...(Array.isArray(entry.reviewHistory) ? entry.reviewHistory : []), historyEntry]
     .slice(-MAX_REVIEW_HISTORY);
@@ -379,20 +387,50 @@ export async function getRetentionReport(now = new Date()) {
     const currentBucket = stageBuckets[stageIdx];
     currentBucket.tracked += 1;
     if (isReviewDue(e, now)) currentBucket.due += 1;
-    // Count each review under the stage/horizon it was actually taken at (not
-    // the skill's current promoted stage), so unobserved longer horizons stay null.
+    // Count each scheduled 7/30/90d review under the stage/horizon it was
+    // actually taken at (not the skill's current promoted stage), excluding
+    // 3-day refresh/recovery retries and ambiguous truncated legacy entries
+    // from stage buckets while retaining all in-window reviews in overall retention.
     const history = Array.isArray(e.reviewHistory) ? e.reviewHistory : [];
-    let simStage = 0;
+    const truncatedHistory = Number.isInteger(e.reviewsTaken) && e.reviewsTaken > history.length;
+    let simStage = truncatedHistory ? null : 0;
+    let simNeedsRefresh = truncatedHistory ? null : false;
     for (const h of history) {
-      let reviewStageIdx;
-      if (Number.isInteger(h?.stage)) {
+      const hasInterval = typeof h?.intervalDays === 'number' && Number.isFinite(h.intervalDays);
+      const isExplicitRefresh = h?.refresh === true || (hasInterval && h.intervalDays < REVIEW_INTERVALS_DAYS[0] - 0.5);
+      let reviewStageIdx = null;
+      if (isExplicitRefresh) {
+        reviewStageIdx = null;
+        simStage = h?.passed ? clampStage(1) : 0;
+        simNeedsRefresh = !h?.passed;
+      } else if (Number.isInteger(h?.stage) && h.stage >= 0) {
         reviewStageIdx = clampStage(h.stage);
-      } else if (typeof h?.intervalDays === 'number' && Number.isFinite(h.intervalDays)) {
+        simStage = h?.passed ? clampStage(reviewStageIdx + 1) : 0;
+        simNeedsRefresh = !h?.passed;
+      } else if (hasInterval) {
         reviewStageIdx = stageForIntervalDays(h.intervalDays);
-      } else {
+        simStage = reviewStageIdx !== null
+          ? (h?.passed ? clampStage(reviewStageIdx + 1) : 0)
+          : (h?.passed ? null : 0);
+        simNeedsRefresh = !h?.passed;
+      } else if (simNeedsRefresh === true) {
+        // Legacy recovery attempt following a prior failure — exclude from 7/30/90 buckets.
+        reviewStageIdx = null;
+        simStage = h?.passed ? clampStage(1) : 0;
+        simNeedsRefresh = !h?.passed;
+      } else if (simNeedsRefresh === false && simStage !== null) {
         reviewStageIdx = simStage;
+        simStage = h?.passed ? clampStage(reviewStageIdx + 1) : 0;
+        simNeedsRefresh = !h?.passed;
+      } else {
+        // Ambiguous legacy record (e.g. truncated history before any failure or explicit metadata).
+        reviewStageIdx = null;
+        if (!h?.passed) {
+          simStage = 0;
+          simNeedsRefresh = true;
+        }
       }
-      simStage = h?.passed ? clampStage(reviewStageIdx + 1) : 0;
+      if (reviewStageIdx === null) continue;
       const t = Date.parse(h?.date ?? '');
       if (Number.isNaN(t) || t < cutoff) continue;
       const reviewBucket = stageBuckets[reviewStageIdx];
