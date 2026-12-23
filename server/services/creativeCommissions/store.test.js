@@ -428,7 +428,16 @@ describe('recordCommissionRun', () => {
     expect(listed.lastOutcome).toMatchObject({ state: 'paused', reason: 'Needs a model' });
 
     const next = await recordCommissionRun(created.id, skip);
-    expect(next.skippedCount).toBeUndefined();
+    expect(next.skippedCount).toBe(1);
+  });
+
+  it('announces a streak that began before skips were counted', async () => {
+    const created = await createCommission(validInput());
+    const legacy = { id: 'run-old', status: 'skipped', reason: 'budget', trigger: 'schedule', ranAt: '2026-01-01T00:00:00.000Z' };
+    await commissionStore().writeRaw(created.id, { ...created, runs: [legacy] });
+    const skip = { status: 'skipped', reason: 'budget' };
+    expect(await recordCommissionRun(created.id, skip)).toMatchObject({ id: 'run-old', skippedCount: 1 });
+    expect(await recordCommissionRun(created.id, skip)).toMatchObject({ id: 'run-old', skippedCount: 2 });
   });
 
   it('appends a run and caps history', async () => {
