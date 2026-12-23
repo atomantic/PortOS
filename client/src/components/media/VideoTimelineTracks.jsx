@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors,
   closestCenter, SortableContext, arrayMove, horizontalListSortingStrategy, sortableKeyboardCoordinates,
@@ -29,7 +29,7 @@ const SortableVideoLane = memo(function SortableVideoLane({
   // A segment block is its own drag source inside the horizontally scrolling
   // lane, so it cannot take `touch-action: none` without losing touch panning;
   // touch instead picks a block up on a long press, and a swipe still scrolls.
-  const sensors = useSensors(
+  const laneSensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
     useSensor(KeyboardSensor, {
@@ -37,6 +37,8 @@ const SortableVideoLane = memo(function SortableVideoLane({
       keyboardCodes: TIMELINE_KEYBOARD_CODES,
     }),
   );
+  // One list for the life of the lane: a new one re-renders every clip.
+  const [sensors] = useState(laneSensors);
 
   const { announcement, registerControl, announceMove } = useReorderFeedback();
 
