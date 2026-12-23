@@ -89,11 +89,15 @@ function TouchpointRow({ touchpoint, mode, saving, onMode, onSave, onDelete }) {
 
 export default function TouchpointsPanel({ personId, onPersonChanged }) {
   const limitRef = useRef(FIRST_PAGE);
+  // The page size of the rows on screen; `limitRef` runs ahead while "Load more" is in flight.
+  const loadedLimitRef = useRef(FIRST_PAGE);
   // One row past the page tells whether there is more to load.
-  const fetchTouchpoints = useCallback(
-    () => getTribeTouchpoints(personId, limitRef.current + 1, { silent: true }).then((result) => result?.touchpoints || []),
-    [personId],
-  );
+  const fetchTouchpoints = useCallback(async () => {
+    const limit = limitRef.current;
+    const result = await getTribeTouchpoints(personId, limit + 1, { silent: true });
+    loadedLimitRef.current = Math.max(loadedLimitRef.current, limit);
+    return result?.touchpoints || [];
+  }, [personId]);
   const { items, state, error, retry, setItems } = useListResource(fetchTouchpoints, { enabled: !!personId, retainOnRetry: true });
   // Background syncs and "Log touch" write touchpoints; payloads without a personId touch many people.
   useSocketEvent('tribe:changed', (payload) => {
@@ -148,8 +152,8 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
     setRemoving((current) => new Set(current).add(touchpoint.id));
   };
 
-  const hasMore = items.length > limitRef.current;
-  const touchpoints = hasMore ? items.slice(0, limitRef.current) : items;
+  const hasMore = items.length > loadedLimitRef.current;
+  const touchpoints = hasMore ? items.slice(0, loadedLimitRef.current) : items;
 
   const loadMore = () => {
     limitRef.current += PAGE_STEP;
@@ -171,6 +175,8 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
             onExited={() => {
               setItems((current) => current.filter((item) => item.id !== touchpoint.id));
               setRemoving((current) => new Set([...current].filter((id) => id !== touchpoint.id)));
+              // Removing a row used up the look-ahead one: read it again.
+              if (hasMore) retry();
             }}
           >
             <TouchpointRow

@@ -70,6 +70,21 @@ describe('TouchpointsPanel', () => {
     expect(deleteTribeTouchpoint).toHaveBeenCalledWith('p1', 't1', { silent: true });
   });
 
+  it('keeps "Load more" after deleting a row from a full page', async () => {
+    let rows = Array.from({ length: 12 }, (_, i) => row(i + 1));
+    getTribeTouchpoints.mockImplementation((_id, limit) => Promise.resolve({ touchpoints: rows.slice(0, limit) }));
+    deleteTribeTouchpoint.mockImplementation(async (_person, id) => {
+      rows = rows.filter((item) => item.id !== id);
+      return { success: true, person };
+    });
+    render(<TouchpointsPanel personId="p1" />);
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Delete touchpoint/ }))[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('Note 9')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
+  });
+
   it('loads more than the first page', async () => {
     getTribeTouchpoints.mockImplementation((_id, limit) => Promise.resolve({
       touchpoints: Array.from({ length: Math.min(limit, 12) }, (_, i) => row(i + 1)),
