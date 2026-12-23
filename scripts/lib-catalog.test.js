@@ -8,6 +8,9 @@ import { catalogModuleNames, discoverSearchDirs, exportedNames, formatEntry, mod
 
 const SCRIPT = fileURLToPath(new URL('./lib-catalog.js', import.meta.url));
 
+// Shared by the real-tree cases so each module is read and parsed once. Temporary-directory and spawned cases never use it.
+const repoCache = new Map();
+
 /** Invoke runCli in-process with captured stdout/stderr so CLI behavior tests skip cold Node startup. */
 async function execCli(...args) {
   const out = [];
@@ -15,6 +18,7 @@ async function execCli(...args) {
   const status = await runCli(args, {
     log: (...parts) => out.push(parts.join(' ')),
     error: (...parts) => err.push(parts.join(' ')),
+    cache: repoCache,
   });
   return {
     status,
