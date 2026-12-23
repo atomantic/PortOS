@@ -905,8 +905,11 @@ describe('path-gated single-purpose jobs', () => {
     expect(gates(realPlan(['server/lib/codeAnimation/containment.js'])))
       .toEqual({ linuxContainment: true, supercolliderLive: false });
     expect(gates(realPlan(['server/package-lock.json']))).toMatchObject({ linuxContainment: true, supercolliderLive: true });
-    expect(gates(realPlan(['.github/workflows/ci.yml'])))
-      .toEqual({ linuxContainment: true, supercolliderLive: true });
+    // The workflow, and the composite action these jobs install through.
+    for (const file of ['.github/workflows/ci.yml', '.github/actions/setup-server/action.yml']) {
+      expect(gates(realPlan([file])), file).toEqual({ linuxContainment: true, supercolliderLive: true });
+      expect(realPlan([file]).dockerContainmentLive, file).toBe(true);
+    }
   });
 
   it('keeps fileUtils/jsonIo/auth/browser barrels out of containment closures (#18218)', () => {
