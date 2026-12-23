@@ -213,7 +213,8 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
     if (!hasCron || ((!isWeekday || isWeekday(parkUntil)) && isCoveredHour(effectiveCron, parkUntil, timezone))) {
       return parkUntil;
     }
-    return nextSlotAfter(new Date(parkUntil - 1))?.getTime() ?? parkUntil;
+    // Null: a weekend-only expression on a weekday-only task is never rechecked.
+    return nextSlotAfter(new Date(parkUntil - 1))?.getTime() ?? null;
   };
   if (isWeekday && !isWeekday(now)) {
     const parkUntil = isPerpetual ? parkedUntilMs(appExecution) : 0;
@@ -238,10 +239,11 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   const perpetualParkResult = () => {
     const parkUntil = parkedUntilMs(appExecution);
     if (parkUntil && now < parkUntil) {
+      const recheckAt = parkRecheckAt(parkUntil);
       return {
         shouldRun: false,
         reason: TASK_READINESS_REASON.PERPETUAL_PARKED,
-        nextRunAt: new Date(parkRecheckAt(parkUntil)).toISOString(),
+        nextRunAt: recheckAt ? new Date(recheckAt).toISOString() : null,
         parkReason: appExecution.parkReason || null,
         parkActionableCount: appExecution.parkActionableCount ?? null
       };
