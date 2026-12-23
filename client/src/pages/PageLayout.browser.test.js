@@ -172,16 +172,37 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
     } finally { await page.close(); }
   });
 
-  it.each([
-    ['/brain/config', 'Brain sections', 'Config'],
-    ['/models/llms-runtimes', 'Models sections', 'Runtimes'],
-  ])('opens %s with the selected tab fully inside the strip at desktop width', async (path, stripName, tabName) => {
+  it('opens /brain/config with the active link fully inside the grouped nav at desktop width', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
       await page.route('**/api/**', route => route.fulfill({ json: {} }));
-      await page.goto(`${fixture.origin}layout-test?route=${path}`);
-      const strip = page.getByRole('tablist', { name: stripName, exact: true });
-      expect(await tabIsInsideStrip(strip.getByRole('tab', { name: tabName, selected: true, exact: true }))).toBe(true);
+      await page.goto(`${fixture.origin}layout-test?route=/brain/config`);
+      const nav = page.getByRole('navigation', { name: 'Brain sections', exact: true });
+      const activeLink = nav.getByRole('link', { name: 'Config', exact: true });
+      await activeLink.waitFor();
+      expect(await activeLink.getAttribute('aria-current')).toBe('page');
+      const geometry = await nav.evaluate((navEl) => {
+        const link = navEl.querySelector('a[aria-current="page"]');
+        const navRect = navEl.getBoundingClientRect();
+        const linkRect = link.getBoundingClientRect();
+        return {
+          inside: linkRect.left >= navRect.left - 1 && linkRect.right <= navRect.right + 1,
+          scrollWidth: navEl.scrollWidth,
+          clientWidth: navEl.clientWidth,
+        };
+      });
+      expect(geometry.inside).toBe(true);
+      expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
+    } finally { await page.close(); }
+  });
+
+  it('opens /models/llms-runtimes with the selected tab fully inside the strip at desktop width', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: {} }));
+      await page.goto(`${fixture.origin}layout-test?route=/models/llms-runtimes`);
+      const strip = page.getByRole('tablist', { name: 'Models sections', exact: true });
+      expect(await tabIsInsideStrip(strip.getByRole('tab', { name: 'Runtimes', selected: true, exact: true }))).toBe(true);
     } finally { await page.close(); }
   });
 
@@ -255,7 +276,7 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
       for (const path of ['/code-animation/gallery', '/cos/agents', '/system-resources/storage', '/devtools/usage']) {
         await page.goto(`${fixture.origin}layout-test?route=${encodeURIComponent(path)}`, { waitUntil: 'domcontentloaded' });
         await page.locator('h1').waitFor();
-        if (path.startsWith('/cos/')) await page.getByRole('tabpanel').waitFor();
+        if (path.startsWith('/cos/')) await page.getByRole('navigation', { name: 'Chief of Staff sections' }).waitFor();
         if (path === '/code-animation/gallery') await page.getByText('Animations you generate in Run appear here.').waitFor();
         if (path === '/cos/agents') await page.getByRole('heading', { name: 'Active Agents', exact: true }).waitFor();
         if (path === '/devtools/usage') await page.getByText('Example claude', { exact: true }).first().waitFor();

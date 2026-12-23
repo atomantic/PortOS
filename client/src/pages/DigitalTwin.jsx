@@ -1,19 +1,19 @@
-import { tabButtonId } from '../components/ui/TabPills';
 import { useCallback, Suspense } from 'react';
 import { lazyWithReload } from '../lib/lazyWithReload';
-import { useParams, useNavigate } from '../lib/router/index.js';
+import { useParams } from '../lib/router/index.js';
 import { getDigitalTwinStatus, getDigitalTwinSettings } from '../services/apiDigitalTwin.js';
 import { Heart } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
+import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { sameJsonShape } from '../lib/sameJsonShape';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures';
+import { buildPageNavGroups } from '../lib/pageNavTabs.js';
 
-import SectionNav from '../components/digital-twin/SectionNav';
-import { TABS, SECTION_GROUPS, getHealthColor, getHealthLabel } from '../components/digital-twin/constants';
+import { TABS, getHealthColor, getHealthLabel } from '../components/digital-twin/constants';
 
 // Lazy-load tab bodies so opening any one tab doesn't pull in all 17 — a user
 // typically views 1–2 of them. The page itself is already a lazy route chunk.
@@ -41,14 +41,12 @@ const SNAPSHOT_EVENTS = ['digital-twin:changed'];
 
 export default function DigitalTwin() {
   const { tab } = useParams();
-  const navigate = useNavigate();
   // A stale/unknown `:tab` already fell through to the Overview body; resolve it
   // to `overview` up front so the nav agrees with what's rendered instead of
   // showing no section selected under the first group.
   const activeTab = TABS.some((t) => t.id === tab) ? tab : 'overview';
-  const activeSection = TABS.find((t) => t.id === activeTab);
   const { isFeatureEnabled } = useInstanceFeatures();
-  const hasTab = isFeatureEnabled(activeSection.feature);
+  const navGroups = buildPageNavGroups(TABS, isFeatureEnabled);
 
   // Failed reconciliation preserves the last good snapshot without duplicate toasts.
   const fetchData = useCallback(async () => {
@@ -72,10 +70,6 @@ export default function DigitalTwin() {
       settings,
       status: previous?.status ? { ...previous.status, settings } : null,
     }));
-  };
-
-  const handleTabChange = (tabId) => {
-    navigate(`/digital-twin/${tabId}`);
   };
 
   const renderTabContent = () => {
@@ -136,7 +130,7 @@ export default function DigitalTwin() {
           bodyClassName="p-4"
           titleWidthClass="w-40"
           showSubtitle
-          tabs={SECTION_GROUPS.length}
+          tabs={navGroups.length || 5}
           cards={3}
           sidebar={false}
         />
@@ -173,18 +167,14 @@ export default function DigitalTwin() {
           )}
         />
       )}
-      navigation={<SectionNav activeSection={activeTab} onChange={handleTabChange} />}
+      navigation={
+        <GroupedRouteTabsHeader
+          groups={navGroups}
+          activeTab={activeTab}
+          ariaLabel="Digital Twin sections"
+        />
+      }
       bodyClassName="overflow-auto p-4"
-      // The scrolling body is the panel: a wrapper would break tabs that size to
-      // `h-full`. A feature-gated section has no tab to label it (its route stays
-      // live), so name the panel directly rather than point at a missing id.
-      bodyProps={{
-        role: 'tabpanel',
-        id: `digital-twin-panel-${activeTab}`,
-        'aria-labelledby': hasTab ? tabButtonId('digital-twin-panel', activeTab) : undefined,
-        'aria-label': hasTab ? undefined : activeSection.label,
-        tabIndex: 0,
-      }}
     >
       {/* Reserve the section's card stack while its lazy chunk loads — the
           wrapper already owns the padding and the scroll (#4147). */}

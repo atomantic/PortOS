@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from '../lib/router/index.js';
 
-// Brain's 14 tabs are past the compact threshold, so the bar collapses on a
-// phone. It collapses to TabPills' ICON ROW, not the `<select>` #7283 briefly
-// made universal — the preferred treatment for any bar whose tabs have icons.
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: vi.fn().mockResolvedValue({ features: [] }),
+}));
 const api = vi.hoisted(() => ({
   getBrainSummary: vi.fn(),
   getBrainSettings: vi.fn(),
@@ -62,25 +63,40 @@ const renderSettledAt = async (tab) => {
   return result;
 };
 
-describe('Brain mobile tab navigation', () => {
-  it('collapses to named icon links on the phone, not a select', async () => {
+describe('Brain grouped tab navigation', () => {
+  it('renders labeled desktop link groups and a grouped select on phones', async () => {
     await renderSettledAt('links');
 
-    expect(screen.queryByRole('combobox', { name: 'Brain sections' })).toBeNull();
-    const linksTab = screen.getByRole('tab', { name: 'Links' });
-    expect(linksTab).toHaveAttribute('aria-selected', 'true');
-    expect(linksTab.querySelector('svg')).toBeTruthy();
-    expect(linksTab.querySelector('.max-sm\\:sr-only')).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Memory' }).querySelector('.max-sm\\:sr-only')).toBeTruthy();
+    const nav = screen.getByRole('navigation', { name: 'Brain sections' });
+    const navQueries = within(nav);
+    expect(navQueries.queryByRole('tablist')).toBeNull();
+    const groups = [...nav.querySelectorAll('[role="group"]')];
+    expect(groups).toHaveLength(4);
+    expect(groups[0]).toHaveAccessibleName('Capture');
+    expect(groups[1]).toHaveAccessibleName('Knowledge');
+    expect(groups[2]).toHaveAccessibleName('Sources');
+    expect(groups[3]).toHaveAccessibleName('System');
+    const linksTab = navQueries.getByRole('link', { name: 'Links', current: 'page' });
+    expect(linksTab).toHaveAttribute('href', '/brain/links');
+    expect(navQueries.getAllByRole('link', { current: 'page' })).toEqual([linksTab]);
+    const select = screen.getByRole('combobox', { name: 'Brain sections' });
+    expect(select).toHaveClass('min-h-[44px]');
+    expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
+      'Capture', 'Knowledge', 'Sources', 'System',
+    ]);
+    expect(select).toHaveValue('links');
   });
 
-  it('navigates to the tab route when an icon is clicked', async () => {
+  it('navigates to the tab route when a section link or mobile select option is chosen', async () => {
     await renderSettledAt('inbox');
     expect(await screen.findByTestId('inbox-tab')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Memory' }));
-
+    const nav = screen.getByRole('navigation', { name: 'Brain sections' });
+    fireEvent.click(within(nav).getByRole('link', { name: 'Memory' }));
     expect(await screen.findByTestId('memory-tab')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Brain sections' }), { target: { value: 'links' } });
+    expect(await screen.findByTestId('links-tab')).toBeInTheDocument();
   });
 });
 
@@ -125,11 +141,11 @@ it('renders Inbox while summary and settings are pending, then updates metadata'
   expect(screen.getByTestId('inbox-tab')).toBeInTheDocument();
 });
 
-it('normalizes an unknown tab URL to Inbox with a focusable selected tab', async () => {
+it('normalizes an unknown tab URL to Inbox with aria-current="page"', async () => {
   await renderSettledAt('unknown-tab');
-  const inbox = screen.getByRole('tab', { name: 'Inbox' });
-  expect(inbox).toHaveAttribute('aria-selected', 'true');
-  expect(inbox).toHaveAttribute('tabindex', '0');
+  const nav = screen.getByRole('navigation', { name: 'Brain sections' });
+  const inbox = within(nav).getByRole('link', { name: 'Inbox', current: 'page' });
+  expect(inbox).toHaveAttribute('href', '/brain/inbox');
   expect(await screen.findByTestId('inbox-tab')).toBeInTheDocument();
 });
 
