@@ -488,11 +488,12 @@ export function restoreProjectRecord(project, patch) {
     throw new ServerError('This Video project belongs to another machine. Restore it there.', { status: 409, code: 'INVALID_STATE' });
   }
   // Send only what differs: the running-Video guards refuse by key, not value.
-  // An idle `status` always goes, since it is what takes a peer replica over. A
-  // running one never does: boot recovery would resume it here, starting paid
-  // work that the machine running it is already doing.
+  // An idle `status` always goes, since it is what takes a peer replica over, but
+  // not across a run: a running one written back has boot recovery start paid
+  // work another machine is doing, and an idle one written over a running record
+  // releases work that is still going.
   const changed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => (key === 'status'
-    ? !PROJECT_RUNNING_STATUSES.has(value)
+    ? !PROJECT_RUNNING_STATUSES.has(value) && !PROJECT_RUNNING_STATUSES.has(project.status)
     : !isDeepStrictEqual(project[key] ?? (Array.isArray(value) ? [] : null), value))));
   // An archived "running" step or "rendering" scene has no process to finish it.
   Object.assign(changed, releasePeerRunState(changed));
