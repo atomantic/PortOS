@@ -188,7 +188,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   ];
   const progressLabel = typeof progress?.progress === 'number' ? ` ${Math.round(progress.progress * 100)}%`
     : typeof progress?.percent === 'number' ? ` ${Math.round(progress.percent)}%` : '';
-  const spinner = (name) => busy === name && <Loader2 className="h-4 w-4 animate-spin" />;
+  const spinner = (name) => busy === name && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />;
 
   return (
     <Drawer open={open} onClose={busy ? () => {} : onClose} title="Suno" subtitle={session.title} size="md">

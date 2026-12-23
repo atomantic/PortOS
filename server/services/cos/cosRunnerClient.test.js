@@ -27,6 +27,7 @@ vi.mock('../../lib/fetchWithTimeout.js', () => ({
 
 import { io } from '../../lib/realtime/nodeClient.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
+import { ensureCosRunnerAuthToken } from '../../lib/cos/cosRunnerAuth.js';
 import {
   initCosRunnerConnection,
   onCosRunnerEvent,
@@ -76,7 +77,11 @@ describe('cosRunnerClient', () => {
       expect(options).toEqual({
         agent: false,
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(JSON.stringify(input)) },
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(JSON.stringify(input)),
+          Authorization: `Bearer ${ensureCosRunnerAuthToken()}`,
+        },
       });
       expect(request.end).toHaveBeenCalledWith(JSON.stringify(input));
       expect(fetchWithTimeout).not.toHaveBeenCalled();
@@ -102,8 +107,9 @@ describe('cosRunnerClient', () => {
       fetchWithTimeout.mockResolvedValue(mockResponse(true, { evidence: { status: 'interrupted' } }));
       await requestSecurityScanViaRunner('agent-example');
       await requestSecurityScanViaRunner('agent-example', { stop: true });
-      expect(fetchWithTimeout).toHaveBeenNthCalledWith(1, expect.stringContaining('/security-scan'), { method: 'GET' }, 15000);
-      expect(fetchWithTimeout).toHaveBeenNthCalledWith(2, expect.stringContaining('/security-scan/stop'), { method: 'POST' }, 15000);
+      const authHeader = { Authorization: `Bearer ${ensureCosRunnerAuthToken()}` };
+      expect(fetchWithTimeout).toHaveBeenNthCalledWith(1, expect.stringContaining('/security-scan'), { method: 'GET', headers: authHeader }, 15000);
+      expect(fetchWithTimeout).toHaveBeenNthCalledWith(2, expect.stringContaining('/security-scan/stop'), { method: 'POST', headers: authHeader }, 15000);
     } finally {
       requestSpy.mockRestore();
     }
@@ -126,7 +132,8 @@ describe('cosRunnerClient', () => {
           reconnection: true,
           reconnectionAttempts: Infinity,
           reconnectionDelay: 1000,
-          reconnectionDelayMax: 10000
+          reconnectionDelayMax: 10000,
+          extraHeaders: { Authorization: `Bearer ${ensureCosRunnerAuthToken()}` },
         })
       );
     });
@@ -183,7 +190,7 @@ describe('cosRunnerClient', () => {
       expect(result).toBe(true);
       expect(fetchWithTimeout).toHaveBeenCalledWith(
         expect.stringContaining('/health'),
-        {},
+        { headers: { Authorization: `Bearer ${ensureCosRunnerAuthToken()}` } },
         10000
       );
     });
@@ -267,7 +274,10 @@ describe('cosRunnerClient', () => {
         expect.stringContaining('/spawn'),
         expect.objectContaining({
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' }
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${ensureCosRunnerAuthToken()}`,
+          }
         }),
         60000
       );
@@ -551,7 +561,7 @@ describe('cosRunnerClient', () => {
       expect(result).toEqual(agents);
       expect(fetchWithTimeout).toHaveBeenCalledWith(
         expect.stringContaining('/agents'),
-        {},
+        { headers: { Authorization: `Bearer ${ensureCosRunnerAuthToken()}` } },
         10000
       );
     });
@@ -572,7 +582,14 @@ describe('cosRunnerClient', () => {
         .resolves.toEqual({ terminated: false });
       expect(fetchWithTimeout).toHaveBeenCalledWith(
         expect.stringContaining('/terminate/agent-123'),
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"onlyIfPromptUnsubmitted":true}' },
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${ensureCosRunnerAuthToken()}`,
+          },
+          body: '{"onlyIfPromptUnsubmitted":true}',
+        },
         30000,
       );
     });
@@ -582,7 +599,7 @@ describe('cosRunnerClient', () => {
       expect(result).toEqual({ terminated: true });
       expect(fetchWithTimeout).toHaveBeenCalledWith(
         expect.stringContaining('/terminate/agent-123'),
-        { method: 'POST' },
+        { method: 'POST', headers: { Authorization: `Bearer ${ensureCosRunnerAuthToken()}` } },
         30000
       );
     });
@@ -603,7 +620,7 @@ describe('cosRunnerClient', () => {
       expect(result).toEqual({ killed: true });
       expect(fetchWithTimeout).toHaveBeenCalledWith(
         expect.stringContaining('/kill/agent-123'),
-        { method: 'POST' },
+        { method: 'POST', headers: { Authorization: `Bearer ${ensureCosRunnerAuthToken()}` } },
         30000
       );
     });
@@ -625,7 +642,7 @@ describe('cosRunnerClient', () => {
       expect(result).toEqual(stats);
       expect(fetchWithTimeout).toHaveBeenCalledWith(
         expect.stringContaining('/agents/agent-1/stats'),
-        {},
+        { headers: { Authorization: `Bearer ${ensureCosRunnerAuthToken()}` } },
         10000
       );
     });

@@ -4,7 +4,6 @@ import './services/databaseBootFence.js';
 import express from './lib/http/index.js';
 import { Server } from './lib/realtime/server.js';
 import { createSocketServerOptions } from './services/bootstrap/socketOptions.js';
-import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { PATHS } from './lib/fileUtils.js';
 import { createLazyRouter, warmLazyRouters } from './lib/lazyRouter.js';
@@ -218,7 +217,7 @@ const imageVideoModelsRoutes = createLazyRouter(() => import('./routes/imageVide
 const lorasRoutes = createLazyRouter(() => import('./routes/loras.js'));
 const midiRuntimeRoutes = createLazyRouter(() => import('./routes/midiRuntime.js'));
 
-const __filename = fileURLToPath(import.meta.url);
+const __filename = import.meta.filename;
 const __dirname = dirname(__filename);
 
 const app = express();

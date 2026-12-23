@@ -54,7 +54,7 @@ export default function MergeModal({ merge, setMerge, onExecute, onRepreview, on
         <legend className="block text-xs text-gray-400 mb-1">Keep (survivor)</legend>
         <div className="grid gap-2">
           {records.map((r) => (
-            <label key={r.id} className={`flex items-center gap-2 px-3 py-2 rounded border cursor-pointer text-sm ${r.id === survivorId ? 'border-port-accent bg-port-accent/10 text-white' : 'border-port-border text-gray-400'}`}>
+            <label key={r.id} className={`flex items-center gap-2 px-3 py-2 rounded border cursor-pointer text-sm ${r.id === survivorId ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-gray-400'}`}>
               <input type="radio" name="survivor" checked={r.id === survivorId} onChange={() => swapSurvivor(r.id)} />
               <span className="truncate">{r.name} <span className="font-mono text-[10px] text-gray-500">{r.id.slice(0, 12)}</span></span>
               {r.id === loserId && <span className="ml-auto text-[10px] text-port-error">→ folds in</span>}

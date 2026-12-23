@@ -1,12 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { pinPlatform } from './testHelper.js';
 import { getShippedMediaRegistry, requiredRepoSpecsForModel, requiredReposForModel } from './mediaModels.js';
 
-const __dirname_self = dirname(fileURLToPath(import.meta.url));
+const __dirname_self = import.meta.dirname;
 
 let tmpDir;
 let registryFile;

@@ -5,8 +5,6 @@ import {
   isOrchestratedTask,
   normalizeOrchestrationMode,
   normalizeOrchestrationProfile,
-  parseReasoningDirective,
-  resolveStepEffort,
   roleAssignment,
 } from './orchestrationProfile.js';
 
@@ -61,66 +59,8 @@ describe('mode + role gating', () => {
   });
 });
 
-describe('reasoning directives', () => {
-  it('reads the rung the architect wrote into a spec', () => {
-    const spec = 'OBJECTIVE: ship it\nREASONING: xhigh';
-    expect(parseReasoningDirective(spec)).toEqual({ rung: 'xhigh' });
-  });
-
-  it('errors on an unsupported rung instead of rounding it to a supported one', () => {
-    const result = parseReasoningDirective('REASONING: galaxy-brain');
-    expect(result.error).toContain('galaxy-brain');
-    expect(result.rung).toBeUndefined();
-  });
-
-  it('reports absence as null, distinct from an invalid rung', () => {
-    expect(parseReasoningDirective('OBJECTIVE: ship it')).toBeNull();
-    expect(parseReasoningDirective(undefined)).toBeNull();
-  });
-});
-
 describe('role vocabulary', () => {
   it('is the plan → build → check triple the doctrine renders', () => {
     expect([...ORCHESTRATION_ROLES]).toEqual(['architect', 'implementer', 'reviewer']);
-  });
-});
-
-describe('resolveStepEffort — per-delegated-step reasoning (#5992)', () => {
-  it('prefers the rung the architect wrote into the spec over the role default', () => {
-    expect(resolveStepEffort({
-      spec: 'OBJECTIVE: ship it\nREASONING: xhigh',
-      task: orchestrated({ implementer: { effort: 'low' } }),
-      role: 'implementer',
-      runEffort: 'medium',
-    })).toEqual({ effort: 'xhigh', source: 'spec' });
-  });
-
-  it('falls back to the role default, then the run effort, then nothing', () => {
-    const task = orchestrated({ implementer: { effort: 'low' } });
-    expect(resolveStepEffort({ task, role: 'implementer', runEffort: 'medium' }))
-      .toEqual({ effort: 'low', source: 'role' });
-    expect(resolveStepEffort({ task, role: 'reviewer', runEffort: 'medium' }))
-      .toEqual({ effort: 'medium', source: 'run' });
-    expect(resolveStepEffort({ task, role: 'reviewer' }))
-      .toEqual({ effort: null, source: 'default' });
-  });
-
-  it('errors on an unsupported rung rather than downgrading it to a supported one', () => {
-    const result = resolveStepEffort({
-      spec: 'REASONING: galaxy-brain',
-      task: orchestrated({ implementer: { effort: 'low' } }),
-      role: 'implementer',
-      runEffort: 'medium',
-    });
-    expect(result.error).toContain('galaxy-brain');
-    expect(result.effort).toBeUndefined();
-  });
-
-  it('ignores a profile the task has not switched into orchestrated mode', () => {
-    expect(resolveStepEffort({
-      task: { metadata: { orchestrationProfile: { implementer: { effort: 'low' } } } },
-      role: 'implementer',
-      runEffort: 'medium',
-    })).toEqual({ effort: 'medium', source: 'run' });
   });
 });

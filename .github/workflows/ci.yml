@@ -545,6 +545,23 @@ jobs:
           echo "$out"
           grep -F 'context "runner" is not allowed here' <<< "$out" || { echo "::error::expected runner-context diagnostic missing"; exit 1; }
 
+      - name: Lint shell scripts with shellcheck
+        if: fromJSON(needs.impact.outputs.plan).shell_lint
+        env:
+          CI_LINT_MODE: ${{ fromJSON(needs.impact.outputs.plan).lint_mode }}
+          CI_LINT_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).lint_files) }}
+        run: node scripts/run-shellcheck.js
+
+      # Proves shellcheck still bites: unquoted expansion must be rejected with
+      # SC2086 so a missing binary or broken launch cannot pass as a silent no-op.
+      - name: Prove shellcheck rejects the known-bad fixture
+        if: fromJSON(needs.impact.outputs.plan).shell_lint
+        run: |
+          fixture=scripts/fixtures/shellcheck/unquoted-expansion.sh
+          out=$(node scripts/run-shellcheck.js "$fixture" 2>&1) && { echo "$out"; echo "::error::shellcheck accepted the known-bad fixture"; exit 1; }
+          echo "$out"
+          grep -F 'SC2086' <<< "$out" || { echo "::error::expected SC2086 diagnostic missing"; exit 1; }
+
   database:
     # The serial Postgres suite. The browser suites used to run after it on
     # this job; they are now the `browser` job beside it, because together they
@@ -1181,7 +1198,13 @@ jobs:
 
   gate:
     name: CI Gate
-    if: always()
+    # `!cancelled()`, not `always()` (#25502): an `always()` job outlives its
+    # run's cancellation and still waits for a runner, so a superseding PR push
+    # sat behind the old run's gate and then queued again. A cancelled run
+    # concludes this check `cancelled`, not `skipped`, so it still cannot
+    # satisfy the required check. A failed or timed-out job does not set
+    # cancelled(), so the gate still runs and goes red for those.
+    if: ${{ !cancelled() }}
     needs: [impact, server, client, client-build, lint, database, browser, windows-server, node-minimum, linux-containment, docker-containment-live, macos-native, supercollider-live]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1242,7 +1265,8 @@ jobs:
     # cannot supply the release-reuse marker, and neither can a push whose
     # native jobs were gated on its diff (native_gated). A manual cold smoke
     # run also omits browser fidelity and cannot certify full coverage.
-    if: always() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).windows && !fromJSON(needs.impact.outputs.plan).native_gated && (github.event_name != 'pull_request' || fromJSON(needs.impact.outputs.plan).release_version_changed || inputs.full == true) && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke')
+    # `!cancelled()` for the same reason as `gate` above.
+    if: ${{ !cancelled() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).windows && !fromJSON(needs.impact.outputs.plan).native_gated && (github.event_name != 'pull_request' || fromJSON(needs.impact.outputs.plan).release_version_changed || inputs.full == true) && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke') }}
     needs: [impact, server, client, client-build, lint, database, browser, windows-server, node-minimum, linux-containment, docker-containment-live, macos-native, supercollider-live]
     runs-on: ubuntu-latest
     timeout-minutes: 10

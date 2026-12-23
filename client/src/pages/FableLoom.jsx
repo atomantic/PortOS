@@ -21,6 +21,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import Pill from '../components/ui/Pill';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import useListResource from '../hooks/useListResource';
+import useSocketListResource from '../hooks/useSocketListResource';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useProviderModels from '../hooks/useProviderModels';
 import toast from '../components/ui/Toast';
@@ -38,10 +39,12 @@ const emptyForm = () => ({
   participationMode: 'helper', audienceCommunicationMedium: '', universeId: '', seriesId: '',
 });
 
+const LOOM_EVENTS = ['fableloom:changed'];
+
 export default function FableLoom() {
   const navigate = useNavigate();
   const fetchLooms = useCallback(() => listLooms({ silent: true }), []);
-  const loomsResource = useListResource(fetchLooms);
+  const loomsResource = useSocketListResource(fetchLooms, { events: LOOM_EVENTS });
   const { items: looms, setItems: setLooms } = loomsResource;
   const fetchUniverses = useCallback(() => listUniverseNames({ silent: true }), []);
   const universesResource = useListResource(fetchUniverses);

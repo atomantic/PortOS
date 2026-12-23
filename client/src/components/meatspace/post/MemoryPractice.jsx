@@ -274,8 +274,9 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
                 {retention.status === 'learning' && 'Still learning'}
               </div>
               <div className="text-xs text-gray-500 mt-0.5">
-                {retention.status === 'attested' && 'One future spot check will verify this permanently.'}
-                {retention.status === 'mastered' && (retention.spotCheckCompletedAt ? 'No more time decay or scheduled reviews.' : 'One future spot check remains.')}
+                {spotCheckDue && 'A recall check is due. It scores your first attempt without hints. Reading the text first means it will not count as recalled.'}
+                {!spotCheckDue && retention.status === 'attested' && 'One future spot check will verify this permanently.'}
+                {!spotCheckDue && retention.status === 'mastered' && (retention.spotCheckCompletedAt ? 'No more time decay or scheduled reviews.' : 'One future spot check remains.')}
                 {retention.status === 'lapsed' && 'A missed spot check returned this item to the routine.'}
                 {retention.status === 'learning' && 'Already know it? Attest now and verify it once later.'}
               </div>
@@ -448,7 +449,8 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
 
     // Graduated hints based on hintLevel:
     // 0 = show first letter of each word, 1 = show first letters of some, 2 = show word count only, 3 = no hints
-    const hintLevel = currentChunk.hintLevel;
+    // A due recall check runs without hints: it measures what comes back unaided.
+    const hintLevel = spotCheckDue ? 3 : currentChunk.hintLevel;
     const hintText = generateHint(currentLine.text, hintLevel);
 
     return (
@@ -509,7 +511,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
               ref={inputRef}
               value={answer}
               onChange={e => setAnswer(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleCheckSpacedAnswer(currentLine.text, currentChunk.id); } }}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleCheckSpacedAnswer(currentLine.text, currentChunk); } }}
               placeholder="Type the line..."
               className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none resize-none"
               rows={2}
@@ -528,7 +530,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           ) : (
             <>
               <button
-                onClick={() => handleCheckSpacedAnswer(currentLine.text, currentChunk.id)}
+                onClick={() => handleCheckSpacedAnswer(currentLine.text, currentChunk)}
                 disabled={!answer.trim()}
                 className="port-btn port-btn-primary flex-1 flex gap-2"
               >
@@ -537,7 +539,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
               </button>
               <button
                 aria-label="Skip"
-                onClick={() => { setAnswer(''); handleCheckSpacedAnswer(currentLine.text, currentChunk.id, true); }}
+                onClick={() => { setAnswer(''); handleCheckSpacedAnswer(currentLine.text, currentChunk, true); }}
                 className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-4 py-2.5 bg-port-card border border-port-border rounded-lg text-gray-400 hover:text-white transition-colors"
               >
                 <SkipForward size={16} />
@@ -856,8 +858,10 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
     }
   }
 
-  function handleCheckSpacedAnswer(expected, chunkId, skipped = false) {
-    const result = checkSpacedAnswer(answer, expected, chunkId, skipped);
+  function handleCheckSpacedAnswer(expected, { id: chunkId, hintLevel }, skipped = false) {
+    // Say when a hint was on screen: the server never counts that as unaided recall.
+    const hintUsed = !spotCheckDue && generateHint(expected, hintLevel) != null;
+    const result = { ...checkSpacedAnswer(answer, expected, chunkId, skipped), ...(hintUsed ? { hintUsed } : {}) };
     setResults(prev => [...prev, result]);
     setShowResult(result.correct ? 'correct' : 'wrong');
   }
@@ -882,6 +886,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
             correct: r.correct,
             expected: r.expected,
             answered: r.answered,
+            ...(r.hintUsed ? { hintUsed: true } : {}),
           })),
           totalMs: Date.now() - startTime,
         };

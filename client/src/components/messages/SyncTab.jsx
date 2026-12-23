@@ -350,7 +350,7 @@ export default function SyncTab({ accounts, onRefresh, accountsUnavailable = fal
                       }}
                       aria-label="Edit selectors"
                       disabled={selectorsState !== 'ready' || savingSelectors}
-                      className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-gray-400 hover:text-white transition-colors disabled:opacity-50"
+                      className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs text-gray-400 hover:text-white transition-colors disabled:opacity-50"
                     >
                       <Settings size={14} />
                     </button>
@@ -384,14 +384,17 @@ export default function SyncTab({ accounts, onRefresh, accountsUnavailable = fal
                   )}
                 </fieldset>
                 {testResults[provider] && testResults[provider].status !== 'testing' && (
-                  <div className={`mt-3 p-2 rounded border text-xs ${
-                    testResults[provider].status === 'ok'
-                      ? 'border-port-success/30 bg-port-success/10 text-port-success'
-                      : 'border-port-error/30 bg-port-error/10 text-port-error'
-                  }`}>
+                  <div
+                    role={testResults[provider].status === 'ok' ? 'status' : 'alert'}
+                    className={`mt-3 p-2 rounded border text-xs ${
+                      testResults[provider].status === 'ok'
+                        ? 'border-port-success/30 bg-port-success/10 text-port-success'
+                        : 'border-port-error/30 bg-port-error/10 text-port-error'
+                    }`}
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <span className="flex items-center gap-1">
-                        {testResults[provider].status === 'ok' ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+                        {testResults[provider].status === 'ok' ? <CheckCircle2 size={14} aria-hidden="true" /> : <AlertCircle size={14} aria-hidden="true" />}
                         {TEST_STATUS_TEXT[testResults[provider].status] || testResults[provider].error || 'Selector test failed'}
                       </span>
                       {testResults[provider].status !== 'ok' && (

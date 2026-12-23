@@ -19,28 +19,33 @@ import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import BenchmarkFilmGallery from './BenchmarkFilmGallery';
 import toast from '../ui/Toast';
+import { jobStatusTone } from '../../lib/jobStatusTone.js';
 
 const STATUS = {
-  running: { icon: Clock3, label: 'In progress', tone: 'text-port-accent' },
-  completed: { icon: CheckCircle2, label: 'Completed', tone: 'text-port-success' },
-  canceled: { icon: Ban, label: 'Canceled', tone: 'text-port-warning' },
-  failed: { icon: AlertTriangle, label: 'Failed', tone: 'text-port-error' },
+  running: { icon: Clock3, label: 'In progress' },
+  completed: { icon: CheckCircle2, label: 'Completed' },
+  canceled: { icon: Ban, label: 'Canceled' },
+  failed: { icon: AlertTriangle, label: 'Failed' },
 };
+
+// Icon colour for each tone `jobStatusTone` can return for a gallery item.
+const TONE_TEXT = { accent: 'text-port-accent', success: 'text-port-success', muted: 'text-port-text-muted', error: 'text-port-error' };
+const statusText = (status) => TONE_TEXT[jobStatusTone(status)];
 
 function PosterPlaceholder({ item, capturing }) {
   if (item.status === 'running') {
     return <LoaderCircle className="h-8 w-8 animate-spin text-port-accent" aria-hidden="true" />;
   }
-  if (item.status === 'canceled') return <Ban className="h-8 w-8 text-port-warning" aria-hidden="true" />;
+  if (item.status === 'canceled') return <Ban className="h-8 w-8 text-port-text-muted" aria-hidden="true" />;
   if (item.status === 'failed') return <AlertTriangle className="h-8 w-8 text-port-error" aria-hidden="true" />;
   if (capturing) {
     return (
-      <span className="flex flex-col items-center gap-2 text-xs text-gray-400">
+      <span className="flex flex-col items-center gap-2 text-xs text-port-text-muted">
         <LoaderCircle className="h-6 w-6 animate-spin" aria-hidden="true" /> Drawing thumbnail…
       </span>
     );
   }
-  return <ImageOff className="h-8 w-8 text-gray-600" aria-hidden="true" />;
+  return <ImageOff className="h-8 w-8 text-port-text-muted" aria-hidden="true" />;
 }
 
 function GalleryCard({ item, capturing, canceling, confirming, deleting, onCancel, onRequestDelete, onCancelDelete, onConfirmDelete }) {
@@ -59,13 +64,13 @@ function GalleryCard({ item, capturing, canceling, confirming, deleting, onCance
             : <PosterPlaceholder item={item} capturing={capturing} />}
           {item.status !== 'completed' && (
             <span className="port-media-overlay absolute left-2 top-2 inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs">
-              <StatusIcon className={`h-3 w-3 ${status.tone}`} aria-hidden="true" /> {status.label}
+              <StatusIcon className={`h-3 w-3 ${statusText(STATUS[item.status] ? item.status : 'failed')}`} aria-hidden="true" /> {status.label}
             </span>
           )}
         </div>
         <div className="space-y-1 p-3">
-          <p className="truncate text-sm font-medium text-white group-hover:text-port-accent">{title}</p>
-          <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
+          <p className="truncate text-sm font-medium text-port-text group-hover:text-port-accent">{title}</p>
+          <div className="flex items-center justify-between gap-2 text-xs text-port-text-muted">
             <span className="min-w-0 truncate">{item.status === 'completed' ? (item.model || 'Completed') : status.label}</span>
             <span className="shrink-0">{timeAgo(item.createdAt)}</span>
           </div>
@@ -75,7 +80,7 @@ function GalleryCard({ item, capturing, canceling, confirming, deleting, onCance
         <button type="button" onClick={() => onCancel(item)} disabled={canceling}
           aria-label={`Cancel ${title}`}
           title={`Cancel ${title}`}
-          className="port-media-overlay absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-gray-200 hover:text-port-warning disabled:opacity-40">
+          className="port-media-overlay absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-port-text hover:text-port-warning disabled:opacity-40">
           {canceling ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <X className="h-4 w-4" aria-hidden="true" />}
         </button>
       )}
@@ -83,7 +88,7 @@ function GalleryCard({ item, capturing, canceling, confirming, deleting, onCance
       {item.status !== 'running' && !confirming && (
         <button type="button" onClick={() => onRequestDelete(item.id)} disabled={deleting}
           aria-label={`Delete ${title}`}
-          className="port-media-overlay absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-gray-200 hover:text-port-error disabled:opacity-40">
+          className="port-media-overlay absolute right-2 top-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-port-text hover:text-port-error disabled:opacity-40">
           {deleting ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
         </button>
       )}
@@ -177,7 +182,7 @@ export default function CodeAnimationGallery() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-gray-400">
+        <p className="text-sm text-port-text-muted">
           {formatCount(counts?.completed)} completed · {formatCount(counts?.running)} in progress
         </p>
         <Link
@@ -188,11 +193,11 @@ export default function CodeAnimationGallery() {
         </Link>
       </div>
       <BenchmarkFilmGallery />
-      {!gallery.loaded && !gallery.error && <p className="text-sm text-gray-500">Loading animations…</p>}
+      {!gallery.loaded && !gallery.error && <p className="text-sm text-port-text-muted">Loading animations…</p>}
       {gallery.loaded && items.length === 0 && !gallery.error && (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-port-border p-10 text-center">
-          <FileCode2 className="h-8 w-8 text-gray-600" aria-hidden="true" />
-          <p className="text-sm text-gray-400">Animations you generate in Run appear here.</p>
+          <FileCode2 className="h-8 w-8 text-port-text-muted" aria-hidden="true" />
+          <p className="text-sm text-port-text-muted">Animations you generate in Run appear here.</p>
         </div>
       )}
       {items.length > 0 && (

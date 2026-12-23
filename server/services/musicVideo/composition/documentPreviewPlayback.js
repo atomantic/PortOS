@@ -8,7 +8,7 @@ import { layeredPreviewPlaybackSource, layeredPreviewSourceKey } from './preview
 
 const ROOT = fileURLToPath(new URL('../documentTemplates', import.meta.url));
 const SHARED_BROWSER_ROOT = fileURLToPath(new URL('../../../lib/musicVideo', import.meta.url));
-const ENGINE_SHA256 = '918a42bc3d22618460fc0d8e8332a323888917a88a8a80329547cf495b0fe7db';
+const ENGINE_SHA256 = 'c62a9f135910494632b7e4ce17b3093356e8e85d66f60300c08056439ee1ac45';
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const read = (directory, name) => readFile(join(directory, name));
 
@@ -111,6 +111,7 @@ async function shippedHelpersMismatch(directory, template) {
     ['cameraRig.js', SHARED_BROWSER_ROOT],
     ['lyricType.js', join(ROOT, 'shared')], ['lyricType.css', join(ROOT, 'shared')],
     ['musicVideoImageEffects.js', SHARED_BROWSER_ROOT],
+    ['musicVideoDocumentPainters.js', SHARED_BROWSER_ROOT],
   ];
   try {
     for (const [name, root] of helpers) {

@@ -2,7 +2,7 @@
 // ingredient's portrait, reference or sheet images. `onPick({ filename, label })` fires per image.
 
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Loader2, Search } from '../icons';
+import { ArrowLeft, Search } from '../icons';
 import { getCatalogIngredientDetails, listCatalogIngredients } from '../../services/apiCatalog';
 import { CATALOG_BADGE_BY_ID, CATALOG_TYPES, payloadSnippet } from '../../lib/catalogTypes';
 import { sortByLabel } from '../../lib/sortByLabel.js';
@@ -12,6 +12,7 @@ import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import ListLoadError from '../ui/ListLoadError';
 import PickerImageGrid from './PickerImageGrid';
 import { catalogReferenceImages } from './catalogReferenceImages';
+import InlineStatus from '../ui/InlineStatus';
 
 const PAGE_SIZE = 50;
 
@@ -80,7 +81,7 @@ export default function CatalogPickerPane({ excluded, onPick }) {
         </div>
       </div>
       {loading && items.length === 0 && !error ? (
-        <div className="flex items-center gap-2 text-sm text-gray-400"><Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Searching…</div>
+        <InlineStatus as="div" iconClassName="w-4 h-4" className="flex items-center gap-2 text-sm text-gray-400">Searching…</InlineStatus>
       ) : error && items.length === 0 ? (
         <ListLoadError what="catalog items" error={error} onRetry={page.loadMore} />
       ) : items.length === 0 ? (

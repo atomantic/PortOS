@@ -229,7 +229,7 @@ export default function ProviderCredentialPool({ service, onRevision }) {
               type="button"
               aria-pressed={draft.mode === mode}
               onClick={() => setDraft((prev) => ({ ...prev, mode }))}
-              className={`px-2.5 py-1.5 text-xs rounded-lg border ${draft.mode === mode ? 'border-port-accent text-white bg-port-accent/20' : 'border-port-border text-gray-300 hover:text-white'}`}
+              className={`px-2.5 py-1.5 text-xs rounded-lg border ${draft.mode === mode ? 'border-port-accent text-port-text bg-port-accent/20' : 'border-port-border text-gray-300 hover:text-white'}`}
             >
               {label}
             </button>

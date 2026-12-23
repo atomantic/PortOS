@@ -1040,6 +1040,43 @@ describe('read-only browser observation', () => {
     expect(probe.mock.calls.every(([url]) => /\/(health|json\/list|json\/version)$/.test(url))).toBe(true);
   });
 
+  it('reports an unreadable downloads folder as its own error and keeps status and pages', async () => {
+    const downloads = join(tempRoot, 'downloads');
+    vi.doMock('fs/promises', async importOriginal => {
+      const actual = await importOriginal();
+      return { ...actual, readdir: async (path, ...rest) => {
+        if (path !== downloads) return actual.readdir(path, ...rest);
+        throw Object.assign(new Error(`EPERM: operation not permitted, scandir '${path}'`), { code: 'EPERM' });
+      } };
+    });
+    const service = await import('./browserService.js');
+    for (const strict of [true, false]) {
+      const status = await service.getFullStatus({ strict });
+      expect(status).toMatchObject({ connected: true, pageCount: 1 });
+      expect(status.downloads).toEqual({
+        downloadDir: downloads, files: [], total: null,
+        error: 'Cannot read the downloads folder (EPERM)',
+      });
+    }
+    vi.doUnmock('fs/promises');
+  });
+
+  it('sends only the newest 100 downloads plus the total', async () => {
+    const downloads = join(tempRoot, 'downloads');
+    await mkdir(downloads, { recursive: true });
+    await Promise.all(Array.from({ length: 101 }, async (_, i) => {
+      const file = join(downloads, `file-${i}.txt`);
+      await writeFile(file, 'x');
+      await utimes(file, 1_700_000_000 + i, 1_700_000_000 + i);
+    }));
+    const service = await import('./browserService.js');
+    const { downloads: sent } = await service.getFullStatus({ strict: true });
+    expect(sent.total).toBe(101);
+    expect(sent.files).toHaveLength(100);
+    expect(sent.files[0].name).toBe('file-100.txt');
+    expect(sent.files.map(f => f.name)).not.toContain('file-0.txt');
+  });
+
   it('passes a relaunching health body through as the reason Chrome is down', async () => {
     probe.mockImplementation(async (url) => new Response(JSON.stringify(
       url.endsWith('/health')

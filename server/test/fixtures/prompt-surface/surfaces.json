@@ -2,7 +2,7 @@
   "clock": "2026-01-01T00:00:00.000Z",
   "surfaces": {
     "mind.baseline": {
-      "promptTokens": 3149,
+      "promptTokens": 3193,
       "toolCount": 3,
       "toolTokens": 1042,
       "tools": [
@@ -12,9 +12,9 @@
       ]
     },
     "mind.all-families": {
-      "promptTokens": 15438,
-      "toolCount": 86,
-      "toolTokens": 21963,
+      "promptTokens": 15671,
+      "toolCount": 87,
+      "toolTokens": 22210,
       "tools": [
         "brain.capture",
         "brain.recent",
@@ -71,6 +71,7 @@
         "maintenance.updates",
         "media.quiet-wake-image",
         "media.render-draft",
+        "metrics.report",
         "mind.adjust-local-context",
         "mind.choose-name",
         "mind.cleanup",

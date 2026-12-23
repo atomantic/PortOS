@@ -51,6 +51,8 @@ import {
 import { buildCompositeBoardRecord } from './compositeRecord.js';
 import { toPgJson } from '../../lib/pgJson.js';
 
+const SYNC_MERGE_CHUNK_SIZE = 100;
+
 // `data` JSONB is the whole record; name/created_at/updated_at mirror into
 // columns (kept in lockstep on every write) for the live-list sort. Reads
 // always return `data` verbatim so consumers see the exact stored shape.
@@ -59,9 +61,21 @@ function rowToBoard(row) {
   return row.data;
 }
 
-async function persist(exec, board) {
-  const now = new Date().toISOString();
+function prepareBoardRow(board, now) {
   const createdAt = mirrorTimestamp(board.createdAt, now);
+  return {
+    id: board.id,
+    name: board.name,
+    data: toPgJson(board),
+    createdAt,
+    updatedAt: mirrorTimestamp(board.updatedAt, createdAt),
+    deleted: board.deleted === true,
+    deletedAt: mirrorTimestamp(board.deletedAt, null),
+  };
+}
+
+async function persist(exec, board) {
+  const row = prepareBoardRow(board, new Date().toISOString());
   await exec(
     `INSERT INTO mood_boards (id, name, data, created_at, updated_at, deleted, deleted_at)
      VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7)
@@ -71,17 +85,34 @@ async function persist(exec, board) {
        updated_at = EXCLUDED.updated_at,
        deleted = EXCLUDED.deleted,
        deleted_at = EXCLUDED.deleted_at`,
-    [
-      board.id,
-      board.name,
-      toPgJson(board),
-      createdAt,
-      mirrorTimestamp(board.updatedAt, createdAt),
-      board.deleted === true,
-      mirrorTimestamp(board.deletedAt, null),
-    ],
+    [row.id, row.name, row.data, row.createdAt, row.updatedAt, row.deleted, row.deletedAt],
   );
   return board;
+}
+
+async function persistMany(exec, boards) {
+  if (boards.length === 0) return;
+  const now = new Date().toISOString();
+  const rows = boards.map((board) => prepareBoardRow(board, now));
+  await exec(
+    `INSERT INTO mood_boards (id, name, data, created_at, updated_at, deleted, deleted_at)
+     SELECT * FROM UNNEST($1::text[], $2::text[], $3::jsonb[], $4::timestamptz[], $5::timestamptz[], $6::boolean[], $7::timestamptz[])
+     ON CONFLICT (id) DO UPDATE SET
+       name = EXCLUDED.name,
+       data = EXCLUDED.data,
+       updated_at = EXCLUDED.updated_at,
+       deleted = EXCLUDED.deleted,
+       deleted_at = EXCLUDED.deleted_at`,
+    [
+      rows.map((r) => r.id),
+      rows.map((r) => r.name),
+      rows.map((r) => r.data),
+      rows.map((r) => r.createdAt),
+      rows.map((r) => r.updatedAt),
+      rows.map((r) => r.deleted),
+      rows.map((r) => r.deletedAt),
+    ],
+  );
 }
 
 export async function listBoards({ includeDeleted = false } = {}) {
@@ -188,7 +219,7 @@ export async function createBoard(input) {
   const id = `mb-${randomUUID()}`;
   const board = buildBoardRecord(input, { id });
   await persist(query, board);
-  console.log(`🎨 Created mood board: ${id} (${input.name})`);
+  console.log(`🎨 Created mood board: ${id}`);
   return board;
 }
 
@@ -281,25 +312,50 @@ export async function deleteBoard(id) {
 export async function mergeBoardsFromSync(remoteBoards, { source = { via: 'sync', peerId: null }, senderSchemaVersions = null } = {}) {
   if (!Array.isArray(remoteBoards)) return { applied: false, count: 0 };
   let changed = 0;
-  for (const remote of remoteBoards) {
-    const applied = await withTransaction(async (client) => {
-      const sel = await client.query(`SELECT data FROM mood_boards WHERE id = $1 FOR UPDATE`, [remote?.id]);
-      const local = rowToBoard(sel.rows[0]);
-      const { next, inserted, remoteWins, changed: didChange } = mergeBoardRecord(local, remote, { senderSchemaVersions });
-      if (!next) return false; // malformed remote → dropped
-      if (inserted) {
-        await persist(client.query.bind(client), next);
-        await setSyncBaseHash('moodBoard', next.id, contentHashForRecord('moodBoard', next));
-        return true;
+  for (let offset = 0; offset < remoteBoards.length; offset += SYNC_MERGE_CHUNK_SIZE) {
+    const chunk = remoteBoards.slice(offset, offset + SYNC_MERGE_CHUNK_SIZE);
+    const ids = [...new Set(chunk.map((r) => (typeof r?.id === 'string' && r.id ? r.id : null)).filter(Boolean))].sort();
+    if (ids.length === 0) continue;
+    const chunkChanged = await withTransaction(async (client) => {
+      const sel = await client.query(
+        `SELECT id, data FROM mood_boards WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE`,
+        [ids],
+      );
+      const byId = new Map();
+      for (const row of sel.rows) {
+        const board = rowToBoard(row);
+        if (board) byId.set(row.id, board);
       }
-      // local wins, OR remote won but is byte-identical to local (already agree).
-      if (!remoteWins || !didChange) return false;
-      await maybeJournalBeforeOverwrite({ kind: 'moodBoard', id: next.id, local, remote: next, source });
-      await persist(client.query.bind(client), next);
-      await setSyncBaseHash('moodBoard', next.id, contentHashForRecord('moodBoard', next));
-      return true;
+      const finalById = new Map();
+      const toJournal = [];
+      const seenIds = new Set();
+      let appliedCount = 0;
+      for (const remote of chunk) {
+        const local = typeof remote?.id === 'string' ? (byId.get(remote.id) ?? null) : null;
+        const { next, inserted, remoteWins, changed: didChange } = mergeBoardRecord(local, remote, { senderSchemaVersions });
+        if (!next) continue; // malformed remote → dropped
+        // local wins, OR remote won but is byte-identical to local (already agree).
+        if (!inserted && (!remoteWins || !didChange)) continue;
+        if (!inserted && !seenIds.has(next.id)) {
+          toJournal.push({ kind: 'moodBoard', id: next.id, local, remote: next, source });
+        }
+        seenIds.add(next.id);
+        byId.set(next.id, next);
+        finalById.set(next.id, next);
+        appliedCount += 1;
+      }
+      if (finalById.size === 0) return 0;
+      for (const entry of toJournal) {
+        await maybeJournalBeforeOverwrite(entry);
+      }
+      const ordered = [...finalById.keys()].sort().map((id) => finalById.get(id));
+      await persistMany(client.query.bind(client), ordered);
+      for (const board of ordered) {
+        await setSyncBaseHash('moodBoard', board.id, contentHashForRecord('moodBoard', board));
+      }
+      return appliedCount;
     });
-    if (applied) changed += 1;
+    changed += chunkChanged;
   }
   await flushBaseHashes();
   if (changed === 0) return { applied: false, count: 0 };

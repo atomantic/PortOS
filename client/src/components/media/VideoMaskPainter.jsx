@@ -5,15 +5,15 @@
  * natural pixel coordinates, and exports an opaque white-on-black PNG data URL
  * (white = erase, black = keep) matching `videoWidth × videoHeight`.
  */
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { paintMaskShape, useMaskShapes } from '../../hooks/useMaskShapes.js';
 import { Pause, Play, RotateCcw, Trash2 } from '../icons';
 
 const TOOL_BUTTON = 'px-2.5 py-1 text-xs rounded border transition-colors';
-const TOOL_ACTIVE = `${TOOL_BUTTON} bg-port-accent/20 border-port-accent text-white`;
+const TOOL_ACTIVE = `${TOOL_BUTTON} bg-port-accent/20 border-port-accent text-port-text`;
 const TOOL_IDLE = `${TOOL_BUTTON} border-port-border text-gray-300 hover:text-white hover:border-port-accent/60`;
 
-const VideoMaskPainter = forwardRef(function VideoMaskPainter({
+function VideoMaskPainter({
   videoSrc,
   fps = 24,
   allowKeypoints = false,
@@ -21,7 +21,8 @@ const VideoMaskPainter = forwardRef(function VideoMaskPainter({
   onKeypointsChange,
   onSetStartSec,
   onSetEndSec,
-}, ref) {
+  ref,
+}) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
 
@@ -250,6 +251,6 @@ const VideoMaskPainter = forwardRef(function VideoMaskPainter({
       </div>
     </div>
   );
-});
+}
 
 export default VideoMaskPainter;

@@ -2,7 +2,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   activateDockTab,
-  buildGridDockTree,
   computeDockRects,
   createDockPane,
   createDockSplit,
@@ -11,7 +10,6 @@ import {
   focusDockPanel,
   listDockPanes,
   moveDockTab,
-  normalizeDockTree,
   reconcileDockTree,
   resizeDockSplit,
   resolveDockDropTarget,
@@ -146,15 +144,9 @@ describe('dockLayout', () => {
     expect(resolveDockDropTarget({ x: stageRect.x + stageRect.width / 2, y: stageRect.y + stageRect.height / 2 }, size, rects, tree, 'stage')).toBeNull();
   });
 
-  it('activates tabs and builds balanced multi-column trees for arbitrary panels', () => {
+  it('activates a tab within its pane', () => {
     const tree = sampleLayout();
     const activated = activateDockTab(tree, 'right', 'cast');
     expect(findPaneForPanel(activated, 'cast').activeTab).toBe('cast');
-
-    const grid = buildGridDockTree(['a', 'b', 'c', 'd', 'e'], 3);
-    expect(grid.type).toBe('split');
-    expect(grid.children).toHaveLength(3);
-    expect(listDockPanes(grid).flatMap((p) => p.tabs).sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
-    expect(normalizeDockTree(grid)).toBeTruthy();
   });
 });

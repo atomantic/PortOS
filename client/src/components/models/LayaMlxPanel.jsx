@@ -3,18 +3,22 @@ import { useState } from 'react';
 import { getLayaStatus, installLaya, scoreLaya } from '../../services/apiLocalLlm.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount, formatPercent } from '../../lib/formatters';
+import { LOCAL_MODEL_ENGINES, LOCAL_MODEL_HELP } from '../../../../server/lib/ui/copyGlossary.js';
 
 const PREMISE_LIMIT = 12000;
 
 const STATUS_EVENTS = ['laya:status'];
 const readStatus = () => getLayaStatus({ silent: true });
 
+const FAST_MODEL = LOCAL_MODEL_ENGINES['laya-mlx'].name;
+const LOCAL_CLASSIFIER = LOCAL_MODEL_ENGINES.jev.name;
+
 const ERRORS = {
-  'laya-unsupported': 'Laya-MLX requires Apple Silicon and macOS 14 or newer. Jev remains available on other platforms.',
-  'laya-not-ready': 'Install or repair Laya-MLX before scoring.',
-  'laya-busy': 'A Laya install is running. Wait for it to finish.',
-  'laya-start-failed': 'The Laya-MLX worker could not load the model. Check available memory, then repair the installation.',
-  'laya-timeout': 'Laya-MLX did not answer in time and was restarted. Check machine load, then retry.',
+  'laya-unsupported': `${FAST_MODEL} requires Apple Silicon and macOS 14 or newer. ${LOCAL_CLASSIFIER} remains available on other platforms.`,
+  'laya-not-ready': `Install or repair ${FAST_MODEL} before scoring.`,
+  'laya-busy': `A ${FAST_MODEL} install is running. Wait for it to finish.`,
+  'laya-start-failed': `The ${FAST_MODEL} worker could not load the model. Check available memory, then repair the installation.`,
+  'laya-timeout': `${FAST_MODEL} did not answer in time and was restarted. Check machine load, then retry.`,
   'laya-unavailable': 'This server does not run the installation’s model workers. Score from the primary installation.',
   'laya-context-too-long': 'The input exceeds this model’s token budget. Shorten the premise, question or options; no truncated decision was returned.',
   'laya-install-python-failed': 'Setup requires a native Apple Silicon Python 3.11+ and macOS 14+. Install a compatible Python, then retry.',
@@ -22,7 +26,7 @@ const ERRORS = {
   'laya-install-model-failed': 'The pinned model download failed. Check free disk space and internet access, then retry.',
   'laya-install-verify-failed': 'The installed runtime could not load the model. Repair the installation and check macOS/MLX compatibility.',
 };
-const errorLabel = code => Object.hasOwn(ERRORS, code) ? ERRORS[code] : 'Laya could not complete this request. Refresh status, then retry.';
+const errorLabel = code => Object.hasOwn(ERRORS, code) ? ERRORS[code] : `${FAST_MODEL} could not complete this request. Refresh status, then retry.`;
 
 export default function LayaMlxPanel() {
   const [busy, setBusy] = useState(false);
@@ -78,9 +82,9 @@ export default function LayaMlxPanel() {
   const edit = setter => event => { setter(event.target.value); setResult(null); };
 
   return (
-    <section className="space-y-4 min-w-0" aria-label="Laya-MLX">
+    <section className="space-y-4 min-w-0" aria-label={FAST_MODEL}>
       <div>
-        <h3 className="font-semibold text-white">Laya-MLX multilingual</h3>
+        <h3 className="font-semibold text-white">{FAST_MODEL}</h3>
         <p role="status" className="text-sm text-gray-300">Runtime: {runtimeLabel}.</p>
       </div>
       {(error || statusError || status?.installError) && <p role="alert" className="text-sm text-port-warning">{error || (statusError ? 'Could not refresh runtime status.' : errorLabel(status.installError))}</p>}
@@ -89,7 +93,7 @@ export default function LayaMlxPanel() {
         {needsSetup && (
           <button type="button" onClick={install} disabled={busy || status.installing || status.scoring}
             className="min-h-11 px-3 py-2 rounded border border-port-border text-port-accent disabled:opacity-50">
-            {status.installing ? 'Installing…' : needsRepair ? 'Repair Laya-MLX' : 'Install Laya-MLX'}
+            {status.installing ? 'Installing…' : needsRepair ? `Repair ${FAST_MODEL}` : `Install ${FAST_MODEL}`}
           </button>
         )}
         <button type="button" onClick={refetch} className="text-sm text-port-accent underline">Refresh status</button>
@@ -129,7 +133,7 @@ export default function LayaMlxPanel() {
           </>}
           <details className="text-xs text-port-text-muted">
             <summary className="min-h-11 cursor-pointer py-2">How to read these scores</summary>
-            <p>Choice probabilities are not Jev entailment scores, and they are uncalibrated. The margin controls when Laya-MLX passes; it is not an accuracy guarantee.</p>
+            <p>{LOCAL_MODEL_HELP.fastModelCaveat}</p>
           </details>
         </div>
       </div>

@@ -6,13 +6,12 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } fro
 import { tmpdir } from 'os';
 import { cp } from 'fs/promises';
 import { delimiter, dirname, join, relative } from 'path';
-import { fileURLToPath } from 'url';
 import { destroyGitSandbox, makeGitSandbox } from '../../server/lib/gitTestRepo.js';
 import { staticImportClosure, toModuleKey } from '../../server/lib/staticImportGraph.js';
 import { WINDOWS_CONTRACT_TESTS } from './ciPlanRules.js';
 import { BROWSER_SUITES } from './browserSuites.js';
 
-export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const REPO_ROOT = join(import.meta.dirname, '..', '..');
 export const PREGATE_CLI_FILES = [
   'lib/gitMergeTree.js', 'scripts/pregate.js', 'scripts/checkNodeVersion.js',
   'scripts/scan-diff-hidden-content.js', 'scripts/ci-test-plan.js', 'scripts/release-version-change.js',
@@ -27,6 +26,7 @@ export const PREGATE_CLI_FILES = [
   'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateTreeStability.js', 'scripts/lib/pregateGitState.js',
   'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js',
   'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js',
+  'scripts/lib/shellcheck.js', 'scripts/run-shellcheck.js',
   'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js', 'scripts/migrations/shippedPromptHistory.js',
   'server/lib/aiToolkit/internal/windowsSafeSpawn.js', 'server/lib/diffHiddenContentScan.js',
   'server/lib/modelAbuseGuard.js', 'server/lib/textUtils.js', 'server/lib/workspaceTestCacheRoots.js',

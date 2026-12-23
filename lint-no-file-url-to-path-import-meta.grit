@@ -1,0 +1,20 @@
+language js
+
+// Node 24+ provides import.meta.dirname and import.meta.filename natively.
+file(body = $body) where {
+  $body <: r"(?s).*fileURLToPath.*",
+  $body <: contains (
+    JsCallExpression(
+      callee = or { `fileURLToPath`, `$_.fileURLToPath` },
+      arguments = JsCallArguments(args = [`import.meta.url`])
+    ) as $call where {
+      register_diagnostic(
+        span = $call,
+        message = "Use import.meta.dirname or import.meta.filename instead of fileURLToPath(import.meta.url).",
+        severity = "error"
+      ),
+      // Continue the subtree search after reporting this match.
+      false
+    }
+  )
+}

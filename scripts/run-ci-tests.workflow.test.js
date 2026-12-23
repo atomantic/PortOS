@@ -108,7 +108,7 @@ describe('ci.yml shard wiring', () => {
     expect(save).toContain('key: ${{ steps.test-memo.outputs.key }}');
     expect(save).toContain("if: steps.db-tests.outcome == 'success' && steps.db-tests.outputs.memo-written == 'true'");
     expect(save).toContain('uses: ./.github/actions/save-test-memo');
-    expect(CI_JOBS.database).toMatch(/if: github\.event_name != 'pull_request'\n +uses: actions\/cache\/save@/);
+    expect(CI_JOBS.database).toMatch(/if: github\.event_name != 'pull_request'\n(?: +#[^\n]*\n)* +continue-on-error: true\n +uses: actions\/cache\/save@/);
   });
 
   it('runs the planner-selected browser suites on their own job with prerequisites required (#10312)', () => {
@@ -216,7 +216,7 @@ describe('ci.yml shard wiring', () => {
     }
     const profile = (text, plan) => text.match(/^ +PORTOS_BROWSER_TEST_PROFILE: (.+)$/m)[1].replaceAll(plan, 'PLAN');
     expect(profile(prune, 'steps.plan.outputs.plan')).toBe(profile(CI_JOBS.browser, 'needs.impact.outputs.plan'));
-    const eligibility = CI_JOBS['full-gate'].match(/^ +if: always\(\) && needs\.impact\.result == 'success' && (.+?) && !\(github\.event_name == 'workflow_dispatch'/m)[1];
+    const eligibility = CI_JOBS['full-gate'].match(/^ +if: \$\{\{ !cancelled\(\) && needs\.impact\.result == 'success' && (.+?) && !\(github\.event_name == 'workflow_dispatch'/m)[1];
     expect(prune.match(/CI_FULL_GATE_ELIGIBLE: \$\{\{ (.+) \}\}$/m)[1].replaceAll('steps.plan.outputs.plan', 'needs.impact.outputs.plan')).toBe(eligibility);
 
     // The pruned outputs win; the planner's are the fallback, and the shard count is never pruned.

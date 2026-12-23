@@ -13,16 +13,15 @@ import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { basename, dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { basename, join } from 'path';
 import { buildSetupSteps, runSetup } from './setup.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = join(import.meta.dirname, '..');
 const read = (relativePath) => readFileSync(join(REPO_ROOT, relativePath), 'utf8');
 
 const STEP_SCRIPTS = [
   'checkNodeVersion.js', 'checkNpmVersion.js', 'checkGitVersion.js',
-  'setup-data.js', 'setup-db.js', 'setup-llm.js', 'setup-browser.js', 'setup-cert.js',
+  'setup-hooks.js', 'setup-data.js', 'setup-db.js', 'setup-llm.js', 'setup-browser.js', 'setup-cert.js',
   'ensure-ffmpeg.js', 'install-slashdo.js', 'setup-guide.js'
 ];
 const WORKSPACE_LABELS = ['client', 'server'];
@@ -33,6 +32,7 @@ const EXPECTED_ORDER = [
   'checkNpmVersion.js',
   'checkGitVersion.js',
   'git submodule update --init --recursive',
+  'setup-hooks.js',
   ...WORKSPACE_LABELS.map((label) => `install ${label}`),
   'setup-data.js',
   'setup-db.js',
@@ -92,7 +92,7 @@ describe('runSetup step order', () => {
 
   it('lists the same step ids the wrappers rely on', () => {
     expect(buildSetupSteps({ root: cleanRoot, interactive: false }).map(({ id }) => id)).toEqual([
-      'versions', 'submodules', 'dependencies', 'data', 'database', 'llm', 'browser', 'cert', 'ffmpeg', 'slash-do', 'guide'
+      'versions', 'submodules', 'hooks', 'dependencies', 'data', 'database', 'llm', 'browser', 'cert', 'ffmpeg', 'slash-do', 'guide'
     ]);
   });
 
@@ -211,6 +211,7 @@ describe.skipIf(process.platform === 'win32')('node scripts/setup.js', () => {
         'checkNpmVersion.js',
         'checkGitVersion.js',
         'git submodule update --init --recursive',
+        'setup-hooks.js',
         ...installs,
         'setup-data.js', 'setup-db.js', 'setup-llm.js', 'setup-browser.js', 'setup-cert.js',
         'ensure-ffmpeg.js --non-interactive',

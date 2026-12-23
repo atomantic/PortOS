@@ -5,7 +5,7 @@ import { AudioLines, Bot, Brain, Cpu, ExternalLink, Film, Image as ImageIcon, La
 import { GreeblePressureBank, GreebleRelayBank } from '../greebles';
 import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import { getGpuTelemetry } from '../../services/apiSystem.js';
-import { formatBytes, formatCount, shortAgentId } from '../../lib/formatters';
+import { formatBytes, formatCount, formatDurationSec, shortAgentId } from '../../lib/formatters';
 import { sameJsonShape } from '../../lib/sameJsonShape';
 import { useTimeTick } from '../../hooks/useTimeTick';
 import { useAutoRefetch } from '../../hooks/useAutoRefetch';
@@ -55,7 +55,7 @@ const elapsed = (startedAt, now = Date.now()) => {
   const parsed = Date.parse(startedAt);
   if (Number.isNaN(parsed)) return 'queued';
   const seconds = Math.max(0, Math.floor((now - parsed) / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return formatDurationSec(seconds);
 };
 const eta = (etaMs) => (Number.isFinite(etaMs) && etaMs >= 0 ? `~${Math.ceil(etaMs / 60000)}m` : null);
 
@@ -85,7 +85,7 @@ function JobRow({ job, onCancel, canceling, now }) {
           disabled={canceling}
           title="Cancel render"
           aria-label={`Cancel ${label}`}
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 enabled:hover:text-port-warning disabled:cursor-wait disabled:opacity-50"
+          className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 enabled:hover:text-port-warning disabled:cursor-wait disabled:opacity-50"
         >
           <X size={13} />
         </button>

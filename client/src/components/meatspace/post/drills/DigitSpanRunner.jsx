@@ -126,7 +126,7 @@ export default function DigitSpanRunner({ drill, drillIndex, drillCount, onCompl
             <div className="text-sm text-gray-400">Expected</div>
             <div className="text-2xl sm:text-3xl font-mono font-bold text-port-success tracking-widest">{feedback.expected}</div>
             {!feedback.correct && feedback.answered && (
-              <div className="text-base sm:text-lg font-mono text-port-error line-through">{feedback.answered}</div>
+              <div role="status" className="text-base sm:text-lg font-mono text-port-error line-through">{feedback.answered}</div>
             )}
           </div>
         ) : (

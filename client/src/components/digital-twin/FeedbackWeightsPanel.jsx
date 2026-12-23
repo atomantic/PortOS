@@ -3,7 +3,7 @@ import {
   recalculateBehavioralFeedbackWeights,
   getRecentBehavioralFeedback,
   getDigitalTwinDocuments,
-  updateSoulDocument,
+  updateDigitalTwinDocument,
 } from '../../services/apiDigitalTwin.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
@@ -53,7 +53,7 @@ export default function FeedbackWeightsPanel() {
       return;
     }
     const weight = clampWeight((doc.weight || 5) + delta);
-    const ok = await updateSoulDocument(doc.id, { weight }).then(() => true).catch(() => false);
+    const ok = await updateDigitalTwinDocument(doc.id, { weight }).then(() => true).catch(() => false);
     setApplying(null);
     if (ok) toast.success(`${filename} weight set to ${weight}`);
   };
@@ -123,7 +123,7 @@ export default function FeedbackWeightsPanel() {
         {showRecent && (
           <div className="mt-2 space-y-1">
             {recent === null && <div className="text-xs text-gray-500">Loading…</div>}
-            {recent === 'failed' && <div className="text-xs text-port-error">Could not load recent feedback.</div>}
+            {recent === 'failed' && <div role="alert" className="text-xs text-port-error">Could not load recent feedback.</div>}
             {Array.isArray(recent) && recent.length === 0 && <div className="text-xs text-gray-500">No feedback yet.</div>}
             {Array.isArray(recent) && recent.map(e => (
               <div key={e.id} className="flex items-center justify-between gap-3 text-xs p-2 rounded bg-port-bg">

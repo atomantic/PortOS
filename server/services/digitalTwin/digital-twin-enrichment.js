@@ -22,21 +22,6 @@ function boostConfidenceDimension(meta, dimension) {
   applyConfidenceDimensions(meta, { [dimension]: Math.min(1, current + CONFIDENCE_BOOST) });
 }
 
-export function getEnrichmentCategories() {
-  return Object.entries(ENRICHMENT_CATEGORIES).map(([key, config]) => ({
-    id: key,
-    label: config.label,
-    description: config.description,
-    targetDoc: config.targetDoc,
-    sampleQuestions: config.questions.length,
-    // List-based category config
-    listBased: config.listBased || false,
-    itemLabel: config.itemLabel,
-    itemPlaceholder: config.itemPlaceholder,
-    notePlaceholder: config.notePlaceholder
-  }));
-}
-
 export async function generateEnrichmentQuestion(category, providerOverride, modelOverride, skipIndices = [], { structuredOnly = false } = {}) {
   const config = ENRICHMENT_CATEGORIES[category];
   if (!config) {

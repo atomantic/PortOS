@@ -50,7 +50,12 @@ export const jiraTicketCreateSchema = z.object({
 // an existing issue: a ticket cannot change project, and sprint membership moves
 // through POST /sprints/:sprintId/issues. Advertising them would accept a write
 // the service then silently drops and still answers 200.
-export const jiraTicketUpdateSchema = jiraTicketCreateSchema.partial().omit({ projectKey: true, sprintId: true });
+// An update also takes JIRA-shaped `priority`/`components` values (`{ name }`, `{ id }`).
+const jiraRefSchema = z.record(z.unknown());
+export const jiraTicketUpdateSchema = jiraTicketCreateSchema.partial().omit({ projectKey: true, sprintId: true }).extend({
+  priority: z.union([z.string(), jiraRefSchema]).optional(),
+  components: z.array(z.union([z.string(), jiraRefSchema])).optional(),
+});
 
 // A write with an empty list is a no-op request, not a valid one — reject it at
 // the edge rather than issuing a JIRA call that changes nothing.

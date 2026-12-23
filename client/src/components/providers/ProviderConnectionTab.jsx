@@ -6,16 +6,32 @@ import { GatewayKeyHint } from './ProviderNotices';
 import { gatewayForProvider } from '../../lib/providers/providerGateways';
 import { isClaudeCommandProvider, isCodexProvider, isProcessProvider } from '../../lib/providers/providerTypes';
 import { isLocalEndpoint } from '../../lib/providers/providerEndpoints';
-import { isRunnerAllowedCommand } from '../../lib/providers/providerReadiness';
+import { runnerBlockedEnvVarKeys, runnerCommandRepairPlan } from '../../lib/providers/providerReadiness';
 import { PROVIDER_FIELD_RANGES } from './providerFormData';
 
+const stripRunnerBlockedEnvVars = (prev) => {
+  const blocked = new Set(runnerBlockedEnvVarKeys(prev.envVars));
+  if (blocked.size === 0) return prev;
+  const envVars = Object.fromEntries(
+    Object.entries(prev.envVars).filter(([key]) => !blocked.has(key)),
+  );
+  return {
+    ...prev,
+    envVars,
+    secretEnvVars: prev.secretEnvVars.filter((key) => !blocked.has(key)),
+  };
+};
+
 export default function ProviderConnectionTab({
-  provider, formData, setFormData, capabilityProvider, allProviders, onEditProvider, runnerAllowedCommands,
+  provider, formData, setFormData, capabilityProvider, allProviders, onEditProvider, runtimes = {}, runnerAllowedCommands,
   isDerived, converting, onConvertToDerived, canPairModes, alsoTui, setAlsoTui, createsModePair, editsModePair, tuiArgs, setTuiArgs,
 }) {
   const showsTuiFields = createsModePair || editsModePair;
   const isClaudeTui = (formData.type === 'tui' || editsModePair)
     && isClaudeCommandProvider({ ...provider, ...formData, id: provider?.id });
+  const serverAllowed = formData.command === provider?.command ? provider?.runnerCommandAllowed === true : null;
+  const repairPlan = runnerCommandRepairPlan(formData.command, runnerAllowedCommands, { serverAllowed, runtimes });
+  const blockedEnvKeys = runnerBlockedEnvVarKeys(formData.envVars);
 
   return (
     <div className="space-y-4">
@@ -94,7 +110,48 @@ export default function ProviderConnectionTab({
             {/* Informational only — an off-allowlist command saves fine and runs
                 fine in direct-spawn mode; it just can't be launched by the CoS
                 Agent Runner. Rejecting the save would break that valid config. */}
-            {isRunnerAllowedCommand(formData.command, runnerAllowedCommands) === false && (
+            {repairPlan.status === 'rejected' && repairPlan.reason === 'path-prefixed-allowlisted' && (
+              <Banner tone="warning" icon={AlertTriangle} className="mt-2">
+                <p>
+                  <code className="font-mono break-all">{formData.command}</code> uses an explicit path, which the CoS
+                  Agent Runner rejects by default for <code className="font-mono">/spawn</code> and{' '}
+                  <code className="font-mono">/spawn-tui</code>.
+                  {repairPlan.bareRuntimeInstalled && (
+                    <> PortOS already detected bare <code className="font-mono">{repairPlan.bareCommand}</code> on its{' '}
+                      <code className="font-mono">PATH</code>.</>
+                  )}
+                  {blockedEnvKeys.length > 0 && (
+                    <> Environment override{blockedEnvKeys.length > 1 ? 's' : ''}{' '}
+                      <code className="font-mono">{blockedEnvKeys.join(', ')}</code>{' '}
+                      {blockedEnvKeys.length > 1 ? 'are' : 'is'} also stripped by the runner.</>
+                  )}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFormData((prev) => ({
+                      ...stripRunnerBlockedEnvVars(prev),
+                      command: repairPlan.bareCommand,
+                    }))}
+                    className="px-3 py-1.5 text-xs rounded-lg border border-port-warning/50 text-port-warning hover:bg-port-warning/10"
+                  >
+                    {repairPlan.bareRuntimeInstalled
+                      ? `Use detected bare command "${repairPlan.bareCommand}"`
+                      : `Switch to bare command "${repairPlan.bareCommand}"`}
+                    {blockedEnvKeys.length > 0 ? ` & remove ${blockedEnvKeys.join(', ')}` : ''}
+                  </button>
+                </div>
+                {repairPlan.installDir && (
+                  <p className="mt-2 text-xs text-port-warning/80 break-words">
+                    To keep this explicit path, add <code className="font-mono">{repairPlan.installDir}</code> to{' '}
+                    <code className="font-mono">PORTOS_COS_TRUSTED_BIN_DIRS</code> in <code className="font-mono">.env</code>{' '}
+                    and restart <code className="font-mono">portos-cos</code> and{' '}
+                    <code className="font-mono">portos-server</code>.
+                  </p>
+                )}
+              </Banner>
+            )}
+            {repairPlan.status === 'rejected' && repairPlan.reason === 'not-allowlisted' && (
               <Banner tone="warning" icon={AlertTriangle} className="mt-2">
                 <p>
                   <code className="font-mono break-all">{formData.command}</code> is not on the CoS Agent Runner’s
@@ -105,6 +162,22 @@ export default function ProviderConnectionTab({
                 <p className="mt-1 text-port-warning/80 break-words">
                   Allowlisted: {runnerAllowedCommands.join(', ')}
                 </p>
+              </Banner>
+            )}
+            {repairPlan.status !== 'rejected' && blockedEnvKeys.length > 0 && (
+              <Banner tone="warning" icon={AlertTriangle} className="mt-2">
+                <p>
+                  The CoS Agent Runner strips <code className="font-mono">{blockedEnvKeys.join(', ')}</code> from
+                  provider environment variables before resolving commands and always uses its own trusted{' '}
+                  <code className="font-mono">PATH</code>.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setFormData(stripRunnerBlockedEnvVars)}
+                  className="mt-2 px-3 py-1.5 text-xs rounded-lg border border-port-warning/50 text-port-warning hover:bg-port-warning/10"
+                >
+                  Remove {blockedEnvKeys.join(', ')}
+                </button>
               </Banner>
             )}
           </FormField>

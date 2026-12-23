@@ -234,6 +234,15 @@ describe('CreativeInProgressWidget', () => {
       expect(await screen.findByText('#9 Fresh Draft')).toBeTruthy();
     });
 
+    it('re-reads stories when the server announces a session change', async () => {
+      renderWidget();
+      await screen.findByText('Glass Orchard');
+
+      api.listStorySessionsPage.mockResolvedValue({ items: [{ id: 'stb-7', title: 'Agent Tale', currentStep: 'idea', steps: {}, updatedAt: iso(-HOUR) }], total: 1 });
+      await act(async () => { socket.receive('story-builder:changed', { id: 'stb-7' }); });
+      expect(await screen.findByText('Agent Tale', {}, { timeout: 4000 })).toBeTruthy();
+    });
+
     it('shows "could not load" for the one failed new source while every other row still renders', async () => {
       api.listCodeAnimationProjects.mockRejectedValue(new Error('down'));
       renderWidget();

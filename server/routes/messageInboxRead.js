@@ -17,6 +17,8 @@ export const messageInboxRead = asyncHandler(async (req, res) => {
     accountId,
     search,
     summary: query.summary === 'true',
+    triage: query.triage,
+    withCounts: true,
     limit: parsedLimit,
     offset: parsedOffset
   });

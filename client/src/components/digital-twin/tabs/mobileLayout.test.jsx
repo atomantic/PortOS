@@ -21,9 +21,9 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   deleteModelPersonalityResult: vi.fn(),
   getDigitalTwinDocuments: api.getDigitalTwinDocuments,
   getDigitalTwinDocument: api.getDigitalTwinDocument,
-  updateSoulDocument: vi.fn(),
-  createSoulDocument: vi.fn(),
-  deleteSoulDocument: vi.fn(),
+  updateDigitalTwinDocument: vi.fn(),
+  createDigitalTwinDocument: vi.fn(),
+  deleteDigitalTwinDocument: vi.fn(),
 }));
 vi.mock('../../../services/apiGoals.js', () => ({
   getGoals: api.getGoals,

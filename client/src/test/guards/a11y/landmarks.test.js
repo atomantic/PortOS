@@ -6,7 +6,14 @@ import { describe, it, expect } from 'vitest';
 import { join } from 'path';
 import { CLIENT_ROOT, findButtonBody, trackedJsxFiles, trackedSourceFiles, maskedSourceOf, rawSourceOf, forEachOpeningTag, lineOf } from '../../a11yScanCore.js';
 import { attributeValue, normalizedAttributeValue, maskComments } from '../../a11yScanNames.js';
-import { guardExpressionBefore, JUSTIFIED_SILENT_ERROR_RENDERS, silentErrorRenders } from '../../a11yScanRules.js';
+import {
+  guardExpressionBefore,
+  JUSTIFIED_SILENT_ERROR_RENDERS,
+  JUSTIFIED_SILENT_LOADER_RENDERS,
+  normalizedLoaderTag,
+  silentErrorRenders,
+  silentLoaderRenders,
+} from '../../a11yScanRules.js';
 import { readText } from '../../../../../scripts/lib/guardCorpus.js';
 
 const LAYOUT_FREE_MAIN_FILES = [
@@ -354,6 +361,11 @@ describe('a11y conventions: landmarks', () => {
     expect(probe('{error && <ErrorCard error={error} />}')).toEqual([]);
     // A `&&` that is not a JSX guard must not drag the next element in.
     expect(probe('const shown = a && b;\n<div>{x}</div>')).toEqual([]);
+    // Error-toned block containers (border/bg/text-port-error) must announce even
+    // when their guard expression does not spell `err` (e.g. `setup`, `!draftValid`).
+    expect(probe('{setup && <div className="border-port-error/40">Blocked</div>}')).toEqual([1]);
+    expect(probe('{!draftValid && <p className="text-xs text-port-error">Invalid</p>}')).toEqual([1]);
+    expect(probe("{setup && <div role={setup.ok ? 'status' : 'alert'} className=\"border-port-error/40\">Blocked</div>}")).toEqual([]);
     // A JSX example written in a comment is masked before the walk.
     expect(probe(maskComments('{/* {error && <div>{error}</div>} */}'))).toEqual([]);
 
@@ -375,7 +387,39 @@ describe('a11y conventions: landmarks', () => {
         offenders.push(`${file}:${lineOf(src, node.index)}`);
       }
     }
-    expect(offenders, `Conditionally-rendered error text that announces nothing — render <Banner tone="error"> (it supplies role="alert" itself), or add role="alert" for an error the user's own action produced and role="status" for a passive load failure (WCAG 4.1.3):\n${offenders.join('\n')}`).toEqual([]);  });
+    expect(offenders, `Conditionally-rendered error text that announces nothing — render <Banner tone="error"> (it supplies role="alert" itself), or add role="alert" for an error the user's own action produced and role="status" for a passive load failure (WCAG 4.1.3):\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('gives every inline Loader2 outside controls a live region', () => {
+    const probe = (src) => [...silentLoaderRenders(src, 'probe.jsx')].map(({ index }) => lineOf(src, index));
+    expect(probe('<div><Loader2 size={14} className="animate-spin" /> Loading…</div>')).toEqual([1]);
+    expect(probe('<span><Loader2 size={14} /></span>')).toEqual([1]);
+    // Accepted live regions: InlineStatus, role="status", aria-live, Banner.
+    expect(probe('<InlineStatus>Loading…</InlineStatus>')).toEqual([]);
+    expect(probe('<div role="status"><Loader2 size={14} aria-hidden="true" /> Loading…</div>')).toEqual([]);
+    expect(probe('<div aria-live="polite"><Loader2 size={14} aria-hidden="true" /> Loading…</div>')).toEqual([]);
+    // Spinners inside interactive controls are owned by the control's label/disabled state.
+    expect(probe('<button type="button" disabled><Loader2 size={14} /> Saving…</button>')).toEqual([]);
+    expect(probe('<FilePickerButton><Loader2 size={14} /> Upload</FilePickerButton>')).toEqual([]);
+
+    for (const [file, tags] of JUSTIFIED_SILENT_LOADER_RENDERS) {
+      const src = maskedSourceOf(file);
+      const flagged = [...silentLoaderRenders(src, `${file}.unallowlisted`)]
+        .map(({ tag }) => normalizedLoaderTag(tag));
+      for (const tag of tags) {
+        expect(flagged, `${file} no longer renders \`${tag}\` — retire the allowlist entry`).toContain(tag);
+      }
+    }
+
+    const offenders = [];
+    for (const file of trackedJsxFiles()) {
+      const src = maskedSourceOf(file);
+      for (const node of silentLoaderRenders(src, file)) {
+        offenders.push(`${file}:${lineOf(src, node.index)}`);
+      }
+    }
+    expect(offenders, `Inline <Loader2> outside a live region — use <InlineStatus> (or wrap in role="status" with aria-hidden="true" on the icon) so screen readers announce loading states (WCAG 4.1.3):\n${offenders.join('\n')}`).toEqual([]);
+  });
 
   it('keeps interactive elements out of a CollapsibleSection label (#9165)', () => {
     // The label renders inside the header <button>; a link or button there is

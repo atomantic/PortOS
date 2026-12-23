@@ -187,8 +187,8 @@ export default function PolishPanel({ work, dirty, blocked = false, onBusyChange
           <div className="flex items-center justify-between text-[11px]">
             <span className="uppercase tracking-wide text-gray-500">Progress</span>
             {activePhase && (
-              <span className="flex items-center gap-1.5 text-port-accent">
-                <Loader2 size={11} className="animate-spin" />
+              <span role="status" className="flex items-center gap-1.5 text-port-accent">
+                <Loader2 size={11} aria-hidden="true" className="animate-spin" />
                 {PHASE_LABEL[activePhase.phase] || activePhase.label || activePhase.phase}
                 {activePhase.cycle > 0 && <span className="text-gray-500">· cycle {activePhase.cycle}</span>}
               </span>

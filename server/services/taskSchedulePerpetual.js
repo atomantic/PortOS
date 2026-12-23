@@ -130,11 +130,9 @@ export function parkedUntilMs(record) {
  *
  * Returns:
  *   trackedAppCount  per-app records (the UI's "N app(s)" denominator)
- *   trackedCount     tracked scopes total (per-app + an own-parked global)
  *   parkedAppCount   per-app records still parked in the future
  *   globalParked     the top-level record carries a park that hasn't elapsed
- *   soonestParkAt    ms of the earliest un-elapsed park, or null when none
- *   anyDueNow        some tracked scope is unparked or its park has elapsed
+ *   parkedScopes     `{ appId, until }` per un-elapsed park (`appId` null: global)
  *   parkReason       first parked app's reason, else the parked global's
  *   parkCounts       first parked app's counts, else the parked global's
  *   parkSkipCauses   first parked app's skip breakdown, else the parked global's
@@ -142,46 +140,23 @@ export function parkedUntilMs(record) {
 export function aggregatePerpetualParks(execution, now, { enabledAppIds, includeGlobal }) {
   const appRecords = enabledAppRecords(execution, enabledAppIds);
   const globalUntil = includeGlobal ? parkedUntilMs(execution) : 0;
-  const globalTracked = globalUntil > 0;
   const globalParked = globalUntil > now;
 
-  let parkedAppCount = 0;
-  let anyDueNow = false;
-  let soonestParkAt = null;
+  const parkedApps = appRecords.filter(([, rec]) => parkedUntilMs(rec) > now);
   // The FIRST parked app in iteration order, not the first one that happens to
   // carry a reason — the UI names the app it counted first, so a reasonless park
   // must read as "no reason" rather than borrowing the next app's.
-  let firstParkedApp = null;
-
-  for (const rec of appRecords) {
-    const until = parkedUntilMs(rec);
-    // Unparked (mid-drain) or park already elapsed → this scope is due now.
-    if (until <= now) {
-      anyDueNow = true;
-      continue;
-    }
-    parkedAppCount++;
-    if (firstParkedApp === null) firstParkedApp = rec;
-    if (soonestParkAt === null || until < soonestParkAt) soonestParkAt = until;
-  }
-
-  if (globalTracked) {
-    if (globalParked) {
-      if (soonestParkAt === null || globalUntil < soonestParkAt) soonestParkAt = globalUntil;
-    } else {
-      anyDueNow = true;
-    }
-  }
+  const firstParkedApp = parkedApps[0]?.[1] ?? null;
+  const parkedScopes = parkedApps.map(([appId, rec]) => ({ appId, until: parkedUntilMs(rec) }));
+  if (globalParked) parkedScopes.push({ appId: null, until: globalUntil });
 
   const parkedRecord = firstParkedApp || (globalParked ? execution : null);
 
   return {
     trackedAppCount: appRecords.length,
-    trackedCount: appRecords.length + (globalTracked ? 1 : 0),
-    parkedAppCount,
+    parkedAppCount: parkedApps.length,
     globalParked,
-    soonestParkAt,
-    anyDueNow,
+    parkedScopes,
     parkReason: firstParkedApp?.parkReason || (globalParked ? execution.parkReason : null) || null,
     parkCounts: parkedRecord?.parkCounts ?? null,
     parkSkipCauses: parkedRecord?.parkSkipCauses ?? null
@@ -365,8 +340,7 @@ export async function recordPerpetualStall(taskType, appId = null, stall = null)
 
 function enabledAppRecords(execution, enabledAppIds) {
   return Object.entries(execution?.perApp || {})
-    .filter(([appId]) => enabledAppIds.has(appId))
-    .map(([, record]) => record);
+    .filter(([appId]) => enabledAppIds.has(appId));
 }
 
 /**
@@ -374,8 +348,8 @@ function enabledAppRecords(execution, enabledAppIds) {
  * applicable. A stall can coexist with a draining task and needs no park.
  */
 export function aggregatePerpetualStall(execution, { enabledAppIds, includeGlobal }) {
-  const stalledApp = enabledAppRecords(execution, enabledAppIds).find((rec) => rec?.stall);
-  return stalledApp?.stall || (includeGlobal ? execution?.stall : null) || null;
+  const stalledApp = enabledAppRecords(execution, enabledAppIds).find(([, rec]) => rec?.stall);
+  return stalledApp?.[1].stall || (includeGlobal ? execution?.stall : null) || null;
 }
 
 /**

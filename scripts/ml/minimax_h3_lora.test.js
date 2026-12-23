@@ -1,12 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
-const here = dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const script = join(here, 'minimax_h3_lora.py');
 const loraProbe = join(here, 'minimax_h3_lora_probe.py');
 const runtimeDir = join(homedir(), '.portos', 'minimax-h3-mlx');

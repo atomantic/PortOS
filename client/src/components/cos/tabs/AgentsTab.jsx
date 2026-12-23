@@ -51,7 +51,7 @@ const RESUME_MESSAGES = {
 const needsAgentFeedback = isAgentFeedbackEligible;
 const FEEDBACK_EVENTS = ['cos:agent:feedback', 'cos:agent:completed'];
 
-export default function AgentsTab({ agentsLoaded = true, agentsError = null, onRetryAgents, completedRevision = 0, agents, onRefresh, liveOutputs, providers, providersLoaded, apps, durations }) {
+export default function AgentsTab({ agentsLoaded = true, agentsError = null, onRetryAgents, completedRevision = 0, agents, onRefresh, providers, providersLoaded, apps, durations }) {
   const { agentId } = useParams();
   const mounted = useMounted();
   const [deletedIds, setDeletedIds] = useState(() => new Set());
@@ -283,7 +283,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
       {agentId && <section aria-label="Selected agent" className="space-y-2">
         <h3 className="text-lg font-semibold">Selected agent</h3>
         {selectedAgent ? <AgentCard key={agentId} agent={selectedAgent} providers={providers}
-          initiallyExpanded liveOutput={liveOutputs[agentId]} completed={selectedAgent.status === 'completed'}
+          initiallyExpanded completed={selectedAgent.status === 'completed'}
           paused={selectedAgent.status === 'paused'} durations={durations} onFeedbackChange={handleFeedbackChange}
           onPause={handlePause} onKill={handleKill} onResume={selectedAgent.deliveryPending ? undefined : handleResumeClick}
           onDelete={selectedAgent.deliveryPending ? undefined : handleDelete} onRelaunch={handleRelaunchClick} />
@@ -323,7 +323,6 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
                 onPause={handlePause}
                 onKill={handleKill}
                 onRelaunch={handleRelaunchClick}
-                liveOutput={liveOutputs[agent.id]}
                 durations={durations}
               />
             ))}

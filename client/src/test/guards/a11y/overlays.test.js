@@ -3,8 +3,8 @@
  * Shared scanner: `src/test/a11yScan*.js`; rule overview in `a11yScanCore.js`.
  */
 import { describe, it, expect } from 'vitest';
-import { trackedJsxFiles, rawSourceOf, forEachOpeningTag, lineOf } from '../../a11yScanCore.js';
-import { tokenPx, attributeValue } from '../../a11yScanNames.js';
+import { trackedJsxFiles, trackedSourceFiles, rawSourceOf, maskedSourceOf, forEachOpeningTag, lineOf } from '../../a11yScanCore.js';
+import { maskComments, tokenPx, attributeValue } from '../../a11yScanNames.js';
 
 describe('a11y conventions: overlays', () => {
   // Modal.jsx IS the shared implementation; Drawer and Layout use the same
@@ -190,6 +190,49 @@ describe('a11y conventions: overlays', () => {
       if (file !== SHARED) offenders.push(...offendersIn(file, rawSourceOf(file)));
     }
     expect(offenders, `role="switch" button under the 44px touch-target minimum — use components/ToggleSwitch.jsx, or give it min-h-[44px], or on a relative control pointer-coarse:before:absolute pointer-coarse:before:-inset-3 with an h-5 track:\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  // Non-modal popovers that intentionally permit simultaneous background
+  // interaction (scrolling prose or tab sheets, or tapping adjacent tokens
+  // while open) and therefore explicitly opt out of default background isolation.
+  const ISOLATE_BACKGROUND_OPT_OUT_ALLOWLIST = new Set([
+    'src/components/writers-room/ProseTokenPopover.jsx',
+    'src/components/songbook/TabSheetView.jsx',
+  ]);
+
+  const isolateOptOutOffenders = (rawSrc, file, maskedSrc = maskComments(rawSrc)) => {
+    const offenders = [];
+    const lines = rawSrc.split('\n');
+    const re = /\bisolateBackground\s*:\s*false\b/g;
+    let m;
+    while ((m = re.exec(maskedSrc))) {
+      const line = lineOf(rawSrc, m.index);
+      const where = `${file}:${line}`;
+      if (!ISOLATE_BACKGROUND_OPT_OUT_ALLOWLIST.has(file)) {
+        offenders.push(`${where} (unreviewed isolateBackground: false — add to ISOLATE_BACKGROUND_OPT_OUT_ALLOWLIST with rationale)`);
+        continue;
+      }
+      const currentLine = lines[line - 1] ?? '';
+      const prevLine = lines[line - 2] ?? '';
+      if (!/\/\/|\/\*/.test(currentLine) && !/\/\/|\/\*/.test(prevLine)) {
+        offenders.push(`${where} (missing explanatory comment for isolateBackground: false)`);
+      }
+    }
+    return offenders;
+  };
+
+  it('requires an allowlist entry and explanatory comment for isolateBackground: false opt-outs', () => {
+    expect(isolateOptOutOffenders('// Non-modal\nuseFocusTrap(open, ref, { isolateBackground: false });', 'src/components/Unreviewed.jsx')).toHaveLength(1);
+    expect(isolateOptOutOffenders('useFocusTrap(open, ref, { isolateBackground: false });', 'src/components/writers-room/ProseTokenPopover.jsx')).toHaveLength(1);
+    expect(isolateOptOutOffenders('// Non-modal: allows background scroll\nuseFocusTrap(open, ref, { isolateBackground: false });', 'src/components/writers-room/ProseTokenPopover.jsx')).toEqual([]);
+    expect(isolateOptOutOffenders('// Pass isolateBackground: false only for non-modal surfaces\nuseFocusTrap(open, ref);', 'src/components/Unreviewed.jsx')).toEqual([]);
+
+    const offenders = [];
+    for (const file of trackedSourceFiles()) {
+      if (file === 'src/hooks/useFocusTrap.js' || /\.(?:test|spec)\.[jt]sx?$/.test(file)) continue;
+      offenders.push(...isolateOptOutOffenders(rawSourceOf(file), file, maskedSourceOf(file)));
+    }
+    expect(offenders, `Unreviewed or undocumented isolateBackground: false opt-out — useFocusTrap isolates obscured background content by default (WCAG 1.3.1 / 2.4.3 / 4.1.2):\n${offenders.join('\n')}`).toEqual([]);
   });
 
 });

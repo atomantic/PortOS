@@ -12,6 +12,7 @@ import { CLASSIFIER_CONTROLS_ID, classifierControlsLink } from './decisionClassi
 import JevPanel from './JevPanel';
 import LayaMlxPanel from './LayaMlxPanel';
 import { DECISION_CLASSIFIERS_FEATURE_ID, DECISION_CLASSIFIERS_PATH } from '../../../../server/lib/decisionClassifiers.js';
+import { LOCAL_MODEL_ENGINES } from '../../../../server/lib/ui/copyGlossary.js';
 import { getDecisionClassifiers } from '../../services/apiLocalLlm.js';
 import { updateInstanceFeature } from '../../services/apiSystem.js';
 import { publishInstanceFeatures, useInstanceFeatures } from '../../hooks/useInstanceFeatures';
@@ -19,9 +20,9 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 
 // Selection is route-backed and stays discoverable while integrations are off.
 export const CLASSIFIERS = [
-  { id: 'jev', label: 'Jev', icon: Scale },
-  { id: 'laya-mlx', label: 'Laya-MLX', icon: Gauge },
-  { id: 'embedding-head', label: 'Embedding head', icon: Sigma },
+  { id: 'jev', label: LOCAL_MODEL_ENGINES.jev.name, icon: Scale },
+  { id: 'laya-mlx', label: LOCAL_MODEL_ENGINES['laya-mlx'].name, icon: Gauge },
+  { id: 'embedding-head', label: LOCAL_MODEL_ENGINES['embedding-head'].name, icon: Sigma },
 ];
 const isClassifier = (id) => CLASSIFIERS.some(item => item.id === id);
 
@@ -31,9 +32,9 @@ const OVERVIEW_EVENTS = ['jev:status', 'laya:status', 'jev:policy', 'jev:heads']
 const readOverview = ({ signal }) => getDecisionClassifiers({ silent: true, signal });
 
 const PURPOSE = {
-  jev: 'Built-in decisions and longer inputs. Start here if it fits your machine.',
-  'laya-mlx': 'Fast manual tests and comparison on Apple Silicon. Not a replacement for Jev in built-in decisions.',
-  'embedding-head': 'Teach PortOS one recurring decision using examples and local embeddings.',
+  jev: LOCAL_MODEL_ENGINES.jev.purpose,
+  'laya-mlx': LOCAL_MODEL_ENGINES['laya-mlx'].purpose,
+  'embedding-head': LOCAL_MODEL_ENGINES['embedding-head'].purpose,
 };
 const SETUP_STATES = {
   ready: ['Installed', 'success'],
@@ -62,8 +63,11 @@ function engineAction(engine, needsEmbeddings) {
 }
 
 const engineNames = (ids) => ids.map(id => CLASSIFIERS.find(item => item.id === id)?.label || id).join(' and ');
-// What it takes for Jev to answer the decisions Laya-MLX is only measured on, by Jev's state.
-const JEV_TO_ANSWER = { ready: 'Laya-MLX pinned', 'needs-repair': 'repair Jev to enable answers' };
+// What it takes for Local Classifier to answer the decisions Fast Local Model is only measured on, by state.
+const JEV_TO_ANSWER = {
+  ready: `${LOCAL_MODEL_ENGINES['laya-mlx'].name} pinned`,
+  'needs-repair': `repair ${LOCAL_MODEL_ENGINES.jev.name} to enable answers`,
+};
 
 /**
  * Which of the three conditions holds: the feature is on, an engine is installed, that engine is ready.
@@ -77,7 +81,7 @@ function integrationStatus({ feature, featureError, availability }) {
   if (!summary) return 'on';
   if (summary.state === 'ready') return `on and ready (${engineNames(summary.engines)})`;
   if (summary.state === 'measure-only') {
-    return `on, measuring only (${JEV_TO_ANSWER[availability.engines?.jev] || 'set up Jev to enable answers'})`;
+    return `on, measuring only (${JEV_TO_ANSWER[availability.engines?.jev] || `set up ${LOCAL_MODEL_ENGINES.jev.name} to enable answers`})`;
   }
   if (summary.state === 'installing') return `on, ${engineNames(summary.engines)} is installing`;
   if (summary.state === 'needs-repair') return `on, ${engineNames(summary.engines)} needs repair`;
@@ -144,7 +148,7 @@ export default function DecisionClassifiers({ view }) {
 
   if (view && !isClassifier(view)) return (
     <div role="alert">Unknown decision classifier. <button type="button" className="text-port-accent underline"
-      onClick={() => navigate(`${DECISION_CLASSIFIERS_PATH}/jev`)}>Open Jev</button></div>
+      onClick={() => navigate(`${DECISION_CLASSIFIERS_PATH}/jev`)}>Open {LOCAL_MODEL_ENGINES.jev.name}</button></div>
   );
 
   const toggleFeature = () => {

@@ -16,13 +16,12 @@
 
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { PROVIDER_HARNESSES } from './providerHarnesses.js';
 import { materializeRoute } from './providerRouteRecipes.js';
 
 const SAMPLES = JSON.parse(readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), '../aiToolkit/defaults/providers.sample.json'),
+  resolve(import.meta.dirname, '../aiToolkit/defaults/providers.sample.json'),
   'utf8',
 )).providers;
 

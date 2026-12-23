@@ -28,11 +28,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { MAX_ENTRY_AGE_MS, memoDirs } from '../testMemoStore.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const REPO_ROOT = join(import.meta.dirname, '..', '..', '..');
 
 /**
  * Every module `extractFileFacts` runs, repo-relative: its static import

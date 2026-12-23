@@ -611,7 +611,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
             <p className="text-xs text-gray-500">Valid items: {feedback.validCount}</p>
           )}
           {feedback.invalidItems?.length > 0 && (
-            <p className="text-xs text-port-error">Invalid: {feedback.invalidItems.join(', ')}</p>
+            <p role="status" className="text-xs text-port-error">Invalid: {feedback.invalidItems.join(', ')}</p>
           )}
           <MissedExamplesDisplay examples={feedback.missedExamples} />
         </div>

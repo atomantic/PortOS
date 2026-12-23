@@ -86,7 +86,13 @@ describe.skipIf(!canRun)('lyricType in the layered template (browser pixels)', (
       await page.setContent('<canvas id="stage"></canvas>');
       await page.evaluate((mv) => { window.PORTOS_MV = mv; }, { ...MV, render: { ...MV.render, width: 640, height: 360 } });
       await page.addScriptTag({ content: readFileSync(new URL('./lyricType.js', import.meta.url), 'utf8'), type: 'module' });
-      await page.waitForFunction(() => globalThis.PORTOS_LYRIC_TYPE);
+      await page.addScriptTag({
+        content: `${readFileSync(new URL('../../../../lib/musicVideo/musicVideoDocumentPainters.js', import.meta.url), 'utf8')}
+globalThis.PORTOS_MV_DOCUMENT_PAINTERS = { createDocumentPainters, clamp, lerp, seg, easeOut, easeInOut, hash, frameOf, pulse, isHighEnergy, interp };
+`,
+        type: 'module',
+      });
+      await page.waitForFunction(() => globalThis.PORTOS_LYRIC_TYPE && globalThis.PORTOS_MV_DOCUMENT_PAINTERS);
       await page.addScriptTag({ content: (await readLayeredEngine()).toString('utf8') });
       const lit = (t) => page.evaluate(async (time) => {
         await globalThis.portosComposition.seek(time);

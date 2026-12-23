@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 import { readFileSync } from 'fs';
-import { fileURLToPath } from 'url';
 import path from 'path';
 import {
   PORTS,
@@ -12,7 +11,7 @@ import {
 // hand-maintained ESM mirror of it (the ESM server can't require() the CJS
 // config). These tests fail when the two drift apart — see docs/PORTS.md.
 const require = createRequire(import.meta.url);
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const repoRoot = path.resolve(import.meta.dirname, '..', '..');
 const ecosystemPath = path.join(repoRoot, 'ecosystem.config.cjs');
 const { PORTS: ECOSYSTEM_PORTS } = require(ecosystemPath);
 

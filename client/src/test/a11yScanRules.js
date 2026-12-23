@@ -100,11 +100,19 @@ export function* unreachableClickTargets(src) {
 
 // Host elements that carry the failure text; links/buttons are reached by tabbing and components own their semantics.
 export const ERROR_TEXT_HOST_TAGS = new Set(['div', 'p', 'span', 'section', 'article']);
+// Block-level host containers that carry error-toned banners/validation text even when the guard doesn't name `err`.
+export const ERROR_TONED_CONTAINER_TAGS = new Set(['div', 'p', 'section', 'article']);
+export const ERROR_TONE_CLASS = /\b(?:border|bg|text)-port-error\b/;
 
 // role="alert"/"status" carry implicit live semantics; aria-live is the
-// explicit spelling. Any of the three satisfies the rule.
+// explicit spelling. Any of the three (including dynamic role ternaries such as
+// `role={ok ? 'status' : 'alert'}`) satisfies the rule.
 export const LIVE_REGION_ATTRIBUTE = /(?:^|\s)(?:aria-live\s*=|role\s*=\s*(?:["'{]\s*)?["']?(?:alert|status|log|progressbar)\b)/;
-export const hasLiveRegion = (tag) => LIVE_REGION_ATTRIBUTE.test(tag);
+export const hasLiveRegion = (tag) => {
+  if (LIVE_REGION_ATTRIBUTE.test(tag)) return true;
+  const roleAttr = attributeValue(tag, 'role');
+  return roleAttr !== null && /['"](?:alert|status|log|progressbar)['"]/.test(roleAttr);
+};
 
 // The expression directly guarding the element at `index`, or null when it is not the direct result of a `{… && <tag>}` render.
 export const guardExpressionBefore = (src, index) => {
@@ -144,8 +152,17 @@ export const guardsOnError = (expression) => {
   return namesError(segments.at(-1)) || namesError(segments[0]);
 };
 
+// Shared UI primitives that own their own live region role.
+export const LIVE_REGION_COMPONENTS = new Set([
+  'Banner',
+  'InlineStatus',
+  'BrailleSpinner',
+  'ListLoadError',
+  'LoadFailedState',
+]);
+
 // A live region already covers the element (an ancestor, or one it renders); otherwise the text is silent.
-export const announcesTag = (node) => node.tag && (hasLiveRegion(node.tag) || node.name === 'Banner');
+export const announcesTag = (node) => Boolean(node.tag && (hasLiveRegion(node.tag) || LIVE_REGION_COMPONENTS.has(node.name)));
 
 export const isCoveredByLiveRegion = (node, nodes) => {
   for (let parent = node.parent; parent; parent = parent.parent) {
@@ -175,6 +192,29 @@ export const JUSTIFIED_SILENT_ERROR_RENDERS = new Map([
   ['src/components/brain/YoutubeIngestSettings.jsx', new Set([
     '(ingests.length > 0 || ingestsPage.loading || Boolean(ingestsPage.error))',
   ])],
+  // Static fork ahead/behind comparison; only styled red when diverged.
+  ['src/components/apps/tabs/RepositoryCard.jsx', new Set([
+    'showForkComparison && fork?.available && (fork.ahead > 0 || fork.behind > 0)',
+  ])],
+  // Live character counters styled red when over limit, not error banners.
+  ['src/components/catalog/ingredient/SheetFields.jsx', new Set(['showVideoCount'])],
+  ['src/components/universe/CharacterDetailEditor.jsx', new Set(['showVideoCount'])],
+  // Static historical list item details / task metadata / dashboard counts / analytics summaries.
+  ['src/components/cos/AutomationOptimizerChanges.jsx', new Set(['change.rejection'])],
+  ['src/components/cos/tabs/TaskItemDetails.jsx', new Set(["task.metadata.blockedCategory === 'task-approval'"])],
+  ['src/components/dashboard/widgets/CosDashboardWidget.jsx', new Set(['learningSummary?.skipped > 0'])],
+  ['src/components/digital-twin/tabs/TestTab.jsx', new Set([
+    "feedbackStats.recentTrend && feedbackStats.recentTrend.direction !== 'insufficient_data'",
+  ])],
+  ['src/components/meatspace/post/PostAnalyticsSection.jsx', new Set(['trendDelta != null'])],
+  // Inline delete confirmation bar with action buttons (user-initiated disclosure).
+  ['src/components/digital-twin/tabs/PersonasTab.jsx', new Set(['confirmDeleteId === persona.id'])],
+  // Displays a preset's negative prompt string, not an error.
+  ['src/components/media/UniverseStylePicker.jsx', new Set(['activePreset?.negativePrompt'])],
+  // Diff "before" removed line in red strikethrough.
+  ['src/components/projectReview/ProjectReviewCard.jsx', new Set(['edit.before'])],
+  // Interactive RPG "Roll Damage" action panel.
+  ['src/pages/CharacterSheet.jsx', new Set(["activeAction === 'damage'"])],
 ]);
 
 // Cheap prechecks before the walk: a file that never writes `&& <div` cannot hold the shape, and lexing costs a full pass.
@@ -188,10 +228,68 @@ export function* silentErrorRenders(src, file) {
     if (!ERROR_TEXT_HOST_TAGS.has(node.name)) continue;
     if (hasLiveRegion(node.tag)) continue;
     const expression = guardExpressionBefore(src, node.index);
-    if (!expression || !guardsOnError(expression)) continue;
+    if (!expression) continue;
+    const isErrorTonedBlock = ERROR_TONED_CONTAINER_TAGS.has(node.name) && ERROR_TONE_CLASS.test(node.tag);
+    if (!guardsOnError(expression) && !isErrorTonedBlock) continue;
     nodes ??= [...forEachOpeningTag(src)];
     if (isCoveredByLiveRegion(node, nodes)) continue;
     if (JUSTIFIED_SILENT_ERROR_RENDERS.get(file)?.has(expression)) continue;
+    yield node;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Inline <Loader2> spinners outside interactive controls must sit inside a live region
+// (e.g. <InlineStatus> or role="status") so screen readers announce loading transitions (WCAG 4.1.3).
+
+// Interactive controls whose own label/disabled state already owns busy feedback.
+export const LOADER_CONTROL_ANCESTORS = new Set([
+  'button', 'a', 'Button', 'Link', 'NavLink', 'FilePickerButton',
+]);
+
+// Loader2 nodes deliberately exempt because a single-file parent walk cannot see the
+// consuming button or sibling/wrapper live region; keyed by normalized opening tag.
+export const JUSTIFIED_SILENT_LOADER_RENDERS = new Map([
+  // Icon map rendered inside a pre-agent checklist section with aria-busy.
+  ['src/components/cos/tabs/PreflightProgress.jsx', new Set([
+    '<Loader2 size={13} aria-hidden="true" className="text-port-accent animate-spin" />',
+  ])],
+  // Helper returning a spinner consumed inside <button> labels.
+  ['src/components/music/daw/DawSunoDrawer.jsx', new Set([
+    '<Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />',
+  ])],
+  // Row icon helper consumed inside a <button> label.
+  ['src/components/sharing/ShareToButton.jsx', new Set([
+    '<Loader2 size={14} className="animate-spin text-port-accent" aria-hidden="true" />',
+  ])],
+  // Loading icon rendered inside Toast's role="status" live region.
+  ['src/components/ui/Toast.jsx', new Set([
+    '<Loader2 size={14} aria-hidden="true" className="animate-spin" />',
+  ])],
+  // Decorative spinner paired with a sibling <span role="status"> so cancel buttons aren't re-announced.
+  ['src/components/writers-room/WritersRoomDock.jsx', new Set([
+    '<Loader2 size={12} aria-hidden="true" className="animate-spin text-port-accent" />',
+  ])],
+  // Step status icon helper rendered inside step rows.
+  ['src/pages/CatalogIngest.jsx', new Set([
+    '<Loader2 className="w-4 h-4 text-port-accent animate-spin flex-shrink-0" aria-hidden="true" />',
+  ])],
+]);
+
+export const normalizedLoaderTag = (tag) => tag.replace(/\s+/g, ' ').trim();
+
+export function* silentLoaderRenders(src, file) {
+  if (!src.includes('<Loader2')) return;
+  for (const node of forEachOpeningTag(src, 'Loader2')) {
+    let covered = false;
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (LOADER_CONTROL_ANCESTORS.has(parent.name) || announcesTag(parent)) {
+        covered = true;
+        break;
+      }
+    }
+    if (covered) continue;
+    if (JUSTIFIED_SILENT_LOADER_RENDERS.get(file)?.has(normalizedLoaderTag(node.tag))) continue;
     yield node;
   }
 }

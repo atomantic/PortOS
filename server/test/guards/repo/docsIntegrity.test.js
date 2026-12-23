@@ -6,6 +6,7 @@ import { ROOT_INSTRUCTION_MAX_BYTES, NESTED_INSTRUCTION_MAX_BYTES } from '../../
 import { ALWAYS_PUBLIC_API_PATHS } from '../../../lib/apiAccessPolicy.js';
 import { getApiRouteCatalog } from '../../../lib/apiRouteGraph.js';
 import { ERROR_CODES_BY_STATUS } from '../../../lib/errorHandler.js';
+import { FILM_CLIP_LANES } from '../../../lib/film/filmClipLanes.js';
 import { guardCorpus, readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 import { resolveImportGrowthBase } from '../../../../scripts/lib/importGrowth.js';
 import { discoverWorkspaces, workspaceDir } from '../../../../scripts/trusted-rebuilds.js';
@@ -344,6 +345,14 @@ describe('docs/API.md matches the mounted route graph', () => {
         .map(([, status, code]) => [status, code]),
     );
     expect(documented).toEqual(ERROR_CODES_BY_STATUS);
+  });
+});
+
+describe('Film skill clip lanes (#25493)', () => {
+  it('lists exactly the lanes the Film clips batch accepts', () => {
+    const list = /`lane` is ([^;]+);/.exec(readDoc('.agents/skills/portos-film/SKILL.md'))?.[1] ?? '';
+    const documented = [...list.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+    expect(documented.sort()).toEqual([...FILM_CLIP_LANES].sort());
   });
 });
 

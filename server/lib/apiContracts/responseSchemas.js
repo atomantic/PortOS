@@ -136,6 +136,7 @@ export const providerRecord = open({
   hasApiKey: z.boolean(),
   envVars: z.record(z.string(), z.string()),
   secretEnvVars: z.array(z.string()),
+  runnerCommandAllowed: z.boolean().optional(),
 });
 export const providerListResponse = open({
   activeProvider: z.string().nullable(),

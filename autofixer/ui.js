@@ -3,7 +3,6 @@ import { spawn } from '../server/lib/childProcess.js';
 import { waitForChild } from './childProcess.js';
 import { readFile, realpath } from 'fs/promises';
 import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
 import { createTailscaleServers, watchCertReload } from '../lib/tailscale-https.js';
 import { certPaths } from '../lib/certPaths.js';
 import { createSidecarAuthGate } from '../lib/sidecarAuthGate.js';
@@ -15,7 +14,7 @@ import { PM2_BIN, execPm2, listProcessesStrict, DATA_DIR, INDEX_FILE, loadApps }
 // Staged-fix metadata the dashboard may see; repoPath is deliberately absent.
 const PUBLIC_FIX_FIELDS = ['sessionId', 'processName', 'appName', 'startTime', 'endTime', 'duration', 'staged', 'promoted', 'disposition', 'changedFiles', 'diffBytes'];
 
-const __filename = fileURLToPath(import.meta.url);
+const __filename = import.meta.filename;
 const __dirname = dirname(__filename);
 
 // UI markup lives in a sibling template file so this module stays mostly logic.

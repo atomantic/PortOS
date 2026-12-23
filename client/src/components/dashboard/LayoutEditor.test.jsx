@@ -119,7 +119,7 @@ describe('LayoutEditor reorder signal', () => {
   it('does not flag a widget toggle as a reorder', async () => {
     const { onSave } = await renderEditor();
     fireEvent.click(within(widgetRows()[1]).getByLabelText('Remove Apps Grid'));
-    clickButton('Meatspace Time Remaining');
+    clickButton('Estimated Time Remaining');
     await save();
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
       widgets: ['quick-task', 'backup', 'death-clock'],
@@ -131,7 +131,7 @@ describe('LayoutEditor reorder signal', () => {
   // would otherwise auto-place it at the bottom, ignoring where it was put.
   it('flags a widget that was added and then moved up', async () => {
     const { onSave } = await renderEditor();
-    clickButton('Meatspace Time Remaining');
+    clickButton('Estimated Time Remaining');
     moveUp(3);
     await save();
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
@@ -142,12 +142,12 @@ describe('LayoutEditor reorder signal', () => {
 
   it('flags a swap between two widgets added in the same session', async () => {
     const { onSave } = await renderEditor();
-    clickButton('Meatspace Time Remaining');
-    clickButton('Review Hub');
+    clickButton('Estimated Time Remaining');
+    clickButton('Actions');
     moveUp(4);
     await save();
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
-      widgets: [...WIDGET_IDS, 'review-hub', 'death-clock'],
+      widgets: [...WIDGET_IDS, 'actions', 'death-clock'],
       reordered: true,
     }));
   });
@@ -156,14 +156,25 @@ describe('LayoutEditor reorder signal', () => {
   // baseline has to come from the order the widgets were added in.
   it('flags a reorder in a layout that started empty', async () => {
     const { onSave } = await renderEditor({ id: 'blank', name: 'Blank', widgets: [], grid: [] });
-    clickButton('Meatspace Time Remaining');
-    clickButton('Review Hub');
+    clickButton('Estimated Time Remaining');
+    clickButton('Actions');
     moveUp(1);
     await save();
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
-      widgets: ['review-hub', 'death-clock'],
+      widgets: ['actions', 'death-clock'],
       reordered: true,
     }));
+  });
+
+  it('hides legacy review-hub alias from Add widget while preserving it in existing layouts', async () => {
+    await renderEditor({ id: 'blank', name: 'Blank', widgets: [], grid: [] });
+    expect(screen.getAllByText('Actions')).toHaveLength(1);
+    expect(screen.queryByText('Review Hub')).not.toBeInTheDocument();
+
+    const savedWithAlias = { id: 'legacy', name: 'Legacy', widgets: ['review-hub'], grid: [] };
+    await renderEditor(savedWithAlias);
+    expect(screen.getByText('Review Hub')).toBeInTheDocument();
+    expect(screen.queryByText('(unknown — skipped)')).not.toBeInTheDocument();
   });
 
   it('nets out a move up followed by a move back down', async () => {

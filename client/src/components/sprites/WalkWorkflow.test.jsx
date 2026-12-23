@@ -614,21 +614,18 @@ describe('WalkWorkflow cycle-target drift', () => {
 });
 
 describe('WalkWorkflow candidate and reopen actions', () => {
-  it('approves the candidate for this direction only after inline confirmation', async () => {
+  // Catches an Approve that needs a second click, or one that can be sent twice while pending.
+  it('approves the candidate in one click and disables the button while pending', async () => {
+    let finish;
+    approveSpriteWalk.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     const onChanged = vi.fn();
     renderRun({ id: 'run-east', direction: 'east', status: 'candidate' }, { onChanged });
 
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    const confirmation = screen.getByRole('group', { name: 'Confirm approve east' });
-    fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
-    expect(approveSpriteWalk).not.toHaveBeenCalled();
-    expect(screen.queryByRole('group', { name: 'Confirm approve east' })).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    await act(async () => {
-      const group = screen.getByRole('group', { name: 'Confirm approve east' });
-      fireEvent.click(within(group).getByRole('button', { name: 'Approve' }));
-    });
+    const pending = screen.getByRole('button', { name: 'Approving…' });
+    expect(pending.disabled).toBe(true);
+    fireEvent.click(pending);
+    await act(async () => { finish({}); });
     expect(approveSpriteWalk).toHaveBeenCalledExactlyOnceWith(
       'example-walker', { direction: 'east', runId: 'run-east' }, { silent: true },
     );
@@ -651,7 +648,7 @@ describe('WalkWorkflow candidate and reopen actions', () => {
     );
   });
 
-  it('reopens an approved direction after an inline confirm', async () => {
+  it('reopens an approved direction on an unfinished set in one click', async () => {
     render(
       <MemoryRouter>
         <WalkWorkflow
@@ -670,8 +667,6 @@ describe('WalkWorkflow candidate and reopen actions', () => {
         />
       </MemoryRouter>,
     );
-    act(() => { screen.getByRole('button', { name: /^Reopen$/ }).click(); });
-    // Inline confirm surfaces, then the confirm fires the API.
     await act(async () => { screen.getByRole('button', { name: /^Reopen$/ }).click(); });
     expect(reopenSpriteWalk).toHaveBeenCalledWith(
       'example-walker', { direction: 'east', acknowledgeNoClips: false }, { silent: true },
@@ -1073,5 +1068,42 @@ describe('local walk endpoint conditioning', () => {
     expect(screen.getByAltText('east last conditioning anchor')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Generate walk/ }));
     expect(onGenerate).toHaveBeenCalledWith('east', { returnToIdleAnchor: true });
+  });
+});
+
+// Catches the one-click Reopen also skipping the question on a frozen set.
+describe('WalkWorkflow reopen on a finished set', () => {
+  it('asks before reopening, since that un-freezes the set', async () => {
+    reopenSpriteWalk.mockClear();
+    const view = (walkSet) => (
+      <MemoryRouter>
+        <WalkWorkflow
+          record={{ id: 'example-walker' }}
+          reference={{ manifest: { mainReference: { locked: true }, anchors: [{ direction: 'east', status: 'locked' }] } }}
+          walk={{
+            runs: [{ id: 'run-east', direction: 'east', status: 'approved' }],
+            selection: { directions: { east: { status: 'approved', runId: 'run-east' } } },
+            walkSet,
+          }}
+          renders={noRenders()}
+          duration={6}
+          onDurationChange={vi.fn()}
+          onGenerate={vi.fn()}
+          onChanged={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    const frozen = { directions: { east: { status: 'approved' } } };
+    const { rerender } = render(view(frozen));
+    // An armed confirm is dropped when the set un-freezes, not re-shown when it freezes again.
+    fireEvent.click(screen.getByRole('button', { name: /^Reopen$/ }));
+    rerender(view(null));
+    rerender(view(frozen));
+    expect(screen.queryByRole('group', { name: 'Confirm reopen east' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Reopen$/ }));
+    expect(reopenSpriteWalk).not.toHaveBeenCalled();
+    const group = screen.getByRole('group', { name: 'Confirm reopen east' });
+    await act(async () => { fireEvent.click(within(group).getByRole('button', { name: 'Reopen' })); });
+    expect(reopenSpriteWalk).toHaveBeenCalledOnce();
   });
 });

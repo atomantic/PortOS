@@ -205,7 +205,7 @@ describe('GitHubInboxTab with no active account', () => {
     render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
 
     await screen.findByText('GitHub has not been checked yet.');
-    expect(api.syncGitHubNotifications).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(api.syncGitHubNotifications).toHaveBeenCalledTimes(1));
     expect(screen.queryByText('All GitHub accounts are paused, so nothing is checked.')).toBeNull();
   });
 
@@ -214,7 +214,7 @@ describe('GitHubInboxTab with no active account', () => {
     render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
 
     await screen.findByText('GitHub has not been checked yet.');
-    expect(api.syncGitHubNotifications).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(api.syncGitHubNotifications).toHaveBeenCalledTimes(1));
     expect(screen.queryByText('No GitHub accounts yet.')).toBeNull();
     expect(screen.queryByText('All GitHub accounts are paused, so nothing is checked.')).toBeNull();
   });

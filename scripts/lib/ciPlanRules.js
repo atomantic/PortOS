@@ -6,10 +6,10 @@
  * Builtins only: the planner runs before `npm ci`.
  */
 
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { OPERATOR_SCRIPT_CALLER_FILES } from '../../server/lib/apiRouteCallerAllowlist.js';
 import { CLIENT_LINT_RE, SERVER_LINT_RE } from './serverLintSurface.js';
+import { selectShellFiles } from './shellcheck.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardTestFiles, isGuardTest } from './guardScanners.js';
 import { BROWSER_SUITES } from './browserSuites.js';
@@ -37,7 +37,7 @@ export const PROMPT_STAGE_GUARD = 'scripts/generate-prompt-stage-call-sites.test
 // CLIENT_LINT_RE and SERVER_LINT_RE live in scripts/lib/serverLintSurface.js
 // so the planner and the runner cannot drift, and so a pregate fixture can stub
 // the lint runner without unloading the planner.
-export const isLintSurface = (path) => CLIENT_LINT_RE.test(path) || SERVER_LINT_RE.test(path);
+export const isLintSurface = (path) => CLIENT_LINT_RE.test(path) || SERVER_LINT_RE.test(path) || selectShellFiles([path]).length > 0;
 const EXECUTABLE_RE = /\.(?:cjs|css|html|js|jsx|json|mjs|sql|ts|tsx|ya?ml)$/i;
 export const MAX_CHANGED_CODE_FILES = 30;
 
@@ -115,7 +115,7 @@ export const EXPLICIT_ALWAYS_RUN_TESTS = [
   'server/services/taskPromptDefaults/claimPromptSize.test.js',
 ];
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPO_ROOT = join(import.meta.dirname, '..', '..');
 
 /**
  * Tracked tree guards, selected by the `*.guard.test.js` suffix (#16553). One

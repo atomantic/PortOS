@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useState } from 'react';
+import { useImperativeHandle, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,12 +18,12 @@ vi.mock('../musicVideo/MusicVideoLlmPicker', () => ({
 }));
 const view = vi.hoisted(() => ({ position: [1, 2, 3], target: [0, 1, 0] }));
 vi.mock('./GreyboxViewer', () => ({
-  default: forwardRef(function Viewer(props, ref) {
+  default: function Viewer({ ref, ...props }) {
     useImperativeHandle(ref, () => ({ getView: () => view, setView: vi.fn(), capture: () => 'data:image/png;base64,QUJD' }));
     return <div data-testid="viewer" data-selected={props.selected} data-model-src={props.modelSrc}>
       <button type="button" disabled={!props.onMoveAnchor} onClick={() => props.onMoveAnchor(props.scene.anchors[0]?.id, [1.2, 0, -2.3])}>Move anchor</button>
     </div>;
-  }),
+  },
 }));
 
 const scene = blankGreybox();

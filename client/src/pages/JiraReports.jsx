@@ -13,6 +13,7 @@ import {FileText,
 
 import { getApps } from '../services/apiApps.js';
 import BrailleSpinner from '../components/BrailleSpinner';
+import PageHeader from '../components/PageHeader';
 import { pluralize } from '../lib/textUtils';
 import { copyToClipboard } from '../lib/clipboard';
 
@@ -39,8 +40,9 @@ function ReportCard({ report, onClick, isSelected }) {
   );
 }
 
-const TICKET_KEY_RE = /^[A-Z]+-\d+$/;
-const TICKET_KEY_SPLIT_RE = /([A-Z]+-\d+)/g;
+// A project key starts with a letter and may then hold digits (`AB2-12`).
+const TICKET_KEY_RE = /^[A-Z][A-Z0-9_]*-\d+$/;
+const TICKET_KEY_SPLIT_RE = /([A-Z][A-Z0-9_]*-\d+)/g;
 
 function ReportDetail({ report }) {
   const [copied, setCopied] = useState(false);
@@ -133,6 +135,8 @@ export default function JiraReports() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { items: reports, state: reportsState, error: reportsError, retry: loadReports } = useListResource(fetchReports, { retainOnRetry: true });
   const [selectedReport, setSelectedReport] = useState(null);
+  const [reportError, setReportError] = useState(null);
+  const [reportAttempt, setReportAttempt] = useState(0);
   const [generating, setGenerating] = useState(false);
   const [apps, setApps] = useState([]);
   const [appsLoaded, setAppsLoaded] = useState(false);
@@ -150,8 +154,10 @@ export default function JiraReports() {
   // Restore the URL-selected report: fetch the full record when the params name
   // one that isn't already loaded, and clear the selection when they're absent.
   // A stale id that no longer resolves leaves selectedReport null → the detail
-  // pane falls back to its "Select a report" placeholder.
+  // pane falls back to its "Select a report" placeholder. Any other failure is
+  // shown with Retry, so it never reads as "nothing selected".
   useEffect(() => {
+    setReportError(null);
     if (!reportApp || !reportDate) { setSelectedReport(null); return; }
     if (selectedReport?.appId === reportApp && selectedReport?.date === reportDate) return;
     let cancelled = false;
@@ -160,10 +166,15 @@ export default function JiraReports() {
       // (deleted / bad deep link) so the detail pane falls back to its
       // placeholder instead of stranding the previously-open report.
       if (!cancelled) setSelectedReport(full?.appId ? full : null);
-    }).catch(() => { if (!cancelled) setSelectedReport(null); });
+    }).catch((error) => {
+      if (cancelled) return;
+      setSelectedReport(null);
+      // 404 is a deleted report and 400 a malformed link: retrying neither helps.
+      if (error?.status !== 404 && error?.status !== 400) setReportError(error);
+    });
     return () => { cancelled = true; };
     // selectedReport intentionally omitted — the guard above prevents refetch loops.
-  }, [reportApp, reportDate]);
+  }, [reportApp, reportDate, reportAttempt]);
 
   const selectReport = (appId, date) => {
     const p = new URLSearchParams(searchParams);
@@ -198,6 +209,7 @@ export default function JiraReports() {
       if (!isBatch && result.appId) {
         // Set the full record directly (avoids a redundant re-fetch — the effect's
         // guard sees the params already match) and reflect it in the URL.
+        setReportError(null);
         setSelectedReport(result);
         selectReport(result.appId, result.date);
       }
@@ -205,7 +217,13 @@ export default function JiraReports() {
     setGenerating(false);
   };
 
-  const handleSelectReport = (reportMeta) => selectReport(reportMeta.appId, reportMeta.date);
+  const retryReport = () => setReportAttempt(n => n + 1);
+
+  const handleSelectReport = (reportMeta) => {
+    // Re-clicking the report that failed changes no URL param, so retry it directly.
+    if (reportError && reportMeta.appId === reportApp && reportMeta.date === reportDate) return retryReport();
+    selectReport(reportMeta.appId, reportMeta.date);
+  };
 
   const handleFilterApp = (appId) => {
     // Changing the project filter drops the open report (its params too) so a
@@ -224,42 +242,43 @@ export default function JiraReports() {
 
   return (
     <div className="p-4 max-w-5xl mx-auto">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-2">
-          <FileText size={20} className="text-port-accent" />
-          <h1 className="text-lg font-bold text-white">Weekly Status Reports</h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {apps.length > 1 && (
-            <select
-              aria-label="Filter by app"
-              value={filterAppId}
-              onChange={e => handleFilterApp(e.target.value)}
-              className="bg-port-card border border-port-border rounded px-2 py-1.5 text-sm text-white"
+      <PageHeader
+        icon={FileText}
+        title="Weekly Status Reports"
+        className="mb-4"
+        actions={
+          <>
+            {apps.length > 1 && (
+              <select
+                aria-label="Filter by app"
+                value={filterAppId}
+                onChange={e => handleFilterApp(e.target.value)}
+                className="bg-port-card border border-port-border rounded px-2 py-1.5 text-sm text-port-text"
+              >
+                <option value="">All Projects</option>
+                {apps.map(app => (
+                  <option key={app.id} value={app.id}>{app.name}</option>
+                ))}
+              </select>
+            )}
+            <Link
+              to="/devtools/jira"
+              className="port-btn port-btn-secondary text-sm"
             >
-              <option value="">All Projects</option>
-              {apps.map(app => (
-                <option key={app.id} value={app.id}>{app.name}</option>
-              ))}
-            </select>
-          )}
-          <Link
-            to="/devtools/jira"
-            className="px-3 py-1.5 border border-port-border hover:border-port-accent text-gray-300 hover:text-white rounded text-sm transition-colors"
-          >
-            JIRA Instances
-          </Link>
-          <button
-            onClick={() => handleGenerate(filterAppId || null)}
-            disabled={generating || noJiraApps}
-            aria-describedby={noJiraApps ? 'jira-reports-setup' : undefined}
-            className="port-btn port-btn-primary flex gap-1.5"
-          >
-            {generating ? <BrailleSpinner /> : <RefreshCw size={14} />}
-            {generating ? 'Generating...' : 'Generate Report'}
-          </button>
-        </div>
-      </div>
+              JIRA Instances
+            </Link>
+            <button
+              onClick={() => handleGenerate(filterAppId || null)}
+              disabled={generating || noJiraApps}
+              aria-describedby={noJiraApps ? 'jira-reports-setup' : undefined}
+              className="port-btn port-btn-primary flex gap-1.5"
+            >
+              {generating ? <BrailleSpinner /> : <RefreshCw size={14} />}
+              {generating ? 'Generating...' : 'Generate Report'}
+            </button>
+          </>
+        }
+      />
 
       {noJiraApps && (
         <p id="jira-reports-setup" className="text-sm text-gray-400 mb-4">
@@ -271,6 +290,7 @@ export default function JiraReports() {
       )}
 
       {reportsState === 'error' && <ListLoadError what="JIRA reports" error={reportsError} onRetry={loadReports} className="mb-4" />}
+      {reportError && <ListLoadError what="the selected report" error={reportError} onRetry={retryReport} className="mb-4" />}
       {reportsState === 'loading' && !reports.length ? (
         <PageSkeleton header="none" label="Loading JIRA reports" cards={3} sidebar={false} />
       ) : filteredReports.length === 0 ? reportsState === 'ready' && (
@@ -295,7 +315,7 @@ export default function JiraReports() {
             ))}
           </div>
           <div className="lg:col-span-2 bg-port-bg border border-port-border rounded-lg p-4 max-h-[calc(100dvh-160px)] overflow-y-auto">
-            <ReportDetail report={selectedReport} />
+            {!reportError && <ReportDetail report={selectedReport} />}
           </div>
         </div>
       )}

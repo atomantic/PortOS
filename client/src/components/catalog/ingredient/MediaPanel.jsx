@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { Image as ImageIcon, Loader2, Mic, Plus, Square, Upload } from '../../icons';
+import { Image as ImageIcon, Mic, Plus, Square, Upload } from '../../icons';
 import toast from '../../ui/Toast';
 import FilePickerButton from '../../ui/FilePickerButton';
 import useMemoRecorder from '../../../hooks/useMemoRecorder';
@@ -11,6 +11,7 @@ import CatalogMediaTile from '../CatalogMediaTile';
 import CatalogImagePreview from '../CatalogImagePreview';
 import CatalogReferenceLibrary from '../CatalogReferenceLibrary.jsx';
 import CanonReferenceRemoval from '../CanonReferenceRemoval';
+import InlineStatus from '../../ui/InlineStatus';
 
 // "Media" panel — typed image/audio/video/document attachments. Each row
 // stores a `media_key` REFERENCE into the media library (never the bytes), so
@@ -123,10 +124,10 @@ export default function MediaPanel({ generateProfilePath = null, hideGenerate = 
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
-        className={`mb-3 rounded-lg border border-dashed p-3 text-center text-xs transition-colors ${dragOver ? 'border-port-accent bg-port-accent/10 text-white' : 'border-port-border text-gray-500'}`}
+        className={`mb-3 rounded-lg border border-dashed p-3 text-center text-xs transition-colors ${dragOver ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-gray-500'}`}
       >
         {busy
-          ? (<span className="inline-flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Working…</span>)
+          ? (<InlineStatus iconSize={12} className="inline-flex items-center gap-1">Working…</InlineStatus>)
           : 'Drag a gallery image or a file here to attach it (image, audio, or video).'}
       </div>}
 

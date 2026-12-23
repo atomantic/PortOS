@@ -195,7 +195,12 @@ function EditorialCheckCard({
           <p className="text-xs text-gray-400">{check.description}</p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {saving ? <Loader2 size={14} className="animate-spin text-gray-500" /> : null}
+          {saving ? (
+            <span role="status" className="inline-flex items-center">
+              <Loader2 size={14} aria-hidden="true" className="animate-spin text-gray-500" />
+              <span className="sr-only">Saving…</span>
+            </span>
+          ) : null}
           <ToggleSwitch
             enabled={check.enabled}
             disabled={saving}

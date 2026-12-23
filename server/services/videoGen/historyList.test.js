@@ -48,6 +48,22 @@ describe('listVideoHistoryQuery', () => {
     expect(visible.map(r => r.id)).toEqual(['old', 'mid']);
   });
 
+  it('searches model, seed, resolution, LoRA and universe tags, omitting absent seed and size', async () => {
+    const rows = [
+      {
+        id: 'tagged', filename: 'tagged.mp4', modelId: 'ltx2', seed: 42, width: 1024, height: 768,
+        loraFilenames: ['example-lora.safetensors'], universeName: 'Ashworld', entryName: 'Ash',
+      },
+      { id: 'bare', filename: 'bare.mp4', seed: null, width: 0, height: 0 },
+    ];
+    const ids = async q => (await listVideoHistoryQuery(parse({ q, compact: 'true' }), rows)).map(r => r.id);
+    for (const q of ['LTX2', 'seed 42', '1024x768', 'example-lora', 'ashworld ash']) {
+      expect(await ids(q), q).toEqual(['tagged']);
+    }
+    expect(await ids('bare seed')).toEqual([]);
+    expect(await ids('0x0')).toEqual([]);
+  });
+
   it('rejects an oversized page', () => {
     expect(() => parse({ limit: '500' })).toThrow();
     expect(() => parse({ offset: '5' })).toThrow();

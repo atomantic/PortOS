@@ -19,10 +19,13 @@ import {
   memoryItemUpdateSchema,
   memoryPracticeSchema,
   memoryMasteryAttestationSchema,
+  learnDeckCreateSchema,
+  learnCardsAddSchema,
   morseRoundSchema,
   morseLevelUpdateSchema,
   LLM_DRILL_TYPES,
   MEMORY_DRILL_TYPES,
+  LEARN_DRILL_TYPES,
   trainingEntrySchema,
   trainingRunSubmitSchema,
   postProgressQuerySchema,
@@ -39,6 +42,7 @@ import { getPostRecommendations } from '../services/meatspace/meatspacePostRecom
 import { loadPostHistory } from '../services/meatspace/postSessionHistory.js';
 import { resolveDrillConfig, getAdaptivePreview } from '../services/meatspace/meatspacePostAdaptive.js';
 import * as memoryService from '../services/meatspace/meatspacePostMemory.js';
+import * as learnService from '../services/meatspace/meatspacePostLearn.js';
 import { generateLlmDrill, scoreLlmDrill } from '../services/meatspace/meatspacePostLlm.js';
 import { evaluateRhetoricAttempt } from '../services/meatspace/meatspacePostRhetoric.js';
 import { getCachedDrill, triggerReplenish, getCacheStats, requestCacheFill } from '../services/meatspace/meatspacePostDrillCache.js';
@@ -207,6 +211,14 @@ router.post('/post/drill', asyncHandler(async (req, res) => {
     );
     if (!drill) {
       throw new ServerError('Failed to generate memory drill', { status: 500, code: 'MEMORY_DRILL_FAILED' });
+    }
+    return res.json(drill);
+  }
+
+  if (LEARN_DRILL_TYPES.includes(data.type)) {
+    const drill = await learnService.generateLearnDrill({ count: data.config.count, deckId: data.config.deckId });
+    if (!drill) {
+      throw new ServerError('There are no Learn cards to practice yet. Add a deck on the Learn page.', { status: 409, code: 'LEARN_NO_CARDS' });
     }
     return res.json(drill);
   }
@@ -508,6 +520,60 @@ router.get('/post/memory-items/:id/chunk-mastery', asyncHandler(async (req, res)
   const item = await memoryService.getMemoryItem(req.params.id);
   if (!item) throw new ServerError('Memory item not found', { status: 404, code: 'NOT_FOUND' });
   res.json(memoryService.getChunkMasteryOrder(item));
+}));
+
+// =============================================================================
+// POST - Learn decks
+// =============================================================================
+
+/**
+ * GET /api/meatspace/post/learn/decks
+ * Deck summaries with card, due and learned counts (no card text)
+ */
+router.get('/post/learn/decks', asyncHandler(async (req, res) => {
+  res.json(await learnService.listLearnDecks());
+}));
+
+/**
+ * GET /api/meatspace/post/learn/decks/:id
+ * One deck with its cards
+ */
+router.get('/post/learn/decks/:id', asyncHandler(async (req, res) => {
+  res.json(await learnService.getLearnDeck(req.params.id));
+}));
+
+/**
+ * POST /api/meatspace/post/learn/decks
+ * Create a deck from a list of prompt/answer cards
+ */
+router.post('/post/learn/decks', asyncHandler(async (req, res) => {
+  const data = validateRequest(learnDeckCreateSchema, req.body);
+  res.status(201).json(await learnService.createLearnDeck(data));
+}));
+
+/**
+ * POST /api/meatspace/post/learn/decks/:id/cards
+ * Add cards to a deck; cards already in it keep their progress
+ */
+router.post('/post/learn/decks/:id/cards', asyncHandler(async (req, res) => {
+  const { cards } = validateRequest(learnCardsAddSchema, req.body);
+  res.json(await learnService.addLearnCards(req.params.id, cards));
+}));
+
+/**
+ * DELETE /api/meatspace/post/learn/decks/:id/cards/:cardId
+ * Remove one card
+ */
+router.delete('/post/learn/decks/:id/cards/:cardId', asyncHandler(async (req, res) => {
+  res.json(await learnService.deleteLearnCard(req.params.id, req.params.cardId));
+}));
+
+/**
+ * DELETE /api/meatspace/post/learn/decks/:id
+ * Remove a deck and its review history
+ */
+router.delete('/post/learn/decks/:id', asyncHandler(async (req, res) => {
+  res.json(await learnService.deleteLearnDeck(req.params.id));
 }));
 
 export default router;

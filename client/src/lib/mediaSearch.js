@@ -1,43 +1,5 @@
-// `buildMediaHaystack`, `tokenizeQuery`, `matchHaystack` — client-side AND-token
-// search over normalized media items (prompt/model/seed/LoRA/universe tags).
-//
-// Shared by MediaHistory + the Image Gen gallery picker.
-//
-// Shared client-side search over normalized media items (images + videos).
-// Extracted from MediaHistory's inline haystack/token logic so the Image Gen
-// gallery picker (GalleryImagePicker) and any future media browser share one
-// definition of "what's searchable" and the AND-token matching semantics.
-//
-// Items are the normalized shape from `components/media/normalize.js`
-// (normalizeImage / normalizeVideo) — prompt, modelId, seed, loraNames,
-// universe/entry tags, etc.
-
-// Build the lowercased searchable string for one normalized item. Keep this in
-// sync with the fields users expect to match on (prompt text, model id, seed,
-// resolution, LoRA names, Universe Builder entity/universe tags, lineage tags).
-export function buildMediaHaystack(item) {
-  if (!item) return '';
-  return [
-    item.prompt,
-    item.negativePrompt,
-    item.modelId,
-    item.filename,
-    item.kind,
-    item.seed != null ? `seed ${item.seed}` : '',
-    item.width && item.height ? `${item.width}x${item.height}` : '',
-    ...(Array.isArray(item.loraNames) ? item.loraNames : []),
-    // Universe Builder tags — searchable by entity name (e.g. "Ash"), universe
-    // name, kind, or category even when those tokens aren't in the prompt.
-    item.universeName,
-    item.entryName,
-    item.entryLabel,
-    item.entryCategory,
-    item.entryKind,
-    item.extractedFromVideoId ? 'extracted frame' : '',
-    item.stitchedFrom ? 'stitched' : '',
-    item.upscaledFrom ? 'upscaled 2x' : '',
-  ].filter(Boolean).join(' ').toLowerCase();
-}
+// `tokenizeQuery`, `matchHaystack` — shared client-side AND-token matching for
+// list and picker search boxes.
 
 // Split a query into lowercased whitespace tokens (AND semantics across them).
 export function tokenizeQuery(query) {

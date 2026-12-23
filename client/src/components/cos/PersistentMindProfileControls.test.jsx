@@ -80,6 +80,33 @@ describe('PersistentMindProfileControls', () => {
     }, { silent: true }));
   });
 
+  it('saves wake cadence without sending resolved runtime status fields', async () => {
+    api.updateCosConfig.mockClear();
+    api.updateCosConfig.mockResolvedValue({});
+    localLlm.getToolUseModels.mockResolvedValue({ models: [] });
+    localLlm.getLocalLlmStatus.mockResolvedValue({});
+    const onSaved = vi.fn();
+    const stored = {
+      schemaVersion: 1,
+      enabled: true,
+      providerId: 'ollama',
+      model: 'qwen3.6:35b',
+      effort: 'medium',
+      thinkingInterface: 'text',
+      allowSandboxedProviderTools: true,
+      wakeIntervalMinutes: 30,
+    };
+    render(<PersistentMindProfileControls profile={{
+      ...stored, effectiveModel: 'qwen3.6:35b', ready: true, readyError: null,
+    }} onSaved={onSaved} />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Wake cadence' }), { target: { value: '60' } });
+    const expected = { ...stored, wakeIntervalMinutes: 60 };
+    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith({
+      persistentMindProfile: expected,
+    }, { silent: true }));
+    expect(onSaved).toHaveBeenCalledWith(expected);
+  });
+
   it('shows runtime capabilities and the local recommendation for the selected model', async () => {
     api.updateCosConfig.mockResolvedValue({ success: true });
     localLlm.getToolUseModels.mockResolvedValue({

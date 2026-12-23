@@ -25,6 +25,7 @@ import {
 } from '../../services/apiVoice';
 import { formatCount, formatPercent, timeAgo } from '../../lib/formatters';
 import DraftNumber from '../ui/DraftNumber';
+import InlineStatus from '../ui/InlineStatus';
 
 const FINE_TUNE_EVENTS = ['voice:fine-tune:updated'];
 const QWEN3_STATUS_EVENTS = ['voice:qwen3:install-changed'];
@@ -101,7 +102,7 @@ function JobCard({ job, activeModelRevision, disabled, cancelling, onCancel, pro
           {' · '}started {timeAgo(job.startedAt, 'unknown')}
           {job.step ? <> · step {formatCount(job.step)}{job.totalSteps ? ` / ${formatCount(job.totalSteps)}` : ''}</> : null}
           {Number.isFinite(job.loss) ? <> · loss {job.loss.toFixed(3)}</> : null}
-          {!running && job.processActive ? <> · <span className="inline-flex items-center gap-1"><Loader2 size={10} className="animate-spin" /> stopping trainer</span></> : null}
+          {!running && job.processActive ? <> · <InlineStatus iconSize={10} className="inline-flex items-center gap-1">stopping trainer</InlineStatus></> : null}
         </p>
         {running || retryCancellation ? (
           <button
@@ -251,7 +252,7 @@ export default function VoiceFineTuningPanel({ profileId, disabled, activeModelR
       </div>
       {!profileId ? <p className="text-[10px] text-gray-500">Create or promote a voice profile before fine-tuning.</p> : null}
       {profileId && loading && !jobs ? (
-        <p className="inline-flex items-center gap-1 text-[10px] text-gray-500"><Loader2 size={10} className="animate-spin" /> Loading runs…</p>
+        <InlineStatus as="p" iconSize={10} className="inline-flex items-center gap-1 text-[10px] text-gray-500">Loading runs…</InlineStatus>
       ) : null}
       {error && !jobs ? <p className="text-[10px] text-port-error">Could not load fine-tuning runs: {error.message}</p> : null}
       {jobs?.length ? (

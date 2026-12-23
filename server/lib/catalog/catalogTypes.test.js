@@ -12,7 +12,6 @@
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
   CATALOG_TYPES,
@@ -42,7 +41,7 @@ import { catalogIngredientCreateSchema } from './catalogValidation.js';
 
 import { afterEach } from 'vitest';
 
-const LIB_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
+const LIB_DIR = dirname(import.meta.dirname);
 const INIT_SQL = readFileSync(join(LIB_DIR, '..', 'scripts', 'init-db.sql'), 'utf8');
 // The ensureSchema() DDL (incl. the catalog search_tsv payload fields and any
 // type CHECK) now lives in per-domain modules under db/schema/ (#2832); db.js is

@@ -16,6 +16,7 @@ import { toPgJson } from '../lib/pgJson.js';
 const LARGE_PROJECT_RECORD_BYTES = 5 * 1024 * 1024;
 const MB = 1024 * 1024;
 const JSON_FIELD = /^[a-zA-Z][a-zA-Z0-9_]*$/;
+const SYNC_MERGE_CHUNK_SIZE = 100;
 
 export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel, logic, continuityKind, pageHeaderFields = {}, largeRecordBytes = LARGE_PROJECT_RECORD_BYTES }) {
   if (!/^[a-z][a-z0-9_]*$/.test(table)) throw new Error(`Invalid project table: ${table}`);
@@ -54,7 +55,7 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     return logic.afterLoad && project ? logic.afterLoad(project) : project;
   }
 
-  async function persist(exec, project) {
+  function preparePersistRow(project, now) {
     if (!project?.id) {
       throw new ServerError(`Cannot persist a ${logLabel} project without an id`, {
         status: 500,
@@ -65,8 +66,21 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     // `toStored` encodes only the JSONB written (#16210); the caller gets the record `rowToProject` reads back.
     const data = toPgJson(logic.toStored ? logic.toStored(prepared) : prepared);
     noteRecordSize(prepared.id, data);
-    const now = new Date().toISOString();
     const createdAt = logic.mirrorTimestamp(prepared.createdAt, now);
+    return {
+      prepared,
+      id: prepared.id,
+      status: logic.mirrorStatus(prepared.status),
+      data,
+      createdAt,
+      updatedAt: logic.mirrorTimestamp(prepared.updatedAt, createdAt),
+      deleted: prepared.deleted === true,
+      deletedAt: logic.mirrorTimestamp(prepared.deletedAt, null),
+    };
+  }
+
+  async function persist(exec, project) {
+    const row = preparePersistRow(project, new Date().toISOString());
     await exec(
       `INSERT INTO ${table} (id, status, data, created_at, updated_at, deleted, deleted_at)
        VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7)
@@ -76,17 +90,34 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
          updated_at = EXCLUDED.updated_at,
          deleted = EXCLUDED.deleted,
          deleted_at = EXCLUDED.deleted_at`,
+      [row.id, row.status, row.data, row.createdAt, row.updatedAt, row.deleted, row.deletedAt],
+    );
+    return row.prepared;
+  }
+
+  async function persistMany(exec, projects) {
+    if (projects.length === 0) return;
+    const now = new Date().toISOString();
+    const rows = projects.map((project) => preparePersistRow(project, now));
+    await exec(
+      `INSERT INTO ${table} (id, status, data, created_at, updated_at, deleted, deleted_at)
+       SELECT * FROM UNNEST($1::text[], $2::text[], $3::jsonb[], $4::timestamptz[], $5::timestamptz[], $6::boolean[], $7::timestamptz[])
+       ON CONFLICT (id) DO UPDATE SET
+         status = EXCLUDED.status,
+         data = EXCLUDED.data,
+         updated_at = EXCLUDED.updated_at,
+         deleted = EXCLUDED.deleted,
+         deleted_at = EXCLUDED.deleted_at`,
       [
-        prepared.id,
-        logic.mirrorStatus(prepared.status),
-        data,
-        createdAt,
-        logic.mirrorTimestamp(prepared.updatedAt, createdAt),
-        prepared.deleted === true,
-        logic.mirrorTimestamp(prepared.deletedAt, null),
+        rows.map((r) => r.id),
+        rows.map((r) => r.status),
+        rows.map((r) => r.data),
+        rows.map((r) => r.createdAt),
+        rows.map((r) => r.updatedAt),
+        rows.map((r) => r.deleted),
+        rows.map((r) => r.deletedAt),
       ],
     );
-    return prepared;
   }
 
   async function listProjects({ includeDeleted = false } = {}) {
@@ -215,24 +246,44 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
   async function mergeProjectsFromSync(remoteProjects, { source = { via: 'sync', peerId: null } } = {}) {
     if (!Array.isArray(remoteProjects)) return { applied: false, count: 0 };
     let count = 0;
-    for (const remote of remoteProjects) {
-      const applied = await withTransaction(async (client) => {
-        const selected = await client.query(`SELECT id, data FROM ${table} WHERE id = $1 FOR UPDATE`, [remote?.id]);
-        const local = rowToProject(selected.rows[0]);
+    for (let offset = 0; offset < remoteProjects.length; offset += SYNC_MERGE_CHUNK_SIZE) {
+      const chunk = remoteProjects.slice(offset, offset + SYNC_MERGE_CHUNK_SIZE);
+      const ids = [...new Set(chunk.map((r) => (typeof r?.id === 'string' && r.id ? r.id : null)).filter(Boolean))].sort();
+      if (ids.length === 0) continue;
+      const chunkCount = await withTransaction(async (client) => {
+        const selected = await client.query(
+          `SELECT id, data FROM ${table} WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE`,
+          [ids],
+        );
+        const byId = new Map();
+        for (const row of selected.rows) {
+          const project = rowToProject(row);
+          if (project) byId.set(project.id, project);
+        }
         const { changes } = sync.applySyncMerge({
-          byId: new Map(local ? [[local.id, local]] : []),
-          remoteProjects: [remote],
+          byId,
+          remoteProjects: chunk,
           source,
           mergeProjectRecord: logic.mergeProjectRecord,
         });
-        const [change] = changes;
-        if (!change) return false;
-        if (!change.inserted) await maybeJournalBeforeOverwrite(change);
-        await persist(client.query.bind(client), change.remote);
-        await setSyncBaseHash(kind, change.id, contentHashForRecord(kind, change.remote));
-        return true;
+        if (changes.length === 0) return 0;
+        const finalById = new Map();
+        const seenIds = new Set();
+        for (const change of changes) {
+          if (!change.inserted && !seenIds.has(change.id)) {
+            await maybeJournalBeforeOverwrite(change);
+          }
+          seenIds.add(change.id);
+          finalById.set(change.id, change.remote);
+        }
+        const ordered = [...finalById.keys()].sort().map((id) => finalById.get(id));
+        await persistMany(client.query.bind(client), ordered);
+        for (const project of ordered) {
+          await setSyncBaseHash(kind, project.id, contentHashForRecord(kind, project));
+        }
+        return changes.length;
       });
-      if (applied) count += 1;
+      count += chunkCount;
     }
     await flushBaseHashes();
     return { applied: count > 0, count };

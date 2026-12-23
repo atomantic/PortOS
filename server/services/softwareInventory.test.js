@@ -311,7 +311,7 @@ describe('decision classifier and Prompt Guard rows', () => {
   const mismatch = { code: 'package-version-mismatch', message: 'Installed scorer package versions do not match the pinned runtime.', action: 'Repair jev to install the expected versions.' };
 
   it('maps the Jev status to current, attention with its repair message, missing and unknown', () => {
-    const home = { path: '/models/decision-classifiers/jev', label: 'Jev' };
+    const home = { path: '/models/decision-classifiers/jev', label: 'Local Classifier' };
     expect(decisionEngineRow('jev', { revision: JEV_REVISION, ready: true, setupState: 'ready' })).toMatchObject({
       id: 'jev', name: 'OpenJEV decision scorer', group: 'Local AI', home, state: 'current', installed: true, version: 'f8187e6', action: null,
     });
@@ -331,7 +331,7 @@ describe('decision classifier and Prompt Guard rows', () => {
     const base = { revision: LAYA_REVISION, supported: true, ready: false, installing: false, installError: null };
     expect(decisionEngineRow('laya-mlx', { ...base, supported: false })).toMatchObject({
       id: 'laya-mlx', name: 'Laya-MLX decision classifier', group: 'Local AI', state: 'unsupported', installed: false,
-      home: { path: '/models/decision-classifiers/laya-mlx', label: 'Laya-MLX' },
+      home: { path: '/models/decision-classifiers/laya-mlx', label: 'Fast Local Model' },
     });
     expect(decisionEngineRow('laya-mlx', { ...base, ready: true })).toMatchObject({ state: 'current', installed: true, version: 'ba40c87', action: null });
     expect(decisionEngineRow('laya-mlx', { ...base, installError: 'laya-install-model-failed' })).toMatchObject({
@@ -407,7 +407,7 @@ describe('decision classifier and Prompt Guard rows', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     statusReads.jev.mockRejectedValue(new Error('probe failed'));
     const { components } = await getSoftwareInventory({ collectors: COLLECTORS.filter(({ id }) => id === 'jev') });
-    expect(components).toEqual([expect.objectContaining({ id: 'jev', name: 'OpenJEV decision scorer', state: 'unknown', home: { path: '/models/decision-classifiers/jev', label: 'Jev' } })]);
+    expect(components).toEqual([expect.objectContaining({ id: 'jev', name: 'OpenJEV decision scorer', state: 'unknown', home: { path: '/models/decision-classifiers/jev', label: 'Local Classifier' } })]);
   });
 });
 

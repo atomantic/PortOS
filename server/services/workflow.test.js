@@ -397,6 +397,14 @@ describe('projectWorkflowTimeline', () => {
     expect(timeline.occurrences).toEqual([]);
   });
 
+  it('projects no launch for a cron task nothing will start by itself', () => {
+    const timeline = projectWorkflowTimeline([{
+      id: 'task:unused', kind: 'task', enabled: true, statusReason: 'on-demand-only',
+      schedule: { type: 'cron', cronExpression: '0 9 * * *' }
+    }], range);
+    expect(timeline.occurrences).toEqual([]);
+  });
+
   // Nothing enforces a minimum recheck cadence, so a sub-hourly one would stack
   // 200 overlapping bars — the endless band this change exists to remove.
   it('skips a recurrence whose bar the preceding one already covers', () => {

@@ -20,10 +20,10 @@
     "test:db:ci": "vitest run --config vitest.config.db.js --silent=passed-only --reporter=default --reporter=github-actions --configLoader native"
   },
   "dependencies": {
-    "@babel/parser": "8.1.8",
+    "@babel/parser": "8.1.9",
     "node-pty": "1.2.0-beta.19",
     "pg": "8.23.1",
-    "playwright-core": "1.66.0",
+    "playwright-core": "1.66.1",
     "pm2": "7.1.4",
     "sharp": "0.35.6",
     "three": "0.187.0",

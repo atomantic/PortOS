@@ -161,66 +161,78 @@ describe('ChiefOfStaff Schedule app targets', () => {
   });
 });
 
-describe('ChiefOfStaff mobile tab navigation', () => {
-  it('collapses to named icon links on the phone, not a select', async () => {
+describe('ChiefOfStaff grouped tab navigation', () => {
+  it('renders labeled desktop link groups and a grouped select on phones', async () => {
     await renderSettledAt('tasks');
 
-    expect(screen.queryByRole('combobox', { name: 'Chief of Staff sections' })).toBeNull();
-    const tasksTab = screen.getByRole('tab', { name: 'Tasks' });
-    expect(tasksTab).toHaveAttribute('aria-selected', 'true');
-    expect(tasksTab.querySelector('svg')).toBeTruthy();
-    expect(tasksTab.querySelector('.max-sm\\:sr-only')).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Config' }).querySelector('.max-sm\\:sr-only')).toBeTruthy();
+    const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
+    const navQueries = within(nav);
+    expect(navQueries.queryByRole('tablist')).toBeNull();
+    const groups = [...nav.querySelectorAll('[role="group"]')];
+    expect(groups).toHaveLength(4);
+    expect(groups[0]).toHaveAccessibleName('Operations');
+    expect(groups[1]).toHaveAccessibleName('Diagnostics');
+    expect(groups[2]).toHaveAccessibleName('Planning');
+    expect(groups[3]).toHaveAccessibleName('Intelligence');
+    const tasksLink = navQueries.getByRole('link', { name: 'Tasks', current: 'page' });
+    expect(tasksLink).toHaveAttribute('href', '/cos/tasks');
+    expect(navQueries.getAllByRole('link', { current: 'page' })).toEqual([tasksLink]);
+    const select = screen.getByRole('combobox', { name: 'Chief of Staff sections' });
+    expect(select).toHaveClass('min-h-[44px]');
+    expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
+      'Operations', 'Diagnostics', 'Planning', 'Intelligence',
+    ]);
+    expect(select).toHaveValue('tasks');
   });
 
   it.each(['tasks', 'config'])('shows every available section while visiting %s', async (page) => {
     api.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'gsd', enabled: true }] });
     await renderSettledAt(page);
 
-    const tabBar = screen.getByRole('tablist', { name: 'Chief of Staff sections' });
-    expect(await within(tabBar).findByRole('tab', { name: 'GSD' })).toBeInTheDocument();
-    expect(within(tabBar).getAllByRole('tab').map(tab => tab.textContent)).toEqual([
-      'Dashboard', 'Briefing', 'Tasks', 'Agents', 'System Tasks', 'Runs', 'Run Events',
-      'Schedule', 'Timeline', 'Digest', 'GSD', 'Learning', 'Memory', 'Mind', 'Config',
+    const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
+    expect(await within(nav).findByRole('link', { name: 'Projects' })).toBeInTheDocument();
+    expect(within(nav).getAllByRole('link').map(link => link.textContent)).toEqual([
+      'Dashboard', 'Briefing', 'Tasks', 'Agents', 'System Tasks',
+      'Runs', 'Run Events', 'Config',
+      'Schedule', 'Timeline', 'Digest', 'Projects',
+      'Learning', 'Memory', 'Mind',
     ]);
   });
 
   it.each([
-    ['System Tasks', 'jobs', 'jobs'],
-    ['Timeline', 'schedule/timeline', 'workflow'],
-    ['Run Events', 'runs/events', 'run-events'],
-    ['Digest', 'briefing/digest', 'digest'],
-  ])('navigates straight to %s and selects its own tab', async (label, path, id) => {
+    ['System Tasks', 'jobs'],
+    ['Timeline', 'schedule/timeline'],
+    ['Run Events', 'runs/events'],
+    ['Digest', 'briefing/digest'],
+  ])('navigates straight to %s and marks its link current', async (label, path) => {
     function CurrentPath() {
       const { pathname } = useLocation();
       return <div data-testid="cos-route-path">{pathname}</div>;
     }
-    render(
+    const { container } = render(
       <MemoryRouter initialEntries={['/cos/tasks']}>
         <CurrentPath />
         <Routes><Route path="/cos/:tab/:agentId?" element={<ChiefOfStaff />} /></Routes>
       </MemoryRouter>,
     );
     await waitForPageShell();
-    const tabBar = screen.getByRole('tablist', { name: 'Chief of Staff sections' });
-    await act(async () => fireEvent.click(within(tabBar).getByRole('tab', { name: label })));
+    const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
+    await act(async () => fireEvent.click(within(nav).getByRole('link', { name: label })));
     expect(screen.getByTestId('cos-route-path')).toHaveTextContent(`/cos/${path}`);
-    const panel = screen.getByRole('tabpanel', { name: label });
-    expect(panel).toHaveAttribute('id', `tabpanel-${id}`);
-    expect(within(tabBar).getByRole('tab', { name: label })).toHaveAttribute('aria-controls', panel.id);
-    expect(within(tabBar).getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
+    expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
+    const content = container.querySelector('.overflow-y-auto.overflow-x-hidden');
     if (label === 'System Tasks') {
-      expect(await within(panel).findByRole('heading', { name: 'System Tasks' })).toBeInTheDocument();
+      expect(await within(content).findByRole('heading', { name: 'System Tasks' })).toBeInTheDocument();
       expect(api.getApps).toHaveBeenCalled();
       expect(api.getProviders).toHaveBeenCalled();
     }
     if (label === 'Timeline') {
-      expect(await within(panel).findByText(/Timeline/)).toBeInTheDocument();
+      expect(await within(content).findByText(/Timeline/)).toBeInTheDocument();
       expect(api.getCosWorkflow).toHaveBeenCalled();
       expect(api.getCosWorkflow.mock.results.some(result => result.value)).toBe(true);
     }
     if (label === 'Digest') {
-      expect(await within(panel).findByText(/Complete some tasks and generate a digest/)).toBeInTheDocument();
+      expect(await within(content).findByText(/Complete some tasks and generate a digest/)).toBeInTheDocument();
       expect(api.getCosWeeklyDigest).toHaveBeenCalled();
       expect(api.getCosWeekProgress).toHaveBeenCalled();
       expect(api.listCosWeeklyDigests).toHaveBeenCalled();
@@ -239,26 +251,24 @@ describe('ChiefOfStaff mobile tab navigation', () => {
       const { pathname } = useLocation();
       return <div data-testid="cos-route-path">{pathname}</div>;
     }
-    render(
+    const { container } = render(
       <MemoryRouter initialEntries={['/cos/tasks']}>
         <CurrentPath />
         <Routes><Route path="/cos/:tab/:agentId?" element={<ChiefOfStaff />} /></Routes>
       </MemoryRouter>,
     );
     await waitForPageShell();
-    const tabBar = screen.getByRole('tablist', { name: 'Chief of Staff sections' });
-    for (const [label, path, id, marker] of [
-      ['System Tasks', 'jobs', 'jobs', 'System Tasks'],
-      ['Timeline', 'schedule/timeline', 'workflow', 'Timeline'],
-      ['Digest', 'briefing/digest', 'digest', 'Complete some tasks and generate a digest'],
+    const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
+    const content = container.querySelector('.overflow-y-auto.overflow-x-hidden');
+    for (const [label, path, marker] of [
+      ['System Tasks', 'jobs', 'System Tasks'],
+      ['Timeline', 'schedule/timeline', 'Timeline'],
+      ['Digest', 'briefing/digest', 'Complete some tasks and generate a digest'],
     ]) {
-      await act(async () => fireEvent.click(within(tabBar).getByRole('tab', { name: label })));
-      const panel = screen.getByRole('tabpanel', { name: label });
-      expect(panel).toHaveAttribute('id', `tabpanel-${id}`);
-      expect(within(tabBar).getByRole('tab', { name: label })).toHaveAttribute('aria-controls', panel.id);
-      expect(within(tabBar).getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
+      await act(async () => fireEvent.click(within(nav).getByRole('link', { name: label })));
+      expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
       expect(screen.getByTestId('cos-route-path')).toHaveTextContent(`/cos/${path}`);
-      await within(panel).findByText(new RegExp(marker));
+      await within(content).findByText(new RegExp(marker));
     }
     expect(api.getApps).toHaveBeenCalled();
     expect(api.getProviders).toHaveBeenCalled();
@@ -270,21 +280,23 @@ describe('ChiefOfStaff mobile tab navigation', () => {
 
   it('keeps GSD out of navigation when its feature is disabled', async () => {
     await renderSettledAt('tasks');
-    const tabBar = screen.getByRole('tablist', { name: 'Chief of Staff sections' });
-    expect(await within(tabBar).findByRole('tab', { name: 'GSD' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
+    expect(await within(nav).findByRole('link', { name: 'Projects' })).toBeInTheDocument();
     act(() => publishInstanceFeatures([{ id: 'gsd', enabled: false }]));
-    expect(within(tabBar).queryByRole('tab', { name: 'GSD' })).toBeNull();
-    expect(within(tabBar).getByRole('tab', { name: 'System Tasks' })).toBeInTheDocument();
+    expect(within(nav).queryByRole('link', { name: 'Projects' })).toBeNull();
+    expect(within(nav).getByRole('link', { name: 'System Tasks' })).toBeInTheDocument();
     act(() => publishInstanceFeatures([]));
   });
 
-  it('navigates to the tab route when an icon is clicked', async () => {
+  it('navigates to the tab route when a section link or mobile select is used', async () => {
     await renderSettledAt('tasks');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Agents' }));
+    const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
+    fireEvent.click(within(nav).getByRole('link', { name: 'Agents' }));
+    expect(await within(nav).findByRole('link', { name: 'Agents', current: 'page' })).toBeInTheDocument();
 
-    const panel = await screen.findByRole('tabpanel');
-    expect(panel).toHaveAttribute('id', 'tabpanel-agents');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Chief of Staff sections' }), { target: { value: 'tasks' } });
+    expect(await within(nav).findByRole('link', { name: 'Tasks', current: 'page' })).toBeInTheDocument();
   });
 });
 
@@ -349,7 +361,7 @@ describe('ChiefOfStaff mind tab layout', () => {
     const { container } = await renderSettledAt('mind');
     const content = container.querySelector('.overflow-y-auto.overflow-x-hidden');
     expect(content.className).toContain('flex-col');
-    const panel = document.getElementById('tabpanel-mind');
+    const panel = content.lastElementChild;
     expect(panel.className).toContain('cos-wide:flex-1');
     expect(panel.className).toContain('min-h-0');
   });
@@ -377,34 +389,33 @@ describe('ChiefOfStaff config mount readiness (#11548)', () => {
     }).mockRejectedValueOnce(new Error('Unavailable'));
 
     await renderSettledConfigTab();
-    const panel = within(screen.getByRole('tabpanel', { name: 'Config' }));
-    const error = panel.getByRole('alert');
-    expect(error).toHaveTextContent('Could not load CoS status.');
-    expect(panel.queryByRole('heading', { name: 'Chief of Staff settings' })).not.toBeInTheDocument();
-    expect(panel.queryByRole('checkbox', { name: /^Media publication/ })).not.toBeInTheDocument();
+    const error = screen.getByRole('alert');
+    expect(error).toHaveTextContent('Could not load Chief of Staff status.');
+    expect(screen.queryByRole('heading', { name: 'Chief of Staff settings' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /^Media publication/ })).not.toBeInTheDocument();
     expect(api.updateCosConfig).not.toHaveBeenCalled();
 
     await act(async () => {
-      fireEvent.click(within(error).getByRole('button', { name: 'Retry CoS status' }));
+      fireEvent.click(within(error).getByRole('button', { name: 'Retry Chief of Staff status' }));
     });
 
     const expectConfirmedValues = () => {
-      const mode = panel.getByRole('group', { name: 'CoS auto-run mode' });
+      const mode = screen.getByRole('group', { name: 'CoS auto-run mode' });
       expect(within(mode).getByRole('button', { name: 'Dry-run' })).toHaveAttribute('aria-pressed', 'true');
       const domain = within(mode.closest('article'));
       expect(domain.getByRole('spinbutton', { name: 'Actions/day' })).toHaveValue(7);
       expect(domain.getByRole('spinbutton', { name: 'Minutes/day' })).toHaveValue(15);
-      expect(panel.getByRole('checkbox', { name: /^Public posts/ })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: /^Public posts/ })).toBeChecked();
       for (const name of [/^Outbound messages/, /^Media publication/, /^Federation/, /^External PR/]) {
-        expect(panel.getByRole('checkbox', { name })).not.toBeChecked();
+        expect(screen.getByRole('checkbox', { name })).not.toBeChecked();
       }
     };
-    expect(panel.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expectConfirmedValues();
 
     api.getCosStatus.mockRejectedValueOnce(new Error('Unavailable'));
     await act(async () => { socketStub.receive('cos:config:changed'); });
-    expect(panel.getByRole('alert')).toHaveTextContent('Could not load CoS status.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load Chief of Staff status.');
     expectConfirmedValues();
     expect(api.updateCosConfig).not.toHaveBeenCalled();
   });
@@ -533,13 +544,14 @@ describe('Rigged avatar style', () => {
 
 it('compacts the mobile persona on entering Tasks until the user chooses its size', async () => {
   await renderSettledAt('agents');
+  const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
   const toggle = () => document.querySelector('button[aria-controls="cos-agent-panel"]');
   expect(toggle()).toHaveAttribute('aria-expanded', 'true');
-  await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Tasks', exact: true })); });
+  await act(async () => { fireEvent.click(within(nav).getByRole('link', { name: 'Tasks', exact: true })); });
   await waitFor(() => expect(toggle()).toHaveAttribute('aria-expanded', 'false'));
   fireEvent.click(toggle());
-  await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Agents', exact: true })); });
-  await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Tasks', exact: true })); });
+  await act(async () => { fireEvent.click(within(nav).getByRole('link', { name: 'Agents', exact: true })); });
+  await act(async () => { fireEvent.click(within(nav).getByRole('link', { name: 'Tasks', exact: true })); });
   expect(toggle()).toHaveAttribute('aria-expanded', 'true');
 });
 
@@ -547,16 +559,16 @@ it('preserves focus after a keyboard toggle and saves the persona collapse prefe
   const user = userEvent.setup();
   localStorage.setItem('cos-panel-collapsed', 'true');
   await renderSettledAt('tasks');
-  const expand = screen.getByRole('button', { name: 'Expand CoS panel' });
+  const expand = screen.getByRole('button', { name: 'Expand Chief of Staff panel' });
   expect(expand).not.toHaveFocus();
   expand.focus();
   await user.keyboard('{Enter}');
   expect(localStorage.getItem('cos-panel-collapsed')).toBe('false');
-  const collapse = screen.getByRole('button', { name: 'Collapse CoS panel' });
+  const collapse = screen.getByRole('button', { name: 'Collapse Chief of Staff panel' });
   expect(collapse).toHaveFocus();
   await user.keyboard('{Enter}');
   expect(localStorage.getItem('cos-panel-collapsed')).toBe('true');
-  expect(screen.getByRole('button', { name: 'Expand CoS panel' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Expand Chief of Staff panel' })).toHaveFocus();
   localStorage.removeItem('cos-panel-collapsed');
 });
 
@@ -668,7 +680,8 @@ describe('ChiefOfStaff route-scoped data', () => {
   it('loads agents when navigating from another CoS tab without waiting for the poll', async () => {
     await renderSettledAt('mind');
     expect(api.getCosAgents).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('tab', { name: 'Agents' }));
+    const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
+    fireEvent.click(within(nav).getByRole('link', { name: 'Agents' }));
     await waitFor(() => expect(api.getCosAgents).toHaveBeenCalledWith(expect.objectContaining({ active: true })));
     expect(api.getCosTasks).not.toHaveBeenCalled();
   });
@@ -951,13 +964,13 @@ describe('ChiefOfStaff dashboard decisions', () => {
   it('puts the call rail where the avatar panel sits, which every other tab keeps', async () => {
     const { unmount } = await renderSettledAt('dashboard');
     expect(await screen.findByRole('complementary', { name: /^Call/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Collapse CoS panel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Collapse Chief of Staff panel' })).not.toBeInTheDocument();
     expect(await screen.findByRole('region', { name: 'Chief of Staff status' })).toBeInTheDocument();
     unmount();
 
     await renderSettledAt('schedule');
     expect(screen.queryByRole('complementary', { name: /^Call/ })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Collapse CoS panel' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Collapse Chief of Staff panel' }).length).toBeGreaterThan(0);
   });
 
   it('reports a failed insights read as a failure and recovers on retry', async () => {

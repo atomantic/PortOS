@@ -112,4 +112,55 @@ describe('/api/media/annotations', () => {
     expect((await list()).nope).toBeUndefined();
     notBroadcast();
   });
+
+  describe('PATCH /api/media/annotations/bulk', () => {
+    const patchBulk = (body) => request(app).patch(`${BASE}/bulk`).send(body);
+
+    it('patches 50 keys in one request and broadcasts one media:annotations:bulk-updated event', async () => {
+      io.emit.mockClear();
+      const keys = Array.from({ length: 50 }, (_, i) => `image:route-bulk-${i}.png`);
+      const res = await patchBulk({ keys, patch: { starred: true } });
+
+      expect(res.status).toBe(200);
+      expect(Object.keys(res.body.entries)).toHaveLength(50);
+      expect(res.body.entries['image:route-bulk-0.png'].own).toMatchObject({ starred: true });
+      expect(io.emit).toHaveBeenCalledTimes(1);
+      expect(io.emit).toHaveBeenCalledWith('media:annotations:bulk-updated', { entries: res.body.entries });
+      notBroadcast();
+
+      const stored = await list();
+      expect(stored['image:route-bulk-49.png'].own).toMatchObject({ starred: true });
+    });
+
+    it('prunes entries when bulk-cleared and broadcasts the cleared projections', async () => {
+      io.emit.mockClear();
+      const keys = ['image:clear-1.png', 'video:clear-2.mp4'];
+      await patchBulk({ keys, patch: { starred: true } });
+      io.emit.mockClear();
+
+      const res = await patchBulk({ keys, patch: { starred: false } });
+      expect(res.status).toBe(200);
+      expect(res.body.entries['image:clear-1.png']).toEqual({ own: null, others: [] });
+      expect(res.body.entries['video:clear-2.mp4']).toEqual({ own: null, others: [] });
+      expect(io.emit).toHaveBeenCalledTimes(1);
+      expect(io.emit).toHaveBeenCalledWith('media:annotations:bulk-updated', { entries: res.body.entries });
+
+      const stored = await list();
+      expect(stored['image:clear-1.png']).toBeUndefined();
+      expect(stored['video:clear-2.mp4']).toBeUndefined();
+    });
+
+    it('rejects empty keys, >1000 keys, invalid keys, and invalid patch with 400 and no broadcast', async () => {
+      io.emit.mockClear();
+      expect((await patchBulk({ keys: [], patch: { starred: true } })).status).toBe(400);
+      expect((await patchBulk({ keys: ['not-a-key'], patch: { starred: true } })).status).toBe(400);
+      expect((await patchBulk({ keys: ['image:ok.png'], patch: {} })).status).toBe(400);
+      expect((await patchBulk({
+        keys: Array.from({ length: 1001 }, (_, i) => `image:over-${i}.png`),
+        patch: { starred: true },
+      })).status).toBe(400);
+      notBroadcast();
+      expect(io.emit).not.toHaveBeenCalledWith('media:annotations:bulk-updated', expect.anything());
+    });
+  });
 });

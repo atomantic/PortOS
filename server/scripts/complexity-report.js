@@ -2,6 +2,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { parse } from '@babel/parser';
 import { execFileSync } from '../lib/childProcess.js';
+import { getFeatureArea } from '../lib/featureAreas.js';
 
 const SOURCE_LIMIT = 20;
 const TEST_LIMIT = 5;
@@ -151,13 +152,21 @@ function parseOptions(args) {
     }
     const equals = arg.indexOf('=');
     const flag = equals < 0 ? arg : arg.slice(0, equals);
-    if (!['--exclude', '--dir', '--limit'].includes(flag)) throw new Error(`unknown argument ${arg}`);
+    if (!['--exclude', '--exclude-area', '--dir', '--limit'].includes(flag)) throw new Error(`unknown argument ${arg}`);
     const value = equals < 0 ? args[++index] : arg.slice(equals + 1);
     if (!value || (equals < 0 && value.startsWith('--'))) {
       throw new Error(flag === '--exclude' ? '--exclude needs a glob' : `${flag} requires a value`);
     }
     if (flag === '--exclude') options.excludes.push(value);
-    else if (flag === '--dir') {
+    else if (flag === '--exclude-area') {
+      const ids = value.split(',').filter(Boolean);
+      if (!ids.length) throw new Error('--exclude-area requires a value');
+      for (const id of ids) {
+        const area = getFeatureArea(id);
+        if (!area) throw new Error(`Unknown feature area: ${id}`);
+        options.excludes.push(...area.codeGlobs);
+      }
+    } else if (flag === '--dir') {
       const dir = posix.normalize(value.replaceAll('\\', '/')).replace(/\/$/, '');
       if (posix.isAbsolute(dir) || dir === '..' || dir.startsWith('../') || /^[A-Za-z]:/.test(dir)) {
         throw new Error('--dir requires a repository-relative directory');

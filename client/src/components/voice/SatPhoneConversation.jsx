@@ -23,14 +23,14 @@ export default function SatPhoneConversation({
           <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] opacity-80">
             Transmission log
           </span>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             {history.length > 0 && onClear && (
               <button
                 type="button"
                 onClick={onClear}
                 title="Clear conversation"
                 aria-label="Clear conversation"
-                className="inline-flex items-center justify-center rounded p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 opacity-75 hover:opacity-100 hover:text-port-error-text"
+                className="port-hit-target-24 inline-flex items-center justify-center rounded p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 opacity-75 hover:opacity-100 hover:text-port-error-text"
               >
                 <Trash2 size={11} aria-hidden="true" />
               </button>
@@ -43,7 +43,7 @@ export default function SatPhoneConversation({
                 aria-controls={!collapsed ? conversationId : undefined}
                 title={collapsed ? 'Show conversation' : 'Hide conversation'}
                 aria-label={collapsed ? 'Show conversation' : 'Hide conversation'}
-                className="inline-flex items-center justify-center rounded p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 opacity-75 hover:opacity-100"
+                className="port-hit-target-24 inline-flex items-center justify-center rounded p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 opacity-75 hover:opacity-100"
               >
                 {collapsed ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
               </button>

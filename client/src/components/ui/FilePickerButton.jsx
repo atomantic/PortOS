@@ -1,6 +1,6 @@
 // Wraps a native file input with children, accept, multiple, and onChange.
 
-import { forwardRef, useId } from 'react';
+import { useId } from 'react';
 
 const DISABLED_CLS = 'opacity-50 cursor-not-allowed pointer-events-none';
 const FOCUS_RING = 'peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-port-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-port-bg';
@@ -36,7 +36,7 @@ const FOCUS_RING = 'peer-focus-visible:outline-none peer-focus-visible:ring-2 pe
  * @param {string} [props.id] - explicit input id (defaults to a generated one)
  * @param {string} [props.name] - input name
  */
-const FilePickerButton = forwardRef(function FilePickerButton({
+function FilePickerButton({
   onChange,
   children,
   accept,
@@ -46,8 +46,9 @@ const FilePickerButton = forwardRef(function FilePickerButton({
   ariaLabel,
   id,
   name,
+  ref,
   ...labelProps
-}, ref) {
+}) {
   const generatedId = useId();
   const inputId = id || `file-picker-${generatedId}`;
 
@@ -87,6 +88,6 @@ const FilePickerButton = forwardRef(function FilePickerButton({
       </label>
     </span>
   );
-});
+}
 
 export default FilePickerButton;

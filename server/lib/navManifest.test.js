@@ -2,7 +2,6 @@ import { MORSE_MODE_IDS } from './morseModes.js';
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   NAV_COMMANDS,
   NAV_FEATURE_IDS,
@@ -10,6 +9,8 @@ import {
   getNavCommandForPath,
   getNavPageForPath,
   getNavSectionForPath,
+  getPageNavGroups,
+  getPageNavTabs,
   getSectionNavGroups,
   getSectionNavTabForPath,
   getSectionNavTabs,
@@ -22,8 +23,9 @@ import {
 } from './navSearchMetadata.js';
 import { INSTANCE_FEATURE_IDS } from './instanceFeatureRegistry.js';
 import { PORTOS_APP_ID } from './appIdentity.js';
+import { LOCAL_MODEL_ENGINES, TABS, WORKSPACES } from './ui/copyGlossary.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 // Maps URL prefix → how to extract the page's own tab set from its source. Each
@@ -127,7 +129,7 @@ describe('navManifest — shape invariants', () => {
   it('every section is one of the approved sidebar group labels', () => {
     const ALLOWED_SECTIONS = new Set([
       'Main', 'Apps', 'Brain', 'Calendar', 'Chief of Staff', 'Comms', 'Create',
-      'Dev Tools', 'Goals', 'Health', 'Models', 'Settings', 'Identity', 'POST',
+      'Dev Tools', 'Goals', 'Health', 'Models', 'Settings', 'Identity', WORKSPACES.brainTraining.label,
     ]);
     const bad = NAV_COMMANDS.filter((c) => !ALLOWED_SECTIONS.has(c.section));
     expect(bad.map((c) => `${c.id}:${c.section}`)).toEqual([]);
@@ -215,10 +217,28 @@ describe('nav contract — generated section child navigation', () => {
     expect(getSectionNavTabs('Settings').every((tab) => tab.navGroup)).toBe(true);
   });
 
+  it.each([
+    ['cos', ['Operations', 'Diagnostics', 'Planning', 'Intelligence']],
+    ['brain', ['Capture', 'Knowledge', 'Sources', 'System']],
+    ['meatspace', ['Vitals', 'Habits', 'Biomarkers', 'Data']],
+    ['media', ['Generate', 'Tools', 'Library']],
+    ['digital-twin', ['Profile', 'Sources', 'Assessment', 'Presence', 'Legacy']],
+    ['post', ['Practice', 'Tracking', 'Trainers']],
+  ])('assigns every %s page tab a manifest navGroup in %j', (tabGroup, expectedGroups) => {
+    const tabs = getPageNavTabs(tabGroup);
+    expect(tabs.length).toBeGreaterThan(0);
+    expect(tabs.every((tab) => Boolean(tab.navGroup))).toBe(true);
+    expect(getPageNavGroups(tabGroup).map((group) => group.label)).toEqual(expectedGroups);
+  });
+
   it('exposes each decision classifier under its Models sidebar parent without extra section tabs', () => {
     const parentPath = '/models/decision-classifiers';
     const children = NAV_COMMANDS.filter(command => command.parentPath === parentPath);
-    expect(children.map(command => command.label)).toEqual(['Jev', 'Laya-MLX', 'Embedding head']);
+    expect(children.map(command => command.label)).toEqual([
+      LOCAL_MODEL_ENGINES.jev.name,
+      LOCAL_MODEL_ENGINES['laya-mlx'].name,
+      LOCAL_MODEL_ENGINES['embedding-head'].name,
+    ]);
     for (const child of children) {
       expect(getNavCommandForPath(child.path)?.id).toBe(child.id);
       expect(getSectionNavTabForPath('Models', child.path)?.id).toBe('decision-classifiers');
@@ -227,7 +247,7 @@ describe('nav contract — generated section child navigation', () => {
 
   it('resolves a promoted drill-down as itself instead of its LLM parent', () => {
     expect(getSectionNavTabForPath('Models', '/models/llms/abuse')).toMatchObject({ id: 'abuse', label: 'Abuse Guard' });
-    expect(getNavCommandForPath('/models/decision-classifiers/jev')).toMatchObject({ path: '/models/decision-classifiers/jev', label: 'Jev' });
+    expect(getNavCommandForPath('/models/decision-classifiers/jev')).toMatchObject({ path: '/models/decision-classifiers/jev', label: LOCAL_MODEL_ENGINES.jev.name });
     expect(getSectionNavTabForPath('Models', '/models/training/dataset-abc')).toBeUndefined();
   });
 
@@ -844,7 +864,7 @@ describe('nav coverage — every navigable App.jsx route has a manifest entry', 
     const mainSrc = fs.readFileSync(MAIN_JSX, 'utf8');
     const socketSrc = fs.readFileSync(SOCKET_JS, 'utf8');
     expect(appSrc).toMatch(/useShellSettingsBootstrap\(!isHostedAudienceRoute\)/);
-    expect(appSrc).toMatch(/useDocumentTitle\(!isHostedAudienceRoute\)/);
+    expect(appSrc).toMatch(/useDocumentTitle\(\{\s*includeInstanceName:\s*!isHostedAudienceRoute\s*\}\)/);
     expect(mainSrc).toContain('const isHostedAudienceRoute = isPublicGuestRoute(pathname)');
     expect(mainSrc).toMatch(/if\s*\(!isHostedAudienceRoute && !isChromeless\) startShellBootstrap\(/);
     expect(mainSrc).toMatch(/const app = isHostedAudienceRoute\s*\?\s*<RouterProvider/);
@@ -995,4 +1015,42 @@ it('routes video browsing and production aliases to Creative Director', () => {
   expect(resolveNavCommand('generate-video').path).toBe('/media/video');
   expect(resolveNavCommand('create-video').path).toBe('/creative-director');
   expect(resolveNavCommand('video-production').path).toBe('/creative-director');
+});
+
+describe('nav contract — centralized UI copy consistency', () => {
+  it('aligns section labels, workspace tabs, and primary labels with ui/copyGlossary', () => {
+    expect(SECTION_FEATURE.get(WORKSPACES.brainTraining.label)).toBe('post');
+    expect(SECTION_FEATURE.has('POST')).toBe(false);
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.cos.gsd')?.label).toBe(TABS.cosGsd);
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.devtools.processes')?.tabLabel).toBe(TABS.processesPm2);
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.models.llms.jev')?.label).toBe(LOCAL_MODEL_ENGINES.jev.name);
+    expect(NAV_COMMANDS.find((c) => c.id === 'nav.models.laya-mlx')?.label).toBe(LOCAL_MODEL_ENGINES['laya-mlx'].name);
+
+    const forbidden = /\b(POST|CoS|GSD|PM2|Jev|Laya-MLX)\b/;
+    const bad = NAV_COMMANDS.filter(
+      (c) => forbidden.test(c.section) || forbidden.test(c.label) || (c.tabLabel && forbidden.test(c.tabLabel)),
+    );
+    expect(bad.map((c) => `${c.id}:${c.section}:${c.label}:${c.tabLabel || ''}`)).toEqual([]);
+  });
+
+  it('keeps sidebar workspace labels and icons aligned across navPresentation and SidebarNav', () => {
+    const navPresentationSrc = fs.readFileSync(path.join(REPO_ROOT, 'client/src/lib/navPresentation.js'), 'utf8');
+    const sidebarSrc = fs.readFileSync(path.join(REPO_ROOT, 'client/src/components/SidebarNav.jsx'), 'utf8');
+    expect(navPresentationSrc).toContain('ui/copyGlossary.js');
+    expect(sidebarSrc).toContain('ui/copyGlossary.js');
+    expect(navPresentationSrc).not.toMatch(/label:\s*['"](MeatSpace|POST)['"]/);
+    expect(sidebarSrc).not.toMatch(/\bPOST\s*:/);
+  });
+
+  it.each([
+    ['meatspace', '/meatspace/overview'],
+    ['post', '/post/launcher'],
+    ['cos', '/cos/dashboard'],
+    ['gsd', '/cos/gsd'],
+    ['pm2', '/devtools/processes'],
+    ['jev', '/models/decision-classifiers/jev'],
+    ['laya-mlx', '/models/decision-classifiers/laya-mlx'],
+  ])('keeps legacy search term "%s" resolving to %s', (term, expectedPath) => {
+    expect(resolveNavCommand(term)?.path).toBe(expectedPath);
+  });
 });

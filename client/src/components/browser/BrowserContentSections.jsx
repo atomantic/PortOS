@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, Download, FolderOpen, Monitor, Trash2 } from '../icons';
 import { browserDownloadUrl } from '../../services/apiSystem.js';
-import { formatBytes, formatDateTime } from '../../lib/formatters';
+import { formatBytes, formatCount, formatDateTime } from '../../lib/formatters';
+import ListLoadError from '../ui/ListLoadError';
 
 // Mirrors HOST_CONTROL_FORBIDDEN_MESSAGE; the status read stays open but omits
 // page and download listings for a caller without host control (#12488).
@@ -61,7 +62,10 @@ export function BrowserPagesSection({ status, isConnected, showPages, setShowPag
   );
 }
 
-export function BrowserDownloadsSection({ status, showDownloads, setShowDownloads, handleDeleteDownload }) {
+export function BrowserDownloadsSection({ status, showDownloads, setShowDownloads, handleDeleteDownload, onRetry, retrying }) {
+  const files = status?.downloads?.files ?? [];
+  const total = status?.downloads?.total ?? files.length;
+  const readError = status?.downloads?.error;
   return (
     <div className="bg-port-card border border-port-border rounded-xl overflow-hidden">
       <button
@@ -73,9 +77,9 @@ export function BrowserDownloadsSection({ status, showDownloads, setShowDownload
         <h3 className="text-lg font-semibold text-white flex items-center gap-2">
           <Download size={20} className="text-port-accent" />
           Downloads
-          {status?.downloads?.files?.length > 0 && (
+          {total > 0 && (
             <span className="ml-2 px-2 py-0.5 text-xs rounded-full bg-port-accent/20 text-port-accent">
-              {status.downloads.files.length}
+              {formatCount(total)}
             </span>
           )}
         </h3>
@@ -91,11 +95,18 @@ export function BrowserDownloadsSection({ status, showDownloads, setShowDownload
           )}
           {status?.contentRedacted ? (
             <div className="p-4 text-sm text-gray-500">{HOST_CONTROL_NOTE}</div>
-          ) : !status?.downloads?.files || status.downloads.files.length === 0 ? (
+          ) : readError ? (
+            <ListLoadError what="downloads" error={{ message: readError }} onRetry={onRetry} retrying={retrying} className="m-3" />
+          ) : files.length === 0 ? (
             <div className="p-4 text-sm text-gray-500">No downloads</div>
           ) : (
             <div className="divide-y divide-port-border">
-              {status.downloads.files.map(file => (
+              {total > files.length && (
+                <p className="px-3 py-2 text-xs text-port-text-muted">
+                  Showing the newest {formatCount(files.length)} of {formatCount(total)} files.
+                </p>
+              )}
+              {files.map(file => (
                 <div key={file.name} className="p-3 hover:bg-port-border/20 transition-colors">
                   <div className="flex items-center justify-between gap-2">
                     <a

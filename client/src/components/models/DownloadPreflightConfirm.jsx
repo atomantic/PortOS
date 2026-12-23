@@ -110,8 +110,8 @@ export default function DownloadPreflightConfirm({
         )}
 
         {warning && (
-          <p className={`flex items-start gap-2 text-xs ${insufficient ? 'text-port-error' : 'text-port-warning'}`}>
-            <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+          <p role={insufficient ? 'alert' : 'status'} className={`flex items-start gap-2 text-xs ${insufficient ? 'text-port-error' : 'text-port-warning'}`}>
+            <AlertTriangle size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
             <span>{warning}</span>
           </p>
         )}

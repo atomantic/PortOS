@@ -19,6 +19,7 @@ import { LEGACY_SHEET_VARIANT_ID, readSheetPointer, listSheetPointers } from '..
 import { SHEET_ROLE_PREFIX } from '../../lib/creativeLibraries';
 import { formsOf, splitSheetRole } from '../../lib/catalogForms';
 import { listCatalogSheetVariants, previewCatalogSheet, renderCatalogSheet, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import InlineStatus from '../ui/InlineStatus';
 
 // Universe-canon sheets live on the payload as pointers into /data/image-refs.
 // `[variant, filename]` pairs, with the legacy pointer de-duplicated against a
@@ -82,7 +83,7 @@ function SheetPreviewActions({ bad, busy, onRemove }) {
   const [arming, setArming] = useState(false);
   return (
     <div className="space-y-1.5">
-      {bad && <p className="text-xs text-port-error">Rated bad. Remove it to take it off this record.</p>}
+      {bad && <p role="status" className="text-xs text-port-error">Rated bad. Remove it to take it off this record.</p>}
       <button type="button" disabled={busy} onClick={() => { if (arming) { setArming(false); onRemove(); } else setArming(true); }}
         onBlur={() => setArming(false)} title="Remove this reference sheet from the record"
         className={`flex w-full min-h-11 items-center justify-center gap-1.5 rounded border px-2 text-xs disabled:opacity-40 ${arming ? 'border-port-error bg-port-error/20 text-port-error' : 'border-port-border text-gray-300 hover:border-port-error hover:text-port-error'}`}>
@@ -373,7 +374,7 @@ export default function CatalogSheetsPanel({
       </div>
 
       {variants === null ? (
-        <p className="text-xs text-gray-500 inline-flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Loading sheet kinds…</p>
+        <InlineStatus as="p" iconSize={12} className="text-xs text-gray-500 inline-flex items-center gap-1">Loading sheet kinds…</InlineStatus>
       ) : variants.length === 0 ? (
         <p className="text-xs text-gray-500">{variantsError || 'This record type has no reference sheet kinds.'}</p>
       ) : (

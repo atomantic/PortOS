@@ -1508,11 +1508,14 @@ CREATE TABLE IF NOT EXISTS html_page_runs (
       model_id TEXT NOT NULL,
       status VARCHAR(32) NOT NULL DEFAULT 'queued',
       data JSONB NOT NULL DEFAULT '{}'::jsonb,
+      summary JSONB,
       created_at TIMESTAMPTZ DEFAULT NOW(),
       updated_at TIMESTAMPTZ DEFAULT NOW(),
       deleted BOOLEAN DEFAULT FALSE,
       deleted_at TIMESTAMPTZ
     );
+
+ALTER TABLE html_page_runs ADD COLUMN IF NOT EXISTS summary JSONB;
 
 CREATE INDEX IF NOT EXISTS idx_html_page_runs_live_created ON html_page_runs (created_at DESC) WHERE deleted = FALSE;
 
@@ -2363,6 +2366,7 @@ CREATE TABLE IF NOT EXISTS stacker_news_accounts (
     read_transport TEXT NOT NULL DEFAULT 'browser' CHECK (read_transport IN ('browser','api')),
     last_sync_at TIMESTAMPTZ,
     last_error TEXT NOT NULL DEFAULT '',
+    last_error_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     UNIQUE (username)
@@ -2381,6 +2385,8 @@ ALTER TABLE stacker_news_accounts ADD COLUMN IF NOT EXISTS policy_version TEXT N
 ALTER TABLE stacker_news_accounts ADD COLUMN IF NOT EXISTS last_sync_at TIMESTAMPTZ;
 
 ALTER TABLE stacker_news_accounts ADD COLUMN IF NOT EXISTS last_error TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE stacker_news_accounts ADD COLUMN IF NOT EXISTS last_error_at TIMESTAMPTZ;
 
 ALTER TABLE stacker_news_accounts ADD COLUMN IF NOT EXISTS read_transport TEXT NOT NULL DEFAULT 'browser' CHECK (read_transport IN ('browser','api'));
 
@@ -2427,6 +2433,7 @@ CREATE TABLE IF NOT EXISTS stacker_news_items (
     source_url TEXT NOT NULL DEFAULT '',
     image_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
     content_hash TEXT NOT NULL,
+    analysis_pending BOOLEAN NOT NULL DEFAULT FALSE,
     remote_created_at TIMESTAMPTZ,
     remote_updated_at TIMESTAMPTZ,
     received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -2436,6 +2443,8 @@ CREATE TABLE IF NOT EXISTS stacker_news_items (
   );
 
 CREATE INDEX IF NOT EXISTS idx_stacker_news_items_account_received ON stacker_news_items (account_id, received_at DESC);
+
+ALTER TABLE stacker_news_items ADD COLUMN IF NOT EXISTS analysis_pending BOOLEAN NOT NULL DEFAULT FALSE;
 
 ALTER TABLE stacker_news_items ADD COLUMN IF NOT EXISTS remote_created_at TIMESTAMPTZ;
 

@@ -37,7 +37,10 @@ export default function MoodBoardPinPicker({ open, moodBoardId, onClose, onSelec
         {state === 'error' ? (
           <ListLoadError what="the mood board" error={error} onRetry={retry} />
         ) : state === 'loading' ? (
-          <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-gray-500" aria-label="Loading pins" /></div>
+          <div role="status" className="flex justify-center py-8">
+            <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin text-gray-500" />
+            <span className="sr-only">Loading pins</span>
+          </div>
         ) : pins.length === 0 ? (
           <p className="py-6 text-center text-sm text-gray-500">This mood board has no gallery image pins.</p>
         ) : (

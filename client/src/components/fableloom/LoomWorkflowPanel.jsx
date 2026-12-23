@@ -119,7 +119,7 @@ export default function LoomWorkflowPanel({
               </span>
               <span className="min-w-0 flex-1 truncate text-xs font-medium">{stage.label}</span>
               {stage.status === 'current' && ACTIVE_STATUSES.has(editorialRun?.status) && stage.id === 'editorial'
-                ? <Loader2 size={12} className="shrink-0 animate-spin text-port-accent" />
+                ? <span role="status" className="inline-flex shrink-0"><Loader2 size={12} aria-hidden="true" className="animate-spin text-port-accent" /><span className="sr-only">Running editorial checks</span></span>
                 : stage.status === 'blocked'
                   ? <LockKeyhole size={11} className="shrink-0 opacity-50" />
                   : <Circle size={8} className="shrink-0 fill-current" />}

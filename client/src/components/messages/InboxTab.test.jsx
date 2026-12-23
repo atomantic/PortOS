@@ -449,7 +449,7 @@ describe('InboxTab message selection URL', () => {
     api.getMessageDetail.mockResolvedValue(message);
     renderInboxWithLocation([neverSyncedAccount], { route: '/messages/inbox?triage=reply' });
     expect(await screen.findByText('Short preview')).toBeInTheDocument();
-    expect(api.getMessageInbox).toHaveBeenCalledWith({ summary: true }, expect.objectContaining({ silent: true, signal: expect.any(AbortSignal) }));
+    expect(api.getMessageInbox).toHaveBeenCalledWith({ summary: true, triage: 'reply' }, expect.objectContaining({ silent: true, signal: expect.any(AbortSignal) }));
     expect(api.getMessageDetail).not.toHaveBeenCalled();
 
     fireEvent.click(await screen.findByRole('button', { name: /a message to inspect/i }));
@@ -521,7 +521,7 @@ describe('InboxTab triage filter strip (#23811)', () => {
   };
 
   it('is a group of pressed-state toggle buttons whose choice lands in the URL', async () => {
-    api.getMessageInbox.mockResolvedValue({ messages: [message], total: 1 });
+    api.getMessageInbox.mockResolvedValue({ messages: [message], total: 1, counts: { all: 1, reply: 1 } });
     renderInboxWithLocation([syncedAccount]);
 
     const group = await screen.findByRole('group', { name: 'Triage filters' });
@@ -533,7 +533,7 @@ describe('InboxTab triage filter strip (#23811)', () => {
     expect(within(allFilter).getByText('1')).toBeInTheDocument();
 
     const replyFilter = within(group).getByRole('button', { name: /^Reply/ });
-    fireEvent.click(replyFilter);
+    await act(async () => fireEvent.click(replyFilter));
     expect(replyFilter).toHaveAttribute('aria-pressed', 'true');
     expect(allFilter).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('location')).toHaveTextContent('triage=reply');
@@ -610,6 +610,98 @@ describe('InboxTab deep-linked message read failures', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Message body')).toBeInTheDocument();
+  });
+});
+
+describe('InboxTab paging', () => {
+  // A 120-row mailbox behind the same offset/limit/triage contract as the route.
+  const mailbox = Array.from({ length: 120 }, (_, i) => ({
+    id: `row-${i}`, accountId: syncedAccount.id, subject: `Paged subject ${i}`,
+    from: { name: 'Example Sender' }, date: HOUR_AGO, preview: 'Compact preview',
+    ...(i === 90 ? { evaluation: { action: 'reply', priority: 'low' } } : {}),
+  }));
+  const serve = (rows) => async ({ triage, limit = 50, offset = 0 }) => {
+    const matched = rows.filter(row => !triage || (row.evaluation?.action || 'untriaged') === triage);
+    return {
+      messages: matched.slice(offset, offset + limit),
+      total: matched.length,
+      counts: { all: rows.length, reply: 1, review: 0, archive: 0, delete: 0, untriaged: rows.length - 1 },
+    };
+  };
+  const shown = () => screen.queryAllByText(/^Paged subject /).length;
+  const loadMore = () => fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+  it('reaches every message and keeps loaded pages through a live update', async () => {
+    api.getMessageInbox.mockImplementation(serve(mailbox));
+    renderInbox([syncedAccount]);
+
+    expect(await screen.findByText('Showing 50 of 120')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Untriaged\s*119$/ })).toBeInTheDocument();
+    loadMore();
+    await screen.findByText('Showing 100 of 120');
+    loadMore();
+    await screen.findByText('All messages loaded');
+    expect(shown()).toBe(120);
+
+    api.getMessageInbox.mockImplementation(serve(mailbox.map(row => ({ ...row, preview: 'Refreshed preview' }))));
+    const changed = socket.on.mock.calls.filter(([event]) => event === 'messages:changed').at(-1)[1];
+    await act(async () => { changed({}); });
+    await waitFor(() => expect(screen.getAllByText('Refreshed preview')).toHaveLength(120));
+  });
+
+  it('asks the server for a triage match beyond the first page', async () => {
+    api.getMessageInbox.mockImplementation(serve(mailbox));
+    renderInbox([syncedAccount], { route: '/messages/inbox?triage=reply' });
+
+    expect(await screen.findByText('Paged subject 90')).toBeInTheDocument();
+    expect(shown()).toBe(1);
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  });
+
+  it('keeps loaded rows and offers a retry when the next page fails', async () => {
+    api.getMessageInbox.mockImplementation(serve(mailbox));
+    renderInbox([syncedAccount]);
+    await screen.findByText('Showing 50 of 120');
+
+    api.getMessageInbox.mockRejectedValueOnce(new Error('offline'));
+    loadMore();
+    expect(await screen.findByText('Could not load more messages.')).toBeInTheDocument();
+    expect(shown()).toBe(50);
+    expect(screen.queryByText('All messages loaded')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading' }));
+    expect(await screen.findByText('Showing 100 of 120')).toBeInTheDocument();
+  });
+
+  it('neither skips nor strands rows when new mail arrives before the next page loads', async () => {
+    api.getMessageInbox.mockImplementation(serve(mailbox));
+    renderInbox([syncedAccount]);
+    await screen.findByText('Showing 50 of 120');
+
+    // 60 newer rows, unannounced: an appended offset page would add nothing.
+    const newer = Array.from({ length: 60 }, (_, i) => ({ ...mailbox[0], id: `new-${i}`, subject: `Paged subject new ${i}` }));
+    api.getMessageInbox.mockImplementation(serve([...newer, ...mailbox]));
+    loadMore();
+
+    expect(await screen.findByText('Showing 100 of 180')).toBeInTheDocument();
+    expect(screen.getByText('Paged subject new 0')).toBeInTheDocument();
+    expect(shown()).toBe(100);
+  });
+
+  it('does not strand the spinner when the filter changes while a page loads', async () => {
+    api.getMessageInbox.mockImplementation(serve(mailbox));
+    renderInbox([syncedAccount]);
+    await screen.findByText('Showing 50 of 120');
+
+    let finish;
+    api.getMessageInbox.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    loadMore();
+    const group = screen.getByRole('group', { name: 'Triage filters' });
+    await act(async () => fireEvent.click(within(group).getByRole('button', { name: /^Reply/ })));
+    await act(async () => finish(await serve(mailbox)({ offset: 50 })));
+    await act(async () => fireEvent.click(within(group).getByRole('button', { name: /^All/ })));
+
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
   });
 });
 

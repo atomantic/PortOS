@@ -4,7 +4,7 @@
 
 ## How a cycle works
 
-On the configured interval (default 30 minutes), the runner reads the enabled plan and gets zero-token quota readings. It selects an eligible family by priority and dispatches at most the first available, enabled, unspent step with pending work. It records the decision and skip reason. An unavailable reading, unknown reset, unsupported provider or unavailable task fails closed.
+On the configured interval (default 30 minutes), the runner reads the enabled plan and gets zero-token quota readings. It selects an eligible family by priority and dispatches at most the first available, enabled, unspent step with pending work. It records the decision and skip reason. Consecutive identical scheduled skips share one history row with a count, and a scheduled cycle with every family off records none. Manual runs always record a row. An unavailable reading, unknown reset, unsupported provider or unavailable task fails closed.
 
 - The **target** window is the broadest classified period. Its reset drives `resetWithinHours`, the card's countdown and the dispatch-cap accounting key.
 - The **limiting** window is the narrowest period. Its reset backs a denial when the provider supplies no better reset.

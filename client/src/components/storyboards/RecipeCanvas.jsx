@@ -1,5 +1,6 @@
 import GraphCanvas from '../graphCanvas/GraphCanvas';
 import { RECIPE_NODE_PORTS, RECIPE_PORT_LABELS } from '../../../../server/lib/storyboard/storyboardRecipe.js';
+import { jobStatusTone } from '../../lib/jobStatusTone.js';
 
 export const RECIPE_NODE_W = 200;
 const HEADER_H = 40;
@@ -8,7 +9,9 @@ const nodeHeight = (node) => HEADER_H + Math.max(1, Object.keys(RECIPE_NODE_PORT
 const inputY = (index) => HEADER_H + index * PORT_GAP + PORT_GAP / 2;
 const NODE_H = Math.max(...Object.keys(RECIPE_NODE_PORTS).map((type) => nodeHeight({ type })));
 
-const STATUS_FILL = { running: 'fill-port-warning', queued: 'fill-port-warning', done: 'fill-port-success', failed: 'fill-port-error' };
+// Dot colour per tone. A state with no entry draws no dot.
+const TONE_FILL = { muted: 'fill-port-text-muted', accent: 'fill-port-accent', success: 'fill-port-success', error: 'fill-port-error' };
+const DOT_STATES = new Set(['running', 'queued', 'done', 'failed']);
 
 const curve = (a, b) => {
   const dx = Math.max(40, Math.abs(b.x - a.x) / 2);
@@ -58,12 +61,13 @@ export default function RecipeCanvas({ recipe, statusOf, selectedId, onSelect, o
       renderNode={(node, { selected }) => {
         const inputs = Object.keys(RECIPE_NODE_PORTS[node.type].inputs);
         const h = nodeHeight(node);
-        const fill = STATUS_FILL[statusOf(node.id)];
+        const status = statusOf(node.id);
+        const fill = DOT_STATES.has(status) ? TONE_FILL[jobStatusTone(status)] : null;
         return (
           <>
             <rect width={RECIPE_NODE_W} height={h} rx={10} strokeWidth={selected ? 2 : 1} className={`fill-port-card ${selected ? 'stroke-port-accent' : 'stroke-port-border'}`} />
             <text x={12} y={25} fontSize={13} fontWeight={600} className="fill-port-text">{node.title.length > 22 ? `${node.title.slice(0, 21)}…` : node.title}</text>
-            {fill && <circle cx={RECIPE_NODE_W - 24} cy={HEADER_H / 2} r={4} className={fill} />}
+            {fill && <circle cx={RECIPE_NODE_W - 24} cy={HEADER_H / 2} r={4} className={fill}><title>{status}</title></circle>}
             {inputs.map((port, index) => (
               <g key={port} data-port-in={port}>
                 <circle cx={0} cy={inputY(index)} r={7} strokeWidth={1.5} className="fill-port-bg stroke-port-text-muted" />

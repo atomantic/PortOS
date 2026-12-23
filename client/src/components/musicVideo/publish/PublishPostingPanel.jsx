@@ -15,6 +15,7 @@ import ListLoadError from '../../ui/ListLoadError.jsx';
 import { DISTROKID_GENRES, DISTROKID_REMEMBERED_OPTIONS, suggestDistrokidGenres } from '../../../../../server/lib/distrokidGenres.js';
 import { publishRowAnchor } from '../../../lib/musicVideoStages.js';
 import { onRadioGroupKeyDown } from '../../../lib/a11yKeyboard.js';
+import { formatDurationSec as fmtSec } from '../../../lib/formatters.js';
 
 // Where the release goes, in posting order: the full video first so every
 // other post can link to it.
@@ -63,7 +64,6 @@ const summaryRows = (summary) => Object.entries(summary || {})
   .map(([k, v]) => [k, Array.isArray(v) ? v.join(' · ') : String(v)]);
 
 const VERTICAL_TARGETS = ['shorts', 'tiktok', 'instagram'];
-const fmtSec = (n) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
 
 /**
  * Postable 9:16 cuts, oldest first (mirrors the server's list and pick in publish/payloads.js).

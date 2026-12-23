@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Save, ChevronRight, ChevronDown, ListChecks, Loader } from '../../icons';
 import BrowseCatalogLink from './BrowseCatalogLink';
-import { updatePostConfig, getMemoryItems } from '../../../services/apiMeatspace.js';
+import { updatePostConfig, getMemoryItems, getLearnDecks } from '../../../services/apiMeatspace.js';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
@@ -14,6 +14,7 @@ import {
   isTopicEnabled,
   isMemoryItemEnabled,
   composedSessionDrillTypes,
+  countDueCards,
 } from './constants';
 
 // The one place the user answers "what am I actually studying?" (issue #3252).
@@ -24,7 +25,7 @@ import {
 // MODULE_LABELS so Config and Practice Plan can't disagree), then the null-module
 // bucket for topics that never post a scored POST task (Morse).
 const MODULE_GROUPS = [
-  ...['mental-math', 'llm-drills', 'cognitive', 'memory'].map(module => ({ module, label: MODULE_LABELS[module] })),
+  ...['mental-math', 'llm-drills', 'cognitive', 'memory', 'learn'].map(module => ({ module, label: MODULE_LABELS[module] })),
   { module: null, label: 'Other Practice' },
 ];
 
@@ -60,6 +61,7 @@ function ToggleRow({ id, label, hint, checked, disabled, onChange, indent = fals
 }
 
 const fetchMemoryItems = () => getMemoryItems({ silent: true });
+const fetchLearnDecks = () => getLearnDecks({ silent: true });
 
 export default function PracticePlan({ config, onSaved, onBack }) {
   // Draft state seeded once from the loaded config — mirrors PostDrillConfig,
@@ -102,6 +104,10 @@ export default function PracticePlan({ config, onSaved, onBack }) {
   const { items: memoryItemList, state: memoryItemsState, error: memoryItemsError, retry: retryMemoryItems } = useListResource(fetchMemoryItems);
   const memoryItems = memoryItemsState === 'loading' ? null : memoryItemList;
 
+  // Empty while loading or unread, so the summary never promises cards it cannot confirm.
+  const { items: learnDecks } = useListResource(fetchLearnDecks);
+  const learnDueCount = countDueCards(learnDecks);
+
   // Memory and Morse each have a module-level `enabled` flag on the server AND a
   // topic entry. The user gets ONE control — the topic toggle — and save writes
   // both, so the server's two gates can never disagree.
@@ -121,7 +127,7 @@ export default function PracticePlan({ config, onSaved, onBack }) {
 
   // Until the item list resolves, fail closed for Memory just like the launcher.
   // This also keeps incompatible/unsupported memory drills out of the summary.
-  const preview = composedSessionDrillTypes(draftConfig, memoryItems || []);
+  const preview = composedSessionDrillTypes(draftConfig, memoryItems || [], learnDueCount);
   const previewTopicIds = Object.keys(preview);
 
   // Standalone topics still shape the daily rotation (they drive "Up next"
@@ -160,6 +166,7 @@ export default function PracticePlan({ config, onSaved, onBack }) {
       llmDrills: { drillTypes: modules.llmDrills.drillTypes },
       cognitive: { drillTypes: modules.cognitive.drillTypes },
       memory: { enabled: memoryOn, drillTypes: modules.memory.drillTypes, items: memoryItemFlags },
+      learn: { drillTypes: modules.learn.drillTypes },
       morse: { enabled: morseOn },
     }, { silent: true }).catch((error) => {
       if (!error.toasted) toast.error(`Could not save your practice plan: ${error.message}`);
@@ -191,7 +198,7 @@ export default function PracticePlan({ config, onSaved, onBack }) {
               aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${topic.label}`}
               aria-expanded={isOpen}
               onClick={() => setExpanded(prev => ({ ...prev, [topic.id]: !prev[topic.id] }))}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-white transition-colors"
+              className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-white transition-colors"
             >
               {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
             </button>
@@ -202,7 +209,7 @@ export default function PracticePlan({ config, onSaved, onBack }) {
             <ToggleRow
               id={`topic-${topic.id}`}
               label={<span className={`font-medium ${on ? ui.color || 'text-white' : 'text-gray-500'}`}>{topic.label}</span>}
-              hint={topic.surface === 'standalone' ? 'Practiced from its own tab' : null}
+              hint={topic.surface === 'standalone' ? 'Practiced from its own tab' : topic.id === 'learn' ? 'Joins a session when your cards are due' : null}
               checked={on}
               onChange={(v) => setTopicEnabled(topic.id, v)}
             />

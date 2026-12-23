@@ -417,7 +417,7 @@ export default function JiraConfigPanel({ app, onSaved }) {
                         type="button"
                         onClick={() => selectProject('')}
                         aria-label="Clear JIRA project"
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center justify-center p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-white rounded"
+                        className="port-hit-target-24 absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center justify-center p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-white rounded"
                       >
                         <X size={14} aria-hidden="true" />
                       </button>
@@ -452,7 +452,7 @@ export default function JiraConfigPanel({ app, onSaved }) {
                           onMouseEnter={() => projectCombo.setActiveIdx(i)}
                           className={`w-full text-left px-3 py-2 text-sm ${
                             i === projectCombo.activeIdx
-                              ? `bg-port-accent/20 ${form.projectKey === proj.key ? 'text-port-accent' : 'text-white'}`
+                              ? `bg-port-accent/20 ${form.projectKey === proj.key ? 'text-port-accent' : 'text-port-text'}`
                               : form.projectKey === proj.key
                                 ? 'bg-port-accent/10 text-port-accent hover:bg-port-accent/20'
                                 : 'text-white hover:bg-port-accent/20'
@@ -644,7 +644,7 @@ export default function JiraConfigPanel({ app, onSaved }) {
                           epicCombo.close();
                         }}
                         onMouseEnter={() => epicCombo.setActiveIdx(i)}
-                        className={`w-full text-left px-3 py-2 text-sm text-white ${
+                        className={`w-full text-left px-3 py-2 text-sm text-port-text ${
                           i === epicCombo.activeIdx ? 'bg-port-accent/20' : 'hover:bg-port-accent/20'
                         }`}
                       >

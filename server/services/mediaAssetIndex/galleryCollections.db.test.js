@@ -8,7 +8,7 @@ import { mediaFixture } from '../../../scripts/perf/collectionFixtureData.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { listGalleryCollectionSummaries, listGalleryFacets, listGalleryPage } from './gallery.js';
 import { compactGalleryRecord } from './logic.js';
-import { searchImagePrompts } from './db.js';
+import { listAssetStampsSince, searchImagePrompts } from './db.js';
 import { searchMediaLibraryForPool } from '../musicVideo/mediaPool.js';
 import { PATHS } from '../../lib/paths.js';
 import { sidecarPathForImage } from '../../lib/assetHash.js';
@@ -97,6 +97,22 @@ async function seed(images, indexedVideos = [], phase = (_name, operation) => op
 }
 const member = (kind, ref, addedAt = '2026-01-01') => ({ kind, ref, addedAt });
 const disk = async () => state.images;
+
+it('stamps recent assets and marks uploads for the output metrics', async context => {
+  if (!available) return context.skip();
+  const createdAt = '2026-08-29T00:00:00.000Z';
+  await seed([
+    { filename: 'made.png', createdAt },
+    { filename: 'upload-plain.png', createdAt },
+    { filename: 'upload-imported.png', modelId: 'example-model', createdAt },
+    { filename: 'old.png', createdAt: '2026-01-01T00:00:00.000Z' },
+  ], [{ id: 'clip-upload', source: 'upload', createdAt }]);
+  const stamps = await listAssetStampsSince(new Date('2026-08-01T00:00:00.000Z'));
+  expect(Object.fromEntries(stamps.map(row => [row.mediaKey, row.upload]))).toEqual({
+    'image:made.png': false, 'image:upload-plain.png': true, 'image:upload-imported.png': false, 'video:clip-upload': true,
+  });
+  expect(stamps[0].createdAt).toBe(createdAt);
+});
 
 it('returns the same prompt-only library page on disk and in PostgreSQL', async context => {
   if (!available) return context.skip();

@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from '../../../lib/router/index.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import BrowseTab from './BrowseTab';
+import toast from '../../ui/Toast';
 import { createNote, getNote, getNotesVaultTags, updateNote } from '../../../services/apiNotes.js';
 
 vi.mock('../../../services/apiNotes.js');
@@ -27,10 +28,10 @@ function LocationProbe() {
   return <output data-testid="location">{location.pathname}{location.search}</output>;
 }
 
-function renderTab(initialEntries = ['/wiki/browse'], onNoteCreated = vi.fn()) {
+function renderTab(initialEntries = ['/wiki/browse'], onNoteCreated = vi.fn(), vaultNotes = notes) {
   return render(
     <MemoryRouter initialEntries={initialEntries}>
-      <BrowseTab vaultId="v1" notes={notes} rawNotes={[]} allNotes={notes} onRefresh={() => {}} onNoteCreated={onNoteCreated} />
+      <BrowseTab vaultId="v1" notes={vaultNotes} rawNotes={[]} allNotes={vaultNotes} onRefresh={() => {}} onNoteCreated={onNoteCreated} />
       <LocationProbe />
     </MemoryRouter>
   );
@@ -291,6 +292,21 @@ describe('BrowseTab workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Related concept' }));
     expect(await screen.findByText('Linked page body')).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('note=wiki%2Fconcepts%2Flinked.md');
+  });
+
+  it('opens a page linked by its title and still reports a missing one', async () => {
+    const errorToast = vi.spyOn(toast, 'error');
+    const titled = { ...linkedNote, path: 'wiki/concepts/page-title.md', name: 'page-title', title: null, aliases: [] };
+    getNote.mockImplementation(async (_vault, path) => path === titled.path ? titled : {
+      ...sampleNote, content: 'See [[Page Title]] and [[Absent Page]].',
+    });
+    renderTab(['/wiki/browse?note=wiki%2Fsources%2Fexample.md'], vi.fn(), [sampleNote, titled]);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Absent Page' }));
+    expect(errorToast).toHaveBeenCalledWith(expect.stringContaining('Absent Page'));
+    fireEvent.click(screen.getByRole('button', { name: 'Page Title' }));
+    expect(await screen.findByText('Linked page body')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('note=wiki%2Fconcepts%2Fpage-title.md');
   });
 
   it('opens the mobile list from an inline tag and clears the filter on demand', async () => {

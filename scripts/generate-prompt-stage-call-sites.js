@@ -39,12 +39,11 @@
 import { trackedFiles } from './lib/trackedFiles.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { escapeRegExp } from '../server/lib/textUtils.js';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 
 /** Repo root, resolved from this script's own location. */
 export const REPO_ROOT = resolve(HERE, '..');

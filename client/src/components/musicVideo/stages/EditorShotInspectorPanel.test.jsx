@@ -65,6 +65,15 @@ describe('EditorShotInspectorPanel', () => {
     expect(onOpenShot).toHaveBeenCalledWith(SCENE);
   });
 
+  it('shows a lead hold and steps it without discarding it', () => {
+    const onEditShot = vi.fn();
+    const held = { ...SCENE, offsetFrames: -12 };
+    render(<EditorShotInspectorPanel project={{ ...PROJECT, scenes: [held] }} scene={held} onEditShot={onEditShot} />);
+    expect(screen.getByLabelText('Start clip at')).toHaveValue(-0.5);
+    fireEvent.click(screen.getByRole('button', { name: 'Step clip start forward 1 frame' }));
+    expect(onEditShot).toHaveBeenCalledWith('s1', { offsetFrames: -11 });
+  });
+
   it('shows an empty prompt when no shot is under the playhead', () => {
     render(<EditorShotInspectorPanel project={PROJECT} scene={null} shotName={() => ''} onOpenShot={vi.fn()} />);
     expect(screen.getByText(/Seek to a shot on the timeline/)).toBeInTheDocument();

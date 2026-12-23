@@ -67,7 +67,7 @@ export default function PostSessionLauncher({
   const {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, recentPractice, morseWpm, todayMinutesTotal,
-    memoryItemsState, cognitiveProgress,
+    memoryItemsState, learnDueCount, cognitiveProgress,
   } = usePostLauncherData(config, timezone);
 
   if (!config) {
@@ -76,7 +76,7 @@ export default function PostSessionLauncher({
 
   const today = todayKeyInTimezone(timezone);
 
-  const drillCatalog = collectLauncherDrills(config, reviewReps, memoryItemsState);
+  const drillCatalog = collectLauncherDrills(config, reviewReps, memoryItemsState, learnDueCount);
   const {
     topicAllowed, allowedReviewReps, allEnabledDrills, enabledDomains, sessionEnabledDomains,
     domainCount, hasSessionDrills, compositionExcludesAll,

@@ -30,11 +30,13 @@ function parseNum(v) {
 
 const sortEyeExams = (exams) => [...exams].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
-function buildEyePayload(form) {
+// The server merges only the fields it receives, so an edit must send `null` to
+// clear one; an add omits empty fields.
+function buildEyePayload(form, { clearEmpty = false } = {}) {
   const payload = { date: form.date };
   for (const key of ['leftSphere', 'leftCylinder', 'leftAxis', 'rightSphere', 'rightCylinder', 'rightAxis']) {
     const v = parseNum(form[key]);
-    if (v !== null) payload[key] = v;
+    if (v !== null || clearEmpty) payload[key] = v;
   }
   return payload;
 }
@@ -74,7 +76,7 @@ export default function BodyTab() {
 
   const handleUpdateEye = async () => {
     if (editingEyeId == null) return;
-    const updated = await updateEyeExam(editingEyeId, buildEyePayload(eyeForm));
+    const updated = await updateEyeExam(editingEyeId, buildEyePayload(eyeForm, { clearEmpty: true }));
     updateEyeData(prev => ({
       ...prev,
       exams: sortEyeExams(prev.exams.map(e => e.id === editingEyeId ? updated : e))

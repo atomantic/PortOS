@@ -17,11 +17,10 @@
  * Windows job is where they earn their keep.
  */
 import { describe, it, expect } from 'vitest';
-import { fileURLToPath } from 'url';
-import { dirname, join, sep } from 'path';
+import { join, sep } from 'path';
 import { buildStaticImportGraph, staticImportSpecifiersFromSource, toModuleKey } from './staticImportGraph.js';
 
-const SERVICES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'services');
+const SERVICES_DIR = join(import.meta.dirname, '..', 'services');
 
 describe('toModuleKey', () => {
   it('spells a native-separator relative path with forward slashes', () => {

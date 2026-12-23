@@ -8,14 +8,15 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Maximize2, Minus, Plus } from '../../icons';
+import { Maximize2, Minus, Plus } from '../../icons';
 import {
   GRAPH_KINDS, GRAPH_KIND_ORDER, edgeDef, hexToRgba, kindDef, nodeInitials,
 } from '../../../lib/universeGraphModel';
 import {
   applyAnchors, computeFit, hitTest, radiusFor, seedPositions, settleLayout,
-  stepLayout, timelineGeometry, toScreen,
+  stepLayout, syncSettleBudget, timelineGeometry, toScreen,
 } from '../../../lib/universeGraphLayout';
+import InlineStatus from '../../ui/InlineStatus';
 
 const ALPHA_MIN = 0.003;
 const ZOOM_STEP = 1.3;
@@ -282,8 +283,20 @@ export default function GraphCanvas({
       seedPositions(index.nodes);
     }
     applyAnchors(index.nodes, layout, { totalIssues: index.totalIssues });
-    settleLayout(visible.nodes, visible.edges, { layout, degree: visible.degree });
-    alphaRef.current = 0;
+    let remainingAlpha = 0;
+    settleLayout(visible.nodes, visible.edges, {
+      layout,
+      degree: visible.degree,
+      maxIterations: syncSettleBudget(visible.nodes.length, layout),
+      onComplete: ({ alpha, converged }) => {
+        remainingAlpha = converged ? 0 : alpha;
+      },
+    });
+    alphaRef.current = remainingAlpha;
+    const { width, height } = sizeRef.current;
+    if (remainingAlpha > ALPHA_MIN && width && height) {
+      viewRef.current = computeFit(visible.nodes, { width, height, layout });
+    }
     fitPendingRef.current = true;
     settledRef.current = true;
     markDirty();
@@ -322,6 +335,9 @@ export default function GraphCanvas({
       sizeRef.current = { width, height, dpr };
       canvas.width = width * dpr;
       canvas.height = height * dpr;
+      if (alphaRef.current > ALPHA_MIN) {
+        viewRef.current = computeFit(frame.current.visible.nodes, { width, height, layout: frame.current.layout });
+      }
       fitPendingRef.current = true;
       markDirty();
     };
@@ -562,9 +578,7 @@ export default function GraphCanvas({
           : ''}
       </div>
       {loading && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center gap-2 bg-port-bg/60 text-sm text-gray-400">
-          <Loader2 size={16} className="animate-spin" /> Building graph…
-        </div>
+        <InlineStatus as="div" iconSize={16} className="absolute inset-0 z-20 flex items-center justify-center gap-2 bg-port-bg/60 text-sm text-gray-400">Building graph…</InlineStatus>
       )}
       <div className="absolute top-3 left-3 z-10 flex items-center gap-2 pointer-events-none">
         <span className="port-media-overlay px-2.5 py-1 text-[11px] rounded-lg">{statsLabel}</span>

@@ -17,6 +17,7 @@ import { createSeries } from '../pipeline/series.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { codedError } from '../../lib/codedError.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
+import { emitRecordInvalidated } from '../sharing/recordEvents.js';
 
 export const ERR_NOT_FOUND = 'STORY_BUILDER_NOT_FOUND';
 export const ERR_VALIDATION = 'STORY_BUILDER_VALIDATION';
@@ -180,6 +181,15 @@ export function sanitizeSession(raw) {
 const store = () => getStoryBuilderStore(sanitizeSession);
 export const storyBuilderStore = () => store();
 
+/** Tell open pages a session was persisted. UI-only: sessions federate by snapshot, not by push. */
+const announceSession = (id) => emitRecordInvalidated('storySession', id);
+
+/** Persist inside an existing `queueRecordWrite` and announce it. */
+export async function saveSessionNow(id, record) {
+  await store().saveOneNow(id, record);
+  announceSession(id);
+}
+
 // ── CRUD ────────────────────────────────────────────────────────────────
 
 export async function listStorySessions({ includeDeleted = false } = {}) {
@@ -285,6 +295,7 @@ export async function createStorySession(input = {}) {
       : {}),
   });
   await store().saveOne(created.id, created);
+  announceSession(created.id);
 
   // Link the selected catalog ingredients to the new series via
   // catalog_ingredient_refs — the convergence contract's single data model.
@@ -313,7 +324,7 @@ export async function updateStorySession(id, patch = {}) {
       updatedAt: nowIso(),
     });
     if (!next) throw codedError('Invalid session payload', ERR_VALIDATION);
-    await store().saveOneNow(next.id, next);
+    await saveSessionNow(next.id, next);
     return next;
   });
 }
@@ -323,7 +334,7 @@ export async function deleteStorySession(id) {
     const cur = await store().loadOne(id);
     if (!cur || cur.deleted) throw codedError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
     const now = nowIso();
-    await store().saveOneNow(id, { ...cur, deleted: true, deletedAt: now, updatedAt: now });
+    await saveSessionNow(id, { ...cur, deleted: true, deletedAt: now, updatedAt: now });
     return { id };
   });
 }
@@ -356,7 +367,7 @@ export async function setIssueLock(id, issueId, locked) {
     else delete issueLocks[issueId];
     steps.issues = { ...steps.issues, issueLocks };
     const next = sanitizeSession({ ...cur, steps, updatedAt: nowIso() });
-    await store().saveOneNow(next.id, next);
+    await saveSessionNow(next.id, next);
     return next;
   });
 }

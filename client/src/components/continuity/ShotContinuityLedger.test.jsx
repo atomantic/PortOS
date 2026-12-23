@@ -89,3 +89,48 @@ it('keeps a provisional Film shot read-only and says why', async () => {
   expect(screen.queryByRole('button', { name: 'Attach to shot' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Edit entity' })).toBeInTheDocument();
 });
+
+const OFFICE = 'INT. DISPATCH OFFICE - DAY';
+const parcelLedger = {
+  universeId: null, draftId: 'draft', rangeIssues: [], coverageGaps: [],
+  shotIds: ['approach', 'counter', 'street', 'sign', 'leave'], shotScenes: [OFFICE, OFFICE, 'EXT. STREET - DAY', OFFICE, OFFICE],
+  entities: [{
+    id: 'parcel', name: 'Parcel', type: 'prop', scope: { kind: 'film', id: 'work' }, description: 'A brown parcel', dimensions: '',
+    negatives: [], referenceImages: [], side: null, status: 'accepted',
+  }],
+  bindings: [{ entityId: 'parcel', shotId: 'approach', range: { kind: 'shot' }, fromSeconds: null, muted: false, override: { description: 'Still wet' } }],
+};
+
+it('names a prop that stops partway through a scene and extends it in one click per stretch', async () => {
+  getContinuityLedger.mockResolvedValue(parcelLedger);
+  saveContinuityBinding.mockReset().mockImplementation(async (_scope, shotId, entityId, input) => ({ ...input, shotId, entityId }));
+  render(<ShotContinuityLedger kind="film" projectId="work" draftId="draft" shotId="leave" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Continuity ledger' }));
+  const warning = within(await screen.findByRole('region', { name: 'Missing partway through a scene' }));
+  expect(warning.getByText(/Parcel is in INT\. DISPATCH OFFICE - DAY but not in shot 2 of that scene/)).toBeInTheDocument();
+  expect(warning.getByText(/Parcel is in INT\. DISPATCH OFFICE - DAY but not in shots 4-5 of that scene/)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+  // The starting shot keeps its exception; only the range changes.
+  const scope = { kind: 'film', id: 'work', draftId: 'draft' };
+  fireEvent.click(warning.getByRole('button', { name: 'Extend to shot 2' }));
+  await waitFor(() => expect(saveContinuityBinding).toHaveBeenLastCalledWith(scope, 'approach', 'parcel', {
+    range: { kind: 'through', shotId: 'counter' }, fromSeconds: null, muted: false, override: { description: 'Still wet' },
+  }, { silent: true }));
+  await waitFor(() => expect(warning.queryByRole('button', { name: 'Extend to shot 2' })).not.toBeInTheDocument());
+  // After the cutaway a new range starts, so the street shot stays without the parcel.
+  fireEvent.click(warning.getByRole('button', { name: 'Extend to shots 4-5' }));
+  await waitFor(() => expect(saveContinuityBinding).toHaveBeenLastCalledWith(scope, 'sign', 'parcel', {
+    range: { kind: 'through', shotId: 'leave' }, fromSeconds: null, muted: false, override: null,
+  }, { silent: true }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Missing partway through a scene' })).not.toBeInTheDocument());
+  expect(screen.getByText('Inherited')).toBeInTheDocument();
+});
+
+it('shows the scene warning without the extend action where bindings are read-only', async () => {
+  getContinuityLedger.mockResolvedValue(parcelLedger);
+  render(<ShotContinuityLedger kind="film" projectId="work" draftId="draft" shotId="leave" bindable={false} unbindableReason="Save the draft first." />);
+  fireEvent.click(screen.getByRole('button', { name: 'Continuity ledger' }));
+  expect(await screen.findByText(/not in shots 4-5 of that scene/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Extend to/ })).not.toBeInTheDocument();
+});

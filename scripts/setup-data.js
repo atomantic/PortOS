@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readdirSync, rmdirSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { inspectInstalledPrompts } from './migrations/shippedPromptHashes.js';
 import { seedDataDir } from './lib/seedDataDir.js';
@@ -11,7 +10,7 @@ import { adoptLegacyAppliedList } from './lib/migrationLedger.js';
 import { setupSpotlight } from './setup-spotlight.js';
 import { setupTimeMachine } from './setup-timemachine.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const rootDir = join(__dirname, '..');
 const dataDir = join(rootDir, 'data');
 const referenceDir = join(rootDir, 'data.reference');

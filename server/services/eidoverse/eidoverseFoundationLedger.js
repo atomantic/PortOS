@@ -489,7 +489,7 @@ export async function withdrawEidoverseFoundation(id, { now = new Date().toISOSt
     const foundation = { ...current, layer: 'vernacular', candidate: null, promotedAt: null };
     foundations[id] = foundation;
     await writeLedger({ foundations, tombstones: tombstoneForReplacedCandidate(tombstones, current, now) });
-    console.log(`🚫 Withdrew Eidoverse foundation "${current.title}" from this install's promoted population — peers drop their copy on the next sweep`);
+    console.log(`🚫 Withdrew Eidoverse foundation "${id}" from this install's promoted population — peers drop their copy on the next sweep`);
     return { outcome: 'withdrawn', foundation: { ...foundation, lineage: foundationLineage(foundation) }, reasons: [] };
   });
 }
@@ -528,7 +528,7 @@ export async function applyEidoverseFoundationTombstones(peerTombstones, { sourc
     if (doomed.length === 0) return { removed: 0 };
     for (const [key, entry] of doomed) {
       delete foundations[key];
-      console.log(`🗑️ Dropped inherited Eidoverse foundation "${entry.title}" — the origin ${peerLogLabel()} withdrew it`);
+      console.log(`🗑️ Dropped inherited Eidoverse foundation "${entry.id}" — the origin ${peerLogLabel()} withdrew it`);
     }
     await writeLedger({ foundations, tombstones });
     return { removed: doomed.length };
@@ -554,7 +554,7 @@ export async function deleteEidoverseFoundation(id, { originInstanceId = null, n
     const withdrawn = wasPublished(current);
     delete foundations[key];
     await writeLedger({ foundations, tombstones: tombstoneForReplacedCandidate(tombstones, current, now) });
-    console.log(`🗑️ Deleted Eidoverse foundation "${current.title}"${withdrawn ? ' and withdrew it from the peer offering' : ''}`);
+    console.log(`🗑️ Deleted Eidoverse foundation "${id}"${withdrawn ? ' and withdrew it from the peer offering' : ''}`);
     return { outcome: 'deleted', foundation: current, withdrawn };
   });
 }

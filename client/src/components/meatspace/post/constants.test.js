@@ -141,8 +141,8 @@ describe('TOPIC_UI covers the server topic registry', () => {
 // rather than hand-maintained, so these lock in that the derivation reproduces
 // exactly what the launcher has always composed from.
 describe('POST_TOPICS → DOMAINS derivation (issue #3252)', () => {
-  it('derives exactly the six scored domains, in order — Morse is not a domain', () => {
-    expect(Object.keys(DOMAINS)).toEqual(['math', 'memory', 'wordplay', 'verbal', 'imagination', 'cognitive']);
+  it('derives exactly the seven scored domains, in order — Morse is not a domain', () => {
+    expect(Object.keys(DOMAINS)).toEqual(['math', 'memory', 'learn', 'wordplay', 'verbal', 'imagination', 'cognitive']);
     expect(DOMAINS.morse).toBeUndefined();
   });
 

@@ -13,17 +13,13 @@ import { isHttpUrl } from '../../lib/urlNormalize.js';
 import { formatUsd } from '../../lib/formatters.js';
 import { selectMusicVideoPreview } from '../../lib/musicVideoPreview.js';
 import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
+import Pill from '../ui/Pill';
+import { jobStatusTone } from '../../lib/jobStatusTone.js';
 import { projectRunPill } from '../../lib/musicVideoProjectList.js';
 import { deriveStages, projectSpend, projectShotSummary, MUSIC_VIDEO_STAGES } from '../../lib/musicVideoStages.js';
 
-export const STATUS_COLORS = {
-  draft: 'bg-port-border text-port-text',
-  analyzed: 'bg-port-accent/30 text-port-accent',
-  ready: 'bg-port-accent/30 text-port-accent',
-  rendering: 'bg-port-warning/30 text-port-warning',
-  complete: 'bg-port-success/30 text-port-success',
-  failed: 'bg-port-error/30 text-port-error',
-};
+// `analyzed` and `ready` are project stages rather than job states, so they carry their own tone here.
+const STAGE_TONES = { analyzed: 'accent', ready: 'accent' };
 
 const PILL_TONES = {
   warn: 'bg-port-warning/30 text-port-warning',
@@ -97,7 +93,7 @@ export default function MusicVideoProjectCard({
                   onClick={() => onVersionStep?.(1)}
                   disabled={versionIndex >= versionCount - 1}
                   aria-label={`Older version of ${project.name}`}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:opacity-30"
+                  className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:opacity-30"
                 ><ChevronLeft size={12} aria-hidden="true" /></button>
                 <span>v{project.version || 1} of {versionCount}</span>
                 <button
@@ -105,7 +101,7 @@ export default function MusicVideoProjectCard({
                   onClick={() => onVersionStep?.(-1)}
                   disabled={versionIndex <= 0}
                   aria-label={`Newer version of ${project.name}`}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:opacity-30"
+                  className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:opacity-30"
                 ><ChevronRight size={12} aria-hidden="true" /></button>
               </span>
             ) : (
@@ -118,9 +114,9 @@ export default function MusicVideoProjectCard({
                 {pill.label}
               </span>
             )}
-            <span className={`text-[10px] font-medium px-2 py-0.5 rounded ${STATUS_COLORS[project.status] || 'bg-port-border'}`}>
+            <Pill size="xs" bordered={false} className="font-medium" tone={preview.stale ? jobStatusTone('stale') : STAGE_TONES[project.status] || jobStatusTone(project.status)}>
               {resolveProjectStatusLabel(project.status, preview, draftMedia)}
-            </span>
+            </Pill>
           </div>
         </div>
 
@@ -336,9 +332,9 @@ function MusicVideoCardDetails({ project, trackLabel, trackLinkable, universeNam
           // A null map means the universe list is still loading; only a loaded list can say a universe is gone.
           const universeName = universeNames?.get(universeId);
           const chipText = universeName || (universeNames ? 'Universe unavailable' : 'Universe');
-          const chipClass = 'px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 flex items-center gap-1';
+          const chipClass = 'px-1.5 py-0.5 rounded bg-port-accent/10 text-port-accent border border-port-accent/30 flex items-center gap-1';
           return universeName ? (
-            <Link to={threadRefUrl('universe', universeId)} className={`${chipClass} hover:bg-purple-500/25`}>
+            <Link to={threadRefUrl('universe', universeId)} className={`${chipClass} hover:bg-port-accent/20`}>
               <Sparkles size={10} aria-hidden="true" /> {chipText}
             </Link>
           ) : (

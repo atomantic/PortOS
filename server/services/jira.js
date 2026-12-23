@@ -453,6 +453,10 @@ async function resolveAssigneeField(instanceId, instance, client, assignee) {
 const EPIC_LINK_CUSTOM_FIELD = 'customField';
 const EPIC_LINK_PARENT = 'parent';
 
+// JIRA wants `{ name }` for priority and components; an already-shaped value
+// (`{ name }` or `{ id }`) passes through.
+const toNamedValue = (value) => (typeof value === 'string' ? { name: value } : value);
+
 /**
  * Translate PortOS's domain ticket keys into the JIRA `fields` they actually
  * name. Shared by createTicket and updateTicket: `jiraTicketUpdateSchema` is
@@ -468,6 +472,9 @@ async function buildIssueFields(instanceId, instance, client, data, epicLinkAs =
   const fields = {};
 
   if (data.summary !== undefined) fields.summary = data.summary;
+  if (data.priority) fields.priority = toNamedValue(data.priority);
+  // `components: []` is a clear, like `labels` below.
+  if (Array.isArray(data.components)) fields.components = data.components.map(toNamedValue);
   // `!= null`, not truthiness — `storyPoints: 0` is a real estimate, and dropping
   // it while answering 200 is the absent-vs-empty conflation AGENTS.md warns about.
   if (data.storyPoints != null) fields[fieldIds.storyPoints] = data.storyPoints;
@@ -527,6 +534,9 @@ export async function createTicket(instanceId, ticketData) {
 
   const buildIssue = async (epicLinkAs) => ({
     fields: {
+      // `customFields` keys are JIRA field ids, so they sit at the top level of
+      // `fields`. Spread first: a named key below wins over a duplicate here.
+      ...ticketData.customFields,
       project: {
         key: ticketData.projectKey
       },
@@ -649,8 +659,8 @@ export async function updateTicket(instanceId, ticketId, updates) {
   // passed through untouched. `projectKey` and `sprintId` name nothing writable
   // on an update — the route schema no longer accepts them, and sprint membership
   // moves via addIssuesToSprint rather than a field write.
-  const { projectKey, sprintId, summary, issueType, storyPoints, epicKey, labels, assignee, ...rest } = updates;
-  const builtFields = await buildIssueFields(instanceId, instance, client, { summary, issueType, storyPoints, epicKey, labels, assignee });
+  const { projectKey, sprintId, summary, issueType, priority, components, customFields, storyPoints, epicKey, labels, assignee, ...rest } = updates;
+  const builtFields = await buildIssueFields(instanceId, instance, client, { summary, issueType, priority, components, storyPoints, epicKey, labels, assignee });
   // Unlike createTicket (which falls back to filing an unassigned ticket), an
   // explicit assignee update whose lookup failed or was ambiguous must fail
   // instead of PUTting `{ fields: {} }` and reporting success.
@@ -662,6 +672,7 @@ export async function updateTicket(instanceId, ticketId, updates) {
   }
   const payload = {
     fields: {
+      ...customFields,
       ...rest,
       ...builtFields
     }

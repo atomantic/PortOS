@@ -1,4 +1,4 @@
-import { downloadQuerySchema, browserLogsQuerySchema, navigateSchema, restartSchema, updateConfigSchema } from '../lib/browserValidation.js';
+import { browserStatusQuerySchema, downloadQuerySchema, browserLogsQuerySchema, navigateSchema, restartSchema, updateConfigSchema } from '../lib/browserValidation.js';
 import express from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -19,8 +19,11 @@ const NAVIGATE_SETTLE_MS = 1000;
 
 // GET /api/browser - Full browser status
 router.get('/', asyncHandler(async (req, res) => {
-  const status = await getBrowserStatusSnapshot();
-  if (requestHasHostControl(req)) return res.json(status);
+  const { fresh } = validateRequest(browserStatusQuerySchema, req.query);
+  const hostControl = requestHasHostControl(req);
+  // Only an operator may force an uncached probe; others get nothing extra from one.
+  const status = await getBrowserStatusSnapshot({ fresh: hostControl && fresh === '1' });
+  if (hostControl) return res.json(status);
   // The snapshot includes raw CDP metadata, host paths and process details.
   // Publish only the fields needed to show basic browser health remotely.
   res.json({

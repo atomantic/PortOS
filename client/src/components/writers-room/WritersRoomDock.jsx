@@ -33,8 +33,8 @@ export default function WritersRoomDock({
       <div className="flex items-center gap-3 px-3 py-2 max-w-7xl mx-auto">
         <div className="flex items-center gap-2 shrink-0">
           {activeCount > 0
-            ? <Loader2 size={12} className="animate-spin text-port-accent" />
-            : <Check size={12} className="text-port-success" />
+            ? <Loader2 size={12} aria-hidden="true" className="animate-spin text-port-accent" />
+            : <Check size={12} aria-hidden="true" className="text-port-success" />
           }
           {/* aria-live lives on this small non-interactive label only — putting
               it on the dock container made screen readers re-announce the

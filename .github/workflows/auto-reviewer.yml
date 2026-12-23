@@ -1,13 +1,15 @@
 # Requests a reviewer on pull requests opened by a chosen author, such as a
 # design bot whose PRs always go to the same human reviewer.
 #
-# SECURITY: `pull_request_target` runs this default-branch copy with a writable
-# token so it also works for bot-authored PRs. It never checks out or runs the
-# PR's code; its only input is the author login GitHub reports for the event.
+# SECURITY: the job runs only for branches in this repository and never checks
+# out or runs the PR's code; its only inputs are the author login and head
+# repository GitHub reports for the event. GitHub restricts the
+# target-branch variant of this trigger on public repositories, where it ends
+# in `startup_failure`, so keep `pull_request`.
 name: Auto reviewer
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, ready_for_review]
 
 permissions:
@@ -16,7 +18,9 @@ permissions:
 jobs:
   request:
     name: Request review
-    if: github.event.pull_request.user.login == 'google-labs-stitch[bot]'
+    if: >-
+      github.event.pull_request.user.login == 'google-labs-stitch[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

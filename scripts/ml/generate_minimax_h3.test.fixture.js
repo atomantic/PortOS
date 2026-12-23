@@ -1,9 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
-const script = join(dirname(fileURLToPath(import.meta.url)), 'generate_minimax_h3.py');
+const script = join(import.meta.dirname, 'generate_minimax_h3.py');
 
 // Probe for an interpreter that actually RUNS rather than assuming a name.
 // On Windows a machine with no Store-installed Python still has `python` on

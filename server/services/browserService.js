@@ -17,11 +17,11 @@ import { scrubEphemeralSecretsDeep } from '../lib/secretText.js';
 import { matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
 import { execPm2, listProcessesStrict } from './pm2.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
-import { getDownloads } from './browser/downloads.js';
+import { getDownloadsStatus } from './browser/downloads.js';
 import {
   browserEvents, effectiveBrowserEndpoints, browserCdpAddress, canUseBrowserCdp, assertBrowserAllowed,
   withBrowserMutation, loadConfig, getConfig, cdpRequest, listCdpPages,
-  getCdpVersion, DEFAULT_DOWNLOAD_DIR, HEALTH_TIMEOUT_MS, NAVIGATE_TIMEOUT_MS, CDP_EVALUATE_TIMEOUT_MS,
+  getCdpVersion, HEALTH_TIMEOUT_MS, NAVIGATE_TIMEOUT_MS, CDP_EVALUATE_TIMEOUT_MS,
 } from './browser/cdpClient.js';
 
 // The CDP base layer lives in the browser/ submodule (cdpClient); re-exported so importers keep one address.
@@ -312,7 +312,7 @@ export async function getFullStatus({ strict = false } = {}) {
     getOpenPages().catch(() => []),
     getCdpVersion().catch(() => null),
     getConfig(),
-    getDownloads().catch(() => ({ downloadDir: DEFAULT_DOWNLOAD_DIR, files: [] }))
+    getDownloadsStatus()
   ]);
 
   return {
@@ -331,7 +331,7 @@ export async function getFullStatus({ strict = false } = {}) {
 // its last successful sample rather than publishing a false empty list.
 async function readObservedStatus() {
   const [health, process, config, downloads] = await Promise.all([
-    getHealthStatus({ strict: true }), getProcessStatus(), getConfig(), getDownloads({ strict: true })
+    getHealthStatus({ strict: true }), getProcessStatus(), getConfig(), getDownloadsStatus()
   ]);
   if (process.status === 'unavailable') throw new Error('Browser process status unavailable');
   if (process.status === 'online' && health.error === 'Health check unreachable') {

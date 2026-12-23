@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { VIDEO_STREAMING_MODES } from '../../lib/video/videoStreamingMode.js';
 import { MUSCRIPTOR_MODELS } from '../../lib/muscriptorModels.js';
 import { FASTVIDEO_FAMILIES } from './renderArgs.js';
@@ -10,7 +9,7 @@ import { FASTVIDEO_FAMILIES } from './renderArgs.js';
 // helper must run standalone) and again in JS. Pin each pair so adding or
 // renaming a value on one side fails here, not at render time with argparse
 // exit code 2.
-const scriptsDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'scripts', 'ml');
+const scriptsDir = join(import.meta.dirname, '..', '..', '..', 'scripts', 'ml');
 const strings = (text) => [...text.matchAll(/["']([^"']+)["']/g)].map(([, v]) => v);
 const read = (name) => readFileSync(join(scriptsDir, name), 'utf8');
 

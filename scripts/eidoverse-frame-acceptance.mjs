@@ -23,8 +23,8 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { createEidoverseHost } from '../server/services/eidoverse/eidoverseHost.js';
 import {
@@ -33,7 +33,7 @@ import {
   isEidoverseFrameMessage,
 } from '../client/src/lib/eidoverseFrame.js';
 
-const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO = resolve(import.meta.dirname, '..');
 const WORLDS = process.env.EIDOVERSE_WORLDS_DIR
   || join(REPO, 'data', 'repos', 'anima-research', 'eidoverse-worlds');
 const VIDEO = process.env.EIDOVERSE_VIDEO_DIR

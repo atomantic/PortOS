@@ -1,13 +1,12 @@
 import { execFileSync, spawn } from 'child_process';
 import { constants } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { PM2_BIN } from './lib/pm2Resolve.js';
 import { redactPaths } from './pm2-daemon-refresh.js';
 import { listPm2Processes, startPm2Apps } from './pm2-start.js';
 
-const scriptsDir = dirname(fileURLToPath(import.meta.url));
+const scriptsDir = import.meta.dirname;
 const root = join(scriptsDir, '..');
 const options = { cwd: root, stdio: 'inherit', windowsHide: true };
 

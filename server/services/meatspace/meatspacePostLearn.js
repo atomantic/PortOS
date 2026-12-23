@@ -1,0 +1,287 @@
+/**
+ * MeatSpace POST - Learn decks: user-chosen prompt/answer cards on expanding recall intervals.
+ *
+ * Cards run on the shared review state machine in `meatspacePostReview.js` with a
+ * faster plan. The first practice of a card introduces it: it sets the schedule
+ * but is not recall evidence, because nothing has been learned yet. Every later
+ * due review counts once, on its first attempt. Answers to cards that are not due
+ * (extra practice, a repeated submit, a second card row in one task) change nothing.
+ *
+ * Card text is private user content. Only `getLearnMetrics` feeds the PortOS
+ * Metrics report, and it returns counts and percentages.
+ *
+ * Storage: `file-primary` — `data/meatspace/post-learn-decks.json`, beside the
+ * other POST practice files. Machine-local, never federated, covered by the
+ * `data/` backup. Created on the first deck, so an install without it has none.
+ */
+
+import { randomUUID } from 'crypto';
+import { join } from 'path';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { LEARN_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
+import { LEARN_LIMITS, isLearnAnswerCorrect } from '../../lib/post/postLearnCards.js';
+import { todayInTimezone } from '../../lib/timezone.js';
+import { getUserTimezone } from '../userTimezone.js';
+import { applyReviewResult, isReviewDue } from './meatspacePostReview.js';
+
+const DECKS_FILE = join(PATHS.meatspace, 'post-learn-decks.json');
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_COUNT = 10;
+
+// One pass per interval, then a final pass after the longest one retires the card.
+const INTERVALS_DAYS = [1, 3, 7, 30, 90];
+const LEARN_REVIEW_PLAN = Object.freeze({
+  intervalsDays: INTERVALS_DAYS,
+  refreshDays: 1,
+  permanentPasses: INTERVALS_DAYS.length + 1,
+});
+const LEARN_RETENTION_DAYS = 7;
+const METRICS_WINDOW_DAYS = 30;
+
+const queueDeckWrite = createFileWriteQueue();
+
+async function loadDecks() {
+  const data = await readJSONFile(DECKS_FILE, { decks: [] }, { allowArray: false, strict: true });
+  return Array.isArray(data?.decks) ? data.decks : [];
+}
+
+async function saveDecks(decks) {
+  await ensureDir(PATHS.meatspace, { mode: 0o700 });
+  await atomicWrite(DECKS_FILE, { decks }, { mode: 0o600, dirMode: 0o700 });
+}
+
+const notFound = (what) => new ServerError(`${what} not found`, { status: 404, code: 'NOT_FOUND' });
+
+function findDeck(decks, deckId) {
+  const deck = decks.find(candidate => candidate.id === deckId);
+  if (!deck) throw notFound('Learn deck');
+  return deck;
+}
+
+const newCard = ({ prompt, answer }, nowIso) => ({
+  id: randomUUID(),
+  prompt,
+  answer,
+  addedAt: nowIso,
+  firstPracticedAt: null,
+  // First recall review taken at least a week after the introduction.
+  weekCheck: null,
+  review: { reviewStage: -1, status: 'fresh', nextReviewAt: nowIso, verificationPasses: 0, reviewHistory: [] },
+});
+
+/**
+ * Due by the user's local day, not the exact instant: with one-day intervals an
+ * evening review would otherwise not be back for the next morning's session.
+ */
+function isCardDue(card, now, timezone) {
+  if (isReviewDue(card.review, now)) return true;
+  if (card.review.status === 'permanent') return false;
+  return todayInTimezone(timezone, new Date(card.review.nextReviewAt)) <= todayInTimezone(timezone, now);
+}
+
+const percent = (part, total) => (total ? Math.round((part / total) * 100) : null);
+const windowStart = (now) => now.getTime() - METRICS_WINDOW_DAYS * DAY_MS;
+
+/** First-attempt recall over the window's due reviews, without each card's introduction. */
+function summarizeRecall(cards, now) {
+  const reviews = cards.flatMap(card => card.review.reviewHistory
+    .filter(review => review.date !== card.firstPracticedAt && Date.parse(review.date) >= windowStart(now)));
+  return { reviews: reviews.length, recallPct: percent(reviews.filter(review => review.passed).length, reviews.length) };
+}
+
+function cardState(card, now, timezone) {
+  if (card.review.status === 'permanent') return 'learned';
+  if (!card.firstPracticedAt) return 'new';
+  return isCardDue(card, now, timezone) ? 'due' : 'scheduled';
+}
+
+function presentDeck(deck, now, timezone, { withCards = false } = {}) {
+  return {
+    id: deck.id,
+    title: deck.title,
+    createdAt: deck.createdAt,
+    cardCount: deck.cards.length,
+    dueCount: deck.cards.filter(card => isCardDue(card, now, timezone)).length,
+    learnedCount: deck.cards.filter(card => card.review.status === 'permanent').length,
+    recallPct: summarizeRecall(deck.cards, now).recallPct,
+    ...(withCards ? {
+      cards: deck.cards.map(card => ({
+        id: card.id,
+        prompt: card.prompt,
+        answer: card.answer,
+        state: cardState(card, now, timezone),
+        nextReviewAt: card.review.nextReviewAt,
+      })),
+    } : {}),
+  };
+}
+
+export async function listLearnDecks(now = new Date()) {
+  const [decks, timezone] = await Promise.all([loadDecks(), getUserTimezone()]);
+  return decks.map(deck => presentDeck(deck, now, timezone));
+}
+
+export async function getLearnDeck(deckId, now = new Date()) {
+  const [decks, timezone] = await Promise.all([loadDecks(), getUserTimezone()]);
+  return presentDeck(findDeck(decks, deckId), now, timezone, { withCards: true });
+}
+
+// One queued load → edit → save; `edit` returns the deck to show, if any.
+async function editDecks(edit, now) {
+  const timezone = await getUserTimezone();
+  return queueDeckWrite(async () => {
+    const decks = await loadDecks();
+    const deck = edit(decks, now.toISOString());
+    await saveDecks(decks);
+    return deck && presentDeck(deck, now, timezone, { withCards: true });
+  });
+}
+
+export async function createLearnDeck({ title, cards }, now = new Date()) {
+  const created = await editDecks((decks, nowIso) => {
+    const deck = { id: randomUUID(), title, createdAt: nowIso, cards: cards.map(card => newCard(card, nowIso)) };
+    decks.push(deck);
+    return deck;
+  }, now);
+  console.log(`🗂️ Learn deck created: ${created.id} (${created.cardCount} cards)`);
+  return created;
+}
+
+/** Add cards to a deck. A card already in it is left alone, so re-pasting an extended list keeps earned progress. */
+export async function addLearnCards(deckId, cards, now = new Date()) {
+  return editDecks((decks, nowIso) => {
+    const deck = findDeck(decks, deckId);
+    const known = new Set(deck.cards.map(card => JSON.stringify([card.prompt, card.answer])));
+    const added = cards.filter(card => !known.has(JSON.stringify([card.prompt, card.answer])));
+    if (deck.cards.length + added.length > LEARN_LIMITS.cardsPerDeck) {
+      throw new ServerError(`A deck holds at most ${LEARN_LIMITS.cardsPerDeck} cards. Start another deck for the rest.`, { status: 400, code: 'LEARN_DECK_FULL' });
+    }
+    deck.cards.push(...added.map(card => newCard(card, nowIso)));
+    return deck;
+  }, now);
+}
+
+export async function deleteLearnCard(deckId, cardId, now = new Date()) {
+  return editDecks((decks) => {
+    const deck = findDeck(decks, deckId);
+    const index = deck.cards.findIndex(card => card.id === cardId);
+    if (index < 0) throw notFound('Learn card');
+    deck.cards.splice(index, 1);
+    return deck;
+  }, now);
+}
+
+export async function deleteLearnDeck(deckId, now = new Date()) {
+  await editDecks((decks) => { decks.splice(decks.indexOf(findDeck(decks, deckId)), 1); }, now);
+  console.log(`🗂️ Learn deck deleted: ${deckId}`);
+  return { id: deckId };
+}
+
+/**
+ * Build a Learn drill: due cards, most overdue first, then cards not practiced
+ * yet. With nothing due it serves the soonest cards as extra practice, which is
+ * scored on screen but never moves a schedule. Null when there are no cards.
+ * `selfPaced` keeps the runner untimed and shows the answer after each card.
+ */
+export async function generateLearnDrill({ count = DEFAULT_COUNT, deckId } = {}, now = new Date()) {
+  const [decks, timezone] = await Promise.all([loadDecks(), getUserTimezone()]);
+  const pool = (deckId ? [findDeck(decks, deckId)] : decks)
+    .flatMap(deck => deck.cards.map(card => ({ card, deckTitle: deck.title })));
+  if (!pool.length) return null;
+  const due = pool.filter(({ card }) => isCardDue(card, now, timezone));
+  // Cards already in rotation come before new ones; a retired card has no date and sorts last.
+  const rank = ({ card }) => (card.firstPracticedAt ? 0 : 1);
+  const dueAt = ({ card }) => Date.parse(card.review.nextReviewAt ?? '') || Number.MAX_SAFE_INTEGER;
+  const picked = (due.length ? due : pool)
+    .sort((a, b) => rank(a) - rank(b) || dueAt(a) - dueAt(b))
+    .slice(0, count);
+  return {
+    type: LEARN_DRILL_TYPES[0],
+    config: { count },
+    selfPaced: true,
+    extraPractice: due.length === 0,
+    questions: picked.map(({ card, deckTitle }) => ({
+      prompt: card.prompt,
+      promptLabel: deckTitle,
+      expected: card.answer,
+      cardId: card.id,
+    })),
+  };
+}
+
+const isLearnTask = (task) => LEARN_DRILL_TYPES.includes(task?.type ?? task?.drillType);
+
+/**
+ * Re-score Learn tasks from the stored answers; other tasks pass through. A
+ * hinted answer is never a first-attempt recall and a skipped card is a miss.
+ */
+export async function scoreLearnTasks(tasks) {
+  if (!tasks.some(isLearnTask)) return tasks;
+  const answers = new Map((await loadDecks()).flatMap(deck => deck.cards.map(card => [card.id, card.answer])));
+  return tasks.map((task) => {
+    if (!isLearnTask(task)) return task;
+    const questions = (task.questions || []).map((question) => {
+      const expected = answers.get(question.cardId) ?? question.expected;
+      return { ...question, expected, correct: question.hintUsed !== true && isLearnAnswerCorrect(question.answered, expected) };
+    });
+    const total = questions.length;
+    const correct = questions.filter(question => question.correct).length;
+    const answered = questions.filter(question => question.answered != null).length;
+    return {
+      ...task,
+      questions,
+      questionCount: total,
+      correctCount: correct,
+      correct: total ? correct === total : null,
+      score: percent(correct, total) ?? 0,
+      // As for every other drill: accuracy over what was answered, completion for the rest.
+      accuracy: answered ? correct / answered : null,
+      completion: total ? answered / total : null,
+      scorerProvenance: 'server-deterministic',
+    };
+  });
+}
+
+function reviewCard(card, passed, now) {
+  const nowIso = now.toISOString();
+  card.review = applyReviewResult(card.review, passed, now, LEARN_REVIEW_PLAN);
+  if (!card.firstPracticedAt) card.firstPracticedAt = nowIso;
+  else if (!card.weekCheck && now.getTime() - Date.parse(card.firstPracticedAt) >= LEARN_RETENTION_DAYS * DAY_MS) {
+    card.weekCheck = { at: nowIso, passed };
+  }
+}
+
+/** Advance the schedule of every due card answered in already-scored tasks, in one write. */
+export async function applySessionToLearnCards(tasks, now = new Date()) {
+  const questions = tasks.filter(isLearnTask).flatMap(task => task.questions || []);
+  if (!questions.length) return { reviewed: 0 };
+  const timezone = await getUserTimezone();
+  return queueDeckWrite(async () => {
+    const decks = await loadDecks();
+    const cards = new Map(decks.flatMap(deck => deck.cards.map(card => [card.id, card])));
+    let reviewed = 0;
+    for (const question of questions) {
+      const card = cards.get(question.cardId);
+      if (!card || !isCardDue(card, now, timezone)) continue;
+      reviewCard(card, question.correct === true, now);
+      reviewed += 1;
+    }
+    if (reviewed) await saveDecks(decks);
+    return { reviewed };
+  });
+}
+
+/** Aggregate learning outcome over the window. Counts and percentages only, never card or deck text. */
+export async function getLearnMetrics(now = new Date()) {
+  const cards = (await loadDecks()).flatMap(deck => deck.cards);
+  const checked = cards.filter(card => Date.parse(card.weekCheck?.at ?? '') >= windowStart(now));
+  return {
+    windowDays: METRICS_WINDOW_DAYS,
+    cardsAdded: cards.filter(card => Date.parse(card.addedAt) >= windowStart(now)).length,
+    cardsCheckedAt7Days: checked.length,
+    cardsRetainedAt7Days: checked.length ? checked.filter(card => card.weekCheck.passed).length : null,
+    ...summarizeRecall(cards, now),
+  };
+}

@@ -117,7 +117,11 @@ export function BrowserSidebar({ status }) {
           </div>
           <div className="flex items-center justify-between">
             <span className="text-gray-400 text-sm">Downloads</span>
-            <span className="text-sm font-medium text-port-success">{pluralize(status?.downloads?.files?.length ?? 0, 'file')}</span>
+            {status?.downloads?.error ? (
+              <span className="text-sm font-medium text-port-error">Unavailable</span>
+            ) : (
+              <span className="text-sm font-medium text-port-success">{pluralize(status?.downloads?.total ?? status?.downloads?.files?.length ?? 0, 'file')}</span>
+            )}
           </div>
         </div>
       </div>

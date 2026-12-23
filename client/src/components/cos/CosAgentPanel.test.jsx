@@ -19,7 +19,7 @@ describe('CosAgentPanel mobile disclosure', () => {
       </MemoryRouter>,
     );
 
-    const toggle = screen.getByRole('button', { name: /^CoS\b/i });
+    const toggle = screen.getByRole('button', { name: /^Chief of Staff\b/i });
     expect(toggle.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull();
     const expectCollapsed = () => {
       expect(toggle).toHaveAttribute('aria-expanded', 'false');

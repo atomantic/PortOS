@@ -2,6 +2,7 @@
 
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js'
 import { describeFetchError } from '../../lib/fetchErrorChain.js'
+import { unreachableError } from '../../lib/provider/daemonUnreachable.js'
 
 const AVAILABILITY_CACHE_TTL_MS = 30_000
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
@@ -60,7 +61,7 @@ async function lmStudioRequestAt(baseUrl, endpoint, options = {}) {
       ...headers
     }
   }, timeout || config.timeout).catch((err) => {
-    throw Object.assign(new Error(err.message, { cause: err }), { unreachable: true })
+    throw unreachableError(err)
   })
 
   if (!response.ok) {
@@ -70,7 +71,7 @@ async function lmStudioRequestAt(baseUrl, endpoint, options = {}) {
 
   return response.json().catch((err) => {
     if (err instanceof SyntaxError) throw err
-    throw Object.assign(new Error(err.message, { cause: err }), { unreachable: true })
+    throw unreachableError(err)
   })
 }
 
@@ -138,7 +139,7 @@ export async function getLoadedModelsAt(baseUrl, { timeout } = {}) {
   }
 
   // Older servers may only expose the OpenAI-compatible list.
-  if (!nativeError?.status) {
+  if (!nativeError?.status || nativeError.unreachable) {
     return {
       models: [],
       error: nativeError?.message || 'LM Studio native loaded-model endpoint returned no model list',

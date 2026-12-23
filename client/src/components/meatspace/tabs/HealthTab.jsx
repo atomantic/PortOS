@@ -10,6 +10,7 @@ import LoadFailureNotice, { RefreshFailureNotice } from '../LoadFailureNotice';
 import { useMeatspaceResource } from '../useMeatspaceResource';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../../ui/CollapsibleListItem';
+import { FormField } from '../../ui/FormField';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
 import { localDateKey, shiftISODate } from '../../../lib/formatters';
 
@@ -22,6 +23,7 @@ const RANGES = [
 
 const WORKOUT_PAGE = 8;
 const HEALTH_RESOURCES = ['healthBody', 'body'];
+const fetchWorkouts = () => getWorkouts({ silent: true });
 
 const EMPTY_WORKOUT_FORM = {
   date: '',
@@ -69,9 +71,7 @@ export default function HealthTab() {
   // Kept apart from an empty catalog: a failed read must not render as "no metrics".
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [expandedSections, setExpandedSections] = useState(new Set());
-  const [workouts, setWorkouts] = useState([]);
   const [visibleWorkouts, setVisibleWorkouts] = useState(WORKOUT_PAGE);
-  const [workoutsFailed, setWorkoutsFailed] = useState(false);
   const [removingWorkoutId, setRemovingWorkoutId] = useState(null);
   const [showWorkoutForm, setShowWorkoutForm] = useState(false);
   const [workoutForm, setWorkoutForm] = useState(EMPTY_WORKOUT_FORM);
@@ -135,13 +135,18 @@ export default function HealthTab() {
     { resourceKey: `${from}:${to}` }
   );
 
-  const fetchWorkouts = useCallback(() => {
-    getWorkouts({ silent: true })
-      .then((data) => { setWorkoutsFailed(false); setWorkouts(data?.workouts || []); })
-      .catch(() => setWorkoutsFailed(true));
-  }, []);
-
-  useEffect(() => { fetchWorkouts(); }, [fetchWorkouts]);
+  // Reloads when a workout is logged elsewhere (voice, API, another tab).
+  const {
+    data: workoutData, loading: workoutsLoading, failed: workoutsFailed, refreshFailed: workoutsRefreshFailed,
+    refetch: refetchWorkouts, updateData: updateWorkoutData
+  } = useMeatspaceResource('workouts', fetchWorkouts);
+  // Newest first, so a workout that just arrived is on the first page.
+  const workouts = [...(workoutData?.workouts || [])].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  // With nothing loaded yet, a one-row list would read as the whole history.
+  const applyWorkouts = (update) => {
+    if (!workoutData) return refetchWorkouts();
+    updateWorkoutData(prev => ({ ...prev, workouts: update(prev?.workouts || []) }));
+  };
 
   const openWorkoutForm = () => {
     setWorkoutForm({ ...EMPTY_WORKOUT_FORM, date: localDateKey() });
@@ -174,7 +179,8 @@ export default function HealthTab() {
     try {
       const created = await addWorkout(payload, { silent: true });
       if (created) {
-        setWorkouts(prev => [created, ...prev]);
+        // The invalidation may already have loaded this row.
+        applyWorkouts(rows => [...rows.filter(row => row.id !== created.id), created]);
         closeWorkoutForm();
       }
     } catch (err) {
@@ -232,7 +238,7 @@ export default function HealthTab() {
       <section className="border border-port-border rounded-lg overflow-hidden">
         <div className="px-4 py-3 border-b border-port-border bg-port-bg/40 flex items-center justify-between gap-2">
           <h2 className="text-sm font-medium text-white">
-            {workoutsFailed ? 'Workouts' : `Workouts (${workouts.length})`}
+            {workoutData ? `Workouts (${workouts.length})` : 'Workouts'}
           </h2>
           {!showWorkoutForm && (
             <button
@@ -247,8 +253,7 @@ export default function HealthTab() {
         {showWorkoutForm && (
           <form onSubmit={handleSaveWorkout} noValidate className="bg-port-bg border-b border-port-border p-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
-              <div>
-                <label htmlFor="workout-date" className="text-xs text-gray-500">Date</label>
+              <FormField label="Date" labelClassName="text-xs text-gray-500" error={workoutFieldErrors.date} errorClassName="text-xs text-port-error mt-1">
                 <input
                   id="workout-date"
                   type="date"
@@ -256,10 +261,8 @@ export default function HealthTab() {
                   onChange={e => setWorkoutForm(f => ({ ...f, date: e.target.value }))}
                   className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
                 />
-                {workoutFieldErrors.date && <p role="alert" className="text-xs text-port-error mt-1">{workoutFieldErrors.date}</p>}
-              </div>
-              <div>
-                <label htmlFor="workout-type" className="text-xs text-gray-500">Type</label>
+              </FormField>
+              <FormField label="Type" labelClassName="text-xs text-gray-500" error={workoutFieldErrors.type} errorClassName="text-xs text-port-error mt-1">
                 <input
                   id="workout-type"
                   type="text"
@@ -268,10 +271,8 @@ export default function HealthTab() {
                   onChange={e => setWorkoutForm(f => ({ ...f, type: e.target.value }))}
                   className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200"
                 />
-                {workoutFieldErrors.type && <p role="alert" className="text-xs text-port-error mt-1">{workoutFieldErrors.type}</p>}
-              </div>
-              <div>
-                <label htmlFor="workout-duration" className="text-xs text-gray-500">Duration (min)</label>
+              </FormField>
+              <FormField label="Duration (min)" labelClassName="text-xs text-gray-500" error={workoutFieldErrors.durationMinutes} errorClassName="text-xs text-port-error mt-1">
                 <input
                   id="workout-duration"
                   type="number"
@@ -282,10 +283,8 @@ export default function HealthTab() {
                   onChange={e => setWorkoutForm(f => ({ ...f, durationMinutes: e.target.value }))}
                   className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
                 />
-                {workoutFieldErrors.durationMinutes && <p role="alert" className="text-xs text-port-error mt-1">{workoutFieldErrors.durationMinutes}</p>}
-              </div>
-              <div>
-                <label htmlFor="workout-intensity" className="text-xs text-gray-500">Intensity</label>
+              </FormField>
+              <FormField label="Intensity" labelClassName="text-xs text-gray-500" error={workoutFieldErrors.intensity} errorClassName="text-xs text-port-error mt-1">
                 <input
                   id="workout-intensity"
                   type="text"
@@ -294,10 +293,8 @@ export default function HealthTab() {
                   onChange={e => setWorkoutForm(f => ({ ...f, intensity: e.target.value }))}
                   className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200"
                 />
-                {workoutFieldErrors.intensity && <p role="alert" className="text-xs text-port-error mt-1">{workoutFieldErrors.intensity}</p>}
-              </div>
-              <div className="sm:col-span-2">
-                <label htmlFor="workout-notes" className="text-xs text-gray-500">Notes</label>
+              </FormField>
+              <FormField label="Notes" className="sm:col-span-2" labelClassName="text-xs text-gray-500" error={workoutFieldErrors.notes} errorClassName="text-xs text-port-error mt-1">
                 <input
                   id="workout-notes"
                   type="text"
@@ -306,8 +303,7 @@ export default function HealthTab() {
                   onChange={e => setWorkoutForm(f => ({ ...f, notes: e.target.value }))}
                   className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200"
                 />
-                {workoutFieldErrors.notes && <p role="alert" className="text-xs text-port-error mt-1">{workoutFieldErrors.notes}</p>}
-              </div>
+              </FormField>
             </div>
             {workoutFormError && <p role="alert" className="text-xs text-port-error mb-3">{workoutFormError}</p>}
             <div className="flex flex-wrap gap-2">
@@ -328,9 +324,16 @@ export default function HealthTab() {
             </div>
           </form>
         )}
-        {workoutsFailed ? (
+        {workoutsRefreshFailed && (
+          <div className="px-3 pt-3">
+            <RefreshFailureNotice what="workouts" show onRetry={refetchWorkouts} />
+          </div>
+        )}
+        {workoutsLoading ? (
+          <p className="px-4 py-3 text-sm text-gray-500">Loading workouts...</p>
+        ) : workoutsFailed ? (
           <div className="p-3">
-            <LoadFailureNotice message="Could not load workouts. Retry." onRetry={fetchWorkouts} />
+            <LoadFailureNotice message="Could not load workouts. Retry." onRetry={refetchWorkouts} />
           </div>
         ) : workouts.length === 0 ? (
           <p className="px-4 py-3 text-sm text-gray-500">No workouts logged yet.</p>
@@ -344,7 +347,7 @@ export default function HealthTab() {
                   spacing="0"
                   removing={removingWorkoutId === id}
                   onExited={() => {
-                    setWorkouts(prev => prev.filter(row => row.id !== workout.id));
+                    applyWorkouts(rows => rows.filter(row => row.id !== workout.id));
                     setRemovingWorkoutId(null);
                   }}
                 >

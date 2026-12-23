@@ -6,7 +6,8 @@ should make the next user action easier or more visible.
 
 | Product outcome | Goal | Signal | Healthy direction |
 | --- | --- | --- | --- |
-| Daily POST engagement | Cognitive training is a daily exercise | Whether scored POST or training activity occurred today; active days in the last 7 and 30 days; unified streak | Activity today and at least 5 active days in 7 |
+| Daily POST engagement | Cognitive training is a daily exercise | Whether scored POST or training activity occurred today; active days in the last 7 and 30 days; 30-day adherence (active days out of days since POST was first used, capped at 30); unified streak | Activity today and at least 5 active days in 7 |
+| Learning progress | POST makes the user measurably sharper | Per-domain score over the last 14 days against the 14 before; memory items, items due and average mastery; skill re-verification retention | Domain scores rising or holding, nothing overdue |
 | Creative feedback loop | Nightly commissions improve through user taste | Completed renders, unrated completed renders, oldest unrated age, and feedback coverage | Every completed render reviewed, preferably within 24 hours |
 | Action discoverability | The app turns a detected gap into a visible next step | Daily-action projection and reminder delivery are available without an AI call | The user can open the exact POST launcher or commission run from the action |
 
@@ -21,3 +22,66 @@ Layered Intelligence gathers the same aggregate values as its PortOS-only
 `productMetrics` source. It receives counts and ages, not commission names,
 briefs, prompts, or other record contents, and the source never invokes an AI
 provider.
+
+## PortOS Metrics report
+
+`server/services/portosMetrics/report.js` assembles the signals above into one
+versioned report (`schema: "portos.metrics"`, `version: 1`) with a 30-day daily
+series. Adding a field keeps the version; changing a field's meaning or removing
+it bumps it. The report carries counts, scores, percentages and dates only, never
+memory item titles, commission names, prompts or answers, so the same report is
+safe for every reader:
+
+- **Insights › PortOS Metrics** (`/insights/portos-metrics`) shows it.
+- **`GET /api/insights/portos-metrics`** serves it.
+- **`metrics.report`** gives it to the Persistent Mind and CoS agents that hold
+  the `readPortos` grant, so they can judge whether a change helped.
+
+A disabled feature reports `disabled` and an unreadable store reports
+`unavailable`; neither is zero activity. Nothing is persisted: the report is
+derived from the source stores on every read.
+
+### Outputs
+
+`outputs` (`server/services/portosMetrics/outputs.js`) says whether
+self-improving output is getting better by the user's own judgment. Each source
+carries `last7` and `last30`, each with `produced`, `rated`, `approvalRatePct`
+and `medianFeedbackHours`. A window counts the items **produced** in the last 7 or
+30 days; the other figures describe those same items. An approval rate or median
+with nothing to measure is `null`, never 0. Each source fails on its own.
+
+| Source | Produced | Rated | Approved | Feedback time |
+| --- | --- | --- | --- | --- |
+| `cosAgentRuns` | Completed user-task agent runs (the runs PortOS lets you rate) | Has a thumbs up, down or neutral | Thumbs up | Rating time after completion (a re-rating moves it) |
+| `cosProposals` | Layered Intelligence proposals filed (this install) | Resolved in the tracker | Merged; rejected and abandoned are not | Tracker close time after filing; trackers that report none are left out of the median |
+| `persistentMind` | Completed wakes and research drafts | Has an owner thumbs up or down | Thumbs up | First rating after the wake or draft |
+| `creativeDirector` | Video cuts from productions no commission started | A rough/final-cut review verdict, or a good/bad rating on the video | Latest verdict is approve or thumbs up (else a good rating) | First review verdict after the cut; a media rating alone has no time |
+| `mediaGen` | Images and videos made, not uploaded, excluding commission output and Creative Director cuts | Your own good/bad rating | Good | Always `null`: ratings record no time |
+
+Limits of the retained history: `persistentMind` sees only the events still in
+the bounded Mind ledger and the draft notifications not yet removed, and it is
+`disabled` while the Mind is turned off. `mediaGen` counts Mind research renders
+too, which `persistentMind` also counts as drafts.
+
+## Optional Stitch Loop reporting
+
+External reporting stays opt-in and outbound only. PortOS never exposes the
+report through a public endpoint; see the security model in `AGENTS.md`.
+
+The `stitch-loop` instance feature (Settings › Features, off by default, per
+install) sends this same report once a day to a Google Stitch Loop workspace
+(`server/services/portosMetrics/stitchReporting.js`). Set it up on
+Insights › PortOS Metrics or under the feature's toggle in Settings ›
+Features. The first sign-in or send downloads the pinned Stitch CLI
+(`server/runtimes/stitch`) into PortOS's private tools folder; an install with
+the feature off never downloads, spawns or sends anything. One rolling Stitch
+context (`dataSource: portos-metrics`) is created once and then edited in place.
+Sign in with **Sign in with Google** on the same card: PortOS starts the
+Stitch CLI's own Google sign-in and opens it in a new tab. Google returns to the
+CLI on that machine's loopback address, so finish it in a browser on that
+computer. The session stays in `~/.stitch`. Once signed in, the card lists your
+Stitch workspaces (a lone one is preselected); nothing is sent until you press
+**Use for daily reports** on the one that should receive this install's metrics. Loop's API
+refuses API keys, so a saved `stitch` credential or `STITCH_API_KEY` is used only
+when there is no Google sign-in. PortOS turns on the CLI's Loop commands for its
+own calls (`STITCH_YOLO=loop`) and leaves the owner's `~/.stitch.json` alone.

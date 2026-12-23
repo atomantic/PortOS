@@ -123,16 +123,24 @@ export function insecureFetch(agent) {
             ),
           });
         });
-        res.on('error', (err) => { if (capTripped) return; cleanup(); reject(err); });
+        res.on('error', (err) => { if (capTripped) return; cleanup(); reject(signal?.reason?.name === 'TimeoutError' ? signal.reason : err); });
       });
-      req.on('error', (err) => { cleanup(); reject(err); });
+      req.on('error', (err) => {
+        cleanup();
+        // errorHandler answers 502 for this, as for native fetch's `fetch failed`.
+        // Marked rather than wrapped, so callers keep reading `code` and `message`.
+        if (!signal?.aborted) err.upstreamUnreachable = true;
+        reject(err);
+      });
       if (body) req.write(body);
       req.end();
 
       // Register abort handler after req exists to avoid TDZ; also handle already-aborted case
       if (signal) {
-        if (signal.aborted) { req.destroy(new Error('Request aborted')); return; }
-        const onAbort = () => req.destroy(new Error('Request aborted'));
+        // A deadline keeps its `TimeoutError`, as native fetch does.
+        const abortFailure = () => (signal.reason?.name === 'TimeoutError' ? signal.reason : new Error('Request aborted'));
+        if (signal.aborted) { req.destroy(abortFailure()); return; }
+        const onAbort = () => req.destroy(abortFailure());
         signal.addEventListener('abort', onAbort, { once: true });
         cleanup = () => signal.removeEventListener('abort', onAbort);
       }

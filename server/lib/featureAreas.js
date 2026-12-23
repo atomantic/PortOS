@@ -35,6 +35,7 @@ export const INSTANCE_FEATURES_WITHOUT_AREA = Object.freeze(['cos-task-templates
 
 // Feature-layer directories intentionally used across areas. Add a reason when introducing a shared directory.
 export const SHARED_CODE_DIRS = Object.freeze({
+  'server/services/portosMetrics': 'Builds the PortOS Metrics report read by Insights, agents and the Persistent Mind; only its Stitch reporter belongs to the stitch-loop area.',
   'client/src/components/featureUsage': 'Records page dwell across all ranked areas.',
   'client/src/components/graphCanvas': 'Provides canvas and drag controls for several graph editors.',
   'client/src/components/greebles': 'Provides theme-aware canvas telemetry instruments across dashboard, health, CoS, usage, and federation views.',
@@ -76,6 +77,7 @@ export const SHARED_CODE_FILES = Object.freeze({
   'client/src/services/apiPlanCoverage.js': 'Calls the read-only Plan coverage API shared by the Film and Music Video editors.',
   'client/src/services/apiSystem.js': 'Groups system, usage, update and settings-slice calls consumed by several areas.',
   'client/src/services/appUrls.js': 'Computes candidate launch URLs for apps from page context.',
+  'client/src/services/databaseStatus.js': 'Tracks PostgreSQL availability across HTTP and socket error channels for the global outage banner.',
   'client/src/services/domIndex.js': 'Indexes interactable DOM elements for voice accessibility mode on every page.',
   'client/src/services/executionSelectionCache.js': 'Hands a saved execution selection to model hooks while provider lists refresh.',
   'client/src/services/navReadInvalidation.js': 'Clears shared nav read snapshots when record events make them stale.',
@@ -115,6 +117,13 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/meatspace/post/**',
       'client/src/components/meatspace/tabs/PostTab.jsx',
       'client/src/lib/post!(gres*)',
+    ],
+  }),
+  area({
+    id: 'stitch-loop', label: 'Stitch Loop reporting', instanceFeatureId: 'stitch-loop',
+    codeGlobs: [
+      'server/services/portosMetrics/stitchReporting*',
+      'server/runtimes/stitch/**',
     ],
   }),
   area({

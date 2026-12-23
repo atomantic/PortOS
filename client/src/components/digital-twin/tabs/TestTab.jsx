@@ -19,9 +19,9 @@ import {
   getDigitalTwinPersonas,
   getBehavioralFeedbackStats,
   submitBehavioralFeedback,
-  runSoulTests,
-  runSoulMultiTests,
-  generateSoulTests,
+  runDigitalTwinTests,
+  runDigitalTwinMultiTests,
+  generateDigitalTwinTests,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { useSocketResource } from '../../../hooks/useSocketResource';
@@ -212,7 +212,7 @@ export default function TestTab({ onRefresh }) {
       if (selectedProviders.length === 1) {
         // Single provider test
         const { providerId, model } = selectedProviders[0];
-        const result = await runSoulTests(providerId, model, testIds, personaId);
+        const result = await runDigitalTwinTests(providerId, model, testIds, personaId);
         setRanTestIds(testIds);
         setResults([{ providerId, model, ...result }]);
       } else {
@@ -226,7 +226,7 @@ export default function TestTab({ onRefresh }) {
         };
         activeBatchRef.current = batch;
         setBatchProgress({ completed: 0, total: batch.order.length });
-        const multiResults = await runSoulMultiTests(selectedProviders, testIds, personaId, batch.id);
+        const multiResults = await runDigitalTwinMultiTests(selectedProviders, testIds, personaId, batch.id);
         // Settle the batch BEFORE installing the final array: a progress frame
         // can still arrive after the HTTP response and must not overwrite it.
         // The final array is authoritative (one entry per selected pair).
@@ -279,7 +279,7 @@ export default function TestTab({ onRefresh }) {
 
     setGenerating(true);
     const { providerId, model } = selectedProviders[0];
-    const result = await generateSoulTests(providerId, model, { silent: true }).catch(e => ({ error: e.message }));
+    const result = await generateDigitalTwinTests(providerId, model, { silent: true }).catch(e => ({ error: e.message }));
 
     if (result.error) {
       toast.error(result.error);

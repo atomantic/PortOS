@@ -1,13 +1,12 @@
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { describe, expect, it } from 'vitest';
 
 import { workflowJobs } from './lib/workflowJobs.js';
 import { checkReleaseTag } from './verify-release-tag.js';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = join(import.meta.dirname, '..');
 const TAG = 'v1.2.3';
 const TESTED_TREE = 'a'.repeat(40);
 const MAIN_TREE = 'b'.repeat(40);
@@ -140,6 +139,27 @@ describe('release.yml publication contract', () => {
     const check = release.indexOf('node scripts/verify-release-tag.js');
     expect(check).toBeGreaterThan(-1);
     expect(check).toBeLessThan(release.indexOf('gh release create'));
+  });
+
+  it('verifies stable published state and fails closed on non-404 errors in release-check', () => {
+    const checkStart = release.indexOf('- name: Check if release exists');
+    const nextStep = release.indexOf('- name: Verify existing release tag matches this commit');
+    expect(checkStart).toBeGreaterThan(-1);
+    expect(nextStep).toBeGreaterThan(checkStart);
+    const releaseCheck = release.slice(checkStart, nextStep);
+
+    expect(releaseCheck).toMatch(/RELEASE_TAG: v\$\{\{ needs\.version\.outputs\.version \}\}/);
+    expect(releaseCheck).toContain('gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"');
+    const runBlock = releaseCheck.slice(releaseCheck.indexOf('run: |'));
+    expect(runBlock).not.toContain('${{');
+
+    expect(releaseCheck).toContain('--json isDraft,isPrerelease,publishedAt');
+    expect(releaseCheck).toMatch(/\.isDraft == false and \.isPrerelease == false and \(\.publishedAt \| length > 0\)/);
+    expect(releaseCheck).toMatch(/\[ "\$published" != "true" \][\s\S]*?::error::[\s\S]*?exit 1/);
+
+    expect(releaseCheck).not.toContain('/dev/null');
+    expect(releaseCheck).toMatch(/release not found\|HTTP 404/);
+    expect(releaseCheck).toMatch(/echo "exists=false" >> "\$GITHUB_OUTPUT"[\s\S]*?else[\s\S]*?::error::[\s\S]*?exit 1/);
   });
 
   it('re-checks the tag and grants write access only to the publishing job', () => {

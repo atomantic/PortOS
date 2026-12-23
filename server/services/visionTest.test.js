@@ -249,7 +249,11 @@ describe('Vision Test Service', () => {
       expect(refused.status).toBe(502);
       expect(refused.code).toBe('VISION_API_UNREACHABLE');
 
-      global.fetch.mockRejectedValueOnce(Object.assign(new Error('timed out'), { name: 'TimeoutError' }));
+      // A stalled upstream: the deadline is the real fetchWithTimeout one.
+      getProviderById.mockResolvedValue({ ...mockProvider, timeout: 10 });
+      global.fetch.mockImplementationOnce((url, { signal }) => new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }));
       const timedOut = await testVision({
         imagePath: '/test/image.png',
         prompt: 'Describe this image',

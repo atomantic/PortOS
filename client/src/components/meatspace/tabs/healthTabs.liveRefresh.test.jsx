@@ -161,7 +161,9 @@ describe('BodyTab', () => {
     api.getBloodPressure.mockResolvedValue({ readings: [{ date: '2026-03-13', systolic: 118, diastolic: 76 }] });
     await changed('healthBody');
     expect(await screen.findByText('2026-02-12')).toBeInTheDocument();
-    expect(screen.getByText('2026-03-13')).toBeInTheDocument();
+    expect(api.getBloodPressure).toHaveBeenCalledTimes(1);
+    await changed('bloodPressure');
+    expect(await screen.findByText('2026-03-13')).toBeInTheDocument();
     expect(api.getEyeExams).toHaveBeenCalledTimes(2);
   });
 
@@ -174,7 +176,7 @@ describe('BodyTab', () => {
     api.getEyeExams.mockRejectedValue(new Error('offline'));
     api.getBodyHistory.mockRejectedValue(new Error('offline'));
     api.getBloodPressure.mockRejectedValue(new Error('offline'));
-    await changed('eyes', 'body');
+    await changed('eyes', 'body', 'bloodPressure');
     await screen.findByText('Could not refresh eye exams. Showing the last loaded data.');
     expect(screen.getByText('Could not refresh body composition. Showing the last loaded data.')).toBeInTheDocument();
     expect(screen.getByText('Could not refresh blood pressure. Showing the last loaded data.')).toBeInTheDocument();
@@ -281,6 +283,23 @@ describe('CalendarTab', () => {
 });
 
 describe('HealthTab', () => {
+  it('shows a workout logged elsewhere, newest first, and keeps the rows when a refresh fails', async () => {
+    const older = Array.from({ length: 8 }, (_, i) => ({ id: `w${i}`, date: '2026-01-01', type: `Older ${i}` }));
+    api.getWorkouts.mockResolvedValue({ workouts: older });
+    renderTab(<HealthTab />);
+    expect(await screen.findByRole('heading', { name: 'Workouts (8)' })).toBeInTheDocument();
+
+    api.getWorkouts.mockResolvedValue({ workouts: [...older, { id: 'new', date: '2026-02-02', type: 'Rowing' }] });
+    await changed('workouts');
+    expect(await screen.findByText('Rowing')).toBeInTheDocument();
+
+    api.getWorkouts.mockRejectedValue(new Error('offline'));
+    await changed('workouts');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not refresh workouts');
+    expect(screen.getByText('Rowing')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Workouts (9)' })).toBeInTheDocument();
+  });
+
   it('reloads the correlation charts on body invalidations and keeps them when a refresh fails', async () => {
     renderTab(<HealthTab />);
     expect(await screen.findByText('activity first')).toBeInTheDocument();

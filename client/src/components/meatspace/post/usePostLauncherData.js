@@ -5,13 +5,14 @@ import {
   getMorseProgress,
   getPostProgress,
   getMemoryItems,
+  getLearnDecks,
   getPostCognitiveProgress,
 } from '../../../services/apiMeatspace.js';
 import { enabledApiProviderFilter } from '../../../lib/providers/providerTypes';
 import useProviderModels from '../../../hooks/useProviderModels.js';
 import { todayKeyInTimezone } from '../../../lib/timezone.js';
 import { normalizeQuickDurationMinutes } from '../../../lib/postQuickSession.js';
-import { COGNITIVE_LADDER_TYPES } from './constants';
+import { COGNITIVE_LADDER_TYPES, countDueCards } from './constants';
 
 export default function usePostLauncherData(config, timezone) {
   const [quickDurationMin, setQuickDurationMin] = useState(() => normalizeQuickDurationMinutes(config?.quickDurationMin));
@@ -61,6 +62,10 @@ export default function usePostLauncherData(config, timezone) {
   // list and fail closed until the item pool is known (issue #3254).
   const [memoryItemsState, setMemoryItemsState] = useState({ status: 'loading', items: [] });
 
+  // Learn cards due now. Zero until known: a failed read only leaves Learn out of
+  // the composed session, and the Learn page reports the failure itself.
+  const [learnDueCount, setLearnDueCount] = useState(0);
+
   const loadReviewReps = useCallback(() => {
     setReviewRepsError(null);
     getPostReviewReps(5, { silent: true })
@@ -86,6 +91,9 @@ export default function usePostLauncherData(config, timezone) {
     getMemoryItems({ silent: true })
       .then(items => { if (active) setMemoryItemsState({ status: 'ready', items: Array.isArray(items) ? items : [] }); })
       .catch(() => { if (active) setMemoryItemsState({ status: 'error', items: [] }); });
+    getLearnDecks({ silent: true })
+      .then(decks => { if (active) setLearnDueCount(countDueCards(decks)); })
+      .catch(err => console.warn('⚠️ Failed to load Learn cards: ' + err.message));
     return () => { active = false; };
   }, [loadReviewReps]);
 
@@ -149,6 +157,6 @@ export default function usePostLauncherData(config, timezone) {
   return {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, recentPractice, morseWpm, todayMinutesTotal,
-    memoryItemsState, cognitiveProgress,
+    memoryItemsState, learnDueCount, cognitiveProgress,
   };
 }

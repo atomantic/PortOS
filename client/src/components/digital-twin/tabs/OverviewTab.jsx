@@ -20,8 +20,8 @@ import {
   getDigitalTwinConfidence,
   getDigitalTwinGaps,
   getDigitalTwinCompleteness,
-  detectSoulContradictions,
-  updateSoulSettings,
+  detectDigitalTwinContradictions,
+  updateDigitalTwinSettings,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
@@ -128,7 +128,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     setContradictionsError(null);
     // silent: the failure is surfaced inline below (contradictionsError), so
     // letting request() toast as well would double-report the same error.
-    const result = await detectSoulContradictions(
+    const result = await detectDigitalTwinContradictions(
       selectedProvider.providerId,
       selectedProvider.model,
       { silent: true }
@@ -150,7 +150,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     // an uncaught rejection here left `saving` true, stranding the button
     // permanently disabled on "Saving..." with no way to retry.
     const payload = { ...settingsForm, maxContextTokens: tokens };
-    const ok = await updateSoulSettings(payload).then(saved => {
+    const ok = await updateDigitalTwinSettings(payload).then(saved => {
       onSettingsChange?.(saved);
       return true;
     }).catch(() => false);

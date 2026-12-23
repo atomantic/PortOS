@@ -102,18 +102,18 @@ describe('Dashboard first paint', () => {
     expect(await screen.findByRole('button', { name: 'Dashboard layout: Mine' })).toBeInTheDocument();
     expect(api.getDeathClock).not.toHaveBeenCalled();
     expect(api.getMeatspaceLoggingStats).not.toHaveBeenCalled();
-    expect(screen.queryByRole('heading', { name: 'Meatspace Time Remaining' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Estimated Time Remaining' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Health Logging' })).not.toBeInTheDocument();
 
     act(() => publishInstanceFeatures([{ id: 'health', enabled: true }]));
-    expect(await screen.findByRole('heading', { name: 'Meatspace Time Remaining' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Estimated Time Remaining' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Health Logging' })).toBeInTheDocument();
     expect(api.getDeathClock).toHaveBeenCalledTimes(1);
     expect(api.getMeatspaceLoggingStats).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByTitle('Reorder, move and resize widgets'));
     act(() => publishInstanceFeatures(disabled));
-    expect(screen.queryByRole('heading', { name: 'Meatspace Time Remaining' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Estimated Time Remaining' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Health Logging' })).not.toBeInTheDocument();
     await act(async () => { socket.emit('meatspace:death-clock:changed'); });
     expect(api.getDeathClock).toHaveBeenCalledTimes(1);
@@ -304,7 +304,30 @@ describe('Dashboard Arrange unsaved-changes guard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
     expect(screen.queryByText('Discard your unsaved widget arrangement?')).not.toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Dashboard view options' }));
     fireEvent.click(screen.getByRole('link', { name: 'Ambient' }));
     expect(screen.getByText('Discard your unsaved widget arrangement?')).toBeInTheDocument();
+  });
+
+  it('groups Dock view and Ambient inside the View menu and restores focus on Escape', async () => {
+    renderPage();
+    expect(await screen.findByTitle('Reorder, move and resize widgets')).toBeInTheDocument();
+
+    const viewTrigger = screen.getByRole('button', { name: 'Dashboard view options' });
+    expect(screen.queryByRole('link', { name: 'Ambient' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Dock view' })).not.toBeInTheDocument();
+
+    fireEvent.click(viewTrigger);
+    const viewMenu = screen.getByRole('group', { name: 'Dashboard view menu' });
+    const dockBtn = within(viewMenu).getByRole('button', { name: 'Dock view' });
+    const ambientLink = within(viewMenu).getByRole('link', { name: 'Ambient' });
+    expect(dockBtn).toBeInTheDocument();
+    expect(ambientLink).toHaveAttribute('href', '/ambient');
+
+    dockBtn.focus();
+    fireEvent.keyDown(dockBtn, { key: 'Escape' });
+    expect(viewMenu).not.toBeInTheDocument();
+    expect(viewTrigger).toHaveFocus();
+    expect(viewTrigger).toHaveAttribute('aria-expanded', 'false');
   });
 });

@@ -56,6 +56,7 @@ import {
 } from '../../../lib/pipelineImageDefaults';
 import { BIBLE_LIMITS, capImageRefs } from '../../../lib/bibleLimits';
 import { useSingleFlight } from '../../../hooks/useSingleFlight';
+import InlineStatus from '../../ui/InlineStatus';
 
 // Per-kind metadata. `descFor` picks the most visual field for ref-image
 // generation; `descField`/`descFieldFallback`/`descFieldMax` bind CanonCard's
@@ -509,9 +510,7 @@ export default function NounsStage({ issue, series, onStageUpdate }) {
   }
   if (!universe) {
     return (
-      <p className="text-sm text-gray-500 italic inline-flex items-center gap-2">
-        <Loader2 size={14} className="animate-spin" /> Loading universe canon…
-      </p>
+      <InlineStatus as="p" className="text-sm text-gray-500 italic inline-flex items-center gap-2">Loading universe canon…</InlineStatus>
     );
   }
 

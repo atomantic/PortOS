@@ -129,8 +129,8 @@ export default function Apps() {
     if (!result) return;
     setApps(prev => prev.map(a => (a.id === app.id ? { ...a, archived } : a)));
     toast.success(archived
-      ? `${app.name} archived — excluded from CoS tasks`
-      : `${app.name} unarchived — included in CoS tasks`);
+      ? `${app.name} archived — excluded from Chief of Staff tasks`
+      : `${app.name} unarchived — included in Chief of Staff tasks`);
   };
 
   const handleArchive = (app) => setArchived(app, true);
@@ -169,25 +169,28 @@ export default function Apps() {
 
   if (loadError && apps.length === 0) {
     return (
-      <div className="p-4 md:p-6">
-        {operationBanners}
-        <div role="alert" className="mx-auto max-w-2xl rounded-xl border border-port-error/40 bg-port-card p-6">
-          <div className="flex items-start gap-3">
-            <AlertTriangle size={20} aria-hidden="true" className="mt-0.5 shrink-0 text-port-error" />
-            <div className="min-w-0">
-              <h1 className="text-xl font-semibold text-white">Apps unavailable</h1>
-              <p className="mt-2 text-sm text-gray-400">
-                The registered app collection could not be loaded. {loadError.message || 'Check the connection and try again.'}
-              </p>
-              <button
-                onClick={() => retry()}
-                disabled={retrying}
-                aria-busy={retrying}
-                className="mt-4 port-btn port-btn-primary"
-              >
-                <RefreshCw size={16} aria-hidden="true" className={retrying ? 'animate-spin' : ''} />
-                {retrying ? 'Retrying…' : 'Retry'}
-              </button>
+      <div className="h-full flex flex-col overflow-hidden">
+        <PageHeader title="Apps" />
+        <div className="flex-1 overflow-auto p-4 md:p-6">
+          {operationBanners}
+          <div role="alert" className="mx-auto max-w-2xl rounded-xl border border-port-error/40 bg-port-card p-6">
+            <div className="flex items-start gap-3">
+              <AlertTriangle size={20} aria-hidden="true" className="mt-0.5 shrink-0 text-port-error" />
+              <div className="min-w-0">
+                <h2 className="text-xl font-semibold text-port-text">Apps unavailable</h2>
+                <p className="mt-2 text-sm text-gray-400">
+                  The registered app collection could not be loaded. {loadError.message || 'Check the connection and try again.'}
+                </p>
+                <button
+                  onClick={() => retry()}
+                  disabled={retrying}
+                  aria-busy={retrying}
+                  className="mt-4 port-btn port-btn-primary"
+                >
+                  <RefreshCw size={16} aria-hidden="true" className={retrying ? 'animate-spin' : ''} />
+                  {retrying ? 'Retrying…' : 'Retry'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

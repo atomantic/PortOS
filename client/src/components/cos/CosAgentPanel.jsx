@@ -6,6 +6,7 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import { ChevronDown, ChevronUp, PanelLeftClose } from '../icons';
+import { WORKSPACES } from '../../../../server/lib/ui/copyGlossary.js';
 import useMediaQuery from '../../hooks/useMediaQuery';
 import { isRiggedAvatarStyle, riggedRecordForStyle } from '../../hooks/useAvatarCapabilities';
 import { WEBGL_AVATAR_STYLE_IDS } from '../../lib/avatarStyles';
@@ -89,14 +90,14 @@ export function CosStatusPlaceholder({ failed, onRetry }) {
   if (failed) {
     return (
       <div role="alert" className="p-3 text-sm text-gray-400">
-        Could not load CoS status.
-        <button type="button" onClick={onRetry} className="ml-2 text-port-accent">Retry CoS status</button>
+        Could not load {WORKSPACES.chiefOfStaff.label} status.
+        <button type="button" onClick={onRetry} className="ml-2 text-port-accent">Retry {WORKSPACES.chiefOfStaff.label} status</button>
       </div>
     );
   }
   return (
-    <div role="status" aria-label="Loading CoS status" className="p-3">
-      <BrailleSpinner text="Loading CoS status" />
+    <div role="status" aria-label={`Loading ${WORKSPACES.chiefOfStaff.label} status`} className="p-3">
+      <BrailleSpinner text={`Loading ${WORKSPACES.chiefOfStaff.label} status`} />
     </div>
   );
 }
@@ -111,7 +112,7 @@ function MobilePanelToggle({ status, agentState, collapsed, onToggle, controls, 
       aria-controls={controls}
     >
       <div className="flex items-center gap-2">
-        <span className="text-base font-bold" style={COS_TITLE_STYLE}>CoS</span>
+        <span className="text-base font-bold" style={COS_TITLE_STYLE}>{WORKSPACES.chiefOfStaff.label}</span>
         <StatusIndicator running={status?.running} paused={status?.paused} />
       </div>
       <div className="flex items-center gap-1.5 text-gray-400">
@@ -123,13 +124,12 @@ function MobilePanelToggle({ status, agentState, collapsed, onToggle, controls, 
 }
 
 function TerminalPanel({ cos, desktopCollapsed, onToggleDesktop, desktopToggleRef, mobileCollapsed, onToggleMobile }) {
-  const { status, agentState, speaking, statusMessage, eventLogs } = cos;
+  const { status, agentState, speaking, statusMessage } = cos;
   const terminal = (
     <TerminalCoSPanel
       state={agentState}
       speaking={speaking}
       statusMessage={statusMessage}
-      eventLogs={eventLogs}
       running={status?.running}
       paused={status?.paused}
       onStart={cos.handleStart}
@@ -149,8 +149,8 @@ function TerminalPanel({ cos, desktopCollapsed, onToggleDesktop, desktopToggleRe
             type="button"
             onClick={onToggleDesktop}
             className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute top-2 right-2 z-10 p-1.5 text-gray-500 hover:text-white transition-colors rounded-md hover:bg-white/5"
-            aria-label="Collapse CoS panel"
-            title="Collapse CoS panel"
+            aria-label={`Collapse ${WORKSPACES.chiefOfStaff.label} panel`}
+            title={`Collapse ${WORKSPACES.chiefOfStaff.label} panel`}
           >
             <PanelLeftClose size={16} />
           </button>
@@ -162,7 +162,7 @@ function TerminalPanel({ cos, desktopCollapsed, onToggleDesktop, desktopToggleRe
         <button onClick={onToggleMobile}
           className="flex items-center justify-between gap-2 w-full px-3 py-2 min-h-[44px]"
           aria-expanded={!mobileCollapsed} aria-controls="cos-terminal-mobile">
-          <span>CoS <StatusIndicator running={status?.running} paused={status?.paused} /></span>
+          <span>{WORKSPACES.chiefOfStaff.label} <StatusIndicator running={status?.running} paused={status?.paused} /></span>
           {mobileCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
         </button>
         <div id="cos-terminal-mobile" hidden={mobileCollapsed}>
@@ -195,7 +195,7 @@ function CollapsedPanel({ cos, mobileCollapsed, onToggleMobile }) {
 }
 
 function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobileCollapsed, onToggleMobile }) {
-  const { status, agentState, speaking, statusMessage, eventLogs, avatarStyle } = cos;
+  const { status, agentState, speaking, statusMessage, avatarStyle } = cos;
   const hasCanvasAvatar = CANVAS_AVATAR_STYLES.has(avatarStyle) || isRiggedAvatarStyle(avatarStyle);
   const avatar = (background) => (
     <Avatar avatarStyle={avatarStyle} agentState={agentState} speaking={speaking} riggedAvatars={riggedAvatars} background={background} />
@@ -208,8 +208,8 @@ function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobi
         type="button"
         onClick={onToggleDesktop}
         className="min-h-[44px] min-w-[44px] items-center justify-center hidden cos-wide:flex absolute top-2 right-2 z-20 p-1.5 text-gray-500 hover:text-white transition-colors rounded-md hover:bg-white/5"
-        aria-label="Collapse CoS panel"
-        title="Collapse CoS panel"
+        aria-label={`Collapse ${WORKSPACES.chiefOfStaff.label} panel`}
+        title={`Collapse ${WORKSPACES.chiefOfStaff.label} panel`}
       >
         <PanelLeftClose size={16} />
       </button>
@@ -280,7 +280,7 @@ function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobi
 
           {status?.running && (
             <div className="hidden cos-wide:flex flex-1 min-h-0 w-full min-w-0 flex-col">
-              <EventLog logs={eventLogs} />
+              <EventLog />
             </div>
           )}
         </div>

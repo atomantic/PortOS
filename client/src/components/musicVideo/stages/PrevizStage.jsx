@@ -25,6 +25,7 @@ import {
   backfillPrevizFromShots, previzCutProblems, previzPawnColors, updatePrevizCut, previzCutTiming, previzCutVisibleIds, previzPlaceGreybox, previzSetsWithoutGreybox, projectPreviz,
 } from '../../../../../server/lib/musicVideo/musicVideoPreviz.js';
 import { PREVIZ_CAMERA_STYLES, PREVIZ_PAWN_COLORS, PREVIZ_VEHICLES_MAX, VEHICLE_DEFAULT_METERS_PER_MIN, VEHICLE_SPEED_MAX_METERS_PER_MIN } from '../../../../../server/lib/musicVideo/musicVideoPrevizLimits.js';
+import InlineStatus from '../../ui/InlineStatus';
 
 export const PREVIZ_ANCHOR = 'mv-previz';
 const selectCls = 'min-h-[44px] min-w-0 max-w-full rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-port-text pointer-fine:sm:min-h-0';
@@ -168,14 +169,12 @@ function PrevizJobStatus({ jobs }) {
  * and "Undo skip" puts it back to waiting for cuts. Nothing is faked: the previz itself is untouched.
  */
 function PrevizSkip({ skippedAt, hasCuts, locked, onChange }) {
-  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const change = async (skipped) => {
     setBusy(true);
     // The page's save toasts its own failure and answers false.
-    const saved = await onChange(skipped);
+    await onChange(skipped);
     setBusy(false);
-    if (saved !== false) setConfirming(false);
   };
   if (skippedAt) {
     return (
@@ -186,11 +185,8 @@ function PrevizSkip({ skippedAt, hasCuts, locked, onChange }) {
     );
   }
   if (hasCuts) return null;
-  return confirming ? (
-    <ConfirmButtonPair prompt="Mark Previz done without building a greybox previz?" confirmText="Skip previz" tone="warning" busy={busy}
-      responsiveTouchTargets ariaLabel="Skip previz" confirmAriaLabel="Confirm skip previz" onConfirm={() => change(true)} onCancel={() => setConfirming(false)} />
-  ) : (
-    <button type="button" className={buttonCls} disabled={locked} onClick={() => setConfirming(true)}>Skip previz</button>
+  return (
+    <button type="button" className={buttonCls} disabled={locked || busy} aria-busy={busy} onClick={() => change(true)}>Skip previz</button>
   );
 }
 
@@ -497,7 +493,7 @@ export default function PrevizStage({ board }) {
             {building || (jobRunning ? 'In progress' : previz ? 'Sync with shots' : `Build previz from ${plural(timedShots, 'shot')}`)}
           </button>
           {!timedShots && <span className="text-xs text-port-text-muted">Time the shots on the Storyboard step first.</span>}
-          {timedShots > 0 && !placesLoaded && <span className="inline-flex items-center gap-1 text-xs text-port-text-muted"><Loader2 size={12} aria-hidden="true" className="animate-spin" /> Loading the sets…</span>}
+          {timedShots > 0 && !placesLoaded && <InlineStatus iconSize={12} className="inline-flex items-center gap-1 text-xs text-port-text-muted">Loading the sets…</InlineStatus>}
           {previz && !building && (
             <span role="status" className="text-xs text-port-text-muted">
               {[`Built from ${plural(builtFrom, 'shot')}`, plural(previz.cuts.length, 'cut'), previz.builtAt ? `updated ${formatDateTime(previz.builtAt)}` : null].filter(Boolean).join(' · ')}

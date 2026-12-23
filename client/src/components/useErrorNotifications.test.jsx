@@ -24,6 +24,7 @@ const toast = vi.hoisted(() => {
 vi.mock('./ui/Toast', () => ({ default: toast }));
 
 const { useErrorNotifications } = await import('./useErrorNotifications.js');
+const { isDatabaseUnavailable, resetDatabaseStatus } = await import('../services/databaseStatus.js');
 
 const fire = (event, payload) => act(() => {
   for (const fn of [...(handlers.get(event) || [])]) fn(payload);
@@ -35,6 +36,7 @@ beforeEach(() => {
   toast.mockClear();
   toast.error.mockClear();
   toast.success.mockClear();
+  resetDatabaseStatus();
 });
 afterEach(cleanup);
 
@@ -72,6 +74,24 @@ describe('useErrorNotifications reconnect (#8110)', () => {
       expect(log).toHaveBeenCalledWith(expect.stringContaining('Invalid JSON in AI response'));
     } finally {
       log.mockRestore();
+    }
+  });
+
+  it('routes DATABASE_UNAVAILABLE socket events to shared database status without showing a toast', () => {
+    renderHook(() => useErrorNotifications());
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      fire('error:notified', {
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'PostgreSQL is not reachable',
+        severity: 'error',
+      });
+      expect(isDatabaseUnavailable()).toBe(true);
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(toast).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('DATABASE_UNAVAILABLE'));
+    } finally {
+      warn.mockRestore();
     }
   });
 

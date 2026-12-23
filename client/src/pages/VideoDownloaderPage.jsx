@@ -132,8 +132,8 @@ export default function VideoDownloaderPage() {
         </div>
 
         {active && (
-          <div className="flex items-center gap-3 text-[12px] text-port-accent">
-            <Loader2 size={14} className="animate-spin shrink-0" />
+          <div role="status" className="flex items-center gap-3 text-[12px] text-port-accent">
+            <Loader2 size={14} aria-hidden="true" className="animate-spin shrink-0" />
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate">

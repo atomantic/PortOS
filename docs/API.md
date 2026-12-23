@@ -141,7 +141,11 @@ Request schema validation answers `400` with
 `VALIDATION_ERROR` and the field errors in `context.details`. Domain routes may
 also set their own code (for example `MERGE_METHOD_NOT_ALLOWED`) on top of the
 status — branch on the status first, and treat an unfamiliar `code` as a
-refinement of it.
+refinement of it. A refused upstream connection answers `502`
+`UPSTREAM_UNREACHABLE`, and a git command that ran out of time answers `504`
+`GIT_TIMEOUT`. The exception is `POST /api/git/push-all`: when a branch after
+the first times out, it answers `200` with `success: false`, marking that branch
+`timedOut` and the rest `notAttempted`, so earlier pushes stay reported.
 
 ## Local DAW sessions
 

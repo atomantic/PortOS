@@ -580,7 +580,7 @@ export async function createRound(input) {
     const song = sanitizeRound({ ...input, id: `round-${randomUUID()}`, createdAt: now, updatedAt: now });
     songs.unshift(song);
     await atomicWrite(STATE_PATH, { rounds: songs });
-    console.log(`🎵 Created song "${song.title}" (${song.id})`);
+    console.log(`🎵 Created song ${song.id}`);
     return song;
   });
 }
@@ -602,7 +602,7 @@ export async function updateRound(id, patch) {
     const song = sanitizeRound(merged);
     songs[idx] = song;
     await atomicWrite(STATE_PATH, { rounds: songs });
-    console.log(`🎵 Updated song "${song.title}" (${id})`);
+    console.log(`🎵 Updated song ${id}`);
     return song;
   });
 }
@@ -631,7 +631,7 @@ export async function attachReferenceAudio(roundId, referenceId, audioFilename) 
       updatedAt: new Date().toISOString(),
     });
     await atomicWrite(STATE_PATH, { rounds: songs });
-    console.log(`🎧 Attached reference audio ${audioFilename} to "${songs[idx].title}" (${roundId})`);
+    console.log(`🎧 Attached reference audio to song ${roundId} (reference ${referenceId})`);
     return true;
   });
 }
@@ -669,7 +669,7 @@ export async function refreshRoundFromTemplate(id) {
     });
     songs[idx] = song;
     await atomicWrite(STATE_PATH, { rounds: songs });
-    console.log(`🔄 Refreshed built-in song "${song.title}" (${id}) from template`);
+    console.log(`🔄 Refreshed built-in song ${id} from template`);
     return song;
   });
 }
@@ -679,9 +679,9 @@ export async function deleteRound(id) {
     const songs = await readRounds();
     const idx = songs.findIndex((s) => s.id === id);
     if (idx === -1) throw codedError(`Song ${id} not found`, ERR_NOT_FOUND);
-    const [removed] = songs.splice(idx, 1);
+    songs.splice(idx, 1);
     await atomicWrite(STATE_PATH, { rounds: songs });
-    console.log(`🗑️ Deleted song "${removed.title}" (${id})`);
+    console.log(`🗑️ Deleted song ${id}`);
     return { id };
   });
 }

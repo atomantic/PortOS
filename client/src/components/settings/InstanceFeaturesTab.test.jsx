@@ -8,6 +8,7 @@ const mock = vi.hoisted(() => ({
   updateInstanceFeatureGroup: vi.fn(),
   installEidoverseFeature: vi.fn(),
   updateEidoverseWorldsSource: vi.fn(),
+  getStitchReporting: vi.fn(),
 }));
 
 vi.mock('../../services/apiSystem.js', async (importOriginal) => ({
@@ -15,15 +16,13 @@ vi.mock('../../services/apiSystem.js', async (importOriginal) => ({
   updateInstanceFeatureGroup: mock.updateInstanceFeatureGroup,
   installEidoverseFeature: mock.installEidoverseFeature,
   updateEidoverseWorldsSource: mock.updateEidoverseWorldsSource,
+  getStitchReporting: mock.getStitchReporting,
 }));
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getInstanceFeatures: mock.getInstanceFeatures,
   updateInstanceFeature: mock.updateInstanceFeature,
 }));
-
-// The audit-priority section has its own suite and its own fetch.
-vi.mock('./FeaturePrioritiesSection', () => ({ default: () => null }));
 
 import { INSTANCE_FEATURES_CHANGED } from '../../constants/events.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -147,6 +146,16 @@ describe('InstanceFeaturesTab', () => {
     expect(screen.getByText('Not used on this instance')).toBeInTheDocument();
   });
 
+  it('sets up Stitch Loop reporting right at its toggle once it is on', async () => {
+    const stitch = { id: 'stitch-loop', label: 'Stitch Loop reporting', description: 'Optional reporting.', enabled: true, source: 'explicit' };
+    mock.getInstanceFeatures.mockResolvedValue({ features: [stitch] });
+    mock.getStitchReporting.mockResolvedValue({ enabled: true, workspaceId: null, lastSentAt: null, lastError: null, auth: { source: 'none' } });
+    render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
+
+    expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+    expect(screen.getByText('Not signed in to Stitch.')).toBeInTheDocument();
+  });
+
   it('explains an auto-detected value so a missing nav section is not a mystery', async () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [JIRA_FEATURE] });
     render(<InstanceFeaturesTab />);
@@ -163,29 +172,44 @@ describe('InstanceFeaturesTab', () => {
     expect(await screen.findByText(/no JIRA instance is configured yet/i)).toBeInTheDocument();
   });
 
-  it('makes Eidoverse installation an explicit opt-in action', async () => {
+  it('shows Instance features first with no audit matrix or inline Eidoverse form', async () => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [POST_FEATURE, EIDOVERSE_FEATURE] });
+    render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
+
+    expect(await screen.findByRole('heading', { name: 'Instance features' })).toBeInTheDocument();
+    expect(screen.queryByText('Audit priority')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Worlds GitHub repository' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Install & enable' })).toBeInTheDocument();
+  });
+
+  it('makes Eidoverse installation an explicit opt-in action via EidoverseSetupDrawer', async () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [EIDOVERSE_FEATURE] });
     render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Install & enable' }));
+    const dialog = screen.getByRole('dialog', { name: 'Install Eidoverse Worlds' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Install & enable' }));
 
     await waitFor(() => expect(mock.installEidoverseFeature).toHaveBeenCalledWith(
       'https://github.com/anima-research/eidoverse-worlds',
       { silent: true },
       '',
     ));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByRole('link', { name: 'Manage app' })).toHaveAttribute('href', '/apps/app-eidoverse');
     expect(screen.getByText(/start it from the managed app/i)).toBeInTheDocument();
   });
 
-  it('installs a user-selected Worlds fork', async () => {
+  it('installs a user-selected Worlds fork from EidoverseSetupDrawer', async () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [EIDOVERSE_FEATURE] });
     render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
 
-    const repoInput = await screen.findByRole('textbox', { name: 'Worlds GitHub repository' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Install & enable' }));
+    const dialog = screen.getByRole('dialog', { name: 'Install Eidoverse Worlds' });
+    const repoInput = within(dialog).getByRole('textbox', { name: 'Worlds GitHub repository' });
     fireEvent.change(repoInput, { target: { value: 'https://github.com/example-owner/eidoverse-worlds' } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Worlds runtime / tracking branch' }), { target: { value: 'feature/worlds' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Install & enable' }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Worlds runtime / tracking branch' }), { target: { value: 'feature/worlds' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Install & enable' }));
 
     await waitFor(() => expect(mock.installEidoverseFeature).toHaveBeenCalledWith(
       'https://github.com/example-owner/eidoverse-worlds',
@@ -194,21 +218,23 @@ describe('InstanceFeaturesTab', () => {
     ));
   });
 
-  it('builds Self and Upstream sources with the selected Git transport', async () => {
+  it('builds Self and Upstream sources with the selected Git transport inside EidoverseSetupDrawer', async () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [EIDOVERSE_FEATURE] });
     render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
 
-    const ownerGroup = await screen.findByRole('group', { name: 'Worlds repository owner' });
-    const protocolGroup = screen.getByRole('group', { name: 'Worlds repository protocol' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Install & enable' }));
+    const dialog = screen.getByRole('dialog', { name: 'Install Eidoverse Worlds' });
+    const ownerGroup = within(dialog).getByRole('group', { name: 'Worlds repository owner' });
+    const protocolGroup = within(dialog).getByRole('group', { name: 'Worlds repository protocol' });
     expect(ownerGroup.querySelector('[aria-pressed="true"]')).toHaveTextContent('Upstream');
     expect(protocolGroup.querySelector('[aria-pressed="true"]')).toHaveTextContent('HTTP');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Self' }));
-    fireEvent.click(screen.getByRole('button', { name: 'SSH' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Self' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'SSH' }));
 
-    expect(screen.getByRole('textbox', { name: 'Worlds GitHub repository' }))
+    expect(within(dialog).getByRole('textbox', { name: 'Worlds GitHub repository' }))
       .toHaveValue('git@github.com:example-owner/eidoverse-worlds.git');
-    fireEvent.click(screen.getByRole('button', { name: 'Install & enable' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Install & enable' }));
     await waitFor(() => expect(mock.installEidoverseFeature).toHaveBeenCalledWith(
       'git@github.com:example-owner/eidoverse-worlds.git',
       { silent: true },
@@ -225,11 +251,13 @@ describe('InstanceFeaturesTab', () => {
     });
     render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
 
-    expect(await screen.findByRole('button', { name: 'Self' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Upstream' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(await screen.findByRole('button', { name: 'Install & enable' }));
+    const dialog = screen.getByRole('dialog', { name: 'Install Eidoverse Worlds' });
+    expect(within(dialog).getByRole('button', { name: 'Self' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Upstream' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('updates the origin of an installed Worlds checkout in place', async () => {
+  it('updates the origin of an installed Worlds checkout via Configure source drawer', async () => {
     const installed = {
       ...EIDOVERSE_FEATURE,
       enabled: true,
@@ -244,17 +272,58 @@ describe('InstanceFeaturesTab', () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [installed] });
     render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
 
-    const repoInput = await screen.findByRole('textbox', { name: 'Worlds GitHub repository' });
+    expect(await screen.findByRole('button', { name: 'Configure source' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Worlds GitHub repository' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Configure source' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Configure Eidoverse source' });
+    const repoInput = within(dialog).getByRole('textbox', { name: 'Worlds GitHub repository' });
     fireEvent.change(repoInput, { target: { value: 'https://github.com/example-owner/eidoverse-worlds' } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Worlds runtime / tracking branch' }), { target: { value: 'portos' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Update source' }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Worlds runtime / tracking branch' }), { target: { value: 'portos' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update source' }));
 
     await waitFor(() => expect(mock.updateEidoverseWorldsSource).toHaveBeenCalledWith(
       'https://github.com/example-owner/eidoverse-worlds',
       { silent: true },
       'portos',
     ));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Configure source' }));
     expect(await screen.findByDisplayValue('https://github.com/example-owner/eidoverse-worlds')).toBeInTheDocument();
+  });
+
+  it('guards unsaved Eidoverse source edits before closing the drawer', async () => {
+    const installed = {
+      ...EIDOVERSE_FEATURE,
+      enabled: true,
+      setup: {
+        ...EIDOVERSE_FEATURE.setup,
+        installed: true,
+        appId: 'app-eidoverse',
+      },
+    };
+    mock.getInstanceFeatures.mockResolvedValue({ features: [installed] });
+    render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Configure source' }));
+    const dialog = screen.getByRole('dialog', { name: 'Configure Eidoverse source' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Worlds runtime / tracking branch' }), {
+      target: { value: 'dev-branch' },
+    });
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Configure Eidoverse source' })).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Close Eidoverse setup/i }));
+    expect(screen.getByText('Discard unsaved Eidoverse source changes?')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText('Discard unsaved Eidoverse source changes?')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Configure Eidoverse source' })).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Close Eidoverse setup/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('does not offer a source update for an equivalent repository URL', async () => {
@@ -270,12 +339,14 @@ describe('InstanceFeaturesTab', () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [installed] });
     render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Configure source' }));
+    const dialog = screen.getByRole('dialog', { name: 'Configure Eidoverse source' });
     fireEvent.change(
-      await screen.findByRole('textbox', { name: 'Worlds GitHub repository' }),
+      within(dialog).getByRole('textbox', { name: 'Worlds GitHub repository' }),
       { target: { value: 'https://github.com/anima-research/eidoverse-worlds.git' } },
     );
 
-    expect(screen.getByRole('button', { name: 'Update source' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Update source' })).toBeDisabled();
     expect(mock.updateEidoverseWorldsSource).not.toHaveBeenCalled();
   });
 
@@ -283,12 +354,14 @@ describe('InstanceFeaturesTab', () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [EIDOVERSE_FEATURE] });
     render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
 
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Worlds GitHub repository' }), {
+    fireEvent.click(await screen.findByRole('button', { name: 'Install & enable' }));
+    const dialog = screen.getByRole('dialog', { name: 'Install Eidoverse Worlds' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Worlds GitHub repository' }), {
       target: { value: 'https://example.com/not-github' },
     });
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid GitHub repository URL');
-    expect(screen.getByRole('button', { name: 'Install & enable' })).toBeDisabled();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a valid GitHub repository URL');
+    expect(within(dialog).getByRole('button', { name: 'Install & enable' })).toBeDisabled();
     expect(mock.installEidoverseFeature).not.toHaveBeenCalled();
   });
 
@@ -296,13 +369,15 @@ describe('InstanceFeaturesTab', () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [EIDOVERSE_FEATURE] });
     render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
 
-    const repoInput = await screen.findByRole('textbox', { name: 'Worlds GitHub repository' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Install & enable' }));
+    const dialog = screen.getByRole('dialog', { name: 'Install Eidoverse Worlds' });
+    const repoInput = within(dialog).getByRole('textbox', { name: 'Worlds GitHub repository' });
     fireEvent.change(repoInput, { target: { value: '' } });
 
     expect(repoInput).toHaveAttribute('aria-invalid', 'true');
     expect(repoInput).toHaveAttribute('aria-describedby', 'eidoverse-worlds-repo-error');
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter a GitHub repository URL');
-    expect(screen.getByRole('button', { name: 'Install & enable' })).toBeDisabled();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a GitHub repository URL');
+    expect(within(dialog).getByRole('button', { name: 'Install & enable' })).toBeDisabled();
   });
 
   it('offers to install Bun automatically as part of Eidoverse setup', async () => {
@@ -311,10 +386,12 @@ describe('InstanceFeaturesTab', () => {
     });
     render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
 
-    const install = await screen.findByRole('button', { name: 'Install & enable' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Install & enable' }));
+    const dialog = screen.getByRole('dialog', { name: 'Install Eidoverse Worlds' });
+    const install = within(dialog).getByRole('button', { name: 'Install & enable' });
     expect(install).toBeEnabled();
-    expect(screen.getByText(/PortOS will install it automatically/i)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Install Bun' })).toBeNull();
+    expect(within(dialog).getByText(/PortOS will install it automatically/i)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('link', { name: 'Install Bun' })).toBeNull();
 
     fireEvent.click(install);
     await waitFor(() => expect(mock.installEidoverseFeature).toHaveBeenCalledOnce());

@@ -52,7 +52,7 @@ export function createCustomTask({ title, mode, durationSec, brief }) {
   const now = new Date().toISOString();
   const task = { id: `custom-${randomUUID()}`, title, mode, durationSec, brief, createdAt: now, updatedAt: now };
   return mutate((tasks) => ({ tasks: [...tasks, task], result: htmlStoryCustomChallenge(task) })).then((saved) => {
-    console.log(`🎬 Benchmark task saved: ${title}`);
+    console.log(`🎬 Benchmark task saved: ${task.id}`);
     return saved;
   });
 }

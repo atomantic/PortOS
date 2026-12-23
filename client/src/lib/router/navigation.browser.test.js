@@ -230,19 +230,6 @@ async function loadFixture(page, origin, { showLayout, showScroll, showRealPages
     if (url.pathname === '/api/notifications') return route.fulfill({ json: { notifications: [], count: 0 } });
     if (url.pathname.startsWith('/api/')) {
       const endpoint = url.pathname.slice(4);
-      if (showVersionGuide && endpoint === '/capabilities/getting-started') return route.fulfill({ json: {
-        recipes: [
-          { id: 'voice-avatar', title: 'Animated avatar', group: 'Voice', state: 'configured', route: '/voice/call' },
-          { id: 'local-coding', title: 'Local coding', group: 'Core', state: 'not_set_up', decision: 'interested', suggest: true },
-        ],
-        local: {
-          recommendation: {
-            id: 'example', model: { label: 'Example model', downloadSize: '1 GB' },
-            runtime: { bundlesModel: true }, harnessOptions: [{ id: 'api', label: 'Direct API' }], recommendedHarness: 'api',
-          },
-          runtime: { kind: 'splash', label: 'Splash', setup: { action: 'install-start', actionLabel: 'Install example model' } },
-        },
-      } });
       if (showVersionGuide && endpoint === '/auth/password-risk') return route.fulfill({ json: { enabled: true } });
       return route.fulfill({ json: showRealPages && Object.hasOwn(realPageResponses, endpoint) ? realPageResponses[endpoint] : {} });
     }
@@ -369,21 +356,19 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       expect(panel.x + panel.width).toBeLessThanOrEqual(width);
       expect(panel.y).toBeGreaterThanOrEqual(0);
       expect(panel.y + panel.height).toBeLessThanOrEqual(800);
-      await dialog.getByRole('button', { name: '2. Set up features' }).click();
-      const ready = dialog.getByRole('region', { name: 'Already configured' });
-      const readyHeading = ready.getByRole('heading', { name: 'Animated avatar' });
-      const pendingHeading = dialog.getByRole('heading', { name: 'Local coding' });
-      await readyHeading.waitFor();
-      expect(await readyHeading.locator('svg.text-port-success[aria-hidden="true"]').count()).toBe(1);
-      expect((await readyHeading.boundingBox()).y).toBeGreaterThan((await pendingHeading.boundingBox()).y);
-      await dialog.getByRole('button', { name: 'Install example model' }).click();
-      const confirmation = page.getByRole('dialog', { name: 'Install example model' });
-      await confirmation.getByRole('button', { name: 'Cancel' }).click();
-      await confirmation.waitFor({ state: 'hidden' });
+      const setupLink = dialog.getByRole('link', { name: 'Setup & Capabilities' });
+      expect(await setupLink.getAttribute('href')).toBe('/capabilities');
+      expect(await dialog.getByRole('link', { name: 'Manage updates' }).getAttribute('href')).toMatch(/^\/apps\/.+\/update$/);
+      expect(await dialog.getByRole('button', { name: '2. Set up features' }).count()).toBe(0);
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
       expect(await version.evaluate(button => button === document.activeElement)).toBe(true);
       expect(page.url()).toBe(new URL(startPath, fixture.origin).href);
+      await version.click();
+      await dialog.getByRole('link', { name: 'Setup & Capabilities' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      await page.waitForURL(new URL('/capabilities', fixture.origin).href);
+      await page.getByRole('heading', { name: '/capabilities', exact: true }).waitFor();
     } finally {
       await page.close();
     }
@@ -561,7 +546,7 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       await page.setViewportSize({ width: 1120, height: 480 });
       const home = page.getByRole('link', { name: 'Return to example apps' });
       for (const [linkName, readyText, selector] of [
-        ['Open example tasks', 'Example task 23', '#main-content .overflow-y-auto:has(#tabpanel-tasks)'],
+        ['Open example tasks', 'Example task 23', '#main-content .overflow-y-auto:has(#cos-task-user-task-23)'],
         ['Open example settings', 'Location', '#main-content .overflow-auto:has(input)'],
         ['Open example LLMs', 'Example model 23', '#main-content .overflow-auto:has(#llm-management-panel-library)'],
       ]) {

@@ -17,10 +17,11 @@
  */
 
 import { useEffect, useState } from 'react';
-import { KeyRound, Loader2, RotateCw } from '../icons';
+import { KeyRound, RotateCw } from '../icons';
 import Modal from '../ui/Modal';
 import HfTokenBanner, { HF_SOURCE_LABEL } from '../imageGen/HfTokenBanner';
 import { useHfTokenStatus } from '../../hooks/useHfTokenStatus';
+import InlineStatus from '../ui/InlineStatus';
 
 export default function MidiGatedModal({ open, repo, onSaved, onClose }) {
   const licenseUrl = repo ? `https://huggingface.co/${repo}` : 'https://huggingface.co';
@@ -64,10 +65,7 @@ export default function MidiGatedModal({ open, repo, onSaved, onClose }) {
       </div>
       <div className="px-5 py-4">
         {checking ? (
-          <div className="flex items-center gap-2 text-xs text-gray-400">
-            <Loader2 size={14} className="animate-spin" />
-            Checking HuggingFace access…
-          </div>
+          <InlineStatus as="div" className="flex items-center gap-2 text-xs text-gray-400">Checking HuggingFace access…</InlineStatus>
         ) : licenseOnly ? (
           <div className="rounded-lg border border-port-warning/40 bg-port-warning/10 px-3 py-3 text-xs text-port-warning space-y-3">
             <div>

@@ -84,8 +84,9 @@ export default function WhileAwayWidget() {
 
   if (loading && !data) {
     return (
-      <div className="@container bg-port-card border border-port-border rounded-xl p-4 flex items-center justify-center min-h-[120px]">
-        <Loader2 className="w-5 h-5 text-gray-500 animate-spin" />
+      <div role="status" className="@container bg-port-card border border-port-border rounded-xl p-4 flex items-center justify-center min-h-[120px]">
+        <Loader2 aria-hidden="true" className="w-5 h-5 text-gray-500 animate-spin" />
+        <span className="sr-only">Loading…</span>
       </div>
     );
   }

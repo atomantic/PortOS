@@ -9,6 +9,7 @@ export default function WalkDirectionCard({
   onOpenTrimmer, onGenerate, onApprove, onRetry, onReprocess, onReopen,
   reprocessing, retrying, cycleLabel, drift, targetSaving, imported,
   corrections, onCorrectionChange, provider, conditioning, onConditioningChange, conditioningSupported,
+  deciding,
 }) {
   const candidate = run?.status === 'candidate' ? run : null;
   const rendering = run?.status === 'rendering';
@@ -75,13 +76,17 @@ export default function WalkDirectionCard({
         cycleLabel={cycleLabel}
         drift={drift}
         onApprove={onApprove}
+        approving={deciding}
       />
       <WalkReopenControls
+        // An armed confirm must not survive the set freezing or un-freezing.
+        key={finalized ? 'frozen' : 'open'}
         direction={direction}
         run={run}
         approved={approved}
         finalized={finalized}
         onReopen={onReopen}
+        busy={deciding}
       />
 
       {/* The single trim UI now lives in the Loop Trimmer workspace (#2933);

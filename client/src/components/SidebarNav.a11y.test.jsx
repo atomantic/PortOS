@@ -1,6 +1,9 @@
+import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
+import { useEscLayer } from '../hooks/useEscLayer.js';
+import SidebarFlyout from './SidebarFlyout.jsx';
 import SidebarNav from './SidebarNav.jsx';
 
 vi.stubGlobal('__APP_VERSION__', '0.0.0-test');
@@ -70,8 +73,8 @@ describe('SidebarNav accessibility', () => {
     renderNav('/models/decision-classifiers/jev/setup');
     const nav = within(screen.getByRole('navigation', { name: 'Primary navigation' }));
     expect(nav.getByRole('button', { name: 'Collapse Decision Classifiers' })).toHaveAttribute('aria-expanded', 'true');
-    const jev = nav.getByRole('link', { name: 'Jev', exact: true });
-    const laya = nav.getByRole('link', { name: 'Laya-MLX', exact: true });
+    const jev = nav.getByRole('link', { name: 'Local Classifier', exact: true });
+    const laya = nav.getByRole('link', { name: 'Fast Local Model', exact: true });
     const head = nav.getByRole('link', { name: 'Embedding head', exact: true });
     expect(jev).toHaveAttribute('aria-current', 'page');
     expect(laya).toHaveAttribute('href', '/models/decision-classifiers/laya-mlx');
@@ -218,12 +221,159 @@ describe('SidebarNav accessibility', () => {
       act(() => trigger.focus());
       fireEvent.keyDown(trigger, { key: 'ArrowRight' });
       const reopened = screen.getByRole('navigation', { name: `${label} pages` });
-      const last = within(reopened).getAllByRole('link').at(-1);
-      const lastTab = fireEvent.keyDown(last, { key: 'Tab' });
+      const lastLink = within(reopened).getAllByRole('link').at(-1);
+      const lastPin = within(reopened).getAllByRole('button', { name: /^(Pin|Unpin) / }).at(-1);
+
+      // Tab from the final link keeps the flyout open so focus can reach its pin button.
+      const linkTab = fireEvent.keyDown(lastLink, { key: 'Tab' });
+      expect(linkTab).toBe(true);
+      expect(screen.getByRole('navigation', { name: `${label} pages` })).toBeInTheDocument();
+
+      // Tab from the trailing pin button restores trigger focus and lets native Tab continue.
+      const lastTab = fireEvent.keyDown(lastPin, { key: 'Tab' });
       expect(lastTab).toBe(true);
       expect(document.activeElement).toBe(trigger);
       expect(screen.queryByRole('navigation', { name: `${label} pages` })).toBeNull();
       expect(nav).toBeInTheDocument();
+    });
+
+    it('reaches the final grandchild pin button before closing on Tab', () => {
+      const onDismiss = vi.fn();
+      const DummyIcon = () => null;
+      const item = {
+        label: 'Workspaces',
+        children: [
+          {
+            to: '/workspaces/alpha',
+            label: 'Alpha',
+            icon: DummyIcon,
+            grandChildren: [
+              { to: '/workspaces/alpha/sub', label: 'Alpha Sub' },
+            ],
+          },
+        ],
+      };
+
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <SidebarFlyout
+            item={item}
+            anchor={{ top: 0, left: 64 }}
+            close={() => {}}
+            id="grandchild-flyout"
+            focusToken={1}
+            onDismiss={onDismiss}
+            scheduleCloseFlyout={() => {}}
+            cancelCloseFlyout={() => {}}
+            isActive={() => false}
+            renderPin={({ label }) => <button type="button" aria-label={`Pin ${label}`} />}
+          />
+        </MemoryRouter>,
+      );
+
+      const flyout = screen.getByRole('navigation', { name: 'Workspaces pages' });
+      const lastLink = within(flyout).getByRole('link', { name: 'Alpha Sub' });
+      const lastPin = within(flyout).getByRole('button', { name: 'Pin Alpha Sub' });
+
+      // Tab on the final grandchild link leaves the flyout open for its pin button.
+      fireEvent.keyDown(lastLink, { key: 'Tab' });
+      expect(onDismiss).not.toHaveBeenCalled();
+
+      // Tab on the final grandchild pin button dismisses the flyout and restores trigger focus.
+      const exitTab = fireEvent.keyDown(lastPin, { key: 'Tab' });
+      expect(exitTab).toBe(true);
+      expect(onDismiss).toHaveBeenCalledWith({ restoreFocus: true });
+    });
+
+    it('closes on Tab from a trailing external link that has no pin button', () => {
+      const onDismiss = vi.fn();
+      const DummyIcon = () => null;
+      const item = {
+        label: 'Tools',
+        children: [
+          { to: '/tools/local', label: 'Local Tool', icon: DummyIcon },
+          { href: 'https://example.test/ext', label: 'External Tool', icon: DummyIcon, external: true },
+        ],
+      };
+
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <SidebarFlyout
+            item={item}
+            anchor={{ top: 0, left: 64 }}
+            close={() => {}}
+            id="external-flyout"
+            focusToken={1}
+            onDismiss={onDismiss}
+            scheduleCloseFlyout={() => {}}
+            cancelCloseFlyout={() => {}}
+            isActive={() => false}
+            renderPin={({ label }) => <button type="button" aria-label={`Pin ${label}`} />}
+          />
+        </MemoryRouter>,
+      );
+
+      const flyout = screen.getByRole('navigation', { name: 'Tools pages' });
+      const externalLink = within(flyout).getByRole('link', { name: 'External Tool' });
+      const exitTab = fireEvent.keyDown(externalLink, { key: 'Tab' });
+      expect(exitTab).toBe(true);
+      expect(onDismiss).toHaveBeenCalledWith({ restoreFocus: true });
+    });
+
+    it('dismisses a hover-opened flyout on Escape without stealing focus', () => {
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <SidebarNav collapsed setCollapsed={() => {}} mobileOpen={false} closeMobileNav={() => {}} desktopNav />
+          <button type="button">Outside action</button>
+        </MemoryRouter>,
+      );
+
+      const outsideButton = screen.getByRole('button', { name: 'Outside action' });
+      act(() => outsideButton.focus());
+      expect(document.activeElement).toBe(outsideButton);
+
+      const trigger = findSectionTrigger();
+      const label = trigger.getAttribute('aria-label');
+      fireEvent.mouseEnter(trigger.parentElement);
+      expect(screen.getByRole('navigation', { name: `${label} pages` })).toBeInTheDocument();
+      expect(document.activeElement).toBe(outsideButton);
+
+      fireEvent.keyDown(outsideButton, { key: 'Escape' });
+      expect(screen.queryByRole('navigation', { name: `${label} pages` })).toBeNull();
+      expect(document.activeElement).toBe(outsideButton);
+    });
+
+    it('closes a topmost overlay before dismissing an open flyout on Escape', () => {
+      function Harness() {
+        const [overlayOpen, setOverlayOpen] = useState(false);
+        useEscLayer(overlayOpen, () => setOverlayOpen(false));
+        return (
+          <MemoryRouter initialEntries={['/']}>
+            <SidebarNav collapsed setCollapsed={() => {}} mobileOpen={false} closeMobileNav={() => {}} desktopNav />
+            <button type="button" onClick={() => setOverlayOpen(true)}>Open overlay</button>
+            {overlayOpen && <div role="dialog" aria-label="Test overlay">Overlay</div>}
+          </MemoryRouter>
+        );
+      }
+
+      render(<Harness />);
+      const trigger = findSectionTrigger();
+      const label = trigger.getAttribute('aria-label');
+
+      fireEvent.mouseEnter(trigger.parentElement);
+      expect(screen.getByRole('navigation', { name: `${label} pages` })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open overlay' }));
+      expect(screen.getByRole('dialog', { name: 'Test overlay' })).toBeInTheDocument();
+
+      // First Escape closes only the topmost overlay.
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(screen.queryByRole('dialog', { name: 'Test overlay' })).toBeNull();
+      expect(screen.getByRole('navigation', { name: `${label} pages` })).toBeInTheDocument();
+
+      // Second Escape closes the flyout underneath.
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(screen.queryByRole('navigation', { name: `${label} pages` })).toBeNull();
     });
   });
 });

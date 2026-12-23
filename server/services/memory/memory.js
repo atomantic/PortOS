@@ -29,7 +29,7 @@ import {
   loadMemory,
   saveMemory,
   deleteMemoryFiles,
-  invalidateCaches
+  invalidateCaches as invalidateStoreCaches
 } from './memoryStore.js';
 import {
   projectIndexMeta,
@@ -43,8 +43,59 @@ import {
 
 export { DEFAULT_MEMORY_CONFIG };
 
-// Re-export the cache invalidator so existing import sites keep working.
-export { invalidateCaches };
+// Revision-keyed similarity cache for file-backend getGraphData.
+// Each stored vector array gets a stable monotonic token via WeakMap so
+// adding, replacing, removing, or reloading vectors changes the revision key
+// without hashing floating-point payloads on every read.
+let nextVectorToken = 1;
+const vectorTokens = new WeakMap();
+let graphSimilarityCache = null;
+
+function getVectorToken(vec) {
+  if (!vec || typeof vec !== 'object') return 0;
+  let token = vectorTokens.get(vec);
+  if (token === undefined) {
+    token = nextVectorToken++;
+    vectorTokens.set(vec, token);
+  }
+  return token;
+}
+
+function getEmbeddingsRevision(embeddings) {
+  const vectors = embeddings?.vectors;
+  if (!vectors) return 'empty';
+  const ids = Object.keys(vectors);
+  if (ids.length === 0) return 'empty';
+  const parts = new Array(ids.length);
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i];
+    const vec = vectors[id];
+    parts[i] = `${id}:${getVectorToken(vec)}:${vec?.length ?? 0}`;
+  }
+  return `${embeddings.model ?? ''}|${embeddings.dimension ?? 0}|${parts.join(',')}`;
+}
+
+function getCachedSimilarNeighbors(memoryId, embeddings, cache) {
+  let neighbors = cache.neighborsById.get(memoryId);
+  if (neighbors !== undefined) return neighbors;
+
+  const raw = findTopK(embeddings.vectors[memoryId], embeddings.vectors, 4);
+  neighbors = [];
+  for (const item of raw) {
+    if (item.id === memoryId) continue;
+    if (item.similarity < 0.8) continue;
+    neighbors.push(item);
+  }
+  cache.neighborsById.set(memoryId, neighbors);
+  return neighbors;
+}
+
+// Re-export the cache invalidator so existing import sites keep working,
+// while also clearing the derived graph similarity cache.
+export function invalidateCaches() {
+  invalidateStoreCaches();
+  graphSimilarityCache = null;
+}
 
 // Lazy: the embedder (provider/settings/CoS config) loads only when a vector
 // is written, so stamping `embeddingModel` doesn't drag it into every importer.
@@ -565,22 +616,50 @@ export async function hybridSearchMemories(query, queryEmbedding, options = {}) 
  * nodes in it and the edges whose BOTH endpoints are in it. Similarity is
  * still ranked against every stored vector, so an out-of-scope nearest
  * neighbour keeps its top-three slot.
+ *
+ * Optional `limit`, `types`, and `categories` filter and bound the returned
+ * active memories ordered by importance descending, then recency descending.
  */
-export async function getGraphData({ sourceIds } = {}) {
+export async function getGraphData({ sourceIds, limit, types, categories } = {}) {
   if (sourceIds !== undefined && sourceIds !== null && !Array.isArray(sourceIds)) {
     throw new TypeError('getGraphData: sourceIds must be an array');
   }
   const scope = Array.isArray(sourceIds) ? new Set(sourceIds) : null;
-  if (scope && scope.size === 0) return { nodes: [], edges: [] };
+  if (scope && scope.size === 0) return { nodes: [], edges: [], totalActive: 0 };
   const inScope = (id) => !scope || scope.has(id);
 
   const index = await loadIndex();
   const embeddings = await loadEmbeddings();
 
-  const activeMemories = index.memories.filter(m => m.status === 'active' && inScope(m.id));
+  const typeSet = Array.isArray(types) && types.length > 0 ? new Set(types) : null;
+  const categorySet = Array.isArray(categories) && categories.length > 0 ? new Set(categories) : null;
+  const matchingActive = index.memories.filter(m =>
+    m.status === 'active' &&
+    inScope(m.id) &&
+    (!typeSet || typeSet.has(m.type)) &&
+    (!categorySet || categorySet.has(m.category))
+  );
+  const totalActive = matchingActive.length;
+
+  const hasLimit = limit !== undefined && limit !== null;
+  const selectedMemories = hasLimit
+    ? [...matchingActive]
+        .sort((a, b) => {
+          const impDiff = (b.importance ?? 0) - (a.importance ?? 0);
+          if (impDiff !== 0) return impDiff;
+          const recencyA = a.updatedAt || a.createdAt || '';
+          const recencyB = b.updatedAt || b.createdAt || '';
+          return recencyB.localeCompare(recencyA);
+        })
+        .slice(0, limit)
+    : matchingActive;
+
+  const selectedIds = new Set(selectedMemories.map(m => m.id));
+  const hasNarrowingFilter = hasLimit || typeSet !== null || categorySet !== null;
+  const targetAllowed = (id) => (hasNarrowingFilter ? selectedIds.has(id) : inScope(id));
 
   // Build nodes
-  const nodes = activeMemories.map(m => ({
+  const nodes = selectedMemories.map(m => ({
     id: m.id,
     type: m.type,
     category: m.category,
@@ -594,21 +673,21 @@ export async function getGraphData({ sourceIds } = {}) {
 
   // Batch load all memories to avoid N+1 query pattern
   // Load all memories in parallel instead of sequential loadMemory calls
-  const memoryLoadPromises = activeMemories.map(m => loadMemory(m.id));
+  const memoryLoadPromises = selectedMemories.map(m => loadMemory(m.id));
   const loadedMemories = await Promise.all(memoryLoadPromises);
   const memoriesById = new Map();
   loadedMemories.forEach((mem, idx) => {
-    if (mem) memoriesById.set(activeMemories[idx].id, mem);
+    if (mem) memoriesById.set(selectedMemories[idx].id, mem);
   });
 
   // Build explicit link edges using pre-loaded memories
-  for (const memory of activeMemories) {
+  for (const memory of selectedMemories) {
     const full = memoriesById.get(memory.id);
     if (!full) continue;
 
     // Explicit links
     for (const targetId of full.relatedMemories) {
-      if (!inScope(targetId)) continue;
+      if (!targetAllowed(targetId)) continue;
       const edgeKey = [memory.id, targetId].sort().join('-');
       if (!seenEdges.has(edgeKey)) {
         seenEdges.add(edgeKey);
@@ -621,17 +700,20 @@ export async function getGraphData({ sourceIds } = {}) {
     }
   }
 
-  // Add similarity edges (top 3 per node, > 0.8 similarity)
-  for (const memory of activeMemories) {
+  // Add similarity edges (top 3 per node, >= 0.8 similarity), cached by embedding revision
+  const revision = getEmbeddingsRevision(embeddings);
+  if (!graphSimilarityCache || graphSimilarityCache.revision !== revision) {
+    graphSimilarityCache = { revision, neighborsById: new Map() };
+  }
+
+  for (const memory of selectedMemories) {
     if (!embeddings.vectors[memory.id]) continue;
 
-    const similar = findTopK(embeddings.vectors[memory.id], embeddings.vectors, 4);
+    const similar = getCachedSimilarNeighbors(memory.id, embeddings, graphSimilarityCache);
     for (const item of similar) {
-      if (item.id === memory.id) continue;
-      if (item.similarity < 0.8) continue;
       // Filtered only after the global top-K: an out-of-scope neighbour still
       // consumes its slot rather than letting a lower-ranked one replace it.
-      if (!inScope(item.id)) continue;
+      if (!targetAllowed(item.id)) continue;
 
       const edgeKey = [memory.id, item.id].sort().join('-');
       if (!seenEdges.has(edgeKey)) {
@@ -641,7 +723,7 @@ export async function getGraphData({ sourceIds } = {}) {
     }
   }
 
-  return { nodes, edges };
+  return { nodes, edges, totalActive };
 }
 
 /**

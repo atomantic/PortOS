@@ -1,8 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync } from 'fs';
 import { writeFileSync, rmSync, existsSync, utimesSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { tmpdir } from 'os';
 
 let fixtureIndexPath = null;
@@ -28,7 +27,7 @@ vi.mock('fs', async () => {
   };
 });
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const DIST_DIR = join(__dirname, '..', '..', 'client', 'dist');
 const INDEX_PATH = join(DIST_DIR, 'index.html');
 

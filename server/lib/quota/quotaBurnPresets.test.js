@@ -6,8 +6,11 @@ import {
   findQuotaBurnPreset,
   upgradeStoredAuditPrompt,
 } from './quotaBurnPresets.js';
-import { QUOTA_BURN_BOUNDS, QUOTA_BURN_JOB_CATALOG, QUOTA_BURN_JOB_TYPES, normalizeQuotaBurnJob } from './quotaBurnConfig.js';
+import { QUOTA_BURN_BOUNDS, QUOTA_BURN_JOB_TYPE, normalizeQuotaBurnJob } from './quotaBurnConfig.js';
 import { quotaBurnConfigUpdateSchema } from './quotaBurnValidation.js';
+
+// The params an `agent-prompt` step carries into its conversion.
+const AGENT_PROMPT_PARAMS = ['appId', 'prompt', 'useWorktree', 'openPR', 'simplify', 'noCodeOutput', 'discardWorktree'];
 
 const presetJob = (preset) => ({
   id: 'j1', enabled: true, label: preset.label, jobType: preset.jobType, model: null, providerId: null,
@@ -51,14 +54,12 @@ describe('QUOTA_BURN_PROMPT_PRESETS', () => {
     }
   });
 
-  it('only seeds job types the catalog actually offers, with params that type declares', () => {
+  it('only seeds agent-prompt steps, with params that job type reads', () => {
     for (const preset of QUOTA_BURN_PROMPT_PRESETS) {
-      expect(QUOTA_BURN_JOB_TYPES).toContain(preset.jobType);
-      const spec = QUOTA_BURN_JOB_CATALOG.find((type) => type.id === preset.jobType);
-      const known = new Set(spec.params.map((descriptor) => descriptor.key));
+      expect(preset.jobType).toBe(QUOTA_BURN_JOB_TYPE.AGENT_PROMPT);
       // A param the job type does not read is dead weight the runner ignores —
       // the preset would look configured and behave as if it were not.
-      expect(Object.keys(preset.params).filter((key) => !known.has(key))).toEqual([]);
+      expect(Object.keys(preset.params).filter((key) => !AGENT_PROMPT_PARAMS.includes(key))).toEqual([]);
     }
   });
 

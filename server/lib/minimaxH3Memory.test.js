@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import {
   MINIMAX_H3_HOST_RESERVE_GB,
   MINIMAX_H3_MEMORY_PROFILES,
@@ -167,7 +166,7 @@ describe('validateMiniMaxH3MemoryProfileTable / sanitize', () => {
 });
 
 const repoFile = (...parts) => readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '..', '..', ...parts),
+  join(import.meta.dirname, '..', '..', ...parts),
   'utf8',
 );
 

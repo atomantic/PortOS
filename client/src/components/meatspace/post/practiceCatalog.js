@@ -59,6 +59,7 @@ export const TAG_LABELS = {
 // composes into sessions only, so its group header links at the launcher.
 const TOPIC_SURFACE_LINKS = {
   memory: '/post/memory',
+  learn: '/post/learn',
   wordplay: '/post/wordplay',
   morse: '/post/morse',
 };

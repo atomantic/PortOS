@@ -1,6 +1,5 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express, { Router } from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
@@ -9,7 +8,7 @@ import { staticImportClosure, specifierMatchesPackage } from '../lib/staticImpor
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
 import { createPortOSProviderRoutes } from './providers.js';
 
-const SERVER_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
+const SERVER_DIR = dirname(import.meta.dirname);
 const abs = (relative) => join(SERVER_DIR, ...relative.split('/'));
 
 // Synthetic fixtures — never a record read out of a running install.
@@ -85,6 +84,43 @@ describe('GET /api/providers', () => {
       expect(cli).not.toHaveProperty('untrustedContentWindows');
     } finally {
       vi.unstubAllEnvs();
+    }
+  });
+
+  it('publishes runnerCommandAllowed for CLI/TUI providers including PORTOS_COS_TRUSTED_BIN_DIRS', async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const trustedDir = mkdtempSync(join(tmpdir(), 'portos-trusted-bin-'));
+    const trustedCodex = join(trustedDir, 'codex');
+    writeFileSync(trustedCodex, '#!/bin/sh\n', { mode: 0o755 });
+    const legacyCodex = {
+      id: 'legacy-codex',
+      name: 'Legacy Codex',
+      type: 'cli',
+      command: trustedCodex,
+      enabled: true,
+      envVars: { PATH: '/opt/tools/bin:/usr/bin' },
+      secretEnvVars: [],
+    };
+    try {
+      vi.stubEnv('PORTOS_COS_TRUSTED_BIN_DIRS', '');
+      const getAllProviders = vi.fn().mockResolvedValue({
+        activeProvider: 'claude-ollama',
+        providers: [CLAUDE_OLLAMA, legacyCodex, REMOTE_API],
+      });
+      const strictRes = await request(appWith({ getAllProviders })).get('/api/providers');
+      expect(strictRes.status).toBe(200);
+      expect(strictRes.body.providers[0].runnerCommandAllowed).toBe(true);
+      expect(strictRes.body.providers[1].runnerCommandAllowed).toBe(false);
+      expect(strictRes.body.providers[2]).not.toHaveProperty('runnerCommandAllowed');
+
+      vi.stubEnv('PORTOS_COS_TRUSTED_BIN_DIRS', trustedDir);
+      const trustedRes = await request(appWith({ getAllProviders })).get('/api/providers');
+      expect(trustedRes.status).toBe(200);
+      expect(trustedRes.body.providers[1].runnerCommandAllowed).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(trustedDir, { recursive: true, force: true });
     }
   });
 

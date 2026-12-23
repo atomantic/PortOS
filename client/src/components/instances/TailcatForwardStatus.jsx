@@ -128,7 +128,7 @@ export function TailcatForwardStatus({
         </div>
       )}
       {failure && (
-        <p className="text-[11px] text-port-error mt-2 leading-snug break-words">
+        <p role="alert" className="text-[11px] text-port-error mt-2 leading-snug break-words">
           {failure.message}
           {failure.at && <span className="text-gray-500"> · {timeAgo(failure.at)}</span>}
         </p>
