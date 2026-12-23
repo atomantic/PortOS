@@ -24,7 +24,7 @@ const EVENTS = [
   'backup:started', 'backup:completed', 'backup:failed',
   'sharing:watcher:changed',
   'review:item:created', 'review:item:updated', 'review:item:deleted',
-  'review:items:bulk-updated', 'review:queue:changed',
+  'review:queue:changed',
   'notifications:added', 'notifications:removed', 'notifications:cleared',
 ];
 // One server change often emits several of these together (a task change sends both

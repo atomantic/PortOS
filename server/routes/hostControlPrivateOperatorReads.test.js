@@ -22,8 +22,6 @@ const reads = vi.hoisted(() => ({
   isRunActive: vi.fn(async () => false),
   getRunPrompt: vi.fn(async () => 'Example prompt'),
   getRunOutput: vi.fn(async () => 'Example output'),
-  getReviewItems: vi.fn(async () => ({ items: [], total: 0 })),
-  getReviewCounts: vi.fn(async () => ({ total: 0 })),
   buildQueue: vi.fn(async () => ({ items: [], nextCursor: null })),
   listConversations: vi.fn(async () => []),
   getConversation: vi.fn(async () => ({ id: 'ask_000000001_a1b2c3d4', turns: [] })),
@@ -59,8 +57,6 @@ vi.mock('../services/humanActivity.js', () => ({
 }));
 vi.mock('../services/review.js', () => ({
   reviewEvents: { emit: vi.fn() },
-  getItems: reads.getReviewItems,
-  getPendingCounts: reads.getReviewCounts,
 }));
 vi.mock('../services/reviewQueue.js', () => ({
   buildQueue: reads.buildQueue,
@@ -147,8 +143,6 @@ const routes = [
   ['/api/runs/example-run', reads.getRun],
   ['/api/runs/example-run/prompt', reads.getRunPrompt],
   ['/api/runs/example-run/output', reads.getRunOutput],
-  ['/api/review/items', reads.getReviewItems],
-  ['/api/review/counts', reads.getReviewCounts],
   ['/api/review/queue', reads.buildQueue],
   ['/api/ask', reads.listConversations],
   ['/api/ask/ask_000000001_a1b2c3d4', reads.getConversation],

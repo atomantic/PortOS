@@ -21,7 +21,6 @@ const mocks = vi.hoisted(() => ({
   readAllProtectedPersistentMindMemories: vi.fn(),
   readPersistentMindReflection: vi.fn(async () => ({ state: 'empty', source: null, inspected: null })),
   readPersistentMindRollups: vi.fn(),
-  peekMemory: vi.fn(),
   getProviderById: vi.fn(),
   createPersistentMindAttachment: vi.fn(),
   deletePersistentMindAttachment: vi.fn(),
@@ -58,7 +57,6 @@ vi.mock('../services/agent/agentRunEventLog.js', async () => {
     runEventLogEvents: mocks.runEventLogEvents,
   };
 });
-vi.mock('../services/memory/memoryBackend.js', () => ({ peekMemory: mocks.peekMemory }));
 vi.mock('../services/cos/cosState.js', () => ({ loadState: mocks.loadState, getConfig: async () => (await mocks.loadState()).config }));
 vi.mock('../services/persistent/persistentMindResponsibilities.js', () => ({ readScheduledFailureRehearsal: mocks.readResponsibilities }));
 vi.mock('../services/persistent/persistentMindContext.js', () => ({
@@ -238,7 +236,6 @@ describe('persistent mind routes', () => {
     await get('/mind/context');
     expect(mocks.preparePersistentMindContext).toHaveBeenLastCalledWith(expect.objectContaining({ reflection: { state: 'empty', source: null, inspected: null } }));
     expect(mocks.createPersistentMindMemory).not.toHaveBeenCalled();
-    expect(mocks.peekMemory).not.toHaveBeenCalled();
   });
 
   it('serves an unauthenticated loopback monitor on a password-protected install the status summary without the conversation (#23091)', async () => {
@@ -302,7 +299,6 @@ describe('persistent mind routes', () => {
     mocks.readPersistentMindJournal.mockResolvedValue([]);
     mocks.preparePersistentMindContext.mockResolvedValue({ text: '# Context', chars: 9, approximateTokens: 3, summaryState: 'empty' });
     mocks.createPersistentMindMemory.mockResolvedValue({ id: 'memory-2', content: 'A new fact', sourceAgentId: 'cos-persistent-mind' });
-    mocks.peekMemory.mockResolvedValue({ id: 'memory-1', content: 'An edited fact', sourceAgentId: 'cos-persistent-mind' });
     mocks.enqueuePersistentMindMessage.mockResolvedValue({ success: true, duplicate: false, messageId: 'message-1' });
     mocks.createPersistentMindAttachment.mockResolvedValue({
       success: true,
@@ -654,7 +650,7 @@ describe('persistent mind routes', () => {
     }));
   });
 
-  it('creates validated persistent-mind memories and refuses external edits', async () => {
+  it('creates validated persistent-mind memories and exposes no external edit route', async () => {
     const created = await post('/mind/memories', { content: 'A new fact' });
     expect(created.status).toBe(201);
     expect(mocks.createPersistentMindMemory).toHaveBeenCalledWith({
@@ -662,17 +658,7 @@ describe('persistent mind routes', () => {
     });
 
     expect((await post('/mind/memories', { content: 'An enduring identity.', protection: 'core-identity' })).status).toBe(201);
-    for (const change of [{ content: 'Edited fact' }, { protection: 'standard' }]) {
-      const response = await put('/mind/memories/memory-1', change);
-      expect(response.status).toBe(409);
-      expect(response.body.code).toBe('MIND_MEMORY_OWNED_BY_MIND');
-    }
-    expect((await put('/mind/memories/memory-1', {})).status).toBe(400);
-  });
-
-  it('returns not found when an edited memory is not owned by this mind', async () => {
-    mocks.peekMemory.mockResolvedValue(null);
-    expect((await put('/mind/memories/foreign', { content: 'No access' })).status).toBe(404);
+    expect((await put('/mind/memories/memory-1', { content: 'Edited fact' })).status).toBe(404);
   });
 
   it('stops the mind and performs only an explicitly confirmed cleanup', async () => {

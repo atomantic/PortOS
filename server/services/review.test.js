@@ -44,7 +44,6 @@ const {
   dismissByReferenceId,
   removeMemoryApprovalItems,
   updateItem,
-  bulkUpdateStatus,
   reviewEvents
 } = await import('./review.js');
 
@@ -245,73 +244,6 @@ describe('review service', () => {
     } finally {
       atomicWrite.mockResolvedValue(undefined);
     }
-  });
-
-  describe('bulkUpdateStatus', () => {
-    it('updates every pending item in a single write when no ids passed', async () => {
-      const { bulkUpdateStatus } = await import('./review.js');
-      const items = [
-        { id: 'a', status: 'pending', metadata: {} },
-        { id: 'b', status: 'pending', metadata: {} },
-        { id: 'c', status: 'completed', metadata: {} }
-      ];
-      readFile.mockResolvedValue(JSON.stringify(items));
-
-      const updated = await bulkUpdateStatus({ status: 'dismissed' });
-
-      expect(updated).toHaveLength(2);
-      expect(atomicWrite).toHaveBeenCalledTimes(1);
-      const written = atomicWrite.mock.calls[0][1];
-      expect(written.find(i => i.id === 'a').status).toBe('dismissed');
-      expect(written.find(i => i.id === 'b').status).toBe('dismissed');
-      expect(written.find(i => i.id === 'c').status).toBe('completed');
-    });
-
-    it('only updates items whose ids are passed in', async () => {
-      const { bulkUpdateStatus } = await import('./review.js');
-      const items = [
-        { id: 'a', status: 'pending', metadata: {} },
-        { id: 'b', status: 'pending', metadata: {} }
-      ];
-      readFile.mockResolvedValue(JSON.stringify(items));
-
-      const updated = await bulkUpdateStatus({ status: 'completed', ids: ['a'] });
-
-      expect(updated).toHaveLength(1);
-      const written = atomicWrite.mock.calls[0][1];
-      expect(written.find(i => i.id === 'a').status).toBe('completed');
-      expect(written.find(i => i.id === 'b').status).toBe('pending');
-    });
-
-    it('does not complete source-owned obligations through the bulk path', async () => {
-      const items = [
-        { id: 'todo', type: 'todo', status: 'pending', metadata: {} },
-        { id: 'memory', type: 'alert', status: 'pending', metadata: { category: 'memory-approval', sourceOwned: true } },
-      ];
-      readFile.mockResolvedValue(JSON.stringify(items));
-
-      const updated = await bulkUpdateStatus({ status: 'completed' });
-
-      expect(updated.map(item => item.id)).toEqual(['todo']);
-      const written = atomicWrite.mock.calls[0][1];
-      expect(written.find(i => i.id === 'todo').status).toBe('completed');
-      expect(written.find(i => i.id === 'memory').status).toBe('pending');
-    });
-
-    it('skips the write entirely when nothing matches', async () => {
-      const { bulkUpdateStatus } = await import('./review.js');
-      readFile.mockResolvedValue(JSON.stringify([{ id: 'a', status: 'completed', metadata: {} }]));
-
-      const updated = await bulkUpdateStatus({ status: 'dismissed' });
-
-      expect(updated).toEqual([]);
-      expect(atomicWrite).not.toHaveBeenCalled();
-    });
-
-    it('rejects invalid status values', async () => {
-      const { bulkUpdateStatus } = await import('./review.js');
-      await expect(bulkUpdateStatus({ status: 'bogus' })).rejects.toThrow('Invalid status');
-    });
   });
 
   describe('cosEvents bridge', () => {
@@ -735,37 +667,6 @@ describe('review service', () => {
       expect(original).toBeTruthy();
       expect(original.injected).toBeUndefined();
       expect(original.metadata.injected).toBeUndefined();
-    });
-  });
-
-  describe('bulkUpdateStatus events', () => {
-    it('emits exactly one items:bulk-updated event and zero per-item item:updated events', async () => {
-      const emitSpy = vi.spyOn(reviewEvents, 'emit');
-      try {
-        stat.mockResolvedValue({ mtimeMs: 818001, size: 1 });
-        const items = [
-          { id: 'a', status: 'pending', metadata: {} },
-          { id: 'b', status: 'pending', metadata: {} },
-          { id: 'c', status: 'completed', metadata: {} }
-        ];
-        readFile.mockResolvedValue(JSON.stringify(items));
-
-        const updated = await bulkUpdateStatus({ status: 'dismissed' });
-
-        expect(updated).toHaveLength(2);
-        const bulkCalls = emitSpy.mock.calls.filter(([event]) => event === 'items:bulk-updated');
-        const perItemCalls = emitSpy.mock.calls.filter(([event]) => event === 'item:updated');
-        expect(bulkCalls).toHaveLength(1);
-        expect(perItemCalls).toHaveLength(0);
-        expect(bulkCalls[0][1]).toEqual({
-          ids: expect.arrayContaining(['a', 'b']),
-          status: 'dismissed',
-          updatedAt: expect.any(String)
-        });
-        expect(bulkCalls[0][1].ids).toHaveLength(2);
-      } finally {
-        emitSpy.mockRestore();
-      }
     });
   });
 });

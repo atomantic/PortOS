@@ -177,13 +177,11 @@ router.post('/eyes', asyncHandler(async (req, res) => {
 
 /**
  * PUT /api/meatspace/eyes/:id
- * Update an eye exam. A purely numeric :id is a LEGACY array index into the
- * date-sorted list, still accepted for one release for older callers.
+ * Update an eye exam by id.
  */
 router.put('/eyes/:id', asyncHandler(async (req, res) => {
-  const id = await healthService.resolveEyeExamId(req.params.id);
   const data = validateRequest(eyeExamUpdateSchema, req.body);
-  const exam = await healthService.updateEyeExam(id, data);
+  const exam = await healthService.updateEyeExam(req.params.id, data);
   if (!exam) {
     throw new ServerError('Eye exam not found', { status: 404, code: 'NOT_FOUND' });
   }
@@ -192,11 +190,10 @@ router.put('/eyes/:id', asyncHandler(async (req, res) => {
 
 /**
  * DELETE /api/meatspace/eyes/:id
- * Remove an eye exam (numeric :id = legacy index, see PUT).
+ * Remove an eye exam by id.
  */
 router.delete('/eyes/:id', asyncHandler(async (req, res) => {
-  const id = await healthService.resolveEyeExamId(req.params.id);
-  const removed = await healthService.removeEyeExam(id);
+  const removed = await healthService.removeEyeExam(req.params.id);
   if (!removed) {
     throw new ServerError('Eye exam not found', { status: 404, code: 'NOT_FOUND' });
   }

@@ -150,21 +150,6 @@ router.put('/accounts/:id/subcalendars', asyncHandler(async (req, res) => {
   res.json(account);
 }));
 
-// Explicit retirement for older clients; never fall back to the Claude connector.
-router.post('/sync/:accountId/discover', asyncHandler(async (req, res) => {
-  if (!UUID_RE.test(req.params.accountId)) {
-    throw new ServerError('Invalid account ID format', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-  throw new ServerError('Claude Calendar sync was retired. Switch to Google OAuth in Calendar → Config.', { status: 410, code: 'GOOGLE_CALENDAR_LEGACY_SYNC_RETIRED' });
-}));
-
-router.post('/sync/:accountId/google', asyncHandler(async (req, res) => {
-  if (!UUID_RE.test(req.params.accountId)) {
-    throw new ServerError('Invalid account ID format', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-  throw new ServerError('Claude Calendar sync was retired. Switch to Google OAuth in Calendar → Config.', { status: 410, code: 'GOOGLE_CALENDAR_LEGACY_SYNC_RETIRED' });
-}));
-
 // === Google OAuth Routes ===
 router.get('/google/auth/status', asyncHandler(async (req, res) => {
   const status = await googleAuth.getAuthStatus();

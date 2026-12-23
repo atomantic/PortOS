@@ -1,5 +1,5 @@
 /**
- * Universe CRUD — list/create/read/update/delete, the style-token lookup, the
+ * Universe CRUD — create/read/update/delete, the style-token lookup, the
  * per-universe run history, and the bulk variation lock toggle.
  *
  * `GET /styles` is declared ahead of `GET /:id` in this file so the wildcard
@@ -16,26 +16,12 @@ import {
   universePatchSchema,
   universeRestoreStarterSchema,
 } from '../../lib/universe/universeBuilderValidation.js';
-import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../../lib/queryValidation.js';
 import { pruneStaleReferenceSheets } from '../../lib/story/storyBible.js';
 import * as svc from '../../services/universeBuilder.js';
 import { findSameNameUniverses } from '../../services/duplicateDetection.js';
 import { mapServiceError } from './shared.js';
 
 const router = Router();
-
-// Backward-compatible by default: returns the full universes array. When a client
-// passes `limit`/`offset`, the response becomes the bounded
-// `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
-router.get('/', asyncHandler(async (req, res) => {
-  // Validate before the store read: a malformed query is a 400 whatever state the store is in (#16428).
-  const query = validateRequest(paginationQuerySchema, req.query);
-  const universes = await svc.listUniverses();
-  if (!isPaginationRequested(query)) {
-    return res.json(universes);
-  }
-  res.json(paginateArray(universes, query, { defaultLimit: 50, maxLimit: 500 }));
-}));
 
 router.post('/', asyncHandler(async (req, res) => {
   const body = validateRequest(universeCreateSchema, req.body ?? {});

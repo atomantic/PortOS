@@ -17,7 +17,7 @@ vi.mock('../lib/fileUtils.js', async () => {
   return makeProxy(actual);
 });
 
-const { createItem, getItems, dismissItem, reopenItem, bulkUpdateStatus, updateItem, reviewEvents } =
+const { createItem, getItems, dismissItem, reopenItem, updateItem, reviewEvents } =
   await import('./review.js');
 
 const reviewDir = join(tempRoot, 'review');
@@ -94,21 +94,6 @@ describe('review service write serialization', () => {
     const stored = await getItems();
     expect(stored.find((i) => i.id === fresh.id)?.status).toBe('pending');
     expect(stored.find((i) => i.id === existing.id)?.status).toBe('dismissed');
-  });
-
-  it('keeps an item created while bulkUpdateStatus runs', async () => {
-    const a = await createItem(todo('A'));
-    const b = await createItem(todo('B'));
-
-    const [fresh, updated] = await Promise.all([
-      createItem(todo('Fresh')),
-      bulkUpdateStatus({ ids: [a.id, b.id], status: 'dismissed' }),
-    ]);
-
-    expect(updated).toHaveLength(2);
-    const stored = await getItems();
-    expect(stored.find((i) => i.id === fresh.id)?.status).toBe('pending');
-    expect(stored.filter((i) => i.status === 'dismissed')).toHaveLength(2);
   });
 
   it('loses neither a reopened archived item nor a concurrent create', async () => {

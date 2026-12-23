@@ -219,23 +219,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/catalog/ingredients/:id/media',
     // A client build from before POST /api/media/usages/lookup fetches the whole index here on mount.
     'GET /api/media/usages',
-    // A pre-update Calendar client gets a migration error, never a Claude or REST fallback.
-    'POST /api/calendar/sync/:accountId/discover',
-    'POST /api/calendar/sync/:accountId/google',
-    // CoS Health in older client builds requests standalone learning insights (before #19849).
-    'GET /api/cos/learning',
-    // The pre-#20591 Mind memory editor receives a read-only conflict across a server upgrade.
-    'PUT /api/cos/mind/memories/:memoryId',
-    // Pre-#21201 Review clients still load and triage stored items during an upgrade.
-    'GET /api/review/counts',
-    'GET /api/review/items',
-    'POST /api/review/items/:id/complete',
-    'POST /api/review/items/:id/dismiss',
-    'POST /api/review/items/bulk-status',
     // Pre-#25433 DashboardGuide builds reserve and acknowledge the auto-opening setup modal on boot.
     'POST /api/settings/onboarding/present',
     'POST /api/settings/onboarding/presented',
-    // Universe pickers in older client builds request full records (before #17115).
-    'GET /api/universe-builder',
   ]),
 });

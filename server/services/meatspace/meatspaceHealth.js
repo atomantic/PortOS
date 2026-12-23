@@ -336,15 +336,6 @@ export async function getEyeExams() {
   return withoutTombstones({ ...data, exams });
 }
 
-/** Resolve an eye exam id, or a legacy numeric index into the date-sorted list, to an id. */
-export async function resolveEyeExamId(ref) {
-  if (typeof ref === 'string' && /^\d+$/.test(ref)) {
-    const { exams } = await getEyeExams();
-    return exams[Number(ref)]?.id ?? null;
-  }
-  return ref;
-}
-
 export async function addEyeExam(exam) {
   if (await isMortalLoomEnabled()) {
     const stored = await mlPush('eyeExams', exam);

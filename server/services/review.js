@@ -438,44 +438,6 @@ export async function dismissItem(id) {
 }
 
 /**
- * Bulk-update many items to the same status in a single read-modify-write.
- * One write (and one event) for the "Complete All" / "Dismiss All" cases
- * instead of N per-item round trips; serialized with every other mutator.
- * Pass `ids` to target specific items, or omit to target every pending item.
- * Emits ONE `items:bulk-updated` event carrying every affected id rather than
- * one `item:updated` per item — "Mark all read" over N pending items used to
- * fan out N socket broadcasts, each triggering a full counts re-parse on
- * every connected dashboard client.
- */
-export async function bulkUpdateStatus({ ids, status }) {
-  assertItemStatus(status);
-
-  return runMutation(async () => {
-    const items = await loadItems();
-    const idSet = Array.isArray(ids) && ids.length > 0 ? new Set(ids) : null;
-    const updated = [];
-    const now = new Date().toISOString();
-    for (const item of items) {
-      if (item.status !== 'pending') continue;
-      if (idSet && !idSet.has(item.id)) continue;
-      if (status === 'completed' && isSourceOwnedReviewItem(item)) continue;
-      item.status = status;
-      item.updatedAt = now;
-      updated.push(item);
-    }
-
-    if (updated.length === 0) return { result: [] };
-
-    await saveItems(items);
-    console.log(`📋 Review items bulk-${status}: ${updated.length}`);
-    return {
-      result: updated,
-      events: [['items:bulk-updated', { ids: updated.map(i => i.id), status, updatedAt: now }]]
-    };
-  });
-}
-
-/**
  * Update an item's title and/or description
  */
 export async function updateItem(id, { title, description }) {

@@ -1,5 +1,4 @@
 import express from '../lib/http/index.js';
-import { reviewItemsQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import * as reviewService from '../services/review.js';
@@ -9,7 +8,6 @@ import {
   reviewQueueQuerySchema,
   createTodoSchema,
   updateItemSchema,
-  bulkStatusSchema,
   resolveQueueSchema,
   deliverySchema,
   triageQueueSchema,
@@ -53,18 +51,6 @@ router.post('/required-ci-migrations/apply', asyncHandler(async (req, res) => {
   clearLoginFailures(req.ip);
   const { approveRequiredCiMigration } = await import('../services/requiredCiMigrationReview.js');
   res.json(await approveRequiredCiMigration(notificationId, revision));
-}));
-
-// GET /api/review/items — optional status/type filters and limit/offset pagination.
-router.get('/items', asyncHandler(async (req, res) => {
-  const query = validateRequest(reviewItemsQuerySchema, req.query);
-  res.json(await reviewService.getItems(query));
-}));
-
-// GET /api/review/counts — get pending item counts by type
-router.get('/counts', asyncHandler(async (req, res) => {
-  const counts = await reviewService.getPendingCounts();
-  res.json(counts);
 }));
 
 // GET /api/review/queue — cross-domain live aggregator of items needing
@@ -135,25 +121,6 @@ router.patch('/items/:id', asyncHandler(async (req, res) => {
   const data = validateRequest(updateItemSchema, req.body);
   const item = await reviewService.updateItem(req.params.id, data);
   res.json(item);
-}));
-
-// POST /api/review/items/:id/complete — mark as completed
-router.post('/items/:id/complete', asyncHandler(async (req, res) => {
-  const item = await reviewService.completeItem(req.params.id);
-  res.json(item);
-}));
-
-// POST /api/review/items/:id/dismiss — dismiss an item
-router.post('/items/:id/dismiss', asyncHandler(async (req, res) => {
-  const item = await reviewService.dismissItem(req.params.id);
-  res.json(item);
-}));
-
-// POST /api/review/items/bulk-status — bulk update many items in one write
-router.post('/items/bulk-status', asyncHandler(async (req, res) => {
-  const data = validateRequest(bulkStatusSchema, req.body);
-  const updated = await reviewService.bulkUpdateStatus(data);
-  res.json({ updated: updated.length, items: updated });
 }));
 
 export default router;

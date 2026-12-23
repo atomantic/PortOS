@@ -1,7 +1,6 @@
 /** Validates HTTP request bodies, query parameters, and path parameters for Persistent Mind routes. */
 
 import { z } from '../schema/index.js';
-import { memoryIdSchema } from '../memoryValidation.js';
 import { MAX_SCREENSHOT_BYTES } from '../uploadLimits.js';
 import { PERSISTENT_MIND_LIMITS } from './persistentMind.js';
 import { PERSISTENT_MIND_JOURNAL_KINDS, PERSISTENT_MIND_JOURNAL_LIMITS, PERSISTENT_MIND_JOURNAL_STATUSES } from './persistentMindJournal.js';
@@ -104,11 +103,6 @@ export const memoryInputSchema = z.object({
   tags: memoryFields.tags.optional().default([]),
   importance: memoryFields.importance.optional().default(0.5),
 }).strict();
-export const memoryUpdateSchema = z.object(memoryFields).partial().strict().refine(
-  (value) => Object.keys(value).length > 0,
-  'At least one memory field is required'
-);
-export const memoryParamsSchema = z.object({ memoryId: z.string().trim().pipe(memoryIdSchema.max(128)) }).strict();
 export const journalReadSchema = z.object({
   kind: z.enum(PERSISTENT_MIND_JOURNAL_KINDS).optional(),
   status: z.enum(PERSISTENT_MIND_JOURNAL_STATUSES).optional(),
