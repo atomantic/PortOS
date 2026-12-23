@@ -196,7 +196,7 @@ router.post('/jobs/:id/trigger', writeOriginScope, asyncHandler(async (req, res)
     // options, the provider/model/effort pins, the job:spawned markers and the
     // no-change-success contract — so a manual trigger queues exactly what the
     // scheduled path emits. Shared with the quota-burn lane
-    // (`quotaBurnInvoke.js`), which layers a different approval posture on top.
+    // (`scheduledStepInvoke.js`), which layers a different approval posture on top.
     ...generated,
     ...(reaimed ? { description: `${generated.description} — ${reaimed}` } : {}),
     context: `Manually triggered autonomous job: ${job.name}`,

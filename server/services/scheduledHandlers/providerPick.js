@@ -44,7 +44,7 @@ export function providerForFamily(providers, { familyId, providerId, prefer = 't
  * Does this provider belong to `familyId`? The BINARY identifies the family, not the id
  * (`agy` ships as `antigravity-cli`/`antigravity-tui`); the id substring is the fallback
  * for wrapper scripts. Exported because `providerForFamily` honors an explicit `providerId`
- * pin without re-checking, and `quotaBurnInvoke.js` must refuse an out-of-family pin.
+ * pin without re-checking, and `scheduledStepInvoke.js` must refuse an out-of-family pin.
  */
 export const matchesFamily = (provider, familyId) => {
   const needle = String(familyId || '').toLowerCase();

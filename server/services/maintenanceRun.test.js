@@ -10,8 +10,8 @@ vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../l
 // `history` is completed work that aged out of the working set: `getAllTasks`
 // no longer returns it, but a by-id read still finds it.
 const state = vi.hoisted(() => ({ tasks: [], history: [], requests: [], invoked: [], dispatch: null, probe: null, inapplicable: {} }));
-// Applicability is decided by the quota-burn resolver (covered in
-// quotaBurnInvoke.test.js); the invoke double below returns its not-applicable
+// Applicability is decided by the scheduled-step resolver (covered in
+// scheduledStepInvoke.test.js); the invoke double below returns its not-applicable
 // verdict so these cases pin only the run's reaction to it.
 vi.mock('./cos/cosState.js', () => ({ loadState: vi.fn(async () => ({ agents: {} })) }));
 vi.mock('./cos/cosTaskStore.js', () => ({
@@ -38,16 +38,16 @@ vi.mock('./provider/providers.js', () => ({
 // point of these cases is which pins the shared gate accepts, and a double would
 // only assert what the double was told.
 vi.mock('./scheduledHandlers/providerPick.js', async (importActual) => await importActual());
-vi.mock('./quotaBurnInvoke.js', () => ({
-  getQuotaBurnTaskCatalog: vi.fn(async () => ({ builtin: {}, custom: {} })),
-  invokeQuotaBurnStep: vi.fn(async (call) => {
+vi.mock('./scheduledStepInvoke.js', () => ({
+  getScheduledStepCatalog: vi.fn(async () => ({ builtin: {}, custom: {} })),
+  invokeScheduledStep: vi.fn(async (call) => {
     const reason = state.inapplicable[call.step.taskRef.taskType];
     if (reason && !call.step.overrides?.params?.runInapplicableAudit) return { dispatched: false, reason, code: 'not-applicable' };
     state.invoked.push(call);
     return state.dispatch || { dispatched: true, summary: `ran ${call.step.taskRef.taskType}`, awaiting: { requestId: `demand-${state.invoked.length}` } };
   }),
 }));
-vi.mock('./quotaBurnSequence.js', async (importActual) => ({
+vi.mock('./scheduledStepDrain.js', async (importActual) => ({
   ...(await importActual()),
   probeSequenceDrain: vi.fn(async (job) => state.probe || { job }),
 }));
@@ -55,7 +55,7 @@ vi.mock('./quotaBurnSequence.js', async (importActual) => ({
 vi.mock('./quotaBurnStore.js', () => ({ getQuotaBurnConfig: vi.fn(async () => { throw new Error('quota burn config must not be read'); }) }));
 
 const { getQuotaBurnConfig } = await import('./quotaBurnStore.js');
-const { invokeQuotaBurnStep } = await import('./quotaBurnInvoke.js');
+const { invokeScheduledStep } = await import('./scheduledStepInvoke.js');
 const {
   setMaintenanceRunArchived, updateMaintenanceStep, startMaintenanceRun, stopMaintenanceRun, resumeMaintenanceRun, evaluateMaintenanceRun, getMaintenanceRun, listMaintenanceRuns,
   __onMaintenanceAgentSpawned, __onMaintenanceAgentCompleted, __retryMaintenanceRuns, __resetMaintenanceRunScheduler,
@@ -180,7 +180,7 @@ describe('manual maintenance run', () => {
     expect(result).toMatchObject({ dispatched: true, taskType: 'architecture-maintainability' });
     expect(run).toMatchObject({ status: 'running', familyId: 'codex', active: { stepId: run.steps[0].id, requestId: 'demand-1' } });
     expect(run.steps.map((step) => step.taskRef.taskType)).toEqual(MAINTENANCE_SEQUENCE_TYPES);
-    expect(invokeQuotaBurnStep).toHaveBeenCalledWith(expect.objectContaining({
+    expect(invokeScheduledStep).toHaveBeenCalledWith(expect.objectContaining({
       maintenanceRunId: run.id, family: { id: 'codex' },
       step: expect.objectContaining({ runOnce: true, taskRef: { kind: 'builtin', taskType: 'architecture-maintainability', appId: 'app-1' }, overrides: { providerId: 'codex', model: 'gpt-5', effort: 'high', params: { fileIssues: true } } }),
     }));
@@ -364,7 +364,7 @@ describe('manual maintenance run', () => {
     // the walk awaits several reads first, and how long those take is not ours.
     let finishDispatch;
     const dispatchStarted = new Promise((started) => {
-      invokeQuotaBurnStep.mockImplementationOnce(() => new Promise((resolve) => { finishDispatch = resolve; started(); }));
+      invokeScheduledStep.mockImplementationOnce(() => new Promise((resolve) => { finishDispatch = resolve; started(); }));
     });
     const walk = evaluateMaintenanceRun(run.id);
     await dispatchStarted;
@@ -376,7 +376,7 @@ describe('manual maintenance run', () => {
   });
 
   it('records a walk that throws as the hold reason instead of leaving a phantom running record', async () => {
-    invokeQuotaBurnStep.mockRejectedValueOnce(new Error('schedule unreadable'));
+    invokeScheduledStep.mockRejectedValueOnce(new Error('schedule unreadable'));
     const { run, result } = await start();
     expect(result).toEqual({ dispatched: false, reason: 'schedule unreadable' });
     expect(run).toMatchObject({ status: 'running', reason: 'schedule unreadable' });

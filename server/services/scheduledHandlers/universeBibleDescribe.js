@@ -17,7 +17,7 @@
 
 import { expandUniverseCharacter } from '../universeCharacterExpand.js';
 import { expandUniverseCanonEntry } from '../universeCanonEntryExpand.js';
-import { getQuotaBurnInFlight, recordQuotaBurnInFlight } from '../quotaBurnStore.js';
+import { getUniverseEntriesInFlight, recordUniverseEntriesInFlight } from './universeInFlight.js';
 import { BIBLE_FIELD, BIBLE_KIND, BIBLE_KINDS } from '../../lib/story/storyBible.js';
 import { bibleEntryCompleteness, normalizeDescribeDepth } from '../../lib/universe/universeBibleCompleteness.js';
 import { collectUniverseBacklog } from './universeBacklog.js';
@@ -97,7 +97,7 @@ const providerLabel = (providerId) => providerId || 'the active provider';
 export async function countPending({ params, job, family } = {}) {
   const resolved = await resolveDescribeProvider({ job, family });
   if (resolved.reason) return { count: 0, detail: resolved.reason };
-  const collected = await collect(params, await getQuotaBurnInFlight());
+  const collected = await collect(params, await getUniverseEntriesInFlight());
   const { picked, total, depth } = collected;
   const next = picked?.rows.length || 0;
   return {
@@ -129,7 +129,7 @@ export async function run({ params, job, family, context, force = false } = {}) 
   const { providerId } = resolved;
 
   // The page's force path has no probe, so scan here; a forced run ignores the cooldown.
-  const collected = context ?? await collect(params, force ? new Set() : await getQuotaBurnInFlight());
+  const collected = context ?? await collect(params, force ? new Set() : await getUniverseEntriesInFlight());
   const { picked, total, max, depth } = collected;
   if (!picked) return { dispatched: false, reason: 'every bible entry is already described' };
 
@@ -160,7 +160,7 @@ export async function run({ params, job, family, context, force = false } = {}) 
   // Stamp EVERY attempted entry, including ones the model declined to fill: at `full`
   // depth some fields legitimately stay blank, and without the cooldown the plan would
   // re-pick the same handful every tick.
-  await recordQuotaBurnInFlight(picked.rows.map((row) => describeInFlightKey(picked.universeId, row.kind, row.id)));
+  await recordUniverseEntriesInFlight(picked.rows.map((row) => describeInFlightKey(picked.universeId, row.kind, row.id)));
 
   console.log(`📖 Bible describe "${picked.universeName}" via ${providerLabel(providerId)} — described=${outcome.described} fields=${outcome.fields} skipped=${outcome.skipped} failed=${outcome.failed}`);
   return {

@@ -1,23 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
-  QUOTA_BURN_PROVENANCE_FIELDS,
+  STEP_PROVENANCE_FIELDS,
   burnPlanOwnsTask,
-  hasQuotaBurnProvenance,
-  normalizeQuotaBurnProvenance,
+  hasStepProvenance,
+  normalizeStepProvenance,
   onDemandRequestMetadata,
-  quotaBurnAgentMetadata,
-  quotaBurnProvenance,
-  quotaBurnTaskMetadata,
-} from './quotaBurnOrigin.js';
+  stepAgentMetadata,
+  stepProvenance,
+  stepTaskMetadata,
+} from './scheduledStepOrigin.js';
 
 const provenance = (overrides = {}) => ({ family: 'grok', stepId: 'step-1', ...overrides });
 
-describe('normalizeQuotaBurnProvenance', () => {
+describe('normalizeStepProvenance', () => {
   it('keeps the family, step, limiting reset, the three override pins and the run params', () => {
     // The params ride here because they have to reach the PROMPT: the on-demand
     // engines hand them to the generator as `runOverrides`, which is what lets a
     // migrated issues-only burn pin `fileIssues: true` explicitly (#6381).
-    expect(normalizeQuotaBurnProvenance(provenance({
+    expect(normalizeStepProvenance(provenance({
       limitingResetAt: 1700000000000,
       overrides: { providerId: 'grok-tui', model: 'm', effort: 'high', params: { fileIssues: true, maxEntries: 5 } },
     }))).toEqual({
@@ -32,14 +32,14 @@ describe('normalizeQuotaBurnProvenance', () => {
     // The only hop where the request's run id survives into task metadata — the
     // engines spread the normalized block. Dropping it would put the burn plan
     // back to walking on a manual run's completions with the suite still green.
-    expect(normalizeQuotaBurnProvenance(provenance({ maintenanceRunId: 'maint-1' })).maintenanceRunId).toBe('maint-1');
-    expect(normalizeQuotaBurnProvenance(provenance())).not.toHaveProperty('maintenanceRunId');
+    expect(normalizeStepProvenance(provenance({ maintenanceRunId: 'maint-1' })).maintenanceRunId).toBe('maint-1');
+    expect(normalizeStepProvenance(provenance())).not.toHaveProperty('maintenanceRunId');
     expect(onDemandRequestMetadata({ id: 'demand-9', origin: 'quota-burn', burn: provenance({ maintenanceRunId: 'maint-1' }) }))
       .toMatchObject({ quotaBurnFamily: 'grok', quotaBurnMaintenanceRunId: 'maint-1' });
   });
 
   it('drops a non-scalar run param rather than carrying a blob into task metadata', () => {
-    const block = normalizeQuotaBurnProvenance(provenance({ overrides: { params: { fileIssues: true, nested: { a: 1 } } } }));
+    const block = normalizeStepProvenance(provenance({ overrides: { params: { fileIssues: true, nested: { a: 1 } } } }));
     expect(block.overrides.params).toEqual({ fileIssues: true });
   });
 
@@ -47,11 +47,11 @@ describe('normalizeQuotaBurnProvenance', () => {
     // The step is always required — without it the run log cannot say what ran —
     // and so is an attribution: an AUTOMATIC burn has only its family, so a block
     // with no family and no run id credits a provider refusal to nobody.
-    expect(normalizeQuotaBurnProvenance({ stepId: 'step-1' })).toBeNull();
-    expect(normalizeQuotaBurnProvenance({ family: 'grok' })).toBeNull();
-    expect(normalizeQuotaBurnProvenance({ maintenanceRunId: 'maint-1' })).toBeNull();
-    expect(normalizeQuotaBurnProvenance(null)).toBeNull();
-    expect(normalizeQuotaBurnProvenance('grok')).toBeNull();
+    expect(normalizeStepProvenance({ stepId: 'step-1' })).toBeNull();
+    expect(normalizeStepProvenance({ family: 'grok' })).toBeNull();
+    expect(normalizeStepProvenance({ maintenanceRunId: 'maint-1' })).toBeNull();
+    expect(normalizeStepProvenance(null)).toBeNull();
+    expect(normalizeStepProvenance('grok')).toBeNull();
   });
 
   // A manual maintenance run may be pinned to a provider outside every
@@ -61,7 +61,7 @@ describe('normalizeQuotaBurnProvenance', () => {
   // refused the request, and the run never paced because the maintenanceRunId
   // its evaluation looks for never reached the task.
   it('accepts a family-less MANUAL run, attributed by its run id alone', () => {
-    const block = normalizeQuotaBurnProvenance({ stepId: 'step-1', maintenanceRunId: 'maint-1' });
+    const block = normalizeStepProvenance({ stepId: 'step-1', maintenanceRunId: 'maint-1' });
     expect(block).toMatchObject({ stepId: 'step-1', maintenanceRunId: 'maint-1' });
     // Omitted, never a placeholder: a synthetic family would send this run's
     // refusals to the denial ledger of a subscription it never touched.
@@ -71,14 +71,14 @@ describe('normalizeQuotaBurnProvenance', () => {
     expect(metadata).not.toHaveProperty('quotaBurnFamily');
     // Still cooldown-exempt: the ladder's own steps must not queue behind the
     // app cooldown every other CoS task on that app re-stamps.
-    expect(hasQuotaBurnProvenance(metadata)).toBe(true);
+    expect(hasStepProvenance(metadata)).toBe(true);
     // And still not the burn PLAN's to walk or wait for.
     expect(burnPlanOwnsTask(metadata)).toBe(false);
   });
 
   it('nulls an unreadable limiting reset rather than passing NaN downstream', () => {
-    expect(normalizeQuotaBurnProvenance(provenance({ limitingResetAt: 'soon' })).limitingResetAt).toBeNull();
-    expect(normalizeQuotaBurnProvenance(provenance()).limitingResetAt).toBeNull();
+    expect(normalizeStepProvenance(provenance({ limitingResetAt: 'soon' })).limitingResetAt).toBeNull();
+    expect(normalizeStepProvenance(provenance()).limitingResetAt).toBeNull();
   });
 });
 
@@ -142,14 +142,14 @@ describe('the quota-burn provenance block', () => {
     // back-filled by migration 225) before this refactor carries nothing but the
     // flat keys. It must still read as burn-provenanced.
     const legacy = { quotaBurnFamily: 'agy', quotaBurnLimitingResetAt: '1700000000000', quotaBurnStepId: 'step-9' };
-    expect(quotaBurnProvenance(legacy))
+    expect(stepProvenance(legacy))
       .toEqual({ family: 'agy', limitingResetAt: 1700000000000, stepId: 'step-9' });
-    expect(hasQuotaBurnProvenance(legacy)).toBe(true);
-    expect(hasQuotaBurnProvenance({ app: 'example-app' })).toBe(false);
+    expect(hasStepProvenance(legacy)).toBe(true);
+    expect(hasStepProvenance({ app: 'example-app' })).toBe(false);
   });
 
   it('accepts provenance handed over as one block, and prefers it per field over a flat key', () => {
-    expect(quotaBurnProvenance({ quotaBurn: { family: 'grok', stepId: 'step-1' }, quotaBurnRequestId: 'demand-3' }))
+    expect(stepProvenance({ quotaBurn: { family: 'grok', stepId: 'step-1' }, quotaBurnRequestId: 'demand-3' }))
       .toEqual({ family: 'grok', stepId: 'step-1', requestId: 'demand-3' });
   });
 
@@ -157,10 +157,10 @@ describe('the quota-burn provenance block', () => {
     // `quotaBurnRequestId` is the load-bearing one: the synchronous custom-job
     // lane has no request to name, and a null (or synthesized) id would make a
     // join over it silently wrong.
-    const metadata = quotaBurnTaskMetadata(quotaBurnProvenance({ quotaBurnFamily: 'grok', quotaBurnStepId: 'step-1' }));
+    const metadata = stepTaskMetadata(stepProvenance({ quotaBurnFamily: 'grok', quotaBurnStepId: 'step-1' }));
     expect(metadata).toEqual({ quotaBurnFamily: 'grok', quotaBurnStepId: 'step-1' });
     expect(metadata).not.toHaveProperty('quotaBurnRequestId');
-    expect(quotaBurnTaskMetadata({ family: 'grok', limitingResetAt: null, requestId: '' }))
+    expect(stepTaskMetadata({ family: 'grok', limitingResetAt: null, requestId: '' }))
       .toEqual({ quotaBurnFamily: 'grok' });
   });
 
@@ -170,11 +170,11 @@ describe('the quota-burn provenance block', () => {
     // for a release without the runner's completion continuation or the denial
     // ledger being able to read it. Driving both sides off the one table means a
     // new row cannot be half-applied, and this asserts the table IS both sides.
-    const persisted = quotaBurnTaskMetadata({
+    const persisted = stepTaskMetadata({
       family: 'grok', limitingResetAt: 1700000000000, stepId: 'step-1', requestId: 'demand-7', maintenanceRunId: 'maint-1',
     });
-    const projected = quotaBurnAgentMetadata(persisted);
-    for (const { taskKey, agentKey } of QUOTA_BURN_PROVENANCE_FIELDS) {
+    const projected = stepAgentMetadata(persisted);
+    for (const { taskKey, agentKey } of STEP_PROVENANCE_FIELDS) {
       expect(persisted).toHaveProperty(taskKey);
       expect(projected[agentKey]).toBe(persisted[taskKey]);
     }
@@ -185,13 +185,13 @@ describe('the quota-burn provenance block', () => {
     // `quotaBurnDenials.js` reads `taskQuotaBurnLimitingResetAt` off the agent to
     // decide how long a refused family stays blocked, and the value may have come
     // back through markdown as a string.
-    expect(quotaBurnAgentMetadata({ quotaBurnFamily: 'grok', quotaBurnLimitingResetAt: '1700000000000' })).toEqual({
+    expect(stepAgentMetadata({ quotaBurnFamily: 'grok', quotaBurnLimitingResetAt: '1700000000000' })).toEqual({
       taskQuotaBurnFamily: 'grok',
       taskQuotaBurnLimitingResetAt: 1700000000000,
       taskQuotaBurnStepId: null,
       taskQuotaBurnRequestId: null,
       taskQuotaBurnMaintenanceRunId: null,
     });
-    expect(quotaBurnAgentMetadata(undefined).taskQuotaBurnFamily).toBeNull();
+    expect(stepAgentMetadata(undefined).taskQuotaBurnFamily).toBeNull();
   });
 });
