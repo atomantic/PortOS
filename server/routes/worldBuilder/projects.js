@@ -6,7 +6,9 @@
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { createWorldProjectSchema, patchWorldProjectSchema } from '../../lib/worldBuilder/worldBuilderValidation.js';
+import {
+  addWorldConceptSchema, createWorldProjectSchema, patchWorldConceptSchema, patchWorldProjectSchema,
+} from '../../lib/worldBuilder/worldBuilderValidation.js';
 
 const router = Router();
 const projects = () => import('../../services/worldBuilder/projects.js');
@@ -32,6 +34,24 @@ router.patch('/projects/:id', asyncHandler(async (req, res) => {
   const patch = validateRequest(patchWorldProjectSchema, req.body ?? {});
   const { updateWorldProject } = await projects();
   res.json(await updateWorldProject(req.params.id, patch));
+}));
+
+// Concepts (#25638) are catalog items: link, approve or unlink one. Each answers with the project state.
+const concepts = () => import('../../services/worldBuilder/concepts.js');
+const answer = async (res, project) => res.json(await (await projects()).withTool(project));
+
+router.post('/projects/:id/concepts', asyncHandler(async (req, res) => {
+  const input = validateRequest(addWorldConceptSchema, req.body ?? {});
+  await answer(res, await (await concepts()).addWorldConcept(req.params.id, input));
+}));
+
+router.patch('/projects/:id/concepts/:catalogId', asyncHandler(async (req, res) => {
+  const input = validateRequest(patchWorldConceptSchema, req.body ?? {});
+  await answer(res, await (await concepts()).updateWorldConcept(req.params.id, req.params.catalogId, input));
+}));
+
+router.delete('/projects/:id/concepts/:catalogId', asyncHandler(async (req, res) => {
+  await answer(res, await (await concepts()).removeWorldConcept(req.params.id, req.params.catalogId));
 }));
 
 router.delete('/projects/:id', asyncHandler(async (req, res) => {

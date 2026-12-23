@@ -31,7 +31,7 @@ describe.skipIf(!runDb)('World Project store', () => {
     ]);
 
     // A record that fails the schema rolls back and is not announced.
-    await expect(mutateWorldProject(id, (current) => ({ ...current, depthProvider: 'fal' }))).rejects.toThrow();
+    await expect(mutateWorldProject(id, (current) => ({ ...current, depthProvider: 'depth-api' }))).rejects.toThrow();
     expect((await getWorldProject(id)).depthProvider).toBe('gemini');
 
     await deleteWorldProject(id);
@@ -48,5 +48,14 @@ describe.skipIf(!runDb)('World Project store', () => {
       mutateWorldProject(id, (current) => ({ ...current, description: 'North light' })),
     ]);
     expect(await getWorldProject(id)).toMatchObject({ name: 'Workshop', description: 'North light' });
+  });
+
+  it('reads a v1 record in the current shape and saves it so on the next change', async () => {
+    const { id } = await createWorldProject({ name: 'Attic' });
+    await connection.query(`UPDATE world_projects SET data = data || '{"schemaVersion":1,"depthProvider":"local"}'::jsonb WHERE id = $1`, [id]);
+    expect(await getWorldProject(id)).toMatchObject({ schemaVersion: 2, depthProvider: 'local-depth', concepts: [] });
+    await mutateWorldProject(id, (current) => ({ ...current, name: 'Loft' }));
+    const { rows } = await connection.query('SELECT data FROM world_projects WHERE id = $1', [id]);
+    expect(rows[0].data).toMatchObject({ schemaVersion: 2, depthProvider: 'local-depth', name: 'Loft' });
   });
 });

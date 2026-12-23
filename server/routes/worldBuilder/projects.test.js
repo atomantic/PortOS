@@ -8,7 +8,7 @@ import express from '../../lib/http/index.js';
 import { errorMiddleware, ServerError } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 
-const world = vi.hoisted(() => ({ rows: new Map(), universes: {}, boards: {}, execution: null }));
+const world = vi.hoisted(() => ({ rows: new Map(), universes: {}, boards: {}, execution: null, items: {}, media: {} }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -43,6 +43,8 @@ vi.mock('../../services/universeBuilder/crud.js', () => ({
   }),
 }));
 vi.mock('../../services/moodBoard/db.js', () => ({ getBoard: vi.fn(async (id) => world.boards[id] ?? null) }));
+vi.mock('../../services/catalogDB/ingredients.js', () => ({ getIngredient: vi.fn(async (id) => world.items[id] ?? null) }));
+vi.mock('../../services/catalogDB/media.js', () => ({ listMediaForIngredient: vi.fn(async (id) => world.media[id] ?? []) }));
 vi.mock('../../services/codeAnimation/execution.js', () => ({ getCodeAnimationExecution: vi.fn(async () => world.execution) }));
 
 const { default: routes } = await import('./projects.js');
@@ -65,6 +67,18 @@ beforeEach(() => {
   world.boards = {
     b1: { id: 'b1', name: 'Dusk', items: [{ type: 'text', text: 'warm lamps' }] },
     b2: { id: 'b2', name: 'Noon', items: [{ type: 'text', text: 'hard shadows' }] },
+  };
+  world.items = {
+    lamp: { id: 'lamp', name: 'Desk lamp', type: 'object', payload: { dimensions: { heightM: 0.5 } } },
+    note: { id: 'note', name: 'An idea', type: 'idea', payload: {} },
+  };
+  world.media = {
+    lamp: [
+      { mediaKey: 'front.png', kind: 'reference', library: { view: { slot: 'front' } } },
+      { mediaKey: 'd1.png', kind: 'reference', role: 'map:depth', library: { derivedFrom: { mediaKey: 'front.png' }, map: { type: 'depth', check: { ok: true, reasons: [] } } } },
+      { mediaKey: 'd2.png', kind: 'reference', role: 'map:depth', library: { derivedFrom: { mediaKey: 'front.png' }, map: { type: 'depth', check: { ok: false, reasons: ['x'] } } } },
+      { mediaKey: 'lamp.glb', kind: 'model', library: { builtFrom: { front: 'old.png' } } },
+    ],
   };
   world.execution = { executionMode: 'trusted-local', lanes: { blender: { ready: true } }, probe: { tools: { blender: { version: '5.3.0' } } } };
 });
@@ -145,5 +159,29 @@ describe('World Projects', () => {
     world.execution.executionMode = 'contained';
     expect(await tool()).toMatchObject({ ready: false, reason: expect.stringContaining('Trusted local') });
     expect(world.rows.get(id)).not.toHaveProperty('tool');
+  });
+
+  it('links catalog items as concepts, reports what each holds, approves and unlinks them', async () => {
+    const { id } = await create();
+    const concepts = `${BASE}/${id}/concepts`;
+    const linked = await request(app).post(concepts).send({ catalogId: 'lamp' });
+    expect(linked.status, JSON.stringify(linked.body)).toBe(200);
+    expect(linked.body.concepts).toEqual([{ catalogId: 'lamp', type: 'object', approved: false, modelBuildId: null }]);
+    expect(linked.body.conceptItems[0].item).toEqual({
+      id: 'lamp', name: 'Desk lamp', type: 'object', imageKey: 'front.png', views: ['front'],
+      passingMaps: { depth: 1, normals: 0, mask: 0 }, models: 1, staleModels: 1, dimensions: { heightM: 0.5 },
+    });
+    expect((await request(app).post(concepts).send({ catalogId: 'lamp' })).body.concepts).toHaveLength(1);
+    expect((await request(app).post(concepts).send({ catalogId: 'note' })).body.code).toBe('WORLD_CONCEPT_TYPE');
+    expect((await request(app).post(concepts).send({ catalogId: 'gone' })).body.code).toBe('WORLD_CONCEPT_MISSING');
+    expect((await request(app).post(concepts).send({ catalogId: 'lamp', approved: true })).status).toBe(400);
+
+    expect((await request(app).patch(`${concepts}/lamp`).send({ approved: true })).body.concepts[0].approved).toBe(true);
+    expect((await request(app).patch(`${concepts}/other`).send({ approved: true })).status).toBe(404);
+
+    delete world.items.lamp;
+    expect((await request(app).get(`${BASE}/${id}`)).body.conceptItems).toEqual([{ catalogId: 'lamp', type: 'object', approved: true, modelBuildId: null, item: null }]);
+    expect((await request(app).delete(`${concepts}/lamp`)).body.concepts).toEqual([]);
+    expect(world.rows.get(id)).not.toHaveProperty('conceptItems');
   });
 });

@@ -9,7 +9,9 @@
  * `world-project:changed` with the id only.
  */
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_WORLD_DEPTH_PROVIDER, worldProjectSchema } from '../../lib/worldBuilder/worldBuilderValidation.js';
+import {
+  DEFAULT_WORLD_DEPTH_PROVIDER, WORLD_PROJECT_SCHEMA_VERSION, upgradeWorldProject, worldProjectSchema,
+} from '../../lib/worldBuilder/worldBuilderValidation.js';
 import { createJsonRowStore } from '../modelStore.js';
 
 const worldProjectStatus = (project) => (project.runs.some((run) => run.status === 'running') ? 'running' : 'idle');
@@ -23,7 +25,10 @@ const store = createJsonRowStore({
   summary: { keys: ['description', 'createdAt', 'updatedAt'] },
 });
 
-export const { getModel: getWorldProject, deleteModel: deleteWorldProject } = store;
+export const { deleteModel: deleteWorldProject } = store;
+
+/** A project in the current shape; an older record is upgraded as read and saved so on its next change. */
+export const getWorldProject = async (id) => upgradeWorldProject(await store.getModel(id));
 
 /** Live projects as list rows, newest change first. */
 export const listWorldProjects = () => store.listModels({ summary: true });
@@ -38,7 +43,7 @@ export async function createWorldProject({ name, description = '', depthProvider
   const now = new Date().toISOString();
   return store.insertRecord(checked({
     id: `world-${randomUUID()}`,
-    schemaVersion: 1,
+    schemaVersion: WORLD_PROJECT_SCHEMA_VERSION,
     name,
     description,
     status: 'idle',
@@ -58,4 +63,4 @@ export async function createWorldProject({ name, description = '', depthProvider
 }
 
 /** Change a project under its row lock. A record that fails the schema is not written. */
-export const mutateWorldProject = (id, mutate) => store.mutateModel(id, (current) => checked(mutate(current)));
+export const mutateWorldProject = (id, mutate) => store.mutateModel(id, (current) => checked(mutate(upgradeWorldProject(current))));

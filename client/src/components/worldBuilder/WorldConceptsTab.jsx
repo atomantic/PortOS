@@ -1,0 +1,117 @@
+import { useState } from 'react';
+import { Link } from '../../lib/router/index.js';
+import { Check, Plus, Search, Trash2 } from '../icons';
+import IngredientPicker from '../IngredientPicker';
+import FormField from '../ui/FormField';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
+import useAsyncAction from '../../hooks/useAsyncAction';
+import { detailTabPath, libraryForType } from '../../lib/creativeLibraries';
+import { createCatalogIngredient } from '../../services/apiCatalog';
+import { addWorldConcept, removeWorldConcept, updateWorldConcept } from '../../services/apiWorldBuilder.js';
+
+const TYPES = ['character', 'object', 'place'];
+const MAP_LABELS = { depth: 'depth', normals: 'normals', mask: 'mask' };
+
+// What the item's 3D tab holds so far, in a few words.
+function readiness(item) {
+  const parts = [item.views.length ? `${item.views.join(', ')} view${item.views.length > 1 ? 's' : ''}` : 'no views yet'];
+  const maps = Object.entries(item.passingMaps).filter(([, n]) => n > 0).map(([type, n]) => `${n} ${MAP_LABELS[type]}`);
+  if (maps.length) parts.push(`maps: ${maps.join(', ')}`);
+  if (item.models) parts.push(`${item.models} model${item.models > 1 ? 's' : ''}${item.staleModels ? ` (${item.staleModels} out of date)` : ''}`);
+  parts.push(item.dimensions ? 'size set' : 'no measured size');
+  return parts.join(' · ');
+}
+
+function ConceptRow({ concept, busy, onApprove, onRemove }) {
+  const [confirming, setConfirming] = useState(false);
+  const { item } = concept;
+  const library = libraryForType(concept.type);
+  if (!item) {
+    return (
+      <li className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-border p-2">
+        <p className="text-sm text-port-warning">This {library?.singular || 'item'} was deleted from the catalog.</p>
+        <button type="button" className="port-btn-secondary text-xs" disabled={busy} onClick={onRemove}>Remove from world</button>
+      </li>
+    );
+  }
+  return (
+    <li className="flex flex-wrap items-center gap-3 rounded border border-port-border p-2">
+      {item.imageKey
+        ? <img src={`/data/images/${encodeURIComponent(item.imageKey)}`} alt="" className="h-14 w-14 shrink-0 rounded object-cover" loading="lazy" />
+        : <div className="h-14 w-14 shrink-0 rounded bg-port-bg" aria-hidden="true" />}
+      <div className="min-w-0 flex-1">
+        <Link to={detailTabPath(library, item.id, '3d')} className="text-sm font-medium text-port-text hover:underline">{item.name}</Link>
+        <p className="text-xs text-port-text-muted">{library?.singular} · {readiness(item)}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        <button type="button" aria-pressed={concept.approved} disabled={busy} onClick={() => onApprove(!concept.approved)}
+          className={`${concept.approved ? 'port-btn-tint' : 'port-btn-secondary'} text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1`}>
+          {concept.approved && <Check size={12} aria-hidden="true" />}{concept.approved ? 'Approved' : 'Approve'}
+        </button>
+        {confirming
+          ? <InlineConfirmRow question="Remove from this world?" confirmText="Remove" confirmDisabled={busy} onConfirm={onRemove} onCancel={() => setConfirming(false)} />
+          : <button type="button" aria-label={`Remove ${item.name} from this world`} title="Remove from this world" disabled={busy} onClick={() => setConfirming(true)}
+              className="port-btn-secondary min-h-11 min-w-11 pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0 p-1.5"><Trash2 size={14} aria-hidden="true" /></button>}
+      </div>
+    </li>
+  );
+}
+
+/**
+ * The world's concepts (#25638): Casting, Objects and Environments items. Their
+ * views, maps, size and model are made on each item's 3D tab; here they are
+ * linked, approved for building, or unlinked.
+ */
+export default function WorldConceptsTab({ project, onSaved }) {
+  const [type, setType] = useState('character');
+  const [picking, setPicking] = useState(false);
+  const [name, setName] = useState('');
+  const items = Array.isArray(project.conceptItems) ? project.conceptItems : [];
+  const library = libraryForType(type);
+
+  const [run, busy] = useAsyncAction(async (call) => onSaved(await call()), { errorMessage: 'Could not change the concepts' });
+  const link = (catalogId) => run(() => addWorldConcept(project.id, catalogId, { silent: true }));
+  const create = () => run(async () => {
+    const created = await createCatalogIngredient({ type, name: name.trim(), tags: [], payload: {} }, { silent: true });
+    setName('');
+    return addWorldConcept(project.id, created.id, { silent: true });
+  });
+
+  return (
+    <div className="max-w-4xl min-w-0 space-y-4">
+      <div role="group" aria-label="Kind of concept" className="flex flex-wrap gap-1">
+        {TYPES.map((t) => (
+          <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)}
+            className={`${type === t ? 'port-btn-tint' : 'port-btn-secondary'} text-xs`}>{libraryForType(t).label}</button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={busy} onClick={() => setPicking(true)}>
+          <Search size={14} aria-hidden="true" /> Add from {library.label}
+        </button>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (name.trim() && !busy) create(); }}>
+          <FormField label={`New ${library.singular}`} labelClassName="block text-xs text-port-text-muted mb-1">
+            <input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} placeholder="Name"
+              className="rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
+          </FormField>
+          <button type="submit" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={busy || !name.trim()}>
+            <Plus size={14} aria-hidden="true" /> Create
+          </button>
+        </form>
+      </div>
+      {items.length === 0
+        ? <p className="text-sm text-port-text-muted">No concepts yet. Add cast, objects and environments from the catalog, or create new ones. Each one gets its views, depth and normal maps, mask, size and model on its 3D tab.</p>
+        : (
+          <ul className="space-y-2" aria-label="Concepts">
+            {items.map((concept) => (
+              <ConceptRow key={concept.catalogId} concept={concept} busy={busy}
+                onApprove={(approved) => run(() => updateWorldConcept(project.id, concept.catalogId, { approved }, { silent: true }))}
+                onRemove={() => run(() => removeWorldConcept(project.id, concept.catalogId, { silent: true }))} />
+            ))}
+          </ul>
+        )}
+      <IngredientPicker open={picking} type={type} excludeIds={items.map((c) => c.catalogId)}
+        onClose={() => setPicking(false)} onSelect={(ingredient) => { setPicking(false); link(ingredient.id); }} />
+    </div>
+  );
+}

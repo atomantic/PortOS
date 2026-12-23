@@ -7,14 +7,22 @@
  * older records.
  */
 import { z } from '../schema/index.js';
-import { IMAGE_GEN_MODE } from '../generationModes.js';
+import { IMAGE_GEN_MODE, IMAGE_GEN_MODES } from '../generationModes.js';
+import { LOCAL_SURFACE_MAP_MODE } from '../catalog/catalogSurfaceMaps.js';
 
 const id = z.string().trim().min(1).max(128);
 const name = z.string().trim().min(1).max(120);
 const description = z.string().trim().max(2000);
 
-/** Who makes a concept's depth map: Gemini image in the concept's own job, or an open model on this machine. */
-const depthProvider = z.enum([IMAGE_GEN_MODE.GEMINI, IMAGE_GEN_MODE.LOCAL]);
+export const WORLD_PROJECT_SCHEMA_VERSION = 2;
+
+/**
+ * The default source for a concept's surface maps (#25638): any image mode
+ * (the image model edits the view image) or `local-depth` (Depth Anything V2
+ * Small on this machine). Each map on the catalog item records its own source.
+ */
+export const WORLD_MAP_SOURCES = Object.freeze([...IMAGE_GEN_MODES, LOCAL_SURFACE_MAP_MODE]);
+const depthProvider = z.enum(WORLD_MAP_SOURCES);
 export const DEFAULT_WORLD_DEPTH_PROVIDER = IMAGE_GEN_MODE.GEMINI;
 
 // `moodBoardId`: null follows the universe's linked board, '' means no board, any other string names one
@@ -40,26 +48,22 @@ const styleSnapshot = z.looseObject({
   capturedAt: z.string(),
 });
 
-const conceptView = z.looseObject({
-  view: z.enum(['front', 'side', 'back', 'three_quarter', 'wide', 'plan', 'elevation']),
-  imageFilename: z.string().min(1),
-  // The provider that made this map, which a fallback can make differ from the project's setting.
-  depth: z.looseObject({ filename: z.string().min(1), provider: depthProvider }).nullable(),
-});
-const conceptSubject = z.looseObject({
-  id, name,
-  kind: z.enum(['actor', 'prop', 'environment']),
-  status: z.enum(['draft', 'approved']),
-  views: z.array(conceptView),
+// A concept is a catalog item (#25638): its views, maps, size and finished model live there.
+export const WORLD_CONCEPT_TYPES = Object.freeze(['character', 'object', 'place']);
+const conceptRef = z.looseObject({
+  catalogId: id,
+  type: z.enum(WORLD_CONCEPT_TYPES),
+  approved: z.boolean(),
+  // The build run that made the model saved on the catalog item, once one has.
+  modelBuildId: id.nullable(),
 });
 
-const meters = z.number().finite().positive();
 const asset = z.looseObject({
   id, name,
   kind: z.enum(['prop', 'actor', 'architecture']),
-  conceptId: id.nullable(),
+  // The catalog concept it was built from; its real-world size is that item's measured size.
+  catalogId: id.nullable(),
   blenderModelId: id.nullable(),
-  sizeMeters: z.object({ x: meters, y: meters, z: meters }).nullable(),
   triangleBudget: z.number().int().positive().nullable(),
 });
 
@@ -95,10 +99,29 @@ export const worldProjectSchema = z.looseObject({
   description,
   depthProvider,
   style: z.looseObject({ ...styleLinks, styleSnapshot: styleSnapshot.nullable() }),
-  concepts: z.array(conceptSubject),
+  concepts: z.array(conceptRef).refine((list) => new Set(list.map((c) => c.catalogId)).size === list.length, 'a catalog item is in the project once'),
   assets: z.array(asset),
   scenes: z.array(scene),
   roles,
   runs: z.array(run),
   shots: z.array(shot),
 });
+
+export const addWorldConceptSchema = z.object({ catalogId: id }).strict();
+export const patchWorldConceptSchema = z.object({ approved: z.boolean() }).strict();
+
+/**
+ * Bring a stored record up to the current shape. v1 (#25617) kept concept
+ * images in the project; no route ever wrote them, so they are dropped. Its
+ * `local` depth source meant the on-machine depth model.
+ */
+export function upgradeWorldProject(record) {
+  if (!record || record.schemaVersion >= WORLD_PROJECT_SCHEMA_VERSION) return record;
+  return {
+    ...record,
+    schemaVersion: WORLD_PROJECT_SCHEMA_VERSION,
+    depthProvider: record.depthProvider === IMAGE_GEN_MODE.LOCAL ? LOCAL_SURFACE_MAP_MODE : record.depthProvider,
+    concepts: [],
+    assets: (Array.isArray(record.assets) ? record.assets : []).map(({ conceptId: _concept, sizeMeters: _size, ...rest }) => ({ ...rest, catalogId: null })),
+  };
+}
