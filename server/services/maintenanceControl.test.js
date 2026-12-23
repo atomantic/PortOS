@@ -30,7 +30,6 @@ vi.mock('../lib/maintenanceAdmission.js', async () => {
 });
 import { bindMaintenanceIo, _getMaintenanceWatcher, resumeMaintenance, wakeAfterMaintenance } from './maintenanceControl.js';
 import { createMaintenanceAdmission } from '../lib/maintenanceAdmission.js';
-import * as workerSignal from './mediaJobQueue/workerSignal.js';
 
 afterAll(() => {
   _getMaintenanceWatcher()?.close();
@@ -96,15 +95,16 @@ describe('maintenance notifications', () => {
     // A separate journal writer releases the hold without this process's event bus.
     const { hold } = maintenance.status();
     const separateAdmission = createMaintenanceAdmission(gate.root);
-    const wake = vi.spyOn(workerSignal, 'wakeWorker');
+    const waitingQueue = vi.fn();
+    maintenance.events.on('changed', waitingQueue);
     try {
       separateAdmission.resume({ id: hold.id, revision: hold.revision });
-      expect(wake).not.toHaveBeenCalled();
+      expect(waitingQueue).not.toHaveBeenCalled();
       await notifyJournalChange();
       await vi.waitFor(() => expect(count('maintenance:readiness')).toBe(3));
-      expect(wake).toHaveBeenCalledOnce();
+      expect(waitingQueue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ state: 'normal' }));
     } finally {
-      wake.mockRestore();
+      maintenance.events.off('changed', waitingQueue);
     }
 
     // Nothing private is broadcast.
