@@ -93,19 +93,21 @@ const activeRunError = (appId, runId) => new ServerError(`a maintenance run is a
  */
 const manualBurnFamily = (familyId) => (familyId ? { id: familyId } : { id: null, unfamilied: true });
 
-/** One wording for the refusal, whichever of the three gates raised it. */
+/** One wording for the refusal, whichever gate raised it. */
 const unavailableProvider = (providerId) => `provider "${providerId}" is not an enabled CLI/TUI provider`;
 
 /**
  * The family a step spends: the claim handler's for a drain, the run's for an audit.
+ * A run stored by an older version can hold a step edited onto another provider,
+ * with that provider's `familyId` on the step.
  *
- * `claimFamilyId` is read by PRESENCE rather than truthiness. `null` means "the
- * claim handler is outside every family"; only an ABSENT key inherits the run's.
- * Collapsing the two with `||` would dispatch claims under the run's real family
- * and then refuse them for not belonging to it.
+ * Both keys are read by PRESENCE rather than truthiness. `null` means "outside every
+ * family"; only an ABSENT key inherits. Collapsing the two with `||` would dispatch
+ * the step under the run's real family and then refuse it for not belonging to it.
  */
-const stepBurnFamily = (step, run) => manualBurnFamily(
-  step.drain && Object.hasOwn(run, 'claimFamilyId') ? run.claimFamilyId : run.familyId);
+const inherited = (record, key, fallback) => (Object.hasOwn(record, key) ? record[key] : fallback);
+const stepBurnFamily = (step, run) => manualBurnFamily(inherited(step, 'familyId',
+  step.drain ? inherited(run, 'claimFamilyId', run.familyId) : run.familyId));
 
 const writeQueue = createFileWriteQueue();
 // One operation at a time PER RUN — evaluations, the completion ledger and
@@ -325,12 +327,14 @@ async function holdForOutstandingWork(id, run, ignoreTaskId) {
   const preparing = Object.values(handoffs).find(claim => claim.request.burn?.maintenanceRunId === id && claim.status === 'preparing');
   if (preparing) return holdRun(id, run, `waiting for request preparation ${preparing.request.id}`);
   const outcome = latestRunHandoff(run, handoffs);
-  if (outcome && ['refused', 'interrupted'].includes(outcome.status)) {
+  // `acknowledgedRequestId` is only in runs an older version resumed: the request whose
+  // outcome the user accepted by resuming, so it does not stop the run again.
+  if (outcome && ['refused', 'interrupted'].includes(outcome.status) && run.acknowledgedRequestId !== outcome.request.id) {
     return holdRun(id, run, outcome.reason, { status: MAINTENANCE_RUN_STATUS.STOPPED, finishedAt: new Date().toISOString() });
   }
   // Pre-upgrade requests have no handoff receipt. Absence is uncertainty,
   // never proof that it is safe to automatically repeat a Deep invocation.
-  if (run.auditDepth === 'deep' && run.active?.status === 'queued' && run.active.requestId && !outcome) {
+  if (run.auditDepth === 'deep' && run.active?.status === 'queued' && run.active.requestId && run.acknowledgedRequestId !== run.active.requestId && !outcome) {
     return holdRun(id, run, 'Request outcome is unavailable; start the check again.', {
       status: MAINTENANCE_RUN_STATUS.STOPPED, finishedAt: new Date().toISOString(),
     });
@@ -477,7 +481,7 @@ function onMaintenanceAgentCompleted(agent) {
         return perRun(id, async () => {
           const current = await getMaintenanceRun(id);
           const proof = deepAuditProof(agent) || { complete: false, reason: 'Deep checkpoint missing' };
-          // Duplicate events cannot stop a resumed run or regress its newer proof.
+          // Duplicate events cannot regress a newer proof.
           if (agent.id && current.deepCheckpointAgentIds?.includes(agent.id)) return { skipped: 'checkpoint already recorded' };
           return patchRun(id, { status: MAINTENANCE_RUN_STATUS.STOPPED, active: null,
             deepAudits: { ...current.deepAudits, [stepId]: proof },
