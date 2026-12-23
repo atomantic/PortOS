@@ -236,7 +236,8 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
             </details>
           )}
           {preview.error && <p role="alert" className="text-xs text-port-error">{preview.error}</p>}
-          <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={data ? data.shots.flatMap((shot) => shot.promptAdditions ?? []) : null} />
+          <HouseRulesToggle on={rulesOn} onChange={setRulesOn} perShot refused={Boolean(preview.error)}
+            additions={data ? data.shots.flatMap((shot) => shot.promptAdditions ?? []) : null} />
           <div className="flex flex-wrap gap-1.5">
             <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={!canQueue} onClick={submit}>
               {submitting ? 'Queueing…' : data?.count ? `Queue ${plural(data.count, 'clip')}` : 'Queue'}

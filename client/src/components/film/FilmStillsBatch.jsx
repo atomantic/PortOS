@@ -177,7 +177,8 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
             </p>
           )}
           {preview.error && <p role="alert" className="text-xs text-port-error">{preview.error}</p>}
-          <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={data ? data.shots.flatMap((shot) => shot.promptAdditions ?? []) : null} />
+          <HouseRulesToggle on={rulesOn} onChange={setRulesOn} perShot refused={Boolean(preview.error)}
+            additions={data ? data.shots.flatMap((shot) => shot.promptAdditions ?? []) : null} />
           <div className="flex flex-wrap gap-1.5">
             <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={!data?.count || submitting} onClick={submit}>
               {submitting ? 'Queueing…' : data?.count ? `Render ${plural(data.count, 'still')}` : 'Render'}

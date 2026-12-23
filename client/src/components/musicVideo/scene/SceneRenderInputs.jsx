@@ -151,7 +151,8 @@ export default function SceneRenderInputs({ id, request, onChange, previewBody =
                 : <p className="whitespace-pre-wrap break-words">{prompt}</p>
           )
           : <p className="text-port-text-muted">No prompt</p>}
-      {promptUsed && maxChars != null && (
+      {/* A refusal names the length the server counted; the card's own count lacks what the server adds. */}
+      {promptUsed && maxChars != null && !preview.error && (
         <p className={over ? 'text-port-warning' : 'text-port-text-muted'}>
           {formatCount(sentLength)} of {formatCount(maxChars)} characters{over ? ' · shorten the prompt to render' : ''}
         </p>

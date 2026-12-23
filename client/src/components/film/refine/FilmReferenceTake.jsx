@@ -11,7 +11,7 @@ import {
   actOnFilmReferenceRun, getFilmReferenceOptions, listFilmReferenceModels, previewFilmReferenceTake, submitFilmReferenceTake, submitFilmShotTest,
 } from '../../../services/apiFilm.js';
 import GalleryImagePicker from '../../imageGen/GalleryImagePicker.jsx';
-import HouseRulesToggle from '../../media/HouseRulesToggle.jsx';
+import HouseRulesToggle, { withoutHouseRules } from '../../media/HouseRulesToggle.jsx';
 import SentPromptPanel from '../../media/SentPromptPanel.jsx';
 import MediaImage from '../../MediaImage.jsx';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
@@ -114,7 +114,7 @@ function Preview({ preview }) {
       </ul>
       {preview.facts.length > 0 && <div className="text-xs"><p className="font-medium">Continuity facts in effect</p><ul className="list-disc pl-5">{preview.facts.map((fact) => <li key={fact.id}>{fact.label}: {fact.text}</li>)}</ul></div>}
       {preview.omissions.length > 0 && <div className="text-xs text-port-warning"><p className="font-medium">Not included</p><ul className="list-disc pl-5">{preview.omissions.map((item) => <li key={item.reason}>{item.reason}</li>)}</ul></div>}
-      <div className="text-xs"><SentPromptPanel prompt={preview.prompt} sentPrompt={preview.effectivePrompt} additions={preview.promptAdditions} initiallyExpanded alwaysShowFull /></div>
+      <div className="text-xs"><SentPromptPanel prompt={preview.prompt} sentPrompt={preview.effectivePrompt} additions={withoutHouseRules(preview.promptAdditions)} initiallyExpanded alwaysShowFull /></div>
     </section>
   );
 }
@@ -238,7 +238,7 @@ function ReferenceForm({ workId, shotId, initialSource, data, cut, onRuns, onFil
           <span className="block text-xs text-port-text-muted">Record the result under Test this shot first. It goes out of date if any input here changes.</span></label>
       )}
       {current && <Preview preview={current} />}
-      <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={current?.promptAdditions ?? null} disabled={pending} />
+      <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={current?.promptAdditions ?? null} refused={Boolean(error)} disabled={pending} />
       {current?.blockers.map((item) => <p key={item.code} role="status" className="text-port-warning">{item.message}</p>)}
       {error && <p role="alert" className="text-port-error">{error}</p>}
       <div className="flex flex-wrap gap-2">
