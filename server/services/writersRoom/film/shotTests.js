@@ -14,6 +14,7 @@ import { atomicWrite, PATHS, readJSONFile } from '../../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import { filmShotCamera } from '../../../lib/film/camera/filmCameraSetups.js';
 import { filmDefaultTake } from '../../../lib/film/filmScript.js';
+import { filmShotSourceWindow } from '../../../lib/film/retime/shotSourceWindow.js';
 import {
   buildShotTestSpec, currentShotTestResult, evaluateShotTest, planShotTestRoute, shotTestBasis, shotTestEvidenceFor, staleShotTests, suggestShotTest,
 } from '../../../lib/shotTest/shotTest.js';
@@ -68,7 +69,10 @@ async function shotBasisInputs(script, shot, { route, lane = null, mode = null, 
     continuity: continuity?.chips.length ? continuityFactsHash(continuity.chips) : null,
     camera: filmShotCamera(script.active.finishing, shot.sceneId), references: composed.referenceFiles || [], motion: composed.prompt,
     ...(reference ? { reference: await (await import('./referenceTake.js')).referenceTestBasis(shot, reference) } : {}),
-    model, lane: route === 'clip' ? lane : mode, seconds: Math.round((shot.endSec - shot.startSec) * 1000) / 1000,
+    model, lane: route === 'clip' ? lane : mode,
+    // A clip from a still is ordered at the take length its speed and start offset need (filmClips.js).
+    seconds: clip ? filmShotSourceWindow(shot, script.active.finishing?.shots?.[shot.sceneId]).requiredEndSec
+      : Math.round((shot.endSec - shot.startSec) * 1000) / 1000,
   };
 }
 
