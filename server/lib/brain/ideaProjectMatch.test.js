@@ -8,7 +8,7 @@ const match = (fields, made) => matchIdeasToProjects([idea(fields)], [made])[0];
 describe('matchIdeasToProjects', () => {
   it('matches a line of the idea found in the lyrics, and quotes it as the idea has it', () => {
     const found = match({ notes: 'Chorus: The lighthouse counts every ship,\nthen sleeps.' }, project('Harbor', 'la la\nthe lighthouse counts every ship then sleeps\nla la'));
-    expect(found).toMatchObject({ ideaId: 'i', byName: false, quote: 'The lighthouse counts every ship, then sleeps' });
+    expect(found).toMatchObject({ ideaId: 'i', name: null, quote: 'The lighthouse counts every ship, then sleeps' });
   });
 
   it('ignores apostrophe style, case and punctuation', () => {
@@ -21,9 +21,18 @@ describe('matchIdeasToProjects', () => {
   });
 
   it('matches by name on most of the title, never on a single shared word', () => {
-    expect(match({ title: 'The Glass, City Lights' }, project('Glass City'))).toMatchObject({ byName: true, quote: '' });
+    expect(match({ title: 'The Glass, City Lights' }, project('Glass City'))).toMatchObject({ name: { same: false, words: ['Glass', 'City'] }, quote: '' });
     expect(match({ title: 'Thoughts' }, project('Thoughts on a Train'))).toBeUndefined();
-    expect(match({ title: 'Thoughts' }, project('Thoughts!'))).toMatchObject({ byName: true });
+    expect(match({ title: 'Thoughts' }, project('Thoughts!'))).toMatchObject({ name: { same: true } });
+  });
+
+  it.each([
+    ['Untitled idea', 'Untitled idea'],
+    ['New song', 'New Song'],
+    ['Music video idea', 'Music Video 3'],
+    ['Song about my music video', 'My first music video, a love song'],
+  ])('does not take "%s" for "%s": the shared words only say what kind of thing it is', (title, name) => {
+    expect(match({ title }, project(name))).toBeUndefined();
   });
 
   it('never matches a project older than the idea', () => {

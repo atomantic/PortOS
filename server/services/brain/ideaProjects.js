@@ -76,9 +76,9 @@ async function listCandidateProjects() {
   return candidates.sort((a, b) => Number(b.finished) - Number(a.finished) || String(b.createdAt).localeCompare(String(a.createdAt)));
 }
 
-const reasonFor = ({ quote, byName }) => {
+const reasonFor = ({ quote, name }) => {
   if (quote) return `Both say “${quote}”`;
-  return byName ? 'The names match' : '';
+  return name.same ? 'The names are the same' : `Both names have ${name.words.map((word) => `“${word}”`).join(' and ')}`;
 };
 
 /**
