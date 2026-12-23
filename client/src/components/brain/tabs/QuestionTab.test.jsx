@@ -12,14 +12,15 @@ vi.mock('../../../services/apiReview.js', () => ({ resolveReviewQueueItem: api.r
 vi.mock('../../../services/apiBrainThreads.js', () => ({ developIdea: api.developIdea }));
 
 import socket from '../../../services/socket';
+import { Toaster } from '../../ui/Toast';
 import QuestionTab from './QuestionTab';
 
 const project = (id, name) => ({ id, name, nextAction: '', daysUntouched: 90 });
 const question = {
   id: 'project:p1', title: 'Still working on “Harbor”?', summary: 'Untouched for 90 days.',
-  link: { to: '/brain/memory/projects/p1', label: 'Open it' }, answers: [{ id: 'keep', label: 'Keep' }],
+  link: { to: '/brain/memory/projects/p1', label: 'Open it' },
 };
-const show = () => render(<MemoryRouter><QuestionTab /></MemoryRouter>);
+const show = () => render(<MemoryRouter><QuestionTab /><Toaster /></MemoryRouter>);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -32,6 +33,9 @@ describe('QuestionTab', () => {
     show();
     const list = await screen.findByRole('list');
     expect(within(list).queryByText('Harbor')).not.toBeInTheDocument();
+    const quiet = within(list).getAllByRole('button');
+    expect(quiet.map((button) => button.textContent)).toEqual(['Keep', 'Someday', 'Done']);
+    expect(quiet.filter((button) => button.className.includes('port-btn-tint'))).toEqual([]);
     fireEvent.click(within(list).getByRole('button', { name: 'Someday: Garden' }));
     await waitFor(() => expect(screen.queryByText('Garden')).not.toBeInTheDocument());
     expect(api.resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('brain-question:project:p2', { operation: 'someday' });
@@ -42,7 +46,7 @@ describe('QuestionTab', () => {
 
   it('develops an idea from its question, and offers Drop beside it', async () => {
     api.getBrainQuestion.mockResolvedValue({ staleProjects: [], question: {
-      id: 'idea:catalog.ingredient:c1', title: 'Make something from “Paper boats”?', summary: '', link: { to: '/catalog/idea/c1', label: 'Open it' }, answers: [{ id: 'drop', label: 'Drop' }],
+      id: 'idea:catalog.ingredient:c1', title: 'Make something from “Paper boats”?', summary: '', link: { to: '/catalog/idea/c1', label: 'Open it' },
     } });
     api.developIdea.mockResolvedValue({ target: { openPath: '/music-video/mv-1' } });
     show();
@@ -50,6 +54,17 @@ describe('QuestionTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Develop as…' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Music Video' }));
     await waitFor(() => expect(api.developIdea).toHaveBeenCalledExactlyOnceWith({ kind: 'catalog.ingredient', id: 'c1' }, 'music-video'));
+  });
+
+  it('asks a dropped idea’s question again after Undo', async () => {
+    const drop = { id: 'idea:brain.idea:i1', title: 'Make something from “Paper boats”?', summary: '', link: { to: '/brain/ideas/ideas/i1', label: 'Open it' } };
+    api.getBrainQuestion.mockResolvedValue({ question: drop, staleProjects: [] });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Drop' }));
+    expect(await screen.findByText('Nothing to ask today.')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Undo' }).at(-1));
+    expect(await screen.findByRole('group', { name: drop.title })).toBeInTheDocument();
+    expect(api.resolveReviewQueueItem).toHaveBeenLastCalledWith('brain-question:idea:brain.idea:i1', { operation: 'undo-drop' });
   });
 
   it('keeps the question when an answer could not be saved', async () => {

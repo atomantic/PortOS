@@ -28,7 +28,7 @@ import { getMemory } from '../../../services/apiMemory.js';
 vi.mock('../../../services/apiBrain', () => api);
 // Idea cards look up the threads that developed them.
 vi.mock('../../../services/apiBrainThreads.js', () => ({ listThreads: vi.fn().mockResolvedValue({ threads: [] }), attachToThread: vi.fn(), developIdea: vi.fn() }));
-vi.mock('../../../services/apiBrainIdeas.js', () => ({ getIdeaMatches: vi.fn().mockResolvedValue({ matches: [] }), refuseIdeaMatch: vi.fn() }));
+vi.mock('../../../services/apiBrainIdeas.js', () => ({ getIdeaMatches: vi.fn().mockResolvedValue({ matches: [] }) }));
 vi.mock('../../../services/socket', () => ({ default: socketMock }));
 vi.mock('../../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });

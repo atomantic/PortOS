@@ -2,12 +2,13 @@
  * The Brain's one question a day, chosen without a model call, and what each answer writes.
  *
  * Kinds take turns by local day; within a kind the record that has waited longest comes first. Every answer
- * writes the record the question is about, which is what stops it returning. The only state here is which
- * question today has (`question` in the Brain settings), so an answered day asks nothing more. "Not now" is
- * the Review Queue's snooze.
+ * writes the record the question is about, which is what stops it returning; `undo-<answer>` writes that record
+ * back, at any later time. The only state here is which question today has (`question` in the Brain settings),
+ * so an answered day asks nothing more. "Not now" is the Review Queue's snooze.
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { DEVELOP_TARGETS } from '../../lib/brain/developTargets.js';
 import { answersOf } from '../../lib/brain/questionAnswers.js';
 import { isMusicVideoCompleted } from '../../lib/musicVideo/musicVideoSummary.js';
 import { threadRefUrl } from '../../lib/threadRefKinds.js';
@@ -16,11 +17,12 @@ import { setIngredientPayloadKey } from '../catalogDB/ingredients.js';
 import { getGoals } from '../identity.js';
 import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
 import { listProjectFields } from '../musicVideo/projects/projects.js';
+import { reviewEvents } from '../review.js';
 import { listReviewQueueTriage } from '../reviewQueueTriageStore.js';
 import { userLocalToday } from '../userTimezone.js';
 import * as brainStorage from './brainStorage.js';
-import { developIdea } from './developIdea.js';
-import { proposeIdeaMatches, refuseIdeaMatch } from './ideaProjects.js';
+import { developIdea, undevelopIdea } from './developIdea.js';
+import { allowIdeaMatch, proposeIdeaMatches, refuseIdeaMatch } from './ideaProjects.js';
 import { listUndecidedIdeas } from './ideaSuggestions.js';
 import { isLiveBrainRecord } from './storage/liveRecord.js';
 
@@ -74,20 +76,29 @@ const KINDS = {
 };
 
 const setStatus = (type, status) => (id) => brainStorage.updateWith(type, id, () => ({ status }));
+// A dropped idea is a done one. A Catalog note has no status of its own; its writes do not announce a queue change.
+const setIdeaStatus = (status) => async (kind, id) => {
+  if (kind === 'brain.idea') return setStatus('ideas', status)(id);
+  const note = await setIngredientPayloadKey(id, 'status', status === 'done' ? status : null);
+  if (note) reviewEvents.emit('queue:changed');
+  return note;
+};
 const APPLY = {
   match: {
     link: (ideaId, target, projectId) => developIdea({ source: { kind: 'brain.idea', id: ideaId }, target, targetId: projectId }),
+    'undo-link': (ideaId, target, projectId) => undevelopIdea({ source: { kind: 'brain.idea', id: ideaId }, ref: { kind: DEVELOP_TARGETS[target]?.refKind, id: projectId } }),
     'not-this': (ideaId, _target, projectId) => refuseIdeaMatch(ideaId, projectId),
+    'undo-not-this': (ideaId, _target, projectId) => allowIdeaMatch(ideaId, projectId),
   },
   project: {
     // Writing the record as it is moves `updatedAt`, so it is not stale for another 60 days.
     keep: (id) => brainStorage.updateWith('projects', id, () => ({})),
     someday: setStatus('projects', 'someday'),
     done: setStatus('projects', 'done'),
+    'undo-someday': setStatus('projects', 'active'),
+    'undo-done': setStatus('projects', 'active'),
   },
-  idea: {
-    drop: (kind, id) => (kind === 'brain.idea' ? setStatus('ideas', 'done')(id) : setIngredientPayloadKey(id, 'status', 'done')),
-  },
+  idea: { drop: setIdeaStatus('done'), 'undo-drop': setIdeaStatus('active') },
 };
 
 /** Active projects nobody has touched for 60 days, longest first: `[{ id, name, nextAction, updatedAt, daysUntouched }]`. */
@@ -126,7 +137,7 @@ export async function getDailyQuestion() {
   return question ? { ...question, answers: answersOf(kindOf(question.id)) } : null;
 }
 
-/** Write one answer to the record the question (`<kind>:<ref>`) is about. Resolves null when that record is gone. */
+/** Write one answer, or its `undo-<answer>`, to the record the question (`<kind>:<ref>`) is about. Resolves null when that record is gone. */
 export async function answerQuestion(questionId, answer) {
   const [kind, ...ref] = questionId.split(':');
   const apply = APPLY[kind]?.[answer];

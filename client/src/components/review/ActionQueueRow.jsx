@@ -25,13 +25,13 @@ import QueueInvestigationButton from '../ui/QueueInvestigationButton';
 import AgentCard from '../cos/tabs/AgentCard';
 import HarnessUpdateControl from './HarnessUpdateControl';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
+import QuestionActions from '../brain/QuestionActions';
 import XDraftAttachments from '../x/XDraftAttachments';
 import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
 import { timeAgo, formatCount } from '../../lib/formatters';
 import PostMoreOptionsLink from '../meatspace/post/PostMoreOptionsLink.jsx';
 import PostPromptShown from '../meatspace/post/PostPromptShown.jsx';
 import { getCosAgent } from '../../services/apiAgents.js';
-import { QUESTION_ANSWER_IDS } from '../../../../server/lib/brain/questionAnswers.js';
 
 // Cross-domain queue source → icon + accent (M42 P5 inbox-zero aggregator).
 const QUEUE_SOURCE_CONFIG = {
@@ -66,7 +66,7 @@ const QUEUE_PRIORITY_STYLE = {
   LOW: 'text-gray-400 border-gray-500/30 bg-gray-500/10'
 };
 
-const INLINE_RESOLUTION_OPERATIONS = new Set(['resolve', 'approve', 'reject', 'complete', 'dismiss', 'reopen', 'rate', ...QUESTION_ANSWER_IDS]);
+const INLINE_RESOLUTION_OPERATIONS = new Set(['resolve', 'approve', 'reject', 'complete', 'dismiss', 'reopen', 'rate']);
 
 const QUEUE_SNOOZE_OPTIONS = [
   { value: 60 * 60 * 1000, label: '1 hour' },
@@ -299,6 +299,20 @@ export function QueueTriageControls({ item, onTriage, disabled = false }) {
   );
 }
 
+/** The Brain's daily question in the queue: its own buttons in their own order, instead of the generic controls. */
+export function QueueQuestionActions({ item, onOpen, onResolve, onTriage, disabled }) {
+  return (
+    <QuestionActions
+      questionId={item.id.slice('brain-question:'.length)}
+      link={{ to: item.drillTo, label: item.drillLabel }}
+      onOpen={onOpen}
+      save={(operation) => onResolve(item, operation)}
+      putOff={(snoozedUntil) => onTriage(item, 'snooze', { snoozedUntil })}
+      disabled={disabled}
+    />
+  );
+}
+
 export function QueueAskPromotion({ item, onPromoteAsk, disabled = false }) {
   if (!onPromoteAsk || !Array.isArray(item.promoteTargets) || !item.promoteTargets.length) return null;
   const promoteTargets = item.promoteTargets;
@@ -401,6 +415,7 @@ export default function ActionQueueRow({
     );
   }
 
+  const isQuestion = item.source === 'brain-question';
   const config = QUEUE_SOURCE_CONFIG[item.source] || { icon: Inbox, color: 'text-gray-400' };
   const Icon = config.icon;
   const pullRequestUrl = safeExternalHttpUrl(item.meta?.reviewLoopPRUrl);
@@ -496,9 +511,11 @@ export default function ActionQueueRow({
           </button>
         ))}
         <QueueAskPromotion item={item} onPromoteAsk={onPromoteAsk} disabled={resolving} />
-        <QueueTriageControls item={item} onTriage={onTriage} disabled={resolving} />
+        {isQuestion
+          ? <QueueQuestionActions item={item} onOpen={() => onDrill(item)} onResolve={onResolve} onTriage={onTriage} disabled={resolving} />
+          : <QueueTriageControls item={item} onTriage={onTriage} disabled={resolving} />}
         <SourceWatchLink change={item.sourceWatchChange} />
-        {item.drillTo && (
+        {item.drillTo && !isQuestion && (
           <button
             type="button"
             onClick={() => onDrill(item)}

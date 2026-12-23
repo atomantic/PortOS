@@ -79,7 +79,7 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
                 {isBrainQuestion(item) ? (
                   <BrainQuestionCard onLeave={onSelect} question={{
                     id: item.id.slice('brain-question:'.length), title: item.title, summary: item.summary,
-                    answers: item.operations, link: { to: item.drillTo, label: item.drillLabel },
+                    link: { to: item.drillTo, label: item.drillLabel },
                   }} />
                 ) : (
                   <Link to={actionSelectionLink(item.id)} onClick={onSelect} className="block min-h-[44px] p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
