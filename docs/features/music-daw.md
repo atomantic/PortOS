@@ -72,7 +72,8 @@ project, or import/export project bundles.
 - Drag a clip to move it and drag its edges to trim it. The small handles at
   its top corners set the fade-in and fade-out. Moves and trims snap to the
   grid chosen in **Snap** (bar, beat, 1/4 beat, or off). Fades do not snap.
-- Select a clip to edit its label, start, gain, playback rate, fades and loop.
+- Select a clip to edit its label, start, length, start trim, gain, playback
+  rate, fades and loop.
   **S** splits it at the playhead, **D** duplicates it after itself, and
   **Delete** removes it. A looped clip cannot be split.
 - Drag along the ruler to set the loop range and click it to seek. **Loop**
