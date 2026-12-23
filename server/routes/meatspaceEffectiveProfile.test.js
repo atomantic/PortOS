@@ -31,6 +31,7 @@ vi.mock('../services/mortalLoomCommit.js', async (original) => ({
 vi.mock('../services/genome.js', () => ({ getSnpIndex: async () => null }));
 
 import { PATHS } from '../lib/fileUtils.js';
+import { getBirthDateStrict } from '../services/meatspace/meatspace.js';
 import { meatspaceEvents } from '../services/meatspace/meatspaceEvents.js';
 import coreRoutes from './meatspaceCoreRoutes.js';
 import calendarRoutes from './meatspaceCalendarRoutes.js';
@@ -152,4 +153,12 @@ it('answers a config save and the alcohol thresholds with the synced sex, and re
   expect((await seen.at(-1)).birthDate).toBe('1980-05-05');
   const res = await request(app).put('/api/meatspace/config').send({ lifestyle: { stressLevel: 'low' } });
   expect(res.body).toMatchObject({ sex: 'male', birthDate: '1980-05-05' });
+});
+
+it('does not report the birth date as unset when the synced store is unreadable and none is local', async () => {
+  await synced('not json');
+  sync.enabled = true;
+  expect(await getBirthDateStrict()).toEqual({ birthDate: null, readable: false });
+  await local();
+  expect(await getBirthDateStrict()).toEqual({ birthDate: '1970-03-01', readable: true });
 });

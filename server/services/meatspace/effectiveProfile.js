@@ -14,7 +14,7 @@ export function overlayMortalLoomProfile(config, profile) {
   }
   if ('birthDate' in profile) effective.birthDate = profile.birthDate ?? null;
   if (profile.lifestyle && typeof profile.lifestyle === 'object') {
-    effective.lifestyle = { ...config.lifestyle, ...profile.lifestyle };
+    effective.lifestyle = { ...config?.lifestyle, ...profile.lifestyle };
   }
   return effective;
 }

@@ -12,9 +12,13 @@ export const newMortalLoomId = () => randomUUID().toUpperCase();
 
 // === Read-side accessors ===
 
-/** Returns `store.profile` when MortalLoom sync is enabled, else null. */
-export async function mlGetProfileIfEnabled() {
-  const { store } = await readEnabledStore();
+/**
+ * Returns `store.profile` when MortalLoom sync is enabled, else null. Under
+ * `strict: true`, throws when sync is enabled and the store is unreadable.
+ */
+export async function mlGetProfileIfEnabled({ strict = false } = {}) {
+  const { ok, store } = await readEnabledStore();
+  if (strict && !ok) throw new Error('MortalLoom store unreadable');
   return (store && typeof store.profile === 'object') ? store.profile : null;
 }
 
