@@ -388,7 +388,7 @@ describe('AudioStage generator readiness', () => {
     listPipelineMusicGenerators.mockResolvedValue(NOT_READY_ENGINE);
     render(<AudioStage issue={makeIssue()} />, { wrapper: MemoryRouter });
     await openGenerator();
-    expect(await screen.findByRole('link', { name: 'Music → Generate' })).toHaveAttribute('href', '/music/generate');
+    expect(await screen.findByRole('link', { name: 'Music → Generate' })).toHaveAttribute('href', '/music/generate/render');
     expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled();
   });
 });

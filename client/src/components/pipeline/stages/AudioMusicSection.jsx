@@ -238,7 +238,7 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
                 <p className="text-xs text-port-warning">
                   {musicEngineReadinessMessage(activeEngine, activeEngineReason)}
                   {activeEngineReason === 'runtime-unavailable' && activeEngine.installEnv ? (
-                    <> Install its runtime from <Link to="/music/generate" className="underline">Music → Generate</Link>.</>
+                    <> Install its runtime from <Link to="/music/generate/render" className="underline">Music → Generate</Link>.</>
                   ) : null}
                 </p>
               ) : null}

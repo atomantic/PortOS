@@ -226,7 +226,9 @@ export default function IcLoraPanel({
 
       {!hasCompatibleModel && (
         <Ltx2RuntimeMissingNotice subject={spec.label}
-          {...(spec.mode === 'ic-ingredients-25' ? { model: 'an LTX 2.5 MLX model' } : {})} />
+          {...(spec.mode === 'ic-ingredients-25'
+            ? { model: 'the LTX-2.5 MLX model' }
+            : { model: 'an LTX-2.3 dgrauet model', installedOnly: true })} />
       )}
     </div>
   );

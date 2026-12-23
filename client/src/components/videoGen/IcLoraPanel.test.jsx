@@ -87,7 +87,8 @@ describe('IcLoraPanel', () => {
 
   it('surfaces the no-ltx2-model warning instead of the weight badge', () => {
     render(<IcLoraPanel {...baseProps} hasCompatibleModel={false} />, { wrapper: MemoryRouter });
-    expect(screen.getByText(/needs an LTX-2\.3 dgrauet model, which runs only on Apple Silicon Macs/)).toBeTruthy();
+    const notice = screen.getByText(/needs an LTX-2\.3 dgrauet model, which runs only on Apple Silicon Macs/);
+    expect(notice.textContent).toMatch(/no longer offers this model as a new download/);
   });
 
   it('names the in-flight reference when a resumed render has no re-pickable clip', () => {
@@ -131,7 +132,8 @@ describe('IcLoraPanel — image-kind references (#3112)', () => {
 
   it('names the 2.5 model and links to where it is enabled when that model is unavailable', () => {
     render(<IcLoraPanel {...imageProps} spec={icLoraSpecForMode('ic-ingredients-25')} hasCompatibleModel={false} />, { wrapper: MemoryRouter });
-    expect(screen.getByText(/needs an LTX 2\.5 MLX model, which runs only on Apple Silicon Macs/)).toBeTruthy();
+    const notice = screen.getByText(/needs the LTX-2\.5 MLX model, which runs only on Apple Silicon Macs/);
+    expect(notice.textContent).not.toMatch(/new download/);
     expect(screen.getByRole('link', { name: 'Models → Media' }).getAttribute('href')).toBe('/models/media');
   });
 

@@ -114,7 +114,7 @@ async function decodeMidiAudio(audioPath, wavPath, signal) {
 }
 
 const MUSCRIPTOR_INSTALL_HINT =
-  'The MuScriptor runtime is not ready. If it is still not working after the install, reload the page and transcribe again to reopen the installer.';
+  'The MuScriptor runtime is not ready. Start a MIDI transcription from a track, song or music video to install it. If the installer does not open, reload the page and try again.';
 
 /**
  * Build the sidecar `{ bin, args }`. Pure — unit-tested without spawning
