@@ -12,15 +12,17 @@
  * the catalog item with the view images it was built from, so it goes out of
  * date when one of them is replaced.
  *
- * The modeler runs one-shot with no host tools; the script it writes runs only
- * inside the Blender model build, which needs Trusted local mode.
+ * The modeler runs one-shot with no host tools, but the script it writes is
+ * then run by Blender on this machine with the user's permissions (Trusted
+ * local mode, as every Blender model build). The prompt asks for no files,
+ * processes or network; nothing enforces that. So a build starts only from a
+ * person's click, and the page says what the click runs.
  */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { ServerError } from '../../lib/errorHandler.js';
-import { VIEW_SLOTS, viewImages } from '../../lib/catalog/catalogSurfaceMaps.js';
+import { VIEW_SLOTS } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { MAX_BUILD_ATTEMPTS, parseModelerAnswer } from '../../lib/worldBuilder/worldBuilderRuns.js';
-import { listMediaForIngredient } from '../catalogDB/media.js';
 import { conceptContext, subjectLines } from './reviewLoop.js';
 
 const STARTER_MODEL = fileURLToPath(new URL('../blenderModels/py/starter/model.py', import.meta.url));
@@ -74,6 +76,7 @@ export async function buildModelerPrompt(context, { previous = null } = {}) {
 export async function waitForBlenderBuild(modelId, buildId, signal) {
   const [{ modelLifecycleEvents }, store] = await Promise.all([import('../modelLifecycleEvents.js'), import('../blenderModels/store.js')]);
   const current = async () => (await store.getModel(modelId))?.builds?.find((b) => b.id === buildId) ?? null;
+  signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     // A change announced while a read is in flight queues one more read, so the final one is never missed.
     let checking = false;
@@ -124,17 +127,21 @@ async function buildFindings(modelId, build) {
     .map(({ severity, code, message }) => ({ severity, code, message: String(message).slice(0, 500) }));
 }
 
-/** Save a published build's GLB on the catalog item, recording the view images it was built from. */
-async function saveModelToCatalog(item, modelId) {
-  const [{ getBlenderModelAsset }, { uploadIngredientMediaFile }] = await Promise.all([
+/**
+ * Save one build's GLB on the catalog item. `builtFrom` is the view images the
+ * modeler was given (the run's input snapshot), not the slots as they are now,
+ * so a view replaced during the build leaves this model out of date.
+ */
+async function saveModelToCatalog(item, views, modelId, buildId) {
+  const [{ getBlenderModelBuildFile }, { uploadIngredientMediaFile }] = await Promise.all([
     import('../blenderModels/models.js'), import('../catalog/catalogMedia.js'),
   ]);
-  const asset = await getBlenderModelAsset(modelId);
-  const views = viewImages(await listMediaForIngredient(item.id));
+  const { absolute } = await getBlenderModelBuildFile(modelId, buildId, 'model.glb');
   const builtFrom = Object.fromEntries(VIEW_SLOTS.filter((slot) => views[slot]).map((slot) => [slot, views[slot].mediaKey]));
+  const slug = String(item.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'model';
   const media = await uploadIngredientMediaFile({
-    ingredientId: item.id, dataBase64: (await readFile(asset.absolute)).toString('base64'),
-    mimeType: 'model/gltf-binary', filename: asset.filename, library: { builtFrom },
+    ingredientId: item.id, dataBase64: (await readFile(absolute)).toString('base64'),
+    mimeType: 'model/gltf-binary', filename: `${slug}.glb`, library: { builtFrom },
   });
   return media?.mediaKey ?? null;
 }
@@ -160,15 +167,23 @@ export async function runAssetBuild({ concept, context, prompt, ask, record, sig
     choice = { mapsUsed: answer.mapsUsed, notes: answer.notes };
     await writeBlenderModelFile(modelId, 'model.py', answer.modelPy);
     const { build: started } = await startBlenderModelBuild(modelId, { quality: 'draft' });
-    const stop = () => { cancelBlenderModelBuild(modelId, started.id); };
+    // Stop may have come while the build was starting: an abort listener added now would never fire.
+    const stop = () => Promise.resolve().then(() => cancelBlenderModelBuild(modelId, started.id))
+      .catch((error) => console.log(`⚠️ World Builder could not stop build ${started.id}: ${error.message}`));
+    if (signal.aborted) {
+      await stop();
+      signal.throwIfAborted();
+    }
     signal.addEventListener('abort', stop, { once: true });
     const build = await waitForBlenderBuild(modelId, started.id, signal).finally(() => signal.removeEventListener('abort', stop));
     const findings = await buildFindings(modelId, build);
     attempts.push({ buildId: build.id, status: build.status, publishable: build.publishable === true, error: build.error ?? null, findings });
     await record({ attempts, ...choice });
     if (build.status === 'complete' && build.publishable) {
+      signal.throwIfAborted();
       await publishBlenderModelBuild(modelId, build.id);
-      const modelMediaKey = await saveModelToCatalog(context.item, modelId);
+      signal.throwIfAborted();
+      const modelMediaKey = await saveModelToCatalog(context.item, context.views, modelId, build.id);
       return { attempts, ...choice, blenderModelId: modelId, publishedBuildId: build.id, modelMediaKey };
     }
     nextPrompt = await buildModelerPrompt(context, { previous: {

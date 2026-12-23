@@ -116,6 +116,12 @@ export default function WorldConceptsTab({ project, onSaved }) {
       {items.length === 0
         ? <p className="text-sm text-port-text-muted">No concepts yet. Add cast, objects and environments from the catalog, or create new ones. Each one gets its views, depth and normal maps, mask, size and model on its 3D tab.</p>
         : (
+          <>
+          {items.some((c) => c.approved) && (
+            <p className="text-xs text-port-text-muted">
+              Build model has the modeler write a Python script from the concept's images, then runs that script in Blender on this computer with your permissions (Trusted local). It is asked not to touch files or the network, but nothing stops it, so build only concepts whose images and text you trust.
+            </p>
+          )}
           <ul className="space-y-2" aria-label="Concepts">
             {items.map((concept) => (
               <ConceptRow key={concept.catalogId} concept={concept} busy={busy} building={buildingIds.has(concept.catalogId)} buildBlocker={buildBlocker}
@@ -124,6 +130,7 @@ export default function WorldConceptsTab({ project, onSaved }) {
                 onRemove={() => run(() => removeWorldConcept(project.id, concept.catalogId, { silent: true }))} />
             ))}
           </ul>
+          </>
         )}
       <IngredientPicker open={picking} type={type} excludeIds={items.map((c) => c.catalogId)}
         onClose={() => setPicking(false)} onSelect={(ingredient) => { setPicking(false); link(ingredient.id); }} />

@@ -216,6 +216,8 @@ describe('World Project workspace', () => {
     const building = { id: 'run-b', kind: 'build', status: 'running', target: { type: 'concept', catalogId: 'lamp' }, agent: null, startedAt: '2026-01-01T00:00:00.000Z' };
     api.startWorldRun.mockResolvedValue(project({ concepts: [lamp], conceptItems: [{ ...lamp, item }], runs: [building] }));
     renderAt(`/world-builder/${ID}/concepts`);
+    // Before the click, the page says what a build runs and where.
+    expect(await screen.findByText(/runs that script in Blender on this computer with your permissions/)).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: 'Build model' }));
     expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'build', target: { type: 'concept', catalogId: 'lamp' } }, { silent: true });
     expect(await screen.findByRole('button', { name: 'Building' })).toBeDisabled();

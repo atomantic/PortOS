@@ -64,7 +64,7 @@ vi.mock('../../services/codeAnimation/execution.js', () => ({ getCodeAnimationEx
 })) }));
 
 // Blender model doubles: a build settles on the next tick with the report the test queues.
-const blender = vi.hoisted(() => ({ models: new Map(), reports: [], uploads: [], asset: null, toolReady: true }));
+const blender = vi.hoisted(() => ({ models: new Map(), reports: [], uploads: [], asset: null, toolReady: true, holdStart: null, onStart: null }));
 vi.mock('../../services/blenderModels/store.js', async () => {
   const { modelLifecycleEvents } = await import('../../services/modelLifecycleEvents.js');
   return {
@@ -92,24 +92,33 @@ vi.mock('../../services/blenderModels/models.js', () => ({
   }),
   writeBlenderModelFile: vi.fn(async (id, path, content) => { blender.models.get(id).files[path] = content; }),
   publishBlenderModelBuild: vi.fn(async (id, buildId) => { blender.models.get(id).publishedBuildId = buildId; }),
-  getBlenderModelAsset: vi.fn(async () => blender.asset),
+  getBlenderModelBuildFile: vi.fn(async (id, buildId) => ({ absolute: blender.asset.absolute, buildId })),
 }));
 vi.mock('../../services/blenderModels/build.js', async () => {
   const { modelLifecycleEvents } = await import('../../services/modelLifecycleEvents.js');
   return {
     startBlenderModelBuild: vi.fn(async (id) => {
+      if (blender.holdStart) await blender.holdStart;
       const model = blender.models.get(id);
       const build = { id: `build-2026122${model.builds.length}T000000Z-0000000${model.builds.length}`, status: 'running', publishable: false, error: null };
       model.builds.push(build);
       const report = blender.reports.shift();
+      blender.onStart?.();
       setImmediate(() => {
+        if (build.status !== 'running') return;
         Object.assign(build, { status: 'complete', publishable: report.publishable });
         build.report = report;
         modelLifecycleEvents.emit('blender-model:changed', { id });
       });
       return { job: {}, build: { ...build } };
     }),
-    cancelBlenderModelBuild: vi.fn(() => true),
+    cancelBlenderModelBuild: vi.fn((id, buildId) => {
+      const build = blender.models.get(id)?.builds.find((b) => b.id === buildId);
+      if (build?.status !== 'running') return false;
+      build.status = 'canceled';
+      modelLifecycleEvents.emit('blender-model:changed', { id });
+      return true;
+    }),
   };
 });
 vi.mock('../../services/blenderModels/review.js', () => ({
@@ -398,11 +407,13 @@ describe('World Builder asset build (#25620)', () => {
     blender.reports = [];
     blender.uploads = [];
     blender.toolReady = true;
+    blender.holdStart = null;
+    blender.onStart = null;
     const { mkdtemp, writeFile } = await import('node:fs/promises');
     const { join } = await import('node:path');
     const { tmpdir } = await import('node:os');
     const dir = await mkdtemp(join(tmpdir(), 'world-build-'));
-    blender.asset = { absolute: join(dir, 'model.glb'), filename: 'desk-lamp.glb' };
+    blender.asset = { absolute: join(dir, 'model.glb') };
     await writeFile(blender.asset.absolute, Buffer.from('glb-bytes'));
     world.rows.get(ID).concepts[0].approved = true;
     world.rows.get(ID).roles.modeler = { providerId: 'codex', model: 'gpt-5.5', effort: 'high' };
@@ -473,6 +484,39 @@ describe('World Builder asset build (#25620)', () => {
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     await settled();
     expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('model.py') });
+  });
+
+  it('records the views the modeler was given, so a view replaced during the build leaves the model out of date', async () => {
+    blender.reports = [{ publishable: true, findings: [] }];
+    world.prompt = async () => answer(MODEL_PY, {});
+    blender.onStart = () => { world.media.lamp[0] = { mediaKey: 'front-new.png', kind: 'reference', library: { view: { slot: 'front' } } }; };
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    await settled();
+    const { getBlenderModelBuildFile } = await import('../../services/blenderModels/models.js');
+    const modelId = [...blender.models.keys()][0];
+    // The GLB of the build that ran, not whatever the published pointer names by then.
+    expect(getBlenderModelBuildFile).toHaveBeenCalledWith(modelId, blender.models.get(modelId).builds[0].id, 'model.glb');
+    expect(blender.uploads[0].library).toEqual({ builtFrom: { front: 'front.png', side: 'side.png' } });
+    const { isModelStale, viewImages } = await import('../../lib/catalog/catalogSurfaceMaps.js');
+    expect(isModelStale({ library: blender.uploads[0].library }, viewImages(world.media.lamp))).toBe(true);
+  });
+
+  it('honors Stop while the Blender build is still starting: the build is canceled and nothing is published', async () => {
+    let releaseStart;
+    blender.holdStart = new Promise((resolve) => { releaseStart = resolve; });
+    blender.reports = [{ publishable: true, findings: [] }];
+    world.prompt = async () => answer(MODEL_PY, {});
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    const { startBlenderModelBuild, cancelBlenderModelBuild } = await import('../../services/blenderModels/build.js');
+    await vi.waitFor(() => expect(startBlenderModelBuild).toHaveBeenCalled());
+    await request(app).post(`${BASE}/${ID}/runs/${lastRun().id}/cancel`).send({});
+    releaseStart();
+    await settled();
+    const modelId = [...blender.models.keys()][0];
+    expect(cancelBlenderModelBuild).toHaveBeenCalledWith(modelId, blender.models.get(modelId).builds[0].id);
+    expect(blender.models.get(modelId).publishedBuildId).toBeNull();
+    expect(blender.uploads).toEqual([]);
+    expect(lastRun()).toMatchObject({ status: 'canceled' });
   });
 
   it('refuses a build without Trusted local Blender or while the same concept is building', async () => {
