@@ -116,6 +116,15 @@ describe('Veo operations', () => {
     expect(maintenance.markCurrentUnsettled).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['an answer it cannot read', () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } }), /unreadable response/],
+    ['a success without an operation name', () => json(200, {}), /returned no operation name/],
+  ])('refuses %s to a paid submit and marks the run unsettled', async (_answer, answer, message) => {
+    fetchWithTimeout.mockResolvedValueOnce(answer());
+    await expect(submitGoogleOperation(config, 'veo-3.1-generate-001', { instances: [] })).rejects.toThrow(message);
+    expect(maintenance.markCurrentUnsettled).toHaveBeenCalledTimes(1);
+  });
+
   it('gives up on an operation read Google refuses for good', async () => {
     fetchWithTimeout.mockResolvedValue(json(404, { error: { message: 'operation not found' } }));
     const entry = createGoogleOperationEntry();

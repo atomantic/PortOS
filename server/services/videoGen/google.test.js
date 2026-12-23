@@ -212,6 +212,15 @@ describe('Google Veo video generation', () => {
     await expectNoPublication();
   });
 
+  it('reports why Google failed a paid operation', async () => {
+    awaitGoogleOperation.mockResolvedValue({ outcome: 'failed', reason: 'Google render failed: quota exceeded' });
+    const job = await generateVideo({ settings, modelId, prompt: 'A lighthouse at dawn' });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({
+      type: 'failed', error: 'Google render failed: quota exceeded', remoteSubmittedAt: expect.any(String),
+    });
+    await expectNoPublication();
+  });
+
   it('lets the queue send a rate-limited submit again', async () => {
     submitGoogleOperation.mockRejectedValueOnce(markUnbilledSubmitRejection(new Error('Google rejected the request: HTTP 429'), 429));
     const job = await generateVideo({ settings, modelId, prompt: 'A lighthouse at dawn' });
