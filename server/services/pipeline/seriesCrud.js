@@ -326,11 +326,14 @@ export async function updateSeries(id, patchOrMutator = {}, { updatedAt: incomin
       : cur.exportSettings;
     const overrides = {};
     for (const key of SERIES_PATCH_PASSTHROUGH_FIELDS) if (key in patch) overrides[key] = patch[key];
+    // An arc without the design key: an edit keeps the current design. A whole
+    // restore clears it with an explicit null, since sync reads a missing key as
+    // an older sender and keeps the peer's.
+    const designless = patch.arc && !Object.hasOwn(patch.arc, 'seriesDesign') && Object.hasOwn(cur.arc || {}, 'seriesDesign');
     const next = sanitizeSeries({
       ...cur,
       ...overrides,
-      ...('arc' in patch ? { arc: !replace && patch.arc && !Object.hasOwn(patch.arc, 'seriesDesign') && Object.hasOwn(cur.arc || {}, 'seriesDesign')
-        ? { ...patch.arc, seriesDesign: cur.arc.seriesDesign } : patch.arc } : {}),
+      ...('arc' in patch ? { arc: designless ? { ...patch.arc, seriesDesign: replace ? null : cur.arc.seriesDesign } : patch.arc } : {}),
       // Per-series prose-export settings (#2181): per-field merge (see
       // mergedExportSettings above); `null` clears; omission preserves.
       ...('exportSettings' in patch ? { exportSettings: mergedExportSettings } : {}),

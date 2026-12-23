@@ -34,6 +34,9 @@ const trackSvc = await import('./tracks/index.js');
 const videoSvc = await import('./musicVideo/projects/projects.js');
 const seriesSvc = await import('./pipeline/series.js');
 const directorSvc = await import('./creativeDirector/local.js');
+const { sanitizeRecordForWire } = await import('../lib/syncWire.js');
+const { preserveAbsentAdditiveFields } = await import('./pipeline/seriesSync.js');
+const { sanitizeSeries } = await import('./pipeline/seriesSanitize.js');
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
@@ -541,6 +544,33 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     expect(makingOfStory.posts[0]).toEqual(posted);
     // The media the post went out with stays in the story.
     expect(makingOfStory.items.map((item) => item.id)).toEqual(['item-1']);
+  });
+
+  it('clears on the other machine what only its copy had', async () => {
+    const theirsOnly = { libraryArchived: true, festivalPacket: { version: 1 }, makingOfStory: { version: 1, items: [makingOfItem('item-1')], posts: [] } };
+    const { id, entryId } = await overwrittenFilm({ filmLook: { grain: 0.4 } }, theirsOnly);
+    const peer = { ...await videoSvc.getProject(id), updatedAt: '2026-05-01T00:00:00Z' };
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+
+    const { mergeProjectRecord } = await import('./musicVideo/projects/projectRecordLogic.js');
+    const { next } = mergeProjectRecord(peer, sanitizeRecordForWire('musicVideoProject', await videoSvc.getProject(id)));
+    expect(next).toMatchObject({ libraryArchived: false, festivalPacket: null, makingOfStory: null });
+  });
+
+  it.each([
+    ['another design', { logline: 'mine' }],
+    ['no arc', null],
+  ])('clears a series design on the other machine when the restored copy has %s', async (_label, arc) => {
+    const { id } = await seriesSvc.createSeries({ name: 'Designed series' });
+    const mine = await seriesSvc.updateSeries(id, { arc });
+    const theirs = await seriesSvc.updateSeries(id, { arc: { logline: 'theirs', seriesDesign: { mode: 'finite' } } });
+    const entryId = await journal('series', mine, theirs);
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+
+    const wire = sanitizeRecordForWire('series', await seriesSvc.getSeries(id));
+    const received = preserveAbsentAdditiveFields(sanitizeSeries(wire), wire, theirs);
+    expect(received.arc?.seriesDesign ?? null).toBeNull();
+    expect((await seriesSvc.getSeries(id)).arc?.seriesDesign ?? null).toBeNull();
   });
 
   it('refuses a render pointer and a deleted film, leaving the entry pending', async () => {
