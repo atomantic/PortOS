@@ -6,7 +6,7 @@ import BlenderShotList from './BlenderShotList.jsx';
 import BlenderShotDetail from './BlenderShotDetail.jsx';
 import BlenderSyncControl from './BlenderSyncControl.jsx';
 import BlenderReadiness from './BlenderReadiness.jsx';
-import BlenderWorkspace from './BlenderWorkspace.jsx';
+import BlenderSetupSteps from './BlenderSetupSteps.jsx';
 import { blenderSongDuration } from '../../../lib/musicVideoBlender.js';
 import { formatCount } from '../../../lib/formatters.js';
 import { buttonCls, noticeCls } from './blenderStyles.js';
@@ -17,8 +17,8 @@ export const BLENDER_SHOT_PARAM = 'bshot';
  * The film shot by shot: the timeline across the song, the dense shot list
  * with bulk renders, and the selected shot's player, actions and note. The
  * selected shot is `?bshot=<shotId>`; a link to a shot the film no longer has
- * falls back to the first one and says so. Before there are shots it offers
- * the one next step: a starter workspace, a sync, or Blender setup.
+ * falls back to the first one and says so. Before there are shots it shows
+ * the setup steps (scripts, Blender, sync) with the open one's controls.
  */
 export default function BlenderShotsTab({ blender, project, audioUrl, onOpenPreview, onOpenTab, selectedShotId, onShotChange }) {
   const { state } = blender;
@@ -51,28 +51,7 @@ export default function BlenderShotsTab({ blender, project, audioUrl, onOpenPrev
     if (detail && detail.getBoundingClientRect().top > window.innerHeight * 0.6) detail.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   }, [select]);
 
-  if (!state.workspace?.hasFilm) {
-    return (
-      <BlenderWorkspace blender={blender} lead={(
-        <p className="text-sm">
-          No film scripts yet. A Blender film is Python that builds and animates every shot, starting at <code className="font-mono text-xs">src/film.py</code>.
-          Create the starter workspace and edit it, or hand the brief to a coding agent.
-        </p>
-      )} />
-    );
-  }
-  if (!shots.length) {
-    return (
-      <div className="min-w-0 space-y-2">
-        <p className="text-sm">
-          {state.manifest ? 'The last sync found no shots.' : 'The film scripts are in place, but their shots are not listed yet.'} Sync runs the
-          film&apos;s <code className="font-mono text-xs">describe()</code> in Blender, lists its shots here and mirrors them to the storyboard.
-        </p>
-        <BlenderSyncControl blender={blender} />
-        {!toolReady && <BlenderReadiness blender={blender} />}
-      </div>
-    );
-  }
+  if (!state.workspace?.hasFilm || !shots.length) return <BlenderSetupSteps blender={blender} toolReady={toolReady} />;
 
   return (
     <div className="@container min-w-0 space-y-2">

@@ -93,3 +93,22 @@ export function shouldShowFirstRunCard({
   if (sessionDismissed) return false;
   return true;
 }
+
+let firstRunCardVisible = false;
+const visibilityListeners = new Set();
+
+export function isFirstRunCardVisible() {
+  return firstRunCardVisible;
+}
+
+export function setFirstRunCardVisible(visible) {
+  const next = Boolean(visible);
+  if (next === firstRunCardVisible) return;
+  firstRunCardVisible = next;
+  for (const listener of visibilityListeners) listener(next);
+}
+
+export function subscribeFirstRunCardVisible(listener) {
+  visibilityListeners.add(listener);
+  return () => { visibilityListeners.delete(listener); };
+}

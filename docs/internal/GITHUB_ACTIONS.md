@@ -231,18 +231,29 @@ a recipe mismatch or an artifact older than 14 days.
 ## Release workflow
 
 Follow [the version-bump PR procedure](../VERSIONING.md#creating-a-release).
-Release runs on pushes to `main` that change `package.json`. It compares
-the version with the first parent and finishes immediately when the version
-is unchanged. A rerun verifies an already published tag and skips publication.
+Release runs on pushes to `main` that change `package.json`, and also supports
+manual `workflow_dispatch` recovery when no push run exists or a previous run
+has expired. On `push`, it compares the version with the first parent and
+finishes immediately when the version is unchanged. On `workflow_dispatch`,
+the `version` job fails closed before checkout if `github.ref` is not
+`refs/heads/main`, then reads and validates `HEAD:package.json` directly
+without requiring a diff against `HEAD^1`. Both triggers share the same
+duplicate-release check, CI verification, and tag verification: a rerun or
+manual dispatch on an already published version skips publication only when
+the existing tag points to the exact commit being run; dispatching an
+already published version after unrelated commits have landed on `main` fails
+closed in `scripts/verify-release-tag.js`.
 `Full CI Gate` mirrors `CI Gate` only when the plan includes full primary
 suites, native contracts and hosted full browser coverage.
 `scripts/verify-ci-status.js` reuses a successful full check on the pushed
 commit or a direct parent whose Git tree equals the pushed tree. Missing,
-scoped, failed or unverifiable results trigger complete CI again.
+scoped, failed or unverifiable results trigger complete CI again (including on
+`workflow_dispatch` runs for `[skip ci]` commits, since `ci.yml` only skips
+`[skip ci]` on `push` events).
 
 The publisher checks the version and 100 KB limit of `.changelog/RELEASE.md`
 and uses its first heading for the release title. A missing file falls back
-to commit-derived notes. The tag targets the verified push SHA.
+to commit-derived notes. The tag targets the verified commit SHA.
 `scripts/verify-release-tag.js` peels an existing annotated tag and requires
 it to point to the exact release commit. An invalid target or incomplete
 lookup fails publication. The script checks the tag again after publication

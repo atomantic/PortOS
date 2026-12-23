@@ -60,96 +60,77 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
   it.each([
     { width: 1440, height: 900, enabled: true },
     { width: 390, height: 560, enabled: false },
-  ])('shows an opaque, scrollable welcome at $width px (password enabled: $enabled)', async ({ width, height, enabled }) => {
+  ])('renders the inline FirstRunCard checklist at $width px without stacking an onboarding modal (password enabled: $enabled)', async ({ width, height, enabled }) => {
     const page = await fixture.browser.newPage({ viewport: { width, height } });
-    const recipes = Array.from({ length: 16 }, (_, index) => ({
-      id: `recipe-${index}`, revision: 1, title: `Recipe ${index}`, proactive: true, state: 'not_set_up',
-    }));
-    const presentations = [];
     let finishPasswordCheck;
     const passwordCheck = new Promise(resolve => { finishPasswordCheck = resolve; });
     try {
       await page.route('**/api/**', async route => {
-        const { pathname: path, search } = new URL(route.request().url());
+        const { pathname: path } = new URL(route.request().url());
         let body = {};
         if (path.endsWith('/password-risk')) {
           await passwordCheck;
           body = { enabled, revision: 'fixture' };
         }
-        if (path.endsWith('/present')) {
-          presentations.push('reserved');
-          body = { welcome: true, suggestions: [], presentationId: 'welcome' };
+        if (path.endsWith('/settings')) body = {};
+        if (path.endsWith('/capabilities')) {
+          body = {
+            setup: { total: 2, ready: 0, remaining: 2, complete: false },
+            capabilities: [
+              { id: 'providers', status: 'unconfigured', setupComplete: false, settingsPath: '/ai/presets' },
+              { id: 'network', status: 'unconfigured', setupComplete: false, settingsPath: '/capabilities' },
+            ],
+          };
         }
-        if (path.endsWith('/presented')) presentations.push(route.request().postDataJSON().presentationId);
-        if (path.endsWith('/getting-started')) body = { welcome: search === '?dashboard=1', recipes };
         await route.fulfill({ json: body });
       });
       const checking = page.waitForRequest(request => request.url().endsWith('/password-risk'));
       await page.goto(`${fixture.origin}setup-test`);
       await checking;
       expect(await page.getByRole('dialog').count()).toBe(0);
-      expect(presentations).toEqual([]);
-      const acknowledged = page.waitForResponse(response => response.url().endsWith('/presented'));
       finishPasswordCheck();
       const warning = page.getByRole('dialog', { name: /Protect this PortOS host/ });
       if (!enabled) {
         await warning.waitFor();
         expect(await page.getByRole('dialog').count()).toBe(1);
-        await page.getByRole('button', { name: 'Getting started' }).waitFor({ state: 'hidden' });
-        expect(presentations).toEqual([]);
         await warning.getByRole('checkbox').check();
         await warning.getByRole('button', { name: 'Accept risk and dismiss' }).click();
       }
 
-      const welcome = page.getByRole('dialog', { name: 'Getting started' });
-      await welcome.getByRole('heading', { name: 'Quick Start' }).waitFor();
-      await welcome.getByRole('button', { name: /Explore without AI/ }).click();
-      await welcome.getByRole('link', { name: 'Open Daily Log' }).waitFor();
-      await acknowledged;
-      expect(presentations).toEqual(['reserved', 'welcome']);
-      expect(await page.getByRole('dialog').count()).toBe(1);
-      const panel = await welcome.evaluate(el => {
-        document.documentElement.dataset.portTheme = 'fixture';
-        document.documentElement.style.setProperty('--port-card-alpha', '0.2');
-        const style = getComputedStyle(el);
-        el.scrollTop = el.scrollHeight;
-        return { background: style.backgroundColor, border: style.borderTopWidth, scrollTop: el.scrollTop,
-          height: el.getBoundingClientRect().height };
-      });
-      expect(panel.background).toMatch(/^rgb\(/);
-      expect(panel.border).toBe('1px');
-      expect(panel.height).toBeLessThan(height);
-      if (width < 400) expect(panel.scrollTop).toBeGreaterThan(0);
+      // No stacked onboarding modal opens after or alongside the host password check.
+      expect(await page.getByRole('dialog').count()).toBe(0);
+      await page.getByRole('heading', { name: 'Where do you want to start?' }).waitFor();
+      await page.getByRole('button', { name: /Creative studio/ }).waitFor();
+      await page.getByRole('button', { name: /Personal knowledge/ }).waitFor();
+      await page.getByRole('button', { name: /Run my machines/ }).waitFor();
+      await page.getByRole('button', { name: /Delegate work/ }).waitFor();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     } finally {
       finishPasswordCheck();
       await page.close();
     }
   }, 30000);
 
-  it('offers the welcome on return from password setup', async () => {
+  it('routes directly to /settings/security when setting a password from the inline checklist', async () => {
     const page = await fixture.browser.newPage();
     let enabled = false;
-    let reserved = false;
     try {
       await page.route('**/api/**', async route => {
-        const { pathname, search } = new URL(route.request().url());
+        const { pathname } = new URL(route.request().url());
         let body = {};
         if (pathname.endsWith('/password-risk')) body = { enabled, revision: 'fixture' };
-        if (pathname.endsWith('/getting-started')) body = { welcome: search === '?dashboard=1', recipes: [] };
-        if (pathname.endsWith('/present')) {
-          body = { welcome: !reserved, suggestions: [], presentationId: 'welcome' };
-          reserved = true;
-        }
+        if (pathname.endsWith('/settings')) body = {};
+        if (pathname.endsWith('/capabilities')) body = { capabilities: [] };
         await route.fulfill({ json: body });
       });
       await page.goto(`${fixture.origin}setup-test`);
-      await page.getByRole('button', { name: 'Getting started' }).waitFor();
-      expect(reserved).toBe(false);
       await page.getByRole('link', { name: 'Set a PortOS password' }).click();
       enabled = true;
       await page.evaluate(() => window.dispatchEvent(new Event('portos:auth-changed')));
       await page.getByRole('link', { name: 'Back to dashboard' }).click();
-      await page.getByRole('dialog', { name: 'Getting started' }).waitFor();
+      await page.getByRole('heading', { name: 'Where do you want to start?' }).waitFor();
+      expect(await page.getByRole('dialog').count()).toBe(0);
+      expect(await page.getByRole('link', { name: 'Review' }).getAttribute('href')).toBe('/settings/security');
     } finally { await page.close(); }
   }, 30000);
 
@@ -175,48 +156,23 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
     } finally { await page.close(); }
   }, 30000);
 
-  it.each([375, 1200])('supports keyboard dismissal, Later, decline and explicit reopen at %i px', async width => {
+  it.each([375, 1200])('dismisses the inline checklist with Escape and has no horizontal overflow at %i px', async width => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 800 } });
     page.setDefaultTimeout(8000);
-    let decision = null;
-    const writes = [];
     try {
       await page.route('**/api/**', async route => {
-        const request = route.request();
-        const path = new URL(request.url()).pathname;
+        const path = new URL(route.request().url()).pathname;
         let body = path.endsWith('/password-risk') ? { enabled: true } : {};
-        if (path.endsWith('/getting-started')) body = { welcome: false, recipes: [
-          { id: 'local-coding', revision: 1, proactive: true, group: 'Local coding', state: 'not_set_up', title: 'Run AI locally', decision, suggest: !decision },
-          { id: 'voice-avatar', revision: 1, group: 'Voice', route: '/voice/call', state: 'configured', title: 'Animated avatar', decision: null, suggest: false },
-        ] };
-        if (request.method() !== 'GET') {
-          writes.push(path);
-          if (path.endsWith('/present')) body = { welcome: false, suggestions: ['local-coding'], presentationId: 'fixture' };
-          if (path.endsWith('/local-coding')) { decision = request.postDataJSON().decision; body = { decision }; }
-        }
+        if (path.endsWith('/settings')) body = {};
+        if (path.endsWith('/capabilities')) body = { capabilities: [] };
         await route.fulfill({ json: body });
       });
       await page.goto(`${fixture.origin}setup-test`);
-      const offer = page.getByRole('button', { name: '1 new setup option' });
-      await offer.focus();
-      await page.keyboard.press('Enter');
-      const dialog = page.getByRole('dialog', { name: 'Getting started' });
-      await dialog.waitFor();
-      expect(await dialog.evaluate(el => el.contains(document.activeElement))).toBe(true);
-      expect(await dialog.getByText('Animated avatar').count()).toBe(0);
-      expect(await dialog.getByRole('button').evaluateAll(buttons => buttons.every(el => el.getBoundingClientRect().right <= innerWidth))).toBe(true);
+      const heading = page.getByRole('heading', { name: 'Where do you want to start?' });
+      await heading.waitFor();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.keyboard.press('Escape');
-      await dialog.waitFor({ state: 'hidden' });
-      expect(await offer.evaluate(el => el === document.activeElement)).toBe(true);
-      await offer.click();
-      await dialog.getByRole('button', { name: 'Later' }).click();
-      await dialog.getByRole('button', { name: 'Reopen Run AI locally' }).click();
-      await dialog.getByRole('button', { name: 'Not interested' }).click();
-      await dialog.getByRole('link', { name: /Open Setup/ }).click();
-      await page.getByRole('button', { name: 'Reopen Run AI locally' }).click();
-      await page.getByRole('button', { name: 'Not interested' }).waitFor();
-      expect(decision).toBe('reopen');
-      expect(writes).toEqual(['/api/settings/onboarding/present', '/api/settings/onboarding/presented', ...Array(4).fill('/api/settings/onboarding/local-coding')]);
+      await heading.waitFor({ state: 'hidden' });
     } finally { await page.close(); }
   }, 30000);
 

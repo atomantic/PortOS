@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { renderCastAndSetsSheet } from './castAndSetsSheet.js';
+import { escapeHtml, renderCastAndSetsSheet } from './castAndSetsSheet.js';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
@@ -74,5 +74,11 @@ describe('Cast & Sets sheet', () => {
     expect(html).not.toMatch(/<(script|link|iframe|image|use)\b/i);
     // A procedural direction without definitions shows no empty section.
     expect(renderCastAndSetsSheet({ title: 'Example Song', direction: { ...procedural, definitions: { characters: [] } }, sections })).not.toContain('Character design');
+  });
+
+  it('escapes HTML characters and coerces nullish values to an empty string', () => {
+    expect(escapeHtml(null)).toBe('');
+    expect(escapeHtml(undefined)).toBe('');
+    expect(escapeHtml(`&<>"'`)).toBe('&amp;&lt;&gt;&quot;&#39;');
   });
 });

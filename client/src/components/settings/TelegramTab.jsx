@@ -2,6 +2,7 @@ import { useState, useId } from 'react';
 import { Save, Eye, EyeOff, Trash2, Send, Check } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
@@ -147,7 +148,7 @@ export function TelegramTab() {
   };
 
   if (state === 'loading') {
-    return <BrailleSpinner text="Loading Telegram settings" />;
+    return <PageSkeleton header="none" label="Loading Telegram settings" cards={3} sidebar={false} />;
   }
 
   if (state === 'load-failed') {

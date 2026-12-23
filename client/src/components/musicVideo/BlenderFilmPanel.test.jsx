@@ -361,6 +361,9 @@ describe('BlenderFilmPanel: getting started', () => {
     getMusicVideoBlender.mockResolvedValue(empty);
     createMusicVideoBlenderWorkspace.mockResolvedValue(blenderFilmState({ manifest: null, renders: {}, notes: {} }));
     await renderPanel();
+    const steps = within(screen.getByRole('list', { name: 'Film setup' })).getAllByRole('listitem');
+    expect(steps.map(step => step.getAttribute('aria-current'))).toEqual(['step', null, null]);
+    expect(steps[1]).toHaveTextContent('Set up Blender (done)');
     fireEvent.click(screen.getByRole('button', { name: 'Copy agent brief' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const brief = writeText.mock.calls[0][0];
@@ -371,6 +374,9 @@ describe('BlenderFilmPanel: getting started', () => {
     // With film.py in place the next step is the sync.
     expect(await screen.findByRole('button', { name: 'Sync shots from scripts' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Create starter workspace' })).toBeNull();
+    const synced = within(screen.getByRole('list', { name: 'Film setup' })).getAllByRole('listitem');
+    expect(synced.map(step => step.getAttribute('aria-current'))).toEqual([null, null, 'step']);
+    expect(synced[0]).toHaveTextContent('Write the film scripts (done)');
     vi.unstubAllGlobals();
   });
 
@@ -658,6 +664,8 @@ describe('BlenderFilmPanel: files', () => {
     fireEvent.click(within(detail('s010')).getByRole('button', { name: 'Open Files' }));
     const reopened = await screen.findByLabelText('src/film.py');
     await waitFor(() => expect(reopened).toHaveValue(`${source}# tweak\n`));
+    // The reopened editor restores the draft before its saved copy reloads; Save enables once both are in.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saveMusicVideoBlenderFile).toHaveBeenCalledWith('mv-test', { path: 'film.py', content: `${source}# tweak\n` }, { silent: true });

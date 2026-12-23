@@ -12,7 +12,7 @@ vi.mock('../../services/apiCodeAnimation', () => ({
   updateCodeAnimationProject: vi.fn(), importCodeAnimationPackage: vi.fn(), acceptCodeAnimationSource: vi.fn(),
   getCodeAnimationProjectBrief: vi.fn(), getCodeAnimationRevisionPackage: vi.fn(), listCodeAnimationProjectHistory: vi.fn(),
   startCodeAnimationStageRun: vi.fn(), cancelCodeAnimationStageRun: vi.fn(),
-  getCodeAnimationAcceptance: vi.fn(), acceptCodeAnimationOutput: vi.fn(),
+  getCodeAnimationAcceptance: vi.fn(), acceptCodeAnimationOutput: vi.fn(), createFilm: vi.fn(),
 }));
 import * as api from '../../services/apiCodeAnimation';
 import socket from '../../services/socket';
@@ -38,7 +38,7 @@ const execution = (overrides = {}) => ({
   lanes: { browser: { mechanism: 'chromium-cdp-sandbox' }, blender: { ready: false, reason: 'Blender: Not configured.' } },
   ...overrides,
 });
-const executionPanel = () => screen.getByText('Blender execution', { selector: 'summary', exact: false }).closest('details');
+const executionPanel = () => screen.getByText('Blender setup', { selector: 'summary', exact: false }).closest('details');
 const renderPage = (entry = '/code-animation/production/' + project.id) => render(
   <MemoryRouter initialEntries={[entry]}><Routes>
     <Route path="/code-animation/production" element={<ProductionProjects />} />
@@ -109,7 +109,7 @@ describe('Production project rendered interactions', () => {
     expect(screen.getByLabelText('Import source package as a new candidate')).toBeDisabled();
     const saved = { ...project, budgets: { ...project.budgets, tokens: 5555 } };
     api.updateCodeAnimationProject.mockResolvedValue(saved);
-    await user.click(screen.getByRole('button', { name: 'Save project settings' }));
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
     await waitFor(() => expect(screen.getByLabelText('Import source package as a new candidate')).toBeEnabled());
     expect(api.updateCodeAnimationProject).toHaveBeenCalledWith(project.id, expect.objectContaining({ budgets: saved.budgets }), { silent: true });
     const source = { schemaVersion: 1, revisionHash: 'example-hash' };
@@ -180,7 +180,7 @@ describe('Production project rendered interactions', () => {
     await user.selectOptions(screen.getByLabelText('Renderer'), 'blender');
     expect(screen.getByRole('button', { name: 'Check saved authoring settings' })).toBeDisabled();
     api.updateCodeAnimationProject.mockImplementation(async (_id, input) => ({ ...project, ...input }));
-    await user.click(screen.getByRole('button', { name: 'Save project settings' }));
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Check saved authoring settings' })).toBeEnabled());
     expect(api.updateCodeAnimationProject).toHaveBeenCalledWith(project.id, expect.objectContaining({ localSettings: project.localSettings, manifest: expect.objectContaining({ renderer: expect.objectContaining({ kind: 'blender' }) }) }), { silent: true });
     api.preflightCodeAnimationProject.mockResolvedValue({ problems: ['Example unsupported effort'], resolved: null, notes: ['Settings preview only.'] });
@@ -195,9 +195,11 @@ describe('Production project rendered interactions', () => {
     const user = userEvent.setup();
     api.createCodeAnimationProject.mockResolvedValue(project);
     renderPage('/code-animation/production');
-    await user.type(screen.getByLabelText('Title'), 'Example Production');
-    await user.click(screen.getByRole('button', { name: 'Create Production project' }));
-    expect(await screen.findByRole('button', { name: 'Save project settings' })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'More ways to start' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'New package project' }));
+    await user.type(await screen.findByLabelText('Title'), 'Example Production');
+    await user.click(screen.getByRole('button', { name: 'Create package project' }));
+    expect(await screen.findByRole('button', { name: 'Save settings' })).toBeInTheDocument();
     expect(api.getCodeAnimationProject).toHaveBeenCalledWith(project.id, expect.objectContaining({ silent: true }));
   });
 
@@ -308,34 +310,45 @@ describe('Production project rendered interactions', () => {
     expect(screen.getByText(/Blender test render: Passed.*Cycles \/ CPU test scene rendered/)).toBeInTheDocument();
   });
 
-  it('shows an empty state on the index and focuses the create form', async () => {
+  it('opens the new-film form on an empty index and creates a named film', async () => {
     const user = userEvent.setup();
     api.listCodeAnimationProjects.mockResolvedValue(page([]));
+    api.createFilm.mockResolvedValue({ id: 'example-film' });
     renderPage('/code-animation/production');
-    expect(await screen.findByText('No production projects yet.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create painterly Blender starter' })).toBeEnabled();
+    expect(await screen.findByText(/No productions yet/)).toBeInTheDocument();
     expect(screen.queryByText('All results loaded')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'New Production project' })).toBeNull();
-    expect(screen.getByRole('heading', { name: 'New Production project' })).toBeInTheDocument();
-    await user.click(screen.getByRole('link', { name: 'Go to the create form' }));
-    expect(screen.getByLabelText('Title')).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await user.type(screen.getByLabelText('Film title'), 'Example film');
+    await user.click(screen.getByRole('button', { name: 'Create film' }));
+    expect(await screen.findByText('Imported Film opened')).toBeInTheDocument();
+    expect(api.createFilm).toHaveBeenCalledWith({ title: 'Example film', timeline: { durationSec: 60, fps: 24 } }, { silent: true });
+  });
+
+  it('lists projects as cards and keeps the new-film form closed until asked', async () => {
+    const user = userEvent.setup();
+    renderPage('/code-animation/production');
+    expect(await screen.findByRole('link', { name: /Example Production/ })).toHaveAttribute('href', `/code-animation/production/${project.id}`);
+    expect(screen.queryByLabelText('Film title')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'New film' }));
+    expect(screen.getByLabelText('Film title')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Film title')).toBeNull();
     expect(executionPanel().open).toBe(false);
   });
 
-  it('keeps a switch-to-new link on an open project and collapses Blender execution for the browser renderer', async () => {
+  it('links an open package project back to the index and leaves Blender setup to the index for the browser renderer', async () => {
     renderPage();
-    expect(await screen.findByRole('link', { name: 'New Production project' })).toHaveAttribute('href', '/code-animation/production');
-    expect(screen.getAllByText('New Production project')).toHaveLength(1);
-    expect(executionPanel().open).toBe(false);
+    expect(await screen.findByRole('link', { name: 'Productions' })).toHaveAttribute('href', '/code-animation/production');
+    expect(screen.queryByText('Blender setup', { selector: 'summary', exact: false })).toBeNull();
   });
 
   it('opens a link to Blender execution while allowing the panel to be closed', async () => {
     const user = userEvent.setup();
     const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
-    renderPage(`/code-animation/production/${project.id}#blender-execution`);
+    renderPage('/code-animation/production#blender-execution');
     await screen.findByLabelText('Execution mode');
     await waitFor(() => expect(executionPanel().open).toBe(true));
-    const summary = screen.getByText('Blender execution', { selector: 'summary', exact: false });
+    const summary = screen.getByText('Blender setup', { selector: 'summary', exact: false });
     expect(scroll).toHaveBeenCalledWith({ block: 'start' });
     expect(scroll.mock.instances).toContain(executionPanel());
     expect(summary).toHaveFocus();

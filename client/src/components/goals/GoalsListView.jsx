@@ -7,6 +7,7 @@ import {
 import toast from '../ui/Toast';
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, useDraggable, useDroppable } from '../../lib/dnd/index.js';
 import { createFreeDroppableKeyboardCoordinates, keyboardAwareCollisionDetection } from '../../lib/dndKeyboardCoordinates';
+import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
 import { updateGoal } from '../../services/apiGoals.js';
 import GoalDetailPanel, { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DEFAULT_NEW_GOAL } from './GoalDetailPanel';
 import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath } from './goalConstants';
@@ -63,7 +64,15 @@ function GoalRowContent({ goal, isDragOverlay }) {
   );
 }
 
-function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onAddChild, draggedId }) {
+function collectDescendantIds(goal, out = new Set()) {
+  for (const child of goal.children || []) {
+    out.add(child.id);
+    collectDescendantIds(child, out);
+  }
+  return out;
+}
+
+function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onAddChild, draggedId, allGoals, onReparent, registerControl }) {
   const cat = CATEGORY_CONFIG[goal.category] || CATEGORY_CONFIG.mastery;
   const CatIcon = cat.icon;
   const expanded = expandedIds.has(goal.id);
@@ -81,11 +90,34 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
     data: { goal }
   });
 
+  const parentDestinations = useMemo(() => {
+    const blocked = collectDescendantIds(goal);
+    blocked.add(goal.id);
+    const items = [
+      {
+        id: 'root',
+        label: 'Top level (root)',
+        disabled: !goal.parentId,
+        onSelect: () => onReparent(goal, null, null),
+      },
+    ];
+    for (const candidate of allGoals || []) {
+      if (blocked.has(candidate.id)) continue;
+      items.push({
+        id: candidate.id,
+        label: candidate.title,
+        disabled: goal.parentId === candidate.id,
+        onSelect: () => onReparent(goal, candidate.id, candidate.title),
+      });
+    }
+    return items;
+  }, [goal, allGoals, onReparent]);
+
   return (
     <>
       <div
         ref={(node) => { setDragRef(node); setDropRef(node); }}
-        className={`flex items-center gap-1 @md/goal-list:gap-1.5 @xl/goal-list:gap-2 pr-2 py-2 pl-[calc(8px+var(--goal-depth)*4px)] @xl/goal-list:pl-[calc(8px+var(--goal-depth)*16px)] transition-colors border-b border-port-border/50 ${
+        className={`flex flex-wrap @sm/goal-list:flex-nowrap items-center gap-x-1 gap-y-0 @md/goal-list:gap-x-1.5 @xl/goal-list:gap-x-2 pr-2 py-2 pl-[calc(8px+var(--goal-depth)*4px)] @xl/goal-list:pl-[calc(8px+var(--goal-depth)*16px)] transition-colors border-b border-port-border/50 ${
           isSelected ? 'bg-port-accent/10' : ''
         } ${isOver && !isDragging ? 'bg-port-accent/20 border-port-accent' : 'hover:bg-port-border/30'} ${
           isDragging ? 'opacity-30' : ''
@@ -123,7 +155,7 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
           type="button"
           onClick={() => onSelect(goal)}
           aria-current={isSelected ? 'true' : undefined}
-          className="flex flex-1 items-center gap-1 @md/goal-list:gap-1.5 @xl/goal-list:gap-2 min-w-0 min-h-[44px] text-left cursor-pointer"
+          className="flex flex-1 basis-[calc(100%-56px)] @sm/goal-list:basis-0 items-center gap-1 @md/goal-list:gap-1.5 @xl/goal-list:gap-2 min-w-0 min-h-[44px] text-left cursor-pointer"
         >
           <span className={`p-1 rounded ${cat.bg} shrink-0`}>
             <CatIcon className={`w-3.5 h-3.5 ${cat.color}`} />
@@ -166,7 +198,7 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
           )}
 
           {goal.tags?.length > 0 && (
-            <span className="hidden @min-[60rem]/goal-list:flex items-center gap-1 shrink-0">
+            <span className="hidden @min-[63rem]/goal-list:flex items-center gap-1 shrink-0">
               {goal.tags.slice(0, 3).map(tag => (
                 <span key={tag} title={tag} className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-port-accent/10 text-port-accent text-xs">
                   <Tag className="w-2.5 h-2.5 shrink-0" />
@@ -180,11 +212,22 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
           )}
         </button>
 
+        {parentDestinations.length > 1 && (
+          <ReorderControls
+            itemLabel={goal.title}
+            destinationsLabel="Move under"
+            destinations={parentDestinations}
+            controlRef={registerControl(goal.id)}
+            className="ml-auto @sm/goal-list:ml-0"
+            stopPropagation
+          />
+        )}
+
         <button
           type="button"
           onClick={() => onAddChild(goal.id)}
           aria-label={`Add sub-goal under ${goal.title}`}
-          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-600 hover:text-port-accent shrink-0"
+          className={`${parentDestinations.length <= 1 ? 'ml-auto @sm/goal-list:ml-0 ' : ''}min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-600 hover:text-port-accent shrink-0`}
           title="Add sub-goal"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -202,6 +245,9 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
           selectedId={selectedId}
           onAddChild={onAddChild}
           draggedId={draggedId}
+          allGoals={allGoals}
+          onReparent={onReparent}
+          registerControl={registerControl}
         />
       ))}
     </>
@@ -232,6 +278,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
   const { isCreating, createGoal, quickAddGoal } = useGoalCreate(onRefresh);
   const { organizing, orgSuggestion, applyingOrg, requestOrganize, applySuggestion, dismiss, organizeButtonRef } = useGoalOrganize(onRefresh);
   const [draggedGoal, setDraggedGoal] = useState(null);
+  const { announcement, registerControl, announceMove } = useReorderFeedback();
   const defaultModel = useDefaultModel();
   const selection = defaultModelSelection(defaultModel);
 
@@ -319,6 +366,26 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
     setDraggedGoal(event.active.data.current?.goal || null);
   }, []);
 
+  const reparentGoal = useCallback(async (goal, newParentId, targetTitle, { focus = false } = {}) => {
+    const normalized = newParentId ?? null;
+    if (normalized === goal.id) return;
+    if ((goal.parentId ?? null) === normalized) return;
+
+    const result = await updateGoal(goal.id, { parentId: normalized }, { silent: true }).catch(err => {
+      toast.error(err?.message || 'Failed to move goal');
+      return null;
+    });
+    if (!result) return;
+    const message = `Moved "${goal.title}" ${normalized ? `under "${targetTitle}"` : 'to root'}`;
+    toast.success(message);
+    announceMove(`${message}.`, focus ? goal.id : null);
+    onRefresh();
+  }, [onRefresh, announceMove]);
+
+  const handleReparentFromControl = useCallback((goal, newParentId, targetTitle) => {
+    reparentGoal(goal, newParentId, targetTitle, { focus: true });
+  }, [reparentGoal]);
+
   const handleDragEnd = useCallback(async (event) => {
     const { active, over } = event;
     setDraggedGoal(null);
@@ -340,14 +407,8 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
       if (!dragGoal.parentId) return; // already a root goal
     }
 
-    const result = await updateGoal(dragGoal.id, { parentId: newParentId }, { silent: true }).catch(err => {
-      toast.error(err?.message || 'Failed to move goal');
-      return null;
-    });
-    if (!result) return;
-    toast.success(`Moved "${dragGoal.title}" ${newParentId ? `under "${dropGoal.title}"` : 'to root'}`);
-    onRefresh();
-  }, [onRefresh]);
+    await reparentGoal(dragGoal, newParentId, dropGoal?.title);
+  }, [reparentGoal]);
 
   const handleDragCancel = useCallback(() => setDraggedGoal(null), []);
 
@@ -539,6 +600,9 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
                   selectedId={selectedGoalId}
                   onAddChild={handleAddChild}
                   draggedId={draggedGoal?.id}
+                  allGoals={data?.flat}
+                  onReparent={handleReparentFromControl}
+                  registerControl={registerControl}
                 />
               ))
             )}
@@ -546,6 +610,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
           <DragOverlay>
             {draggedGoal && <GoalRowContent goal={draggedGoal} isDragOverlay />}
           </DragOverlay>
+          <ReorderLiveRegion announcement={announcement} />
         </DndContext>
       </div>
 

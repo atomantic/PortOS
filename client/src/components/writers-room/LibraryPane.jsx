@@ -10,6 +10,7 @@ import CollapsibleListItem from '../ui/CollapsibleListItem';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import { formatCount } from '../../lib/formatters';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
+import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
 import {
   createWritersRoomFolder,
   deleteWritersRoomFolder,
@@ -122,11 +123,27 @@ export default function LibraryPane({
     useSensor(KeyboardSensor, { coordinateGetter: libraryKeyboardCoordinates }),
   );
   const [draggingWork, setDraggingWork] = useState(null);
+  const { announcement, registerControl, announceMove } = useReorderFeedback();
 
   const handleDragStart = useCallback((event) => {
     setDraggingWork(event.active.data.current?.work || null);
   }, []);
 
+  const moveWorkToFolder = useCallback(async (work, targetFolderId, { focus = false } = {}) => {
+    const normalizedTarget = targetFolderId ?? null;
+    if ((work.folderId ?? null) === normalizedTarget) return;
+    const updated = await updateWritersRoomWork(work.id, { folderId: normalizedTarget }, { silent: true }).catch((err) => {
+      toast.error(`Move failed: ${err.message}`);
+      return null;
+    });
+    if (!updated) return;
+    const targetFolder = folders.find((f) => f.id === normalizedTarget);
+    const destName = targetFolder ? targetFolder.name : 'Unfiled';
+    toast.success(`Moved "${work.title}" to ${destName}`);
+    if (normalizedTarget) setOpenFolders((s) => ({ ...s, [normalizedTarget]: true }));
+    onRefresh?.({ work: updated });
+    announceMove(`Moved "${work.title}" to ${destName}.`, focus ? work.id : null);
+  }, [folders, onRefresh, announceMove]);
 
   const handleDragEnd = useCallback(async (event) => {
     setDraggingWork(null);
@@ -135,17 +152,8 @@ export default function LibraryPane({
     const work = active.data.current?.work;
     if (!work) return;
     const targetFolderId = over.data.current?.folderId ?? null;
-    if (work.folderId === targetFolderId) return;
-    const updated = await updateWritersRoomWork(work.id, { folderId: targetFolderId }, { silent: true }).catch((err) => {
-      toast.error(`Move failed: ${err.message}`);
-      return null;
-    });
-    if (!updated) return;
-    const targetFolder = folders.find((f) => f.id === targetFolderId);
-    toast.success(`Moved "${work.title}" to ${targetFolder ? targetFolder.name : 'Unfiled'}`);
-    if (targetFolderId) setOpenFolders((s) => ({ ...s, [targetFolderId]: true }));
-    onRefresh?.({ work: updated });
-  }, [folders, onRefresh]);
+    await moveWorkToFolder(work, targetFolderId);
+  }, [moveWorkToFolder]);
 
   // Escape (and a pointer drag released outside any zone) ends the drag without
   // a drop; without this the overlay and the "Drop here to unfile" affordance
@@ -196,9 +204,12 @@ export default function LibraryPane({
       }}>
     <WorkRow
       work={work}
+      folders={folders}
       isActive={work.id === activeWorkId}
       confirming={isConfirming(`work:${work.id}`)}
       onSelect={() => onSelectWork?.(work.id)}
+      onMoveToFolder={(targetFolderId) => moveWorkToFolder(work, targetFolderId, { focus: true })}
+      controlRef={registerControl(work.id)}
       onRequestDelete={() => requestDelete(`work:${work.id}`)}
       onConfirmDelete={() => handleDeleteWork(work.id)}
       onCancelDelete={cancelDelete}
@@ -346,6 +357,7 @@ export default function LibraryPane({
             </div>
           )}
         </DragOverlay>
+        <ReorderLiveRegion announcement={announcement} />
       </DndContext>
       {paging && (
         <>
@@ -368,11 +380,25 @@ export default function LibraryPane({
 
 // ---------- DnD-aware subcomponents ----------
 
-function WorkRow({ work, isActive, confirming, onSelect, onRequestDelete, onConfirmDelete, onCancelDelete }) {
+function WorkRow({ work, folders, isActive, confirming, onSelect, onMoveToFolder, controlRef, onRequestDelete, onConfirmDelete, onCancelDelete }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `work:${work.id}`,
     data: { work },
   });
+  const destinations = useMemo(() => [
+    {
+      id: 'unfiled',
+      label: 'Unfiled',
+      disabled: !work.folderId,
+      onSelect: () => onMoveToFolder(null),
+    },
+    ...folders.map((folder) => ({
+      id: folder.id,
+      label: folder.name,
+      disabled: work.folderId === folder.id,
+      onSelect: () => onMoveToFolder(folder.id),
+    })),
+  ], [folders, work.folderId, onMoveToFolder]);
   return (
     <div className={`group relative ${isDragging ? 'opacity-30' : ''}`}>
       <div className="flex items-stretch">
@@ -388,7 +414,7 @@ function WorkRow({ work, isActive, confirming, onSelect, onRequestDelete, onConf
         </button>
         <button
           onClick={onSelect}
-          className={`flex-1 flex items-center gap-2 px-2 pr-11 [@media(hover:hover)]:sm:pr-2 py-1.5 rounded text-left text-sm transition-colors min-w-0 ${
+          className={`flex-1 flex items-center gap-2 px-2 pr-20 [@media(hover:hover)]:sm:pr-2 py-1.5 rounded text-left text-sm transition-colors min-w-0 ${
             isActive ? 'bg-port-accent/20 text-port-accent' : 'text-gray-300 hover:bg-port-card hover:text-white'
           }`}
         >
@@ -407,14 +433,26 @@ function WorkRow({ work, isActive, confirming, onSelect, onRequestDelete, onConf
           />
         </div>
       ) : (
-        <button
-          onClick={onRequestDelete}
-          className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center justify-center min-w-[44px] min-h-[44px] transition-opacity opacity-40 [@media(hover:hover)]:sm:opacity-0 group-hover:opacity-100 focus:opacity-100 text-gray-500 hover:text-port-error"
-          aria-label={`Delete ${work.title}`}
-          title="Delete"
-        >
-          <Trash2 size={14} />
-        </button>
+        <div className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center">
+          {folders.length > 0 && (
+            <ReorderControls
+              itemLabel={work.title}
+              destinationsLabel="Move to folder"
+              destinations={destinations}
+              controlRef={controlRef}
+              stopPropagation
+              triggerClassName="flex items-center justify-center min-w-[44px] min-h-[44px] pointer-fine:sm:min-w-7 pointer-fine:sm:min-h-7 transition-opacity opacity-50 [@media(hover:hover)]:sm:opacity-0 group-hover:opacity-100 focus:opacity-100 text-gray-500 hover:text-white rounded focus:outline-hidden focus:ring-2 focus:ring-port-accent"
+            />
+          )}
+          <button
+            onClick={onRequestDelete}
+            className="flex items-center justify-center min-w-[44px] min-h-[44px] transition-opacity opacity-40 [@media(hover:hover)]:sm:opacity-0 group-hover:opacity-100 focus:opacity-100 text-gray-500 hover:text-port-error"
+            aria-label={`Delete ${work.title}`}
+            title="Delete"
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
       )}
     </div>
   );

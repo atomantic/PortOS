@@ -3,6 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { Save, Mic, Play, Zap, Globe } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import { getVoiceStatus, getVoiceConfig, updateVoiceConfig, testTts } from '../../services/apiVoice';
 import { playWav, prepareVoicePlayback } from '../../services/voiceClient';
 import { readVoiceHidden, writeVoiceHidden } from '../../services/voiceVisibility';
@@ -273,7 +274,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
   );
 
   if (guided) {
-    if (!ready) return <BrailleSpinner text="Loading voice settings" />;
+    if (!ready) return <PageSkeleton header="none" label="Loading voice settings" cards={3} sidebar={false} />;
     return <>{unsavedConfirm}<VoiceSetupGuide cfg={shownCfg} installPiper={piperNeedsInstall} patch={patchGuide} saving={saving} speech={speech} brain={brain}
       error={setupError} testing={testing} onTest={handleTest} ttsDirty={ttsDirty} onOpenCall={onOpenCall}
       onClose={() => { clearGuideDraft(); (onCloseGuide || (() => setGuided(false)))(); }} onSave={() => saveVoice({ enable: true })} /></>;
@@ -282,7 +283,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
   return (
     <>
       {unsavedConfirm}
-      {!ready && <BrailleSpinner text="Loading voice settings" />}
+      {!ready && <PageSkeleton header="none" label="Loading voice settings" cards={3} sidebar={false} />}
       {/* Mount background-fetching sections on initial mount in the same tree position
           so listVoiceEngines, getProviders, and nanoAvailability run in parallel with
           getVoiceConfig without remounting once cfg arrives. */}
