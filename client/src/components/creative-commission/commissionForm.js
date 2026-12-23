@@ -30,18 +30,23 @@ import {
 import { RENDER_TARGET_BACKEND_AUTO as RENDER_BACKEND_AUTO, modeLabel } from '../../lib/imageGenModes.js';
 
 // Pause and Delete are real STOPS, not just "skip the next tick": the server also
-// tears down the Creative Director projects the commission already spawned
+// tears down the Creative Director projects the commission already spawned and
+// cancels the waiting renders of its sketches
 // (server/services/creativeCommissions/projectControl.js). Both surfaces must say
 // so — a user watching a retry loop has no other way to know it just ended — and
 // both must say it the same way, which is why the strings live here.
-export const COMMISSION_STOP_COPY = Object.freeze({
-  pausedToast: 'Commission paused — stopping any generation still in flight',
-  resumedToast: 'Schedule resumed',
-  deletedToast: 'Commission deleted — stopping any generation still in flight',
-  pauseTitle: 'Pause — stops the schedule and any generation still in flight',
-  resumeTitle: 'Resume the schedule',
-  deleteTitle: 'Delete commission — also stops any generation still in flight',
-});
+export const commissionStopCopy = ({ sketchSet }) => {
+  const stopped = sketchSet ? 'Renders that had not started are canceled.' : 'Everything it was still making is stopped.';
+  const alsoStops = sketchSet ? 'cancel renders that have not started' : 'stop everything it is still making';
+  return {
+    pausedToast: `Commission paused. ${stopped}`,
+    resumedToast: 'Schedule resumed',
+    deletedToast: `Commission deleted. ${stopped}`,
+    pauseTitle: `Pause the schedule and ${alsoStops}`,
+    resumeTitle: 'Resume the schedule',
+    deleteTitle: `Delete commission and ${alsoStops}`,
+  };
+};
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 

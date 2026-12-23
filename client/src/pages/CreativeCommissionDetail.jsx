@@ -31,7 +31,7 @@ import RenderHistory from '../components/creative-commission/RenderHistory.jsx';
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';
 import {
   toForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
-  COMMISSION_STOP_COPY,
+  commissionStopCopy,
 } from '../components/creative-commission/commissionForm.js';
 import {
   getCommission,
@@ -187,7 +187,7 @@ function CommissionDetail({ id }) {
   const handleDelete = async () => {
     try {
       await deleteCommission(id, { silent: true });
-      toast.success(COMMISSION_STOP_COPY.deletedToast);
+      toast.success(commissionStopCopy(commission).deletedToast);
       navigate('/creative-commission');
     } catch (e) {
       toast.error(e?.message || 'Delete failed');
@@ -243,7 +243,7 @@ function CommissionDetail({ id }) {
     setForm((prev) => ({ ...prev, enabled: next }));
     try {
       await updateCommission(id, { enabled: next }, { silent: true });
-      toast.success(next ? COMMISSION_STOP_COPY.resumedToast : COMMISSION_STOP_COPY.pausedToast);
+      toast.success(next ? commissionStopCopy(commission).resumedToast : commissionStopCopy(commission).pausedToast);
     } catch (e) {
       setCommission((prev) => ({ ...prev, enabled: !next }));
       setForm((prev) => ({ ...prev, enabled: !next }));
@@ -332,7 +332,7 @@ function CommissionDetail({ id }) {
               </button>
               <button
                 onClick={toggleEnabled}
-                title={commission.enabled ? COMMISSION_STOP_COPY.pauseTitle : COMMISSION_STOP_COPY.resumeTitle}
+                title={commission.enabled ? commissionStopCopy(commission).pauseTitle : commissionStopCopy(commission).resumeTitle}
                 aria-label={commission.enabled ? 'Pause commission' : 'Resume commission'}
                 className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-gray-100"
               >
@@ -349,7 +349,7 @@ function CommissionDetail({ id }) {
                 <button
                   type="button"
                   onClick={() => requestDelete(commission.id)}
-                  title={COMMISSION_STOP_COPY.deleteTitle}
+                  title={commissionStopCopy(commission).deleteTitle}
                   aria-label={`Delete commission ${commission.name}`}
                   className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-port-error"
                 >
