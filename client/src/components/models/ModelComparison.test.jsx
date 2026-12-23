@@ -15,7 +15,7 @@ vi.mock('./ComparisonMetricEvidence', async importOriginal => {
 });
 vi.mock('../ui/charts', () => ({
   ResponsiveContainer: ({ children }) => <div>{children}</div>, ScatterChart: vi.fn(({ children }) => <div>{children}</div>),
-  Scatter: ({ name, data }) => <div data-testid={`scatter-${name}`} data-values={JSON.stringify(data?.map(({ x, y }) => [x, y]))} data-labels={JSON.stringify(data?.map(({ label }) => label))} />,
+  Scatter: ({ name, data, fill }) => <div data-testid={`scatter-${name}`} data-fill={fill} data-values={JSON.stringify(data?.map(({ x, y }) => [x, y]))} data-labels={JSON.stringify(data?.map(({ label }) => label))} />,
   CartesianGrid: () => null, Tooltip: () => null, LabelList: () => null,
   XAxis: ({ label, ticks, tickFormatter }) => <div data-testid="xaxis" data-label={label?.value}>{ticks?.map(tick => <span key={tick}>{tickFormatter(tick)}</span>)}</div>, YAxis: () => null,
 }));
@@ -388,4 +388,28 @@ it('derives lean chart rows and loads evidence references only when the evidence
   expect(within(evidence).getByText('Example')).toBeTruthy();
   await waitFor(() => expect(MetricEvidence.mock.calls.some(([props]) => props.metric?.sources?.[0]?.url === source.url)).toBe(true));
   expect(MetricEvidence.mock.calls.some(([props]) => props.metric?.method === 'Lean method')).toBe(true);
+});
+
+it('gives a company one colour across its models and providers, and only once it is chosen', async () => {
+  const offered = (providerId, model) => ({ ...row(model, 'high', 40, 1), id: `${providerId}:${model}`, providerId, provider: providerId, modelKey: `${providerId}:${model}` });
+  api.getModelComparison.mockResolvedValue({ composite: { rows: [
+    offered('claude-cli', 'claude-opus-5-5'), offered('router', 'example-org/Claude-Haiku-5'), offered('codex-cli', 'gpt-6-luna'),
+    offered('router', 'gemini-4-pro'), offered('router', 'qwen4-max'), offered('router', 'grok-5'), offered('router', 'example-model'),
+  ] } });
+  render(<ModelComparison />);
+  const fillOf = key => screen.getByTestId(`scatter-${key}`).dataset.fill;
+  const anthropic = await screen.findByRole('button', { name: 'Anthropic (2)' });
+  const neutral = fillOf('codex-cli:gpt-6-luna');
+  expect(new Set(screen.getAllByTestId(/^scatter-/).map(group => group.dataset.fill))).toEqual(new Set([neutral]));
+
+  fireEvent.click(anthropic);
+  const color = fillOf('claude-cli:claude-opus-5-5');
+  expect(color).not.toBe(neutral);
+  expect(fillOf('router:example-org/Claude-Haiku-5')).toBe(color);
+  expect(fillOf('codex-cli:gpt-6-luna')).toBe(neutral);
+
+  // Few companies are told apart without a choice, each in the colour it always has.
+  fireEvent.click(anthropic);
+  fireEvent.change(screen.getByLabelText('Provider filter'), { target: { value: 'claude-cli' } });
+  expect(fillOf('claude-cli:claude-opus-5-5')).toBe(color);
 });
