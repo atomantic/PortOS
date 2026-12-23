@@ -1,7 +1,7 @@
 // An imported conversation, from the ChatGPT export file to the Writers Room draft, on real
 // stores in a temp data root. All text here is invented.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { rm } from 'fs/promises';
+import { readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -13,10 +13,15 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await im
 }));
 vi.mock('../services/instanceIdentity.js', () => mockTestIdentity());
 vi.mock('../services/sharing/peerSync.js', async (importOriginal) => mockNoPeerSync(await importOriginal()));
+vi.mock('../services/brain/threadLinks.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, linkThroughThread: vi.fn(actual.linkThroughThread) };
+});
 
 import * as brainStorage from '../services/brain/brainStorage.js';
 import { importConversations, importedConversationText, parseExport, readArchivedConversation } from '../services/chatgptImport.js';
-import { deleteWork } from '../services/writersRoom/local.js';
+import { linkThroughThread } from '../services/brain/threadLinks.js';
+import { deleteWork, listWorks } from '../services/writersRoom/local.js';
 import { getWorkWithBody } from '../services/writersRoom/workManifest.js';
 import crudRoutes from './brainCrud.js';
 
@@ -33,10 +38,10 @@ const PART_TWO = `  ${prose('Part two', 200)}\n\n* * *\n\nThe end, for now.`;
 
 const conversation = (id, title, messages) => {
   const mapping = { root: { id: 'root', message: null, parent: null, children: [`${id}-0`] } };
-  messages.forEach(([role, text], n) => {
+  messages.forEach(([role, ...parts], n) => {
     mapping[`${id}-${n}`] = {
       id: `${id}-${n}`,
-      message: { id: `${id}-${n}`, author: { role }, create_time: 1_600_000_000 + n, content: { content_type: 'text', parts: [text] } },
+      message: { id: `${id}-${n}`, author: { role }, create_time: 1_600_000_000 + n, content: { content_type: 'text', parts } },
       parent: n ? `${id}-${n - 1}` : 'root',
       children: n < messages.length - 1 ? [`${id}-${n + 1}`] : [],
     };
@@ -51,8 +56,12 @@ const SALT = conversation('salt', 'Story: The Salt Clock', [
   ['user', PART_TWO],
 ]);
 
+// Pasted from Windows: the archive holds CR LF (and one lone CR), the draft plain line ends.
+const ODD_LINES = 'The 👩‍👩‍👧 family of 灯台守\n\n```js\nconst  tide = "in";\n\tturn();\n```\n\nEnd.\nAfter.';
+
 let story;
 let question;
+let lines;
 const open = (memory, body) => request(app).post(`/api/brain/memories/${memory.id}/story`).send(body);
 const threadsAbout = async (memory) => (await brainStorage.getThreadListRows())
   .filter((thread) => thread.refs.some((ref) => ref.kind === 'brain.memory' && ref.id === memory.id));
@@ -61,10 +70,16 @@ beforeAll(async () => {
   await importConversations(parseExport([
     SALT,
     conversation('kettle', 'Kettle question', [['user', 'How long does an egg need?'], ['assistant', prose('Egg', 80)]]),
+    conversation('lines', 'Odd lines', [
+      ['user', ODD_LINES.replaceAll('\n', '\r\n').replace('End.\r\n', 'End.\r')],
+      ['assistant', '   '],
+      ['user', { content_type: 'image_asset_pointer', asset_pointer: 'file-service://file-door' }, 'The door, drawn by hand.'],
+    ]),
   ]));
   const memories = await brainStorage.getMemoryEntries();
   story = memories.find((memory) => memory.title === 'Story: The Salt Clock');
   question = memories.find((memory) => memory.title === 'Kettle question');
+  lines = memories.find((memory) => memory.title === 'Odd lines');
 });
 afterAll(cleanupTempDataRoots);
 
@@ -104,10 +119,15 @@ describe('POST /api/brain/memories/:id/story', () => {
     expect((await getWorkWithBody(workId)).body).toBe(`${PART_ONE}\n\n${PART_TWO}`);
   });
 
-  it('creates another work only on request, and a new one after every work is deleted', async () => {
-    const another = await open(story, { messageIds: ['salt-3'], another: true });
+  it('creates another work only on request, one for each request that is repeated, and a new one after every work is deleted', async () => {
+    const another = await open(story, { messageIds: ['salt-3'], besides: [workId] });
     expect(another.status).toBe(201);
     expect((await getWorkWithBody(another.body.work.id)).body).toBe(PART_TWO);
+
+    // The answer got lost and the user clicks again: the page still names only the first work.
+    const repeated = await open(story, { messageIds: ['salt-3'], besides: [workId] });
+    expect(repeated.status).toBe(200);
+    expect(repeated.body.work.id).toBe(another.body.work.id);
 
     await deleteWork(workId);
     await deleteWork(another.body.work.id);
@@ -126,14 +146,29 @@ describe('POST /api/brain/memories/:id/story', () => {
     expect(storyAgain.body.work.id).not.toBe(eggs.body.work.id);
   });
 
+  it('leaves no work behind when the link cannot be stored, so the next try does not make a second one', async () => {
+    const works = async () => (await listWorks()).map((work) => work.id).sort();
+    const before = await works();
+    linkThroughThread.mockRejectedValueOnce(new Error('disk full'));
+    expect((await open(lines, { messageIds: ['lines-0'] })).status).toBe(500);
+    expect(await works()).toEqual(before);
+  });
+
+  it('keeps emoji, wide characters and code, and turns Windows line ends into plain ones', async () => {
+    const res = await open(lines, { messageIds: ['lines-0', 'lines-2'] });
+    expect(res.status).toBe(201);
+    expect((await getWorkWithBody(res.body.work.id)).body).toBe(`${ODD_LINES}\n\n[image]\nThe door, drawn by hand.`);
+  });
+
   it('refuses instead of storing a part: an unknown message, or no archive on this machine', async () => {
     const before = (await threadsAbout(story)).length;
-    expect((await open(story, { messageIds: ['salt-0', 'gone'], another: true })).status).toBe(409);
-    expect((await open(story, { messageIds: [], another: true })).status).toBe(400);
+    const besides = (await listWorks()).map((work) => work.id);
+    expect((await open(story, { messageIds: ['salt-0', 'gone'], besides })).status).toBe(409);
+    expect((await open(story, { messageIds: [], besides })).status).toBe(400);
 
     const { PATHS } = await import('../lib/fileUtils.js');
     await rm(join(PATHS.brain, 'imports', 'chatgpt', story.sourceRef));
-    const missing = await open(story, { messageIds: ['salt-0'], another: true });
+    const missing = await open(story, { messageIds: ['salt-0'], besides });
     expect(missing.status).toBe(409);
     expect(missing.body.code).toBe('CONVERSATION_NOT_HERE');
     expect(await importedConversationText(story)).toEqual({ text: story.content, cut: true });
@@ -154,11 +189,33 @@ describe('importing the same export again', () => {
     expect(whole.text).toContain(PART_ONE);
     expect(whole.text.endsWith(PART_TWO)).toBe(true);
   });
+
+  it('keeps what the user wrote into the shortened entry, before the whole conversation', async () => {
+    const memory = await brainStorage.getById('memories', story.id);
+    for (const content of [`My note on top.\n\n${memory.content}`, `${memory.content}\n\nMy note below.`]) {
+      const { text, cut } = await importedConversationText({ ...memory, content });
+      expect(cut).toBe(false);
+      expect(text.startsWith(content)).toBe(true);
+      expect(text.endsWith(PART_TWO)).toBe(true);
+    }
+  });
+
+  it('replaces an archive that is older than the memory, and does not call it the whole conversation', async () => {
+    const { PATHS } = await import('../lib/fileUtils.js');
+    const file = join(PATHS.brain, 'imports', 'chatgpt', story.sourceRef);
+    const archive = JSON.parse(await readFile(file, 'utf8'));
+    await writeFile(file, JSON.stringify({ ...archive, updateTime: '2020-01-01T00:00:00.000Z', messages: archive.messages.slice(0, 1) }));
+    const memory = await brainStorage.getById('memories', story.id);
+    expect((await importedConversationText(memory)).cut).toBe(true);
+
+    await importConversations(parseExport([SALT]));
+    expect((await readArchivedConversation(story.sourceRef)).messages).toHaveLength(4);
+    expect((await importedConversationText(memory)).cut).toBe(false);
+  });
 });
 
 describe('GET /api/brain/memories?yourWriting=true', () => {
   it('lists the conversations with a long message of the user, not those where only ChatGPT wrote much', async () => {
-
     const res = await request(app).get('/api/brain/memories?yourWriting=true&limit=25');
 
     expect(res.status).toBe(200);
@@ -170,7 +227,7 @@ describe('GET /api/brain/memories?yourWriting=true', () => {
     });
 
     const all = await request(app).get('/api/brain/memories?limit=25');
-    expect(all.body.total).toBe(2);
+    expect(all.body.total).toBe(3);
     expect((await request(app).get('/api/brain/memories?yourWriting=true&search=kettle')).body.total).toBe(0);
   });
 });

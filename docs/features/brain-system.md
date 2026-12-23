@@ -14,9 +14,9 @@ Paste a single video URL into **Quick Capture**. Open the advanced controls to c
 
 ## Continue a story from an imported ChatGPT conversation
 
-In **Brain → Memory**, turn on **Your writing** to list only the imported conversations in which you wrote a message of more than 200 words. Each one shows the length of your longest message. Open a conversation and choose **Open in Writers Room**. Select the messages that are the story. PortOS starts with your long messages, without earlier versions of the same text, or with ChatGPT's when ChatGPT told the story. The draft gets each selected message whole and unchanged, in conversation order. No model is called.
+In **Brain → Memory**, turn on **Your writing** to list only the imported conversations in which you wrote a message of more than 200 words. Each one shows the length of your longest message. Open a conversation and choose **Open in Writers Room**. Select the messages that are the story. PortOS starts with your long messages, or with ChatGPT's when ChatGPT told the story. A text that is there twice is chosen once: an earlier version, or a passage pasted again later, stays unselected and says so. The line beside the button tells whose messages are chosen and how many stay behind. The draft gets each selected message whole and unchanged, in conversation order; only Windows line ends become plain ones. No model is called.
 
-A Brain thread links the conversation and the work. The conversation shows the work it became, and the work shows **Developed from** with the conversation. Opening the conversation again leads to that work. **Start another work** makes a second one from other messages.
+A Brain thread links the conversation and the work. The conversation shows the work it became, and the work shows **Developed from** with the conversation. Opening the conversation again leads to that work. **Start another work** makes a second one from other messages. When you delete a conversation that has a work, its images stay, because the draft can link them.
 
 The Memory entry of a long conversation holds only its beginning. The complete text is in an archive that stays on the machine that imported it, so the message list and the filter work only there. To get them on another machine, import the same ChatGPT export on it. Existing entries stay as they are.
 
