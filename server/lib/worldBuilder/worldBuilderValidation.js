@@ -9,7 +9,9 @@
 import { z } from '../schema/index.js';
 import { IMAGE_GEN_MODE, IMAGE_GEN_MODES } from '../generationModes.js';
 import { LOCAL_SURFACE_MAP_MODE } from '../catalog/catalogSurfaceMaps.js';
-import { ROLE_FOR_RUN_KIND, STARTABLE_RUN_KINDS, WORLD_ROLES } from './worldBuilderRuns.js';
+import { ROLE_FOR_RUN_KIND, STARTABLE_RUN_KINDS, WORLD_CONCEPT_TYPES, WORLD_ROLES } from './worldBuilderRuns.js';
+
+export { WORLD_CONCEPT_TYPES };
 
 const id = z.string().trim().min(1).max(128);
 const name = z.string().trim().min(1).max(120);
@@ -50,7 +52,6 @@ const styleSnapshot = z.looseObject({
 });
 
 // A concept is a catalog item (#25638): its views, maps, size and finished model live there.
-export const WORLD_CONCEPT_TYPES = Object.freeze(['character', 'object', 'place']);
 const conceptRef = z.looseObject({
   catalogId: id,
   type: z.enum(WORLD_CONCEPT_TYPES),
@@ -142,13 +143,22 @@ export const putWorldRolesSchema = z.partialRecord(z.enum(WORLD_ROLES), agentInp
   .refine((patch) => Object.keys(patch).length > 0, 'nothing to change');
 
 /** Start a run. `agent` overrides the role's assigned agent for this run only. */
-export const startWorldRunSchema = z.object({
-  kind: z.enum(STARTABLE_RUN_KINDS),
+export const WORLD_BRIEF_MAX = 2000;
+// A concept run designs new subjects from a brief (optionally of one type); the others act on a linked concept.
+const conceptRunInput = z.object({
+  kind: z.literal('concept'),
+  brief: z.string().trim().min(1).max(WORLD_BRIEF_MAX),
+  conceptType: z.enum(WORLD_CONCEPT_TYPES).optional(),
+  agent: agentInput.optional(),
+}).strict();
+const targetRunInput = z.object({
+  kind: z.enum(STARTABLE_RUN_KINDS.filter((kind) => kind !== 'concept')),
   target: z.object({ type: z.literal('concept'), catalogId: id }).strict(),
   agent: agentInput.optional(),
   // An improve run acts on this review's findings.
   parentRunId: id.optional(),
 }).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, 'an improve run names the review it acts on');
+export const startWorldRunSchema = z.union([conceptRunInput, targetRunInput]);
 
 /** A follow-up review of a finished run's target, optionally with another agent. */
 export const followUpWorldRunSchema = z.object({ agent: agentInput.optional() }).strict();

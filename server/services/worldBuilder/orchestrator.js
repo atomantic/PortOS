@@ -12,7 +12,8 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import {
-  ROLE_FOR_RUN_KIND, editorResponseSchema, isEditorResponse, isReviewResponse, reviewResponseSchema, trimWorldRuns,
+  ROLE_FOR_RUN_KIND, conceptResponseSchema, editorResponseSchema, isConceptResponse, isEditorResponse, isReviewResponse,
+  reviewResponseSchema, trimWorldRuns,
 } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { runCancellablePrompt } from '../cancellablePrompt.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
@@ -20,6 +21,7 @@ import { admittedRenderMap } from '../renderActivity.js';
 import {
   applyConceptActions, buildConceptImprovePrompt, buildConceptReviewPrompt, conceptContext,
 } from './reviewLoop.js';
+import { buildConceptDesignPrompt, proposalRecord } from './conceptDesign.js';
 import { assertRoleCapable, resolveWorldAgent } from './roles.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
@@ -59,10 +61,15 @@ function requireReview(project, parentRunId) {
 }
 
 /** Everything a run needs before it starts: its agent, prompt and images. Throws on any refusal. */
-async function prepareRun(project, { kind, target, agent: override, parentRunId }) {
+async function prepareRun(project, { kind, target, agent: override, parentRunId, brief, conceptType }) {
+  const role = ROLE_FOR_RUN_KIND[kind];
+  if (kind === 'concept') {
+    const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
+    assertRoleCapable(role, provider);
+    return { provider, agent, context: null, prompt: await buildConceptDesignPrompt(project, { brief, conceptType }), screenshots: [] };
+  }
   requireLinkedConcept(project, target);
   const parent = kind === 'improve' ? requireReview(project, parentRunId) : null;
-  const role = ROLE_FOR_RUN_KIND[kind];
   const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
   assertRoleCapable(role, provider);
   const context = await conceptContext(target.catalogId);
@@ -96,8 +103,9 @@ export async function startWorldRun(projectId, input) {
         startedAt: new Date().toISOString(),
         finishedAt: null,
         error: null,
-        target: input.target,
+        target: input.target || null,
         parentRunId: input.parentRunId || null,
+        ...(input.kind === 'concept' ? { brief: input.brief, conceptType: input.conceptType || null } : {}),
         // The exact text sent, kept with the run (unattended work records its input).
         prompt: prepared.prompt,
         images: prepared.screenshots.length ? prepared.context.images.map(({ label, mediaKey }) => ({ label, mediaKey })) : [],
@@ -147,7 +155,13 @@ const finishRun = (projectId, runId, patch) => mutateWorldProject(projectId, (cu
 
 async function executeRun(projectId, runId, input, prepared, signal) {
   try {
-    if (input.kind === 'review') {
+    if (input.kind === 'concept') {
+      const { concepts } = await askAgent(prepared, { predicate: isConceptResponse, schema: conceptResponseSchema, source: 'world-builder-concept' }, signal);
+      const project = await getWorldProject(projectId);
+      // Each proposal carries the record it would save as; nothing is created until the person saves it.
+      const proposals = concepts.map((proposal) => ({ ...proposal, record: proposalRecord(proposal, project?.style?.universeId || null), catalogId: null }));
+      await finishRun(projectId, runId, { status: 'complete', proposals });
+    } else if (input.kind === 'review') {
       const review = await askAgent(prepared, { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-review' }, signal);
       await finishRun(projectId, runId, { status: 'complete', verdict: review.verdict, findings: review.findings });
     } else {
@@ -191,7 +205,8 @@ export async function cancelWorldRun(projectId, runId) {
 export async function followUpWorldRun(projectId, runId, { agent } = {}) {
   const project = await requireProject(projectId);
   const run = project.runs.find((r) => r.id === runId);
-  if (!run?.target) throw new ServerError('Run not found', { status: 404, code: 'NOT_FOUND' });
+  if (!run) throw new ServerError('Run not found', { status: 404, code: 'NOT_FOUND' });
+  if (!run.target) throw new ServerError('Only a run on a concept can be reviewed again.', { status: 400, code: 'WORLD_RUN_NO_TARGET' });
   return startWorldRun(projectId, { kind: 'review', target: run.target, agent, parentRunId: run.id });
 }
 

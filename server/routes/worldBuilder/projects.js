@@ -4,7 +4,7 @@
  * Writes need operator authority through the default-deny host-control gate.
  */
 import { Router } from '../../lib/http/index.js';
-import { asyncHandler } from '../../lib/errorHandler.js';
+import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
   addWorldConceptSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema,
@@ -81,6 +81,14 @@ router.post('/projects/:id/runs/:runId/cancel', asyncHandler(async (req, res) =>
 router.post('/projects/:id/runs/:runId/review', asyncHandler(async (req, res) => {
   const input = validateRequest(followUpWorldRunSchema, req.body ?? {});
   await answer(res, await (await orchestrator()).followUpWorldRun(req.params.id, req.params.runId, input));
+}));
+
+// Save a concept proposal (#25619) as a catalog item in this world; a retry resumes the same item.
+router.post('/projects/:id/runs/:runId/proposals/:index/save', asyncHandler(async (req, res) => {
+  const index = Number(req.params.index);
+  if (!Number.isInteger(index) || index < 0) throw new ServerError('Proposal not found', { status: 404, code: 'NOT_FOUND' });
+  const { saveConceptProposal } = await import('../../services/worldBuilder/conceptDesign.js');
+  await answer(res, await saveConceptProposal(req.params.id, req.params.runId, index));
 }));
 
 router.delete('/projects/:id', asyncHandler(async (req, res) => {

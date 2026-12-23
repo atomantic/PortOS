@@ -44,3 +44,7 @@ export const cancelWorldRun = (id, runId, options) =>
 
 export const followUpWorldRun = (id, runId, input, options) =>
   request(`/world-builder/projects/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/review`, { ...json('POST', input), ...options });
+
+/** Save a concept proposal as a catalog item in the world; a retry resumes the same item. */
+export const saveWorldProposal = (id, runId, index, options) =>
+  request(`/world-builder/projects/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/proposals/${encodeURIComponent(index)}/save`, { ...json('POST', {}), ...options });

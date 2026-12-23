@@ -15,6 +15,7 @@ vi.mock('../services/apiWorldBuilder.js', () => ({
   listWorldProjects: vi.fn(), createWorldProject: vi.fn(), getWorldProject: vi.fn(), updateWorldProject: vi.fn(), deleteWorldProject: vi.fn(),
   addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
   setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(),
+  saveWorldProposal: vi.fn(),
 }));
 vi.mock('../components/worldBuilder/WorldAgentPicker', () => ({ default: ({ label, value, onChange }) => (
   <button type="button" onClick={() => onChange({ providerId: 'example-cli', model: '', effort: 'high' })}>
@@ -246,5 +247,45 @@ describe('World Project workspace', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Agent for this run: none' }));
     await userEvent.click(screen.getAllByRole('button', { name: 'Review again' })[1]);
     expect(api.followUpWorldRun).toHaveBeenCalledWith(ID, 'run-1', { agent: { providerId: 'example-cli', model: null, effort: 'high' } }, { silent: true });
+  });
+
+  it('designs concepts from a brief, then saves one to the catalog and into the world', async () => {
+    const record = { type: 'character', name: 'Night porter', payload: { physicalDescription: 'Grey wool coat.', dimensions: { heightM: 1.85 } }, tags: [], universeId: 'u1' };
+    const proposal = { type: 'character', name: 'Night porter', description: 'Grey wool coat.', dimensions: { heightM: 1.85 }, record, catalogId: null };
+    const designRun = { id: 'run-c', kind: 'concept', status: 'complete', agent: null, startedAt: '2026-01-01T00:00:00.000Z', target: null, brief: 'Night desk staff', proposals: [proposal] };
+    const base = { concepts: [], conceptItems: [], roles: {}, runs: [], style: { universeId: 'u1', moodBoardId: null, styleSnapshot: null } };
+    api.getWorldProject.mockResolvedValue(project(base));
+    renderAt(`/world-builder/${ID}/concepts`);
+    await userEvent.type(await screen.findByLabelText('Brief'), 'Night desk staff');
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'character');
+    api.composeWorldRun.mockResolvedValue({ agent: null, prompt: 'Design for the night desk', images: [] });
+    await userEvent.click(screen.getByRole('button', { name: 'Preview prompt' }));
+    expect(api.composeWorldRun).toHaveBeenCalledWith(ID, { kind: 'concept', brief: 'Night desk staff', conceptType: 'character' }, { silent: true });
+    expect(await screen.findByText('Design for the night desk')).toBeInTheDocument();
+
+    api.startWorldRun.mockResolvedValue(project({ ...base, runs: [designRun] }));
+    await userEvent.click(screen.getByRole('button', { name: 'Design' }));
+    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'concept', brief: 'Night desk staff', conceptType: 'character' }, { silent: true });
+    expect(await screen.findByText('Grey wool coat.')).toBeInTheDocument();
+
+    const porter = { catalogId: 'porter', type: 'character', approved: false, modelBuildId: null };
+    api.saveWorldProposal.mockResolvedValue(project({ ...base, concepts: [porter],
+      conceptItems: [{ ...porter, item: { id: 'porter', name: 'Night porter', type: 'character', imageKey: null, views: [], passingMaps: {}, models: 0, staleModels: 0, dimensions: { heightM: 1.85 } } }],
+      runs: [{ ...designRun, proposals: [{ ...proposal, catalogId: 'porter' }] }] }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save to catalog' }));
+    expect(api.saveWorldProposal).toHaveBeenCalledWith(ID, 'run-c', 0, { silent: true });
+    expect(createCatalogIngredient).not.toHaveBeenCalled();
+    expect(await screen.findByText('Saved · open its 3D tab')).toBeInTheDocument();
+  });
+
+  it('keeps an older design run in view while it has a proposal left to save', async () => {
+    const run = (n, catalogId) => ({ id: `run-${n}`, kind: 'concept', status: 'complete', agent: null, startedAt: null, target: null, brief: `Brief ${n}`,
+      proposals: [{ type: 'object', name: `Thing ${n}`, description: 'A thing.', record: {}, catalogId }] });
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], roles: {},
+      runs: [run(1, null), run(2, 'saved-2'), run(3, 'saved-3'), run(4, 'saved-4'), run(5, 'saved-5')] }));
+    renderAt(`/world-builder/${ID}/concepts`);
+    expect(await screen.findByText('Brief: Brief 1')).toBeInTheDocument();
+    expect(screen.queryByText('Brief: Brief 2')).not.toBeInTheDocument();
+    expect(screen.getByText('Brief: Brief 5')).toBeInTheDocument();
   });
 });
