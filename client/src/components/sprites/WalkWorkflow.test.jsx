@@ -1075,7 +1075,7 @@ describe('local walk endpoint conditioning', () => {
 describe('WalkWorkflow reopen on a finished set', () => {
   it('asks before reopening, since that un-freezes the set', async () => {
     reopenSpriteWalk.mockClear();
-    render(
+    const view = (walkSet) => (
       <MemoryRouter>
         <WalkWorkflow
           record={{ id: 'example-walker' }}
@@ -1083,7 +1083,7 @@ describe('WalkWorkflow reopen on a finished set', () => {
           walk={{
             runs: [{ id: 'run-east', direction: 'east', status: 'approved' }],
             selection: { directions: { east: { status: 'approved', runId: 'run-east' } } },
-            walkSet: { directions: { east: { status: 'approved' } } },
+            walkSet,
           }}
           renders={noRenders()}
           duration={6}
@@ -1091,8 +1091,15 @@ describe('WalkWorkflow reopen on a finished set', () => {
           onGenerate={vi.fn()}
           onChanged={vi.fn()}
         />
-      </MemoryRouter>,
+      </MemoryRouter>
     );
+    const frozen = { directions: { east: { status: 'approved' } } };
+    const { rerender } = render(view(frozen));
+    // An armed confirm is dropped when the set un-freezes, not re-shown when it freezes again.
+    fireEvent.click(screen.getByRole('button', { name: /^Reopen$/ }));
+    rerender(view(null));
+    rerender(view(frozen));
+    expect(screen.queryByRole('group', { name: 'Confirm reopen east' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^Reopen$/ }));
     expect(reopenSpriteWalk).not.toHaveBeenCalled();
     const group = screen.getByRole('group', { name: 'Confirm reopen east' });
