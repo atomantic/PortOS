@@ -322,15 +322,6 @@ export const getCosLearningDurations = (options = {}) => request('/cos/learning/
 export const getCosLearningSummary = (options) => request('/cos/learning/summary', options);
 export const backfillCosLearning = () => request('/cos/learning/backfill', { method: 'POST' });
 export const resetCosTaskTypeLearning = (taskType, options = {}) => request(`/cos/learning/reset/${encodeURIComponent(taskType)}`, { method: 'POST', ...options });
-export const dismissCosRecommendation = (id, snapshot) => request('/cos/learning/recommendations/dismiss', {
-  method: 'POST',
-  body: JSON.stringify({ id, snapshot })
-});
-export const restoreCosRecommendation = (id) => request('/cos/learning/recommendations/restore', {
-  method: 'POST',
-  body: JSON.stringify({ id })
-});
-export const clearDismissedCosRecommendations = () => request('/cos/learning/recommendations/clear-dismissed', { method: 'POST' });
 export const getCosPopularTemplates = (limit = 5, options) => request(`/cos/templates/popular?${new URLSearchParams({ limit })}`, options);
 export const createCosTaskTemplate = (data, options = {}) => request('/cos/templates', {
   method: 'POST',

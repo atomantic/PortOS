@@ -93,7 +93,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/cos/claim-ownership',
     '/api/cos/claim-selection',
     '/api/cos/claude-changelog',
-    '/api/cos/learning/insights',
     '/api/cos/merge-handoff',
     // docs/internal/COS_GITHUB_CI_WAIT.md: claim agents propose; only a confirmed operator applies.
     'POST /api/review/required-ci-migrations',

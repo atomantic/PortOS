@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
-  findLowSuccessTaskTypes,
-  getTaskTypeConfidence,
-  getPerformanceSummary
-} from './routing.js';
+  getLearningSummary,
+  getPerformanceSummary,
+  summarizeTaskTypes
+} from './performance.js';
 import { loadLearningData } from './store.js';
 
 // Stub ONLY the persistence + log surface of the store; every pure helper
@@ -35,14 +35,6 @@ const recoveredMetrics = () => ({
   recentOutcomes: ring(Array(15).fill(true))
 });
 
-// Lifetime-poor bucket with a window too thin to trust (<5 samples) — must
-// behave exactly as the lifetime rate dictates (acceptance criterion 2).
-const thinWindowMetrics = () => ({
-  completed: 55, succeeded: 15, failed: 40, successRate: 27,
-  lastCompleted: new Date().toISOString(),
-  recentOutcomes: ring([true, true, true])
-});
-
 // Still-broken bucket: poor lifetime AND poor recent window.
 const stillFailingMetrics = () => ({
   completed: 20, succeeded: 2, failed: 18, successRate: 10,
@@ -52,7 +44,6 @@ const stillFailingMetrics = () => ({
 
 const learningWith = (byTaskType) => ({
   byTaskType,
-  routingAccuracy: {},
   failureSignatures: {},
   totals: { completed: 0, succeeded: 0, failed: 0, totalDurationMs: 0, avgDurationMs: 0 }
 });
@@ -60,61 +51,6 @@ const learningWith = (byTaskType) => ({
 describe('windowed-rate decisions (issue #2617)', () => {
   beforeEach(() => {
     vi.mocked(loadLearningData).mockReset();
-  });
-
-  describe('findLowSuccessTaskTypes', () => {
-    it('drops a recovered type from the skip list but keeps a still-failing one', () => {
-      const data = learningWith({
-        'recovered': recoveredMetrics(),
-        'still-broken': stillFailingMetrics(),
-        'thin-window': thinWindowMetrics()
-      });
-      const skipped = findLowSuccessTaskTypes(data);
-      const types = skipped.map(s => s.taskType);
-      expect(types).not.toContain('recovered');
-      expect(types).toContain('still-broken');
-      expect(types).toContain('thin-window'); // lifetime fallback still applies
-    });
-
-    it('lists a windowed-driven skip and never mutates the learning store', () => {
-      const tenDaysAgo = Date.now() - 10 * 24 * 60 * 60 * 1000;
-      const healthyBurst = {
-        completed: 200, succeeded: 190, failed: 10, successRate: 95,
-        lastCompleted: new Date(tenDaysAgo).toISOString(),
-        recentOutcomes: ring(Array(6).fill(false), tenDaysAgo)
-      };
-      const data = learningWith({ 'healthy-burst': healthyBurst });
-      const before = JSON.stringify(data);
-      expect(findLowSuccessTaskTypes(data).map(s => s.taskType)).toContain('healthy-burst');
-      expect(JSON.stringify(data)).toBe(before);
-    });
-  });
-
-  describe('getTaskTypeConfidence', () => {
-    it('restores auto-approval for a recovered type (windowed rate gates the tier)', async () => {
-      loadLearningData.mockResolvedValue(learningWith({ 'self-improve:x': recoveredMetrics() }));
-      const out = await getTaskTypeConfidence('self-improve:x');
-      expect(out.tier).toBe('high');
-      expect(out.autoApprove).toBe(true);
-      expect(out.successRate).toBe(100);
-      expect(out.rateSource).toBe('windowed');
-      expect(out.reason).toContain('recent success');
-    });
-
-    it('still requires approval when the window is too thin (lifetime fallback)', async () => {
-      loadLearningData.mockResolvedValue(learningWith({ 'self-improve:x': thinWindowMetrics() }));
-      const out = await getTaskTypeConfidence('self-improve:x');
-      expect(out.tier).toBe('low');
-      expect(out.autoApprove).toBe(false);
-      expect(out.rateSource).toBe('lifetime');
-    });
-
-    it('keeps the null successRate sentinel for an unknown task type', async () => {
-      loadLearningData.mockResolvedValue(learningWith({}));
-      const out = await getTaskTypeConfidence('never-seen');
-      expect(out.tier).toBe('new');
-      expect(out.successRate).toBeNull();
-    });
   });
 
   describe('getPerformanceSummary', () => {
@@ -165,14 +101,62 @@ describe('windowed-rate decisions (issue #2617)', () => {
     });
   });
 
-  describe('confidence null sentinel', () => {
-    it('preserves null (not a fabricated 0) for a bucket with no stored rate and a thin window', async () => {
-      loadLearningData.mockResolvedValue(learningWith({
-        'legacy': { completed: 6, lastCompleted: new Date().toISOString() } // no successRate field, no ring
-      }));
-      const out = await getTaskTypeConfidence('legacy');
-      expect(out.successRate).toBeNull();
-      expect(out.tier).toBe('low'); // comparisons treat the absent rate as 0
+  describe('getLearningSummary', () => {
+    it('does not count a windowed-recovered type as skipped', async () => {
+      // Lifetime 27% after a since-fixed bug, 15 recent successes.
+      loadLearningData.mockResolvedValue({ ...learningWith({ recovered: recoveredMetrics() }), totals: { completed: 55, succeeded: 15 } });
+      const summary = await getLearningSummary();
+      expect(summary).toMatchObject({ skipped: 0, healthy: 1, status: 'good' });
+    });
+
+    it('labels low historical success as advisory while preserving the legacy count', async () => {
+      loadLearningData.mockResolvedValue({ ...learningWith({ broken: stillFailingMetrics() }), totals: { completed: 20, succeeded: 2 } });
+      const summary = await getLearningSummary();
+      expect(summary).toMatchObject({ skipped: 1, lowSuccessCount: 1, status: 'warning', advisoryOnly: true });
+      expect(summary.statusMessage).toContain('low historical success');
+    });
+  });
+});
+
+describe('summarizeTaskTypes', () => {
+  it('pairs each type with its recent rate, newest failure reason and per-type error counts', () => {
+    const rows = summarizeTaskTypes({
+      ...learningWith({ 'self-improve:x': { ...recoveredMetrics(), maxDurationMs: 90000, successMaxDurationMs: 90000 } }),
+      errorPatterns: {
+        timeout: { count: 9, taskTypes: { 'self-improve:x': 2, other: 7 } },
+        'rate-limit': { count: 3, taskTypes: { 'self-improve:x': 3 } },
+        unrelated: { count: 1, taskTypes: { other: 1 } }
+      },
+      environmentalFailures: { 'rate-limit': { count: 3, taskTypes: { 'self-improve:x': 3 } } },
+      failureSignatures: {
+        timeout: { recent: [{ taskType: 'self-improve:x', recordedAt: '2026-01-01T00:00:00.000Z', messageSnippet: 'old' }] },
+        'rate-limit': { recent: [
+          { taskType: 'self-improve:x', recordedAt: '2026-01-02T00:00:00.000Z', messageSnippet: 'newest', provider: 'example', model: 'example-model' },
+          { taskType: 'other', recordedAt: '2026-01-03T00:00:00.000Z' }
+        ] }
+      }
+    });
+
+    expect(rows).toEqual([expect.objectContaining({
+      taskType: 'self-improve:x',
+      successRate: 100,
+      rateSource: 'windowed',
+      windowedCompleted: 15,
+      avgDurationMs: 60000,
+      maxDurationMs: 90000,
+      lastFailure: { category: 'rate-limit', at: '2026-01-02T00:00:00.000Z', message: 'newest', provider: 'example', model: 'example-model' },
+      errors: [
+        { category: 'rate-limit', count: 3, notCounted: 3 },
+        { category: 'timeout', count: 2, notCounted: 0 }
+      ]
+    })]);
+  });
+
+  it('leaves a duration, rate or failure that was never recorded as null', () => {
+    const [row] = summarizeTaskTypes(learningWith({ legacy: { completed: 6 } }));
+    expect(row).toMatchObject({
+      successRate: null, avgDurationMs: null, p80DurationMs: null, maxDurationMs: null,
+      lastCompleted: null, lastFailure: null, errors: []
     });
   });
 });

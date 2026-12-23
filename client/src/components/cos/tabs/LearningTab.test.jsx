@@ -8,7 +8,6 @@ const api = vi.hoisted(() => ({
   getCosLearningDashboard: vi.fn(),
   getReviewerVerdictStats: vi.fn(),
   backfillCosLearning: vi.fn(),
-  dismissCosRecommendation: vi.fn(),
 }));
 
 const socket = vi.hoisted(() => {
@@ -27,7 +26,6 @@ const socket = vi.hoisted(() => {
 vi.mock('../../../services/apiAgents.js', () => ({
   getCosLearningDashboard: api.getCosLearningDashboard,
   backfillCosLearning: api.backfillCosLearning,
-  dismissCosRecommendation: api.dismissCosRecommendation,
 }));
 vi.mock('../../../services/apiReview.js', () => ({ getReviewerVerdictStats: api.getReviewerVerdictStats }));
 vi.mock('../../../services/socket', () => ({ default: socket }));
@@ -39,14 +37,9 @@ const renderTab = () => render(<MemoryRouter><LearningTab /></MemoryRouter>);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  dashboard.learning = { totals: { completed: 12, succeeded: 10, failed: 2, successRate: 83 }, recommendations: [] };
-  dashboard.performance = { topPerformers: [], needsAttention: [] };
-  dashboard.skipped = { skippedCount: 0, skippedTypes: [] };
-  dashboard.durations = {};
-  dashboard.routing = { matrix: [] };
-  dashboard.confidence = {};
+  dashboard.totals = { completed: 12, succeeded: 10, failed: 2, successRate: 83, avgDurationMin: 1 };
+  dashboard.tasks = [];
   dashboard.feedback = { total: 0 };
-  dashboard.dismissed = [];
   dashboard.reviewerVerdicts = { runs: 0, reports: 0, byReviewer: [], bySize: [] };
   api.getCosLearningDashboard.mockImplementation(async () => ({ ...dashboard }));
   api.getReviewerVerdictStats.mockImplementation(async () => dashboard.reviewerVerdicts);
@@ -70,12 +63,11 @@ describe('LearningTab failed reads', () => {
   });
 
   it('names a failed section while keeping the rest of the dashboard visible', async () => {
-    api.getCosLearningDashboard.mockResolvedValueOnce({ ...dashboard, confidence: null });
+    api.getCosLearningDashboard.mockResolvedValueOnce({ ...dashboard, feedback: null });
     renderTab();
 
-    expect(await screen.findByText(/Could not load some learning sections \(confidence\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load some learning sections \(feedback\)/)).toBeInTheDocument();
     expect(screen.getByText('Tasks Analyzed')).toBeInTheDocument();
-    expect(screen.queryByText('Confidence & Autonomy')).not.toBeInTheDocument();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Retry' })));
     expect(screen.queryByText(/Could not load some learning sections/)).not.toBeInTheDocument();
   });
@@ -99,7 +91,7 @@ describe('LearningTab failed reads', () => {
     expect(await screen.findByText('Tasks Analyzed')).toBeInTheDocument();
     expect(api.getCosLearningDashboard).toHaveBeenCalledTimes(1);
 
-    dashboard.learning = { totals: { completed: 13, succeeded: 11, failed: 2, successRate: 85 }, recommendations: [] };
+    dashboard.totals = { completed: 13, succeeded: 11, failed: 2, successRate: 85, avgDurationMin: 1 };
     await act(async () => { socket.receive('cos:learning:changed', {}); });
     expect(api.getCosLearningDashboard).toHaveBeenCalledTimes(2);
     expect(await screen.findByText('13')).toBeInTheDocument();
@@ -110,27 +102,9 @@ describe('LearningTab failed reads', () => {
     expect(screen.getByText('13')).toBeInTheDocument();
   });
 
-  it('keeps a recommendation dismissed when a change-event read that started earlier lands afterwards', async () => {
-    dashboard.learning = { ...dashboard.learning, recommendations: [{ id: 'rec-1', message: 'Example recommendation', severity: 'info' }] };
-    renderTab();
-    expect(await screen.findByText('Example recommendation')).toBeInTheDocument();
-
-    let landStale;
-    const stale = { ...dashboard, learning: { ...dashboard.learning } };
-    api.getCosLearningDashboard.mockImplementationOnce(() => new Promise(resolve => { landStale = () => resolve(stale); }));
-    await act(async () => { socket.receive('cos:learning:changed', {}); });
-    api.dismissCosRecommendation.mockResolvedValue({ dismissed: true });
-    dashboard.learning = { ...dashboard.learning, recommendations: [] };
-    dashboard.dismissed = [{ id: 'rec-1' }];
-    await act(async () => { fireEvent.click(screen.getByTitle(/^Dismiss/)); });
-    await act(async () => { landStale(); });
-
-    expect(screen.queryByText('Example recommendation')).not.toBeInTheDocument();
-  });
-
   it('reloads the dashboard once after backfilling history', async () => {
     api.getCosLearningDashboard.mockResolvedValueOnce({
-      ...dashboard, learning: { totals: { completed: 0 }, recommendations: [] },
+      ...dashboard, totals: { completed: 0 },
     });
     api.backfillCosLearning.mockResolvedValueOnce({ success: true });
     renderTab();
@@ -158,25 +132,74 @@ describe('LearningTab failed reads', () => {
   });
 });
 
-it.each([null, undefined])('keeps analytics visible when low-success history is %s', async (skipped) => {
-  dashboard.skipped = skipped;
-  renderTab();
+describe('LearningTab task table', () => {
+  const daysAgo = (days) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const task = (taskType, overrides = {}) => ({
+    taskType, completed: 8, succeeded: 6, failed: 2, successRate: 75, rateSource: 'lifetime', windowedCompleted: 0,
+    avgDurationMs: 60000, p80DurationMs: 90000, maxDurationMs: 120000, lastCompleted: daysAgo(1),
+    lastFailure: null, errors: [], ...overrides,
+  });
 
-  expect(await screen.findByText('Tasks Analyzed')).toBeInTheDocument();
-  const lowSuccessCard = screen.getByText('Low-Success Types').parentElement.parentElement;
-  expect(within(lowSuccessCard).getByText('0')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /^Low-Success History/ })).not.toBeInTheDocument();
-});
+  it('lists types run in the last 30 days and keeps the others behind Show older', async () => {
+    dashboard.tasks = [
+      task('example-fresh'),
+      task('example-stale', { lastCompleted: daysAgo(31) }),
+      task('example-undated', { lastCompleted: null }),
+    ];
+    renderTab();
 
-it('labels low success as historical advice rather than automatic skipping', async () => {
-  dashboard.skipped = {
-    skippedCount: 1, skippedTypes: [{ taskType: 'pr-watcher', successRate: 13, completed: 8 }]
-  };
-  renderTab();
-  expect(await screen.findByText('Low-Success History')).toBeInTheDocument();
-  expect(screen.getByText(/not a scheduler pause/)).toBeInTheDocument();
-  expect(screen.queryByText(/automatically skipped/)).not.toBeInTheDocument();
-  expect(screen.getByTitle('Clear historical learning metrics; scheduling is unchanged')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'example-fresh' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'example-stale' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'example-undated' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show older (2)' }));
+    expect(screen.getByRole('button', { name: 'example-stale' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'example-undated' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide older' }));
+    expect(screen.queryByRole('button', { name: 'example-stale' })).not.toBeInTheDocument();
+  });
+
+  it('says so when nothing ran recently', async () => {
+    dashboard.tasks = [task('example-stale', { lastCompleted: daysAgo(45) })];
+    renderTab();
+
+    expect(await screen.findByText('No task type has run in the last 30 days.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show older (1)' })).toBeInTheDocument();
+  });
+
+  it('shows the recent rate, both times and the last failure, with the rest in the row details', async () => {
+    dashboard.tasks = [task('example-task', {
+      completed: 200, successRate: 0, rateSource: 'windowed', windowedCompleted: 6,
+      lastFailure: { category: 'timeout', at: daysAgo(2), message: 'Example failure message', provider: 'example-provider', model: 'example-model' },
+      errors: [{ category: 'timeout', count: 3, notCounted: 1 }],
+    })];
+    renderTab();
+
+    const table = within(await screen.findByRole('table', { name: 'Run statistics by task type' }));
+    table.getAllByRole('columnheader').forEach(column => expect(column).toHaveAttribute('scope', 'col'));
+    const row = within(table.getByRole('rowheader', { name: 'example-task' }).closest('tr'));
+    for (const text of ['200', '0%', 'of 6 recent runs', '1m 0s', '2m 0s', 'timeout']) {
+      expect(row.getByText(text)).toBeInTheDocument();
+    }
+    expect(screen.queryByText('Example failure message')).not.toBeInTheDocument();
+
+    const toggle = row.getByRole('button', { name: 'example-task' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Example failure message')).toBeInTheDocument();
+    expect(screen.getByText('timeout × 3 (1 outage, not counted)')).toBeInTheDocument();
+  });
+
+  it('never presents an unrecorded failure reason as no failure', async () => {
+    dashboard.tasks = [task('example-task', { avgDurationMs: null, maxDurationMs: null })];
+    renderTab();
+
+    const row = within((await screen.findByRole('rowheader', { name: 'example-task' })).closest('tr'));
+    expect(row.getByText('Not recorded')).toBeInTheDocument();
+    expect(row.getAllByText('—')).toHaveLength(2);
+  });
 });
 
 describe('LearningTab reviewer verdicts', () => {
@@ -239,7 +262,7 @@ describe('LearningTab reviewer verdicts', () => {
   });
 
   it('shows recorded verdicts even before task learning has completed tasks, and names unreadable runs', async () => {
-    dashboard.learning = { totals: { completed: 0, succeeded: 0, failed: 0, successRate: 0 }, recommendations: [] };
+    dashboard.totals = { completed: 0, succeeded: 0, failed: 0, successRate: 0 };
     dashboard.reviewerVerdicts = {
       runs: 1, reports: 1, unreadableRuns: 2,
       byReviewer: [{ reviewer: 'codex', reports: 1, clean: 1, findings: 0, cleanRate: 100, runs: 1, avgRounds: 1 }],
@@ -285,77 +308,7 @@ describe('LearningTab reviewer verdicts', () => {
   });
 });
 
-it('reports disclosure state and names its analytics tables and row actions', async () => {
-  dashboard.learning = {
-    totals: { completed: 12, succeeded: 10, failed: 2, successRate: 83 },
-    recommendations: [],
-    insights: {
-      modelEffectiveness: [{ tier: 'light', completed: 12, successRate: 83, avgDurationMin: 1 }],
-      commonErrors: [{ category: 'Timeout', count: 2 }],
-    },
-    standingLearnings: [{ message: 'Example operating note' }],
-  };
-  dashboard.confidence = { summary: { total: 1 }, thresholds: {}, levels: {} };
-  dashboard.skipped = {
-    skippedCount: 1, skippedTypes: [{ taskType: 'example-task', successRate: 13, completed: 8 }],
-  };
-  dashboard.dismissed = [{ id: 'example-recommendation' }];
-  const duration = { avgDurationMs: 60000, completed: 12, successRate: 83 };
-  dashboard.durations = { 'example-task': duration, _overall: duration };
-  const tier = { tier: 'light', successRate: 75, succeeded: 3, failed: 1 };
-  dashboard.routing = {
-    matrix: [
-      { taskType: 'example-task', tiers: [tier, { ...tier, tier: 'medium' }] },
-      { taskType: 'other-task', tiers: [tier] },
-    ],
-  };
-  renderTab();
-  await screen.findByText('Tasks Analyzed');
-
-  for (const [name, initiallyExpanded] of [
-    [/dismissed$/, false],
-    [/^Confidence & Autonomy/, true],
-    [/^Task Type Performance/, true],
-    [/^Low-Success History/, true],
-    [/^Duration Estimates/, false],
-    [/^Model Performance/, true],
-    [/^Routing Accuracy/, true],
-    [/^Error Patterns/, false],
-    [/^Standing Learnings/, true],
-  ]) {
-    const button = screen.getByRole('button', { name });
-    expect(button).toHaveAttribute('type', 'button');
-    expect(button).toHaveAttribute('aria-expanded', String(initiallyExpanded));
-    fireEvent.click(button);
-    expect(button).toHaveAttribute('aria-expanded', String(!initiallyExpanded));
-    if (initiallyExpanded) fireEvent.click(button);
-  }
-
-  expect(screen.getByRole('button', { name: 'Restore recommendation example-recommendation' }))
-    .toHaveAttribute('type', 'button');
-  expect(screen.getByRole('button', { name: 'Reset example-task' })).toHaveAttribute('type', 'button');
-
-  const durationTable = within(screen.getByRole('table', { name: 'Duration Estimates' }));
-  const routingTable = within(screen.getByRole('table', { name: 'Routing Accuracy' }));
-  for (const table of [durationTable, routingTable]) {
-    const columns = table.getAllByRole('columnheader');
-    expect(columns).toHaveLength(5);
-    columns.forEach(column => expect(column).toHaveAttribute('scope', 'col'));
-  }
-  expect(durationTable.getByRole('rowheader', { name: 'example-task' })).toHaveAttribute('scope', 'row');
-  for (const [taskType, rows] of [['example-task', 2], ['other-task', 1]]) {
-    const header = routingTable.getByRole('rowheader', { name: taskType });
-    expect(header).toHaveAttribute('scope', 'rowgroup');
-    expect(header).toHaveAttribute('rowspan', String(rows));
-    expect(within(header.closest('tbody')).getAllByRole('row')).toHaveLength(rows);
-  }
-});
-
 it('uses h2/h3 heading hierarchy and accessible table captions and scopes in ReviewerVerdictSummary', async () => {
-  dashboard.learning = {
-    totals: { completed: 2, succeeded: 2, failed: 0, successRate: 100 },
-    recommendations: [{ id: 'rec-1', type: 'suggestion', message: 'Keep going' }],
-  };
   dashboard.reviewerVerdicts = {
     runs: 1,
     reports: 1,
@@ -366,7 +319,6 @@ it('uses h2/h3 heading hierarchy and accessible table captions and scopes in Rev
   await screen.findByText('Tasks Analyzed');
 
   expect(screen.getByRole('heading', { level: 2, name: 'Learning Analytics' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { level: 3, name: 'AI Recommendations' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { level: 3, name: 'Reviewer Verdicts' })).toBeInTheDocument();
 
   const byReviewer = within(screen.getByRole('table', { name: 'Reviewer clean rates by reviewer' }));

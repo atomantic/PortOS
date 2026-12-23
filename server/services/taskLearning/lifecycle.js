@@ -2,13 +2,13 @@
  * Task Learning — lifecycle & backfill
  *
  * Wires the learning system into the CoS event stream (recording every
- * agent completion, self-healing tier metrics on boot) and provides the
+ * agent completion) and provides the
  * one-shot backfill that seeds learning data from the existing agent
  * archive.
  */
 
 import { cosEvents, emitLog } from './store.js';
-import { recordTaskCompletion, recalculateModelTierMetrics } from './metrics.js';
+import { recordTaskCompletion } from './metrics.js';
 import { declaresNoCommitCriterion, isClaimFlowDispatch } from '../taskTypeHooks.js';
 import { isAgentHandoff } from '../../lib/agent/agentOutcome.js';
 
@@ -47,7 +47,7 @@ export function initTaskLearning() {
     // A record retired by `resumeAgent` is a CONTINUATION, not an outcome: the run
     // was paused by the user and its task is already back in the queue, where the
     // resumed run will record the real verdict. Learning from it would charge the
-    // task type and model tier a phantom failure per pause, and double-count the
+    // task type a phantom failure per pause, and double-count the
     // task once the continuation finishes.
     if (isAgentHandoff(agent)) return;
     // Get task info from agent
@@ -73,11 +73,6 @@ export function initTaskLearning() {
     await churnModule.observeAgentChurn(agent, task).catch(err => {
       console.error(`❌ 🔁 CoS churn: Failed to observe completion: ${err.message}`);
     });
-  });
-
-  // Self-heal model tier metrics on startup
-  recalculateModelTierMetrics().catch(err => {
-    console.error(`❌ 📚 TaskLearning: Failed to recalculate model tiers: ${err.message}`);
   });
 
   emitLog('info', 'Task Learning System initialized', {}, '📚 TaskLearning');

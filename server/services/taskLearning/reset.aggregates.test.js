@@ -1,8 +1,8 @@
 /**
- * routing.skipped.test.js
+ * reset.aggregates.test.js
  *
- * Behavior of routing.js skip-candidate selection (findLowSuccessTaskTypes). Split from taskLearning.test.js (#16214); shared mocks live in
- * taskLearning.testFixtures.js.
+ * What a task type reset unwinds, including the per-tier aggregates older stores
+ * still carry. Shared mocks live in taskLearning.testFixtures.js.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -22,30 +22,14 @@ import { readFile } from 'fs/promises';
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { clearLearningCache, loadLearningData } from './store.js';
 import { resetTaskTypeLearning } from './reset.js';
-import { findLowSuccessTaskTypes } from './routing.js';
 
-describe('TaskLearning - findLowSuccessTaskTypes', () => {
+describe('TaskLearning - resetTaskTypeLearning aggregates', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearLearningCache();
   });
 
-  it('should return task types with <30% success and 5+ attempts', () => {
-    const skipped = findLowSuccessTaskTypes(makeLearningData());
-
-    expect(skipped).toHaveLength(1);
-    expect(skipped[0].taskType).toBe('self-improve:ui');
-    expect(skipped[0].successRate).toBe(5);
-  });
-
-  it('should not include task types with >= 30% success', () => {
-    const skipped = findLowSuccessTaskTypes(makeLearningData());
-
-    const userTask = skipped.find(s => s.taskType === 'user-task');
-    expect(userTask).toBeUndefined();
-  });
-
-  it('should return empty after resetting a skipped type', async () => {
+  it('should persist a reset so the next read no longer holds the type', async () => {
     const data = makeLearningData({
       byTaskType: {
         'self-improve:ui': {
@@ -69,9 +53,7 @@ describe('TaskLearning - findLowSuccessTaskTypes', () => {
     });
 
     await resetTaskTypeLearning('self-improve:ui');
-    const skipped = findLowSuccessTaskTypes(await loadLearningData());
-
-    expect(skipped).toHaveLength(0);
+    expect((await loadLearningData()).byTaskType).toEqual({});
   });
 
   it('should clean up routingAccuracy data when resetting a task type', async () => {
