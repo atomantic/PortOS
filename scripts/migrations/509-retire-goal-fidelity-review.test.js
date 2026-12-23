@@ -80,6 +80,19 @@ describe('migration 509: retire the goal-fidelity review', () => {
     expect(read('notifications.json').notifications.map((note) => note.id)).toEqual(['n3']);
   });
 
+  it('keeps a park a real failure caused, even when a held run came after it', async () => {
+    const schedule = { executions: { 'task:feature-ideas': { consecutiveFailures: 4, lastErrorCategory: 'goal-fidelity-rethink',
+      failureParkedAt: '2026-01-01T00:00:00.000Z', failureParkReason: 'auth-error' } } };
+    const notifications = { notifications: [{ id: 'n1', metadata: { failureParkKey: 'feature-ideas', lastErrorCategory: 'auth-error' } }] };
+    write('cos/task-schedule.json', schedule);
+    write('notifications.json', notifications);
+
+    await migration.up({ rootDir });
+
+    expect(read('cos/task-schedule.json')).toEqual(schedule);
+    expect(read('notifications.json')).toEqual(notifications);
+  });
+
   it('writes nothing on a second run', async () => {
     write('settings.json', { codeReview: { goalFidelity: { enabled: true } } });
     write('review/items.json', [{ id: 'review-1', status: 'pending', metadata: { category: 'goal-fidelity' } }]);
