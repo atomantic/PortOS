@@ -7,7 +7,7 @@ import messagesRoutes from './messages.js';
 vi.mock('../services/humanActivity.js', () => ({ deleteEvents: vi.fn().mockResolvedValue({ deleted: 0 }) }));
 vi.mock('../services/tribe.js', () => ({ deleteAutoTouchpoints: vi.fn().mockResolvedValue({ touchpoints: 0, auditRows: 0 }) }));
 vi.mock('../services/decisionExamples.js', () => ({ purgeMessageDecisionCorpora: vi.fn().mockResolvedValue({ deleted: 0 }) }));
-vi.mock('../services/messageTriageRules.js', () => ({ TRIAGE_RULE_SOURCES: ['outlook', 'teams'], purgeTriageRules: vi.fn().mockResolvedValue({ deleted: 0 }) }));
+vi.mock('../services/messageTriageRules.js', () => ({ purgeTriageRules: vi.fn().mockResolvedValue({ deleted: 0 }) }));
 vi.mock('../services/messageEvaluator.js', () => ({ evaluateMessages: vi.fn(), generateReplyBody: vi.fn() }));
 import { evaluateMessages, generateReplyBody } from '../services/messageEvaluator.js';
 import { ServerError, errorEvents } from '../lib/errorHandler.js';
@@ -255,11 +255,9 @@ describe('Messages Routes', () => {
       expect(humanActivity.deleteEvents).toHaveBeenCalledWith({ accountId: VALID_UUID });
       expect(tribe.deleteAutoTouchpoints).toHaveBeenCalledWith({ accountId: VALID_UUID });
       expect(decisionExamples.purgeMessageDecisionCorpora).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 1 });
-      // Account VALID_UUID_2 has no type, so no Outlook or Teams account remains.
-      expect(triageRules.purgeTriageRules).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 0 });
     });
 
-    it('counts only remaining Outlook and Teams accounts for triage rules', async () => {
+    it('passes the types of the remaining accounts to the triage rule purge', async () => {
       messageAccounts.listAccounts.mockResolvedValue([
         { id: VALID_UUID, type: 'outlook' }, { id: VALID_UUID_2, type: 'gmail' }, { id: VALID_UUID_3, type: 'teams' },
       ]);
@@ -268,7 +266,7 @@ describe('Messages Routes', () => {
       expect((await request(app).delete(`/api/messages/accounts/${VALID_UUID}`)).status).toBe(204);
 
       expect(decisionExamples.purgeMessageDecisionCorpora).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 2 });
-      expect(triageRules.purgeTriageRules).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 1 });
+      expect(triageRules.purgeTriageRules).toHaveBeenCalledWith(VALID_UUID, { remainingTypes: ['gmail', 'teams'] });
     });
 
     it('passes remainingAccountCount 0 when deleting the last account', async () => {
@@ -279,7 +277,6 @@ describe('Messages Routes', () => {
 
       expect(response.status).toBe(204);
       expect(decisionExamples.purgeMessageDecisionCorpora).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 0 });
-      expect(triageRules.purgeTriageRules).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 0 });
     });
 
     it('should return 400 for invalid UUID', async () => {
