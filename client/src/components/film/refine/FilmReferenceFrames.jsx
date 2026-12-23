@@ -6,25 +6,30 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import MediaImage from '../../MediaImage.jsx';
 import { filmDefaultTake } from '../../../lib/filmScript.js';
+import { filmShotSourceWindow } from '../../../../../server/lib/film/retime/shotSourceWindow.js';
 
 const LAST_FRAME = 0.04;
+// A browser shows the frame whose interval holds the seek time, so seek to the middle of it, not its first instant.
+const HALF_FRAME = 0.5 / 24;
 const seconds = (value) => `${Math.round(value * 100) / 100} s`;
 const videoUrl = (filename) => `/data/videos/${encodeURIComponent(filename)}`;
 
-function VideoFrame({ src, at, label, mirrored }) {
+/** `need` is how long the clip must be; a shorter one is reported. */
+function VideoFrame({ src, at, need = at, label, mirrored }) {
   const ref = useRef(null);
   const [length, setLength] = useState(null);
   const [failed, setFailed] = useState(false);
+  const time = typeof at === 'function' ? (length === null ? 0 : at(length)) : at;
   useEffect(() => {
-    if (length !== null && ref.current) ref.current.currentTime = Math.max(0, Math.min(at, length - LAST_FRAME));
-  }, [at, length]);
+    if (length !== null && ref.current) ref.current.currentTime = Math.max(0, Math.min(time, length - LAST_FRAME));
+  }, [time, length]);
   if (failed) return <p role="status" className="p-2 text-xs text-port-warning">Media unavailable</p>;
   return (
     <>
       <video ref={ref} src={src} aria-label={label} muted playsInline preload="auto" onError={() => setFailed(true)}
         onLoadedMetadata={(event) => setLength(event.currentTarget.duration)} style={mirrored ? { transform: 'scaleX(-1)' } : undefined}
         className="h-24 w-full rounded bg-black object-contain" />
-      {length !== null && at > length + LAST_FRAME && <span className="block text-[11px] text-port-warning">This clip ends at {seconds(length)}.</span>}
+      {length !== null && need > length + LAST_FRAME && <span className="block text-[11px] text-port-warning">This clip ends at {seconds(length)}.</span>}
     </>
   );
 }
@@ -35,9 +40,13 @@ function CutFrame({ scene, settings, edge }) {
   const label = edge === 'before' ? `Last frame of ${scene.sceneId}` : `First frame of ${scene.sceneId}`;
   const style = settings?.mirror ? { transform: 'scaleX(-1)' } : undefined;
   if (!take.video) return <img src={`/data/images/${encodeURIComponent(take.filename)}`} alt={label} style={style} className="h-24 w-full rounded bg-black object-contain" />;
-  const start = settings?.clipStartSec ?? 0;
+  const cutFrame = (durationSec) => {
+    const window = filmShotSourceWindow(scene, settings, { durationSec });
+    return (edge === 'before' ? window.lastFrameSec : window.firstFrameSec) + HALF_FRAME;
+  };
+  const window = filmShotSourceWindow(scene, settings);
   return <VideoFrame src={videoUrl(take.filename)} label={label} mirrored={settings?.mirror === true}
-    at={edge === 'before' ? start + scene.endSec - scene.startSec - LAST_FRAME : start} />;
+    at={cutFrame} need={edge === 'before' ? window.requiredEndSec : window.startSec} />;
 }
 
 /** `clips` are the shot's clip takes `[{ filename, label }]`; `run` is the finished request a take came from, if any. */

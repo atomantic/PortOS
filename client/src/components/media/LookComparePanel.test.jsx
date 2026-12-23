@@ -117,4 +117,28 @@ describe('both editors share one comparison', () => {
     expect(bodies[0].source.id).toEqual(bodies[1].source.id);
     expect(bodies[0].source.kind).toBe('video');
   });
+
+  it('trims a Music Video clip to what the shot plays: offset, speed, reverse and a returning shot', () => {
+    const shot = { startSec: 0, endSec: 2, videoHistoryId: 'a.mp4' };
+    const list = musicVideoCompareMedia([
+      { ...shot, sceneId: 'offset', offsetFrames: 48 },
+      { ...shot, sceneId: 'fast', speedFps: 24, offsetFrames: 24 },
+      { ...shot, sceneId: 'back', reverse: true },
+      { ...shot, sceneId: 'held', offsetFrames: -24 },
+      { sceneId: 'again', startSec: 4, endSec: 6, sourceTake: { sceneId: 'offset', offsetSec: 3 } },
+    ]);
+    expect(list.map((m) => m.trim)).toEqual([
+      { startSec: 2, endSec: 4 },
+      { startSec: 1, endSec: 5 },
+      { startSec: 0, endSec: 2, fromEnd: true },
+      { startSec: 0, endSec: 1 },
+      { startSec: 3, endSec: 5 },
+    ]);
+    expect(list.at(-1).ref).toEqual({ kind: 'video', id: 'a.mp4' });
+  });
+
+  it('trims a sped-up Film shot to its whole source window', () => {
+    const [film] = filmCompareMedia([{ sceneId: 'S1', startSec: 0, endSec: 2, clipStartSec: 1, speedFps: 24, takes: [{ filename: 'a.mp4', video: true }] }]);
+    expect(film.trim).toEqual({ startSec: 1, endSec: 5 });
+  });
 });

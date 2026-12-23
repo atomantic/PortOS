@@ -202,5 +202,5 @@ export function coveragePlanCsv(plan, check = null) {
 /** The plan as a JSON document for handoff: the plan, its check, and the revision it was checked against. */
 export const coveragePlanDocument = (plan, check) => ({
   kind: 'portos.coverage-plan', version: COVERAGE_PLAN_VERSION, editor: plan.editor, revision: plan.revision, fps: plan.fps,
-  window: plan.window, totalFrames: plan.totalFrames, segments: plan.segments, check,
+  window: plan.window, totalFrames: plan.totalFrames, segments: plan.segments, leftOut: plan.leftOut || [], check,
 });

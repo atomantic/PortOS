@@ -263,6 +263,12 @@ export default function PlanCoveragePanel({ buildInput, ranges, position = null,
               </div>
             </div>
           )}
+          {result.plan.leftOut?.length > 0 && (
+            <div className="text-xs text-port-warning">
+              <p className="font-semibold">Takes left out</p>
+              <ul className="list-disc pl-4">{result.plan.leftOut.map((item) => <li key={item.id}>{item.label || item.id}: {item.reason}</li>)}</ul>
+            </div>
+          )}
           {planErrors.map((item) => <p key={item.code + item.message} role="alert" className="text-xs text-port-error">{item.message}</p>)}
           <ol className="space-y-2">
             {result.plan.segments.map((segment) => (

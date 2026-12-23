@@ -5,16 +5,21 @@
  * clamps the trim to the file.
  */
 
+import { filmShotSourceWindow } from '../../../server/lib/film/retime/shotSourceWindow.js';
+import { shotPlayedSourceWindow } from '../../../server/lib/musicVideo/musicVideoClipTrim.js';
+import { isContinuingScene, resolveSourceTake } from '../../../server/lib/musicVideo/musicVideoSourceTake.js';
+
 const dur = (scene) => (Number.isFinite(scene?.endSec) && Number.isFinite(scene?.startSec) ? Math.max(0, scene.endSec - scene.startSec) : null);
 
-/** Film shots' saved takes. A clip is trimmed to the shot's start offset and length, as the film plays it. */
+/** Film shots' saved takes. A clip is trimmed to the source window the film plays: start offset, length and speed. */
 export function filmCompareMedia(scenes = []) {
   return scenes.flatMap((scene) => (scene.takes || [])
     .filter((take) => take?.filename && take.review !== 'rejected')
     .map((take, index) => {
-      const start = Number.isFinite(scene.clipStartSec) && scene.clipStartSec > 0 ? scene.clipStartSec : 0;
+      // A film shot carries its finishing fields, so it is its own finishing entry. Reverse plays this same window backwards.
+      const { startSec, requiredEndSec } = filmShotSourceWindow(scene, scene);
       const length = dur(scene);
-      const trim = take.video && (start > 0 || length) ? { startSec: start, ...(length ? { endSec: start + length } : {}) } : null;
+      const trim = take.video && (startSec > 0 || length) ? { startSec, ...(length ? { endSec: requiredEndSec } : {}) } : null;
       return {
         id: `${scene.sceneId}:${take.filename}`,
         label: `Shot ${scene.sceneId} · ${take.label || take.name || `Take ${index + 1}`}${take.video ? ' (clip)' : ''}`,
@@ -24,14 +29,18 @@ export function filmCompareMedia(scenes = []) {
     }));
 }
 
-/** Music Video shots' selected clip, else their frame. A clip is read from its start for the shot's length. */
+/** Music Video shots' selected clip, else their frame. A clip is trimmed to the source window the render plays. */
 export function musicVideoCompareMedia(scenes = [], shotName = null) {
   return scenes.flatMap((scene, index) => {
     const label = shotName ? shotName(scene) : `Shot ${index + 1}`;
-    const length = dur(scene);
-    if (scene.videoHistoryId) {
-      return [{ id: `${scene.sceneId}:clip`, label: `${label} (clip)`, ref: { kind: 'video', id: scene.videoHistoryId }, trim: length ? { startSec: 0, endSec: length } : null }];
+    // A returning shot plays a window of another shot's clip, never one of its own.
+    const source = resolveSourceTake(scene, scenes);
+    const clipId = source ? source.videoHistoryId : isContinuingScene(scene) ? null : scene.videoHistoryId;
+    if (clipId) {
+      const trim = source ? shotPlayedSourceWindow(scene, source) : shotPlayedSourceWindow(scene);
+      return [{ id: `${scene.sceneId}:clip`, label: `${label} (clip)`, ref: { kind: 'video', id: clipId }, trim: trim && { startSec: trim.startSec, endSec: trim.endSec, ...(trim.fromEnd ? { fromEnd: true } : {}) } }];
     }
-    return scene.referenceImageId ? [{ id: `${scene.sceneId}:frame`, label: `${label} (frame)`, ref: { kind: 'image', id: scene.referenceImageId }, trim: null }] : [];
+    const imageId = source?.referenceImageId || scene.referenceImageId;
+    return imageId ? [{ id: `${scene.sceneId}:frame`, label: `${label} (frame)`, ref: { kind: 'image', id: imageId }, trim: null }] : [];
   });
 }
