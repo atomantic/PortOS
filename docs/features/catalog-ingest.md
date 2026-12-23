@@ -21,9 +21,9 @@ source; semantic support still needs the user's review.
 
 **Send to Catalog** on a Brain entry sends its complete text. For an imported
 ChatGPT conversation that is the archived transcript, because the entry itself
-holds only the beginning of a long one. When the archive is on another machine,
-the response carries `sourceCut: true` and the review says that only the start
-was read. An entry over 2,000,000 characters is refused, not shortened.
+holds only the beginning of a long one. A beginning the user edited is sent too,
+before the transcript. When this machine has no archive, or an older one, the
+response carries `sourceCut: true` and the review says that a part is missing. An entry over 2,000,000 characters is refused, not shortened.
 
 ## Context and calls
 

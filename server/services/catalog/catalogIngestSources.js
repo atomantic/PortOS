@@ -304,9 +304,8 @@ export function brainRecordToIngestText(brainType, record) {
  * captured idea/journal/etc. becomes typed catalog ingredients the user reviews
  * and commits, making the catalog the universal sink for creative atoms.
  *
- * An imported conversation is sent whole from its archive. When this machine has no
- * archive for it, the shortened preview is all there is, and the result says so with
- * `sourceCut: true`.
+ * An imported conversation is sent whole from its archive. When this machine does not hold
+ * all of it, the result says so with `sourceCut: true`.
  */
 export async function ingestFromBrain({ brainType, brainId, providerOverride } = {}) {
   const getter = BRAIN_INGEST_GETTERS[brainType];

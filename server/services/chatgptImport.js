@@ -391,11 +391,14 @@ const assetNamesForMemory = async (record) => {
  *     truncated `content`, so an asset linked only in a survivor's truncated
  *     tail isn't wrongly pulled out from under it.
  *
+ * `keepAssets` leaves every served asset in place, for a conversation whose text lives on
+ * in a Writers Room draft. The archive still goes.
+ *
  * Best-effort: a missing file is a no-op (already gone), and any unlink failure
  * is logged but never thrown — cleanup must not turn a successful delete into a
  * request error.
  */
-export async function deleteMemoryAssets(record, survivors = []) {
+export async function deleteMemoryAssets(record, survivors = [], { keepAssets = false } = {}) {
   if (!record || record.source !== 'chatgpt-import') return;
 
   // Resolve the deleted record's full asset set BEFORE unlinking its transcript
@@ -415,7 +418,7 @@ export async function deleteMemoryAssets(record, survivors = []) {
   // 2. Served assets — only those no surviving import memory still references
   // (in its content OR its full archive). Short-circuit when this memory had no
   // assets so an asset-free conversation never reads a single survivor archive.
-  if (referenced.size === 0) return;
+  if (referenced.size === 0 || keepAssets) return;
   const stillUsed = new Set();
   for (const m of survivors) {
     for (const name of await assetNamesForMemory(m)) stillUsed.add(name);
@@ -480,17 +483,24 @@ const buildContent = (summary) => {
   return `${combined.slice(0, MAX_MEMORY_CONTENT - 80).trimEnd()}\n\n${CUT_NOTE}`;
 };
 
+// An archive can be older than its memory: a peer imported a newer export and only the memory synced.
+const isOlder = (archive, updateTime) => safeDate(archive.updateTime) < safeDate(updateTime);
+
 /**
  * The complete text of an imported conversation, for a caller that keeps or sends it.
  * A long conversation's memory holds only a shortened preview; the whole is in the archive.
- * `cut` is true when the archive is not on this machine (archives do not sync to peers)
- * and the preview is all there is.
+ * A preview the user edited is their own text, so it comes first and the whole follows.
+ * `cut` is true when this machine has no archive, or only one of an older revision
+ * (archives do not sync to peers), so a part of the conversation is missing.
  */
 export async function importedConversationText(memory) {
   const text = memory.content || '';
-  if (!text.endsWith(CUT_NOTE)) return { text, cut: false };
+  if (!text.includes(CUT_NOTE)) return { text, cut: false };
   const archive = await readArchivedConversation(memory.sourceRef);
-  return archive?.transcript ? { text: fullContent(archive), cut: false } : { text, cut: true };
+  if (!archive?.transcript) return { text, cut: true };
+  const whole = fullContent(archive);
+  const untouched = text.endsWith(CUT_NOTE) && whole.startsWith(text.slice(0, -CUT_NOTE.length).trimEnd());
+  return { text: untouched ? whole : `${text}\n\n${whole}`, cut: isOlder(archive, memory.sourceUpdatedAt) };
 }
 
 // Archive name → the word count of the user's longest message, valid while the file keeps its stamp.
@@ -568,10 +578,11 @@ export async function importConversations(parsed, options = {}) {
       && safeDate(summary.updateTime) > safeDate(existingMemory.sourceUpdatedAt);
 
     if (existingMemory && !isNewer) {
-      // The memory can be here without its archive (synced from another machine). The same
-      // revision brings the full text back; an older export must not stand in for it.
+      // The memory can be here with no archive, or an older one (it synced from another machine). The
+      // same revision brings the full text back; an older export must not stand in for it.
       const sameRevision = safeDate(summary.updateTime) === safeDate(existingMemory.sourceUpdatedAt);
-      if (sameRevision && !(await readArchivedConversation(archiveName))) {
+      const archive = sameRevision && await readArchivedConversation(archiveName);
+      if (sameRevision && (!archive || isOlder(archive, summary.updateTime))) {
         await withBackupAssetPublication(() => archiveConversation(summary, archiveName));
         archived += 1;
       }
