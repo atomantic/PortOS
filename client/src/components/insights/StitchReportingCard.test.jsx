@@ -47,17 +47,24 @@ it('opens the Google sign-in in a new tab and picks up the session on return', a
   expect(saveStitchWorkspace).not.toHaveBeenCalled();
   saveStitchWorkspace.mockResolvedValue(status({ workspaceId: 'ws-2' }));
   fireEvent.change(picker, { target: { value: 'ws-2' } });
+  expect(saveStitchWorkspace).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Use for daily reports' }));
   await waitFor(() => expect(saveStitchWorkspace).toHaveBeenCalledWith('ws-2', { silent: true }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send now' })).not.toBeDisabled());
 });
 
-it('saves the only workspace automatically and shows a send failure in place', async () => {
+it('preselects a lone workspace but saves it only on an explicit choice, then shows a send failure in place', async () => {
   getStitchReporting.mockResolvedValue(status());
   getStitchWorkspaces.mockResolvedValue({ workspaces: [{ id: 'ws-1', label: 'PortOS' }] });
   saveStitchWorkspace.mockResolvedValue(status({ workspaceId: 'ws-1' }));
   sendStitchReport.mockRejectedValue(new Error('Stitch did not accept the sign-in.'));
   renderCard();
-  await waitFor(() => expect(saveStitchWorkspace).toHaveBeenCalledWith('ws-1', { silent: true }));
+  await waitFor(() => expect(screen.getByLabelText('Stitch Loop workspace')).toHaveValue('ws-1'));
+  expect(saveStitchWorkspace).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Send now' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Use for daily reports' }));
+  await waitFor(() => expect(saveStitchWorkspace).toHaveBeenCalledTimes(1));
+  expect(saveStitchWorkspace).toHaveBeenCalledWith('ws-1', { silent: true });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send now' })).not.toBeDisabled());
   fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('did not accept');

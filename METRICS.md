@@ -58,7 +58,8 @@ Sign in with **Sign in with Google** on the same card: PortOS starts the
 Stitch CLI's own Google sign-in and opens it in a new tab. Google returns to the
 CLI on that machine's loopback address, so finish it in a browser on that
 computer. The session stays in `~/.stitch`. Once signed in, the card lists your
-Stitch workspaces to pick from, and saves the only one automatically. Loop's API
+Stitch workspaces (a lone one is preselected); nothing is sent until you press
+**Use for daily reports** on the one that should receive this install's metrics. Loop's API
 refuses API keys, so a saved `stitch` credential or `STITCH_API_KEY` is used only
 when there is no Google sign-in. PortOS turns on the CLI's Loop commands for its
 own calls (`STITCH_YOLO=loop`) and leaves the owner's `~/.stitch.json` alone.

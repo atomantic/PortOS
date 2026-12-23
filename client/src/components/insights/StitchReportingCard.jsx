@@ -20,6 +20,7 @@ export default function StitchReportingCard() {
   const [status, setStatus] = useState(null);
   const [workspaces, setWorkspaces] = useState(null);
   const [manualId, setManualId] = useState('');
+  const [choice, setChoice] = useState('');
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
 
@@ -39,7 +40,8 @@ export default function StitchReportingCard() {
     return () => window.removeEventListener('focus', onFocus);
   }, [status?.enabled, signedIn, refresh]);
 
-  // Once signed in, list the workspaces; with exactly one and none saved, pick it.
+  // Once signed in, list the workspaces. A lone workspace is only preselected:
+  // where this install's metrics go is the owner's explicit choice.
   useEffect(() => {
     if (!status?.enabled || !signedIn) return undefined;
     let live = true;
@@ -47,13 +49,11 @@ export default function StitchReportingCard() {
       .then(({ workspaces: list }) => {
         if (!live) return;
         setWorkspaces(list);
-        if (list.length === 1 && !status.workspaceId) {
-          saveStitchWorkspace(list[0].id, { silent: true }).then((next) => { if (live) setStatus(next); }).catch((err) => setError(err?.message || 'Could not save the workspace'));
-        }
+        if (list.length === 1) setChoice((current) => current || list[0].id);
       })
       .catch((err) => { if (live) { setWorkspaces([]); setError(err?.message || 'Could not list Stitch workspaces'); } });
     return () => { live = false; };
-  }, [status?.enabled, signedIn, status?.workspaceId]);
+  }, [status?.enabled, signedIn]);
 
   if (!status) return null;
   if (!status.enabled) {
@@ -89,6 +89,7 @@ export default function StitchReportingCard() {
   const chooseWorkspace = (id) => run('workspace', () => saveStitchWorkspace(id || null, { silent: true }));
   const listed = workspaces || [];
   const savedListed = listed.some((item) => item.id === status.workspaceId);
+  const picked = choice || status.workspaceId || '';
   const showManual = signedIn && workspaces !== null && listed.length === 0;
 
   return (
@@ -120,12 +121,18 @@ export default function StitchReportingCard() {
       {signedIn && listed.length > 0 && (
         <div>
           <label htmlFor="stitch-workspace" className="block text-xs text-port-text-muted">Stitch Loop workspace</label>
-          <select id="stitch-workspace" className={fieldClass} value={status.workspaceId || ''} disabled={busy !== null}
-            onChange={(event) => chooseWorkspace(event.target.value)}>
-            <option value="">Choose a workspace</option>
-            {listed.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-            {status.workspaceId && !savedListed && <option value={status.workspaceId}>{status.workspaceId}</option>}
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <select id="stitch-workspace" className={`${fieldClass} min-w-0 flex-1`} value={picked} disabled={busy !== null}
+              onChange={(event) => setChoice(event.target.value)}>
+              <option value="">Choose a workspace</option>
+              {listed.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+              {status.workspaceId && !savedListed && <option value={status.workspaceId}>{status.workspaceId}</option>}
+            </select>
+            <button type="button" className="port-btn-secondary text-sm" disabled={!picked || picked === status.workspaceId || busy !== null}
+              onClick={() => chooseWorkspace(picked).then(() => setChoice(''))}>
+              Use for daily reports
+            </button>
+          </div>
         </div>
       )}
       {showManual && (
