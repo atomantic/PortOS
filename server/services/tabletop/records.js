@@ -376,13 +376,18 @@ export function markComponentsRenderQueued(id, stamps) {
   }), { touch: false });
 }
 
-/** File a finished render onto its component: append, promote to primary, settle the in-flight record. */
+/**
+ * File a finished render onto its component: append, promote to primary, settle
+ * the in-flight record. A different active image has not been reviewed, so it
+ * returns the component to draft.
+ */
 export async function attachComponentRender({ gameId, componentId, filename, jobId }) {
   if (!GALLERY_FILENAME.test(String(filename))) return null;
   let attached = null;
   await mutateTabletop(gameId, (current) => {
     const next = patchComponentIn(current, componentId, (draft) => {
       draft.imageRefs = [...draft.imageRefs.filter((f) => f !== filename), filename].slice(-L.IMAGE_REFS_MAX);
+      if (draft.primaryImageRef !== filename) draft.status = TABLETOP_ITEM_STATUS.DRAFT;
       draft.primaryImageRef = filename;
       draft.render = { ...(draft.render || {}), jobId, status: 'completed', error: null, updatedAt: new Date().toISOString() };
       attached = draft;

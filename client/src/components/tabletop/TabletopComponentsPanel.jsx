@@ -358,6 +358,8 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
                           patchLocal(c.id, (prev) => ({
                             imageRefs: [...prev.imageRefs.filter((f) => f !== filename), filename],
                             primaryImageRef: filename,
+                            // A new image needs a new review (mirrors `attachComponentRender`).
+                            status: prev.primaryImageRef === filename ? prev.status : TABLETOP_ITEM_STATUS.DRAFT,
                             render: { ...prev.render, status: 'completed' },
                           }));
                         }}
