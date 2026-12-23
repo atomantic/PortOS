@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 // Once a hook is installed, pushes get a default limit the slow one never fits in,
@@ -12,8 +12,10 @@ vi.mock('../lib/execGit.js', async importOriginal => {
 
 import { execGit } from '../lib/execGit.js';
 import { destroyGitSandbox, makeGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
+import { isPidAlive } from '../lib/processLiveness.js';
 import { publishAppQualitySnapshot, QUALITY_SNAPSHOT_BRANCH } from './appQualitySnapshotFile.js';
 import * as git from './git.js';
+import { GIT_PUSH_OPTIONS } from './worktree/gitErrors.js';
 
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('pushes in a repository with a pre-push hook', () => {
   let repo, origin, scratch;
@@ -41,6 +43,15 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('pushes in a repository with a pre-push 
     await installHook('sleep 0.6');
     expect(await git[action](repo)).toMatchObject({ success: true });
     expect(await refHead(origin, 'main')).toBe(await refHead(repo, 'main'));
+  });
+
+  it('stops what the hook started when a push reaches its limit', async () => {
+    await commitFile('local.txt');
+    const pidFile = join(scratch, 'hook-child.pid');
+    await installHook(`sleep 60 & echo $! > '${pidFile}'; wait`);
+    await expect(execGit(['push', 'origin', 'main'], repo, { ...GIT_PUSH_OPTIONS, timeout: 1500 })).rejects.toMatchObject({ code: 'GIT_TIMEOUT' });
+    const pid = Number(await readFile(pidFile, 'utf8'));
+    await vi.waitFor(() => expect(isPidAlive(pid, { ignoreLinuxZombies: true })).toBe(false), { timeout: 5000 });
   });
 
   it('reports the reason a hook gives, wherever it prints it and however long its log is', async () => {
