@@ -14,6 +14,10 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector';
+import IngredientPicker from '../IngredientPicker';
+import ListLoadError from '../ui/ListLoadError';
+import { Plus, X } from '../icons';
+import { getCatalogIngredientCards } from '../../services/apiCatalog.js';
 import { isProcessProvider } from '../../lib/providers/providerTypes';
 import { supportsToolFreeOneShot } from '../../lib/providers/providerSelection.js';
 import { getSketchWriter } from '../../services/apiCreativeCommission.js';
@@ -31,7 +35,7 @@ import {
   inputCls, labelCls,
   ABILITY_OPTIONS, GENERATION_FIELDS_BY_ABILITY, mergeGenerationForAbility,
   backendFieldsForAbility, RENDER_BACKEND_AUTO,
-  COMMISSION_NAME_MAX, COMMISSION_INTENT_MAX, COMMISSION_STYLE_SPEC_MAX, COMMISSION_BRIEF_TAG_MAX,
+  COMMISSION_NAME_MAX, COMMISSION_INTENT_MAX, COMMISSION_SEED_REFS_USED, COMMISSION_STYLE_SPEC_MAX, COMMISSION_BRIEF_TAG_MAX,
 } from './commissionForm.js';
 import SketchSetSection from './SketchSetSection.jsx';
 
@@ -175,6 +179,14 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
             />
           </div>
         </div>
+        {/* A sketch set's prompt never reads these. */}
+        {!form.sketchSet && (
+          <SeedEntriesField
+            seedRefs={form.brief.seedRefs}
+            universeId={form.styleSource.universeId}
+            onChange={(next) => patchForm(['brief', 'seedRefs'], next)}
+          />
+        )}
       </section>
 
       {/* Style source — a universe / mood board as the art-direction base */}
@@ -228,6 +240,80 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
           <button onClick={onCancel} className="text-gray-400 hover:text-gray-200 px-4 py-2 text-sm">Cancel</button>
         )}
       </div>
+    </div>
+  );
+}
+
+// The catalog entries (characters, places, objects) each run builds from.
+function SeedEntriesField({ seedRefs, universeId, onChange }) {
+  const [picking, setPicking] = useState(false);
+  // id → card, or null once the catalog answered without it (deleted). An absent id is not read yet.
+  const [cards, setCards] = useState({});
+  const [loadError, setLoadError] = useState(null);
+  const unread = seedRefs.filter((id) => !Object.hasOwn(cards, id)).join(',');
+
+  useEffect(() => {
+    if (!unread || loadError) return undefined;
+    let current = true;
+    const ids = unread.split(',');
+    getCatalogIngredientCards(ids, { silent: true })
+      .then((rows) => {
+        if (!current) return;
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        setCards((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, byId.get(id) || null])) }));
+      })
+      .catch((error) => { if (current) setLoadError(error); });
+    return () => { current = false; };
+  }, [unread, loadError]);
+
+  const room = Math.max(0, COMMISSION_SEED_REFS_USED - seedRefs.length);
+  // A merged entry is stored under its old id but listed by the picker under its new one.
+  const excludeIds = seedRefs.flatMap((id) => [id, cards[id]?.canonicalId].filter(Boolean));
+  const add = (picked) => {
+    setCards((prev) => ({ ...prev, ...Object.fromEntries(picked.map((entry) => [entry.id, entry])) }));
+    onChange([...seedRefs, ...picked.map((entry) => entry.id)]);
+  };
+
+  return (
+    <div role="group" aria-labelledby="commission-seeds-label" className="space-y-2">
+      <span id="commission-seeds-label" className={`${labelCls} mb-0 block`}>Catalog entries (optional)</span>
+      {seedRefs.length > 0 && (
+        <ul className="flex flex-wrap gap-2">
+          {seedRefs.map((id) => {
+            const card = cards[id];
+            const name = card ? card.name || '(untitled)' : card === null ? `Missing entry (${id})` : loadError ? id : 'Loading…';
+            return (
+              <li key={id} className={`flex max-w-full items-center gap-1 rounded border pl-2 text-sm ${card === null ? 'border-port-warning text-port-warning' : 'border-port-border text-port-text'}`}>
+                <span className="min-w-0 truncate py-1">{name}</span>
+                <button type="button" aria-label={`Remove ${name}`} onClick={() => onChange(seedRefs.filter((ref) => ref !== id))}
+                  className="flex min-h-8 min-w-8 shrink-0 items-center justify-center text-port-text-muted hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {loadError && <ListLoadError what="the catalog entries" error={loadError} onRetry={() => setLoadError(null)} />}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="port-btn port-btn-secondary" disabled={room === 0} onClick={() => setPicking(true)}>
+          <Plus size={14} aria-hidden="true" /> Add entries
+        </button>
+        <p className="text-xs text-port-text-muted">
+          {room === 0
+            ? `A run uses the first ${COMMISSION_SEED_REFS_USED} entries, so no more can be added.`
+            : `Each run builds from these characters, places and objects, up to ${COMMISSION_SEED_REFS_USED}.`}
+        </p>
+      </div>
+      <IngredientPicker
+        open={picking}
+        onClose={() => setPicking(false)}
+        onSelect={add}
+        multi
+        maxSelected={room}
+        excludeIds={excludeIds}
+        preferUniverseId={universeId || null}
+      />
     </div>
   );
 }
