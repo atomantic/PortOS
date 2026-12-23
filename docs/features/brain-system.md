@@ -66,3 +66,13 @@ draft; a Story Builder story seeds 4,000. The thread carries the parent idea's t
 or Story Builder story already in progress, with no new project: the project shows
 "Developed from" the idea and the idea shows "Developed as" the project. The idea
 stores stay separate; this is a promotion path only.
+
+### Ideas that already became something
+
+PortOS compares each open idea with your Music Videos and Writers Room works, using
+only their text: shared wording or matching names, never a model. When one fits, the
+idea card says "Looks like this became" the project and why. **Link** records it as
+above; a finished video or film, or one an autonomous run is making, adds nothing to
+Today's Actions. **Not this** is remembered for every version of that project. Nothing
+is linked until you say so. A project older than the idea, a done idea and an idea that
+is already developed are never proposed.

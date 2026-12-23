@@ -27,10 +27,12 @@ vi.mock('../services/writersRoom/local.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createWork: vi.fn(async ({ title, kind }) => ({ id: 'wr-work-1', title, kind })),
   saveDraftBody: vi.fn(async () => ({})),
+  getWork: vi.fn(async () => ({ status: 'drafting' })),
 }));
 vi.mock('../services/musicVideo/projects/projects.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createProject: vi.fn(async (input) => ({ id: 'mv-1', ...input })),
+  getProjectSummariesByIds: vi.fn(),
 }));
 
 vi.mock('../services/catalogDB/refs.js', async (importOriginal) => ({ ...(await importOriginal()), linkIngredientToRef: vi.fn(async () => {}) }));
@@ -42,7 +44,7 @@ vi.mock('../services/storyBuilder/crud.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createStorySession: vi.fn(async (input) => ({ id: 'story-1', ...input })),
 }));
-const EXISTING_FILMS = vi.hoisted(() => ({ 'film-1': 'In Progress Film' }));
+const EXISTING_FILMS = vi.hoisted(() => ({ 'film-1': 'In Progress Film', 'mv-made': 'Made Video' }));
 vi.mock('../services/threadRefs.js', async (importOriginal) => ({
   ...(await importOriginal()),
   resolveThreadRefs: vi.fn(async ([ref]) => [EXISTING_FILMS[ref.id]
@@ -59,7 +61,7 @@ import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { createWork, saveDraftBody } from '../services/writersRoom/local.js';
 import { linkIngredientToRef } from '../services/catalogDB/refs.js';
 import { createStoryboard } from '../services/storyboards/index.js';
-import { createProject } from '../services/musicVideo/projects/projects.js';
+import { createProject, getProjectSummariesByIds } from '../services/musicVideo/projects/projects.js';
 import { createStorySession } from '../services/storyBuilder/crud.js';
 import developRoutes from './brain.js';
 
@@ -170,6 +172,17 @@ describe('POST /api/brain/develop', () => {
       expect(res.body.created).toBe(false);
       expect(state.threads).toHaveLength(1);
       expect(linkIngredientToRef).toHaveBeenLastCalledWith(INGREDIENT.id, 'work', 'film-1', expect.anything());
+    });
+
+    it.each([
+      ['a finished video', { status: 'complete', renderHistoryId: 'r1' }, 'done'],
+      ['a video its autonomous run is making', { status: 'draft', autonomousRun: { status: 'running' } }, 'done'],
+      ['an unfinished video', { status: 'analyzed' }, 'open'],
+    ])('links %s with a thread that asks only for work still to do', async (_label, project, status) => {
+      getProjectSummariesByIds.mockResolvedValue([{ id: 'mv-made', ...project }]);
+      const res = await request(app).post('/api/brain/develop').send({ source: { kind: 'brain.idea', id: IDEA.id }, target: 'music-video', targetId: 'mv-made' });
+      const settled = status === 'done';
+      expect(res.body.thread).toMatchObject({ status, nextAction: settled ? '' : 'Choose the song', closedAt: settled ? expect.any(String) : null });
     });
 
     it('returns 404 and changes nothing when the project does not exist', async () => {

@@ -14,6 +14,7 @@ import { developIdea } from '../services/brain/developIdea.js';
 import captureRoutes from './brainCapture.js';
 import crudRoutes from './brainCrud.js';
 import digestRoutes from './brainDigest.js';
+import ideaProjectRoutes from './brainIdeaProjects.js';
 import settingsRoutes from './brainSettings.js';
 import linkRoutes from './brainLinks.js';
 import sourceWatchesRoutes from './sourceWatches.js';
@@ -38,6 +39,7 @@ router.post('/develop', asyncHandler(async (req, res) => {
 }));
 
 router.use(captureRoutes);
+router.use(ideaProjectRoutes);
 // Static IdeaLoom routes must mount before brainCrud's `/ideas/:id` route.
 router.use(ideaLoomRoutes);
 router.use(ideaWorkbenchRoutes);

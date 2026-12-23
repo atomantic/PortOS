@@ -14,7 +14,7 @@ export async function hasLinkedRecord(ref, kind) {
 
 /**
  * An open thread that already holds `sourceRef` gets `targetRef` added; without one, a new
- * thread holds both. `canJoin(refs)` can turn an open thread down. Resolves `{ thread, created }`.
+ * thread holds both, already done when `nextAction` is ''. `canJoin(refs)` can turn an open thread down. Resolves `{ thread, created }`.
  */
 export async function linkThroughThread({ sourceRef, targetRef, title, tags = [], nextAction, canJoin = () => true }) {
   const rows = await brainStorage.getThreadListRows();
@@ -29,7 +29,7 @@ export async function linkThroughThread({ sourceRef, targetRef, title, tags = []
   }
   const thread = await brainStorage.create('threads', {
     title,
-    status: 'open',
+    status: nextAction ? 'open' : 'done',
     priority: 'normal',
     nextAction,
     notes: '',
@@ -40,7 +40,7 @@ export async function linkThroughThread({ sourceRef, targetRef, title, tags = []
     refs: [sourceRef, targetRef],
     source: null,
     externalState: 'unknown',
-    closedAt: null,
+    closedAt: nextAction ? null : new Date().toISOString(),
   });
   return { thread, created: true };
 }

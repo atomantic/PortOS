@@ -595,6 +595,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
         castAndSets: { status: 'approved', images: { character: { status: 'done', imageId: 'a.png' } }, direction: { cast: [{ id: 'bo' }], sets: [] }, prompts: 'x'.repeat(64 * 1024) },
         visualSpec: { references: [{ imageId: 'g.png', role: 'prop', label: 'Guitar' }] },
         assetMarks: { 'video:clip-2': 'bad' }, renderHistoryId: 'final-1',
+        status: 'complete', description: 'A guitar', lyricCues: [{ text: 'first line' }, { startSec: 2 }, { text: 'second line' }],
         scenes: [{ sceneId: 's-1', videoHistoryId: 'clip-1', takes: [
           { takeId: 't-1', kind: 'video', assetId: 'clip-1', note: null, status: 'candidate', createdAt: '2026-01-01T00:00:00.000Z' },
           { takeId: 't-2', kind: 'video', assetId: 'clip-2', note: 'Too stiff', status: 'rejected', createdAt: '2026-01-02T00:00:00.000Z' },
@@ -607,7 +608,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
       await query(`INSERT INTO music_video_projects (id, status, data, created_at, deleted)
         VALUES ($1, 'draft', $2::jsonb, $3, $4)`, [id, toPgJson(record), `2026-01-0${i + 1}`, record.deleted ?? false]);
     }
-    for (const name of ['publishPosts', 'castCandidates', 'tasteChoices']) {
+    for (const name of ['publishPosts', 'castCandidates', 'tasteChoices', 'ideaText']) {
       const projected = await db.listProjectFields(name);
       expect(projected.map((p) => p.id)).toEqual([records[0].id, records[1].id]);
       expect(await file.listProjectFields(name)).toStrictEqual(projected);

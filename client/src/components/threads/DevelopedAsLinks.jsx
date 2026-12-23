@@ -9,8 +9,9 @@ import { liveThreadRefs } from '../../lib/threadRefLinks.js';
 const THREAD_EVENTS = ['brain:threads:changed'];
 
 // Where each developed-target kind opens; other ref kinds on the thread are not developments.
+// A work that is not a screenplay opens in the Writers Room, which only its resolved `url` knows.
 const TARGET_PATH = {
-  work: (id) => `/film/${encodeURIComponent(id)}`,
+  work: (id, url) => url || `/film/${encodeURIComponent(id)}`,
   'music-video': (id) => `/music-video/${encodeURIComponent(id)}/setup`,
   storyboard: (id) => `/storyboards/${encodeURIComponent(id)}`,
   'story-builder': (id) => `/story-builder/${encodeURIComponent(id)}/idea`,
@@ -32,7 +33,7 @@ export default function DevelopedAsLinks({ kind, id, threads }) {
   const seen = new Set();
   for (const thread of items) {
     for (const ref of liveThreadRefs(thread)) {
-      const path = TARGET_PATH[ref.kind]?.(ref.id);
+      const path = TARGET_PATH[ref.kind]?.(ref.id, ref.url);
       if (!path || seen.has(path)) continue;
       seen.add(path);
       links.push({ path, label: ref.label || ref.id });

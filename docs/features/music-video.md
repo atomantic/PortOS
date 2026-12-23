@@ -43,7 +43,9 @@ Suno and can use Music Designer engines, including Gemini's Create music through
 signed-in PortOS Browser. Production uses the chosen footage
 tools or a code renderer. Set tools, model pins and budgets at start, or configure
 them explicitly for the `music-video-autopilot` scheduled task. Use **Run Now** to
-launch a single run, or set a cron cadence under **Global defaults**. Its **Video
+launch a single run, or set a cron cadence under **Global defaults**. The task takes the
+oldest open Brain idea that is not developed into a project yet and links the two; it
+leaves an idea alone while the idea card asks whether it already became a project. The task's **Video
 settings** offer standing grants for selected production approvals or an orchestrator.
 Both start off. An operator session (including a delegated agent session), or a
 local connection on a password-free install, can save the grant. Clear the
