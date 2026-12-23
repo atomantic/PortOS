@@ -55,7 +55,7 @@ describe('DevelopAsMenu', () => {
     developIdea.mockResolvedValue({ target: { openPath: '/film/w1' } });
     wrap(<DevelopAsMenu source={{ kind: 'brain.idea', id: 'idea-1' }} />);
     fireEvent.click(screen.getByRole('button', { name: /Develop as/ }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Link to an existing project/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Link to a project/ }));
     fireEvent.focus(await screen.findByRole('combobox'));
     expect(await screen.findByText('Lighthouse MV')).toBeInTheDocument();
     expect(screen.getByText(/1 project list failed to load/)).toBeInTheDocument();
@@ -65,9 +65,19 @@ describe('DevelopAsMenu', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('offers the targets a sketch asks for, in that order', async () => {
+    developIdea.mockResolvedValue({ target: { openPath: '/mood-boards/mb-1' } });
+    wrap(<DevelopAsMenu source={{ kind: 'creative.sketch', id: 's-1' }} targets={['mood-board', 'catalog-idea', 'track']} />);
+    fireEvent.click(screen.getByRole('button', { name: /Develop as/ }));
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Mood board', 'Catalog idea', 'Track', 'Link to a project…']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mood board' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/mood-boards/mb-1'));
+    expect(developIdea).toHaveBeenCalledWith({ kind: 'creative.sketch', id: 's-1' }, 'mood-board');
+  });
+
   it('uses a caller label and reports when the seed text was cut', async () => {
     developIdea.mockResolvedValue({ target: { openPath: '/music-video/mv-1/setup' }, truncated: { field: 'concept.prompt', limit: 8000, length: 9500 } });
-    wrap(<DevelopAsMenu source={{ kind: 'brain.workbench-draft', id: 'draft-1' }} label="Develop this draft as…" />);
+    wrap(<DevelopAsMenu source={{ kind: 'creative.sketch', id: 'draft-1' }} label="Develop this draft as…" />);
     fireEvent.click(screen.getByRole('button', { name: 'Develop this draft as…' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: /Music Video/ }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/music-video/mv-1/setup'));

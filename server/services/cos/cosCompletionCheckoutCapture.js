@@ -2,7 +2,6 @@
 import { realpath } from 'fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { hasClaimCheckoutBindings, readCompletedCheckoutIdentity, readMergedClaimEvidence, captureCompletedCheckouts } from '../completedCheckoutEvidence.js';
-import { cosEvents } from './cosEvents.js';
 import { getAgentRecord } from './cosAgentRecord.js';
 import { updateCompletionReceipt } from './cosCompletionReceipts.js';
 
@@ -92,10 +91,10 @@ async function targetsOwnedByThisGeneration({ agent, agentId, targets, owners, h
 }
 
 /** Retry checkout capture without granting authority over a newer generation. */
-export async function retryCompletionCheckoutCapture(agentId, { retirement } = {}) {
+export async function retryCompletionCheckoutCapture(agentId) {
   const { withClaimOwnershipLock, readClaimOwnershipAgents } = await import('./cosClaimOwnership.js');
   const mergedSnapshot = await resolveMergedCompletionSnapshot(agentId);
-  const recovered = await withClaimOwnershipLock(async () => {
+  return withClaimOwnershipLock(async () => {
     const agent = await getAgentRecord(agentId);
     const pending = agent?.metadata?.checkoutCapture;
     if (agent?.status !== 'completed' || pending?.status !== 'pending') return false;
@@ -108,8 +107,6 @@ export async function retryCompletionCheckoutCapture(agentId, { retirement } = {
         ? [mergedSnapshot.snapshot] : null;
     if (!targets?.length) return false;
     if (!await targetsOwnedByThisGeneration({ agent, agentId, targets, owners, history, late: pending.unknown === true })) return false;
-    if (retirement && !targets.some(row => row.repoPath === retirement.repoPath && row.branch === retirement.branch
-      && row.path === retirement.path && row.head === retirement.head)) return false;
     let recorded = false;
     const saved = await updateCompletionReceipt(agentId, (metadata, current) => {
       if (current.startedAt !== agent.startedAt || JSON.stringify(metadata.checkoutCapture) !== JSON.stringify(pending)) return metadata;
@@ -118,8 +115,4 @@ export async function retryCompletionCheckoutCapture(agentId, { retirement } = {
     });
     return saved && recorded;
   });
-  // Publish after releasing the ownership lock: the existing completion replay
-  // acquires that same lock and must not wait on its own capture operation.
-  if (recovered) cosEvents.emit('agent:checkout-captured', { agentId });
-  return recovered;
 }

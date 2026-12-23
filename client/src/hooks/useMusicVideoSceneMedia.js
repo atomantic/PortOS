@@ -292,7 +292,7 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
 
   const submitSceneFrame = (scene, slot, {
     revisionId, referenceImageId = null, refine = null, includeReferences = true,
-    replaceSelection = false, thenClip = null, imageTarget = null, takeNote = true, lane,
+    replaceSelection = false, thenClip = null, imageTarget = null, takeNote = true, houseRules = true, lane,
   } = {}) => {
     const spec = FRAME_SLOT[slot];
     const refining = Boolean(refine?.trim() && referenceImageId);
@@ -303,6 +303,7 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
       ...(imageTarget?.mode ? { imageTarget } : {}),
       ...(refining ? { refine, referenceImageId, ...(includeReferences ? {} : { includeReferences: false }) } : referenceImageId ? { fromFrame: true, referenceImageId } : {}),
       ...(takeNote === false ? { takeNote: false } : {}),
+      ...(houseRules === false ? { houseRules: false } : {}),
       ...(revisionId ? { revisionId } : {}),
       ...(replaceSelection ? { select: true } : {}),
       ...(thenClip ? { thenClip } : {}),

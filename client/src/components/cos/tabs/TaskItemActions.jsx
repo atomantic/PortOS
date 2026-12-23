@@ -4,7 +4,7 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import AddToThreadButton from '../../threads/AddToThreadButton';
 import toast from '../../ui/Toast';
 import { forceSpawnTask, resetSpawnBudgetAndRun } from '../../../services/apiAgents.js';
-import { isDeliveryCleanupHeld, isRetryHeld } from '../../../../../server/lib/taskRetryHold.js';
+import { isRetryHeld } from '../../../../../server/lib/taskRetryHold.js';
 import { MAX_SPAWNS_BLOCKED_CATEGORY, hasSpawnBudgetResetPrerequisite } from '../../../../../server/lib/taskBlockCategories.js';
 
 export default function TaskItemActions({ task, agent, unconfirmed, editing, retryWaiting, deleteConfirmation, budget, onRefresh, onRelaunch, onUnblock, unblocking, onMarkBlocked, onEdit, editButtonRef }) {
@@ -63,7 +63,7 @@ export default function TaskItemActions({ task, agent, unconfirmed, editing, ret
             {(task.status === 'pending' || task.status === 'blocked' || (task.status === 'in_progress' && agent?.status !== 'running')) && !task.approvalRequired
               && !unconfirmed
               && !task.metadata?.preflight?.requestId
-              && !hasSpawnBudgetResetPrerequisite(task.metadata) && !isDeliveryCleanupHeld(task.metadata) && !isRetryHeld(task.metadata)
+              && !hasSpawnBudgetResetPrerequisite(task.metadata) && !isRetryHeld(task.metadata)
               && (task.status === 'in_progress' || task.metadata?.blockedCategory === MAX_SPAWNS_BLOCKED_CATEGORY || budgetResetAvailable)
               && (budgetResetConfirm ? (
                 <ConfirmButtonPair prompt="Reset spawn count to zero and run? Failure count stays." confirmText="Reset and run"

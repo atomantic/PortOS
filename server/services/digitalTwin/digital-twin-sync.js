@@ -27,6 +27,8 @@
  *                            schedule) is NOT synced — it's machine-local
  *   - social-accounts.json  — the user's own social accounts, union by id (LWW)
  *                            MINUS anything either side tombstoned (see below)
+ *   - production-rules.json — house rules for video prompts, LWW per rule and per
+ *                            project switch; a deleted rule stays as a marker
  *
  * Collection merges use union semantics, and every field is key-presence
  * guarded so an older peer sending only the four legacy keys cannot blank out
@@ -89,6 +91,7 @@ const META_FILE = join(DIR, 'meta.json');
 const AUTOBIO_DIR = join(DIR, 'autobiography');
 const AUTOBIO_STORIES_FILE = join(AUTOBIO_DIR, 'stories.json');
 const SOCIAL_ACCOUNTS_FILE = join(DIR, 'social-accounts.json');
+const PRODUCTION_RULES_FILE = join(DIR, 'production-rules.json');
 
 // Paths whose fingerprints feed the dataSync checksum cache. The whole
 // digital-twin dir is watched (two levels deep — covers top-level files, the
@@ -134,7 +137,7 @@ export async function getDigitalTwinSnapshot() {
   // document writes hold it from the body write through the stamp, so a peer
   // never receives a new updatedAt with the old body or the reverse (#14160).
   const { withMetaLock } = await import('./digital-twin-meta.js');
-  const [identity, chronotype, longevity, taste, tasteObserved, chronotypeObserved, [meta, documents], stories, socialAccounts] =
+  const [identity, chronotype, longevity, taste, tasteObserved, chronotypeObserved, [meta, documents], stories, socialAccounts, productionRules] =
     await Promise.all([
       readSyncStore(IDENTITY_FILE),
       readSyncStore(CHRONOTYPE_FILE),
@@ -145,6 +148,7 @@ export async function getDigitalTwinSnapshot() {
       withMetaLock(() => Promise.all([readSyncStore(META_FILE), readMarkdownDocuments()])),
       readSyncStore(AUTOBIO_STORIES_FILE),
       readSyncStore(SOCIAL_ACCOUNTS_FILE),
+      readSyncStore(PRODUCTION_RULES_FILE),
     ]);
   // includePrivacyContext is machine-local: never on the wire or in checksums.
   let wireMeta = meta;
@@ -155,7 +159,7 @@ export async function getDigitalTwinSnapshot() {
   if (Array.isArray(wireMeta?.documents)) {
     wireMeta = { ...wireMeta, documents: wireMeta.documents.map(withoutDocumentAttestation) };
   }
-  const data = { identity, chronotype, longevity, taste, tasteObserved, chronotypeObserved, meta: wireMeta, documents, autobiography: { stories }, socialAccounts };
+  const data = { identity, chronotype, longevity, taste, tasteObserved, chronotypeObserved, meta: wireMeta, documents, autobiography: { stories }, socialAccounts, productionRules };
   // A field already present on one peer may be appended by the other on merge.
   return { data, checksum: canonicalSnapshotChecksum(data) };
 }
@@ -327,6 +331,13 @@ async function applySocialAccounts(remoteSocial) {
   return applied ? 1 : 0;
 }
 
+// The store owns its cache, its write queue and the event the pages listen to.
+async function applyProductionRules(remoteRules) {
+  if (!isPlainObject(remoteRules)) return 0;
+  const { applyProductionRulesMerge } = await import('../productionRules/store.js');
+  return (await applyProductionRulesMerge(remoteRules)) ? 1 : 0;
+}
+
 export async function applyDigitalTwinRemote(remoteData) {
   if (!isPlainObject(remoteData)) return { applied: false, count: 0 };
 
@@ -409,6 +420,7 @@ export async function applyDigitalTwinRemote(remoteData) {
   }
 
   count += await applySocialAccounts(remoteData.socialAccounts);
+  count += await applyProductionRules(remoteData.productionRules);
 
   // Refresh status after the complete document and metadata publication.
   if (count > 0) {

@@ -72,6 +72,7 @@ vi.mock('./prepareParams.js', async (importOriginal) => ({
 }));
 
 import { submitVideoGenJob } from './submitJob.js';
+import { createProductionRule, deleteProductionRule, setProjectHouseRules } from '../productionRules/store.js';
 
 const queued = { jobId: 'job-123', position: 2, status: 'queued' };
 
@@ -617,6 +618,43 @@ describe('submitVideoGenJob', () => {
         expect((params.promptAdditions || []).map((item) => item.id)).not.toContain('cast-lock');
         expect(params.prompt).not.toContain('No people appear');
       }
+    });
+
+    // Catches a house rule missing from what is sent or recorded, one that closes a singer's mouth, and a switch that reaches past its own render or video (#25770).
+    it('sends the enabled house rules as one labeled addition after the shot\'s own text', async () => {
+      const source = { by: 'owner', reason: null };
+      const rules = await Promise.all([
+        createProductionRule({ text: 'Nobody speaks.', appliesTo: 'clip', tags: ['silent'], enabled: true, source }),
+        createProductionRule({ text: 'Only the people named here.', appliesTo: 'both', tags: [], enabled: true, source }),
+        createProductionRule({ text: 'For stills.', appliesTo: 'still', tags: [], enabled: true, source }),
+        createProductionRule({ text: 'Switched off.', appliesTo: 'both', tags: [], enabled: false, source }),
+      ]);
+      const send = async (tag = {}, scene = {}) => {
+        mocks.getMusicVideoProject.mockResolvedValue({ id: 'mv-1', scenes: [{ sceneId: 'mvs-1', startSec: 0, endSec: 4, ...scene }] });
+        mocks.prepareVideoGenParams.mockResolvedValue(falPrepared());
+        await submitVideoGenJob({ prompt: 'a harbor at dawn', backend: 'fal', mode: 'image', musicVideo: { ...musicVideo, compose: true, promptAsTyped: true, ...tag } }, {});
+        const { params } = mocks.enqueueJob.mock.calls.at(-1)[0];
+        return { prompt: params.prompt, rules: params.promptAdditions?.find(({ id }) => id === 'house-rules')?.text };
+      };
+      const silent = await send();
+      expect(silent).toEqual({ prompt: 'a harbor at dawn\n\nNobody speaks.\nOnly the people named here.', rules: 'Nobody speaks.\nOnly the people named here.' });
+      for (const performanceStyle of ['words', 'music']) expect((await send({}, { shotMode: 'performance', performanceStyle })).rules).toBe('Only the people named here.');
+      expect(await send({ houseRules: false })).toEqual({ prompt: 'a harbor at dawn', rules: undefined });
+      expect(await send()).toEqual(silent);
+      await setProjectHouseRules('music-video:mv-1', true);
+      expect(await send()).toEqual({ prompt: 'a harbor at dawn', rules: undefined });
+
+      mocks.prepareVideoGenParams.mockImplementation(async ({ body }) => ({ ...falPrepared(), prompt: body?.prompt }));
+      const film = async (tag = {}) => {
+        await submitVideoGenJob({ prompt: 'a pier in fog', backend: 'fal', mode: 'image', filmShot: { workId: 'wr-work-00000000-0000-4000-8000-000000000001', draftId: 'wr-draft-00000000-0000-4000-8000-000000000001', shotId: 'B1', ...tag } }, {});
+        return mocks.enqueueJob.mock.calls.at(-1)[0].params;
+      };
+      const clip = await film();
+      expect(clip.prompt).toBe('a pier in fog\n\nNobody speaks.\nOnly the people named here.');
+      expect(clip.promptAdditions).toEqual([{ id: 'house-rules', label: 'House rules', text: 'Nobody speaks.\nOnly the people named here.' }]);
+      expect((await film({ houseRules: false })).promptAdditions).toBeUndefined();
+      await Promise.all(rules.map(({ id }) => deleteProductionRule(id)));
+      expect((await film()).prompt).toBe('a pier in fog');
     });
 
     it('leaves a clip outside a music video at its own aspect', async () => {

@@ -68,6 +68,22 @@ describe('POST /prompt-preview — Music Video shot on every renderer (#24586)',
     }
   });
 
+  // Catches Video Gen opened from a shot sending rules or a prompt its own preview refuses to show (#25770).
+  it.each(Object.keys(bodies))('previews a %s candidate take made in Video Gen as it is submitted', async (name) => {
+    arrange();
+    try {
+      const body = { ...bodies[name], mode: 'image', prompt: 'A rider turns', sourceImageFile: 'still.png', musicVideo: { projectId: 'mv-1', sceneId: 's1', promptAsTyped: true, candidate: true } };
+      const preview = await request(app).post('/api/video-gen/prompt-preview').send(body);
+      expect(preview.status).toBe(200);
+      expect((await request(app).post('/api/video-gen/').send(body)).status).toBe(200);
+      const stored = await previewRetryModelInput('video', mediaJobQueue.enqueueJob.mock.calls[0][0].params);
+      expect(preview.body.sentPrompt).toBe(stored.sentPrompt);
+      expect(preview.body.promptAdditions).toEqual(stored.promptAdditions);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('lists each clip reference by label and shows the Higgsfield start-frame role chip', async () => {
     arrange();
     try {

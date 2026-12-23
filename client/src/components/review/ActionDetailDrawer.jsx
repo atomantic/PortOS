@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Check, ExternalLink, Save } from '../icons';
 import Drawer from '../Drawer';
-import MindOutputRating from './MindOutputRating.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import BlenderUpdateControl from './BlenderUpdateControl';
 import RequiredCiMigrationApproval from './RequiredCiMigrationApproval';
@@ -283,9 +282,6 @@ export default function ActionDetailDrawer({
             await onSaved?.();
             onClose();
           }} />
-        )}
-        {item.actionKind === 'media.research-ready' && operations.some((operation) => operation.id === 'rate') && (
-          <MindOutputRating onRate={(rating, comment) => onResolve(item, 'rate', { rating, comment })} disabled={triagePending} />
         )}
         {item.source === 'brain-question' ? (
           <footer className="flex flex-wrap gap-2 border-t border-port-border pt-4">

@@ -7,6 +7,16 @@ description: Drive a footage Music Video (plan, stills, review, Cast & Sets, cli
 
 Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../portos-api/SKILL.md)). `:id` is the project id and `:sceneId` a shot's id. Read `GET /api/music-video/:id` after a step to see the board. A take its shot does not use has `promptOmitted: true` there; read its prompt at `GET /api/music-video/:id/scenes/:sceneId/takes`, or every prompt with `?view=full`. Provider calls spend quota, so run each stage only when asked.
 
+## House rules
+
+Read the house rules first; add a rule here instead of in your own notes.
+
+- **Read.** `GET /api/production-rules` returns `{ rules, projectsOff, suggestions }`. Each enabled rule is added after the shot's own prompt as one `house-rules` entry in `promptAdditions`, so do not repeat it in a prompt. A rule tagged `silent` stays out of shots where someone sings or speaks.
+- **Add or change.** `POST /api/production-rules` with `{"text":"Nobody speaks. Mouths stay closed.","appliesTo":"still|clip|both","tags":["silent"]}`, `PATCH /api/production-rules/:id` with `text`, `appliesTo`, `tags` or `enabled`. A rule reaches every later video and film, so write one line that holds for all of them; a fact about one shot belongs in its prompt or the continuity ledger.
+- **Leave out.** `"houseRules": false` in one `.../frame`, `.../clip`, `.../sequence-takes` or `.../sequence-coverage/render` body (the `musicVideo` fields of `/api/image-gen`, `/api/video-gen` and a clip's `extend`), or `PUT /api/production-rules/projects/music-video/:id` with `{"off":true}` for the whole video.
+- **Say why.** When you reject a take (`PATCH /api/music-video/:id/scenes/:sceneId/takes/:takeId` with `{"status":"rejected","reasons":[...]}`) or mark one bad, send its `reasons`: `extra-people`, `wrong-face-or-outfit`, `wrong-direction`, `talking-mouth`, `wrong-era-or-look` or `broken-motion`. Five takes with one reason over two projects suggest a rule; adding or dismissing it is the operator's choice.
+- `GET /api/production-rules/keep-rates` shows how many of each model's stills and clips the operator used in the last 90 days.
+
 ## Stage order
 
 1. **Plan.** `POST /api/music-video` creates the project, `POST /api/music-video/:id/analyze` reads the song, `POST /api/music-video/:id/plan` tiles it into timed shots. `productionReview.draft.cameraEnergy` (`match-song` default, `restrained`) keeps snap and high-energy camera moves out of the plan.

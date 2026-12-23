@@ -4,9 +4,9 @@
  * This is a read-only signal layer for surfaces that need to answer two
  * questions the generic CoS telemetry cannot: did the user exercise POST today,
  * and did they close the feedback loop on completed creative commissions?
- * The aggregate shape is deliberately safe to put in a reasoning prompt; the
- * user-facing action projection may additionally carry deep links to every
- * item needing attention.
+ * The aggregate shape is deliberately safe to put in a reasoning prompt. POST
+ * also gives the Review Hub one optional row; new creative work has its own
+ * row there (the `ideas` source).
  */
 
 import { asArray } from '../lib/arrayUtils.js';
@@ -150,11 +150,6 @@ export function summarizeCreativeFeedback({ commissions = [], projects = [], now
       if (!runCanBeReviewed(run, project) || ranAtMs === null || ranAtMs > effectiveNow) continue;
       const feedback = feedbackByRun.get(run.id) || null;
       reviewable.push({
-        commissionId: commission.id,
-        commissionName: typeof commission.name === 'string' && commission.name.trim()
-          ? commission.name.trim().slice(0, 160)
-          : 'Creative commission',
-        runId: run.id,
         ranAt: new Date(ranAtMs).toISOString(),
         ageDays: Math.max(0, Math.floor((effectiveNow - ranAtMs) / DAY_MS)),
         reviewed: Boolean(feedback),
@@ -167,8 +162,8 @@ export function summarizeCreativeFeedback({ commissions = [], projects = [], now
     const ageMs = effectiveNow - Date.parse(entry.ranAt);
     return ageMs >= 0 && ageMs <= FEEDBACK_WINDOW_DAYS * DAY_MS;
   });
-  const pendingReviews = reviewable.filter((entry) => !entry.reviewed);
-  const reviewedCount = reviewable.length - pendingReviews.length;
+  const unreviewed = reviewable.filter((entry) => !entry.reviewed);
+  const reviewedCount = reviewable.length - unreviewed.length;
   const recentReviewedCount = recent.filter((entry) => entry.reviewed).length;
   const coverage = (reviewed, total) => total > 0 ? Math.round((reviewed / total) * 100) : null;
 
@@ -179,15 +174,11 @@ export function summarizeCreativeFeedback({ commissions = [], projects = [], now
     completedRendersLast30: recent.length,
     reviewedRenders: reviewedCount,
     reviewedRendersLast30: recentReviewedCount,
-    unreviewedRenders: pendingReviews.length,
+    unreviewedRenders: unreviewed.length,
     unreviewedRendersLast30: recent.filter((entry) => !entry.reviewed).length,
-    oldestUnreviewedAgeDays: pendingReviews.length ? pendingReviews[0].ageDays : null,
+    oldestUnreviewedAgeDays: unreviewed.length ? unreviewed[0].ageDays : null,
     feedbackCoveragePercent: coverage(reviewedCount, reviewable.length),
     feedbackCoverageLast30Percent: coverage(recentReviewedCount, recent.length),
-    // Keep every reviewable run addressable. The Review Queue applies its own
-    // bounded source read and discloses truncation at that boundary, while
-    // this compatibility service remains a complete metrics projection.
-    pendingReviews,
   };
 }
 
@@ -195,7 +186,7 @@ function unavailableMetrics(reason) {
   return { status: 'unavailable', reason };
 }
 
-export function buildProductActions({ post, creativeCommissions }) {
+export function buildProductActions({ post }) {
   const actions = [];
 
   if (post?.status === 'ok' && !post.completedToday) {
@@ -222,59 +213,13 @@ export function buildProductActions({ post, creativeCommissions }) {
     });
   }
 
-  if (creativeCommissions?.status === 'ok' && creativeCommissions.unreviewedRenders > 0) {
-    const pendingReviews = Array.isArray(creativeCommissions.pendingReviews)
-      ? creativeCommissions.pendingReviews
-      : [];
-    const renderCount = creativeCommissions.unreviewedRenders;
-
-    for (const pending of pendingReviews) {
-      // A queue row without both source identifiers cannot be opened or
-      // triaged safely. summarizeCreativeFeedback only emits valid entries,
-      // but retain the guard for legacy/forward-version records.
-      if (!pending?.commissionId || !pending?.runId) continue;
-      const age = Number.isFinite(pending.ageDays)
-        ? pending.ageDays
-        : (Number.isFinite(creativeCommissions.oldestUnreviewedAgeDays)
-          ? creativeCommissions.oldestUnreviewedAgeDays
-          : null);
-      const name = pending.commissionName && pending.commissionName !== 'Creative commission'
-        ? `: ${pending.commissionName}`
-        : '';
-      const runId = encodeURIComponent(pending.runId);
-      const commissionId = encodeURIComponent(pending.commissionId);
-      actions.push({
-        id: `creative-feedback:${commissionId}:${runId}`,
-        type: 'commission_feedback',
-        severity: age !== null && age >= 3 ? 'high' : 'medium',
-        title: `Creative feedback overdue${name}`,
-        detail: `${renderCount} completed render${renderCount === 1 ? '' : 's'} ${age !== null && age > 0 ? 'awaiting review' : 'awaiting your rating'}${age !== null && age > 0 ? ` for up to ${age} days` : ''}.`,
-        link: `/creative-commission/${commissionId}?run=${runId}`,
-        timestamp: pending.ranAt || null,
-        required: false,
-        isRecommendation: true,
-        // A run is the durable occurrence identity. It keeps a snooze or
-        // dismissal attached to this run even when another run becomes oldest.
-        occurrence: pending.runId,
-        metadata: {
-          commissionId: pending.commissionId,
-          runId: pending.runId,
-          unreviewedRenders: renderCount,
-          oldestUnreviewedAgeDays: creativeCommissions.oldestUnreviewedAgeDays,
-          feedbackCoveragePercent: creativeCommissions.feedbackCoveragePercent,
-        },
-      });
-    }
-  }
-
   return actions;
 }
 
 export function toProductMetricsAggregate(metrics) {
-  const { pendingReviews: _pendingReviews, ...creative } = metrics.creativeCommissions || {};
   const aggregate = {
     today: metrics.today,
-    creativeCommissions: creative,
+    creativeCommissions: metrics.creativeCommissions,
   };
   // A disabled feature is not a metric. Keep the explicit disabled sentinel in
   // the full result for user-facing callers, but do not hand it to Layered
@@ -288,23 +233,29 @@ export function toProductMetricsAggregate(metrics) {
  * so a failed read cannot masquerade as an empty history and trigger a false
  * user reminder or a misleading LI recommendation.
  */
-export async function getProductEngagement({ now = new Date(), timezone: configuredTimezone } = {}) {
+export async function getProductEngagement({ now = new Date(), timezone: configuredTimezone, includePostHistory = false } = {}) {
   const nowDate = now instanceof Date ? now : new Date(now);
+  let timezoneReadFailed = false;
   const timezoneResult = configuredTimezone
     ? Promise.resolve(configuredTimezone)
-    : getUserTimezone().catch(() => null);
+    : getUserTimezone().catch(() => {
+      timezoneReadFailed = true;
+      return null;
+    });
   const [timezone, postEnabled] = await Promise.all([
     timezoneResult,
     isInstanceFeatureEnabled('post'),
   ]);
   const today = timezone ? todayInTimezone(timezone, nowDate) : null;
 
+  let postHistory = null;
   const postPromise = postEnabled && timezone && today
     ? Promise.all([
       getPostSessions(undefined, undefined, { strict: true }),
       getAllTrainingEntries({ strict: true }),
     ])
       .then(async ([sessions, trainingEntries]) => {
+        postHistory = { sessions, training: trainingEntries };
         const activeDates = [...new Set([
           ...asArray(sessions).map((record) => dateKey(record, timezone)),
           ...asArray(trainingEntries).map((record) => dateKey(record, timezone)),
@@ -329,11 +280,19 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
     .catch(() => null);
 
   const [postData, creativeData] = await Promise.all([postPromise, creativePromise]);
+  let post;
+  if (!postEnabled) {
+    post = { status: 'disabled', reason: 'instance-feature-disabled' };
+  } else if (timezoneReadFailed || !timezone) {
+    post = unavailableMetrics('timezone-read-failed');
+  } else if (!today) {
+    post = unavailableMetrics('missing-local-day');
+  } else {
+    post = postData || unavailableMetrics('post-read-failed');
+  }
   const metrics = {
     today,
-    post: postEnabled
-      ? postData || unavailableMetrics('post-read-failed')
-      : { status: 'disabled', reason: 'instance-feature-disabled' },
+    post,
     creativeCommissions: creativeData || unavailableMetrics('creative-read-failed'),
   };
   return {
@@ -341,6 +300,7 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
     actions: buildProductActions(metrics),
     checkedAt: nowDate.toISOString(),
     timezone: timezone || null,
+    ...(includePostHistory && postData ? { postHistory } : {}),
   };
 }
 

@@ -1183,7 +1183,7 @@ describe('mergeProjectRecord (#1770 LWW)', () => {
     const local = {
       id: 'mv-1', updatedAt: '2026-01-01T00:00:00Z',
       scenes: [{ sceneId: 's1', takes: [
-        { takeId: 'mvt-1', kind: 'image', assetId: 'frame.png', castInputs },
+        { takeId: 'mvt-1', kind: 'image', assetId: 'frame.png', castInputs, reasons: ['extra-people'] },
         { takeId: 'mvt-dropped', kind: 'image', assetId: 'gone.png', castInputs },
       ] }],
     };
@@ -1198,7 +1198,7 @@ describe('mergeProjectRecord (#1770 LWW)', () => {
     expect(remoteWins).toBe(true);
     expect(next.name).toBe('remote edit');
     expect(next.scenes[0].prompt).toBe('newer prompt');
-    expect(next.scenes[0].takes[0]).toMatchObject({ prompt: 'newer', castInputs });
+    expect(next.scenes[0].takes[0]).toMatchObject({ prompt: 'newer', castInputs, reasons: ['extra-people'] });
     expect(next.scenes[0].takes[1]).not.toHaveProperty('castInputs');
     expect(next.scenes[0].takes.some((take) => take.takeId === 'mvt-dropped')).toBe(false);
     expect(next.updatedAt).toBe('2026-01-05T00:00:00.001Z');

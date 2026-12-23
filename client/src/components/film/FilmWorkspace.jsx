@@ -413,9 +413,9 @@ export default function FilmWorkspace({
     if (next !== bodyRef.current) onChange(next);
     toast.success('Frame added to the script. Save script to keep it.');
   };
-  const reviewTake = (saved, review) => {
-    const next = setFilmTakeReview(body, saved, review);
-    if (next !== null && next !== body) onChange(next, { approved: 'Approve take', rejected: 'Reject take' }[review] ?? 'Clear take review');
+  const reviewTake = (saved, review, reasons) => {
+    const next = setFilmTakeReview(body, saved, review, reasons);
+    if (next !== null && next !== body) onChange(next, { approved: 'Approve take', rejected: reasons ? 'Change why a take is rejected' : 'Reject take' }[review] ?? 'Clear take review');
   };
   // Notes are script lines, so adding or finishing one is a normal unsaved script edit.
   const addNote = (text) => {

@@ -8,6 +8,7 @@ import { getOriginInfo } from '../../lib/gitRemote.js';
 import { leavesPrForHuman } from '../../lib/prDisposition.js';
 import { codexRunMarker, isCodexCommand } from '../../lib/codex.js';
 import { sameCheckoutPath } from '../../lib/pathContainment.js';
+import { deliveredBranches } from '../../lib/agent/agentCompletionStages.js';
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const TIME_SLOP_MS = 5_000;
@@ -63,16 +64,11 @@ export async function archiveMarkedCodexThread({ request, binding, startedAt, co
   return receipt && typeof receipt === 'object' && !Array.isArray(receipt) && Object.keys(receipt).length === 0 ? match.id : null;
 }
 
-export function hasVerifiedCodexMerge(agent, repoResult) {
-  const meta = agent.metadata || {};
-  const branches = [...new Set([...(meta.claimBranches || []), ...(meta.worktreeBranch ? [meta.worktreeBranch] : [])])];
-  if (!branches.length) return false;
-  const recorded = Object.values(meta.cleanupOutcomes || {}).filter(row => row.status === 'verified'
-    && row.committedIntegrationVerified === true && row.prUrl && ['retirement-receipt-verified', 'already-absent-merged'].includes(row.reason));
-  const observations = repoResult?.branches || (branches.length === 1 && repoResult ? [{ ...repoResult, branch: branches[0] }] : []);
-  return branches.every(branch => recorded.some(row => row.branch === branch)
-    || observations.some(row => row.branch === branch && row.verified === true && row.observed?.prState === 'MERGED'
-      && row.observed.prUrl && !row.observed.unreadable?.includes('pull-request')));
+/** Cleanup finished, so nothing unmerged is left behind, and every branch of the run has its merged pull request. */
+export function hasVerifiedCodexMerge({ metadata: meta = {} }) {
+  const branches = deliveredBranches(meta);
+  return branches.length > 0 && meta.completionCleanup?.status === 'completed'
+    && branches.every(branch => meta.mergedPullRequests?.some(pr => pr.branch === branch));
 }
 
 export function reportedReleaseTag(summary, origin) {
@@ -113,7 +109,7 @@ export function canArchiveCompletedCodexAgent({ agent, task, instanceId, active,
     && (!task.metadata?.taskOutcome || ['completed', 'no-action-needed'].includes(task.metadata.taskOutcome.status));
 }
 
-export async function archiveCompletedCodexAgent(initial, repoResult) {
+export async function archiveCompletedCodexAgent(initial) {
   const [{ getConfig }, { getAgentRecord, updateAgent }, { getTaskById }, { getActiveAgentIds }, { getInstanceId, UNKNOWN_INSTANCE_ID }] = await Promise.all([
     import('../cos/cosState.js'), import('../cos/cosAgentLifecycle.js'), import('../cos/cosTaskStore.js'),
     import('./agentState.js'), import('../instanceIdentity.js'),
@@ -131,7 +127,7 @@ export async function archiveCompletedCodexAgent(initial, repoResult) {
     if (!await releaseWasPublished(agent, task)) return;
   } else if (hasClaimFlowContract(task) || leavesPrForHuman(task) || agent.metadata.prDeliveryTarget
     || agent.metadata.mergesOwnPr || agent.metadata.prOpenedBy?.startsWith('agent-') || task.metadata?.openPR) {
-    if (!hasVerifiedCodexMerge(agent, repoResult)) return;
+    if (!hasVerifiedCodexMerge(agent)) return;
   } else if (agent.result.success !== true) return;
   const { archivePortosCodexChat } = await import('../codexAppServer.js');
   const threadId = await archivePortosCodexChat({
