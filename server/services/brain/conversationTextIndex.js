@@ -55,6 +55,9 @@ export function findMatch(messages, { words, prefix }) {
   let partial = null;
   for (const message of Array.isArray(messages) ? messages : []) {
     if (typeof message?.text !== 'string') continue;
+    // Splitting into words is the costly part: skip a message that cannot hold any of them.
+    const lower = message.text.toLowerCase();
+    if (!lower.includes(prefix) && !words.some((word) => lower.includes(word))) continue;
     const missing = new Set(wanted);
     let prefixSeen = false;
     let at = -1;

@@ -33,6 +33,11 @@ export async function matchArchiveNames({ words, prefix }) {
   const sql = terms
     .map((_, index) => `SELECT archive_name FROM conversation_text WHERE tsv @@ to_tsquery('simple', $${index + 1})`)
     .join(' INTERSECT ');
-  const { rows } = await query(sql, terms);
+  const { rows } = await withTransaction(async (client) => {
+    // A long tsvector is stored out of line, which the planner does not cost: it reads every row rather
+    // than the GIN index, hundreds of times slower at a few thousand archives.
+    await client.query('SET LOCAL enable_seqscan = off');
+    return client.query(sql, terms);
+  });
   return new Set(rows.map((row) => row.archive_name));
 }
