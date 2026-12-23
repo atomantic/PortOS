@@ -69,7 +69,7 @@ export default function OutputTab({ agent }) {
     return (
       <div className="text-center py-16">
         <Terminal size={48} className="mx-auto text-gray-600 mb-4" />
-        <h3 className="text-lg font-medium text-gray-400 mb-2">No Active Run</h3>
+        <h2 className="text-lg font-medium text-gray-400 mb-2">No Active Run</h2>
         <p className="text-sm text-gray-600">Output will appear here when the agent is running.</p>
       </div>
     );
