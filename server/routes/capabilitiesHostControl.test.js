@@ -18,7 +18,6 @@ const snapshot = vi.hoisted(() => ({
   getCapabilitiesSnapshot: vi.fn(async () => ({ capabilities: [] })),
 }));
 vi.mock('../services/capabilitiesSnapshot.js', () => snapshot);
-vi.mock('../services/gettingStarted.js', () => ({ getGettingStarted: vi.fn(async () => ({ steps: [] })) }));
 
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import capabilitiesRoutes from './capabilities.js';
@@ -36,8 +35,6 @@ const buildGatedApp = (remoteAddress) => {
   return app;
 };
 
-const paths = ['/api/capabilities', '/api/capabilities/getting-started'];
-
 describe('host-control gate on setup capabilities (#24418)', () => {
   beforeEach(() => {
     auth.enabled = false;
@@ -45,11 +42,9 @@ describe('host-control gate on setup capabilities (#24418)', () => {
   });
 
   it('refuses a remote password-free caller without probing the host', async () => {
-    for (const path of paths) {
-      const response = await request(buildGatedApp('192.0.2.10')).get(path);
-      expect(response.status, path).toBe(403);
-      expect(response.body.code).toBe('HOST_CONTROL_FORBIDDEN');
-    }
+    const response = await request(buildGatedApp('192.0.2.10')).get('/api/capabilities');
+    expect(response.status).toBe(403);
+    expect(response.body.code).toBe('HOST_CONTROL_FORBIDDEN');
     expect(snapshot.getCapabilitiesSnapshot).not.toHaveBeenCalled();
   });
 

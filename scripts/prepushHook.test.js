@@ -2,13 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HOOK = fileURLToPath(new URL('../.githooks/pre-push', import.meta.url));
 const ZERO_SHA1 = '0'.repeat(40);
 const ZERO_SHA256 = '0'.repeat(64);
-const SAMPLE_OID = '1'.repeat(40);
 const REMOTE_OID = '2'.repeat(40);
 
 const roots = [];
@@ -41,79 +40,7 @@ describe('.githooks/pre-push static contract', () => {
   });
 });
 
-describe('.githooks/pre-push shell behavior', () => {
-  function stubFixture() {
-    const root = makeTempDir('portos-prepush-stub-');
-    for (const [name, text] of Object.entries({
-      git: '#!/bin/sh\nif [ "$1" = rev-parse ] && [ "$2" = --show-toplevel ]; then printf "%s\\n" "$FIXTURE_ROOT"; exit 0; fi\nexit 1\n',
-      node: '#!/bin/sh\nprintf "%s\\n%s" "$PWD" "$*" > "$FIXTURE_ROOT/node-call"\nexit "${FIXTURE_EXIT:-0}"\n',
-      npm: '#!/bin/sh\nprintf "%s" "$*" > "$FIXTURE_ROOT/npm-args"\nexit 1\n',
-    })) {
-      writeFileSync(join(root, name), text);
-      chmodSync(join(root, name), 0o755);
-    }
-    return root;
-  }
-
-  function runHook(root, input, env = {}) {
-    return spawnSync('sh', [HOOK, 'origin', 'https://example.invalid/repo.git'], {
-      input,
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${root}${delimiter}${process.env.PATH}`,
-        FIXTURE_ROOT: root,
-        ...env,
-      },
-    });
-  }
-
-  shellTest('runs node scripts/pregate.js from toplevel and propagates exit codes', () => {
-    for (const exitCode of [0, 7]) {
-      const root = stubFixture();
-      const input = `refs/heads/feat ${SAMPLE_OID} refs/heads/feat ${REMOTE_OID}\n`;
-      const result = runHook(root, input, { FIXTURE_EXIT: String(exitCode) });
-      expect(result.status, result.stderr).toBe(exitCode);
-      const [calledCwd, calledArgs] = readFileSync(join(root, 'node-call'), 'utf8').split('\n');
-      expect(realpathSync(calledCwd)).toBe(realpathSync(root));
-      expect(calledArgs).toBe('scripts/pregate.js');
-      expect(existsSync(join(root, 'npm-args')), 'the hook reached npm').toBe(false);
-    }
-  });
-
-  shellTest('skips pregate when every ref update is a 40-char SHA-1 deletion', () => {
-    const root = stubFixture();
-    const input = [
-      `(delete) ${ZERO_SHA1} refs/heads/old-a ${REMOTE_OID}`,
-      `(delete) ${ZERO_SHA1} refs/heads/old-b ${REMOTE_OID}`,
-    ].join('\n');
-    const result = runHook(root, input);
-    expect(result.status, result.stderr).toBe(0);
-    expect(existsSync(join(root, 'node-call'))).toBe(false);
-    expect(existsSync(join(root, 'npm-args'))).toBe(false);
-  });
-
-  shellTest('skips pregate when every ref update is a 64-char SHA-256 deletion', () => {
-    const root = stubFixture();
-    const input = `(delete) ${ZERO_SHA256} refs/heads/old-sha256 ${'a'.repeat(64)}\n`;
-    const result = runHook(root, input);
-    expect(result.status, result.stderr).toBe(0);
-    expect(existsSync(join(root, 'node-call'))).toBe(false);
-  });
-
-  shellTest('runs pregate when push mixes a deletion with a non-delete ref update', () => {
-    const root = stubFixture();
-    const input = [
-      `(delete) ${ZERO_SHA1} refs/heads/old ${REMOTE_OID}`,
-      `refs/heads/feat ${SAMPLE_OID} refs/heads/feat ${REMOTE_OID}`,
-    ].join('\n');
-    const result = runHook(root, input);
-    expect(result.status, result.stderr).toBe(0);
-    expect(existsSync(join(root, 'node-call'))).toBe(true);
-  });
-});
-
-describe('.githooks/pre-push real git push integration', () => {
+describe('.githooks/pre-push in a real repository', () => {
   function gitExec(cwd, args, env = {}) {
     return spawnSync('git', args, {
       cwd,
@@ -121,6 +48,11 @@ describe('.githooks/pre-push real git push integration', () => {
       env: { ...process.env, ...env },
     });
   }
+
+  const readRun = logFile => {
+    const run = JSON.parse(readFileSync(logFile, 'utf8'));
+    return { ...run, root: realpathSync(run.root) };
+  };
 
   function setupGitRepos() {
     const base = makeTempDir('portos-prepush-git-');
@@ -141,13 +73,13 @@ describe('.githooks/pre-push real git push integration', () => {
     copyFileSync(HOOK, join(primary, '.githooks', 'pre-push'));
     chmodSync(join(primary, '.githooks', 'pre-push'), 0o755);
 
-    // Minimal pregate stub that records the directory it ran in and honors PREGATE_STUB_EXIT.
+    // Minimal pregate stub that records its checkout and inherited Git variables and honors PREGATE_STUB_EXIT.
     writeFileSync(join(primary, 'scripts', 'pregate.js'), [
       "import { appendFileSync } from 'node:fs';",
       "import { dirname, join } from 'node:path';",
       "import { fileURLToPath } from 'node:url';",
       "const root = join(dirname(fileURLToPath(import.meta.url)), '..');",
-      "if (process.env.PREGATE_LOG) appendFileSync(process.env.PREGATE_LOG, `${root}\\n`);",
+      "if (process.env.PREGATE_LOG) appendFileSync(process.env.PREGATE_LOG, JSON.stringify({ root, git: Object.keys(process.env).filter(name => /^GIT_(DIR|INDEX_FILE|SSH_COMMAND|ASKPASS|CONFIG_PARAMETERS)$/.test(name)).sort() }));",
       "process.exit(Number(process.env.PREGATE_STUB_EXIT || '0'));",
     ].join('\n'));
 
@@ -166,7 +98,7 @@ describe('.githooks/pre-push real git push integration', () => {
       PREGATE_STUB_EXIT: '1',
     });
     expect(failPush.status).not.toBe(0);
-    expect(realpathSync(readFileSync(logFile, 'utf8').trim())).toBe(realpathSync(primary));
+    expect(readRun(logFile).root).toBe(realpathSync(primary));
 
     // Passing pregate completes push
     writeFileSync(logFile, '');
@@ -175,7 +107,7 @@ describe('.githooks/pre-push real git push integration', () => {
       PREGATE_STUB_EXIT: '0',
     });
     expect(passPush.status, passPush.stderr).toBe(0);
-    expect(realpathSync(readFileSync(logFile, 'utf8').trim())).toBe(realpathSync(primary));
+    expect(readRun(logFile).root).toBe(realpathSync(primary));
 
     // Push a feature branch, then delete it on remote — delete skips pregate even when stub would fail
     execFileSync('git', ['checkout', '-q', '-b', 'feature-delete'], { cwd: primary });
@@ -204,7 +136,79 @@ describe('.githooks/pre-push real git push integration', () => {
     expect(readFileSync(logFile, 'utf8')).toBe('');
   });
 
-  shellTest('validates the linked worktree root rather than the primary checkout', () => {
+  shellTest('skips pregate only when every ref update is a deletion, in either object format', () => {
+    const { base, primary } = setupGitRepos();
+    const logFile = join(base, 'pregate.log');
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: primary, encoding: 'utf8' }).trim();
+    const runHook = (...updates) => spawnSync('sh', [HOOK, 'origin', 'https://example.invalid/repo.git'], {
+      cwd: primary, input: updates.join('\n'), encoding: 'utf8', env: { ...process.env, PREGATE_LOG: logFile },
+    });
+    const deletions = [
+      `(delete) ${ZERO_SHA1} refs/heads/old-a ${REMOTE_OID}`,
+      `(delete) ${ZERO_SHA1} refs/heads/old-b ${REMOTE_OID}`,
+      `(delete) ${ZERO_SHA256} refs/heads/old-sha256 ${'a'.repeat(64)}`,
+    ];
+    const deleteOnly = runHook(...deletions);
+    expect(deleteOnly, deleteOnly.stderr).toMatchObject({ status: 0, stdout: '' });
+    expect(existsSync(logFile)).toBe(false);
+
+    const mixed = runHook(...deletions, `refs/heads/main ${head} refs/heads/main ${REMOTE_OID}`);
+    expect(mixed.status, mixed.stderr).toBe(0);
+    expect(existsSync(logFile)).toBe(true);
+  });
+
+  shellTest('says so and passes when no pushed commit is checked out, and still gates a push that includes HEAD', () => {
+    const { base, primary } = setupGitRepos();
+    const logFile = join(base, 'pregate.log');
+    const git = (...args) => execFileSync('git', args, { cwd: primary, stdio: 'pipe' });
+    git('config', 'push.followTags', 'false'); // a global true would add tags to these pushes
+    git('checkout', '-q', '-b', 'side');
+    git('commit', '-q', '--allow-empty', '-m', 'side work');
+    git('tag', '-a', 'side-tag', '-m', 'side tag');
+    git('checkout', '-q', 'main');
+    // The stub refuses, so a push that succeeds never reached it.
+    const push = (...refs) => gitExec(primary, ['push', 'origin', ...refs], { PREGATE_LOG: logFile, PREGATE_STUB_EXIT: '1' });
+
+    for (const refs of [['side'], ['side-tag']]) {
+      const result = push(...refs);
+      const output = result.stdout + result.stderr;
+      expect(result.status, output).toBe(0);
+      expect(output).toContain('not checked out here; pregate not run');
+      expect(output).not.toContain('checks passed');
+    }
+    expect(existsSync(logFile)).toBe(false);
+
+    git('tag', '-a', 'main-tag', '-m', 'main tag');
+    git('checkout', '-q', '--detach');
+    for (const refs of [['main'], ['side:other-side', 'main'], ['main-tag'], ['HEAD:refs/heads/renamed'], ['+main:refs/heads/forced']]) {
+      rmSync(logFile, { force: true });
+      expect(push(...refs).status, refs.join(' ')).not.toBe(0);
+      expect(existsSync(logFile), refs.join(' ')).toBe(true);
+    }
+  });
+
+  shellTest('says after a pass which refs it did not check and that uncommitted changes took part', () => {
+    const { primary } = setupGitRepos();
+    const git = (...args) => execFileSync('git', args, { cwd: primary, stdio: 'pipe' });
+    git('checkout', '-q', '-b', 'side');
+    git('commit', '-q', '--allow-empty', '-m', 'side work');
+    git('checkout', '-q', 'main');
+    const push = (...refs) => { const { status, stdout, stderr } = gitExec(primary, ['push', 'origin', ...refs]); return { status, output: stdout + stderr }; };
+
+    const mixed = push('side', 'main');
+    expect(mixed.status, mixed.output).toBe(0);
+    expect(mixed.output).toMatch(/checks passed[\s\S]*not checked: refs\/heads\/side\n/);
+    expect(mixed.output).not.toContain('uncommitted');
+
+    git('commit', '-q', '--allow-empty', '-m', 'more');
+    writeFileSync(join(primary, 'draft.txt'), 'draft\n');
+    const dirty = push('main');
+    expect(dirty.status, dirty.output).toBe(0);
+    expect(dirty.output).toMatch(/checks passed[\s\S]*uncommitted changes/);
+    expect(dirty.output).not.toContain('not checked:');
+  });
+
+  shellTest('validates the linked worktree root and drops only the variables that name a repository', () => {
     const { base, primary } = setupGitRepos();
     const logFile = join(base, 'pregate.log');
     expect(gitExec(primary, ['push', '-u', 'origin', 'main'], { PREGATE_STUB_EXIT: '0' }).status).toBe(0);
@@ -215,13 +219,14 @@ describe('.githooks/pre-push real git push integration', () => {
     execFileSync('git', ['add', 'wt.txt'], { cwd: worktree });
     execFileSync('git', ['commit', '-q', '-m', 'worktree commit'], { cwd: worktree });
 
-    const wtPush = gitExec(worktree, ['push', '-u', 'origin', 'wt-push'], {
+    const wtPush = gitExec(worktree, ['-c', 'http.proxy=http://proxy.example.invalid', 'push', '-u', 'origin', 'wt-push'], {
       PREGATE_LOG: logFile,
       PREGATE_STUB_EXIT: '0',
+      GIT_ASKPASS: 'true',
+      GIT_SSH_COMMAND: 'ssh',
     });
     expect(wtPush.status, wtPush.stderr).toBe(0);
-    const ranRoot = realpathSync(readFileSync(logFile, 'utf8').trim());
-    expect(ranRoot).toBe(realpathSync(worktree));
-    expect(ranRoot).not.toBe(realpathSync(primary));
+    // GIT_DIR is Git's own export here. The rest are the caller's settings.
+    expect(readRun(logFile)).toEqual({ root: realpathSync(worktree), git: ['GIT_ASKPASS', 'GIT_CONFIG_PARAMETERS', 'GIT_SSH_COMMAND'] });
   });
 });

@@ -34,6 +34,7 @@ import { join } from 'path';
 import { PATHS, resolveGalleryImage } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { verifyVideoPlayable } from '../../lib/ffmpeg.js';
+import { isUncertainRenderError } from '../../lib/provider/remoteMediaJobPoll.js';
 import { musicVideoClipReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { presetToRenderParams } from '../../lib/creative/creativeDirectorPresets.js';
 import { CD_MAX_SCENE_RETRIES } from '../creativeDirectorPrompts.js';
@@ -288,7 +289,7 @@ function attachRenderJobListeners({
   const onFailed = (job) => {
     if (settled || job.id !== jobId) return;
     cleanup();
-    maintenance.continueSettlement(() => settleReceipt(/timeout|timed out|interrupted/i.test(job.error || '') ? 'uncertain' : 'failed').then(() => handleRenderFailed(projectId, sceneId, job.error || 'render failed', { workRevision })))
+    maintenance.continueSettlement(() => settleReceipt(isUncertainRenderError(job.error) ? 'uncertain' : 'failed').then(() => handleRenderFailed(projectId, sceneId, job.error || 'render failed', { workRevision })))
       .catch(error => console.error(`❌ CD render failure handling failed: ${error.message}`));
   };
   const onCanceled = (job) => {
@@ -634,7 +635,7 @@ async function handleRenderFailed(projectId, sceneId, errorMsg, { retry = true, 
   const scene = fresh.treatment?.scenes?.find((s) => s.sceneId === sceneId);
   if (!scene || (workRevision !== undefined && workRevision !== (scene.workRevision || 0))) return;
   const nextRetry = (scene.retryCount || 0) + 1;
-  if (fresh.workspace === 'video' && /quota|credit|balance|429|timeout|timed out|interrupted|runtime (?:preparation|verification) failed|custom Reactor Python runtime|Reactor (?:connecting|session connection) failed/i.test(errorMsg)) {
+  if (fresh.workspace === 'video' && (isUncertainRenderError(errorMsg) || /quota|credit|balance|429|runtime (?:preparation|verification) failed|custom Reactor Python runtime|Reactor (?:connecting|session connection) failed/i.test(errorMsg))) {
     const { pauseVideoExecution } = await import('./videoExecution.js');
     await pauseVideoExecution(projectId, `Render blocked: ${errorMsg}. Review the provider and saved job before Resume.`);
     return;

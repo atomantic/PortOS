@@ -48,7 +48,6 @@ const PAYLOAD_FIELDS = [
   ['adminMerge', ['adminMerge'], f => f.adminMerge],
   ['prReviewerAuthors', ['prReviewerAuthors'], f => f.prReviewerAuthors.split(/[,\s]+/).filter(Boolean)],
   ['trustedIssueAuthors', ['trustedIssueAuthors'], f => f.trustedIssueAuthors.split(/[,\s]+/).filter(Boolean)],
-  ['verifyRepoStateOnCompletion', ['verifyRepoStateOnCompletion'], f => f.verifyRepoStateOnCompletion],
   ['publishQualitySnapshot', ['publishQualitySnapshot'], f => f.publishQualitySnapshot],
   // Empty string clears it, so audits fall back to the repository's docs.
   ['deploymentModel', ['deploymentModel'], f => trim(f.deploymentModel)],

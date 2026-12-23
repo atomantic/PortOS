@@ -19,7 +19,7 @@ import {
   writersRoomSceneImageBodySchema } from '../lib/pipeline/pipelineValidation.js';
 import {
   listFolders, createFolder, deleteFolder,
-  listWorks, listWorksPage, getWorkWithBody, createWork, updateWork, deleteWork,
+  listWorks, listWorksPage, getWorkForEditor, getWorkWithBody, draftTextPending, createWork, updateWork, deleteWork,
   saveDraftBody, snapshotDraft, setActiveDraft,
   listExercises, createExercise, finishExercise, discardExercise, promoteExercise,
 } from '../services/writersRoom/local.js';
@@ -97,8 +97,7 @@ router.post('/works', asyncHandler(async (req, res) => {
 }));
 
 router.get('/works/:id', asyncHandler(async (req, res) => {
-  const { manifest, body } = await getWorkWithBody(req.params.id);
-  res.json({ ...manifest, activeDraftBody: body });
+  res.json(await getWorkForEditor(req.params.id));
 }));
 
 router.patch('/works/:id', asyncHandler(async (req, res) => {
@@ -107,7 +106,10 @@ router.patch('/works/:id', asyncHandler(async (req, res) => {
 }));
 
 router.delete('/works/:id', asyncHandler(async (req, res) => {
-  res.json(await deleteWork(req.params.id));
+  const result = await deleteWork(req.params.id);
+  const { dropLinksTo } = await import('../services/brain/threadLinks.js');
+  await dropLinksTo({ kind: 'work', id: req.params.id });
+  res.json(result);
 }));
 
 // ---------- pipeline bridge (item 6 of the WR↔Pipeline DRY unification) ----------
@@ -126,7 +128,7 @@ router.post('/works/:id/promote-to-pipeline', asyncHandler(async (req, res) => {
 // ---------- draft body / versions ----------
 
 router.put('/works/:id/draft', asyncHandler(async (req, res) => {
-  const { body, referencedIngredientIds, baseDraft } = validateRequest(writersRoomDraftSaveSchema, req.body);
+  const { body, referencedIngredientIds, baseDraft, replacePendingText } = validateRequest(writersRoomDraftSaveSchema, req.body);
   // Capture which catalog ingredients this version references. The client may
   // pass the set explicitly; otherwise derive it by scanning the prose against
   // the cast linked to this work. Best-effort — a catalog DB hiccup must not
@@ -139,7 +141,7 @@ router.put('/works/:id/draft', asyncHandler(async (req, res) => {
         return undefined;
       });
   const { manifest, body: persisted } = await saveDraftBody(
-    req.params.id, body, { referencedIngredientIds: refs, baseDraft },
+    req.params.id, body, { referencedIngredientIds: refs, baseDraft, replacePendingText },
   );
   res.json({ ...manifest, activeDraftBody: persisted });
 }));
@@ -155,8 +157,7 @@ router.patch('/works/:id/versions/:draftId', asyncHandler(async (req, res) => {
   // the client and eliminates the inconsistency window where the server's
   // active pointer had advanced but the client still showed the old body.
   await setActiveDraft(req.params.id, req.params.draftId);
-  const { manifest, body } = await getWorkWithBody(req.params.id);
-  res.json({ ...manifest, activeDraftBody: body });
+  res.json(await getWorkForEditor(req.params.id));
 }));
 
 // ---------- exercises ----------
@@ -215,7 +216,8 @@ router.get('/works/:id/analysis/:analysisId', asyncHandler(async (req, res) => {
 // frame, then hand off to the streaming runner and return the SSE URL.
 router.post('/works/:id/polish/start', asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomPolishStartSchema, req.body || {});
-  const { body } = await getWorkWithBody(req.params.id);
+  const { body, textPending } = await getWorkWithBody(req.params.id);
+  if (textPending) throw draftTextPending();
   if (!body || !body.trim()) {
     throw new ServerError('Cannot polish an empty draft — write some prose first', { status: 400, code: 'VALIDATION_ERROR' });
   }

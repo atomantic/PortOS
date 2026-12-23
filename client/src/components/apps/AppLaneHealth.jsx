@@ -82,12 +82,12 @@ function LaneHealth({ appId }) {
   return (
     <section aria-label="Lane health" className="bg-port-card border border-port-border rounded-lg p-4 space-y-3 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="flex items-center gap-1.5 text-sm font-medium">
+        <h3 className="flex items-center gap-1.5 text-sm font-medium">
           Lane health
           <InfoTooltip label="About lane health" placement="below" align="start" width={300}>
             What became of the issues each audit lane filed in the last {data?.windowDays ?? 60} days, read from the tracker. Not planned counts issues closed as not planned or duplicate; reverted counts fixes a later <code>Revert</code> commit undid; re-filed counts issues citing a file a closed finding of the same lane cited within {data?.refileDays ?? 30} days. Each lane sees its own row before it runs, so it does not repeat a rejected finding.
           </InfoTooltip>
-        </h4>
+        </h3>
         <button type="button" aria-label="Refresh lane health" title="Refresh lane health" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-400 hover:text-port-accent" onClick={() => setRefresh((n) => n + 1)}>
           <RefreshCw size={14} aria-hidden="true" />
         </button>

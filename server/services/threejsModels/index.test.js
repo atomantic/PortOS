@@ -1077,7 +1077,8 @@ describe('Three.js model clip inventory', () => {
     await vi.waitFor(() => expect(current.status).toBe('ready'));
     expect(listActiveRenders().filter((render) => render.kind === 'threejs-model')).toEqual([]);
     expect(summarizeSystemActivity({ renders: listActiveRenders() }).idle).toBe(true);
-    expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true);
+    // The record is saved as ready before the run lets go, so an update cannot start in between.
+    await vi.waitFor(() => expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true));
 
     // While maintenance holds the drain, new generations are refused before mutating state.
     await expect(startGeneration(current.id, { providerId: 'vision-api' }))

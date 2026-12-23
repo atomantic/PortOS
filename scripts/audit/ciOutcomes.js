@@ -5,6 +5,7 @@
  * `gh` and stores nothing (`npm run audit:ci-outcomes`).
  */
 
+import { readGhText } from '../../server/lib/github/ghRawOutput.js';
 import { mapWithConcurrency } from '../../server/lib/mapWithConcurrency.js';
 import { isDirectlyInvoked } from '../lib/directInvocation.js';
 import { extractFailingTests, isFailingJob, onlyInfraSteps, sanitizeLogText } from '../lib/flakyTestRecorder.js';
@@ -20,7 +21,7 @@ const PAGE_SIZE = 100;
 const LIST_WINDOW_MS = 43_200_000;
 
 function githubReader(gh) {
-  const text = (path) => gh(['api', `repos/{owner}/{repo}/${path}`]);
+  const text = (path) => readGhText(gh, ['api', `repos/{owner}/{repo}/${path}`]);
   const json = async (path) => JSON.parse(await text(path));
   const pages = async (path, pick = (body) => body) => {
     const items = [];

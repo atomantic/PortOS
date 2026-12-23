@@ -79,6 +79,7 @@ export const state = {
   // report. Mocked so a test can hand the run a recommendation and assert which
   // roles it is allowed to re-point.
   modelRecommendations: {},
+  unavailableProviders: [],
 };
 
 // ---- Controllable test doubles for the autonomy + LLM-calling deps. ----------
@@ -227,6 +228,11 @@ export const foundationJudgeFactory = async (importOriginal) => {
   };
 };
 
+// Every picked route is usable unless a test lists its provider here.
+export const pickedProviderFactory = () => ({
+  resolvePickedProvider: vi.fn(async (id) => (state.unavailableProviders.includes(id) ? null : { id })),
+});
+
 export const recordModelOutcome = vi.fn(async () => true);
 export const getModelPerformanceReport = vi.fn(async () => ({ recommendations: state.modelRecommendations }));
 export const modelPerformanceFactory = () => ({ recordModelOutcome, getModelPerformanceReport });
@@ -298,6 +304,7 @@ export const resetFixtures = ({ autopilot, getDomainBudgetStatus, getSettings })
   state.nextTaskId = 0;
   state.userTasks = [];
   state.modelRecommendations = {};
+  state.unavailableProviders = [];
   autopilot.__testing.runs.clear();
   vi.clearAllMocks();
   generateReverseOutline.mockImplementation(async () => ({ status: 'complete', stale: false, scenes: [{ id: 'sc1' }] }));

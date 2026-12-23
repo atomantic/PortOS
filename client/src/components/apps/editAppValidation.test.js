@@ -36,7 +36,6 @@ describe('buildInitialAppForm', () => {
     expect(form.useAutoMerge).toBe(false);
     expect(form.autoApprovePR).toBe(false);
     expect(form.adminMerge).toBe(false);
-    expect(form.verifyRepoStateOnCompletion).toBe(true);
     expect(form.publishQualitySnapshot).toBe(false);
     expect(form.deploymentModel).toBe('');
     expect(form.datadogEnabled).toBe(false);

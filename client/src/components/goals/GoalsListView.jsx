@@ -1,6 +1,6 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState, useMemo, useCallback } from 'react';
-import { useNavigate, useSearchParams } from '../../lib/router/index.js';
+import { Link, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import {
   ChevronRight, ChevronDown, Plus, GripVertical, Tag, Link2, Crown, Star, Wand2, AlertTriangle, Minus, Circle
 } from '../icons';
@@ -9,6 +9,7 @@ import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useS
 import { createFreeDroppableKeyboardCoordinates, keyboardAwareCollisionDetection } from '../../lib/dndKeyboardCoordinates';
 import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
 import { updateGoal } from '../../services/apiGoals.js';
+import GoalEvidence from './GoalEvidence';
 import GoalDetailPanel, { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DEFAULT_NEW_GOAL } from './GoalDetailPanel';
 import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath } from './goalConstants';
 import OrganizePanel from './OrganizePanel';
@@ -72,7 +73,7 @@ function collectDescendantIds(goal, out = new Set()) {
   return out;
 }
 
-function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onAddChild, draggedId, allGoals, onReparent, registerControl }) {
+function GoalRow({ goal, evidence, depth, expandedIds, onToggle, onSelect, selectedId, onAddChild, draggedId, allGoals, onReparent, registerControl }) {
   const cat = CATEGORY_CONFIG[goal.category] || CATEGORY_CONFIG.mastery;
   const CatIcon = cat.icon;
   const expanded = expandedIds.has(goal.id);
@@ -117,127 +118,138 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
     <>
       <div
         ref={(node) => { setDragRef(node); setDropRef(node); }}
-        className={`flex flex-wrap @sm/goal-list:flex-nowrap items-center gap-x-1 gap-y-0 @md/goal-list:gap-x-1.5 @xl/goal-list:gap-x-2 pr-2 py-2 pl-[calc(8px+var(--goal-depth)*4px)] @xl/goal-list:pl-[calc(8px+var(--goal-depth)*16px)] transition-colors border-b border-port-border/50 ${
+        className={`py-2 pr-2 pl-[calc(8px+var(--goal-depth)*4px)] @xl/goal-list:pl-[calc(8px+var(--goal-depth)*16px)] transition-colors border-b border-port-border/50 ${
           isSelected ? 'bg-port-accent/10' : ''
         } ${isOver && !isDragging ? 'bg-port-accent/20 border-port-accent' : 'hover:bg-port-border/30'} ${
           isDragging ? 'opacity-30' : ''
         }`}
         style={{ '--goal-depth': Math.min(depth, 4) }}
       >
-        {/* the drag handle's `attributes` make this a focusable role="button", so it
-            needs a name of its own — otherwise it is announced as an unlabeled
-            button sitting in front of every goal in the tree. */}
-        <div
-          className="shrink-0 cursor-grab active:cursor-grabbing touch-none hidden sm:@md/goal-list:block"
-          aria-label={`Reparent ${goal.title}`}
-          {...attributes}
-          {...listeners}
-        >
-          <GripVertical className="w-3.5 h-3.5 text-gray-600 hover:text-gray-400" />
-        </div>
+        <div className="flex flex-wrap @sm/goal-list:flex-nowrap items-center gap-x-1 gap-y-0 @md/goal-list:gap-x-1.5 @xl/goal-list:gap-x-2">
+          {/* the drag handle's `attributes` make this a focusable role="button", so it
+              needs a name of its own — otherwise it is announced as an unlabeled
+              button sitting in front of every goal in the tree. */}
+          <div
+            className="shrink-0 cursor-grab active:cursor-grabbing touch-none hidden sm:@md/goal-list:block"
+            aria-label={`Reparent ${goal.title}`}
+            {...attributes}
+            {...listeners}
+          >
+            <GripVertical className="w-3.5 h-3.5 text-gray-600 hover:text-gray-400" />
+          </div>
 
-        {hasChildren ? (
+          {hasChildren ? (
+            <button
+              type="button"
+              onClick={() => onToggle(goal.id)}
+              aria-expanded={expanded}
+              aria-label={`${expanded ? 'Collapse' : 'Expand'} ${goal.title}`}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-0.5 text-gray-500 hover:text-white shrink-0"
+              title={expanded ? 'Collapse' : 'Expand'}
+            >
+              {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+            </button>
+          ) : (
+            <div className="w-[44px] shrink-0" />
+          )}
+
           <button
             type="button"
-            onClick={() => onToggle(goal.id)}
-            aria-expanded={expanded}
-            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${goal.title}`}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-0.5 text-gray-500 hover:text-white shrink-0"
-            title={expanded ? 'Collapse' : 'Expand'}
+            onClick={() => onSelect(goal)}
+            aria-current={isSelected ? 'true' : undefined}
+            className="flex flex-1 basis-[calc(100%-56px)] @sm/goal-list:basis-0 items-center gap-1 @md/goal-list:gap-1.5 @xl/goal-list:gap-2 min-w-0 min-h-[44px] text-left cursor-pointer"
           >
-            {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+            <span className={`p-1 rounded ${cat.bg} shrink-0`}>
+              <CatIcon className={`w-3.5 h-3.5 ${cat.color}`} />
+            </span>
+
+            <span className="text-sm text-white truncate flex-1 min-w-0">{goal.title}</span>
+
+            {goal.goalType && goal.goalType !== 'standard' && (
+              <span className={`shrink-0 text-xs px-1.5 py-0.5 rounded ${GOAL_TYPE_CONFIG[goal.goalType]?.bg} ${GOAL_TYPE_CONFIG[goal.goalType]?.color}`}>
+                {goal.goalType === 'apex' ? <Crown className="w-3 h-3 inline mr-0.5" /> : <Star className="w-3 h-3 inline mr-0.5" />}
+                <span className="hidden @2xl/goal-list:inline">{GOAL_TYPE_CONFIG[goal.goalType]?.label}</span>
+              </span>
+            )}
+
+            {(goal.progress > 0 || goal.todos?.length > 0) && (
+              <span className="hidden @2xl/goal-list:flex shrink-0 items-center gap-1 text-xs text-gray-500">
+                <ProgressBar
+                  percent={goal.progress ?? 0}
+                  label={`${goal.title} progress`}
+                  valueText={`${goal.progress ?? 0}%`}
+                  tone={goal.progress >= 100 ? 'success' : goal.progress >= 50 ? 'accent' : 'warning'}
+                  track="border"
+                  className="min-w-12 max-w-12"
+                />
+                <span className="w-7 text-right">{goal.progress ?? 0}%</span>
+              </span>
+            )}
+
+            <span className="hidden @md/goal-list:inline text-xs text-gray-500 shrink-0 px-1.5 py-0.5 rounded bg-gray-800">
+              {HORIZON_OPTIONS.find(h => h.value === goal.horizon)?.label}
+            </span>
+
+            {urgencyIndicator(goal.urgency)}
+
+            {goal.linkedActivities?.length > 0 && (
+              <span className="hidden @2xl/goal-list:flex items-center gap-0.5 text-xs text-gray-500 shrink-0" title={`${goal.linkedActivities.length} linked ${goal.linkedActivities.length === 1 ? 'activity' : 'activities'}`}>
+                <Link2 className="w-3 h-3" />
+                {goal.linkedActivities.length}
+              </span>
+            )}
+
+            {goal.tags?.length > 0 && (
+              <span className="hidden @min-[63rem]/goal-list:flex items-center gap-1 shrink-0">
+                {goal.tags.slice(0, 3).map(tag => (
+                  <span key={tag} title={tag} className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-port-accent/10 text-port-accent text-xs">
+                    <Tag className="w-2.5 h-2.5 shrink-0" />
+                    <span className="max-w-16 truncate">{tag}</span>
+                  </span>
+                ))}
+                {goal.tags.length > 3 && (
+                  <span className="text-xs text-gray-500">+{goal.tags.length - 3}</span>
+                )}
+              </span>
+            )}
           </button>
-        ) : (
-          <div className="w-[44px] shrink-0" />
-        )}
 
-        <button
-          type="button"
-          onClick={() => onSelect(goal)}
-          aria-current={isSelected ? 'true' : undefined}
-          className="flex flex-1 basis-[calc(100%-56px)] @sm/goal-list:basis-0 items-center gap-1 @md/goal-list:gap-1.5 @xl/goal-list:gap-2 min-w-0 min-h-[44px] text-left cursor-pointer"
-        >
-          <span className={`p-1 rounded ${cat.bg} shrink-0`}>
-            <CatIcon className={`w-3.5 h-3.5 ${cat.color}`} />
-          </span>
-
-          <span className="text-sm text-white truncate flex-1 min-w-0">{goal.title}</span>
-
-          {goal.goalType && goal.goalType !== 'standard' && (
-            <span className={`shrink-0 text-xs px-1.5 py-0.5 rounded ${GOAL_TYPE_CONFIG[goal.goalType]?.bg} ${GOAL_TYPE_CONFIG[goal.goalType]?.color}`}>
-              {goal.goalType === 'apex' ? <Crown className="w-3 h-3 inline mr-0.5" /> : <Star className="w-3 h-3 inline mr-0.5" />}
-              <span className="hidden @2xl/goal-list:inline">{GOAL_TYPE_CONFIG[goal.goalType]?.label}</span>
-            </span>
+          {parentDestinations.length > 1 && (
+            <ReorderControls
+              itemLabel={goal.title}
+              destinationsLabel="Move under"
+              destinations={parentDestinations}
+              controlRef={registerControl(goal.id)}
+              className="ml-auto @sm/goal-list:ml-0"
+              stopPropagation
+            />
           )}
 
-          {(goal.progress > 0 || goal.todos?.length > 0) && (
-            <span className="hidden @2xl/goal-list:flex shrink-0 items-center gap-1 text-xs text-gray-500">
-              <ProgressBar
-                percent={goal.progress ?? 0}
-                label={`${goal.title} progress`}
-                valueText={`${goal.progress ?? 0}%`}
-                tone={goal.progress >= 100 ? 'success' : goal.progress >= 50 ? 'accent' : 'warning'}
-                track="border"
-                className="min-w-12 max-w-12"
-              />
-              <span className="w-7 text-right">{goal.progress ?? 0}%</span>
-            </span>
+          <button
+            type="button"
+            onClick={() => onAddChild(goal.id)}
+            aria-label={`Add sub-goal under ${goal.title}`}
+            className={`${parentDestinations.length <= 1 ? 'ml-auto @sm/goal-list:ml-0 ' : ''}min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-600 hover:text-port-accent shrink-0`}
+            title="Add sub-goal"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <GoalEvidence evidence={evidence?.[goal.id]} className="pt-1 pl-12 @xl/goal-list:pl-26">
+          {!isSelected && (
+            <Link to={goalDetailPath(goal.id)} className="inline-flex items-center px-1 text-port-accent hover:underline pointer-coarse:min-h-11">
+              Update progress
+            </Link>
           )}
-
-          <span className="hidden @md/goal-list:inline text-xs text-gray-500 shrink-0 px-1.5 py-0.5 rounded bg-gray-800">
-            {HORIZON_OPTIONS.find(h => h.value === goal.horizon)?.label}
-          </span>
-
-          {urgencyIndicator(goal.urgency)}
-
-          {goal.linkedActivities?.length > 0 && (
-            <span className="hidden @2xl/goal-list:flex items-center gap-0.5 text-xs text-gray-500 shrink-0" title={`${goal.linkedActivities.length} linked ${goal.linkedActivities.length === 1 ? 'activity' : 'activities'}`}>
-              <Link2 className="w-3 h-3" />
-              {goal.linkedActivities.length}
-            </span>
-          )}
-
-          {goal.tags?.length > 0 && (
-            <span className="hidden @min-[63rem]/goal-list:flex items-center gap-1 shrink-0">
-              {goal.tags.slice(0, 3).map(tag => (
-                <span key={tag} title={tag} className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-port-accent/10 text-port-accent text-xs">
-                  <Tag className="w-2.5 h-2.5 shrink-0" />
-                  <span className="max-w-16 truncate">{tag}</span>
-                </span>
-              ))}
-              {goal.tags.length > 3 && (
-                <span className="text-xs text-gray-500">+{goal.tags.length - 3}</span>
-              )}
-            </span>
-          )}
-        </button>
-
-        {parentDestinations.length > 1 && (
-          <ReorderControls
-            itemLabel={goal.title}
-            destinationsLabel="Move under"
-            destinations={parentDestinations}
-            controlRef={registerControl(goal.id)}
-            className="ml-auto @sm/goal-list:ml-0"
-            stopPropagation
-          />
-        )}
-
-        <button
-          type="button"
-          onClick={() => onAddChild(goal.id)}
-          aria-label={`Add sub-goal under ${goal.title}`}
-          className={`${parentDestinations.length <= 1 ? 'ml-auto @sm/goal-list:ml-0 ' : ''}min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-600 hover:text-port-accent shrink-0`}
-          title="Add sub-goal"
-        >
-          <Plus className="w-3.5 h-3.5" />
-        </button>
+        </GoalEvidence>
       </div>
 
       {hasChildren && expanded && goal.children.map(child => (
         <GoalRow
           key={child.id}
           goal={child}
+          evidence={evidence}
           depth={depth + 1}
           expandedIds={expandedIds}
           onToggle={onToggle}
@@ -593,6 +605,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
                 <GoalRow
                   key={root.id}
                   goal={root}
+                  evidence={data?.evidence}
                   depth={0}
                   expandedIds={expandedIds}
                   onToggle={toggleExpand}
@@ -622,6 +635,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
               key={selectedGoal.id}
               goal={selectedGoal}
               allGoals={data?.flat}
+              evidence={data?.evidence?.[selectedGoal.id]}
               onClose={closeDetail}
               onRefresh={onRefresh}
             />

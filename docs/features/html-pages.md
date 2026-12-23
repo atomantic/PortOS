@@ -23,11 +23,16 @@ HTML, brief and frame settings together. Review the source and brief before
 sharing. An external audio selection is described in the package and its audio
 file stays on the install. Use **Download HTML** when you only need the HTML.
 
-Choose **Production → Create Film project** for a multi-shot Blender timeline.
+Choose **Production → New film** for a multi-shot Blender timeline.
 Start silent or attach a song from the Music library or an upload. Sync shots,
 check stills and previews, then render current shots across the timeline before
 choosing **Assemble final cut**. **Send to Music Video** copies the editable
 project for song analysis, a fresh sync and Music Video finishing.
+
+**Delete production**, in a film's actions menu or on a package's page, moves
+its source and renders to the system Trash. Finished videos in Media History,
+its soundtrack, Catalog items and Music Video copies stay. A production with a
+job running cannot be deleted.
 
 See the [package and film contracts](../internal/CODE_ANIMATION_PACKAGES.md) for
 interoperability and authoring details.

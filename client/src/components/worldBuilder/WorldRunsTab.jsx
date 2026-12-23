@@ -4,6 +4,7 @@ import { Link } from '../../lib/router/index.js';
 import WorldAgentPicker from './WorldAgentPicker';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { formatDateTime } from '../../lib/formatters';
+import { SCENE_RUN_KINDS } from '../../lib/worldBuilder.js';
 import {
   cancelWorldRun, composeWorldRun, followUpWorldRun, setWorldRoles, startWorldRun,
 } from '../../services/apiWorldBuilder.js';
@@ -26,8 +27,7 @@ const STATUS_TONE = { running: 'text-port-accent', complete: 'text-port-success'
 const agentBody = (value) => (value?.providerId ? { providerId: value.providerId, model: value.model || null, effort: value.effort || null } : undefined);
 const agentText = (agent) => (agent ? [agent.providerId, agent.model, agent.effort && `${agent.effort} effort`].filter(Boolean).join(' · ') : 'Active provider');
 
-// Runs on the whole scene: their attempts are layouts or beat lists, reviewed in rounds.
-const SCENE_RUN_KINDS = new Set(['assemble', 'animate', 'direct']);
+// A scene run's attempts are layouts, beat lists or directions, reviewed in rounds.
 const ATTEMPT_NOUN = { assemble: ['Layouts', 'Layout'], animate: ['Beat lists', 'Beats'], direct: ['Directions', 'Direction'] };
 
 function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
@@ -96,9 +96,9 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
         </details>
       )}
       <div className="flex flex-wrap gap-1">
-        {(run.status === 'running' || run.status === 'queued') && <button type="button" className="port-btn-secondary text-xs inline-flex items-center gap-1" disabled={busy} onClick={onStop}><Square size={12} aria-hidden="true" /> Stop</button>}
-        {run.kind === 'review' && run.status === 'complete' && run.findings?.length > 0 && <button type="button" className="port-btn-secondary text-xs" disabled={busy} onClick={onImprove}>Improve</button>}
-        {run.status !== 'running' && run.status !== 'queued' && run.target && <button type="button" className="port-btn-secondary text-xs" disabled={busy} onClick={onReviewAgain}>Review again</button>}
+        {(run.status === 'running' || run.status === 'queued') && <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy} onClick={onStop}><Square size={12} aria-hidden="true" /> Stop</button>}
+        {run.kind === 'review' && run.status === 'complete' && run.findings?.length > 0 && <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy} onClick={onImprove}>Improve</button>}
+        {run.status !== 'running' && run.status !== 'queued' && run.target && <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy} onClick={onReviewAgain}>Review again</button>}
       </div>
     </li>
   );
@@ -158,8 +158,8 @@ export default function WorldRunsTab({ project, onSaved }) {
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="port-btn-secondary text-sm" disabled={composing || busy} onClick={() => compose()}>Preview review</button>
-              <button type="button" className="port-btn-primary text-sm" disabled={busy}
+              <button type="button" className="port-btn port-btn-secondary" disabled={composing || busy} onClick={() => compose()}>Preview review</button>
+              <button type="button" className="port-btn port-btn-primary" disabled={busy}
                 onClick={() => act(() => startWorldRun(project.id, runBody('review'), { silent: true }))}>Start review</button>
             </div>
             {preview && (

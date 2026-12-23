@@ -46,7 +46,7 @@ import { ON_DEMAND_ORIGINS } from '../taskScheduleConstants.js';
 import { applyPerpetualWorkGate } from './cosPerpetualDrain.js';
 import { applyPlanIdMetadata } from './cosPlanBinding.js';
 import {
-  resolveConfidenceApproval,
+  resolveTaskApproval,
   stampApprovalReason,
   shouldSkipForPrecondition,
   initializePipelineMetadata,
@@ -397,7 +397,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     });
     return skipped('security-preflight', { reason: securityPreflight.reason, detail: note });
   }
-  if (securityPreflight.skipped) return skipped('security-preflight', { reason: securityPreflight.reason || null });
+  if (securityPreflight.skipped) return skipped('security-preflight', { reason: securityPreflight.reason || null, detail: securityPreflight.detail || null });
   if (!skipPreconditions && shouldSkipForPrecondition(metadata, app, taskType)) return skipped('precondition');
 
   // Programmatic-I/O input hook. A task type may register a buildTaskInput hook
@@ -737,7 +737,7 @@ async function finalizePreparedImprovementTask({
     : await resolveAppProviderPin({ app, taskType, appOverride, interval });
   applyProviderModelPins(metadata, interval, appPin, hookOverride, providerOverride);
 
-  const approval = await resolveConfidenceApproval(state, `app-improve:${taskType}`, `Task app-improve:${taskType} for ${app.name}`, metadata);
+  const approval = await resolveTaskApproval(state, `app-improve:${taskType}`, `Task app-improve:${taskType} for ${app.name}`, metadata);
   stampApprovalReason(metadata, approval);
 
   // All gates passed — stamp the buildTaskInput hook's metadata bag, record the

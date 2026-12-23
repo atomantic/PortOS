@@ -69,7 +69,7 @@ export const NOMINAL_SECONDS = {
 const DEFAULT_SETTINGS = {
   // Opt-in for the LLM narrative + scheduled/digest side effects. When false the
   // numeric scorecard still computes on demand (it is LLM-free); only the
-  // narrative and the Brain digest slice stay silent.
+  // narrative and the daily-log line stay silent.
   enabled: false,
   // Provider/model for the optional narrative. null → numeric scorecard only.
   provider: null,
@@ -390,12 +390,6 @@ export function formatScorecardDigestLine(scorecard) {
 const settingsStore = createSettingsStore(SETTINGS_FILE, DEFAULT_SETTINGS);
 const queueScorecardWrite = createFileWriteQueue();
 const queueRulesWrite = createFileWriteQueue();
-
-// Fence live backup restores of `insights/goal-scorecard*` against in-flight
-// scorecard, rules, and settings writes.
-export function withLiveRestore(restore) {
-  return queueScorecardWrite(() => queueRulesWrite(() => settingsStore.withLiveRestore(restore)));
-}
 
 export const getSettings = settingsStore.get;
 

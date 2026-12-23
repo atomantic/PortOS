@@ -180,12 +180,6 @@ export const isDescendantOf = (node, ancestor) => {
 
 // Conditional renders deliberately not announced, keyed by guard EXPRESSION so an edit above can't retire or resurrect an entry.
 export const JUSTIFIED_SILENT_ERROR_RENDERS = new Map([
-  // These conditions reveal static historical categories inside a disclosure.
-  ['src/components/cos/tabs/learning/LearningErrorsSection.jsx', new Set([
-    // Both render INSIDE that disclosure: static analytics, already on screen when the section opens.
-    'error.affectedTypes?.length > 0',
-    'err.details',
-  ])],
   // A truncation qualifier inside the <p> that already reports the count; a clause, not a message.
   ['src/components/apps/tabs/DatadogTab.jsx', new Set(['errors.length >= 100'])],
   // Guards the whole ingest-history section; the error text renders inside <InfiniteScrollFooter>, which declares role="alert" (invisible to a one-file walk).

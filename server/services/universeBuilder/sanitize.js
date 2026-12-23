@@ -725,7 +725,7 @@ export const sanitizeTemplate = (raw) => {
   const objects = defaultLockCanon(canonBackfill.objects);
   const llm = raw.llm && typeof raw.llm === 'object'
     ? {
-      provider: trimTo(raw.llm.provider, 80) || null,
+      provider: trimTo(raw.llm.provider, 200) || null,
       model: trimTo(raw.llm.model, 200) || null,
     }
     : { provider: null, model: null };

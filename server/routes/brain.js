@@ -9,11 +9,12 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { developIdeaSchema } from '../lib/brainValidation.js';
-import { developIdea } from '../services/brain/developIdea.js';
+import { developIdeaSchema, undevelopIdeaSchema } from '../lib/brainValidation.js';
+import { developIdea, undevelopIdea } from '../services/brain/developIdea.js';
 import captureRoutes from './brainCapture.js';
 import crudRoutes from './brainCrud.js';
-import digestRoutes from './brainDigest.js';
+import ideaProjectRoutes from './brainIdeaProjects.js';
+import questionRoutes from './brainQuestion.js';
 import settingsRoutes from './brainSettings.js';
 import linkRoutes from './brainLinks.js';
 import sourceWatchesRoutes from './sourceWatches.js';
@@ -29,20 +30,25 @@ import ideaWorkbenchRoutes, { assertWorkbenchOperator } from './brainIdeaWorkben
 
 const router = Router();
 
-// Turn an idea into a screenplay or Music Video, linked through a thread (#24598).
+// Turn an idea into a project, or a sketch into a mood board, track or Catalog idea too, linked through a thread (#24598, #25740).
 router.post('/develop', asyncHandler(async (req, res) => {
   const input = validateRequest(developIdeaSchema, req.body);
-  // A Workbench draft is private to the signed-in operator, here as on /workbench.
-  if (input.source.kind === 'brain.workbench-draft') await assertWorkbenchOperator(req);
+  // A sketch can be a private idea draft, so developing one is for the signed-in operator, as reading one is.
+  if (!['brain.idea', 'catalog.ingredient'].includes(input.source.kind)) await assertWorkbenchOperator(req);
   res.status(201).json(await developIdea(input));
 }));
 
+router.post('/develop/undo', asyncHandler(async (req, res) => {
+  res.json(await undevelopIdea(validateRequest(undevelopIdeaSchema, req.body)));
+}));
+
 router.use(captureRoutes);
+router.use(ideaProjectRoutes);
 // Static IdeaLoom routes must mount before brainCrud's `/ideas/:id` route.
 router.use(ideaLoomRoutes);
 router.use(ideaWorkbenchRoutes);
 router.use(crudRoutes);
-router.use(digestRoutes);
+router.use(questionRoutes);
 router.use(settingsRoutes);
 router.use(linkRoutes);
 router.use('/watches', sourceWatchesRoutes);

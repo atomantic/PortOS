@@ -44,7 +44,7 @@ vi.mock('./store.js', () => ({
 const surfaceMock = vi.fn(async () => {});
 const surfaceLossMock = vi.fn(async () => {});
 vi.mock('./surface.js', () => ({
-  surfaceCommissionSkip: (...a) => surfaceMock(...a),
+  surfaceCommissionBlocked: (...a) => surfaceMock(...a),
   surfaceCommissionHistoryLoss: (...a) => surfaceLossMock(...a),
 }));
 
@@ -63,12 +63,8 @@ vi.mock('../mediaCollections.js', () => ({ findOrCreateCommissionCollection: (..
 vi.mock('../creativeDirector/planAdvance.js', () => ({ advanceAfterPlanStepSettled: (...a) => advanceMock(...a) }));
 vi.mock('../videoGen/local.js', () => ({ defaultVideoModelId: () => 'ltx-default' }));
 
-// Provider resolution for the fire-time pin guard (dynamic-imported inside the
-// fire handler). Default: an agent-capable (tui) provider, so a pinned
-// commission fans its override onto both stages. Tests override per-case.
-const getProviderByIdMock = vi.fn(async (id) => ({ id, type: 'tui' }));
-vi.mock('../provider/providers.js', () => ({ getProviderById: (...a) => getProviderByIdMock(...a) }));
-vi.mock('../../lib/aiToolkit/constants.js', () => ({ PROVIDER_TYPES: { CLI: 'cli', TUI: 'tui', API: 'api' } }));
+const providerProblemMock = vi.fn(async () => null);
+vi.mock('../creativeDirector/agentBridge.js', () => ({ stageProviderProblem: (...a) => providerProblemMock(...a) }));
 
 const tasteProfileMock = vi.fn(async () => ({ sections: [{ id: 'music', summary: 'Example stated preference' }], lastSessionAt: '2026-08-15T00:00:00.000Z' }));
 const tasteEvidenceMock = vi.fn(async () => ({
@@ -334,8 +330,17 @@ describe('runScheduledCommission gates', () => {
     const [params] = createProjectMock.mock.calls[0];
     expect(params.commissionId).toBe('commission-1');
     expect(params).not.toHaveProperty('modelOverrides');
-    // Resolving the pin is not this path's job any more — it must not even look.
-    expect(getProviderByIdMock).not.toHaveBeenCalled();
+  });
+
+  it('skips with the reason, before minting a project, when the picked provider is unavailable', async () => {
+    getCommissionMock.mockResolvedValue(videoCommission({ assignment: { providerId: 'retired' } }));
+    recordRunMock.mockResolvedValueOnce({ id: 'run-1' });
+    providerProblemMock.mockResolvedValueOnce('The plan provider "retired" is missing.');
+    await runScheduledCommission('commission-1');
+    expect(providerProblemMock).toHaveBeenCalledWith('plan', { commissionId: 'commission-1' });
+    expect(createProjectMock).not.toHaveBeenCalled();
+    expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: 'The plan provider "retired" is missing.' }));
+    expect(surfaceMock).toHaveBeenCalledTimes(1);
   });
 
   it('hands the configured universe style to both the planner goal and the project styleSpec', async () => {
@@ -391,24 +396,6 @@ describe('runScheduledCommission gates', () => {
     await runCommissionNow('commission-1');
     expect(surfaceMock).toHaveBeenCalledTimes(1);
     creativeModeMock.mockReturnValue('execute');
-  });
-
-  it('leaves no row and no notification when the Synth sketch already finished today', async () => {
-    const synth = videoCommission({
-      targetAbility: 'music', dailySynth: { styleNotes: [] },
-      schedule: { kind: 'DAILY', atLocalTime: '09:00', timezone: 'UTC' },
-      runs: [{ synthTrackId: 'track-1', synthDay: new Date().toISOString().slice(0, 10) }],
-    });
-    getCommissionMock.mockResolvedValue(synth);
-    recordRunMock.mockResolvedValue({ id: 'run-1' });
-    await runScheduledCommission('commission-1');
-    expect(recordRunMock).not.toHaveBeenCalled();
-    expect(surfaceMock).not.toHaveBeenCalled();
-
-    getCommissionMock.mockResolvedValue({ ...synth, runs: [] });
-    await runScheduledCommission('commission-1');
-    expect(surfaceMock).toHaveBeenCalledTimes(1);
-    recordRunMock.mockResolvedValue({});
   });
 
   it('sends the seed catalog entries to the planner and skips missing ids', async () => {

@@ -21,8 +21,6 @@ const getById = vi.fn(async () => null);
 const hasStoredRecord = vi.fn(async () => true);
 const getAll = vi.fn(async () => []);
 const listLiveIds = vi.fn(async () => []);
-const getDigests = vi.fn(async () => []);
-const getReviews = vi.fn(async () => []);
 const listJournals = vi.fn(async () => ({ records: [] }));
 const getJournal = vi.fn(async () => null);
 const writeThroughMock = async (filePath, data) => {
@@ -64,7 +62,7 @@ vi.mock('../memory/memoryBackend.js', () => ({
 vi.mock('../memory/memoryEmbeddings.js', () => ({ generateMemoryEmbedding }));
 vi.mock('./brainStorage.js', () => {
   const { EventEmitter } = require('events');
-  return { brainEvents: new EventEmitter(), getById, hasStoredRecord, getAll, listLiveIds, getDigests, getReviews };
+  return { brainEvents: new EventEmitter(), getById, hasStoredRecord, getAll, listLiveIds };
 });
 vi.mock('./brainJournal.js', () => ({ listJournals, getJournal, iterateJournals: async function* () { const { records } = await listJournals(); yield* records; } }));
 
@@ -539,24 +537,21 @@ describe('brainMemoryBridge — bulk sync across sources', () => {
     const journal = { id: '2026-01-01', date: '2026-01-01', content: 'Example daily log' };
     mockPeople([person]);
     listJournals.mockResolvedValue({ records: [journal] });
-    getDigests.mockResolvedValue([{ id: 'preview-digest', digestText: 'Example digest' }]);
-    getReviews.mockResolvedValue([]);
     getJournal.mockResolvedValue(journal);
     bridgeFileContents = JSON.stringify({
       [bridge.bridgeKey('people', 'deleted-person')]: 'mem-orphan',
     });
 
     expect(await bridge.syncAllBrainData({ refresh: true })).toEqual({
-      synced: 3, skipped: 0, errors: 0, archived: 1,
+      synced: 2, skipped: 0, errors: 0, archived: 1,
     });
-    expect(createMemory).toHaveBeenCalledTimes(3);
-    expect(generateMemoryEmbedding).toHaveBeenCalledTimes(3);
+    expect(createMemory).toHaveBeenCalledTimes(2);
+    expect(generateMemoryEmbedding).toHaveBeenCalledTimes(2);
     expect(updateMemory).toHaveBeenCalledWith('mem-orphan', { status: 'archived' });
     expect(atomicWrite).toHaveBeenCalled();
     expect(JSON.parse(bridgeFileContents)).toMatchObject({
       [bridge.bridgeKey('people', person.id)]: expect.any(String),
       [bridge.bridgeKey('journals', journal.id)]: expect.any(String),
-      [bridge.bridgeKey('digests', 'preview-digest')]: expect.any(String),
     });
   });
 });
@@ -802,8 +797,6 @@ describe('brainMemoryBridge — getEmbeddingCoverage (issue #3508)', () => {
 
   beforeEach(() => {
     listLiveIds.mockImplementation(async () => []);
-    getDigests.mockImplementation(async () => []);
-    getReviews.mockImplementation(async () => []);
     getMemoryIdsMissingEmbedding.mockImplementation(async () => new Set());
   });
 
@@ -830,16 +823,6 @@ describe('brainMemoryBridge — getEmbeddingCoverage (issue #3508)', () => {
     for (const type of [...ENTITY_TYPES, 'journals']) {
       expect(listLiveIds).toHaveBeenCalledWith(type);
     }
-  });
-
-  it('counts the append-only JSONL logs alongside the id-indexed stores', async () => {
-    const bridge = await loadBridge();
-    listLiveIds.mockImplementation(async (type) => (type === 'ideas' ? ['i1'] : []));
-    getDigests.mockResolvedValue([{ id: 'd1' }]);
-    getReviews.mockResolvedValue([{ id: 'r1' }]);
-    bridgeFileContents = JSON.stringify({ [bridge.bridgeKey('digests', 'd1')]: 'mem-d1' });
-
-    expect(await bridge.getEmbeddingCoverage()).toEqual({ total: 3, missing: 2 });
   });
 
   it('treats an unreachable missing-embedding query as "nothing known missing"', async () => {
@@ -1031,16 +1014,12 @@ describe('brain bridge durable identity (#11007)', () => {
     expect(atomicWrite).toHaveBeenCalledTimes(1);
   });
 
-  it('drains overlapping JSONL adds through the in-flight resync and preserves every cache key', async () => {
+  it('drains overlapping upserts through the in-flight resync and preserves every cache key', async () => {
     const backend = await import('../memory/memoryBackend.js');
     const { brainEvents } = await import('./brainStorage.js');
     const bridge = await loadBridge();
     bridge.initBridge();
-    getById.mockResolvedValue({ id: 'example', name: 'Example' });
-    getDigests.mockResolvedValue([
-      { id: 'digest-one', digestText: 'First example digest' },
-      { id: 'digest-two', digestText: 'Second example digest' },
-    ]);
+    getById.mockImplementation(async (_type, id) => ({ id, name: `Example ${id}` }));
     let releaseWrite;
     let enteredWrite;
     const entered = new Promise(resolve => { enteredWrite = resolve; });
@@ -1060,9 +1039,9 @@ describe('brain bridge durable identity (#11007)', () => {
       const flush = bridge.flushPendingResync();
       await entered;
       try {
-        brainEvents.emit('digests:added', { id: 'digest-one' });
-        brainEvents.emit('digests:added', { id: 'digest-two' });
-        brainEvents.emit('digests:added', { id: 'digest-one' });
+        brainEvents.emit('people:upserted', { id: 'second' });
+        brainEvents.emit('people:upserted', { id: 'third' });
+        brainEvents.emit('people:upserted', { id: 'second' });
         await bridge.flushPendingResync();
         expect(backend.upsertBrainMemory).toHaveBeenCalledTimes(1);
       } finally {
@@ -1071,7 +1050,7 @@ describe('brain bridge durable identity (#11007)', () => {
       }
       expect(backend.upsertBrainMemory).toHaveBeenCalledTimes(3);
       expect(Object.keys(JSON.parse(bridgeFileContents)).sort()).toEqual([
-        'digests:digest-one', 'digests:digest-two', 'people:example',
+        'people:example', 'people:second', 'people:third',
       ]);
     });
   });
@@ -1081,8 +1060,6 @@ describe('brain catch-up beyond old caps', () => {
   it('embeds the oldest journal beyond 10000 days', async () => {
     const bridge = await loadBridge();
     getAll.mockResolvedValue([]);
-    getDigests.mockResolvedValue([]);
-    getReviews.mockResolvedValue([]);
     const records = Array.from({ length: 10001 }, (_, i) => ({
       id: new Date(Date.UTC(2000, 0, i + 1)).toISOString().slice(0, 10),
       date: new Date(Date.UTC(2000, 0, i + 1)).toISOString().slice(0, 10),
@@ -1094,22 +1071,6 @@ describe('brain catch-up beyond old caps', () => {
     expect((await bridge.syncAllBrainData({ onlyMissing: true })).synced).toBe(10001);
     // A second pass skips every mapped day, including the oldest.
     expect((await bridge.syncAllBrainData({ onlyMissing: true })).skipped).toBe(10001);
-  });
-
-  it('counts and embeds the oldest of 1001 digests and reviews', async () => {
-    const bridge = await loadBridge();
-    getAll.mockResolvedValue([]);
-    listJournals.mockResolvedValue({ records: [] });
-    listLiveIds.mockResolvedValue([]);
-    const records = Array.from({ length: 1001 }, (_, i) => ({ id: 'record-' + i, digestText: 'Digest', reviewText: 'Review' }));
-    getDigests.mockImplementation(async (limit = 10) => records.slice(0, limit));
-    getReviews.mockImplementation(async (limit = 10) => records.slice(0, limit));
-    expect(await bridge.getEmbeddingCoverage()).toEqual({ total: 2002, missing: 2002 });
-    const stats = await bridge.syncAllBrainData({ onlyMissing: true });
-    expect(stats.synced).toBe(2002);
-    expect(getDigests).toHaveBeenCalledWith(Infinity);
-    expect(getReviews).toHaveBeenCalledWith(Infinity);
-    expect(await bridge.getEmbeddingCoverage()).toEqual({ total: 2002, missing: 0 });
   });
 });
 

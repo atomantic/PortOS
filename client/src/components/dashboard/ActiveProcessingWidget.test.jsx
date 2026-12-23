@@ -184,6 +184,19 @@ describe('ActiveProcessingWidget', () => {
     expect(await screen.findByRole('link', { name: /Music video render/ })).toHaveAttribute('href', '/music-video/mv-example');
   });
 
+  it('puts the waiting shots of a film on one row and does not count them as rendering', async () => {
+    const shot = { kind: 'film', noun: 'film job', to: '/music-video/mv-example', startedAt: new Date().toISOString() };
+    mockGetSystemActivity.mockResolvedValue({
+      ...idle,
+      renders: [{ ...shot, id: 'a' }, { ...shot, id: 'b', queued: true }, { ...shot, id: 'c', queued: true }],
+      activity: { idle: false, activeCount: 1, queuedCount: 2, blockers: [] },
+    });
+    renderWidget();
+    expect(await screen.findByRole('link', { name: 'Film job 2 queued' })).toHaveAttribute('href', '/music-video/mv-example');
+    expect(screen.getAllByRole('link', { name: /Film job/ })).toHaveLength(2);
+    expect(screen.getByText('rendering').parentElement).toHaveTextContent('1');
+  });
+
   it('preserves focus on the remaining render when two slots share a destination', async () => {
     const startedAt = new Date().toISOString();
     const first = { id: 'first', kind: 'html-pages', noun: 'HTML pages run', to: '/html-pages', startedAt };

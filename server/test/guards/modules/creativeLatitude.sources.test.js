@@ -96,9 +96,9 @@ describe('run-source census (IP-latitude clause)', () => {
 
   it('names a run source at every callProviderAISimple call site', () => {
     const sites = collectSimpleCallSites(SERVER_ROOT);
-    // Eight services, fifteen call sites when this guard was written; a rename
-    // of the helper would empty the scan and pass vacuously.
-    expect(sites.length).toBeGreaterThanOrEqual(15);
+    // Thirteen call sites when this number was last set; a rename of the helper
+    // would empty the scan and pass vacuously.
+    expect(sites.length).toBeGreaterThanOrEqual(13);
     expect(sites.filter((site) => site.source === null).map((site) => site.file)).toEqual([]);
   });
 
@@ -112,7 +112,6 @@ describe('run-source census (IP-latitude clause)', () => {
     expect(creative).toEqual([
       'services/autobiography.js: autobiography-weave',
       'services/taste-questionnaire.js: taste-deep-question',
-      'services/taste-questionnaire.js: taste-summary',
       'services/taste-questionnaire.js: taste-summary',
     ]);
   });

@@ -115,13 +115,13 @@ See [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md) for PortOS's binding CI
 - Link the issue, explain the change and how you verified it, and include
   screenshots when they help review a visible change. Use descriptive
   conventional commits. Release notes are generated from commits.
-- Run `npm run pregate` before pushing and again after rebasing. On Windows,
-  use `node scripts/pregate.js`. `npm run setup` / `npm run install:all`
-  configures `.githooks/pre-push` automatically via `npm run setup:hooks` so
-  `git push` runs `node scripts/pregate.js` (run `npm run setup:hooks` to enable
-  it in an existing clone, or `git push --no-verify` to bypass). Report testing
-  limits and address review feedback. Required hosted CI checks must pass before
-  merge.
+- Every push needs pregate, also after a rebase. `npm run setup` and
+  `npm run install:all` install a pre-push hook that runs it (`npm run setup:hooks`
+  adds the hook to an existing clone), so where `git config core.hooksPath` prints
+  `.githooks`, let the push finish before opening the pull request. Without the
+  hook, or to check early, run `npm run pregate` (`node scripts/pregate.js` on
+  Windows). `git push --no-verify` bypasses the hook. Report testing limits and
+  address review feedback. Required hosted CI checks must pass before merge.
 
 The maintainer assesses contributions for project fit, correctness, scope, and
 validation. Claiming an issue or passing CI does not guarantee acceptance.

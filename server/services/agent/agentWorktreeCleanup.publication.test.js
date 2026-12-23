@@ -75,7 +75,7 @@ describe('cleanupAgentWorktree - PR-creation path', () => {
     await cleanupAgentWorktree('validated-publication', true, {
       prCreation: 'always', prCompletion: 'leave-open', originalTask: { metadata: { app: 'portos-default' } },
     });
-    expect(git.push).toHaveBeenCalledOnce();
+    expect(git.push).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.any(String), { skipHook: true });
     expect(git.createPR).toHaveBeenCalledOnce();
     git.push.mockReset();
   });
@@ -144,7 +144,7 @@ describe('cleanupAgentWorktree - PR-creation path', () => {
 
     await cleanupAgentWorktree('agent-1', true, { prCreation: 'always', description: 'Test task' });
 
-    expect(git.push).toHaveBeenCalledWith('/mock/root/data/cos/worktrees/agent-1', 'cos/task-abc123');
+    expect(git.push).toHaveBeenCalledWith('/mock/root/data/cos/worktrees/agent-1', 'cos/task-abc123', { skipHook: false });
     expect(git.createPR).toHaveBeenCalledWith('/mock/root/data/cos/worktrees/agent-1', {
       title: 'Test task',
       body: expect.stringContaining('Summary'),
@@ -471,7 +471,7 @@ describe('cleanupAgentWorktree - PR-creation path', () => {
     // so it needs the same ordering guarantee as the success path: the follow-up
     // checks the branch out, and the teardown below has to release it first.
     it('releases the branch before handing a failed run’s orphaned PR to a follow-up', async () => {
-      findPullRequestForBranchMock.mockResolvedValue({ status: 'found', url: 'https://github.com/test/repo/pull/77' });
+      findPullRequestForBranchMock.mockResolvedValue({ status: 'found', detail: 'OPEN', url: 'https://github.com/test/repo/pull/77' });
       addTask.mockResolvedValue({ id: 'sys-rl-orphan' });
 
       const warnings = await cleanupAgentWorktree('agent-1', false, netOpts);

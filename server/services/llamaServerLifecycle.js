@@ -6,6 +6,7 @@
  * managed as an optional PM2 process (`portos-llama-server`).
  */
 
+import { isLoopbackHostname } from '../../lib/portosAuthCore.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { stat } from 'fs/promises';
 import { execFile } from '../lib/childProcess.js';
@@ -32,12 +33,20 @@ import {
 const PROBE_TIMEOUT_MS = 1500;
 // `llama-server --help` is a fast local exec; this only bounds a wedged binary.
 const HELP_PROBE_TIMEOUT_MS = 5000;
-// llama.cpp's own in-place idle unload. See `supportsSleepIdle`.
+// llama.cpp's own in-place idle unload: after N idle seconds the server unloads
+// the model and reloads it on the next request, keeping its PM2 entry, its port,
+// and its launch line. Stopping the process instead would reclaim the same memory
+// at the cost of a full cold start — which is why PortOS reaps MTPLX (it has no
+// such flag) but not this.
 const SLEEP_IDLE_FLAG = '--sleep-idle-seconds';
-// binary path -> does it understand SLEEP_IDLE_FLAG. Keyed by path so a user who
-// swaps in a newer build at a different location is re-probed rather than
-// inheriting the old answer.
-const sleepIdleSupport = new Map();
+// llama.cpp answers every browser origin by default, so any web page open on this
+// machine could use the model. `localhost` is its name for "same origin only". It
+// also refuses a Host that is not loopback, so a server bound to another address
+// goes without: the flag would refuse the machines it was opened for.
+const CORS_ORIGINS_FLAG = '--cors-origins';
+// binary path -> its `--help` text. Keyed by path so a user who swaps in a newer
+// build at a different location is re-probed rather than inheriting the old answer.
+const helpTexts = new Map();
 // See `configuredSleepIdleMinutes`. Only `_resetLlamaServerStateForTests` writes it.
 let sleepIdleMinutesOverride = null;
 let sleepIdleKeepLoadedOverride = null;
@@ -52,41 +61,34 @@ let pm2ReadRetryDelayMs = PM2_READ_RETRY_DELAY_MS;
 // Keep the original launch until an untuned assessment restores it. After a
 // restart PM2 argv cannot distinguish a user flag from an assessment flag.
 export const llamaLaunchState = { currentConfig: null, preTuningConfig: null };
-export const clearSleepIdleSupport = () => sleepIdleSupport.clear();
+export const clearLlamaHelpTexts = () => helpTexts.clear();
 
 /**
- * Does the installed `llama-server` understand `--sleep-idle-seconds`?
+ * Does the installed `llama-server` understand this flag?
  *
- * That flag is how llama.cpp releases a checkpoint WITHOUT the process going
- * away: after N idle seconds the server unloads the model and reloads it on the
- * next request, keeping its PM2 entry, its port, and its launch line. Stopping
- * the process instead would reclaim the same memory at the cost of a full cold
- * start — which is why PortOS reaps MTPLX (it has no such flag) but not this.
- *
- * Probed rather than assumed because PortOS is distributed software: the flag
- * landed in a recent llama.cpp, and every install upgrades on its own schedule.
- * An older binary REJECTS an unknown flag and exits before it binds, so emitting
- * it blind would break the start outright for anyone who hasn't upgraded.
+ * Probed rather than assumed because PortOS is distributed software: these flags
+ * landed in recent llama.cpp builds, and every install upgrades on its own
+ * schedule. An older binary REJECTS an unknown flag and exits before it binds, so
+ * emitting it blind would break the start outright for anyone who hasn't upgraded.
  *
  * Cached per binary path — `--help` is a subprocess, and a start already pays
- * for several. A probe that cannot run at all answers `false`: leaving the flag
- * off costs the idle release, while guessing `true` costs the daemon.
+ * for several. A probe that cannot run at all answers `false` and is not cached:
+ * leaving the flag off costs its feature, while guessing `true` costs the daemon.
  *
  * @param {string} binaryPath
+ * @param {string} flag
  * @returns {Promise<boolean>}
  */
-async function supportsSleepIdle(binaryPath) {
-  if (sleepIdleSupport.has(binaryPath)) return sleepIdleSupport.get(binaryPath);
-  const help = await new Promise((resolve) => {
-    execFile(binaryPath, ['--help'], { timeout: HELP_PROBE_TIMEOUT_MS, ...safeChildProcessOptions() },
-      (err, stdout, stderr) => resolve(`${stdout || ''}${stderr || ''}`));
-  }).catch(() => '');
-  const supported = help.includes(SLEEP_IDLE_FLAG);
-  sleepIdleSupport.set(binaryPath, supported);
-  if (!supported) {
-    console.log(`🦙 llama-server at ${binaryPath} has no ${SLEEP_IDLE_FLAG} — idle unload unavailable on this build`);
+async function supportsFlag(binaryPath, flag) {
+  if (!helpTexts.has(binaryPath)) {
+    const help = await new Promise((resolve) => {
+      execFile(binaryPath, ['--help'], { timeout: HELP_PROBE_TIMEOUT_MS, ...safeChildProcessOptions() },
+        (err, stdout, stderr) => resolve(`${stdout || ''}${stderr || ''}`));
+    }).catch(() => '');
+    if (!help) return false;
+    helpTexts.set(binaryPath, help);
   }
-  return supported;
+  return helpTexts.get(binaryPath).includes(flag);
 }
 
 /**
@@ -376,7 +378,7 @@ async function resolveIdleMinutes({ sleepIdleMinutes, binaryPath }) {
     ? Math.max(0, Math.floor(sleepIdleMinutes))
     : await configuredSleepIdleMinutes();
   const pinned = await configuredSleepIdleKeepLoaded();
-  const effective = !pinned && requested > 0 && await supportsSleepIdle(binaryPath)
+  const effective = !pinned && requested > 0 && await supportsFlag(binaryPath, SLEEP_IDLE_FLAG)
     ? requested
     : 0;
   return { requested, effective, pinned };
@@ -400,7 +402,9 @@ async function resolveLaunch(options, binaryPath) {
   // default, which is the VRAM tax this pin exists to avoid. `null` from a
   // recovered pre-flag launch still means 1, not "daemon default".
   const parallelSlots = Number.isFinite(opts.parallel) && opts.parallel >= 1 ? opts.parallel : 1;
-  return { ...opts, ...drafter, projectorPath, parallelSlots, idle };
+  const loopback = !opts.host || isLoopbackHostname(opts.host);
+  const refusesOtherOrigins = loopback && await supportsFlag(binaryPath, CORS_ORIGINS_FLAG);
+  return { ...opts, ...drafter, projectorPath, parallelSlots, idle, loopback, refusesOtherOrigins };
 }
 
 /** The llama-server argv, in a stable order. Pure over the resolved launch. */
@@ -425,6 +429,7 @@ function buildLaunchArgs(r) {
   if (Number.isFinite(r.draftMax) && r.draftPath) args.push('--spec-draft-n-max', String(r.draftMax));
   if (r.alias) args.push('--alias', r.alias);
   if (r.idle.effective > 0) args.push(SLEEP_IDLE_FLAG, String(r.idle.effective * 60));
+  if (r.refusesOtherOrigins) args.push(CORS_ORIGINS_FLAG, 'localhost');
   return args;
 }
 
@@ -459,6 +464,10 @@ function buildCurrentConfig(r) {
 function logLaunchResolution(r, args) {
   if (!r.idle.pinned && r.idle.requested > 0 && r.idle.effective === 0) {
     appendLog(`This llama-server build has no ${SLEEP_IDLE_FLAG} — the model stays resident while idle`);
+    console.log(`🦙 llama-server has no ${SLEEP_IDLE_FLAG} — idle unload unavailable on this build`);
+  }
+  if (r.loopback && !r.refusesOtherOrigins) {
+    console.log(`🦙 llama-server has no ${CORS_ORIGINS_FLAG} — web pages open on this machine can use the model until llama.cpp is updated`);
   }
   if (r.droppedSpecTypes.length > 0) {
     appendLog(`Ignoring spec-type ${r.droppedSpecTypes.join(',')} — no drafter model is set`);
@@ -541,7 +550,7 @@ export function _resetLlamaServerStateForTests({
   platform = null,
   logFiles,
 } = {}) {
-  sleepIdleSupport.clear();
+  helpTexts.clear();
   // Pinned rather than read from disk — see `configuredSleepIdleMinutes`.
   sleepIdleMinutesOverride = sleepIdleMinutes;
   sleepIdleKeepLoadedOverride = sleepIdleKeepLoaded;

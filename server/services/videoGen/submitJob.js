@@ -31,6 +31,7 @@ import { HOSTED_VIDEO_SUBMISSIONS } from './hostedSubmission.js';
 import { hostedLaneParams, hostedPerformanceParams, submissionTagParams } from './hostedLaneParams.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
 import { preparePerformanceShot } from '../musicVideo/performanceShot.js';
+import { withFilmHouseRules } from '../productionRules/houseRules.js';
 import { cleanupMultipartTemp, prepareVideoGenParams } from './prepareParams.js';
 import { VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES } from './requestFields.js';
 
@@ -469,6 +470,7 @@ const submitValidatedVideoGenJob = async (body, uploads, inputs, mindResearch, m
 };
 
 const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderSettings, mindResearch, mindMediaOrigin) => {
+  if (body.filmShot?.shotId) body = await withFilmHouseRules(body, { kind: 'clip', filmShot: body.filmShot });
   const continuity = body.continuityShot || body.musicVideo?.sceneId || body.filmShot?.shotId
     ? await (await import('../continuityAudit/videoInputs.js')).prepareContinuityVideo(body, uploads) : { body, chips: [] };
   let prepared;

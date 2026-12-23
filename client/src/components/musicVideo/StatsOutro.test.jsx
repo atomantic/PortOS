@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { renderAndTypeOnMount } from '../../test/typeOnMount.jsx';
 
 const { getMusicVideoOutroStats } = vi.hoisted(() => ({
   getMusicVideoOutroStats: vi.fn(async () => ({ stats: { stills: { made: 3, kept: 1 }, clips: { made: 2, kept: 1 }, rejected: 1, shots: 1, floorImages: [] } })),
@@ -78,5 +79,13 @@ describe('cutting room floor ending', () => {
     expect(onSave).toHaveBeenLastCalledWith({ statsOutro: { ...on, subtitle: 'Dreamed by hand' } });
     fireEvent.click(screen.getByLabelText('Left on the floor'));
     expect(onSave).toHaveBeenLastCalledWith({ statsOutro: { ...on, hidden: ['floor'] } });
+  });
+
+  it('keeps a heading typed as the field appears', () => {
+    const heading = renderAndTypeOnMount(
+      <StatsOutroPanel project={{ id: 'p', statsOutro: { enabled: true, title: 'Human Directed' } }} onEditLocal={vi.fn()} onSave={vi.fn()} />,
+      'Heading', 'Made by hand',
+    );
+    expect(heading.value).toBe('Made by hand');
   });
 });

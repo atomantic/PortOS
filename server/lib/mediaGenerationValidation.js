@@ -59,7 +59,7 @@ export const mediaUsageLookupSchema = z.object({
   keys: z.array(z.string().min(1).max(512)).max(MEDIA_USAGE_LOOKUP_MAX),
 }).strict();
 
-// #16150: extend a hosted clip. The prompt is sent as written; a Music Video caller names the take it extends.
+// #16150: extend a hosted clip. A Music Video caller names the take it extends, and its house rules follow the prompt unless `houseRules` is false.
 export const videoExtendBodySchema = z.object({
   direction: z.enum(['after', 'before']).optional(),
   reviewedPlan: z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -69,5 +69,6 @@ export const videoExtendBodySchema = z.object({
     projectId: z.string().min(1).max(200),
     sceneId: z.string().min(1).max(200),
     takeId: z.string().min(1).max(128),
+    houseRules: z.boolean().optional(),
   }).strict().optional(),
 }).strict();

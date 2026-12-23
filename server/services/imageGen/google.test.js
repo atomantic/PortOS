@@ -1,3 +1,4 @@
+import { EventEmitter, once } from 'node:events';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -6,6 +7,7 @@ import { GOOGLE_IMAGE_DEFAULT_MODEL, googleImageFamily } from '../../lib/googleI
 import { cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 import { PATHS } from '../../lib/paths.js';
 import { imageGenEvents } from '../imageGenEvents.js';
+import { planTransientRetry } from '../mediaJobQueue/transientRetry.js';
 import { getSettings } from '../settings.js';
 import { cancel, cancelAll, checkConnection, generateImage, getActiveJobs, googleImageSentPrompt } from './google.js';
 
@@ -21,10 +23,15 @@ const KEY = 'test-google-key';
 const googleSettings = (options = {}) => ({ videoGen: { google: { apiKey: KEY, ...options } } });
 const fetchMock = vi.fn();
 const terminal = new Map();
-const onComplete = (event) => terminal.set(event.generationId, { type: 'completed', ...event });
-const onFail = (event) => terminal.set(event.generationId, { type: 'failed', ...event });
+const settled = new EventEmitter();
+const onTerminal = (type) => (event) => {
+  terminal.set(event.generationId, { type, ...event });
+  settled.emit(event.generationId);
+};
+const onComplete = onTerminal('completed');
+const onFail = onTerminal('failed');
 const waitForTerminal = async (jobId) => {
-  await vi.waitFor(() => expect(terminal.has(jobId)).toBe(true));
+  if (!terminal.has(jobId)) await once(settled, jobId);
   return terminal.get(jobId);
 };
 const sidecarPath = (jobId) => join(PATHS.images, `${jobId}.metadata.json`);
@@ -216,8 +223,26 @@ describe('Google image generation', () => {
     vi.mocked(getSettings).mockResolvedValue(googleSettings({ projectId: 'example-project' }));
     fetchMock.mockImplementationOnce(async () => Response.json(payload));
     const job = await generateImage({ model, prompt: 'Paint the garden' });
-    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: `Google returned no image: ${reason}` });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({
+      type: 'failed', error: `Google returned no image: ${reason}`, remoteSubmittedAt: expect.any(String),
+    });
     await expect(access(sidecarPath(job.jobId))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('lets the queue send a rate-limited request again', async () => {
+    fetchMock.mockImplementationOnce(async () => Response.json({ error: { message: 'Resource exhausted. Please try again later.' } }, { status: 429 }));
+    const job = await generateImage({ prompt: 'Paint the garden' });
+    const failed = await waitForTerminal(job.jobId);
+    expect(failed).toMatchObject({ type: 'failed', upstreamStatus: 429, notRendered: true });
+    expect(failed).not.toHaveProperty('remoteSubmittedAt');
+    expect(planTransientRetry({ kind: 'image', params: { mode: 'google' } }, failed, 0)).toMatchObject({ attempt: 1 });
+  });
+
+  it('does not count a request Google refused as accepted', async () => {
+    fetchMock.mockImplementationOnce(async () => Response.json({ error: { message: 'Invalid argument' } }, { status: 400 }));
+    const job = await generateImage({ prompt: 'Paint the garden' });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: expect.stringContaining('Invalid argument') });
+    expect(terminal.get(job.jobId)).not.toHaveProperty('remoteSubmittedAt');
   });
 
   it('aborts the in-flight POST, clears its unreferenced heartbeat, and leaves no output', async () => {
@@ -235,7 +260,7 @@ describe('Google image generation', () => {
     const heartbeat = interval.mock.results[interval.mock.calls.findIndex(([, delay]) => delay === 5000)]?.value;
     const heldProcessOpen = heartbeat?.hasRef();
     expect(cancel(job.jobId)).toBe(true);
-    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: 'Canceled' });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: 'Canceled', remoteSubmittedAt: expect.any(String) });
     expect(signal.aborted).toBe(true);
     expect(heldProcessOpen).toBe(false);
     expect(clear).toHaveBeenCalledWith(heartbeat);

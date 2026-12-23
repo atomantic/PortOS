@@ -7,6 +7,7 @@ import { downloadBlob } from '../../lib/downloadBlob.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
+import HouseRulesLine from '../media/HouseRulesLine.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper';
 import FilePickerButton from '../ui/FilePickerButton';
 import { failedClipShots, failedStillShots } from './filmTakes.js';
@@ -91,8 +92,9 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
       </div>
       <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
       {clips && <FilmShotTests workId={clips.workId} revision={clips.revision} scenes={scenes} blocked={clips.blocked ? 'Save the script before testing a shot.' : null} />}
-      {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} />}
-      {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} />}
+      {stills && <div className="px-2"><HouseRulesLine kind="film" projectId={stills.workId} revision={stills.revision?.contentHash} /></div>}
+      {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size > 0} />}
+      {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size === 0 && clips.rendering?.size > 0} />}
       <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
         <select className="min-h-7 rounded border border-port-border bg-port-bg px-2 pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
           <option value="all">All shots ({scenes.length})</option>

@@ -93,7 +93,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/cos/claim-ownership',
     '/api/cos/claim-selection',
     '/api/cos/claude-changelog',
-    '/api/cos/learning/insights',
     '/api/cos/merge-handoff',
     // docs/internal/COS_GITHUB_CI_WAIT.md: claim agents propose; only a confirmed operator applies.
     'POST /api/review/required-ci-migrations',
@@ -146,8 +145,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/instances/peers/discoveries',
     // docs/features/tailcat-peers.md: inspect devices without the management snapshot.
     'GET /api/instances/peers/tailcat/devices',
-    // docs/features/post.md: edit an existing Post memory item.
-    'PUT /api/meatspace/post/memory-items/:id',
     // Manual health records entered through the API or an agent: no page has a form for them, and panels
     // otherwise arrive through the Apple Health and MortalLoom imports. #22716 repaired the blood route as
     // that API contract (flat numeric analytes).
@@ -218,8 +215,5 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/catalog/ingredients/:id/media',
     // A client build from before POST /api/media/usages/lookup fetches the whole index here on mount.
     'GET /api/media/usages',
-    // Pre-#25433 DashboardGuide builds reserve and acknowledge the auto-opening setup modal on boot.
-    'POST /api/settings/onboarding/present',
-    'POST /api/settings/onboarding/presented',
   ]),
 });

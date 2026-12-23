@@ -13,6 +13,7 @@ import { startProjectReviewListener } from '../projectReview/projectReviewServic
 import { startReferenceWatchCompletionListener } from '../cos/referenceWatchCompletion.js';
 import { startSeriesAutopilotScheduler } from '../seriesAutopilotScheduler.js';
 import { startCommissionScheduler } from '../creativeCommissions/scheduler.js';
+import { failInterruptedSketches } from '../creativeSketches/store.js';
 import { startEidoverseControllerSupervisor } from '../eidoverse/eidoverseControllerRuntime.js';
 import { startImessageScheduler } from '../imessageScheduler.js';
 import { startSignalScheduler } from '../signalScheduler.js';
@@ -22,9 +23,11 @@ import { startYoutubeCommentWatcher } from '../youtubeCommentWatcher.js';
 import { startXSavedWatchScheduler } from '../xSavedScheduler.js';
 import { startActivityDigestScheduler } from '../activityDigestScheduler.js';
 import { startTwinEnrichmentScheduler } from '../twinEnrichmentScheduler.js';
+import { startTasteMemoryScheduler } from '../digitalTwin/tasteMemoryScheduler.js';
 import { startOrphanShellGc } from '../importerOrphanGc.js';
 import { startImageRefsGc } from '../imageRefsGc.js';
 import { startImageCleanTmpGc } from '../imageCleanTmpGc.js';
+import { startSharedCopyGc } from '../sharedCopyGc.js';
 import { startOrphanedPartialGc } from '../orphanedPartialGc.js';
 import { startTribePurge } from '../tribePurge.js';
 import { startScreenshotsGc } from '../screenshotsGc.js';
@@ -54,8 +57,10 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   startActivityDigestScheduler();
   // Initialize twin-enrichment scheduler — LLM-free daily rollup of observed
   // taste + chronotype evidence from the Human Activity timeline (#2156). No
-  // provider calls; the AI interpretation is a separate explicit-button action.
+  // provider calls.
   startTwinEnrichmentScheduler();
+  // Learn taste from the user's own reactions, off until they turn it on in Digital Twin > Taste (#25739).
+  startTasteMemoryScheduler().catch(err => logBootstrapFailure('❌ Taste memory scheduler init failed', err));
   // Initialize brain→memory bridge (mirrors brain data into CoS memory for semantic search)
   initBrainMemoryBridge();
   // Deleting a Brain record also blanks its copies in saved Ask conversations.
@@ -124,6 +129,7 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
     backfillProjectCommissionIds,
     startCommissionScheduler
   });
+  failInterruptedSketches().catch(err => logBootstrapFailure('❌ Interrupted sketches could not be settled', err));
   // Executable Eidoverse world controllers (#7456) — arm the supervisor only
   // when this install has at least one ARMED controller, so a world nobody has
   // built in registers nothing and logs nothing. Boot arms a timer and nothing
@@ -167,6 +173,8 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // mask/original) that land in data/image-clean-tmp and are never long-lived
   // (issue #2264). Age-gate only — nothing here is referenced after the fetch.
   startImageCleanTmpGc();
+  // Copies made without a location for an upload or a share.
+  startSharedCopyGc();
   // Periodically GC leftover `${dest}.partial` files from resumable weight
   // downloads (issue #5855). Age-gated (7 days) so an overnight pause-and-resume
   // is not punished; in-flight spec-decode dests are also pinned. Fire-and-forget

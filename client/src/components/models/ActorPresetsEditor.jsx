@@ -1,6 +1,6 @@
 import { isUntrustedContentProvider } from '../../../../server/lib/untrustedContentSelection.js';
 
-const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white';
+const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-port-text pointer-coarse:min-h-11';
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const MAX_ACTOR_PRESETS = 16;
 
@@ -70,12 +70,12 @@ export default function ActorPresetsEditor({ presets, providers, onChange, disab
             </div>
             <button type="button" data-testid={`actor-preset-remove-${index}`} disabled={disabled}
               onClick={() => onChange(list.filter((_, i) => i !== index))}
-              className="px-3 py-2 text-xs rounded border border-port-border text-gray-300 hover:bg-port-border/40 disabled:opacity-50">Remove</button>
+              className="px-3 py-2 text-xs pointer-coarse:min-h-11 rounded border border-port-border text-gray-300 hover:bg-port-border/40 disabled:opacity-50">Remove</button>
           </div>
         );
       })}
       <button type="button" data-testid="actor-preset-add" disabled={disabled || list.length >= MAX_ACTOR_PRESETS || choices.length === 0} onClick={add}
-        className="px-3 py-2 text-xs rounded border border-port-border text-gray-300 hover:bg-port-border/40 disabled:opacity-50">Add actor preset</button>
+        className="px-3 py-2 text-xs pointer-coarse:min-h-11 rounded border border-port-border text-gray-300 hover:bg-port-border/40 disabled:opacity-50">Add actor preset</button>
       {choices.length === 0 && <p className="text-xs text-port-warning">Configure an enabled text API provider to add a preset.</p>}
     </div>
   );

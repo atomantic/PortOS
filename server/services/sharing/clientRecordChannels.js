@@ -13,7 +13,7 @@
 export const CHANNELED_RECORD_KINDS = Object.freeze([
   'creativeDirectorProject', 'creativeCommission', 'storyboard', 'series', 'universe', 'musicVideoProject',
   'deck', 'mediaCollection', 'moodBoard', 'track', 'album', 'artist', 'author', 'writersRoomWork',
-  'fableLoom', 'storySession',
+  'fableLoom', 'storySession', 'dawSession',
 ]);
 
 export const NO_CLIENT_CHANNEL = Object.freeze({

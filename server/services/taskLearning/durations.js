@@ -179,7 +179,7 @@ export async function getAllTaskDurations() {
   return summarizeTaskDurations(await loadLearningData());
 }
 
-export function summarizeTaskDurations(data) {
+function summarizeTaskDurations(data) {
   const durations = {};
 
   for (const [taskType, metrics] of Object.entries(data.byTaskType)) {

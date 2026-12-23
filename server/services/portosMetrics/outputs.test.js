@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   loadConfig: vi.fn(),
   loadAllResult: vi.fn(),
   readPersistentMindHistory: vi.fn(),
-  getNotifications: vi.fn(),
+  listSketchVerdicts: vi.fn(),
   listAssetStampsSince: vi.fn(),
   listCommissions: vi.fn(),
   listProjects: vi.fn(),
@@ -18,10 +18,7 @@ vi.mock('../cos/cosArchivedAgentScan.js', () => ({ scanArchivedAgents: mocks.sca
 vi.mock('../cos/cosState.js', () => ({ loadState: mocks.loadState, loadConfig: mocks.loadConfig }));
 vi.mock('../layeredIntelligenceOutcomes.js', () => ({ outcomesStore: () => ({ loadAllResult: mocks.loadAllResult }) }));
 vi.mock('../agent/agentRunEventLog.js', () => ({ readPersistentMindHistory: mocks.readPersistentMindHistory }));
-vi.mock('../notifications.js', () => ({
-  getNotifications: mocks.getNotifications,
-  NOTIFICATION_TYPES: { MIND_RESEARCH_READY: 'mind_research_ready' },
-}));
+vi.mock('../creativeSketches/store.js', () => ({ listSketchVerdicts: mocks.listSketchVerdicts }));
 vi.mock('../mediaAssetIndex/db.js', () => ({ listAssetStampsSince: mocks.listAssetStampsSince }));
 vi.mock('../creativeCommissions/store.js', () => ({ listCommissions: mocks.listCommissions }));
 vi.mock('../creativeDirector/local.js', () => ({ listProjects: mocks.listProjects }));
@@ -92,7 +89,7 @@ describe('source summarizers', () => {
     expect(result.last7).toEqual({ produced: 3, rated: 2, approvalRatePct: 50, medianFeedbackHours: 24 });
   });
 
-  it('joins owner thumbs to Mind wakes and research drafts', () => {
+  it('joins owner thumbs to Mind wakes and counts each Mind sketch with its own rating', () => {
     const thumbs = (turnId, rating, hour, kind = 'wake', target = null) => ({
       kind: 'mind.annotation.accepted', turnId, at: at(29, hour), data: { outputFeedback: { kind, rating, target } },
     });
@@ -102,9 +99,10 @@ describe('source summarizers', () => {
         { kind: 'mind.turn.completed', turnId: 't2', at: at(29, 0) },
         thumbs('t1', 'positive', 2),
         thumbs('t1', 'negative', 9),
-        thumbs(null, 'positive', 4, 'research-draft', 'image:a.png'),
+        // The copy of a sketch rating in the Mind's history must not count a second time.
+        thumbs(null, 'positive', 4, 'research-draft', 'sketch-1'),
       ],
-      drafts: [{ timestamp: at(29, 0), metadata: { renderId: 'image:a.png' } }],
+      sketches: [{ created_at: new Date(at(29, 0)), rating: 'good', rated_at: new Date(at(29, 4)) }],
       now,
     });
     expect(result.last7).toEqual({ produced: 3, rated: 2, approvalRatePct: 50, medianFeedbackHours: 3 });
@@ -153,7 +151,7 @@ describe('getOutputMetrics', () => {
     mocks.loadConfig.mockResolvedValue({ persistentMindProfile: { enabled: true } });
     mocks.loadAllResult.mockResolvedValue({ records: [], failedIds: [] });
     mocks.readPersistentMindHistory.mockResolvedValue([]);
-    mocks.getNotifications.mockResolvedValue([]);
+    mocks.listSketchVerdicts.mockResolvedValue([]);
     mocks.listAssetStampsSince.mockResolvedValue([
       { mediaKey: 'image:mine.png', createdAt: at(29) },
       { mediaKey: 'image:commissioned.png', createdAt: at(29) },

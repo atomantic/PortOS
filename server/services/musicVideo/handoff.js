@@ -22,6 +22,7 @@ import { isQuickEditPrompt } from '../../lib/quickEditPrompt.js';
 
 import { readFile } from 'fs/promises';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
+import { pictureWithoutLocation } from '../../lib/sharing/withoutLocation.js';
 import { createZip } from '../../lib/zipWriter.js';
 
 export const HANDOFF_FORMAT = 'portos.music-video.handoff';
@@ -171,11 +172,10 @@ export async function buildHandoffBundle(project) {
     seen.add(archivePath);
     const resolved = resolveGalleryImage(filename);
     if (!resolved) { missing.push({ filename, path: archivePath }); return; }
-    try {
-      files.push({ name: archivePath, data: await readFile(resolved) });
-    } catch {
-      missing.push({ filename, path: archivePath });
-    }
+    const source = await readFile(resolved).catch(() => null);
+    if (!source) { missing.push({ filename, path: archivePath }); return; }
+    // The director uploads these to a tool outside PortOS.
+    files.push({ name: archivePath, data: await pictureWithoutLocation(source) });
   };
   for (const ref of manifest.visualSpec.references) {
     await addImage(ref.filename, `references/${ref.filename}`);

@@ -38,7 +38,9 @@ export function setupHooks({
     return 0;
   }
 
-  const result = exec(['config', 'core.hooksPath', HOOKS_DIR], root);
+  const previous = (exec(['config', '--get', 'core.hooksPath'], root).stdout ?? '').trim();
+  // Plain `git config` refuses to replace a value that was added twice.
+  const result = exec(['config', '--replace-all', 'core.hooksPath', HOOKS_DIR], root);
   if (result.status !== 0) {
     const detail = (result.stderr || result.error?.message || '').trim() || `exit ${result.status ?? 1}`;
     error(`❌ Failed to configure git hooks (core.hooksPath=${HOOKS_DIR}): ${detail}`);
@@ -56,6 +58,7 @@ export function setupHooks({
   }
 
   log(`✅ Configured git hooks for PortOS (core.hooksPath=${HOOKS_DIR}).`);
+  if (previous && previous !== HOOKS_DIR) log(`ℹ️ Git no longer runs the hooks in ${previous} for this checkout and its worktrees.`);
   return 0;
 }
 

@@ -13,7 +13,7 @@ import { BOARD_FOLLOW_UNIVERSE, BOARD_NONE, boardChoiceFromRecord, boardIdFromCh
 // The brief field caps are the server's own (server/lib/creative/creativeBriefLimits.js),
 // used here as the inputs' `maxLength`.
 export {
-  COMMISSION_BRIEF_TAG_MAX, COMMISSION_INTENT_MAX, COMMISSION_NAME_MAX, COMMISSION_STYLE_SPEC_MAX,
+  COMMISSION_BRIEF_TAG_MAX, COMMISSION_INTENT_MAX, COMMISSION_NAME_MAX, COMMISSION_SEED_REFS_USED, COMMISSION_STYLE_SPEC_MAX,
 } from '../../../../server/lib/creative/creativeBriefLimits.js';
 // The generation-key spec (type/bounds/values/default) is the server's own too
 // (server/lib/creative/creativeCommissionSpec.js, #6816) — a zod-free leaf, like the brief
@@ -21,7 +21,7 @@ export {
 // instead of hand-copying (the drift that left durationMode's default and the
 // video/image backend enums disagreeing with the server for months).
 import {
-  GENERATION_KEY_DEFS, ABILITY_GENERATION_SPEC,
+  GENERATION_KEY_DEFS, ABILITY_GENERATION_SPEC, SKETCH_NOTE_MAX_LENGTH, SKETCH_NOTES_MAX, SKETCH_SET_KINDS, SKETCH_SET_MAX, normalizeSketchSet,
 } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 // The NODE-SAFE half of imageGenBackends.js (no icon or React import) — this
 // module is imported from a server-workspace parity test
@@ -257,17 +257,31 @@ export function describeAssignment(assignment) {
   return assignment.model ? `${providerId} · ${assignment.model}` : providerId;
 }
 
+/** The badge that says what a commission makes. */
+export const describeOutput = (commission) => (commission.sketchSet ? 'sketches' : commission.targetAbility);
+
+/** Which model works for a commission, and the tooltip that says what it does. */
+export function describeWriter({ sketchSet, assignment }) {
+  if (sketchSet) return { label: assignment?.providerId ? describeAssignment(assignment) : 'Local model', title: 'AI model that writes the ideas' };
+  return { label: describeAssignment(assignment), title: 'AI provider that writes the treatment & plan' };
+}
+
 // Map a stored record → editable form state (fills gaps so inputs stay controlled).
-export function toForm(c) {
+export function toForm(record) {
+  // A set renders with the image settings, whatever output its commission had before it was one.
+  const sketchSet = normalizeSketchSet(record.sketchSet);
+  const c = sketchSet ? { ...record, targetAbility: 'image' } : record;
   return {
     name: c.name || '',
     enabled: c.enabled !== false,
     targetAbility: c.targetAbility || 'video',
-    dailySynth: c.dailySynth ? { notes: c.dailySynth.styleNotes.join('\n') } : null,
+    sketchSet: sketchSet && { ...sketchSet, notes: sketchSet.notes.join('\n') },
     brief: {
       intent: c.brief?.intent || '',
       genre: c.brief?.genre || '',
       styleSpec: c.brief?.styleSpec || '',
+      // Catalog entry ids each run builds from.
+      seedRefs: c.brief?.seedRefs || [],
     },
     // The universe / mood board whose style tags and reference images are the
     // art-direction base each run hands the Creative Director.
@@ -327,21 +341,22 @@ export function toForm(c) {
 // A blank form is just the editable projection of an empty record.
 export const blankForm = () => toForm({});
 
-// Original arrangement briefs inspired by the three built-in Synth demos.
-const DAILY_SYNTH_STARTER_NOTES = [
-  'Make a bright late-night electro sketch. Start with a filtered pluck; bring in a four-on-the-floor kick, syncopated chord stabs and an octave-hopping bass. Give it an original short call-and-response lead with dotted-eighth echoes. Strip back to pad and arp for a breath, then bring back a brighter, varied hook. Finish with a warm resolving chord and let the echoes die away.',
-  'Make a dark, spacious half-time sketch. Start with a lonely bell-like key figure, subtle tape wobble and quiet surface crackle. Bring in a swung, lightly crushed snare and a deep gliding sub; let a rough offbeat bass answer the keys without drowning them. Drop back to keys and a distant vowel pad, then return heavier once. End on the keys with a long, quiet tail.',
-  'Make a liminal analog synth score that feels like walking out of a tunnel. Begin with a low heartbeat and cold pad; reveal a quiet repeating sixteenth-note sequence, high dotted-echo droplets, then sparse half-time drums. Open the filter gradually and let an original lead and bell give the last section a clear lift. Leave space between parts. Resolve with a short tail instead of cutting a loop mid-phrase.',
-];
-
-export const dailySynthSketchForm = () => toForm({
-  name: 'Daily Synth Sketch',
+export const dailySketchSetForm = () => toForm({
+  name: 'Morning sketches',
   enabled: false,
-  targetAbility: 'music',
-  brief: { intent: 'Make an original instrumental Synth sketch from one listening note.' },
-  dailySynth: { styleNotes: DAILY_SYNTH_STARTER_NOTES },
-  schedule: { kind: 'DAILY', atLocalTime: '09:00' },
+  targetAbility: 'image',
+  sketchSet: {},
+  schedule: { kind: 'DAILY', atLocalTime: '06:30' },
 });
+
+/** How many sketches one run makes, or null while a count is not a whole number. */
+export function sketchSetSize(sketchSet) {
+  const counts = SKETCH_SET_KINDS.map((kind) => sketchSet.counts[kind]);
+  return counts.every((count) => count !== '' && Number.isInteger(Number(count)) && Number(count) >= 0)
+    ? counts.reduce((total, count) => total + Number(count), 0) : null;
+}
+
+const noteLines = (sketchSet) => sketchSet.notes.split('\n').map((line) => line.trim()).filter(Boolean);
 
 // Build the API payload from form state, dropping fields the schedule kind doesn't use.
 export function toPayload(form) {
@@ -360,11 +375,14 @@ export function toPayload(form) {
     name: form.name.trim(),
     enabled: !!form.enabled,
     targetAbility: form.targetAbility,
-    ...(form.dailySynth ? { dailySynth: { styleNotes: synthStyleNotes(form) } } : {}),
+    ...(form.sketchSet ? { sketchSet: {
+      ...form.sketchSet, notes: noteLines(form.sketchSet), counts: Object.fromEntries(SKETCH_SET_KINDS.map((kind) => [kind, Number(form.sketchSet.counts[kind])])),
+    } } : {}),
     brief: {
       intent: form.brief.intent.trim(),
       genre: form.brief.genre.trim() || null,
       styleSpec: form.brief.styleSpec,
+      seedRefs: form.brief.seedRefs,
       // Merged one level deep server-side, so a stored seriesId survives.
       constraints: {
         universeId: form.styleSource.universeId || null,
@@ -406,16 +424,17 @@ export function patchFormState(prev, path, value) {
 // A cleared feedbackWindow is '', which Number() coerces to 0 — and 0 is the
 // valid "disable conditioning" value, so a blank field would silently turn
 // feedback off. Reject it instead of guessing intent.
-const synthStyleNotes = (form) => form.dailySynth.notes.split('\n').map((line) => line.trim()).filter(Boolean);
-
 export function validateForm(form) {
-  if (form.dailySynth) {
-    const notes = synthStyleNotes(form);
-    if (notes.length > 20 || notes.some((note) => note.length > 500)) return 'Use up to 20 notes of 500 characters each';
-    if (form.schedule.kind !== 'DAILY') return 'Daily Synth Sketch needs a daily schedule';
+  if (form.sketchSet) {
+    const size = sketchSetSize(form.sketchSet);
+    if (!size || size > SKETCH_SET_MAX) return `Choose 1 to ${SKETCH_SET_MAX} sketches in total`;
+    const notes = noteLines(form.sketchSet);
+    if (notes.length > SKETCH_NOTES_MAX || notes.some((note) => note.length > SKETCH_NOTE_MAX_LENGTH)) {
+      return `Use up to ${SKETCH_NOTES_MAX} notes of ${SKETCH_NOTE_MAX_LENGTH} characters each`;
+    }
   }
   if (!form.name.trim()) return 'Name is required';
-  if (!form.brief.intent.trim()) return 'Brief intent is required';
+  if (!form.sketchSet && !form.brief.intent.trim()) return 'Brief intent is required';
   const fw = Number(form.feedbackWindow);
   if (form.feedbackWindow === '' || !Number.isInteger(fw) || fw < 0 || fw > 50) {
     return 'Feedback window must be a whole number from 0 to 50';

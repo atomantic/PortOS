@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computePostStreaks, computeUnifiedStreak, recordDayKey, withDerivedDayKeys, ymdShift } from './postStreak.js';
+import { computePostStreaks, computeUnifiedStreak, hasPostActivityOnDay, recordDayKey, withDerivedDayKeys, ymdShift } from './postStreak.js';
 
 const rec = (date, score) => (score == null ? { date } : { date, score });
 
@@ -59,7 +59,7 @@ describe('computeUnifiedStreak (sessions OR training-log activity)', () => {
       [],
       '2026-06-28'
     );
-    expect(r).toEqual({ current: 2, longest: 2, lastActiveDate: '2026-06-28' });
+    expect(r).toEqual({ current: 2, longest: 2, lastActiveDate: '2026-06-28', completedToday: true });
   });
 
   it('practice-only days count (no scored session)', () => {
@@ -71,6 +71,7 @@ describe('computeUnifiedStreak (sessions OR training-log activity)', () => {
     );
     expect(r.current).toBe(2);
     expect(r.longest).toBe(2);
+    expect(r.completedToday).toBe(true);
   });
 
   it('mixes sessions and practice on the same and different days', () => {
@@ -97,7 +98,7 @@ describe('computeUnifiedStreak (sessions OR training-log activity)', () => {
 
   it('empty activity yields a zero streak', () => {
     expect(computeUnifiedStreak([], [], '2026-06-28')).toEqual({
-      current: 0, longest: 0, lastActiveDate: null,
+      current: 0, longest: 0, lastActiveDate: null, completedToday: false,
     });
   });
 
@@ -112,11 +113,11 @@ describe('computeUnifiedStreak (sessions OR training-log activity)', () => {
     const training = [{ date: '2026-07-15', timestamp: '2026-07-16T05:00:00.000Z' }];
 
     const inUtc = computeUnifiedStreak(sessions, training, '2026-07-18', 'UTC');
-    expect(inUtc).toEqual({ current: 3, longest: 3, lastActiveDate: '2026-07-18' });
+    expect(inUtc).toEqual({ current: 3, longest: 3, lastActiveDate: '2026-07-18', completedToday: true });
 
     // Back in the original zone the same instants still key to the stored days.
     const inLa = computeUnifiedStreak(sessions, training, '2026-07-17', 'America/Los_Angeles');
-    expect(inLa).toEqual({ current: 3, longest: 3, lastActiveDate: '2026-07-17' });
+    expect(inLa).toEqual({ current: 3, longest: 3, lastActiveDate: '2026-07-17', completedToday: true });
   });
 
   it('scores today off the re-derived day, not the stored one (#4168)', () => {
@@ -161,5 +162,25 @@ describe('recordDayKey / withDerivedDayKeys (#4168)', () => {
     expect(derived[0]).toEqual({ id: 'a', date: '2026-07-18', startedAt: '2026-07-18T05:00:00.000Z', score: 70 });
     expect(records[0].date).toBe('2026-07-17');
     expect(withDerivedDayKeys(null, 'UTC')).toEqual([]);
+  });
+});
+
+describe('hasPostActivityOnDay', () => {
+  it('returns true for scored sessions or training entries matching todayStr in timezone', () => {
+    const eveningInLa = { date: '2026-07-18', timestamp: '2026-07-18T04:30:00.000Z' };
+    expect(hasPostActivityOnDay([], [eveningInLa], '2026-07-17', 'America/Los_Angeles')).toBe(true);
+    expect(hasPostActivityOnDay([], [eveningInLa], '2026-07-18', 'America/Los_Angeles')).toBe(false);
+    expect(hasPostActivityOnDay([], [eveningInLa], '2026-07-18', 'UTC')).toBe(true);
+
+    const session = { date: '2026-07-17', startedAt: '2026-07-18T05:00:00.000Z', score: 85 };
+    expect(hasPostActivityOnDay([session], [], '2026-07-18', 'UTC')).toBe(true);
+    expect(hasPostActivityOnDay([session], [], '2026-07-18', 'America/Los_Angeles')).toBe(false);
+  });
+
+  it('returns false on inactive days, empty inputs, or malformed records', () => {
+    expect(hasPostActivityOnDay([], [], '2026-07-18', 'UTC')).toBe(false);
+    expect(hasPostActivityOnDay(null, undefined, '2026-07-18', 'UTC')).toBe(false);
+    expect(hasPostActivityOnDay([null, {}], [{}], '2026-07-18', 'UTC')).toBe(false);
+    expect(hasPostActivityOnDay([{ date: '2026-07-18' }], [], '', 'UTC')).toBe(false);
   });
 });

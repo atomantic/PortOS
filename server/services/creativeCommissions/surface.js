@@ -1,7 +1,7 @@
 /**
  * Creative Commission surfacing (#2657): tell the user when a standing commission is blocked. BEST-EFFORT and
  * MUST NOT throw: callers run outside the Express request lifecycle or inside a project write. A finished run
- * needs nothing here; it gets its own Review Hub row (portosProductMetrics.js).
+ * needs nothing here; finishedRun.js puts its work in the Ideas feed.
  *
  * Notification-only, not the brain inbox: commissions are machine-local (see store.js) and the
  * `notifications` store never federates, whereas the inbox does, so a reminder there would put a
@@ -28,15 +28,15 @@ async function notify(commissionId, { title, description, metadata }) {
 }
 
 /**
- * Surface the first scheduled skip of a streak.
+ * Surface the first scheduled run of a streak that was skipped, or that failed before it made anything.
  * @param {object} commission sanitized commission record
- * @param {object} run the skipped run entry just recorded
+ * @param {object} run the run entry just recorded
  */
-export async function surfaceCommissionSkip(commission, run) {
+export async function surfaceCommissionBlocked(commission, run) {
   if (!commission?.id || !run) return;
   await notify(commission.id, {
-    title: `“${commission.name || 'Commission'}” was skipped`,
-    description: run.reason || 'No reason was recorded.',
+    title: `“${commission.name || 'Commission'}” ${run.status === 'failed' ? 'failed' : 'was skipped'}`,
+    description: run.reason || run.error || 'No reason was recorded.',
     metadata: { runId: run.id },
   });
 }

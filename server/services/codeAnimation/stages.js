@@ -54,6 +54,7 @@ const reportStage = (ctx, stage, phase, child) => lifecycle.publish({
 
 const activeRuns = admittedRenderMap('code-animation', { noun: 'Code Animation production run', link: () => '/code-animation/production' });
 export const activeStageRunIds = () => [...activeRuns.keys()];
+export const hasActiveStageRun = projectId => [...activeRuns.values()].some(run => run.projectId === projectId);
 
 const exhausted = dimension => new ServerError(`Production budget exhausted: ${dimension}`, { status: 409, code: BUDGET_CODE, context: { dimension } });
 const canceledError = () => new ServerError('Production run canceled', { status: 409, code: CANCEL_CODE });

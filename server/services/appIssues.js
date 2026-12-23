@@ -655,9 +655,7 @@ export const scrubForgeIssueText = (value) => {
  * shape every filer already returns on refusal. GitLab has no equivalently
  * cheap reachability probe (`ensureForgeReachable` is gh-specific), so a
  * non-`gh` cli is always reported reachable. One definition instead of the
- * inline block `persistentMindIssueCapability.js` carried (#7687). `forgeFiler.js`'s callers
- * don't currently resolve a hostname to pass in, so this doesn't by itself
- * close that filer's reachability gap — tracked in #7695.
+ * inline block `persistentMindIssueCapability.js` carried (#7687).
  */
 export async function probeForgeReachability({ cli, hostname, env = null, label }) {
   if (cli !== 'gh' || !hostname) return { ok: true };

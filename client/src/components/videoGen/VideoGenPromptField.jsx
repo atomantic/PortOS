@@ -8,7 +8,7 @@ import { formatCount } from '../../lib/formatters';
  * warning, and the exact model-input preview. `promptFields` is the form's
  * prompt group; `gates` is `useVideoGenSubmitGates()`.
  */
-export default function VideoGenPromptField({ promptFields, gates, modelInputPreview }) {
+export default function VideoGenPromptField({ promptFields, gates, modelInputPreview, houseRules }) {
   const { prompt, setPrompt } = promptFields;
   const { promptCap, promptCapLabel, submittedPromptLength, promptOverLimit, showNegativePromptHint } = gates;
   return (
@@ -36,7 +36,7 @@ export default function VideoGenPromptField({ promptFields, gates, modelInputPre
         </p>
       )}
       <div className="mt-2">
-        <ModelInputPreview preview={modelInputPreview} prompt={prompt} />
+        <ModelInputPreview preview={modelInputPreview} prompt={prompt} houseRules={houseRules} />
       </div>
       {/* negativePromptSupported is already true for Grok and Runway, so this only fires on local lanes. */}
       {showNegativePromptHint && (

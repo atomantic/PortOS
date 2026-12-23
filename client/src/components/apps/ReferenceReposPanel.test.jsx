@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render as baseRender, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { MemoryRouter, useLocation, useNavigate } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   listReferenceRepos: vi.fn(),
@@ -68,6 +68,28 @@ describe('ReferenceReposPanel stale checks', () => {
     expect(notice).toHaveTextContent(/1d 0h old/i);
     expect(notice).toHaveTextContent(/retry before marking this reference reviewed/i);
     await waitFor(() => expect(api.checkReferenceRepo).toHaveBeenCalledWith('app-1', 'ref-1', { silent: true }));
+  });
+});
+
+describe('ReferenceReposPanel unsaved forms', () => {
+  const OtherTab = () => {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate('/other')}>{useLocation().pathname}</button>;
+  };
+
+  it('keeps two open edits apart and asks before another tab drops them', async () => {
+    api.listReferenceRepos.mockResolvedValue({ referenceRepos: [reference, { ...reference, id: 'ref-2', name: 'Second upstream' }] });
+    render(<><OtherTab /><ReferenceReposPanel appId="app-1" appName="Example App" /></>);
+    const [first, second] = await screen.findAllByRole('button', { name: 'Edit reference' });
+    fireEvent.click(first);
+    fireEvent.change(screen.getByLabelText('Repo notes'), { target: { value: 'Watch the parser' } });
+    fireEvent.click(second);
+    expect(screen.getAllByLabelText('Repo notes')[0]).toHaveValue('Watch the parser');
+
+    fireEvent.click(screen.getByRole('button', { name: '/' }));
+    expect(await screen.findByText('Discard your unsaved reference changes?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByRole('button', { name: '/other' })).toBeInTheDocument();
   });
 });
 

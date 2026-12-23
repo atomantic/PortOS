@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from '../../lib/router/index.js';
 import useRecordTitle from '../../hooks/useRecordTitle.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
@@ -29,8 +29,9 @@ import { buttonCls, inputCls, labelCls, primaryCls } from '../musicVideo/blender
 import FilePickerButton from '../ui/FilePickerButton';
 import OverflowMenu from '../ui/OverflowMenu';
 import Pill from '../ui/Pill';
-import { ArrowLeft, Download, Film, Music, Send, Upload } from '../icons';
+import { ArrowLeft, Download, Film, Music, Send, Trash2, Upload } from '../icons';
 import { formatCount, formatDurationSec, timeAgo } from '../../lib/formatters.js';
+import DeleteProductionConfirm from './DeleteProductionConfirm.jsx';
 
 const api = { ...codeAnimationFilmApi, promoteFilm, attachAudio, patchFilm };
 
@@ -95,6 +96,8 @@ export default function ProductionFilm() {
   const [picker, setPicker] = useState(null);
   const [promotion, setPromotion] = useState(null);
   const [trustReviewed, setTrustReviewed] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const menuRef = useRef(null);
   const promote = input => act(async () => {
     const result = await api.promoteFilm(filmId, input, { silent: true });
     setPromotion({ filmId, ...result });
@@ -124,6 +127,7 @@ export default function ProductionFilm() {
     { id: 'export', label: 'Export Film bundle', icon: Download, href: `/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`, download: true },
     { id: 'promote', label: 'Send to Music Video', icon: Send, onSelect: () => pickTrack('promote'), disabled: busy },
     ...(project.promotedTo ? [{ id: 'mv', label: 'Open latest Music Video copy', icon: Film, to: `/music-video/${project.promotedTo}` }] : []),
+    { id: 'delete', label: 'Delete production', icon: Trash2, tone: 'danger', onSelect: () => setDeleting(true), disabled: busy },
   ];
   const catalogCount = Array.isArray(catalog.data) ? catalog.data.length : null;
   const historyCount = Array.isArray(history.data) ? history.data.length : null;
@@ -136,9 +140,10 @@ export default function ProductionFilm() {
         <span className="text-xs text-port-text-muted">{formatDurationSec(project.film.timeline.durationSec)}</span>
         <span className="ml-auto flex items-center gap-2">
           <RecordThreadsStrip kind="code-animation-film" id={filmId} label={project.title} />
-          <OverflowMenu label="Film actions" items={menuItems} />
+          <OverflowMenu label="Film actions" items={menuItems} triggerRef={menuRef} />
         </span>
       </div>
+      {deleting && <DeleteProductionConfirm id={filmId} title={project.title} returnFocusRef={menuRef} onCancel={() => setDeleting(false)} />}
     </header>
     {project.film.importedCodeInert && <div className="space-y-2 rounded border border-port-warning p-3 text-sm">
       <p>Imported source is inert. Review its files before trusting them. Once trusted, a later sync or render can execute them with local access.</p>

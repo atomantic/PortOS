@@ -23,6 +23,7 @@ import { formatCount, formatDurationMs, timeAgo, timeUntil } from '../../../lib/
 import { pluralize } from '../../../lib/textUtils';
 import { getBackupSnapshotStatus } from '../../backupSnapshotStatus';
 import BackupFileRestoreModal from '../../settings/BackupFileRestoreModal';
+import BackupFileRestoreStatus from '../../settings/BackupFileRestoreStatus';
 
 const RESOURCE_EVENTS = ['backup:changed'];
 
@@ -71,6 +72,8 @@ const UNKNOWN_STYLE = { dot: 'bg-gray-500', text: 'text-gray-400' };
 
 const snapshotIdentity = (snapshot) =>
   snapshot.selectionKey || `${snapshot.source || 'current'}/${snapshot.id}`;
+const fileRestoreKey = ({ fileRestore }) =>
+  [fileRestore?.waiting?.id, fileRestore?.waiting?.restarting, fileRestore?.result?.id].join();
 const snapshotSourceLabel = (snapshot) =>
   snapshot.sourceLabel || snapshot.source || 'Current machine';
 
@@ -78,7 +81,7 @@ const snapshotSourceLabel = (snapshot) =>
 // SnapshotList
 // ---------------------------------------------------------------------------
 
-function SnapshotList({ restoring, onRestoringChange }) {
+function SnapshotList({ restoring, onRestoringChange, onRestoreStaged }) {
   // Let errors throw — `useSocketResource` preserves the last-good data on
   // transient failures. A `.catch(() => null)` here would wipe the snapshot
   // list on every blip per the hook's documented gotcha.
@@ -163,6 +166,7 @@ function SnapshotList({ restoring, onRestoringChange }) {
               <BackupFileRestoreModal
                 snapshot={snap}
                 onClose={() => setSelectedId(null)}
+                onStaged={onRestoreStaged}
                 onRestoringChange={onRestoringChange}
                 showDatabaseSettingsLink
               />
@@ -191,7 +195,7 @@ const BackupWidget = memo(function BackupWidget() {
       // that would re-compute relative-time labels for no visual benefit.
       compare: (prev, next) => prev != null && equalByKeys(prev, next, [
         'status', 'lastRun', 'nextRun', 'error', 'filesChanged', 'filesCopied', 'filesLinked', 'cutMs', 'deltaFiles', 'preCutRecopied', 'destPath',
-      ]),
+      ]) && fileRestoreKey(prev) === fileRestoreKey(next),
     },
   );
   const [handleBackupNow, triggering] = useBackupRun(result => {
@@ -209,6 +213,7 @@ const BackupWidget = memo(function BackupWidget() {
       error: result.error ?? (result.pgBackup?.status === 'failed' ? `DB dump ${result.pgBackup.reason}` : null),
     }));
   });
+  const setFileRestore = fileRestore => updateStatus(previous => ({ ...previous, fileRestore }));
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
   // Tick every minute so the dedup-skipped widget still recomputes
@@ -296,6 +301,8 @@ const BackupWidget = memo(function BackupWidget() {
           </button>
         </div>
       )}
+
+      <BackupFileRestoreStatus fileRestore={status.fileRestore} onChange={setFileRestore} size="sm" className="mb-4" />
 
       {/* Status info */}
       {!isNever ? (
@@ -406,6 +413,7 @@ const BackupWidget = memo(function BackupWidget() {
           <SnapshotList
             restoring={restoring}
             onRestoringChange={setRestoring}
+            onRestoreStaged={setFileRestore}
           />
         </div>
       )}

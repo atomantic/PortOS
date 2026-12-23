@@ -6,11 +6,29 @@ Open **Brain → Inbox** or use the dashboard's **Quick Capture** widget. Captur
 
 Choose an enabled provider and model under **Brain → Config**. A recognized destination at or above the confidence threshold (initially 0.6) can be filed automatically. **Needs Review** holds uncertain or unclassified captures. The local [decision classifier](../JEV_SETUP.md#integration-policy) gives a second opinion on the destination. By default it is only compared with the chat classifier and changes nothing. Set its mode to **Hold disputed captures for review** to also hold a capture when the two differ and the chat classifier's confidence is under 0.8. Use **Trust** to inspect classification results. The Brain autonomy setting can turn automatic classification off, or use dry run to suggest a destination without filing. The daily budget limits automatic actions. Manual retry stays available.
 
-Under **Digest**, generate a daily summary or a weekly review of open loops. Scheduled digests and reviews are opt-in and require a configured provider that can run without host tools. These jobs use their selected provider without broadening its authority through fallback.
+## One question a day
+
+The Brain asks at most one question a day, in the notification bell, on the dashboard and under **Brain → Question**. No model picks it: these kinds take turns, and in each the one that has waited longest comes first:
+
+- An idea whose text matches a video or film: **Link** or **Not this**.
+- An active project nobody has touched for 60 days: **Keep**, **Someday** or **Done**.
+- An old idea that became nothing: **Develop as…** or **Drop**, which marks the note done and keeps it.
+- A creative goal with a video finished since its last check-in: **Update progress**.
+- An autobiography prompt, when that feature is on: **Write**.
+
+**Not now** puts a question aside for four weeks, and nothing else is asked that day. An answer is written to the record itself, so an answered question does not return. Every answer except **Keep** offers **Undo**, and a dropped Catalog idea says so on its page, with **Reopen**. **Brain → Question** also lists every active project that has been quiet for 60 days, with the same answers.
 
 ## Capture a YouTube video
 
 Paste a single video URL into **Quick Capture**. Open the advanced controls to choose artifacts, tags and a prompt for follow-up. Review captures in **Brain → YouTube**. Downloads and provider calls happen through user actions or configured jobs.
+
+## Continue a story from an imported ChatGPT conversation
+
+In **Brain → Memory**, turn on **Your writing** to list only the imported conversations in which you wrote a message of more than 200 words. Each one shows the length of your longest message. Open a conversation and choose **Open in Writers Room**. Select the messages that are the story. PortOS starts with your long messages, or with ChatGPT's when ChatGPT told the story. A text that is there twice is chosen once: an earlier version, or a passage pasted again later, stays unselected and says so. The line beside the button tells whose messages are chosen and how many stay behind. The draft gets each selected message whole and unchanged, in conversation order; only Windows line ends become plain ones. No model is called.
+
+A Brain thread links the conversation and the work. The conversation shows the work it became, and the work shows **Developed from** with the conversation. Opening the conversation again leads to that work. **Start another work** makes a second one from other messages. When you delete a conversation that has a work, its images stay, because the draft can link them.
+
+The Memory entry of a long conversation holds only its beginning. The complete text is in an archive that stays on the machine that imported it, so the message list and the filter work only there. To get them on another machine, import the same ChatGPT export on it. Existing entries stay as they are.
 
 ## Exchange IdeaLoom lists with Obsidian
 
@@ -42,19 +60,52 @@ tool access, browsing, media generation, or publishing.
 The Workbench attempts at most one queued draft during the 10:00–10:15 p.m. window in the instance’s
 configured timezone, if Brain autonomy is set to Execute and its budget allows
 it. It does not catch up on a missed slot or retry a failed attempt automatically.
-**Review Hub** links to ready drafts. Open the draft to see the exact input,
-keep the result, queue a revision with feedback, or park it. Previous versions
-stay in **Ideas → Workbench**. Feedback is specific to that revision; it does
-not automatically change Brain memories, other projects, or future ideas.
+Ready drafts appear in **Ideas → Workbench** and, with the pictures, clips and
+tunes that commissions and Mind made, at the top of **Create → Creative
+Commissions**. Like or dislike a draft there, or open it to add a note, see the
+exact input, keep it, park it, or queue a revision with feedback. A new version
+takes the place of the one before it, which stays one click away. An idea whose
+render or draft failed is listed below its day with the reason. Your likes,
+dislikes and notes become part of your [taste memory](./digital-twin.md);
+feedback on a revision changes only that revision.
 
-A ready or kept draft has **Develop this draft as…** (Screenplay, Music Video, Storyboard or Story Builder story). It
-copies the draft's title and text into the new project, with no model call, and
-links it to the parent idea's thread, so the idea and the draft both show
+An open sketch has **Develop as…**: a Screenplay, Music Video, Storyboard, Story Builder story, mood board, track or
+Catalog idea, best match first. It copies the sketch's title and text, with no model call, and carries its media: a
+picture is pinned to the mood board, becomes a reference of the Music Video or Storyboard, the poster of the film and
+the portrait of the Catalog idea; a clip is pinned to the mood board and waits with the unused footage of the Music
+Video; a tune becomes the song of the Music Video and opens as the track it already is. The mood board a sketch started
+from becomes the project's mood board. Media you deleted is left out. The sketch is kept, and it and the new record are
+linked by a thread. A draft of a Brain idea links to that idea's thread, so the idea and the draft both show
 "Developed as". **Develop as…** on the idea card starts from the original one-liner
-and notes instead. A Music Video concept holds 8,000 characters: a longer draft is
-cut and the toast reports the kept and full counts; a screenplay keeps the whole
-draft; a Story Builder story seeds 4,000. The thread carries the parent idea's tags.
-**Link to an existing project…** attaches the idea to a Film, Music Video, Storyboard
+and notes instead. A Music Video concept and a track hold 8,000 characters, a mood board
+5,000 and a Story Builder story 4,000: longer text is cut and the toast reports the kept
+and full counts. A screenplay keeps the whole text. The thread carries the parent idea's tags.
+**Link to a project…** attaches the idea to a Film, Music Video, Storyboard
 or Story Builder story already in progress, with no new project: the project shows
 "Developed from" the idea and the idea shows "Developed as" the project. The idea
 stores stay separate; this is a promotion path only.
+
+### Ideas that already became something
+
+PortOS compares each open idea with your Music Videos and Writers Room works, using
+only their text: shared wording or matching names, never a model. Words such as "song",
+"music video" or "untitled" do not count. When one fits, the
+idea card says "Looks like this became" the project and why. **Link** records it as
+above; a finished video or film, or one an autonomous run is making, adds nothing to
+Today's Actions. **Not this** is remembered for every version of that project. Nothing
+is linked until you say so. A project older than the idea, a done idea and an idea that
+is already developed are never proposed, nor is a video whose autonomous run failed or
+was stopped before it was finished.
+
+**Unlink** beside "Developed as" takes a link back at any time and leaves the project as
+it is. Unlinking, or deleting the project, also removes the to-do the link had added,
+unless you changed it.
+
+### Start from an idea
+
+**New music video** and the Film library have a closed **Start from an idea** row. It
+opens to your newest open idea, one older idea and one imported Catalog idea (the last
+two change each day), plus a search over every open idea in both stores. In the music
+video form the idea's text becomes the concept, which you can edit before creating. In
+Film, one click makes the screenplay; **Undo** removes it and leaves the idea open. Both record the link described above. No model
+runs. The row is absent when no idea is open.

@@ -565,16 +565,14 @@ describe('stageRunner — runStagedLLM provider resolution', () => {
     expect(providers.getActiveProvider).not.toHaveBeenCalled();
   });
 
-  it('falls through to the active provider when providerDefault is unavailable (soft default)', async () => {
+  it('stops the run when providerDefault is unavailable instead of using the active provider', async () => {
     prompts.getStage.mockReturnValue(null);
     providers.getProviderById.mockResolvedValue(null);
     providers.getActiveProvider.mockResolvedValue(apiProvider());
-    runner.executeApiRun.mockImplementation(async ({ onData, onComplete }) => {
-      onData('active');
-      onComplete({ success: true });
+    await expect(runStagedLLM('s', {}, { providerDefault: 'gone' })).rejects.toMatchObject({
+      code: 'RUN_PROVIDER_UNAVAILABLE', message: expect.stringContaining('"gone"'),
     });
-    const out = await runStagedLLM('s', {}, { providerDefault: 'gone' });
-    expect(out.providerId).toBe('mock-api');
+    expect(runner.executeApiRun).not.toHaveBeenCalled();
   });
 
   it('throws STAGE_PROVIDER_UNAVAILABLE when stage.provider is set but disabled', async () => {

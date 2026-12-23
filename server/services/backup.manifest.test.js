@@ -7,7 +7,6 @@ import { spawn } from '../lib/childProcess.js';
 import { getBackendName } from './memory/memoryBackend.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { restoreSnapshot } from './backup/restore.js';
-import { withLiveCosRestore } from './cos/cosState.js';
 
 describe('restoreSnapshot manifest verification', () => {
   let tmpRoot;
@@ -225,14 +224,14 @@ describe('restoreSnapshot manifest verification', () => {
     expect(await realFs.readFile(livePath, 'utf8')).toBe('healthy live data');
   });
 
-  // A pre-#6182 snapshot keeps the CoS config in state.json's `config` slice.
+  // A pre-#6182 snapshot keeps the CoS config in state.json's `config` slice, and a live config.json wins over it.
   // Pre-021 snapshots carry `agents`, so PostgreSQL mode refuses them; exercise under the file escape hatch.
   it.each([
-    { name: 'pre-split snapshot, full restore', files: ['cos/state.json'], subdirFilter: undefined, expected: { maxConcurrentAgents: 7 } },
-    { name: 'pre-split snapshot, state.json scope', files: ['cos/state.json'], subdirFilter: 'cos/state.json', expected: { maxConcurrentAgents: 7 } },
-    { name: 'pre-split snapshot, agents scope', files: ['cos/state.json'], subdirFilter: 'cos/agents', expected: null },
-    { name: 'snapshot with config.json', files: ['cos/state.json', 'cos/config.json'], subdirFilter: undefined, expected: null },
-  ])('hands CoS restore the legacy config slice the snapshot installs: $name', async ({ files, subdirFilter, expected }) => {
+    { name: 'pre-split snapshot, full restore', files: ['cos/state.json'], subdirFilter: undefined, parked: true },
+    { name: 'pre-split snapshot, state.json scope', files: ['cos/state.json'], subdirFilter: 'cos/state.json', parked: true },
+    { name: 'pre-split snapshot, agents scope', files: ['cos/state.json'], subdirFilter: 'cos/agents', parked: false },
+    { name: 'snapshot with config.json', files: ['cos/state.json', 'cos/config.json'], subdirFilter: undefined, parked: false },
+  ])('moves a newer CoS config aside only for the legacy slice the snapshot installs: $name', async ({ files, subdirFilter, parked }) => {
     const savedBackend = process.env.MEMORY_BACKEND;
     process.env.MEMORY_BACKEND = 'file';
     try {
@@ -240,13 +239,20 @@ describe('restoreSnapshot manifest verification', () => {
       const manifest = {};
       for (const file of files) manifest[file] = await writeSnapshotFile(file, bodies[file]);
       await writeManifest(manifest);
-      withLiveCosRestore.mockClear();
+      // rsync is faked, so stand in for its transfer of the snapshot state.
+      await realFs.mkdir(PATHS.cos, { recursive: true });
+      await realFs.writeFile(joinPath(PATHS.cos, 'state.json'), bodies['cos/state.json']);
+      await realFs.writeFile(joinPath(PATHS.cos, 'config.json'), '{"maxConcurrentAgents":3}');
       await finishRestore({ dryRun: false, subdirFilter });
-      expect(withLiveCosRestore).toHaveBeenCalledWith(expect.any(Function), { snapshotLegacyConfig: expected });
+      const names = await realFs.readdir(PATHS.cos);
+      expect(names.includes('config.json')).toBe(!parked);
+      const aside = names.filter(name => name.startsWith('config.pre-restore-'));
+      expect(aside).toHaveLength(parked ? 1 : 0);
+      if (parked) expect(await realFs.readFile(joinPath(PATHS.cos, aside[0]), 'utf8')).toBe('{"maxConcurrentAgents":3}');
     } finally {
+      await realFs.rm(PATHS.cos, { recursive: true, force: true });
       if (savedBackend === undefined) delete process.env.MEMORY_BACKEND;
       else process.env.MEMORY_BACKEND = savedBackend;
     }
   });
-
 });

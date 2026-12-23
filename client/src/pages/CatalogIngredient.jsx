@@ -196,7 +196,8 @@ function IngredientEditor() {
         backLabel={backLabel}
         isDirty={isDirty} overlongVideoDescription={editor.overlongVideoDescription} saving={saving}
         saveDisabled={longTextOverLimit || saving || lookSaving || editor.greyboxBusy || unlocking || characterActionBusy || editor.mergeBusy || identityReadOnly || !!externalDetails || !!editor.overlongVideoDescription}
-        onSave={longTextOverLimit ? undefined : editor.handleSave} readOnly={identityReadOnly} onDelete={editor.handleDelete}>
+        onSave={longTextOverLimit ? undefined : editor.handleSave} readOnly={identityReadOnly} onDelete={editor.handleDelete}
+        onReopened={() => reloadDetails().catch(error => toast.error(error.message || 'Could not refresh this idea.'))}>
         <CatalogRedesignButton type={record.type} open={redesignOpen} controls="catalog-redesign"
           onToggle={() => setRedesignSession({ id, open: !redesignOpen })} />
         <CatalogUniversePanel key={`universe-${record.id}`} ingredient={record} context={record.universeContext}

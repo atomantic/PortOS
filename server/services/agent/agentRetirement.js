@@ -1,8 +1,6 @@
 /** Settles and records an interrupted agent’s delivery before releasing its recovery work. */
 
 import { isCleanupOnlyRecovery, verifyCleanupCompletion } from '../cleanupOnlyCompletion.js';
-import { hasClaimCheckoutBindings } from '../completedCheckoutEvidence.js';
-import { isDeliveryCleanupHeld } from '../../lib/taskRetryHold.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { DELIVERY_RECOVERY_BLOCKED_CATEGORIES } from '../../lib/taskBlockCategories.js';
 import { join } from 'path';
@@ -45,10 +43,10 @@ async function recoveredRunOutput(agent, isPrivateSecurity) {
 
 /**
  * Fenced write of a recovery task update. Returns the update still owned by this
- * agent (null once another owner changed the task's status) and whether ownership was lost.
+ * agent, null once another owner changed the task's status.
  */
 async function persistRecoveredTaskUpdate({ task, agent, recoveryUpdate }) {
-  if (!recoveryUpdate) return { recoveryUpdate, recoveryOwnershipLost: false };
+  if (!recoveryUpdate) return null;
   const update = await updateTask(task.id, recoveryUpdate, task.taskType || 'user', {
     expectedStatus: task.status || null, expectedTask: { description: task.description, priority: task.priority, metadata: task.metadata },
     recoveryOwner: { id: agent.id, startedAt: agent.startedAt },
@@ -60,8 +58,7 @@ async function persistRecoveredTaskUpdate({ task, agent, recoveryUpdate }) {
   if (update?.statusChanged && recoveryUpdate.metadata?.blockedCategory === 'runtime-verification') {
     throw new Error('Could not persist recovered task outcome: task ownership changed');
   }
-  if (update?.statusChanged) return { recoveryUpdate: null, recoveryOwnershipLost: true };
-  return { recoveryUpdate, recoveryOwnershipLost: false };
+  return update?.statusChanged ? null : recoveryUpdate;
 }
 
 /**
@@ -118,6 +115,13 @@ async function prepareRetiredAgent({ agent, task, success, exitCode, errorMessag
     summarize: !isPrivateSecurity && !refused,
     reviewEligible: recoveryEligible, claimEligible, handoffEligible: claimEligible,
   });
+  // Only its checkout was left: the run delivered, and worktree cleanup owns the
+  // rest. A run that did not earn that recovers as ordinary unfinished work.
+  if (forge.reportedOutcome?.recovery?.mode === 'cleanup') {
+    const { recovery: _recovery, ...outcome } = forge.reportedOutcome;
+    forge.reportedOutcome = claimEligible ? { ...outcome, status: 'completed' } : outcome;
+    if (claimEligible) forge.deliveryHeld = false;
+  }
   return {
     agent, task, isPrivateSecurity, interruption, refused, executionSuccess, ...forge,
     effectiveSuccess: isPrivateSecurity || refused || forge.deliveryHeld ? false : success,
@@ -130,7 +134,7 @@ async function prepareRetiredAgent({ agent, task, success, exitCode, errorMessag
 }
 
 async function settleRetiredDelivery(state) {
-  const { agent, task, reportedOutcome, mergedReviewFollowUp, claimDisposition, executionSuccess, refused, isPrivateSecurity, deliveryHeld } = state;
+  const { agent, task, reportedOutcome, mergedReviewFollowUp, claimDisposition, refused, isPrivateSecurity, deliveryHeld } = state;
   let { effectiveSuccess } = state;
   const recoveredHook = await dispatchRecoveredTaskOutputHook({
     agentId: agent.id, task, success: effectiveSuccess, workspacePath: agent.metadata?.workspacePath || null,
@@ -145,20 +149,16 @@ async function settleRetiredDelivery(state) {
     success: effectiveSuccess, validationPassed, noCommitDeclared: declaresNoCommitCriterion(task),
   }) : null;
   if (['blocked', 'incomplete'].includes(taskOutcome?.status)) effectiveSuccess = false;
-  const savedCleanup = isDeliveryCleanupHeld(task?.metadata) && task.metadata.deliveryRecoveryAgentId === agent.id;
-  const cleanupAllowed = savedCleanup || (executionSuccess && validationPassed !== false
-    && (agent.metadata?.isWorktree === true || hasClaimCheckoutBindings(agent.metadata)));
-  const recoveryOutcome = !cleanupAllowed && taskOutcome?.recovery?.mode === 'cleanup' ? { ...taskOutcome, recovery: undefined } : taskOutcome;
   let recoveryUpdate = deliveryHeld && !refused && !isPrivateSecurity && task?.id && task.status !== 'completed'
-    ? await resolveDeliveryRecoveryUpdate(task, recoveryOutcome, agent.id) : null;
+    ? await resolveDeliveryRecoveryUpdate(task, taskOutcome, agent.id) : null;
   await stampBlockedClaimIssue(task, recoveryUpdate, agent);
   if (recoveryUpdate?.runtimeRecoveryContext) taskOutcome = recoveryUpdate.metadata.taskOutcome;
-  return { ...state, recoveredHook, retirementCompletion, validationPassed, taskOutcome, deliveryHeld, effectiveSuccess, savedCleanup, recoveryUpdate };
+  return { ...state, recoveredHook, retirementCompletion, validationPassed, taskOutcome, deliveryHeld, effectiveSuccess, recoveryUpdate };
 }
 
 async function recordRetiredAgent(state, { exitCode, duration, errorMessage, agentResultExtra = {} }) {
   const { agent, task, effectiveSuccess, executionSuccess, taskOutcome, errorAnalysis, isPrivateSecurity,
-    validationPassed, claimDisposition, retirementCompletion, recoveredHook, refused, interruption, savedCleanup } = state;
+    validationPassed, claimDisposition, retirementCompletion, recoveredHook, refused, interruption } = state;
   if (agent.metadata?.runId) {
     await completeAgentRun(
       agent.metadata.runId,
@@ -168,14 +168,10 @@ async function recordRetiredAgent(state, { exitCode, duration, errorMessage, age
       { executionSuccess, taskOutcome },
     );
   }
-  const persisted = await persistRecoveredTaskUpdate({ task, agent, recoveryUpdate: state.recoveryUpdate });
-  const { recoveryUpdate, recoveryOwnershipLost } = persisted;
+  const recoveryUpdate = await persistRecoveredTaskUpdate({ task, agent, recoveryUpdate: state.recoveryUpdate });
   await completeAgent(agent.id, {
     success: effectiveSuccess,
     executionSuccess,
-    ...(recoveryUpdate ? { deliveryRecoveryOwned: true } : {}),
-    ...(recoveryUpdate?.metadata?.deliveryRecoveryAgentId === agent.id ? { cleanupPending: true } : {}),
-    ...(savedCleanup && !recoveryOwnershipLost ? { cleanupDeliveryVerified: true } : {}),
     taskOutcome,
     validationPassed,
     ...(claimDisposition ? { claimDisposition } : {}),

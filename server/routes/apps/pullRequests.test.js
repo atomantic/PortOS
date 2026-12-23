@@ -58,7 +58,9 @@ const PULL_REQUEST = {
   headSha: 'a'.repeat(40),
   headBranch: 'fix/save-path',
   baseBranch: 'main',
+  isCrossRepository: false,
 };
+const FORK_HEAD = { remoteUrl: 'https://github.com/contributor/widget.git', ownerLogin: 'contributor' };
 
 const listResult = () => ({
   forge: 'github',
@@ -248,14 +250,12 @@ describe('app pull-request routes', () => {
     expect(metadata).not.toHaveProperty('effort');
   });
 
-  it('threads a fork PR\'s head coordinates through to the follow-up (#6064)', async () => {
-    // Resolve is offered on ANY open PR, and a fork head has no
-    // `origin/<branch>`: without these the agent is queued and then blocked at
-    // workspace prep for exactly the PRs external contributors open.
-    const forkHead = { remoteUrl: 'https://github.com/contributor/widget.git', ownerLogin: 'contributor' };
+  it('threads a trusted author\'s fork head, and the commit that was checked, through to the follow-up (#6064)', async () => {
+    // A fork head has no `origin/<branch>`: without these the agent is queued
+    // and then blocked at workspace prep.
     listAppPullRequests.mockResolvedValue({
       ...listResult(),
-      pullRequests: [{ ...PULL_REQUEST, headBranch: 'contributor/fix-thing', isCrossRepository: true, forkHead }],
+      pullRequests: [{ ...PULL_REQUEST, author: 'bob', headBranch: 'contributor/fix-thing', isCrossRepository: true, forkHead: FORK_HEAD }],
     });
 
     const response = await request(app).post('/api/apps/app-001/pull-requests/17/resolve');
@@ -265,8 +265,52 @@ describe('app pull-request routes', () => {
       originalAgentId: null,
       appResolve: true,
       prBranch: 'contributor/fix-thing',
-      forkHead,
+      forkHead: FORK_HEAD,
+      trustedForkHeadSha: PULL_REQUEST.headSha,
     }));
+  });
+
+  describe('a head Resolve & merge may not run on this host', () => {
+    const fork = { ...PULL_REQUEST, isCrossRepository: true, maintainerCanModify: true, forkHead: FORK_HEAD };
+    const trusted = { ...fork, author: 'bob' };
+    const noScope = () => resolvePrReviewerTargetScope.mockResolvedValue({ ok: false, code: 'security-scan-forge-unreachable' });
+
+    it.each([
+      ['a fork whose author has no write access', fork],
+      ['an unknown head relationship', { ...PULL_REQUEST, author: 'bob', isCrossRepository: null }],
+      ['a trusted author\'s fork whose address is unknown', { ...trusted, forkHead: null }],
+      ['a trusted author\'s fork whose head commit is unknown', { ...trusted, headSha: null }],
+      ['a trusted author\'s fork when the trust lookup answers no scope', trusted, noScope],
+      ['a trusted author\'s fork when the trust lookup throws', trusted, () => resolvePrReviewerTargetScope.mockRejectedValue(new Error('offline'))],
+    ])('refuses %s, and offers no button for it', async (_label, pullRequest, arrange) => {
+      arrange?.();
+      listAppPullRequests.mockResolvedValue({ ...listResult(), pullRequests: [pullRequest] });
+
+      const row = (await request(app).get('/api/apps/app-001/pull-requests')).body.pullRequests[0];
+      const response = await request(app).post('/api/apps/app-001/pull-requests/17/resolve');
+
+      expect(row).toMatchObject({ resolveEligible: false, mergeEligible: true });
+      expect(response.status).toBe(409);
+      expect(response.body).toMatchObject({ code: 'PULL_REQUEST_FORK_UNTRUSTED', error: expect.stringMatching(/Untrusted:Review.*Merge/) });
+      expect(spawnReviewLoopFollowUp).not.toHaveBeenCalled();
+    });
+
+    it('checks the author again on the press, not from the row\'s remembered answer', async () => {
+      listAppPullRequests.mockResolvedValue({ ...listResult(), pullRequests: [trusted] });
+      expect((await request(app).get('/api/apps/app-001/pull-requests')).body.pullRequests[0].resolveEligible).toBe(true);
+      resolvePrReviewerTargetScope.mockResolvedValue({ ok: true, actorTrust: { isTrusted: async () => false } });
+
+      expect((await request(app).post('/api/apps/app-001/pull-requests/17/resolve')).status).toBe(409);
+      expect(spawnReviewLoopFollowUp).not.toHaveBeenCalled();
+    });
+
+    it('asks nothing about the author of a same-repository head or a GitLab request', async () => {
+      noScope();
+      expect((await request(app).post('/api/apps/app-001/pull-requests/17/resolve')).status).toBe(202);
+      listAppPullRequests.mockResolvedValue({ ...listResult(), forge: 'gitlab', pullRequests: [{ ...PULL_REQUEST, isCrossRepository: null, forkHead: null }] });
+      expect((await request(app).get('/api/apps/app-001/pull-requests')).body.pullRequests[0].resolveEligible).toBe(true);
+      expect((await request(app).post('/api/apps/app-001/pull-requests/17/resolve')).status).toBe(202);
+    });
   });
 
   // Pressing the button IS the approval. Without an immediate dispatch the

@@ -15,8 +15,6 @@ import { readFileSync } from 'node:fs';
 export const SYSTEM_STAGE_USAGE = Object.freeze({
   'cos-task-enhance': Object.freeze(['CoS task prompt enhancement']),
   'brain-classifier': Object.freeze(['Brain thought classification']),
-  'brain-daily-digest': Object.freeze(['Brain daily digest generation']),
-  'brain-weekly-review': Object.freeze(['Brain weekly review generation']),
   'memory-evaluate': Object.freeze(['Memory extraction from agent output']),
 });
 

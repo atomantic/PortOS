@@ -81,7 +81,7 @@ export function BrowserConfigPanel({ configDraft, setConfigDraft, status, isolat
             <FolderPicker value={configDraft.chromePath || ''} mode="file" ariaLabel="Browse Chrome binary" onChange={handleChromePathChange} />
           </div>
           <p className="text-xs text-gray-500 mt-1">
-            Browse files on the PortOS host. Point at Chrome Canary, Chromium, Brave, or any Chromium-based browser to differentiate the PortOS-managed browser from your daily-driver Chrome.
+            Browse files on the PortOS host. Point at Chrome Canary, Chromium, Brave, or any Chromium-based browser to differentiate the PortOS-managed browser from your everyday Chrome.
           </p>
         </div>
         <div className="sm:col-span-2 lg:col-span-3">

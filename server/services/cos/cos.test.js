@@ -666,6 +666,15 @@ describe('resolveLocalEndpoint — unavailable providers are not gated (#4834)',
     expect(slots.resolveLocalEndpoint(taskOnProvider('t'))).toBeNull();
     expect(slots.resolveLocalEndpoint(taskOnProvider('t', 'ghost'))).toBeNull();
   });
+
+  it('gates a custom combination on its own endpoint, never on the active provider one', () => {
+    const combination = { id: 'opencode.tui@example-service', type: 'tui', endpoint: 'http://127.0.0.1:18020/v1' };
+    const task = taskOnProvider('t', combination.id);
+    const activeProvider = ALL_PROVIDERS.find((p) => p.id === 'lmstudio-tui');
+    expect(createLocalEndpointSlotContext({ providers: ALL_PROVIDERS, activeProvider }).resolveLocalEndpoint(task)).toBeNull();
+    expect(createLocalEndpointSlotContext({ providers: [...ALL_PROVIDERS, combination], activeProvider }).resolveLocalEndpoint(task))
+      .toBe('localhost:18020');
+  });
 });
 
 describe('local-endpoint spawn reservations (#4834)', () => {
@@ -1007,11 +1016,12 @@ describe('resetOrphanedTasks — latest run outcome (#12057)', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it.each([false, true])('leaves durable cleanup handoffs to verification during boot=%s', async bootRecovery => {
+  it.each([false, true])('completes a task an older version held for its checkout cleanup (boot=%s)', async bootRecovery => {
     taskStore.getAllTasks.mockResolvedValue({ user: { grouped: { in_progress: [{ id: taskId,
       status: 'in_progress', metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: latest.id } }] } }, cos: { grouped: {} } });
     await resetOrphanedTasks({ bootRecovery });
-    expect(taskStore.updateTask).not.toHaveBeenCalled();
+    expect(taskStore.updateTask).toHaveBeenCalledExactlyOnceWith(taskId, expect.objectContaining({ status: 'completed',
+      metadata: expect.objectContaining({ deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined }) }), 'user');
     expect(agentManagement.handleOrphanedTask).not.toHaveBeenCalled();
   });
 

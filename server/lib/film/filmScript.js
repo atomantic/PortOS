@@ -1,4 +1,5 @@
 /** Parse a screenplay into timed Film shots and spoken and sound cues, with stable blocking identities. */
+import { TAKE_REASONS, normalizeTakeReasons } from '../productionRules/takeReasons.js';
 import { FILM_SHOT_ID_PATTERN } from './filmPrevizVocabulary.js';
 
 const heading = /^(?:INT\.?\/EXT|INT|EXT|I\/E|EST)\.?\s+/i;
@@ -8,6 +9,9 @@ const sound = /^\[\[SOUND\s+(.+?)\]\]$/i;
 // Script text may come from an import. A take can only name a gallery file.
 const take = /^\[\[TAKE\s+([\w-][\w.-]*\.(png|webp|jpe?g|mp4|mov|m4v|webm))(?:\s*\|\s*(.+?))?\]\]$/i;
 export const FILM_TAKE_REVIEWS = ['approved', 'rejected'];
+// Why a take was rejected: reason tags at the end of its label. Not a field of their own, because an older
+// PortOS that syncs the script reads a fourth field as a broken note and refuses to render the film.
+const reasonTags = new RegExp(`(?:^|\\s+)#(?:${TAKE_REASONS.map(({ id }) => id).join('|')})(?=\\s|$)`, 'gi');
 // A director's note: any `[[...]]` span that is not a reserved SHOT, SOUND, TAKE or CHAPTER marker.
 // It stays in the script text but never reaches an action line, prompt, voice line or runtime estimate.
 const NOTE_SPAN = /\[\[(?!(?:SHOT|SOUND|TAKE|CHAPTER)\b)[^[\]\r\n]*\]\]/gi;
@@ -124,7 +128,8 @@ export function filmScript(body) {
       if (lineStart === sourceStart) sourceStart = offset;
       const video = /^(mp4|mov|m4v|webm)$/i.test(media[2]);
       // `[[TAKE file | label | review]]`: only the optional last field is a review word.
-      const [label = '', review, ...extra] = (media[3] ?? '').split('|').map(part => part.trim());
+      const [tagged = '', review, ...extra] = (media[3] ?? '').split('|').map(part => part.trim());
+      const label = tagged.replace(reasonTags, '').trim();
       const verdict = extra.length ? undefined : review?.toLowerCase();
       if (review !== undefined && !FILM_TAKE_REVIEWS.includes(verdict)) {
         issues.push(`Check the note on line ${index + 1}: a take review is “approved” or “rejected”.`);
@@ -132,7 +137,8 @@ export function filmScript(body) {
       const start = lineStart + raw.indexOf(line);
       takes.push({
         name: label || media[1], video, src: `/data/${video ? 'videos' : 'images'}/${media[1]}`,
-        filename: media[1], label, review: FILM_TAKE_REVIEWS.includes(verdict) ? verdict : null, start, end: start + line.length,
+        filename: media[1], label, review: FILM_TAKE_REVIEWS.includes(verdict) ? verdict : null,
+        reasons: normalizeTakeReasons((tagged.match(reasonTags) ?? []).map(tag => tag.trim().slice(1).toLowerCase())), start, end: start + line.length,
       });
     } else if (/^\[\[(?:SHOT|SOUND|TAKE|CHAPTER)\b/i.test(line)) {
       issues.push(`Check the note on line ${index + 1}.`);
@@ -273,15 +279,16 @@ export function filmTakeAdditions(oldBody, newBody) {
 }
 
 /**
- * Rewrite one saved take's review word, or clear it when `review` is null.
+ * Rewrite one saved take's review word, or clear it when `review` is null. `reasons` say why it is rejected;
+ * any other review drops them.
  * Returns null when the parsed span no longer matches `body`, so a stale plan never edits another line.
  */
-export function setFilmTakeReview(body, saved, review) {
+export function setFilmTakeReview(body, saved, review, reasons = saved.reasons ?? []) {
   if (review !== null && !FILM_TAKE_REVIEWS.includes(review)) return null;
   const current = body.slice(saved.start, saved.end);
   const match = current.match(take);
   if (!match || match[1] !== saved.filename) return null;
-  const label = saved.label || (review ? saved.filename : '');
+  const label = [saved.label || (review ? saved.filename : ''), ...(review === 'rejected' ? normalizeTakeReasons(reasons).map(id => `#${id}`) : [])].filter(Boolean).join(' ');
   const note = `[[TAKE ${saved.filename}${label ? ` | ${label}` : ''}${review ? ` | ${review}` : ''}]]`;
   return body.slice(0, saved.start) + note + body.slice(saved.end);
 }

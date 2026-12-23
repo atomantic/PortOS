@@ -530,7 +530,7 @@ describe('cosToolRegistry', () => {
       'x-saved.act',
       'x-saved.render',
       'x-saved.close',
-      'media.render-draft', 'media.quiet-wake-image',
+      'media.render-draft', 'creative.sketch', 'creative.ask-taste',
       'portos.decide',
       'metrics.report',
       'brain.search',
@@ -1292,7 +1292,8 @@ Semantic tool access is OFF. Return an empty toolCalls array. Never invent a too
         adjustLocalContext: true,
       };
       mocks.root.config = { persistentMindCapabilities: capabilities, persistentMindMaintainer: { enabled: true, appIds: ['example'] } };
-      const granted = getCosToolCatalog({ scope: 'mind', capabilities }).tools.filter((tool) => tool.granted);
+      const granted = getCosToolCatalog({ scope: 'mind', capabilities }).tools
+        .filter((tool) => tool.granted && !tool.name.startsWith('creative.'));
       mocks.root.persistentMind.toolActivation = {
         leases: Object.fromEntries(granted.map((tool) => [tool.family, 3])), lastAgedTurnId: 'turn-1',
       };
@@ -1302,6 +1303,20 @@ Semantic tool access is OFF. Return an empty toolCalls array. Never invent a too
       const exposedNames = [...schemas.map((tool) => tool.name), ...discoveredNames];
       expect(prompt.length).toBeLessThanOrEqual(24_000);
       expect(exposedNames.sort()).toEqual(granted.map((tool) => tool.name).sort());
+    });
+
+    it.each([
+      ['an active family', { createTasks: true }],
+      ['every schema on', { createTasks: true, toolExposureAllSchemas: true }],
+    ])('names the creative-play tools only on a wake that offers them, with %s', async (_, capabilities) => {
+      mocks.root.config = { persistentMindCapabilities: capabilities };
+      mocks.root.persistentMind.toolActivation = { leases: { tasks: 3 }, lastAgedTurnId: 'turn-1' };
+      const names = ['creative.sketch', 'creative.ask-taste'];
+      const quiet = await buildPersistentMindToolPrompt(capabilities);
+      expect(quiet).toContain('"name":"media.render-draft"');
+      expect(quiet).not.toContain('creative.');
+      const offered = await buildPersistentMindToolPrompt(capabilities, [], { requestedToolNames: names });
+      for (const name of names) expect(offered).toContain(`"name":"${name}"`);
     });
 
     it('logs one aggregate trace line per turn with no tool name or user text', async () => {

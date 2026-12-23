@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useProviderModels from '../../hooks/useProviderModels';
+import { isCompositeProviderId } from '../../lib/providers/providerRef.js';
 
 /**
  * Provider / model / effort pin for the deck's text-LLM jobs (casting + prompt
@@ -26,7 +27,7 @@ export default function DeckLlmPinPicker({ pin, onChange, label = 'Prompt model'
   const pinEffort = pin?.effort || '';
   useEffect(() => {
     if (loading) return;
-    setSelectedProviderId(providers.some((p) => p.id === pinProvider) ? pinProvider : '');
+    setSelectedProviderId(isCompositeProviderId(pinProvider) || providers.some((p) => p.id === pinProvider) ? pinProvider : '');
     setSelectedModel(pinModel);
     setEffort(pinEffort);
   }, [loading, providers, pinProvider, pinModel, pinEffort, setSelectedProviderId, setSelectedModel]);

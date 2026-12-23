@@ -83,6 +83,7 @@ export const CATEGORIES = {
   'avatar': { label: 'Avatar', description: 'Uploaded avatar images', archivable: true, deletable: false },
   // Machine-local ownership authority must survive every generic cleanup action.
   'backup-admission': { label: 'Backup Admission', description: 'Active publication and snapshot ownership — reconcile through backup recovery', archivable: false, deletable: false },
+  'backup-restore': { label: 'File Restore', description: 'The file restore waiting for PortOS to start, and the result of the last one. Cancel or dismiss it under Backup', archivable: false, deletable: false },
   // data/backup/ also holds the backup service's state.json and .archive-* staging; the purge is archives-only.
   'backup': { label: 'Backups', description: 'Data backup archives', archivable: false, deletable: true, purgeScope: 'category', purgeFilter: name => ARCHIVE_FILENAME.test(name) },
   'blender-models': { label: 'Blender Models', description: 'Blender model workspaces — authored src/ code (the only copy) and immutable builds; records live in Postgres', archivable: false, deletable: false },
@@ -153,7 +154,7 @@ export const CATEGORIES = {
   'images': { label: 'Images', description: 'Uploaded and generated images — delete individually; gallery, pipeline, and collection records point at these files', archivable: true, deletable: true, purgeScope: 'items' },
   // Not only derived output: the goal scorecard's hand-authored rule overrides
   // and its settings live here too, and nothing regenerates them.
-  'insights': { label: 'Insights', description: 'Goal scorecard rule overrides and settings, plus the derived scorecard, themes and narrative', archivable: true, deletable: false },
+  'insights': { label: 'Insights', description: 'Goal scorecard rule overrides and settings, plus the derived scorecard and narrative', archivable: true, deletable: false },
   // Project-specific jev heads plus the corpora and cached embeddings behind
   // them.
   //

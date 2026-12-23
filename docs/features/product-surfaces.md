@@ -67,14 +67,24 @@ and puts it down, and the scene renders once as laid out and once directed. It
 writes an `evidence.json` verdict that checks the book in the hand across every
 cut, in sequence and with the next shot rendered on its own.
 
-The dashboard's **Creative in progress** widget lists Music Video projects,
-Film screenplays and Creative Director projects that are still being made.
-Work waiting on you (a Music Video run awaiting approval, or a paused or
-failed Creative Director project) comes first, and each row opens its project.
-A dot marks work updated since you last chose **Mark seen**, a per-browser
-marker. If one suite fails to load, that suite shows its own error with a
-retry and the others still render. Add it from the layout editor, or use the
-built-in **Studio** layout.
+The dashboard's **Continue** card opens on the project you worked on last: a
+large picture, its name, and a **Continue** button that returns to the stage,
+shot or tab this browser had open. "Last" means the most recently opened project
+in the sidebar's Recent list, or the newest update when none is there.
+
+Up to eight more projects follow as tiles, newest first, with pinned Brain
+threads leading. One kind takes at most three of them while others have projects
+to show; pinned projects are never held back. **Show all** lists everything
+without that limit, up to 100 of a kind. The projects come from Music Video, Film, Creative Director, the
+Pipeline, Code Animation, Story Builder, Storyboards, Mood Boards and the DAW,
+and a change saved anywhere shows up without a reload. A tile shows its thread's
+next step when it has one. **Waiting on you** marks a project that needs you (a
+run awaiting approval, a paused project, an overdue thread) and does not move
+it. If a suite fails to load, the card names it with one **Retry** and still
+shows the others.
+
+The card leads the built-in **Everything** and **Studio** layouts, and the layout
+editor can add it to any other.
 
 ### Procedural Three.js
 
