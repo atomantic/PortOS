@@ -57,6 +57,20 @@ it('shows the prompt funnel per surface and never an unreadable one as zeros', a
   expect((await screen.findByRole('row', { name: /Reminder/ })).textContent).toBe('Reminder4 / 42 / 250%1 / 150%1 / 1100%');
   view.unmount();
 
+  getPortosMetrics.mockResolvedValue(report({
+    ...post,
+    funnel: {
+      status: 'ok',
+      surfaces: {
+        reminder: { status: 'disabled' },
+        dashboard: { last7: window, last30: window },
+      },
+    },
+  }));
+  const disabledView = renderTab();
+  expect((await screen.findByRole('row', { name: /Reminder/ })).textContent).toBe('ReminderDisabled');
+  disabledView.unmount();
+
   getPortosMetrics.mockResolvedValue(report({ ...post, funnel: { status: 'unavailable' } }));
   renderTab();
   expect(await screen.findByText(/funnel could not be read/)).toBeTruthy();

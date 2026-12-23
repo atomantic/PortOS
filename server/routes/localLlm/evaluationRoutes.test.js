@@ -26,6 +26,7 @@ vi.mock('../../services/localModelAssessmentSweep.js', () => ({
 }));
 
 vi.mock('../../services/localModelAgentBenchmark.js', () => ({
+  getOpenCodeAgentBenchmarkStatus: vi.fn(),
   cancelOpenCodeAgentBenchmark: vi.fn(),
   runOpenCodeAgentBenchmark: vi.fn(),
 }));

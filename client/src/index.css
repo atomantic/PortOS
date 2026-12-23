@@ -216,6 +216,11 @@ html[data-port-theme] select {
     background var(--port-motion-fast) ease;
 }
 
+/* A search field inside its own rounded box: the box paints the surface. */
+html[data-port-theme] input.bg-transparent {
+  background: transparent !important;
+}
+
 /* The music studio editor lays a transparent textarea over a highlighted copy
    of its text (StudioEditor.jsx): the field keeps the caret and selection but
    must not paint its own text, surface or focus ring over the colors beneath;

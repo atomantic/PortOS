@@ -87,6 +87,35 @@ describe('SidebarNav accessibility', () => {
     expect(laya).not.toHaveAttribute('aria-current');
   });
 
+  it.each([
+    ['/models/llms/abuse', 'Abuse Guard'],
+    ['/models/decision-classifiers/jev/setup', 'Local Classifier'],
+    ['/devtools/history/operator-ledger', 'Operator Ledger'],
+    ['/media/video', 'Generate Video'],
+    ['/media/an-example-record', 'Media Gen'],
+    ['/casting/an-example-record', 'Catalog'],
+    ['/models/comparison/coding', 'Comparison'],
+    ['/models/status', 'Status'],
+  ])('marks one row for %s, even with the page or its parent pinned or visited before', (path, name) => {
+    window.localStorage.setItem('portos-nav-pinned', JSON.stringify(['/devtools/history', '/models/llms', '/models/status']));
+    window.localStorage.setItem('portos-nav-recent', JSON.stringify(['/models/comparison']));
+    renderNav(path);
+    const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    const current = nav.querySelectorAll('[aria-current]');
+    expect(current).toHaveLength(1);
+    expect(current[0]).toHaveTextContent(name);
+    expect(current[0]).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('marks the parent row while its list is closed, and the section for a page without a row', () => {
+    const { unmount } = renderNav('/devtools/history/operator-ledger');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse History' }));
+    expect(screen.getByRole('link', { name: 'History', exact: true })).toHaveAttribute('aria-current', 'page');
+    unmount();
+    renderNav('/ai/fleet');
+    expect(screen.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'true');
+  });
+
   it.each(['Models', 'Settings'])('labels %s subgroups without headings ahead of the page h1', (section) => {
     const { unmount } = renderNav();
     fireEvent.click(screen.getByRole('button', { name: `Expand ${section}` }));

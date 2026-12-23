@@ -5,6 +5,7 @@ import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/u
 import { formatCount, formatDateTime, formatDurationMs } from '../../../lib/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
+import { codingPresetDetails } from './assessmentDetails';
 
 const event = 'localLlm:coding-trials:changed';
 const buttonClass = 'min-h-11 rounded border border-port-border px-3 py-2 text-sm hover:border-port-accent disabled:opacity-50';
@@ -14,14 +15,11 @@ const verdicts = {
   timeout: 'Timed out', harness_error: 'Harness or verifier error',
 };
 
-const candidateDetails = ({ runtime, harness, effort }) =>
-  `${runtime} · ${harness === 'claude' ? 'Claude Code' : 'OpenCode'} · ${effort ?? 'default'} effort`;
-
 function CandidateName({ candidate }) {
   return (
     <>
       <span className="block font-medium break-words text-gray-200">{candidate.model}</span>
-      <span className="block text-xs text-gray-400">{candidateDetails(candidate)}</span>
+      <span className="block text-xs text-gray-400">{codingPresetDetails(candidate)}</span>
     </>
   );
 }
@@ -55,7 +53,7 @@ function FixtureResults({ fixtures }) {
       {fixtures.map((fixture) => (
         <li key={`${fixture.id}-${fixture.pass ?? 1}`}>
           <span className={fixture.verdict === 'pass' ? 'text-green-400' : 'text-gray-300'}>{fixture.label} · {verdicts[fixture.verdict]}</span>
-          <span> · {formatDurationMs(fixture.elapsedMs)} · Warm/cold {fixture.warmStatus}</span>
+          <span> · {formatDurationMs(fixture.elapsedMs)}</span>
         </li>
       ))}
     </ul>
@@ -196,7 +194,7 @@ export default function CodingTrialsPanel({ disabled }) {
               <input
                 type="checkbox"
                 id={`coding-trial-${candidate.id}`}
-                aria-label={`${candidate.model} · ${candidateDetails(candidate)}`}
+                aria-label={`${candidate.model} · ${codingPresetDetails(candidate)}`}
                 checked={selected.includes(candidate.id)}
                 onChange={(e) => setSelection((ids) => e.target.checked ? [...ids, candidate.id] : ids.filter((id) => id !== candidate.id))}
               />

@@ -126,25 +126,31 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     }
   }, [tab, subtab, session.state, navigate]);
 
-  // A prompt link names its surface in `?from=`. Count the open, then drop the
-  // param so a reload or bookmark is not counted as another prompted visit.
+  // A prompt link names its surface in `?from=`. Capture it in a ref and count
+  // the open, then drop the param so a reload or bookmark is not counted as
+  // another prompted visit while starts during this visit still attribute cleanly.
+  const promptSurfaceRef = useRef(null);
+  const urlFrom = tab === 'launcher' ? new URLSearchParams(location.search).get('from') : null;
+  const validatedFrom = POST_PROMPT_SURFACES.includes(urlFrom) ? urlFrom : null;
   useEffect(() => {
-    if (tab !== 'launcher') return;
+    if (!validatedFrom) return;
+    promptSurfaceRef.current = validatedFrom;
+    reportPostFunnelStep('opened', validatedFrom);
     const params = new URLSearchParams(location.search);
-    const from = params.get('from');
-    if (!POST_PROMPT_SURFACES.includes(from)) return;
-    reportPostFunnelStep('opened', from);
     params.delete('from');
     const rest = params.toString();
     navigate(`${location.pathname}${rest ? `?${rest}` : ''}`, { replace: true });
-  }, [tab, location.pathname, location.search, navigate]);
+  }, [validatedFrom, location.pathname, location.search, navigate]);
 
   // Session runs report their start in `handleStart`; trainers start by URL. A
   // failed config read shows an error in place of the trainers that need it.
   const needsConfig = tab === 'wordplay' || tab === 'rhetoric';
   const trainerRun = (Boolean(config) || !needsConfig) && isTrainerRun(tab, subtab, mode);
   useEffect(() => {
-    if (trainerRun) reportPostFunnelStep('started');
+    if (!trainerRun) return;
+    const surface = promptSurfaceRef.current;
+    if (surface) reportPostFunnelStep('started', surface);
+    else reportPostFunnelStep('started');
   }, [trainerRun]);
 
   async function loadData() {
@@ -180,10 +186,16 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     return { left: true };
   }
 
+  function reportStarted() {
+    const surface = promptSurfaceRef.current || validatedFrom;
+    if (surface) reportPostFunnelStep('started', surface);
+    else reportPostFunnelStep('started');
+  }
+
   async function handleStart(options) {
     const { started } = await startRun(options);
     if (!started) return;
-    reportPostFunnelStep('started');
+    reportStarted();
     navigate('/post/session/run');
   }
 
@@ -195,7 +207,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
       navigate('/post/launcher', { replace: true });
       return;
     }
-    reportPostFunnelStep('started');
+    reportStarted();
     navigate(`/post/session/run${location.search}`, { replace: true });
   }
 

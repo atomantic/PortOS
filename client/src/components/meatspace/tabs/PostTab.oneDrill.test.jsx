@@ -102,7 +102,7 @@ describe('PostTab one-tap drill', () => {
     expect(loc()).toBe(`/post/session/saved-run?${new URLSearchParams({ completed: '1', returnTo: RENDER_PAGE })}`);
     expect(screen.getByRole('link', { name: 'Back to Music Video' })).toHaveAttribute('href', RENDER_PAGE);
     expect(screen.getByRole('button', { name: "Continue Today's Routine" })).toBeInTheDocument();
-    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render'], ['started']]);
+    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render'], ['started', 'render']]);
 
     fireEvent.click(screen.getByRole('button', { name: 'browser back' }));
     await settle();

@@ -14,6 +14,7 @@ it('finds cheaper near-peak efforts and cross-model alternatives without using e
   const sol = cards.find(card => within(card).queryByRole('heading', { name: 'sol' }));
   expect(luna).toHaveTextContent('high · 36.5 points · $0.03/task');
   expect(sol).toHaveTextContent('Cheaper peer: luna (high)');
+  expect(sol).toHaveTextContent('0.5 points lower.');
   expect(sol).toHaveTextContent('Better measured cost/performance: luna (max)');
   expect(screen.getAllByText(/Research needed:/)).toHaveLength(2);
   fireEvent.change(screen.getByLabelText('Acceptable intelligence difference'), { target: { value: '0' } });
