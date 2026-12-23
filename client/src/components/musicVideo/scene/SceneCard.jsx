@@ -42,9 +42,7 @@ function SceneAboveBodyNotices({
   clipPlayback, showSongRevision, showSpanWarning,
   onEditLocal, applyPatch, moveEnd, onStoryboardBoard,
 }) {
-  // Chrome lays the @container body out at 0×0 when the coverage notice is inserted
-  // above that body inside the same fieldset. These rows stay above the body, in
-  // their own fieldset, so a locked shot still disables them.
+  // These rows sit above the card body in their own fieldset, so a locked shot still disables them.
   if (!showSongRevision && !storyboardShot && !clipPlayback.underCovered && !showSpanWarning) return null;
   const spanKind = { card: 'title card', code: 'code-drawn shot' }[layer] || 'still';
   return (
