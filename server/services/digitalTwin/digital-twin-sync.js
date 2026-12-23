@@ -357,7 +357,8 @@ export async function applyDigitalTwinRemote(remoteData) {
     }
   }
   count += await applyFeedback(remoteData.feedback);
-  count += await applyTaste(remoteData.taste);
+  const tasteChanged = await applyTaste(remoteData.taste);
+  count += tasteChanged;
   // Observed evidence (Phase 7): regenerated derived records — body is LWW on
   // derivedAt; taste also preserves the newest user-triggered AI interpretation.
   count += await applyTasteObserved(remoteData.tasteObserved);
@@ -390,6 +391,8 @@ export async function applyDigitalTwinRemote(remoteData) {
     documentCount += await reapTombstonedDocuments(suppressedDocuments(await loadMeta()));
     return documentCount;
   }));
+  // After the documents: the newer AESTHETICS.md may be one that never saw the other machine's likes and dislikes.
+  if (tasteChanged) await (await import('../taste-questionnaire.js')).publishMergedTasteMemory();
 
   if (isPlainObject(remoteData.autobiography)) {
     // stories only — config (prompt schedule) is intentionally machine-local.

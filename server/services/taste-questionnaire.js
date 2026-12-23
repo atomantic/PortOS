@@ -24,7 +24,8 @@ import { ServerError } from '../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { digitalTwinEvents } from './digitalTwin/digital-twin-meta.js';
 import { TASTE_SECTIONS, findQuestionDef, resolveQuestionText } from '../lib/digitalTwin/tasteSections.js';
-import { appendToAestheticsDoc, writeAestheticsDocument } from './tasteAestheticsDoc.js';
+import { emptyTasteMemory, liveEntries } from '../lib/digitalTwin/tasteMemory.js';
+import { appendToAestheticsDoc, writeAestheticsDocument, writeAestheticsMemory } from './tasteAestheticsDoc.js';
 
 // Existing importers read the section catalog from this module.
 export { TASTE_SECTIONS };
@@ -129,6 +130,30 @@ export function applyTasteProfileMerge(merge) {
   });
 }
 
+/** The aesthetic memory, with the entries that are kept as deleted. */
+export async function readTasteMemory() {
+  return (await loadTasteProfile()).memory || emptyTasteMemory();
+}
+
+/**
+ * Change the aesthetic memory and the likes and dislikes in AESTHETICS.md with it.
+ * `change(memory)` gets the durable memory and returns the next one; when it throws, nothing is written.
+ * The backup lease is taken outside the taste queue, the lock order live restore uses.
+ */
+export function changeTasteMemory(change) {
+  return withBackupAssetPublication(() => mutateTasteProfile(async (profile) => {
+    profile.memory = change(profile.memory || emptyTasteMemory());
+    await writeTasteProfile(profile);
+    await writeAestheticsMemory(profile.memory, sectionsWithResponses(profile));
+  }));
+}
+
+/** Bring AESTHETICS.md in line after a peer's memory was merged in: the document that won may be the peer's. */
+export function publishMergedTasteMemory() {
+  return withBackupAssetPublication(() => mutateTasteProfile((profile) => (
+    profile.memory ? writeAestheticsMemory(profile.memory) : undefined)));
+}
+
 // Order-insensitive identity of a transcript's inputs: the federation merge
 // re-sorts responses by questionId, which must not read as an answer change.
 function responsesFingerprint(responses) {
@@ -200,7 +225,8 @@ export async function getTasteProfile() {
     completedCount,
     totalSections: sections.length,
     overallPercentage: Math.round((completedCount / sections.length) * 100),
-    profileSummary: profile.profileSummary,
+    // The generated summary of older versions, until the memory says more than it does.
+    profileSummary: liveEntries(profile.memory).length ? null : profile.profileSummary,
     lastSessionAt: profile.lastSessionAt
   };
 }

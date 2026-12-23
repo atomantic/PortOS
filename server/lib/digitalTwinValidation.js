@@ -336,6 +336,12 @@ export const tasteReactionsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional()
 }).strict();
 
+export const tasteLearnInputSchema = z.object({
+  providerId: z.string().min(1).max(128).optional(),
+  model: z.string().min(1).max(300).optional(),
+  effort: z.string().min(1).max(40).optional()
+}).strict();
+
 // --- Behavioral Feedback Loop Schemas (M34 P3) ---
 
 export const feedbackContentTypeEnum = z.enum([
