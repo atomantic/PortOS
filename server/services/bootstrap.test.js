@@ -219,6 +219,7 @@ vi.mock('./xSavedScheduler.js', () => ({ startXSavedWatchScheduler: noop }));
 vi.mock('./stackerNewsScheduler.js', () => ({ reconcileStackerNewsSchedulers: asyncNoop }));
 vi.mock('./activityDigestScheduler.js', () => ({ startActivityDigestScheduler: noop }));
 vi.mock('./twinEnrichmentScheduler.js', () => ({ startTwinEnrichmentScheduler: noop }));
+vi.mock('./digitalTwin/tasteMemoryScheduler.js', () => ({ startTasteMemoryScheduler: asyncNoop }));
 vi.mock('./updateChecker.js', () => ({
   startUpdateScheduler: noop, clearStaleUpdateInProgress: asyncNoop, processUpdateMarker: asyncNoop,
 }));

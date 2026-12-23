@@ -5,6 +5,7 @@ import { request } from '../../lib/testHelper.js';
 import * as twin from '../../services/digitalTwin/digital-twin.js';
 import * as taste from '../../services/taste-questionnaire.js';
 import { readTasteReactions } from '../../services/digitalTwin/tasteReactions.js';
+import * as tasteMemory from '../../services/digitalTwin/tasteMemory.js';
 import tasteRoutes from './taste.js';
 import testRoutes from './tests.js';
 
@@ -37,6 +38,9 @@ vi.mock('../../services/taste-questionnaire.js', () => ({
 }));
 
 vi.mock('../../services/digitalTwin/tasteReactions.js', () => ({ readTasteReactions: vi.fn() }));
+vi.mock('../../services/digitalTwin/tasteMemory.js', () => ({
+  getTasteMemory: vi.fn(), startLearning: vi.fn(), addTasteEntry: vi.fn(), updateTasteEntry: vi.fn(), deleteTasteEntry: vi.fn(),
+}));
 
 const base = '/api/digital-twin';
 const app = express();
@@ -136,6 +140,31 @@ describe('Digital Twin behavioral test routes', () => {
 });
 
 describe('Digital Twin taste routes', () => {
+  it('reads the aesthetic memory and starts a learning run without waiting for it', async () => {
+    tasteMemory.getTasteMemory.mockResolvedValue({ entries: [], learning: false });
+    tasteMemory.startLearning.mockResolvedValue({ learning: true });
+    expect((await request(app).get(`${base}/taste/memory`)).body).toEqual({ entries: [], learning: false });
+    const started = await request(app).post(`${base}/taste/memory/learn`).send(picker);
+    expect(started.status).toBe(202);
+    expect(tasteMemory.startLearning).toHaveBeenCalledWith(picker);
+  });
+
+  it('adds, edits, pins and deletes an entry, and refuses a change it does not know', async () => {
+    const entry = { kind: 'like', domain: 'video', text: 'Long takes.' };
+    tasteMemory.addTasteEntry.mockResolvedValue({ id: 'e-1', ...entry });
+    tasteMemory.updateTasteEntry.mockResolvedValue({ id: 'e-1', ...entry, pinned: true });
+    expect((await request(app).post(`${base}/taste/memory/entries`).send({ ...entry, text: '  Long\n takes. ' })).status).toBe(201);
+    expect(tasteMemory.addTasteEntry).toHaveBeenCalledWith(entry);
+    expect((await request(app).post(`${base}/taste/memory/entries`).send({ ...entry, kind: 'question' })).status).toBe(400);
+    await request(app).patch(`${base}/taste/memory/entries/e-1`).send({ pinned: true });
+    expect(tasteMemory.updateTasteEntry).toHaveBeenCalledWith('e-1', { pinned: true });
+    for (const body of [{}, { source: 'owner' }, { text: '' }]) {
+      expect((await request(app).patch(`${base}/taste/memory/entries/e-1`).send(body)).status).toBe(400);
+    }
+    expect((await request(app).delete(`${base}/taste/memory/entries/e-1`)).status).toBe(204);
+    expect(tasteMemory.deleteTasteEntry).toHaveBeenCalledWith('e-1');
+  });
+
   it('GET /taste/reactions returns the reactions and refuses a wrong limit', async () => {
     const result = { reactions: [{ key: 'image:a.png' }], sources: [{ source: 'annotation', state: 'ready', count: 1 }] };
     readTasteReactions.mockResolvedValue(result);
