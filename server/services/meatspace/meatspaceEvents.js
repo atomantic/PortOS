@@ -20,4 +20,7 @@ export function invalidateMortalLoomChanges(before, after) {
     .filter(([key]) => JSON.stringify(before?.[key]) !== JSON.stringify(after?.[key]))
     .flatMap(([, affected]) => affected);
   invalidateMeatspace(resources);
+  // The dashboard and ambient countdowns listen only for this one, and the
+  // local-write emit fires before the synced profile is patched.
+  if (resources.includes('overview')) meatspaceEvents.emit('death-clock:changed', {});
 }
