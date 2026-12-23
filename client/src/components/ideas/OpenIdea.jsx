@@ -39,6 +39,7 @@ function Picture({ sketch, nav, onClose, onKeyDown, reaction, details }) {
       item={item}
       onClose={onClose}
       {...nav}
+      paneTitle="Idea"
       pageActions={(
         <div role="presentation" onKeyDown={onKeyDown} className="space-y-3 border-b border-port-border pb-3">
           <div className="space-y-1">

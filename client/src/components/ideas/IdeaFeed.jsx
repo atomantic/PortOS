@@ -35,6 +35,27 @@ function Choice({ label, all, options, value, onChange }) {
   );
 }
 
+/** The ideas of one day that nothing was made of. The day's wall stays for what there is to see. */
+function Unfinished({ sketches, open, onOpen }) {
+  return (
+    <details open={open} className="mt-2 text-sm">
+      <summary className="inline-flex min-h-11 cursor-pointer items-center text-port-text-muted hover:text-port-text">
+        {sketches.length === 1 ? '1 idea did not finish' : `${sketches.length} ideas did not finish`}
+      </summary>
+      <ul role="list">
+        {sketches.map(({ id, title, failure_reason: reason }) => (
+          <li key={id}>
+            <button type="button" onClick={() => onOpen(id)} className="min-h-11 w-full py-1.5 text-left hover:underline">
+              <span className="text-port-text">{title}</span>
+              {reason && <span className="block text-port-text-muted">{reason}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export default function IdeaFeed({ source: fixedSource = null, autoLoad = false, empty }) {
   const [params, updateParams] = useUrlParams();
   const chosen = (name, options) => (Object.hasOwn(options, params.get(name)) ? params.get(name) : null);
@@ -48,13 +69,13 @@ export default function IdeaFeed({ source: fixedSource = null, autoLoad = false,
   // Opening adds a step to the history, so Back closes the idea. Going from one to the next does not.
   const setOpenId = (id) => updateParams({ sketch: id, draft: null }, { replace: !id || !!openId });
 
-  const statuses = show ?? (fixedSource ? 'queued,running,ready,failed,kept' : 'ready,kept');
+  const statuses = show ?? (fixedSource ? 'queued,running,ready,failed,kept' : 'ready,failed,kept');
   const { items, loaded, loading, error, hasMore, loadMore, actions, open, openError } = useIdeas({ source, kind, statuses, openId, setOpenId });
 
   const [judged] = useState(() => new Map());
   for (const sketch of items) if (!judged.has(sketch.id)) judged.set(sketch.id, isJudged(sketch));
   const days = ideaDays(items, judged);
-  const order = days.flatMap(({ sketches }) => sketches.map(({ id }) => id));
+  const order = days.flatMap(({ sketches, unfinished }) => [...sketches, ...unfinished].map(({ id }) => id));
   const at = order.indexOf(openId);
   const nav = {
     hasPrevious: at > 0,
@@ -97,10 +118,11 @@ export default function IdeaFeed({ source: fixedSource = null, autoLoad = false,
       )}
 
       <div role="presentation" onKeyDown={onKeyDown} className="space-y-8">
-        {days.map(({ day, label, sketches }, index) => (
+        {days.map(({ day, label, sketches, unfinished }, index) => (
           <div key={day}>
             <h3 className="mb-2 pr-12 text-lg font-semibold text-port-text">{label}</h3>
             <IdeaWall sketches={sketches} first={index === 0} onOpen={openCard} onReact={actions.react} />
+            {unfinished.length > 0 && <Unfinished sketches={unfinished} open={!sketches.length} onOpen={openCard} />}
           </div>
         ))}
         {openId && <OpenIdea sketch={open} error={openError} nav={nav} onKeyDown={onKeyDown} onClose={() => setOpenId(null)} onOpen={setOpenId}
