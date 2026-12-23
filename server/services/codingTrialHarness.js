@@ -6,6 +6,7 @@ import { createServer, request } from 'node:http';
 import { basename, isAbsolute, join } from 'node:path';
 import { once } from 'node:events';
 import { CODE_ANIMATION_SEATBELT } from '../lib/codeAnimation/containment.js';
+import { localServerKeyForUrl } from '../lib/localServerKeys.js';
 import { buildOpencodeEnvVars } from '../lib/opencodeConfig.js';
 import { prefixOpencodeModel } from '../lib/provider/providerModels.js';
 import { whichFirst } from '../lib/processEnv.js';
@@ -47,6 +48,9 @@ export async function openCodingTrialRelay({ endpoint, harness, model }) {
       if (outgoing.destroyed) return;
       const headers = { 'content-type': 'application/json', 'content-length': body.length };
       if (harness === 'claude') headers['anthropic-version'] = '2023-06-01';
+      // `http.request` does not pass through the keyed `fetch`.
+      const key = localServerKeyForUrl(endpoint);
+      if (key) headers.authorization = `Bearer ${key}`;
       const upstream = request(new URL(path, endpoint), { method, headers, agent: false }, (response) => {
         if (response.statusCode >= 300 && response.statusCode < 400) {
           response.resume();

@@ -280,6 +280,13 @@ It is opt-in: installing it does not change another provider or runtime's
 settings or launch a model automatically. PortOS will not stop or replace a
 listener it did not start.
 
+Each **Start** generates a new `--api-key`, because a web page open in a browser
+on this machine can reach a loopback port. PortOS sends the key from its own
+calls and from the coding tools it launches, only to this managed server. A
+program of your own can read it from `data/cache/local-server-keys/mkserve`
+(owner-only) while the server runs. A server started by an older PortOS keeps
+running without a key until you stop and start it.
+
 **Update** installs the newer pinned bundle when PortOS ships one. Stop a running
 managed mkserve before updating. The update reuses the verified checkpoint if the
 model revision has not changed; a failed update does not activate a partial

@@ -18,6 +18,7 @@ import { getBuildIdentity } from './lib/buildIdentity.js';
 import { httpCompression } from './lib/httpCompression.js';
 import { PORTS } from './lib/ports.js';
 import { isSmokeBoot, usesInstallSidecars } from './lib/runtimeEnv.js';
+import { installLocalServerKeyFetch } from './lib/localServerKeys.js';
 import { installUpgradeFallback } from './lib/upgradeFallback.js';
 
 import authRoutes from './routes/auth.js';
@@ -37,6 +38,9 @@ import { errorMiddleware } from './lib/errorHandler.js';
 import { setHttpsEnabledAtBoot } from './lib/httpsState.js';
 import { JSON_BODY_LIMIT } from './lib/uploadLimits.js';
 import { configureTailcatIngress } from './services/tailcatIngress.js';
+
+// Before any service can call a local model server PortOS launched with a key.
+installLocalServerKeyFetch();
 
 const systemHealthRoutes = createLazyRouter(() => import('./routes/systemHealth.js'));
 const shellBootstrapRoutes = createLazyRouter(() => import('./routes/shellBootstrap.js'));

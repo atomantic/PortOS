@@ -10,6 +10,8 @@ import { MKSERVE_ENGINE_REPAIR_BUNDLE, restorePinnedMkserveEngineCache } from '.
 import { MANAGED_RUNTIME_APPS } from '../lib/managedRuntimeApps.js';
 import { createBundleDaemon, pm2ArgValue } from '../lib/managedDaemon.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { newLocalServerKey } from '../lib/localServerKeyToken.js';
+import { clearLocalServerKey, publishLocalServerKey } from '../lib/localServerKeys.js';
 import { isPortInUse } from '../lib/platform.js';
 import {
   MKSERVE_BUNDLE, MKSERVE_MODEL, MKSERVE_VERSION, installPinnedMkserve, isMkserveRevision,
@@ -46,6 +48,12 @@ const launchArgs = (paths) => [
   '--max-context', String(MKSERVE_CONTEXT), '--max-batch', '1', '--host', HOST, '--port', String(PORT),
   '--model-dir', paths.weights, '--workdir', paths.build,
 ];
+
+// The launch line without its key, which differs on every start and is absent on an older launch.
+function withoutKey(args) {
+  const at = args.indexOf('--api-key');
+  return at === -1 ? args : args.toSpliced(at, 2);
+}
 
 function matchesLaunch(app) {
   if (!Array.isArray(app.args)) return false;
@@ -163,8 +171,9 @@ export function repairPinnedMkserveEngineCache({ authorize, signal, operationId 
       }
       const { app, owned, active } = await requireAppStatus();
       const expectedArgs = launchArgs(installed);
+      const actualArgs = owned ? withoutKey(app.args) : [];
       if (!owned || active || !['stopped', 'errored'].includes(app.status) || app.script !== '/usr/bin/env'
-        || app.args.length !== expectedArgs.length || expectedArgs.some((arg, index) => app.args[index] !== arg)) {
+        || actualArgs.length !== expectedArgs.length || expectedArgs.some((arg, index) => actualArgs[index] !== arg)) {
         throw error('A stopped, PortOS-owned mkserve process for the exact bundle is required.', 409, 'REPAIR_NOT_OWNED');
       }
       await daemon.assertPortFree();
@@ -204,7 +213,10 @@ export function startMkserveServer({ onProgress: progress } = {}) {
       if (app.status !== 'not_found') throw error('A second process uses the mkserve service name. PortOS will not change it.', 409, 'NAME_IN_USE');
     }
     onProgress(progress, 'Starting mkserve with the verified local checkpoint…');
-    await daemon.launch(launchArgs(paths), { cwd: paths.source, killTimeoutMs: 45_000 });
+    // Published first: the readiness probe below already has to send it.
+    const key = newLocalServerKey();
+    await publishLocalServerKey('mkserve', key);
+    await daemon.launch([...launchArgs(paths), '--api-key', key], { cwd: paths.source, killTimeoutMs: 45_000 });
     await waitUntilReady();
     return { success: true, message: 'mkserve started' };
   });
@@ -219,6 +231,7 @@ export function uninstallMkserve() {
       throw error('Stop mkserve and free its port before uninstalling. PortOS will not alter an external server.');
     }
     if (status.owned) await daemon.remove(status, { timeoutMs: 60_000 });
+    await clearLocalServerKey('mkserve');
     await removeMkserveRelease(installed);
     return { success: true, message: 'mkserve uninstalled. Model files were kept.' };
   });
@@ -232,6 +245,7 @@ export function stopMkserveServer() {
       return { success: true, message: 'mkserve is not running' };
     }
     await daemon.remove(status, { timeoutMs: 60_000 });
+    await clearLocalServerKey('mkserve');
     if (await daemon.hasListener()) throw error('The managed process was removed, but port ' + PORT + ' is still in use.', 409, 'PORT_IN_USE');
     return { success: true, message: 'mkserve stopped' };
   });
