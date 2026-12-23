@@ -286,8 +286,8 @@ async function applyTaste(remoteTaste) {
   return (await applyTasteProfileMerge((local) => mergeTaste(local, remoteTaste))) ? 1 : 0;
 }
 
-// taste-observed.json is also written by twinEnrichment (aggregate + interpret);
-// merge inside its queue so a sync can't clobber a fresh interpretation.
+// taste-observed.json is also written by twinEnrichment (aggregate);
+// merge inside its queue so a sync can't clobber fresh counts.
 async function applyTasteObserved(remote) {
   if (remote === undefined || remote === null) return 0;
   const { applyTasteObservedMerge } = await import('../twinEnrichment.js');

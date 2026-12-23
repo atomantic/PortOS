@@ -54,10 +54,6 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "No non-strict write-back: display getter is tolerant; narrative refresh reads strictly before retaining prior text and timestamp."
   },
   {
-    "key": "insightsService.js :: THEMES_FILE",
-    "reason": "Authoritative rebuild: theme extraction replaces the cache from source evidence without retaining prior fields."
-  },
-  {
     "key": "meatspace/meatspaceDailyLog.js :: DAILY_LOG_FILE",
     "reason": "No non-strict write-back: UI reads stay tolerant, but mutateDailyLog is the only writer and always reads with strict: true before atomicWrite.",
     "issue": "#8032"

@@ -558,12 +558,6 @@ export const updateTool = (id, data, options) => request(`/tools/${enc(id)}`, {
 });
 
 // Insights
-export const getInsightThemes = (options) => request('/insights/themes', options);
-export const refreshInsightThemes = (providerId, model, options = {}) => request('/insights/themes/refresh', {
-  method: 'POST',
-  body: JSON.stringify({ providerId, model }),
-  ...options
-});
 export const getInsightNarrative = (options) => request('/insights/narrative', options);
 export const refreshInsightNarrative = (providerId, model, options = {}) => request('/insights/narrative/refresh', {
   method: 'POST',

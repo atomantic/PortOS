@@ -1,13 +1,10 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Telescope, RefreshCw, Sparkles, Music, Tv, Clock, AlertTriangle, CheckCircle } from '../icons';
-import { getTwinEvidence, recomputeTwinEvidence, interpretTwinConsumption } from '../../services/apiDigitalTwin.js';
+import { useState, useEffect, useCallback } from 'react';
+import { Telescope, RefreshCw, Music, Tv, Clock, AlertTriangle, CheckCircle } from '../icons';
+import { getTwinEvidence, recomputeTwinEvidence } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
-import useProviderList from '../../hooks/useProviderList';
 import BrailleSpinner from '../BrailleSpinner';
-import TwinProviderPicker from './TwinProviderPicker.jsx';
-import MarkdownOutput from '../cos/MarkdownOutput';
-import { formatDateTime, formatHourOfDay } from '../../lib/formatters';
+import { formatHourOfDay } from '../../lib/formatters';
 
 // Divergence badge: divergence is SIGNAL, not error — stated and observed
 // chronotypes differing is a legitimate insight, so we frame it neutrally.
@@ -74,22 +71,13 @@ function HourBars({ histogram }) {
 /**
  * Observed-behavior evidence for the taste profile (Phase 7, #2156). Surfaces
  * the LLM-free rollups (top artists/genres/channels/topics + novelty) and the
- * stated-vs-observed chronotype divergence, with a "Recompute" (LLM-free) and an
- * explicit "Interpret with AI" action that names the provider before it runs.
+ * stated-vs-observed chronotype divergence, with an LLM-free "Recompute".
  */
 export default function ObservedTasteEvidence() {
   const [evidence, setEvidence] = useState(null);
   const [loading, setLoading] = useState(true);
   const [recomputing, setRecomputing] = useState(false);
-  const [interpreting, setInterpreting] = useState(false);
   const [loadError, setLoadError] = useState(null);
-  const providerList = useProviderList();
-  const providers = useMemo(() => providerList.items.filter((p) => p.enabled), [providerList.items]);
-  // Until the user picks one, default to the first enabled provider.
-  const [picked, setSelected] = useState(null);
-  const selected = picked
-    ?? (providers[0] ? { providerId: providers[0].id, model: providers[0].defaultModel || '' } : null);
-
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -110,22 +98,6 @@ export default function ObservedTasteEvidence() {
     toast('Observed evidence recomputed', { icon: '🧭' });
   };
 
-  const handleInterpret = async () => {
-    if (!selected?.providerId) { toast('Select an AI provider first', { icon: '⚠️' }); return; }
-    setInterpreting(true);
-    // silent: this handler surfaces the error message itself (avoid a double toast).
-    const res = await interpretTwinConsumption(selected.providerId, selected.model || undefined, { silent: true })
-      .catch((err) => { toast(err?.message || 'Interpretation failed', { icon: '⚠️' }); return null; });
-    setInterpreting(false);
-    if (!res?.interpretation) return;
-    // Reactively splice the new interpretation into local state (no refetch).
-    setEvidence((prev) => ({
-      ...(prev || {}),
-      taste: { ...(prev?.taste || {}), interpretation: res.interpretation },
-    }));
-    toast('Interpretation generated', { icon: '✨' });
-  };
-
   if (loading) {
     return (
       <div className="bg-port-card rounded-lg border border-port-border p-6 flex items-center justify-center h-24">
@@ -138,9 +110,7 @@ export default function ObservedTasteEvidence() {
   const chronotype = evidence?.chronotype;
   const month = taste?.windows?.month;
   const week = taste?.windows?.week;
-  const interpretation = taste?.interpretation;
   const hasEvidence = Boolean(taste || chronotype);
-  const selectedProvider = providers.find((p) => p.id === selected?.providerId);
 
   return (
     <div className="bg-port-card rounded-lg border border-port-border p-4 sm:p-6 space-y-4">
@@ -150,7 +120,7 @@ export default function ObservedTasteEvidence() {
           <div>
             <h3 className="text-base font-semibold text-white">Observed from your behavior</h3>
             <p className="text-xs text-gray-500">
-              LLM-free rollups of what you actually listen to, watch, and when you&apos;re active — supplements (never overwrites) your stated answers.
+              Counts of what you listen to and watch, and when you are active. They never change your answers.
             </p>
           </div>
         </div>
@@ -227,53 +197,6 @@ export default function ObservedTasteEvidence() {
             <div className="text-xs text-gray-500">
               Stated (genome/behavioral): <span className="text-gray-300">{evidence.statedChronotype.type}</span>
               {evidence.statedChronotype.confidence != null && ` (${Math.round(evidence.statedChronotype.confidence * 100)}% confidence)`}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Explicit AI interpretation — names the provider before running (AI policy). */}
-      {hasEvidence && (
-        <div className="border-t border-port-border pt-4 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-            <div className="flex-1">
-              {providerList.state === 'error' ? (
-                <ListLoadError what="AI providers" error={providerList.error} onRetry={providerList.retry} />
-              ) : providerList.state === 'loading' ? (
-                <BrailleSpinner text="Loading providers" />
-              ) : providers.length === 0 ? (
-                <>
-                  <p className="block text-xs text-gray-500 mb-1">Interpret with AI provider</p>
-                  <p className="text-xs text-gray-500">No AI provider configured — add one in AI Providers.</p>
-                </>
-              ) : (
-                <TwinProviderPicker
-                  label="Interpret with AI provider"
-                  providers={providers}
-                  selected={selected}
-                  onChange={setSelected}
-                />
-              )}
-            </div>
-            <button
-              onClick={handleInterpret}
-              disabled={interpreting || providers.length === 0}
-              className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
-              title={selectedProvider ? `Runs ${selectedProvider.name || selectedProvider.id}` : undefined}
-            >
-              {interpreting ? <BrailleSpinner /> : <Sparkles size={15} />}
-              What does this say about me?
-            </button>
-          </div>
-
-          {interpretation?.text && (
-            <div className="bg-port-bg rounded-lg border border-port-accent-2/30 p-4">
-              <div className="text-sm"><MarkdownOutput content={interpretation.text} /></div>
-              <div className="text-xs text-gray-500 mt-2">
-                {interpretation.providerName || interpretation.provider}
-                {interpretation.model ? ` · ${interpretation.model}` : ''}
-                {interpretation.generatedAt ? ` · ${formatDateTime(interpretation.generatedAt)}` : ''}
-              </div>
             </div>
           )}
         </div>

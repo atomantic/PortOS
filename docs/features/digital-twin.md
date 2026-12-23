@@ -35,6 +35,8 @@ Manage this context in **Personas** and **Documents**. These workflows send the 
 
 Edit likes and dislikes here and not in `AESTHETICS.md`: PortOS rewrites that part of the document after each change. The rest of the document stays as you wrote it.
 
+The cross-domain narrative on **Insights** reads the same likes and dislikes. A taste profile that an earlier version wrote from your answers stays visible until the memory has its first entry.
+
 ## Use taste in a Music Creative Commission
 
 In the commission editor, opt into the Digital Twin source, set the observation window, anchor count and exploration level, and choose an installed renderer. The scheduled job uses bounded anchors and records the renderer and recipe in run history. If the source has no usable anchors or the renderer is unavailable, the job records a skip. Raw listening history and detailed recipe provenance stay local. Use **more familiar**, **more experimental**, **keep anchors** or **change anchors** feedback to steer later runs.

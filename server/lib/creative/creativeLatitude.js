@@ -200,7 +200,6 @@ export const OPERATIONAL_RUN_SOURCES = Object.freeze([
   'goal-scorecard',
   'html-pages-bench', // HTML Pages model comparison: the prompt is shown in full before a run, so nothing is added
   'insights-narrative',
-  'insights-taste-themes',
   'jira-status-report',
   'jira-title',
   'vision-describe', // generic image caption/describe over a user-chosen CLI vision provider
@@ -216,7 +215,6 @@ export const OPERATIONAL_RUN_SOURCES = Object.freeze([
   'record-merge-ai',
   'system-resource-triage',
   'task-enhancement',
-  'twin-enrichment-interpret',
 ]);
 
 const startsWithAny = (name, prefixes) => prefixes.some((p) => name.startsWith(p));

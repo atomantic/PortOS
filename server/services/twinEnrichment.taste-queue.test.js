@@ -1,7 +1,7 @@
 /**
- * Regression (#17596): aggregateTwinEvidence, interpretConsumption and the peer-sync
- * merge all read-modify-write taste-observed.json; they must serialize so neither
- * the AI interpretation nor the fresh rollup is lost to a stale read.
+ * Regression (#17596): aggregateTwinEvidence and the peer-sync merge both
+ * read-modify-write taste-observed.json; they must serialize so neither an
+ * interpretation from an older peer nor the fresh rollup is lost to a stale read.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -22,17 +22,7 @@ vi.mock('../lib/fileUtils.js', () => ({
 }));
 vi.mock('../lib/db.js', () => ({ ensureSchema: async () => {}, query: async () => ({ rows: [] }) }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
-vi.mock('./provider/providers.js', () => ({
-  getProviderById: async () => ({ id: 'p', name: 'P', type: 'api', enabled: true, defaultModel: 'm' }),
-}));
-vi.mock('./promptRunner.js', () => ({
-  runPromptThroughProvider: async () => {
-    await tick();
-    return { text: 'you like jazz', model: 'm' };
-  },
-}));
-
-const { aggregateTwinEvidence, interpretConsumption, applyTasteObservedMerge } = await import('./twinEnrichment.js');
+const { aggregateTwinEvidence, applyTasteObservedMerge } = await import('./twinEnrichment.js');
 
 const key = () => [...files.keys()].find((k) => k.endsWith('taste-observed.json'));
 
@@ -42,7 +32,7 @@ describe('taste-observed.json write serialization', () => {
   it('keeps the interpretation and the rollup/merge under overlapping writers', async () => {
     await aggregateTwinEvidence();
     await Promise.all([
-      interpretConsumption({ providerId: 'p' }),
+      applyTasteObservedMerge((local) => ({ merged: { ...local, interpretation: { text: 'you like jazz' } }, changed: true })),
       aggregateTwinEvidence(),
       applyTasteObservedMerge((local) => ({ merged: { ...local, syncedMarker: true }, changed: true })),
       aggregateTwinEvidence(),

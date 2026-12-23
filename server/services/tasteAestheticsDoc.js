@@ -137,28 +137,3 @@ const renderAnswers = (completedSections) => completedSections.map(([sectionId, 
   `## ${TASTE_SECTIONS[sectionId]?.label || sectionId}`,
   ...responses.map((response) => `### ${resolveQuestionText(sectionId, response)}\n\n${response.answer}`),
 ].join('\n\n')).join('\n\n');
-
-export const writeAestheticsDocument = (...args) => publishAestheticsDoc(() => writeAestheticsFile(...args));
-
-async function writeAestheticsFile(profileSummary, completedSections) {
-  const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
-
-  let content = '# Aesthetic Preferences\n\n';
-  content += '## Taste Profile Summary\n\n';
-  content += profileSummary + '\n\n';
-  content += '---\n\n';
-  content += '## Detailed Responses\n\n';
-
-  for (const [sectionId, data] of completedSections) {
-    // A section synced from a newer PortOS version has no local definition.
-    content += `### ${TASTE_SECTIONS[sectionId]?.label || sectionId}\n\n`;
-
-    for (const r of data.responses) {
-      content += `**Q: ${resolveQuestionText(sectionId, r)}**\n\n`;
-      content += `${r.answer}\n\n`;
-    }
-  }
-
-  await atomicWrite(targetPath, content, { mode: 0o600, dirMode: 0o700 });
-  return true;
-}
