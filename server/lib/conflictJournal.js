@@ -424,9 +424,11 @@ export const RESTORABLE_FIELDS = Object.freeze({
     'completion', 'finishedOutside', 'libraryArchived', 'publishKit', 'festivalPacket', 'makingOfStory'],
 });
 
-// Bookkeeping that belongs to a restorable field: written back with it, never
-// listed or picked on its own.
+// Fields written back whenever the one they belong to is: bookkeeping that is
+// never listed or picked on its own, and `plan`, which is, but cannot stay behind
+// when its directive is restored (a new directive always clears it).
 export const RESTORE_COMPANIONS = Object.freeze({
+  creativeDirectorProject: Object.freeze({ directive: Object.freeze(['plan']) }),
   musicVideoProject: Object.freeze({
     scenes: Object.freeze(['wordCutBoard']),
     lyricCues: Object.freeze(['lyricTimingMasterFilename', 'lyricAlignSource', 'lyricAlignSilentWords']),

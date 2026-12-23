@@ -659,6 +659,13 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     expect((await directorSvc.getProject(id)).voiceOverLines || []).toEqual([]);
   });
 
+  it('brings the archived plan along with a merged directive', async () => {
+    const side = (who) => ({ directive: { goal: `${who} goal` }, plan: { steps: [{ id: 'step-1', status: 'pending', note: who }] } });
+    const { id, entryId } = await overwrittenDirector(side('mine'), side('theirs'));
+    await resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['directive'] });
+    expect(await directorSvc.getProject(id)).toMatchObject(side('mine'));
+  });
+
   it('restores an archived plan without its in-flight step', async () => {
     const plan = (status, note) => ({ steps: [{ id: 'step-1', status, note }] });
     const { id, entryId } = await overwrittenDirector({ plan: plan('running', 'mine') }, { plan: plan('pending', 'theirs') });
