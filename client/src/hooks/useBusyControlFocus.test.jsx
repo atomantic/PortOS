@@ -1,0 +1,93 @@
+import { useState } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it } from 'vitest';
+import { passPointerFocusProps } from '../lib/a11yKeyboard.js';
+import useBusyControlFocus from './useBusyControlFocus.js';
+
+let finish;
+
+function Page({ vanishes = false, surface }) {
+  useBusyControlFocus();
+  const [state, setState] = useState('idle');
+  const start = () => {
+    setState('busy');
+    finish = () => act(async () => setState(vanishes ? 'gone' : 'idle'));
+  };
+  return (
+    <div {...surface}>
+      {state !== 'gone' && <button type="button" disabled={state === 'busy'} onClick={start}>Analyze</button>}
+      <button type="button">Next</button>
+    </div>
+  );
+}
+
+// A browser drops focus to <body> when the focused control becomes disabled, and says so with a focusout from it. The test DOM keeps it there.
+const dropFocus = () => {
+  const control = document.activeElement;
+  if (control === document.body) return;
+  const sink = document.body.appendChild(document.createElement('input'));
+  const swallow = (event) => event.stopImmediatePropagation();
+  for (const type of ['focusin', 'focusout']) window.addEventListener(type, swallow, true);
+  sink.focus();
+  sink.remove();
+  for (const type of ['focusin', 'focusout']) window.removeEventListener(type, swallow, true);
+  fireEvent.focusOut(control);
+};
+const analyze = () => screen.getByRole('button', { name: 'Analyze' });
+const press = async (user) => {
+  analyze().focus();
+  await user.keyboard('{Enter}');
+  expect(analyze()).toBeDisabled();
+  dropFocus();
+  expect(document.body).toHaveFocus();
+};
+
+it('returns focus to a button that disabled itself after a key press', async () => {
+  const user = userEvent.setup();
+  render(<Page />);
+  await press(user);
+  await finish();
+  await waitFor(() => expect(analyze()).toHaveFocus());
+});
+
+it('leaves focus on the control the user moved to while the job ran', async () => {
+  const user = userEvent.setup();
+  render(<Page />);
+  await press(user);
+  screen.getByRole('button', { name: 'Next' }).focus();
+  await finish();
+  expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
+});
+
+it('does nothing when the button is gone at the end', async () => {
+  const user = userEvent.setup();
+  render(<Page vanishes />);
+  await press(user);
+  await finish();
+  expect(document.body).toHaveFocus();
+});
+
+it.each([['a page', undefined], ['the DAW', passPointerFocusProps]])('takes no focus after a mouse press on %s, and does after the next key press', async (_, surface) => {
+  const user = userEvent.setup();
+  render(<Page surface={surface} />);
+  await user.click(analyze());
+  expect(analyze()).toBeDisabled();
+  dropFocus();
+  await finish();
+  expect(document.body).toHaveFocus();
+  await press(user);
+  await finish();
+  await waitFor(() => expect(analyze()).toHaveFocus());
+});
+
+it('returns focus after a click from assistive technology, which presses nothing', async () => {
+  const user = userEvent.setup();
+  render(<Page />);
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  act(() => analyze().focus());
+  fireEvent.click(analyze(), { detail: 0 });
+  dropFocus();
+  await finish();
+  await waitFor(() => expect(analyze()).toHaveFocus());
+});
