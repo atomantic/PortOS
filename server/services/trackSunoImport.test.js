@@ -348,9 +348,9 @@ describe('startSunoImport through the PortOS Browser', () => {
   /**
    * `redirectsTo` is where the song page moves by itself; `menu` whether the song's own menu shows;
    * `menuItem` whether it offers Download; `unlock` whether the dialog asks for an unlock;
-   * `arrivesAfterMs` how long Suno takes to deliver the WAV.
+   * `opensAfterMs` how long the page takes to open; `arrivesAfterMs` how long Suno takes to deliver the WAV.
    */
-  function useBrowser({ redirectsTo = null, menu = true, menuItem = true, unlock = false, arrivesAfterMs = 0, connect = null } = {}) {
+  function useBrowser({ redirectsTo = null, menu = true, menuItem = true, unlock = false, opensAfterMs = 0, arrivesAfterMs = 0, connect = null } = {}) {
     const page = new EventEmitter();
     const clicks = [];
     const selected = new Set(['MP3']);
@@ -358,7 +358,7 @@ describe('startSunoImport through the PortOS Browser', () => {
       saveAs: (path) => writeFile(path, 'wav'), failure: async () => null, cancel: async () => {}, delete: async () => {},
     };
     Object.assign(page, {
-      goto: async () => {},
+      goto: () => new Promise((resolve) => { setTimeout(resolve, opensAfterMs); }),
       url: () => redirectsTo || `https://suno.com/song/${ID}`,
       content: async () => PRIVATE_PAGE,
       bringToFront: async () => {},
@@ -422,6 +422,13 @@ describe('startSunoImport through the PortOS Browser', () => {
     expect(clicks).toHaveLength(1);
     expect(importUploadedTrack).toHaveBeenCalledWith(expect.stringMatching(/song\.wav$/), 'Unreleased.wav');
     expect(fetchPublicBinary).not.toHaveBeenCalled();
+  });
+
+  it('gives the page time to open on a busy machine', async () => {
+    useBrowser({ opensAfterMs: 45_000 });
+    await startSunoImport(`https://suno.com/song/${ID}`);
+    expect(await runToEnd()).toBeGreaterThan(45);
+    expect(await terminal()).toMatchObject({ type: 'complete' });
   });
 
   it('ends at once when cancelled while Suno prepares the WAV, and closes its tab', async () => {
