@@ -332,15 +332,15 @@ export function createProviderCatalogService({
       }
 
       if (provider.type === 'api') {
-        if (provider.apiKey) {
-          const guard = evaluateSecretEndpoint(provider.endpoint, {
-            allowCustomEndpoint: provider.allowCustomEndpoint === true,
-          });
-          if (!guard.allowed) return { success: false, error: `Endpoint blocked: ${guard.reason}` };
-        }
+        const guard = evaluateSecretEndpoint(provider.endpoint, {
+          hasSecret: Boolean(provider.apiKey),
+          allowCustomEndpoint: provider.allowCustomEndpoint === true,
+        });
+        if (!guard.allowed) return { success: false, error: `Endpoint blocked: ${guard.reason}` };
         const modelsUrl = `${provider.endpoint}/models`;
         const response = await fetch(modelsUrl, {
           headers: provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {},
+          redirect: 'error',
           signal: AbortSignal.timeout(10000),
         }).catch(err => ({ ok: false, error: err.message }));
 
@@ -484,23 +484,31 @@ export function createProviderCatalogService({
     },
 
     async _refreshAPIProviderModels(provider) {
+      assertSecretEndpoint(provider.endpoint, {
+        hasSecret: Boolean(provider.apiKey),
+        allowCustomEndpoint: provider.allowCustomEndpoint === true,
+      });
+
       if (provider.endpoint?.includes('ollama') || provider.endpoint?.includes(':11434')) {
         const ollamaUrl = `${provider.endpoint}/api/tags`;
-        const response = await fetch(ollamaUrl, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+        const response = await fetch(ollamaUrl, {
+          redirect: 'error',
+          signal: AbortSignal.timeout(8000),
+        }).catch(() => null);
         if (response?.ok) {
           const data = await response.json().catch(() => null);
           if (data?.models) return data.models.map(m => m.name || m.model);
         }
       }
 
-      assertSecretEndpoint(provider.endpoint, {
-        hasSecret: Boolean(provider.apiKey),
-        allowCustomEndpoint: provider.allowCustomEndpoint === true,
-      });
       const modelsUrl = `${provider.endpoint}/models`;
       const headers = {};
       if (provider.apiKey) headers.Authorization = `Bearer ${provider.apiKey}`;
-      const response = await fetch(modelsUrl, { headers, signal: AbortSignal.timeout(8000) }).catch(() => null);
+      const response = await fetch(modelsUrl, {
+        headers,
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      }).catch(() => null);
       if (!response?.ok) throw new Error(`HTTP ${response?.status || 'error'}`);
 
       const responseData = await response.json().catch(() => null);
@@ -610,7 +618,14 @@ export function createProviderCatalogService({
 
     async _fetchOllamaToolCapableModels(provider) {
       const base = ollamaBaseFromProvider(provider);
-      const res = await fetch(`${base}/api/tags`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+      assertSecretEndpoint(base, {
+        hasSecret: false,
+        allowCustomEndpoint: provider?.allowCustomEndpoint === true,
+      });
+      const res = await fetch(`${base}/api/tags`, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      }).catch(() => null);
       if (!res?.ok) throw new Error(`Ollama unreachable at ${base} (HTTP ${res?.status || 'error'})`);
       const data = await res.json().catch(() => null);
       const names = (data?.models || []).map(m => m.name || m.model).filter(Boolean);
@@ -619,6 +634,7 @@ export function createProviderCatalogService({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ model: name, name }),
+          redirect: 'error',
           signal: AbortSignal.timeout(8000),
         }).catch(() => null);
         const showData = showRes?.ok ? await showRes.json().catch(() => null) : null;
@@ -691,7 +707,7 @@ export function createProviderCatalogService({
       // The key travels in a header, never the URL query, so proxy and access logs never see it.
       const response = await fetch(
         'https://generativelanguage.googleapis.com/v1beta/models',
-        { headers: { 'x-goog-api-key': apiKey }, signal: AbortSignal.timeout(8000) }
+        { headers: { 'x-goog-api-key': apiKey }, redirect: 'error', signal: AbortSignal.timeout(8000) }
       ).catch(() => null);
       if (!response?.ok) throw new Error(`HTTP ${response?.status || 'error'}`);
       const data = await response.json().catch(() => ({ models: [] }));

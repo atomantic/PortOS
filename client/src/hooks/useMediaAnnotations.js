@@ -5,7 +5,8 @@
  */
 
 import { useCallback, useEffect, useRef } from 'react';
-import { listMediaAnnotations, setMediaAnnotation } from '../services/apiImageVideo.js';
+import { listMediaAnnotations, setMediaAnnotation, setMediaAnnotationsBulk } from '../services/apiImageVideo.js';
+import { MEDIA_ANNOTATION_BULK_MAX } from '../../../server/lib/mediaAnnotationConstraints.js';
 import { useSocketEvent } from './useSocketEvent';
 import { useSocketResource } from './useSocketResource';
 import toast from '../components/ui/Toast';
@@ -39,6 +40,23 @@ function enrichAll(raw) {
     if (e) out[key] = e;
   }
   return out;
+}
+
+function buildOptimisticEntry(prior, patch, now) {
+  const priorOwn = prior?.own ?? null;
+  const mergedOwn = {
+    authorName: priorOwn?.authorName ?? '',
+    starred: 'starred' in patch ? patch.starred : (priorOwn?.starred ?? false),
+    note: 'note' in patch ? patch.note : (priorOwn?.note ?? ''),
+    rating: 'rating' in patch ? patch.rating : (priorOwn?.rating ?? null),
+    updatedAt: now,
+  };
+  const others = prior?.others ?? [];
+  const ownEmpty = !mergedOwn.starred && !mergedOwn.note && !mergedOwn.rating;
+  return enrich({
+    own: ownEmpty ? null : mergedOwn,
+    others,
+  });
 }
 
 const ANNOTATION_EVENTS = [];
@@ -85,6 +103,31 @@ export function useMediaAnnotations() {
     });
   });
 
+  useSocketEvent('media:annotations:bulk-updated', ({ entries } = {}) => {
+    if (!entries || typeof entries !== 'object') return;
+    const pairs = Object.entries(entries);
+    if (pairs.length === 0) return;
+    if (data === null) void refetch();
+    setAnnotations((prev) => {
+      let next = null;
+      for (const [key, entry] of pairs) {
+        if (!key) continue;
+        const enriched = enrich(entry);
+        const isEmpty = !enriched || (!enriched.own && enriched.others.length === 0);
+        if (isEmpty) {
+          if (!(key in prev)) continue;
+          if (!next) next = { ...prev };
+          delete next[key];
+        } else {
+          if (sameJsonShape(prev[key], enriched)) continue;
+          if (!next) next = { ...prev };
+          next[key] = enriched;
+        }
+      }
+      return next || prev;
+    });
+  });
+
   const updateAnnotation = useCallback(async (key, patch, { silent = false } = {}) => {
     // Snapshot prior state synchronously from the ref — state updaters in
     // React 18 concurrent mode can be deferred or retried, so mutating an
@@ -92,20 +135,7 @@ export function useMediaAnnotations() {
     // unsafe and would leave the revert path with the wrong (or undefined)
     // snapshot. The ref always reflects the latest committed state.
     const prior = annotationsRef.current[key];
-    const priorOwn = prior?.own ?? null;
-    const mergedOwn = {
-      authorName: priorOwn?.authorName ?? '',
-      starred: 'starred' in patch ? patch.starred : (priorOwn?.starred ?? false),
-      note: 'note' in patch ? patch.note : (priorOwn?.note ?? ''),
-      rating: 'rating' in patch ? patch.rating : (priorOwn?.rating ?? null),
-      updatedAt: new Date().toISOString(),
-    };
-    const others = prior?.others ?? [];
-    const ownEmpty = !mergedOwn.starred && !mergedOwn.note && !mergedOwn.rating;
-    const nextEntry = enrich({
-      own: ownEmpty ? null : mergedOwn,
-      others,
-    });
+    const nextEntry = buildOptimisticEntry(prior, patch, new Date().toISOString());
     setAnnotations((prev) => {
       const next = { ...prev };
       if (!nextEntry || (!nextEntry.own && nextEntry.others.length === 0)) delete next[key];
@@ -128,7 +158,63 @@ export function useMediaAnnotations() {
     // the entry entirely once both `starred` and `note` are empty) — `ok` is
     // the only reliable success signal, entry alone can't disambiguate.
     return { ok: !failed, entry: res?.entry ?? null };
-  }, []);
+  }, [setAnnotations]);
+
+  const updateAnnotationsBulk = useCallback(async (keys, patch, { silent = false } = {}) => {
+    const uniqueKeys = [...new Set((keys || []).filter(Boolean))];
+    if (uniqueKeys.length === 0) {
+      return { ok: true, entries: {}, updatedCount: 0, failedCount: 0 };
+    }
+    const priorByKey = new Map(uniqueKeys.map((key) => [key, annotationsRef.current[key]]));
+    const now = new Date().toISOString();
+    setAnnotations((prev) => {
+      const next = { ...prev };
+      for (const key of uniqueKeys) {
+        const nextEntry = buildOptimisticEntry(prev[key], patch, now);
+        if (!nextEntry || (!nextEntry.own && nextEntry.others.length === 0)) delete next[key];
+        else next[key] = nextEntry;
+      }
+      return next;
+    });
+
+    const entries = {};
+    const failedKeys = [];
+    let updatedCount = 0;
+    let firstError = null;
+    for (let i = 0; i < uniqueKeys.length; i += MEDIA_ANNOTATION_BULK_MAX) {
+      const chunk = uniqueKeys.slice(i, i + MEDIA_ANNOTATION_BULK_MAX);
+      const res = await setMediaAnnotationsBulk(chunk, patch, { silent: true }).catch((err) => {
+        if (!firstError) firstError = err?.message || 'Failed to save annotations';
+        return null;
+      });
+      if (res) {
+        Object.assign(entries, res.entries || {});
+        updatedCount += chunk.length;
+      } else {
+        failedKeys.push(...chunk);
+      }
+    }
+
+    if (failedKeys.length > 0) {
+      if (!silent) toast.error(firstError || 'Failed to save annotations');
+      setAnnotations((prev) => {
+        const reverted = { ...prev };
+        for (const key of failedKeys) {
+          const prior = priorByKey.get(key);
+          if (prior) reverted[key] = prior;
+          else delete reverted[key];
+        }
+        return reverted;
+      });
+    }
+
+    return {
+      ok: failedKeys.length === 0,
+      entries,
+      updatedCount,
+      failedCount: failedKeys.length,
+    };
+  }, [setAnnotations]);
 
   // Reads prior starred state from the ref so the callback's identity stays
   // stable across annotations updates (otherwise every MediaCard receives a
@@ -162,5 +248,5 @@ export function useMediaAnnotations() {
     };
   }, [annotations, toggleStar, holders, usages]);
 
-  return { annotations, toggleStar, updateAnnotation, getCardProps };
+  return { annotations, toggleStar, updateAnnotation, updateAnnotationsBulk, getCardProps };
 }

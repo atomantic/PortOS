@@ -134,10 +134,18 @@ function assertStageable(stills, limits) {
   throw creativeError(`Runway cannot stage ${unsupported.filename} for this model. Choose a ${accepted} still.`, 'RUNWAY_CREATIVE_REFERENCE', 400);
 }
 
-export async function submitRunwayCreative(request) {
+/** What one paid generate call did with its quoted credits. */
+export function submissionOutcome(kind, result) {
+  const taskId = taskIdFrom(result);
+  if (result.kind === 'task_failed') return { taskId, status: 'refunded' };
+  return { taskId, status: taskId && (kind !== 'audio' || result.kind === 'task_pending') ? 'submitted' : 'unconfirmed' };
+}
+
+/** `owner` names the project ledger the credits belong to (`film:<workId>`); without one they follow the asset. */
+export async function submitRunwayCreative(request, { owner } = {}) {
   const stills = await readStills(request);
   return withClient(async (client) => {
-    const { tool, args, videoReference, imageReference, frames, frameArg, acceptsArgs, setReference } = await verifyCreativeSubmission(client, request);
+    const { tool, args, videoReference, imageReference, frames, frameArg, acceptsArgs, setReference, estimateCredits } = await verifyCreativeSubmission(client, request);
     if (stills.length) {
       assertStageable(stills, imageReference ?? frames);
       const { uploadCreativeImages } = await import('./referenceUpload.js');
@@ -160,7 +168,13 @@ export async function submitRunwayCreative(request) {
         throw creativeError(`Use a finished video with a verified duration of ${videoReference.min}–${videoReference.max} seconds. Split longer cuts into scenes.`, 'RUNWAY_CREATIVE_REFERENCE', 400);
       }
     }
-    const reply = await client.call(tool, args);
+    const credits = await estimateCredits().catch(() => null);
+    const { chargeRunwayCreative } = await import('./credits.js');
+    const reply = await chargeRunwayCreative(
+      { kind: request.kind, model: request.model, credits, owner },
+      () => client.call(tool, args),
+      (value) => submissionOutcome(request.kind, payload(value)),
+    );
     const result = payload(reply);
     if (request.kind === 'audio' && result.kind !== 'task_pending') {
       throw creativeError(withRunwayReason('Runway did not accept the audio request. Check your Runway task history before submitting again.', reply));
@@ -171,7 +185,17 @@ export async function submitRunwayCreative(request) {
   });
 }
 
+/** A verified finish or failure also settles the generation's credits. */
 async function readTask(client, id, kind) {
+  const task = await fetchTask(client, id, kind);
+  if (task.status !== 'running') {
+    const { settleRunwayCreativeTask } = await import('./credits.js');
+    await settleRunwayCreativeTask(id, task.status);
+  }
+  return task;
+}
+
+async function fetchTask(client, id, kind) {
   const reply = await client.call('get_task', { id });
   const value = payload(reply);
   const task = value.task ?? value;
@@ -230,6 +254,10 @@ export async function importRunwayCreativeTask({
     blockPrivate: true, maxBytes: (kind === 'image' ? 24 : 128) * 1024 * 1024, timeoutMs: 120_000,
   }).catch(() => null);
   if (!file?.buffer) throw creativeError('Could not download the Runway result. Try importing again without regenerating.');
+  const { findRunwayCreativeJob, linkRunwayCreativeAssets } = await import('./credits.js');
+  const job = await findRunwayCreativeJob(id);
+  // null means Runway gave no quote; a task PortOS never recorded carries no field at all.
+  const quoted = job ? { runwayCredits: job.credits } : {};
   // A task with only a status and output URL can still carry the original
   // submission via the operator's pending task. Never send it back to Runway.
   if (kind === 'audio') {
@@ -237,7 +265,9 @@ export async function importRunwayCreativeTask({
     const title = result.outputs.length === 1
       ? audioTitle(audioTool, referenceTaskId || uploadedReference)
       : `Runway · ${output.label}`;
-    return saveCreativeAudio(file.buffer, { title, model, prompt, referenceTaskId, ...(uploadedReference ? { uploadedReference } : {}) });
+    const track = await saveCreativeAudio(file.buffer, { title, model, prompt, referenceTaskId, ...(uploadedReference ? { uploadedReference } : {}) });
+    await linkRunwayCreativeAssets(id, [track.filename]);
+    return track;
   }
   const generationPrompt = result.prompt ?? prompt;
   if (kind === 'video') {
@@ -248,15 +278,19 @@ export async function importRunwayCreativeTask({
       ...(startFrame ? { sourceImageFile: startFrame } : {}), ...(endFrame ? { lastImageFile: endFrame } : {}),
       // Set only by a PortOS service (the route schema refuses it): the inputs its own take was made from.
       ...history,
+      ...quoted,
     };
     const saved = await saveUploadedGalleryVideoBuffer(file.buffer, 'Runway Creative', generationPrompt, ...(Object.keys(clip).length ? [clip] : []));
+    await linkRunwayCreativeAssets(id, [saved.id, saved.filename]);
     return { key: `video:${saved.id}` };
   }
   // The operator's selections from this tab; gallery filenames only, never paths or provider URLs.
   const generation = {
     ...(model ? { model, modelId: `runway-creative:${model}` } : {}), ...(ratio ? { aspectRatio: ratio } : {}),
     ...(referenceImages?.length ? { referenceImageFilenames: referenceImages } : {}),
+    ...quoted,
   };
   const saved = await saveUploadedGalleryImage(file.buffer.toString('base64'), null, generationPrompt, generation);
+  await linkRunwayCreativeAssets(id, [saved.filename]);
   return { key: `image:${saved.filename}`, width: saved.width, height: saved.height };
 }

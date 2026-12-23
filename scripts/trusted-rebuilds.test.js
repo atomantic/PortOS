@@ -252,6 +252,7 @@ describe('trusted rebuild allowlist', () => {
     ['whatsapp', WHATSAPP_DIAGNOSTIC_HOOKS],
     ['signal-snapshot', SIGNAL_SQLCIPHER_PREBUILD],
     ['remote-desktop', []],
+    ['vivix-live', []],
   ])('%s optional bridge: every install hook is deliberately blocked', (bridge, expected) => {
     const dir = join(workspaceDir('server'), 'runtimes', bridge);
     expect(readFileSync(join(dir, '.npmrc'), 'utf8').split('\n')).toEqual(expect.arrayContaining(['ignore-scripts=true', 'audit=false']));

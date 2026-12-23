@@ -44,12 +44,19 @@ vi.mock('./humanActivity.js', () => ({
   deleteEvents: vi.fn().mockResolvedValue({ deleted: 0 }),
 }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
+vi.mock('../lib/timezone.js', async importOriginal => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    resolveCalendarInstant: vi.fn((...args) => actual.resolveCalendarInstant(...args)),
+  };
+});
 
 import { readJSONFile, atomicWrite, ensureDir } from '../lib/fileUtils.js';
 import { syncOutlookCalendarApi } from './calendarApiSync.js';
 import { syncAccount, logCalendarTouchpoints, purgeDisabledSubcalendars, loadCache, getEvents, CACHE_DIR } from './calendarSync.js';
 import { getUserTimezone } from './userTimezone.js';
-import { localDayWindowUtc } from '../lib/timezone.js';
+import { localDayWindowUtc, resolveCalendarInstant } from '../lib/timezone.js';
 import { toUserDayKey } from '../lib/activeDays.js';
 import { eraseSources } from './askConversations.js';
 import { autoLogTouchpoints, deleteAutoTouchpoints } from './tribe.js';
@@ -402,6 +409,64 @@ describe('getEvents places all-day events on the user\'s local day', () => {
       limit: 20,
     });
     expect(fall.events.map(event => event.title)).toEqual(['Fall late']);
+  });
+
+  it('orders floating, all-day, tied, and missing-startTime events consistently across single-account and aggregate reads', async () => {
+    const events = [
+      { id: 'floating-late', title: 'Floating late', startTime: '2026-07-04T15:00:00', endTime: '2026-07-04T16:00:00' },
+      { id: 'tie-a', title: 'Tie A', startTime: '2026-07-04T09:00:00', endTime: '2026-07-04T10:00:00' },
+      { id: 'tie-b', title: 'Tie B', startTime: '2026-07-04T09:00:00', endTime: '2026-07-04T09:30:00' },
+      { id: 'all-day', title: 'All day', isAllDay: true, startTime: '2026-07-04T00:00:00.000Z', endTime: '2026-07-05T00:00:00.000Z' },
+      { id: 'end-only', title: 'End only', startTime: null, endTime: '2026-07-04T12:00:00' },
+    ];
+    await writeFile(join(CACHE_DIR, `${ACCOUNT_ID}.json`), JSON.stringify({ events }));
+
+    const expectedOrder = ['end-only', 'all-day', 'tie-a', 'tie-b', 'floating-late'];
+    const single = await getEvents({
+      accountId: ACCOUNT_ID,
+      startDate: '2026-07-04T00:00:00',
+      endDate: '2026-07-04T23:59:59',
+      limit: 20,
+    });
+    expect(single.total).toBe(5);
+    expect(single.events.map(e => e.id)).toEqual(expectedOrder);
+
+    const aggregate = await getEvents({
+      startDate: '2026-07-04T00:00:00',
+      endDate: '2026-07-04T23:59:59',
+      limit: 20,
+    });
+    expect(aggregate.total).toBe(5);
+    expect(aggregate.events.map(e => e.id)).toEqual(expectedOrder);
+  });
+
+  it('resolves event timestamps in O(N) calls rather than O(N log N) during sorting', async () => {
+    const count = 64;
+    const events = Array.from({ length: count }, (_, i) => {
+      const day = String((count - i - 1) % 28 + 1).padStart(2, '0');
+      const hour = String((count - i - 1) % 23).padStart(2, '0');
+      return i % 3 === 0
+        ? { id: `e-${i}`, title: `All day ${i}`, isAllDay: true, startTime: `2026-07-${day}T00:00:00`, endTime: `2026-07-${day}T23:59:59` }
+        : { id: `e-${i}`, title: `Event ${i}`, startTime: `2026-07-${day}T${hour}:00:00`, endTime: `2026-07-${day}T${hour}:30:00` };
+    });
+    await writeFile(join(CACHE_DIR, `${ACCOUNT_ID}.json`), JSON.stringify({ events }));
+
+    resolveCalendarInstant.mockClear();
+    const unbounded = await getEvents({ accountId: ACCOUNT_ID, limit: count });
+    expect(unbounded.total).toBe(count);
+    // Exactly one resolveCalendarInstant call per event when no date filter is applied.
+    expect(resolveCalendarInstant).toHaveBeenCalledTimes(count);
+
+    resolveCalendarInstant.mockClear();
+    const bounded = await getEvents({
+      accountId: ACCOUNT_ID,
+      startDate: '2026-07-01T00:00:00',
+      endDate: '2026-07-31T23:59:59',
+      limit: count,
+    });
+    expect(bounded.total).toBe(count);
+    // At most 2 calls per event (startTime + endTime) — never O(N log N) comparator calls.
+    expect(resolveCalendarInstant.mock.calls.length).toBeLessThanOrEqual(count * 2);
   });
 });
 

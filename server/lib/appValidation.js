@@ -5,7 +5,7 @@
  */
 
 import { z } from './schema/index.js';
-import { validateAppLifecycleCommand } from './commandSecurity.js';
+import { validateAppLifecycleCommand, validateEditorCommand } from './commandSecurity.js';
 import { APP_FEATURE_IDS } from './instanceFeatureRegistry.js';
 import { emptyToUndefined, providerRefSchema, presetProviderIdSchema, partialWithoutDefaults } from './zodCompat.js';
 import { LAYERED_INTELLIGENCE_SOURCE_KEYS } from './layeredIntelligenceSourceKeys.js';
@@ -293,7 +293,10 @@ export const appSchema = z.object({
   envFile: z.string().optional(),
   icon: z.string().nullable().optional(),
   appIconPath: z.string().nullable().optional(), // Absolute path to detected app icon image
-  editorCommand: z.string().optional(),
+  editorCommand: z.string().trim().max(64).refine(
+    value => validateEditorCommand(value).valid,
+    'Use an allowlisted editor name (optionally followed by ".") with no extra arguments'
+  ).optional(),
   description: z.string().optional(),
   archived: z.boolean().optional(),
   pm2Home: z.string().optional(), // Custom PM2_HOME path for apps that run in their own PM2 instance

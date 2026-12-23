@@ -6,6 +6,8 @@ import toast from '../../ui/Toast';
 import { getCosSchedule, updateCosTaskInterval, triggerCosOnDemandTask, unparkCosScheduledTask } from '../../../services/apiAgents.js';
 import { formatDateTime, formatTimeOfDaySeconds, timeAgo } from '../../../lib/formatters';
 import Banner from '../../ui/Banner';
+import ListLoadError from '../../ui/ListLoadError';
+import PageSkeleton from '../../ui/PageSkeleton';
 import { CodeReviewDefaultsProvider } from '../../../hooks/useCodeReviewDefaults';
 import { useAppOverrideActions } from '../../../hooks/useAppOverrideActions';
 import { useSocketResource } from '../../../hooks/useSocketResource';
@@ -175,21 +177,11 @@ export default function ScheduleTab({ apps, appsStatus, onReadApps, providers, p
   const { handleUpdateOverride, handleBulkToggleOverride } = useAppOverrideActions(apps, fetchSchedule);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div role="status" className="text-gray-500">Loading schedule...</div>
-      </div>
-    );
+    return <PageSkeleton header="none" label="Loading task schedule" cards={3} sidebar={false} />;
   }
 
   if (!schedule) {
-    return (
-      <div className="text-center py-8 text-gray-500">
-        <AlertCircle className="w-12 h-12 mx-auto mb-3 opacity-50" />
-        <p>Failed to load task schedule</p>
-        <button type="button" onClick={fetchSchedule} className="mt-3 underline">Retry</button>
-      </div>
-    );
+    return <ListLoadError what="task schedule" error={error} onRetry={fetchSchedule} />;
   }
 
   const improvementDisabled = schedule.improvementEnabled === false;

@@ -1,5 +1,22 @@
-// Canonical Ask conversation IDs and modes shared by persistence and request validation.
+// Canonical Ask conversation IDs, modes and source IDs shared by persistence, retrieval, erasure and request validation.
 
+// Every kind Ask cites, and what a permanent delete of the record does to the
+// copy saved in conversations: `erased` kinds are blanked by their delete path;
+// `reversible` kinds can be restored, so their citations are kept (#25314).
+export const ASK_SOURCE_KINDS = Object.freeze({
+  memory: 'erased',
+  'brain-note': 'erased',
+  autobiography: 'erased',
+  goal: 'erased',
+  calendar: 'erased',
+  catalog: 'reversible',
+});
+
+/** The source id saved with a citation. `brain-note` and `catalog` record ids are `<subkind or type>:<id>`. */
+export function askSourceId(kind, id) {
+  if (!Object.hasOwn(ASK_SOURCE_KINDS, kind)) throw new Error(`Unknown Ask source kind: ${kind}`);
+  return `${kind}:${id}`;
+}
 
 export const VALID_MODES = new Set(['ask', 'advise', 'draft']);
 

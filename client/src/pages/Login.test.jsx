@@ -1,7 +1,18 @@
-// @vitest-environment node
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
-import { describe, it, expect } from 'vitest';
-import { sanitizeNext } from './Login';
+vi.mock('../lib/router/index.js', () => ({
+  useSearchParams: () => [new URLSearchParams()],
+}));
+
+vi.mock('../services/apiAuth.js', () => ({
+  getAuthStatus: vi.fn(),
+  loginWithPassword: vi.fn(),
+}));
+
+import Login, { sanitizeNext } from './Login';
+import { getAuthStatus, loginWithPassword } from '../services/apiAuth.js';
 
 // Open-redirect regression: an attacker who can craft a /login URL must not
 // be able to bounce the signed-in user off-origin or execute script.
@@ -37,5 +48,34 @@ describe('Login sanitizeNext', () => {
 
   it('rejects backslash-prefixed paths some browsers normalize to //', () => {
     expect(sanitizeNext('/\\attacker.example')).toBe('/');
+  });
+});
+
+describe('Login error accessibility', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getAuthStatus.mockResolvedValue({ enabled: true });
+  });
+
+  it('binds #login-password to the error alert with aria-invalid and aria-describedby on failed sign-in', async () => {
+    const badPassword = Object.assign(new Error('Unauthorized'), { code: 'AUTH_BAD_PASSWORD' });
+    loginWithPassword.mockRejectedValue(badPassword);
+
+    const user = userEvent.setup();
+    render(<Login />);
+
+    const passwordInput = await screen.findByLabelText('Password');
+    expect(passwordInput.id).toBe('login-password');
+    expect(passwordInput).not.toHaveAttribute('aria-invalid');
+    expect(passwordInput).not.toHaveAttribute('aria-describedby');
+
+    await user.type(passwordInput, 'wrong-password');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Incorrect password');
+    expect(alert.id).toBeTruthy();
+    expect(passwordInput).toHaveAttribute('aria-invalid', 'true');
+    expect(passwordInput).toHaveAttribute('aria-describedby', alert.id);
   });
 });

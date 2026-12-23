@@ -1,22 +1,40 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const db = vi.hoisted(() => ({ query: vi.fn(), stamp: 'a' }));
+const fsStamps = vi.hoisted(() => new Map());
+const videoHistory = vi.hoisted(() => ({
+  entries: [{ id: 'vid-1', filename: 'clip-1.mp4' }, { id: 'vid-2', filename: 'clip-2.mp4' }, { id: 'vid-3', filename: 'clip-3.mp4' }],
+  loadHistory: vi.fn(),
+}));
 const film = vi.hoisted(() => ({
   rows: [{ id: 'wr-work-1', title: 'Example Film', data: { shots: [
     { shotId: 's1', file: 'film-still.png', earlier: false },
     { shotId: 's1', file: 'clip-3.mp4', earlier: false },
     { shotId: 's2', file: 'old-still.png', earlier: true },
   ], posterFile: 'poster-pick.png' } }],
+  listFilmTakeUsageRows: vi.fn(),
 }));
+const timeline = vi.hoisted(() => ({
+  projects: [{ id: 'tl-1', name: 'Cut A', segments: [{ videoId: 'vid-2' }] }],
+  listProjects: vi.fn(),
+}));
+vi.mock('fs/promises', async (orig) => {
+  const actual = await orig();
+  return {
+    ...actual,
+    stat: vi.fn((file) => {
+      for (const [suffix, stamp] of fsStamps.entries()) {
+        if (String(file).endsWith(suffix)) return Promise.resolve(stamp);
+      }
+      return actual.stat(file);
+    }),
+  };
+});
 vi.mock('../lib/db.js', () => ({ query: db.query }));
 vi.mock('../lib/pgFileFacade.js', () => ({ isFileBackend: () => false }));
-vi.mock('./videoGen/history.js', () => ({
-  loadHistory: async () => [{ id: 'vid-1', filename: 'clip-1.mp4' }, { id: 'vid-2', filename: 'clip-2.mp4' }, { id: 'vid-3', filename: 'clip-3.mp4' }],
-}));
-vi.mock('./writersRoom/filmTakeUsage.js', () => ({ listFilmTakeUsageRows: async () => film.rows }));
-vi.mock('./videoTimeline/local.js', () => ({
-  listProjects: async () => [{ id: 'tl-1', name: 'Cut A', segments: [{ videoId: 'vid-2' }] }],
-}));
+vi.mock('./videoGen/history.js', () => ({ loadHistory: (...args) => videoHistory.loadHistory(...args) }));
+vi.mock('./writersRoom/filmTakeUsage.js', () => ({ listFilmTakeUsageRows: (...args) => film.listFilmTakeUsageRows(...args) }));
+vi.mock('./videoTimeline/local.js', () => ({ listProjects: (...args) => timeline.listProjects(...args) }));
 
 const { getMediaUsageIndex, assertMediaDeletable, assertMediaKeysDeletable, invalidateMediaUsageCache } = await import('./mediaUsage.js');
 
@@ -61,8 +79,15 @@ let run = 0;
 beforeEach(() => {
   // A fresh fingerprint per test, so no test reads another's cached index.
   db.stamp = `t-${++run}`;
+  fsStamps.clear();
   db.query.mockReset();
   db.query.mockImplementation(async (sql) => fakeQuery(sql));
+  videoHistory.loadHistory.mockReset();
+  videoHistory.loadHistory.mockImplementation(async () => videoHistory.entries);
+  film.listFilmTakeUsageRows.mockReset();
+  film.listFilmTakeUsageRows.mockImplementation(async () => film.rows);
+  timeline.listProjects.mockReset();
+  timeline.listProjects.mockImplementation(async () => timeline.projects);
 });
 
 describe('media usage index', () => {
@@ -207,5 +232,136 @@ describe('Film takes', () => {
     expect((await getMediaUsageIndex())['image:filed-later.png']).toBeUndefined();
     db.stamp = `${db.stamp}-filed`;
     expect((await getMediaUsageIndex())['image:filed-later.png']).toHaveLength(1);
+  });
+});
+
+describe('partitioned source cache and bounded-parallel rebuilds', () => {
+  const fullStamps = () => Array.from({ length: 17 }, (_, i) => `s${i}-v1`);
+  const queryWithStamps = (stamps) => (sql) => {
+    if (sql.includes('UNION ALL')) return { rows: stamps.map((f, i) => ({ i, f })) };
+    return fakeQuery(sql);
+  };
+
+  afterEach(() => {
+    tables.storyboards = tables.storyboards.filter((s) => s.id !== 'sb-edited');
+    videoHistory.entries = videoHistory.entries.filter((v) => v.id !== 'vid-4');
+    invalidateMediaUsageCache();
+  });
+
+  it('re-queries only the changed source on a single-table edit and matches a full build', async () => {
+    const stamps = fullStamps();
+    db.query.mockImplementation(async (sql) => queryWithStamps(stamps)(sql));
+    invalidateMediaUsageCache();
+    await getMediaUsageIndex();
+
+    db.query.mockClear();
+    videoHistory.loadHistory.mockClear();
+    film.listFilmTakeUsageRows.mockClear();
+    timeline.listProjects.mockClear();
+
+    // Edit only storyboards (index 1 in USAGE_SOURCES).
+    tables.storyboards = [...tables.storyboards, {
+      id: 'sb-edited', title: 'Edited Board', data: { beats: [{ panels: [{ id: 'p-new', image: 'edited-panel.png' }] }] },
+    }];
+    stamps[1] = 's1-v2';
+
+    const incremental = await getMediaUsageIndex();
+    expect(db.query.mock.calls).toHaveLength(2);
+    expect(db.query.mock.calls[0][0]).toContain('UNION ALL');
+    expect(db.query.mock.calls[1][0]).toContain('FROM storyboards WHERE');
+    expect(videoHistory.loadHistory).not.toHaveBeenCalled();
+    expect(film.listFilmTakeUsageRows).not.toHaveBeenCalled();
+    expect(timeline.listProjects).not.toHaveBeenCalled();
+    expect(incremental['image:edited-panel.png']).toEqual([
+      { source: 'storyboard', label: 'Storyboard', id: 'sb-edited', title: 'Edited Board', role: 'Panel 1', href: '/storyboards/sb-edited/panel/p-new' },
+    ]);
+
+    invalidateMediaUsageCache();
+    const full = await getMediaUsageIndex();
+    expect(incremental).toEqual(full);
+  });
+
+  it('runs cold-cache source fetches concurrently within its cap and in parallel with videoLookup', async () => {
+    const stamps = fullStamps();
+    let inFlightSources = 0;
+    let maxInFlightSources = 0;
+    let videoLookupActive = false;
+    let videoOverlappedSource = false;
+    const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    db.query.mockImplementation(async (sql) => {
+      if (sql.includes('UNION ALL')) return { rows: stamps.map((f, i) => ({ i, f })) };
+      inFlightSources += 1;
+      maxInFlightSources = Math.max(maxInFlightSources, inFlightSources);
+      if (videoLookupActive) videoOverlappedSource = true;
+      await delay(10);
+      inFlightSources -= 1;
+      return fakeQuery(sql);
+    });
+    videoHistory.loadHistory.mockImplementation(async () => {
+      videoLookupActive = true;
+      await delay(15);
+      videoLookupActive = false;
+      return videoHistory.entries;
+    });
+
+    invalidateMediaUsageCache();
+    const index = await getMediaUsageIndex();
+    expect(index['image:still-a.png']).toHaveLength(3);
+    expect(maxInFlightSources).toBeGreaterThan(1);
+    expect(maxInFlightSources).toBeLessThanOrEqual(5);
+    expect(videoOverlappedSource).toBe(true);
+  });
+
+  it('forces a full rebuild across all sources when video-history.json changes', async () => {
+    const stamps = fullStamps();
+    db.query.mockImplementation(async (sql) => queryWithStamps(stamps)(sql));
+    fsStamps.set('video-history.json', { size: 100, mtimeMs: 1000 });
+    invalidateMediaUsageCache();
+    await getMediaUsageIndex();
+
+    db.query.mockClear();
+    videoHistory.loadHistory.mockClear();
+    film.listFilmTakeUsageRows.mockClear();
+    timeline.listProjects.mockClear();
+
+    fsStamps.set('video-history.json', { size: 140, mtimeMs: 2000 });
+    videoHistory.entries = [...videoHistory.entries, { id: 'vid-4', filename: 'clip-4.mp4' }];
+
+    await getMediaUsageIndex();
+    // 1 fingerprint + 15 SQL USAGE_SOURCES + 1 catalog_ingredient_media = 17 SQL queries
+    expect(db.query.mock.calls).toHaveLength(17);
+    expect(videoHistory.loadHistory).toHaveBeenCalledTimes(1);
+    expect(film.listFilmTakeUsageRows).toHaveBeenCalledTimes(1);
+    expect(timeline.listProjects).toHaveBeenCalledTimes(1);
+  });
+
+  it('prevents a pre-restore in-flight build from populating any per-source slice', async () => {
+    const stamps = fullStamps();
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const isDeckRows = (sql) => !sql.includes('UNION ALL') && sql.includes('FROM decks WHERE');
+
+    db.query.mockImplementation(async (sql) => {
+      const result = queryWithStamps(stamps)(sql);
+      if (isDeckRows(sql)) await gate;
+      return result;
+    });
+
+    invalidateMediaUsageCache();
+    const stale = getMediaUsageIndex();
+    await vi.waitFor(() => expect(db.query.mock.calls.some(([sql]) => isDeckRows(sql))).toBe(true));
+
+    // Storyboards already completed before restore, but invalidation must discard all slices.
+    invalidateMediaUsageCache();
+    tables.storyboards = [...tables.storyboards, {
+      id: 'sb-edited', title: 'Restored Board', data: { beats: [{ panels: [{ id: 'p-restored', image: 'edited-panel.png' }] }] },
+    }];
+    release();
+    await stale;
+
+    db.query.mockImplementation(async (sql) => queryWithStamps(stamps)(sql));
+    const fresh = await getMediaUsageIndex();
+    expect(fresh['image:edited-panel.png']).toHaveLength(1);
   });
 });

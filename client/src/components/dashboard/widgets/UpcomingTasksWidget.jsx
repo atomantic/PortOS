@@ -130,14 +130,14 @@ const UpcomingTasksWidget = memo(function UpcomingTasksWidget() {
         {readyTasks.slice(0, 3).map((task, index) => (
           <div
             key={`${task.taskType}-ready-${index}`}
-            className="flex items-center gap-3 p-2 rounded-lg bg-port-success/10 border border-port-success/20"
+            className="flex items-start gap-3 p-2 rounded-lg bg-port-success/10 border border-port-success/20"
           >
-            <span className="text-lg shrink-0" aria-hidden="true">
+            <span className="text-lg shrink-0 leading-snug" aria-hidden="true">
               {getTaskIcon(task.taskType)}
             </span>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-white truncate">
+                <span className="text-sm font-medium text-white line-clamp-2 leading-snug">
                   {task.description}
                 </span>
               </div>
@@ -163,14 +163,14 @@ const UpcomingTasksWidget = memo(function UpcomingTasksWidget() {
         {scheduledTasks.slice(0, readyTasks.length > 0 ? 2 : 4).map((task, index) => (
           <div
             key={`${task.taskType}-scheduled-${index}`}
-            className="flex items-center gap-3 p-2 rounded-lg bg-port-bg/50"
+            className="flex items-start gap-3 p-2 rounded-lg bg-port-bg/50"
           >
-            <span className="text-lg shrink-0 opacity-60" aria-hidden="true">
+            <span className="text-lg shrink-0 opacity-60 leading-snug" aria-hidden="true">
               {getTaskIcon(task.taskType)}
             </span>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-gray-300 truncate">
+                <span className="text-sm font-medium text-gray-300 line-clamp-2 leading-snug">
                   {task.description}
                 </span>
               </div>

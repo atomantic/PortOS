@@ -48,6 +48,7 @@
     "setup:cert": "node scripts/setup-cert.js",
     "setup:guide": "node scripts/setup-guide.js",
     "setup:ghostty": "node scripts/setup-ghostty.js",
+    "setup:hooks": "node scripts/setup-hooks.js",
     "reset:password": "node scripts/reset-password.js",
     "update": "node scripts/deferred-update.mjs",
     "test": "npm test --prefix server && npm test --prefix client",

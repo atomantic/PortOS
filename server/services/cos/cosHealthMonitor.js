@@ -7,6 +7,7 @@
  */
 
 import { restartApp, listProcessesStrict, clearJlistCache } from '../pm2.js';
+import { sleep } from '../../lib/fileCore.js';
 import { getMemoryStats } from '../../lib/memoryStats.js';
 import { loadState, saveState, withStateLock, isDaemonRunning } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
@@ -17,7 +18,6 @@ import { annotateExpectedExit } from '../appProcessStatus.js';
 // still reports a transitional state. Exported for tests to shrink the wait.
 export const RESTART_VERIFY = { attempts: 3, delayMs: 2000 };
 const TRANSITIONAL = new Set(['launching', 'waiting restart', 'stopping']);
-const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const autoRestartedAt = new Map();
 
 // Kept in memory only: health checks can regenerate this from their own

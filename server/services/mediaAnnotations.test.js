@@ -433,4 +433,85 @@ describe('mediaAnnotations service (multi-author)', () => {
     expect(svc.isValidKey('imagefoo')).toBe(false);
     expect(svc.isValidKey(null)).toBe(false);
   });
+
+  describe('setAnnotationsBulk', () => {
+    it('applies a shared patch across 50 keys in 1 atomicWrite and 1 local-change notification', async () => {
+      const { atomicWrite, readJSONFile } = await import('../lib/fileUtils.js');
+      atomicWrite.mockClear();
+      readJSONFile.mockClear();
+      const onChange = vi.fn();
+      const unsub = svc.onLocalAnnotationChange(onChange);
+
+      try {
+        const keys = Array.from({ length: 50 }, (_, i) => `image:bulk-${i}.png`);
+        const entries = await svc.setAnnotationsBulk(keys, { starred: true });
+
+        expect(Object.keys(entries)).toHaveLength(50);
+        expect(entries['image:bulk-0.png'].own).toMatchObject({ starred: true, note: '', authorName: 'Local User' });
+        expect(entries['image:bulk-49.png'].own).toMatchObject({ starred: true });
+        expect(atomicWrite).toHaveBeenCalledTimes(1);
+        expect(readJSONFile).toHaveBeenCalledTimes(1);
+        expect(onChange).toHaveBeenCalledTimes(1);
+
+        const all = await svc.listAnnotations();
+        expect(Object.keys(all)).toHaveLength(50);
+      } finally {
+        unsub();
+      }
+    });
+
+    it('partial-merges existing fields and prunes local author while preserving peer authors', async () => {
+      fileStore.set(STATE_PATH, {
+        annotations: {
+          'image:keep-note.png': {
+            authors: {
+              [LOCAL_INSTANCE]: { authorName: 'Local User', starred: true, note: 'keep me', updatedAt: '2026-01-01T00:00:00.000Z' },
+            },
+          },
+          'image:peer-only.png': {
+            authors: {
+              'peer-1': { authorName: 'Sam', starred: true, note: 'peer note', updatedAt: '2026-01-01T00:00:00.000Z' },
+              [LOCAL_INSTANCE]: { authorName: 'Local User', starred: true, note: '', updatedAt: '2026-01-02T00:00:00.000Z' },
+            },
+          },
+          'image:prune-all.png': {
+            authors: {
+              [LOCAL_INSTANCE]: { authorName: 'Local User', starred: true, note: '', updatedAt: '2026-01-02T00:00:00.000Z' },
+            },
+          },
+        },
+      });
+
+      const entries = await svc.setAnnotationsBulk(
+        ['image:keep-note.png', 'image:peer-only.png', 'image:prune-all.png'],
+        { starred: false },
+      );
+
+      expect(entries['image:keep-note.png'].own).toMatchObject({ starred: false, note: 'keep me' });
+      expect(entries['image:peer-only.png'].own).toBeNull();
+      expect(entries['image:peer-only.png'].others).toHaveLength(1);
+      expect(entries['image:prune-all.png']).toEqual({ own: null, others: [] });
+
+      const all = await svc.listAnnotations();
+      expect(all['image:prune-all.png']).toBeUndefined();
+      expect(all['image:peer-only.png'].others[0].note).toBe('peer note');
+      expect(all['image:keep-note.png'].own.note).toBe('keep me');
+    });
+
+    it('rejects empty keys, >1000 keys, invalid keys, or invalid patch before touching the store', async () => {
+      const { atomicWrite } = await import('../lib/fileUtils.js');
+      atomicWrite.mockClear();
+
+      await expect(svc.setAnnotationsBulk([], { starred: true }))
+        .rejects.toMatchObject({ code: svc.ERR_VALIDATION });
+      await expect(svc.setAnnotationsBulk(Array.from({ length: svc.MEDIA_ANNOTATION_BULK_MAX + 1 }, (_, i) => `image:k-${i}.png`), { starred: true }))
+        .rejects.toMatchObject({ code: svc.ERR_VALIDATION });
+      await expect(svc.setAnnotationsBulk(['image:good.png', 'badkey'], { starred: true }))
+        .rejects.toMatchObject({ code: svc.ERR_VALIDATION });
+      await expect(svc.setAnnotationsBulk(['image:good.png'], {}))
+        .rejects.toMatchObject({ code: svc.ERR_VALIDATION });
+
+      expect(atomicWrite).not.toHaveBeenCalled();
+    });
+  });
 });

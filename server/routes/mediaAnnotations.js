@@ -3,6 +3,9 @@
  *     Optional kind and up to 100 keys (repeat keys for each value). Both filters apply when supplied.
  *     → { annotations: { [key]: { own: { authorName, starred, note, updatedAt } | null,
  *                                  others: [{ instanceId, authorName, starred, note, updatedAt }] } } }
+ *   PATCH  /api/media/annotations/bulk
+ *     body: { keys: string[], patch: { starred?: boolean, rating?: 'good' | 'bad' | null, note?: string } }
+ *     → { entries: { [key]: { own, others } } }
  *   PATCH  /api/media/annotations/:key
  *     body: { starred?: boolean, rating?: 'good' | 'bad' | null, note?: string } — writes the local-author entry
  *     → { key, entry: { own, others } }
@@ -12,7 +15,7 @@
  * image-ref is a /data/image-refs file (see mediaAnnotationKey on the client).
  */
 
-import { patchSchema } from '../lib/mediaAnnotationsValidation.js';
+import { bulkPatchSchema, patchSchema } from '../lib/mediaAnnotationsValidation.js';
 import { emitToOperatorsOn } from '../services/socketIo.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, createServiceErrorMapper } from '../lib/errorHandler.js';
@@ -31,6 +34,14 @@ const mapServiceError = createServiceErrorMapper(SERVICE_ERROR_STATUS);
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(mediaAnnotationsQuerySchema, req.query);
   res.json({ annotations: await svc.listAnnotations(query) });
+}));
+
+// Registered before `/:key` so Express does not treat `"bulk"` as an annotation key.
+router.patch('/bulk', asyncHandler(async (req, res) => {
+  const { keys, patch } = validateRequest(bulkPatchSchema, req.body ?? {});
+  const entries = await svc.setAnnotationsBulk(keys, patch).catch((err) => { throw mapServiceError(err); });
+  emitToOperatorsOn(req.app.get('io'), 'media:annotations:bulk-updated', { entries });
+  res.json({ entries });
 }));
 
 router.patch('/:key', asyncHandler(async (req, res) => {

@@ -1,4 +1,4 @@
-import { createElement, forwardRef } from 'react';
+import { createElement } from 'react';
 
 // Reproduces the markup lucide-react renders, attribute for attribute and in the
 // same order, so swapping the package for this module changes no icon on screen
@@ -30,7 +30,7 @@ const toPascalCase = (name) => name.replace(/(?:^|-)([a-z0-9])/g, (_, ch) => ch.
 export function createIcon({ name, aliases = [], node }) {
   const iconClasses = ['lucide', `lucide-${name}`, ...aliases.map((alias) => `lucide-${alias}`)];
   const children = node.map(([tag, attrs]) => createElement(tag, attrs));
-  const Icon = forwardRef(function IconSvg({ color, size, width, height, strokeWidth, className, children: extra, ...rest }, ref) {
+  function Icon({ color, size, width, height, strokeWidth, className, children: extra, ref, ...rest }) {
     return createElement(
       'svg',
       {
@@ -51,7 +51,7 @@ export function createIcon({ name, aliases = [], node }) {
       ...children,
       extra,
     );
-  });
+  }
   Icon.displayName = toPascalCase(name);
   return Icon;
 }

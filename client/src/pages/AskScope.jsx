@@ -1,3 +1,5 @@
+import { useId } from 'react';
+
 const WINDOWS = [
   ['', 'Default'],
   ['all', 'All time'],
@@ -44,11 +46,15 @@ export function askScopePayload({ providerId, model, window, startDate, endDate,
 }
 
 export default function AskScope({ scope, setScope, disabled }) {
+  const id = useId();
   const chipLabels = [
     scope.window && `Calendar: ${WINDOWS.find(([value]) => value === scope.window)?.[1]}`,
     scope.maxSources && scope.maxSources !== '12' && `Up to ${scope.maxSources} sources`,
   ].filter(Boolean);
   const update = (patch) => setScope((prev) => ({ ...prev, ...patch }));
+  const showDateRangeMessage = scope.window === 'custom' && !validAskScope(scope);
+  const dateRangeInvalid = showDateRangeMessage && Boolean(scope.startDate && scope.endDate);
+  const dateRangeErrorId = showDateRangeMessage ? `${id}-date-range-error` : undefined;
 
   return (
     <details className="mb-2 rounded-md border border-port-border bg-port-bg/40">
@@ -80,13 +86,25 @@ export default function AskScope({ scope, setScope, disabled }) {
           <div className="flex flex-wrap gap-2">
             <label className="text-xs text-gray-400">Start date
               <input className={field} type="date" value={scope.startDate || ''} max={scope.endDate || '9999-12-31'}
+                aria-invalid={dateRangeInvalid ? 'true' : undefined}
+                aria-describedby={dateRangeErrorId}
                 onChange={(event) => update({ startDate: event.target.value })} />
             </label>
             <label className="text-xs text-gray-400">End date
               <input className={field} type="date" value={scope.endDate || ''} min={scope.startDate} max="9999-12-31"
+                aria-invalid={dateRangeInvalid ? 'true' : undefined}
+                aria-describedby={dateRangeErrorId}
                 onChange={(event) => update({ endDate: event.target.value })} />
             </label>
-            {!validAskScope(scope) && <p role="alert" className="w-full text-xs text-gray-400">Choose a start and end date in order.</p>}
+            {showDateRangeMessage && (
+              <p
+                id={dateRangeErrorId}
+                role={dateRangeInvalid ? 'alert' : undefined}
+                className={dateRangeInvalid ? 'w-full text-xs text-port-error' : 'w-full text-xs text-gray-400'}
+              >
+                Choose a start and end date in order.
+              </p>
+            )}
           </div>
         )}
       </fieldset>

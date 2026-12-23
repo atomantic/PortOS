@@ -122,7 +122,7 @@ function MediaCollectionDetailContent() {
   const [pickerMode, setPickerMode] = useState(null);
   const pageFocusRef = useRef(null);
   const returningBulkFocus = useRef(false);
-  const { annotations, toggleStar, updateAnnotation, getCardProps } = useMediaAnnotations();
+  const { annotations, toggleStar, updateAnnotation, updateAnnotationsBulk, getCardProps } = useMediaAnnotations();
 
   // Compact rows (#8292): the full record is read when a card is opened or handed to a generator.
   const page = useGalleryPage({ collectionId: id, kind: 'all', compact: true }, { media: true, preserveLoadedOnRefresh: true });
@@ -274,7 +274,7 @@ function MediaCollectionDetailContent() {
   );
 
   const { bulkBusy, ...bulkActions } = useCollectionBulkActions({
-    collection, setCollection, selectedItems, setSelected, updateAnnotation, isUnsorted,
+    collection, setCollection, selectedItems, setSelected, updateAnnotationsBulk, isUnsorted,
     pickerMode, setPickerMode, returningBulkFocus, exitSelectMode, refresh, refreshPage: page.refresh,
   });
 

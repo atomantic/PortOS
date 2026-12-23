@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { createNote } from '../../services/apiNotes.js';
 import useMounted from '../../hooks/useMounted.js';
 import Modal from '../ui/Modal.jsx';
+import { FormField } from '../ui/FormField.jsx';
 
 const PAGE_TYPES = {
   raw: 'raw',
@@ -57,14 +58,19 @@ export default function CreateWikiPage({ vaultId, folders, defaultFolder, onClos
     <Modal open onClose={close} ariaLabelledBy={`${id}-heading`} initialFocusRef={titleInput}>
       <form onSubmit={submit} className="space-y-4 p-4">
         <h2 id={`${id}-heading`} className="text-lg font-semibold text-white">{titleLabel}</h2>
-        <div className="space-y-1">
-          <label htmlFor={`${id}-title`} className="block text-sm text-gray-300">Title</label>
+        <FormField
+          label="Title"
+          className="space-y-1"
+          labelClassName="block text-sm text-gray-300"
+          error={trimmedTitle && !validSlug ? 'Choose a shorter title with letters or numbers and a valid filename.' : null}
+          errorClassName="text-xs text-port-error"
+        >
           <input
             ref={titleInput} id={`${id}-title`} required maxLength={250}
             value={title} onChange={e => { setTitle(e.target.value); setError(''); }} disabled={creating}
             className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-white"
           />
-        </div>
+        </FormField>
         <div className="space-y-1">
           <label htmlFor={`${id}-folder`} className="block text-sm text-gray-300">Folder</label>
           <select
@@ -74,7 +80,6 @@ export default function CreateWikiPage({ vaultId, folders, defaultFolder, onClos
             {folders.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
           </select>
           {path && <p className="break-all text-xs text-gray-400">{path}</p>}
-          {trimmedTitle && !validSlug && <p role="alert" className="text-xs text-port-error">Choose a shorter title with letters or numbers and a valid filename.</p>}
         </div>
         {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">

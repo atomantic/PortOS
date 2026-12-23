@@ -2,8 +2,9 @@
  * `useFocusTrap(active, containerRef, { initialFocusRef })` moves focus into a container on open and
  * traps Tab and Shift+Tab inside it.
  *
- * Set `isolateBackground` for modal surfaces that take the rest of the document
- * out of interaction and browse order.
+ * Isolates obscured background subtrees (`inert` + `aria-hidden="true"`) by
+ * default; pass `isolateBackground: false` only for genuinely non-modal
+ * surfaces that intentionally permit simultaneous background interaction.
  */
 
 import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
@@ -62,16 +63,30 @@ function syncIsolation(state, moveFocus) {
     const allowed = stack.slice(stack.indexOf(modal))
       .filter(trap => belongsToModal(trap, modal))
       .map(trap => trap.container);
-    for (const child of body.children) {
-      const anchor = portalAnchors.get(child)?.current;
-      if (child.hasAttribute('data-focus-trap-exempt')
-        || allowed.some(container => child.contains(container) || (anchor && container.contains(anchor)))) continue;
-      background.add(child);
+    const ancestors = new Set([body]);
+    const addAncestors = (el) => {
+      for (let node = el.parentElement; node && node !== body; node = node.parentElement) {
+        ancestors.add(node);
+      }
+    };
+    for (const container of allowed) addAncestors(container);
+    for (const exempt of body.querySelectorAll('[data-focus-trap-exempt]')) addAncestors(exempt);
+    for (const parent of ancestors) {
+      for (const child of parent.children) {
+        if (ancestors.has(child) || child.hasAttribute('data-focus-trap-exempt')) continue;
+        const anchor = portalAnchors.get(child)?.current;
+        if (allowed.some(container => child.contains(container) || (anchor && container.contains(anchor)))) continue;
+        background.add(child);
+      }
     }
-    // Include portals mounted while the same modal remains open.
+    // Include portals and dynamic siblings mounted while the same modal remains open.
     if (!state.observer) {
       state.observer = new body.ownerDocument.defaultView.MutationObserver(() => syncIsolation(state));
-      state.observer.observe(body, { childList: true });
+    } else {
+      state.observer.disconnect();
+    }
+    for (const parent of ancestors) {
+      state.observer.observe(parent, { childList: true });
     }
   } else {
     state.observer?.disconnect();
@@ -181,7 +196,7 @@ function getFocusable(container) {
 }
 
 export default function useFocusTrap(
-  active, containerRef, { initialFocusRef, highPriority = false, isolateBackground = false } = {},
+  active, containerRef, { initialFocusRef, highPriority = false, isolateBackground = true } = {},
 ) {
   const parentRef = useContext(FocusTrapParent);
   // Capture the element to return focus to at the RENDER where `active` flips

@@ -2,7 +2,7 @@ import useListResource from '../hooks/useListResource';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useEffect, useRef, useState, useCallback, memo } from 'react';
 import { useParams, useNavigate } from '../lib/router/index.js';
-import { Send, Loader2, MessageCircle, Trash2, Pin, Brain, Calendar, Target, BookOpen, FileText, ExternalLink, ListTodo, CheckCircle2 } from '../components/icons';
+import { Send, Loader2, MessageCircle, Trash2, Pin, Brain, Calendar, Target, BookOpen, FileText, ExternalLink, ListTodo, CheckCircle2, AlertTriangle } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import {
@@ -95,6 +95,14 @@ function SourceChip({ source, index }) {
 
 const fetchConversations = async () => (await listAskConversations({ silent: true })).conversations;
 
+const fetchGoals = async () => {
+  const data = await getGoals({ silent: true });
+  const list = Array.isArray(data?.goals) ? data.goals : [];
+  // Pre-sort so the dropdown is alphabetical without forcing PromoteBar
+  // to sort on every render.
+  return [...list].sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+};
+
 function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, onRequestDelete, onConfirmDelete, onCancelDelete, listState, listError, onRetry, streaming }) {
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
@@ -180,7 +188,7 @@ function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, o
   );
 }
 
-function PromoteBar({ conversationId, turn, goals, onPromoted }) {
+function PromoteBar({ conversationId, turn, goals, goalsState, goalsError, retryGoals, onPromoted }) {
   const [pending, setPending] = useState(null);
   const saved = Object.fromEntries((turn.promotions || []).map((promotion) => [promotion.target, promotion]));
   const [pickingGoal, setPickingGoal] = useState(false);
@@ -236,6 +244,9 @@ function PromoteBar({ conversationId, turn, goals, onPromoted }) {
       ) : (
         <GoalPicker
           goals={goals}
+          goalsState={goalsState}
+          goalsError={goalsError}
+          retryGoals={retryGoals}
           pending={pending === 'goal'}
           disabled={!!pending}
           open={pickingGoal}
@@ -268,7 +279,7 @@ function PromoteButton({ label, savedLabel, icon: Icon, savedRef, pending, disab
   );
 }
 
-function GoalPicker({ goals, pending, disabled, open, onToggle, onPick }) {
+function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabled, open, onToggle, onPick }) {
   if (!open) {
     return (
       <button
@@ -280,6 +291,36 @@ function GoalPicker({ goals, pending, disabled, open, onToggle, onPick }) {
         {pending ? <Loader2 size={12} className="animate-spin" /> : <Target size={12} />}
         <span>Attach to goal…</span>
       </button>
+    );
+  }
+  if (goalsState === 'error') {
+    return (
+      <div className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+        <ListLoadError what="goals" error={goalsError} onRetry={retryGoals} />
+        <button
+          type="button"
+          onClick={onToggle}
+          className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
+          aria-label="Cancel goal picker"
+        >
+          Cancel
+        </button>
+      </div>
+    );
+  }
+  if (goalsState === 'loading') {
+    return (
+      <div className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+        <span className="text-xs text-gray-400"><BrailleSpinner text="Loading goals…" /></span>
+        <button
+          type="button"
+          onClick={onToggle}
+          className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
+          aria-label="Cancel goal picker"
+        >
+          Cancel
+        </button>
+      </div>
     );
   }
   return (
@@ -330,7 +371,7 @@ function HistoryChip({ context }) {
 
 // Memoized so previously-rendered turns don't re-render on every streaming
 // delta — only the actively-streaming Turn at the bottom flips on each chunk.
-const Turn = memo(function Turn({ turn, sources, context, conversationId, goals, canPromote, onPromoted }) {
+const Turn = memo(function Turn({ turn, sources, context, conversationId, goals, goalsState, goalsError, retryGoals, canPromote, onPromoted }) {
   const isUser = turn.role === 'user';
   const turnSources = turn.sources || sources || [];
   const turnContext = turn.context || context;
@@ -361,7 +402,15 @@ const Turn = memo(function Turn({ turn, sources, context, conversationId, goals,
           </div>
         )}
         {showPromote && (
-          <PromoteBar conversationId={conversationId} turn={turn} goals={goals} onPromoted={onPromoted} />
+          <PromoteBar
+            conversationId={conversationId}
+            turn={turn}
+            goals={goals}
+            goalsState={goalsState}
+            goalsError={goalsError}
+            retryGoals={retryGoals}
+            onPromoted={onPromoted}
+          />
         )}
       </div>
     </div>
@@ -377,7 +426,11 @@ export default function Ask() {
   } = useListResource(fetchConversations, { retainOnRetry: true });
   const [activeConv, setActiveConv] = useState(null);
   const [loadingConv, setLoadingConv] = useState(false);
-  const [goals, setGoals] = useState([]);
+  const [convLoadError, setConvLoadError] = useState(null);
+  const [convLoadAttempt, setConvLoadAttempt] = useState(0);
+  const {
+    items: goals, state: goalsState, error: goalsError, retry: retryGoals,
+  } = useListResource(fetchGoals);
   // streamingTurn === null means "not streaming". Storing the partial content
   // and sources in a single object is enough to drive both the UI and the
   // disabled-while-streaming guards.
@@ -399,22 +452,6 @@ export default function Ask() {
   const defaultModel = useDefaultModel();
   const { providerId, model } = defaultModelSelection(defaultModel);
   const showProviderRefusal = unavailableSelection?.providerId === providerId && unavailableSelection.model === model;
-
-  // Goals load lazily and only need a flat list for the picker dropdown — no
-  // need to refetch on every conversation change. A failure leaves the
-  // picker empty (the user just won't see options) so we don't toast here.
-  useEffect(() => {
-    let cancelled = false;
-    getGoals({ silent: true }).then((data) => {
-      if (cancelled) return;
-      const list = Array.isArray(data?.goals) ? data.goals : [];
-      // Pre-sort so the dropdown is alphabetical without forcing PromoteBar
-      // to sort on every render.
-      const sorted = [...list].sort((a, b) => (a.title || '').localeCompare(b.title || ''));
-      setGoals(sorted);
-    }).catch(() => {});
-    return () => { cancelled = true; };
-  }, []);
 
   // Fired by PromoteBar after a successful promotion: the server already pins
   // the conversation, so reflect that locally without a refetch.
@@ -441,16 +478,19 @@ export default function Ask() {
     let cancelled = false;
     const isStreamNavigation = abortRef.current && streamingConvIdRef.current === conversationId;
     if (isStreamNavigation) {
+      setConvLoadError(null);
       setLoadingConv(false);
       return undefined;
     }
     setActiveConv(null);
+    setConvLoadError(null);
     setLoadingConv(!!conversationId);
     if (!conversationId) return undefined;
     getAskConversation(conversationId, { silent: true }).then((data) => {
       if (cancelled) return;
       if (data?.conversation) {
         setActiveConv(data.conversation);
+        setConvLoadError(null);
         // Mode is per-turn (each turn carries the mode it was sent with);
         // initialise the UI to whatever the last turn used so a refresh
         // restores the user's most-recent mode rather than the
@@ -460,14 +500,18 @@ export default function Ask() {
         setMode(lastModeTurn?.mode || data.conversation.mode || 'ask');
       } else {
         setActiveConv(null);
+        setConvLoadError('Conversation not found.');
       }
-    }).catch(() => {
-      if (!cancelled) setActiveConv(null);
+    }).catch((err) => {
+      if (!cancelled) {
+        setActiveConv(null);
+        setConvLoadError(err?.message || 'Failed to load conversation.');
+      }
     }).finally(() => {
       if (!cancelled) setLoadingConv(false);
     });
     return () => { cancelled = true; };
-  }, [conversationId]);
+  }, [conversationId, convLoadAttempt]);
 
   // Auto-scroll the transcript to the bottom on new turns / streaming deltas.
   useEffect(() => {
@@ -512,6 +556,7 @@ export default function Ask() {
     if (streaming) return;
     navigate('/ask');
     setActiveConv(null);
+    setConvLoadError(null);
     setQuestion('');
   }, [navigate, streaming]);
 
@@ -554,7 +599,7 @@ export default function Ask() {
     e?.preventDefault?.();
     const trimmed = question.trim();
     const routeConv = activeConv?.id === conversationId ? activeConv : null;
-    if (!trimmed || abortRef.current || !scopeValid || (conversationId && (!routeConv || loadingConv))) return;
+    if (!trimmed || abortRef.current || !scopeValid || convLoadError || (conversationId && (!routeConv || loadingConv))) return;
     setQuestion('');
     setUnavailableSelection(null);
     setStreamingTurn({ content: '', sources: [], context: null });
@@ -772,7 +817,7 @@ export default function Ask() {
       });
     }
     refreshList();
-  }, [activeConv, conversationId, loadingConv, mode, model, navigate, providerId, question, refreshList, scope, scopeValid]);
+  }, [activeConv, convLoadError, conversationId, loadingConv, mode, model, navigate, providerId, question, refreshList, scope, scopeValid]);
 
   // Effects run after render, so a route switch can otherwise render the old
   // conversation once under the new URL before the fetch effect clears it.
@@ -837,6 +882,35 @@ export default function Ask() {
 
         <div ref={scrollRef} data-scroll-restore="off" className="flex-1 overflow-y-auto px-4 md:px-6 py-4 space-y-3">
           {loadingConv && <div className="text-sm"><BrailleSpinner text="Loading…" /></div>}
+          {conversationId && !loadingConv && !visibleConv && convLoadError && (
+            <div
+              role="alert"
+              className="max-w-lg mx-auto mt-8 rounded-lg border border-port-error/30 bg-port-error/5 p-5 text-center space-y-3"
+            >
+              <AlertTriangle size={28} className="mx-auto text-port-error opacity-80" aria-hidden="true" />
+              <div className="space-y-1">
+                <h2 className="text-sm font-medium text-port-error">Could not load conversation</h2>
+                <p className="text-xs text-gray-400 break-words">{convLoadError}</p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConvLoadAttempt((n) => n + 1)}
+                  className="port-btn port-btn-tint min-h-[44px]"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={startNew}
+                  disabled={streaming}
+                  className="port-btn port-btn-secondary min-h-[44px]"
+                >
+                  Start new conversation
+                </button>
+              </div>
+            </div>
+          )}
           {showEmptyState && (
             <div className="max-w-2xl mx-auto mt-8 text-center text-gray-400 space-y-3">
               <h2 className="text-xl text-white">Talk to your digital twin.</h2>
@@ -861,6 +935,9 @@ export default function Ask() {
               turn={t}
               conversationId={visibleConv?.id}
               goals={goals}
+              goalsState={goalsState}
+              goalsError={goalsError}
+              retryGoals={retryGoals}
               canPromote={!streaming && visibleConv?.id && visibleConv.id !== 'pending'}
               onPromoted={handlePromoted}
             />
@@ -900,7 +977,7 @@ export default function Ask() {
               </button>
             ) : (
               <button type="submit"
-                disabled={!scopeValid || !question.trim() || (!!conversationId && (!visibleConv || loadingConv))}
+                disabled={!scopeValid || !question.trim() || !!convLoadError || (!!conversationId && (!visibleConv || loadingConv))}
                 className="port-btn port-btn-primary min-h-[44px] min-w-[44px] flex gap-1.5">
                 <Send size={14} /> Send
               </button>

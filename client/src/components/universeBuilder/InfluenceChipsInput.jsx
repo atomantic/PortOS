@@ -5,6 +5,7 @@ import {
   SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates, useSortable,
 } from '../../lib/dnd/index.js';
 import { dndTransformToCss } from '../../lib/dndTransform';
+import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
 import { WORLD_INFLUENCE_ENTRY_MAX, WORLD_INFLUENCES_PER_LIST_MAX } from '../../services/apiUniverseBuilder.js';
 
 const TONE_CLASS = {
@@ -42,6 +43,7 @@ export default function InfluenceChipsInput({
   emptyLabel = '(none)',
 }) {
   const [input, setInput] = useState('');
+  const { announcement, registerControl, announceMove } = useReorderFeedback();
   const safe = Array.isArray(tokens) ? tokens : [];
   const toneClass = TONE_CLASS[tone] || TONE_CLASS.accent;
 
@@ -80,13 +82,20 @@ export default function InfluenceChipsInput({
 
   const removeAt = (idx) => onChange(safe.filter((_, i) => i !== idx));
 
+  const moveToken = (oldIdx, newIdx, { focus = false } = {}) => {
+    if (oldIdx < 0 || newIdx < 0 || newIdx >= safe.length || oldIdx === newIdx) return;
+    const token = safe[oldIdx];
+    const next = arrayMove(safe, oldIdx, newIdx);
+    onChange(next);
+    announceMove(`Moved ${token} to position ${newIdx + 1} of ${next.length}.`, focus ? token : null);
+  };
+
   const handleDragEnd = (event) => {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
     const oldIdx = safe.findIndex((t) => t === active.id);
     const newIdx = safe.findIndex((t) => t === over.id);
-    if (oldIdx === -1 || newIdx === -1) return;
-    onChange(arrayMove(safe, oldIdx, newIdx));
+    moveToken(oldIdx, newIdx);
   };
 
   // focus-within carries the focus indicator for the borderless inner input,
@@ -117,12 +126,18 @@ export default function InfluenceChipsInput({
             <SortableChip
               key={v}
               token={v}
+              index={idx}
+              total={safe.length}
               toneClass={toneClass}
               onRemove={() => removeAt(idx)}
+              onMoveLeft={() => moveToken(idx, idx - 1, { focus: true })}
+              onMoveRight={() => moveToken(idx, idx + 1, { focus: true })}
+              controlRef={registerControl(v)}
             />
           ))}
         </SortableContext>
       </DndContext>
+      <ReorderLiveRegion announcement={announcement} />
       {safe.length < WORLD_INFLUENCES_PER_LIST_MAX && (
         <input
           type="text"
@@ -157,7 +172,7 @@ export default function InfluenceChipsInput({
   );
 }
 
-function SortableChip({ token, toneClass, onRemove }) {
+function SortableChip({ token, index, total, toneClass, onRemove, onMoveLeft, onMoveRight, controlRef }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: token });
   const style = {
     transform: dndTransformToCss(transform),
@@ -182,6 +197,19 @@ function SortableChip({ token, toneClass, onRemove }) {
         <GripVertical size={11} />
       </button>
       {token}
+      {total > 1 && (
+        <ReorderControls
+          itemLabel={token}
+          orientation="horizontal"
+          canMoveUp={index > 0}
+          canMoveDown={index < total - 1}
+          onMoveUp={onMoveLeft}
+          onMoveDown={onMoveRight}
+          controlRef={controlRef}
+          stopPropagation
+          triggerClassName="min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-5 pointer-fine:sm:min-w-5 inline-flex items-center justify-center rounded text-current/70 hover:text-current focus:outline-hidden focus:ring-1 focus:ring-port-accent"
+        />
+      )}
       <button
         type="button"
         onClick={onRemove}

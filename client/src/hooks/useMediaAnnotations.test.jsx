@@ -15,9 +15,11 @@ vi.mock('../services/socket', () => ({
 // Mock the API so the initial fetch resolves to a known map.
 const listMediaAnnotations = vi.fn();
 const setMediaAnnotation = vi.fn();
+const setMediaAnnotationsBulk = vi.fn();
 vi.mock('../services/apiImageVideo.js', () => ({
   listMediaAnnotations: (...args) => listMediaAnnotations(...args),
   setMediaAnnotation: (...args) => setMediaAnnotation(...args),
+  setMediaAnnotationsBulk: (...args) => setMediaAnnotationsBulk(...args),
 }));
 vi.mock('../services/apiMedia.js', () => ({
   getMediaHolders: vi.fn(async () => ({ items: {} })),
@@ -29,6 +31,7 @@ vi.mock('../components/ui/Toast');
 import { useMediaAnnotations } from './useMediaAnnotations.js';
 
 const emit = (payload) => act(() => { handlers.get('media:annotation:updated')(payload); });
+const emitBulk = (payload) => act(() => { handlers.get('media:annotations:bulk-updated')(payload); });
 
 // Mount the hook, wait until it has subscribed to the socket, then flush the
 // mount fetch's setAnnotations commit so the initial enrichAll({}) can't land
@@ -45,6 +48,7 @@ describe('useMediaAnnotations — socket bail-out guard', () => {
     handlers.clear();
     listMediaAnnotations.mockResolvedValue({ annotations: {} });
     setMediaAnnotation.mockReset();
+    setMediaAnnotationsBulk.mockReset();
   });
 
   afterEach(() => {
@@ -101,5 +105,66 @@ describe('useMediaAnnotations — socket bail-out guard', () => {
 
     emit({ key: 'a.png', entry: null });
     expect('a.png' in result.current.annotations).toBe(false);
+  });
+
+  it('applies media:annotations:bulk-updated in one pass and preserves reference when unchanged', async () => {
+    const result = await mountHook();
+
+    const entries = {
+      'image:a.png': { own: { starred: true, note: '', updatedAt: '2026-01-01T00:00:00Z' }, others: [] },
+      'image:b.png': { own: { starred: true, note: 'hi', updatedAt: '2026-01-01T00:00:00Z' }, others: [] },
+    };
+    emitBulk({ entries });
+    expect(result.current.annotations['image:a.png']?.starred).toBe(true);
+    expect(result.current.annotations['image:b.png']?.note).toBe('hi');
+
+    const snapshot = result.current.annotations;
+    emitBulk({ entries });
+    expect(result.current.annotations).toBe(snapshot);
+
+    emitBulk({ entries: { 'image:a.png': { own: null, others: [] } } });
+    expect('image:a.png' in result.current.annotations).toBe(false);
+    expect(result.current.annotations['image:b.png']?.note).toBe('hi');
+  });
+
+  it('updateAnnotationsBulk sends 1 request for 50 keys and updates optimistically', async () => {
+    const keys = Array.from({ length: 50 }, (_, i) => `image:item-${i}.png`);
+    setMediaAnnotationsBulk.mockResolvedValue({
+      entries: Object.fromEntries(keys.map((k) => [k, { own: { starred: true, note: '', updatedAt: '2026-01-01T00:00:00Z' }, others: [] }])),
+    });
+    const result = await mountHook();
+
+    let res;
+    await act(async () => {
+      res = await result.current.updateAnnotationsBulk(keys, { starred: true }, { silent: true });
+    });
+
+    expect(setMediaAnnotationsBulk).toHaveBeenCalledTimes(1);
+    expect(setMediaAnnotationsBulk).toHaveBeenCalledWith(keys, { starred: true }, { silent: true });
+    expect(setMediaAnnotation).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ ok: true, updatedCount: 50, failedCount: 0 });
+    expect(result.current.annotations['image:item-0.png']?.starred).toBe(true);
+    expect(result.current.annotations['image:item-49.png']?.starred).toBe(true);
+  });
+
+  it('updateAnnotationsBulk chunks >1000 keys and reverts only failed chunks', async () => {
+    const keys = Array.from({ length: 1050 }, (_, i) => `image:chunk-${i}.png`);
+    setMediaAnnotationsBulk
+      .mockResolvedValueOnce({ entries: {} })
+      .mockRejectedValueOnce(new Error('chunk 2 failed'));
+    const result = await mountHook();
+
+    let res;
+    await act(async () => {
+      res = await result.current.updateAnnotationsBulk(keys, { starred: true }, { silent: true });
+    });
+
+    expect(setMediaAnnotationsBulk).toHaveBeenCalledTimes(2);
+    expect(setMediaAnnotationsBulk.mock.calls[0][0]).toHaveLength(1000);
+    expect(setMediaAnnotationsBulk.mock.calls[1][0]).toHaveLength(50);
+    expect(res).toMatchObject({ ok: false, updatedCount: 1000, failedCount: 50 });
+    // First chunk stays optimistically starred; second chunk reverted.
+    expect(result.current.annotations['image:chunk-0.png']?.starred).toBe(true);
+    expect(result.current.annotations['image:chunk-1000.png']).toBeUndefined();
   });
 });

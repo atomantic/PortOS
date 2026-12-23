@@ -14,7 +14,7 @@
  */
 
 import { detectChordWindows } from '../harmony/midiChords.js';
-import { GM_FAMILIES, LOW_MIDI, gmFamily, guessKey, midiTrackRole } from '../harmony/midiDigest.js';
+import { GM_FAMILIES, LOW_MIDI, gmFamily, guessKey, median, midiTrackRole } from '../harmony/midiDigest.js';
 import { midiNoteName } from '../pitchNames.js';
 
 // The key and part-role helpers live in the shared MIDI digest; re-exported for existing callers.
@@ -25,11 +25,6 @@ const MAX_LISTED = 4;
 const MIN_CHORD_SEC = 0.25;
 
 const round1 = (n) => Math.round(n * 10) / 10;
-const median = (values) => {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
-};
 const quantile = (values, q) => {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
