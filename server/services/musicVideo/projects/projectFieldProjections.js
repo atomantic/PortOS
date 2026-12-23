@@ -17,7 +17,7 @@ const jsonArray = (value) => `CASE WHEN jsonb_typeof(${value}) = 'array' THEN ${
 const slotCases = Object.entries(TAKE_SLOT).map(([kind, field]) => `WHEN '${kind}' THEN s."${field}"`).join(' ');
 
 export const PROJECTIONS = {
-  // What the director marked, picked, noted and heard back about, for the taste evidence list.
+  // What the director marked, picked, noted and heard back about, for the taste evidence list and the take counts behind house rules.
   // `jsonb_to_record` opens the record once; one `data->` path per field opens it once each (8x slower here).
   tasteChoices: {
     sql: `(SELECT jsonb_build_object('id', id, 'name', name, 'status', p.status, 'completion', p.completion,
