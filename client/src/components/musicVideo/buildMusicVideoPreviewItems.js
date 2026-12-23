@@ -31,7 +31,7 @@ export default function buildMusicVideoPreviewItems(selected, finalVideoSrc, ble
   const takeItem = (scene, take, shotPrompt) => {
     const prompt = take.prompt || (sceneUsesTake(scene, take) && shotPrompt) || '';
     const item = take.kind === 'video' ? videoItem(take.assetId, `${take.assetId}.mp4`, prompt) : normalizeImage({ filename: take.assetId, prompt });
-    return take.promptOmitted ? { ...item, compact: true, prompt: undefined, promptOmittedFrom: { sceneId: scene.sceneId, take } } : item;
+    return take.promptOmitted ? { ...item, compact: true, prompt: undefined, promptOmittedFrom: { sceneId: scene.sceneId, takeId: take.takeId } } : item;
   };
   if (selected.renderHistoryId && finalVideoSrc) {
     items.push(videoItem(
