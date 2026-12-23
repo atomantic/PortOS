@@ -13,7 +13,7 @@ export const MUSIC_VIDEO_API_CONTRACTS = {
   },
   '/api/music-video/:id': {
     get: summarized('Read a music video project',
-      'The project with any active publish-kit, DCP or MIDI job. A take its shot does not use has promptOmitted instead of its prompt; view=full returns every prompt', {
+      'The project with any active publish-kit, DCP or MIDI job. A take its shot does not use has promptOmitted instead of its prompt: read it at /api/music-video/:id/scenes/:sceneId/takes, or every prompt with view=full', {
         errors: { ...validationFailure('Invalid view'), ...projectNotFound },
       }),
     patch: summarized('Update a music video project', 'The saved project, or the edit result with edit=1', {
@@ -24,6 +24,9 @@ export const MUSIC_VIDEO_API_CONTRACTS = {
       },
     }),
     delete: summarized('Delete an archived music video project', 'Deletion confirmation'),
+  },
+  '/api/music-video/:id/scenes/:sceneId/takes': {
+    get: summarized("Read a shot's takes", 'Every take of the shot in full, each with the prompt it was made from', { errors: notFound('Project or shot not found') }),
   },
   '/api/music-video/:id/research': operationStatus(
     'List active Music Video photo research runs',
