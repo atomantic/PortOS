@@ -1,5 +1,6 @@
 // Displays process log entries and stream status with logs, status, onRetry, and showTimestamps.
 
+import { entryKey } from '../../lib/entryKey';
 import { formatTimeOfDaySeconds } from '../../lib/formatters';
 
 // Status strings mirror `useProcessLogs`' LOG_STREAM_STATUS; kept as literals so
@@ -62,9 +63,9 @@ export default function ProcessLogLines({ logs, status, statusDetail, onRetry, s
     );
   }
 
-  const rows = logs.map((log, i) => (
+  const rows = logs.map(log => (
     <div
-      key={`${log.timestamp}-${i}`}
+      key={entryKey(log)}
       className={`py-0.5 whitespace-pre-wrap break-all ${log.type === 'stderr' ? 'text-port-error' : 'text-gray-300'}`}
     >
       {showTimestamps && (
