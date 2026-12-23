@@ -4,7 +4,6 @@
 
 import { TIMELINE_NAME_MAX } from './videoTimelineConstraints.js';
 
-const COPY_NUMBER = / \(\d+\)$/;
 const joinName = (title, suffix) => `${title.slice(0, Math.max(0, TIMELINE_NAME_MAX - suffix.length))}${suffix}`.slice(0, TIMELINE_NAME_MAX);
 
 /** `<film> · <version>`, then ` · <chapter>` for a chapter. The film title is shortened first. */
@@ -17,6 +16,3 @@ export function uniqueFilmCutName(name, taken) {
   for (let copy = 2; used.has(unique); copy += 1) unique = joinName(name, ` (${copy})`);
   return unique;
 }
-
-/** Whether `name` is one of `generated`, with or without a copy number. */
-export const isFilmCutName = (name, generated) => generated.includes(name) || generated.includes(name.replace(COPY_NUMBER, ''));

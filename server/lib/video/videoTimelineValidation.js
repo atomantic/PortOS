@@ -135,6 +135,8 @@ export const timelineSourceSchema = z.object({
   // The slot revisions the cut was prepared from; absent on cuts made before they were recorded.
   soundtrackRevision: z.string().max(128).nullable().optional(),
   finishingRevision: z.string().max(128).nullable().optional(),
+  // Whether Film gave the cut its name: false once the user typed one, absent on cuts made before this was recorded.
+  namedByFilm: z.boolean().optional(),
 }).strict();
 
 export const timelineFinishingSchema = z.object({
