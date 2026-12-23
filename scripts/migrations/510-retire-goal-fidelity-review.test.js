@@ -4,9 +4,9 @@ import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 
 import { codeReviewSettingsSchema } from '../../server/lib/cos/cosValidation.js';
-import migration from './509-retire-goal-fidelity-review.js';
+import migration from './510-retire-goal-fidelity-review.js';
 
-describe('migration 509: retire the goal-fidelity review', () => {
+describe('migration 510: retire the goal-fidelity review', () => {
   let rootDir;
   const path = (relative) => join(rootDir, 'data', relative);
   const read = (relative) => JSON.parse(readFileSync(path(relative), 'utf8'));
@@ -16,7 +16,7 @@ describe('migration 509: retire the goal-fidelity review', () => {
   };
 
   beforeEach(() => {
-    rootDir = mkdtempSync(join(tmpdir(), 'migration-509-'));
+    rootDir = mkdtempSync(join(tmpdir(), 'migration-510-'));
     mkdirSync(join(rootDir, 'data'), { recursive: true });
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
@@ -72,7 +72,7 @@ describe('migration 509: retire the goal-fidelity review', () => {
     expect(await migration.up({ rootDir })).toEqual({ settings: false, dismissed: 1, released: 2, notifications: 2 });
 
     const items = read('review/items.json');
-    expect(items[0]).toMatchObject({ status: 'dismissed', metadata: { dismissedByMigration: '509-retire-goal-fidelity-review' } });
+    expect(items[0]).toMatchObject({ status: 'dismissed', metadata: { dismissedByMigration: '510-retire-goal-fidelity-review' } });
     expect(items.slice(1)).toEqual([resolved, unrelated]);
     expect(read('cos/task-schedule.json').executions['task:feature-ideas']).toEqual({
       count: 4, perApp: { 'example-app': { count: 2 }, 'other-app': realFailure },

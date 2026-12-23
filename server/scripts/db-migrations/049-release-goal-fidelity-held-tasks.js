@@ -1,6 +1,6 @@
 /**
  * Resolve tasks an older release left blocked on the removed goal-fidelity review (#25527). The file
- * half of that removal is `scripts/migrations/509-retire-goal-fidelity-review.js`; tasks live in
+ * half of that removal is `scripts/migrations/510-retire-goal-fidelity-review.js`; tasks live in
  * PostgreSQL, so theirs is here.
  *
  * The review only judged a run that had reported success. A `rethink` verdict then failed it, and once the
