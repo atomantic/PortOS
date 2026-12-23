@@ -24,6 +24,8 @@ vi.mock('fs/promises', async (importOriginal) => {
   return { ...actual, unlink: vi.fn(actual.unlink) };
 });
 vi.mock('../services/readinessSignal.js', () => ({ noteReadinessChanged: vi.fn() }));
+vi.mock('../services/privacy/privacyBrokers.js', () => ({ transitionCase: vi.fn(async () => ({ skipped: true })) }));
+vi.mock('../services/privacy/privacySubjects.js', () => ({ withSubjectConsent: (_id, _purpose, run) => run() }));
 vi.mock('../services/messageEvaluator.js', () => ({ evaluateMessages: vi.fn(), generateReplyBody: vi.fn() }));
 vi.mock('../services/messageSender.js', () => ({ sendDraft: vi.fn() }));
 vi.mock('../services/messagePlaywrightSync.js', () => ({
@@ -44,6 +46,8 @@ const accounts = await import('../services/messageAccounts.js');
 const drafts = await import('../services/messageDrafts.js');
 const sync = await import('../services/messageSync.js');
 const { sendDraft } = await import('../services/messageSender.js');
+const { recoverMissingOptOutDrafts } = await import('../services/privacy/privacyDraftErasure.js');
+const { transitionCase } = await import('../services/privacy/privacyBrokers.js');
 const { default: routes } = await import('./messages.js');
 
 const io = recordingOperatorIo();
@@ -114,6 +118,48 @@ describe('draft withdrawal and deletion', () => {
 });
 
 describe('mailbox deletion cleanup with isolated persisted stores', () => {
+  it('keeps the record of a sent opt-out request so Privacy Center cannot repeat it', async () => {
+    const accountId = await seedMailbox();
+    const subjectId = '11111111-1111-4111-8111-111111111111';
+    const optOut = (caseId) => drafts.createDraft({
+      accountId, generatedBy: 'privacy-optout', to: ['privacy@broker.example'],
+      subject: 'Removal request from Alex Example', body: 'Alex Example, 1 Sample Street',
+      privacyMeta: { caseId, subjectId, vaultRecordIds: [] },
+    });
+    const sent = await optOut('case-sent');
+    await drafts.approveDraft(sent.id);
+    const claimed = await drafts.claimDraftForSend(sent.id);
+    await drafts.finishDraftSend(sent.id, claimed.sendAttemptId, true);
+    drafts.releaseDraftSend(sent.id, claimed.sendAttemptId);
+    const unsent = await optOut('case-unsent');
+
+    expect((await request(app).delete(`/api/messages/accounts/${accountId}`)).status).toBe(204);
+    expect(await accounts.getAccount(accountId)).toBeNull();
+
+    const [kept, ...others] = await drafts.listDrafts();
+    expect(others).toEqual([]);
+    expect(kept).toMatchObject({
+      id: sent.id, status: 'sent', privacyErased: true, to: ['privacy@broker.example'],
+      privacyMeta: { caseId: 'case-sent', subjectId },
+    });
+    expect(kept.sendAttempts).toEqual([expect.objectContaining({ outcome: 'sent', finishedAt: expect.any(String) })]);
+    expect(JSON.stringify(kept)).not.toMatch(/Alex|Sample Street/);
+
+    // Only the never-sent request returns to `found`, where a pass may draft it.
+    const openCase = (id, draftId) => ({ id, state: 'optout_in_progress', channel: 'email', evidence: { draftId } });
+    await recoverMissingOptOutDrafts([openCase('case-sent', sent.id), openCase('case-unsent', unsent.id)]);
+    expect(transitionCase).toHaveBeenCalledTimes(1);
+    expect(transitionCase).toHaveBeenCalledWith('case-unsent', 'found', expect.objectContaining({ expectedDraftId: unsent.id }));
+
+    // The retained record cannot be approved, sent or removed.
+    const url = `/api/messages/drafts/${sent.id}`;
+    for (const response of [
+      await request(app).post(`${url}/approve`),
+      await request(app).post(`${url}/send`),
+      await request(app).delete(url),
+    ]) expect(response.status).toBe(409);
+  });
+
   it.each(['cache unlink', 'draft persistence'])('keeps a disabled account retryable after %s fails', async (failure) => {
     const id = await seedMailbox();
     const storageError = Object.assign(new Error('Synthetic cleanup failure'), { code: 'EACCES' });
