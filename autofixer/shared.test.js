@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync } from 'fs';
 import { EventEmitter } from 'events';
 import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
 
 // loadApps() reads a fixed on-disk path, so the read is faked to keep the
 // availability assertions independent of whether this install has a data/apps.json.
@@ -36,7 +35,7 @@ const shared = await import('./shared.js');
 const actualFs = await vi.importActual('fs');
 existsSyncMock.mockImplementation((...args) => actualFs.existsSync(...args));
 
-const AUTOFIXER_SRC_DIR = dirname(fileURLToPath(import.meta.url));
+const AUTOFIXER_SRC_DIR = import.meta.dirname;
 
 describe('autofixer/shared — PM2 binary resolution', () => {
   // server.js and ui.js both spawn `node <PM2_BIN>` rather than `pm2`, so a PM2

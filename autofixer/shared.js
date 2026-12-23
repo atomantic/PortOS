@@ -3,12 +3,11 @@ import { spawn } from '../server/lib/childProcess.js';
 import { waitForChild, COMMAND_TIMEOUT_MS } from './childProcess.js';
 import { existsSync } from 'fs';
 import { readFile } from 'fs/promises';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { parsePm2JlistStdout } from '../server/lib/pm2Jlist.js';
 import { PM2_BIN } from '../scripts/lib/pm2Resolve.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 
 // The server workspace owns the only PM2 install; the repo root declares no
 // dependencies, so resolving `pm2` from autofixer/ fails on a fresh install.

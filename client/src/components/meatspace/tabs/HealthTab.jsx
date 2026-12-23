@@ -23,6 +23,7 @@ const RANGES = [
 
 const WORKOUT_PAGE = 8;
 const HEALTH_RESOURCES = ['healthBody', 'body'];
+const fetchWorkouts = () => getWorkouts({ silent: true });
 
 const EMPTY_WORKOUT_FORM = {
   date: '',
@@ -70,9 +71,7 @@ export default function HealthTab() {
   // Kept apart from an empty catalog: a failed read must not render as "no metrics".
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [expandedSections, setExpandedSections] = useState(new Set());
-  const [workouts, setWorkouts] = useState([]);
   const [visibleWorkouts, setVisibleWorkouts] = useState(WORKOUT_PAGE);
-  const [workoutsFailed, setWorkoutsFailed] = useState(false);
   const [removingWorkoutId, setRemovingWorkoutId] = useState(null);
   const [showWorkoutForm, setShowWorkoutForm] = useState(false);
   const [workoutForm, setWorkoutForm] = useState(EMPTY_WORKOUT_FORM);
@@ -136,13 +135,18 @@ export default function HealthTab() {
     { resourceKey: `${from}:${to}` }
   );
 
-  const fetchWorkouts = useCallback(() => {
-    getWorkouts({ silent: true })
-      .then((data) => { setWorkoutsFailed(false); setWorkouts(data?.workouts || []); })
-      .catch(() => setWorkoutsFailed(true));
-  }, []);
-
-  useEffect(() => { fetchWorkouts(); }, [fetchWorkouts]);
+  // Reloads when a workout is logged elsewhere (voice, API, another tab).
+  const {
+    data: workoutData, loading: workoutsLoading, failed: workoutsFailed, refreshFailed: workoutsRefreshFailed,
+    refetch: refetchWorkouts, updateData: updateWorkoutData
+  } = useMeatspaceResource('workouts', fetchWorkouts);
+  // Newest first, so a workout that just arrived is on the first page.
+  const workouts = [...(workoutData?.workouts || [])].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  // With nothing loaded yet, a one-row list would read as the whole history.
+  const applyWorkouts = (update) => {
+    if (!workoutData) return refetchWorkouts();
+    updateWorkoutData(prev => ({ ...prev, workouts: update(prev?.workouts || []) }));
+  };
 
   const openWorkoutForm = () => {
     setWorkoutForm({ ...EMPTY_WORKOUT_FORM, date: localDateKey() });
@@ -175,7 +179,8 @@ export default function HealthTab() {
     try {
       const created = await addWorkout(payload, { silent: true });
       if (created) {
-        setWorkouts(prev => [created, ...prev]);
+        // The invalidation may already have loaded this row.
+        applyWorkouts(rows => [...rows.filter(row => row.id !== created.id), created]);
         closeWorkoutForm();
       }
     } catch (err) {
@@ -233,7 +238,7 @@ export default function HealthTab() {
       <section className="border border-port-border rounded-lg overflow-hidden">
         <div className="px-4 py-3 border-b border-port-border bg-port-bg/40 flex items-center justify-between gap-2">
           <h2 className="text-sm font-medium text-white">
-            {workoutsFailed ? 'Workouts' : `Workouts (${workouts.length})`}
+            {workoutData ? `Workouts (${workouts.length})` : 'Workouts'}
           </h2>
           {!showWorkoutForm && (
             <button
@@ -319,9 +324,16 @@ export default function HealthTab() {
             </div>
           </form>
         )}
-        {workoutsFailed ? (
+        {workoutsRefreshFailed && (
+          <div className="px-3 pt-3">
+            <RefreshFailureNotice what="workouts" show onRetry={refetchWorkouts} />
+          </div>
+        )}
+        {workoutsLoading ? (
+          <p className="px-4 py-3 text-sm text-gray-500">Loading workouts...</p>
+        ) : workoutsFailed ? (
           <div className="p-3">
-            <LoadFailureNotice message="Could not load workouts. Retry." onRetry={fetchWorkouts} />
+            <LoadFailureNotice message="Could not load workouts. Retry." onRetry={refetchWorkouts} />
           </div>
         ) : workouts.length === 0 ? (
           <p className="px-4 py-3 text-sm text-gray-500">No workouts logged yet.</p>
@@ -335,7 +347,7 @@ export default function HealthTab() {
                   spacing="0"
                   removing={removingWorkoutId === id}
                   onExited={() => {
-                    setWorkouts(prev => prev.filter(row => row.id !== workout.id));
+                    applyWorkouts(rows => rows.filter(row => row.id !== workout.id));
                     setRemovingWorkoutId(null);
                   }}
                 >

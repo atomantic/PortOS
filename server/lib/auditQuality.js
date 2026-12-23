@@ -126,36 +126,70 @@ const scopeAreas = areas => (Array.isArray(areas) ? areas : [])
   .filter(entry => typeof entry?.label === 'string' && Array.isArray(entry.globs) && entry.globs.length > 0);
 const scopeAreaLines = areas => areas.map(({ label, globs }) => `  - ${label}: ${globs.map(glob => `\`${glob}\``).join(', ')}`).join('\n');
 
+const scopeAreaIds = ids => (Array.isArray(ids) ? ids : []).filter(id => typeof id === 'string' && id !== '');
+
+const DORMANT_STAYS_IN = 'P3 areas stay fully in scope for this lane and nothing is removed from the inventory: a vulnerability or migration bug in a dormant feature still shares the server, database, credentials and host privileges.';
+const dormantStaysOut = `never choose one as the slice or name it in AUDIT_SLICE. totalFiles and scannedFiles count only the inventory that remains, so coverage "broad" requires scanning at least ${broadCoverageMinPercent}% of that inventory. A verified defect in P3 code met while tracing something else is still filed.`;
+const P2_RULE = 'P2: file or fix verified functional or reliability defects only. No polish, micro-optimization, refactor, copy or speculative test work.';
+const P0_RULE = 'P0: the first tie-break after severity and user impact, ahead of churn and fan-in, and preferred when rotating slices.';
+const usesComplexity = category => AUDIT_DISCOVERY[auditDomainFor(category)].includes('quality:complexity');
+
+// PortOS: area ids plus one command that maps files to tiers, so no pattern is printed or matched by hand.
+function catalogScopeRules(category, exempt, priorityScope) {
+  const [p0, p2, p3] = ['p0', 'p2', 'p3'].map(tier => scopeAreaIds(priorityScope[tier]));
+  if (exempt ? !p3.length : !(p0.length || p2.length || p3.length)) return [];
+  const flags = [['p0', exempt ? [] : p0], ['p2', exempt ? [] : p2], ['p3', p3]]
+    .map(([tier, ids]) => (ids.length ? ` --${tier}=${ids.join(',')}` : '')).join('');
+  // -s keeps npm's banner out of the one-line-per-file output.
+  const command = `\`npm run -s audit:areas -- --inventory${exempt ? ' --keep-p3' : ''}${flags}\``;
+  if (exempt) return [`- ${DORMANT_STAYS_IN} Do not skip or down-rank them because the feature is unused. To see which files they are: ${command}`];
+  return [
+    `- Do not match paths to areas by hand. Run ${command}. It prints one \`tier path\` line per tracked file (P1: in no listed area); redirect or filter it to your domain.`,
+    p3.length ? `- P3 is out of scope for this lane and the command leaves its files out. Build the step 1 inventory from its output and ${dormantStaysOut}` : '',
+    p3.length && usesComplexity(category) ? `- Complexity shortlist without P3: npm run quality:complexity -- --exclude-area=${p3.join(',')}` : '',
+    p2.length ? `- ${P2_RULE}` : '',
+    p0.length ? `- ${P0_RULE}` : '',
+  ].filter(Boolean);
+}
+
+// Managed apps have no inventory command, so P2 and P3 keep their patterns. P0 is only a tie-break: labels suffice.
+function patternScopeRules(category, exempt, priorityScope) {
+  const [p0, p2, p3] = ['p0', 'p2', 'p3'].map(tier => scopeAreas(priorityScope?.[tier]));
+  if (exempt ? !p3.length : !(p0.length || p2.length || p3.length)) return [];
+  const patternNote = '- The patterns are Node path.matchesGlob globs over repository-relative paths (brace lists and !(...) negations included), not git pathspecs.';
+  if (exempt) return [patternNote, `- ${DORMANT_STAYS_IN} Do not skip or down-rank these paths because the feature is unused.\n${scopeAreaLines(p3)}`];
+  return [
+    p2.length || p3.length ? patternNote : '',
+    p3.length ? `- P3, out of scope for this lane: remove every path matching these globs from the step 1 inventory before the signal scan, and ${dormantStaysOut}\n${scopeAreaLines(p3)}` : '',
+    p3.length && usesComplexity(category) ? `- Complexity shortlist without the P3 paths (only where the repository has the quality:complexity script): npm run quality:complexity -- ${p3.flatMap(({ globs }) => globs).map(glob => `--exclude '${glob}'`).join(' ')}` : '',
+    p2.length ? `- ${P2_RULE}\n${scopeAreaLines(p2)}` : '',
+    p0.length ? `- ${P0_RULE}\n${p0.map(({ label }) => `  - ${label}`).join('\n')}` : '',
+    '- A path matching no P2 or P3 pattern above is not narrowed: it belongs to a P0 or normally used (P1) area, or is shared code.',
+  ].filter(Boolean);
+}
+
 /**
- * The install's feature tiers as audit scope (#18524). Reads each area's label and globs only, so a usage count,
- * date or tier source can never reach a prompt, and returns '' when there is nothing to say so the prompt stays
- * byte-identical to the unscoped one. An exempt lane (security, privacy, data integrity) keeps dormant areas in
- * scope; every other lane drops them from the inventory its coverage counts are measured against.
+ * The install's feature tiers as audit scope (#18524). Reads area ids (PortOS) or labels and globs (managed apps)
+ * only, so a usage count, date or tier source can never reach a prompt, and returns '' when there is nothing to say
+ * so the prompt stays byte-identical to the unscoped one. An exempt lane (security, privacy, data integrity) keeps
+ * dormant areas in scope; every other lane drops them from the inventory its coverage counts are measured against.
  */
 function featurePriorityScope(category, priorityScope) {
-  const [p0, p2, p3] = ['p0', 'p2', 'p3'].map(tier => scopeAreas(priorityScope?.[tier]));
   const exempt = isPriorityExemptAuditType(category);
-  if (exempt ? !p3.length : !(p0.length || p2.length || p3.length)) return '';
-  const rules = exempt
-    ? [`- P3 areas stay fully in scope for this lane and nothing is removed from the inventory: a vulnerability or migration bug in a dormant feature still shares the server, database, credentials and host privileges. Do not skip or down-rank these paths because the feature is unused.\n${scopeAreaLines(p3)}`]
-    : [
-      p3.length ? `- P3, out of scope for this lane: remove every path matching these globs from the step 1 inventory before the signal scan, and never choose one as the slice or name it in AUDIT_SLICE. totalFiles and scannedFiles count only the inventory that remains, so coverage "broad" requires scanning at least ${broadCoverageMinPercent}% of that inventory. A verified defect in P3 code met while tracing something else is still filed.\n${scopeAreaLines(p3)}` : '',
-      p3.length && AUDIT_DISCOVERY[auditDomainFor(category)].includes('quality:complexity') ? `- Complexity shortlist without the P3 paths (only where the repository has the quality:complexity script): npm run quality:complexity -- ${p3.flatMap(({ globs }) => globs).map(glob => `--exclude '${glob}'`).join(' ')}` : '',
-      p2.length ? `- P2: file or fix verified functional or reliability defects only. No polish, micro-optimization, refactor, copy or speculative test work.\n${scopeAreaLines(p2)}` : '',
-      p0.length ? `- P0: the first tie-break after severity and user impact, ahead of churn and fan-in, and preferred when rotating slices.\n${scopeAreaLines(p0)}` : '',
-      '- A path matching none of the globs above is audited as P1 under the steps above: it belongs to a normally used area or is shared code.',
-    ].filter(Boolean);
+  const rules = (priorityScope?.catalog ? catalogScopeRules : patternScopeRules)(category, exempt, priorityScope);
+  if (!rules.length) return '';
   return `## Feature priority scope
 
-This install ranks its feature areas by tier, from P0 (heavy daily use) to P3 (dormant). The tiers describe this install only: do not restate tiers, these lists or this section in issues, pull requests or commit messages. The patterns are Node path.matchesGlob globs over repository-relative paths (brace lists and !(...) negations included), not git pathspecs.
+This install ranks its feature areas by tier, from P0 (heavy daily use) to P3 (dormant). The tiers describe this install only: do not restate tiers, these lists or this section in issues, pull requests or commit messages.
 ${rules.join('\n')}
 
 `;
 }
 
 /**
- * `priorityScope` is `{ p0, p2, p3 }`, each a list of `{ label, globs }` (see `resolveAuditPriorityScope`); the
- * caller resolves it so this module stays pure. Absent, null or empty leaves the prompt unchanged.
+ * `priorityScope` is `{ p0, p2, p3 }` (see `resolveAuditPriorityScope`): area ids when `catalog` is true, else
+ * `{ label, globs }` entries. The caller resolves it so this module stays pure. Absent, null or empty leaves the
+ * prompt unchanged.
  */
 export function auditQualityInstructions(taskType, app, { priorityScope = null } = {}) {
   const category = normalizeAuditTaskType(taskType);

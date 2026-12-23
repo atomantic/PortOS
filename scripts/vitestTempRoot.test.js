@@ -293,7 +293,7 @@ describe('npm debug log containment', () => {
 // finally removes the host, which the global leak guard then reports.
 describe('lifecycle body ownership (#13314)', () => {
   it('enrolls every asynchronous lifecycle body in the owned-body drain', () => {
-    const source = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    const source = readFileSync(import.meta.filename, 'utf8');
     const plainAsync = source.split('\n').filter(line => /^\s*it(\.each\([^)]*\))?\(.*\basync\b/.test(line));
     expect(plainAsync).toEqual([]);
   });

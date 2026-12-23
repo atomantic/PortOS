@@ -2,7 +2,6 @@
 import * as fs from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { maintenanceBeginSchema, maintenanceJournalSchema, syncMaintenanceDirectory } from '../../server/lib/maintenanceAdmission.js';
 import { PATHS } from '../../server/lib/paths.js';
 import { assertNotRealDataWrite } from '../../server/lib/testDataIsolation.js';
@@ -199,7 +198,7 @@ export async function recoverMaintenanceTransaction(reason, { data = PATHS.data,
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (process.argv[1] && import.meta.filename === resolve(process.argv[1])) {
   try {
     const [confirmation, ...reason] = process.argv.slice(2);
     if (confirmation !== '--confirm') throw new Error('Usage: node scripts/ops/recover-maintenance-transaction.mjs --confirm <reason>');

@@ -22,7 +22,6 @@
  */
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
 import { randomBytes } from 'crypto';
 import {
   authEvents,
@@ -43,7 +42,7 @@ export const AGENT_KEY_LABEL = 'agent-key';
 const REFRESH_MARGIN_MS = 7 * 24 * 60 * 60 * 1000;
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-const CLI_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'scripts', 'portos-api.js');
+const CLI_PATH = join(import.meta.dirname, '..', '..', '..', 'scripts', 'portos-api.js');
 
 let apiUrl = null;
 let timer = null;

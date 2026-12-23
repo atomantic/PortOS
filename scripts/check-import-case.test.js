@@ -9,7 +9,6 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { checkImportCase, importCaseMismatches, relativeSpecifiers } from './check-import-case.js';
 import { workflowJobs } from './lib/workflowJobs.js';
@@ -186,7 +185,7 @@ describe('checkImportCase against a repository', () => {
   });
 
   it('is wired into the impact job before the planner runs', () => {
-    const workflow = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+    const workflow = readFileSync(join(import.meta.dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
     const { impact } = workflowJobs(workflow);
     expect(impact).toContain('run: node scripts/check-import-case.js');
     expect(impact.indexOf('node scripts/check-import-case.js')).toBeLessThan(impact.indexOf('node scripts/ci-test-plan.js'));

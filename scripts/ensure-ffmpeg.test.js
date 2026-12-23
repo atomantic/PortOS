@@ -8,11 +8,10 @@ import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'child_process';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { commandExists, ensureFfmpeg } from './ensure-ffmpeg.js';
 
-const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'ensure-ffmpeg.js');
+const SCRIPT = join(import.meta.dirname, 'ensure-ffmpeg.js');
 
 /**
  * Runs ensureFfmpeg on a simulated machine: `available` is the set of commands

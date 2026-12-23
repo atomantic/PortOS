@@ -12,12 +12,11 @@
  */
 import { createHash } from 'crypto';
 import { createRequire } from 'module';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { PORTOS_API_URL } from '../../lib/portosUrls.js';
 import { AUDIT_DOMAIN_ALIASES, TASK_TYPE_RENAMES } from '../../lib/scheduledTaskTypes.js';
 
-export const PROMPT_INTEGRITY_SNAPSHOT_PATH = join(dirname(fileURLToPath(import.meta.url)), 'integrity.snapshot.json');
+export const PROMPT_INTEGRITY_SNAPSHOT_PATH = join(import.meta.dirname, 'integrity.snapshot.json');
 
 // `require`, not `readFileSync`: ../taskPromptDefaults.js is reached by ~80
 // server suites, dozens of which `vi.mock('fs')`, and a mocked module-load read

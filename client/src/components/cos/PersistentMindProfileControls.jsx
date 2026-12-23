@@ -37,9 +37,10 @@ const WAKE_INTERVAL_OPTIONS = [
   [10_080, 'Up to 1 week after each turn'],
 ];
 
+// The Mind status response additionally carries effectiveModel/ready/readyError.
+// Only persisted profile fields belong in the editable draft and strict config write.
 const normalizeProfile = (profile) => ({
-  ...DEFAULT_PROFILE,
-  ...(profile || {}),
+  ...Object.fromEntries(Object.entries(DEFAULT_PROFILE).map(([key, value]) => [key, profile?.[key] ?? value])),
   providerId: profile?.providerId || '',
   model: profile?.model || '',
   effort: profile?.effort || '',

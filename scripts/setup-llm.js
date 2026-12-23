@@ -15,12 +15,11 @@
 
 import { execFileSync } from 'child_process';
 import { createInterface } from 'readline';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { existsSync } from 'fs';
 import { parseEnvFile, upsertEnvKey } from './lib/envFile.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const rootDir = join(__dirname, '..');
 const envPath = join(rootDir, '.env');
 

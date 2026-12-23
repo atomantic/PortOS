@@ -1,12 +1,12 @@
 /** Export a saved Film (or one chapter) as an editable OpenTimelineIO package: timeline.otio plus each referenced file once under media/. */
-import { extname, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { ServerError } from '../../lib/errorHandler.js';
 import { pipeline } from 'node:stream/promises';
 import { timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpans.js';
 import { buildOtioTimeline } from '../../lib/video/otioExport.js';
-import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { bt709TagFilter, findFfmpeg, findFfprobe, probeFrameCount, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { streamStoredZip } from '../../lib/streamingZip.js';
 import { resolveFilmCut } from './filmChapterCut.js';
@@ -14,6 +14,7 @@ import { resolveFilmCut } from './filmChapterCut.js';
 /**
  * The timeline, plus the local files it references. Pure: the caller supplies the probed length of each audio file.
  * Looks, fades and effects are not exported; OTIO has no portable form for them. A held last frame is a gap after its clip with a marker.
+ * A shot the cut retimes, reverses or mirrors is listed in `bakes`: its target is a file the caller renders at the played length.
  */
 export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, generatedAudio = [] }, audioDurations = new Map(), gainAdjusted = new Map()) {
   const { fps, segments } = resolved;
@@ -24,18 +25,28 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, 
   };
   const bounds = timelineFrameBoundaries(segments.map(segment => segment.duration), fps);
   const holdMarkers = [];
+  const bakes = [];
+  // An editor would play the take at 1x, forwards and unflipped, so these play from a rendered file instead.
+  const source = (segment, index, frames, prefix, path) => {
+    if (!segment.speedFps && !segment.reverse && !segment.mirror) return { target: stage(path, prefix) };
+    const target = `media/baked-shot-${index + 1}.mp4`;
+    bakes.push({ label: `shot ${index + 1}`, target, frames, segment });
+    return { target, baked: true };
+  };
   const video = segments.flatMap((segment, index) => {
     const total = Math.max(1, bounds[index + 1] - bounds[index]);
     if (segment.type === 'still') {
-      return [{ label: `Shot ${index + 1}`, target: stage(segment.assetPath, 'image'), frames: total, availableFrames: total }];
+      const { target } = source(segment, index, total, 'image', segment.assetPath);
+      return [{ label: `Shot ${index + 1}`, target, frames: total, availableFrames: total }];
     }
     const mediaFps = segment.fps || fps;
     // A held shot plays its take, then freezes the last frame: a gap of the held length follows the clip, with a marker.
     const holdFrames = segment.holdSec > 0 ? Math.min(Math.round(segment.holdSec * fps), total - 1) : 0;
     const frames = total - holdFrames;
+    const { target, baked } = source(segment, index, frames, 'video', segment.videoPath);
     const sourceStart = Math.round(segment.inSec * fps);
-    const clip = {
-      label: `Shot ${index + 1}`, target: stage(segment.videoPath, 'video'), sourceStart, frames, mediaFps,
+    const clip = baked ? { label: `Shot ${index + 1}`, target, frames, availableFrames: frames } : {
+      label: `Shot ${index + 1}`, target, sourceStart, frames, mediaFps,
       availableFrames: Math.max(Math.round((durations.get(segment.videoPath) ?? segment.outSec) * mediaFps), Math.ceil((sourceStart + frames) * mediaFps / fps)),
     };
     if (holdFrames <= 0) return [clip];
@@ -64,10 +75,30 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, 
     name: lanes.name, fps, segments: video, audioTracks,
     markers: [...markers.map(({ label, shotIndex }) => ({ label, frame: bounds[shotIndex] })), ...holdMarkers].sort((a, b) => a.frame - b.frame),
   });
-  return { timeline, files };
+  return { timeline, files, bakes };
 }
 
-/** Stream the package to `res` (a film export has no long render, so there is no job). Refusals throw before any byte is sent. */
+/**
+ * Render one shot's picture at its played length with the cut's own graph, so it matches the approved film frame for frame.
+ * Only the source window and its retime are carried over: a look, fade or cut effect is not exported.
+ */
+async function bakeShot({ label, frames, segment }, output, { resolved: { canonW, canonH, fps }, bin, dir, signal }) {
+  const [{ buildFfmpegArgs }, { encode }] = await Promise.all([import('../videoTimeline/local.js'), import('../musicVideo/otioPackage.js')]);
+  const { type, assetPath, videoPath, inSec, outSec, speedFps, reverse, mirror } = segment;
+  // A second of spare last frame, trimmed back to `frames`, absorbs rounding at any rate.
+  const picture = { type, assetPath, videoPath, inSec, outSec, speedFps, reverse, mirror, duration: frames / fps + 1, holdSec: 1 };
+  const { args } = buildFfmpegArgs({ segments: [picture], canonW, canonH, fps }, output,
+    { pictureOnly: true, pictureFrameCounts: [frames], colorTagFilter: await bt709TagFilter() });
+  // Its progress report shares stderr and would push a failure's cause (a full disk) out of the tail encode reads.
+  args.splice(args.indexOf('-progress'), 2);
+  await encode(bin, args, dir, signal, label);
+  // Without ffprobe the count cannot be read (only still-picture films get this far); FFmpeg's own success stands.
+  if (await findFfprobe() && await probeFrameCount(output) !== frames) {
+    throw new ServerError(`Could not render the full frame range of ${label}.`, { status: 422, code: 'OTIO_MEDIA_ENCODE_FAILED' });
+  }
+}
+
+/** Stream the package to `res`. Bakes are short and finish before the first byte, so there is no job and every refusal throws first. */
 export async function streamFilmOtioExport(workId, input, res, { signal } = {}) {
   const cut = await resolveFilmCut(workId, input);
   const paths = [...new Set(cut.resolved.audioTracks.map(track => track.assetPath))];
@@ -77,20 +108,27 @@ export async function streamFilmOtioExport(workId, input, res, { signal } = {}) 
   const adjusted = new Map();
   const gainTracks = cut.resolved.audioTracks.map((track, index) => ({ track, index }))
     .filter(({ track, index }) => cut.generatedAudio[index] && track.volume !== 1);
-  const dir = gainTracks.length ? await mkdtemp(join(tmpdir(), 'portos-film-otio-gain-')) : null;
+  const dir = await mkdtemp(join(tmpdir(), 'portos-film-otio-'));
   try {
-    if (dir) {
-      const bin = await findFfmpeg();
-      if (!bin) throw new ServerError('Install FFmpeg to export the generated cue at its saved level.', { status: 422 });
-      for (const { track, index } of gainTracks) {
-        const path = join(dir, `cue-${index}.wav`);
-        const encoded = await runFfmpegProcess({ bin, args: ['-nostdin', '-v', 'error', '-i', track.assetPath,
-          '-map', '0:a:0', '-af', `volume=${track.volume}`, '-c:a', 'pcm_s24le', '-y', path], signal, timeoutMs: 120_000 });
-        if (!encoded.ok) throw new ServerError('Could not export a generated cue at its saved level.', { status: 422 });
-        adjusted.set(index, path);
-      }
+    let bin = null;
+    const ffmpeg = async (purpose) => {
+      bin ??= await findFfmpeg();
+      if (!bin) throw new ServerError(`Install FFmpeg to export ${purpose}.`, { status: 422 });
+      return bin;
+    };
+    for (const { track, index } of gainTracks) {
+      const path = join(dir, `cue-${index}.wav`);
+      const encoded = await runFfmpegProcess({ bin: await ffmpeg('the generated cue at its saved level'), args: ['-nostdin', '-v', 'error', '-i', track.assetPath,
+        '-map', '0:a:0', '-af', `volume=${track.volume}`, '-c:a', 'pcm_s24le', '-y', path], signal, timeoutMs: 120_000 });
+      if (!encoded.ok) throw new ServerError('Could not export a generated cue at its saved level.', { status: 422 });
+      adjusted.set(index, path);
     }
-    const { timeline, files } = filmOtioPlan(cut, audioDurations, adjusted);
+    const { timeline, files, bakes } = filmOtioPlan(cut, audioDurations, adjusted);
+    for (const bake of bakes) {
+      const path = join(dir, basename(bake.target));
+      await bakeShot(bake, path, { resolved: cut.resolved, bin: await ffmpeg('retimed, reversed or mirrored shots'), dir, signal });
+      files.set(path, bake.target);
+    }
     async function* entries() {
       yield { name: 'timeline.otio', data: JSON.stringify(timeline, null, 2) };
       for (const [path, target] of files) yield { name: target, path };
@@ -98,6 +136,6 @@ export async function streamFilmOtioExport(workId, input, res, { signal } = {}) 
     res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="film-timeline.zip"' });
     await pipeline(streamStoredZip(entries(), { signal }), res, { signal });
   } finally {
-    if (dir) await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
   }
 }

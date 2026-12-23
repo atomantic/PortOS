@@ -15,8 +15,7 @@
 import { it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { md5 } from './_lib.js';
 import { pathWithin } from '../lib/pathWithin.js';
@@ -24,7 +23,7 @@ import { pathWithin } from '../lib/pathWithin.js';
 export { md5 };
 
 // scripts/migrations/_testHelpers.js → ../.. is the repo root.
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 export const repoRoot = join(__dirname, '..', '..');
 
 // pathWithin: each migration test passes its own names, so the test memo keys the

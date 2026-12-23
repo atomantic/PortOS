@@ -18,7 +18,6 @@ import {
 } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
 
 import {
   MIN_NPM,
@@ -28,7 +27,7 @@ import {
   warnOnOutdatedNpm,
 } from './checkNpmVersion.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = join(import.meta.dirname, '..');
 const readJson = (rel) => JSON.parse(readFileSync(join(REPO_ROOT, rel), 'utf8'));
 const tempRoots = [];
 

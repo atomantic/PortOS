@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { createRequire } from 'module';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { DEV_PM2_APPS } from './dev-start.js';
 
 const require = createRequire(import.meta.url);
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = join(import.meta.dirname, '..');
 const read = (file) => readFileSync(join(repoRoot, file), 'utf8');
 const packageScripts = JSON.parse(read('package.json')).scripts;
 const ecosystem = require(join(repoRoot, 'ecosystem.config.cjs'));

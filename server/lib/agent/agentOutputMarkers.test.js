@@ -1,9 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'fs';
-import { join, dirname, relative } from 'path';
-import { fileURLToPath } from 'url';
+import { join, relative } from 'path';
 
-const SERVER_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const SERVER_ROOT = join(import.meta.dirname, '..', '..');
 
 // The TUI spawner and its extracted modules: everything that holds the output
 // spooler's `appendLine`.

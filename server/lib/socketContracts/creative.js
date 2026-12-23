@@ -163,6 +163,11 @@ export const CREATIVE_SOCKET_CONTRACTS = {
     summary: 'A universe was created, changed or deleted after persistence; refetch the names list or the referenced universe.',
     payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
   }),
+  'story-builder:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A Story Builder session was created, changed, deleted or synced after persistence; refetch the session list.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
   'deck:changed': Object.freeze({
     direction: 'server-to-client',
     summary: 'A deck, its cards or a card render changed, was synced or deleted after persistence; refetch the deck list or the referenced deck.',

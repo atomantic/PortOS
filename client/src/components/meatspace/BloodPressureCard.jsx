@@ -30,11 +30,10 @@ function parseNum(v) {
 
 const NO_READINGS = [];
 const fetchBloodPressure = () => getBloodPressure({ silent: true });
-const BLOOD_PRESSURE_RESOURCES = ['body', 'healthBody'];
 
 export default function BloodPressureCard() {
   const chartColors = useChartColors();
-  const { data, loading, failed, refreshFailed, refetch, updateData } = useMeatspaceResource(BLOOD_PRESSURE_RESOURCES, fetchBloodPressure);
+  const { data, loading, failed, refreshFailed, refetch, updateData } = useMeatspaceResource('bloodPressure', fetchBloodPressure);
   const readings = Array.isArray(data?.readings) ? data.readings : NO_READINGS;
   const setReadings = (update) => updateData(prev => ({
     ...prev,

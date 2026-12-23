@@ -706,19 +706,3 @@ export function resolveDockDropTarget(point, canvasSize, rects, tree, draggingPa
 
   return null;
 }
-
-/** Build a balanced default multi-column dock tree for an arbitrary list of panel IDs (e.g. Dashboard widgets). */
-export function buildGridDockTree(panelIds, columns = 3) {
-  const unique = [...new Set(panelIds.filter(Boolean))];
-  if (!unique.length) return null;
-  if (unique.length === 1) return createDockPane('pane-0', unique, unique[0]);
-  const colCount = Math.min(Math.max(1, columns), unique.length);
-  const buckets = Array.from({ length: colCount }, () => []);
-  unique.forEach((id, i) => { buckets[i % colCount].push(id); });
-  const cols = buckets.map((ids, colIdx) => (
-    ids.length === 1
-      ? createDockPane(`col-${colIdx}-0`, [ids[0]], ids[0])
-      : createDockSplit(`col-${colIdx}`, 'col', ids.map((id, rowIdx) => createDockPane(`col-${colIdx}-${rowIdx}`, [id], id)))
-  ));
-  return cols.length === 1 ? cols[0] : createDockSplit('root', 'row', cols);
-}

@@ -959,3 +959,27 @@ describe('NotesTab unsaved edit guard', () => {
     expect(screen.getByTestId('location').textContent).toContain('note=second.md');
   });
 });
+
+describe('NotesTab title links', () => {
+  const note = (name, extra = {}) => ({
+    path: `${name}.md`, name, folder: '', size: 12, tags: [],
+    modifiedAt: '2026-09-11T00:00:00Z', content: name, body: name, backlinks: [], ...extra,
+  });
+
+  it('resolves over the whole vault when the listed notes are only part of it', async () => {
+    vi.resetAllMocks();
+    const source = note('first', { content: 'See [[Lantern Guide]].' });
+    const target = note('lg', { title: 'Lantern Guide' });
+    api.getNotesVaults.mockResolvedValue([{ id: 'a', name: 'Vault A' }]);
+    api.getNotesVaultFolders.mockResolvedValue({ folders: [] });
+    api.getNotesVaultTags.mockResolvedValue({ tags: [] });
+    api.scanNotesVault.mockImplementation(async (_vault, { offset }) => ({
+      notes: offset === 0 ? [source, target] : [source], total: offset === 0 ? 2 : 900,
+    }));
+    api.getNote.mockImplementation(async (_vault, path) => [source, target].find(entry => entry.path === path));
+    await renderTab('/brain/notes?vault=a&note=first.md');
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Lantern Guide' })); });
+    expect(screen.getByTestId('location').textContent).toContain('note=lg.md');
+  });
+});

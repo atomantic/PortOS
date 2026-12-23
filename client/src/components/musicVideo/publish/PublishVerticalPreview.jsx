@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../../icons';
 import { useVideoFileSrc } from '../../../hooks/useVideoFileSrc.js';
+import { formatDurationSec } from '../../../lib/formatters.js';
 import {
   VERTICAL_FOOTER_HEIGHT,
   VERTICAL_FOOTER_Y,
@@ -19,10 +20,7 @@ import {
 
 const toSvgDataUri = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 const pct = (value, total) => `${(value / total) * 100}%`;
-const fmtTime = (sec) => {
-  const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
+const fmtTime = (sec) => formatDurationSec(Number.isFinite(sec) ? Math.max(0, sec) : 0);
 
 /**
  * Live 9:16 vertical phone preview for the framed 16:9 layout (header + footer inside TikTok's

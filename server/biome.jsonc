@@ -19,6 +19,10 @@
     {
       "path": "./lint-glab-list-flags.grit",
       "includes": ["**/*.{js,mjs,cjs}", "!**/*.test.{js,mjs,cjs}"]
+    },
+    {
+      "path": "../lint-no-file-url-to-path-import-meta.grit",
+      "includes": ["**/*.{js,mjs,cjs}"]
     }
   ]
 }

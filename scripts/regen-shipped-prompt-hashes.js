@@ -10,8 +10,7 @@
  * removed, and nothing is written when the table is already current.
  */
 import { writeFile } from 'fs/promises';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import {
   advanceShippedHashes,
@@ -22,7 +21,7 @@ import {
 } from './migrations/shippedPromptHashes.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = join(import.meta.dirname, '..');
 
 /** CLI body returning an exit code, so every branch is assertable in-process. */
 export async function runCli({ rootDir = REPO_ROOT } = {}) {

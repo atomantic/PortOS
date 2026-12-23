@@ -13,6 +13,8 @@ import ListLoadError from '../../ui/ListLoadError';
 import { formatCount, formatDateTime, formatRuntime, formatBytes, timeAgo } from '../../../lib/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import Banner from '../../ui/Banner';
+import Pill from '../../ui/Pill';
+import { jobStatusTone } from '../../../lib/jobStatusTone.js';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 
 /**
@@ -29,21 +31,6 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
  * Everything here is a GET. The ledger is written only by the server's own
  * lifecycle boundaries, so there is nothing to mutate from the UI.
  */
-
-/** Projection status → the badge classes for it. */
-const STATUS_STYLES = {
-  running: 'bg-blue-500/15 text-blue-400 border-blue-500/30',
-  completed: 'bg-green-500/15 text-green-400 border-green-500/30',
-  failed: 'bg-red-500/15 text-red-400 border-red-500/30',
-  orphaned: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
-  interrupted: 'bg-yellow-500/15 text-yellow-400 border-yellow-500/30',
-  paused: 'bg-purple-500/15 text-purple-400 border-purple-500/30',
-  unknown: 'bg-port-border/40 text-port-text-muted border-port-border'
-};
-
-export function statusClasses(status) {
-  return STATUS_STYLES[status] || STATUS_STYLES.unknown;
-}
 
 /**
  * The one-line "what else happened to this run" summary.
@@ -258,9 +245,9 @@ export default function RunEventsTab() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate font-mono text-xs text-port-text">{projection.id}</span>
-                    <span className={`shrink-0 rounded border px-2 py-0.5 text-xs ${statusClasses(projection.status)}`}>
+                    <Pill tone={jobStatusTone(projection.status)} className="shrink-0">
                       {projection.status}
-                    </span>
+                    </Pill>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-port-text-muted">
                     <span>{formatCount(projection.eventCount)} events</span>

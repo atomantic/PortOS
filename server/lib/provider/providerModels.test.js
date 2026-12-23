@@ -59,10 +59,9 @@ import {
   resolveInjectedTuiModel
 } from './providerModels.js';
 import { readFileSync } from 'fs';
-import { resolve, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { resolve } from 'path';
 
-const SHIPPED_PROVIDERS = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../data.reference/providers.json'), 'utf8'));
+const SHIPPED_PROVIDERS = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../data.reference/providers.json'), 'utf8'));
 
 // The catalog `agy models` prints — the shipped provider list mirrors it.
 const AGY_CATALOG = [

@@ -12,11 +12,10 @@
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { resolve, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { resolve } from 'path';
 import { REPO_INTAKE_KEYS } from './repoIntakeActions.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const CLIENT_PATH = resolve(__dirname, '../../client/src/components/brain/RepoIntakeOptions.jsx');
 
 // The client table is a .jsx module importing the React icon set, so a server-env

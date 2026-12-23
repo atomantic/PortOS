@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { trackedFiles } from '../../../../scripts/lib/trackedFiles.js';
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 // Regression guard for issue #1788: setup.ps1 failed to parse on Windows
 // PowerShell 5.1 ("string is missing the terminator" / "missing closing '}'").
@@ -21,7 +20,7 @@ import { fileURLToPath } from 'url';
 // excluded for free — a BOM-less .ps1 a developer happens to clone locally
 // must not fail this suite.
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const REPO_ROOT = join(import.meta.dirname, '../../../..');
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 
 function trackedPs1Files() {

@@ -16,7 +16,7 @@
  * Builtins only: ci-test-plan.js imports this before `npm ci` runs.
  */
 import { appendFileSync, readdirSync } from 'node:fs';
-import { dirname, relative, resolve, sep } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tokenize } from './sourceTokens.js';
 import { trackedFiles } from './trackedFiles.js';
@@ -94,7 +94,7 @@ export function registerGuardChecks(dir, { describe, it, load, env = process.env
   }
 }
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 /** The runner (repo-relative) whose check directory is `absDir`, or null. */
 const runnerOfDir = (absDir) => {
   const rel = relative(REPO_ROOT, absDir).split(sep).join('/').replace(/\/$/, '');

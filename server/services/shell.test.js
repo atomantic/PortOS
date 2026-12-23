@@ -5,7 +5,10 @@ vi.mock('../lib/windowsAgentProcess.js', () => ({
   spawnPreparedAgent: (launch, spawn, options) => spawn(launch.command, launch.args, options),
 }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { basename, dirname } from 'path';
+import { execFileSync } from 'child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { basename, dirname, join } from 'path';
 import { MAX_TOTAL_SESSIONS } from '../lib/shellLimits.js';
 
 let ptyInstances = [];
@@ -883,8 +886,8 @@ describe('killSession', () => {
     exited.emitExit({ exitCode: 0 });
     vi.runOnlyPendingTimers();
 
-    expect(exited.kill.mock.calls).toEqual([['SIGTERM']]);
-    expect(running.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
+    expect(exited.kill.mock.calls).toEqual([['SIGHUP']]);
+    expect(running.kill.mock.calls).toEqual([['SIGHUP'], ['SIGKILL']]);
   });
 
   it('uses the external PTY stop contract without passing a signal', () => {
@@ -907,6 +910,87 @@ describe('killSession', () => {
     expect(log.mock.calls.flat().join('\n')).toContain(`Killing shell session ${id}`);
     log.mockRestore();
   });
+});
+
+// Real PTYs: whether a signal ends a shell and its jobs is the shell's behavior, which a mock cannot show.
+describe.skipIf(process.platform === 'win32')('killSession with a real POSIX PTY', () => {
+  let home;
+  let pids = [];
+
+  const isAlive = (pid) => {
+    try { process.kill(pid, 0); return true; } catch { return false; }
+  };
+
+  beforeEach(async () => {
+    const actual = await vi.importActual('node-pty');
+    spawnImpl = actual.spawn;
+    // Empty HOME/ZDOTDIR keeps the developer's rc files and history out of the shells.
+    home = mkdtempSync(join(tmpdir(), 'portos-shell-hup-'));
+    // Without one, a Linux zsh opens its new-user wizard instead of a prompt.
+    writeFileSync(join(home, '.zshrc'), '');
+  });
+
+  afterEach(() => {
+    for (const pid of pids) {
+      try { process.kill(pid, 'SIGKILL'); } catch { /* already exited */ }
+    }
+    pids = [];
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  // Starts `shellPath`, types `line` (which must print `READY:<pid>:<pid>`) and returns both pids.
+  const startShell = async (shellPath, line) => {
+    let output = '';
+    const id = shell.createShellSession(makeSocket(), {
+      shell: shellPath,
+      cwd: home,
+      env: { HOME: home, ZDOTDIR: home, HISTFILE: '/dev/null' },
+      onData: (chunk) => { output += chunk; },
+    });
+    // Recorded before any wait, so a failing one still leaves no shell behind.
+    pids.push(shell.getSessionProcess(id).pid);
+    shell.writeToSession(id, `${line}\r`);
+    const match = await vi.waitFor(() => {
+      const found = output.match(/READY:(\d+):(\d+)\r\n/);
+      expect(found).not.toBeNull();
+      return found;
+    }, { timeout: 10_000 });
+    const [shellPid, jobPid] = [Number(match[1]), Number(match[2])];
+    pids.push(shellPid, jobPid);
+    return { id, shellPid, jobPid };
+  };
+
+  it.each(['/bin/bash', '/bin/zsh'].filter(existsSync))(
+    'stops an idle %s and its background job well inside the SIGKILL grace',
+    async (shellPath) => {
+      // Unquoted on purpose: an interactive shell history-expands `!"`.
+      const { id, shellPid, jobPid } = await startShell(shellPath, 'sleep 600 & echo READY:$$:$!');
+      // The forked job ignores a hangup until it has exec'd, so wait for the idle state Stop is used on.
+      await vi.waitFor(() => {
+        expect(execFileSync('ps', ['-o', 'comm=', '-p', String(jobPid)], { encoding: 'utf8' })).toContain('sleep');
+      }, { timeout: 10_000 });
+
+      shell.killSession(id);
+
+      await vi.waitFor(() => {
+        expect([isAlive(shellPid), isAlive(jobPid)]).toEqual([false, false]);
+      }, { timeout: 5_000 });
+    },
+    20_000,
+  );
+
+  it('still kills a shell that ignores SIGHUP once the grace period ends', async () => {
+    const { id, shellPid } = await startShell('/bin/sh', `trap '' HUP; echo "READY:$$:$$"`);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    shell.killSession(id);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(isAlive(shellPid)).toBe(true);
+    vi.advanceTimersByTime(8_000);
+    vi.useRealTimers();
+
+    await vi.waitFor(() => expect(isAlive(shellPid)).toBe(false), { timeout: 5_000 });
+  }, 20_000);
 });
 
 describe('detachSocketSessions', () => {
@@ -1126,6 +1210,16 @@ describe('buildSafeEnv', () => {
     for (const key of Object.keys(env)) {
       expect(safe, `expected ${key} to survive the allowlist`).toHaveProperty(key);
     }
+  });
+
+  it.each(['darwin', 'win32'])('drops the server run mode but keeps other NODE_ settings on %s', (platform) => {
+    const safe = shell.buildSafeEnv({
+      NODE_ENV: 'development',
+      NODE_APP_INSTANCE: '0',
+      NODE_EXTRA_CA_CERTS: '/example/ca.pem',
+      NODE_PATH: '/example/modules',
+    }, platform);
+    expect(safe).toEqual({ NODE_EXTRA_CA_CERTS: '/example/ca.pem', NODE_PATH: '/example/modules' });
   });
 
   it('still strips secrets on Windows', () => {

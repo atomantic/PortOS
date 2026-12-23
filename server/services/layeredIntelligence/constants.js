@@ -4,8 +4,7 @@
  */
 
 import { readFileSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { DAY } from '../../lib/fileUtils.js';
 import { extractTaskType } from '../taskLearning/store.js';
 
@@ -30,7 +29,7 @@ export const PLANNED_WORK_GUIDANCE = 'Cross-reference your proposal against the 
 // (not seeded to data/prompts/), so no PROMPT_VERSIONS bump. A missing file is a
 // packaging bug worth failing loudly at load.
 export const LI_PROPOSAL_PLAYBOOK = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '..', 'layeredIntelligence.playbook.md'),
+  join(import.meta.dirname, '..', 'layeredIntelligence.playbook.md'),
   'utf-8'
 ).trim();
 

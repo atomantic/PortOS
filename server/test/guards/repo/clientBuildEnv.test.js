@@ -14,13 +14,12 @@
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 // Dependency-free by construction — see the module's own header.
 import { resolveBundleNodeEnv } from '../../../../lib/viteBuildEnv.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const REPO_ROOT = join(import.meta.dirname, '../../../..');
 const viteConfig = readFileSync(join(REPO_ROOT, 'client', 'vite.config.js'), 'utf8');
 
 describe('resolveBundleNodeEnv', () => {

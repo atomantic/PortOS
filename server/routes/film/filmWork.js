@@ -43,6 +43,10 @@ router.post('/works/:id/film-otio-export', asyncHandler(async (req, res) => {
   try {
     const { streamFilmOtioExport } = await import('../../services/writersRoom/filmOtioExport.js');
     await streamFilmOtioExport(req.params.id, input, res, { signal: abort.signal });
+  } catch (err) {
+    // A closed page cancels the bake or the download; nobody is left to answer and nothing is wrong.
+    if (!abort.signal.aborted) throw err;
+    console.log('🛑 Film timeline export cancelled: the client disconnected');
   } finally { res.off('close', onClose); }
 }));
 

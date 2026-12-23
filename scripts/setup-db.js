@@ -13,12 +13,11 @@ import { execFileSync } from 'child_process';
 import { existsSync, realpathSync } from 'fs';
 import { createRequire } from 'module';
 import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
 import { parseEnvFile } from './lib/envFile.js';
 import databaseSettings from './lib/databaseSettings.cjs';
 import { resolveBashBinary } from '../server/lib/bashResolver.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const rootDir = join(__dirname, '..');
 
 const envFile = parseEnvFile(join(rootDir, '.env'));

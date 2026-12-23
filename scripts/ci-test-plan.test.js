@@ -1562,7 +1562,7 @@ describe('browser shard pre-filter (#24522)', () => {
     it('never fails the impact step: the CLI swallows an error and writes no outputs', () => {
       const outputFile = join(scratch, 'cli-out');
       writeFileSync(outputFile, '');
-      const result = execFileSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'ci-test-plan.js'), '--prune-browser-shards'], {
+      const result = execFileSync(process.execPath, [join(import.meta.dirname, 'ci-test-plan.js'), '--prune-browser-shards'], {
         env: { PATH: process.env.PATH, CI_PLAN: 'not json', GITHUB_OUTPUT: outputFile }, encoding: 'utf8', stdio: PLANNER_STDIO,
       });
       expect(result).toContain('Browser shard pre-filter skipped');
@@ -1571,7 +1571,7 @@ describe('browser shard pre-filter (#24522)', () => {
   });
 
   describe('browserShardsRemaining', () => {
-    const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+    const repoRoot = dirname(import.meta.dirname);
     const FILM_LOOK = 'server/lib/film/filmLook.browser.test.js';
     const GREYBOX = 'server/routes/catalogGreyboxViewer.browser.test.js';
     const SECOND_SHARD_SUITE = 'server/services/musicVideo/composition/documentFilmLook.browser.test.js';

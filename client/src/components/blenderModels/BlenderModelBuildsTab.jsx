@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Eye, ScrollText, Upload } from '../icons';
 import Pill from '../ui/Pill';
+import { jobStatusTone } from '../../lib/jobStatusTone.js';
 import ListLoadError from '../ui/ListLoadError';
 import BlenderJobsTab from '../musicVideo/blender/BlenderJobsTab.jsx';
 import { getBlenderModelBuildLog } from '../../services/apiBlenderModels.js';
@@ -8,9 +9,7 @@ import { blenderModelBuilds } from '../../lib/blenderModels.js';
 import { formatCount, formatDateTime, formatDurationMs } from '../../lib/formatters.js';
 import { buttonCls, primaryCls } from '../musicVideo/blender/blenderStyles.js';
 
-const STATUS = {
-  running: ['Building', 'accent'], complete: ['Complete', 'success'], failed: ['Failed', 'error'], canceled: ['Canceled', 'warning'],
-};
+const STATUS_LABELS = { running: 'Building', complete: 'Complete', failed: 'Failed', canceled: 'Canceled' };
 
 // "2 baked sets at 2048 px (1 reused)", "baking skipped (draft)": what a build's describe().bake came to.
 function bakeText(bake) {
@@ -61,14 +60,14 @@ export default function BlenderModelBuildsTab({ model, openBuildId, onOpenLog, o
         {builds.length > 0 && (
           <ul className="min-w-0 divide-y divide-port-border rounded border border-port-border">
             {builds.map((build) => {
-              const [label, tone] = STATUS[build.status] || [build.status, 'muted'];
+              const label = STATUS_LABELS[build.status] || build.status;
               const took = Date.parse(build.finishedAt || '') - Date.parse(build.startedAt || '');
               const open = openBuildId === build.id;
               return (
                 <li key={build.id} aria-label={`Build ${formatDateTime(build.startedAt)}`} className="min-w-0 space-y-1 px-2 py-1.5">
                   <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                     <span className="text-sm">{formatDateTime(build.startedAt)}</span>
-                    <Pill size="xs" tone={tone}>{label}</Pill>
+                    <Pill size="xs" tone={jobStatusTone(build.status)}>{label}</Pill>
                     {state.publishedBuildId === build.id && <Pill size="xs" tone="success">Published</Pill>}
                     <span className="min-w-0 flex-1 text-port-text-muted">
                       {[build.quality, Number.isFinite(took) ? formatDurationMs(Math.max(0, took)) : null, bakeText(build.bake),

@@ -3,7 +3,6 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { pinPlatform, resolveTestPython } from '../../lib/testHelper.js';
 
@@ -813,7 +812,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')`, info.currencyProbeArgs[0], lo
 
   it('keeps the cache contract aligned with the Python runner', () => {
     const runner = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'scripts', 'ml', 'generate_ltx25_cuda.py'),
+      join(import.meta.dirname, '..', '..', '..', 'scripts', 'ml', 'generate_ltx25_cuda.py'),
       'utf8',
     );
     for (const relative of [
@@ -842,7 +841,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')`, info.currencyProbeArgs[0], lo
 describe('MiniMax H3 CUDA offload profiles', () => {
   it('matches OFFLOAD_PROFILES in the Python runner', () => {
     const runner = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'scripts', 'ml', 'generate_minimax_h3_cuda.py'),
+      join(import.meta.dirname, '..', '..', '..', 'scripts', 'ml', 'generate_minimax_h3_cuda.py'),
       'utf8',
     );
     const declared = runner.match(/^OFFLOAD_PROFILES = \(([^)]*)\)/m);
@@ -933,7 +932,7 @@ describe('LTX-2.5 i2v anchor pin verification', () => {
   // together: a pin bump that misses one installs a checkout the helper then
   // refuses (or worse, accepts unread). #20707 moved all of them to upstream.
   it('keeps the installer, helper seams and registry on one upstream revision', () => {
-    const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+    const root = join(import.meta.dirname, '..', '..', '..');
     const setup = readFileSync(join(root, 'scripts', 'setup-image-video.sh'), 'utf8');
     expect(setup).toContain(`LTX25_AUDITED_REVISION="${LTX25_EXPECTED_REVISION}"`);
     expect(setup).toContain(`LTX25_REPO_URL="${BYOV_RUNTIME_INFO.ltx25.repoUrl}.git"`);
