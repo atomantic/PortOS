@@ -10,6 +10,9 @@ const UNAVAILABLE = {
   issues: 'The tracker could not be read.',
 };
 
+// A phone cannot fit six columns: the lane name takes its own line above its counts.
+const PHONE_ROW = 'max-sm:grid max-sm:grid-cols-5 max-sm:items-end';
+
 // A lane's noise is what it got wrong or repeated; filed breaks ties so the
 // busiest noisy lane sits first.
 const noise = (lane) => lane.notPlanned + lane.reverted + lane.refiled;
@@ -98,17 +101,17 @@ function LaneHealth({ appId }) {
             {data.truncated ? `The tracker read was truncated; counts cover issues filed since ${formatDateShort(data.from)}. ` : ''}
             {data.partial?.length > 0 ? `${humanizePartial(data.partial)} could not be read, so reverted counts are incomplete.` : ''}
           </p>}
-          <div className="overflow-x-auto"><table className="w-full text-left text-sm" aria-label="Audit lane outcomes">
-            <thead className="text-xs text-gray-400"><tr>
-              <th scope="col" className="py-1.5 px-2">Lane</th>
-              <th scope="col" className="py-1.5 px-2 text-right">Filed</th>
-              <th scope="col" className="py-1.5 px-2 text-right">Completed</th>
-              <th scope="col" className="py-1.5 px-2 text-right">Not planned</th>
-              <th scope="col" className="py-1.5 px-2 text-right">Reverted</th>
-              <th scope="col" className="py-1.5 px-2 text-right">Re-filed</th>
+          <div className="overflow-x-auto"><table className="w-full text-left text-sm max-sm:block" aria-label="Audit lane outcomes">
+            <thead className="text-xs text-gray-400 max-sm:block"><tr className={PHONE_ROW}>
+              <th scope="col" className="py-1.5 px-2 max-sm:sr-only">Lane</th>
+              <th scope="col" className="py-1.5 px-2 max-sm:px-1 text-right">Filed</th>
+              <th scope="col" className="py-1.5 px-2 max-sm:px-1 text-right">Completed</th>
+              <th scope="col" className="py-1.5 px-2 max-sm:px-1 text-right">Not planned</th>
+              <th scope="col" className="py-1.5 px-2 max-sm:px-1 text-right">Reverted</th>
+              <th scope="col" className="py-1.5 px-2 max-sm:px-1 text-right">Re-filed</th>
             </tr></thead>
-            <tbody>{lanes.map((lane) => <tr key={lane.id} className={`border-t border-port-border${noise(lane) > 0 ? ' bg-port-warning/10' : ''}`}>
-              <th scope="row" className="py-1.5 px-2 font-medium">
+            <tbody className="max-sm:block">{lanes.map((lane) => <tr key={lane.id} className={`${PHONE_ROW} border-t border-port-border${noise(lane) > 0 ? ' bg-port-warning/10' : ''}`}>
+              <th scope="row" className="py-1.5 px-2 font-medium max-sm:col-span-5">
                 <span className="inline-flex items-center gap-1.5">
                   {lane.label}
                   {lane.flagged?.length > 0 && <InfoTooltip label={`${lane.label} findings that were rejected, reverted or repeated`} placement="below" align="start" width={320} panelClassName="font-normal">
@@ -119,11 +122,11 @@ function LaneHealth({ appId }) {
                   </InfoTooltip>}
                 </span>
               </th>
-              <td className="py-1.5 px-2 text-right tabular-nums">{formatCount(lane.filed)}</td>
-              <td className="py-1.5 px-2 text-right tabular-nums">{formatCount(lane.completed)}</td>
-              <td className="py-1.5 px-2 text-right tabular-nums">{formatCount(lane.notPlanned)}</td>
-              <td className="py-1.5 px-2 text-right tabular-nums">{formatCount(lane.reverted)}</td>
-              <td className="py-1.5 px-2 text-right tabular-nums">{formatCount(lane.refiled)}</td>
+              <td className="py-1.5 px-2 max-sm:px-1 text-right tabular-nums">{formatCount(lane.filed)}</td>
+              <td className="py-1.5 px-2 max-sm:px-1 text-right tabular-nums">{formatCount(lane.completed)}</td>
+              <td className="py-1.5 px-2 max-sm:px-1 text-right tabular-nums">{formatCount(lane.notPlanned)}</td>
+              <td className="py-1.5 px-2 max-sm:px-1 text-right tabular-nums">{formatCount(lane.reverted)}</td>
+              <td className="py-1.5 px-2 max-sm:px-1 text-right tabular-nums">{formatCount(lane.refiled)}</td>
             </tr>)}</tbody>
           </table></div>
         </>}
