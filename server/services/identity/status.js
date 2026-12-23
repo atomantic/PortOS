@@ -12,6 +12,7 @@ import {
   ensureIdentityDir,
   loadJSON
 } from './store.js';
+import { readEffectiveBirthDate } from '../meatspace/effectiveProfile.js';
 
 export async function getIdentityStatus() {
   await ensureIdentityDir();
@@ -87,15 +88,17 @@ export async function getIdentityStatus() {
   // Goals status — check goals.json for user-defined goals
   const goalsData = await loadJSON(GOALS_FILE, DEFAULT_GOALS);
   const activeGoals = goalsData.goals?.filter(g => g.status === 'active') || [];
+  const birth = await readEffectiveBirthDate(goalsData.birthDate);
   if (activeGoals.length > 0) {
     identity.sections.goals = {
       status: 'active',
       label: 'Goals',
       goalCount: activeGoals.length,
-      hasBirthDate: !!goalsData.birthDate,
+      hasBirthDate: !!birth.birthDate,
+      ...(!birth.readable && { birthDateUnreadable: true }),
       updatedAt: goalsData.updatedAt
     };
-  } else if (goalsData.birthDate) {
+  } else if (birth.birthDate) {
     identity.sections.goals = {
       status: 'pending',
       label: 'Goals',

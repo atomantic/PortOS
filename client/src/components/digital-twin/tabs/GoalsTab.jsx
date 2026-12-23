@@ -39,12 +39,16 @@ export default function GoalsTab({ onRefresh }) {
 
   // The stored date last copied into the input, so a refresh keeps a typed draft.
   const storedBirthDate = useRef('');
+  // A slower earlier read must not overwrite a newer one.
+  const loadSeq = useRef(0);
 
   const loadData = useCallback(async ({ background = false } = {}) => {
     const options = background ? { silent: true } : undefined;
+    const seq = ++loadSeq.current;
     const [goalsResult, longevityResult] = await Promise.allSettled([
       getGoals(options), getLongevity(options)
     ]);
+    if (seq !== loadSeq.current) return;
     // A failed background refresh keeps the view already on screen.
     if (!background) setLoadFailed(goalsResult.status === 'rejected');
     if (goalsResult.status === 'fulfilled') {
@@ -146,7 +150,7 @@ export default function GoalsTab({ onRefresh }) {
           </div>
         </div>
 
-        {(showBirthDate || (!hasBirthDate && !goalsData?.birthDateUnreadable)) && (
+        {!goalsData?.birthDateUnreadable && (showBirthDate || !hasBirthDate) && (
           <div id="goals-birth-date-form" className="flex flex-wrap gap-2 mb-3">
             <input
               type="date"

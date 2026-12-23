@@ -36,6 +36,7 @@ async function loadLongevityFor(goals) {
 async function refreshGoalHorizons(goals) {
   const { longevity, dropped } = await loadLongevityFor(goals);
   if (longevity.timeHorizons || dropped) goals.timeHorizons = longevity.timeHorizons;
+  return dropped;
 }
 
 // === Pure Functions (exported for testing) ===
@@ -341,7 +342,7 @@ export async function createGoal({ title, description, horizon, category, goalTy
 export async function updateGoal(goalId, updates) {
   return editGoals(async goals => {
     normalizeGoals(goals);
-    await refreshGoalHorizons(goals);
+    const dropped = await refreshGoalHorizons(goals);
     const idx = goals.goals.findIndex(g => g.id === goalId);
     if (idx === -1) return null;
 
@@ -367,8 +368,8 @@ export async function updateGoal(goalId, updates) {
     }
     goal.updatedAt = new Date().toISOString();
 
-    // Recalculate urgency against the refreshed horizons.
-    if (goals.timeHorizons) {
+    // Recalculate urgency against the refreshed horizons; dropped ones clear it.
+    if (goals.timeHorizons || dropped) {
       goal.urgency = computeGoalUrgency(goal, goals.timeHorizons);
     }
 
