@@ -1,7 +1,12 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { join } from 'path';
 import { readFileSync } from 'node:fs';
-vi.mock('./provider/providers.js', () => ({ getProviderById: vi.fn() }));
+const providers = vi.hoisted(() => ({ list: [] }));
+vi.mock('./provider/providers.js', () => ({
+  getProviderById: async (id) => providers.list.find((provider) => provider.id === id) ?? null,
+  listProviders: async () => providers.list,
+  listSelectableProviders: async () => providers.list,
+}));
 vi.mock('./provider/providerExecutionReadiness.js', () => ({ ensureProviderReadyForExecution: vi.fn().mockResolvedValue({ success: true }) }));
 vi.mock('./tuiPromptRunner.js', () => ({ executeTuiRun: vi.fn() }));
 vi.mock('./runner.js', () => ({ getRunsPath: vi.fn(() => '/tmp/portos-benchmark-runs'), stopRun: vi.fn(async () => true) }));
@@ -9,7 +14,6 @@ vi.mock('../lib/heavyJobClaim.js', () => ({ claimHeavyLocalJob: vi.fn() }));
 vi.mock('./mtplxServerManager.js', () => ({ runOnMtplxCheckpoint: vi.fn() }));
 
 import { claimHeavyLocalJob } from '../lib/heavyJobClaim.js';
-import { getProviderById } from './provider/providers.js';
 import { ensureProviderReadyForExecution } from './provider/providerExecutionReadiness.js';
 import { runOnMtplxCheckpoint } from './mtplxServerManager.js';
 import { stopRun } from './runner.js';
@@ -46,13 +50,7 @@ describe('runOpenCodeAgentBenchmark', () => {
     vi.clearAllMocks();
     release = vi.fn(async () => {});
     claimHeavyLocalJob.mockResolvedValue({ ok: true, holder: null, release });
-    getProviderById.mockResolvedValue({
-      id: 'opencode-llama-tui',
-      type: 'tui',
-      command: 'opencode',
-      args: [],
-      llamaBacked: true,
-    });
+    providers.list = [{ id: 'opencode-llama-tui', name: 'Example llama', enabled: true, type: 'tui', command: 'opencode', args: [], llamaBacked: true }];
     executeTuiRun.mockImplementation(async ({ workspacePath, onComplete }) => {
       const { writeFile } = await import('fs/promises');
       await writeFile(`${workspacePath}/PORTOS_AGENT_BENCHMARK.txt`, 'PORTOS_AGENT_BENCHMARK_OK');
@@ -102,13 +100,10 @@ describe('runOpenCodeAgentBenchmark', () => {
   });
 
   it('accepts the Claude Ollama TUI as a separate local harness target', async () => {
-    getProviderById.mockResolvedValue({
-      id: 'claude-ollama-tui',
-      type: 'tui',
-      command: 'claude',
-      args: [],
-      ollamaBacked: true,
-    });
+    providers.list = [{
+      id: 'claude-ollama-tui', name: 'Example Claude', enabled: true, type: 'tui', command: 'claude', args: [], ollamaBacked: true,
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:11434' },
+    }];
 
     const result = await runOpenCodeAgentBenchmark({ backend: 'claude-ollama', modelId: 'qwen3.8:27b-mlx' });
 
@@ -121,35 +116,26 @@ describe('runOpenCodeAgentBenchmark', () => {
     });
   });
 
-  it('accepts the installed Qwen3-Coder Ollama target', async () => {
-    getProviderById.mockResolvedValue({
-      id: 'opencode-ollama-tui',
-      type: 'tui',
-      command: 'opencode',
-      args: [],
-      ollamaBacked: true,
-    });
+  it('runs the model an Ollama preset really uses and refuses the shipped default it does not list', async () => {
+    providers.list = [{
+      id: 'opencode-ollama-tui', name: 'Example Ollama', enabled: true, type: 'tui', command: 'opencode', args: [], ollamaBacked: true,
+      defaultModel: 'example-coder:30b', models: ['example-coder:30b'],
+    }];
 
-    const result = await runOpenCodeAgentBenchmark({ backend: 'ollama-coder', modelId: 'qwen3-coder:30b' });
-
-    expect(result).toMatchObject({
-      backend: 'ollama-coder',
-      modelId: 'qwen3-coder:30b',
-      providerId: 'opencode-ollama-tui',
-      completed: true,
-      measurementMode: 'pty-tui',
+    await expect(runOpenCodeAgentBenchmark({ backend: 'ollama', modelId: 'example-coder:30b' })).resolves.toMatchObject({
+      modelId: 'example-coder:30b', providerId: 'opencode-ollama-tui', providerLabel: 'Example Ollama', completed: true,
     });
+    claimHeavyLocalJob.mockClear();
+    await expect(runOpenCodeAgentBenchmark({ backend: 'ollama', modelId: 'qwen3.8:27b-mlx' }))
+      .rejects.toMatchObject({ code: 'LOCAL_AGENT_BENCHMARK_TARGET_INVALID', status: 400 });
+    expect(claimHeavyLocalJob).not.toHaveBeenCalled();
   });
 
   it('wakes the MTPLX daemon before running its TUI benchmark', async () => {
-    getProviderById.mockResolvedValue({
-      id: 'opencode-mtplx-tui',
-      type: 'tui',
-      command: 'opencode',
-      args: [],
-      mtplxBacked: true,
+    providers.list = [{
+      id: 'opencode-mtplx-tui', name: 'Example MTPLX', enabled: true, type: 'tui', command: 'opencode', args: [], mtplxBacked: true,
       endpoint: 'http://127.0.0.1:8000/v1',
-    });
+    }];
 
     await runOpenCodeAgentBenchmark({ backend: 'mtplx', modelId: 'mtplx-qwen38-27b-optimized-speed' });
 
@@ -164,11 +150,10 @@ describe('runOpenCodeAgentBenchmark', () => {
     ['splash', 'opencode-splash-tui', 'inkling2-mini'],
     ['mkserve', 'opencode-mkserve-tui', 'thinkingmachines/Inkling-2-Mini'],
   ])('runs the Inkling task check against the shipped %s TUI route', async (backend, providerId, modelId) => {
-    getProviderById.mockResolvedValueOnce(seeds[providerId]);
+    providers.list = [{ ...seeds[providerId], enabled: true }];
     await expect(runOpenCodeAgentBenchmark({ backend, modelId })).resolves.toMatchObject({
       backend, providerId, modelId, completed: true,
     });
-    expect(getProviderById).toHaveBeenCalledWith(providerId);
     expect(executeTuiRun.mock.calls[0][0].provider.defaultModel).toBe(modelId);
   });
 
@@ -176,7 +161,7 @@ describe('runOpenCodeAgentBenchmark', () => {
     const modelId = 'example/Inkling-MTP';
     const servedModelId = 'inkling-mtp';
     const endpoint = 'http://127.0.0.1:8010/v1';
-    getProviderById.mockResolvedValueOnce(seeds['opencode-mtplx-tui']);
+    providers.list = [seeds['opencode-mtplx-tui']];
     runOnMtplxCheckpoint.mockImplementationOnce(async (_model, run) => run(servedModelId, endpoint));
     await expect(runOpenCodeAgentBenchmark({ backend: 'mtplx', modelId })).resolves.toMatchObject({
       backend: 'mtplx', modelId, completed: true,
@@ -249,11 +234,5 @@ describe('runOpenCodeAgentBenchmark', () => {
     ensureProviderReadyForExecution.mockRejectedValueOnce(new Error('daemon exploded'));
     await expect(runOpenCodeAgentBenchmark({ backend: 'llama', modelId: 'dflash' })).rejects.toThrow('daemon exploded');
     expect(release).toHaveBeenCalledTimes(2);
-  });
-
-  it('rejects a model outside the fixed benchmark preset', async () => {
-    await expect(runOpenCodeAgentBenchmark({ backend: 'llama', modelId: 'other-model' }))
-      .rejects.toMatchObject({ code: 'LOCAL_AGENT_BENCHMARK_TARGET_INVALID', status: 400 });
-    expect(getProviderById).not.toHaveBeenCalled();
   });
 });
