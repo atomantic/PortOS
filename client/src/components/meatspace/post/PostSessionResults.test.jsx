@@ -1,4 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
+import { StrictMode } from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import PostSessionResults from './PostSessionResults';
 import PostSessionSummary from './PostSessionSummary';
@@ -12,6 +13,10 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   submitTrainingRun: vi.fn(),
 }));
 vi.mock('../../ui/Toast');
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 // Issue #2093 — the drill-breakdown expansion previously only ever showed
 // data for LLM drills (`isLlm && isExpanded && result.evaluation`); math and
@@ -39,7 +44,7 @@ function makeSession(overrides = {}) {
     ],
     sessionScore: 70,
     state: 'complete',
-    saveSession: vi.fn(),
+    saveSession: vi.fn().mockResolvedValue({ id: 'session-default' }),
     isTraining: false,
     ...overrides,
   };
@@ -47,7 +52,7 @@ function makeSession(overrides = {}) {
 
 function renderResults(overrides = {}) {
   return render(
-    <PostSessionResults session={makeSession(overrides)} conditions={{}} onSaved={() => {}} onBack={() => {}} />
+    <PostSessionResults session={makeSession({ state: 'saved', ...overrides })} conditions={{}} onSaved={() => {}} />
   );
 }
 
@@ -144,25 +149,144 @@ describe('PostSessionResults drill breakdown', () => {
 });
 
 describe('PostSessionResults daily routine actions', () => {
-  it('saves before requesting the next scheduled lesson', async () => {
+  it('auto-saves on mount and reuses that save when continuing the daily routine', async () => {
     const saved = { id: 'session-example' };
     const saveSession = vi.fn().mockResolvedValue(saved);
     const onSaved = vi.fn();
-    render(
-      <PostSessionResults
-        session={makeSession({ saveSession })}
-        conditions={{}}
-        onSaved={onSaved}
-        onBack={() => {}}
-      />
-    );
+    await act(async () => {
+      render(
+        <PostSessionResults
+          session={makeSession({ saveSession })}
+          conditions={{}}
+          onSaved={onSaved}
+        />
+      );
+    });
+
+    // Background save ran on mount without redirecting away from results.
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(saveSession).toHaveBeenCalledWith({});
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByText('Saved to history')).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(screen.getByText("Continue Today's Routine"));
     });
 
-    expect(saveSession).toHaveBeenCalledWith({});
+    // Reuses the completed save without issuing a duplicate server request.
+    expect(saveSession).toHaveBeenCalledTimes(1);
     expect(onSaved).toHaveBeenCalledWith(saved, { continueDaily: true });
+  });
+
+  it('shows a subtle status indicator while background save is in flight and stays on results after saving', async () => {
+    let resolveSave;
+    const saveSession = vi.fn(() => new Promise(resolve => { resolveSave = resolve; }));
+    const onSaved = vi.fn();
+    await act(async () => {
+      render(
+        <PostSessionResults
+          session={makeSession({ saveSession })}
+          conditions={{}}
+          onSaved={onSaved}
+        />
+      );
+    });
+
+    expect(screen.getByRole('status')).toHaveTextContent('Saving results...');
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: "Continue Today's Routine" })).toBeInTheDocument();
+
+    await act(async () => {
+      resolveSave({ id: 'session-bg' });
+    });
+
+    expect(screen.getByRole('status')).toHaveTextContent('Saved to history');
+    expect(onSaved).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    });
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledWith({ id: 'session-bg' }, { continueDaily: false });
+  });
+
+  it('shows a retryable error banner when background save fails and retries with the same runId on action click', async () => {
+    sessionStorage.clear();
+    generatePostDrill.mockResolvedValue({ type: 'stroop', trials: [], config: {} });
+    submitPostSession
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ id: 'retried-session', score: 90, tasks: [] });
+
+    const onSaved = vi.fn();
+    function LiveRetry() {
+      const session = usePostSession();
+      return (
+        <>
+          <button onClick={() => session.startSession({ drills: [{ type: 'stroop', config: {} }] })}>Start</button>
+          <button onClick={() => session.completeCognitiveDrill({
+            type: 'stroop', module: 'cognitive', score: 90, accuracy: 1, avgResponseMs: 500, questions: [],
+          })}>Finish</button>
+          <PostSessionResults session={session} onSaved={onSaved} />
+        </>
+      );
+    }
+
+    render(<LiveRetry />);
+    await act(async () => fireEvent.click(screen.getByText('Start')));
+    await act(async () => fireEvent.click(screen.getByText('Finish')));
+
+    expect(submitPostSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Could not save session/i);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Save Session' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: "Continue Today's Routine" })).toBeEnabled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: "Continue Today's Routine" }));
+    });
+
+    expect(submitPostSession).toHaveBeenCalledTimes(2);
+    expect(submitPostSession.mock.calls[0][0].id).toBeTruthy();
+    expect(submitPostSession.mock.calls[1][0].id).toBe(submitPostSession.mock.calls[0][0].id);
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'retried-session' }), { continueDaily: true });
+  });
+
+  it('submits only once under StrictMode double mount', async () => {
+    const saveSession = vi.fn().mockResolvedValue({ id: 'strict-session' });
+    await act(async () => {
+      render(
+        <StrictMode>
+          <PostSessionResults session={makeSession({ saveSession })} conditions={{}} onSaved={() => {}} />
+        </StrictMode>
+      );
+    });
+
+    expect(saveSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not auto-save lapsed sessions on mount and saves manually on click', async () => {
+    const saved = { id: 'lapsed-session' };
+    const saveSession = vi.fn().mockResolvedValue(saved);
+    const onSaved = vi.fn();
+    await act(async () => {
+      render(
+        <PostSessionResults
+          session={makeSession({ saveSession, lapsed: true })}
+          conditions={{}}
+          onSaved={onSaved}
+        />
+      );
+    });
+
+    expect(saveSession).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save Session' }));
+    });
+
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledWith(saved, { continueDaily: false });
   });
 });
 
@@ -211,10 +335,10 @@ describe('PostSessionResults saved acknowledgement (#9459)', () => {
     }
     const live = render(<LiveResults />);
     await act(async () => fireEvent.click(screen.getByText('Start example')));
-    fireEvent.click(screen.getByText('Finish example'));
-    expect(screen.getByText('100% acc · 0.1s')).toBeInTheDocument();
-    await act(async () => fireEvent.click(screen.getByText('Save Session')));
-    expect(screen.getByText('Back to Launcher')).toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByText('Finish example')));
+    expect(submitPostSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: "Continue Today's Routine" })).toBeInTheDocument();
     expect(screen.getByText('100% acc · 1.5s')).toBeInTheDocument();
     const drillRow = screen.getByText('Stroop').closest('button');
     expect(within(drillRow).getByText('80')).toBeInTheDocument();
