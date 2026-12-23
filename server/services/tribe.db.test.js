@@ -230,6 +230,14 @@ describe.skipIf(!runDb)('tribe touchpoint edit and delete (#25516)', () => {
     expect(await lastContact(person.id)).toBe('2026-04-01');
   });
 
+  it('moves a pre-upgrade date back when the timezone changed under an auto-logged event', async () => {
+    // 22:30 on 05-01 in Los Angeles, stored as 05-01; any zone from New York east computes 05-02.
+    const { person, ids } = await legacy('legacy-synced', '2026-05-01', ['2026-04-01T12:00:00Z', '2026-05-02T05:30:00Z']);
+    await query(`UPDATE tribe_touchpoints SET source = 'calendar', dedupe_key = $2 WHERE id = $1`, [ids[1], `cal:${nonce}:legacy`]);
+    await tribe.deleteTouchpoint(person.id, ids[1]);
+    expect(await lastContact(person.id)).toBe('2026-04-01');
+  });
+
   it('returns to a hand-set date that is earlier than an existing touchpoint', async () => {
     const person = await make('correction');
     await log(person.id, '2026-05-01');

@@ -29,10 +29,12 @@ const expectedSql = `GREATEST(
  * Bring stored rows in line with the invariant before a write moves touchpoints.
  * Call it first in every touchpoint write.
  *
- * 1. A hand-logged row from before `contactDay` was stored may have recorded the
- *    browser's day, one off from the configured zone. When it is the only thing
- *    that can explain the date, give it that day. (A date the user hand-set
- *    exactly one day beside such a row is indistinguishable and is read the same.)
+ * 1. A row from before `contactDay` was stored may have recorded a day one off
+ *    from the configured zone (a hand log used the browser's day; a synced row
+ *    used the zone configured then). When it is the only thing that can explain
+ *    the date, give it that day. (A date the user hand-set exactly one day beside
+ *    such a row, hand-logged or synced, is indistinguishable and is read the same:
+ *    losing that edit with its row beats keeping a deleted contact's date.)
  * 2. Whatever the invariant still cannot explain was set by hand (or survived a
  *    source erase): adopt it, as of now.
  */
@@ -45,7 +47,7 @@ export async function captureHandSetDates(client, personIds, timezone) {
        FROM tribe_people p JOIN tribe_touchpoints t ON t.person_id = p.id
        WHERE p.id = ANY($1::uuid[])
          AND p.last_contact_manual_at IS NULL
-         AND t.source = 'user' AND t.dedupe_key IS NULL AND t.metadata->>'contactDay' IS NULL
+         AND t.metadata->>'contactDay' IS NULL
          AND p.last_contact_on BETWEEN ((t.happened_at + make_interval(hours => $3)) AT TIME ZONE 'UTC')::date
                                    AND ((t.happened_at + make_interval(hours => $4)) AT TIME ZONE 'UTC')::date
          AND NOT EXISTS (
