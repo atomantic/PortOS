@@ -378,10 +378,12 @@ describe('Tabletop page', () => {
   it('names a card back that would print without a review', async () => {
     api.getTabletopGame.mockResolvedValueOnce({
       ...baseGame,
-      components: [baseGame.components[0], { ...baseGame.components[0], id: 'cmp-back', name: 'Storm back', cardBack: true, status: 'draft' }],
+      components: [baseGame.components[0], { ...baseGame.components[0], id: 'cmp-back', name: 'Storm back', cardBack: true, status: 'draft', imageRefs: ['back.png'], primaryImageRef: 'back.png' }],
     });
     renderAt('/tabletop/tabletop-1/print');
     expect(await screen.findByText(/^1 card back still in draft/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /card backs/i }));
+    expect(screen.queryByText(/card back still in draft/)).not.toBeInTheDocument();
   });
 
   it('drops the Approved badge as soon as a re-render files a new image', async () => {
