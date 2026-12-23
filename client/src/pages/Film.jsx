@@ -147,6 +147,13 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     focusPanel(panelId);
     setMobileFocus({ panelId });
   }, [focusPanel]);
+  // A phone shows one panel at a time, so moving between the script and rehearsal has to move to its panel too.
+  const wasScript = useRef(script);
+  useEffect(() => {
+    if (wasScript.current === script) return;
+    wasScript.current = script;
+    setMobileFocus({ panelId: script ? 'script' : 'stage' });
+  }, [script]);
   useEffect(() => {
     if (showArtifacts) handleFocusPanel('development');
   }, [handleFocusPanel, showArtifacts]);
@@ -156,8 +163,6 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const onView = useCallback((id, reading) => {
     navigate(`${base}/${reading ? 'script' : 'shot'}${id ? `/${encodeURIComponent(id)}` : ''}`, { replace: true });
   }, [navigate, base]);
-
-  const handleOpenCast = () => handleFocusPanel('cast');
 
   const subtitle = revision?.label
     ? `${revision.label} · ${formatDateTime(data.updatedAt)}`
@@ -180,13 +185,14 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
           }
           icon={Clapperboard}
           title={data.title}
+          titleBlockClassName="min-w-48"
           subtitle={subtitle}
           actions={
             <FilmDraftActions work={data} workId={workId} draft={draft} rename={rename} setRename={setRename} busy={busy}
               slotsBusy={slotsBusy} revision={revision} script={script} ready={ready} selected={selected} plan={plan}
-              playingShotRef={playingShotRef} shotId={shotId} takes={takes} castLoaded={castLoaded} soundtrack={soundtrack}
+              playingShotRef={playingShotRef} shotId={shotId} takes={takes} soundtrack={soundtrack}
               finishing={finishing} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount} dock={dock}
-              onView={onView} onOpenCast={handleOpenCast} onFocusPanel={handleFocusPanel} onSwitchVersion={switchVersion}
+              onView={onView} onFocusPanel={handleFocusPanel} onSwitchVersion={switchVersion}
               onReplaceBody={replaceBody} />
           }
         />

@@ -38,6 +38,7 @@ export default function DockWorkspace({
   mobileBreakpoint = 768,
   mobileOverride = null,
   mobileFocus = null,
+  initialMobilePanel = null,
   interactivePanelId = null,
   gap = DOCK_GAP_PX,
   headerSize = DOCK_HEADER_PX,
@@ -49,7 +50,7 @@ export default function DockWorkspace({
   const canvasRef = useRef(null);
   const tabStripNodes = useRef(new Map());
   const [measured, setMeasured] = useState({ width: 0, height: 0 });
-  const [selectedMobilePanel, setMobilePanelId] = useState(() => panels[0]?.id ?? '');
+  const [selectedMobilePanel, setMobilePanelId] = useState(() => initialMobilePanel ?? panels[0]?.id ?? '');
   const mobilePanelId = mobileOverride ?? selectedMobilePanel;
   // A header shortcut selects a tab once per request. Recording still takes
   // precedence and the user can freely switch tabs after the shortcut.
