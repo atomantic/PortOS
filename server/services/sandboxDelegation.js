@@ -8,6 +8,7 @@ import {
 } from '../lib/sandboxDelegation.js';
 import { applyModelAccessList } from '../lib/aiToolkit/internal/modelAccess.js';
 import { isGenerationModel } from '../lib/localModelHeuristics.js';
+import { providerListsModel } from '../lib/modelPinMembership.js';
 import { parseLLMJSON } from '../lib/llmText.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { loadState } from './cos/cosState.js';
@@ -19,7 +20,7 @@ const refuse = (message) => { throw new ServerError(message, { status: 403, code
 const canceled = () => { throw Object.assign(new Error('Sandbox delegation canceled'), { code: 'RUN_CANCELED', canceled: true }); };
 const routeAvailable = (route, providers) => providers.some((provider) =>
   provider.id === route?.providerId && provider.enabled !== false && provider.type === 'api'
-  && isGenerationModel(route.model) && provider.models?.includes(route.model));
+  && isGenerationModel(route.model) && providerListsModel(provider, route.model));
 
 const readPolicy = async () => {
   const root = await loadState();

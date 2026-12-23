@@ -3,6 +3,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { isCreativeRunSource, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { estimateTokens, CONTENT_OVER_WINDOW_CODE } from '../../lib/contextBudget.js';
 import { applyModelAccess } from '../../lib/aiToolkit/internal/modelAccess.js';
+import { providerListsModel } from '../../lib/modelPinMembership.js';
 import { getLocalParts, todayInTimezone } from '../../lib/timezone.js';
 
 const NIGHTLY_WINDOW_MINUTES = 15;
@@ -100,7 +101,7 @@ export async function checkIdeaWorkbench(now = new Date()) {
       try {
         const { getProviderById } = await import('../provider/providers.js');
         const provider = await getProviderById(providerId);
-        if (!provider?.enabled || provider.type !== 'api' || !applyModelAccess(provider).models?.includes(model)) {
+        if (!provider?.enabled || provider.type !== 'api' || !providerListsModel(applyModelAccess(provider), model)) {
           throw new ServerError('Draft provider or model is no longer available.', { code: 'IDEA_DRAFT_PROVIDER' });
         }
         const prior = draft.parent_id ? await store.readSketch(draft.parent_id) : null;
