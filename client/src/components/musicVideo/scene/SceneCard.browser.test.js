@@ -431,9 +431,13 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
     let shared;
     const sharedPage = async () => {
       if (shared && !shared.isClosed()) return shared;
-      shared = await fixture.browser.newPage();
-      await isolateFixturePage(shared, fixture.origin);
-      await shared.goto(`${fixture.origin}shot-editor-test?width=320`);
+      const page = await fixture.browser.newPage();
+      await isolateFixturePage(page, fixture.origin);
+      await page.goto(`${fixture.origin}shot-editor-test?width=320`);
+      // React renders after `load`; the hook exists once the first card mounts.
+      await page.waitForFunction(() => window.showShotCard);
+      // Cached only once loaded, so a failed load is retried by the next row.
+      shared = page;
       return shared;
     };
     afterAll(() => shared?.close());
