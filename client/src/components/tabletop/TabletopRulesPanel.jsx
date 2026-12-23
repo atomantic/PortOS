@@ -106,6 +106,7 @@ export default function TabletopRulesPanel({ game, mutate, onDirtyChange, writer
   const save = async () => {
     if (parsed.error || saving) return;
     setSaving(true);
+    setConfirmingTemplate(false);
     const submitted = text;
     const next = await mutate(() => setTabletopRules(game.id, parsed.rules, silent), parsed.rules ? 'Rules saved' : 'Rules cleared');
     setSaving(false);
@@ -146,7 +147,7 @@ export default function TabletopRulesPanel({ game, mutate, onDirtyChange, writer
           <button type="button" onClick={() => setShowGrammar((v) => !v)} className={BUTTON} aria-expanded={showGrammar}>
             {showGrammar ? 'Hide format' : 'Show format'}
           </button>
-          <button type="button" onClick={() => setText(saved)} disabled={!dirty} className={BUTTON}>Revert</button>
+          <button type="button" onClick={() => { setText(saved); setConfirmingTemplate(false); }} disabled={!dirty} className={BUTTON}>Revert</button>
           <button
             type="button"
             onClick={save}
