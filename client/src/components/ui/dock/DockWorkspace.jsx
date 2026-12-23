@@ -352,7 +352,8 @@ export default function DockWorkspace({
                   aria-labelledby={tabButtonId(mobileIdPrefix, panel.id)}
                   hidden={!active}
                   inert={(locked && panel.id !== interactivePanelId) || undefined}
-                  className={panel.padless ? 'min-h-full' : 'p-2.5'}
+                  // A grid row has a definite height, which a panel that fills its pane (`h-full`) needs: the Film picture is 0px high without one.
+                  className={panel.padless ? `grid min-h-full grid-cols-[minmax(0,1fr)] ${panel.headerActions && active ? 'grid-rows-[auto_1fr]' : ''}` : 'p-2.5'}
                 >
                   {panel.headerActions && active && (
                     <div className="mb-2 flex flex-wrap items-center justify-end gap-1.5 border-b border-port-border/60 pb-2">
