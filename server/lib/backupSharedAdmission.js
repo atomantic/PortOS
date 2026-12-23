@@ -249,27 +249,27 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
     const current = startedAt(lease.pid);
     return Number.isFinite(current) && current !== lease.processStartedAt;
   };
-  const deadBackupCut = () => {
+  const deadCut = purpose => {
     if (!io.lstatSync(cutPath, { throwIfNoEntry: false })?.isDirectory()) return null;
     const owner = describe(cutPath);
-    if (owner.kind !== 'snapshot' || owner.purpose !== 'backup' || owner.uncertain || !isProbeablePid(owner.pid)
+    if (owner.kind !== 'snapshot' || owner.purpose !== purpose || owner.uncertain || !isProbeablePid(owner.pid)
       || !owner.generation || !Number.isFinite(Date.parse(owner.startedAt)) || (owner.pid === process.pid && owner.generation === generation)
       || !/^[a-z0-9-]{1,100}$/i.test(owner.id) || !ownerGone(owner)) return null;
     return owner;
   };
-  const retireDeadBackupCut = owner => {
+  const retireDeadCut = owner => {
     // Two recovering processes can inspect the same nonce. Serialize retirement
     // for that nonce so the slower process can never unlink a replacement cut.
     const lock = join(directory, `retire-${owner.id}`);
-    assertWrite(directory, 'backup cut retirement');
+    assertWrite(directory, 'snapshot cut retirement');
     try { io.mkdirSync(lock, { mode: 0o700 }); }
     catch (error) { if (error.code === 'EEXIST') return false; throw error; }
     try {
-      if (deadBackupCut()?.id !== owner.id) return false;
+      if (deadCut(owner.purpose)?.id !== owner.id) return false;
       io.unlinkSync(join(cutPath, 'owner.json'));
       io.rmdirSync(cutPath);
       syncDir(directory);
-      console.log('🧹 Retired interrupted backup snapshot cut');
+      console.log(`🧹 Retired the snapshot cut of an interrupted ${owner.purpose}`);
       return true;
     } finally { io.rmdirSync(lock); }
   };
@@ -306,7 +306,7 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
     } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
   };
   return {
-    deadBackupCut, retireDeadBackupCut, tryPublication, tryPublicationAsync, reserveCut, assertCutAvailable,
+    deadCut, retireDeadCut, tryPublication, tryPublicationAsync, reserveCut, assertCutAvailable,
     publications, publicationsAsync, reclaimDeadPublications,
     cutPending: () => exists(cutPath),
     cutPendingAsync: () => existsAsync(cutPath),

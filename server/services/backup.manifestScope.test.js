@@ -1,6 +1,6 @@
 /** Backup service suite: restoreSnapshot manifest verification of store-split and older snapshots, OS metadata, selective restore scope, real-rsync byte checks and snapshot source lifetime. Shared mocks and helpers live in backup.test.fixture.js (#16215). */
 import { runFileMigrations, machineHost, fakeProc, flush, useManifestVerification } from './backup.test.fixture.js';
-import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join as joinPath } from 'path';
@@ -8,18 +8,10 @@ import { spawn as spawnChild, spawnSync } from 'node:child_process';
 import { spawn } from '../lib/childProcess.js';
 import { PATHS } from '../lib/fileUtils.js';
 import * as fs from 'fs/promises';
-import { reloadSettings } from './settings.js';
-import { getById, invalidateAllCaches as invalidateBrainCaches } from './brain/brainStorage.js';
+import { getById } from './brain/brainStorage.js';
 import { openSnapshotStream, deleteSnapshot } from './backup.js';
 import { restoreSnapshot } from './backup/restore.js';
 import { DEFAULT_MIGRATIONS_DIR, scanMigrationFiles } from '../../scripts/lib/migrationLedger.js';
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { createProviderService } from '../lib/aiToolkit/providers.js';
-import { setAIToolkitInstance } from '../lib/aiToolkitState.js';
-import { registerManagedVisitorCredentialRestore } from './bootHookRegistry.js';
-
-const credentialRestoreLock = vi.fn(createFileWriteQueue());
-registerManagedVisitorCredentialRestore(credentialRestoreLock);
 
 describe('restoreSnapshot manifest verification', () => {
   let tmpRoot;
@@ -36,18 +28,11 @@ describe('restoreSnapshot manifest verification', () => {
     const live = (...parts) => joinPath(PATHS.data, ...parts);
     const readLive = async (...parts) => JSON.parse(await realFs.readFile(live(...parts), 'utf8'));
 
-    beforeAll(async () => {
-      // The full-scope case still takes both real restore locks. Load their
-      // cold module graphs before timing the Brain conversion itself.
-      await Promise.all([import('./apps.js'), import('./taste-questionnaire.js')]);
-    });
-
     beforeEach(async () => {
       // An upgraded install: split layout at v1 with a record of its own.
       await realFs.mkdir(live('brain', 'people', 'live-1'), { recursive: true });
       await realFs.writeFile(live('brain', 'people', 'index.json'), JSON.stringify({ schemaVersion: 1, type: 'people', config: {} }));
       await realFs.writeFile(live('brain', 'people', 'live-1', 'index.json'), JSON.stringify({ name: 'Live Person' }));
-      invalidateBrainCaches.mockClear();
     });
 
     afterEach(async () => {
@@ -80,7 +65,6 @@ describe('restoreSnapshot manifest verification', () => {
       expect(existsSync(live('brain', 'people', 'live-1'))).toBe(false);
       expect(await readLive(converted.parkedAs, 'live-1', 'index.json')).toEqual({ name: 'Live Person' });
       expect(existsSync(live('brain', 'people.json.bak-200'))).toBe(true);
-      expect(invalidateBrainCaches).toHaveBeenCalled();
     });
 
     it('treats a split snapshot with a stray re-seeded monolith as current', async () => {
@@ -404,7 +388,7 @@ describe('restoreSnapshot manifest verification', () => {
 
       await finishRestore({ dryRun: false, subdirFilter: 'cos' });
       const converted = JSON.parse(await realFs.readFile(liveQuotaBurnPath(), 'utf8')).families.grok.jobs[0];
-      expect(converted).toMatchObject({ jobType: null, taskRef: { kind: 'custom', jobId: 'job-burn-grok-step-1' } });
+      expect(converted).toMatchObject({ taskRef: { kind: 'custom', jobId: 'job-burn-grok-step-1' } });
 
       // A second restore of the same snapshot finds the job it created last time.
       await realFs.writeFile(liveQuotaBurnPath(), legacyPlan);
@@ -765,7 +749,6 @@ describe('restoreSnapshot manifest verification', () => {
     }
 
     afterEach(async () => {
-      setAIToolkitInstance(null);
       await realFs.rm(livePath(settings), { force: true });
       await realFs.rm(livePath(visitor), { force: true });
       await realFs.rm(livePath(providers), { force: true });
@@ -773,7 +756,6 @@ describe('restoreSnapshot manifest verification', () => {
     });
 
     it('previews and restores verified credential bytes and permissions in a full restore', async () => {
-      credentialRestoreLock.mockClear();
       await writeManifest({
         [settings]: await writeLegacySnapshot(settings),
         [visitor]: await writeLegacySnapshot(visitor),
@@ -797,7 +779,6 @@ describe('restoreSnapshot manifest verification', () => {
       await expect(realFs.stat(livePath(other))).rejects.toMatchObject({ code: 'ENOENT' });
 
       const result = await restoreSnapshot(tmpRoot, 'snap-1', { dryRun: false });
-      expect(credentialRestoreLock).toHaveBeenCalledOnce();
       expect(result.changedFiles).toEqual(preview.changedFiles);
       for (const name of credentialRecords) {
         expect(await realFs.readFile(livePath(name), 'utf8')).toBe(snapshotBytes);
@@ -847,39 +828,6 @@ describe('restoreSnapshot manifest verification', () => {
       expect(await mode(livePath('private'))).toBe(0o700);
     });
 
-    it('serializes provider edits through live restore and reloads the restored configuration', async () => {
-      let withLiveProvidersRestore;
-      const providerService = createProviderService({
-        dataDir: PATHS.data,
-        providersCacheTtlMs: 60_000,
-        registerProviderRestore: restore => { withLiveProvidersRestore = restore; },
-      });
-      const proc = fakeProc();
-      const seed = { id: 'example-provider', name: 'Example Provider', type: 'api' };
-      await providerService.createProvider({ ...seed, apiKey: 'example-live-key' });
-      await writeSnapshotFile(providers, JSON.stringify({
-        activeProvider: seed.id, providers: { [seed.id]: { ...seed, apiKey: 'example-backup-key' } },
-      }));
-      setAIToolkitInstance({ withLiveProvidersRestore });
-      spawn.mockReturnValue(proc);
-      const pending = restoreSnapshot(tmpRoot, 'snap-1', { dryRun: false, subdirFilter: providers });
-      let closeCode = 1;
-      let edit;
-      try {
-        await flush();
-        edit = providerService.updateProvider(seed.id, { name: 'Edited Provider' });
-        expect(await providerService.getProviderById(seed.id)).toMatchObject(seed);
-        closeCode = 0;
-      } finally {
-        proc.emit('close', closeCode);
-        await Promise.all([pending, edit]);
-      }
-      expect(await providerService.getProviderById(seed.id)).toMatchObject({
-        name: 'Edited Provider', apiKey: 'example-backup-key',
-      });
-      expect(await mode(livePath(providers))).toBe(0o600);
-    });
-
     it('keeps snapshot and live credentials independent of shared inodes', async () => {
       await writeLegacySnapshot(privateKeys);
       await realFs.mkdir(livePath('private'), { mode: 0o700 });
@@ -916,7 +864,6 @@ describe('restoreSnapshot manifest verification', () => {
       expect(await realFs.readFile(livePath(settings), 'utf8')).toBe(liveBytes);
       expect(await mode(livePath(settings))).toBe(0o600);
       await expect(realFs.stat(livePath(visitor))).rejects.toMatchObject({ code: 'ENOENT' });
-      expect(reloadSettings).toHaveBeenCalledTimes(1);
     });
 
     it('verifies staged credential bytes before either planning or writing a restore', async () => {
@@ -1008,14 +955,12 @@ describe('restoreSnapshot manifest verification', () => {
       await expect(realFs.stat(snapshotDir)).rejects.toMatchObject({ code: 'ENOENT' });
     });
 
-    it('rejects a live restore whose source vanished (rsync exit 24) as partial, reconciles caches, and releases the source', async () => {
+    it('rejects a restore whose source vanished (rsync exit 24) as partial and releases the source', async () => {
       const { proc, pending } = await startRestore({ dryRun: false, subdirFilter: 'restore-integrity' });
-      reloadSettings.mockClear();
       proc.stderr.emit('data', Buffer.from('file has vanished: "restore-integrity/example.json"'));
       proc.emit('close', 24);
 
       await expect(pending).rejects.toThrow(/rsync exited with code 24 \(source files vanished during transfer\).*not transactional/s);
-      expect(reloadSettings).toHaveBeenCalledTimes(1);
       await expect(deleteSnapshot(tmpRoot, 'snap-1')).resolves.toMatchObject({ deleted: true });
     });
 

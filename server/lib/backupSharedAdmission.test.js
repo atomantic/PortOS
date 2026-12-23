@@ -352,7 +352,7 @@ describe('shared snapshot admission between real server and runner processes', (
     const path = await root();
     const admission = createBackupSharedAdmission(join(path, 'data/backup-admission'), { liveness: () => 'dead' });
     admission.reserveCut(purpose);
-    expect(admission.deadBackupCut()).toBe(null);
+    expect(admission.deadCut('backup')).toBe(null);
     expect(admission.tryPublication()).toBe(null);
   });
 
