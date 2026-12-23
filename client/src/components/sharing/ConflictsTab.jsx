@@ -25,6 +25,21 @@ const groupByRecord = (conflicts) => {
   return [...groups];
 };
 
+const counted = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+// Sentences for what a restore did beyond the listed fields (the resolve response's `restoreEffects`).
+const effectNotices = ({ storyboardSyncStopped, makingOfLeftOut } = {}) => {
+  const notices = [];
+  if (storyboardSyncStopped) notices.push('Storyboard sync is off for this video, so the board does not overwrite the restored shots.');
+  if (makingOfLeftOut) {
+    const parts = [['posts', 'unposted thread'], ['items', 'saved item']]
+      .filter(([key]) => makingOfLeftOut[key] > 0)
+      .map(([key, noun]) => counted(makingOfLeftOut[key], noun));
+    notices.push(`The making-of story is full: ${parts.join(' and ')} from your version did not fit beside the posted threads.`);
+  }
+  return notices;
+};
+
 const asText = (v) => {
   if (v === null || v === undefined) return '';
   return typeof v === 'string' ? v : JSON.stringify(v, null, 2);
@@ -186,14 +201,16 @@ function ConflictEntry({ entry, onResolved, busy, onBusyChange, discardError, sh
 
   const resolve = async (action, fieldList) => {
     setBusy(true);
-    const ok = await resolveConflict(entry.id, { action, ...(fieldList ? { fields: fieldList } : {}) }, { silent: true })
-      .then(() => true).catch((err) => { toast.error(`Resolve failed: ${err.message}`); return false; });
+    const result = await resolveConflict(entry.id, { action, ...(fieldList ? { fields: fieldList } : {}) }, { silent: true })
+      .then((res) => ({ res })).catch((err) => { toast.error(`Resolve failed: ${err.message}`); return null; });
     setBusy(false);
-    if (ok) {
+    if (result) {
       const msg = action === 'discard' ? 'Discarded — kept the synced version.'
         : action === 'merge-fields' ? 'Merged selected fields.'
           : 'Restored your version.';
-      toast.success(msg);
+      const notices = effectNotices(result.res?.restoreEffects);
+      // A longer confirmation stays up long enough to read.
+      toast.success([msg, ...notices].join(' '), notices.length ? { duration: 10000 } : undefined);
       onResolved(entry.id, action === 'discard' ? undefined : entry);
     }
   };
@@ -255,9 +272,10 @@ function ConflictEntry({ entry, onResolved, busy, onBusyChange, discardError, sh
           )}
           {(detail?.diffSummary || []).map((d) => (
             <div key={d.field} className="border border-port-border rounded p-2">
-              <label className="flex items-center gap-2 text-xs text-white mb-1.5">
+              <label className="flex flex-wrap items-center gap-2 text-xs text-white mb-1.5">
                 <input type="checkbox" checked={selectedFields.has(d.field)} onChange={() => toggleField(d.field)} />
                 {d.field} <span className="text-[10px] text-gray-500">({d.changed})</span>
+                {d.alsoRestores && <span className="text-[10px] text-gray-400">also restores {d.alsoRestores.join(' and ')}</span>}
               </label>
               {/* old = your archived local value, new = the version that synced in.
                   A deep-diffable field (object map / array of canon entries) carries
