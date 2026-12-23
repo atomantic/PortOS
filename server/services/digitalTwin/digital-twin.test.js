@@ -107,9 +107,7 @@ import { runPromptThroughProvider } from '../promptRunner.js';
 import { digitalTwinEvents, loadMeta, updateSettings, getDocuments, getDocumentById, createDocument, updateDocument, deleteDocument, parseTestSuite, getTestHistory, parseValuesAlignmentSuite, getValuesAlignmentHistory, parseAdversarialSuite, getAdversarialTestHistory, parseMultiTurnSuite, getMultiTurnTestHistory, getPersonas, createPersona, updatePersona, deletePersona, setActivePersona, getActivePersona, getEnrichmentCategories, generateEnrichmentQuestion, processEnrichmentAnswer, getEnrichmentProgress, analyzeEnrichmentList, saveEnrichmentListDocument, getEnrichmentListItems, getExportFormats, exportDigitalTwin, getDigitalTwinForPrompt, getDigitalTwinStatus, validateCompleteness, getTraits, updateTraits, getConfidence, getGapRecommendations, getImportSources, analyzeImportedData, saveImportAsDocument } from './digital-twin.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS } from './digital-twin-constants.js';
 import { saveMeta, updateMeta } from './digital-twin-meta.js';
-import { exportSoul } from './digital-twin-export.js';
-import { getActiveTwinBriefing, getSoulForPrompt, getDigitalTwinContextWithDocs, withCreativeTwinBriefing } from './digital-twin-context.js';
-import { getSoulStatus } from './digital-twin-status.js';
+import { getActiveTwinBriefing, getDigitalTwinContextWithDocs, withCreativeTwinBriefing } from './digital-twin-context.js';
 import { formatValuesHierarchy } from './digital-twin-values-testing.js';
 import { formatTranscript, clampTranscript } from './digital-twin-multi-turn-testing.js';
 import { parseScorerVerdict } from './digital-twin-helpers.js';
@@ -197,24 +195,6 @@ describe('digital-twin.js', () => {
     safeJSONParse.mockImplementation((str, defaultValue) => {
       if (!str || typeof str !== 'string' || !str.trim()) return defaultValue;
       return JSON.parse(str);
-    });
-  });
-
-  // ==========================================================================
-  // Backward-compatibility aliases
-  // ==========================================================================
-
-  describe('backward-compatibility aliases', () => {
-    it('exportSoul should be the same function as exportDigitalTwin', () => {
-      expect(exportSoul).toBe(exportDigitalTwin);
-    });
-
-    it('getSoulForPrompt should be the same function as getDigitalTwinForPrompt', () => {
-      expect(getSoulForPrompt).toBe(getDigitalTwinForPrompt);
-    });
-
-    it('getSoulStatus should be the same function as getDigitalTwinStatus', () => {
-      expect(getSoulStatus).toBe(getDigitalTwinStatus);
     });
   });
 

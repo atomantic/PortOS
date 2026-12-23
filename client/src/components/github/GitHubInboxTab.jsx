@@ -77,7 +77,7 @@ function RepoFilter({ repos, repo, onSelect, total }) {
           type="button"
           aria-pressed={active}
           onClick={() => onSelect(value)}
-          className={`flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs ${active ? 'bg-port-accent/15 text-white' : 'text-gray-400 hover:bg-port-card hover:text-gray-200'}`}
+          className={`flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs ${active ? 'bg-port-accent/15 text-port-text' : 'text-gray-400 hover:bg-port-card hover:text-gray-200'}`}
         >
           <span className={`min-w-0 flex-1 truncate ${value ? 'font-mono' : ''}`}>{label}</span>
           <span className="shrink-0 tabular-nums text-gray-500">{formatCount(count)}</span>

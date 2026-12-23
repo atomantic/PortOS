@@ -7,8 +7,8 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinConfidence: vi.fn(),
   getDigitalTwinGaps: vi.fn(),
   getDigitalTwinCompleteness: vi.fn(),
-  detectSoulContradictions: vi.fn(),
-  updateSoulSettings: vi.fn(),
+  detectDigitalTwinContradictions: vi.fn(),
+  updateDigitalTwinSettings: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
@@ -33,8 +33,8 @@ import {
   getDigitalTwinConfidence,
   getDigitalTwinGaps,
   getDigitalTwinCompleteness,
-  detectSoulContradictions,
-  updateSoulSettings,
+  detectDigitalTwinContradictions,
+  updateDigitalTwinSettings,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import OverviewTab from './OverviewTab';
@@ -52,7 +52,7 @@ describe('OverviewTab settings', () => {
     getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
     getDigitalTwinCompleteness.mockResolvedValue(null);
     getProviders.mockResolvedValue({ providers: [] });
-    updateSoulSettings.mockResolvedValue({});
+    updateDigitalTwinSettings.mockResolvedValue({});
   });
 
   it.each([1000, 4321, 100000])('blocks invalid token counts and saves %i unchanged', async (tokens) => {
@@ -69,13 +69,13 @@ describe('OverviewTab settings', () => {
       expect(save).toBeDisabled();
       fireEvent.click(save);
     }
-    expect(updateSoulSettings).not.toHaveBeenCalled();
+    expect(updateDigitalTwinSettings).not.toHaveBeenCalled();
 
     fireEvent.change(input, { target: { value: String(tokens) } });
     expect(input).toBeValid();
     expect(input).not.toHaveAccessibleDescription();
     fireEvent.click(save);
-    expect(updateSoulSettings).toHaveBeenCalledExactlyOnceWith({ maxContextTokens: tokens });
+    expect(updateDigitalTwinSettings).toHaveBeenCalledExactlyOnceWith({ maxContextTokens: tokens });
     await waitFor(() => expect(input).not.toBeInTheDocument());
   });
 });
@@ -153,7 +153,7 @@ describe('OverviewTab announcements (#22890)', () => {
   });
 
   it('renders a failed contradiction check in an alert', async () => {
-    detectSoulContradictions.mockRejectedValue(new Error('provider timed out'));
+    detectDigitalTwinContradictions.mockRejectedValue(new Error('provider timed out'));
     renderTab();
     await screen.findByTestId('picker');
     fireEvent.click(screen.getByRole('button', { name: 'Check for Contradictions' }));
@@ -161,7 +161,7 @@ describe('OverviewTab announcements (#22890)', () => {
   });
 
   it('shows contradiction severity as visible text, not color alone', async () => {
-    detectSoulContradictions.mockResolvedValue({
+    detectDigitalTwinContradictions.mockResolvedValue({
       summary: 'Found 4',
       issues: [
         { severity: 'high', docs: ['A.md', 'B.md'], explanation: 'x' },
@@ -192,7 +192,7 @@ describe('OverviewTab contradiction context chip', () => {
   });
 
   const check = async (result) => {
-    detectSoulContradictions.mockResolvedValue(result);
+    detectDigitalTwinContradictions.mockResolvedValue(result);
     renderTab();
     await screen.findByTestId('picker');
     fireEvent.click(screen.getByRole('button', { name: 'Check for Contradictions' }));
@@ -283,13 +283,13 @@ describe('OverviewTab change events and failed re-runs', () => {
   });
 
   it('keeps the earlier contradiction findings and shows the error when a re-run fails', async () => {
-    detectSoulContradictions.mockResolvedValueOnce({ summary: 'Found 1', issues: [{ severity: 'high', docs: ['A', 'B'], description: 'd' }] });
+    detectDigitalTwinContradictions.mockResolvedValueOnce({ summary: 'Found 1', issues: [{ severity: 'high', docs: ['A', 'B'], description: 'd' }] });
     renderTab();
     await screen.findByTestId('picker');
     fireEvent.click(screen.getByRole('button', { name: 'Check for Contradictions' }));
     expect(await screen.findByText('Found 1')).toBeInTheDocument();
 
-    detectSoulContradictions.mockRejectedValueOnce(new Error('provider timed out'));
+    detectDigitalTwinContradictions.mockRejectedValueOnce(new Error('provider timed out'));
     fireEvent.click(screen.getByRole('button', { name: 'Check for Contradictions' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('provider timed out');
     expect(screen.getByText('Found 1')).toBeInTheDocument();

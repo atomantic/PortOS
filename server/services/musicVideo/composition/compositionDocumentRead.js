@@ -120,11 +120,26 @@ export async function withSharedImageEffects(files) {
   return files;
 }
 
+// Ship the actual browser-safe 2D canvas painters, preserving an authored copy.
+export async function withSharedDocumentPainters(files) {
+  if (files.some(file => file.rel === 'musicVideoDocumentPainters.js')) return files;
+  for (const file of files) {
+    if (!/\.(?:html?|m?js)$/i.test(file.rel) || (file.size ?? file.data?.length ?? 0) > LYRIC_TYPE_SCAN_MAX) continue;
+    const text = file.data ? file.data.toString('utf8') : await readFile(file.abs, 'utf8');
+    if (!/\bmusicVideoDocumentPainters\.js\b/.test(text)) continue;
+    const abs = fileURLToPath(new URL('../../../lib/musicVideo/musicVideoDocumentPainters.js', import.meta.url));
+    return [...files, { rel: 'musicVideoDocumentPainters.js', abs, size: (await stat(abs)).size }];
+  }
+  return files;
+}
+
 const SHIPPED_CAMERA_RIG = new URL('../../../lib/musicVideo/cameraRig.js', import.meta.url);
 
 // Known compatible shipped layered engines. Recognition only;
 // customized engines belong to the author and are never silently replaced.
 const UPGRADABLE_LAYERED_ENGINES = new Set([
+  // Shipped before shared 2D canvas painters moved to musicVideoDocumentPainters.js.
+  '918a42bc3d22618460fc0d8e8332a323888917a88a8a80329547cf495b0fe7db',
   // Shipped before neutral still-development filters were skipped.
   '86434cf86f7730299558da8d39cbc6f7952dfdda5e112e72e34b7d5154ac46e8',
   // Shipped before the layered engine waited for deferred modules.
@@ -212,6 +227,8 @@ export const STOCK_HELPERS = [
   { rel: 'lyricType.css', source: new URL('../documentTemplates/shared/lyricType.css', import.meta.url), stale: new Set() },
   { rel: 'musicVideoImageEffects.js', source: new URL('../../../lib/musicVideo/musicVideoImageEffects.js', import.meta.url),
     stale: new Set([...UPGRADABLE_IMAGE_EFFECT_MODULES, ...COMPATIBLE_IMAGE_EFFECT_MODULES]) },
+  { rel: 'musicVideoDocumentPainters.js', source: new URL('../../../lib/musicVideo/musicVideoDocumentPainters.js', import.meta.url),
+    stale: new Set() },
 ];
 
 /** Whether `bytes` is an earlier shipped copy of the helper `rel`, which an engine update replaces. */
@@ -247,7 +264,7 @@ export async function collectTemplateFiles(templateId) {
  */
 export async function readTemplateDocumentFiles(templateId = 'layered') {
   const files = await collectTemplateFiles(templateId);
-  return new Map((await withSharedImageEffects(await withSharedLyricType(files))).map(({ rel, ...file }) => [rel, file]));
+  return new Map((await withSharedDocumentPainters(await withSharedImageEffects(await withSharedLyricType(files)))).map(({ rel, ...file }) => [rel, file]));
 }
 
 /**

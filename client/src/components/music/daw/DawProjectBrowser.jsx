@@ -288,7 +288,7 @@ function BrowserBody({
                 onClick={() => setEngineFilter(filter.id)}
                 className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
                   engineFilter === filter.id
-                    ? 'border-port-accent bg-port-accent/15 text-white'
+                    ? 'border-port-accent bg-port-accent/15 text-port-text'
                     : 'border-port-border bg-port-bg text-port-text-muted hover:border-port-accent hover:text-white'
                 }`}
               >

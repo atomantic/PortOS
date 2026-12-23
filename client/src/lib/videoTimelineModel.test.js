@@ -19,6 +19,7 @@ import {
   canvasAspectRatio,
   resolvePlaybackLanes,
   historySourceDuration,
+  clipSourceTimeAt,
 } from './videoTimelineModel';
 import { resolveClipSpan } from '../../../server/lib/video/videoTimelineSourceSpans.js';
 
@@ -421,5 +422,29 @@ describe('historySourceDuration for uploads', () => {
     expect(historySourceDuration({ durationSec: 0 })).toBeNull();
     // An 8 s upload resolves to an 8 s span, not a made-up 4 s.
     expect(resolveClipSpan({ inSec: 0, outSec: 8 }, historySourceDuration({ durationSec: 8 })).duration).toBe(8);
+  });
+});
+
+describe('retimed and reversed clips', () => {
+  const doubled = { ...clip(1, 7), speedFps: 24 };
+
+  it('plays 6 s of source at 2x for 3 s, with trims and fades fitting that length', () => {
+    expect(segmentDuration(doubled)).toBe(3);
+    expect(segmentDuration({ ...doubled, holdSec: 1 })).toBe(4);
+    const trimmed = clampTrim({ ...doubled, fadeInSec: 2, fadeOutSec: 2 }, { outSec: 7 }, 10, 24);
+    expect(trimmed.fadeInSec + trimmed.fadeOutSec).toBeCloseTo(3);
+    // A source shorter than the stored trim refits fades on the retimed length too.
+    const resolved = resolveClipSpan({ ...doubled, fadeInSec: 2, fadeOutSec: 2 }, 5);
+    expect(resolved.duration).toBe(4);
+    expect(resolved.fadeInSec + resolved.fadeOutSec).toBeCloseTo(2);
+  });
+
+  it('shows the source time the export plays at that project time', () => {
+    expect(clipSourceTimeAt(doubled, 1)).toBe(3);
+    expect(clipSourceTimeAt({ ...doubled, holdSec: 1 }, 3.5)).toBe(7);
+    const reversed = { ...doubled, reverse: true };
+    // Output frame k of a 24 fps export reads source frame (out*24 - 1 - 2k).
+    expect(Math.floor(clipSourceTimeAt(reversed, 1) * 24)).toBe(7 * 24 - 1 - 48);
+    expect(clipSourceTimeAt({ ...reversed, holdSec: 1 }, 3.5)).toBe(1);
   });
 });

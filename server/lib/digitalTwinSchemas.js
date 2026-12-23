@@ -181,7 +181,6 @@ export const digitalTwinSettingsSchema = z.object({
   // null/absent = no persona (base twin). Tolerate the UI sentinel for "deactivate".
   activePersonaId: z.string().guid().nullable().optional()
 });
-export const soulSettingsSchema = digitalTwinSettingsSchema; // Alias for backwards compatibility
 
 // --- Phase 7: Twin Personas (M34 P7) ---
 

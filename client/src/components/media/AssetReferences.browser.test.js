@@ -62,6 +62,14 @@ describe.skipIf(!executablePath)('asset references on touch cards', () => {
         }],
         server: { host: '127.0.0.1', port: 0 },
       }),
+      // Compile the cold module graph inside the bounded warmup phase, not the
+      // first test's 7000ms navigation deadline.
+      warmup: async (page, url) => {
+        await page.addInitScript(() => { window.actions = []; });
+        await page.route('**/api/video-gen/history/shot-clip', route => route.fulfill({ json: { id: 'shot-clip', filename: 'shot-original.webm' } }));
+        await page.goto(`${url}asset-reference-test`);
+        await page.locator('#cards > div').first().waitFor({ timeout: 10000 });
+      },
     });
     ({ browser, origin } = fixture);
   }, BROWSER_FIXTURE_STARTUP_MS);

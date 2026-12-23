@@ -39,7 +39,8 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
   const location = useLocation();
   const navigationType = useNavigationType();
   const previousLocation = useRef(location);
-  const previousAnnouncementLocation = useRef(location);
+  const lastAnnouncement = useRef({ key: location.key, title: documentTitle, active: false });
+  const announcedTextRef = useRef('');
   const [routeAnnouncement, setRouteAnnouncement] = useState('');
   const [collapsed, setCollapsed] = useState(() => safeReadStorage(SIDEBAR_KEY) === 'true');
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -72,10 +73,38 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
     }
   }, [location, mobileNavActive, navigationType]);
   useEffect(() => {
-    if (previousAnnouncementLocation.current === location) return;
-    previousAnnouncementLocation.current = location;
-    if (navigationType !== 'REPLACE') setRouteAnnouncement(documentTitle);
-  }, [documentTitle, location, navigationType]);
+    const previous = lastAnnouncement.current;
+    if (previous.key === location.key) {
+      if (!previous.active || previous.title === documentTitle) {
+        lastAnnouncement.current = { ...previous, title: documentTitle };
+        return undefined;
+      }
+      lastAnnouncement.current = { key: location.key, title: documentTitle, active: true };
+      announcedTextRef.current = documentTitle;
+      setRouteAnnouncement(documentTitle);
+      return undefined;
+    }
+
+    if (navigationType === 'REPLACE') {
+      lastAnnouncement.current = { key: location.key, title: documentTitle, active: false };
+      return undefined;
+    }
+
+    lastAnnouncement.current = { key: location.key, title: documentTitle, active: true };
+    if (documentTitle && announcedTextRef.current === documentTitle) {
+      announcedTextRef.current = '';
+      setRouteAnnouncement('');
+      const frame = requestAnimationFrame(() => {
+        announcedTextRef.current = documentTitle;
+        setRouteAnnouncement(documentTitle);
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+
+    announcedTextRef.current = documentTitle;
+    setRouteAnnouncement(documentTitle);
+    return undefined;
+  }, [documentTitle, location.key, navigationType]);
   useEffect(() => { safeWriteStorage(SIDEBAR_KEY, String(collapsed)); }, [collapsed]);
   const sidebarCollapsed = collapsed && !mobileOpen;
   const sidebarContext = useMemo(
@@ -105,7 +134,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
             voice is enabled. */}
         <VoiceWidgetGate>
           <NotificationBellProvider>
-            <div className="sr-only" aria-live="polite" aria-atomic="true">{routeAnnouncement}</div>
+            <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{routeAnnouncement}</div>
             {/* Skip to main content link for keyboard users */}
             <a
               href="#main-content"
