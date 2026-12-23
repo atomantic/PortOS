@@ -10,15 +10,16 @@
  * (or an existing `targetId`) that does not resolve throws 404 before anything is created.
  * Linking a project that needs nothing from the user (finished, or in an autonomous run)
  * records the link as a done thread, so it adds nothing to Today's Actions.
+ * `undevelopIdea` takes a link back; the project itself stays.
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { DEVELOP_TARGETS } from '../../lib/brain/developTargets.js';
 import { brainIdeaText, catalogIdeaText } from '../../lib/brain/ideaText.js';
 import * as brainStorage from './brainStorage.js';
-import { linkThroughThread } from './threadLinks.js';
+import { linkThroughThread, unlinkFromThreads } from './threadLinks.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
-import { linkIngredientToRef } from '../catalogDB/refs.js';
+import { linkIngredientToRef, unlinkIngredientFromRef } from '../catalogDB/refs.js';
 import { catalogReferenceRole } from '../../lib/catalog/catalogTypes.js';
 import { createStoryboard } from '../storyboards/index.js';
 import { createWork, saveDraftBody } from '../writersRoom/local.js';
@@ -142,4 +143,10 @@ export async function developIdea({ source, target, targetId }) {
   });
   console.log(`🧵 Developed ${source.kind} as ${target}; ${threadCreated ? 'created thread' : 'added ref to thread'} ${thread.id}`);
   return { thread, created: threadCreated, truncated: created.truncated, target: { ...targetRef, openPath: created.openPath } };
+}
+
+/** Unlink a Brain or Catalog idea (`source`) from the project `ref: { kind, id }`; resolves `{ unlinked }`. */
+export async function undevelopIdea({ source, ref }) {
+  if (source.kind === 'catalog.ingredient') await unlinkIngredientFromRef(source.id, ref.kind, ref.id, catalogReferenceRole('idea', ref.kind));
+  return { unlinked: await unlinkFromThreads({ sourceRef: source, targetRef: ref }) };
 }

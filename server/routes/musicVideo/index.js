@@ -260,6 +260,8 @@ router.put('/:id/library-archive', asyncHandler(async (req, res) => {
 
 router.delete('/:id', asyncHandler(async (req, res) => {
   await deleteProject(req.params.id, { requireArchived: true });
+  const { dropLinksTo } = await import('../../services/brain/threadLinks.js');
+  await dropLinksTo({ kind: 'music-video', id: req.params.id });
   res.json({ ok: true });
 }));
 

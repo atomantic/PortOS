@@ -9,8 +9,8 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { developIdeaSchema } from '../lib/brainValidation.js';
-import { developIdea } from '../services/brain/developIdea.js';
+import { developIdeaSchema, undevelopIdeaSchema } from '../lib/brainValidation.js';
+import { developIdea, undevelopIdea } from '../services/brain/developIdea.js';
 import captureRoutes from './brainCapture.js';
 import crudRoutes from './brainCrud.js';
 import ideaProjectRoutes from './brainIdeaProjects.js';
@@ -36,6 +36,10 @@ router.post('/develop', asyncHandler(async (req, res) => {
   // A Workbench draft is private to the signed-in operator, here as on /workbench.
   if (input.source.kind === 'brain.workbench-draft') await assertWorkbenchOperator(req);
   res.status(201).json(await developIdea(input));
+}));
+
+router.post('/develop/undo', asyncHandler(async (req, res) => {
+  res.json(await undevelopIdea(validateRequest(undevelopIdeaSchema, req.body)));
 }));
 
 router.use(captureRoutes);

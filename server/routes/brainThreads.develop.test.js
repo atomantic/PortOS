@@ -15,6 +15,7 @@ vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
     state.threads.push(thread);
     return thread;
   }),
+  remove: vi.fn(async (_type, id) => { state.threads = state.threads.filter((t) => t.id !== id); }),
   updateWith: vi.fn(async (_type, id, fn) => {
     const fresh = state.threads.find((t) => t.id === id);
     if (!fresh) return null;
@@ -35,7 +36,7 @@ vi.mock('../services/musicVideo/projects/projects.js', async (importOriginal) =>
   getProjectSummariesByIds: vi.fn(),
 }));
 
-vi.mock('../services/catalogDB/refs.js', async (importOriginal) => ({ ...(await importOriginal()), linkIngredientToRef: vi.fn(async () => {}) }));
+vi.mock('../services/catalogDB/refs.js', async (importOriginal) => ({ ...(await importOriginal()), linkIngredientToRef: vi.fn(async () => {}), unlinkIngredientFromRef: vi.fn(async () => {}) }));
 vi.mock('../services/storyboards/index.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createStoryboard: vi.fn(async (input) => ({ id: 'sb-1', ...input })),
@@ -59,7 +60,8 @@ import { readSketch } from '../services/creativeSketches/store.js';
 import { verifyRequestSessionIdentity } from '../services/auth.js';
 import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { createWork, saveDraftBody } from '../services/writersRoom/local.js';
-import { linkIngredientToRef } from '../services/catalogDB/refs.js';
+import { linkIngredientToRef, unlinkIngredientFromRef } from '../services/catalogDB/refs.js';
+import { dropLinksTo } from '../services/brain/threadLinks.js';
 import { createStoryboard } from '../services/storyboards/index.js';
 import { createProject, getProjectSummariesByIds } from '../services/musicVideo/projects/projects.js';
 import { createStorySession } from '../services/storyBuilder/crud.js';
@@ -77,7 +79,7 @@ const EXACT = `${IDEA.oneLiner}\n\n${IDEA.notes}`;
 beforeEach(() => {
   state.threads.length = 0;
   vi.clearAllMocks();
-  brainStorage.getById.mockImplementation(async (type, id) => (type === 'ideas' && id === IDEA.id ? IDEA : null));
+  brainStorage.getById.mockImplementation(async (type, id) => (type === 'threads' ? state.threads.find((t) => t.id === id) : type === 'ideas' && id === IDEA.id ? IDEA : null));
   getIngredient.mockImplementation(async (id) => (id === INGREDIENT.id ? INGREDIENT : null));
 });
 
@@ -316,5 +318,46 @@ describe('POST /api/brain/develop', () => {
       const allowed = await request(gated).post('/api/brain/develop').send({ source, target: 'screenplay' });
       expect(allowed.status).toBe(201);
     });
+  });
+});
+
+describe('taking a link back', () => {
+  const source = { kind: 'brain.idea', id: IDEA.id };
+  const undo = (ref, from = source) => request(app).post('/api/brain/develop/undo').send({ source: from, ref });
+
+  it('removes a thread that only recorded the link, and the Catalog usage link with it', async () => {
+    await develop(source, 'screenplay');
+    expect((await undo({ kind: 'work', id: 'wr-work-1' })).body).toEqual({ unlinked: true });
+    expect(state.threads).toEqual([]);
+    const note = { kind: 'catalog.ingredient', id: INGREDIENT.id };
+    await develop(note, 'music-video');
+    await undo({ kind: 'music-video', id: 'mv-1' }, note);
+    expect(state.threads).toEqual([]);
+    const linked = linkIngredientToRef.mock.lastCall;
+    expect(unlinkIngredientFromRef).toHaveBeenCalledExactlyOnceWith(...linked);
+    expect((await undo({ kind: 'work', id: 'wr-work-1' })).body).toEqual({ unlinked: false });
+  });
+
+  it.each([
+    ['a note', { notes: 'Ask Sam' }],
+    ['a next step', { nextAction: 'Call the harbor' }],
+    ['a title', { title: 'Autumn project' }],
+  ])('keeps a thread the user gave %s, without the project', async (_label, edit) => {
+    await develop(source, 'screenplay');
+    Object.assign(state.threads[0], edit);
+    await undo({ kind: 'work', id: 'wr-work-1' });
+    expect(state.threads[0]).toMatchObject({ ...edit, refs: [{ kind: 'brain.idea', id: IDEA.id }] });
+  });
+
+  it('leaves no to-do behind for a deleted project, and nothing else changed', async () => {
+    await develop(source, 'screenplay');
+    await dropLinksTo({ kind: 'work', id: 'another' });
+    expect(state.threads).toHaveLength(1);
+    await dropLinksTo({ kind: 'work', id: 'wr-work-1' });
+    expect(state.threads).toEqual([]);
+  });
+
+  it('rejects a ref that no idea can be developed as', async () => {
+    expect((await undo({ kind: 'goal', id: 'g1' })).status).toBe(400);
   });
 });
