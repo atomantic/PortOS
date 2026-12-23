@@ -398,6 +398,20 @@ describe('taskSchedule', () => {
         getLocalParts.mockImplementation(() => ({ dayOfWeek: 3 }))
       })
 
+      it('promises no recheck for a failure-parked app', async () => {
+        const soon = new Date(Date.now() + 10 * 60 * 1000).toISOString()
+        const later = new Date(Date.now() + 60 * 60 * 1000).toISOString()
+        mockSchedule({
+          tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } },
+          executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp: {
+            'app-1': { lastRun: null, count: 0, parkedUntil: soon, failureParkedAt: soon },
+            'app-2': { lastRun: null, count: 0, parkedUntil: later }
+          } } }
+        })
+        const card = (await getScheduleStatus()).tasks['claim-issue'].perpetualStatus
+        expect(card.nextRecheckAt).toBe(later)
+      })
+
       it('does not report a task waiting on a pending dependency as ready', async () => {
         cronDueNow()
         mockSchedule({
@@ -1574,6 +1588,7 @@ describe('taskSchedule', () => {
       it('an elapsed applicable global park makes upcoming ready even while its enabled app is parked', async () => {
         const past = new Date(Date.now() - 60 * 1000).toISOString()
         const future = new Date(Date.now() + 60 * 60 * 1000).toISOString()
+        getActiveApps.mockResolvedValue([{ id: 'app-1' }])
         mockSchedule({
           tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } },
           executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp: { 'app-1': { lastRun: null, count: 0, parkedUntil: future } }, parkedUntil: past, parkReason: 'no-actionable-issues' } }
