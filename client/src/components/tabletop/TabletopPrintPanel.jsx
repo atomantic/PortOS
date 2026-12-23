@@ -23,7 +23,9 @@ export default function TabletopPrintPanel({ game }) {
   const pieces = game.components.filter((c) => !isTabletopCardBack(c));
   const unapproved = pieces.filter((c) => c.status !== TABLETOP_ITEM_STATUS.APPROVED).length;
   // A draft back still prints behind approved cards (`tabletopPrintDescription`), so it is named on its own.
-  const backsUnapproved = game.components.filter((c) => isTabletopCardBack(c) && c.status !== TABLETOP_ITEM_STATUS.APPROVED).length;
+  const backsUnapproved = settings.backs
+    ? game.components.filter((c) => isTabletopCardBack(c) && c.primaryImageRef && c.status !== TABLETOP_ITEM_STATUS.APPROVED).length
+    : 0;
   const sectionsUnapproved = game.rulebook.filter((s) => s.status !== TABLETOP_ITEM_STATUS.APPROVED).length;
   const checks = [
     ...(backsUnapproved ? [{
