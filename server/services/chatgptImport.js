@@ -483,8 +483,10 @@ const buildContent = (summary) => {
   return `${combined.slice(0, MAX_MEMORY_CONTENT - 80).trimEnd()}\n\n${CUT_NOTE}`;
 };
 
-// An archive can be older than its memory: a peer imported a newer export and only the memory synced.
-const isOlder = (archive, updateTime) => safeDate(archive.updateTime) < safeDate(updateTime);
+// The revision an entry was imported from. Imports before `sourceUpdatedAt` existed name it only in their text.
+// Without it, importing the same export again would replace the user's edits to every such entry.
+const importedRevision = (memory) => safeDate(memory.sourceUpdatedAt
+  ?? memory.content?.match(/^Updated: (\d{4}-\d\d-\d\dT[\d:.]+Z)$/m)?.[1]);
 
 /**
  * The complete text of an imported conversation, for a caller that keeps or sends it.
@@ -500,7 +502,7 @@ export async function importedConversationText(memory) {
   if (!archive?.transcript) return { text, cut: true };
   const whole = fullContent(archive);
   const untouched = text.endsWith(CUT_NOTE) && whole.startsWith(text.slice(0, -CUT_NOTE.length).trimEnd());
-  return { text: untouched ? whole : `${text}\n\n${whole}`, cut: isOlder(archive, memory.sourceUpdatedAt) };
+  return { text: untouched ? whole : `${text}\n\n${whole}`, cut: safeDate(archive.updateTime) < importedRevision(memory) };
 }
 
 // Archive name → the word count of the user's longest message, valid while the file keeps its stamp.
@@ -575,14 +577,14 @@ export async function importConversations(parsed, options = {}) {
     const archiveName = conversationArchiveName(summary);
     const existingMemory = existingBySourceRef.get(archiveName);
     const isNewer = existingMemory
-      && safeDate(summary.updateTime) > safeDate(existingMemory.sourceUpdatedAt);
+      && safeDate(summary.updateTime) > importedRevision(existingMemory);
 
     if (existingMemory && !isNewer) {
       // The memory can be here with no archive, or an older one (it synced from another machine). The
       // same revision brings the full text back; an older export must not stand in for it.
-      const sameRevision = safeDate(summary.updateTime) === safeDate(existingMemory.sourceUpdatedAt);
+      const sameRevision = safeDate(summary.updateTime) === importedRevision(existingMemory);
       const archive = sameRevision && await readArchivedConversation(archiveName);
-      if (sameRevision && (!archive || isOlder(archive, summary.updateTime))) {
+      if (sameRevision && (!archive || safeDate(archive.updateTime) < safeDate(summary.updateTime))) {
         await withBackupAssetPublication(() => archiveConversation(summary, archiveName));
         archived += 1;
       }
