@@ -4,7 +4,12 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 import * as insightsService from '../services/insightsService.js';
 import * as goalScorecard from '../services/goalScorecard.js';
+import { getPortosMetricsReport } from '../services/portosMetrics/report.js';
 import insightsRoutes from './insights.js';
+
+vi.mock('../services/portosMetrics/report.js', () => ({
+  getPortosMetricsReport: vi.fn(async () => ({ schema: 'portos.metrics', version: 1 })),
+}));
 
 vi.mock('../services/insightsService.js', () => ({
   generateThemeAnalysis: vi.fn(async () => ({})),
@@ -64,4 +69,14 @@ it.each([
 
   expect((await request(app)[method](url).send(valid)).status).toBe(200);
   expect(save).toHaveBeenCalledWith(valid);
+});
+
+it('serves the PortOS metrics report and refuses unknown query fields', async () => {
+  const ok = await request(app).get('/api/insights/portos-metrics');
+  expect(ok.status).toBe(200);
+  expect(ok.body).toEqual({ schema: 'portos.metrics', version: 1 });
+
+  const refused = await request(app).get('/api/insights/portos-metrics?days=7');
+  expect(refused.status).toBe(400);
+  expect(getPortosMetricsReport).toHaveBeenCalledTimes(1);
 });

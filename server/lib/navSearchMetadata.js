@@ -221,6 +221,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.insights.taste-identity': { aliases: ['taste-identity', 'insights-taste-identity'], keywords: ['taste', 'identity', 'preferences', 'aesthetic'] },
   'nav.insights.cross-domain': { aliases: ['cross-domain', 'insights-cross-domain', 'cross-domain-patterns'], keywords: ['cross domain', 'patterns', 'correlations', 'connections'] },
   'nav.insights.goal-scorecard': { aliases: ['goal-scorecard', 'insights-goal-scorecard', 'scorecard'], keywords: ['goal', 'scorecard', 'time allocation', 'effectiveness', 'goal alignment', 'time vs goals'] },
+  'nav.insights.portos-metrics': { aliases: ['portos-metrics', 'insights-portos-metrics', 'metrics'], keywords: ['product metrics', 'post adherence', 'streak', 'learning progress', 'creative feedback', 'stitch'] },
   'nav.identity.privacy-overview': { aliases: ['privacy', 'privacy-center', 'my-data'], keywords: ['pii', 'privacy', 'personal data', 'identity facts', 'who has my data'] },
   'nav.identity.privacy-vault': { aliases: ['vault', 'pii-vault', 'privacy-vault'], keywords: ['pii', 'vault', 'encrypted', 'ssn', 'address', 'passport', 'identity'] },
   'nav.identity.privacy-organizations': { aliases: ['organizations', 'orgs', 'trusted-orgs'], keywords: ['organizations', 'banks', 'utilities', 'who holds my data', 'registry', 'holdings'] },

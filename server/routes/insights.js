@@ -16,6 +16,9 @@
  *   PUT  /api/insights/goal-scorecard/rules    — save per-goal mapping overrides
  *   GET  /api/insights/goal-scorecard/settings — scorecard settings (opt-in narrative)
  *   PUT  /api/insights/goal-scorecard/settings — update scorecard settings
+ *
+ * PortOS Metrics:
+ *   GET  /api/insights/portos-metrics          — aggregate-only product metrics report
  */
 
 import { Router } from '../lib/http/index.js';
@@ -27,10 +30,18 @@ import {
   scorecardRulesSchema,
 } from '../lib/insightsValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { emptyQuerySchema } from '../lib/queryValidation.js';
+import { getPortosMetricsReport } from '../services/portosMetrics/report.js';
 import * as insightsService from '../services/insightsService.js';
 import * as goalScorecard from '../services/goalScorecard.js';
 
 const router = Router();
+
+// GET /api/insights/portos-metrics
+router.get('/portos-metrics', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await getPortosMetricsReport());
+}));
 
 // GET /api/insights/genome-health
 router.get('/genome-health', asyncHandler(async (req, res) => {

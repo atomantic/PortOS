@@ -564,6 +564,7 @@ export const refreshInsightNarrative = (providerId, model, options = {}) => requ
 
 // Goal effectiveness scorecard (#2157)
 export const getGoalScorecard = (options) => request('/insights/goal-scorecard', options);
+export const getPortosMetrics = (options) => request('/insights/portos-metrics', options);
 export const computeGoalScorecard = (weekStart) => request('/insights/goal-scorecard/compute', {
   method: 'POST',
   body: JSON.stringify(weekStart ? { weekStart } : {})
