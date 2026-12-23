@@ -1,8 +1,10 @@
 # Local pregate
 
-Run `npm run pregate` before every push and again after rebasing. Use
-`node scripts/pregate.js` directly from a Windows shell if cmd cannot locate
-the repository's `exec.cmd` shim. Hosted checks remain required.
+Every push needs pregate, also after a rebase. Where `git config core.hooksPath`
+prints `.githooks`, the push runs it: let the push finish before opening a pull
+request. Run `npm run pregate` in a checkout without that hook, or to check
+early. Use `node scripts/pregate.js` directly from a Windows shell if cmd cannot
+locate the repository's `exec.cmd` shim. Hosted checks remain required.
 See [GitHub Actions](GITHUB_ACTIONS.md).
 
 ## Automatic pre-push hook
@@ -81,7 +83,7 @@ because a pin would add a download to CI and still leave local installs differen
 
 ## Dependencies and working-tree stability
 
-Pregate checks all three installed workspaces against their lockfiles before
+Pregate checks both installed workspaces, `client` and `server`, against their lockfiles before
 lint and tests. A linked worktree can continue with a warning for version-only
 drift when its branch and working tree leave manifests and lockfiles untouched.
 Dependency edits with drift, drift in an owned install, and missing or unreadable
