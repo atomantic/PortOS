@@ -96,9 +96,8 @@ export default function TabletopRulebookPanel({ game, mutate, onDirtyChange, wri
 
 function SectionEditor({ game, section, index, count, mutate, onDirtyChange }) {
   const baseline = useMemo(() => ({ title: section.title, body: section.body }), [section.title, section.body]);
-  const [draft, setDraft] = useBaselineDraft(baseline);
+  const { draft, setDraft, saving, save } = useBaselineDraft(baseline);
   const { title, body } = draft;
-  const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const dirty = title !== baseline.title || body !== baseline.body;
   useEffect(() => {
@@ -110,21 +109,19 @@ function SectionEditor({ game, section, index, count, mutate, onDirtyChange }) {
   const patch = (fields, message) => mutate(() => updateTabletopSection(game.id, section.id, fields, silent), message);
 
   const overLimit = isTextOverLimit(body, TABLETOP_LIMITS.SECTION_BODY_MAX);
-  const save = async (event) => {
+  const submit = (event) => {
     event.preventDefault();
     if (!title.trim() || overLimit) return;
-    setSaving(true);
-    const submitted = draft;
-    const next = await patch({ title: title.trim(), body }, 'Section saved');
-    setSaving(false);
-    // The server trims. Adopt that text so a saved section does not stay dirty, unless the user kept typing mid-save.
-    const saved = next?.rulebook?.find((s) => s.id === section.id);
-    if (saved) setDraft((d) => (d === submitted ? { title: saved.title, body: saved.body } : d));
+    save(async () => {
+      const next = await patch({ title: title.trim(), body }, 'Section saved');
+      const saved = next?.rulebook?.find((s) => s.id === section.id);
+      return saved && { title: saved.title, body: saved.body };
+    });
   };
 
   return (
     <li className="rounded-xl border border-port-border bg-port-card p-4">
-      <form onSubmit={save} className="space-y-2">
+      <form onSubmit={submit} className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={`${idp}-title`} className="sr-only">Section title</label>
           <input
