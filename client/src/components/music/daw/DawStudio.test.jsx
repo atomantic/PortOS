@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
@@ -139,6 +139,11 @@ const openSession = async (saved = session()) => {
 };
 
 describe('<DawStudio>', () => {
+  // The library page does not load the studio, so the first project open would otherwise wait on this
+  // module's import inside a test's own timeout. Load it once up front. The mocks above still apply, and
+  // importing the module creates no audio engine: the engine count in the library test still proves that.
+  beforeAll(() => import('./DawWorkspace'));
+
   beforeEach(() => {
     window.localStorage.clear();
     listDawSessions.mockResolvedValue([]);
@@ -153,7 +158,7 @@ describe('<DawStudio>', () => {
     useSseProgress.mockImplementation(() => ({ latest: null, closed: false }));
   });
 
-  it('drops straight into the full-screen DAW on /music/daw with embedded project browser, creation, and bundles', async () => {
+  it('shows the project library on /music/daw and imports a bundle straight into the workspace', async () => {
     listDawSessions.mockResolvedValue([{
       id: SESSION_ID, title: 'Night drive', bpm: 120, timeSignature: [4, 4], laneCount: 1, kinds: ['audio'], updatedAt: '2026-12-01T00:00:00.000Z',
     }]);
@@ -161,10 +166,8 @@ describe('<DawStudio>', () => {
     createDawSession.mockResolvedValue({ ...session(), id: 'daw-99999999-2222-4333-8444-555555555555' });
     getDawSession.mockResolvedValue(session());
     renderAt('/music/daw');
-    // Wait for the real lazy workspace import, not Testing Library's polling deadline.
-    await act(() => vi.dynamicImportSettled());
 
-    // Full-screen DAW dock renders immediately with the project browser inside Arrangement.
+    // The library is the full-width page: projects and tracks, with no studio panels.
     expect(await screen.findByText('Night drive')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Export/ })).toHaveAttribute('href', `/api/daw/sessions/${SESSION_ID}/bundle-stream`);
 
