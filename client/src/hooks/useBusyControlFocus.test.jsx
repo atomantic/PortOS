@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { passPointerFocusProps } from '../lib/a11yKeyboard.js';
 import useBusyControlFocus from './useBusyControlFocus.js';
+import useKeyCapture from './useKeyCapture.js';
 import useSwapFocus from './useSwapFocus.js';
 
 let finish;
@@ -68,15 +69,14 @@ it('leaves focus on the control the user moved to while the job ran', async () =
 
 it('leaves the keyboard with the page when the page used a key while the job ran', async () => {
   const user = userEvent.setup();
-  const play = (event) => { if (event.target === document.body && event.key === ' ') event.preventDefault(); };
-  window.addEventListener('keydown', play);
   render(<Page />);
+  const Player = () => { useKeyCapture({ onKeyDown: (event) => event.key === ' ' }); return null; };
+  render(<Player />);
   await press(user);
   await user.keyboard(' ');
   await finish();
   await new Promise((resolve) => setTimeout(resolve));
   expect(document.body).toHaveFocus();
-  window.removeEventListener('keydown', play);
 });
 
 it('does nothing when the button is gone at the end, also when another button is swapped later', async () => {

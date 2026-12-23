@@ -79,19 +79,22 @@ const listeners = {
   },
 };
 
+// A player claims its keys on `window` (`useKeyCapture`), so they never reach the document.
+const sourceOf = (type) => (type === 'keydown' ? window : document);
+
 /** Start remembering; returns the function that stops. Several callers share one set of listeners. */
 export function keepKeyboardControl() {
   users += 1;
   if (users === 1) {
     byPointer = false;
     observer = new MutationObserver(returnFocus);
-    for (const [type, listener] of Object.entries(listeners)) document.addEventListener(type, listener, true);
+    for (const [type, listener] of Object.entries(listeners)) sourceOf(type).addEventListener(type, listener, true);
   }
   return () => {
     users -= 1;
     if (users) return;
     remember(null);
-    for (const [type, listener] of Object.entries(listeners)) document.removeEventListener(type, listener, true);
+    for (const [type, listener] of Object.entries(listeners)) sourceOf(type).removeEventListener(type, listener, true);
   };
 }
 
