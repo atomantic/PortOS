@@ -174,6 +174,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     if (publishMetadata(updated, ['imageStyle'], startOwner)) {
       toast.success(next.presetId === 'none' ? 'World style cleared' : 'World style saved');
     }
+    return updated?.imageStyle;
   }, [work.id, publishMetadata, mountedRef]);
 
   const commitStatus = async (next) => {

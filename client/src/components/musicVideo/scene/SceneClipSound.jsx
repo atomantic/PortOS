@@ -1,22 +1,20 @@
-import { useEffect, useState } from 'react';
+import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { CLIP_SOUND_DEFAULTS, CLIP_SOUND_FADE_RANGE, CLIP_SOUND_MUSIC_RANGE, CLIP_SOUND_VOLUME_RANGE, songClipSound } from '../../../../../server/lib/musicVideo/musicVideoClipSound.js';
 import { LevelSlider } from './ScenePreMusic.jsx';
 
 /** Seconds a clip sound fades in or out over, saved when the field is left (0 or empty: no fade). */
 function FadeField({ id, label, value, disabled, onCommit }) {
-  const [text, setText] = useState(value ? String(value) : '');
-  useEffect(() => { setText(value ? String(value) : ''); }, [value]);
-  const commit = () => {
+  const draft = useFieldDraft(value || '', (text) => {
     const next = text.trim() === '' ? 0 : Number(text);
-    if (!Number.isFinite(next) || next < CLIP_SOUND_FADE_RANGE.min || next > CLIP_SOUND_FADE_RANGE.max) { setText(value ? String(value) : ''); return; }
+    if (!Number.isFinite(next) || next < CLIP_SOUND_FADE_RANGE.min || next > CLIP_SOUND_FADE_RANGE.max) return;
     const rounded = Math.round(next * 100) / 100;
     if (rounded !== (value || 0)) onCommit(rounded);
-  };
+  });
   return (
     <span className="flex items-center gap-1">
       <label htmlFor={id} className="shrink-0 text-port-text-muted">{label}</label>
       <input id={id} type="number" inputMode="decimal" min={CLIP_SOUND_FADE_RANGE.min} max={CLIP_SOUND_FADE_RANGE.max} step={0.1}
-        placeholder="0" value={text} disabled={disabled} onChange={(e) => setText(e.target.value)} onBlur={commit}
+        placeholder="0" value={draft.value} disabled={disabled} onChange={draft.onChange} onBlur={draft.onBlur}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
         className="w-16 rounded border border-port-border bg-port-bg px-1.5 tabular-nums min-h-[44px] pointer-fine:sm:min-h-[28px] disabled:opacity-50" />
       <span className="text-port-text-muted">s</span>
