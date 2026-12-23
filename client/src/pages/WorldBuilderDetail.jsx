@@ -17,10 +17,11 @@ import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard.js';
 import { useValidTab } from '../hooks/useValidTab';
-import { WORLD_BUILDER_TABS, WORLD_PROJECT_EVENTS, overviewEdited, worldProjectPath } from '../lib/worldBuilder.js';
+import { WORLD_BUILDER_TABS, WORLD_PROJECT_EVENTS, hasUnsentBrief, overviewEdited, worldProjectPath } from '../lib/worldBuilder.js';
 import { getWorldProject } from '../services/apiWorldBuilder.js';
 
 const ICONS = { overview: SlidersHorizontal, concepts: Images, scene: Mountain, direct: Clapperboard, runs: Activity };
+const NO_BRIEFS = { concept: '', animate: '', direct: '' };
 const TABS = WORLD_BUILDER_TABS.map(({ id, label }) => ({ id, label, icon: ICONS[id] }));
 
 /** One World Project (`/world-builder/:id/:tab?`). */
@@ -36,13 +37,14 @@ function WorldProjectPage({ id }) {
   // Unsaved edits live here so they survive a tab switch: Overview's fields, Direct's shots and lights, and each agent brief.
   const [draft, setDraft] = useState({});
   const [direction, setDirection] = useState(null);
-  const [briefs, setBriefs] = useState({ concept: '', animate: '', direct: '' });
+  const [briefs, setBriefs] = useState(NO_BRIEFS);
   const briefProps = (kind) => ({ brief: briefs[kind], setBrief: (text) => setBriefs((current) => ({ ...current, [kind]: text })) });
   useRecordTitle(project?.name);
   // Leaving the world would drop these edits, so it asks first; a tab of the same world keeps them.
-  const unsaved = project ? [overviewEdited(project, draft) && 'Overview fields', direction && 'shots and lights'].filter(Boolean) : [];
+  const unsaved = project ? [overviewEdited(project, draft) && 'Overview fields', direction && 'shots and lights',
+    hasUnsentBrief(project, briefs) && 'agent briefs'].filter(Boolean) : [];
   const leaveGuard = useUnsavedChangesGuard(unsaved.length > 0, { scopePath: worldProjectPath(id) });
-  const discardEdits = () => { setDraft({}); setDirection(null); };
+  const discardEdits = () => { setDraft({}); setDirection(null); setBriefs(NO_BRIEFS); };
   const back = <Link to="/world-builder" className="port-btn port-btn-secondary"><ArrowLeft size={14} aria-hidden="true" /> All projects</Link>;
 
   if (!project) {
@@ -60,7 +62,7 @@ function WorldProjectPage({ id }) {
         <>
           <PageHeader icon={Boxes} title={project.name} subtitle="World Builder" actions={back} />
           <div className="shrink-0 px-3 py-1.5 sm:px-4"><BlenderModelReadiness tool={project.tool} />
-            <UnsavedChangesConfirm guard={leaveGuard} question={`Leave and discard your unsaved ${unsaved.join(' and ')}?`}
+            <UnsavedChangesConfirm guard={leaveGuard} question={`Leave and discard your unsaved ${unsaved.join(', ')}?`}
               label={`Discard unsaved changes to ${project.name}`} onDiscard={() => { discardEdits(); leaveGuard.proceed(); }} />
           </div>
         </>
