@@ -496,8 +496,8 @@ export const getThreads = (filters) => filters ? query('threads', filters) : get
 // (`content.text`, up to 200k chars; `notes`, up to 20k). Reading and parsing
 // whole bodies per request just to drop that field scaled with the repertoire.
 // These record indexes hold the already-stripped row, so a warm list reads no
-// bodies; freshness rides the same per-record events/`record:changed`/
-// `caches:invalidated` wiring as every other index above. Rows are shared:
+// bodies; freshness rides the same per-record events/`record:changed`
+// wiring as every other index above. Rows are shared:
 // callers treat them as read-only.
 const projectSongListRow = (record) => {
   if (!record || isTombstone(record)) return null;

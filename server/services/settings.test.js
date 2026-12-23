@@ -36,7 +36,7 @@ import { join as joinPath } from 'path';
 import { tmpdir } from 'os';
 import { atomicWrite, tryReadFile, tryReadFileStrict } from '../lib/fileUtils.js';
 import { recordUserAction } from './userActions.js';
-import { getSettings, updateSettings, updateSettingsWith, withLiveSettingsRestore, reloadSettings, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';
+import { getSettings, updateSettings, updateSettingsWith, refreshSettingsIfChangedOnDisk, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';
 
 describe('settings.js', () => {
   beforeEach(() => {
@@ -154,24 +154,6 @@ describe('settings.js', () => {
       const second = await getSettings();
       // The cache is isolated from the mutation — second read is untouched.
       expect(second.display.theme).toBe('dark');
-    });
-  });
-
-  describe('reloadSettings', () => {
-    it('re-syncs the cache with the current on-disk file (for out-of-band writes like restore)', async () => {
-      // Warm the cache with the original file.
-      tryReadFile.mockResolvedValue(JSON.stringify({ theme: 'dark' }));
-      expect(await getSettings()).toEqual({ theme: 'dark' });
-
-      // A restore rsyncs a new settings.json into place, bypassing save().
-      tryReadFile.mockResolvedValue(JSON.stringify({ theme: 'light', added: true }));
-      // Without reloadSettings the cache would still serve the stale value...
-      expect(await getSettings()).toEqual({ theme: 'dark' });
-
-      // ...reloadSettings re-reads disk and refreshes every settings consumer.
-      const reloaded = await reloadSettings();
-      expect(reloaded).toEqual({ theme: 'light', added: true });
-      expect(await getSettings()).toEqual({ theme: 'light', added: true });
     });
   });
 
@@ -412,59 +394,6 @@ describe('settings.js', () => {
         expect(JSON.parse(atomicWrite.mock.calls[0][1])).toEqual({ secrets: { auth: { enabled: true } }, theme: 'dark' });
       });
     }
-  });
-
-  describe('live settings restore boundary', () => {
-    it('drains admitted mutations and gives waiting mutations the restored warm-store base', async () => {
-      let disk = { exampleSetting: 'before' };
-      tryReadFile.mockImplementation(async () => JSON.stringify(disk));
-      atomicWrite.mockImplementation(async (_path, content) => { disk = JSON.parse(content); });
-      expect(await getSettings()).toEqual(disk);
-      const admitted = Promise.withResolvers();
-      const resumeMutation = Promise.withResolvers();
-      const transferStarted = Promise.withResolvers();
-      const finishTransfer = Promise.withResolvers();
-      const mutation = updateSettingsWith(async current => {
-        admitted.resolve();
-        await resumeMutation.promise;
-        return { ...current, earlier: true };
-      });
-      await admitted.promise;
-      const transfer = vi.fn(async () => {
-        expect(disk).toEqual({ exampleSetting: 'before', earlier: true });
-        disk = { exampleSetting: 'snapshot' };
-        transferStarted.resolve();
-        await finishTransfer.promise;
-        await reloadSettings();
-      });
-      const restore = withLiveSettingsRestore(transfer);
-      await Promise.resolve();
-      expect(transfer).not.toHaveBeenCalled();
-      resumeMutation.resolve();
-      await transferStarted.promise;
-      const laterMutation = vi.fn(current => ({ ...current, later: true }));
-      const later = updateSettingsWith(laterMutation);
-      await Promise.resolve();
-      expect(laterMutation).not.toHaveBeenCalled();
-      finishTransfer.resolve();
-      await Promise.all([mutation, restore, later]);
-      expect(disk).toEqual({ exampleSetting: 'snapshot', later: true });
-      expect(await getSettings()).toEqual(disk);
-    });
-
-    it('releases a rejected restore so a later update reads the partially restored file', async () => {
-      let disk = { exampleSetting: 'before' };
-      tryReadFile.mockImplementation(async () => JSON.stringify(disk));
-      atomicWrite.mockImplementation(async (_path, content) => { disk = JSON.parse(content); });
-      await getSettings();
-      await expect(withLiveSettingsRestore(async () => {
-        disk = { exampleSetting: 'partial snapshot' };
-        await reloadSettings();
-        throw new Error('partial transfer failed');
-      })).rejects.toThrow('partial transfer failed');
-      await updateSettings({ later: true });
-      expect(await getSettings()).toEqual({ exampleSetting: 'partial snapshot', later: true });
-    });
   });
 
   describe('timezoneUpdatedAt stamping (#2040)', () => {
@@ -772,10 +701,9 @@ describe('settings.js', () => {
     });
   });
 
-  // reloadSettings must not broadcast a corrupt file as `{}` (#2684) — that path
-  // (backup restore of a malformed snapshot) is what would prime the auth cache
-  // to disabled and fail open.
-  describe('reloadSettings corruption handling', () => {
+  // A re-read must not broadcast a corrupt file as `{}` (#2684): that would prime the
+  // auth cache to disabled and fail open.
+  describe('refreshSettingsIfChangedOnDisk corruption handling', () => {
     it('emits settings:invalidated (not settings:updated) and drops the cache on a corrupt file', async () => {
       const onUpdated = vi.fn();
       const onInvalidated = vi.fn();
@@ -783,9 +711,8 @@ describe('settings.js', () => {
       settingsEvents.on('settings:invalidated', onInvalidated);
 
       tryReadFile.mockResolvedValue('{ truncated');
-      const result = await reloadSettings();
+      await refreshSettingsIfChangedOnDisk();
 
-      expect(result).toEqual({});
       expect(onInvalidated).toHaveBeenCalledTimes(1);
       expect(onUpdated).not.toHaveBeenCalled();
 
@@ -802,9 +729,8 @@ describe('settings.js', () => {
       settingsEvents.on('settings:updated', onUpdated);
 
       tryReadFile.mockResolvedValue(JSON.stringify({ theme: 'light' }));
-      const result = await reloadSettings();
+      await refreshSettingsIfChangedOnDisk();
 
-      expect(result).toEqual({ theme: 'light' });
       expect(onUpdated).toHaveBeenCalledWith({ theme: 'light' });
 
       settingsEvents.off('settings:updated', onUpdated);
