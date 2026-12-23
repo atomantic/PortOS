@@ -760,6 +760,17 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     expect(await directorSvc.getProject(id)).toMatchObject(work('mine', status, 'running', 'job-live'));
   });
 
+  it.each([
+    ['on this machine', {}],
+    ['on the other machine', { peerReplica: true }],
+  ])('keeps the status of a project running %s over an archived idle one', async (_label, replica) => {
+    const running = { status: 'rendering', treatment: treatment('rendering', 'mine') };
+    const { id, entryId } = await overwrittenRun({ status: 'paused', treatment: running.treatment }, { ...running, ...replica });
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    const restored = await directorSvc.getProject(id);
+    expect(restored).toMatchObject({ name: 'My name', ...running, ...replica });
+  });
+
   it('drops the Video cuts made from the treatment it replaces', async () => {
     const { id, entryId } = await overwrittenDirector({ treatment: treatment('accepted', 'mine') }, { treatment: treatment('accepted', 'theirs') });
     await setDirectorState(id, { workspace: 'video', status: 'complete', videoRoughCut: { jobId: 'job-1' } });
