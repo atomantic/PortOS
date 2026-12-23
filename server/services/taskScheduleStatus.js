@@ -391,10 +391,10 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
         perpetualScopes(taskType, manualOnly ? enabledAppIds : automaticAppIds));
       const rechecks = manualOnly ? [] : await mapWithConcurrency(parks.parkedScopes, 8, async ({ appId, until }) => {
         const { reason, nextRunAt } = await shouldRunTask(taskType, appId, readinessOptions);
-        // Nothing rechecks a failure-parked or manual scope by itself. Other
-        // gates (a weekend) name no time and only delay the park.
-        if (reason === TASK_READINESS_REASON.FAILURE_PARKED || reason === TASK_READINESS_REASON.ON_DEMAND_ONLY) return NaN;
-        if (reason === TASK_READINESS_REASON.PERPETUAL_PARKED) return Date.parse(nextRunAt);
+        // Nothing rechecks a disabled, failure-parked or manual scope by itself,
+        // and a null time means never. Other gates name no time and only delay.
+        const unscheduled = [TASK_READINESS_REASON.DISABLED, TASK_READINESS_REASON.FAILURE_PARKED, TASK_READINESS_REASON.ON_DEMAND_ONLY];
+        if (unscheduled.includes(reason) || nextRunAt === null) return NaN;
         return Date.parse(nextRunAt) || until;
       });
       const recheckTimes = rechecks.filter(Number.isFinite);

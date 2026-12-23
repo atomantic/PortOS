@@ -222,7 +222,8 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
       ? (parkUntil > now ? parkRecheckAt(parkUntil) : nextSlotAfter(new Date(now))?.getTime())
       : null;
     return { shouldRun: false, reason: TASK_READINESS_REASON.WEEKDAY_ONLY,
-      ...(next && { nextRunAt: new Date(next).toISOString() }) };
+      // Null, as for a park: the cron never fires on a permitted day.
+      ...(hasCron && { nextRunAt: next ? new Date(next).toISOString() : null }) };
   }
 
   const lastRun = appExecution.lastRun ? new Date(appExecution.lastRun).getTime() : 0;
