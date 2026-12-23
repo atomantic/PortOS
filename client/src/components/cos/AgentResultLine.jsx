@@ -103,7 +103,10 @@ function CleanupEvidence({ state }) {
   return <>
     {mergedPullRequests.map(url => <div key={url}>Pull request merged: <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center pointer-coarse:min-h-11 underline">#{url.split('/').pop()}</a></div>)}
     {cleanupTracked && !mergedPullRequests.length && <div>{merged ? 'Code merged.' : cleanupComplete ? 'Local worktree cleaned up.' : deliveryComplete ? 'Delivery verified.' : 'Cleanup pending.'}</div>}
-    {worktreeHeld && !cleanupTracked && <div>Local worktree cleanup is pending.</div>}
+    {worktreeHeld && !cleanupTracked && <>
+      <div>Local worktree cleanup is pending.</div>
+      <div>Work that is not merged is kept. To clean up now, run branch reconcile from the <Link className="underline" to="/cos/schedule?task=branch-reconcile">schedule</Link>.</div>
+    </>}
     {outcome?.reason && (!cleanupTracked || outcome.recovery?.mode === 'approval') && <div>{outcome.reason}</div>}
   </>;
 }

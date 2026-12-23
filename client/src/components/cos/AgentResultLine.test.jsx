@@ -195,13 +195,14 @@ it('shows clean worktree removal without claiming merged delivery when no PR was
   expect(screen.queryByText('Code delivery still needs verification.')).not.toBeInTheDocument();
 });
 
-it('shows each merged pull request from the forge, and keeps a held worktree separate from the merge', () => {
+it('shows each merged pull request from the forge, and keeps a held worktree separate from the merge', async () => {
   const prUrl = 'https://github.com/example/repo/pull/42';
   const merged = { branch: 'claim/issue-7', url: prUrl, head: 'a'.repeat(40), mergedAt: '2026-01-01T00:00:00Z' };
   const agent = { result: { success: true, executionSuccess: true, validationPassed: true, taskOutcome: { status: 'completed', reason: 'Delivered.' } },
     metadata: { mergedPullRequests: [merged, { ...merged, branch: 'claim/issue-8', url: prUrl.replace('42', '43') }],
       completionCleanup: { status: 'completed', stages: { worktree: { status: 'done' } } } } };
-  const view = render(<AgentResultLine agent={agent} />);
+  const { MemoryRouter } = await import('../../lib/router/index.js');
+  const view = render(<AgentResultLine agent={agent} />, { wrapper: MemoryRouter });
   expect(screen.getByText('Completed successfully')).toBeInTheDocument();
   expect(screen.getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')]))
     .toEqual([['#42', prUrl], ['#43', prUrl.replace('42', '43')]]);
@@ -211,6 +212,7 @@ it('shows each merged pull request from the forge, and keeps a held worktree sep
     completionCleanup: { status: 'pending', stages: { worktree: { status: 'held' } } } } }} />);
   expect(screen.getByRole('link', { name: '#42' })).toBeInTheDocument();
   expect(screen.getByText('Local worktree cleanup is pending.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'schedule' })).toHaveAttribute('href', '/cos/schedule?task=branch-reconcile');
   expect(screen.queryByText('Completed successfully')).not.toBeInTheDocument();
 });
 
