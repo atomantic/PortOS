@@ -110,10 +110,38 @@ export function renderSpendEntry({ job, estimatedUsd = null, modelId = null, ass
 }
 
 /**
- * The bounded summary attached to a presented project as `renderSpend`. `project` supplies the
- * takes whose recorded estimate predates the ledger (their job is not in it).
+ * Runway Creative bills workspace credits, never USD, so they are totalled apart (#25420).
+ * A refunded (failed or refused) generation counts no credits, an `unconfirmed` submit is only
+ * counted, and a generation Runway did not quote is `unquoted` rather than free.
  */
-export function summarizeRenderSpend(entries, project) {
+export function summarizeRunwayCredits(entries) {
+  const summary = { used: 0, count: 0, unquoted: 0, refunded: 0, unconfirmed: 0 };
+  for (const entry of entries) {
+    if (entry.status === 'refunded' || entry.status === 'unconfirmed') { summary[entry.status] += 1; continue; }
+    summary.count += 1;
+    const credits = finiteCost(entry.credits);
+    if (credits == null) summary.unquoted += 1;
+    summary.used += credits ?? 0;
+  }
+  return summary;
+}
+
+/** "3 generations · 1 without a quote · 1 refunded" beside a credit total. */
+export function runwayCreditsDetail({ count = 0, unquoted = 0, refunded = 0, unconfirmed = 0 } = {}) {
+  return [
+    `${count} generation${count === 1 ? '' : 's'}`,
+    unquoted > 0 ? `${unquoted} without a quote` : null,
+    refunded > 0 ? `${refunded} refunded` : null,
+    unconfirmed > 0 ? `${unconfirmed} unconfirmed` : null,
+  ].filter(Boolean).join(' · ');
+}
+
+/**
+ * The bounded summary attached to a presented project as `renderSpend`. `project` supplies the
+ * takes whose recorded estimate predates the ledger (their job is not in it). `creditEntries` are
+ * the Runway Creative generations that belong to it.
+ */
+export function summarizeRenderSpend(entries, project, creditEntries = []) {
   const lanes = new Map();
   const laneRow = (lane) => {
     if (!lanes.has(lane)) lanes.set(lane, { lane, usd: 0, count: 0, unpriced: 0, adjustmentUsd: 0, failedCount: 0, failedUsd: 0 });
@@ -167,6 +195,7 @@ export function summarizeRenderSpend(entries, project) {
     legacy: roundAll(legacy),
     adjustments,
     unpriced,
+    ...(creditEntries.length ? { runwayCredits: summarizeRunwayCredits(creditEntries) } : {}),
   };
 }
 
@@ -218,6 +247,7 @@ export function projectSpend(project, run = null) {
   return {
     spentUsd, capUsd, autopilot: round(autopilot), manual: round(manual), autoReview: round(autoReview),
     adjustmentsUsd: round(adjustmentsUsd), unpriced: num(ledger.unpriced), lanes, total: spentUsd,
+    ...(ledger.runwayCredits ? { runwayCredits: ledger.runwayCredits } : {}),
     failedBilled: ledger.failedBilled ? { count: num(ledger.failedBilled.count), usd: round(num(ledger.failedBilled.usd)), unpriced: num(ledger.failedBilled.unpriced) } : NO_FAILED_BILLED,
   };
 }

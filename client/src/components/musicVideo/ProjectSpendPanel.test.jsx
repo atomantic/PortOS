@@ -26,6 +26,16 @@ describe('ProjectSpendPanel', () => {
     expect(rows.find((row) => row.textContent.includes('fal.ai')).textContent).toMatch(/3 renders.*\$3\.95/);
   });
 
+  it('lists Runway Creative credits beside the USD lanes, never as dollars', () => {
+    const runwayCredits = { used: 1200, count: 3, unquoted: 1, refunded: 2, unconfirmed: 0 };
+    render(<ProjectSpendPanel project={{ ...project, renderSpend: { ...renderSpend(), runwayCredits } }} />);
+    expect(screen.getByRole('heading', { name: /Spend \$3\.95/ })).toBeTruthy();
+    const row = screen.getAllByRole('listitem').find((item) => item.textContent.includes('Runway Creative'));
+    expect(row.textContent).toMatch(/3 generations · 1 without a quote · 2 refunded.*1,200 credits/);
+    expect(row.textContent).not.toContain('$');
+    expect(screen.getByText(/Runway's billing page is the source of truth/)).toBeTruthy();
+  });
+
   it('shows billed failed renders apart from completed spend', () => {
     const withFailed = { ...project, renderSpend: { ...renderSpend(), failedBilled: { count: 3, usd: 1.05, unpriced: 0 } } };
     render(<ProjectSpendPanel project={withFailed} />);
