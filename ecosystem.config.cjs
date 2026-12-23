@@ -159,6 +159,7 @@ const PORTS = {
   SPLASH_COMPANION: 8004, // Optional loopback Splash Glimmer process
   OMLX: 8003,         // Managed loopback oMLX API
   MKSERVE: 8002,      // Managed loopback mkserve / Inkling 2 Mini API
+  RAPID_MLX: 8005,    // Loopback Rapid-MLX API — operator-started, never by PortOS (off MTPLX's :8000)
   FLEET_LLM: 18022, // Authenticated shared inference queue for dedicated hosts
 
   VLLM_QWEN: 18020,    // Loopback vLLM Qwen3.8-27B (DFlash 2) container — started by the operator, never by PortOS

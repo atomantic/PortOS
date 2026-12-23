@@ -21,6 +21,7 @@ describe('local runtime marker registry', () => {
       ['mkserve', 'mkserveBacked'],
       ['omlx', 'omlxBacked'],
       ['slotstream', 'slotstreamBacked'],
+      ['rapidmlx', 'rapidmlxBacked'],
     ]);
     expect(LOCAL_RUNTIME_MARKER_KEYS).toEqual(Object.values(LOCAL_RUNTIME_MARKERS));
   });

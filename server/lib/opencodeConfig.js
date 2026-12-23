@@ -100,6 +100,7 @@ const THINKING_STYLE = {
   // Same signal the direct API path sends Slotstream (`apiGenerationOptions`).
   slotstream: 'chatTemplate',
   omlx: 'chatTemplate',
+  rapidmlx: 'chatTemplate',
   mtplx: 'chatTemplate',
   llama: 'chatTemplate',
   vllm: 'chatTemplate',

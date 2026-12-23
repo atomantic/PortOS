@@ -155,6 +155,16 @@ export const LOCAL_RUNTIMES = Object.freeze({
     standbyWhenStopped: true,
     standbyDetail: 'Start oMLX from {page} to serve installed models.',
   }),
+  rapidmlx: Object.freeze({
+    id: 'rapidmlx',
+    label: LOCAL_RUNTIME_LABELS.rapidmlx,
+    command: 'rapid-mlx',
+    defaultBaseUrl: opencodeLocalBaseUrl('rapidmlx'),
+    // No Models page: PortOS never installs or starts it; the operator runs the documented loopback launch line.
+    manageUrl: LOCAL_RUNTIME_MANAGE_URLS.rapidmlx,
+    docsUrl: 'https://github.com/atomantic/PortOS/blob/main/docs/features/local-llm-runtimes.md#rapid-mlx-on-apple-silicon',
+    modelsHint: 'Start `rapid-mlx --no-telemetry serve <model> --host 127.0.0.1 --port 8005` yourself; it downloads that model on first start.',
+  }),
 });
 
 /**

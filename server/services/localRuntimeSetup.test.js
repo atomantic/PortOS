@@ -187,6 +187,15 @@ describe('describeRuntimeSetup', () => {
     } finally { restore(); }
   });
 
+  it('never installs or starts the operator-run Rapid-MLX server', () => {
+    const restore = pinPlatform('darwin');
+    try {
+      expect(describeRuntimeSetup('rapidmlx', { installed: false, running: false }))
+        .toMatchObject({ action: null, blockedReason: expect.stringMatching(/does not install Rapid-MLX/) });
+      expect(describeRuntimeSetup('rapidmlx', { installed: true, running: false })).toBeNull();
+    } finally { restore(); }
+  });
+
   it('offers install AND start when nothing is there yet', () => {
     const restore = pinPlatform('darwin');
     expect(describeRuntimeSetup('mtplx', { installed: false, running: false })).toEqual({

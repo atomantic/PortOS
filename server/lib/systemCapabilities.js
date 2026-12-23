@@ -134,6 +134,7 @@ const LOCAL_MODEL_REQUIREMENT_KEYS = Object.freeze(
 export const PROVIDER_RUNTIME_HARDWARE_REQUIREMENTS = Object.freeze({
   slotstream: Object.freeze({ platforms: ['darwin'], requiresAppleSilicon: true }),
   omlx: Object.freeze({ platforms: ['darwin'], requiresAppleSilicon: true }),
+  rapidmlx: Object.freeze({ platforms: ['darwin'], requiresAppleSilicon: true }),
   mkserve: Object.freeze({ platforms: ['darwin'], requiresAppleSilicon: true, minMemoryGb: 36 }),
   splash: Object.freeze({ platforms: ['darwin'], requiresAppleSilicon: true }),
   mtplx: Object.freeze({

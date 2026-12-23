@@ -16,6 +16,7 @@ export const LOCAL_RUNTIME_LABELS = Object.freeze({
   splash: 'Splash',
   mkserve: 'mkserve',
   omlx: 'oMLX',
+  rapidmlx: 'Rapid-MLX',
   slotstream: 'Slotstream',
   mtplx: 'MTPLX',
 });
@@ -30,6 +31,7 @@ export const LOCAL_RUNTIME_MANAGE_URLS = Object.freeze({
   lmstudio: '/models/llms',
   vllm: null,
   sglang: null,
+  rapidmlx: null,
   slotstream: '/models/llms-runtimes/slotstream',
   splash: '/models/llms-runtimes/splash',
   mkserve: '/models/llms-runtimes/mkserve',

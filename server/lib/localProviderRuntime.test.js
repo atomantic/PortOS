@@ -153,6 +153,12 @@ describe('localRuntimeForProvider', () => {
     expect(LOCAL_RUNTIMES.slotstream.defaultBaseUrl).not.toMatch(/11434/);
   });
 
+  it('pins Rapid-MLX to its own loopback port so its probe never answers for MTPLX on :8000', () => {
+    expect(LOCAL_RUNTIMES.rapidmlx.defaultBaseUrl).toBe(`http://127.0.0.1:${PORTS.RAPID_MLX}/v1`);
+    const otherDefaults = Object.values(LOCAL_RUNTIMES).filter(({ id }) => id !== 'rapidmlx').map(({ defaultBaseUrl }) => defaultBaseUrl);
+    expect(otherDefaults).not.toContain(LOCAL_RUNTIMES.rapidmlx.defaultBaseUrl);
+  });
+
   it('honors the env override the backend managers themselves read', () => {
     // A user who relocated Ollama via OLLAMA_HOST reaches it fine everywhere
     // else in PortOS; the card must not answer "not responding — install it".
@@ -253,6 +259,8 @@ describe('LOCAL_RUNTIMES — user-facing copy names its page by route, never by 
       // PortOS surface, so there is no page to link.
       vllm: null,
       sglang: null,
+      // Operator-started with a documented launch line; PortOS has no page for it.
+      rapidmlx: null,
     });
   });
 });

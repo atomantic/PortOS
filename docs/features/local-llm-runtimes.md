@@ -5,6 +5,7 @@ Manage servers in **Models → Runtimes** and enable presets in **AI Providers**
 | Host | Runtime | Default API |
 | --- | --- | --- |
 | Apple Silicon, macOS 14+ | [MTPLX](#mtplx-on-apple-silicon) native MTP | `http://127.0.0.1:8000/v1` |
+| Apple Silicon, macOS 14+ | [Rapid-MLX](#rapid-mlx-on-apple-silicon), operator-started | `http://127.0.0.1:8005/v1` |
 | NVIDIA RTX 3090 (24 GB), Windows or Linux | llama.cpp on demand; [existing vLLM](#vllm-on-rtx-3090) remains supported | `http://127.0.0.1:5568/v1` (llama.cpp) |
 | NVIDIA H200 or Blackwell, Linux or WSL2 | [SGLang](#sglang-on-hopper-or-blackwell) | `http://127.0.0.1:18021/v1` |
 | Hardware supported by llama.cpp | [llama-server](#speculative-decoding-in-llama-server) with compatible base and draft GGUFs | Use the configured runtime port |
@@ -190,6 +191,36 @@ changes which installed bundle is selected; it does not copy or delete the
 models, cache or settings. Compatibility with a previously computed prefix
 still depends on the model, engine and settings.
 
+
+## Rapid-MLX on Apple Silicon
+[Rapid-MLX](https://github.com/raullenchai/Rapid-MLX) is an operator-started
+MLX server. PortOS never installs, starts or updates it. Install it with
+`pip install rapid-mlx` (Python 3.12+) or
+`brew install raullenchai/rapid-mlx/rapid-mlx`, then run it in its own
+terminal (it stays in the foreground):
+
+```bash
+RAPID_MLX_TELEMETRY=0 DO_NOT_TRACK=1 RAPID_MLX_DISABLE_VERSION_CHECK=1 \
+  rapid-mlx --no-telemetry --disable-version-check \
+  serve qwen3.5-4b-4bit --host 127.0.0.1 --port 8005
+```
+
+- **Port.** Always pass `--port 8005`. Rapid-MLX's own default is the first
+  free port in 8000–8009, which would collide with MTPLX on `:8000` or the
+  managed Splash, mkserve and oMLX ports.
+- **Loopback only.** Keep `--host 127.0.0.1` (its default). Never bind a
+  wider host or expose it with `rapid-mlx share`, which publishes the
+  server through a public tunnel.
+- **Telemetry and update checks.** Official builds send anonymous usage
+  telemetry and check for CLI updates by default. The environment variables
+  and flags above turn both off for that run; `rapid-mlx telemetry` manages
+  the saved preference.
+
+Rapid-MLX then appears in **Models → Playground** and **Models →
+Performance**, which read `GET /v1/models` at `http://127.0.0.1:8005/v1`. For
+other features, add an OpenAI-compatible provider pointing there and use a
+served model ID from that list. The server downloads the named model on first
+start; `rapid-mlx models` lists the available aliases.
 
 ## Splash: local Inkling, Qwen4, or Muse Glimmer (opt-in)
 Manage upgrades in **Settings → Software → Local AI** or **Models → Runtimes**. Stop Splash before applying an update and start it again afterward. The model cache and selections are preserved. New launches keep an SSD prefix cache under the existing managed home; prior temporary sessions cannot restore across restart.

@@ -49,6 +49,12 @@ export const OPENCODE_LOCAL_BASE_PROVIDERS = {
     name: 'mkserve (local)',
     options: { baseURL: `${MKSERVE_ORIGIN}/v1` },
   },
+  // Pinned off Rapid-MLX's own :8000 default, which MTPLX already holds; the operator starts it with `--port`.
+  rapidmlx: {
+    npm: '@ai-sdk/openai-compatible',
+    name: 'Rapid-MLX (local)',
+    options: { baseURL: `http://127.0.0.1:${PORTS.RAPID_MLX}/v1` },
+  },
   slotstream: {
     npm: '@ai-sdk/openai-compatible',
     name: 'Slotstream (local)',
