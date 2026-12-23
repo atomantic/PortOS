@@ -861,6 +861,20 @@ describe('World Builder asset build (#25620)', () => {
       expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('The published model and its source were kept') });
       expect(source()).toBe(MODEL_PY);
 
+      // An edit made while the modeler was answering is what a failed rebuild goes back to.
+      blender.reports = [{ publishable: false, findings: [] }];
+      const replies = [answer(MODEL_PY.replace('pass', 'return None'), {}), { text: 'I cannot fix that.' }];
+      say(() => {
+        if (replies.length === 2) blender.models.get(KIM_MODEL).files['model.py'] = 'edited by hand';
+        return replies.shift();
+      });
+      await start('build');
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'failed' });
+      expect(source()).toBe('edited by hand');
+      blender.models.get(KIM_MODEL).files['model.py'] = MODEL_PY;
+      say(answer(MODEL_PY.replace('pass', 'return None'), {}));
+
       blender.holdBuild = true;
       blender.reports = [{ publishable: true, findings: [] }];
       await start('build');
