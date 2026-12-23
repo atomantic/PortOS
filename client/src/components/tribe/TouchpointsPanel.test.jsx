@@ -108,6 +108,27 @@ describe('TouchpointsPanel', () => {
     expect(deleteTribeTouchpoint).toHaveBeenCalledWith('p1', 't1', { silent: true });
   });
 
+  it('lets a deleted row finish collapsing when the change event beats the response', async () => {
+    serve(history(2));
+    let answer;
+    deleteTribeTouchpoint.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    render(<TouchpointsPanel personId="p1" />);
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Delete touchpoint/ }))[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    // The server announces the delete before it answers it.
+    serve(history(2).slice(1));
+    fireChanged();
+    await act(async () => {});
+    expect(screen.getByText('Note 1')).toBeTruthy();
+    await act(async () => { answer({ success: true, person }); });
+    fireChanged();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+    expect(screen.getByText('Note 1').closest('[inert]')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Note 1')).toBeNull());
+    expect(screen.getByText('Note 2')).toBeTruthy();
+  });
+
   it('keeps "Load more" after deleting a row from a full page', async () => {
     const rows = history(12);
     serve(rows);

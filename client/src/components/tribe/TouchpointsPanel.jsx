@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Calendar, MessageCircle, Pencil, Trash2, UserRound, Users } from '../icons';
 import {
   createTribeTouchpoint,
@@ -99,10 +99,24 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
   const { items, loaded, loading, error, hasMore, loadMore, setItems, removeItem, syncFirst } = usePagedCollection(
     fetchTouchpoints, { enabled: !!personId, compare: newestFirst },
   );
+  // A re-read drops a deleted row at once, and the server announces a delete before
+  // it answers it: hold re-reads from the request until the row has collapsed.
+  const exiting = useRef(new Set());
+  const held = useRef(false);
+  const sync = () => {
+    if (exiting.current.size) held.current = true;
+    else syncFirst();
+  };
+  const release = (id) => {
+    exiting.current.delete(id);
+    if (!held.current || exiting.current.size) return;
+    held.current = false;
+    syncFirst();
+  };
   // Background syncs and "Log touch" write touchpoints; payloads without a personId touch many people.
   useSocketEvent('tribe:changed', (payload) => {
-    if (personId && (!payload?.personId || payload.personId === personId)) syncFirst();
-  }, { reconcile: personId ? syncFirst : undefined });
+    if (personId && (!payload?.personId || payload.personId === personId)) sync();
+  }, { reconcile: personId ? sync : undefined });
   const [active, setActive] = useState(null); // { id, mode: 'edit' | 'delete' }
   // A set: a second delete can be confirmed while the first row is still collapsing.
   const [removing, setRemoving] = useState(() => new Set());
@@ -146,8 +160,12 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
   };
 
   const remove = async (touchpoint) => {
+    exiting.current.add(touchpoint.id);
     const result = await write(() => deleteTribeTouchpoint(personId, touchpoint.id, { silent: true }), 'Failed to delete touchpoint');
-    if (!result) return;
+    if (!result) {
+      release(touchpoint.id);
+      return;
+    }
     setActive(null);
     setRemoving((current) => new Set(current).add(touchpoint.id));
   };
@@ -169,6 +187,7 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
             onExited={() => {
               removeItem(touchpoint.id);
               setRemoving((current) => new Set([...current].filter((id) => id !== touchpoint.id)));
+              release(touchpoint.id);
             }}
           >
             <TouchpointRow
