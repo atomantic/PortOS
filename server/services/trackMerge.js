@@ -3,8 +3,8 @@
  * with every take on it.
  *
  * The order keeps both tracks usable if a step fails, and every step can run
- * again: takes and albums first, then DAW sessions, and only then is the emptied
- * track deleted. Deleting a track never deletes its audio files.
+ * again: takes and albums first, then DAW sessions and the links from ideas and
+ * song sheets, and only then is the emptied track deleted. Deleting a track never deletes its audio files.
  */
 
 import { repointSessionTrack } from '../lib/daw/dawRepoint.js';
@@ -12,6 +12,8 @@ import { ServerError } from '../lib/errorHandler.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { RENDERS_MAX } from '../lib/trackLimits.js';
 import * as albums from './albums/index.js';
+import { getSongListRows, updateWith } from './brain/brainStorage.js';
+import { repointThreads } from './brain/threadLinks.js';
 import * as tracks from './tracks/index.js';
 import { mergeTakes, takesOf } from './tracks/mergeTakes.js';
 import { listTrackMergeBlockers } from './tracks/usage.js';
@@ -91,6 +93,19 @@ async function repointDawSessions(fromId, intoId, renderIds) {
   }
 }
 
+// An idea developed into the track, and a song sheet linked to it, follow it to the kept one.
+async function repointLinks(fromId, into) {
+  await repointThreads({ kind: 'track', id: fromId }, { kind: 'track', id: into.id, label: into.title });
+  const names = (link, id) => link?.type === 'track' && link.id === id;
+  for (const song of await getSongListRows()) {
+    if (!song.links?.some?.((link) => names(link, fromId))) continue;
+    await updateWith('songs', song.id, ({ links }) => ({
+      links: links.some((link) => names(link, into.id)) ? links.filter((link) => !names(link, fromId))
+        : links.map((link) => (names(link, fromId) ? { ...link, id: into.id, label: into.title } : link)),
+    }));
+  }
+}
+
 async function merge(fromId, intoId) {
   const { from, into } = await requireBoth(fromId, intoId);
   const blockers = await listTrackMergeBlockers(fromId);
@@ -105,6 +120,7 @@ async function merge(fromId, intoId) {
   await copyTrackIntel(fromId, intoId, takesOf(from).map((take) => take.audioFilename));
   const { renderIds } = await moveTakes(fromId, intoId);
   await repointDawSessions(fromId, intoId, renderIds);
+  await repointLinks(fromId, into);
   // Moving again picks up a take added since, in the same transaction as the delete.
   const moved = await withMusicMutation(async () => {
     const result = await moveTakes(fromId, intoId);

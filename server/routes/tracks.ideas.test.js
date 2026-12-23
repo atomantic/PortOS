@@ -41,6 +41,7 @@ const { createAlbumWithTracks } = await import('../services/trackAlbumMembership
 const { createDawSession, getDawSession, patchDawSession } = await import('../services/dawSessions/index.js');
 const { createProject } = await import('../services/musicVideo/projects/projects.js');
 const { writeRaw } = await import('../services/games/store.js');
+const brainStorage = await import('../services/brain/brainStorage.js');
 const intelStore = await import('../services/trackAudioIntel/file.js');
 const { startSunoImport, __testing: suno } = await import('../services/trackSunoImport.js');
 
@@ -174,6 +175,19 @@ describe('POST /api/tracks/:id/merge', () => {
     expect(await intelStore.read(kept.id, 'orchard-2.mp3')).toMatchObject({ lyricCues: { cues: [] } });
     await expect(access(join(PATHS.music, 'orchard-2.mp3'))).resolves.toBeUndefined();
     expect((await merge(extra.id, kept.id)).status).toBe(404);
+  });
+
+  it('keeps the links an idea and a song sheet have to the merged track', async () => {
+    const kept = await makeTrack('Lantern', [take('render-lk', 'lantern.mp3')]);
+    const extra = await makeTrack('Lantern 2', [take('render-lx', 'lantern-2.mp3')]);
+    const idea = { kind: 'brain.idea', id: 'idea-1', label: 'Lantern' };
+    const thread = await brainStorage.createThread({ title: 'Lantern', status: 'done', refs: [idea, { kind: 'track', id: extra.id, label: 'Lantern 2' }] });
+    const song = await brainStorage.create('songs', { title: 'Lantern', links: [{ type: 'round', id: 'round-1' }, { type: 'track', id: extra.id, label: 'Lantern 2' }] });
+
+    expect((await merge(extra.id, kept.id)).status).toBe(200);
+
+    expect((await brainStorage.getThreadById(thread.id)).refs).toEqual([idea, { kind: 'track', id: kept.id, label: 'Lantern' }]);
+    expect((await brainStorage.getById('songs', song.id)).links).toEqual([{ type: 'round', id: 'round-1' }, { type: 'track', id: kept.id, label: 'Lantern' }]);
   });
 
   it('refuses a self-merge, and names the Music Video or game that plays the track', async () => {
