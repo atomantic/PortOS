@@ -36,7 +36,7 @@ const TIMESTAMP_PREFIX = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s?/;
 // prints as a bare word once control characters are stripped; `|project|` and `[project]` also
 // occur), the file-level `FAIL  <path> [ <path> ]`, and run-ci-tests' structured `FAIL <abs path> > name`.
 const FAIL_LINE = /^FAIL\s+(?:(?:\|[^|]*\||\[[^\]]*\]|[A-Za-z][\w-]*)\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+>\s+(.*)|\s+\[.*\])?$/;
-const CHECKOUT_PREFIX = /^(?:[A-Za-z]:)?\/(?:home\/runner\/work|a|__w)\/[^/]+\/[^/]+\//;
+const CHECKOUT_PREFIX = /^(?:[A-Za-z]:)?\/(?:(?:home|Users)\/runner\/work|a|__w)\/[^/]+\/[^/]+\//;
 
 /**
  * The workspace Vitest runs from, per CI job, because it prints workspace-relative paths. Rows
@@ -101,7 +101,7 @@ export function sanitizeLogText(value, limit) {
 const codeSpan = (text) => `\`${String(text).replace(/`/g, "'")}\``;
 
 /** The comparison form of a test name: the terminal `a > b > c` and the structured `a b c` agree. */
-const nameKey = (name) => name.replace(/\s*>\s*/g, ' ').replace(/\s+/g, ' ');
+export const nameKey = (name) => name.replace(/\s*>\s*/g, ' ').replace(/\s+/g, ' ');
 
 /**
  * The failing tests in one job's log, grouped by file; `unplaced` is true when a failing file's
