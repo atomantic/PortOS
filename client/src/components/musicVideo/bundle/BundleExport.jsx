@@ -6,6 +6,9 @@ import { formatBytes } from '../../../lib/formatters.js';
 import BundleLocationChoice, { bundleDownloadHref } from '../../media/BundleLocationChoice.jsx';
 import Banner from '../../ui/Banner.jsx';
 
+// The project header below pulls itself up by the page padding and would cover the notice's bottom edge.
+const NOTICE_GAP = 'mb-5 md:mb-8';
+
 const bundleHref = id => `/api/music-video/${encodeURIComponent(id)}/bundle-stream`;
 
 /** Ask before the download: a native download cannot show a refusal, what the bundle leaves out, or the location choice. */
@@ -47,7 +50,7 @@ function BundleDownload({ result: { id, omitted, sizeBytes }, dismiss }) {
   const [omitLocations, setOmitLocations] = useState(false);
   return (
     <Banner tone={omitted.length ? 'warning' : 'info'} size="md" title={omitted.length ? 'The bundle leaves these out' : 'The bundle is ready to download'}
-      className="mb-4" actions={dismissButton(dismiss, 'Close')}>
+      className={NOTICE_GAP} actions={dismissButton(dismiss, 'Close')}>
       {omitted.length > 0 && <ul className="mb-2 list-disc pl-5">{omitted.map(item => <li key={item}>{item}</li>)}</ul>}
       <p>The bundle holds about {formatBytes(sizeBytes)} of media.</p>
       <BundleLocationChoice checked={omitLocations} onChange={setOmitLocations} />
@@ -60,7 +63,7 @@ export function BundleExportNotice({ bundle }) {
   const { result, dismiss } = bundle;
   if (!result) return null;
   if (result.error) {
-    return <Banner tone="error" size="md" title="This project cannot be exported" className="mb-4" actions={dismissButton(dismiss, 'Dismiss')}><p>{result.error}</p></Banner>;
+    return <Banner tone="error" size="md" title="This project cannot be exported" className={NOTICE_GAP} actions={dismissButton(dismiss, 'Dismiss')}><p>{result.error}</p></Banner>;
   }
   return <BundleDownload result={result} dismiss={dismiss} />;
 }
@@ -71,7 +74,7 @@ export function ImportedOmissions({ project }) {
   const omitted = project.bundleImport?.omitted;
   if (seen || !omitted?.length) return null;
   return (
-    <Banner tone="info" size="md" title="Left out of the imported bundle" className="mb-4" actions={dismissButton(() => setSeen(true), 'Got it')}>
+    <Banner tone="info" size="md" title="Left out of the imported bundle" className={NOTICE_GAP} actions={dismissButton(() => setSeen(true), 'Got it')}>
       <ul className="list-disc pl-5">{omitted.map(item => <li key={item}>{item}</li>)}</ul>
     </Banner>
   );
