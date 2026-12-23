@@ -744,6 +744,27 @@ describe('Music Video native bundles', () => {
     await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/music-video/mv-imported'));
   });
 
+  it('explains what a bundle can contain when an import fails', async () => {
+    listMusicVideoProjects.mockResolvedValue([]);
+    importMusicVideoBundle.mockRejectedValue(new Error('Bundle is missing project.json'));
+    render(<MemoryRouter initialEntries={['/music-video']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+    const input = await screen.findByLabelText('Import project bundle');
+    fireEvent.change(input, { target: { files: [new File(['bundle'], 'bad.zip', { type: 'application/zip' })] } });
+    const alert = await screen.findByText(/Bundle is missing project\.json/);
+    expect(alert.textContent).toMatch(/Bundles support footage, code, and document compositions/);
+    expect(alert.textContent).toMatch(/Blender and some external dependencies are not supported/);
+    expect(screen.getByTestId('loc')).toHaveTextContent('/music-video');
+  });
+
+  it('keeps the filter row as the first line under the header and shows no support note there', async () => {
+    listMusicVideoProjects.mockResolvedValue([]);
+    render(<MemoryRouter initialEntries={['/music-video']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+    const filter = await screen.findByRole('group', { name: 'Filter projects by status' });
+    expect(screen.queryByText(/Preview, not a full backup/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Import project bundle').closest('label')).toHaveAttribute('title', expect.stringMatching(/Preview, not a full backup/));
+    expect(filter).toBeInTheDocument();
+  });
+
   it('offers the streaming export on the selected project', async () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
     getMusicVideoProject.mockResolvedValue(PROJECT_WITH_CLIP);

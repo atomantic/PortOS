@@ -42,6 +42,7 @@ import { resolveStageParam, compareMusicVideoProjectsNewestFirst } from '../lib/
 import { matchesMusicVideoLibraryFilter } from '../../../server/lib/musicVideo/musicVideoSummary.js';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
+const BUNDLE_SUPPORT_NOTE = 'Preview, not a full backup. Bundles support footage, code, and document compositions. Blender and some external dependencies are not supported.';
 const loadProjectWorkspace = () => import('../components/musicVideo/ProjectWorkspace.jsx');
 
 // The open-project workspace (and, through it, every stage) is its own chunk, so
@@ -110,6 +111,7 @@ export default function MusicVideo() {
   // single-record fetch (#10169), so neither load can fail the other.
   const [selectedProject, setSelectedProject] = useState(null);
   const [bundleImporting, setBundleImporting] = useState(false);
+  const [bundleImportError, setBundleImportError] = useState(null);
   // The last failed/absent read of the open project, keyed by id so it never
   // outlives a navigation; it stays up during a retry and clears on success.
   const [selectedFault, setSelectedFault] = useState(null);
@@ -563,13 +565,14 @@ export default function MusicVideo() {
           <>
             {reviewButton}
             {selectedId ? bundleExport
-              : <label className="port-studio-btn">{bundleImporting ? 'Importing…' : 'Import project bundle'}
+              : <label className="port-studio-btn" title={BUNDLE_SUPPORT_NOTE}>{bundleImporting ? 'Importing…' : 'Import project bundle'}
                 <input className="sr-only" type="file" accept=".zip,application/zip" disabled={bundleImporting} onChange={async event => {
                   const file = event.target.files?.[0]; event.target.value = '';
                   if (!file || bundleImporting) return;
                   setBundleImporting(true);
+                  setBundleImportError(null);
                   try { const result = await importMusicVideoBundle(file, { silent: true }); navigate(`/music-video/${encodeURIComponent(result.project.id)}`); }
-                  catch (error) { toast.error(error?.message || 'Could not import Music Video bundle'); }
+                  catch (error) { setBundleImportError(`${error?.message || 'Could not import Music Video bundle'}. ${BUNDLE_SUPPORT_NOTE}`); }
                   finally { setBundleImporting(false); }
                 }} /></label>}
             {projectPicker}
@@ -621,7 +624,9 @@ export default function MusicVideo() {
       />
 
       <div id={MUSIC_VIDEO_SCROLL_ID} className="min-h-0 flex-1 p-4 max-md:flex-none md:overflow-auto md:p-6">
-        {!selected && <p className="mb-4 text-xs text-port-text-muted">Preview, not a full backup. Bundles support footage, code, and document compositions. Blender and some external dependencies are not supported.</p>}
+        {!selected && bundleImportError && <Banner tone="error" size="md" title="Bundle not imported" className="mb-4">
+          <p>{bundleImportError}</p>
+        </Banner>}
         {selected?.bundleImport && <Banner tone="warning" size="md" title="Imported project" className="mb-4">
           {(selected.bundleImport.notes || []).map(note => <p key={note}>{note}</p>)}
           {(selected.bundleImport.catalogReport || []).some(item => item.metadataMismatch || item.referenceMismatch) && <p>A reused Catalog item differs from the source. Review its references before rendering again.</p>}
