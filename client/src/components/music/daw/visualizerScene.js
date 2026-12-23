@@ -58,3 +58,39 @@ export function recorderMimeType(isSupported = (type) => globalThis.MediaRecorde
   return ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
     .find((type) => isSupported(type)) ?? '';
 }
+
+/**
+ * The strongest peak (Hz) in each formant band of a byte spectrum, or null where
+ * the band is silent. Bands cover typical F1, F2 and F3 ranges of a singing voice.
+ */
+export function formantPeaks(freq, sampleRate, fftSize, bands = [[250, 950], [950, 2400], [2400, 3600]], floor = 40) {
+  const binHz = sampleRate / fftSize;
+  return bands.map(([lo, hi]) => {
+    let best = -1;
+    let bestValue = floor;
+    for (let bin = Math.ceil(lo / binHz); bin <= Math.min(freq.length - 2, Math.floor(hi / binHz)); bin += 1) {
+      const v = freq[bin];
+      if (v > bestValue && v >= freq[bin - 1] && v >= freq[bin + 1]) { best = bin; bestValue = v; }
+    }
+    return best < 0 ? null : Math.round(best * binHz);
+  });
+}
+
+/**
+ * Mouth shape (each 0–1) for a singing head from its level and the mix's first two
+ * formants: the jaw opens with level and a high F1, the tongue rises with a low F1 and
+ * moves forward with a high F2, the lips round as F2 falls. Silence closes the mouth.
+ */
+export function articulation(level, [f1, f2] = []) {
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  const open = clamp(level * 1.4);
+  const height = f1 ? clamp((950 - f1) / 700) : 0.5;
+  const front = f2 ? clamp((f2 - 900) / 1500) : 0.5;
+  return {
+    jaw: clamp(open * (0.45 + (1 - height) * 0.55)),
+    tongueHeight: height * (0.4 + open * 0.6) + (1 - open) * 0.6 * 0.5,
+    tongueFront: front,
+    lips: clamp(open * (1 - front) * 1.2),
+    velum: clamp(1 - open * 1.5),
+  };
+}
