@@ -65,7 +65,8 @@ async function modelFromOtherWorld(projectId, catalogId) {
 
 /**
  * Link a catalog item. Linking one already in the project changes nothing. An item another world
- * built keeps that model (#25624): the scene can place it at once, and a rebuild continues there.
+ * built gets that model (#25624), so the scene can place it at once; it stays that world's, and a
+ * build or rig here makes this world a model of its own.
  */
 export async function addWorldConcept(projectId, { catalogId }) {
   await requireProject(projectId);
@@ -77,7 +78,7 @@ export async function addWorldConcept(projectId, { catalogId }) {
   const blenderModelId = await modelFromOtherWorld(projectId, item.id);
   return mutateWorldProject(projectId, (current) => (current.concepts.some((c) => c.catalogId === item.id) ? current : {
     ...current,
-    concepts: [...current.concepts, { catalogId: item.id, type: item.type, approved: false, modelBuildId: null, ...(blenderModelId ? { blenderModelId } : {}) }],
+    concepts: [...current.concepts, { catalogId: item.id, type: item.type, approved: false, modelBuildId: null, ...(blenderModelId ? { blenderModelId, modelShared: true } : {}) }],
   }));
 }
 
@@ -89,10 +90,6 @@ export async function addWorldConcept(projectId, { catalogId }) {
 export async function setWorldConceptModel(projectId, catalogId, { blenderModelId }) {
   const project = await requireProject(projectId);
   if (!project.concepts.some((c) => c.catalogId === catalogId)) throw new ServerError('That item is not in this world.', { status: 404, code: 'NOT_FOUND' });
-  const { conceptBuilding } = await import('./orchestrator.js');
-  if (conceptBuilding(project, catalogId)) {
-    throw new ServerError('This concept is building. Stop that run or wait for it to finish first.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
-  }
   const item = await getIngredient(catalogId);
   if (!item) throw new ServerError('That catalog item no longer exists.', { status: 400, code: 'WORLD_CONCEPT_MISSING' });
   const { requireBlenderModel } = await blenderModels();
@@ -100,10 +97,18 @@ export async function setWorldConceptModel(projectId, catalogId, { blenderModelI
   if (!model?.publishedBuildId) {
     throw new ServerError('Choose a Blender model with a published build.', { status: 400, code: 'WORLD_MODEL_UNPUBLISHED' });
   }
+  const { conceptBuilding } = await import('./orchestrator.js');
+  const next = await changeConcept(projectId, catalogId, (list, current) => {
+    // Checked again in the write: a build admitted meanwhile would replace the choice when it ends.
+    if (conceptBuilding(current, catalogId)) {
+      throw new ServerError('This concept is building. Stop that run or wait for it to finish first.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
+    }
+    return list.map((c) => (c.catalogId === catalogId
+      ? { ...c, blenderModelId: model.id, modelShared: true, modelBuildId: null, rigRunId: null, rigActions: null } : c));
+  });
   const { saveModelToCatalog } = await import('./assetBuilder.js');
   await saveModelToCatalog(item, {}, model.id, model.publishedBuildId);
-  return changeConcept(projectId, catalogId, (list) => list.map((c) => (c.catalogId === catalogId
-    ? { ...c, blenderModelId: model.id, modelBuildId: null, rigRunId: null, rigActions: null } : c)));
+  return next;
 }
 
 /** `{ [blenderModelId]: [{ id, name, catalogId }] }`: the worlds whose concepts use each Blender model. */
@@ -123,7 +128,7 @@ function changeConcept(projectId, catalogId, change) {
     if (!current.concepts.some((c) => c.catalogId === catalogId)) {
       throw new ServerError('That item is not in this world.', { status: 404, code: 'NOT_FOUND' });
     }
-    return { ...current, concepts: change(current.concepts) };
+    return { ...current, concepts: change(current.concepts, current) };
   });
 }
 

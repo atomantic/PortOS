@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Clapperboard, LayoutGrid, Mountain, Plus, RefreshCw } from '../icons';
+import { Clapperboard, Download, LayoutGrid, Mountain, Plus, RefreshCw, Send } from '../icons';
 import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import {
   addNewWorldSceneModels, createWorldScene, getWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
 } from '../../services/apiWorldBuilder.js';
-import { codeAnimationFilmApi } from '../../services/apiCodeAnimation.js';
+import { codeAnimationFilmApi, promoteFilm } from '../../services/apiCodeAnimation.js';
+import { listTrackSummaries } from '../../services/apiTracks.js';
+import AlbumTrackPicker from '../music/AlbumTrackPicker';
+import { sampleText } from './reviewSample.js';
 
 const filmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
 const meters = (n) => `${Number(n.toFixed(2))} m`;
@@ -21,8 +24,6 @@ const plainShell = (room) => {
 };
 const BRIEF_LIMIT = 2000;
 // A review of a long scene sees a sample of its beats; say which.
-const sampled = (coverage) => (coverage && coverage.beatCount > coverage.beatsShown.length
-  ? ` on beats ${coverage.beatsShown.join(', ')} of ${coverage.beatCount}` : '');
 const placeText = (p) => (p ? `at ${p.position.map((n) => Number(n.toFixed(2))).join(', ')}${p.rotationDeg ? `, turned ${p.rotationDeg}°` : ''}` : 'not placed');
 
 /**
@@ -199,12 +200,57 @@ export default function WorldSceneTab({ project, onSaved }) {
             {animating ? 'Animating the scene now.'
               : lastAnimate.status === 'failed' ? `The last animation failed: ${lastAnimate.error}`
                 : lastAnimate.status === 'canceled' ? 'The last animation was stopped.'
-                  : `Last animated ${lastAnimate.verdict === 'pass' ? 'and passed review' : 'with review findings'}${sampled(lastAnimate.coverage)}.`}{' '}
+                  : `Last animated ${lastAnimate.verdict === 'pass' ? 'and passed review' : 'with review findings'}${sampleText(lastAnimate.coverage)}.`}{' '}
             <Link to={runsPath} className="text-port-accent hover:underline">See it on the Runs tab</Link>
           </p>
         )}
       </section>
+
+      <ShareScene project={project} filmId={filmId} />
     </div>
+  );
+}
+
+/**
+ * Take the scene elsewhere (#25624): a game / asset pack, the film's own bundle, or a Music Video
+ * made from the scene film with a chosen song. The film itself is already a Code Animation film.
+ */
+function ShareScene({ project, filmId }) {
+  const [tracks, setTracks] = useState(null);
+  const [promotion, setPromotion] = useState(null);
+  const [pickTrack, picking] = useAsyncAction(async () => {
+    const rows = await listTrackSummaries({ silent: true });
+    setTracks((Array.isArray(rows) ? rows : rows?.tracks || []).filter((track) => track.audioFilename));
+  }, { errorMessage: 'Could not list the songs' });
+  const [promote, promoting] = useAsyncAction(async (trackId) => {
+    setTracks(null);
+    setPromotion(await promoteFilm(filmId, { trackId }, { silent: true }));
+  }, { errorMessage: 'Could not send the scene to Music Video' });
+  return (
+    <section aria-labelledby="world-scene-share" className="space-y-2 rounded border border-port-border p-3">
+      <h2 id="world-scene-share" className="text-sm font-semibold text-port-text">Share and export</h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <a href={`/api/world-builder/projects/${encodeURIComponent(project.id)}/scene/asset-pack`} download className="port-btn-secondary text-sm inline-flex items-center gap-1">
+          <Download size={14} aria-hidden="true" /> Asset pack
+        </a>
+        <a href={`/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`} download className="port-btn-secondary text-sm inline-flex items-center gap-1">
+          <Download size={14} aria-hidden="true" /> Film bundle
+        </a>
+        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1" disabled={picking || promoting} onClick={() => pickTrack()}>
+          <Send size={14} aria-hidden="true" /> Send to Music Video
+        </button>
+      </div>
+      <p className="text-xs text-port-text-muted">
+        The asset pack is world-manifest.json (the room, each model's size and actions, placements, anchors, beats, shots and lights, in meters with +Z up) and each model as a GLB, for a game engine or another 3D tool.
+      </p>
+      {promotion && (
+        <p role="status" className="text-xs text-port-text-muted">
+          Sent. <Link to={`/music-video/${encodeURIComponent(promotion.project.id)}`} className="text-port-accent hover:underline">Open {promotion.project.name} in Music Video</Link>, then analyze the song and sync the shots.
+        </p>
+      )}
+      <AlbumTrackPicker open={Boolean(tracks)} tracks={tracks || []} single title="Send to Music Video"
+        onClose={() => setTracks(null)} onAdd={(selected) => promote(selected[0].id)} />
+    </section>
   );
 }
 

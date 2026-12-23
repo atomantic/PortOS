@@ -61,6 +61,10 @@ const conceptRef = z.looseObject({
   modelBuildId: id.nullable(),
   // The Blender model workspace its builds use (#25620), kept so a rebuild continues there.
   blenderModelId: id.nullable().optional(),
+  // The model was made elsewhere (another world, Create > 3D): a build or rig makes this concept its own (#25624).
+  modelShared: z.boolean().optional(),
+  // Its own model a build or rig of a shared one works in until that run publishes.
+  ownModelId: id.nullable().optional(),
 });
 
 const asset = z.looseObject({

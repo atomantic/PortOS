@@ -288,7 +288,7 @@ export async function buildAllWorldConcepts(projectId, { agent } = {}) {
 }
 
 /** Whether a build or rig of this concept is running or queued: it will set the concept's model when it ends. */
-export const conceptBuilding = (project, catalogId) => settleOrphanedRuns(project.runs)
+export const conceptBuilding = (project, catalogId) => buildingConcepts.has(`${project.id}:${catalogId}`) || settleOrphanedRuns(project.runs)
   .some((run) => BLENDER_RUN_KINDS.has(run.kind) && (run.status === 'running' || run.status === 'queued') && run.target?.catalogId === catalogId);
 
 /** A build or rig needs Trusted local Blender and no other build or rig of the same concept running or queued. */
@@ -375,10 +375,10 @@ async function executeBuild(projectId, runId, input, prepared, signal) {
       { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-build-review' }, signal, prompt),
     record: (patch) => patchRun(projectId, runId, patch),
     // Kept on the concept at once, so a failed build's workspace is reused by the next.
-    onModel: (blenderModelId) => patchRun(projectId, runId, { blenderModelId }, withConcept(catalogId, { blenderModelId })),
+    onModel: (blenderModelId) => patchRun(projectId, runId, { blenderModelId }, withConcept(catalogId, concept.modelShared ? { ownModelId: blenderModelId } : { blenderModelId })),
     signal,
   });
-  await finishRun(projectId, runId, { status: 'complete', ...result }, withConcept(catalogId, { blenderModelId: result.blenderModelId, modelBuildId: runId, rigRunId: null, rigActions: null }));
+  await finishRun(projectId, runId, { status: 'complete', ...result }, withConcept(catalogId, { blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, rigRunId: null, rigActions: null }));
 }
 
 async function executeRig(projectId, runId, input, prepared, signal) {
@@ -386,14 +386,16 @@ async function executeRig(projectId, runId, input, prepared, signal) {
   const { context } = prepared;
   let motion = { controls: [], actions: [] };
   const result = await runAssetBuild({
-    concept: { catalogId, blenderModelId: context.blenderModelId },
+    // A shared model is rigged in a model of this concept's own, starting from its published source.
+    concept: { catalogId, blenderModelId: context.blenderModelId, modelShared: context.modelShared, ownModelId: context.ownModelId },
+    seedModelPy: context.modelShared ? context.modelPy : null,
     context,
     prompt: prepared.prompt,
     ask: (prompt) => promptAgent(prepared, prompt, { source: 'world-builder-rig' }, signal),
     review: (prompt, screenshots) => askAgent({ ...prepared.reviewer, screenshots },
       { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-rig-review' }, signal, prompt),
     record: (patch) => patchRun(projectId, runId, patch),
-    onModel: (blenderModelId) => patchRun(projectId, runId, { blenderModelId }),
+    onModel: (blenderModelId) => patchRun(projectId, runId, { blenderModelId }, context.modelShared ? withConcept(catalogId, { ownModelId: blenderModelId }) : undefined),
     signal,
     retryPrompt: (previous) => buildRiggerPrompt(context, { previous }),
     checkBuild: (modelId, build) => rigBuildFindings(context, modelId, build),
@@ -407,7 +409,7 @@ async function executeRig(projectId, runId, input, prepared, signal) {
   });
   const { mapsUsed: _maps, ...fields } = result;
   await finishRun(projectId, runId, { status: 'complete', ...fields, rigActions: motion.actions },
-    withConcept(catalogId, { modelBuildId: runId, rigRunId: runId, rigActions: motion.actions }));
+    withConcept(catalogId, { blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, rigRunId: runId, rigActions: motion.actions }));
 }
 
 async function executeAssemble(projectId, runId, prepared, signal) {

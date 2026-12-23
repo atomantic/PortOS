@@ -551,6 +551,24 @@ describe('World Builder asset build (#25620)', () => {
     expect(lastRun()).toMatchObject({ status: 'canceled' });
   });
 
+  it('refuses to change a concept\'s model while its build is admitted, so the build cannot replace the choice', async () => {
+    let releaseStart;
+    blender.holdStart = new Promise((resolve) => { releaseStart = resolve; });
+    blender.models.set('bmodel-other', { id: 'bmodel-other', name: 'Other lamp', builds: [], files: {}, publishedBuildId: 'build-1' });
+    blender.reports = [{ publishable: true, findings: [] }];
+    say(answer(MODEL_PY, {}));
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    const { startBlenderModelBuild } = await import('../../services/blenderModels/build.js');
+    await vi.waitFor(() => expect(startBlenderModelBuild).toHaveBeenCalled());
+    const refused = await request(app).put(`${BASE}/${ID}/concepts/lamp/model`).send({ blenderModelId: 'bmodel-other' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('WORLD_BUILD_RUNNING');
+    expect(blender.uploads).toEqual([]);
+    releaseStart();
+    await settled();
+    expect(project().concepts.find((c) => c.catalogId === 'lamp').blenderModelId).toBe(lastRun().blenderModelId);
+  });
+
   it('has the reviewer compare renders of a clean build with the views, rebuilds on major findings, and publishes the one that passes', async () => {
     world.rows.get(ID).roles.reviewer = { providerId: 'codex', model: 'gpt-5.5', effort: 'low' };
     blender.reports = [{ publishable: true, findings: [] }, { publishable: true, findings: [] }];
@@ -828,6 +846,49 @@ describe('World Builder asset build (#25620)', () => {
       expect(again.status, JSON.stringify(again.body)).toBe(200);
       await settled();
       expect(lastRun()).toMatchObject({ status: 'complete' });
+    });
+
+    it('never writes a model made elsewhere: a rig or build of a shared model works in the concept\'s own model', async () => {
+      const kimConcept = () => project().concepts.find((c) => c.catalogId === 'kim');
+      Object.assign(world.rows.get(ID).concepts.find((c) => c.catalogId === 'kim'), { modelShared: true, modelBuildId: null });
+      const shared = structuredClone(blender.models.get(KIM_MODEL));
+
+      // A rig that fails leaves the concept on the shared model, and keeps its own for the next try.
+      blender.reports = [1, 2, 3].map(() => ({ publishable: false, findings: [{ severity: 'error', code: 'sweep-overlap', message: 'overlap' }] }));
+      say(answer(RIGGED_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'failed' });
+      const own = kimConcept().ownModelId;
+      expect(own).toBeTruthy();
+      expect(own).not.toBe(KIM_MODEL);
+      expect(kimConcept()).toMatchObject({ blenderModelId: KIM_MODEL, modelShared: true });
+      expect(blender.models.get(KIM_MODEL)).toEqual(shared);
+
+      // The next rig starts its own model again from the shared model's published source, and takes it over when it publishes.
+      blender.reports = [rigReport()];
+      say(answer(RIGGED_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'complete', blenderModelId: own });
+      expect(blender.models.get(own).files['model.py']).toBe(RIGGED_PY);
+      expect(blender.models.get(own).publishedBuildId).toBeTruthy();
+      expect(kimConcept()).toMatchObject({ blenderModelId: own, modelShared: false, ownModelId: null, rigRunId: lastRun().id });
+      expect(blender.models.get(KIM_MODEL)).toEqual(shared);
+    });
+
+    it('builds a shared model\'s concept in a model of its own, leaving the shared one as it is', async () => {
+      Object.assign(world.rows.get(ID).concepts.find((c) => c.catalogId === 'kim'), { modelShared: true, modelBuildId: null });
+      const shared = structuredClone(blender.models.get(KIM_MODEL));
+      blender.reports = [{ publishable: true, findings: [] }];
+      say(answer(MODEL_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: kim });
+      await settled();
+      const run = lastRun();
+      expect(run).toMatchObject({ kind: 'build', status: 'complete' });
+      expect(run.blenderModelId).not.toBe(KIM_MODEL);
+      expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ blenderModelId: run.blenderModelId, modelShared: false, ownModelId: null });
+      expect(blender.models.get(KIM_MODEL)).toEqual(shared);
     });
 
     it('keeps an edit a person made while the rig failed', async () => {

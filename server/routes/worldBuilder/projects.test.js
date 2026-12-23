@@ -192,13 +192,13 @@ describe('World Projects', () => {
     expect(world.saved).toEqual([]);
     const used = await request(app).put(`${concepts(first)}/lamp/model`).send({ blenderModelId: 'bmodel-lamp' });
     expect(used.status).toBe(200);
-    expect(used.body.concepts[0]).toMatchObject({ catalogId: 'lamp', blenderModelId: 'bmodel-lamp', modelBuildId: null });
+    expect(used.body.concepts[0]).toMatchObject({ catalogId: 'lamp', blenderModelId: 'bmodel-lamp', modelShared: true, modelBuildId: null });
     // Not built from the item's views, so it never reads as out of date with them.
     expect(world.saved).toEqual([{ itemId: 'lamp', views: {}, modelId: 'bmodel-lamp', buildId: 'build-1' }]);
 
     // Another world that links the same item gets that model at once, without building it again.
     const linked = await request(app).post(concepts(second)).send({ catalogId: 'lamp' });
-    expect(linked.body.concepts).toEqual([{ catalogId: 'lamp', type: 'object', approved: false, modelBuildId: null, blenderModelId: 'bmodel-lamp' }]);
+    expect(linked.body.concepts).toEqual([{ catalogId: 'lamp', type: 'object', approved: false, modelBuildId: null, blenderModelId: 'bmodel-lamp', modelShared: true }]);
 
     const uses = await request(app).get('/api/world-builder/model-uses');
     expect(uses.body).toEqual({ 'bmodel-lamp': expect.arrayContaining([
