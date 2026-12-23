@@ -119,6 +119,26 @@ describe('status probe reuse', () => {
     await jev.getJevStatus({ reuseProbe: true });
     expect(execFile).toHaveBeenCalledTimes(3);
   });
+
+  it('reports runtime-probe-timeout when the package probe terminates with SIGTERM', async () => {
+    makeInstalled();
+    execFile.mockImplementationOnce((_command, _args, options, callback) => {
+      const done = typeof options === 'function' ? options : callback;
+      done(Object.assign(new Error('private runtime path'), { killed: true, signal: 'SIGTERM' }));
+      return {};
+    });
+    const status = await jev.getJevStatus();
+    expect(status).toMatchObject({
+      ready: false,
+      runtimeReady: false,
+      runtimeIssue: {
+        code: 'runtime-probe-timeout',
+        message: 'The scorer package check exceeded its time limit.',
+        action: 'Let local workloads finish, then refresh jev status.',
+      },
+    });
+    expect(JSON.stringify(status)).not.toContain('private runtime path');
+  });
 });
 
 describe('scoreHypotheses', () => {
