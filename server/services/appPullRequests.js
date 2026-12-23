@@ -278,4 +278,3 @@ export const listAppPullRequestsCached = (app, { refresh = false } = {}) =>
 
 /** Drop one app's cached list after a mutation changes its open requests. */
 export const invalidateAppPullRequestsCache = (appId) => batchCache.invalidate(appId);
-export const resetAppPullRequestsCache = () => batchCache.clear();

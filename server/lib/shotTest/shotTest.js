@@ -13,7 +13,6 @@ export const REQUIREMENT_KINDS = Object.freeze(['start-position', 'angle', 'prop
 const MOTION_KINDS = new Set(['motion', 'reaction', 'audio']);
 export const COVERAGE = Object.freeze(['final-pose', 'still', 'clip']);
 export const OBSERVATION_RESULTS = Object.freeze(['met', 'violated', 'unseen']);
-export const OUTCOMES = Object.freeze(['pass', 'fail', 'inconclusive', 'refused']);
 export const ROUTES = Object.freeze(['still', 'clip']);
 
 export const SHOT_TEST_LIMITS = Object.freeze({ condition: 400, constraint: 300, constraints: 8, requirements: 8, note: 500 });
