@@ -31,6 +31,8 @@ const RUN_STORAGE_KEY = 'post.activeRun';
 // still generating a drill (`loading`) lost its in-flight request to the
 // reload, and an `idle`/`saved` run has nothing live to restore.
 const RESTORABLE_STATES = new Set(['drilling', 'between-drills', 'complete']);
+// How late the end of a timed drill can be noticed while someone is still there.
+const LAPSE_GRACE_MS = 5000;
 
 // The server validates this id with Zod `.uuid()`, so it has to stay
 // spec-valid on the insecure origins where `crypto.randomUUID` is undefined —
@@ -205,6 +207,8 @@ export function usePostSession() {
   );
   const [sessionPlan, setSessionPlan] = useState(restored?.sessionPlan ?? null);
   const [benchmark, setBenchmark] = useState(restored?.benchmark ?? null);
+  // The time ran out while the page was closed or the phone locked, so the score says nothing.
+  const [lapsed, setLapsed] = useState(restored?.lapsed ?? false);
   const [drillError, setDrillError] = useState(null); // last next-drill generation failure (not persisted)
   // { correct, expected, answered } shown as feedback before the next question.
   // A reload during feedback resumes it: asking the question again, with its
@@ -244,7 +248,7 @@ export function usePostSession() {
     safeWriteJsonSession(RUN_STORAGE_KEY, {
       runId, state, drills, currentDrillIndex, currentDrill, currentQuestionIndex,
       answers, drillResults, sessionScore, isTraining, conditions, legacyTags, sessionPlan,
-      benchmark,
+      benchmark, lapsed,
       // Persist the timing anchors (mutated synchronously on each question/drill
       // transition, just before the state change that fires this effect) so a
       // refresh resumes the clock instead of restarting it.
@@ -253,7 +257,7 @@ export function usePostSession() {
       runStartedAt: runStartedAtRef.current,
       runCompletedAt: runCompletedAtRef.current,
     });
-  }, [runId, state, drills, currentDrillIndex, currentDrill, currentQuestionIndex, answers, drillResults, sessionScore, isTraining, conditions, legacyTags, sessionPlan, benchmark]);
+  }, [runId, state, drills, currentDrillIndex, currentDrill, currentQuestionIndex, answers, drillResults, sessionScore, isTraining, conditions, legacyTags, sessionPlan, benchmark, lapsed]);
 
   const startSession = useCallback(async ({ drills: drillConfigs, training = false, conditions: sessionConditions = {}, plan = null, benchmark: benchmarkMetadata = null } = {}) => {
     // drills: [{ type, config, timeLimitSec }]
@@ -267,6 +271,7 @@ export function usePostSession() {
     setIsTraining(training);
     setSessionPlan(plan || null);
     setBenchmark(effectiveBenchmark);
+    setLapsed(false);
     setDrills(drillConfigs);
     setCurrentDrillIndex(0);
     setDrillResults([]);
@@ -463,6 +468,8 @@ export function usePostSession() {
 
   const timeExpired = useCallback(() => {
     if (state !== STATES.DRILLING || !currentDrill) return;
+    const limitMs = (currentDrill.timeLimitSec || 120) * 1000;
+    if (Date.now() - drillStartRef.current > limitMs + LAPSE_GRACE_MS) setLapsed(true);
 
     // Mark remaining questions as unanswered
     const remaining = (currentDrill.questions || []).slice(currentQuestionIndex).map(q => {
@@ -707,6 +714,7 @@ export function usePostSession() {
     setLegacyTags(null);
     setSessionPlan(null);
     setBenchmark(null);
+    setLapsed(false);
     setLastAnswer(null);
     clearRunSnapshot();
   }, []);
@@ -728,6 +736,7 @@ export function usePostSession() {
     runId,
     sessionPlan,
     benchmark,
+    lapsed,
     lastAnswer,
     startSession,
     submitAnswer,

@@ -49,7 +49,7 @@ function PostRoute() {
 const RENDER_PAGE = '/music-video/example/shots?shot=3';
 const START = `/post/launcher?${new URLSearchParams({ start: 'one', from: 'render', returnTo: RENDER_PAGE })}`;
 async function open(url = START) {
-  render(
+  const view = render(
     <MemoryRouter initialEntries={[RENDER_PAGE, url]} initialIndex={1}>
       <Routes>
         <Route path="/music-video/*" element={<p>render page</p>} />
@@ -59,6 +59,7 @@ async function open(url = START) {
     </MemoryRouter>,
   );
   await settle();
+  return view;
 }
 const answer = async (value) => {
   fireEvent.change(screen.getByLabelText('Your answer'), { target: { value } });
@@ -119,6 +120,33 @@ describe('PostTab one-tap drill', () => {
     await settle();
     expect(loc()).toBe('/post/session/saved-run');
     expect(screen.queryByRole('link', { name: /^Back to/ })).toBeNull();
+  });
+
+  it.each([
+    ['a drill is still being made', () => api.generatePostDrill, async () => {}],
+    ['the result is still being saved', () => api.submitPostSession, () => answer('56')],
+  ])('does not pull back someone who leaves while %s', async (_why, request, proceed) => {
+    let finish;
+    const reply = request().getMockImplementation();
+    request().mockImplementation((...args) => new Promise((resolve) => { finish = () => resolve(reply(...args)); }));
+    await open();
+    await proceed();
+    fireEvent.click(screen.getByRole('button', { name: 'browser back' }));
+    await settle();
+    finish();
+    await settle();
+    expect(screen.getByText('render page')).toBeInTheDocument();
+    expect(request()).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves saving to the user when the time ran out while the page was closed', async () => {
+    const { unmount } = await open();
+    unmount();
+    const run = JSON.parse(sessionStorage.getItem('post.activeRun'));
+    sessionStorage.setItem('post.activeRun', JSON.stringify({ ...run, drillStartedAt: Date.now() - 3600000 }));
+    await open('/post/session/run?start=one');
+    expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
+    expect(api.submitPostSession).not.toHaveBeenCalled();
   });
 
   it('opens the launcher when no drill can run', async () => {
