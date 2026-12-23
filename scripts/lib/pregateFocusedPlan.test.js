@@ -281,6 +281,10 @@ describe('focused local policy: referencing suites within two import hops', () =
     expect(film.clientBrowser).toEqual({ edited: [], related: ['client/src/pages/Film.browser.test.js'] });
     const shared = await focusedLocalPlan(plan(), tracked, ['client/src/components/ui/Button.jsx'], read);
     expect(shared.client.files).toEqual([]);
+    // Together the change is too wide to run page suites, but the browser suite keeps its owner.
+    const both = await focusedLocalPlan(plan(), tracked, ['client/src/components/film/Deep.jsx', 'client/src/components/ui/Button.jsx'], read);
+    expect(both.client.files).toEqual([]);
+    expect(both.clientBrowser.related).toEqual(['client/src/pages/Film.browser.test.js']);
   });
 
   it('lists a same-stem client browser suite and separates an edited one (#25554)', async () => {
