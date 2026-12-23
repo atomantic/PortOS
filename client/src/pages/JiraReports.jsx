@@ -15,7 +15,8 @@ import { getApps } from '../services/apiApps.js';
 import BrailleSpinner from '../components/BrailleSpinner';
 import PageHeader from '../components/PageHeader';
 import { pluralize } from '../lib/textUtils';
-import { copyToClipboard } from '../lib/clipboard';
+import useCopied from '../hooks/useCopied';
+import InlineStatus from '../components/ui/InlineStatus';
 
 function ReportCard({ report, onClick, isSelected }) {
   return (
@@ -45,7 +46,7 @@ const TICKET_KEY_RE = /^[A-Z][A-Z0-9_]*-\d+$/;
 const TICKET_KEY_SPLIT_RE = /([A-Z][A-Z0-9_]*-\d+)/g;
 
 function ReportDetail({ report }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopied();
 
   const ticketUrls = useMemo(() => {
     const urls = {};
@@ -69,13 +70,7 @@ function ReportDetail({ report }) {
 
   const statusText = report.statusSummary || '';
 
-  const handleCopy = async () => {
-    const plain = statusText.replace(/\*\*/g, '');
-    const ok = await copyToClipboard(plain, null);
-    if (!ok) return;
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
+  const handleCopy = () => copy(statusText.replace(/\*\*/g, ''));
 
   return (
     <div className="space-y-4">
@@ -93,6 +88,7 @@ function ReportDetail({ report }) {
           {copied ? <Check size={14} className="text-port-success" /> : <Copy size={14} />}
           {copied ? 'Copied' : 'Copy to Clipboard'}
         </button>
+        <InlineStatus icon={null} className="sr-only">{copied ? 'Copied to clipboard' : ''}</InlineStatus>
       </div>
 
       {statusText.trim() ? (

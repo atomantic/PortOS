@@ -375,10 +375,15 @@ export async function updateProject(id, patch) {
  * restores onto the stored record, not its catalog-resolved view.
  */
 export async function restoreProject(id, patch, options) {
-  const { restoreProjectRecord } = await import('./projectRestore.js');
-  const { project } = await mutateProjectRecord(id, (_current, { storedProject }) => ({ project: restoreProjectRecord(storedProject, patch, options) }), { verbatim: true });
+  const { restoreProjectRecord, restoreEffects } = await import('./projectRestore.js');
+  let effects = {};
+  const { project } = await mutateProjectRecord(id, (_current, { storedProject }) => {
+    const next = restoreProjectRecord(storedProject, patch, options);
+    effects = restoreEffects(storedProject, patch, next);
+    return { project: next };
+  }, { verbatim: true });
   syncCatalogLinks(id);
-  return project;
+  return { project, effects };
 }
 
 /**

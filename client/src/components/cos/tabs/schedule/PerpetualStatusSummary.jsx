@@ -20,6 +20,15 @@ export default function PerpetualStatusSummary({ config, status }) {
       {' '}({stall.consecutive} consecutive)
     </p>
   ) : null;
+  // Nothing is due or running: say when the task starts, not that it is draining.
+  if (status.idleUntil) {
+    return (
+      <>
+        {stallNote}
+        <p className="text-xs text-port-text-muted mt-1">Waiting — next run {formatDateTime(status.idleUntil)}</p>
+      </>
+    );
+  }
   if (p && (p.manualOnly || p.trackedAppCount > 0 || p.globalParked)) {
     const allParked = p.globalParked || (p.trackedAppCount > 0 && p.parkedAppCount === p.trackedAppCount);
     if (allParked) {

@@ -508,8 +508,8 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
   // `local` is what this machine had, `peer` what the sync left in its place.
   const overwrittenFilm = async (local, peer) => {
     const { id } = await videoSvc.createProject({ name: 'Example film' });
-    const mine = await videoSvc.restoreProject(id, local);
-    const theirs = await videoSvc.restoreProject(id, peer);
+    const { project: mine } = await videoSvc.restoreProject(id, local);
+    const { project: theirs } = await videoSvc.restoreProject(id, peer);
     return { id, entryId: await journal('musicVideoProject', mine, theirs) };
   };
 
@@ -590,6 +590,7 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
   const synced = (endSec, takes = []) => ({ storyboardId: 'board-1', storyboardSync: true, scenes: [{ sceneId: 'scene-1', order: 0, panelId: 'panel-1', startSec: 0, endSec, takes }] });
   it.each([
     ['retimed shots, which the board would write over', synced(2), synced(4), false],
+    ['shots timed differently from a copy that had stopped following', synced(2), { ...synced(4), storyboardSync: false }, false],
     ['shots the board times the same', synced(4, [{ takeId: 'take-1' }]), synced(4), true],
   ])('leaves storyboard sync right after restoring %s', async (_label, local, peer, following) => {
     // Written directly: a restore used as the setter would apply the rule under test.
@@ -597,10 +598,51 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     const { id } = await videoSvc.createProject({ name: 'Boarded film' });
     const mine = await set(id, local);
     const theirs = await set(id, peer);
-    await resolver.resolveConflict(await journal('musicVideoProject', mine, theirs), { action: 'restore-all' });
+    const resolved = await resolver.resolveConflict(await journal('musicVideoProject', mine, theirs), { action: 'restore-all' });
     const restored = await videoSvc.getProject(id);
     expect(restored.scenes[0]).toMatchObject({ endSec: local.scenes[0].endSec });
     expect(restored.storyboardSync).toBe(following);
+    // The answer says when the restore turned sync off; nothing to report answers no field at all.
+    expect(resolved.restoreEffects).toEqual(following ? undefined : { storyboardSyncStopped: true });
+  });
+
+  it('holds a restored making-of story to the limits, keeping posted threads, so it still syncs', async () => {
+    const item = (prefix, n) => makingOfItem(`${prefix}-${n}`);
+    const range = (length, build) => Array.from({ length }, (_, i) => build(i));
+    const mineStory = {
+      version: 1,
+      items: range(300, (i) => item('mine', i)),
+      posts: range(50, (i) => makingOfPost(`draft-${i}`, 'staged', { itemIds: ['mine-299'], partItemIds: [['mine-299']] })),
+    };
+    const theirStory = {
+      version: 1,
+      items: range(10, (i) => item('used', i)),
+      posts: range(10, (i) => makingOfPost(`sent-${i}`, 'posted', { itemIds: [`used-${i}`] })),
+    };
+    const { id, entryId } = await overwrittenFilm({ makingOfStory: mineStory }, { makingOfStory: theirStory });
+    const { restoreEffects } = await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    expect(restoreEffects).toEqual({ makingOfLeftOut: { posts: 10, items: 10 } });
+
+    const wire = sanitizeRecordForWire('musicVideoProject', await videoSvc.getProject(id));
+    expect(wire.makingOfStory.posts).toHaveLength(50);
+    expect(wire.makingOfStory.items).toHaveLength(300);
+    expect(wire.makingOfStory.posts.filter((post) => post.status === 'posted')).toHaveLength(10);
+    const itemIds = new Set(wire.makingOfStory.items.map((entry) => entry.id));
+    // Posted threads keep their media, and no post points at an item left out.
+    expect(wire.makingOfStory.posts.flatMap((post) => [...post.itemIds, ...post.partItemIds.flat()]).filter((ref) => !itemIds.has(ref))).toEqual([]);
+    expect(range(10, (i) => `used-${i}`).filter((ref) => !itemIds.has(ref))).toEqual([]);
+  });
+
+  it('serves what else a field brings, and leaves a merged analysis analyzed', async () => {
+    const { id, entryId } = await overwrittenFilm(
+      { trackId: 'track-mine', audioAnalysis: { bpm: 120 } },
+      { trackId: 'track-theirs', audioAnalysis: { bpm: 90 } },
+    );
+    const { diffSummary } = await resolver.getConflict(entryId);
+    expect(diffSummary.find((d) => d.field === 'audioAnalysis').alsoRestores).toEqual(['the song']);
+    expect(diffSummary.find((d) => d.field === 'trackId')).not.toHaveProperty('alsoRestores');
+    await resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['audioAnalysis'] });
+    expect(await videoSvc.getProject(id)).toMatchObject({ status: 'analyzed' });
   });
 
   it('keeps the current status over an archived render that has no job left', async () => {

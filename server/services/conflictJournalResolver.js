@@ -142,7 +142,8 @@ const RECORD_APPLIERS = Object.assign(Object.create(null), {
   // restoreBoard applies name/description/items wholesale (the route's applyBoardPatch skips items[]).
   moodBoard: (id, patch) => restoreBoard(id, patch),
   // Not the edit path, which merges sub-fields and re-derives marks and style snapshots.
-  musicVideoProject: (id, patch, { replace }) => restoreMusicVideoProject(id, patch, { replace }),
+  musicVideoProject: (id, patch, { replace }) => restoreMusicVideoProject(id, patch, { replace })
+    .then(({ effects }) => ({ restoreEffects: effects })),
   writersRoomCharacters: (id, patch) => restoreBible(id, 'writersRoomCharacters', patch),
   writersRoomPlaces: (id, patch) => restoreBible(id, 'writersRoomPlaces', patch),
   writersRoomObjects: (id, patch) => restoreBible(id, 'writersRoomObjects', patch),
@@ -190,7 +191,8 @@ async function applyToRecord(kind, recordId, patch, { replace = false } = {}) {
   // The target may have been tombstoned since archive time; map the services' not-found codes to
   // ERR_TARGET_GONE so the route returns a clean 409 instead of a 500.
   try {
-    await applier(recordId, patch, { replace });
+    // Only an applier with something to report answers `restoreEffects`; the rest answer the record.
+    return (await applier(recordId, patch, { replace }))?.restoreEffects ?? {};
   } catch (err) {
     if (GONE_CODES.has(err?.code)) throw goneError(kind);
     // A series refusal (a locked arc's design) is the user's to act on, not a server fault.
@@ -210,16 +212,17 @@ export async function resolveConflict(id, { action, fields = [] } = {}) {
   if (!allowed) throw codedError(`Unsupported conflict kind: ${entry.recordKind}`, ERR_VALIDATION);
   const snapshot = entry.localSnapshot || {};
 
+  let restoreEffects = {};
   if (action === 'restore-all') {
     // Faithful restore: replace the keyed fields (universe categories) wholesale.
-    await applyToRecord(entry.recordKind, entry.recordId, pick(snapshot, allowed, entry.recordKind), { replace: true });
+    restoreEffects = await applyToRecord(entry.recordKind, entry.recordId, pick(snapshot, allowed, entry.recordKind), { replace: true });
   } else if (action === 'merge-fields') {
     if (!Array.isArray(fields) || fields.length === 0) {
       throw codedError('merge-fields requires a non-empty `fields` array', ERR_VALIDATION);
     }
     const invalid = fields.filter((f) => !allowed.includes(f));
     if (invalid.length) throw codedError(`Not restorable: ${invalid.join(', ')}`, ERR_VALIDATION);
-    await applyToRecord(entry.recordKind, entry.recordId, pick(snapshot, fields, entry.recordKind));
+    restoreEffects = await applyToRecord(entry.recordKind, entry.recordId, pick(snapshot, fields, entry.recordKind));
   } else if (action !== 'discard') {
     throw codedError(`Unknown resolution action: ${action}`, ERR_VALIDATION);
   }
@@ -227,7 +230,8 @@ export async function resolveConflict(id, { action, fields = [] } = {}) {
   const resolved = { ...entry, status: 'resolved', resolution: action, resolvedAt: new Date().toISOString() };
   await store().saveOne(id, resolved);
   console.log(`🪢 conflictJournal: resolved ${id.slice(0, 12)} via ${action}`);
-  return resolved;
+  // Answered to the caller, not journaled: it describes this request.
+  return Object.keys(restoreEffects).length ? { ...resolved, restoreEffects } : resolved;
 }
 
 /** Permanently remove a journal entry (the "dismiss / clear" action). */
