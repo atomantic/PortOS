@@ -23,7 +23,7 @@ const tzState = vi.hoisted(() => ({ tz: 'UTC' }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: async () => tzState.tz }));
 
 import { importYoutubeHistory } from './youtubeImport.js';
-import { recordEvents, listEvents, getDaySummary, searchEvents, stripParticipantsForAccount, countEventsByHandle, eraseEvents, listSourceCounts, listConversations, deleteEvents } from './humanActivity.js';
+import { recordEvents, listEvents, getDaySummary, searchEvents, stripParticipantsForAccount, countEventsByHandle, eraseEvents, listSourceCounts, listConversations, deleteEvents, deleteEventsByDedupeKey } from './humanActivity.js';
 
 let dbReady = false;
 let skipReason = '';
@@ -701,5 +701,19 @@ describe.skipIf(!runDb)('Message thread conversation management', () => {
     expect(await listEvents({ source: 'gmail', chatGuid: threadB })).toHaveLength(1);
     expect(await deleteEvents({ source: 'gmail', chatGuid: threadB })).toEqual({ deleted: 1 });
     expect(await listEvents({ source: 'gmail', chatGuid: threadB })).toHaveLength(0);
+  });
+});
+
+describe.skipIf(!runDb)('deleteEventsByDedupeKey', () => {
+  it('removes only the named keys of the named source (#25712)', async () => {
+    const source = `${SOURCE}-keys`;
+    const event = (dedupeKey) => ({ source, kind: 'message.received', happenedAt: '2026-01-01T12:00:00.000Z', dedupeKey });
+    await recordEvents([event('flagged'), event('ordinary')]);
+
+    expect(await deleteEventsByDedupeKey(source, ['flagged', 'absent'])).toEqual({ deleted: 1 });
+    expect(await deleteEventsByDedupeKey(source, [])).toEqual({ deleted: 0 });
+    const { rows } = await query('SELECT dedupe_key FROM human_activity_events WHERE source = $1', [source]);
+    expect(rows.map((row) => row.dedupe_key)).toEqual(['ordinary']);
+    await query('DELETE FROM human_activity_events WHERE source = $1', [source]);
   });
 });

@@ -102,23 +102,6 @@ export const classifierOutputSchema = z.object({
   reasons: z.array(z.string()).max(5).optional().default([])
 });
 
-// Daily digest AI output schema
-export const digestOutputSchema = z.object({
-  digestText: z.string(),
-  topActions: z.array(z.string()).max(3),
-  stuckThing: z.string(),
-  smallWin: z.string()
-});
-
-// Weekly review AI output schema
-export const reviewOutputSchema = z.object({
-  reviewText: z.string(),
-  whatHappened: z.array(z.string()).max(5),
-  biggestOpenLoops: z.array(z.string()).max(3),
-  suggestedActionsNextWeek: z.array(z.string()).max(3),
-  recurringTheme: z.string()
-});
-
 // Vocabularies live in the pure leaf (`lib/brainThreads.js`) so the client
 // renders its pickers from the same arrays these enums validate against.
 export const threadStatusEnum = z.enum(THREAD_STATUSES);

@@ -4,6 +4,7 @@ import { createForgeListCache, PROBE_REUSE_MS } from './github/forgeListCache.js
 import { localEndpointPort } from './localEndpoint.js';
 import { isLocalEndpointBusy, localEndpointsSharePort, onLocalEndpointSettled } from './localLlmConcurrency.js';
 import { createSingleFlight } from './singleFlight.js';
+import { markSoftwareChanged } from './softwareJobLog.js';
 import { readManagedPm2LogTail, waitForDaemonReady } from './daemonWatcher.js';
 import { idleWindowMs, markDaemonUsed, registerIdleDaemon } from './idleDaemonReaper.js';
 
@@ -79,7 +80,7 @@ export function createBundleDaemon({
       operation = state;
       return Promise.resolve()
         .then(() => run((next) => { operation = next; }))
-        .finally(() => { operation = null; });
+        .finally(() => { operation = null; markSoftwareChanged(); });
     },
     operation: () => operation,
     recentLogs: ({ app, owned }) => owned ? readManagedPm2LogTail(app.pm_id, execPm2) : [],

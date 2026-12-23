@@ -1,4 +1,4 @@
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { HIGGSFIELD_IMAGE_DEFAULT_MODEL, higgsfieldImageFamily } from '../../lib/higgsfieldImageModels.js';
 import { cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 import { PATHS } from '../../lib/paths.js';
+import { nextCall } from '../../lib/testHelper.js';
 import {
   awaitHiggsfieldRequest, cancelHiggsfieldRequest, submitHiggsfieldRequest, uploadHiggsfieldImage,
 } from '../higgsfieldApi.js';
@@ -52,13 +53,18 @@ const remoteEntry = { apiKey, requestId: remote.requestId, cancelUrl: remote.can
 const addition = { id: 'style', label: 'Style', text: 'Watercolor' };
 const fetchMock = vi.fn();
 const terminal = new Map();
-const onComplete = (event) => terminal.set(event.generationId, { type: 'completed', ...event });
-const onFail = (event) => terminal.set(event.generationId, { type: 'failed', ...event });
+const settled = new EventEmitter();
+const onTerminal = (type) => (event) => {
+  terminal.set(event.generationId, { type, ...event });
+  settled.emit(event.generationId);
+};
+const onComplete = onTerminal('completed');
+const onFail = onTerminal('failed');
 let png;
 
 const sidecarPath = (jobId) => join(PATHS.images, `${jobId}.metadata.json`);
 const waitForTerminal = async (jobId) => {
-  await vi.waitFor(() => expect(terminal.has(jobId)).toBe(true));
+  if (!terminal.has(jobId)) await once(settled, jobId);
   return terminal.get(jobId);
 };
 
@@ -152,7 +158,7 @@ it.each([
 
 it('publishes an edit with its exact sent prompt before deleting the hosted copy', async () => {
   const complete = Promise.withResolvers();
-  awaitHiggsfieldRequest.mockReturnValueOnce(complete.promise);
+  const polling = nextCall(awaitHiggsfieldRequest, () => complete.promise);
   fetchMock.mockImplementationOnce(async (url) => {
     if (url !== outputUrl) throw new Error('Unexpected download URL');
     return new Response(png);
@@ -162,7 +168,7 @@ it('publishes an edit with its exact sent prompt before deleting the hosted copy
     inputImages: { initPath: initImagePath, referencePaths: referenceImagePaths, paths: [initImagePath, ...referenceImagePaths] },
     promptAdditions: [addition],
   });
-  autoDeleteHostedCopy.mockImplementationOnce(async (_provider, _kind, filename) => {
+  const deleted = nextCall(autoDeleteHostedCopy, async (_provider, _kind, filename) => {
     const jobId = filename.slice(0, -'.png'.length);
     return {
       bytes: readFileSync(join(PATHS.images, filename)),
@@ -176,8 +182,7 @@ it('publishes an edit with its exact sent prompt before deleting the hosted copy
     write: (frame) => frames.push(JSON.parse(frame.slice('data: '.length))),
   });
   try {
-    await vi.waitFor(() => expect(awaitHiggsfieldRequest).toHaveBeenCalledTimes(1));
-    const [[poll]] = awaitHiggsfieldRequest.mock.calls;
+    const [poll] = await polling;
     expect(poll).toMatchObject({ apiKey, kind: 'image', statusUrl: remote.statusUrl, entry: remoteEntry });
     expect(attachSseClient(job.jobId, res)).toBe(true);
     poll.onStatus('queued');
@@ -207,7 +212,8 @@ it('publishes an edit with its exact sent prompt before deleting the hosted copy
     promptAdditions: [addition, expect.objectContaining({ id: 'image-roles', text: expect.stringContaining('visual reference') })],
   });
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith(outputUrl, expect.objectContaining({ signal: expect.any(AbortSignal) }));
-  await vi.waitFor(() => expect(autoDeleteHostedCopy).toHaveBeenCalledExactlyOnceWith('higgsfield', 'image', job.filename, { apiKey }));
+  expect(await deleted).toEqual(['higgsfield', 'image', job.filename, { apiKey }]);
+  expect(autoDeleteHostedCopy).toHaveBeenCalledOnce();
   await expect(autoDeleteHostedCopy.mock.results[0].value).resolves.toMatchObject({
     bytes: png,
     sidecar: {
@@ -226,7 +232,8 @@ it.each([
   if (result instanceof Error) awaitHiggsfieldRequest.mockRejectedValueOnce(result);
   else awaitHiggsfieldRequest.mockResolvedValueOnce(result);
   const job = await generateImage({ prompt });
-  expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', mode: 'higgsfield', error });
+  // Higgsfield accepted the request, so the queue's spend record needs the time on every one of these ends.
+  expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', mode: 'higgsfield', error, remoteSubmittedAt: expect.any(String) });
   if (outcome === 'threw') {
     expect(cancelHiggsfieldRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(remoteEntry));
   } else {
@@ -241,17 +248,18 @@ it.each([
 describe('Higgsfield image submission boundaries', () => {
   it('honors cancellation during preparation before uploading any reference', async () => {
     const snapshot = Promise.withResolvers();
-    assertSnapshotForAdapter.mockReturnValueOnce(snapshot.promise);
+    const preparing = nextCall(assertSnapshotForAdapter, () => snapshot.promise);
     const jobId = 'pending-cancel';
     const pending = generateImage({ ...editParams, jobId });
     try {
-      await vi.waitFor(() => expect(assertSnapshotForAdapter).toHaveBeenCalled());
+      await preparing;
       expect(cancel(jobId)).toBe('pending');
     } finally {
       snapshot.resolve(null);
       await pending;
     }
     expect(await waitForTerminal(jobId)).toMatchObject({ type: 'failed', error: 'Canceled' });
+    expect(terminal.get(jobId)).not.toHaveProperty('remoteSubmittedAt');
     expect(uploadHiggsfieldImage).not.toHaveBeenCalled();
     expect(submitHiggsfieldRequest).not.toHaveBeenCalled();
   });

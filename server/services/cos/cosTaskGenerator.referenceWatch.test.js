@@ -73,11 +73,6 @@ vi.mock('../codeReview.js', async (importActual) => ({
   getCodeReviewDefaults: vi.fn(async () => ({ reviewers: ['codex'], usernames: [], optionalReviewers: [] })),
 }));
 
-vi.mock('../taskLearning.js', async (importActual) => ({
-  ...(await importActual()),
-  getTaskTypeConfidence: vi.fn(async () => ({ autoApprove: true, tier: 'high', reason: 'test' })),
-}));
-
 // The tracker table + formatTrackerInstructions stay REAL (the point of the fix
 // is that both paths share them) — only the network/disk-touching ref check is
 // stubbed.
@@ -114,7 +109,7 @@ const makeApp = (overrides = {}) => ({
   ...overrides,
 });
 
-const STATE = { config: { confidenceAutoApproval: { enabled: false }, idleReviewPriority: 'MEDIUM' } };
+const STATE = { config: { idleReviewPriority: 'MEDIUM' } };
 
 const generate = async (app, taskType = 'reference-watch') => {
   const prepared = await prepareManagedAppImprovementTask(taskType, app, STATE, { skipPreconditions: true });

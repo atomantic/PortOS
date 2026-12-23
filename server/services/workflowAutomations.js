@@ -19,7 +19,7 @@ const HOUR = 3_600_000;
 const REPRESENTED_EVENT_PREFIXES = ['job:', 'loop:'];
 const REPRESENTED_EVENT_IDS = new Set(['cos-improvement-check']);
 
-/** `brain-schedule-check` → `Brain schedule check`. */
+/** `brain-source-watch-check` → `Brain source watch check`. */
 export function humanizeAutomationId(id) {
   const words = String(id || '').replace(/[:_]+/g, ' ').replace(/-+/g, ' ').trim();
   return words ? words[0].toUpperCase() + words.slice(1) : 'Automation';

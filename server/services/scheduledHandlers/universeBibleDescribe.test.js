@@ -18,7 +18,10 @@ vi.mock('../universeCharacterExpand.js', () => ({
 vi.mock('../universeCanonEntryExpand.js', () => ({
   expandUniverseCanonEntry: (...args) => expandUniverseCanonEntry(...args),
 }));
-vi.mock('../provider/providers.js', () => ({ getAllProviders: (...args) => getAllProviders(...args) }));
+vi.mock('../provider/providers.js', () => ({
+  getAllProviders: (...args) => getAllProviders(...args),
+  getProviderById: async (id) => (await getAllProviders()).providers.find((provider) => provider.id === id) || null,
+}));
 vi.mock('./universeInFlight.js', () => ({
   getUniverseEntriesInFlight: (...args) => getUniverseEntriesInFlight(...args),
   recordUniverseEntriesInFlight: (...args) => recordUniverseEntriesInFlight(...args),
@@ -54,7 +57,7 @@ const universe = () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   getUniverseEntriesInFlight.mockResolvedValue(new Set());
-  getAllProviders.mockResolvedValue([CODEX_CLI, CODEX_TUI]);
+  getAllProviders.mockResolvedValue({ providers: [CODEX_CLI, CODEX_TUI] });
   listUniverses.mockResolvedValue([universe()]);
   expandUniverseCharacter.mockResolvedValue({ updatedFields: ['personality', 'background'] });
   expandUniverseCanonEntry.mockResolvedValue({ updatedFields: ['description'] });
@@ -97,7 +100,7 @@ describe('countPending', () => {
     // `claude` has no registered provider here. Falling through to the install's
     // active provider would spend a DIFFERENT subscription while claude's window
     // expires unused — and charge claude's dispatch cap for it.
-    getAllProviders.mockResolvedValue([CODEX_CLI]);
+    getAllProviders.mockResolvedValue({ providers: [CODEX_CLI] });
     await expect(countPending({ params: {}, family: { id: 'claude' } }))
       .resolves.toMatchObject({ count: 0, detail: expect.stringContaining('no enabled CLI/TUI provider') });
   });
@@ -172,6 +175,12 @@ describe('run', () => {
     await run({ params: { maxEntries: 1 }, job, family: { id: 'codex' } });
     expect(expandUniverseCharacter).toHaveBeenCalledWith('u1', 'c1', { providerId: 'codex-tui', model: 'gpt-5' });
   });
+
+  it('refuses a job-level pin that spends another family, naming the pin', async () => {
+    const result = await run({ params: { maxEntries: 1 }, job: { providerId: 'codex' }, family: { id: 'claude' } });
+    expect(result).toMatchObject({ dispatched: false, reason: 'pinned provider "codex" does not belong to the claude family' });
+    expect(expandUniverseCharacter).not.toHaveBeenCalled();
+  });
 });
 
 describe('probe → run context handoff', () => {
@@ -210,7 +219,7 @@ describe('ordinary scheduled run (no burning family)', () => {
   it('probes without refusing when nothing is pinned', async () => {
     // There is no window to protect, so "no pin" is a valid configuration —
     // reporting the family refusal here would make Run Now permanently dead.
-    getAllProviders.mockResolvedValue([]);
+    getAllProviders.mockResolvedValue({ providers: [] });
     const result = await countPending({ params: { maxEntries: 2 }, job: {} });
     expect(result.count).toBe(4);
     expect(result.detail).toContain('2 queued next');

@@ -17,6 +17,17 @@ const savedImage = { filename: 'upload-image.png', path: '/data/images/upload-im
 const savedVideo = { id: 'upload-video', filename: 'upload-video.mp4', thumbnail: 'upload-video.jpg', prompt: 'Clouds' };
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 
+const toolButton = (page, name) => page.getByRole('navigation', { name: 'Board tools' }).getByRole('button', { name, exact: true });
+// Tools switch from the tabs inside the phone sheet, and from the header beside the rail.
+const switchTool = async (page, name) => {
+  const tab = page.getByRole('tab', { name, exact: true });
+  await (await tab.isVisible() ? tab : toolButton(page, name)).click();
+};
+const pinAction = async (page, pin, name) => {
+  await page.getByRole('button', { name: new RegExp(`^Actions for ${pin}`) }).click();
+  await page.getByRole('menuitem', { name }).click();
+};
+
 // Every request is contained by this fixture; no live API, catalog or provider.
 async function openBoard(fixture, viewport, containerWidth, items = [], boardOverrides = {}) {
   const page = await fixture.browser.newPage({ viewport });
@@ -27,7 +38,13 @@ async function openBoard(fixture, viewport, containerWidth, items = [], boardOve
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== new URL(fixture.origin).origin) return route.abort();
-    if (url.pathname.startsWith('/data/')) return route.fulfill({ contentType: 'image/png', body: pixel });
+    if (url.pathname.startsWith('/data/')) {
+      // A pin with a size gets a picture of that shape, as the server reads it from the file.
+      const sized = items.find(item => item.width && url.pathname.includes(item.id));
+      return sized
+        ? route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${sized.width}" height="${sized.height}"/>` })
+        : route.fulfill({ contentType: 'image/png', body: pixel });
+    }
     if (!url.pathname.startsWith('/api/')) return route.continue();
     const path = url.pathname.slice(4);
     state.calls.push(path);
@@ -63,8 +80,9 @@ async function openBoard(fixture, viewport, containerWidth, items = [], boardOve
   });
   await page.goto(`${fixture.origin}board-test`);
   if (containerWidth) await page.locator('main').evaluate((main, width) => { main.style.width = `${width}px`; }, containerWidth);
-  await page.getByLabel('Name', { exact: true }).waitFor();
-  if (viewport.width < 896 || containerWidth < 896) await page.getByRole('navigation', { name: 'Board tools' }).getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByTitle('Rename board').waitFor();
+  // A wide board with no pins opens Add by itself.
+  if (items.length || viewport.width < 896 || containerWidth < 896) await toolButton(page, 'Add').click();
   await page.getByLabel('Upload', { exact: true }).waitFor();
   return { page, boards, state };
 }
@@ -164,7 +182,7 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
     const { page, state } = await openBoard(fixture, { width: 390, height: 844 });
     try {
       const drawer = page.getByRole('dialog', { name: 'Board tools' });
-      const opener = page.getByRole('navigation', { name: 'Board tools' }).getByRole('button', { name: 'Add', exact: true });
+      const opener = toolButton(page, 'Add');
       const draft = 'https://example.com/draft.png';
       await drawer.getByLabel('Image URL').fill(draft);
       const bounds = await drawer.boundingBox();
@@ -186,48 +204,36 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
     } finally { await page.close(); }
   });
 
-  it('collapses item prompts independently and preserves edits and source URLs', async () => {
+  it('opens a pin prompt from its menu, saves on leaving, and prints no source or prompt on the wall', async () => {
     const items = [
       { id: 'analyzed', type: 'image', analysis: { prompt: 'Dreamy grain' }, source: 'https://example.com/reference?id=1' },
-      { id: 'generated', type: 'image', prompt: 'Soft light', source: 'HTTP://example.com/other' },
+      { id: 'generated', type: 'image', prompt: 'Soft light', source: '/data/images/local.png' },
     ];
     const { page, boards, state } = await openBoard(fixture, { width: 390, height: 844 }, undefined, items);
     try {
       await page.getByRole('button', { name: 'Close board tools' }).click();
-      // Closing the routed sheet restores focus in an effect. Wait for that
-      // keyboard handoff before focusing a summary outside the sheet.
-      const opener = page.getByRole('navigation', { name: 'Board tools' }).getByRole('button', { name: 'Add', exact: true });
-      await expect.poll(() => opener.evaluate(element => document.activeElement === element)).toBe(true);
-      const summaries = page.locator('summary').filter({ hasText: /^Prompt text$/ });
-      const analyzed = page.getByLabel('Analyzed prompt', { exact: true });
-      const generated = page.getByLabel('Item prompt', { exact: true });
-      expect(await analyzed.isVisible()).toBe(false);
-      expect(await generated.isVisible()).toBe(false);
-      expect(await page.getByText('example.com/reference?id=1', { exact: true }).count()).toBe(1);
-      expect(await page.getByText('example.com/other', { exact: true }).count()).toBe(1);
-      expect(await page.getByRole('link', { name: 'Visit source' }).first().getAttribute('href')).toBe(items[0].source);
-      await summaries.first().focus();
-      await page.keyboard.press('Enter');
-      await analyzed.fill('Dreamy fuzzy texture');
-      await summaries.first().click();
-      await vi.waitFor(() => expect(state.updates).toHaveLength(1));
-      expect(await analyzed.isVisible()).toBe(false);
-      await summaries.first().focus();
-      await page.keyboard.press('Space');
-      expect(await analyzed.inputValue()).toBe('Dreamy fuzzy texture');
-      expect(await analyzed.isVisible()).toBe(true);
-      expect(await generated.isVisible()).toBe(false);
-      expect(boards.a.items[0].source).toBe(items[0].source);
+      const wall = await page.getByRole('region', { name: 'Mood board items' }).innerText();
+      expect(wall).not.toMatch(/example\.com|local\.png|Dreamy|Soft/);
+      await pinAction(page, 'image 1', 'Prompt text');
+      const field = page.getByRole('textbox', { name: 'Analyzed prompt' });
+      await field.fill('Dreamy fuzzy texture');
+      await page.keyboard.press('Escape');
+      await field.waitFor({ state: 'hidden' });
+      expect(state.updates).toHaveLength(1);
       expect(state.updates[0].patch).not.toHaveProperty('source');
+      await pinAction(page, 'image 1', 'Prompt text');
+      expect(await field.inputValue()).toBe('Dreamy fuzzy texture');
+      expect(boards.a.items[0].source).toBe(items[0].source);
       expect(state.errors).toEqual([]);
     } finally { await page.close(); }
   });
 
   it('layers the board poster preview above analyzed tags and restores the board on close', async () => {
     const item = { id: 'analyzed-pin', type: 'image', imageUrl: '/data/images/pin.png', analysis: { prompt: 'Soft dreamlike scene' } };
-    const { page, state } = await openBoard(fixture, { width: 1440, height: 900 }, undefined, [item], { posterImageRef: 'poster.png' });
+    const waiting = { id: 'waiting-pin', type: 'image', imageUrl: '/data/images/other.png' };
+    const { page, state } = await openBoard(fixture, { width: 1440, height: 900 }, undefined, [item, waiting], { posterImageRef: 'poster.png' });
     try {
-      await page.getByRole('tab', { name: 'Style' }).click();
+      await toolButton(page, 'Style').click();
       await page.getByRole('button', { name: 'Preview board poster' }).click();
       const dialog = page.getByRole('dialog', { name: 'Board poster' });
       await dialog.waitFor();
@@ -243,37 +249,51 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
     } finally { await page.close(); }
   });
 
-  it('shows removal beside its trigger above long text at desktop and narrow widths', async () => {
-    const item = { id: 'long-pin', type: 'image', caption: 'Dreamy soft-focus scene. '.repeat(180) };
+  it('shows whole pictures in reading order, and asks before removal on the picture itself', async () => {
+    const shapes = [[1600, 600], [500, 1500], [900, 900], [1600, 900], [600, 800], [1200, 800], [400, 1600]];
+    const items = shapes.map(([width, height], index) => ({
+      id: `pin-${index}`, type: 'image', imageUrl: `/data/images/pin-${index}.png`, width, height, caption: index === 1 ? 'Dreamy soft-focus scene. '.repeat(180) : null,
+    }));
     for (const width of [1440, 390]) {
-      const { page, state } = await openBoard(fixture, { width, height: 900 }, undefined, [item]);
+      const { page, state } = await openBoard(fixture, { width, height: 900 }, undefined, items);
       try {
-        if (width < 896) await page.getByRole('button', { name: 'Close board tools' }).click();
-        const trigger = page.getByRole('button', { name: /^Remove image 1/ });
-        await trigger.click();
+        await page.getByRole('button', { name: 'Close board tools' }).click();
+        await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Mood board items"] img')].some(img => img.naturalWidth > 1));
+        const boxes = await page.getByRole('button', { name: /^Preview image/ }).evaluateAll(pins => pins.map(pin => {
+          const { x, y, width, height } = pin.getBoundingClientRect();
+          return { x, y, width, height };
+        }));
+        boxes.forEach((box, index) => {
+          // A very tall picture keeps room beside it for the menu.
+          expect(Math.abs(box.width / box.height - Math.max(0.4, shapes[index][0] / shapes[index][1]))).toBeLessThan(0.03);
+          const before = boxes[index - 1];
+          if (before) expect(box.y > before.y + 1 ? box.x <= before.x || box.y >= before.y + before.height : box.x > before.x).toBe(true);
+        });
+
+        const pin = page.getByRole('region', { name: 'Mood board items' }).getByRole('listitem').nth(1);
+        await pinAction(page, 'image 2', 'Remove');
         const confirmation = page.getByRole('group', { name: 'Remove this mood board item?' });
         const bounds = await confirmation.boundingBox();
-        const control = await trigger.boundingBox();
-        const prompt = await page.getByLabel('Item caption', { exact: true }).boundingBox();
-        expect(bounds.y).toBeGreaterThanOrEqual(control.y);
-        expect(bounds.y - control.y - control.height).toBeLessThan(20);
-        expect(bounds.y + bounds.height).toBeLessThanOrEqual(prompt.y);
-        expect(bounds.x).toBeGreaterThanOrEqual(0);
-        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+        const picture = await pin.boundingBox();
+        expect(bounds.x).toBeGreaterThanOrEqual(picture.x);
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(picture.x + picture.width + 1);
+        for (const name of ['Remove', 'Cancel']) {
+          expect(await confirmation.getByRole('button', { name, exact: true }).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        }
         await confirmation.getByRole('button', { name: 'Cancel' }).click();
-        expect(await trigger.evaluate(el => document.activeElement === el)).toBe(true);
+        await expect.poll(() => page.evaluate(() => document.activeElement.getAttribute('aria-label') || '')).toMatch(/^Actions for image 2/);
         expect(state.errors).toEqual([]);
       } finally { await page.close(); }
     }
   });
 
-  it('fits card prompt text as it wraps, changes, and rewraps at a narrower width', async () => {
-    const initial = 'Silver lanterns illuminate a winding forest path beneath distant mountains. '.repeat(3).trim();
+  it('fits a pin prompt as it wraps, changes, and rewraps at a narrower width', async () => {
+    const initial = 'Silver lanterns illuminate a winding forest path beneath distant mountains. '.repeat(12).trim();
     const item = { id: 'prompt-pin', type: 'image', prompt: initial };
     const { page, boards, state } = await openBoard(fixture, { width: 1440, height: 900 }, undefined, [item]);
     try {
-      await page.locator('summary').filter({ hasText: /^Prompt text$/ }).click();
-      const field = page.getByLabel('Item prompt', { exact: true });
+      await pinAction(page, 'image 1', 'Prompt text');
+      const field = page.getByRole('textbox', { name: 'Item prompt' });
       const dimensions = () => field.evaluate(el => ({
         height: el.getBoundingClientRect().height,
         width: el.clientWidth,
@@ -292,14 +312,14 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
       await field.fill(initial);
       expect((await dimensions()).height).toBeGreaterThan(shortSize.height);
 
-      await field.evaluate(el => { el.closest('details').style.width = '90px'; });
+      await field.evaluate(el => { el.closest('[role="dialog"]').style.width = '180px'; });
       await vi.waitFor(async () => {
         const narrow = await dimensions();
         expect(narrow.width).toBeLessThan(initialSize.width);
         expect(narrow.height).toBeGreaterThan(initialSize.height);
         expect(narrow.scrollHeight).toBeLessThanOrEqual(narrow.clientHeight + 1);
       });
-      await field.evaluate(el => { el.closest('details').style.removeProperty('width'); });
+      await field.evaluate(el => { el.closest('[role="dialog"]').style.removeProperty('width'); });
       await vi.waitFor(async () => expect((await dimensions()).height).toBeLessThan(initialSize.height + 1));
 
       await page.evaluate(async () => {
@@ -326,7 +346,7 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
       const edited = 'First line\nSecond line';
       await field.fill(edited);
       expect(state.updates).toEqual([]);
-      await field.blur();
+      await page.getByRole('button', { name: 'Done' }).click();
       await vi.waitFor(() => expect(state.updates).toEqual([{ id: item.id, patch: { prompt: edited } }]));
       expect(boards.a.items[0]).toEqual({ ...item, prompt: edited });
       expect(state.errors).toEqual([]);
@@ -341,14 +361,15 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
   ])('keeps import controls and evenly centered tool tabs usable at $width px', async ({ containerWidth, ...viewport }) => {
     const { page, boards, state } = await openBoard(fixture, viewport, containerWidth);
     try {
-      await page.getByRole('tab', { name: 'Import', exact: true }).click();
+      const wide = viewport.width >= 896 && !containerWidth;
+      await switchTool(page, 'Import');
       await page.getByLabel('Pin or board URL', { exact: true }).waitFor();
-      const tabs = page.getByRole('tablist', { name: 'Board tool' });
+      const tabs = wide ? page.getByRole('navigation', { name: 'Board tools' }) : page.getByRole('tablist', { name: 'Board tool' });
       const geometry = await tabs.evaluate(strip => {
         const rect = strip.getBoundingClientRect();
         return {
           left: rect.left, right: rect.right, width: strip.clientWidth, scrollWidth: strip.scrollWidth,
-          tabs: [...strip.querySelectorAll('[role="tab"]')].map(tab => {
+          tabs: [...strip.querySelectorAll('button')].map(tab => {
             const box = tab.getBoundingClientRect();
             const icon = tab.querySelector('svg').getBoundingClientRect();
             return { left: box.left, right: box.right, width: box.width, height: box.height,
@@ -357,7 +378,7 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
         };
       });
       expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width + 1);
-      expect(Math.max(...geometry.tabs.map(tab => tab.width)) - Math.min(...geometry.tabs.map(tab => tab.width))).toBeLessThan(1);
+      if (!wide) expect(Math.max(...geometry.tabs.map(tab => tab.width)) - Math.min(...geometry.tabs.map(tab => tab.width))).toBeLessThan(1);
       for (const tab of geometry.tabs) {
         expect(tab.left).toBeGreaterThanOrEqual(geometry.left);
         expect(tab.right).toBeLessThanOrEqual(geometry.right);
@@ -413,13 +434,14 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
       await page.getByRole('button', { name: 'Retry failed / cancelled' }).waitFor();
       await page.getByText('1 of 2 imported', { exact: true }).waitFor();
       expect(await page.getByRole('list', { name: 'Import queue' }).count()).toBe(0);
-      await page.getByRole('tab', { name: 'Import', exact: true }).click();
-      await page.getByRole('tab', { name: 'Add', exact: true }).click();
+      await switchTool(page, 'Import');
+      await switchTool(page, 'Add');
       await page.getByRole('button', { name: 'Retry failed / cancelled' }).evaluate(button => { button.click(); button.click(); });
       await page.getByText('2 of 2 imported', { exact: true }).waitFor();
       expect(state.calls.filter(path => path.endsWith('/upload'))).toHaveLength(2);
       expect(boards.a.items.map(item => item.mediaKey)).toEqual(['image:upload-image.png', 'video:upload-video.mp4']);
-      expect(await page.getByLabel('Item prompt').evaluateAll(inputs => inputs.map(input => input.value))).toEqual(['Clouds', 'Paper boat']);
+      expect(boards.a.items.map(item => item.prompt)).toEqual(['Paper boat', 'Clouds']);
+      await expect.poll(() => page.locator('[aria-label="Mood board items"] li').count()).toBe(2);
       expect(await page.getByRole('region', { name: 'Imports needing attention' }).count()).toBe(0);
       expect(await page.getByRole('button', { name: 'Pick from gallery' }).isVisible()).toBe(true);
       const labelBox = await page.locator('label').filter({ hasText: /^\s*Upload\s*$/ }).boundingBox();
@@ -436,13 +458,13 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
       await page.getByLabel('Upload', { exact: true }).setInputFiles([image, video]);
       await page.getByRole('button', { name: 'Cancel remaining' }).click();
       await page.getByRole('link', { name: 'Example B' }).click();
-      await page.getByLabel('Name', { exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'Example B' }).waitFor();
       state.release();
       await vi.waitFor(() => expect(boards.a.items).toHaveLength(1));
       expect(state.calls.filter(path => path.endsWith('/upload'))).toEqual(['/image-gen/upload']);
       expect(boards.b.items).toEqual([]);
-      expect(await page.getByLabel('Name', { exact: true }).inputValue()).toBe('Example B');
-      expect(await page.getByLabel('Item prompt').count()).toBe(0);
+      expect(await page.getByRole('heading', { name: 'Example B' }).count()).toBe(1);
+      expect(await page.getByRole('button', { name: /^Actions for/ }).count()).toBe(0);
       expect(await page.getByRole('list', { name: 'Import queue' }).count()).toBe(0);
       expect(state.errors).toEqual([]);
     } finally { state.release?.(); await page.close(); }

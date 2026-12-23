@@ -7,7 +7,9 @@
 import { isProcessProvider } from '../../lib/provider/providerTypes.js';
 import { hasLocalRuntimeMarker } from '../../lib/aiToolkit/internal/localRuntimeMarkers.js';
 import { getAllProviders } from '../provider/providers.js';
+import { resolvePickedProvider } from '../provider/pickedProvider.js';
 import { commandBasename } from '../../lib/provider/providerModels.js';
+import { withoutService } from '../../lib/provider/providerFamilies.js';
 
 /**
  * Is this the "no subscription family" identity? A MANUAL maintenance run
@@ -43,14 +45,14 @@ export function providerForFamily(providers, { familyId, providerId, prefer = 't
 /**
  * Does this provider belong to `familyId`? The BINARY identifies the family, not the id
  * (`agy` ships as `antigravity-cli`/`antigravity-tui`); the id substring is the fallback
- * for wrapper scripts. Exported because `providerForFamily` honors an explicit `providerId`
- * pin without re-checking, and `scheduledStepInvoke.js` must refuse an out-of-family pin.
+ * for wrapper scripts. `providerForFamily` honors an explicit `providerId` pin without
+ * re-checking it, so `resolveBurnStepProvider` does.
  */
-export const matchesFamily = (provider, familyId) => {
+const matchesFamily = (provider, familyId) => {
   const needle = String(familyId || '').toLowerCase();
   if (!needle) return false;
   return commandBasename(provider.command) === needle
-    || String(provider.id || '').toLowerCase().includes(needle);
+    || withoutService(provider.id).toLowerCase().includes(needle);
 };
 
 /** Reason reported when the family has nothing spendable; an unfamilied run was given no provider to pin. */
@@ -58,13 +60,36 @@ export const noProviderReason = (family) => (isUnfamiliedBurn(family)
   ? 'a run outside every subscription family must name the provider to use'
   : `no enabled CLI/TUI provider in the ${family?.id} family`);
 
-/** `providerForFamily` against the live provider list. */
+/** `providerForFamily` against the pinned provider, or against the live list when nothing is pinned. */
 export async function resolveBurnProvider({ job, family, prefer }) {
-  const result = await getAllProviders();
-  return providerForFamily(Array.isArray(result) ? result : result?.providers, {
+  const providerId = job?.providerId || null;
+  const providers = providerId ? [await resolvePickedProvider(providerId)] : (await getAllProviders())?.providers;
+  return providerForFamily(providers, {
     familyId: family?.id,
-    providerId: job?.providerId || null,
+    providerId,
     prefer,
     unfamilied: isUnfamiliedBurn(family),
   });
+}
+
+/**
+ * The provider a burn step will actually spend, as `{ provider }`, or `{ error }`. Without
+ * this a step whose family has no enabled CLI/TUI provider would queue on the daemon's pick
+ * and spend another subscription. An UNFAMILIED run (only `maintenanceRun.js` makes one) has
+ * no window to misspend, and `providerForFamily` still requires an ENABLED, process-capable
+ * provider.
+ */
+export async function resolveBurnStepProvider({ job, family, prefer }) {
+  const provider = await resolveBurnProvider({ job, family, prefer });
+  if (!provider) {
+    return {
+      error: job?.providerId
+        ? `pinned provider "${job.providerId}" is not an enabled CLI/TUI provider`
+        : noProviderReason(family),
+    };
+  }
+  if (!isUnfamiliedBurn(family) && !matchesFamily(provider, family.id)) {
+    return { error: `pinned provider "${provider.id}" does not belong to the ${family.id} family` };
+  }
+  return { provider };
 }

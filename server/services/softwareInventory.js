@@ -19,6 +19,7 @@ import { PATHS } from '../lib/paths.js';
 import { emitToOperators } from './socketIo.js';
 import { resolveCondaEnvPython } from '../lib/condaEnv.js';
 import { compareHarnessVersions } from '../lib/harnessOutput.js';
+import { softwareChangedAt } from '../lib/softwareJobLog.js';
 import { isSupportedBlenderVersion, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
 import { DECISION_CLASSIFIER_ENGINES, reduceEmbeddingHeadStatus, reduceJevStatus, reduceLayaStatus } from '../lib/decisionClassifiers.js';
 import { ABUSE_GUARD_PAGE_PATH } from '../lib/navManifest.js';
@@ -542,6 +543,8 @@ const withoutJobLogs = (components) => components.map(({ activeJobId, activeJobL
  * Job log lines stay out of responses that are not host-control sessions.
  */
 async function collectInventory(collectors, timeoutMs, fresh, now, includeJobLogs = true) {
+  // The start, not the end: a job that finishes during the probes may be missing from them.
+  const checkedAt = new Date(now()).toISOString();
   const results = await Promise.allSettled(collectors.map((collector) => withTimeout(Promise.resolve().then(() => collector.read({ fresh })), timeoutMs)));
   const components = results.flatMap((result, index) => {
     if (result.status === 'fulfilled') return includeJobLogs ? result.value : withoutJobLogs(result.value);
@@ -549,7 +552,7 @@ async function collectInventory(collectors, timeoutMs, fresh, now, includeJobLog
     console.log(`⏭️ Software inventory: ${name} status unavailable: ${result.reason?.message || result.reason}`);
     return [unknownRow(id, name, group, home, result.reason?.message)];
   });
-  return { components, groups: SOFTWARE_GROUPS, checkedAt: new Date(now()).toISOString() };
+  return { components, groups: SOFTWARE_GROUPS, checkedAt };
 }
 
 function inventorySnapshot(value) {
@@ -565,9 +568,9 @@ function inventorySnapshot(value) {
   return { components, groups: value.groups, checkedAt: value.checkedAt };
 }
 
-const snapshotIsStale = (snapshot, now, ttlMs) => {
+const snapshotIsStale = (snapshot, now, ttlMs, changedAt) => {
   const checked = Date.parse(snapshot.checkedAt);
-  return !Number.isFinite(checked) || checked > now + 1000 || now - checked > ttlMs;
+  return !Number.isFinite(checked) || checked > now + 1000 || now - checked > ttlMs || changedAt > checked;
 };
 
 let inventoryRefresh = null;
@@ -577,10 +580,12 @@ function presentInventory(snapshot, includeJobLogs) {
   return { ...snapshot, components: withoutJobLogs(snapshot.components) };
 }
 
-function beginInventoryRefresh({ collectors, timeoutMs, fresh, now, write, previous, emit }) {
+function beginInventoryRefresh({ collectors, timeoutMs, fresh, now, write, previous, emit, changedAt }) {
   // Join an in-flight probe when it is already fresh, or when this caller can
-  // accept a cached-collector read. `?fresh=1` does not wait behind that read.
-  if (inventoryRefresh && (inventoryRefresh.fresh || !fresh)) return inventoryRefresh.promise;
+  // accept a cached-collector read. `?fresh=1` does not wait behind that read,
+  // and nobody joins a probe that began before the software last changed.
+  if (inventoryRefresh && inventoryRefresh.startedAt >= changedAt && (inventoryRefresh.fresh || !fresh)) return inventoryRefresh.promise;
+  const startedAt = now();
   const promise = (async () => {
     const snapshot = await collectInventory(collectors, timeoutMs, fresh, now, true);
     let wrote = true;
@@ -596,7 +601,7 @@ function beginInventoryRefresh({ collectors, timeoutMs, fresh, now, write, previ
     }
     return snapshot;
   })().finally(() => { if (inventoryRefresh?.promise === promise) inventoryRefresh = null; });
-  inventoryRefresh = { fresh, promise };
+  inventoryRefresh = { fresh, promise, startedAt };
   return promise;
 }
 
@@ -707,12 +712,13 @@ export async function getSoftwareInventory({ fresh = false, includeJobLogs = tru
   const write = deps.writeCache || writeInventoryCache;
   const emit = deps.emitChange || emitInventoryChanged;
   const readJobs = deps.readJobs || readLiveJobStates;
+  const changedAt = (deps.softwareChangedAt || softwareChangedAt)();
   if (!fresh) {
     const cached = inventorySnapshot(await read().catch(() => null));
     if (cached) {
-      const stale = snapshotIsStale(cached, now(), ttlMs);
+      const stale = snapshotIsStale(cached, now(), ttlMs, changedAt);
       if (stale) {
-        beginInventoryRefresh({ collectors, timeoutMs, fresh: true, now, write, previous: cached.components, emit })
+        beginInventoryRefresh({ collectors, timeoutMs, fresh: true, now, write, previous: cached.components, emit, changedAt })
           .catch((error) => console.error(`❌ Software inventory refresh failed: ${error.message}`));
       }
       const current = await overlayJobStates(cached, readJobs);
@@ -722,7 +728,7 @@ export async function getSoftwareInventory({ fresh = false, includeJobLogs = tru
   }
   const previous = fresh ? inventorySnapshot(await read().catch(() => null)) : null;
   const snapshot = await beginInventoryRefresh({
-    collectors, timeoutMs, fresh, now, write, previous: previous?.components, emit,
+    collectors, timeoutMs, fresh, now, write, previous: previous?.components, emit, changedAt,
   });
   return presentInventory(snapshot, includeJobLogs);
 }

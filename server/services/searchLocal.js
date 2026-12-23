@@ -251,8 +251,8 @@ const SOURCES = [
   {
     id: 'ideaWorkbench', label: 'Idea Workbench', icon: 'Lightbulb', type: 'idea-draft',
     load: async () => {
-      const { listDrafts } = await import('./brain/ideaWorkbenchStore.js');
-      return { records: await listDrafts(DRAFT_LIMIT) };
+      const { listSketches } = await import('./creativeSketches/store.js');
+      return { records: await listSketches({ source: 'idea', limit: DRAFT_LIMIT }) };
     },
     title: (r) => r.title,
     fields: () => [],

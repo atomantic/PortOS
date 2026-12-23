@@ -9,14 +9,12 @@
  */
 
 import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
-import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
 
-import { parseLLMJSON, resolveAPIProvider } from './aiProvider.js';
-import { getProviderById } from './provider/providers.js';
-import { isVisionCapableCliProvider } from '../lib/localModelHeuristics.js';
+import { parseLLMJSON } from './aiProvider.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { moodBoardStyleSchema } from '../lib/moodBoardValidation.js';
 import { assertProvider, runPromptThroughProvider } from './promptRunner.js';
+import { resolveBoardProvider } from './moodBoard/boardProvider.js';
 import { collectBoardStyleContext, moodBoardItemCaption } from './moodBoard/styleContext.js';
 
 
@@ -75,24 +73,6 @@ Rules:
 - An empty negativePrompt is valid when the analyses share no consistent avoid.`;
 }
 
-/**
- * The mood-board pickers list API providers AND vision-capable CLI providers
- * (Codex, Claude Code) because the same selection drives per-pin analysis. The
- * composite step is text-only, so honor that pick here too — resolving through
- * the API-only path swapped a chosen CLI provider for the first API provider
- * (e.g. Ollama) and then sent it the CLI provider's model id.
- */
-async function resolveComposeProvider(providerId) {
-  if (providerId) {
-    const requested = await getProviderById(providerId).catch(() => null);
-    if (requested && requested.enabled !== false
-      && (requested.type === 'api' || isVisionCapableCliProvider(requested) || isVisionCapableCodexTuiProvider(requested))) {
-      return requested;
-    }
-  }
-  return resolveAPIProvider(providerId);
-}
-
 export async function composeBoardPrompt({ board, sourceBoards, providerId, model, effort } = {}) {
   const analyzed = sourceBoards ? sourceBoards : analyzedItems(board);
   if (!analyzed.length) {
@@ -114,7 +94,7 @@ export async function composeBoardPrompt({ board, sourceBoards, providerId, mode
     );
   }
 
-  const provider = await resolveComposeProvider(providerId);
+  const provider = await resolveBoardProvider(providerId);
   assertProvider(provider, {
     message: `Composing a board style needs an API-based provider. Configure one under ${PROVIDERS_PAGE_BREADCRUMB}.`,
     code: 'NO_API_PROVIDER',

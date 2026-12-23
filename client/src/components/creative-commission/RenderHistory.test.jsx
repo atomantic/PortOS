@@ -3,6 +3,10 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import { describe, expect, it, vi } from 'vitest';
 import RenderHistory from './RenderHistory.jsx';
 
+const api = vi.hoisted(() => ({ listSketches: vi.fn(), getSketch: vi.fn() }));
+vi.mock('../../services/apiCreativeSketches.js', () => api);
+vi.mock('../../hooks/useVisionModelIds', () => ({ default: () => ({ idsByProvider: {} }) }));
+vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({ providers: [], availableModels: [], loading: false }) }));
 vi.mock('../creative-director/ProjectPreview.jsx', () => ({ default: () => <div>project preview</div> }));
 
 const recipe = {
@@ -79,5 +83,64 @@ describe('RenderHistory render state', () => {
     expect(screen.getAllByText('Loading…').length).toBeGreaterThan(0);
     expect(screen.queryByText('Render removed')).toBeNull();
     expect(screen.queryByText(/no longer available/)).toBeNull();
+  });
+});
+
+describe('RenderHistory sketch sets', () => {
+  const run = { id: 'run-set', ranAt: new Date().toISOString(), status: 'completed', projectId: null, sketchIds: ['s-image', 's-text', 's-late', 's-bad'] };
+  const sketch = (id, kind, status, patch) => ({ id, run_id: run.id, kind, status, title: `Title ${id}`, premise: `Premise ${id}`, ...patch });
+  const sketches = [
+    sketch('s-bad', 'image', 'failed', { failure_reason: 'The queue refused it' }),
+    sketch('s-late', 'clip', 'queued'),
+    sketch('s-text', 'text', 'ready', { excerpt: 'The dog came back wearing it.' }),
+    sketch('s-image', 'image', 'ready', { media_key: 'image:pier.png', rating: 'good', note: 'The rust.', rated_at: 'now' }),
+  ];
+  const mount = (props) => render(
+    <MemoryRouter>
+      <RenderHistory runs={[run]} feedback={[]} projectsById={new Map()} projectsLoading={false} onRate={vi.fn()} {...props} />
+    </MemoryRouter>,
+  );
+
+  it('shows every idea of the set in its own order and rates one of them', async () => {
+    const onRateSketch = vi.fn(async () => {});
+    mount({ runs: [{ ...run, reason: 'The model wrote 4 of 5 sketches.' }], sketchesByRun: new Map([[run.id, sketches]]), onRateSketch });
+    expect(screen.getByText('The model wrote 4 of 5 sketches.')).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 4 }).map((el) => el.textContent)).toEqual(['Title s-image', 'Title s-text', 'Title s-late', 'Title s-bad']);
+    expect(screen.getByText('The dog came back wearing it.')).toBeInTheDocument();
+    expect(screen.getByText('Waiting to render…')).toBeInTheDocument();
+    expect(screen.getByText('The queue refused it')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Like Title s-image' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: 'Like Title s-late' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dislike Title s-text' }));
+    await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-text', 'down', '', []));
+  });
+
+  it('plays a tune in place, from the new set and from a run before sets existed', () => {
+    const tune = sketch('s-text', 'synth', 'ready', { media_key: 'track:track-1', audio_filename: 'slow bell.wav' });
+    const old = { id: 'run-old', ranAt: '2026-01-01T09:00:00.000Z', status: 'completed', projectId: null, synthTrackId: 'track-old' };
+    mount({ runs: [old, run], sketchesByRun: new Map([[run.id, [tune]]]) });
+    expect(screen.getByLabelText('Title s-text')).toHaveAttribute('src', '/data/music/slow%20bell.wav');
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(expect.arrayContaining(['/music/daw/track/track-1', '/music/daw/track/track-old']));
+  });
+
+  it('links what a sketch started from and offers a liked mashup as a mood board', async () => {
+    const mashup = { type: 'mashup', refs: [{ kind: 'mood-board', id: 'mb-1', label: 'Kiln' }, { kind: 'mood-board', id: 'mb-2', label: 'Harbour' }] };
+    const idea = { type: 'idea', refs: [{ kind: 'catalog.ingredient', id: 'idea-1', label: 'Glass orchard' }] };
+    mount({ sketchesByRun: new Map([[run.id, sketches.map((row) => ({ ...row, seed: { 's-image': mashup, 's-text': idea }[row.id] ?? null }))]]) });
+    expect(screen.getByRole('link', { name: 'Kiln' })).toHaveAttribute('href', '/mood-boards/mb-1');
+    expect(screen.getByRole('link', { name: 'Glass orchard' })).toHaveAttribute('href', '/catalog/idea/idea-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Save as mood board' }));
+    expect(await screen.findByLabelText('First board')).toHaveValue('mb-1');
+    expect(screen.getByLabelText('Second board')).toHaveValue('mb-2');
+    expect(screen.getByLabelText('New board name')).toHaveValue('Kiln and Harbour');
+  });
+
+  it('loads a run older than the page list on request', async () => {
+    const onSketchesLoaded = vi.fn();
+    api.listSketches.mockResolvedValue(sketches);
+    mount({ sketchesByRun: new Map(), onSketchesLoaded });
+    fireEvent.click(screen.getByRole('button', { name: 'Show 4 sketches' }));
+    await waitFor(() => expect(onSketchesLoaded).toHaveBeenCalledWith(sketches));
+    expect(api.listSketches).toHaveBeenCalledWith({ source: 'commission', runId: 'run-set', limit: 100 }, { silent: true });
   });
 });

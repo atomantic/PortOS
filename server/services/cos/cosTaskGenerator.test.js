@@ -88,7 +88,7 @@ import {
 } from './cosImprovementTasks.js';
 import { buildJiraTicketTask, buildClaimWorkTask, resolveAppClaimReviewers } from './cosTaskClaimWork.js';
 import * as cosImprovementTasks from './cosImprovementTasks.js';
-import { resolveConfidenceApproval } from './cosImprovementPolicy.js';
+import { resolveTaskApproval } from './cosImprovementPolicy.js';
 import * as cosTaskPreStepBlocks from './cosTaskPreStepBlocks.js';
 import { resolveIssueExcludeLabelsBlock } from './cosTaskPreStepBlocks.js';
 import { normalizeWorkItemRef, buildTargetWorkItemBlock, buildPrefetchedIssueContextBlock, buildClaimOverrideContextBlock, buildLocalReviewerInstructions } from './cosTaskPrompts.js';
@@ -226,11 +226,11 @@ describe('isConfiguredApprovalRequired', () => {
     expect(isConfiguredApprovalRequired(undefined)).toBe(false);
   });
 
-  it('resolveConfidenceApproval lets the requireApproval toggle win over a disabled confidence gate', async () => {
-    const state = { config: { confidenceAutoApproval: { enabled: false } } };
-    expect(await resolveConfidenceApproval(state, 'app-improve:security', 'Task', { requireApproval: true }))
+  it('resolveTaskApproval holds on the requireApproval toggle alone', async () => {
+    const state = { config: {} };
+    expect(await resolveTaskApproval(state, 'app-improve:security', 'Task', { requireApproval: true }))
       .toMatchObject({ autoApproved: false, approvalRequired: true, approvalReason: 'config:requireApproval' });
-    expect(await resolveConfidenceApproval(state, 'app-improve:security', 'Task', {}))
+    expect(await resolveTaskApproval(state, 'app-improve:security', 'Task', {}))
       .toMatchObject({ autoApproved: true, approvalRequired: false });
   });
 });

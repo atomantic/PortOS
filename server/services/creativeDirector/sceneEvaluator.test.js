@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   listVisionModels: vi.fn(),
   addItem: vi.fn(),
   updateScene: vi.fn(),
+  updateProject: vi.fn(async () => ({})),
   recordRun: vi.fn(),
   updateRun: vi.fn(),
   enqueueEvaluateTask: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock('../localLlm.js', () => ({ listVisionModels: mocks.listVisionModels }));
 vi.mock('../mediaCollections.js', () => ({ addItem: mocks.addItem }));
 vi.mock('./local.js', () => ({
   updateScene: mocks.updateScene,
+  updateProject: mocks.updateProject,
   recordRun: mocks.recordRun,
   updateRun: mocks.updateRun,
 }));
@@ -156,7 +158,7 @@ describe('resolveVisionEvalTarget', () => {
     });
     mocks.listVisionModels.mockResolvedValue([{ providerId: 'ollama', backend: 'ollama', id: 'qwen2.5-vl', vision: true }]);
     const target = await resolveVisionEvalTarget();
-    expect(target).toEqual({ provider: OLLAMA, model: 'qwen2.5-vl' });
+    expect(target).toEqual({ provider: OLLAMA, model: 'qwen2.5-vl', providerNote: expect.stringContaining('"claude"') });
   });
 
   it('auto-picks the first local vision model, skipping CLI-backed entries', async () => {
@@ -370,7 +372,7 @@ describe('dispatchSceneEvaluation', () => {
     await dispatchSceneEvaluation(project, scene);
     const running = mocks.recordRun.mock.calls.find((c) => c[1]?.status === 'running');
     expect(mocks.updateRun).toHaveBeenCalledWith('p1', running[1].runId, expect.objectContaining({ status: 'failed' }));
-    expect(mocks.enqueueEvaluateTask).toHaveBeenCalledWith(project, scene);
+    expect(mocks.enqueueEvaluateTask).toHaveBeenCalledWith(project, scene, { providerNote: null });
   });
 
   it('skips a concurrent duplicate dispatch for the same scene while one is in flight', async () => {
@@ -394,8 +396,23 @@ describe('dispatchSceneEvaluation', () => {
   it('falls back to the agent when the vision path is unavailable', async () => {
     mocks.listVisionModels.mockResolvedValue([]);
     await dispatchSceneEvaluation(project, scene);
-    expect(mocks.enqueueEvaluateTask).toHaveBeenCalledWith(project, scene);
+    expect(mocks.enqueueEvaluateTask).toHaveBeenCalledWith(project, scene, { providerNote: null });
     expect(mocks.updateScene).not.toHaveBeenCalled();
+  });
+
+  it('pauses instead of using the coding agent when the picked provider is gone and no local model can judge', async () => {
+    mocks.getSettings.mockResolvedValue({ creativeDirector: { evaluation: { providerId: 'example-vlm' } } });
+    await dispatchSceneEvaluation(project, scene);
+    expect(mocks.enqueueEvaluateTask).not.toHaveBeenCalled();
+    expect(mocks.updateProject).toHaveBeenCalledExactlyOnceWith('p1', { status: 'paused', failureReason: expect.stringContaining('"example-vlm"') });
+  });
+
+  it('says on the agent run that the picked provider failed', async () => {
+    mocks.getSettings.mockResolvedValue({ creativeDirector: { evaluation: { providerId: 'example-vlm' } } });
+    mocks.getProviderById.mockResolvedValue({ id: 'example-vlm', type: 'api', enabled: true });
+    mocks.runPromptThroughProvider.mockRejectedValue(new Error('connection refused'));
+    await dispatchSceneEvaluation(project, scene);
+    expect(mocks.enqueueEvaluateTask).toHaveBeenCalledWith(project, scene, { providerNote: expect.stringMatching(/"example-vlm".*connection refused/) });
   });
 
   it('falls back to the agent when the vision call throws', async () => {
@@ -403,7 +420,7 @@ describe('dispatchSceneEvaluation', () => {
     mocks.getProviderById.mockImplementation(async (id) => (id === 'ollama' ? OLLAMA : null));
     mocks.runPromptThroughProvider.mockRejectedValue(new Error('connection refused'));
     await dispatchSceneEvaluation(project, scene);
-    expect(mocks.enqueueEvaluateTask).toHaveBeenCalledWith(project, scene);
+    expect(mocks.enqueueEvaluateTask).toHaveBeenCalledWith(project, scene, { providerNote: null });
   });
 
   it('never throws even when the agent-fallback enqueue itself rejects', async () => {

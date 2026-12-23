@@ -570,6 +570,7 @@ export function computeDockRects(tree, bounds, options = {}) {
             splitId: node.id,
             index: i,
             orientation: isRow ? 'vertical' : 'horizontal',
+            panelIds: [node.children[i], node.children[i + 1]].map((child) => listDockPanes(child)[0]?.activeTab),
             x: isRow ? cursor + span : rect.x,
             y: isRow ? rect.y : cursor + span,
             width: isRow ? gap : rect.width,

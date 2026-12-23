@@ -110,14 +110,10 @@ export default function TrustTab() {
         {settingsError ? (
           <ListLoadError what="Brain settings" error={settingsError} onRetry={fetchData} />
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+          <div className="grid grid-cols-2 gap-4 text-sm">
             <div>
               <span className="text-gray-500">Confidence Threshold:</span>
               <span className="text-white ml-2">{Math.round((settings?.confidenceThreshold ?? 0.6) * 100)}%</span>
-            </div>
-            <div>
-              <span className="text-gray-500">Scheduled Reviews:</span>
-              <span className="text-white ml-2">{settings?.scheduledReviewsEnabled === true ? `On (digest ${settings?.dailyDigestTime || "09:00"}, review ${settings?.weeklyReviewDay || "sunday"} ${settings?.weeklyReviewTime || "16:00"})` : "Off"}</span>
             </div>
             <div>
               <span className="text-gray-500">Provider:</span>

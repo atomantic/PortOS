@@ -3,14 +3,15 @@ import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-librar
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import CommissionConfigForm from './CommissionConfigForm.jsx';
-import { patchFormState, toForm } from './commissionForm.js';
+import { dailySketchSetForm, patchFormState, toForm, toPayload, validateForm } from './commissionForm.js';
 
 const api = vi.hoisted(() => ({
-  listMusicEngines: vi.fn(), getProviders: vi.fn(), getSettings: vi.fn(),
+  listMusicEngines: vi.fn(), getProviders: vi.fn(), getSketchWriter: vi.fn(), getSettings: vi.fn(),
   listImageModels: vi.fn(), listVideoModels: vi.fn(),
   listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(),
 }));
 vi.mock('../../services/apiMusic.js', () => ({ listMusicEngines: api.listMusicEngines }));
+vi.mock('../../services/apiCreativeCommission.js', () => ({ getSketchWriter: api.getSketchWriter }));
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
 vi.mock('../../services/apiSystem.js', () => ({ getSettings: api.getSettings }));
 vi.mock('../../services/apiImageVideo.js', () => ({
@@ -28,10 +29,9 @@ vi.mock('../../services/apiLocalLlm', () => ({ getToolUseModels: vi.fn(async () 
 // The style-source picker links to universe / mood-board pages.
 const render = (ui) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
 
-function Harness({ assignment, musicTaste, dailySynth } = {}) {
+function Harness({ assignment, musicTaste } = {}) {
   const [form, setForm] = useState(toForm({
     assignment,
-    dailySynth,
     targetAbility: 'music',
     brief: { intent: 'original ambient track', musicTaste: { source: 'digital-twin', ...musicTaste } },
     generation: { lengthSeconds: 45 },
@@ -52,6 +52,7 @@ function Harness({ assignment, musicTaste, dailySynth } = {}) {
 
 beforeEach(() => {
   api.getProviders.mockResolvedValue({ providers: [] });
+  api.getSketchWriter.mockResolvedValue({ provider: 'Example Local', model: 'small' });
   api.getSettings.mockResolvedValue({});
   api.listImageModels.mockResolvedValue([]);
   api.listVideoModels.mockResolvedValue([]);
@@ -212,8 +213,68 @@ it('keeps a newly selected model when that selection clears unsupported effort',
   expect(JSON.parse(screen.getByTestId('assignment').textContent)).toEqual({ providerId: 'agent', model: 'plain', effort: '' });
 });
 
-it('links a Daily Synth Sketch directly to its actual model configuration', () => {
-  render(<Harness dailySynth={{ styleNotes: ['Detuned synths'] }} />);
-  expect(screen.getByRole('link', { name: 'Open Mind Settings' })).toHaveAttribute('href', '/cos/mind?panel=settings');
-  expect(screen.queryByText('AI provider & model')).not.toBeInTheDocument();
+describe('CommissionConfigForm sketch set', () => {
+  const renderSet = (assignment) => render(<CommissionConfigForm form={toForm({ sketchSet: {}, assignment })} patchForm={() => {}} saving={false} onSave={() => {}} />);
+
+  it('names the local model a set without its own model uses, or says why there is none', async () => {
+    const { unmount } = renderSet();
+    expect(await screen.findByText('The default is now Example Local with small.')).toBeInTheDocument();
+    unmount();
+    api.getSketchWriter.mockResolvedValue({ reason: 'None is set up.' });
+    renderSet();
+    expect(await screen.findByText('None is set up.')).toHaveClass('text-port-warning');
+  });
+
+  it('says nothing about the default once a model is chosen', async () => {
+    api.getProviders.mockResolvedValue({ providers: [{ id: 'example-api', name: 'Example API', type: 'api', models: [] }] });
+    renderSet({ providerId: 'example-api' });
+    await waitFor(() => expect(screen.getByLabelText('Provider')).toHaveValue('example-api'));
+    expect(api.getSketchWriter).not.toHaveBeenCalled();
+  });
+
+  it('offers only providers that answer without tools, starts on local renderers and says what a paid one bills', async () => {
+    api.getSettings.mockResolvedValue({ imageGen: { codex: { enabled: true } } });
+    api.getProviders.mockResolvedValue({ providers: [
+      { id: 'example-api', name: 'Example API', type: 'api', models: [] },
+      { id: 'example-tui', name: 'Example TUI', type: 'tui', models: [] },
+    ] });
+    let latest;
+    function SketchHarness() {
+      const [form, setForm] = useState(dailySketchSetForm);
+      latest = form;
+      return <CommissionConfigForm form={form} patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))} saving={false} onSave={() => {}} />;
+    }
+    render(<SketchHarness />);
+    await waitFor(() => expect(screen.getByLabelText('Provider')).toContainHTML('Example API'));
+    expect(screen.getByLabelText('Provider')).not.toContainHTML('Example TUI');
+    expect(screen.queryByLabelText('Creative output')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Clip backend')).not.toBeInTheDocument();
+
+    const images = screen.getByLabelText('Image backend');
+    expect(images).toHaveValue('local');
+    expect(images).not.toContainHTML('Auto');
+    expect(await screen.findByText(/This image backend is not set up/)).toBeInTheDocument();
+    fireEvent.change(images, { target: { value: 'fal' } });
+    expect(screen.getByText(/bills 3 images/)).toBeInTheDocument();
+    fireEvent.change(images, { target: { value: 'codex' } });
+    expect(screen.queryByText(/This image backend is not set up|bills/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Clips'), { target: { value: '2' } });
+    expect(screen.getByLabelText('Clip backend')).toHaveValue('local');
+    fireEvent.change(screen.getByLabelText('Clip backend'), { target: { value: 'runway' } });
+    expect(screen.getByText(/bills 2 clips/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /unfinished/ }));
+    fireEvent.change(screen.getByRole('slider', { name: 'Explore: 25%' }), { target: { value: '60' } });
+    fireEvent.change(screen.getByLabelText(/Notes for coming runs/), { target: { value: ' Tape wobble \n\n Dry drums' } });
+    expect(toPayload(latest).sketchSet).toEqual({
+      counts: { image: 3, clip: 2, synth: 0, text: 1 }, imageMode: 'codex', clipMode: 'runway', sources: ['board', 'mashup', 'idea'], explorePercent: 60,
+      notes: ['Tape wobble', 'Dry drums'],
+    });
+    expect(latest.brief.intent).toBe('');
+    expect(validateForm(latest)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Texts'), { target: { value: '4' } });
+    expect(validateForm(latest)).toBe('Choose 1 to 8 sketches in total');
+  });
 });

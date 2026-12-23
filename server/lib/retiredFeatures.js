@@ -57,6 +57,14 @@ export const RETIRED_FEATURES = Object.freeze([
     dataDirs: Object.freeze(['insights/themes.json']),
     tables: Object.freeze([]),
   }),
+  Object.freeze({
+    id: 'brain-digests',
+    label: 'Brain digests and weekly reviews',
+    retiredIn: 'v10.0.0',
+    description: 'The daily digests and weekly reviews a model wrote from your Brain, one per line as plain text. The Brain now asks one question a day instead.',
+    dataDirs: Object.freeze(['brain/digests.jsonl', 'brain/reviews.jsonl']),
+    tables: Object.freeze([]),
+  }),
 ]);
 
 export const RETIRED_FEATURE_IDS = Object.freeze(RETIRED_FEATURES.map(({ id }) => id));

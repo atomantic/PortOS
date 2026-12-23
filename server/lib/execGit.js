@@ -7,12 +7,14 @@
  * English diagnostics under any locale, and preserves output bytes when requested. Mutation lifetimes
  * drain admitted siblings and refuse detached commands after the group ends; fixture teardown also
  * waits for containment startup. Cancellation waits up to five seconds for tree/pipe settlement,
- * retaining mutation admission on uncertainty. The safe variant preserves bounded settlement metadata
- * alongside `{ exitCode: 1, stdout: '', stderr }`.
+ * retaining mutation admission on uncertainty. `processGroup` makes it reach a hook's processes on
+ * POSIX as well. The safe variant preserves bounded settlement metadata alongside
+ * `{ exitCode: 1, stdout: '', stderr }`.
  */
 
 import { startGit, windowsGitFailureMetadata } from './windowsGitProcess.js';
 import { currentGitMutationLifetime } from './gitMutationLifetime.js';
+import { trackDetachedGroup } from './detachedProcessGroups.js';
 import { StringDecoder } from 'node:string_decoder';
 import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
@@ -21,6 +23,9 @@ export { withGitMutationLifetime } from './gitMutationLifetime.js';
 
 const ownedWork = process[Symbol.for('portos.ownedGitWork')] ??= new Set();
 const CANCELLATION_BUDGET_MS = 5000;
+// After a SIGTERM, PortOS's own push gate takes up to fifteen seconds to stop
+// its test runners, which have their own groups. An earlier SIGKILL strands them.
+const GROUP_STOP_GRACE_MS = 20_000;
 const ownedDirectory = directory => {
   try { return realpathSync.native(directory); }
   catch { return resolvePath(directory); }
@@ -38,6 +43,14 @@ export function assertGitWorkSettled(directory) {
 }
 globalThis.__portosAssertGitWorkSettled = assertGitWorkSettled;
 
+/** Loaded on demand: only a push that is stopped needs it, and most modules reach this file. */
+async function stopGroup(child) {
+  try {
+    const { terminateWithEscalation } = await import('./bufferedSpawn.js');
+    child.once('close', terminateWithEscalation(child, { processGroup: true, graceMs: GROUP_STOP_GRACE_MS, label: 'git push' }));
+  } catch (error) { console.error(`❌ Could not stop the Git process group: ${error.message}`); }
+}
+
 /**
  * Execute a git command safely using spawn (prevents shell injection).
  * @param {string[]} args - Git command arguments
@@ -47,6 +60,8 @@ globalThis.__portosAssertGitWorkSettled = assertGitWorkSettled;
  * @param {number} [options.maxBuffer] - Max combined output in JavaScript code units (default 10 * 1024 * 1024)
  * @param {boolean} [options.bufferOutput] - Return original output bytes; the same decoded code-unit limit applies
  * @param {number} [options.timeout] - Timeout in ms (default 30s)
+ * @param {boolean} [options.processGroup] - Run Git in its own POSIX process group, so that stopping it also
+ *   stops the repository's hooks. Windows contains every Git command's descendants without it.
  * @param {boolean} [options.ignoreExitCode] - Resolve instead of reject on non-zero exit
  * @param {object} [options.env] - Explicit child environment; omitted inherits
  *   process.env. Either way LANGUAGE is pinned so git reports in English.
@@ -78,6 +93,7 @@ export function execGit(args, cwd, options = {}) {
     }
     const maxBuffer = options.maxBuffer || 10 * 1024 * 1024;
     const timeout = options.timeout || 30000;
+    const ownsGroup = options.processGroup === true && process.platform !== 'win32';
     const onUncertain = owner?.onUncertain;
     const started = performance.now();
     const work = { cwd: ownedDirectory(cwd) };
@@ -87,6 +103,7 @@ export function execGit(args, cwd, options = {}) {
     try { startup = startGit(args, {
       cwd,
       shell: false,
+      ...(ownsGroup && { detached: true }),
       // Callers classify failures by git's English wording (`not a git
       // repository`, `branch … already exists`, `is already used by worktree`),
       // and git translates it under a non-English locale: a pre-existing branch
@@ -95,6 +112,7 @@ export function execGit(args, cwd, options = {}) {
       env: { ...(options.env ?? process.env), LANGUAGE: 'en' },
     }, child => {
       wired = true;
+      trackDetachedGroup(child, ownsGroup);
 
       let stdout = '';
       let stderr = '';
@@ -140,10 +158,14 @@ export function execGit(args, cwd, options = {}) {
         failure ||= error;
         try {
           if (child.cancelOwnedGit) child.cancelOwnedGit();
-          else { markUncertain('tree-unconfirmed'); child.kill(); }
+          else {
+            markUncertain('tree-unconfirmed');
+            if (ownsGroup) void stopGroup(child);
+            else child.kill();
+          }
         } catch { markUncertain('cancellation-unconfirmed'); }
         escalation = setTimeout(() => {
-          if (!child.cancelOwnedGit) {
+          if (!child.cancelOwnedGit && !ownsGroup) {
             try { child.kill('SIGKILL'); } catch { markUncertain('cancellation-unconfirmed'); }
           }
         }, 1000);
