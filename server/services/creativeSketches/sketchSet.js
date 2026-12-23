@@ -8,13 +8,20 @@ import { isLocalOnlyModel, LOCAL_ONLY_RUN } from '../../lib/provider/localOnlyMo
 import { resolveAspectDimensions } from '../../lib/creative/creativeDirectorPresets.js';
 import { STORYBOARD_RENDER_SIZES } from '../../lib/storyboard/storyboardRecipe.js';
 import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
-import { insertSketches, listEarlierSketches, listSeedHistory, readSketch, requeueSketch, setSketchJob, settleSketch } from './store.js';
+import { insertSketches, listEarlierSketches, listSeedHistory, listSketches, readSketch, requeueSketch, setSketchJob, settleSketch } from './store.js';
 import { pickSeeds } from './seeds.js';
 import { readSeedCandidates } from './seedSources.js';
 import { buildSketchSetPrompt, parseSketchSet, sketchKinds } from './sketchPrompt.js';
 import { NO_LOCAL_WRITER, resolveSketchWriter } from './sketchWriter.js';
 
 const running = new Set();
+
+// Commission id → what tells its sets still being made to stop. A set started after a stop gets a new one.
+const stops = new Map();
+const stopSignal = (commissionId) => {
+  if (!stops.has(commissionId)) stops.set(commissionId, new AbortController());
+  return stops.get(commissionId).signal;
+};
 
 const imageParams = async (settings, { imageMode }, common) => {
   const { queueableImageParams } = await import('../imageGen/queueableParams.js');
@@ -68,6 +75,25 @@ async function queueRender(context) {
   }
 }
 
+const cancelSketch = ({ id }) => settleSketch(id, { status: 'failed', failureReason: 'The render was canceled.' });
+
+/** Cancel the renders of a commission's sketches that have not started. The render hook writes the reason on each sketch. */
+async function cancelWaitingRenders(commissionId) {
+  const [waiting, { cancelQueuedJobs }] = await Promise.all([
+    listSketches({ source: 'commission', sourceId: commissionId, statuses: ['queued'], limit: 1000 }), import('../mediaJobQueue/index.js'),
+  ]);
+  const ids = new Set(waiting.map(({ id }) => id));
+  const { canceled } = await cancelQueuedJobs({ match: (job) => ids.has(job.params?.creativeSketch?.sketchId) });
+  if (canceled) console.log(`🛑 Creative commission ${commissionId} canceled ${canceled} sketch render(s) that had not started`);
+}
+
+/** The commission was paused or deleted: nothing more of its sets is started. What already started finishes. */
+export async function stopSketchSet(commissionId) {
+  stops.get(commissionId)?.abort();
+  stops.delete(commissionId);
+  await cancelWaitingRenders(commissionId);
+}
+
 const nothingToRenderWith = () => new ServerError('The commission of this idea was deleted or makes something else now, so nothing says how to render it.', { status: 409, code: 'SKETCH_COMMISSION' });
 
 /**
@@ -118,9 +144,12 @@ async function makeTune(sketch, { provider, model, effort }) {
 }
 
 // One at a time: a local model and the synth renderer share this machine.
-async function makeTunes(sketches, writer) {
+async function makeTunes(sketches, writer, signal) {
   let made = 0;
-  for (const sketch of sketches) if (await makeTune(sketch, writer)) made += 1;
+  for (const sketch of sketches) {
+    if (signal.aborted) await cancelSketch(sketch);
+    else if (await makeTune(sketch, writer)) made += 1;
+  }
   return made;
 }
 
@@ -141,6 +170,7 @@ const saveIdeas = (items, { commission, runId, writer, seeds, sentPrompt, prompt
 async function writeSet({ commission, charge }) {
   const { sketchSet, assignment } = commission;
   const { counts, notes: [note] } = sketchSet;
+  const signal = stopSignal(commission.id);
   const { getSettings } = await import('../settings.js');
   const settings = await getSettings();
   // Refuse a renderer or a writer that cannot run before the text call is spent.
@@ -169,7 +199,12 @@ async function writeSet({ commission, charge }) {
   const renders = sketches.filter(({ kind }) => kind === 'image' || kind === 'clip');
   const tunes = sketches.filter(({ kind }) => kind === 'synth');
   let queued = 0;
-  for (const sketch of renders) if (await queueRender({ sketch, commission, settings })) queued += 1;
+  for (const sketch of renders) {
+    if (signal.aborted) await cancelSketch(sketch);
+    else if (await queueRender({ sketch, commission, settings })) queued += 1;
+  }
+  // The render that was being queued during the stop.
+  if (signal.aborted) await cancelWaitingRenders(commission.id);
   console.log(`🎨 Creative commission ${commission.id} wrote ${sketches.length} sketches, ${queued} render(s) queued`);
   const useNote = async () => {
     const { removeSketchNote } = await import('../creativeCommissions/store.js');
@@ -184,7 +219,7 @@ async function writeSet({ commission, charge }) {
       ? { status: 'failed', reason: 'No render could be queued. Each sketch shows its reason.' }
       : { status: 'completed', reason: sketches.length < items.length ? `The model wrote ${sketches.length} of ${items.length} sketches.` : null }),
     // Writing a tune can take a local model an hour, so nothing waits for it.
-    tunes: makeTunes(tunes, writer).then(made => (note && onlyTunes && made ? useNote() : null))
+    tunes: makeTunes(tunes, writer, signal).then(made => (note && onlyTunes && made ? useNote() : null))
       .catch(err => console.error(`❌ Creative commission ${commission.id} could not finish its tunes: ${err.message}`)),
   };
 }
