@@ -36,7 +36,7 @@
  */
 
 import { mediaJobEvents } from './mediaJobQueue/index.js';
-import { withSerializedBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
+import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
 import { createNewestWinsGuard } from '../lib/createNewestWinsGuard.js';
 
@@ -113,7 +113,7 @@ export function createMediaJobImageHook(config) {
         const ctx = decode(job);
         if (!ctx) return;
         const sKey = sceneKey ? sceneKey(ctx) : null;
-        return withSerializedBackupAssetPublication(serialize, serializeKey(ctx), async () => {
+        return serialize.admitted(serializeKey(ctx), withBackupAssetPublication, async () => {
           if (sKey && guard.isStale(sKey, ctx.queuedAt)) return;
           let result;
           try {
