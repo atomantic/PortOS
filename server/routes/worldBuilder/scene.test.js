@@ -584,6 +584,12 @@ describe('World Builder scene', () => {
       }
       expect(manifest.assets.map((asset) => asset.slug)).toEqual(data.assets.map((asset) => asset.slug));
     });
+
+    // A copy whose file is not the one its record names (replaced mid-update, world.json unchanged) is never packed.
+    await writeFile(join(world.root, 'film-1', 'src', 'models', `${data.assets[0].slug}.glb`), 'swapped');
+    const refused = await request(app).get(`${BASE}/scene/asset-pack`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('WORLD_SCENE_CHANGED');
   });
 
   it('keeps a saved direction through Add new models and Update model', async () => {

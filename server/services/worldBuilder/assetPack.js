@@ -9,8 +9,10 @@
  *                        (geometry, materials, textures and rig in one file)
  *
  * The models are the scene film's own copies, so the pack matches what the
- * scene renders. Every file is staged first and the scene is read again before
- * anything streams: a change while exporting is a 409, never a mixed pack.
+ * scene renders. Every file is staged first, then world.json and each copy's
+ * record are read again and each staged GLB's hash is checked against its
+ * record before anything streams: a change while exporting (an edit, Add new
+ * models, Update model) is a 409, never a mixed pack.
  * Read-only; no provider or Blender calls.
  */
 import { pipeline } from 'node:stream/promises';
@@ -56,9 +58,12 @@ export function worldManifest(project, data, files) {
 
 /** Stream the pack for `projectId` to `res`. `signal` stops the export when the download is dropped. */
 export async function streamWorldAssetPack(projectId, res, { signal } = {}) {
-  const { walkBlenderSources } = await import('../film/sources.js');
+  const [{ walkBlenderSources }, { listFilmModels }] = await Promise.all([import('../film/sources.js'), import('../film/models.js')]);
   const scene = await readWorldScene(projectId);
   const sources = new Map((await walkBlenderSources(scene.owner)).map((entry) => [entry.path, entry.absolute]));
+  // Which model each copy is, as its record says: read at both ends of the export.
+  const copiesOf = async () => new Map((await listFilmModels(scene.owner)).models.map((m) => [m.slug, `${m.sourceId}:${m.sha256}`]));
+  const copies = await copiesOf();
   await withStagedBundleExport(async ({ snapshot }) => {
     const files = new Map();
     const entries = [];
@@ -71,7 +76,9 @@ export async function streamWorldAssetPack(projectId, res, { signal } = {}) {
       entries.push({ name, path: staged.path });
     }
     const after = await readWorldScene(projectId);
-    if (after.revision !== scene.revision) {
+    const copiesAfter = await copiesOf();
+    const sameCopies = [...files].every(([slug, file]) => copies.get(slug) === copiesAfter.get(slug) && copies.get(slug)?.endsWith(`:${file.sha256}`));
+    if (after.revision !== scene.revision || !sameCopies) {
       throw new ServerError('The scene changed while it was being exported. Export it again.', { status: 409, code: 'WORLD_SCENE_CHANGED' });
     }
     const manifest = Buffer.from(`${JSON.stringify(worldManifest(scene.project, scene.data, files), null, 2)}\n`);

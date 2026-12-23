@@ -877,6 +877,29 @@ describe('World Builder asset build (#25620)', () => {
       expect(blender.models.get(KIM_MODEL)).toEqual(shared);
     });
 
+    it('refuses a rig whose concept was given another model while the rig was being prepared', async () => {
+      const { readBlenderModelFile } = await import('../../services/blenderModels/models.js');
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      let reading;
+      const read = new Promise((resolve) => { reading = resolve; });
+      readBlenderModelFile.mockImplementationOnce(async (id, path) => { reading(); await gate; return { path, content: blender.models.get(id).files[path] }; });
+      blender.models.set('bmodel-other', { id: 'bmodel-other', name: 'Other', builds: [], files: {}, publishedBuildId: 'build-1' });
+      // Started now (the request runs when awaited), and left to wait on the read.
+      const starting = request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim }).then((res) => res);
+      await read;
+      // While the rig reads Kim's model, the person chooses another model for Kim.
+      const chosen = await request(app).put(`${BASE}/${ID}/concepts/kim/model`).send({ blenderModelId: 'bmodel-other' });
+      expect(chosen.status, JSON.stringify(chosen.body)).toBe(200);
+      release();
+      const refused = await starting;
+      expect(refused.status).toBe(409);
+      expect(refused.body.code).toBe('WORLD_CONCEPT_CHANGED');
+      expect(project().runs.filter((r) => r.kind === 'rig')).toEqual([]);
+      expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ blenderModelId: 'bmodel-other', modelShared: true });
+      expect(__testing.controllers.size).toBe(0);
+    });
+
     it('builds a shared model\'s concept in a model of its own, leaving the shared one as it is', async () => {
       Object.assign(world.rows.get(ID).concepts.find((c) => c.catalogId === 'kim'), { modelShared: true, modelBuildId: null });
       const shared = structuredClone(blender.models.get(KIM_MODEL));

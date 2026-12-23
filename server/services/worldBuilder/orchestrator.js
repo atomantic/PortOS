@@ -181,26 +181,33 @@ export async function startWorldRun(projectId, input) {
   active.set(runId, projectId);
   let next;
   try {
-    next = await mutateWorldProject(projectId, (current) => ({
-      ...current,
-      runs: trimWorldRuns([...settleOrphanedRuns(current.runs), {
-        id: runId,
-        kind: input.kind,
-        status: queued ? 'queued' : 'running',
-        agent: prepared.agent,
-        ...(prepared.reviewer ? { reviewer: prepared.reviewer.agent } : {}),
-        startedAt: queued ? null : new Date().toISOString(),
-        finishedAt: null,
-        error: null,
-        target: input.target || null,
-        parentRunId: input.parentRunId || null,
-        ...(input.kind === 'concept' ? { brief: input.brief, conceptType: input.conceptType || null } : {}),
-        ...(input.kind === 'animate' || input.kind === 'direct' ? { brief: input.brief } : {}),
-        // The exact text sent, kept with the run (unattended work records its input).
-        prompt: prepared.prompt,
-        images: prepared.screenshots.length ? prepared.context.images.map(({ label, mediaKey }) => ({ label, mediaKey })) : [],
-      }]),
-    }));
+    next = await mutateWorldProject(projectId, (current) => {
+      // A build or rig was prepared from the concept's model as it was read; a model chosen meanwhile
+      // (Use an existing 3D model) would be overwritten by this run, so the start is refused instead.
+      if (BLENDER_RUN_KINDS.has(input.kind) && !sameModel(project, current, input.target.catalogId)) {
+        throw new ServerError('This concept\'s model changed while the run was being prepared. Start it again.', { status: 409, code: 'WORLD_CONCEPT_CHANGED' });
+      }
+      return {
+        ...current,
+        runs: trimWorldRuns([...settleOrphanedRuns(current.runs), {
+          id: runId,
+          kind: input.kind,
+          status: queued ? 'queued' : 'running',
+          agent: prepared.agent,
+          ...(prepared.reviewer ? { reviewer: prepared.reviewer.agent } : {}),
+          startedAt: queued ? null : new Date().toISOString(),
+          finishedAt: null,
+          error: null,
+          target: input.target || null,
+          parentRunId: input.parentRunId || null,
+          ...(input.kind === 'concept' ? { brief: input.brief, conceptType: input.conceptType || null } : {}),
+          ...(input.kind === 'animate' || input.kind === 'direct' ? { brief: input.brief } : {}),
+          // The exact text sent, kept with the run (unattended work records its input).
+          prompt: prepared.prompt,
+          images: prepared.screenshots.length ? prepared.context.images.map(({ label, mediaKey }) => ({ label, mediaKey })) : [],
+        }]),
+      };
+    });
   } catch (error) {
     controllers.delete(runId);
     active.delete(runId);
@@ -286,6 +293,12 @@ export async function buildAllWorldConcepts(projectId, { agent } = {}) {
   }
   return { project: await requireProject(projectId), started, skipped };
 }
+
+/** Whether the concept still uses the model (and ownership) it had in `before`. */
+const sameModel = (before, after, catalogId) => {
+  const [a, b] = [before, after].map((p) => p.concepts.find((c) => c.catalogId === catalogId) || {});
+  return (a.blenderModelId ?? null) === (b.blenderModelId ?? null) && Boolean(a.modelShared) === Boolean(b.modelShared);
+};
 
 /** Whether a build or rig of this concept is running or queued: it will set the concept's model when it ends. */
 export const conceptBuilding = (project, catalogId) => buildingConcepts.has(`${project.id}:${catalogId}`) || settleOrphanedRuns(project.runs)
