@@ -60,7 +60,7 @@ function CommissionDetail({ id }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  // The run this page was deep-linked to (a scheduled-run notification carries
+  // The run this page was deep-linked to (a Review Hub row carries
   // `?run=<runId>`), so the gallery can focus that render rather than whatever is
   // newest by the time the user opens it.
   const focusRunId = searchParams.get('run');
