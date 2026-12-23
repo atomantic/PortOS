@@ -64,7 +64,8 @@ export function partialBatchAdmissionError(error, { admitted, total, noun = 'job
  * @param {object[]} items - job specs (`{ kind, params, owner }`), or whatever `enqueue` takes
  * @param {object} options
  * @param {string} options.noun - what the batch is made of, plural, for the partial error
- * @param {(item: object, index: number) => Promise<{ jobId: string }>} [options.enqueue] - a surface's own submit
+ * @param {(item: object, index: number) => Promise<{ jobId: string }>} [options.enqueue] - a surface's own submit;
+ *   what it returns is what the callbacks and the caller get, so it can name the record beside the job
  * @param {(jobs: object[]) => Promise<void>|void} [options.onPartial]
  * @param {(jobs: object[]) => object} [options.partialContext] - error context naming the jobs that landed. With
  *   it, every failure part-way is reported as a partial batch, not only a refused admission
