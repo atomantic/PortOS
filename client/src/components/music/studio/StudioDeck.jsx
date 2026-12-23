@@ -21,6 +21,9 @@
  * The ruler then counts seconds, and a `live` lane is redrawn every frame
  * from a peaks array its owner keeps writing into.
  *
+ * A host that also moves the song itself (the DAW's timeline) counts those moves
+ * in `positionRevision`, so a stopped or paused readout follows them.
+ *
  * The three cards are direct children of a `display: contents` root so the
  * host grid can place them around the editor (transport above it on a
  * phone, the whole deck beside it on a wide screen).
@@ -290,6 +293,7 @@ export default function StudioDeck({
   onLoop = null,
   compact = false,
   hideLanes = false,
+  positionRevision = 0,
 }) {
   const preview = useMemo(() => {
     const read = readScorePreview(score);
@@ -375,6 +379,10 @@ export default function StudioDeck({
   useEffect(() => {
     if (!playing && !paused) setClock(clockOf(controlsRef.current));
   }, [playing, paused]);
+
+  useEffect(() => {
+    if (positionRevision) setClock(clockOf(controlsRef.current));
+  }, [positionRevision]);
 
   const timeAt = (index) => barTime(preview, index);
   const seekTo = (seconds) => {

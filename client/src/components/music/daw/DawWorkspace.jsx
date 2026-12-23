@@ -290,6 +290,8 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
     engine?.seek(at);
     setPositionRevision((n) => n + 1);
   }, [engine]);
+  // The transport seeks through here too, so the timeline's playhead follows its keys while the song is stopped.
+  const deckControls = useMemo(() => controls && { ...controls, seek }, [controls, seek]);
 
   const splitSelected = () => {
     const parts = clip && splitClip(clip, engine?.position() ?? 0);
@@ -661,7 +663,8 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
           paused={transport.paused}
           canPlay={canPlay}
           error={playError}
-          controls={controls ?? undefined}
+          controls={deckControls ?? undefined}
+          positionRevision={positionRevision}
           engineInfo={session ? 'Web Audio clock · sidechain on bounce' : 'Open a project to play'}
         />
       ),
