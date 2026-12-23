@@ -263,7 +263,7 @@ const AGY_MODEL_REFUSED = /invalid model selection|is not recognized as a known 
 export function describeAgyFailure(stdoutTail = '', stderrTail = '', model = null) {
   if (!AGY_MODEL_REFUSED.test(`${stderrTail}\n${stdoutTail}`)) return null;
   const which = model ? `the agent model ${model}` : 'its default agent model';
-  return `Agy refused ${which}, so no image was made. Agy no longer offers it, or it does not take that effort level. Pick a model from the list in Media Gen Settings → Agy (or clear the field to use the Antigravity preset's default), then retry.`;
+  return `Agy refused ${which}, so no image was made. Agy no longer offers it, or it does not take that effort level. In Media Gen Settings → Agy, pick a listed model or Preset default, then retry.`;
 }
 
 /**
