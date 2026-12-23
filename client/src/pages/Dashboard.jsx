@@ -1,6 +1,6 @@
 import { memo, useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
-import { Link } from '../lib/router/index.js';
 import BrailleSpinner from '../components/BrailleSpinner';
+import DashboardViewMenu from '../components/dashboard/DashboardViewMenu';
 import LayoutPicker from '../components/dashboard/LayoutPicker';
 import DashboardGrid, { readingOrderIds, reconcileGrid, synthesizeGrid } from '../components/dashboard/DashboardGrid.jsx';
 import { lazyWithReload } from '../lib/lazyWithReload';
@@ -12,11 +12,12 @@ const DashboardDockView = lazyWithReload(() => import('../components/dashboard/D
 import { WIDGETS_BY_ID, FALLBACK_LAYOUT } from '../components/dashboard/widgetRegistry.jsx';
 import { readLayoutCache, streamsForWidgets, writeLayoutCache } from '../components/dashboard/dashboardBoot.js';
 import WidgetSkeleton from '../components/dashboard/WidgetSkeleton';
+import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import FirstRunCard from '../components/onboarding/FirstRunCard.jsx';
 import { DASHBOARD_LAYOUT_CHANGED } from '../constants/events.js';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
-import { ChevronsDownUp, Columns3, GripHorizontal, LayoutGrid, Monitor, Move, Save, X } from '../components/icons';
+import { ChevronsDownUp, GripHorizontal, Move, Save, X } from '../components/icons';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { getApps } from '../services/apiApps.js';
 import { getBrainOnThisDay } from '../services/apiBrain.js';
@@ -316,13 +317,19 @@ export default function Dashboard() {
   const renderWidget = useCallback((item) => {
     const meta = WIDGETS_BY_ID[item.id];
     if (!meta) return null;
-    // Per-cell Suspense so a slow widget can't block sibling cells.
+    // Per-cell ErrorBoundary + Suspense so a crashing or slow widget can't take down sibling cells.
     return (
-      <Suspense fallback={<WidgetSkeleton label={meta.label} />}>
-        <WidgetBody Component={meta.Component} dashboardState={meta.needs ? dashboardState : undefined} />
-      </Suspense>
+      <SectionErrorBoundary
+        variant="card"
+        label={meta.label}
+        resetKey={`${activeLayoutId ?? 'default'}:${item.id}`}
+      >
+        <Suspense fallback={<WidgetSkeleton label={meta.label} />}>
+          <WidgetBody Component={meta.Component} dashboardState={meta.needs ? dashboardState : undefined} />
+        </Suspense>
+      </SectionErrorBoundary>
     );
-  }, [dashboardState]);
+  }, [dashboardState, activeLayoutId]);
 
   const startGridEdit = () => {
     setDraftGrid(renderGrid);
@@ -447,18 +454,6 @@ export default function Dashboard() {
                   onEdit={() => setEditorOpen(true)}
                 />
               )}
-              {canDock && layoutsConfirmed && !editingGrid && visibleWidgets.length > 0 && (
-                <button
-                  type="button"
-                  onClick={toggleViewMode}
-                  aria-pressed={viewMode === 'dock'}
-                  className="port-studio-btn"
-                  title={viewMode === 'dock' ? 'Switch to classic 12-column grid' : 'Switch to dockable split-pane workspace'}
-                >
-                  {viewMode === 'dock' ? <LayoutGrid size={13} aria-hidden="true" /> : <Columns3 size={13} aria-hidden="true" />}
-                  <span className="max-sm:sr-only">{viewMode === 'dock' ? 'Grid view' : 'Dock view'}</span>
-                </button>
-              )}
               {showDock && visibleWidgets.length > 0 && <div ref={setDockMenuHost} />}
               {layoutsConfirmed && !editingGrid && !showDock && activeLayout && visibleWidgets.length > 0 && (
                 <button
@@ -493,14 +488,11 @@ export default function Dashboard() {
                   </button>
                 </>
               )}
-              <Link
-                to="/ambient"
-                className="port-studio-btn"
-                title="Ambient display mode"
-              >
-                <Monitor size={13} aria-hidden="true" />
-                <span className="max-sm:sr-only">Ambient</span>
-              </Link>
+              <DashboardViewMenu
+                canToggleDock={canDock && layoutsConfirmed && !editingGrid && visibleWidgets.length > 0}
+                viewMode={viewMode}
+                onToggleViewMode={toggleViewMode}
+              />
             </>
           )}
         />

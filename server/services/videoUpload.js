@@ -79,7 +79,7 @@ export async function saveUploadedGalleryVideoBuffer(buffer, originalName = '', 
 }
 
 // Read only the container signature; copy the streamed file without buffering it.
-export async function saveUploadedGalleryVideoFile(tempPath, originalName = '', { archiveSource } = {}) {
+export async function saveUploadedGalleryVideoFile(tempPath, originalName = '', { archiveSource, generationPrompt, generation } = {}) {
   const file = await open(tempPath, 'r');
   const header = Buffer.alloc(12);
   const bytesRead = await file.read(header, 0, header.length, 0)
@@ -94,7 +94,7 @@ export async function saveUploadedGalleryVideoFile(tempPath, originalName = '', 
       } finally {
         await unlinkGuarded(staging).catch(() => {});
       }
-    }, undefined, archiveSource);
+    }, generationPrompt, archiveSource, generation);
 }
 
 async function persistGalleryVideo(header, originalName, size, write, generationPrompt, archiveSource, generation) {

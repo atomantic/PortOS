@@ -143,11 +143,11 @@ describe('LayoutEditor reorder signal', () => {
   it('flags a swap between two widgets added in the same session', async () => {
     const { onSave } = await renderEditor();
     clickButton('Estimated Time Remaining');
-    clickButton('Review Hub');
+    clickButton('Actions');
     moveUp(4);
     await save();
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
-      widgets: [...WIDGET_IDS, 'review-hub', 'death-clock'],
+      widgets: [...WIDGET_IDS, 'actions', 'death-clock'],
       reordered: true,
     }));
   });
@@ -157,13 +157,24 @@ describe('LayoutEditor reorder signal', () => {
   it('flags a reorder in a layout that started empty', async () => {
     const { onSave } = await renderEditor({ id: 'blank', name: 'Blank', widgets: [], grid: [] });
     clickButton('Estimated Time Remaining');
-    clickButton('Review Hub');
+    clickButton('Actions');
     moveUp(1);
     await save();
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
-      widgets: ['review-hub', 'death-clock'],
+      widgets: ['actions', 'death-clock'],
       reordered: true,
     }));
+  });
+
+  it('hides legacy review-hub alias from Add widget while preserving it in existing layouts', async () => {
+    await renderEditor({ id: 'blank', name: 'Blank', widgets: [], grid: [] });
+    expect(screen.getAllByText('Actions')).toHaveLength(1);
+    expect(screen.queryByText('Review Hub')).not.toBeInTheDocument();
+
+    const savedWithAlias = { id: 'legacy', name: 'Legacy', widgets: ['review-hub'], grid: [] };
+    await renderEditor(savedWithAlias);
+    expect(screen.getByText('Review Hub')).toBeInTheDocument();
+    expect(screen.queryByText('(unknown — skipped)')).not.toBeInTheDocument();
   });
 
   it('nets out a move up followed by a move back down', async () => {

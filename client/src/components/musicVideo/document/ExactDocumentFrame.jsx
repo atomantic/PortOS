@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import useGeneratedPreview from '../../../hooks/useGeneratedPreview.js';
 import { normalizeTitleCard } from '../../../../../server/lib/musicVideo/musicVideoTitleCard.js';
 import { documentPreviewLook, documentPreviewRevision } from '../CompositionPreviewPlayer.jsx';
@@ -13,7 +13,7 @@ import { documentPreviewLook, documentPreviewRevision } from '../CompositionPrev
  * The ref's `capture(t)` resolves the shown frame's JPEG, or null when the
  * frame on screen is not the one for `t`.
  */
-const ExactDocumentFrame = forwardRef(function ExactDocumentFrame({ project, time, active, lookOn }, ref) {
+function ExactDocumentFrame({ project, time, active, lookOn, ref }) {
   const [engaged, setEngaged] = useState(false);
   useEffect(() => { if (active) setEngaged(true); }, [active]);
   const revision = documentPreviewRevision(project);
@@ -55,6 +55,6 @@ const ExactDocumentFrame = forwardRef(function ExactDocumentFrame({ project, tim
     <img ref={preview.imageRef} onLoad={preview.onFrameLoad} src={frameUrl} alt="" data-testid="exact-document-frame" data-shown={fresh ? 'true' : 'false'}
       className="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain" style={{ opacity: fresh ? 1 : 0 }} />
   );
-});
+}
 
 export default ExactDocumentFrame;

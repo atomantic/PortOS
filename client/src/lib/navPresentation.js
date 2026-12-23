@@ -209,6 +209,7 @@ export const NAV_PRESENTATION = {
   '/media': { icon: Layers },
   '/media/image': { icon: Palette },
   '/media/video': { icon: Video },
+  '/media/avatar-studio': { icon: UserRound },
   '/media/runway': { icon: Clapperboard },
   '/media/gif': { icon: Film },
   '/media/prompt': { icon: FileText },

@@ -109,6 +109,16 @@ export const MEDIA_SOCKET_CONTRACTS = {
       properties: { key: { type: 'string' }, entry: { type: ['object', 'null'] } },
     },
   },
+  'media:annotations:bulk-updated': {
+    direction: 'server-to-client',
+    summary: 'Multiple media annotations changed in one bulk patch; `entries` maps each updated key to `{ own, others }` (or null when cleared).',
+    payloadSchema: {
+      type: 'object', required: ['entries'],
+      properties: {
+        entries: { type: 'object', additionalProperties: { type: ['object', 'null'] } },
+      },
+    },
+  },
   'media:sketch:updated': {
     direction: 'server-to-client',
     summary: 'A media sketch was saved; drop stale annotation badges and refresh the record.',

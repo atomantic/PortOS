@@ -14,7 +14,7 @@ import {
 } from './catalog.js';
 import { creativeError } from './client.js';
 import { withRunwayReason } from './failureReason.js';
-import { payload, taskIdFrom, withClient } from './media.js';
+import { payload, submissionOutcome, taskIdFrom, withClient } from './media.js';
 
 const TOOL = 'generate_video';
 const UPLOAD_RATIONALE = 'Upload the rehearsal clip the operator selected as a Runway motion reference.';
@@ -206,7 +206,7 @@ export function previewMotionReference(request) {
  * Stage the files privately, quote the exact call, and generate once. A missing or different quote stops before any
  * charge. `beforeCharge` runs immediately before the paid call: a failure after it may have been billed.
  */
-export function submitMotionReference(request, { expectedCredits, beforeCharge }) {
+export function submitMotionReference(request, { expectedCredits, beforeCharge, owner }) {
   return withClient(async (client) => {
     const { tools, shape } = await verifiedShape(client, request);
     const { uploadCreativeImages, uploadCreativeReference } = await import('./referenceUpload.js');
@@ -220,7 +220,12 @@ export function submitMotionReference(request, { expectedCredits, beforeCharge }
         : `Runway now quotes ${credits} credits instead of ${expectedCredits}. No generation was started; preview again.`, 'RUNWAY_CREATIVE_QUOTE_CHANGED', 409);
     }
     await beforeCharge();
-    const reply = await client.call(TOOL, args);
+    const { chargeRunwayCreative } = await import('./credits.js');
+    const reply = await chargeRunwayCreative(
+      { kind: 'video', model: request.model, credits, owner },
+      () => client.call(TOOL, args),
+      (value) => submissionOutcome('video', payload(value)),
+    );
     const id = taskIdFrom(payload(reply));
     if (!id) throw creativeError(withRunwayReason('Runway did not return a task ID. Check your Runway task history before submitting again.', reply));
     return { id };

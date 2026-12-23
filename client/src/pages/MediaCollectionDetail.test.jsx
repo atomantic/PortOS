@@ -18,6 +18,7 @@ const mockListVideoHistory = vi.fn();
 const mockListMediaCollectionSummaries = vi.fn();
 const mockGetMediaCollection = vi.fn();
 const mockAddMediaCollectionItem = vi.fn();
+const mockBulkUpdateMediaCollectionItems = vi.fn();
 const mockRemoveMediaCollectionItem = vi.fn();
 const mockLocalizeMediaCollection = vi.fn();
 const mockCancelImagePendingDelete = vi.fn();
@@ -51,6 +52,7 @@ vi.mock('../services/apiImageVideo', () => ({
   getMediaCollectionPrimary: (...args) => mockGetMediaCollectionPrimary(...args),
   setMediaCollectionPrimary: (...args) => mockSetMediaCollectionPrimary(...args),
   addMediaCollectionItem: (...args) => mockAddMediaCollectionItem(...args),
+  bulkUpdateMediaCollectionItems: (...args) => mockBulkUpdateMediaCollectionItems(...args),
   removeMediaCollectionItem: (...args) => mockRemoveMediaCollectionItem(...args),
   deleteImage: (...args) => mockDeleteImage(...args),
   cancelImagePendingDelete: (...args) => mockCancelImagePendingDelete(...args),
@@ -62,12 +64,14 @@ vi.mock('../components/ui/Toast');
 
 
 const mockUpdateAnnotation = vi.fn();
+const mockUpdateAnnotationsBulk = vi.fn();
 
 vi.mock('../hooks/useMediaAnnotations', () => ({
   useMediaAnnotations: () => ({
     annotations: {},
     toggleStar: vi.fn(),
     updateAnnotation: (...args) => mockUpdateAnnotation(...args),
+    updateAnnotationsBulk: (...args) => mockUpdateAnnotationsBulk(...args),
     getCardProps: () => ({}),
   }),
 }));
@@ -201,7 +205,15 @@ beforeEach(() => {
   });
   mockPullMissingMetadata.mockResolvedValue({ attempted: 1, recovered: 1 });
   mockUpdateAnnotation.mockResolvedValue({ ok: true, entry: null });
+  mockUpdateAnnotationsBulk.mockImplementation(async (keys) => ({
+    ok: true, entries: {}, updatedCount: keys.length, failedCount: 0,
+  }));
   mockAddMediaCollectionItem.mockResolvedValue({ id: 'col-target', name: 'Target Collection', items: [] });
+  mockBulkUpdateMediaCollectionItems.mockImplementation(async (id, { add, remove }) => ({
+    collection: id === 'col-target' ? { id: 'col-target', name: 'Target Collection', items: [] } : REAL_COLLECTION,
+    added: add?.length ?? 0,
+    removed: remove?.length ?? 0,
+  }));
   mockRemoveMediaCollectionItem.mockResolvedValue(REAL_COLLECTION);
 });
 
@@ -454,44 +466,46 @@ describe('MediaCollectionDetail — bulkStar', () => {
   }
 
   it('toasts a single success message when every item succeeds', async () => {
-    mockUpdateAnnotation.mockResolvedValue({ ok: true, entry: null });
+    mockUpdateAnnotationsBulk.mockResolvedValue({ ok: true, entries: {}, updatedCount: 3, failedCount: 0 });
     const user = userEvent.setup();
     renderReal();
     await enterSelectModeAndSelectAll(user);
 
     await user.click(screen.getByRole('button', { name: /^star$/i }));
 
-    await waitFor(() => expect(mockUpdateAnnotation).toHaveBeenCalledTimes(3));
-    expect(mockUpdateAnnotation.mock.calls.every(([, , opts]) => opts?.silent === true)).toBe(true);
+    await waitFor(() => expect(mockUpdateAnnotationsBulk).toHaveBeenCalledTimes(1));
+    expect(mockUpdateAnnotationsBulk).toHaveBeenCalledWith(
+      expect.arrayContaining([`image:${IMAGE_A.filename}`, `image:${IMAGE_B.filename}`, `video:${VIDEO_C.id}`]),
+      { starred: true },
+      { silent: true },
+    );
+    expect(mockUpdateAnnotation).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith('Favorited 3 items');
     expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('toasts a single failure message with no success toast when every item fails', async () => {
-    mockUpdateAnnotation.mockResolvedValue({ ok: false, entry: null });
+    mockUpdateAnnotationsBulk.mockResolvedValue({ ok: false, entries: {}, updatedCount: 0, failedCount: 3 });
     const user = userEvent.setup();
     renderReal();
     await enterSelectModeAndSelectAll(user);
 
     await user.click(screen.getByRole('button', { name: /^star$/i }));
 
-    await waitFor(() => expect(mockUpdateAnnotation).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mockUpdateAnnotationsBulk).toHaveBeenCalledTimes(1));
     expect(toast.error).toHaveBeenCalledWith('Failed to favorite items');
     expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('toasts a single consolidated message on partial failure (no contradictory success toast)', async () => {
-    mockUpdateAnnotation
-      .mockResolvedValueOnce({ ok: true, entry: null })
-      .mockResolvedValueOnce({ ok: false, entry: null })
-      .mockResolvedValueOnce({ ok: true, entry: null });
+    mockUpdateAnnotationsBulk.mockResolvedValue({ ok: false, entries: {}, updatedCount: 2, failedCount: 1 });
     const user = userEvent.setup();
     renderReal();
     await enterSelectModeAndSelectAll(user);
 
     await user.click(screen.getByRole('button', { name: /^star$/i }));
 
-    await waitFor(() => expect(mockUpdateAnnotation).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mockUpdateAnnotationsBulk).toHaveBeenCalledTimes(1));
     expect(toast.error).toHaveBeenCalledWith('Favorited 2 items; 1 failed');
     expect(toast.success).not.toHaveBeenCalled();
   });
@@ -500,24 +514,12 @@ describe('MediaCollectionDetail — bulkStar', () => {
 // ── bulkMoveOrCopy (#6017): a move whose removal half fails is NOT a success ──
 
 describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => {
-  const KEY_A = `image:${IMAGE_A.filename}`;
-  const KEY_B = `image:${IMAGE_B.filename}`;
-  const KEY_C = `video:${VIDEO_C.id}`;
-
   const THREE_ITEM_COLLECTION = {
     ...REAL_COLLECTION,
     items: [
       { kind: 'image', ref: IMAGE_A.filename, addedAt: '2024-01-02' },
       { kind: 'image', ref: IMAGE_B.filename, addedAt: '2024-01-01' },
       { kind: 'video', ref: VIDEO_C.id, addedAt: '2024-01-03' },
-    ],
-  };
-  // The server state after the only successful removal in the partial test.
-  const AFTER_B_REMOVED = {
-    ...REAL_COLLECTION,
-    items: [
-      { kind: 'video', ref: VIDEO_C.id, addedAt: '2024-01-03' },
-      { kind: 'image', ref: IMAGE_A.filename, addedAt: '2024-01-02' },
     ],
   };
 
@@ -551,19 +553,20 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     const removeButton = () => screen.getByRole('button', { name: 'Remove' });
     await user.click(removeButton());
     expect(screen.getByRole('group', { name: 'Remove 3 selected?' })).toBeInTheDocument();
-    expect(mockRemoveMediaCollectionItem).not.toHaveBeenCalled();
+    expect(mockBulkUpdateMediaCollectionItems).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(mockRemoveMediaCollectionItem).not.toHaveBeenCalled();
+    expect(mockBulkUpdateMediaCollectionItems).not.toHaveBeenCalled();
     await user.click(removeButton());
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.queryByRole('group', { name: 'Remove 3 selected?' })).toBeNull();
     await user.click(screen.getByRole('button', { name: /select all/i }));
-    expect(mockRemoveMediaCollectionItem).not.toHaveBeenCalled();
+    expect(mockBulkUpdateMediaCollectionItems).not.toHaveBeenCalled();
     await user.click(removeButton());
     await user.click(removeButton());
 
-    await waitFor(() => expect(mockRemoveMediaCollectionItem).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mockBulkUpdateMediaCollectionItems).toHaveBeenCalledTimes(1));
+    expect(mockRemoveMediaCollectionItem).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith('Removed 3 items from "My Collection"');
     expect(screen.getByRole('region', { name: 'Media collection' })).toHaveFocus();
   });
@@ -644,7 +647,7 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     renderReal();
     await selectAllAndMove(user);
 
-    await waitFor(() => expect(mockRemoveMediaCollectionItem).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mockBulkUpdateMediaCollectionItems).toHaveBeenCalledTimes(2));
     expect(toast.success).toHaveBeenCalledWith('Moved 3 to "Target Collection"');
     expect(toast.error).not.toHaveBeenCalled();
     expect(screen.queryByText(/of 3 selected/)).toBeNull();
@@ -652,14 +655,14 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
 
   it('keeps a usable page focus target while a destination action disables and removes its opener', async () => {
     let finishAdd;
-    mockAddMediaCollectionItem.mockImplementationOnce(() => new Promise(resolve => { finishAdd = resolve; }));
+    mockBulkUpdateMediaCollectionItems.mockImplementationOnce(() => new Promise(resolve => { finishAdd = resolve; }));
     const user = userEvent.setup();
     renderReal();
     await selectAllAndMove(user);
     const region = screen.getByRole('region', { name: 'Media collection' });
     expect(screen.getByRole('button', { name: /move…/i })).toBeDisabled();
     expect(document.activeElement).toBe(region);
-    await act(async () => finishAdd(REAL_COLLECTION));
+    await act(async () => finishAdd({ collection: REAL_COLLECTION, added: 3, removed: 0 }));
     await waitFor(() => expect(screen.queryByText(/of 3 selected/)).toBeNull());
     expect(document.activeElement).toBe(region);
     await user.tab();
@@ -667,12 +670,15 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
   });
 
   it('reports the removal failure instead of a false success when every removal fails', async () => {
-    mockRemoveMediaCollectionItem.mockRejectedValue(new Error('boom'));
+    mockBulkUpdateMediaCollectionItems.mockImplementation(async (id, { add }) => {
+      if (add) return { collection: { id, name: 'Target Collection', items: [] }, added: add.length, removed: 0 };
+      throw new Error('boom');
+    });
     const user = userEvent.setup();
     renderReal();
     await selectAllAndMove(user);
 
-    await waitFor(() => expect(mockRemoveMediaCollectionItem).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mockBulkUpdateMediaCollectionItems).toHaveBeenCalledTimes(2));
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledExactlyOnceWith(
       'Copied 3 to "Target Collection", but 3 could not be removed from "My Collection": boom',
@@ -690,10 +696,12 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     mockListVideoHistory.mockResolvedValue([]);
     mockGetMediaCollection.mockImplementation(async () => current);
     let failedOnce = false;
-    mockRemoveMediaCollectionItem.mockImplementation(async (_id, key) => {
-      if (key === 'image:paged-61.png' && !failedOnce) { failedOnce = true; throw new Error('retry'); }
-      current = { ...current, items: current.items.filter(item => `image:${item.ref}` !== key) };
-      return current;
+    mockBulkUpdateMediaCollectionItems.mockImplementation(async (id, { add, remove }) => {
+      if (add) return { collection: { id, name: 'Target Collection', items: [] }, added: add.length, removed: 0 };
+      if (!failedOnce) { failedOnce = true; throw new Error('retry'); }
+      const removeSet = new Set(remove);
+      current = { ...current, items: current.items.filter(item => !removeSet.has(`image:${item.ref}`)) };
+      return { collection: current, added: 0, removed: remove.length };
     });
     const user = userEvent.setup();
     renderReal();
@@ -704,43 +712,32 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     await user.click(screen.getByText('paged-61.png'));
     await user.click(screen.getByRole('button', { name: /move…/i }));
     await user.click(screen.getByRole('button', { name: /pick target/i }));
-    await waitFor(() => expect(screen.queryByText('paged-60.png')).toBeNull());
-    // The refresh after the move keeps the rows loaded past the first page.
+    await waitFor(() => expect(mockBulkUpdateMediaCollectionItems).toHaveBeenCalledTimes(2));
+    // Both items stayed selected after the failed removal, still visible past the first page.
     expect(screen.getByText('paged-61.png')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^remove$/i }));
-    const confirmation = screen.getByRole('group', { name: 'Remove 1 selected?' });
+    const confirmation = screen.getByRole('group', { name: 'Remove 2 selected?' });
     await user.click(within(confirmation).getByRole('button', { name: 'Remove' }));
-    await waitFor(() => expect(mockRemoveMediaCollectionItem).toHaveBeenCalledTimes(3));
-    expect(mockRemoveMediaCollectionItem.mock.calls[2][1]).toBe('image:paged-61.png');
+    await waitFor(() => expect(mockBulkUpdateMediaCollectionItems).toHaveBeenCalledTimes(3));
+    expect(mockBulkUpdateMediaCollectionItems.mock.calls[2][1]).toEqual({
+      remove: ['image:paged-60.png', 'image:paged-61.png'],
+    });
+    await waitFor(() => expect(screen.queryByText('paged-61.png')).toBeNull());
   });
 
-  it('counts add and removal failures separately and narrows the selection to the failed items', async () => {
-    // Removal order follows the rendered (newest-first) order: C, A, B.
-    mockAddMediaCollectionItem.mockImplementation((_targetId, { ref }) => (
-      ref === VIDEO_C.id
-        ? Promise.reject(new Error('add failed'))
-        : Promise.resolve({ id: 'col-target', name: 'Target Collection', items: [] })
-    ));
-    mockRemoveMediaCollectionItem.mockImplementation((_id, key) => (
-      key === KEY_A ? Promise.reject(new Error('boom')) : Promise.resolve(AFTER_B_REMOVED)
-    ));
+  it('reports add failure without removing anything from the source collection', async () => {
+    mockBulkUpdateMediaCollectionItems.mockRejectedValueOnce(new Error('add failed'));
     const user = userEvent.setup();
     renderReal();
     await selectAllAndMove(user);
 
-    await waitFor(() => expect(mockRemoveMediaCollectionItem).toHaveBeenCalledTimes(2));
-    // The video never got added, so it is never removed.
-    const removedKeys = mockRemoveMediaCollectionItem.mock.calls.map(([, key]) => key);
-    expect(removedKeys).toEqual([KEY_A, KEY_B]);
-    expect(removedKeys).not.toContain(KEY_C);
+    await waitFor(() => expect(mockBulkUpdateMediaCollectionItems).toHaveBeenCalledTimes(1));
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-      'Copied 2 to "Target Collection", but 1 could not be removed from "My Collection"; 1 failed to add: add failed; boom',
+      'Moved 0 to "Target Collection"; 3 failed: add failed',
     );
-    // setCollection reconciled to the last authoritative server state (B gone),
-    // and only the item whose removal failed stays selected.
-    await waitFor(() => expect(screen.getByText(/of 2 selected/)).toBeInTheDocument());
-    expect(screen.queryByText(IMAGE_B.filename)).toBeNull();
+    expect(screen.getByText(IMAGE_A.filename)).toBeInTheDocument();
+    expect(screen.getByText(IMAGE_B.filename)).toBeInTheDocument();
   });
   it('renders a peer-hosted image the gallery index cannot see, badges it, and copies it locally', async () => {
     mockListImageGallery.mockResolvedValue([IMAGE_A]);

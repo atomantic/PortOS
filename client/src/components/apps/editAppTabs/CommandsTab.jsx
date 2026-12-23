@@ -156,8 +156,13 @@ export default function CommandsTab({ app, formData, setFormData }) {
           type="text"
           value={formData.editorCommand}
           onChange={e => setFormData({ ...formData, editorCommand: e.target.value })}
-          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
+          aria-describedby="edit-app-editor-command-hint"
+          placeholder="code"
+          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden font-mono text-sm"
         />
+        <p id="edit-app-editor-command-hint" className="text-xs text-gray-500 mt-1">
+          Allowlisted editor name only (e.g. <code>code</code>, <code>cursor</code>, <code>zed</code>, <code>subl</code>, <code>vim</code>, <code>nvim</code>, <code>idea</code>, <code>xed</code>), optionally followed by <code>.</code>. Extra flags or arguments aren’t allowed—remove any old flags when saving. Leave blank to default to <code>code</code>.
+        </p>
       </div>
     </div>
   );

@@ -77,8 +77,14 @@ describe('UpcomingTasksWidget', () => {
     });
     renderWidget();
     expect(screen.getByText('1 ready now')).toBeInTheDocument();
-    expect(screen.getByText('Security audit')).toBeInTheDocument();
-    expect(screen.getByText('Docs sweep')).toBeInTheDocument();
+    const readyTitle = screen.getByText('Security audit');
+    const scheduledTitle = screen.getByText('Docs sweep');
+    expect(readyTitle).toBeInTheDocument();
+    expect(scheduledTitle).toBeInTheDocument();
+    expect(readyTitle).toHaveClass('line-clamp-2');
+    expect(readyTitle).not.toHaveClass('truncate');
+    expect(scheduledTitle).toHaveClass('line-clamp-2');
+    expect(scheduledTitle).not.toHaveClass('truncate');
   });
 
   it('keeps showing the last good schedule and flags it stale when a later fetch fails (#7527)', () => {

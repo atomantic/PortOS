@@ -15,6 +15,7 @@ import {
   useSensors,
 } from '../lib/dnd/index.js';
 import { GripVertical, Play } from './icons';
+import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from './ui/ReorderControls.jsx';
 import toast from './ui/Toast';
 import { createJiraTicketTask } from '../services/apiAgents.js';
 
@@ -203,7 +204,10 @@ const TicketCard = memo(function TicketCard({ ticket, isDragOverlay }) {
 
 // Memoized for the same reason as TicketCard: only the card actively being
 // dragged changes; the rest keep stable ticket/disabled/appId/canQueue props.
-const DraggableTicket = memo(function DraggableTicket({ ticket, disabled, appId, canQueue, columnId, columnName, columnIndex, position, onActivatorRef }) {
+const DraggableTicket = memo(function DraggableTicket({
+  ticket, disabled, appId, canQueue, columnId, columnName, columnIndex, position, columnLength,
+  columns, onMoveWithinColumn, onMoveToColumn, onActivatorRef, controlRef,
+}) {
   const { setNodeRef: setDropNodeRef } = useDroppable({
     id: ticketDropId(ticket.key),
     data: { type: 'ticket', ticketKey: ticket.key, columnId, columnName, columnIndex, position },
@@ -233,6 +237,15 @@ const DraggableTicket = memo(function DraggableTicket({ ticket, disabled, appId,
       .finally(() => setQueuing(false));
   };
 
+  const columnDestinations = useMemo(() => (
+    columns.map((col) => ({
+      id: col.id,
+      label: col.name,
+      disabled: col.id === columnId,
+      onSelect: () => onMoveToColumn(ticket, col),
+    }))
+  ), [columns, columnId, onMoveToColumn, ticket]);
+
   return (
     <div
       ref={setDropNodeRef}
@@ -261,6 +274,17 @@ const DraggableTicket = memo(function DraggableTicket({ ticket, disabled, appId,
         >
           <TicketCard ticket={ticket} />
         </a>
+        <ReorderControls
+          itemLabel={ticket.key}
+          canMoveUp={position > 0}
+          canMoveDown={position < columnLength - 1}
+          onMoveUp={() => onMoveWithinColumn(ticket, columnId, -1)}
+          onMoveDown={() => onMoveWithinColumn(ticket, columnId, 1)}
+          destinationsLabel="Move to column"
+          destinations={columnDestinations}
+          disabled={disabled}
+          controlRef={controlRef}
+        />
         {canQueue && (
           <button
             type="button"
@@ -278,7 +302,7 @@ const DraggableTicket = memo(function DraggableTicket({ ticket, disabled, appId,
   );
 });
 
-function DroppableColumn({ column, isOver, disabled, appId, columnIndex, onActivatorRef }) {
+function DroppableColumn({ column, columns, isOver, disabled, appId, columnIndex, onActivatorRef, onMoveWithinColumn, onMoveToColumn, registerControl }) {
   const { setNodeRef } = useDroppable({
     id: column.id,
     data: { type: 'column', columnId: column.id, columnName: column.name, columnIndex },
@@ -315,7 +339,12 @@ function DroppableColumn({ column, isOver, disabled, appId, columnIndex, onActiv
             columnName={column.name}
             columnIndex={columnIndex}
             position={position}
+            columnLength={column.tickets.length}
+            columns={columns}
+            onMoveWithinColumn={onMoveWithinColumn}
+            onMoveToColumn={onMoveToColumn}
             onActivatorRef={onActivatorRef}
+            controlRef={registerControl(ticket.key)}
           />
         ))}
         {column.tickets.length === 0 && (
@@ -337,6 +366,8 @@ export default function KanbanBoard({ tickets: initialTickets = [], instanceId, 
   const activatorRefs = useRef(new Map());
   const previousTransitioning = useRef(null);
   const pendingKeyboardFocus = useRef(null);
+  const pendingControlFocus = useRef(null);
+  const { announcement, registerControl, announceMove, focusControl } = useReorderFeedback();
 
   const registerActivator = useCallback((ticketKey, node) => {
     if (node) {
@@ -370,6 +401,12 @@ export default function KanbanBoard({ tickets: initialTickets = [], instanceId, 
     previousTransitioning.current = transitioning;
     if (!completedTicket || transitioning) return;
 
+    const controlTarget = pendingControlFocus.current;
+    if (controlTarget === completedTicket) {
+      pendingControlFocus.current = null;
+      requestAnimationFrame(() => focusControl(completedTicket));
+    }
+
     const focusRequest = pendingKeyboardFocus.current;
     if (!focusRequest || focusRequest.ticketKey !== completedTicket || focusRequest.userMovedFocus) {
       pendingKeyboardFocus.current = null;
@@ -382,7 +419,7 @@ export default function KanbanBoard({ tickets: initialTickets = [], instanceId, 
       const activator = activatorRefs.current.get(completedTicket);
       if (activator && !activator.disabled) activator.focus();
     });
-  }, [transitioning]);
+  }, [transitioning, focusControl]);
 
   // Sync if parent re-fetches
   useEffect(() => { setTickets(initialTickets); }, [initialTickets]);
@@ -422,28 +459,7 @@ export default function KanbanBoard({ tickets: initialTickets = [], instanceId, 
     setOverColumn(columnIdForTarget(over, columns));
   }, [columns]);
 
-  const handleDragEnd = useCallback(async (event) => {
-    const { active, over } = event;
-    setActiveTicket(null);
-    setOverColumn(null);
-
-    if (!over) {
-      pendingKeyboardFocus.current = null;
-      return;
-    }
-
-    const targetColumn = columns.find(c => c.id === columnIdForTarget(over, columns));
-    if (!targetColumn) {
-      pendingKeyboardFocus.current = null;
-      return;
-    }
-
-    const ticket = active.data.current?.ticket;
-    if (!ticket) {
-      pendingKeyboardFocus.current = null;
-      return;
-    }
-
+  const transitionTicketToColumn = useCallback(async (ticket, targetColumn, { fromControl = false } = {}) => {
     // Already in this column? Nothing to do.
     if (ticketInColumn(ticket, targetColumn)) {
       pendingKeyboardFocus.current = null;
@@ -455,6 +471,8 @@ export default function KanbanBoard({ tickets: initialTickets = [], instanceId, 
       toast.error('Cannot transition: no JIRA instance configured');
       return;
     }
+
+    if (fromControl) pendingControlFocus.current = ticket.key;
 
     // Optimistic update — notify parent immediately so cache stays in sync.
     // We know the target category now; the exact status name is corrected once
@@ -483,6 +501,7 @@ export default function KanbanBoard({ tickets: initialTickets = [], instanceId, 
         setTickets(previousTickets);
         onTicketsChange?.(previousTickets);
         toast.error(`No transition available to "${targetColumn.name}" for ${ticket.key}`);
+        if (fromControl) announceMove(`Could not move ${ticket.key} to ${targetColumn.name}.`);
         return;
       }
 
@@ -494,14 +513,63 @@ export default function KanbanBoard({ tickets: initialTickets = [], instanceId, 
       setTickets(nextTickets);
       onTicketsChange?.(nextTickets);
       toast.success(`${ticket.key} moved to ${match.to}`);
+      if (fromControl) announceMove(`Moved ${ticket.key} to ${targetColumn.name}.`);
     } catch (err) {
       setTickets(previousTickets);
       onTicketsChange?.(previousTickets);
       toast.error(`Failed to transition ${ticket.key}: ${err.message}`);
+      if (fromControl) announceMove(`Failed to move ${ticket.key} to ${targetColumn.name}.`);
     } finally {
       setTransitioning(null);
     }
-  }, [columns, tickets, instanceId, onTicketsChange]);
+  }, [tickets, instanceId, onTicketsChange, announceMove]);
+
+  const handleMoveWithinColumn = useCallback((ticket, columnId, delta) => {
+    const column = columns.find((c) => c.id === columnId);
+    if (!column) return;
+    const currentPos = column.tickets.findIndex((t) => t.key === ticket.key);
+    const nextPos = currentPos + delta;
+    if (currentPos < 0 || nextPos < 0 || nextPos >= column.tickets.length) return;
+    const neighbor = column.tickets[nextPos];
+    const fromGlobal = tickets.findIndex((t) => t.key === ticket.key);
+    const toGlobal = tickets.findIndex((t) => t.key === neighbor.key);
+    if (fromGlobal < 0 || toGlobal < 0) return;
+    const nextTickets = [...tickets];
+    const [moved] = nextTickets.splice(fromGlobal, 1);
+    nextTickets.splice(toGlobal, 0, moved);
+    setTickets(nextTickets);
+    onTicketsChange?.(nextTickets);
+    announceMove(`Moved ${ticket.key} to position ${nextPos + 1} of ${column.tickets.length} in ${column.name}.`, ticket.key);
+  }, [columns, tickets, onTicketsChange, announceMove]);
+
+  const handleMoveToColumn = useCallback((ticket, targetColumn) => {
+    transitionTicketToColumn(ticket, targetColumn, { fromControl: true });
+  }, [transitionTicketToColumn]);
+
+  const handleDragEnd = useCallback(async (event) => {
+    const { active, over } = event;
+    setActiveTicket(null);
+    setOverColumn(null);
+
+    if (!over) {
+      pendingKeyboardFocus.current = null;
+      return;
+    }
+
+    const targetColumn = columns.find(c => c.id === columnIdForTarget(over, columns));
+    if (!targetColumn) {
+      pendingKeyboardFocus.current = null;
+      return;
+    }
+
+    const ticket = active.data.current?.ticket;
+    if (!ticket) {
+      pendingKeyboardFocus.current = null;
+      return;
+    }
+
+    await transitionTicketToColumn(ticket, targetColumn);
+  }, [columns, transitionTicketToColumn]);
 
   const handleDragCancel = useCallback(() => {
     setActiveTicket(null);
@@ -524,17 +592,22 @@ export default function KanbanBoard({ tickets: initialTickets = [], instanceId, 
           <DroppableColumn
             key={column.id}
             column={column}
+            columns={columns}
             isOver={overColumn === column.id}
             disabled={!!transitioning}
             appId={appId}
             columnIndex={columnIndex}
             onActivatorRef={registerActivator}
+            onMoveWithinColumn={handleMoveWithinColumn}
+            onMoveToColumn={handleMoveToColumn}
+            registerControl={registerControl}
           />
         ))}
       </div>
       <DragOverlay>
         {activeTicket ? <TicketCard ticket={activeTicket} isDragOverlay /> : null}
       </DragOverlay>
+      <ReorderLiveRegion announcement={announcement} />
       {transitioning && (
         <div className="text-xs text-gray-400 text-center mt-2 animate-pulse">
           Transitioning {transitioning}...

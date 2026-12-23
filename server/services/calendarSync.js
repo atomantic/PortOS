@@ -8,6 +8,7 @@ import { overlapsSyncWindow } from '../lib/calendarSyncWindow.js';
 import { calendarTouchpointDedupeKey } from '../lib/tribeMatch.js';
 import { resolveCalendarInstant, resolveEventInstant } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
+import { askSourceId } from '../lib/askConversationIds.js';
 import { getAccount, updateSyncStatus, listAccounts } from './calendarAccounts.js';
 
 export const CACHE_DIR = join(PATHS.calendar, 'cache');
@@ -247,7 +248,7 @@ export async function purgeDisabledSubcalendars(accountId) {
     }
     if (removed.length > 0) {
       const { eraseSources } = await import('./askConversations.js');
-      const askIds = new Set(removed.map(e => `calendar:${e.id}`));
+      const askIds = new Set(removed.map(e => askSourceId('calendar', e.id)));
       await eraseSources((source) => askIds.has(source.id));
     }
 

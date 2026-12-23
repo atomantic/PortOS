@@ -34,7 +34,7 @@ const CreativeInProgressWidget = lazyWithReload(() => import('./widgets/Creative
 const ActiveProcessingWidget = lazyWithReload(() => import('./ActiveProcessingWidget'));
 const DailyActionsWidget   = lazyWithReload(() => import('./widgets/DailyActionsWidget'));
 
-// Each entry: { id, label, Component, width, defaultH?, feature?, needs?, gate? }.
+// Each entry: { id, label, Component, width, defaultH?, feature?, needs?, gate?, hidden? }.
 // An optional `feature` must be enabled before the widget or its streams load.
 // `needs` names the dashboardState streams the widget (or its gate) reads; the
 // page fetches only the streams a layout's widgets need and passes
@@ -64,7 +64,8 @@ export const WIDGETS = [
   { id: 'goal-progress',     label: 'Goal Progress',         Component: GoalProgressWidget,     width: 'third',   defaultH: 5 },
   { id: 'upcoming-tasks',    label: 'Upcoming Tasks',        Component: UpcomingTasksWidget,    width: 'third',   defaultH: 5 },
   { id: 'proactive-alerts',  label: 'Proactive Alerts',      Component: ProactiveAlertsWidget,  width: 'quarter', defaultH: 4 },
-  { id: 'review-hub',        label: 'Review Hub',            Component: ReviewHubCard,          width: 'quarter', defaultH: 4 },
+  // Hidden legacy alias for `actions` so saved layouts keep rendering ReviewHubCard without duplicate picker items.
+  { id: 'review-hub',        label: 'Review Hub',            Component: ReviewHubCard,          width: 'quarter', defaultH: 4, hidden: true },
   { id: 'while-away',        label: 'While You Were Away',   Component: WhileAwayWidget,        width: 'third',   defaultH: 5 },
   { id: 'system-health',     label: 'System Health',         Component: SystemHealthWidget,     width: 'quarter', needs: ['health'], defaultH: 8 },
   { id: 'network-exposure',  label: 'Network Exposure',      Component: NetworkExposureWidget,  width: 'quarter', defaultH: 5 },

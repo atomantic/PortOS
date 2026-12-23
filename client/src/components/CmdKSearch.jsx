@@ -7,7 +7,7 @@ import { History, Search, Loader2, Navigation, Play, LayoutGrid, BookMarked, X }
 import { SEARCH_SOURCE_ICONS } from '../lib/searchSourceIcons.js';
 import { useCmdKSearch } from '../hooks/useCmdKSearch';
 import { useEscLayer } from '../hooks/useEscLayer.js';
-import useFocusTrap, { FocusTrapParent } from '../hooks/useFocusTrap.js';
+import useFocusTrap, { FocusTrapParent, useFocusTrapPortalRef } from '../hooks/useFocusTrap.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
 import { useScrollLock } from '../hooks/useScrollLock';
@@ -107,6 +107,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   const pendingActionIds = useRef(new Set());
   const resultRefs = useRef([]);
 
+  const backdropRef = useFocusTrapPortalRef(modalRef);
   useFocusTrap(open, modalRef, { initialFocusRef: inputRef, highPriority: true, isolateBackground: true });
   useScrollLock(open);
 
@@ -609,6 +610,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
       onKeyDown={handleKeyDown}
     >
       <div
+        ref={backdropRef}
         className="absolute inset-0 bg-black/60"
         onClick={close}
         aria-hidden="true"

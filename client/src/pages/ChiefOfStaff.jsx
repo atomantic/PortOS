@@ -12,6 +12,7 @@ import { Crown, PanelLeftOpen } from '../components/icons';
 import { TABS as GLOSSARY_TABS, WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import { TABS } from '../components/cos/constants';
 import StateLabel from '../components/cos/StateLabel';
 import StatusIndicator from '../components/cos/StatusIndicator';
@@ -232,6 +233,11 @@ export default function ChiefOfStaff() {
           aria-label={visibleActiveTab ? undefined : TABS.find(({ id }) => id === activeTab)?.label}
           className={activeTab === 'mind' ? 'flex min-h-0 flex-col cos-wide:flex-1' : undefined}
         >
+          <SectionErrorBoundary
+            variant="panel"
+            label={TABS.find(({ id }) => id === activeTab)?.label || activeTab}
+            resetKey={activeTab}
+          >
           {activeTab === 'dashboard' && (
             <Suspense fallback={<TabLoadFallback label="dashboard" />}>
               <DashboardTab cos={cos} />
@@ -315,6 +321,7 @@ export default function ChiefOfStaff() {
               )}
             </>
           )}
+          </SectionErrorBoundary>
         </div>
         </div>
       </div>

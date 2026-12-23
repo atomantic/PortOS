@@ -4,6 +4,7 @@ import { Mail, RefreshCw, Settings, MessageSquare, Users } from '../components/i
 import { Suspense, useState, useEffect, useCallback } from 'react';
 import { getMessageAccounts } from '../services/apiMessages.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import PageHeader from '../components/PageHeader';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { useValidTab } from '../hooks/useValidTab';
@@ -196,12 +197,18 @@ export default function Messages() {
       <TabPills tabs={visibleTabs} activeTab={activeTab} onChange={handleTabChange} ariaLabel="Messages sections" controlsIdPrefix="messages-panel" />
 
       <TabPanel prefix="messages-panel" tabId={activeTab} className={`flex-1 min-h-0 ${fullBleed ? 'overflow-hidden' : 'overflow-auto p-4'}`}>
-        <Suspense fallback={<PageSkeleton header="none" label="Loading messages tab" cards={3} sidebar={false} />}>
-          {accountsError && (activeTab === 'sync' || activeTab === 'config' || activeTab === 'drafts') && (
-            <ListLoadError what="message accounts" error={accountsError} onRetry={fetchAccounts} retrying={refreshing} className="mb-4" />
-          )}
-          {renderTabContent()}
-        </Suspense>
+        <SectionErrorBoundary
+          variant="panel"
+          label={TABS.find(({ id }) => id === activeTab)?.label || activeTab}
+          resetKey={activeTab}
+        >
+          <Suspense fallback={<PageSkeleton header="none" label="Loading messages tab" cards={3} sidebar={false} />}>
+            {accountsError && (activeTab === 'sync' || activeTab === 'config' || activeTab === 'drafts') && (
+              <ListLoadError what="message accounts" error={accountsError} onRetry={fetchAccounts} retrying={refreshing} className="mb-4" />
+            )}
+            {renderTabContent()}
+          </Suspense>
+        </SectionErrorBoundary>
       </TabPanel>
     </div>
   );

@@ -1,6 +1,6 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { generateImage } from '../../services/apiImageVideo';
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   Image as ImageIcon,
   Loader2,
@@ -25,7 +25,7 @@ import {
   normCharKey,
 } from '../../lib/scenePrompt';
 
-const SceneCard = forwardRef(function SceneCard({
+function SceneCard({
   scene,
   sceneNumber = null,
   workId,
@@ -45,7 +45,8 @@ const SceneCard = forwardRef(function SceneCard({
   onHoverLeave = null,
   onRenderStart = null,
   onSceneImageAttached = null,
-}, ref) {
+  ref,
+}) {
   const light = readingTheme === 'light';
   const matchedCharacters = useMemo(
     () => matchSceneCharacters(scene.characters, charByKey),
@@ -475,7 +476,7 @@ const SceneCard = forwardRef(function SceneCard({
       )}
     </div>
   );
-});
+}
 
 export default SceneCard;
 

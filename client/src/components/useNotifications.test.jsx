@@ -199,7 +199,7 @@ describe('authoritative unread totals', () => {
     await act(async () => { mutation.resolve(); await mutation.promise; });
     if (order === 'http-first') act(socketUpdate);
 
-    expect(screen.getByRole('button', { name: 'Notifications (no action items)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Notifications (no action items)', hidden: true })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark notification as read: Remaining notification' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Unread: Example notification/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark all notifications as read' })).toBeInTheDocument();

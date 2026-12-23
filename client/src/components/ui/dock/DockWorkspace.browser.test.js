@@ -451,20 +451,31 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await page.close();
     }
   }, 30000);
+  async function openDashboardViewMenu(page) {
+    const trigger = page.getByRole('button', { name: 'Dashboard view options' });
+    await trigger.waitFor({ timeout: 8000 });
+    await trigger.click();
+    return page.getByRole('group', { name: 'Dashboard view menu' });
+  }
+
+  async function selectDashboardView(page, name) {
+    const menu = await openDashboardViewMenu(page);
+    await menu.getByRole('button', { name, exact: true }).click({ timeout: 8000 });
+  }
+
   it('keeps the Dashboard header flush, groups Everything into tabs, and falls back to grid on narrow screens', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 740 }, reducedMotion: 'reduce' });
     try {
       await wireRoutes(page);
       await page.goto(`${fixture.origin}dock-test?route=/dashboard&theme=black-ice-terminal`, { waitUntil: 'domcontentloaded' });
-      const dockToggle = page.getByRole('button', { name: 'Dock view', exact: true });
       const header = page.getByRole('heading', { name: 'Dashboard', exact: true });
       const headerGeometry = () => header.evaluate((el) => {
         const bounds = el.closest('.border-b').getBoundingClientRect();
         return [bounds.x, bounds.y, bounds.width];
       });
-      await dockToggle.waitFor({ timeout: 8000 });
+      await page.getByRole('button', { name: 'Dashboard view options' }).waitFor({ timeout: 8000 });
       expect(await headerGeometry()).toEqual([0, 0, 1440]);
-      await dockToggle.click();
+      await selectDashboardView(page, 'Dock view');
       const dock = page.locator('[aria-label="Dashboard dock workspace"]');
       await dock.waitFor({ timeout: 8000 });
       expect(await headerGeometry()).toEqual([0, 0, 1440]);
@@ -506,7 +517,10 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await page.setViewportSize({ width: 390, height: 780 });
       await dock.waitFor({ state: 'detached' });
       expect(await headerGeometry()).toEqual([0, 0, 390]);
-      expect(await dockToggle.count()).toBe(0);
+      const narrowViewMenu = await openDashboardViewMenu(page);
+      expect(await narrowViewMenu.getByRole('button', { name: 'Dock view', exact: true }).count()).toBe(0);
+      expect(await narrowViewMenu.getByRole('button', { name: 'Grid view', exact: true }).count()).toBe(0);
+      await page.keyboard.press('Escape');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
       await page.setViewportSize({ width: 1440, height: 740 });
@@ -528,7 +542,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await wireRoutes(page, { dashboardPreview: true });
       await page.addInitScript(() => localStorage.setItem('portos-nav-pinned', JSON.stringify(['/cos/tasks', '/music/daw'])));
       await page.goto(`${fixture.origin}dock-test?route=/dashboard&theme=lumen-glass-day&sidebar=1`, { waitUntil: 'domcontentloaded' });
-      await page.getByRole('button', { name: 'Dock view', exact: true }).click({ timeout: 8000 });
+      await selectDashboardView(page, 'Dock view');
       await page.getByPlaceholder('Thought, URL, or YouTube link...').waitFor({ timeout: 8000 });
       await page.getByRole('region', { name: 'Daily recommendations' }).getByText('Set a focus for today', { exact: true }).waitFor({ timeout: 8000 });
       await page.getByText('Review pending changes', { exact: true }).waitFor({ timeout: 8000 });
@@ -590,13 +604,11 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
         await saved;
         await page.getByRole('button', { name: `Dashboard layout: ${to}` }).waitFor({ timeout: 8000 });
       };
-      const dockMode = page.getByRole('button', { name: 'Dock view', exact: true });
-      const gridMode = page.getByRole('button', { name: 'Grid view', exact: true });
       const dock = page.locator('[aria-label="Dashboard dock workspace"]');
       const dockMenu = page.getByRole('button', { name: 'Dashboard dock layout' });
       const twoColumns = page.getByRole('menuitemradio', { name: 'Two tabbed columns' });
       await selectArrangement('Everything', 'Focus');
-      await dockMode.click();
+      await selectDashboardView(page, 'Dock view');
       await dockMenu.click();
       await page.getByRole('menuitemradio', { name: 'Match Focus arrangement' }).waitFor();
       await twoColumns.click();
@@ -611,7 +623,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       expect(await page.getByRole('menuitemradio', { name: 'Match Everything arrangement' }).getAttribute('aria-checked')).toBe('true');
       await page.keyboard.press('Escape');
       await selectArrangement('Everything', 'Focus');
-      await gridMode.click();
+      await selectDashboardView(page, 'Grid view');
 
       // Omit the local same-day override so the selection must come from the instance.
       await page.evaluate(() => {
@@ -621,13 +633,14 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       });
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.getByRole('button', { name: 'Dashboard layout: Focus' }).waitFor({ timeout: 8000 });
-      await dockMode.waitFor({ timeout: 8000 });
       expect(await dock.count()).toBe(0);
-      await dockMode.click();
+      await selectDashboardView(page, 'Dock view');
 
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.getByRole('button', { name: 'Dashboard layout: Focus' }).waitFor({ timeout: 8000 });
-      await gridMode.waitFor({ timeout: 8000 });
+      const reloadedViewMenu = await openDashboardViewMenu(page);
+      await reloadedViewMenu.getByRole('button', { name: 'Grid view', exact: true }).waitFor({ timeout: 8000 });
+      await page.keyboard.press('Escape');
       await dockMenu.click();
       await page.getByRole('menuitemradio', { name: 'Match Focus arrangement' }).waitFor();
       await expect.poll(() => twoColumns.getAttribute('aria-checked')).toBe('true');
