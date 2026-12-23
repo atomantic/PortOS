@@ -144,15 +144,18 @@ function CommissionDetail({ id }) {
 
   const patchForm = useCallback((path, value) => setForm((prev) => patchFormState(prev, path, value)), []);
 
-  // A run uses up the first note. Show the list it left, unless the user is changing theirs.
+  // A run uses up the first note. Show the list it left; from a list the user is changing, take only the used one out.
   const displayedNotes = form.sketchSet?.notes;
   const latestNotes = commission?.sketchSet?.notes.join('\n');
   useEffect(() => {
     if (latestNotes === undefined || savedSnapshot === null || saving || syncedIdRef.current !== commission?.id) return;
     const saved = JSON.parse(savedSnapshot);
     const previous = saved.sketchSet?.notes.join('\n');
-    if (displayedNotes !== previous || latestNotes === previous) return;
-    setForm((prev) => ({ ...prev, sketchSet: { ...prev.sketchSet, notes: latestNotes } }));
+    if (latestNotes === previous) return;
+    const used = (saved.sketchSet?.notes ?? []).filter((note) => !commission.sketchSet.notes.includes(note));
+    const notes = displayedNotes === previous ? latestNotes
+      : displayedNotes.split('\n').filter((line) => !used.includes(line.trim())).join('\n');
+    setForm((prev) => ({ ...prev, sketchSet: { ...prev.sketchSet, notes } }));
     setSavedSnapshot(JSON.stringify({ ...saved, sketchSet: { ...saved.sketchSet, notes: commission.sketchSet.notes } }));
   }, [commission, displayedNotes, latestNotes, savedSnapshot, saving]);
 

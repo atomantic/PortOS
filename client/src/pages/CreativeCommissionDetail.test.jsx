@@ -46,6 +46,7 @@ vi.mock('../components/creative-commission/CommissionConfigForm.jsx', () => ({
   default: ({ patchForm, onSave }) => (
     <div>
       <button type="button" onClick={() => patchForm(['name'], 'Edited name')}>edit-name</button>
+      <button type="button" onClick={() => patchForm(['sketchSet', 'notes'], 'First note\nSecond note\nA new note')}>add-note</button>
       <button type="button" onClick={onSave}>save-config</button>
     </div>
   ),
@@ -467,18 +468,21 @@ describe('CreativeCommissionDetail Run now gating', () => {
     expect(runCommissionNow).not.toHaveBeenCalled();
   });
 
-  it('does not send back a note that a run used while the page was open', async () => {
-    const set = (notes) => ({ ...COMMISSION, brief: {}, schedule: { kind: 'DAILY', atLocalTime: '06:30' }, runs: [], sketchSet: { counts: { text: 1 }, notes } });
+  it.each([
+    ['another field', 'edit-name', ['Second note']],
+    ['the notes', 'add-note', ['Second note', 'A new note']],
+  ])('does not send back a note that a run used while the user was changing %s', async (_name, edit, notes) => {
+    const set = (left) => ({ ...COMMISSION, brief: {}, schedule: { kind: 'DAILY', atLocalTime: '06:30' }, runs: [], sketchSet: { counts: { text: 1 }, notes: left } });
     getCommission.mockResolvedValue(set(['First note', 'Second note']));
     await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: edit }));
     getCommission.mockResolvedValue(set(['Second note']));
     await fireSocket('commission:changed', {});
     await waitFor(() => expect(getCommission).toHaveBeenCalledTimes(2));
     await act(async () => {});
-    fireEvent.click(screen.getByRole('button', { name: 'edit-name' }));
     fireEvent.click(screen.getByRole('button', { name: 'save-config' }));
     await waitFor(() => expect(updateCommission).toHaveBeenCalled());
-    expect(updateCommission.mock.calls[0][1]).toMatchObject({ name: 'Edited name', sketchSet: { notes: ['Second note'] } });
+    expect(updateCommission.mock.calls[0][1].sketchSet.notes).toEqual(notes);
   });
 
   it('does not treat Pause/Resume as an unsaved edit', async () => {
