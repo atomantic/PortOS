@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, rmSyn
 import { join } from 'path';
 import { SKIP_HEAVY_INTEGRATION } from '../server/lib/gitTestRepo.js';
 import {
-  REPO_ROOT, WINDOWS, pm2Calls, productionApps, registerUpdateFixtures, updateOutcome,
+  REPO_ROOT, WINDOWS, pm2Calls, productionApps, registerUpdateFixtures, timelineOf, updateOutcome,
 } from './lib/updateHeadlessFixtures.js';
 
 const repairCases = [
@@ -14,14 +14,15 @@ const repairCases = [
   ['missing package', {}, ['server']],
   ['stale package version', {}, ['server']],
   ['missing workspace receipt', {}, ['server']],
-  ['unknown Git baseline', { unknownPrevious: true }, ['client', 'server']],
+  ['unknown Git baseline without a receipt', { unknownPrevious: true }, ['server']],
+  ['unreadable pending repair', {}, ['client', 'server']],
   ['forced clean repair', { forceClean: true }, ['server']],
 ];
 
 const markerCases = [
-  ['a leftover REBASE_HEAD marker', box => writeFileSync(join(box.repo, '.git', 'REBASE_HEAD'), box.headSha + '\n')],
-  ['an in-progress rebase', box => mkdirSync(join(box.repo, '.git', 'rebase-merge'))],
-  ['an in-progress patch', box => mkdirSync(join(box.repo, '.git', 'rebase-apply'))],
+  ['a leftover REBASE_HEAD marker', box => writeFileSync(join(box.repo, '.git', 'REBASE_HEAD'), box.headSha + '\n'), true],
+  ['an in-progress rebase', box => mkdirSync(join(box.repo, '.git', 'rebase-merge')), true],
+  ['an in-progress patch', box => mkdirSync(join(box.repo, '.git', 'rebase-apply')), false],
 ];
 
 function damageDependencies(box, scenario) {
@@ -29,7 +30,8 @@ function damageDependencies(box, scenario) {
   const receipt = join(box.repo, 'data', 'deps-hashes.json');
   if (scenario === 'missing package') rmSync(pg);
   if (scenario === 'stale package version') writeFileSync(pg, '{"version":"0.0.1"}');
-  if (scenario === 'missing workspace receipt') {
+  if (scenario === 'unreadable pending repair') writeFileSync(join(box.repo, 'data', 'dependency-reconcile-pending.json'), '{');
+  if (['missing workspace receipt', 'unknown Git baseline without a receipt'].includes(scenario)) {
     const hashes = JSON.parse(readFileSync(receipt, 'utf8'));
     delete hashes.server;
     writeFileSync(receipt, JSON.stringify(hashes));
@@ -126,13 +128,16 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     }])),
     pinned: {
       failAfterDelete: false, verified: true, originAhead: true, automatic: true,
-      prepare: box => ({ localHead: box.headSha }),
+      prepare: box => {
+        writeFileSync(join(box.repo, 'server', 'node_modules', 'keep-server'), 'keep');
+        return { localHead: box.headSha };
+      },
     },
-    ...Object.fromEntries(markerCases.map(([description, prepare]) => [description, {
-      verified: true, originAhead: true, prepare,
+    ...Object.fromEntries(markerCases.map(([description, prepare, interrupt]) => [description, {
+      verified: true, originAhead: true, prepare, interrupt,
     }])),
     ...Object.fromEntries(Object.entries(releaseCases).map(([name, { options, arrange, ...run }]) => [name, {
-      originAhead: true, automatic: true, ...options,
+      originAhead: true, automatic: true, ...(options ?? { endAfterPull: true }),
       prepare: box => { arrange(box); return { releaseTag: RELEASE, ...run }; },
     }])),
     moved: {
@@ -204,7 +209,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
   it('builds and verifies a real code-only update without any workspace installs', () => {
     const box = sandboxes.cleanAhead;
     expect(results.cleanAhead.status, updateOutcome(results.cleanAhead)).toBe(0);
-    expect(dependencyCalls(box)).toEqual(['rebuild server', 'root run build', 'health']);
+    expect(dependencyCalls(box)).toEqual(['build client', 'rebuild server', 'health']);
     expect(pm2Calls(box).filter(call => call.startsWith('start '))).toHaveLength(1);
     expect(results.cleanAhead.stdout).toContain('STEP:npm-install:done:Verified existing workspace dependencies');
     expect(results.cleanAhead.stdout).toContain('STEP:verify:done:');
@@ -316,11 +321,23 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     }
   });
 
+  it('builds after the stop and the install when a workspace needs packages', () => {
+    const names = timelineOf(sandboxes['changed npm config']).map(({ name }) => name);
+    const order = ['setup-cert.js', 'pm2 delete portos-server --silent', 'npm install client', 'run-migrations.js', 'build',
+      `pm2 start ecosystem.config.cjs --only ${productionApps}`].map(name => names.indexOf(name));
+    expect(order, names.join('\n')).toEqual([...order].sort((a, b) => a - b));
+    expect(order).not.toContain(-1);
+  });
+
   it('reconciles the pinned local revision without pulling a newer origin commit or touching the running browser', () => {
     const box = sandboxes.pinned;
     const result = results.pinned;
     expect(result.status, updateOutcome(result)).toBe(0);
     expect(result.stdout).toContain('Using the checked-out revision without pulling');
+    // No previous commit is compared here; the receipts alone keep the installed packages.
+    expect(installCalls(box)).toEqual([]);
+    expect(existsSync(join(box.repo, 'server', 'node_modules', 'keep-server'))).toBe(true);
+    expect(result.stdout).toContain('STEP:npm-install:done:Verified existing workspace dependencies');
     expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: box.repo, encoding: 'utf8' }).trim()).toBe(box.headSha);
     for (const step of ['npm-install', 'migrations', 'build', 'verify']) {
       expect(result.stdout).toContain(`STEP:${step}:done:`);
@@ -378,7 +395,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     expect(pm2Calls(box)).toEqual([]);
   });
 
-  it.each(markerCases)('refuses %s before the stop-first update touches PM2', (description) => {
+  it.each(markerCases)('refuses %s before the update touches PM2', (description) => {
     const box = sandboxes[description];
     const result = results[description];
     expect(result.status, updateOutcome(result)).not.toBe(0);

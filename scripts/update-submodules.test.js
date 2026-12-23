@@ -25,7 +25,9 @@ function sandbox() {
     writeFileSync(shim, windows ? `@exit /b ${status}\r\n` : `#!/bin/sh\nexit ${status}\n`);
     chmodSync(shim, 0o755);
   }
-  const env = { ...process.env, GIT_ALLOW_PROTOCOL: 'file', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(dir, 'empty-git-config') };
+  const env = { ...process.env, GIT_ALLOW_PROTOCOL: 'file', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(dir, 'empty-git-config'),
+    // The host setup steps look for optional runtimes under the home directory.
+    HOME: dir, USERPROFILE: dir };
   writeFileSync(env.GIT_CONFIG_GLOBAL, '');
   const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') || 'PATH';
   env[pathKey] = [bin, env[pathKey]].filter(Boolean).join(delimiter);
@@ -45,10 +47,10 @@ function init({ dir, env }, name) {
   return repo;
 }
 
-function run({ env }, repo, { timeout = 30_000, automatic = true } = {}) {
+function run({ env }, repo, { timeout = 30_000, flag = '--automatic' } = {}) {
   const childEnv = { ...env, PORTOS_DATA_ROOT: repo };
   delete childEnv.VITEST; // isolate the standalone install from Vitest's fixture write guard
-  const args = automatic ? ['--automatic'] : [];
+  const args = [flag];
   const result = spawnSync(windows ? 'powershell' : 'bash', windows
     ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(repo, 'update.ps1'), ...args]
     : [join(repo, 'update.sh'), ...args],
@@ -106,6 +108,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('updater submodule and dirty-checkout be
     expect(recordedSteps(result).filter(step => step !== 'waiting:running')).toEqual([
       'waiting:done', 'git-pull:running', 'git-pull:done',
       'submodules:running', 'submodules:done', 'runtime-preflight:running', 'runtime-preflight:done',
+      ...['setup', 'network-setup', 'ffmpeg', 'slash-do'].flatMap(step => [`${step}:running`, `${step}:done`]),
       'pm2-stop:running', 'pm2-stop:done', 'npm-install:running', 'restart:running', 'restart:error',
     ]);
     expect(existsSync(staleLock)).toBe(false);
@@ -143,7 +146,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('updater submodule and dirty-checkout be
       }
     `);
 
-    const result = run(fixture, checkout, { automatic: false });
+    const result = run(fixture, checkout, { flag: '--interrupt' });
     expect(result.status, result.stdout + result.stderr + readUpdateLog(checkout)).not.toBe(0);
     expect(result.stdout).toContain('STEP:git-pull:failed:Pull conflicted; rebase aborted and checkout restored');
     expect(recordedSteps(result)).toContain('restart:warning');

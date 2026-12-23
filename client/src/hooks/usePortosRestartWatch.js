@@ -15,9 +15,9 @@ const POLL_MS = 2000;
 // wrong for both. Until the server is seen DOWN the update has not reached
 // `pm2-stop` — or the launch failed outright — and a stall there should be
 // reported quickly rather than parked under an indefinite "restarting" toast.
-// Once it IS down, the poll has to outlast the window it stays down: `pm2-stop`
-// through the client build is npm install + setup + migrations + build, minutes
-// on a warm tree and tens of them on a cold `node_modules`. The old flat 60s
+// Once it IS down, the poll has to outlast the window it stays down: seconds when
+// no package changed, but npm install + migrations + client build otherwise,
+// which is minutes on a warm tree and tens of them on a cold `node_modules`. The old flat 60s
 // budget was the second phase measured with the first phase's ruler, so every
 // real update timed out while it was still going fine in the background (#6169).
 //

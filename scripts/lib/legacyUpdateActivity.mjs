@@ -115,7 +115,7 @@ export async function observedLegacyUpdate({ root, priorPid = null, priorAt = nu
   const normalize = value => platform === 'win32' ? value.replaceAll('\\', '/').toLowerCase() : value;
   const install = normalize(canonicalPath(root));
   const script = /(?:^|[\s"'=])((?:\.[\\/])?(?:scripts[\\/])?(?:deferred-update\.mjs|update\.(?:sh|ps1|mjs)))(?=$|[\s"'])/i;
-  const child = /(?:^|[\s"'/\\])(?:git|npm|npx|pnpm|yarn|npm-cli\.js)(?:\.exe)?(?=$|[\s"'])|scripts[\\/](?:setup-[\w-]+|run-migrations|trusted-rebuilds|pm2-[\w-]+)\.js/i;
+  const child = /(?:^|[\s"'/\\])(?:git|npm|npx|pnpm|yarn|npm-cli\.js)(?:\.exe)?(?=$|[\s"'])|scripts[\\/](?:setup-[\w-]+|run-migrations|trusted-rebuilds|publish-client-build|pm2-[\w-]+)\.js/i;
   const candidates = rows.filter(row => !ancestors.has(row.pid) && !String(row.state ?? '').startsWith('Z')
     && (script.test(String(row.command ?? '')) || child.test(String(row.command ?? ''))
       || /(?:update\.(?:sh|ps1|mjs)|deferred-update\.mjs)/i.test(String(row.command ?? ''))));

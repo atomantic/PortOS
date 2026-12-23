@@ -158,13 +158,21 @@ function createLegacyWorkChecker({ admission, cwd, platform, legacySnapshot, leg
   };
 }
 
+const admittedMessages = {
+  automatic: 'Install idle; update admission acquired',
+  manual: 'No running work; intake closed while the update is prepared',
+  interrupt: 'Closing intake and stopping PortOS before changing the checkout',
+};
+
 function spawnUpdateScript({ launch, cwd, windows, policy, id }) {
   const args = windows ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(cwd, 'update.ps1')] : [join(cwd, 'update.sh')];
   const env = { ...process.env, PORTOS_DEFERRED_UPDATE_ID: id };
-  if (policy !== 'automatic') env.PORTOS_UPDATE_STOP_FIRST = '1';
-  else delete env.PORTOS_UPDATE_STOP_FIRST;
-  if (policy === 'interrupt') env.PORTOS_UPDATE_INTERRUPT = '1';
-  else delete env.PORTOS_UPDATE_INTERRUPT;
+  // An update.mjs older than the settle flag ignores it and takes the automatic order, which is safe without it.
+  for (const [key, on] of [['PORTOS_UPDATE_STOP_FIRST', policy === 'interrupt'], ['PORTOS_UPDATE_INTERRUPT', policy === 'interrupt'],
+    ['PORTOS_UPDATE_SETTLE_STOPPED', policy !== 'automatic']]) {
+    if (on) env[key] = '1';
+    else delete env[key];
+  }
   delete env.PORTOS_DEFERRED_UPDATE_LAUNCH_ID;
   return launch(windows ? 'powershell' : 'bash', args, {
     cwd, env,
@@ -295,7 +303,7 @@ export async function runDeferredUpdate({ admission = maintenance, launch = spaw
     signal?.throwIfAborted();
     try { await recovery?.close(); recovery = null; }
     catch (error) { if (policy === 'automatic') throw error; }
-    emit(`STEP:waiting:done:${policy === 'automatic' ? 'Install idle; update admission acquired' : 'Closing intake and stopping PortOS before changing the checkout'}`);
+    emit(`STEP:waiting:done:${admittedMessages[policy]}`);
     const windows = platform === 'win32';
     const child = spawnUpdateScript({ launch, cwd, windows, policy, id: operation.id });
     childStarted = true;
@@ -344,7 +352,7 @@ export async function settleInterruptedUpdate(id, { admission = maintenance, cwd
     const script = args.slice(1).find(arg => !arg.startsWith('-'));
     return script && (isAbsolute(script) || cwds.has(row.pid)) && servicePaths.includes(canonicalPath(isAbsolute(script) ? script : resolve(cwds.get(row.pid), script)));
   });
-  if (survivor) throw new Error(`PortOS runtime PID ${survivor.row.pid} is still running outside the stopped PM2 apps. Stop that runtime, then retry the update; the checkout has not changed.`);
+  if (survivor) throw new Error(`PortOS runtime PID ${survivor.row.pid} is still running outside the stopped PM2 apps. Stop that runtime, then retry the update.`);
   if (observedDatabaseRestoreProcess(inspected)) throw new Error('A database restore process is still running; update stopped.');
   const state = createMaintenanceJournal(resolve(admission.directory, '..')).readForStatus();
   const preserveIds = state.operations.filter(op => op.id !== id && alive.some(row =>

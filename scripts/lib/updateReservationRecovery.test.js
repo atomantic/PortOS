@@ -173,7 +173,8 @@ describe('fresh updater recovery against a running server', () => {
       const child = new EventEmitter(); child.pid = 4321;
       const id = options.env.PORTOS_DEFERRED_UPDATE_ID;
       expect(options.env.PORTOS_UPDATE_INTERRUPT).toBeUndefined();
-      expect(options.env.PORTOS_UPDATE_STOP_FIRST).toBe('1');
+      expect(options.env.PORTOS_UPDATE_STOP_FIRST).toBeUndefined();
+      expect(options.env.PORTOS_UPDATE_SETTLE_STOPPED).toBe('1');
       f.state.refuseRevoke = false;
       f.gate.deferredUpdate.enter(id, child.pid);
       setImmediate(async () => {

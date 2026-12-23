@@ -1,16 +1,17 @@
 // test-memo: git-fixture — Git only runs in temporary repositories created for this suite.
 import { describe, it, expect, vi } from 'vitest';
 import { execFileSync } from 'child_process';
-import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { pathToFileURL } from 'url';
 import { createMaintenanceAdmission } from '../server/lib/maintenanceAdmission.js';
+import { createMaintenanceJournal } from '../server/lib/maintenanceJournal.js';
 import * as gitProcess from '../server/lib/execGit.js';
 import { destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../server/lib/gitTestRepo.js';
 import {
   WINDOWS, WINDOWS_FIXTURE_SLOT_WAIT_MS, abortError, makeSandbox, pm2Calls, productionApps, resolveFixtureConcurrency,
-  runFixtureSetup, registerUpdateFixtures, updateOutcome, waitForFile, withWindowsFixtureSlot,
+  runFixtureSetup, registerUpdateFixtures, timelineOf, updateOutcome, waitForFile, withWindowsFixtureSlot,
 } from './lib/updateHeadlessFixtures.js';
 
 describe('updater fixture setup concurrency and diagnostics', () => {
@@ -202,20 +203,65 @@ function interruptUpdate(box, signal) {
   };
 }
 
+/** Leave a reservation whose owner is gone, as a crashed run would. */
+function abandonReservation(box) {
+  const admission = createMaintenanceAdmission(join(box.repo, 'data'));
+  const { id } = admission.admit('api-run', 'abandoned-call');
+  createMaintenanceJournal(join(box.repo, 'data')).transaction(state => {
+    state.operations.find(operation => operation.id === id).pid = 2147483647;
+  });
+  return admission;
+}
+
+const reservationsOf = box => createMaintenanceAdmission(join(box.repo, 'data')).operations();
+
+/** Split the faked commands into those run while PortOS was up and those run while it was stopped. */
+function stoppedWindow(box) {
+  const marks = timelineOf(box);
+  const stop = marks.findIndex(({ name }) => name.startsWith('pm2 delete portos-server'));
+  const start = marks.findIndex(({ name }) => name.startsWith('pm2 start ecosystem.config.cjs'));
+  const steps = part => part.filter(({ name }) => !name.startsWith('pm2 '));
+  const names = part => steps(part).map(({ name }) => name);
+  return { online: names(marks.slice(0, stop)), stopped: names(marks.slice(stop, start)),
+    // Every step, and the stop itself, must still see the old client; only the start sees the new one.
+    clientsBeforePublish: [...new Set([marks[stop], ...steps(marks.slice(0, start))].map(mark => mark?.client))],
+    clientAtStart: marks[start]?.client };
+}
+
+const HOST_STEPS = ['setup-browser.js', 'setup-ghostty.js', 'setup-cert.js', 'ensure-ffmpeg.js', 'install-slashdo.js'];
+const DATA_STEPS = ['trusted-rebuilds.js', 'setup-data.js', 'setup-db.js', 'run-migrations.js'];
+const WINDOW_LINE = /Stopped window: \d+\.\d s until PortOS was started again, \d+\.\d s until it answered/;
+
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
   let startedWithoutDeps;
   let terminalAdmission;
   const { sandboxes, results } = registerUpdateFixtures({
     failed: {},
-    clean: { failAfterDelete: false, privacyDrift: true },
-    privacyRepair: { applyPm2Privacy: true, failAfterDelete: false, privacyDrift: true },
-    privacyUnverified: { applyPm2Privacy: true, failAfterDelete: false, privacyDrift: true, omitAfterRestart: true },
+    // Whole updates are slow, so these three also carry the stop-order cases: a manual update that keeps PortOS
+    // online, an interrupting one, and one started by a supervisor from before the settle flag, which asks a
+    // manual update to stop first.
+    clean: { failAfterDelete: false, verified: true, privacyDrift: true, prepare: box => { abandonReservation(box); } },
+    privacyRepair: {
+      interrupt: true, applyPm2Privacy: true, failAfterDelete: false, verified: true, privacyDrift: true,
+      prepare: box => { abandonReservation(box); },
+    },
+    privacyUnverified: {
+      applyPm2Privacy: true, failAfterDelete: false, verified: true, privacyDrift: true, omitAfterRestart: true,
+      prepare: box => {
+        const admission = abandonReservation(box);
+        const operation = admission.deferredUpdate.request();
+        admission.deferredUpdate.acquire(operation.id, { stopFirst: true });
+        return { operationId: operation.id, env: { PORTOS_UPDATE_STOP_FIRST: '1' } };
+      },
+    },
     preDelete: { automatic: true, origin: false },
     unhealthy: { healthy: false },
     failedRestart: { failAfterDelete: false, healthy: false },
     // A target whose Node requirement the installed runtime no longer meets.
     oldNode: { automatic: true, nodeVersion: '22.12.0' },
-    manualOldNode: { nodeVersion: '22.12.0' },
+    interruptOldNode: { interrupt: true, nodeVersion: '22.12.0' },
+    buildFails: { failAfterDelete: false, verified: true, buildFails: true },
+    checkoutMoves: { failAfterDelete: false, verified: true, checkoutMoves: true },
     startFails: { failAfterDelete: false, pm2StartFailure: true },
     // Both server install attempts fail and leave the local PM2 wiped.
     pm2Wiped: { npmShim: 'fail', forceClean: true, pm2OnPath: true, verified: true },
@@ -338,12 +384,13 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
     expect(stdout).toContain('Node.js ^24.15.0');
     expect(stdout).not.toContain('STEP:pm2-stop:');
     expect(stdout).not.toContain('STEP:npm-install:');
+    expect(stdout).toContain('This update did not stop PortOS.');
     expect(pm2Calls(sandboxes.oldNode)).toEqual([]);
   });
 
-  it('restarts the gracefully stopped services when a manual update refuses the target runtime', () => {
-    const { status, stdout } = results.manualOldNode;
-    const calls = pm2Calls(sandboxes.manualOldNode);
+  it('restarts the stopped services when an interrupting update refuses the target runtime', () => {
+    const { status, stdout } = results.interruptOldNode;
+    const calls = pm2Calls(sandboxes.interruptOldNode);
     expect(status).toBe(1);
     expect(stdout.indexOf('STEP:pm2-stop:running:')).toBeLessThan(stdout.indexOf('STEP:runtime-preflight:failed:'));
     expect(stdout).not.toContain('STEP:npm-install:');
@@ -354,9 +401,59 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
   it('preserves the manual update step protocol exactly', () => {
     const steps = results.clean.stdout.split(/\r?\n/).filter(line => /^STEP:/.test(line))
       .map(line => line.split(':').slice(1, 3).join(':')).filter(step => !step.startsWith('waiting:'));
-    expect(steps).toEqual(['pm2-stop', 'git-pull', 'submodules', 'runtime-preflight', 'npm-install', 'setup',
-      'network-setup', 'ffmpeg', 'migrations', 'slash-do', 'build', 'restart', 'verify']
+    expect(steps).toEqual(['git-pull', 'submodules', 'runtime-preflight', 'setup', 'network-setup', 'ffmpeg', 'slash-do',
+      'build', 'pm2-stop', 'npm-install', 'data-setup', 'migrations', 'publish', 'restart', 'verify']
       .flatMap(name => [`${name}:running`, `${name}:done`]));
+  });
+
+  // 'stopped' is the automatic update of an install whose dependencies did not change.
+  it.each(['clean', 'stopped'])('stops PortOS only for data work and publishing when dependencies are unchanged (%s)', name => {
+    const box = sandboxes[name];
+    const { status, stdout } = results[name];
+    expect(status, updateOutcome(results[name])).toBe(0);
+    expect(stoppedWindow(box)).toEqual({ online: [...HOST_STEPS, 'build'], stopped: DATA_STEPS,
+      clientsBeforePublish: ['old client'], clientAtStart: 'new client' });
+    expect(pm2Calls(box).filter(call => call === 'delete portos-server --silent')).toHaveLength(1);
+    expect(stdout).toMatch(WINDOW_LINE);
+    expect(readFileSync(join(box.repo, 'data', 'update.log'), 'utf8')).toMatch(WINDOW_LINE);
+    expect(readdirSync(join(box.repo, 'client')).filter(entry => entry.startsWith('.dist-stage-'))).toEqual([]);
+  });
+
+  it('retires abandoned reservations once a manual update has stopped PortOS', () => {
+    expect(reservationsOf(sandboxes.clean)).toEqual([]);
+  });
+
+  it.each([
+    ['--interrupt', 'privacyRepair'], ['an older supervisor', 'privacyUnverified'],
+  ])('stops before touching the checkout and retires abandoned reservations for %s', (_starter, name) => {
+    const box = sandboxes[name];
+    const { stdout } = results[name];
+    expect(stdout.indexOf('STEP:pm2-stop:done:')).toBeGreaterThan(-1);
+    expect(stdout.indexOf('STEP:pm2-stop:done:')).toBeLessThan(stdout.indexOf('STEP:git-pull:running:'));
+    expect(stoppedWindow(box)).toEqual({ online: [], stopped: [...HOST_STEPS, 'build', ...DATA_STEPS],
+      clientsBeforePublish: ['old client'], clientAtStart: 'new client' });
+    expect(reservationsOf(box).filter(({ kind }) => kind !== 'deferred-update')).toEqual([]);
+  });
+
+  it('leaves the running server and its client alone when the client build fails', () => {
+    const box = sandboxes.buildFails;
+    const { status, stdout } = results.buildFails;
+    expect(status).toBe(1);
+    expect(stdout).toContain('STEP:build:error:Client build failed; PortOS keeps running the previous version');
+    expect(stdout).toContain('This update did not stop PortOS.');
+    expect(pm2Calls(box)).toEqual([]);
+    expect(timelineOf(box).map(({ name }) => name)).not.toContain('run-migrations.js');
+    expect(readFileSync(box.servedIndex, 'utf8')).toBe('old client');
+    expect(readdirSync(join(box.repo, 'client')).filter(entry => entry.startsWith('.dist-stage-'))).toEqual([]);
+    expect(createMaintenanceAdmission(join(box.repo, 'data')).deferredUpdate.get().result.success).toBe(false);
+    expect(createMaintenanceAdmission(join(box.repo, 'data')).held()).toBe(false);
+  });
+
+  it('refuses to stop PortOS for a checkout that moved after the client was built', () => {
+    expect(results.checkoutMoves.status).toBe(1);
+    expect(results.checkoutMoves.stdout).toContain('STEP:pm2-stop:error:The checkout changed while the update was prepared');
+    expect(pm2Calls(sandboxes.checkoutMoves)).toEqual([]);
+    expect(readFileSync(sandboxes.checkoutMoves.servedIndex, 'utf8')).toBe('old client');
   });
 
   it('dispatches ffmpeg and slash-do through their fail-soft shared helpers', () => {
@@ -394,12 +491,6 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
     admission.deferredUpdate.reconcile({ absent: () => true, platform: process.platform });
     expect(admission.held()).toBe(false);
     expect(admission.deferredUpdate.get().result.success).toBe(false);
-  });
-
-  it('checks the target runtime after gracefully stopping services for a manual update', () => {
-    expect(results.clean.stdout).toContain('STEP:runtime-preflight:done:');
-    expect(results.clean.stdout.indexOf('STEP:runtime-preflight:done:'))
-      .toBeGreaterThan(results.clean.stdout.indexOf('STEP:pm2-stop:running:'));
   });
 
   it('does not touch PM2 when the update aborts before the delete', () => {
