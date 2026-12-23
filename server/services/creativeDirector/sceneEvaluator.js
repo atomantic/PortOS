@@ -34,6 +34,7 @@ import { runPromptThroughProvider, assertVisionRunUsedImages } from '../promptRu
 import { buildEvaluateVisionPrompt, CD_MAX_SCENE_RETRIES } from '../creativeDirectorPrompts.js';
 import { getSettings } from '../settings.js';
 import { getProviderById } from '../provider/providers.js';
+import { resolvePickedProvider } from '../provider/pickedProvider.js';
 import { listVisionModels } from '../localLlm.js';
 import { addItem } from '../mediaCollections.js';
 import { updateScene, recordRun, updateRun, getProject } from './local.js';
@@ -117,10 +118,7 @@ export async function resolveVisionEvalTarget(project) {
   }
   // An API provider is usable only if it exists and is enabled — vision runs
   // through the api-only chat path, so a CLI/TUI provider can't serve it.
-  const usableApiProvider = async (id) => {
-    const p = await getProviderById(id).catch(() => null);
-    return p && p.type === 'api' && p.enabled !== false ? p : null;
-  };
+  const usableApiProvider = (id) => resolvePickedProvider(id, (p) => p.type === 'api').catch(() => null);
 
   const settings = await getSettings().catch(() => ({}));
   const assigned = resolveStagePin('evaluation', project, settings);
@@ -130,6 +128,7 @@ export async function resolveVisionEvalTarget(project) {
     if (provider) return { provider, model: assigned.model || undefined };
     // A stale/invalid pin shouldn't silently downgrade to Opus — fall through
     // to auto-resolution so a healthy local VLM is still preferred.
+    console.log(`⏭️ Scene evaluation pick "${assigned.providerId}" is not an enabled API provider, looking for a local vision model instead`);
   }
 
   // Scan ALL local vision candidates, not just the first: the first entry may

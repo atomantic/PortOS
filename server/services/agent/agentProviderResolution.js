@@ -24,6 +24,7 @@ import { MODEL_TIERS } from '../../lib/aiToolkit/constants.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { isPublicReviewNoToolProfile } from '../../lib/agent/agentExecutionProfiles.js';
 import { getActiveProvider, getAllProviders, getProviderById } from '../provider/providers.js';
+import { resolvePickedProvider } from '../provider/pickedProvider.js';
 import { isProviderAvailable, getFallbackProvider, getProviderStatus } from '../provider/providerStatus.js';
 import { selectModelForRole, selectModelForTask } from './agentModelSelection.js';
 import { modelPinIsOffered } from '../../lib/localProviderRuntime.js';
@@ -174,18 +175,21 @@ async function resolveOrdinaryProviderAndModel(task) {
   // rather than growing a second, subtly-different resolution path. Null on a
   // `direct` task, so the metadata pin stays authoritative as before.
   const userProviderId = roleAssignment(task, PRIMARY_ORCHESTRATION_ROLE)?.provider || task.metadata?.provider;
-  let userProviderMissing = false;
   if (userProviderId) {
-    const userProvider = await getProviderById(userProviderId);
-    if (userProvider) {
-      emitLog('info', `Using user-specified provider: ${userProviderId}`, { taskId: task.id });
-      provider = userProvider;
-    } else {
-      userProviderMissing = true;
-      emitLog('warn', `User-specified provider "${userProviderId}" not found, using active provider`, { taskId: task.id });
+    provider = await resolvePickedProvider(userProviderId);
+    if (!provider) {
+      // Permanent: the pick fails the same way on every dispatch until someone changes it.
+      return {
+        ok: false,
+        permanent: true,
+        providerId: userProviderId,
+        error: `Provider "${userProviderId}" picked for this task is missing or turned off. Turn it on in AI Providers, or pick another provider for the task.`,
+      };
     }
+    emitLog('info', `Using user-specified provider: ${userProviderId}`, { taskId: task.id });
+  } else {
+    provider = await getActiveProvider();
   }
-  if (!provider) provider = await getActiveProvider();
 
   if (!provider) {
     return { ok: false, error: 'No active AI provider configured' };
@@ -340,11 +344,7 @@ async function resolveOrdinaryProviderAndModel(task) {
   // model"), on every retry, until the task hit max retries and blocked. So a
   // provider swap drops the pin back to the new provider's own default unless
   // that provider actually lists it.
-  // A missing pinned provider is also a provider swap, even when the active
-  // provider happens to be the same object the resolver returned. The task's
-  // model was selected for the missing provider and must not silently become a
-  // pin for the active provider.
-  const providerSwapped = userProviderMissing || provider.id !== directProviderId;
+  const providerSwapped = provider.id !== directProviderId;
   const pinnedProviderId = userProviderId || directProviderId;
   const isUserPin = modelSelection.tier === 'user-specified' && !fallbackModelPin;
   const isUserPinnedModel = isUserPin && !providerSwapped;

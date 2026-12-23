@@ -15,6 +15,8 @@ vi.mock('../../services/apiPipeline.js', () => ({
 }));
 vi.mock('../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
+  getProviderCatalog: vi.fn(),
+  createProviderPreset: vi.fn(),
 }));
 // The nested schedule control reads these modules directly, outside the API barrel.
 vi.mock('../../services/apiSystem', async (importOriginal) => ({
@@ -46,7 +48,7 @@ import {
   getPipelineSeries,
   listPipelineIssues,
 } from '../../services/apiPipeline.js';
-import { getProviders } from '../../services/apiProviders.js';
+import { getProviderCatalog, getProviders } from '../../services/apiProviders.js';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import toast from '../ui/Toast';
 import AutopilotPanelView from './AutopilotPanel';
@@ -480,6 +482,24 @@ describe('AutopilotPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /options/i }));
     const summary = await screen.findByText(/Creation and repair call/i);
     await waitFor(() => expect(summary).toHaveTextContent('Codex / gpt-5-codex'));
+  });
+
+  it('names a custom combination the series picked, and warns only about one that cannot run', async () => {
+    getProviderCatalog.mockResolvedValue({
+      harnesses: [{ id: 'claude', label: 'Claude Code', modes: ['cli'], enabled: true }],
+      services: [{ slug: 'example', label: 'Example', enabled: true, catalog: { models: ['example-model'] } }],
+      bootstraps: [], compatibility: { claude: ['example'] }, effortLevels: {}, effortLevelsByModel: {}, presets: [],
+    });
+    const { unmount } = renderPanel({ id: 's1', targetFormat: 'comic', llm: { provider: 'claude.cli@example', model: 'example-model' } });
+    fireEvent.click(await screen.findByRole('button', { name: /options/i }));
+    const summary = await screen.findByText(/Creation and repair call/i);
+    await waitFor(() => expect(summary).toHaveTextContent('Claude Code · CLI · Example / example-model'));
+    expect(screen.queryByText(/disabled or missing/)).toBeNull();
+    unmount();
+
+    renderPanel({ id: 's1', targetFormat: 'comic', llm: { provider: 'gone' } });
+    fireEvent.click(await screen.findByRole('button', { name: /options/i }));
+    expect(await screen.findByText(/disabled or missing, so the run will stop/)).toBeInTheDocument();
   });
 
   it('falls back to the active provider when the series pins no llm', async () => {

@@ -50,28 +50,14 @@ async function readCommission(id) {
  * `null` to inherit the install's AI Assignment. Resolved at DISPATCH, so an edit reaches
  * work already in flight without rewriting any project record.
  *
- * A pin is unusable when its provider is api-type (trips agentBridge's harness-boundary
- * guard), removed, or DISABLED (the runner honors an explicit task pin without re-checking
- * `enabled`, which would defeat the disable control). The UI offers only enabled
- * agent-harness providers, but a REST write or later change can slip a bad pin past it. An
- * unusable pin is DROPPED so the stage falls back to the install default; an unresolvable
- * provider (toolkit hiccup) also falls back (fail open).
+ * The pin is passed on as picked. A provider that is gone, turned off or has no agent
+ * harness blocks the stage's task at dispatch, naming the provider, and editing the
+ * commission restarts that stage.
  */
 export async function commissionStagePin(commissionId) {
   const commission = await readCommission(commissionId);
   const providerId = commission?.assignment?.providerId;
   if (!providerId) return null;
-  const [{ getProviderById }, { PROVIDER_TYPES }] = await Promise.all([
-    import('../provider/providers.js'),
-    import('../../lib/aiToolkit/constants.js'),
-  ]);
-  const provider = await getProviderById(providerId).catch(() => null);
-  const isAgentHarness = provider?.type === PROVIDER_TYPES.CLI || provider?.type === PROVIDER_TYPES.TUI;
-  if (!isAgentHarness || provider?.enabled === false) {
-    const reason = !provider ? 'missing' : (!isAgentHarness ? `non-agent:${provider.type}` : 'disabled');
-    console.warn(`⚠️ Creative commission ${commissionId} pins unusable provider '${providerId}' (${reason}) — falling back to the default CD assignment`);
-    return null;
-  }
   return { providerId, ...(commission.assignment.model ? { model: commission.assignment.model } : {}), ...(commission.assignment.effort ? { effort: commission.assignment.effort } : {}) };
 }
 

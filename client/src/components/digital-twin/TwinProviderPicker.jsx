@@ -17,6 +17,7 @@
  * @param {string} [props.label] - Accessible name of the provider select.
  * @param {boolean} [props.compact] - Inline/toolbar mode (label as `aria-label`).
  * @param {boolean} [props.disabled]
+ * @param {string[]} [props.composeMethods] - Methods a custom combination may use, when `providers` is limited to some.
  * @param {string} [props.className]
  */
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
@@ -31,6 +32,7 @@ export default function TwinProviderPicker({
   label = 'AI provider',
   compact = false,
   disabled = false,
+  composeMethods,
   className,
 }) {
   const list = Array.isArray(providers) ? providers : [];
@@ -45,6 +47,7 @@ export default function TwinProviderPicker({
         label={label}
         compact={compact}
         disabled={disabled}
+        composeMethods={composeMethods}
         onProviderChange={(providerId) => {
           const next = list.find((p) => p.id === providerId);
           onChange({ providerId, model: next?.defaultModel || modelsFor(next)[0] || '' });

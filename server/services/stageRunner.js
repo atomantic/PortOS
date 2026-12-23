@@ -14,7 +14,8 @@ import { findBalancedBlocks, tryParseWithRepair } from '../lib/jsonExtract.js';
 import { resolveEffectiveModel, runPromptThroughProvider, isLocalEndpoint, withObservedContextWindowsLazy } from './promptRunner.js';
 import { stripCodeFences } from '../lib/llmText.js';
 import { extractCodexAssistant } from '../lib/codexAssistantExtract.js';
-import { getActiveProvider, getProviderById } from './provider/providers.js';
+import { getActiveProvider } from './provider/providers.js';
+import { resolvePickedProvider } from './provider/pickedProvider.js';
 import { buildPrompt, getStage } from './promptService.js';
 import { stagePinsIgnored } from '../lib/stagePinPolicy.js';
 import {
@@ -212,13 +213,13 @@ export async function resolveStageContext(stageName, options = {}) {
 //   1. `providerOverride` — explicit per-call choice; beats even a stage pin. Throws if
 //      unavailable, since the caller asked for it by name.
 //   2. `stage.provider` — a deliberate per-stage pin; beats a run-level default.
-//   3. `providerDefault` — a run-level default for unpinned stages only. Soft: if
-//      unavailable, fall through to the active provider rather than throw.
+//   3. `providerDefault` — the run's own provider, for unpinned stages only. Throws if
+//      unavailable: the run never moves to a provider nobody picked for it.
 //   4. The active provider — the system-wide fallback.
 //
 // Takes an `effectiveStage`-masked stage; the pin is *stripped*, not demoted, so a run that
 // forced one provider also stops throwing STAGE_PROVIDER_UNAVAILABLE for a vanished pin.
-async function resolveProviderForStage(stage, { providerOverride, providerDefault, callerPolicy } = {}) {
+export async function resolveProviderForStage(stage, { providerOverride, providerDefault, callerPolicy } = {}) {
   const permitted = (provider) => {
     const rejection = callerPolicy ? callerModeRejection(provider, callerPolicy) : null;
     if (rejection) throw new ServerError(`Provider "${provider.id}" ${rejection.reason}`, {
@@ -227,25 +228,28 @@ async function resolveProviderForStage(stage, { providerOverride, providerDefaul
     return provider;
   };
   if (providerOverride) {
-    const pinned = await getProviderById(providerOverride).catch(() => null);
-    if (pinned?.enabled) return permitted(pinned);
+    const pinned = await resolvePickedProvider(providerOverride);
+    if (pinned) return permitted(pinned);
     throw new ServerError(
       `Requested provider "${providerOverride}" is not available`,
       { status: 503, code: 'PROVIDER_OVERRIDE_UNAVAILABLE' }
     );
   }
   if (stage?.provider) {
-    const pinned = await getProviderById(stage.provider).catch(() => null);
-    if (pinned?.enabled) return permitted(pinned);
+    const pinned = await resolvePickedProvider(stage.provider);
+    if (pinned) return permitted(pinned);
     throw new ServerError(
       `Stage provider "${stage.provider}" is not available — re-pick a provider in Prompts or the stage settings`,
       { status: 503, code: 'STAGE_PROVIDER_UNAVAILABLE' }
     );
   }
   if (providerDefault) {
-    const fallback = await getProviderById(providerDefault).catch(() => null);
-    if (fallback?.enabled) return permitted(fallback);
-    // Soft default: drop to the active provider rather than throw.
+    const picked = await resolvePickedProvider(providerDefault);
+    if (picked) return permitted(picked);
+    throw new ServerError(
+      `Run provider "${providerDefault}" is not available — pick another provider for this run`,
+      { status: 503, code: 'RUN_PROVIDER_UNAVAILABLE' }
+    );
   }
   const active = await getActiveProvider().catch(() => null);
   if (active?.enabled) return permitted(active);
@@ -271,8 +275,8 @@ export async function resolveJudgeForStage(stage, options = {}) {
   // judge route (which sets `providerOverride` and short-circuits above).
   stage = effectiveStage(stage);
   if (!options.providerOverride && stage?.judgeProvider) {
-    const pinned = await getProviderById(stage.judgeProvider).catch(() => null);
-    if (pinned?.enabled) {
+    const pinned = await resolvePickedProvider(stage.judgeProvider);
+    if (pinned) {
       return { provider: pinned, model: resolveModel(pinned, stage.judgeModel || null) };
     }
     throw new ServerError(
@@ -351,7 +355,7 @@ export function extractJson(text, { promptToStrip } = {}) {
  * Options:
  *   - providerOverride: explicit per-call provider id, beats stage.provider
  *   - providerDefault: run-level provider id used ONLY when the stage has no pin;
- *     falls through to the active provider if unavailable (resolveProviderForStage)
+ *     throws if unavailable (resolveProviderForStage)
  *   - modelOverride: explicit model id (hard), beats everything
  *   - modelDefault: run-level model id (#1558). Soft: overrides a stage's tier
  *     value but loses to an explicit-model pin and to modelOverride

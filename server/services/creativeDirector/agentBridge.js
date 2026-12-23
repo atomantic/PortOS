@@ -75,8 +75,8 @@ export async function getStageAssignment(kind, project) {
   ]);
   // The commission is the outermost layer of the same whole-layer ladder
   // `resolveStagePin` resolves (commission → project override → global
-  // assignment); `commissionStagePin` returns null unless it names a usable
-  // provider, so it only ever wins by naming one.
+  // assignment); `commissionStagePin` returns null unless the commission names
+  // a provider, so it only ever wins by naming one.
   const assignment = pickLlmRoutePinLayer(commissionPin, resolveStagePin(kind, project, settings));
   if (!assignment.providerId && !assignment.model) return {};
   return {
