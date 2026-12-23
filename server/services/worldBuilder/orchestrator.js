@@ -395,7 +395,7 @@ async function executeBuild(projectId, runId, input, prepared, signal) {
     onModel: (blenderModelId) => patchRun(projectId, runId, { blenderModelId }, withConcept(catalogId, concept.modelShared ? { ownModelId: blenderModelId } : { blenderModelId })),
     signal,
   });
-  await finishRun(projectId, runId, { status: 'complete', ...result }, withConcept(catalogId, { blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, rigRunId: null, rigActions: null }));
+  await finishRun(projectId, runId, { status: result.error ? 'failed' : 'complete', ...result }, withConcept(catalogId, { blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, rigRunId: null, rigActions: null }));
 }
 
 async function executeRig(projectId, runId, input, prepared, signal) {
@@ -424,7 +424,7 @@ async function executeRig(projectId, runId, input, prepared, signal) {
     noun: 'rig',
   });
   const { mapsUsed: _maps, ...fields } = result;
-  await finishRun(projectId, runId, { status: 'complete', ...fields, rigActions: motion.actions },
+  await finishRun(projectId, runId, { status: result.error ? 'failed' : 'complete', ...fields, rigActions: motion.actions },
     withConcept(catalogId, { blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, rigRunId: runId, rigActions: motion.actions }));
 }
 
