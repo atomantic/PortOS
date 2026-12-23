@@ -390,10 +390,15 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
       const parks = aggregatePerpetualParks(execution, Date.now(),
         perpetualScopes(taskType, manualOnly ? enabledAppIds : automaticAppIds));
       const rechecks = manualOnly ? [] : await mapWithConcurrency(parks.parkedScopes, 8, async ({ appId, until }) => {
+        // Read from the cadence: on a weekend the check says `weekday-only`
+        // before it can say a drain is manual.
+        const manualDrain = interval.autoStart === false
+          && resolveAppOverrideCadence(overrideByApp.get(appId), interval).type === INTERVAL_TYPES.ON_DEMAND;
+        if (manualDrain) return NaN;
         const { reason, nextRunAt } = await shouldRunTask(taskType, appId, readinessOptions);
-        // Nothing rechecks a disabled, failure-parked or manual scope by itself,
-        // and a null time means never. Other gates name no time and only delay.
-        const unscheduled = [TASK_READINESS_REASON.DISABLED, TASK_READINESS_REASON.FAILURE_PARKED, TASK_READINESS_REASON.ON_DEMAND_ONLY];
+        // Nothing rechecks a disabled or failure-parked scope by itself, and a
+        // null time means never. Other gates name no time and only delay.
+        const unscheduled = [TASK_READINESS_REASON.DISABLED, TASK_READINESS_REASON.FAILURE_PARKED];
         if (unscheduled.includes(reason) || nextRunAt === null) return NaN;
         return Date.parse(nextRunAt) || until;
       });
