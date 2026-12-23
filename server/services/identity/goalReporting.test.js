@@ -5,6 +5,7 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../li
 vi.mock('../../lib/fileUtils.js', async importOriginal =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('goal-reporting-') }));
 vi.mock('../mortalLoomStore.js', () => ({
+  mlGetProfileIfEnabled: async () => null,
   isMortalLoomEnabled: async () => false,
   mlArrayIfEnabled: async () => null,
   mlApplyGoalChanges: async () => {},

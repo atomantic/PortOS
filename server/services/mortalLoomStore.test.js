@@ -1151,6 +1151,11 @@ describe('overview invalidation from MortalLoom', () => {
       await vi.advanceTimersByTimeAsync(10_000);
       expect(changed).toHaveBeenCalledExactlyOnceWith({ resources: ['body'] });
       expect(goalsChanged).toHaveBeenCalledTimes(1);
+      // A synced birth date alone moves goal horizons.
+      goalsChanged.mockClear();
+      readFileMock.mockResolvedValue(JSON.stringify({ bodyEntries: [{ date: '2026-01-01', weightLbs: 172 }], profile: { birthDate: '1990-03-01' } }));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(goalsChanged).toHaveBeenCalledTimes(1);
       settingsEvents.emit('settings:updated', { mortalloom: { enabled: false } });
       changed.mockClear();
       goalsChanged.mockClear();

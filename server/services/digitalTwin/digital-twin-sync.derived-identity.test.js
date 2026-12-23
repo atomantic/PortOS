@@ -7,7 +7,7 @@ vi.mock('../../lib/paths.js', async (importOriginal) => {
   return makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-twin-derived-sync-') });
 });
 vi.mock('../genome.js', () => ({ getGenomeSummary: vi.fn() }));
-vi.mock('../mortalLoomStore.js', () => ({ mlArrayIfEnabled: vi.fn(async () => null) }));
+vi.mock('../mortalLoomStore.js', () => ({ mlArrayIfEnabled: vi.fn(async () => null), mlGetProfileIfEnabled: vi.fn(async () => null) }));
 
 const { cleanupTempDataRoots } = await import('../../lib/mockPathsDataRoot.js');
 const { atomicWrite, PATHS } = await import('../../lib/fileUtils.js');

@@ -232,7 +232,9 @@ function configureStoreWatcher(settings) {
         if (result.ok) {
           lastFileStamp = result.present ? stamp : null;
           invalidateMortalLoomChanges(previous, result.store);
-          if (JSON.stringify(previous?.goals) !== JSON.stringify(result.store?.goals)) {
+          // Goal horizons are derived from the synced birth date, so it invalidates them too.
+          if (JSON.stringify(previous?.goals) !== JSON.stringify(result.store?.goals)
+            || previous?.profile?.birthDate !== result.store?.profile?.birthDate) {
             dashboardEvents.emit('goals:changed');
           }
           previous = structuredClone(result.store);

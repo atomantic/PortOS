@@ -7,7 +7,7 @@ import {
   DEFAULT_GOALS,
   loadJSON
 } from './store.js';
-import { applyFreshTimeHorizons } from './longevity.js';
+import { applyGoalTimeHorizons } from './longevity.js';
 import { getHorizonYears } from './goalHorizons.js';
 
 const INSIGHT_RULES = [
@@ -205,7 +205,7 @@ export async function getCrossInsights() {
 
   // The goal-timeline rules read `timeHorizons.yearsRemaining` straight off the
   // snapshot, so re-derive it against today before evaluating them (#4122).
-  const longevity = applyFreshTimeHorizons(storedLongevity, goalsData?.birthDate);
+  const { longevity } = await applyGoalTimeHorizons(storedLongevity, goalsData);
 
   const context = { chronotype, longevity, goals: goalsData };
 
