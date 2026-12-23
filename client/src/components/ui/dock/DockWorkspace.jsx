@@ -39,6 +39,7 @@ export default function DockWorkspace({
   mobileBreakpoint = 768,
   mobileOverride = null,
   panelRequest = null,
+  initialMobilePanel = null,
   interactivePanelId = null,
   gap = DOCK_GAP_PX,
   headerSize = DOCK_HEADER_PX,
@@ -50,7 +51,7 @@ export default function DockWorkspace({
   const canvasRef = useRef(null);
   const tabStripNodes = useRef(new Map());
   const [measured, setMeasured] = useState({ width: 0, height: 0 });
-  const [selectedMobilePanel, setMobilePanelId] = useState(() => panels[0]?.id ?? '');
+  const [selectedMobilePanel, setMobilePanelId] = useState(() => initialMobilePanel ?? panels[0]?.id ?? '');
   const mobilePanelId = mobileOverride ?? selectedMobilePanel;
   // Where focus goes after a keyboard action has removed the control it was on:
   // applied once the new layout is on the page. A pointer never moves it to a control.
