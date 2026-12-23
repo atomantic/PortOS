@@ -236,7 +236,8 @@ router.post('/jobs/:id/trigger', writeOriginScope, asyncHandler(async (req, res)
   // capacity), but report the actionable reason instead of claiming it started.
   const spawnResult = await forceSpawnTask(taskResult.id);
   if (!spawnResult?.success) {
-    throw new ServerError(spawnResult?.error || 'Task could not be started', {
+    const reason = (spawnResult?.error || 'Task could not be started').replace(/\.$/, '');
+    throw new ServerError(`${reason}. The task stays in the queue.`, {
       status: 409,
       code: 'JOB_SPAWN_REFUSED',
       context: { taskId: taskResult.id, status: taskResult.status ?? 'pending' }
