@@ -47,6 +47,9 @@ const MODEL_RATE_AS_OF = Object.freeze({
   'claude-sonnet-5-5': '2026-10-07',
   'claude-opus-5-5': '2026-09-23',
   'gemini-4-argon': '2026-10-17',
+  'gemini-4-hydrogen': '2026-11-12',
+  'gemini-4-neon': '2026-11-19',
+  'gemini-helium': '2026-12-18',
   'gpt-6.1-sol': '2026-09-29',
   'gpt-6.1-terra': '2026-10-27',
   'gpt-6-sol': '2026-09-22',
@@ -275,6 +278,10 @@ const EXACT_RATES = {
   // Google (Antigravity)
   // Introductory standard rate through 2026-11-30; doubles to $4/$20 on 2026-12-01.
   'gemini-4-argon': [2.0, 10.0],
+  // First-party standard rates, sourced per observation in data.reference/model-comparison.json.
+  'gemini-4-hydrogen': [1.5, 7.5],
+  'gemini-4-neon': [3.0, 15.0],
+  'gemini-helium': [1.5, 7.5],
   'gemini-3.1-pro-preview': [2.0, 12.0], // ≤200k-token tier
   'gemini-3.8-flash': [1.5, 9.0],
   'gemini-3.6-flash': [1.5, 9.0],

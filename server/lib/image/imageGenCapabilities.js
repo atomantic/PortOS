@@ -38,17 +38,17 @@ export const I2I_CAPABLE_MODES = Object.freeze(IMAGE_GEN_MODES.filter(isEditCapa
 export const CODEX_IMAGEGEN_DEFAULT_MODEL = 'gpt-6-luna';
 export const CODEX_IMAGEGEN_DEFAULT_EFFORT = 'low';
 
-// The Agy mirror of the Codex pin (#3231): the cheapest flash tier that reliably issues the
+// The Agy mirror of the Codex pin (#3231): the cheapest tier that reliably issues the
 // generate_image tool call. Agy bakes effort into the model id, so there is no effort pin; an
 // explicit `imageGen.agy.model` still wins. If this tier proves flaky, escalate one rung
-// (gemini-3.8-flash-medium) and record why here.
+// (gemini-helium-medium) and record why here.
 //
 // BOTH pins guard against vendors retiring model ids (migration 335 dropped gemini-3.5 from the
 // Antigravity catalog while this still named it, so every unpinned agy render failed on `--effort`):
 //  - `imageGenCapabilities.test.js` pins both to ids `data.reference/providers.json` still seeds;
 //  - agy self-heals at render time (`imageGen/agy.js#resolveAgyDriverModel`) for the PortOS-chosen pin
 //    only; Codex checks its local model cache likewise, for the shipped default only.
-export const AGY_IMAGEGEN_DEFAULT_MODEL = 'gemini-3.8-flash-low';
+export const AGY_IMAGEGEN_DEFAULT_MODEL = 'gemini-helium-low';
 
 // Local runner's fallback model id when neither the request nor settings.imageGen.local.modelId
 // names one; here (not services/imageGen/modes.js) because the Settings Local tab labels its

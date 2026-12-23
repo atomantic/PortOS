@@ -197,6 +197,10 @@ export function antigravityCatalogListsModel(id, models) {
   return !bases.length || bases.includes(splitAntigravityModel(id).base);
 }
 
+// Gemini's low-cost families, preferred in this order. Helium replaced Flash in agy's catalog;
+// Flash stays for installs whose stored catalog still lists it.
+const ANTIGRAVITY_RELAY_FAMILIES = ['flash', 'helium'];
+
 /**
  * The cheapest catalog entry that can drive an unattended agy relay — the tier to pick on the
  * user's behalf when an agent is needed only to issue one tool call and does no creative work of
@@ -209,9 +213,11 @@ export function pickAntigravityRelayModel(models) {
   const tiers = filterSelectableModels((Array.isArray(models) ? models : []).filter(m => typeof m === 'string'))
     .map(id => ({ id, ...splitAntigravityModel(id) }));
   const pick = (match) => tiers.find(match)?.id;
-  return pick(m => m.effort === cheapest && m.base.includes('flash'))
+  const pickFamily = (match) => ANTIGRAVITY_RELAY_FAMILIES
+    .map(family => pick(m => m.base.includes(family) && match(m))).find(Boolean);
+  return pickFamily(m => m.effort === cheapest)
     || pick(m => m.effort === cheapest)
-    || pick(m => m.base.includes('flash'))
+    || pickFamily(() => true)
     || null;
 }
 
