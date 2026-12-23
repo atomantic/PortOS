@@ -441,4 +441,64 @@ describe('shared snapshot admission between real server and runner processes', (
     ]);
     expect((await cutAdmission.statusAsync()).cut).toMatchObject({ id: cutLease.owner.id, uncertain: true });
   });
+
+  it('does not spuriously block tryPublicationAsync when a cut releases between existsAsync and allowCutId/describeAsync', async () => {
+    const path = await root();
+    const directory = join(path, 'data/backup-admission');
+    const cutPath = join(directory, 'cut');
+    const fsPromises = await import('node:fs/promises');
+    let onCutSeen = null;
+    let releaseCutSeen = null;
+    const ioPromises = {
+      ...fsPromises,
+      async lstat(target, ...args) {
+        const stats = await fsPromises.lstat(target, ...args);
+        if (target === cutPath && onCutSeen) {
+          const notify = onCutSeen;
+          onCutSeen = null;
+          notify();
+          await releaseCutSeen;
+        }
+        return stats;
+      },
+    };
+    const admission = createBackupSharedAdmission(directory, { io: syncFs, ioPromises });
+
+    // Case 1: cut releases and allowCutId clears to null before cutBlocksAsync resumes
+    const cut1 = admission.reserveCut('backup');
+    let allowedId = cut1.owner.id;
+    let seenResolve;
+    const seen = new Promise(resolve => { seenResolve = resolve; });
+    let resumeResolve;
+    releaseCutSeen = new Promise(resolve => { resumeResolve = resolve; });
+    onCutSeen = seenResolve;
+
+    const pub1 = admission.tryPublicationAsync({ allowCutId: () => allowedId });
+    await seen;
+    cut1.release();
+    allowedId = null;
+    resumeResolve();
+    const lease1 = await pub1;
+    expect(lease1).not.toBeNull();
+    expect(lease1.active).toBe(true);
+    await lease1.releaseAsync();
+
+    // Case 2: cut releases after allowCutId matches, before describeAsync reads owner.json
+    const cut2 = admission.reserveCut('backup');
+    const cut2Id = cut2.owner.id;
+    let seen2Resolve;
+    const seen2 = new Promise(resolve => { seen2Resolve = resolve; });
+    let resume2Resolve;
+    releaseCutSeen = new Promise(resolve => { resume2Resolve = resolve; });
+    onCutSeen = seen2Resolve;
+
+    const pub2 = admission.tryPublicationAsync({ allowCutId: () => cut2Id });
+    await seen2;
+    cut2.release();
+    resume2Resolve();
+    const lease2 = await pub2;
+    expect(lease2).not.toBeNull();
+    expect(lease2.active).toBe(true);
+    await lease2.releaseAsync();
+  });
 });

@@ -204,8 +204,10 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
   const cutBlocksAsync = async allowCutId => {
     if (!(await existsAsync(cutPath))) return false;
     const allowedId = allowCutId?.();
-    if (!allowedId) return true;
-    return (await describeAsync(cutPath)).id !== allowedId;
+    if (!allowedId) return await existsAsync(cutPath);
+    const owner = await describeAsync(cutPath);
+    if (owner.id === allowedId) return false;
+    return await existsAsync(cutPath);
   };
   const tryPublicationAsync = async ({ parent, allowCutId } = {}) => {
     const joinsParent = Boolean(parent?.active) && await existsAsync(parent.path);
