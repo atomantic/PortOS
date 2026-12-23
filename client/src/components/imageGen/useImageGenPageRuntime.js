@@ -33,7 +33,7 @@ import toast from '../ui/Toast';
 import { buildFormData, cancelImageGen, generateImageMultipart, getActiveImageJob, getFlux2Status, getRegenAvailability, previewImagePrompt, regenerateGalleryImage, generateImage, getImageGenStatus } from '../../services/apiImageVideo.js';
 import { listMediaJobs } from '../../services/apiMediaJobs.js';
 import { musicVideoFilingFields } from '../../lib/musicVideoFiling';
-import { filmFilingFields } from '../../lib/filmFiling';
+import { filesOntoShot, filmFilingFields } from '../../lib/filmFiling';
 import useMediaPreviewActions from '../../hooks/useMediaPreviewActions';
 
 // The style presets folded into the prompt, recorded beside it on the render (#11317).
@@ -390,7 +390,7 @@ export function useImageGenPageRuntime() {
       denoise: fields.denoise,
     };
     payload.verifyImage = fields.verifyImage;
-    Object.assign(payload, musicVideoFilingFields(searchParams, { kind: 'image' }), filmFilingFields(searchParams, { houseRules }), continuity, promptAdditionsField(presets));
+    Object.assign(payload, musicVideoFilingFields(searchParams, { kind: 'image', houseRules }), filmFilingFields(searchParams, { houseRules }), continuity, promptAdditionsField(presets));
     const hasInitImage = derived.i2iCapable && images.initImage.source != null;
     const hasReferenceImages = derived.populatedRefs.length > 0;
     const initFields = hasInitImage ? {
@@ -667,7 +667,7 @@ export function useImageGenPageRuntime() {
       needsFlux2Token: derived.isFlux2Model && !!flux2Status && flux2Status.venvInstalled && !flux2Status.hfTokenPresent,
       handleRegenerate,
       modelInputPreview,
-      houseRules: { on: houseRules, onChange: setHouseRules },
+      houseRules: filesOntoShot(searchParams) ? { on: houseRules, onChange: setHouseRules } : null,
       buildStyleComparison,
       submitImage,
     },

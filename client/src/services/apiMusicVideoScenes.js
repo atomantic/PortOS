@@ -46,9 +46,9 @@ export const renderMusicVideoSceneFrame = (id, sceneId, body, options = {}) => r
 export const renderMusicVideoSceneClip = (id, sceneId, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/clip`, {
   method: 'POST', body: JSON.stringify(body), ...options,
 });
-// #14241: queue one planned sequence run (its scenes in timeline order) as a single timed fal request.
-export const renderMusicVideoSequence = (id, sceneIds, options = {}) => request(`/music-video/${encodeURIComponent(id)}/sequence-coverage/render`, {
-  method: 'POST', body: JSON.stringify({ sceneIds }), ...options,
+// #14241: queue one planned sequence run (`sceneIds` in timeline order) as a single timed request. `dryRun: true` returns its prompt only.
+export const renderMusicVideoSequence = (id, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/sequence-coverage/render`, {
+  method: 'POST', body: JSON.stringify(body), ...options,
 });
 // #16128: one hosted take across consecutive shots. `dryRun: true` returns the prompt, references and price only.
 export const musicVideoSequenceTake = (id, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/sequence-takes`, {

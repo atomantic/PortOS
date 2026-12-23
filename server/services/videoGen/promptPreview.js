@@ -39,9 +39,9 @@ const asWritten = (body, extra = {}) => ({
 });
 
 export async function previewVideoPrompt({ previewUploads = [], ...body }) {
-  // FableLoom scenes rebuild their prompt on their own surface; a shot is previewed as its card sends it.
-  if (body.fableLoom || (body.musicVideo && (!body.musicVideo.compose || !body.musicVideo.promptAsTyped))) {
-    throw new ServerError('Prompt preview covers only a Music Video shot sent as its card sends it (musicVideo.compose and musicVideo.promptAsTyped); preview FableLoom scenes from their own card', { status: 400, code: 'VALIDATION_ERROR' });
+  // FableLoom scenes rebuild their prompt on their own surface; a shot is previewed as its card or the Video Gen form sends it.
+  if (body.fableLoom || (body.musicVideo && !body.musicVideo.promptAsTyped)) {
+    throw new ServerError('Prompt preview covers only a Music Video shot whose prompt is sent as typed (musicVideo.promptAsTyped); preview FableLoom scenes from their own card', { status: 400, code: 'VALIDATION_ERROR' });
   }
   if (body.musicVideo) {
     const { applyProjectRenderPool } = await import('../musicVideo/render/renderPool.js');
@@ -67,13 +67,12 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
   if (hosted && !hosted.prepare(settings).usable) {
     throw new ServerError(hosted.errorMessage, { status: 400, code: hosted.errorCode });
   }
-  if (body.musicVideo && backend !== VIDEO_GEN_MODE.GROK) {
-    const sourceImagePath = continuity.anchor?.filename ?? (body.sourceImageFile ? resolveGalleryImage(body.sourceImageFile) : null);
-    return (await import('./musicVideoShotPreview.js')).previewMusicVideoShot({ body, backend, sourceImagePath, continuity });
-  }
   const hasSourceImage = !!uploads.sourceImage || !!body.sourceImageFile;
   const sourceImagePath = continuity.anchor?.filename ?? (uploads.sourceImage ? UPLOADED_SOURCE_IMAGE
     : body.sourceImageFile ? resolveGalleryImage(body.sourceImageFile) : null);
+  if (body.musicVideo && backend !== VIDEO_GEN_MODE.GROK) {
+    return (await import('./musicVideoShotPreview.js')).previewMusicVideoShot({ body, backend, sourceImagePath, continuity });
+  }
   let prompt = body.prompt;
   let promptAdditions = carriedPromptAdditions(body);
   const guidanceError = storyboardGuidanceRequestError({ body, uploads, backend });
