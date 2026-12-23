@@ -18,7 +18,7 @@ describe.skipIf(!runDb)('db-migration 049: release tasks held by the removed goa
   afterAll(async () => { await close(); });
 
   it('completes dated and undated holds, leaves every other block, and writes nothing on a second run', async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     await withTransaction(async (client) => {
       await client.query('SET LOCAL search_path TO pg_temp');
       await client.query(`CREATE TEMP TABLE cos_tasks (source TEXT, task_id TEXT, status TEXT, completed_at TIMESTAMPTZ, task JSONB) ON COMMIT DROP`);
@@ -31,7 +31,7 @@ describe.skipIf(!runDb)('db-migration 049: release tasks held by the removed goa
         task('retrying', { lastErrorCategory: HOLD, failureCount: 1 }, 'pending'),
       ];
       const holds = [
-        task('dated', { ...held, blockedAt: '2026-01-01T00:00:00.000Z', resumedFromAgentId: 'agent-example', existingBranch: 'cos/example', app: 'example-app' }),
+        task('dated', { ...held, blockedAt: '2026-01-01T00:00:00.000Z', resumedFromAgentId: 'agent-example', existingBranch: 'cos/dated/agent-example', resumeWorktreePath: '/example/worktrees/agent-example', app: 'example-app' }),
         task('undated', { ...held, blockedReason: `Max retries exceeded (1/3): ${HOLD}` }),
       ];
       for (const [index, entry] of [...holds, ...untouched].entries()) {
@@ -45,17 +45,24 @@ describe.skipIf(!runDb)('db-migration 049: release tasks held by the removed goa
       await up(client);
       const after = await stored();
       expect(after.dated).toMatchObject({ status: 'completed', completed_at: expect.any(Date) });
-      expect(after.dated.task).toMatchObject({ status: 'completed', description: 'dated' });
+      expect(after.dated.task).toMatchObject({ status: 'completed', section: 'completed', description: 'dated' });
       expect(after.dated.task.metadata).toEqual({
-        app: 'example-app', resolution: 'auto-expired', autoExpiredReason: 'stale-failure-block',
+        app: 'example-app', resolution: 'auto-expired', autoExpiredReason: 'goal-fidelity-review-removed',
         autoExpiredAt: expect.any(String), updatedAt: expect.any(String),
       });
-      expect(after.undated.task.status).toBe('completed');
+      expect(after.undated.task).toMatchObject({ status: 'completed', section: 'completed' });
+      // One line per completed task, naming the branch and worktree where the record still had them.
+      const lines = log.mock.calls.map(([line]) => line).sort();
+      expect(lines).toEqual([
+        expect.stringMatching(/CoS task dated completed.*\(branch cos\/dated\/agent-example\) \(worktree agent-example\)$/),
+        expect.stringMatching(/CoS task undated completed.*review$/),
+      ]);
       for (const entry of untouched) expect(after[entry.id].task).toEqual(entry);
       expect(await versions()).toEqual([{ source: 'internal', version: 1 }, { source: 'user', version: 1 }]);
 
       await up(client);
       expect(await stored()).toEqual(after);
+      expect(log).toHaveBeenCalledTimes(2);
       expect(await versions()).toEqual([{ source: 'internal', version: 1 }, { source: 'user', version: 1 }]);
     });
   });
