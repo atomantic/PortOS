@@ -45,7 +45,7 @@ function TrackProjectLoader({ trackId, renderId = null, focusPanel = null }) {
 
   useEffect(() => {
     if (trackId === 'new') {
-      navigate('/music/daw', { replace: true, state: { focusPanel: 'track' } });
+      navigate('/music/daw', { replace: true });
       return undefined;
     }
     let live = true;
@@ -208,5 +208,5 @@ export default function DawStudio({ initialPanel = null }) {
   if (trackId) return <TrackProjectLoader key={trackId} trackId={trackId} focusPanel={initialPanel || location.state?.focusPanel || null} />;
   if (id === 'new') return <NewHandoffLoader />;
   if (!id) return <DawProjectStart />;
-  return <DawWorkspace key={id || 'empty'} sessionId={id || null} initialPanel={initialPanel || location.state?.focusPanel || null} />;
+  return <DawWorkspace key={id} sessionId={id} initialPanel={initialPanel || location.state?.focusPanel || null} />;
 }
