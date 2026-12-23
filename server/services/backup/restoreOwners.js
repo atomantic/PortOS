@@ -277,7 +277,6 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
   },
   cachedStoreOwner('cos/decisions.json', () => import('../decisionLog.js')),
   cachedStoreOwner('cos/learning.json', () => import('../taskLearning/store.js')),
-  cachedStoreOwner('memory-classifier-config.json', () => import('../memory/memoryClassifier.js')),
   {
     name: 'tools',
     refreshLabel: 'tools cache invalidation',

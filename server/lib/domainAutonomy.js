@@ -24,11 +24,6 @@ export const AUTONOMY_DOMAINS = [
     description: 'Auto-classify captured thoughts and file them.'
   },
   {
-    id: 'memory',
-    label: 'Memory auto-extract',
-    description: 'Auto-store high-confidence memories from agent runs.'
-  },
-  {
     id: 'cos',
     label: 'CoS auto-run',
     description: 'Auto-spawn autonomous (non-user) tasks without approval.'

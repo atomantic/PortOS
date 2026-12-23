@@ -105,8 +105,3 @@ export const defaultModelSettingsSchema = z.object({
   model: z.string().trim().max(300).nullable().optional(),
   effort: z.string().trim().max(40).nullable().optional(),
 }).strict();
-
-export const memoryClassifierSettingsSchema = z.object({
-  providerId: presetProviderIdSchema.nullable().optional(),
-  model: z.string().trim().max(300).nullable().optional(),
-}).strict();

@@ -60,7 +60,7 @@ vi.mock('./cosState.js', () => ({
 }));
 vi.mock('../../lib/domainAutonomy.js', () => ({
   getDomainMode: vi.fn(() => 'execute'),
-  DOMAIN_IDS: ['brain', 'memory', 'cos', 'messages'],
+  DOMAIN_IDS: ['brain', 'cos', 'messages'],
 }));
 // remainingActionBudget is pure — keep it REAL so the gate math is the math.
 vi.mock('../domainUsage.js', () => ({

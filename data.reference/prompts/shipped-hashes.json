@@ -365,8 +365,9 @@
     ]
   },
   "stages/memory-evaluate.md": {
-    "current": "5db4f871339eef26f1a72c276254fa72",
-    "retired": []
+    "retired": [
+      "5db4f871339eef26f1a72c276254fa72"
+    ]
   },
   "stages/model-personality-alignment-scorer.md": {
     "current": "a5089a1000e26920d5da29f030ae029c",

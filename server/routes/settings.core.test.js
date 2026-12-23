@@ -397,6 +397,18 @@ describe('Settings routes — apiAccess slice', () => {
     expect(store.usageNativeAccountSelections).toBeUndefined();
   });
 
+  // A tab from before the memory scan was removed, or a restore dump, still carries its model assignment (#25801).
+  it('loads and saves settings that still contain the retired memoryClassifier assignment', async () => {
+    const memoryClassifier = { providerId: 'ollama', model: 'example-model' };
+    store = { ...store, memoryClassifier };
+    const loaded = await request(buildApp()).get('/api/settings');
+    expect(loaded.status).toBe(200);
+
+    const saved = await request(buildApp()).put('/api/settings').send({ ...loaded.body, theme: 'dark', memoryClassifier });
+    expect(saved.status).toBe(200);
+    expect(store.theme).toBe('dark');
+  });
+
   it('drops the retired calendarSync assignment instead of persisting or rejecting it', async () => {
     const saved = await request(buildApp()).put('/api/settings').send({ theme: 'dark', calendarSync: { providerId: 'example-cli', model: 'example-model' } });
     expect(saved.status).toBe(200);

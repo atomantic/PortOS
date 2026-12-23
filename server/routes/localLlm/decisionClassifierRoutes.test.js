@@ -522,7 +522,7 @@ describe('POST /api/local-llm/decide', () => {
       const askScreened = (extra = {}) => ask({ premise: tail, decisionId: screened, ...extra });
 
       beforeEach(() => {
-        settings({ modes: { [screened]: 'prefer', 'memory-worth-extracting': 'prefer' } });
+        settings({ modes: { [screened]: 'prefer', 'brain-destination': 'prefer' } });
         decide.mockResolvedValue({ ok: true, choice: hypothesesOf(screened)[1], margin: 0.6, confidence: 0.9, abstained: false });
       });
 
@@ -556,7 +556,7 @@ describe('POST /api/local-llm/decide', () => {
       });
 
       it('leaves an unmarked decision unscreened when the caller calls the text trusted', async () => {
-        const unmarked = 'memory-worth-extracting';
+        const unmarked = 'brain-destination';
         decide.mockResolvedValue({ ok: true, choice: hypothesesOf(unmarked)[0], margin: 0.9, confidence: 0.9, abstained: false });
         const res = await ask({ premise: tail, decisionId: unmarked, untrusted: false });
         expect(res.status).toBe(200);

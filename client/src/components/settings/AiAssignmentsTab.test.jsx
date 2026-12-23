@@ -240,14 +240,14 @@ describe('AiAssignmentsTab provider chips', () => {
 describe('AiAssignmentsTab assignment management', () => {
   it('opens an assignment from a prefilled search link', async () => {
     getAiAssignments.mockResolvedValue(payload([
-      entry({ id: 'settings.memoryClassifier', label: 'Memory extraction model', area: 'Memory & Catalog' }),
+      entry({ id: 'settings.defaultModel', label: 'Catalog digest model', area: 'Memory & Catalog' }),
       entry({ id: 'settings.embeddings', label: 'Vector embeddings', area: 'Memory & Catalog' }),
     ]));
-    render(<MemoryRouter initialEntries={['/settings/ai-assignments?q=Memory+extraction+model']}>
+    render(<MemoryRouter initialEntries={['/settings/ai-assignments?q=Catalog+digest+model']}>
       <AiAssignmentsTab />
     </MemoryRouter>);
-    await openRow('Memory extraction model');
-    expect(await screen.findByLabelText('Provider for Memory extraction model')).toHaveFocus();
+    await openRow('Catalog digest model');
+    expect(await screen.findByLabelText('Provider for Catalog digest model')).toHaveFocus();
     expect(screen.queryByText('Vector embeddings')).not.toBeInTheDocument();
   });
 

@@ -18,7 +18,7 @@ import { ACTION_QUEUE_CHANGED, INSTANCE_FEATURES_CHANGED } from '../constants/ev
 const EVENTS = [
   'brain:classified', 'brain:threads:changed',
   'cos:tasks:changed', 'cos:agent:completed',
-  'cos:memory:approval-needed', 'cos:agent:feedback',
+  'cos:agent:feedback',
   'messages:changed', 'messages:draft:created', 'messages:draft:sent',
   'github:notifications:changed', 'x:changed', 'stacker-news:changed',
   'backup:started', 'backup:completed', 'backup:failed',

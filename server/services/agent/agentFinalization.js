@@ -414,7 +414,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
     completedAt: cleanupExecution ? completedAgent.completedAt || '' : null,
   });
 
-  await processAgentCompletion(agentId, task, deliverySuccess, outputBuffer);
+  await processAgentCompletion(agentId, task, deliverySuccess);
 
   // If PortOS stamped `@me` + `in-progress` at spawn for a server-provisioned
   // claim and the run stopped with no PR (clean `no-action-needed` or a

@@ -198,8 +198,6 @@ const SELECTION_CUTS = [
     'owns the shared state fence without importing its reconciliation consumers'],
   ['services/systemActivityNotify.js', 'services/systemActivityWatchers.js',
     'never re-exports boot observers into notification producers'],
-  ['services/memory/memoryConfig.js', /^services\/cos\//,
-    'updates memory approval counts through lib/lateBoundServices.js without importing CoS'],
   ['services/sharing/version.js', 'services/updateChecker.js',
     'reads package.json directly so sharing leaves stay off updateChecker/github/CoS'],
   ['services/codeAnimation/export.js', 'services/codeAnimation/soundtrack.js',

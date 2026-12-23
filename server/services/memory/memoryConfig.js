@@ -6,8 +6,6 @@
  * implementations (memory.js, memoryDB.js) that it imports.
  */
 
-import { loadLateBoundService } from '../../lib/lateBoundServices.js';
-
 export const DEFAULT_MEMORY_CONFIG = {
   embeddingEndpoint: 'http://localhost:1234/v1/embeddings',
   embeddingModel: 'text-embedding-nomic-embed-text-v2-moe',
@@ -28,25 +26,4 @@ export const DEFAULT_MEMORY_CONFIG = {
 export function generateSummary(content, maxLength = 150) {
   if (content.length <= maxLength) return content;
   return content.substring(0, maxLength - 3) + '...';
-}
-
-/**
- * Decrement agent's pendingApproval count after approve/reject
- */
-export async function decrementAgentPendingApproval(sourceAgentId) {
-  if (!sourceAgentId) return;
-
-  const { getAgent, updateAgent } = await loadLateBoundService('cosAgentLifecycle');
-  const agent = await getAgent(sourceAgentId).catch(() => null);
-  if (!agent?.memoryExtraction?.pendingApproval) return;
-
-  const currentPending = agent.memoryExtraction.pendingApproval;
-  if (currentPending > 0) {
-    await updateAgent(sourceAgentId, {
-      memoryExtraction: {
-        ...agent.memoryExtraction,
-        pendingApproval: currentPending - 1
-      }
-    });
-  }
 }

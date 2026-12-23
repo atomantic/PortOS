@@ -220,6 +220,9 @@ that were a guarded option (one with a wider floor of its own).
 | `ad-hoc-choice` | 8 / 1 / 15 | 0 | 10 / 9 / 5 | 0 |
 | **Total** | 162 / 15 / 262 | 0 | 151 / 70 / 218 | 27 |
 
+`memory-worth-extracting` was retired with the memory scan of agent transcripts
+(#25801). Its rows here and below record the measurement as it was taken.
+
 The leading option matched the label on 328 of 428 fixtures for Jev and 251
 of 428 for Laya-MLX. The median scoring call took 636 ms on Jev and 4 ms on
 Laya-MLX.

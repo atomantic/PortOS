@@ -65,7 +65,7 @@ describe('finalizeAgent provider sidelining', () => {
     expect(getActiveProviderMock).toHaveBeenCalledOnce();
     expect(markProviderUnavailableMock).toHaveBeenCalledWith('fallback-provider', expect.objectContaining({ reason: 'auth-error' }));
     expect(outcome.success).toBe(false);
-    expect(processAgentCompletion).toHaveBeenCalledWith('agent-1', expect.any(Object), false, '');
+    expect(processAgentCompletion).toHaveBeenCalledWith('agent-1', expect.any(Object), false);
   });
 
   it('benches the provider on the agy eligibility signal', async () => {

@@ -140,7 +140,7 @@ refuse scoring.
 Use `--decision <id>` in the CLI or `decisionId` in place of `question`,
 `options` and `profile` to use a registered decision's shipped wording
 and floors. Supported IDs are `brain-destination`, `importer-content-type`,
-`memory-worth-extracting`, `agent-failure-class` and `post-item-validity`.
+`agent-failure-class` and `post-item-validity`.
 They require the decision's opt-in mode past Shadow
 (`decide-decision-not-preferred`, 409, otherwise). The failure classification
 always screens its premise.

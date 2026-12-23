@@ -19,7 +19,7 @@ import { cosEvents } from '../cos/cosEvents.js';
 import { findTopK, findAboveThreshold } from '../../lib/vectorMath.js';
 import * as notifications from '../notifications.js';
 import * as memoryBM25 from './memoryBM25.js';
-import { DEFAULT_MEMORY_CONFIG, generateSummary, decrementAgentPendingApproval } from './memoryConfig.js';
+import { DEFAULT_MEMORY_CONFIG, generateSummary } from './memoryConfig.js';
 import {
   withMemoryLock,
   loadIndex,
@@ -192,18 +192,6 @@ function memoryIdList(ids) {
     unique.push(id);
   }
   return unique;
-}
-
-// Hold the purge/update lock through every secondary write derived from these records.
-export function withPendingMemories(ids, publish) {
-  return withMemoryLock(async () => {
-    const pending = [];
-    for (const id of memoryIdList(ids)) {
-      const memory = await loadMemory(id, { strict: true });
-      if (memory?.status === 'pending_approval') pending.push(memory);
-    }
-    return publish(pending);
-  });
 }
 
 /** One locked pass. The stored record keeps its embedding; the default return does not. */
@@ -417,9 +405,6 @@ export async function purgeMemory(id) {
     const memory = await loadMemory(id);
     if (memory) assertMemoryWritable(memory);
     await deleteMemoryFiles(id);
-    if (memory?.status === 'pending_approval') {
-      await decrementAgentPendingApproval(memory.sourceAgentId);
-    }
     await removeMemoryFromIndexes(id);
     const { removeMemoryApprovalItems } = await import('../review.js');
     await removeMemoryApprovalItems(id);
@@ -462,9 +447,6 @@ export async function approveMemory(id) {
     // Remove associated notification
     await notifications.removeByMetadata('memoryId', id);
 
-    // Decrement agent's pendingApproval count
-    await decrementAgentPendingApproval(memory.sourceAgentId);
-
     return { success: true, memory };
   });
 }
@@ -489,9 +471,6 @@ export async function rejectMemory(id) {
 
     // Remove associated notification
     await notifications.removeByMetadata('memoryId', id);
-
-    // Decrement agent's pendingApproval count
-    await decrementAgentPendingApproval(memory.sourceAgentId);
 
     return { success: true, id };
   });

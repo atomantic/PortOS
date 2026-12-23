@@ -12,11 +12,10 @@ import { v4 as uuidv4 } from '../lib/uuid.js';
 import { getSettings } from './settings.js';
 import { notificationEvents, getNotifications } from './notifications.js';
 import { forwardNotification as forwardToTelegram } from './telegramForward.js';
-import { approveMemory, rejectMemory } from './memory/memoryBackend.js';
 import { ensureDir, formatDuration } from '../lib/fileUtils.js';
 import { CHECKINS_DIR, loadCheckins, queueCheckinsWrite, saveCheckins } from './telegramCheckins.js';
 import { createTokenBucket } from '../lib/telegramRateLimit.js';
-import { escapeHtml, CALLBACK_APPROVE, CALLBACK_REJECT } from '../lib/telegramMessage.js';
+import { escapeHtml } from '../lib/telegramMessage.js';
 import { loadLateBoundService } from '../lib/lateBoundServices.js';
 import { getGoals } from './identity.js';
 
@@ -189,15 +188,6 @@ export async function init(sendTestMessage = false, { fromReconnect = false } = 
     await handleCheckinResponse(msg);
   }));
 
-  // Handle inline keyboard button clicks (memory approve/reject)
-  bot.on('callback_query', safeHandler(async (query) => {
-    if (String(query.message?.chat?.id) !== authorizedChatId) {
-      await bot.answerCallbackQuery(query.id, { text: 'Unauthorized' }).catch(() => {});
-      return;
-    }
-    await handleCallbackQuery(query);
-  }));
-
   // Start health check. setInterval doesn't await the async callback, so a
   // rejection would leak as an unhandled rejection — catch it here.
   healthCheckInterval = setInterval(() => {
@@ -354,53 +344,6 @@ export function getStatus() {
  */
 export function updateCachedForwardTypes(forwardTypes) {
   cachedForwardTypes = forwardTypes;
-}
-
-/**
- * Handle inline keyboard callback queries (memory approve/reject)
- */
-async function handleCallbackQuery(query) {
-  const data = query.data;
-  if (!data || !query.message) return;
-
-  if (data.startsWith(`${CALLBACK_APPROVE}:`) || data.startsWith(`${CALLBACK_REJECT}:`)) {
-    const colonIdx = data.indexOf(':');
-    const action = data.slice(0, colonIdx);
-    const memoryId = data.slice(colonIdx + 1);
-
-    if (!memoryId) {
-      await bot.answerCallbackQuery(query.id, { text: '⚠️ Invalid callback data' }).catch(() => {});
-      return;
-    }
-
-    const isApprove = action === CALLBACK_APPROVE;
-
-    let result;
-    try {
-      result = isApprove ? await approveMemory(memoryId) : await rejectMemory(memoryId);
-    } catch (err) {
-      console.error(`📱 Telegram: memory ${isApprove ? 'approve' : 'reject'} failed — ${err.message}`);
-      result = { success: false, error: err.message };
-    }
-
-    const responseText = result.success
-      ? (isApprove ? '✅ Memory approved' : '❌ Memory rejected')
-      : `⚠️ ${result.error || 'Action failed'}`;
-
-    const originalText = query.message.text || '';
-    const statusLine = result.success
-      ? `\n\n${isApprove ? '✅ Approved' : '❌ Rejected'}`
-      : `\n\n⚠️ ${result.error || 'Action failed'}`;
-
-    await Promise.all([
-      bot.answerCallbackQuery(query.id, { text: responseText }).catch(() => {}),
-      bot.editMessageText(originalText + statusLine, {
-        chat_id: query.message.chat.id,
-        message_id: query.message.message_id,
-        reply_markup: JSON.stringify({ inline_keyboard: [] })
-      }).catch(() => {})
-    ]);
-  }
 }
 
 // Forward a notification through the shared pipeline. An arrow (not a bound

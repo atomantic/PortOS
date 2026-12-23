@@ -17,7 +17,6 @@ export const SYSTEM_STAGE_USAGE = Object.freeze({
   'brain-classifier': Object.freeze(['Brain thought classification']),
   'brain-daily-digest': Object.freeze(['Brain daily digest generation']),
   'brain-weekly-review': Object.freeze(['Brain weekly review generation']),
-  'memory-evaluate': Object.freeze(['Memory extraction from agent output']),
 });
 
 /** Derived, never restated — the DELETE guard and the API response both read this. */

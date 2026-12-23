@@ -36,7 +36,7 @@ describe('durable action delivery', () => {
   it('deduplicates correlated forwards across transports/reloads without changing legacy forwarding or type gates', async () => {
     const sendMessage = vi.fn().mockResolvedValue({});
     const deps = { cachedForwardTypes: [], sendMessage };
-    const notice = { type: 'memory_approval', title: 'Review memory', link: '/cos/memory', metadata: { memoryId: 'example-memory' } };
+    const notice = { type: 'task_approval', title: 'Approve task', link: '/cos/tasks', metadata: { taskId: 'example-task' } };
     mock.buildQueue.mockResolvedValue({ items: [{ id: 'memory:example-memory', occurrence: null, severity: 'high' }] });
     await forwardNotification(notice, { ...deps, cachedForwardTypes: ['briefing_ready'] });
     expect(await listReviewQueueTriage()).toEqual([]);

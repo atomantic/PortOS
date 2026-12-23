@@ -11,7 +11,7 @@ import {
 
 describe('domainAutonomy constants', () => {
   it('lists the four domains with unique ids', () => {
-    expect(DOMAIN_IDS).toEqual(['brain', 'memory', 'cos', 'messages']);
+    expect(DOMAIN_IDS).toEqual(['brain', 'cos', 'messages']);
     expect(new Set(DOMAIN_IDS).size).toBe(DOMAIN_IDS.length);
     for (const d of AUTONOMY_DOMAINS) {
       expect(d.id).toBeTruthy();

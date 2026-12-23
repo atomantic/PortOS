@@ -18,9 +18,7 @@ import {
   escapeHtml,
   truncateForTelegram,
   NOTIFICATION_EMOJI,
-  TELEGRAM_MAX_RAW_CHARS,
-  CALLBACK_APPROVE,
-  CALLBACK_REJECT
+  TELEGRAM_MAX_RAW_CHARS
 } from './telegramMessage.js';
 import { NOTIFICATION_TYPES } from '../services/notifications.js';
 
@@ -46,37 +44,6 @@ describe('telegramMessage', () => {
       expect(escapeHtml('a & b <i>c</i>')).toBe('a &amp; b &lt;i&gt;c&lt;/i&gt;');
       expect(escapeHtml('')).toBe('');
       expect(escapeHtml(undefined)).toBe('');
-    });
-  });
-
-  describe('memory approval', () => {
-    it('prefers the resolved approval body over the description and attaches the keyboard', () => {
-      const { text, options } = buildNotificationMessage(
-        {
-          type: NOTIFICATION_TYPES.MEMORY_APPROVAL,
-          title: 'New memory',
-          description: 'fallback text',
-          priority: 'high',
-          metadata: { memoryId: 'mem-1' }
-        },
-        { approvalBody: 'the memory summary' }
-      );
-
-      expect(text).toContain('the memory summary');
-      expect(text).not.toContain('fallback text');
-      expect(options.reply_markup.inline_keyboard[0].map(b => b.callback_data)).toEqual([
-        `${CALLBACK_APPROVE}:mem-1`,
-        `${CALLBACK_REJECT}:mem-1`
-      ]);
-    });
-
-    it('carries no keyboard when the approval notification has no memoryId', () => {
-      const { options } = buildNotificationMessage({
-        type: NOTIFICATION_TYPES.MEMORY_APPROVAL,
-        title: 'Orphan',
-        metadata: {}
-      });
-      expect(options).toEqual({ parse_mode: 'HTML' });
     });
   });
 

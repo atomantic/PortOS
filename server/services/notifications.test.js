@@ -53,7 +53,7 @@ describe('notifications', () => {
     notifications: [
       {
         id: 'n1',
-        type: NOTIFICATION_TYPES.MEMORY_APPROVAL,
+        type: NOTIFICATION_TYPES.HEALTH_ISSUE,
         title: 'Memory needs review',
         description: 'Classify this memory',
         priority: PRIORITY_LEVELS.MEDIUM,
@@ -171,7 +171,7 @@ describe('notifications', () => {
     expect(await getNotifications()).toEqual([])
     const retained = await getNotifications({ includeHidden: true })
     expect(retained.map(adaptNotification).filter(Boolean).map(item => item.id)).toEqual(['memory:mem-1', 'content:42'])
-    expect(await exists(NOTIFICATION_TYPES.MEMORY_APPROVAL, 'memoryId', 'mem-1')).toBe(true)
+    expect(await exists(NOTIFICATION_TYPES.HEALTH_ISSUE, 'memoryId', 'mem-1')).toBe(true)
     await removeByMetadata('memoryId', 'mem-1')
     expect((await getNotifications({ includeHidden: true })).map(n => n.id)).toEqual(['n2'])
   })
@@ -287,7 +287,7 @@ describe('notifications', () => {
       const counts = await getCountsByType()
       expect(counts.total).toBe(3)
       expect(counts.unread).toBe(2)
-      expect(counts.byType[NOTIFICATION_TYPES.MEMORY_APPROVAL]).toBe(1)
+      expect(counts.byType[NOTIFICATION_TYPES.HEALTH_ISSUE]).toBe(1)
       expect(counts.byType[NOTIFICATION_TYPES.CODE_REVIEW]).toBe(1)
       expect(counts.byType[NOTIFICATION_TYPES.HEALTH_ISSUE]).toBe(1)
     })
@@ -395,7 +395,7 @@ describe('notifications', () => {
     it('retries a failed removal against the persisted notification', async () => {
       atomicWrite.mockRejectedValueOnce(new Error('write failed'))
       await expect(removeByMetadata('memoryId', 'mem-1')).rejects.toThrow('write failed')
-      expect(await exists(NOTIFICATION_TYPES.MEMORY_APPROVAL, 'memoryId', 'mem-1')).toBe(true)
+      expect(await exists(NOTIFICATION_TYPES.HEALTH_ISSUE, 'memoryId', 'mem-1')).toBe(true)
       expect(await removeByMetadata('memoryId', 'mem-1')).toEqual({ success: true, removed: 1 })
       expect(atomicWrite.mock.lastCall[1].notifications.map(n => n.id)).toEqual(['n2', 'n3'])
     })
@@ -506,7 +506,7 @@ describe('notifications', () => {
 
   describe('exists', () => {
     it('should return true when notification of type exists', async () => {
-      const result = await exists(NOTIFICATION_TYPES.MEMORY_APPROVAL)
+      const result = await exists(NOTIFICATION_TYPES.HEALTH_ISSUE)
       expect(result).toBe(true)
     })
 
@@ -516,12 +516,12 @@ describe('notifications', () => {
     })
 
     it('should check metadata field/value when provided', async () => {
-      const result = await exists(NOTIFICATION_TYPES.MEMORY_APPROVAL, 'memoryId', 'mem-1')
+      const result = await exists(NOTIFICATION_TYPES.HEALTH_ISSUE, 'memoryId', 'mem-1')
       expect(result).toBe(true)
     })
 
     it('should return false when metadata does not match', async () => {
-      const result = await exists(NOTIFICATION_TYPES.MEMORY_APPROVAL, 'memoryId', 'mem-999')
+      const result = await exists(NOTIFICATION_TYPES.HEALTH_ISSUE, 'memoryId', 'mem-999')
       expect(result).toBe(false)
     })
   })

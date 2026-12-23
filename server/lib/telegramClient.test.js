@@ -184,32 +184,6 @@ describe('createTelegramBot — poll loop dispatch', () => {
     expect(bodies[1].offset).toBe(2);
   });
 
-  it('emits callback_query updates to callback_query listeners', async () => {
-    const callbackUpdate = {
-      ok: true,
-      result: [{ update_id: 5, callback_query: { id: 'cb-1', data: 'do:thing' } }]
-    };
-    let calls = 0;
-    global.fetch = vi.fn((_url, opts = {}) => {
-      calls++;
-      if (calls === 1) return Promise.resolve(jsonRes(callbackUpdate));
-      return new Promise((_resolve, reject) => {
-        opts.signal?.addEventListener('abort', () => {
-          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
-        });
-      });
-    });
-    const bot = track(createTelegramBot('test-token', { polling: true }));
-
-    let query = null;
-    bot.on('callback_query', (q) => { query = q; });
-
-    await waitFor(() => query);
-    await bot.stopPolling();
-
-    expect(query.id).toBe('cb-1');
-  });
-
   it('stopPolling aborts the in-flight long-poll request', async () => {
     let capturedSignal = null;
     global.fetch = vi.fn((_url, opts = {}) => {

@@ -179,7 +179,7 @@ describe('recovery output-hook dispatch (#3182)', () => {
 
     await expect(completion).resolves.toMatchObject({ success: true });
     expect(recordTaskTypeFailure).not.toHaveBeenCalled();
-    expect(processAgentCompletion).toHaveBeenCalledWith(persistedAgent.id, TASK, true, '');
+    expect(processAgentCompletion).toHaveBeenCalledWith(persistedAgent.id, TASK, true);
     expect(emitLog).toHaveBeenCalledWith('warn', expect.stringContaining('ledger write failed'), expect.any(Object));
   });
 
@@ -473,7 +473,7 @@ describe('recovery output-hook dispatch (#3182)', () => {
         ...expectedUpdate, metadata: expect.objectContaining(expectedUpdate.metadata),
       }), task.taskType);
       expect(persistedAgent.metadata.taskOutcome).toEqual(taskOutcome);
-      expect(processAgentCompletion).toHaveBeenCalledWith('agent-example', task, !held, '');
+      expect(processAgentCompletion).toHaveBeenCalledWith('agent-example', task, !held);
     } finally {
       await rm(workspacePath, { recursive: true, force: true });
     }
@@ -536,7 +536,7 @@ describe('recovery output-hook dispatch (#3182)', () => {
     expect(persistedAgent.metadata).toMatchObject({ taskOutcomeSource: 'forge-verification', reportedTaskOutcome: reported });
     expect(resolveFailedTaskUpdate).not.toHaveBeenCalled();
     expect(addTask).not.toHaveBeenCalled();
-    if (mode === 'normal') expect(processAgentCompletion).toHaveBeenCalledWith('agent-example', task, true, '');
+    if (mode === 'normal') expect(processAgentCompletion).toHaveBeenCalledWith('agent-example', task, true);
     else expect(result.deliveryHeld).toBe(false);
   });
 

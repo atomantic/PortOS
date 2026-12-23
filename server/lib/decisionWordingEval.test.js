@@ -157,7 +157,6 @@ describe('scoring plans', () => {
       'stacker-news-risk': { source: 'stacker-news' },
       'forge-maintenance-disposition': { source: 'github-issue' },
       'github-notification-sort': { source: 'github-notification' },
-      'memory-worth-extracting': null,
       'scope-adherence': { source: 'github-pr' },
       'brain-destination': null,
       'importer-content-type': null,
