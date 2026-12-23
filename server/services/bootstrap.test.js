@@ -171,7 +171,12 @@ vi.mock('./dockerContainment.js', () => ({ reconcileDockerContainment: asyncNoop
 vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: async () => false }));
 vi.mock('./codeAnimation/execution.js', () => ({ rearmCodeAnimationExecution: asyncNoop }));
 vi.mock('./eventScheduler.js', () => ({ quiesce: steps.quiesceScheduled, drain: steps.drainScheduled }));
-vi.mock('./settings.js', () => ({ getSettings: async () => ({}), flushSettingsLedger: steps.flushSettingsLedger }));
+vi.mock('./settings.js', () => ({
+  getSettings: async () => ({}),
+  flushSettingsLedger: steps.flushSettingsLedger,
+  settingsEvents: { on: () => {} },
+  updateSettingsWith: async () => ({}),
+}));
 vi.mock('./jev.js', () => ({
   stopJevSidecar: steps.stopJevSidecar, drainJevSidecarStops: steps.drainJevSidecarStops,
 }));
