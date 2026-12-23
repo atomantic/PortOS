@@ -187,10 +187,11 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
     if (addingRef.current || !newName.trim()) return;
     addingRef.current = true;
     setAdding(true);
+    const submitted = newName;
     try {
       const next = await mutate(() => addTabletopComponents(game.id, [{ kind: newKind, name: newName.trim() }], silent));
       if (next) {
-        setNewName('');
+        setNewName((current) => (current === submitted ? '' : current));
         updateParams({ component: next.components.at(-1).id });
       }
     } finally {

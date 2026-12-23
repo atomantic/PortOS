@@ -14,16 +14,19 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import { useState } from 'react';
 import { Sparkles } from '../icons';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { TABLETOP_LIMITS, tabletopKindLabel } from '../../lib/tabletop.js';
 import { previewTabletopWriter, runTabletopWriter } from '../../services/apiTabletop.js';
 
 const silent = { silent: true };
 
-export default function TabletopWriterPanel({ game, target, kind = null, placeholder, onAdd, writer }) {
+export default function TabletopWriterPanel({ game, target, kind = null, placeholder, onAdd, writer, confirmReplace = false }) {
   const { request, running, preview, result, kept, adding, update } = writer;
+  const [confirmingLoad, setConfirmingLoad] = useState(false);
   const inputId = `tabletop-writer-${target}`;
   const overLimit = isTextOverLimit(request, TABLETOP_LIMITS.WRITER_REQUEST_MAX);
   const body = () => ({ target, ...(kind ? { kind } : {}), request: request.trim() });
@@ -31,6 +34,11 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
   // A preview is shown only while it still matches what Draft would send.
   const previewIsCurrent = preview && preview.kind === kind && preview.request === request.trim() && preview.updatedAt === game.updatedAt;
   const discard = () => update({ result: null });
+  const loadRules = () => {
+    setConfirmingLoad(false);
+    onAdd(result);
+    discard();
+  };
 
   const showPrompt = async () => {
     const sent = { kind, request: request.trim(), updatedAt: game.updatedAt };
@@ -126,10 +134,18 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
             {result.valid ? 'well-formed' : 'not well-formed'}, {result.issues.length} issue{result.issues.length === 1 ? '' : 's'}.
             Loading it replaces the editor's unsaved text; nothing is saved until you press Save.
           </p>
+          {confirmingLoad && confirmReplace ? (
+            <InlineConfirmRow
+              question="Replace your unsaved rules with this proposal?"
+              confirmText="Replace"
+              onConfirm={loadRules}
+              onCancel={() => setConfirmingLoad(false)}
+            />
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => { onAdd(result); discard(); }}
+              onClick={() => (confirmReplace ? setConfirmingLoad(true) : loadRules())}
               className="port-btn port-btn-primary min-h-[44px]"
             >
               Load into editor

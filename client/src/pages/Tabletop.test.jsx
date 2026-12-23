@@ -500,6 +500,35 @@ describe('Tabletop page', () => {
     expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
   });
 
+  it('asks before the template replaces unsaved rules', async () => {
+    renderAt('/tabletop/tabletop-1/rules');
+    const editor = await screen.findByLabelText('Rules spec JSON');
+    fireEvent.change(editor, { target: { value: 'hand-written' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start from template' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(editor).toHaveValue('hand-written');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start from template' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(editor.value).toContain('"version"');
+  });
+
+  it('keeps rules typed while a save is in flight', async () => {
+    let finish;
+    api.setTabletopRules.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    renderAt('/tabletop/tabletop-1/rules');
+    fireEvent.click(await screen.findByRole('button', { name: 'Start from template' }));
+    const editor = screen.getByLabelText('Rules spec JSON');
+    const submitted = editor.value;
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(editor, { target: { value: `${submitted} ` } });
+
+    await act(async () => { finish({ ...baseGame, rules: JSON.parse(submitted) }); });
+
+    expect(editor).toHaveValue(`${submitted} `);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
   it('reports a partial rules spec as errors instead of crashing the Rules tab', async () => {
     renderAt('/tabletop/tabletop-1/rules');
     const editor = await screen.findByLabelText('Rules spec JSON');

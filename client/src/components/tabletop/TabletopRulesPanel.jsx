@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, Save } from '../icons';
 import TabletopWriterPanel from './TabletopWriterPanel.jsx';
 import toast from '../ui/Toast';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { checkTabletopRules, starterTabletopRules, TABLETOP_PASS_ACTION, TABLETOP_RULES_GRAMMAR } from '../../lib/tabletop.js';
 import { setTabletopRules } from '../../services/apiTabletop.js';
 
@@ -84,8 +85,11 @@ export default function TabletopRulesPanel({ game, mutate, onDirtyChange, writer
   const [saving, setSaving] = useState(false);
   const [showGrammar, setShowGrammar] = useState(false);
 
-  // A save from elsewhere (another tab) replaces a clean editor.
-  if (saved !== base && text === base) {
+  const [confirmingTemplate, setConfirmingTemplate] = useState(false);
+
+  // A save from elsewhere (another tab) replaces a clean editor. Held off while
+  // our own save runs, or undoing back to the old text mid-save would be lost.
+  if (!saving && saved !== base && text === base) {
     setBase(saved);
     setText(saved);
   }
@@ -102,19 +106,27 @@ export default function TabletopRulesPanel({ game, mutate, onDirtyChange, writer
   const save = async () => {
     if (parsed.error || saving) return;
     setSaving(true);
+    const submitted = text;
     const next = await mutate(() => setTabletopRules(game.id, parsed.rules, silent), parsed.rules ? 'Rules saved' : 'Rules cleared');
     setSaving(false);
     if (next) {
       const formatted = format(next.rules);
       setBase(formatted);
-      setText(formatted);
+      // Adopt the server's formatting, unless the user kept typing mid-save.
+      setText((current) => (current === submitted ? formatted : current));
     }
+  };
+
+  const loadTemplate = () => {
+    setText(JSON.stringify(starterTabletopRules(game), null, 2));
+    setConfirmingTemplate(false);
   };
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <TabletopWriterPanel
         writer={writer}
+        confirmReplace={dirty}
         game={game}
         target="rules"
         placeholder="Translate the rulebook into a playable rules spec. Keep the card effects close to their printed text."
@@ -128,7 +140,7 @@ export default function TabletopRulesPanel({ game, mutate, onDirtyChange, writer
       <section className="space-y-3 rounded-xl border border-port-border bg-port-card p-4">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="mr-auto font-semibold text-white">Rules spec</h2>
-          <button type="button" onClick={() => setText(JSON.stringify(starterTabletopRules(game), null, 2))} className={BUTTON}>
+          <button type="button" onClick={() => (dirty ? setConfirmingTemplate(true) : loadTemplate())} className={BUTTON}>
             Start from template
           </button>
           <button type="button" onClick={() => setShowGrammar((v) => !v)} className={BUTTON} aria-expanded={showGrammar}>
@@ -144,6 +156,14 @@ export default function TabletopRulesPanel({ game, mutate, onDirtyChange, writer
             <Save className="h-4 w-4" aria-hidden="true" /> {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
+        {confirmingTemplate ? (
+          <InlineConfirmRow
+            question="Replace your unsaved rules with the template?"
+            confirmText="Replace"
+            onConfirm={loadTemplate}
+            onCancel={() => setConfirmingTemplate(false)}
+          />
+        ) : null}
         <p className="text-xs text-gray-500">
           The rulebook is for players; this spec is what Play and Simulate run. Component ids for card rules are listed on each component.
           {dirty ? ' Unsaved changes.' : ''}
