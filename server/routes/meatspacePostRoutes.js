@@ -32,7 +32,7 @@ import {
   postFunnelStepSchema,
 } from '../lib/post/postValidation.js';
 import * as postService from '../services/meatspace/meatspacePost.js';
-import { recordPostFunnelStep } from '../services/meatspace/postFunnelStore.js';
+import { recordPostFunnelStep } from '../services/meatspace/meatspacePostFunnel.js';
 import { reviewEvents } from '../services/review.js';
 // Named at their declaring modules, not through a re-export off meatspacePost.js
 // (that convenience re-export closed a static import cycle — issue #5690).

@@ -19,7 +19,7 @@ import { getPostConfig, postConfigEvents } from './postConfig.js';
 import { getPostSessions } from './postSessionHistory.js';
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { claimQueueDelivery } from '../reviewQueueDelivery.js';
-import { recordPostFunnelStep } from './postFunnelStore.js';
+import { recordPostFunnelStep } from './meatspacePostFunnel.js';
 
 export const POST_REMINDER_EVENT_ID = 'post-daily-reminder';
 

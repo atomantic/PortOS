@@ -5,7 +5,7 @@ import { getPortosMetrics } from '../../services/apiSystem.js';
 import { formatCount, formatPercent, timeAgo } from '../../lib/formatters';
 import ListLoadError from '../ui/ListLoadError';
 import StitchReportingCard from './StitchReportingCard';
-import PostFunnel from './PostFunnel';
+import PostFunnel from '../meatspace/post/PostFunnel';
 
 const pct = (value) => formatPercent(value, { decimals: 0 });
 

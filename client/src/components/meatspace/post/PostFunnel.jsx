@@ -1,4 +1,4 @@
-import { formatPercent } from '../../lib/formatters';
+import { formatPercent } from '../../../lib/formatters';
 
 const STEPS = [
   ['shown', 'Shown'],
