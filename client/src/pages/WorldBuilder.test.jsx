@@ -618,6 +618,21 @@ describe('World Project workspace', () => {
     expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/Review 1: passes/)).toBeInTheDocument();
   });
 
+  it('holds Assemble and Animate while the director works on the scene, and says so', async () => {
+    const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
+    const world = (status) => project({ concepts: [], conceptItems: [], runs: [{ id: 'run-d', kind: 'direct', status }], scene });
+    api.getWorldProject.mockResolvedValue(world('running'));
+    api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] });
+    renderAt(`/world-builder/${ID}/scene`);
+    expect(await screen.findByText(/The director is working on the scene now/)).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'What happens' }), 'She sits.');
+    for (const name of ['Assemble', 'Animate']) expect(screen.getByRole('button', { name })).toBeDisabled();
+    api.getWorldProject.mockResolvedValue(world('complete'));
+    await changed();
+    await waitFor(() => expect(screen.queryByText(/The director is working/)).toBeNull());
+    for (const name of ['Assemble', 'Animate']) expect(screen.getByRole('button', { name })).toBeEnabled();
+  });
+
   it('says when the scene film\'s own code was edited and refreshes the starter on request', async () => {
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));

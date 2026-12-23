@@ -4,6 +4,7 @@ import { Link } from '../../lib/router/index.js';
 import WorldAgentPicker from './WorldAgentPicker';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { formatDateTime } from '../../lib/formatters';
+import { SCENE_RUN_KINDS } from '../../lib/worldBuilder.js';
 import {
   cancelWorldRun, composeWorldRun, followUpWorldRun, setWorldRoles, startWorldRun,
 } from '../../services/apiWorldBuilder.js';
@@ -26,8 +27,7 @@ const STATUS_TONE = { running: 'text-port-accent', complete: 'text-port-success'
 const agentBody = (value) => (value?.providerId ? { providerId: value.providerId, model: value.model || null, effort: value.effort || null } : undefined);
 const agentText = (agent) => (agent ? [agent.providerId, agent.model, agent.effort && `${agent.effort} effort`].filter(Boolean).join(' · ') : 'Active provider');
 
-// Runs on the whole scene: their attempts are layouts or beat lists, reviewed in rounds.
-const SCENE_RUN_KINDS = new Set(['assemble', 'animate', 'direct']);
+// A scene run's attempts are layouts, beat lists or directions, reviewed in rounds.
 const ATTEMPT_NOUN = { assemble: ['Layouts', 'Layout'], animate: ['Beat lists', 'Beats'], direct: ['Directions', 'Direction'] };
 
 function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
