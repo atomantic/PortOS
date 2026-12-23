@@ -24,6 +24,7 @@ import {
 } from './reviewLoop.js';
 import { buildModelerPrompt, modelerContext, runAssetBuild } from './assetBuilder.js';
 import { buildConceptDesignPrompt, proposalRecord } from './conceptDesign.js';
+import { buildRiggerPrompt, rigBuildFindings, rigContext, rigMotion } from './rigging.js';
 import { assemblerContext, buildAssemblerPrompt, requireSceneForAssembly, runSceneAssembly } from './sceneAssembler.js';
 import { assertRoleCapable, resolveWorldAgent } from './roles.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
@@ -46,6 +47,8 @@ const runningBuilds = new Set();
 let pendingQueued = 0;
 // `${projectId}:${catalogId}` of every build admitted and not finished, and runId → that key.
 const buildingConcepts = new Set();
+// Runs that build the concept's Blender model (a rig rebuilds it), sharing the queue and one run per concept.
+const BLENDER_RUN_KINDS = new Set(['build', 'rig']);
 const conceptOfRun = new Map();
 
 /** Free a build's concept and slot; true when it held a slot. */
@@ -118,6 +121,15 @@ async function prepareRun(project, { kind, target, agent: override, parentRunId,
     const context = await modelerContext(target.catalogId);
     return { provider, agent, reviewer, context, prompt: await buildModelerPrompt(context), screenshots: context.images.map((image) => image.path) };
   }
+  if (kind === 'rig') {
+    const context = await rigContext(project, target.catalogId);
+    const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
+    assertRoleCapable(role, provider);
+    // The reviewer checks the rigged model still matches the views.
+    const reviewer = await resolveWorldAgent(project.roles.reviewer || null);
+    assertRoleCapable('reviewer', reviewer.provider);
+    return { provider, agent, reviewer, context, prompt: buildRiggerPrompt(context), screenshots: context.images.map((image) => image.path) };
+  }
   const parent = kind === 'improve' ? requireReview(project, parentRunId) : null;
   const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
   assertRoleCapable(role, provider);
@@ -136,12 +148,12 @@ export async function composeWorldRun(projectId, input) {
 export async function startWorldRun(projectId, input) {
   const project = await requireProject(projectId);
   const prepared = await prepareRun(project, input);
-  if (input.kind === 'build') await refuseBuild(project, input.target);
+  if (BLENDER_RUN_KINDS.has(input.kind)) await refuseBuild(project, input.target);
   if (input.kind === 'assemble') await refuseAssemble(project);
   const runId = `run-${randomUUID()}`;
   // From here to the reservation nothing awaits: the checks and the reservation see the same state.
   let queued = false;
-  if (input.kind === 'build') {
+  if (BLENDER_RUN_KINDS.has(input.kind)) {
     const key = `${projectId}:${input.target.catalogId}`;
     if (buildingConcepts.has(key)) {
       throw new ServerError('This concept is already building. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
@@ -195,7 +207,7 @@ export async function startWorldRun(projectId, input) {
 }
 
 function launch({ projectId, runId, input, prepared, controller }) {
-  if (input.kind === 'build') runningBuilds.add(runId);
+  if (BLENDER_RUN_KINDS.has(input.kind)) runningBuilds.add(runId);
   void active.run(runId, () => executeRun(projectId, runId, input, prepared, controller.signal))
     .catch((error) => console.log(`⚠️ World Builder run ${runId} bookkeeping failed: ${error.message}`));
 }
@@ -242,7 +254,7 @@ export async function buildAllWorldConcepts(projectId, { agent } = {}) {
   const [{ describeConcepts }, { requireBlenderModelTool }] = await Promise.all([import('./concepts.js'), import('../blenderModels/driver.js')]);
   await requireBlenderModelTool();
   const busy = new Set(settleOrphanedRuns(project.runs)
-    .filter((run) => run.kind === 'build' && (run.status === 'running' || run.status === 'queued')).map((run) => run.target?.catalogId));
+    .filter((run) => BLENDER_RUN_KINDS.has(run.kind) && (run.status === 'running' || run.status === 'queued')).map((run) => run.target?.catalogId));
   const skipped = [];
   let started = 0;
   for (const concept of await describeConcepts(project)) {
@@ -262,9 +274,9 @@ export async function buildAllWorldConcepts(projectId, { agent } = {}) {
   return { project: await requireProject(projectId), started, skipped };
 }
 
-/** A build needs Trusted local Blender and no other build of the same concept running or queued. */
+/** A build or rig needs Trusted local Blender and no other build or rig of the same concept running or queued. */
 async function refuseBuild(project, target) {
-  const running = settleOrphanedRuns(project.runs).some((run) => run.kind === 'build' && (run.status === 'running' || run.status === 'queued') && run.target?.catalogId === target?.catalogId);
+  const running = settleOrphanedRuns(project.runs).some((run) => BLENDER_RUN_KINDS.has(run.kind) && (run.status === 'running' || run.status === 'queued') && run.target?.catalogId === target?.catalogId);
   if (running) throw new ServerError('This concept is already building. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
   const { requireBlenderModelTool } = await import('../blenderModels/driver.js');
   await requireBlenderModelTool();
@@ -351,7 +363,36 @@ async function executeBuild(projectId, runId, input, prepared, signal) {
     onModel: (blenderModelId) => patchRun(projectId, runId, { blenderModelId }, withConcept(catalogId, { blenderModelId })),
     signal,
   });
-  await finishRun(projectId, runId, { status: 'complete', ...result }, withConcept(catalogId, { blenderModelId: result.blenderModelId, modelBuildId: runId }));
+  await finishRun(projectId, runId, { status: 'complete', ...result }, withConcept(catalogId, { blenderModelId: result.blenderModelId, modelBuildId: runId, rigRunId: null, rigActions: null }));
+}
+
+async function executeRig(projectId, runId, input, prepared, signal) {
+  const catalogId = input.target.catalogId;
+  const { context } = prepared;
+  let motion = { controls: [], actions: [] };
+  const result = await runAssetBuild({
+    concept: { catalogId, blenderModelId: context.blenderModelId },
+    context,
+    prompt: prepared.prompt,
+    ask: (prompt) => promptAgent(prepared, prompt, { source: 'world-builder-rig' }, signal),
+    review: (prompt, screenshots) => askAgent({ ...prepared.reviewer, screenshots },
+      { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-rig-review' }, signal, prompt),
+    record: (patch) => patchRun(projectId, runId, patch),
+    onModel: (blenderModelId) => patchRun(projectId, runId, { blenderModelId }),
+    signal,
+    retryPrompt: (previous) => buildRiggerPrompt(context, { previous }),
+    checkBuild: (modelId, build) => rigBuildFindings(context, modelId, build),
+    catalogLibrary: async (modelId, build) => {
+      motion = await rigMotion(modelId, build);
+      // Unknown provenance stays unknown (null), never today's views.
+      return { motion, builtFrom: context.builtFrom };
+    },
+    noun: 'rig',
+    restoreSource: true,
+  });
+  const { mapsUsed: _maps, ...fields } = result;
+  await finishRun(projectId, runId, { status: 'complete', ...fields, rigActions: motion.actions },
+    withConcept(catalogId, { modelBuildId: runId, rigRunId: runId, rigActions: motion.actions }));
 }
 
 async function executeAssemble(projectId, runId, prepared, signal) {
@@ -374,6 +415,8 @@ async function executeRun(projectId, runId, input, prepared, signal) {
       await executeAssemble(projectId, runId, prepared, signal);
     } else if (input.kind === 'build') {
       await executeBuild(projectId, runId, input, prepared, signal);
+    } else if (input.kind === 'rig') {
+      await executeRig(projectId, runId, input, prepared, signal);
     } else if (input.kind === 'concept') {
       const { concepts } = await askAgent(prepared, { predicate: isConceptResponse, schema: conceptResponseSchema, source: 'world-builder-concept' }, signal);
       const project = await getWorldProject(projectId);

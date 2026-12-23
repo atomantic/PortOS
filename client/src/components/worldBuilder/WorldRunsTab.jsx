@@ -12,7 +12,7 @@ const ROLES = [
   ['concept', 'Concept', 'Designs new concepts on the Concepts tab now. Runs without host tools.', 'authoringOneShot'],
   ['modeler', 'Modeler', 'Builds an approved concept into a Blender model now. Needs a provider that can look at images without host tools.', 'imageReview'],
   ['assembler', 'Assembler', 'Lays out the scene on the Scene tab now: where each asset stands and the named anchors. Needs a provider that can look at images without host tools.', 'imageReview'],
-  ['rigger', 'Rigger', 'Rigs characters (with the rig stage).'],
+  ['rigger', 'Rigger', 'Rigs a built cast member or object now: joints on its moving parts and the actions scenes use. Needs a provider that can look at images without host tools.', 'imageReview'],
   ['animator', 'Animator', 'Animates (with the animation stage).'],
   ['director', 'Director', 'Directs shots (with the direct stage).'],
   ['reviewer', 'Reviewer', 'Reviews concepts and their maps, renders of each built model against its views, and renders of the scene layout. Needs a provider that can look at images without host tools.', 'imageReview'],
@@ -66,7 +66,8 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
             {a.review?.note && `. ${a.review.note}`}</li>
         ))}</ul>
       )}
-      {run.notes && <p className="text-xs text-port-text-muted">Modeler: {run.notes}</p>}
+      {run.notes && <p className="text-xs text-port-text-muted">{run.kind === 'rig' ? 'Rigger' : 'Modeler'}: {run.notes}</p>}
+      {Array.isArray(run.rigActions) && run.rigActions.length > 0 && <p className="text-xs text-port-text">Actions it can play: {run.rigActions.join(', ')}</p>}
       {run.blenderModelId && (
         <Link to={`/3d/blender/${encodeURIComponent(run.blenderModelId)}`} className="text-xs text-port-accent hover:underline">
           {run.modelMediaKey ? 'Published and saved on the item. Open the Blender model' : 'Open the Blender model'}

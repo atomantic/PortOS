@@ -239,6 +239,27 @@ describe('World Project workspace', () => {
     expect(within(builds).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Build 1: 1 error(s) (SIZE_MISMATCH)', 'Build 2: no errors. Review: passes']);
     expect(screen.getByText('Modeler: Used the front depth map.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Published and saved on the item/ })).toHaveAttribute('href', '/3d/blender/bmodel-1');
+
+    // A built object can be rigged; the rig run shows what the model can play once it is done.
+    const rigging = { id: 'run-r', kind: 'rig', status: 'running', target: { type: 'concept', catalogId: 'lamp' }, agent: null, startedAt: '2026-01-01T00:01:00.000Z' };
+    api.startWorldRun.mockResolvedValue(project({ concepts: [built], conceptItems: [{ ...built, item: { ...item, models: 1 } }], runs: [rigging] }));
+    await userEvent.click(screen.getByRole('tab', { name: /Concepts/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Rig' }));
+    expect(api.startWorldRun).toHaveBeenLastCalledWith(ID, { kind: 'rig', target: { type: 'concept', catalogId: 'lamp' } }, { silent: true });
+    expect(await screen.findByRole('button', { name: 'Rigging' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Rebuild model' })).toBeDisabled();
+
+    const rigged = { ...built, rigRunId: 'run-r', rigActions: ['open'] };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [rigged], conceptItems: [{ ...rigged, item: { ...item, models: 2 } }], runs: [{
+      ...rigging, status: 'complete', blenderModelId: 'bmodel-1', notes: 'A hinge on the head.', rigActions: ['open'],
+      attempts: [{ buildId: 'b3', status: 'complete', publishable: true, error: null, findings: [] }],
+    }] }));
+    await changed();
+    expect(await screen.findByRole('button', { name: 'Rig again' })).toBeEnabled();
+    expect(screen.getByText(/rigged: open/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: /Runs/ }));
+    expect(await screen.findByText('Rigger: A hinge on the head.')).toBeInTheDocument();
+    expect(screen.getByText('Actions it can play: open')).toBeInTheDocument();
   });
 
   it('builds all approved concepts and says what started, what waits queued and what was skipped', async () => {

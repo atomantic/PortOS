@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { patchWorldProjectSchema, upgradeWorldProject, worldProjectSchema } from './worldBuilderValidation.js';
+import { patchWorldProjectSchema, startWorldRunSchema, upgradeWorldProject, worldProjectSchema } from './worldBuilderValidation.js';
+import { rigFindings } from './worldBuilderRuns.js';
 
 const project = (extra = {}) => ({
   id: 'world-1', schemaVersion: 2, name: 'Reading room', description: '', depthProvider: 'gemini',
@@ -65,5 +66,28 @@ describe('World Project upgrade', () => {
     for (const depthProvider of ['codex', 'gemini', 'local', 'local-depth']) {
       expect(patchWorldProjectSchema.safeParse({ depthProvider }).success, depthProvider).toBe(true);
     }
+  });
+});
+
+describe('rig runs (#25622)', () => {
+  const report = (actions, { controls = ['lid'], size = { x: 0.3, y: 0.2, z: 0.1 } } = {}) => ({
+    describe: { sizeMeters: size, parts: [{ id: 'box' }, { id: 'lid' }] },
+    checks: { motion: controls.length ? { controls: controls.map((id) => ({ id })), actions } : null },
+  });
+  const codes = (findings) => findings.map((f) => f.code);
+
+  it('starts on a linked concept like a build', () => {
+    expect(startWorldRunSchema.safeParse({ kind: 'rig', target: { type: 'concept', catalogId: 'box' } }).success).toBe(true);
+    expect(startWorldRunSchema.safeParse({ kind: 'rig' }).success).toBe(false);
+  });
+
+  it('needs an object to move something with an action that evaluated, at the size it was built', () => {
+    const size = { x: 0.3, y: 0.2, z: 0.1 };
+    expect(rigFindings({ type: 'object', report: report([{ id: 'open', error: null }]), size })).toEqual([]);
+    expect(codes(rigFindings({ type: 'object', report: report([{ id: 'open', error: 'pose() raised' }]), size }))).toEqual(['rig-actions-missing']);
+    expect(codes(rigFindings({ type: 'object', report: report([], { controls: [] }), size }))).toEqual(['rig-no-controls', 'rig-actions-missing']);
+    // Within 2% is the same size; past it the rig changed the model.
+    expect(rigFindings({ type: 'object', report: report([{ id: 'open', error: null }], { size: { ...size, x: 0.305 } }), size })).toEqual([]);
+    expect(codes(rigFindings({ type: 'object', report: report([{ id: 'open', error: null }], { size: { ...size, x: 0.31 } }), size }))).toEqual(['rig-size-changed']);
   });
 });
