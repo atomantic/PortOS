@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveAppTaskDelivery } from '../../../../server/lib/cos/appTaskDelivery.js';
 import { PRIVATE_SECURITY_DELIVERY, PRIVATE_SECURITY_TASK_TYPE } from '../../../../server/lib/privateSecurityPolicy.js';
-import { appTaskOptions, managedOptionsNote, toggleAppFileIssues, toggleAppTaskOption } from './appTaskOptions';
+import { appTaskOptions, readOnlyManagedNote, toggleAppFileIssues, toggleAppTaskOption } from './appTaskOptions';
 
 const CHOICES = [undefined, null, true, false];
 const pairs = (a, b) => CHOICES.flatMap((first) => CHOICES.map((second) => ({ [a]: first, [b]: second })));
@@ -76,7 +76,7 @@ describe('the private security assessment', () => {
       for (const field of ['useWorktree', 'openPR', 'simplify', 'fileIssues']) {
         expect(options[field], `${field} ${JSON.stringify({ own, app })}`).toMatchObject({ on: PRIVATE_SECURITY_DELIVERY[field], managed: true, state: 'managed by task' });
       }
-      expect(managedOptionsNote(options)).toMatch(/File issues only, Worktree, Open PR, Run \/simplify are managed internally by this task/);
+      expect(readOnlyManagedNote(config, options)).toBe('This task only reads the app, so File issues only, Worktree, Open PR and Run /simplify are always off.');
     }
   });
 
@@ -86,8 +86,9 @@ describe('the private security assessment', () => {
     expect(PRIVATE_SECURITY_TASK_TYPE).toBe('private-security-assessment');
   });
 
-  it('names no fixed switch for a task that manages none', () => {
-    expect(managedOptionsNote(appTaskOptions({ taskMetadata: { useWorktree: true } }, null, APPS[0]))).toBeNull();
+  it('names no reason for a task that fixes switches without being read-only', () => {
+    const claim = { managedAgentOptions: ['useWorktree', 'openPR', 'claimFlow'], taskMetadata: { useWorktree: false, openPR: false } };
+    expect(readOnlyManagedNote(claim, appTaskOptions(claim, null, APPS[0]))).toBeNull();
   });
 });
 

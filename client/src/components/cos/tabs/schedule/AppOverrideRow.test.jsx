@@ -58,9 +58,9 @@ describe('AppOverrideRow — task-managed private assessment', () => {
       const button = screen.getByRole('button', { name: new RegExp(`^${label}: managed by task$`) });
       expect(button, name).toBeDisabled();
       expect(button).toHaveAttribute('aria-pressed', 'false');
-      expect(button).toHaveAccessibleDescription(expect.stringContaining('managed internally by this task'));
+      expect(button).toHaveAccessibleDescription(expect.stringContaining('This task only reads the app'));
     }
-    expect(screen.getByText('File issues only, Worktree, Open PR, Run /simplify are managed internally by this task — the agent\'s prompt handles it.')).toBeInTheDocument();
+    expect(screen.getByText('This task only reads the app, so File issues only, Worktree, Open PR and Run /simplify are always off.')).toBeInTheDocument();
   });
 
   it('does not write the stored override when a fixed switch is clicked', () => {
@@ -69,9 +69,22 @@ describe('AppOverrideRow — task-managed private assessment', () => {
     expect(onUpdate).not.toHaveBeenCalled();
   });
 
-  it('leaves other task types without a fixed-switch note', () => {
+  it('shows no reason for a managed task that is not read-only', () => {
+    renderRow({
+      taskType: 'claim-work',
+      globalTaskMetadata: { useWorktree: false, openPR: false },
+      managedAgentOptions: ['useWorktree', 'openPR', 'claimFlow'],
+      app: { ...APP, defaultUseWorktree: true, defaultOpenPR: true },
+    });
+    const worktree = screen.getByRole('button', { name: /^Worktree: managed by task$/ });
+    expect(worktree).toBeDisabled();
+    expect(worktree).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByText(/only reads the app|always off|managed internally/)).not.toBeInTheDocument();
+  });
+
+  it('shows no reason for a task that is not managed at all', () => {
     renderRow({ app: { ...APP, defaultUseWorktree: true, defaultOpenPR: true } });
-    expect(screen.queryByText(/managed internally by this task/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/only reads the app/)).not.toBeInTheDocument();
   });
 });
 

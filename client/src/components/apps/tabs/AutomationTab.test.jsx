@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { awaitEnabled } from '../../../test/enabledBarrier.js';
+import { PRIVATE_SECURITY_DELIVERY, PRIVATE_SECURITY_TASK_TYPE } from '../../../../../server/lib/privateSecurityPolicy.js';
 
 // ── Mock router — capture navigate calls, no real Router needed ────────────────
 const mockNavigate = vi.hoisted(() => vi.fn());
@@ -56,7 +57,6 @@ vi.mock('../../../services/apiProviders.js', () => ({ getProviders: api.getProvi
 vi.mock('../../../services/apiSystem.js', () => ({ getSettings: api.getSettings }));
 
 const AutomationTab = (await import('./AutomationTab')).default;
-import { PRIVATE_SECURITY_DELIVERY, PRIVATE_SECURITY_TASK_TYPE } from '../../../../../server/lib/privateSecurityPolicy.js';
 
 const SCHEDULE = {
   tasks: {
@@ -384,9 +384,9 @@ describe('AutomationTab private security assessment', () => {
       const button = row.getByRole('button', { name: new RegExp(`^${label}: managed by task$`) });
       expect(button).toBeDisabled();
       expect(button).toHaveAttribute('aria-pressed', 'false');
-      expect(button).toHaveAccessibleDescription(expect.stringContaining('managed internally by this task'));
+      expect(button).toHaveAccessibleDescription(expect.stringContaining('This task only reads the app'));
     }
-    expect(row.getByText(/File issues only, Worktree, Open PR, Run \/simplify are managed internally by this task/)).toBeInTheDocument();
+    expect(row.getByText('This task only reads the app, so File issues only, Worktree, Open PR and Run /simplify are always off.')).toBeInTheDocument();
     fireEvent.click(row.getByRole('button', { name: /^Worktree: managed by task$/ }));
     expect(api.updateAppTaskTypeOverride).not.toHaveBeenCalled();
   });

@@ -2,7 +2,7 @@
 // click stores. The Automation tab and the Schedule page's per-app rows both use it.
 import { resolveAppTaskDelivery } from '../../../../server/lib/cos/appTaskDelivery.js';
 import { AGENT_OPTIONS } from './constants';
-import { FILE_ISSUES_MANAGED_FIELDS, fileIssuesEffective, filesIssuesOnly, managedAgentOptionsFor, managedOptionHint } from './tabs/schedule/scheduleConstants';
+import { FILE_ISSUES_MANAGED_FIELDS, fileIssuesEffective, filesIssuesOnly, managedAgentOptionsFor } from './tabs/schedule/scheduleConstants';
 
 const PARTNER = { useWorktree: 'openPR', openPR: 'useWorktree' };
 
@@ -57,16 +57,25 @@ export function appTaskOptions(config, overrideMetadata, app) {
 }
 
 /**
- * The visible reason some switches are fixed by the task, in the wording the Schedule
- * uses for its managed toggles. Null when no switch is fixed.
+ * A task whose run only reads the app. The server stamps its delivery off, so the
+ * switches it fixes say why. Read from the managed list and the stored flag, not a task name.
  */
-export function managedOptionsNote(options) {
+export const isReadOnlyTask = (config) =>
+  config?.managedAgentOptions?.includes('readOnly') === true && config.taskMetadata?.readOnly === true;
+
+/**
+ * The visible reason a read-only task's switches are off, for the per-app row. Null for
+ * every other task, including one that only fixes some switches.
+ */
+export function readOnlyManagedNote(config, options) {
+  if (!isReadOnlyTask(config)) return null;
   const labels = [
     ...(options.fileIssues.managed ? ['File issues only'] : []),
     ...AGENT_OPTIONS.filter(({ field }) => options[field].managed).map(({ label }) => label),
   ];
   if (labels.length === 0) return null;
-  return managedOptionHint(labels.join(', '), labels.length > 1);
+  const list = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : labels[0];
+  return `This task only reads the app, so ${list} ${labels.length > 1 ? 'are' : 'is'} always off.`;
 }
 
 /** Flip what the app's next run does for one option. Returns null when nothing is overridden. */

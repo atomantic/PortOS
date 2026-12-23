@@ -15,7 +15,7 @@ import { getAppTaskTypes, updateAppTaskTypeOverride, toggleAllAppTaskTypes } fro
 import { getCosSchedule, getCosStatus, resumeCos, startCos, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, agentOptionButtonClass } from '../../cos/constants';
-import { appTaskOptions, managedOptionsNote, toggleAppFileIssues, toggleAppTaskOption } from '../../cos/appTaskOptions';
+import { appTaskOptions, readOnlyManagedNote, toggleAppFileIssues, toggleAppTaskOption } from '../../cos/appTaskOptions';
 import { isCronExpression, describeCron } from '../../../lib/cronHelpers';
 import { PROVIDER_TYPES } from '../../../lib/providers/providerTypes';
 import { providerDisplayName } from '../../../lib/providers/providerAssignments';
@@ -392,7 +392,7 @@ export default function AutomationTab({ app }) {
             const override = overrides[taskType] || {};
             const globalConfig = schedule.tasks[taskType] || {};
             const options = appTaskOptions(globalConfig, override.taskMetadata, app);
-            const managedNote = managedOptionsNote(options);
+            const managedNote = readOnlyManagedNote(globalConfig, options);
             const managedNoteId = `managed-note-${taskType}`;
             const isEnabled = override.enabled === true;
             const overrideInterval = override.interval || null;
@@ -484,7 +484,7 @@ export default function AutomationTab({ app }) {
                         disabled={options.fileIssues.managed}
                         aria-pressed={options.fileIssues.on}
                         aria-label={`File issues only: ${options.fileIssues.state}`}
-                        aria-describedby={options.fileIssues.managed ? managedNoteId : undefined}
+                        aria-describedby={options.fileIssues.managed && managedNote ? managedNoteId : undefined}
                         className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(options.fileIssues.on, options.fileIssues.own)} ${options.fileIssues.managed ? 'opacity-50 cursor-not-allowed' : ''}`}
                         title={`File issues only: ${options.fileIssues.state}`}
                       >
@@ -500,7 +500,7 @@ export default function AutomationTab({ app }) {
                           disabled={managed}
                           aria-pressed={on}
                           aria-label={`${label}: ${state}`}
-                          aria-describedby={managed ? managedNoteId : undefined}
+                          aria-describedby={managed && managedNote ? managedNoteId : undefined}
                           className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(on, own)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
                           title={`${label}: ${state}`}
                         >
