@@ -12,6 +12,11 @@ vi.mock('./instances.js', () => mockNoPeers());
 vi.mock('./sharing/peerSync.js', () => mockNoPeerSync());
 // Boot recovery's two dispatch doors: a call means this machine started work.
 const dispatched = vi.fn();
+// A deck listing that fails: the journal must leave deck entries unflagged.
+vi.mock('./decks.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  listDeckIdsForSync: vi.fn().mockRejectedValue(new Error('decks unavailable')),
+}));
 vi.mock('./creativeDirector/completionHook.js', () => ({ advanceAfterSceneSettled: (...args) => dispatched(...args) }));
 vi.mock('./creativeDirector/planAdvance.js', () => ({ advanceAfterPlanStepSettled: (...args) => dispatched(...args) }));
 
@@ -67,11 +72,23 @@ describe('conflictJournalResolver', () => {
     const liveEntry = await seedEntry(live.id, { name: 'Live' });
     const goneEntry = await seedEntry(gone.id, { name: 'Gone' });
     const unknownEntry = await seedEntry('x-1', {}, 'futureKind');
+    const unlistedEntry = await seedEntry('deck-1', {}, 'deck');
+    // Bible and draft-body entries are looked up by the work that owns them.
+    const work = await (await import('./writersRoom/local.js')).createWork({ title: 'Draft' });
+    const ownedLive = await seedEntry(`${work.id}/draft-1`, {}, 'writersRoomDraftBody');
+    const ownedGone = await seedEntry('wr-work-missing', {}, 'writersRoomCharacters');
 
     const byId = new Map((await resolver.listConflicts({ status: 'pending' })).map((e) => [e.id, e]));
     expect(byId.get(goneEntry).recordMissing).toBe(true);
     expect(byId.get(liveEntry).recordMissing).toBeUndefined();
     expect(byId.get(unknownEntry).recordMissing).toBeUndefined();
+    expect(byId.get(unlistedEntry).recordMissing).toBeUndefined();
+    expect(byId.get(ownedLive).recordMissing).toBeUndefined();
+    expect(byId.get(ownedGone).recordMissing).toBe(true);
+
+    await resolver.resolveConflict(goneEntry, { action: 'discard' });
+    const resolved = (await resolver.listConflicts({ status: 'resolved' })).find((e) => e.id === goneEntry);
+    expect(resolved.recordMissing).toBeUndefined();
   });
 
   it('restores universe `factual` in BOTH directions, including the absent-means-false clear', async () => {

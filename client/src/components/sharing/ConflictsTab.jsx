@@ -57,18 +57,21 @@ export default function ConflictsTab() {
   const [busyIds, setBusyIds] = useState(() => new Set());
   const [discardErrors, setDiscardErrors] = useState({});
 
-  const setBusy = useCallback((ids, busy) => setBusyIds((s) => {
-    const next = new Set(s);
-    for (const id of ids) {
-      if (busy) next.add(id); else next.delete(id);
-    }
-    return next;
-  }), []);
+  // Starting any action on a row drops its earlier discard failure.
+  const setBusy = useCallback((ids, busy) => {
+    if (busy) setDiscardErrors((errors) => Object.fromEntries(Object.entries(errors).filter(([id]) => !ids.includes(id))));
+    setBusyIds((s) => {
+      const next = new Set(s);
+      for (const id of ids) {
+        if (busy) next.add(id); else next.delete(id);
+      }
+      return next;
+    });
+  }, []);
 
   const discardAll = async (entries) => {
     const ids = entries.map((c) => c.id);
     setBusy(ids, true);
-    setDiscardErrors((errors) => Object.fromEntries(Object.entries(errors).filter(([id]) => !ids.includes(id))));
     let failed = 0;
     for (const id of ids) {
       await resolveConflict(id, { action: 'discard' }, { silent: true })
