@@ -52,6 +52,16 @@ describe('DailyPostWidget', () => {
     await waitFor(() => expect(reportPostFunnelStep.mock.calls).toEqual(calls));
   });
 
+  it('shows no zero streak after a break', async () => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 0, longestStreak: 11 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({ recommendations: [] });
+    render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'One drill, about a minute' })).toBeInTheDocument();
+    expect(screen.queryByText(/days|streak/i)).toBeNull();
+  });
+
   it('offers a retry instead of a zero streak when stats fail', async () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
     mock.getPostStats.mockRejectedValue(new Error('Offline'));
