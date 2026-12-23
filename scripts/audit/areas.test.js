@@ -51,6 +51,14 @@ describe('areas audit', () => {
     expect(unknown.status).toBe(1);
     expect(unknown.stdout).toBe('');
     expect(unknown.stderr).toContain('Unknown feature area: no-such-area');
+
+    // A repeated flag adds to the tier; an empty one, two tiers for one area or a missing --inventory is refused.
+    expect(run('--inventory', '--keep-p3', '--p3=gsd', '--p3=jira').stdout).toBe(run('--inventory', '--keep-p3', '--p3=gsd,jira').stdout);
+    for (const args of [['--inventory', '--p3='], ['--inventory', '--p0=gsd', '--p2=gsd'], ['--p3=gsd']]) {
+      const refused = run(...args);
+      expect(refused.status, args.join(' ')).toBe(1);
+      expect(refused.stdout, args.join(' ')).toBe('');
+    }
   });
 
   it('counts every source file in exactly one bucket', async () => {
