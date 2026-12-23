@@ -14,7 +14,7 @@ vi.mock('../lib/fileUtils.js', () => ({
   }
 }));
 
-const { recordCorrection, getTriageRules: listRules } = await import('./messageTriageRules.js');
+const { recordCorrection, getTriageRules: listRules, purgeTriageRules } = await import('./messageTriageRules.js');
 
 const corr = (from, extra = {}) => ({ from, subject: 's', triaged: 'archive', corrected: 'delete', ...extra });
 
@@ -63,5 +63,55 @@ describe('messageTriageRules write serialization', () => {
     await expect(failed).rejects.toThrow('disk full');
     await ok;
     expect((await listRules()).map(r => r.senderPattern)).toEqual(['b@example.com']);
+  });
+});
+
+describe('messageTriageRules account scope and erasure', () => {
+  const A = '11111111-1111-4111-8111-111111111111';
+  const B = '22222222-2222-4222-8222-222222222222';
+  const fix = (from, accountId, extra = {}) => ({ from, triaged: 'archive', corrected: 'delete', source: 'outlook', accountId, ...extra });
+
+  it('stores the account and never the message subject', async () => {
+    await recordCorrection({ ...fix('a@example.com', A), subject: 'Example private subject' });
+    const [rule] = await listRules();
+    expect(rule).toMatchObject({ senderPattern: 'a@example.com', accountId: A, source: 'outlook' });
+    expect(rule).not.toHaveProperty('exampleSubject');
+    expect(JSON.stringify(fs.content)).not.toContain('Example private subject');
+  });
+
+  it('keeps separate rules for the same sender on two accounts', async () => {
+    await recordCorrection(fix('a@example.com', A));
+    await recordCorrection(fix('a@example.com', B));
+    expect((await listRules()).map(r => r.accountId).sort()).toEqual([A, B].sort());
+  });
+
+  it('purges only the deleted account rules while another mail account remains', async () => {
+    await recordCorrection(fix('a@example.com', A));
+    await recordCorrection(fix('b@example.com', B));
+    await recordCorrection({ from: 'legacy@example.com', triaged: 'archive', corrected: 'delete', source: 'outlook' });
+
+    expect(await purgeTriageRules(A, { remainingAccountCount: 1 })).toEqual({ deleted: 1 });
+    expect((await listRules()).map(r => r.senderPattern).sort()).toEqual(['b@example.com', 'legacy@example.com']);
+  });
+
+  it('also purges rules with no accountId once no Outlook or Teams account remains', async () => {
+    await recordCorrection(fix('a@example.com', A));
+    await recordCorrection({ from: 'legacy@example.com', triaged: 'archive', corrected: 'delete', source: 'teams' });
+
+    expect(await purgeTriageRules(A, { remainingAccountCount: 0 })).toEqual({ deleted: 2 });
+    expect(await listRules()).toEqual([]);
+  });
+
+  it('does not write when nothing matches', async () => {
+    await recordCorrection(fix('b@example.com', B));
+    const before = fs.content;
+    expect(await purgeTriageRules(A, { remainingAccountCount: 1 })).toEqual({ deleted: 0 });
+    expect(fs.content).toBe(before);
+  });
+
+  it('ignores a missing account id', async () => {
+    await recordCorrection(fix('b@example.com', B));
+    expect(await purgeTriageRules('', { remainingAccountCount: 0 })).toEqual({ deleted: 0 });
+    expect(await listRules()).toHaveLength(1);
   });
 });
