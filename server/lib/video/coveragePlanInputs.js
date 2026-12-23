@@ -119,6 +119,9 @@ function estimatedFilmLines(shot) {
   });
 }
 
+/** A Film shot whose finishing retimes or reverses its clip: its takes have no 1x source mapping to plan against. */
+export const filmShotRetimed = (finish) => clipSpeedRate(finish) !== 1 || finish?.reverse === true;
+
 /**
  * A Plan coverage request for `window` of a parsed Film script (`filmScript(body)`): each shot's usable
  * clip takes (playing from the shot's clip start; a retimed or reversed shot lists none), the shot boundaries as authored cuts, and dialogue lines —
@@ -137,8 +140,7 @@ export function filmCoverageInput(plan, window, {
     const setupMove = camera?.fields.motion?.move;
     const clipStart = timed(clipStarts[shot.sceneId]) ? clipStarts[shot.sceneId] : 0;
     // A retimed or reversed shot has no 1x source mapping, so Apply must not move its clip start from one.
-    const timing = finishing?.shots?.[shot.sceneId];
-    if (clipSpeedRate(timing) !== 1 || timing?.reverse === true) return [];
+    if (filmShotRetimed(finishing?.shots?.[shot.sceneId])) return [];
     return (shot.takes || []).filter((take) => take.video && take.review !== 'rejected').map((take) => ({
       id: `${shot.sceneId}:${take.filename}`,
       label: `${shot.sceneId} · ${take.label || take.name}`,

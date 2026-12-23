@@ -102,7 +102,8 @@ export function filmCoverageApply(body, plan, input, { clipStarts = {}, reserved
     const { sceneId } = at.shot;
     const [origin] = segment.takeId.split(':');
     const filename = segment.takeId.slice(origin.length + 1);
-    if (filmDefaultTake(at.shot)?.filename !== filename) {
+    const replaced = filmDefaultTake(at.shot)?.filename !== filename;
+    if (replaced) {
       const next = moveFilmTakeFirst(insertFilmTake(text, sceneId, filename, `From ${origin}`), sceneId, filename);
       if (filmDefaultTake(filmScript(next).scenes.find((item) => item.sceneId === sceneId))?.filename !== filename) {
         skipped.push(`Could not make ${filename} the default take of ${sceneId}.`);
@@ -114,9 +115,10 @@ export function filmCoverageApply(body, plan, input, { clipStarts = {}, reserved
     // The take plays from this source frame, so its picture stays where the plan (and the soundtrack) put it.
     const start = toSec(segment.sourceInFrame, fps);
     const fresh = splits.some((item) => item.toId === sceneId);
-    if (fresh || start !== (clipStarts[sceneId] ?? 0)) {
+    const moved = start !== (clipStarts[sceneId] ?? 0);
+    if (fresh || replaced || moved) {
       starts[sceneId] = start;
-      if (!fresh) edits.push(`Start ${sceneId}'s clip at ${segment.sourceInTc}`);
+      if (!fresh && moved) edits.push(`Start ${sceneId}'s clip at ${segment.sourceInTc}`);
     }
   }
   return { body: text, splits, clipStarts: starts, edits, skipped };

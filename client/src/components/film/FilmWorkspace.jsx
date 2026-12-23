@@ -21,7 +21,7 @@ import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLo
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet, splitFilmPrevizShot } from '../../../../server/lib/film/filmPreviz.js';
 import ShotTimeline from '../musicVideo/shot/ShotTimeline';
 import PlanCoveragePanel from '../musicVideo/planCoverage/PlanCoveragePanel.jsx';
-import { filmCoverageInput } from '../../../../server/lib/video/coveragePlanInputs.js';
+import { filmCoverageInput, filmShotRetimed } from '../../../../server/lib/video/coveragePlanInputs.js';
 import { filmCoverageApply } from '../../../../server/lib/video/coveragePlanApply.js';
 import { hashString } from '../../lib/hashString.js';
 import VideoEditorWorkspace from '../videoEditor/VideoEditorWorkspace.jsx';
@@ -448,10 +448,10 @@ export default function FilmWorkspace({
   };
   const lines = useMemo(() => (ready ? cueSheet(plan) : ''), [ready, plan]);
   // Takes Plan coverage can sample or transcribe on request: each shot's clip takes, with where their source 0 sits on the timeline.
-  const coverageMedia = useMemo(() => (ready ? plan.scenes.flatMap((shot) => shot.takes.filter((t) => t.video && t.review !== 'rejected').map((t) => ({
+  const coverageMedia = useMemo(() => (ready ? plan.scenes.filter((shot) => !filmShotRetimed(finishing.shots?.[shot.sceneId])).flatMap((shot) => shot.takes.filter((t) => t.video && t.review !== 'rejected').map((t) => ({
     id: `${shot.sceneId}:${t.filename}`, label: `${shot.sceneId} · ${t.label || t.name}`, filename: t.filename,
     syncSec: shot.startSec - (clipStarts[shot.sceneId] ?? 0), startSec: shot.startSec, endSec: shot.endSec,
-  }))) : []), [ready, plan, clipStarts]);
+  }))) : []), [ready, plan, clipStarts, finishing.shots]);
   const speakers = useMemo(() => (ready ? filmSpeakers(plan.scenes) : []), [ready, plan]);
   const voiceSource = useMemo(() => (ready ? filmVoiceSource(plan.scenes, soundtrack.voices) : null), [ready, plan, soundtrack.voices]);
   const dialogue = soundtrack.tracks.find((track) => track.role === 'dialogue');
@@ -522,7 +522,8 @@ export default function FilmWorkspace({
         if (bodyRef.current !== text || coverageRevision(text) !== coveragePlan.revision) throw new Error('The script changed. Plan coverage again before applying.');
         onReplaceBody(applied.body, 'Apply coverage plan');
         applied.splits.forEach(carrySplit);
-        if (finishing.available) Object.entries(applied.clipStarts).forEach(([sceneId, clipStartSec]) => finishing.patchShot(sceneId, { clipStartSec }));
+        // The plan maps its takes at 1x forward, so a shot it gives a start or a new take drops its old retime.
+        if (finishing.available) Object.entries(applied.clipStarts).forEach(([sceneId, clipStartSec]) => finishing.patchShot(sceneId, { clipStartSec, speedFps: null, reverse: false }));
       },
     };
   };
