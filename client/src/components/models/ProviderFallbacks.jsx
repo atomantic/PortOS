@@ -107,8 +107,8 @@ export default function ProviderFallbacks() {
           const provider = byId[entry.providerId];
           return (
             <li key={entry.rowId} className="flex flex-wrap items-end gap-2 rounded border border-port-border bg-port-card p-3">
-              <span className="w-6 pb-2 text-sm text-gray-400">{i + 1}.</span>
-              <div className="min-w-0 flex-1">
+              <span className="w-6 self-start text-sm text-port-text-muted">{i + 1}.</span>
+              <div className="min-w-0 flex-1 basis-56">
                 <ProviderModelSelector
                   providers={providers}
                   knownProviders={allProviders}
@@ -124,13 +124,13 @@ export default function ProviderFallbacks() {
                   label="Preset"
                 />
               </div>
-              <div className="flex gap-1">
+              <div className="ml-auto flex gap-1">
                 <button type="button" aria-label={`Move step ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-gray-300 hover:text-white disabled:opacity-30"><ArrowUp size={14} aria-hidden="true" /></button>
+                  className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-gray-300 hover:text-white disabled:opacity-30"><ArrowUp size={14} aria-hidden="true" /></button>
                 <button type="button" aria-label={`Move step ${i + 1} down`} disabled={i === entries.length - 1} onClick={() => move(i, 1)}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-gray-300 hover:text-white disabled:opacity-30"><ArrowDown size={14} aria-hidden="true" /></button>
+                  className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-gray-300 hover:text-white disabled:opacity-30"><ArrowDown size={14} aria-hidden="true" /></button>
                 <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => update(entries.filter((_, at) => at !== i))}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-port-error hover:bg-port-error/10"><Trash2 size={14} aria-hidden="true" /></button>
+                  className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-port-error hover:bg-port-error/10"><Trash2 size={14} aria-hidden="true" /></button>
               </div>
             </li>
           );

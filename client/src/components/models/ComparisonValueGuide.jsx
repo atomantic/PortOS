@@ -6,6 +6,11 @@ import MetricEvidence from './ComparisonMetricEvidence';
 const number = value => formatCount(value, { maximumFractionDigits: 2 });
 const cost = value => formatUsd(value, { maximumFractionDigits: 4 });
 const label = row => `${row.model} (${row.effort})`;
+const scoreGap = (gap) => {
+  const size = number(Math.abs(gap));
+  if (size === '0') return 'same score';
+  return `${size} ${size === '1' ? 'point' : 'points'} ${gap > 0 ? 'higher' : 'lower'}`;
+};
 const savings = (before, after) => before === after ? 'Same cost' : before > 0 ? `${formatPercent((before - after) / before * 100, { decimals: 1 })} less` : 'Same cost';
 
 /** Recommendations use one published workload, never a guessed effort multiplier. */
@@ -48,7 +53,7 @@ export default function ComparisonValueGuide({ rows, onConfigureResearch }) {
   };
   return <section className="min-w-0 rounded-xl border border-port-border bg-port-card p-4 space-y-3" aria-label="Effort value guide">
     <div className="flex flex-wrap items-end justify-between gap-3"><div><h3 className="font-semibold">Which efforts are worth the cost?</h3><p className="text-sm text-port-text-muted">Cheapest effort within your tolerance of each model’s best selected score.</p></div>
-      <div><label className="block text-xs mb-1" htmlFor="comparison-tolerance">Acceptable intelligence difference</label><select id="comparison-tolerance" className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" value={tolerance} onChange={event => setTolerance(Number(event.target.value))}>{[0, 0.5, 1, 2, 3, 5].map(value => <option key={value} value={value}>{number(value)} index {value === 1 ? 'point' : 'points'}</option>)}</select></div></div>
+      <div><label className="block text-xs mb-1" htmlFor="comparison-tolerance">Acceptable intelligence difference</label><select id="comparison-tolerance" className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm pointer-coarse:min-h-11" value={tolerance} onChange={event => setTolerance(Number(event.target.value))}>{[0, 0.5, 1, 2, 3, 5].map(value => <option key={value} value={value}>{number(value)} index {value === 1 ? 'point' : 'points'}</option>)}</select></div></div>
     <p className="text-xs text-port-text-muted">Uses sourced Intelligence Index task costs across the selected models and efforts, regardless of the chart’s token-price axis. Recommendations use a single index version at a time and exclude estimates. A near match is a score tradeoff, not proof of equal ability; latency, coding, tools, context and reliability can still favor another choice. These API reference costs may differ from your endpoint or subscription.</p>
     {guide.some(item => !item.pick) && <p className="text-xs text-port-text-muted">Research uses the saved research provider or the CoS default and may use its quota. The agent investigates all efforts, updates this instance, and proposes public evidence as shipped data in a PortOS PR. <button type="button" className="inline-flex items-center rounded-lg border border-port-border bg-port-bg/50 px-2.5 py-1 pointer-coarse:min-h-11 text-xs text-port-text transition-colors hover:bg-port-border/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-port-accent" onClick={onConfigureResearch}>Research settings</button></p>}
     <div className="grid grid-cols-1 gap-3 @3xl:grid-cols-2">{guide.slice(0, limit).map(({ model, points, best, pick, pricing, peer }) => <article key={model} className="min-w-0 rounded-lg border border-port-border p-3">
@@ -70,8 +75,8 @@ export default function ComparisonValueGuide({ rows, onConfigureResearch }) {
         {research[model]?.status === 'error' && <p role="alert" className="mt-2 text-sm text-port-error">{research[model].error}</p>}
       </> : <>
         <p className="mt-2 text-sm"><strong>{pick.effort}</strong> · {number(pick.quality.value)} points · {cost(pick.costPerTask.value)}/task</p>
-        <p className="text-xs text-port-text-muted">{points.length === 1 ? 'Only one measured effort selected; no effort optimum established.' : `${number(best.quality.value - pick.quality.value)} points below best selected (${best.effort}); ${savings(best.costPerTask.value, pick.costPerTask.value)} compared with that effort.`}</p>
-        {peer ? <p className="mt-2 text-sm break-words">Cheaper peer: <strong>{label(peer)}</strong> · {cost(peer.costPerTask.value)}/task · {savings(pick.costPerTask.value, peer.costPerTask.value)} · {number(peer.quality.value - pick.quality.value)} points difference.</p> : <p className="mt-2 text-xs text-port-text-muted">No cheaper measured peer within your tolerance among the selected configurations.</p>}
+        <p className="text-xs text-port-text-muted">{points.length === 1 ? 'Only one measured effort selected; no effort optimum established.' : pick === best ? 'Highest score of the selected efforts, and no cheaper one is within your tolerance.' : `${number(best.quality.value - pick.quality.value)} points below best selected (${best.effort}); ${savings(best.costPerTask.value, pick.costPerTask.value)} compared with that effort.`}</p>
+        {peer ? <p className="mt-2 text-sm break-words">Cheaper peer: <strong>{label(peer)}</strong> · {cost(peer.costPerTask.value)}/task · {savings(pick.costPerTask.value, peer.costPerTask.value)} · {scoreGap(peer.quality.value - pick.quality.value)}.</p> : <p className="mt-2 text-xs text-port-text-muted">No cheaper measured peer within your tolerance among the selected configurations.</p>}
         <details className="mt-2"><summary className="cursor-pointer text-sm">Effort tradeoffs ({formatCount(points.length)})</summary><ul className="mt-2 space-y-2 text-xs">{points.map(row => {
           const cheaper = byCost.find(other => sameBenchmark(other, row) && other.id !== row.id && other.costPerTask.value <= row.costPerTask.value && other.quality.value >= row.quality.value && (other.costPerTask.value < row.costPerTask.value || other.quality.value > row.quality.value));
           const near = !cheaper && byCost.find(other => sameBenchmark(other, row) && other.costPerTask.value < row.costPerTask.value && other.quality.value >= row.quality.value - tolerance);

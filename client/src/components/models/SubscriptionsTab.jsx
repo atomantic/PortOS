@@ -82,7 +82,7 @@ export function CostInput({ row, value, onChange, idPrefix, errorId }) {
         placeholder="0"
         value={value}
         onChange={(e) => onChange(row.family, e.target.value)}
-        className="w-20 bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white outline-none focus:border-port-accent"
+        className="w-20 bg-port-bg border border-port-border rounded px-2 py-1 text-sm pointer-coarse:min-h-11 text-port-text outline-none focus:border-port-accent"
         aria-label={`Monthly cost for ${row.label}`}
         aria-invalid={errorId ? true : undefined}
         aria-describedby={errorId}
@@ -192,7 +192,7 @@ function SubscriptionRow({ row, savingsRow, quota, quotaLoading, resetTimeZone, 
             aria-label={`Plan tier for ${row.label}`}
             value={draftValue(draft, 'tier', row.planTier ?? '')}
             onChange={(e) => onDraft(row.family, 'tier', e.target.value)}
-            className="w-36 sm:w-44 bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white outline-none focus:border-port-accent"
+            className="w-36 sm:w-44 bg-port-bg border border-port-border rounded px-2 py-1 text-sm pointer-coarse:min-h-11 text-port-text outline-none focus:border-port-accent"
           />
         </div>
         <div>
@@ -213,7 +213,7 @@ function SubscriptionRow({ row, savingsRow, quota, quotaLoading, resetTimeZone, 
             onClick={() => onSave(row, patch)}
             disabled={busy}
             aria-label={`Save the ${row.label} plan`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-port-accent px-3 py-1.5 text-sm text-white hover:bg-port-accent/20 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-port-accent px-3 py-1.5 text-sm pointer-coarse:min-h-11 text-port-text hover:bg-port-accent/20 disabled:opacity-50"
           >
             <Save size={14} /> Save
           </button>

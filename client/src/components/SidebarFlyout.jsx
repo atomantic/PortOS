@@ -78,7 +78,7 @@ export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0,
         <div className="group flex min-w-0 items-center">
           <NavLink
             to={child.to}
-            end={child.end}
+            end={child.end || !childActive}
             onClick={close}
             title={child.label}
             className={`flex flex-1 items-start gap-3 px-3 py-2 text-sm min-w-0 ${

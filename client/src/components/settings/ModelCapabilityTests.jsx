@@ -500,19 +500,21 @@ export default function ModelCapabilityTests({ report, loading, error, onReload,
                 value={modelQuery}
                 onChange={(event) => setModelQuery(event.target.value)}
                 placeholder="Search model, runtime, or capability"
-                className="w-full bg-port-bg border border-port-border rounded pl-7 pr-2 py-1.5 text-xs text-white placeholder:text-gray-600"
+                className="w-full bg-port-bg border border-port-border rounded pl-7 pr-2 py-1.5 text-xs text-port-text placeholder:text-port-text-muted pointer-coarse:min-h-11"
               />
             </div>
-            <label htmlFor="capability-task-filter" className="text-[11px] text-gray-500">Show</label>
-            <select
-              id="capability-task-filter"
-              value={taskFilter}
-              onChange={(event) => setTaskFilter(event.target.value)}
-              className="bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white"
-            >
-              {TASK_FILTERS.map((task) => <option key={task.id} value={task.id}>{task.label}</option>)}
-            </select>
-            <span className="text-[10px] text-gray-600">{visibleModels.length} of {models.length} models</span>
+            <span className="flex items-center gap-2">
+              <label htmlFor="capability-task-filter" className="text-xs text-port-text-muted">Show</label>
+              <select
+                id="capability-task-filter"
+                value={taskFilter}
+                onChange={(event) => setTaskFilter(event.target.value)}
+                className="bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-port-text pointer-coarse:min-h-11"
+              >
+                {TASK_FILTERS.map((task) => <option key={task.id} value={task.id}>{task.label}</option>)}
+              </select>
+            </span>
+            <span className="text-xs text-port-text-muted">{visibleModels.length} of {models.length} models</span>
           </div>
           {visibleModels.length === 0 ? !error && (
             <p className="text-xs text-gray-500">No models match this filter.</p>

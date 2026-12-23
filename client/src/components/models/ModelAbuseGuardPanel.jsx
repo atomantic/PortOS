@@ -216,7 +216,7 @@ export default function ModelAbuseGuardPanel() {
         {guardStatus?.runtimeIssue && <p className="text-xs text-port-warning">{guardStatus.runtimeIssue.message} {guardStatus.runtimeIssue.action}</p>}
         {guardStatus?.expectedPackages && <details className="text-xs text-gray-400 break-words"><summary>Expected classifier packages</summary><p>{guardStatus.expectedPackages.join(', ')}</p></details>}
         {incomplete && <p role="status" className="text-xs text-port-warning">A partial or failed installation blocks screening, including sources with an optional classifier. Repair the setup before retrying those tasks.</p>}
-        <p className="text-xs text-gray-400">Install downloads Python packages and model weights. Accept the model terms and add a read token first.</p>
+        {!overallReady && <p className="text-xs text-port-text-muted">Install downloads Python packages and model weights. Accept the model terms and add a read token first.</p>}
       </div>
       <form onSubmit={scanContent} className="space-y-2 border border-port-border rounded-lg p-3">
         <h3 className="text-sm font-semibold text-white">Check content</h3>
