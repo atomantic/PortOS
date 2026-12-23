@@ -1,4 +1,4 @@
-/** Check a Synth score the browser compiled for a DAW lane before the server renders it in a bounce. */
+/** Check a DAW lane's compiled Synth score, from the browser or the server's own compiler, before a bounce renders it. */
 import { DAW_MAX_SECONDS } from '../daw/dawLimits.js';
 import { validateStudioScore } from './songSynthStudio.js';
 

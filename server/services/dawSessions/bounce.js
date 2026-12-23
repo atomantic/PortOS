@@ -133,7 +133,7 @@ async function renderBounce({ jobId, job, session, options, sessionId }) {
       const synthEntry = synthScores.get(lane.id);
       const synthPath = synthEntry ? `synth${index}.wav` : null;
       if (synthPath) {
-        // The browser's compiled score, never source the server would run. A
+        // The lane's compiled score, never source the server would run. A
         // range ends the render a second past its end, so the render's closing
         // fade stays outside the export.
         const { durationSeconds } = await renderDawSynthScore({

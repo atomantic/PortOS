@@ -52,7 +52,7 @@ function queued(signal, task) {
  * Run the worker for `workerData` and resolve with its result message once
  * `accept(message)` returns the value to resolve with (or throws to reject).
  */
-async function runWorker(workerData, { signal, onProgress, accept }) {
+async function runWorker(workerData, { signal, onProgress, accept, task = 'render' }) {
   let worker;
   let timer;
   let cancel;
@@ -72,13 +72,13 @@ async function runWorker(workerData, { signal, onProgress, accept }) {
       if (signal?.aborted) cancel();
       const arm = () => {
         clearTimeout(timer);
-        timer = setTimeout(() => reject(new Error('The local Synth render timed out. Use a shorter or simpler song.')), RENDER_IDLE_MS);
+        timer = setTimeout(() => reject(new Error(`The local Synth ${task} timed out. Use a shorter or simpler song.`)), RENDER_IDLE_MS);
       };
       arm();
       // The worker exits right after its result, which may still be checked.
       let answered = false;
-      worker.once('error', () => { if (!answered) reject(new Error('The local Synth render worker failed.')); });
-      worker.once('exit', () => { if (!answered) reject(new Error('The local Synth render worker stopped before returning audio.')); });
+      worker.once('error', () => { if (!answered) reject(new Error(`The local Synth ${task} worker failed.`)); });
+      worker.once('exit', () => { if (!answered) reject(new Error(`The local Synth ${task} worker stopped before returning a result.`)); });
       worker.on('message', (message) => {
         if (message.requestSamples) {
           pendingSamples = loadLibrarySamples(message.requestSamples, decode.signal).then((samples) => {
@@ -127,8 +127,18 @@ export async function renderLocalSongSynth(source, { signal } = {}) {
 }
 
 /**
- * Render a DAW Synth lane from the score the browser compiled (`score`, the
- * raw compile result) and the lane `source`, whose studio line the score is
+ * Compile a DAW Synth lane's source, when it stays in the restricted subset,
+ * to the raw score the browser would send. Source is interpreted, never run,
+ * and in the worker, because dense notation can expand for as long as the
+ * worker's time limit allows. A compile does not wait for a running render.
+ */
+export function compileDawSynthSource(source) {
+  return runWorker({ source, compileOnly: true }, { task: 'compile', accept: ({ score }) => score });
+}
+
+/**
+ * Render a DAW Synth lane from its compiled score (`score`, the raw compile
+ * result) and the lane `source`, whose studio line the score is
  * checked with as the browser checks it. Writes one pass from bar 1, cut at
  * `maxSeconds` when given, as a new 16-bit WAV at `outputPath`.
  * `onProgress(seconds)` reports the audio rendered so far.
