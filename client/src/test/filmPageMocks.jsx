@@ -17,6 +17,7 @@ vi.mock('../components/threads/RecordThreadsStrip.jsx', () => ({ default: ({ kin
 // The practice link reads feature and POST state of its own; its suite covers when it shows.
 vi.mock('../components/meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
 vi.mock('../components/media/HouseRulesLine.jsx', () => ({ default: () => null }));
+vi.mock('../services/apiProductionRules.js', async (importOriginal) => ({ ...(await importOriginal()), getProductionRules: async () => ({ rules: [] }) }));
 vi.mock('../services/socket', () => ({
   default: {
     on: (event, handler) => socketListeners.set(event, [...(socketListeners.get(event) || []), handler]),
