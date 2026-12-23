@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
+const resolveReviewQueueItem = vi.hoisted(() => vi.fn());
+vi.mock('../../../services/apiReview.js', () => ({ resolveReviewQueueItem }));
 vi.mock('../../threads/AddToThreadButton', () => ({ default: () => null }));
 vi.mock('../../threads/DevelopAsMenu', () => ({ default: () => null }));
 vi.mock('../../threads/DevelopedAsLinks', () => ({
@@ -10,10 +12,10 @@ vi.mock('../../threads/DevelopedAsLinks', () => ({
 
 import IngredientHeader from './IngredientHeader';
 
-const renderHeader = (type) => render(
+const renderHeader = (type, payload, onReopened) => render(
   <MemoryRouter>
-    <IngredientHeader heading={<h1>Name</h1>} record={{ id: 'ing-1', type }} name="Name" backPath="/catalog"
-      backLabel="Catalog" onSave={vi.fn()} onDelete={vi.fn()} />
+    <IngredientHeader heading={<h1>Name</h1>} record={{ id: 'ing-1', type, payload }} name="Name" backPath="/catalog"
+      backLabel="Catalog" onSave={vi.fn()} onDelete={vi.fn()} onReopened={onReopened} />
   </MemoryRouter>,
 );
 
@@ -21,6 +23,17 @@ describe('IngredientHeader', () => {
   it('links the screenplays and Music Videos developed from an idea', () => {
     renderHeader('idea');
     expect(screen.getByTestId('developed-as').textContent).toBe('catalog.ingredient:ing-1');
+    expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull();
+  });
+
+  it('says that an idea was dropped and opens it again', async () => {
+    const onReopened = vi.fn();
+    resolveReviewQueueItem.mockResolvedValue({ resolved: true });
+    renderHeader('idea', { status: 'done' }, onReopened);
+    expect(screen.getByText(/You dropped this idea/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
+    await waitFor(() => expect(onReopened).toHaveBeenCalledOnce());
+    expect(resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('brain-question:idea:catalog.ingredient:ing-1', { operation: 'undo-drop' });
   });
 
   it('omits developed-as links for other ingredient types', () => {
