@@ -8,6 +8,8 @@ describe('PageHeader', () => {
     render(<PageHeader title="Brain" />);
     const h1 = screen.getByRole('heading', { level: 1 });
     expect(h1.textContent).toBe('Brain');
+    expect(h1.getAttribute('class')).toContain('text-port-text');
+    expect(h1.getAttribute('class')).not.toContain('text-white');
   });
 
   it('renders an icon when provided and marks it aria-hidden', () => {
@@ -115,5 +117,12 @@ describe('PageHeader', () => {
     expect(screen.getByRole('link', { name: 'Back' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Studio' })).toBeTruthy();
     expect(screen.getByText('Draft 1')).toBeTruthy();
+  });
+
+  it('lets a caller-supplied vertical padding utility replace the default vertical padding', () => {
+    const { container } = render(<PageHeader compact title="Shell" className="-mx-2 py-0" />);
+    const cls = container.firstChild.getAttribute('class');
+    expect(cls).toContain('py-0');
+    expect(cls).not.toContain('py-1');
   });
 });

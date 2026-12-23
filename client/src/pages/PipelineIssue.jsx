@@ -15,6 +15,7 @@ import {
   LayoutGrid, Image as ImageIcon, Clapperboard, Users, Settings, Mic, Lock, Unlock,
 } from '../components/icons';
 import toast from '../components/ui/Toast';
+import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import Drawer from '../components/Drawer';
 import RecordStatusLine from '../components/ui/RecordStatusLine';
@@ -442,86 +443,84 @@ export default function PipelineIssue() {
 
         <RecordThreadsStrip kind="issue" id={issue.id} label={`#${issue.number} ${issue.title}`} />
 
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <h1
-            className="min-w-0 line-clamp-2 break-words text-xl font-bold text-white"
-            title={`#${issue.number} — ${issue.title}`}
-          >
-            #{issue.number} — {issue.title}
-          </h1>
-          <div className="flex items-center gap-2 flex-wrap">
-            <ArcRolePicker
-              issue={issue}
-              arcRoles={arcRoles}
-              onChange={handleArcRoleChange}
-              disabled={autoRunStarting || autoRunActive || arcRoleSaving}
-            />
-            <LengthProfilePicker
-              issue={issue}
-              onChange={handleLengthChange}
-              disabled={autoRunStarting || autoRunActive || lengthProfileSaving}
-            />
-            {series ? (
-              <SeriesLlmPicker
-                series={series}
-                onSeriesUpdate={setSeries}
-                disabled={autoRunStarting || autoRunActive}
+        <PageHeader
+          compact
+          title={`#${issue.number} — ${issue.title}`}
+          actions={(
+            <>
+              <ArcRolePicker
+                issue={issue}
+                arcRoles={arcRoles}
+                onChange={handleArcRoleChange}
+                disabled={autoRunStarting || autoRunActive || arcRoleSaving}
               />
-            ) : null}
-            <button
-              type="button"
-              onClick={() => handleAutoRun({})}
-              disabled={autoRunStarting || autoRunActive || arcRoleSaving || lengthProfileSaving || genConfigSaving}
-              className="port-btn port-btn-primary gap-2"
-              title={lengthProfileSaving ? 'Saving length profile…' : genConfigSaving ? 'Saving visual settings…' : 'Run idea → prose → (comic script + teleplay) end to end'}
-            >
-              {autoRunStarting || autoRunActive ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-              Auto-run text
-            </button>
-            <button
-              type="button"
-              onClick={() => handleAutoRun({ includeVideo: true })}
-              disabled={autoRunStarting || autoRunActive || arcRoleSaving || lengthProfileSaving || genConfigSaving}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-card border border-port-accent/40 text-white text-sm font-medium disabled:opacity-50 hover:bg-port-accent/10"
-              title={lengthProfileSaving ? 'Saving length profile…' : genConfigSaving ? 'Saving visual settings…' : 'Run text stages and then kick off episode video via Creative Director (burns GPU)'}
-            >
-              {autoRunStarting || autoRunActive ? <Loader2 size={14} className="animate-spin" /> : <Clapperboard size={14} />}
-              Run everything (incl. video)
-            </button>
-            {isVisualStage && (
+              <LengthProfilePicker
+                issue={issue}
+                onChange={handleLengthChange}
+                disabled={autoRunStarting || autoRunActive || lengthProfileSaving}
+              />
+              {series ? (
+                <SeriesLlmPicker
+                  series={series}
+                  onSeriesUpdate={setSeries}
+                  disabled={autoRunStarting || autoRunActive}
+                />
+              ) : null}
               <button
                 type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center p-2 rounded-lg bg-port-card border border-port-border text-gray-300 hover:text-white hover:border-port-accent/50"
-                title={`${VISUAL_STAGE_LABELS[stageId]} generation settings`}
-                aria-label={`${VISUAL_STAGE_LABELS[stageId]} generation settings`}
+                onClick={() => handleAutoRun({})}
+                disabled={autoRunStarting || autoRunActive || arcRoleSaving || lengthProfileSaving || genConfigSaving}
+                className="port-btn port-btn-primary gap-2"
+                title={lengthProfileSaving ? 'Saving length profile…' : genConfigSaving ? 'Saving visual settings…' : 'Run idea → prose → (comic script + teleplay) end to end'}
               >
-                <Settings size={16} />
+                {autoRunStarting || autoRunActive ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                Auto-run text
               </button>
-            )}
-            {canLockActiveStage ? (
               <button
                 type="button"
-                onClick={handleStageLockToggle}
-                disabled={stageLockSaving || autoRunStarting || autoRunActive}
-                aria-pressed={activeStageLocked}
-                title={activeStageLocked
-                  ? `Unlock ${PIPELINE_STAGE_LABELS[stageId]} — allows regeneration again`
-                  : `Lock ${PIPELINE_STAGE_LABELS[stageId]} — blocks regeneration of this stage; siblings stay runnable`}
-                aria-label={activeStageLocked ? `Unlock ${PIPELINE_STAGE_LABELS[stageId]}` : `Lock ${PIPELINE_STAGE_LABELS[stageId]}`}
-                className={`inline-flex items-center justify-center p-2 rounded-lg border text-sm transition-colors disabled:opacity-40 ${
-                  activeStageLocked
-                    ? 'bg-port-warning/10 text-port-warning border-port-warning/40 hover:bg-port-warning/20'
-                    : 'bg-port-card text-gray-300 border-port-border hover:text-white hover:border-port-accent/40'
-                }`}
+                onClick={() => handleAutoRun({ includeVideo: true })}
+                disabled={autoRunStarting || autoRunActive || arcRoleSaving || lengthProfileSaving || genConfigSaving}
+                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-card border border-port-accent/40 text-white text-sm font-medium disabled:opacity-50 hover:bg-port-accent/10"
+                title={lengthProfileSaving ? 'Saving length profile…' : genConfigSaving ? 'Saving visual settings…' : 'Run text stages and then kick off episode video via Creative Director (burns GPU)'}
               >
-                {stageLockSaving
-                  ? <Loader2 size={16} className="animate-spin" />
-                  : (activeStageLocked ? <Lock size={16} /> : <Unlock size={16} />)}
+                {autoRunStarting || autoRunActive ? <Loader2 size={14} className="animate-spin" /> : <Clapperboard size={14} />}
+                Run everything (incl. video)
               </button>
-            ) : null}
-          </div>
-        </div>
+              {isVisualStage && (
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center p-2 rounded-lg bg-port-card border border-port-border text-gray-300 hover:text-white hover:border-port-accent/50"
+                  title={`${VISUAL_STAGE_LABELS[stageId]} generation settings`}
+                  aria-label={`${VISUAL_STAGE_LABELS[stageId]} generation settings`}
+                >
+                  <Settings size={16} />
+                </button>
+              )}
+              {canLockActiveStage ? (
+                <button
+                  type="button"
+                  onClick={handleStageLockToggle}
+                  disabled={stageLockSaving || autoRunStarting || autoRunActive}
+                  aria-pressed={activeStageLocked}
+                  title={activeStageLocked
+                    ? `Unlock ${PIPELINE_STAGE_LABELS[stageId]} — allows regeneration again`
+                    : `Lock ${PIPELINE_STAGE_LABELS[stageId]} — blocks regeneration of this stage; siblings stay runnable`}
+                  aria-label={activeStageLocked ? `Unlock ${PIPELINE_STAGE_LABELS[stageId]}` : `Lock ${PIPELINE_STAGE_LABELS[stageId]}`}
+                  className={`inline-flex items-center justify-center p-2 rounded-lg border text-sm transition-colors disabled:opacity-40 ${
+                    activeStageLocked
+                      ? 'bg-port-warning/10 text-port-warning border-port-warning/40 hover:bg-port-warning/20'
+                      : 'bg-port-card text-gray-300 border-port-border hover:text-white hover:border-port-accent/40'
+                  }`}
+                >
+                  {stageLockSaving
+                    ? <Loader2 size={16} className="animate-spin" />
+                    : (activeStageLocked ? <Lock size={16} /> : <Unlock size={16} />)}
+                </button>
+              ) : null}
+            </>
+          )}
+        />
 
         <RecordStatusLine status={status} nextAction={status?.next} onNextAction={runNext} />
       </div>

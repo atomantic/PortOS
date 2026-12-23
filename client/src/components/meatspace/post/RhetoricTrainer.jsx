@@ -235,7 +235,7 @@ function RhetoricEvaluatorConfig({
           type="button"
           onClick={onSave}
           disabled={saving}
-          className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+          className="port-btn port-btn-primary min-h-[44px] px-4 py-2"
         >
           <Save size={15} /> {saving ? 'Saving…' : 'Save evaluator'}
         </button>
@@ -566,9 +566,9 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
         <div className="mt-6 rounded-lg bg-port-bg border border-port-border p-4"><div className="text-xs uppercase tracking-wide text-port-accent mb-2">Prompt {promptIndex + 1}</div><p className="text-lg text-white">{prompt}</p></div>
         <label htmlFor="rhetoric-response" className="block mt-5 text-sm text-gray-300">Your attempt</label>
         <LimitedTextarea id="rhetoric-response" value={response} onChange={(event) => setResponse(event.target.value)} limit={RESPONSE_LIMIT} rows={5} autoFocus placeholder="Write without over-editing. The first live version is useful data." className="mt-2 w-full bg-port-bg border border-port-border rounded-lg px-3 py-3 text-white placeholder-gray-600 focus:outline-none focus:border-port-accent resize-y" />
-        <div className="mt-4"><p className="text-sm text-gray-400 mb-2">How well did it meet the craft goal?</p><div className="flex flex-wrap gap-2">{[1, 2, 3, 4, 5].map((value) => <button key={value} type="button" onClick={() => setRating(value)} aria-label={`Rate ${value} out of 5`} className={`px-4 py-2 rounded border text-sm ${rating === value ? 'border-port-accent bg-port-accent/20 text-white' : 'border-port-border text-gray-400 hover:text-white'}`}>{value}</button>)}</div></div>
+        <div className="mt-4"><p className="text-sm text-gray-400 mb-2">How well did it meet the craft goal?</p><div className="flex flex-wrap gap-2">{[1, 2, 3, 4, 5].map((value) => <button key={value} type="button" onClick={() => setRating(value)} aria-label={`Rate ${value} out of 5`} className={`px-4 py-2 rounded border text-sm ${rating === value ? 'border-port-accent bg-port-accent/20 text-port-text' : 'border-port-border text-gray-400 hover:text-white'}`}>{value}</button>)}</div></div>
         <div className="mt-5 border-t border-port-border pt-4"><p className="text-xs text-gray-500 mb-2">Quick check</p><ul className="grid gap-1 sm:grid-cols-3 text-xs text-gray-400">{selectedMode.checklist.map((item) => <li key={item}>· {item}</li>)}</ul></div>
-        <button type="button" onClick={submitResponse} disabled={!response.trim() || rating == null || isTextOverLimit(response, RESPONSE_LIMIT)} className="mt-5 w-full rounded-lg bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed text-white py-2.5 font-medium">Save attempt &amp; next</button>
+        <button type="button" onClick={submitResponse} disabled={!response.trim() || rating == null || isTextOverLimit(response, RESPONSE_LIMIT)} className="port-btn port-btn-primary mt-5 w-full py-2.5">Save attempt &amp; next</button>
       </> : <div className="mt-6 text-center py-8">
         <CheckCircle size={42} className="mx-auto text-port-success" />
         <h3 className="mt-3 text-xl font-semibold text-white">Round complete</h3>
@@ -577,7 +577,7 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
         {evaluatorSaveError && <p className="mt-3 text-xs text-amber-400" role="alert">{evaluatorSaveError}</p>}
         <div className="flex gap-3 justify-center mt-6 flex-wrap">
           <button type="button" onClick={resetRound} className="flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg border border-port-border text-gray-300 hover:text-white"><RotateCcw size={16} /> New round</button>
-          <button type="button" onClick={onContinue} disabled={saving} className="min-h-[44px] px-4 py-2 rounded-lg bg-port-accent text-white disabled:opacity-50">{saving ? 'Saving report…' : 'Continue POST'}</button>
+          <button type="button" onClick={onContinue} disabled={saving} className="port-btn port-btn-primary min-h-[44px] px-4 py-2">{saving ? 'Saving report…' : 'Continue POST'}</button>
         </div>
       </div>}
     </div>

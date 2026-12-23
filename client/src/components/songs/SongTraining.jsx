@@ -191,7 +191,7 @@ export default function SongTraining({
             onClick={() => setLoop((v) => !v)}
             aria-pressed={loop}
             title={loop ? 'Looping — restarts after each run' : 'Loop this scope'}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border transition-colors ${loop ? 'bg-port-accent/15 border-port-accent/60 text-white' : 'border-port-border text-gray-300 hover:text-white hover:bg-port-border/50'}`}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border transition-colors ${loop ? 'bg-port-accent/15 border-port-accent/60 text-port-text' : 'border-port-border text-gray-300 hover:text-white hover:bg-port-border/50'}`}
           >
             <Repeat size={14} /> Loop
           </button>

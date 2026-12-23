@@ -141,7 +141,7 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
               type="button"
               onClick={() => locateTrack(name)}
               className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] transition-colors ${
-                focusTrack === name ? 'border-port-accent bg-port-accent/15 text-white' : 'border-port-border bg-port-bg text-gray-300 hover:border-port-accent'
+                focusTrack === name ? 'border-port-accent bg-port-accent/15 text-port-text' : 'border-port-border bg-port-bg text-gray-300 hover:border-port-accent'
               }`}
               title={`Jump to ${name} in code`}
             >
@@ -556,7 +556,7 @@ export default function DawCodePanel({
                 onClick={() => onSelectLane(lane.id)}
                 className={`rounded border px-2 py-0.5 text-xs ${
                   lane.id === activeLane.id
-                    ? 'border-port-accent bg-port-accent/15 text-white'
+                    ? 'border-port-accent bg-port-accent/15 text-port-text'
                     : 'border-port-border bg-port-bg text-gray-300 hover:border-port-accent'
                 }`}
               >

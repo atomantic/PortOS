@@ -94,7 +94,7 @@ export function AddPeerForm({ onAdd, addressRef, drawer }) {
           aria-pressed={mode === 'classic'}
           disabled={adding || serveBusy}
           onClick={() => setMode('classic')}
-          className={`text-xs px-2.5 py-1 min-h-11 rounded border transition-colors ${mode === 'classic' ? 'border-port-accent text-white bg-port-accent/20' : 'border-port-border text-gray-500 hover:text-gray-300'}`}
+          className={`text-xs px-2.5 py-1 min-h-11 rounded border transition-colors ${mode === 'classic' ? 'border-port-accent text-port-text bg-port-accent/20' : 'border-port-border text-gray-500 hover:text-gray-300'}`}
         >
           Host / port
         </button>
@@ -103,7 +103,7 @@ export function AddPeerForm({ onAdd, addressRef, drawer }) {
           aria-pressed={mode === 'tailcat'}
           disabled={adding || serveBusy}
           onClick={() => setMode('tailcat')}
-          className={`text-xs px-2.5 py-1 min-h-11 rounded border transition-colors ${mode === 'tailcat' ? 'border-port-accent text-white bg-port-accent/20' : 'border-port-border text-gray-500 hover:text-gray-300'}`}
+          className={`text-xs px-2.5 py-1 min-h-11 rounded border transition-colors ${mode === 'tailcat' ? 'border-port-accent text-port-text bg-port-accent/20' : 'border-port-border text-gray-500 hover:text-gray-300'}`}
         >
           Tailcat
         </button>
@@ -115,7 +115,7 @@ export function AddPeerForm({ onAdd, addressRef, drawer }) {
             aria-pressed={dialDirection === 'dial-them'}
             disabled={adding || serveBusy}
             onClick={() => setDialDirection('dial-them')}
-            className={`text-xs px-2.5 py-1 min-h-11 rounded border transition-colors ${dialDirection === 'dial-them' ? 'border-port-accent text-white bg-port-accent/20' : 'border-port-border text-gray-500 hover:text-gray-300'}`}
+            className={`text-xs px-2.5 py-1 min-h-11 rounded border transition-colors ${dialDirection === 'dial-them' ? 'border-port-accent text-port-text bg-port-accent/20' : 'border-port-border text-gray-500 hover:text-gray-300'}`}
           >
             Dial them
           </button>
@@ -124,7 +124,7 @@ export function AddPeerForm({ onAdd, addressRef, drawer }) {
             aria-pressed={dialDirection === 'they-dial-us'}
             disabled={adding || serveBusy}
             onClick={() => setDialDirection('they-dial-us')}
-            className={`text-xs px-2.5 py-1 min-h-11 rounded border transition-colors ${dialDirection === 'they-dial-us' ? 'border-port-accent text-white bg-port-accent/20' : 'border-port-border text-gray-500 hover:text-gray-300'}`}
+            className={`text-xs px-2.5 py-1 min-h-11 rounded border transition-colors ${dialDirection === 'they-dial-us' ? 'border-port-accent text-port-text bg-port-accent/20' : 'border-port-border text-gray-500 hover:text-gray-300'}`}
           >
             They dial us
           </button>

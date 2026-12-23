@@ -18,6 +18,7 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useNavigate, useParams, useLocation, useSearchParams, Link } from '../lib/router/index.js';
+import PageHeader from '../components/PageHeader';
 import { ArrowLeft, Sparkles, Clock, Cpu, Zap, Pause, Play, Trash2 } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
@@ -262,74 +263,69 @@ function CommissionDetail({ id }) {
     <div className="max-w-6xl mx-auto space-y-6">
       {/* Header */}
       <div>
-        <Link to="/creative-commission" className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-gray-200 mb-3">
-          <ArrowLeft className="w-4 h-4" /> Commissions
-        </Link>
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-3 min-w-0">
-            <Sparkles className="w-6 h-6 text-port-accent shrink-0" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1
-                  className="min-w-0 line-clamp-2 break-words text-xl font-semibold text-gray-100"
-                  title={commission.name}
-                >
-                  {commission.name}
-                </h1>
-                <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded ${commission.enabled ? 'bg-port-success/20 text-port-success' : 'bg-gray-700 text-gray-400'}`}>
-                  {commission.enabled ? 'Active' : 'Paused'}
-                </span>
-                <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-port-accent/20 text-port-accent">{commission.targetAbility}</span>
-              </div>
-              <div className="flex items-center gap-3 mt-1 text-xs text-gray-500 flex-wrap">
-                <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {describeSchedule(commission.schedule)}</span>
-                <span className="flex items-center gap-1" title={commission.dailySynth ? 'Local API model that writes the Synth score' : 'AI provider that writes the treatment & plan'}>
-                  <Cpu className="w-3 h-3" /> {commission.dailySynth ? 'Persistent Mind model' : describeAssignment(commission.assignment)}
-                </span>
-                {Array.isArray(commission.runs) && commission.runs.length > 0 && (
-                  <span>Last run {timeAgo(commission.runs[commission.runs.length - 1].ranAt)}</span>
-                )}
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={handleRunNow}
-              disabled={running || !!runBlockedReason}
-              title={runBlockedReason || 'Run now (ignores schedule)'}
-              aria-label={`Run commission ${commission.name} now`}
-              className="port-btn port-btn-primary flex gap-1.5"
-            >
-              <Zap className={`w-4 h-4 ${running ? 'animate-pulse' : ''}`} /> Run now
-            </button>
-            <button
-              onClick={toggleEnabled}
-              title={commission.enabled ? COMMISSION_STOP_COPY.pauseTitle : COMMISSION_STOP_COPY.resumeTitle}
-              aria-label={commission.enabled ? 'Pause commission' : 'Resume commission'}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-gray-100"
-            >
-              {commission.enabled ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-            </button>
-            {isConfirming(commission.id) ? (
-              <ConfirmButtonPair
-                prompt="Delete?"
-                ariaLabel={`Confirm delete commission ${commission.name}`}
-                onConfirm={() => confirmDelete(handleDelete)}
-                onCancel={cancelDelete}
-              />
-            ) : (
+        <PageHeader
+          leading={
+            <Link to="/creative-commission" className="inline-flex items-center gap-1.5 text-sm text-port-text-muted hover:text-port-text shrink-0">
+              <ArrowLeft className="w-4 h-4" /> Commissions
+            </Link>
+          }
+          icon={Sparkles}
+          title={commission.name}
+          subtitle={
+            <span className="inline-flex items-center gap-2.5 flex-wrap">
+              <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded font-normal ${commission.enabled ? 'bg-port-success/20 text-port-success' : 'bg-gray-700 text-gray-400'}`}>
+                {commission.enabled ? 'Active' : 'Paused'}
+              </span>
+              <span className="text-[10px] uppercase px-1.5 py-0.5 rounded font-normal bg-port-accent/20 text-port-accent">{commission.targetAbility}</span>
+              <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" /> {describeSchedule(commission.schedule)}</span>
+              <span className="inline-flex items-center gap-1" title={commission.dailySynth ? 'Local API model that writes the Synth score' : 'AI provider that writes the treatment & plan'}>
+                <Cpu className="w-3 h-3" /> {commission.dailySynth ? 'Persistent Mind model' : describeAssignment(commission.assignment)}
+              </span>
+              {Array.isArray(commission.runs) && commission.runs.length > 0 && (
+                <span>Last run {timeAgo(commission.runs[commission.runs.length - 1].ranAt)}</span>
+              )}
+            </span>
+          }
+          actions={
+            <div className="flex items-center gap-1">
               <button
-                type="button"
-                onClick={() => requestDelete(commission.id)}
-                title={COMMISSION_STOP_COPY.deleteTitle}
-                aria-label={`Delete commission ${commission.name}`}
-                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-port-error"
+                onClick={handleRunNow}
+                disabled={running || !!runBlockedReason}
+                title={runBlockedReason || 'Run now (ignores schedule)'}
+                aria-label={`Run commission ${commission.name} now`}
+                className="port-btn port-btn-primary flex gap-1.5"
               >
-                <Trash2 className="w-4 h-4" />
+                <Zap className={`w-4 h-4 ${running ? 'animate-pulse' : ''}`} /> Run now
               </button>
-            )}
-          </div>
-        </div>
+              <button
+                onClick={toggleEnabled}
+                title={commission.enabled ? COMMISSION_STOP_COPY.pauseTitle : COMMISSION_STOP_COPY.resumeTitle}
+                aria-label={commission.enabled ? 'Pause commission' : 'Resume commission'}
+                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-gray-100"
+              >
+                {commission.enabled ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+              </button>
+              {isConfirming(commission.id) ? (
+                <ConfirmButtonPair
+                  prompt="Delete?"
+                  ariaLabel={`Confirm delete commission ${commission.name}`}
+                  onConfirm={() => confirmDelete(handleDelete)}
+                  onCancel={cancelDelete}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => requestDelete(commission.id)}
+                  title={COMMISSION_STOP_COPY.deleteTitle}
+                  aria-label={`Delete commission ${commission.name}`}
+                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-port-error"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          }
+        />
         {runBlockedReason && (
           <p role="status" className="mt-2 text-xs text-port-warning text-right">{runBlockedReason}</p>
         )}

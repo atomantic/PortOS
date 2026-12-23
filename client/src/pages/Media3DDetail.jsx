@@ -13,6 +13,7 @@ import useMounted from '../hooks/useMounted';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import { timeAgo } from '../lib/formatters';
 import GlbViewer from '../components/media/GlbViewer';
+import PageHeader from '../components/PageHeader';
 import MediaImage from '../components/MediaImage';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import ImageTo3dRenderOptions from '../components/media/ImageTo3dRenderOptions';
@@ -154,45 +155,48 @@ function Media3DDetailContent({ id }) {
 
   return (
     <div className="mx-auto max-w-4xl">
-      <header className="mb-4">
-        <Link to="/3d" className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white">
-          <ArrowLeft className="h-3.5 w-3.5" /> Back to 3D
-        </Link>
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Boxes className="h-5 w-5 text-port-accent" />
-            <h1 className="text-lg font-semibold text-white">{record.name || 'Untitled 3D model'}</h1>
-          </div>
-          <div className="flex items-center gap-2">
+      <PageHeader
+        className="mb-4"
+        leading={
+          <Link to="/3d" className="inline-flex items-center gap-1.5 text-xs text-port-text-muted hover:text-port-text shrink-0">
+            <ArrowLeft className="h-3.5 w-3.5" /> Back to 3D
+          </Link>
+        }
+        icon={Boxes}
+        title={record.name || 'Untitled 3D model'}
+        subtitle={
+          <>
+            {imageTo3dStatusMeta(record.status).label}
+            {isGenerating && percent !== null ? ` · ${percent}%` : ''}
+            {Number.isInteger(latestRun?.seed) ? ` · seed ${latestRun.seed}` : ''}
+            {Number.isInteger(latestRun?.steps) ? ` · ${latestRun.steps} steps` : ''}
+            {latestRun?.sourceKeyed ? ' · background keyed' : ''}
+            {latestRun?.sourceFramed && Number.isFinite(latestRun?.subjectScale)
+              ? ` · framed at ${Math.round(latestRun.subjectScale * 100)}%`
+              : ''}
+            {' '}· updated {timeAgo(record.updatedAt)}
+          </>
+        }
+        actions={
+          <>
             <button
               type="button"
               onClick={handleRegenerate}
               disabled={busy || isGenerating}
-              className="inline-flex items-center gap-1.5 rounded-md border border-port-border px-3 py-1.5 text-xs text-gray-300 hover:border-port-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              className="port-btn port-btn-secondary min-h-0 px-3 py-1.5 text-xs"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} /> {record.status === 'ready' ? 'Re-render' : 'Retry'}
             </button>
             <button
               type="button"
               onClick={() => setConfirmingDelete(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-port-error/40 px-3 py-1.5 text-xs text-port-error hover:bg-port-error/10"
+              className="port-btn port-btn-danger min-h-0 px-3 py-1.5 text-xs"
             >
               <Trash2 className="h-3.5 w-3.5" /> Delete
             </button>
-          </div>
-        </div>
-        <p className="mt-1 text-xs text-gray-500">
-          {imageTo3dStatusMeta(record.status).label}
-          {isGenerating && percent !== null ? ` · ${percent}%` : ''}
-          {Number.isInteger(latestRun?.seed) ? ` · seed ${latestRun.seed}` : ''}
-          {Number.isInteger(latestRun?.steps) ? ` · ${latestRun.steps} steps` : ''}
-          {latestRun?.sourceKeyed ? ' · background keyed' : ''}
-          {latestRun?.sourceFramed && Number.isFinite(latestRun?.subjectScale)
-            ? ` · framed at ${Math.round(latestRun.subjectScale * 100)}%`
-            : ''}
-          {' '}· updated {timeAgo(record.updatedAt)}
-        </p>
-      </header>
+          </>
+        }
+      />
 
       <details className="group mb-4 rounded-lg border border-port-border bg-port-card p-3">
         <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between text-sm font-medium text-gray-300">
@@ -245,7 +249,7 @@ function Media3DDetailContent({ id }) {
           <span className="mb-1 block text-xs text-gray-400">Source image</span>
           <div className="aspect-square overflow-hidden rounded-lg border border-port-border bg-port-bg">
             {record.sourceImage?.path && (
-              <MediaImage src={record.sourceImage.path} alt="Source image" className="h-full w-full object-cover" />
+              <MediaImage src={record.sourceImage.path} alt="Source image" className="size-full object-cover" />
             )}
           </div>
         </div>

@@ -259,7 +259,7 @@ export function CostReportFilters({ period, from, to, isCustom, onPeriod, onRang
             aria-pressed={!isCustom && period === opt.id}
             onClick={() => onPeriod(opt.id)}
             className={`px-3 py-1 rounded-full text-xs sm:text-sm border ${!isCustom && period === opt.id
-              ? 'bg-port-accent/20 border-port-accent text-white'
+              ? 'bg-port-accent/20 border-port-accent text-port-text'
               : 'border-port-border text-gray-400 hover:text-white'}`}
           >
             {opt.label}

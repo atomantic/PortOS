@@ -5,6 +5,7 @@ import { getBrainLink, getBrainScanReport } from '../services/apiBrain.js';
 import MarkdownOutput from '../components/cos/MarkdownOutput';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
+import PageHeader from '../components/PageHeader';
 import { useSocketResource } from '../hooks/useSocketResource';
 
 const REPORT_EVENTS = ['brain:links:changed'];
@@ -84,38 +85,33 @@ function ScanReportForLink({ id }) {
 
   return (
     <Shell>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <Link to="/brain/links" className="mb-2 inline-flex items-center gap-1 text-xs text-gray-500 hover:text-white">
+      <PageHeader
+        leading={
+          <Link to="/brain/links" className="inline-flex items-center gap-1 text-xs text-port-text-muted hover:text-port-text shrink-0" aria-label="Back to Brain Links">
             <ArrowLeft size={14} /> Brain Links
           </Link>
-          <div className="flex items-center gap-2">
-            <FileText className="shrink-0 text-port-accent" size={24} />
-            <h1
-              className="min-w-0 line-clamp-2 break-words text-xl font-semibold text-white"
-              title={data.link.title}
+        }
+        icon={FileText}
+        title={data.link.title}
+        subtitle={data.link.url}
+        actions={
+          <>
+            {verdictStyle && (
+              <span className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-xs font-semibold ${verdictStyle.className}`}>
+                <VerdictIcon size={14} /> {verdict}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={refetch}
+              className="port-btn port-btn-secondary min-h-0 px-2 py-1 text-xs"
+              title="Refresh scan report"
             >
-              {data.link.title}
-            </h1>
-          </div>
-          <p className="mt-1 break-all text-xs text-gray-500">{data.link.url}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {verdictStyle && (
-            <span className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-xs font-semibold ${verdictStyle.className}`}>
-              <VerdictIcon size={14} /> {verdict}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={refetch}
-            className="inline-flex items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-400 hover:text-white"
-            title="Refresh scan report"
-          >
-            <RefreshCw size={13} /> Refresh
-          </button>
-        </div>
-      </header>
+              <RefreshCw size={13} /> Refresh
+            </button>
+          </>
+        }
+      />
 
       <article className="rounded-lg border border-port-border bg-port-card p-4 sm:p-6">
         <MarkdownOutput content={data.report} />

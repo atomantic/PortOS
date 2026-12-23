@@ -214,7 +214,7 @@ export default function RollingCostCard({ fleetRevision, onReconcile, reconcilin
             onClick={() => chooseRange(r.id)}
             aria-pressed={range === r.id}
             className={`min-h-9 px-3 rounded-full text-xs border ${range === r.id
-              ? 'bg-port-accent/20 border-port-accent text-white'
+              ? 'bg-port-accent/20 border-port-accent text-port-text'
               : 'border-port-border text-gray-400 hover:text-white'}`}
           >
             {r.label}
