@@ -4,11 +4,11 @@
  * - `settings.codeReview.goalFidelity`: the code review settings schema is strict, so the stored block would
  *   refuse every later save of the Code Reviewers settings.
  * - `settings.codeReview.reviewerHealth.<local backend>`: the review was the only writer of an unpaused
- *   `provider_error` entry for a local model. Left behind, its failure count would pause that code reviewer on
- *   the first real failure.
+ *   `provider_error` entry for a local model. Left behind, the Code Reviewers page would keep showing its
+ *   failure count against that reviewer until the reviewer next succeeds.
  * - Releases before the verdict became a note could HOLD a delivered run: a Review Hub item, a scheduled task
  *   type's failure ledger (which can park the type) and its park notification. Nothing produces or clears these
- *   now, so they are released here. A task still blocked on such a hold ages out with every other failure block.
+ *   now, so they are released here. Tasks are in PostgreSQL: db-migration 049 completes the ones still blocked.
  *
  * Agent records keep `result.goalFidelity`; the agent card still shows it.
  *
