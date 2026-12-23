@@ -135,7 +135,6 @@ describe('the gate end to end', { timeout: PREGATE_CLI_TIMEOUT_MS }, () => {
       const inputs = collectPlanInputs({ baseSha: base, changedFiles, cwd: root });
       const plan = buildCiTestPlan(inputs.changedFiles, {
         trackedFiles: inputs.trackedFiles,
-        appRouteOnly: false,
         pathContractTests: inputs.pathContractTests,
       });
 
