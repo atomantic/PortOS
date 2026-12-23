@@ -40,8 +40,13 @@ describe('DocumentsTab', () => {
     toast.dismiss();
     getAppDocuments.mockResolvedValue(listing);
     getAppDocument.mockImplementation((_id, filename) =>
-      Promise.resolve({ filename, content: `# ${filename}` }));
+      Promise.resolve({ filename, content: `# ${filename}`, revision: `rev:${filename}` }));
   });
+
+  const openEditor = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    return screen.findByRole('textbox', { name: 'Document content' });
+  };
 
   it('lists every root markdown file, not just the conventional four', async () => {
     renderTab();
@@ -121,9 +126,8 @@ describe('DocumentsTab', () => {
 
   it('asks before another document drops unsaved edits and moves focus to the confirm prompt', async () => {
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const editor = await openEditor();
     expect(screen.getByRole('heading', { level: 2, name: 'Documents' })).toBeInTheDocument();
-    const editor = screen.getByRole('textbox', { name: 'Document content' });
     fireEvent.change(editor, { target: { value: 'typed text' } });
 
     fireEvent.click(screen.getByRole('button', { name: /README\.md/ }));
@@ -139,8 +143,7 @@ describe('DocumentsTab', () => {
 
   it('moves focus into the editor on Edit and back to Edit after Cancel', async () => {
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    expect(screen.getByRole('textbox', { name: 'Document content' })).toHaveFocus();
+    expect(await openEditor()).toHaveFocus();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
@@ -155,8 +158,7 @@ describe('DocumentsTab', () => {
 
   it('dismisses the discard prompt on Escape and keeps the typed edit', async () => {
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Document content' }), { target: { value: 'typed text' } });
+    fireEvent.change(await openEditor(), { target: { value: 'typed text' } });
     fireEvent.click(screen.getByRole('button', { name: /README\.md/ }));
     const prompt = screen.getByRole('group', { name: 'Confirm discarding unsaved changes to ARCHITECTURE.md' });
 
@@ -168,8 +170,7 @@ describe('DocumentsTab', () => {
 
   it('confirms dirty Cancel and exits immediately when the editor is clean', async () => {
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Document content' }), { target: { value: 'typed text' } });
+    fireEvent.change(await openEditor(), { target: { value: 'typed text' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
@@ -178,7 +179,7 @@ describe('DocumentsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await openEditor();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('button', { name: 'Keep editing' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
@@ -197,23 +198,102 @@ describe('DocumentsTab', () => {
     saveAppDocument.mockRejectedValueOnce(new Error(message));
     renderTab();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    const editor = screen.getByRole('textbox', { name: 'Document content' });
+    const editor = await openEditor();
     fireEvent.change(editor, { target: { value: 'typed text' } });
     const save = screen.getByRole('button', { name: /Save & Commit/ });
     fireEvent.click(save);
 
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(editor).toHaveValue('typed text');
-    expect(save).toBeEnabled();
+    await waitFor(() => expect(save).toBeEnabled());
+  });
+
+  it('edits the file as it is now, not the copy read when the tab opened', async () => {
+    renderTab();
+    await screen.findByRole('heading', { name: 'ARCHITECTURE.md' });
+    getAppDocument.mockResolvedValue({ filename: 'ARCHITECTURE.md', content: '# Second', revision: 'rev2' });
+    saveAppDocument.mockResolvedValue({ hash: 'abc1234' });
+
+    const editor = await openEditor();
+    expect(editor).toHaveValue('# Second');
+    fireEvent.change(editor, { target: { value: '# Second\nmore' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save & Commit/ }));
+
+    await screen.findByRole('heading', { name: 'Second' });
+    expect(saveAppDocument).toHaveBeenCalledWith('app-1', 'ARCHITECTURE.md', { content: '# Second\nmore', baseRevision: 'rev2' }, { silent: true });
+  });
+
+  it('does not open the editor when the file cannot be read again', async () => {
+    renderTab();
+    await screen.findByRole('heading', { name: 'ARCHITECTURE.md' });
+    getAppDocument.mockRejectedValue(new Error('repository is offline'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    expect(await screen.findByText(/repository is offline/)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Document content' })).not.toBeInTheDocument();
+  });
+
+  describe('when the file changed while it was edited', () => {
+    const refused = () => Object.assign(new Error('changed'), { status: 409, code: 'DOCUMENT_CHANGED' });
+    const editAndSave = async () => {
+      const editor = await openEditor();
+      fireEvent.change(editor, { target: { value: 'typed text' } });
+      getAppDocument.mockResolvedValue({ filename: 'ARCHITECTURE.md', content: '# Theirs', revision: 'rev2' });
+      saveAppDocument.mockRejectedValueOnce(refused());
+      fireEvent.click(screen.getByRole('button', { name: /Save & Commit/ }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('ARCHITECTURE.md changed after you opened it');
+      expect(editor).toHaveValue('typed text');
+      return editor;
+    };
+
+    it('loads the newer version only after the typed text is given up', async () => {
+      renderTab();
+      const editor = await editAndSave();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Load the newer version' }));
+      expect(editor).toHaveValue('typed text');
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+
+      await waitFor(() => expect(editor).toHaveValue('# Theirs'));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('replaces the newer version on request, naming the revision it replaces', async () => {
+      renderTab();
+      await editAndSave();
+      saveAppDocument.mockResolvedValue({ hash: 'abc1234' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save mine anyway' }));
+
+      await screen.findByText('typed text');
+      expect(saveAppDocument).toHaveBeenLastCalledWith('app-1', 'ARCHITECTURE.md', { content: 'typed text', baseRevision: 'rev2' }, { silent: true });
+      expect(screen.queryByRole('textbox', { name: 'Document content' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('retries a refused commit from the text it already wrote', async () => {
+    renderTab();
+    const editor = await openEditor();
+    fireEvent.change(editor, { target: { value: 'typed text' } });
+    // The file was written, then a commit hook refused it.
+    getAppDocument.mockResolvedValue({ filename: 'ARCHITECTURE.md', content: 'typed text', revision: 'rev-mine' });
+    saveAppDocument.mockRejectedValueOnce(new Error('hook refused'));
+    const save = screen.getByRole('button', { name: /Save & Commit/ });
+    fireEvent.click(save);
+    await waitFor(() => expect(save).toBeEnabled());
+
+    saveAppDocument.mockResolvedValue({ hash: 'abc1234' });
+    fireEvent.change(editor, { target: { value: 'typed text, fixed' } });
+    fireEvent.click(save);
+    await screen.findByText('typed text, fixed');
+    expect(saveAppDocument).toHaveBeenLastCalledWith('app-1', 'ARCHITECTURE.md', { content: 'typed text, fixed', baseRevision: 'rev-mine' }, { silent: true });
   });
 
   it('keeps a slow save out of the document opened meanwhile', async () => {
     let finish;
     saveAppDocument.mockReturnValue(new Promise(resolve => { finish = resolve; }));
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Document content' }), { target: { value: '# Saved text' } });
+    fireEvent.change(await openEditor(), { target: { value: '# Saved text' } });
     fireEvent.click(screen.getByRole('button', { name: /Save & Commit/ }));
     fireEvent.click(screen.getByRole('button', { name: /README\.md/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
