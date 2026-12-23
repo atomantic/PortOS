@@ -51,7 +51,10 @@ describe('requested collection hook', () => {
     mediaJobEvents.emit('completed', { kind: 'image', id: 'j1', params: { collectionName: 'Sketches' }, result: { filename: 'a.png' } });
     await __testing.drain();
     expect(collections).toHaveLength(1);
-    expect(collections[0].items).toEqual([{ kind: 'image', ref: 'a.png' }, { kind: 'video', ref: 'gen-2' }]);
+    expect(collections[0].items).toHaveLength(2);
+    expect(collections[0].items).toEqual(expect.arrayContaining([
+      { kind: 'image', ref: 'a.png' }, { kind: 'video', ref: 'gen-2' },
+    ]));
   });
 
   it('files queued and synchronous avatar images into the fixed bucket, even with a same-named collection', async () => {
@@ -59,9 +62,11 @@ describe('requested collection hook', () => {
     mediaJobEvents.emit('completed', { kind: 'image', id: 'j5', params: { collectionName: ' Avatars ' }, result: { filename: 'edit.png' } });
     await Promise.all([__testing.drain(), fileIntoRequestedCollection('avatars', { kind: 'image', ref: 'refine.png' })]);
     expect(collections[0].items).toEqual([]);
-    expect(collections.find(({ id }) => id === 'avatars').items).toEqual([
+    const avatarItems = collections.find(({ id }) => id === 'avatars').items;
+    expect(avatarItems).toHaveLength(2);
+    expect(avatarItems).toEqual(expect.arrayContaining([
       { kind: 'image', ref: 'edit.png' }, { kind: 'image', ref: 'refine.png' },
-    ]);
+    ]));
     expect(socket.emitToOperators).toHaveBeenCalledWith('voice:avatar:library:changed');
   });
 

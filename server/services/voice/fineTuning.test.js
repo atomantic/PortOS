@@ -422,6 +422,10 @@ describe('fineTuning', () => {
       expect(onUpdated).toHaveBeenLastCalledWith(update(settled));
       await persisted;
       expect(JSON.parse(await readFile(jobRecordPath(jobId), 'utf8'))).toMatchObject(cancelled);
+      const { backupSharedAdmission } = await import('../../lib/backupSharedAdmission.js');
+      for (let i = 0; i < 200 && backupSharedAdmission.status().publications.length > 0; i++) {
+        await new Promise((r) => setWatchdog(r, 10));
+      }
       await vi.advanceTimersByTimeAsync(SSE_CLEANUP_DELAY_MS + 100);
       await expect(getFineTuningJobStatus(jobId)).rejects.toMatchObject({ code: 'JOB_NOT_FOUND' });
       expect(await getFineTuningJobStatus(jobId, PROFILE.id)).toMatchObject(settled);
@@ -786,6 +790,10 @@ describe('fineTuning', () => {
       // resolving proves the entry is still resident.
       expect((await getFineTuningJobStatus(jobId)).status).toBe('completed');
 
+      const { backupSharedAdmission } = await import('../../lib/backupSharedAdmission.js');
+      for (let i = 0; i < 200 && backupSharedAdmission.status().publications.length > 0; i++) {
+        await new Promise((r) => setWatchdog(r, 10));
+      }
       await vi.advanceTimersByTimeAsync(SSE_CLEANUP_DELAY_MS + 100);
       await expect(getFineTuningJobStatus(jobId)).rejects.toThrow(/not found/i);
       expect((await getFineTuningJobStatus(jobId, PROFILE.id)).status).toBe('completed');

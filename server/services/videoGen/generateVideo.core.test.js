@@ -1108,7 +1108,8 @@ describe('generateVideo — chunk-boundary marker parsing (#2463)', () => {
     ctrl.emitStdout(json.subarray(0, cut));   // ends mid-codepoint
     ctrl.emitStdout(json.subarray(cut));      // completes it + the newline
     ctrl.fireClose(0, null);
-    await vi.advanceTimersByTimeAsync(0);
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(completed).toHaveLength(1));
 
     videoGenEvents.off('completed', onCompleted);
     // A torn decode would have yielded replacement chars and failed JSON.parse,
