@@ -322,6 +322,20 @@ describe('leaving with unsaved plan edits', () => {
     expect(api.updateSubscriptions).not.toHaveBeenCalled();
   });
 
+  it('keeps what was typed while the save ran', async () => {
+    renderInApp();
+    const tier = await screen.findByLabelText('Plan tier for Codex');
+    const { promise, resolve } = Promise.withResolvers();
+    api.updateSubscriptions.mockReturnValueOnce(promise);
+    fireEvent.change(tier, { target: { value: 'Pro' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the Codex plan' }));
+    fireEvent.change(tier, { target: { value: 'Pro Plus' } });
+    const { families } = await api.getSubscriptions.mock.results[0].value;
+    await act(async () => resolve({ families: families.map((row) => (row.label === 'Codex' ? { ...row, planTier: 'Pro' } : row)) }));
+    expect(tier).toHaveValue('Pro Plus');
+    expect(screen.getByRole('button', { name: 'Save the Codex plan' })).toBeEnabled();
+  });
+
   it('explains a price it cannot save and counts it as unsaved', async () => {
     renderInApp();
     const cost = await screen.findByLabelText('Monthly cost for Codex');
