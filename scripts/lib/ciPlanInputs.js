@@ -44,6 +44,29 @@ const staticClosureOf = (entries, graph, cwd) => {
 const trackedModuleGraph = (cwd) => createModuleGraph(gitPaths(['ls-files', '-z'], cwd),
   (path) => readFileSync(join(cwd, path), 'utf8'));
 
+/** Lightweight dependency comparison shared by hosted planning and local pregate.
+ * Read failures produce conservative verdicts; no installs or imports execute.
+ */
+export function collectDependencyChanges(files, { cwd, baseSha }) {
+  const readAtBase = (path) => {
+    if (!baseSha) return null;
+    try {
+      return execFileSync('git', ['show', `${baseSha}:${path}`], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+    } catch {
+      return null;
+    }
+  };
+  const readInTree = (path) => {
+    try {
+      return readFileSync(join(cwd, path), 'utf8');
+    } catch {
+      return null;
+    }
+  };
+  return Object.fromEntries(files.filter((path) => DEPENDENCY_MANIFEST_RE.test(path))
+    .map((path) => [path, classifyDependencyChange(path, readAtBase(path), readInTree(path))]));
+}
+
 /** Static closure of the linux-containment tests and their Vitest harness. */
 export const collectLinuxContainmentInputs = (cwd, graph = trackedModuleGraph(cwd)) => staticClosureOf(LINUX_CONTAINMENT_ENTRIES, graph, cwd);
 
@@ -327,28 +350,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
     appDiff = `${committedDiff}${workingTreeDiff}`;
   }
 
-  // Each changed manifest at the diff base vs the tree under test (the working
-  // tree: HEAD in CI, HEAD plus local edits under pregate). The base commit is
-  // inside the depth-2 checkout, so `git show` resolves it; any read failure
-  // becomes null, which classifyDependencyChange() treats as escalation.
-  const readAt = (sha, path) => {
-    try {
-      return execFileSync('git', ['show', `${sha}:${path}`], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
-    } catch {
-      return null;
-    }
-  };
-  const readAtBase = (path) => readAt(baseSha, path);
-  const readInTree = (path) => {
-    try {
-      return readFileSync(join(cwd, path), 'utf8');
-    } catch {
-      return null;
-    }
-  };
-  const dependencyChanges = Object.fromEntries(collectedChangedFiles
-    .filter((path) => DEPENDENCY_MANIFEST_RE.test(path))
-    .map((path) => [path, classifyDependencyChange(path, baseSha ? readAtBase(path) : null, readInTree(path))]));
+  const dependencyChanges = collectDependencyChanges(collectedChangedFiles, { cwd, baseSha });
 
   // Two-dot: a tree comparison, so the base need not be an ancestor of HEAD
   // and needs no merge base in the shallow clone. --no-renames lists a renamed
@@ -358,9 +360,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   if (forceFull && gatedBaseSha) {
     try {
       gatedChangedFiles = gitPaths(['diff', '-z', '--name-only', '--no-renames', gatedBaseSha, 'HEAD'], cwd);
-      gatedDependencyChanges = Object.fromEntries(gatedChangedFiles
-        .filter((path) => DEPENDENCY_MANIFEST_RE.test(path))
-        .map((path) => [path, classifyDependencyChange(path, readAt(gatedBaseSha, path), readInTree(path))]));
+      gatedDependencyChanges = collectDependencyChanges(gatedChangedFiles, { cwd, baseSha: gatedBaseSha });
     } catch (err) {
       console.warn(`⚠️ No diff against the last green main run (${err.message.split('\n')[0]}); every native job runs`);
       gatedChangedFiles = null;

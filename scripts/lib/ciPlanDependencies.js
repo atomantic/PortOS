@@ -1,5 +1,5 @@
 /**
- * Dependency-manifest verdicts for the CI planner: whether a package.json or lockfile change can alter what the Windows job installs.
+ * Dependency-manifest verdicts for the CI planner: whether a package.json or lockfile change can alter native job inputs.
  *
  * Split out of `scripts/ci-test-plan.js` (#16998), which re-exports the
  * public names. Builtins only: the planner runs before `npm ci`.
@@ -77,15 +77,37 @@ function classifyLockfile(base, head) {
   return { escalate: false, reason: 'no platform-sensitive package changed', packages: uniqueSorted(changed.map((pkg) => pkg.name)) };
 }
 
+// A flat override of an already-pinned package to another literal version is
+// eligible for macOS narrowing only when the changed lock also proves the
+// resolution is platform-neutral. Windows keeps its conservative verdict.
+const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
+const PACKAGE_NAME = /^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/;
+function literalOverrideBumps(base, head) {
+  if (!isPlainObject(base) || !isPlainObject(head)) return null;
+  const names = changedKeys(base, head);
+  return names.length && names.every((name) => PACKAGE_NAME.test(name) &&
+    typeof base[name] === 'string' && typeof head[name] === 'string' &&
+    EXACT_VERSION.test(base[name]) && EXACT_VERSION.test(head[name]) &&
+    !isPlatformPackageName(name)) ? names : null;
+}
+
 function classifyManifest(base, head) {
   const fields = changedKeys(base, head).filter((key) => !PLATFORM_NEUTRAL_MANIFEST_FIELDS.has(key));
   const unsafe = fields.filter((key) => !MANIFEST_DEPENDENCY_FIELDS.includes(key));
-  if (unsafe.length > 0) return escalated(`${unsafe.join(', ')} changed`);
-  const names = uniqueSorted(fields.flatMap((field) => changedKeys(
+  if (fields.some(key => MANIFEST_DEPENDENCY_FIELDS.includes(key) && [base[key], head[key]].some(value => value !== undefined && !isPlainObject(value)))) {
+    return escalated('invalid dependency map');
+  }
+  const names = uniqueSorted(fields.filter((field) => MANIFEST_DEPENDENCY_FIELDS.includes(field)).flatMap((field) => changedKeys(
     isPlainObject(base[field]) ? base[field] : {},
     isPlainObject(head[field]) ? head[field] : {},
   )));
   const sensitive = names.filter(isPlatformPackageName);
+  if (unsafe.length > 0) {
+    const verdict = escalated(`${unsafe.join(', ')} changed`);
+    const bumps = unsafe.length === 1 && unsafe[0] === 'overrides' && sensitive.length === 0
+      ? literalOverrideBumps(base.overrides, head.overrides) : null;
+    return bumps ? { ...verdict, macosLockProofPackages: uniqueSorted([...names, ...bumps]) } : verdict;
+  }
   if (sensitive.length > 0) return escalated('platform-sensitive package changed', sensitive);
   return { escalate: false, reason: 'no platform-sensitive package changed', packages: names };
 }
@@ -124,3 +146,22 @@ export const describeDependencyVerdict = (path, { escalate, reason, packages }) 
     : packages.join(', ');
   return `${path} ${escalate ? 'selects Windows native contracts' : 'does not select Windows native contracts'}: ${reason}${named ? ` (${named})` : ''}`;
 };
+
+/** macOS installs only the server workspace. A missing, unsafe or incomplete
+ * manifest comparison keeps the native job selected. An ordinary neutral
+ * lock-only bump can skip; changed dependency/override names in package.json
+ * need matching evidence from the changed lockfile too.
+ */
+export function macosDependencyRisk(files, verdicts = {}) {
+  const lock = 'server/package-lock.json';
+  const manifest = 'server/package.json';
+  const lockVerdict = files.includes(lock) ? verdicts[lock] : null;
+  if (files.includes(lock) && lockVerdict?.escalate !== false) return true;
+  if (!files.includes(manifest)) return false;
+  const verdict = verdicts[manifest];
+  const proofPackages = verdict?.escalate === false ? verdict.packages : verdict?.macosLockProofPackages;
+  if (!Array.isArray(proofPackages)) return true;
+  if (proofPackages.length === 0) return false;
+  return lockVerdict?.escalate !== false || !Array.isArray(lockVerdict.packages) ||
+    !proofPackages.every((name) => lockVerdict.packages.includes(name));
+}

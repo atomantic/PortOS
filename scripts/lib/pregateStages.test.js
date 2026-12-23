@@ -383,6 +383,19 @@ describe('resource suite stages', () => {
     expect(names({})).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'shellcheck', 'server', 'client', 'build', 'smoke', 'browser', 'db', 'db']);
   });
 
+  it('runs the real native macOS probe and suite locally only on a selected Mac', () => {
+    const plan = planWith({ macosNative: true });
+    const stages = resolvePlanStages(plan, { platform: 'darwin' }).filter((stage) => stage.suite === 'macosNative');
+    expect(stages.map(describeStageCommand)).toEqual([
+      'python3 -I server/lib/darwinAgentSupervisor.py --probe',
+      'npm test --prefix server -- --run lib/windowsAgentProcess.darwin.test.js',
+    ]);
+    expect(stages[1].env).toMatchObject({ PORTOS_TEST_MEMO: 'off', CI_SHARD: undefined });
+    expect(uncoveredSuites(plan, { platform: 'darwin', downgraded: true })).toEqual([]);
+    expect(resolvePlanStages(plan, { platform: 'linux' }).some(s => s.suite === 'macosNative')).toBe(false);
+    expect(resolvePlanStages(planWith(), { platform: 'darwin' }).some(s => s.suite === 'macosNative')).toBe(false);
+  });
+
   it('plans no resource stage the planner did not select', () => {
     expect(resolvePlanStages(planWith(), { databaseEnv }).map((stage) => stage.suite)).toEqual(['scan', 'hygiene', 'server']);
   });
@@ -400,8 +413,8 @@ describe('uncoveredSuites', () => {
       .toEqual([{ suite: 'supercolliderLive', reason: 'needs a native Linux Docker engine on amd64 and arm64', remedy: UNCOVERED_SUITES.supercolliderLive }]);
     expect(uncoveredSuites(planWith({ dockerContainmentLive: true })))
       .toEqual([{ suite: 'dockerContainmentLive', reason: 'needs a real Docker engine and pulls the pinned Node image', remedy: UNCOVERED_SUITES.dockerContainmentLive }]);
-    expect(uncoveredSuites(planWith({ macosNative: true })))
-      .toEqual([{ suite: 'macosNative', reason: 'a dedicated macOS CI job; the focused local stages do not select it', remedy: UNCOVERED_SUITES.macosNative }]);
+    expect(uncoveredSuites(planWith({ macosNative: true }), { platform: 'linux' }))
+      .toEqual([{ suite: 'macosNative', reason: 'requires a real macOS launchd domain', remedy: UNCOVERED_SUITES.macosNative }]);
     expect(uncoveredSuites(planWith())).toEqual([]);
   });
 

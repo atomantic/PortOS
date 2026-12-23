@@ -63,6 +63,7 @@ describe('dependency manifest Windows escalation', () => {
       const plan = lockPlan(lockfile(packages));
       expect(plan.full, label).toBe(true);
       expect(plan.windows, label).toBe(true);
+      expect(plan.macosNative, label).toBe(true);
       expect(plan.suiteReasons.windows, label).toContain('selects Windows native contracts: platform-sensitive package changed');
     }
   });
@@ -89,12 +90,51 @@ describe('dependency manifest Windows escalation', () => {
     expect(planFor([LOCK], {}).windows).toBe(true);
   });
 
+  it('narrows macOS for neutral lockfile bumps while retaining the primary suite', () => {
+    const plan = lockPlan(lockfile({
+      ...BASE_PACKAGES,
+      'node_modules/@googleapis/gmail': { version: '17.0.0' },
+    }));
+    expect(plan.macosNative).toBe(false);
+    expect(plan.full).toBe(true);
+    expect(plan.server.mode).toBe('full');
+    expect(lockPlan(lockfile({ ...BASE_PACKAGES, 'node_modules/node-pty': { version: '1.3.0' } })).macosNative).toBe(true);
+    expect(lockPlan(BASE, null).macosNative).toBe(true);
+    expect(planFor([LOCK], {}).macosNative).toBe(true);
+  });
+
+  it('narrows macOS for a flat exact-version override only with matching neutral lock evidence', () => {
+    const MANIFEST = 'server/package.json';
+    const manifest = (version, overrides = { ws: version }) => JSON.stringify({ dependencies: { ws: version }, overrides });
+    const before = lockfile({ ...BASE_PACKAGES, 'node_modules/ws': { version: '8.23.3' } }, { dependencies: { ws: '8.23.3' } });
+    const after = lockfile({ ...BASE_PACKAGES, 'node_modules/ws': { version: '8.23.4' } }, { dependencies: { ws: '8.23.4' } });
+    const verified = {
+      [MANIFEST]: classifyDependencyChange(MANIFEST, manifest('8.23.3'), manifest('8.23.4')),
+      [LOCK]: classifyDependencyChange(LOCK, before, after),
+    };
+    const plan = planFor([MANIFEST, LOCK], verified);
+    expect(plan.macosNative).toBe(false);
+    expect(plan.windows).toBe(true); // Existing Windows policy unchanged.
+    expect(plan.full).toBe(true);
+    expect(planFor([MANIFEST], verified).macosNative).toBe(true);
+    expect(planFor([MANIFEST, LOCK], { ...verified, [LOCK]: classifyDependencyChange(LOCK, BASE, BASE) }).macosNative).toBe(true);
+    for (const overrides of [{ ws: '^8.23.4' }, { ws: { '.': '8.23.4' } }, {}, { 'ws@8': '8.23.4' }]) {
+      expect(planFor([MANIFEST, LOCK], {
+        ...verified, [MANIFEST]: classifyDependencyChange(MANIFEST, manifest('8.23.3'), manifest('8.23.4', overrides)),
+      }).macosNative).toBe(true);
+    }
+    expect(planFor([MANIFEST, LOCK, 'server/lib/darwinAgentSupervisor.py'], verified).macosNative).toBe(true);
+    expect(buildCiTestPlan([], { forceFull: true, gatedChangedFiles: [MANIFEST, LOCK], gatedDependencyChanges: verified }).macosNative).toBe(false);
+    expect(buildCiTestPlan([], { forceFull: true, dependencyChanges: verified }).macosNative).toBe(true);
+  });
+
   it('escalates Windows for engines, overrides and npm configuration changes', () => {
     const manifest = { name: 'portos-server', dependencies: { express: '^5.2.1' }, engines: { node: '>=24.14' } };
     const verdict = (head) => classifyDependencyChange('server/package.json', JSON.stringify(manifest), JSON.stringify(head));
 
     expect(verdict({ ...manifest, dependencies: { express: '^5.3.0' } })).toMatchObject({ escalate: false, packages: ['express'] });
     expect(verdict({ ...manifest, engines: { node: '>=26' } }).escalate).toBe(true);
+    expect(verdict({ ...manifest, dependencies: [] }).escalate).toBe(true);
     expect(verdict({ ...manifest, overrides: { braces: '3.0.3' } }).escalate).toBe(true);
     expect(verdict({ ...manifest, dependencies: { ...manifest.dependencies, 'node-pty': '^1.2.0' } }).escalate).toBe(true);
     // The lockfile mirrors engines into its root entry.
