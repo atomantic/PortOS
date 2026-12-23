@@ -16,8 +16,8 @@ Build each idea from facts somebody could stage:
 - Moment: something has just happened or is about to. Nobody poses.
 - Place: a real kind of place, with its hour and its weather.
 Write causes, never effects: what is there, what moved it, and what it did to the things around it. "Dreamlike", "ethereal", "surreal", "haunting", "cinematic" and "stunning" are effects. Leave them out, with every other string of style adjectives.
-When an idea is strange, the strangeness is ONE deliberate object or event that everyone in it treats as ordinary. The rest of the world obeys its rules.
-Make the set uneven on purpose. No two sketches share a subject, a setting, an hour, a scale, a feeling or an opening phrase. Go from tender to funny to unsettling, and from a tabletop to a whole valley.
+When an idea is strange, the strangeness is ONE deliberate object or event that everyone in it treats as ordinary. The rest of the world obeys its rules. Not every idea has to be strange: a plain event, seen exactly, can be the best of the set.
+Make the set uneven on purpose. No two sketches share a subject, a setting, an hour, a scale, a feeling or an opening phrase. Quiet, wistful and tender are your habit: allow them once. People are also greedy, proud, bored, furious, lazy, relieved and very funny.
 If the owner's brief asks for something these rules forbid, the brief wins.`;
 
 const PICTURES = `In every image and clip:
@@ -26,23 +26,29 @@ const PICTURES = `In every image and clip:
 - Bodies have normal anatomy and faces keep their features. Reflections and shadows match what casts them. Water, cloth and weight behave.
 - None of the stock pictures of AI art: floating islands, doors or stairs in empty land, giant moons, whales or jellyfish in the sky, melting clocks, glowing orbs, flowers growing from heads, someone seen from behind before a vast view, umbrellas, astronauts, neon rain.`;
 
+const TEXTS = `In every short text:
+- Somebody wants something from somebody else, and says less than they mean.
+- Names, jobs and prices belong to the place. No Elara, Elias, Mara or Chen out of habit.
+- None of the stock pieces of AI writing: lighthouse keepers, clockmakers, letters never sent, a dead grandmother's recipe, an old man on a bench, three things in a row for rhythm, a last line that explains what it all meant.`;
+
 const FORM = {
   image: ({ width, height }) => `image: "prompt" is the complete image prompt, 60 to 130 words of plain sentences: the subject and its action first, then the place, the light, the camera, the materials and colours. The renderer sees nothing else, so it must stand alone. The frame is ${width} by ${height}. No lettering unless the idea needs it; then quote the exact words.`,
   clip: () => 'clip: "prompt" is one continuous shot of about four seconds, 40 to 90 words: what the first frame shows, the single thing that happens and what causes it, what the camera does, and the sounds of the place.',
-  synth: () => 'synth: "prompt" says what an original instrumental should do in about 70 seconds (32 bars at 100 to 120 BPM), 60 to 120 words: tempo, key, the parts and their sounds, the main motif in words, how it opens, turns and ends. Name no performer and no existing song.',
+  synth: () => 'synth: "prompt" says what an original instrumental should do in about 70 seconds (32 bars at 100 to 120 BPM), 60 to 120 words: tempo, key, the parts and their sounds, the main motif in words, how it opens, turns and ends. Give it one thing nobody expects to hear. No slow arpeggio over a soft pad unless the idea needs it. Name no performer and no existing song.',
   text: () => 'text: "prompt" is the finished piece itself, 120 to 220 words: a scene, a letter, an opening, an overheard talk. The first line must make the second one necessary, and the last line must land.',
 };
 const NOUN = { image: ['image', 'images'], clip: ['video clip', 'video clips'], synth: ['synth tune', 'synth tunes'], text: ['short text', 'short texts'] };
 
 const WORK_NOUN = { 'music-video': 'music video', work: 'film', storyboard: 'storyboard' };
 const BOARD_LOOK = 'Take its palette, materials, light and mood, and find a new subject that belongs in it.';
+const UNKNOWN = 'This one is a test of new ground, so set aside the taste notes and the earlier reactions below.';
 const SEED = {
   board: ([{ label }], [style]) => `the mood board "${label}". ${BOARD_LOOK}\n${style}`,
   mashup: ([one, two], [first, second]) => `two mood boards at once, "${one.label}" and "${two.label}". Make ONE new look that neither board has: choose what each one gives (light, colour, material, scale or mood), and let them change each other. Never set them side by side.\n"${one.label}": ${first}\n"${two.label}": ${second}`,
   idea: ([{ label }], [text]) => `the owner's own idea "${label}". Find the one moment in it that shows the whole of it.\n${text}`,
   unfinished: ([{ kind, label }], [text]) => `the owner's unfinished ${WORK_NOUN[kind]} "${label}". Make one new shot, scene or cover for it, good enough to make the owner open it again.\n${text}`,
-  explore: ([{ kind, label }], [text]) => (kind === 'mood-board' ? `a mood board the owner has hardly used, "${label}". ${BOARD_LOOK}\n${text}`
-    : `what nobody knows about the owner: ${label} (${text}). Take one clear position there that the owner can love or reject.`),
+  explore: ([{ kind, label }], [text]) => (kind === 'mood-board' ? `a mood board the owner has hardly used, "${label}". ${UNKNOWN} ${BOARD_LOOK}\n${text}`
+    : `what nobody knows about the owner: ${label} (${text}). ${UNKNOWN} Take one strong and particular position there that many people would refuse, so that a like or a dislike says something new.`),
 };
 const isLook = seed => seed?.refs[0].kind === 'mood-board';
 
@@ -53,6 +59,7 @@ function seedLines(kinds, seeds, hasBrief) {
     'Each item starts from its own seed, numbered in the order you write them. A seed is where the idea begins, not the finished idea, so everything above still applies to it.',
     hasBrief && 'Where a seed and the brief disagree, the brief wins.',
     seeds.some(isLook) && 'The renderer never sees a mood board, so write its look into the prompt as light, colours and materials somebody could point at.',
+    kinds.some((kind, i) => kind === 'synth' && isLook(seeds[i])) && 'A tune turns a look into sound: its materials into timbres, its light into register, how full it is into rhythm.',
   ].filter(Boolean).join(' ');
   return `${rules}\n\n${lines.join('\n\n')}`;
 }
@@ -81,6 +88,7 @@ export function buildSketchSetPrompt({ commission, frame, note = '', seeds = [],
   const rules = [
     IDEAS,
     ...(counts.image || counts.clip ? [PICTURES] : []),
+    ...(counts.text ? [TEXTS] : []),
     `What each item holds:\n- "title": two to six concrete words.\n- "premise": one sentence of at most 200 characters that says what happens.\n${kinds.map(kind => `- ${FORM[kind](frame)}`).join('\n')}`,
   ].join('\n\n');
   const answer = `Return only JSON, with no other text: {"items":[{"item":1,"kind":"${kinds[0]}","title":"...","premise":"...","prompt":"..."}]}. "item" is the number of the sketch in that order, from 1 to ${sketchKinds(counts).length}.`;
@@ -89,9 +97,9 @@ export function buildSketchSetPrompt({ commission, frame, note = '', seeds = [],
   const seeded = seedLines(sketchKinds(counts), seeds, Boolean(words));
   const lookText = look && `Take the palette, materials, light and texture of every image and clip from this${seeds.some(isLook) ? ', except one that starts from a mood board: that board is its look' : ''}. Do not take its subjects.\n${look}`;
   const reacted = reactionLines(earlier, feedbackWindow);
-  const made = earlier.length ? `These exist. Do not make them again, and do not make a close relative: ${earlier.map(({ title }) => `"${title}"`).join(', ')}.` : '';
+  const made = earlier.length ? `These exist. Take none of their subjects, places, jobs or twists again: ${earlier.map(({ title }) => `"${title}"`).join(', ')}.` : '';
   const prompt = withCreativeLatitude([
-    `You write small creative sketches for one owner, who looks at them in the morning. ${order}`,
+    `You write small creative sketches for one owner. ${order}`,
     section('How to find the ideas', rules),
     section("The owner's brief", words),
     section("The owner's note for this set", noted),
