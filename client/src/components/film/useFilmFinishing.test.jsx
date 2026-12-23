@@ -3,6 +3,11 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import useFilmFinishing from './useFilmFinishing.js';
 import { saveWritersRoomFinishing } from '../../services/apiFilm';
 import { assignCameraSetup } from '../../../../server/lib/film/camera/filmCameraEdits.js';
+import { filmScript, splitFilmShot } from '../../../../server/lib/film/filmScript.js';
+import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
+import { planCoverage } from '../../../../server/lib/video/coveragePlan.js';
+import { filmCoverageApply } from '../../../../server/lib/video/coveragePlanApply.js';
+import { filmCoverageInput } from '../../../../server/lib/video/coveragePlanInputs.js';
 
 vi.mock('../../services/apiFilm', () => ({ saveWritersRoomFinishing: vi.fn() }));
 vi.mock('../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(), dismiss: vi.fn() }) }));
@@ -48,6 +53,62 @@ describe('useFilmFinishing splitShot (#24977)', () => {
     act(() => { result.current.splitShot('door', 'door-2', 2); });
     await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1));
     expect(saved()).toEqual({ 'door-2': { transitionOut: 'fade' } });
+  });
+});
+
+describe('useFilmFinishing split of a retimed shot (#25487)', () => {
+  const body = 'INT. HALL - DAY\n\n[[SHOT door 4s]]\n[[TAKE door.mp4]]';
+  // The source second the cut shows at film time `t`: `[clipStartSec, clipStartSec + length × rate]`, backwards when reversed.
+  const sourceAt = (script, shots, t) => {
+    const shot = filmScript(script).scenes.find((item) => t >= item.startSec && t < item.endSec);
+    const finish = shots[shot.sceneId] ?? {};
+    const rate = clipSpeedRate(finish);
+    const elapsed = (t - shot.startSec) * rate;
+    const start = finish.clipStartSec ?? 0;
+    return finish.reverse ? start + (shot.endSec - shot.startSec) * rate - elapsed : start + elapsed;
+  };
+  const times = Array.from({ length: 4 * 24 }, (_, frame) => frame / 24);
+  const render = (shot) => {
+    // The save never settles, so the hook keeps showing everything the split committed.
+    vi.mocked(saveWritersRoomFinishing).mockReset().mockReturnValue(new Promise(() => {}));
+    const shots = shot ? { door: shot } : {};
+    const work = { id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', finishing: { revision: 1, shots } }] };
+    return { shots, result: renderHook(() => useFilmFinishing({ work, onChange: vi.fn() })).result };
+  };
+  const expectSamePicture = (before, script, after) => {
+    for (const t of times) expect(sourceAt(script, after, t), `at ${t}s`).toBeCloseTo(sourceAt(body, before, t), 2);
+  };
+  const cases = [
+    ['1x with no saved finishing', undefined],
+    ['2x', { speedFps: 24, clipStartSec: 1 }],
+    ['reversed', { reverse: true, clipStartSec: 1 }],
+    ['2x and reversed', { speedFps: 24, reverse: true }],
+    ['slowed and reversed', { speedFps: -12, reverse: true, clipStartSec: 0.5 }],
+  ];
+
+  it.each(cases)('keeps every frame of a %s shot through Split', async (_name, shot) => {
+    const { shots, result } = render(shot);
+    const split = splitFilmShot(body, 'door', 1.5);
+    act(() => { result.current.splitShot('door', split.newId, split.firstSec, { video: true, lengthSec: 4 }); });
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalled());
+    expectSamePicture(shots, split.body, result.current.shots);
+  });
+
+  it.each(cases)('keeps every frame of a %s shot through Plan coverage apply', async (_name, shot) => {
+    const { shots, result } = render(shot);
+    const clipStarts = shot?.clipStartSec ? { door: shot.clipStartSec } : {};
+    const input = filmCoverageInput(filmScript(body), { startSec: 0, endSec: 4 }, {
+      revision: 'r', clipStarts, finishing: { shots }, marks: [{ kind: 'glance', startSec: 1.5 }],
+    });
+    const applied = filmCoverageApply(body, planCoverage(input), input, { clipStarts });
+    expect(applied.splits.length).toBeGreaterThan(0);
+    // The same calls the workspace's Apply makes.
+    act(() => {
+      applied.splits.forEach(({ fromId, toId, firstSec, lengthSec, video }) => result.current.splitShot(fromId, toId, firstSec, { video, lengthSec }));
+      Object.entries(applied.clipStarts).forEach(([sceneId, clipStartSec]) => result.current.patchShot(sceneId, { clipStartSec }));
+    });
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalled());
+    expectSamePicture(shots, applied.body, result.current.shots);
   });
 });
 

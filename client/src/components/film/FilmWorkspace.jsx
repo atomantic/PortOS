@@ -498,7 +498,7 @@ export default function FilmWorkspace({
   };
   // The picture is carried by the script; what belonged to the whole shot or its end moves with the split.
   function carrySplit({ fromId, toId, firstSec, lengthSec, video }) {
-    if (finishing.available) finishing.splitShot(fromId, toId, firstSec, { video });
+    if (finishing.available) finishing.splitShot(fromId, toId, firstSec, { video, lengthSec });
     if (previz.available && Object.hasOwn(previz.previz.shots, fromId)) {
       previz.commit((current) => splitFilmPrevizShot(current, fromId, toId, firstSec / lengthSec));
     }
