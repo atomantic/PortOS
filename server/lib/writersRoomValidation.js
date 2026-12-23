@@ -26,6 +26,7 @@ import {
 } from './characterFramework.js';
 import { characterEvolutionSchema } from './characterEvolutionValidation.js';
 import { filmCueSourceSchema, filmTakeGenerationSchema } from './film/soundtrack/cueGenerationValidation.js';
+import { FOLLOW_PIECES_MAX, canFollowShots } from './film/soundtrack/followShots.js';
 import { FILM_AUDIO_ORIGINS, FILM_TAKES_MAX, trackFilenames } from './film/soundtrack/takes.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
 import { shotFinishingSchema } from './film/shotEffectsValidation.js';
@@ -200,6 +201,16 @@ const dialogueLine = z.object({
   durationSec: z.number().min(0).max(36_000),
 }).strict();
 
+// The part of a full-length sound one shot keeps (followShots.js). `inSec` is below 0 when the source starts inside the shot.
+const followPiece = z.object({
+  shotId: z.string().regex(FILM_SHOT_ID_PATTERN),
+  inSec: z.number().min(-36_000).max(36_000),
+  durationSec: z.number().gt(0).max(36_000),
+  clipStartSec: z.number().min(0).max(36_000),
+  // The take the clip start belongs to; another take leaves the piece where it is.
+  take: z.string().min(1).max(255).optional(),
+}).strict();
+
 // The audio of one take: the one a track plays, or an alternative it keeps (#25167).
 const soundtrackAudio = {
   filename: z.string().max(255).refine(isSafeMusicFilename, 'Invalid audio filename'),
@@ -212,6 +223,11 @@ const soundtrackAudio = {
   lines: z.array(dialogueLine).max(600).optional(),
   runwayCue: filmCueSourceSchema.optional(),
   generation: filmTakeGenerationSchema.optional(),
+  // Without `pieces` the save reads them from the draft's saved shots.
+  followShots: z.object({
+    pieces: z.array(followPiece).max(FOLLOW_PIECES_MAX)
+      .refine((pieces) => new Set(pieces.map((piece) => piece.shotId)).size === pieces.length, 'Each shot keeps one piece').optional(),
+  }).strict().optional(),
 };
 
 const soundtrackTrack = z.object({
@@ -260,6 +276,9 @@ export const writersRoomSoundtrackSchema = z.object({
     }
     if (tracks.some(track => track.runwayCue && (!track.id || !track.anchorShotId || !['score', 'effects'].includes(track.role)))) {
       ctx.addIssue({ code: 'custom', message: 'Generated audio must be a shot-anchored score or effects cue' });
+    }
+    if (tracks.some((track) => !canFollowShots(track) && [track, ...(track.takes ?? [])].some((audio) => audio.followShots))) {
+      ctx.addIssue({ code: 'custom', message: 'Only a score or effects track without an anchor shot can follow shots' });
     }
     if (roles.includes('master') && (roles.includes('score') || roles.includes('effects'))) {
       ctx.addIssue({ code: 'custom', message: 'A master track replaces the score and effects tracks' });

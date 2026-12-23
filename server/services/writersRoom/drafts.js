@@ -50,6 +50,13 @@ export function saveDraftBody(workId, body, options) {
 
 // A snapshot can have identical text and a different owner. Check both
 // under the same work queue as the write, including when taking a snapshot.
+// A track that follows the shots plays a file built from them, so a save that moves a shot starts the next build. The save never waits for it.
+function shotsSaved(workId, draft) {
+  if (!draft.soundtrack?.tracks?.some((track) => track.followShots)) return;
+  import('./film/followShotsBuild.js').then(({ rebuildFollowShots }) => rebuildFollowShots(workId, draft.id))
+    .catch((error) => console.warn(`⚠️ wr: Follow shots build not started: ${error.message}`));
+}
+
 function checkActiveDraft(manifest, baseDraft) {
   if (!baseDraft) return;
   const active = manifest.drafts.find(item => item.id === manifest.activeDraftVersionId);
@@ -101,6 +108,7 @@ export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftI
       : nowIso();
     await saveManifest(workId, manifest);
     announceWorkChanged(workId, targetId, 'body');
+    shotsSaved(workId, meta);
     console.log(`📝 wr: saved draft ${targetId.slice(0, 14)}… (${meta.wordCount} words)`);
     return { manifest, body: text };
   });
@@ -279,12 +287,18 @@ export async function saveDraftSoundtrackNow(manifest, draft, { tracks, voices, 
       throw new ServerError('Audio file not found in the music library', { status: 404, code: 'SOUNDTRACK_AUDIO_NOT_FOUND' });
     }
   }
+  let saved = tracks;
+  if (tracks.some((track) => track.followShots || track.takes?.some((take) => take.followShots))) {
+    const { readFollowPieces } = await import('./film/followShotsBuild.js');
+    saved = await readFollowPieces(manifest.id, draft, tracks);
+  }
   // Absent `voices` keeps the saved speaker voices; an empty map clears them.
   const kept = voices ?? draft.soundtrack?.voices;
-  draft.soundtrack = { revision: randomUUID(), tracks, ...(kept && Object.keys(kept).length ? { voices: kept } : {}) };
+  draft.soundtrack = { revision: randomUUID(), tracks: saved, ...(kept && Object.keys(kept).length ? { voices: kept } : {}) };
   manifest.updatedAt = nowIso();
   await saveManifest(manifest.id, manifest);
   announceWorkChanged(manifest.id, draft.id, 'soundtrack');
+  shotsSaved(manifest.id, draft);
   return draft.soundtrack;
 }
 
@@ -323,6 +337,7 @@ export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = n
     manifest.updatedAt = nowIso();
     await saveManifest(workId, manifest);
     announceWorkChanged(workId, draftId, 'finishing');
+    shotsSaved(workId, draft);
     return draft.finishing;
   });
 }

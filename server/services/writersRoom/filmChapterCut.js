@@ -8,6 +8,7 @@ import { resolveSoundtrackCues, cueWindow } from '../../lib/film/soundtrack/cues
 import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
+import { isFollowShotsFile } from '../../lib/musicFilename.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
@@ -62,8 +63,11 @@ const shotFinish = (finishing, shot) => {
   };
 };
 
-/** Translate the saved Film rehearsal clock into a standalone editable Video Timeline. */
-export function filmChapterCutPlan(work, body, input, history) {
+/**
+ * Translate the saved Film rehearsal clock into a standalone editable Video Timeline. `soundtrack` is the active version's
+ * tracks as they play, for a caller that has built the ones that follow the shots.
+ */
+export function filmChapterCutPlan(work, body, input, history, soundtrack = null) {
   const active = work.drafts.find(draft => draft.id === work.activeDraftVersionId);
   if (active?.id !== input.draftId || active.contentHash !== input.contentHash
       || createHash('sha256').update(body).digest('hex') !== input.contentHash
@@ -122,7 +126,7 @@ export function filmChapterCutPlan(work, body, input, history) {
   const start = shots[0].startSec;
   const end = shots.at(-1).endSec;
   // One audio track per soundtrack track or cue that sounds inside the cut, in lane order; `audioNames` names each the same way.
-  const placed = resolveSoundtrackCues(plan, input.range ? [] : active.soundtrack?.tracks).flatMap(track => {
+  const placed = resolveSoundtrackCues(plan, input.range ? [] : soundtrack ?? active.soundtrack?.tracks).flatMap(track => {
     const window = cueWindow(track, start, end);
     return window ? [{ track, window }] : [];
   });
@@ -159,7 +163,15 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions } = {}
     import('./local.js'), import('../videoGen/history.js'), import('../videoTimeline/local.js'),
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
-  const { markers, audioNames, generatedAudio, shotIds, held, ...lanes } = filmChapterCutPlan(manifest, body, input, await loadHistory());
+  const history = await loadHistory();
+  // The first pass refuses a stale or unfinished cut before any sound is built for it.
+  let planned = filmChapterCutPlan(manifest, body, input, history);
+  const active = manifest.drafts.find(draft => draft.id === input.draftId);
+  if (!input.range && active.soundtrack?.tracks.some(track => track.followShots)) {
+    const { playedSoundtrack } = await import('./film/followShotsBuild.js');
+    planned = filmChapterCutPlan(manifest, body, input, history, await playedSoundtrack(active, body));
+  }
+  const { markers, audioNames, generatedAudio, shotIds, held, ...lanes } = planned;
   const resolved = input.range ? await resolveTimeline(lanes, { pictureOnly: true }).catch(error => {
     if (error.code !== 'MISSING_CLIPS') throw error;
     const missing = lanes.segments.flatMap((segment, index) => (
@@ -212,7 +224,7 @@ const STALE_WRITE = 'This timeline was edited in Video Timeline after the cut li
  * Re-prepare a stale cut in its own timeline. Film replaces what it owns (shots, finishing, canvas and its
  * soundtrack tracks); overlays, other audio tracks and the name stay. Video Timeline stores no name on an audio
  * track, so a Film track is a music track whose file is in the new soundtrack or the soundtrack of the draft the
- * cut came from, takes that no longer play included. Overlays keep their absolute times and the ones now past the end are returned.
+ * cut came from, takes that no longer play included, or a file built for Follow shots. Overlays keep their absolute times and the ones now past the end are returned.
  */
 export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedAt, ...snapshot }) {
   const { getProject, updateProject } = await import('../videoTimeline/local.js');
@@ -227,7 +239,7 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
     ...lanes.audio.tracks.map(track => track.assetFile),
     ...(manifest.drafts.find(draft => draft.id === source.draftId)?.soundtrack?.tracks ?? []).flatMap(trackFilenames),
   ]);
-  const extraAudio = existing.audio.tracks.filter(track => !(track.assetKind === 'music' && owned.has(track.assetFile)));
+  const extraAudio = existing.audio.tracks.filter(track => !(track.assetKind === 'music' && (owned.has(track.assetFile) || isFollowShotsFile(track.assetFile))));
   const patch = {
     segments: lanes.segments, finishing: lanes.finishing ?? null, canvas: lanes.canvas,
     audio: { clipVolume: existing.audio.clipVolume, tracks: [...lanes.audio.tracks, ...extraAudio] },
