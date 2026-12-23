@@ -50,8 +50,22 @@ animation atlases for your apps. Game tools also cover tabletop design.
 - [Blender models](./blender-models.md)
 
 **World Builder** keeps projects for 3D worlds. Name a project and link a
-universe or mood board, and PortOS saves a copy of its style. The concept,
-asset, scene, direction and run stages are not available yet.
+universe or mood board, and PortOS saves a copy of its style. Concepts are
+catalog items (cast, objects, environments) with reference views and depth and
+normal maps. Agents build each one as a Blender model, rig it, lay out the
+room, write the beats the cast plays and direct the shots and lighting. The
+scene is a Code Animation film. Share it as an asset pack ZIP
+(`world-manifest.json` plus the GLBs), a film bundle or a Music Video. A built
+model can be reused in another world, and Create › 3D lists the worlds that use
+it.
+
+[`scripts/world-builder-room-acceptance.js`](../../scripts/world-builder-room-acceptance.js)
+checks the Blender side against a real Blender in Trusted local mode. Pass
+`--executable` and `--out` (a new directory). Fixture models stand in for the
+agents' work. A reader walks to a bookcase, carries a book to the desk, reads it
+and puts it down, and the scene renders once as laid out and once directed. It
+writes an `evidence.json` verdict that checks the book in the hand across every
+cut, in sequence and with the next shot rendered on its own.
 
 The dashboard's **Creative in progress** widget lists Music Video projects,
 Film screenplays and Creative Director projects that are still being made.

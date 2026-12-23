@@ -1,0 +1,9 @@
+{
+  "lighting": { "preset": "warm_desk_lamp", "practicals": [{ "slug": "desk", "watts": 60 }] },
+  "shots": [
+    { "id": "wide", "label": "Wide", "start": 0, "framing": "wide" },
+    { "id": "carry", "label": "Carrying the book", "start": 4.0, "framing": "medium", "subject": "reader", "move": "push_in" },
+    { "id": "reading", "label": "Reading", "start": 7.0, "framing": "over_shoulder", "subject": "book", "over": "reader" },
+    { "id": "after", "label": "After", "start": 12.0, "framing": "wide", "fovDeg": 40, "move": "pull_out" }
+  ]
+}

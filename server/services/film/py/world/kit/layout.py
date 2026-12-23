@@ -70,6 +70,10 @@ FRAMINGS = {"medium": (40.0, 1.3, 25.0), "close_up": (60.0, 0.5, 15.0), "dolly":
 MOVE_SCALE = {"static": (1.0, 1.0), "push_in": (1.15, 0.8), "pull_out": (0.8, 1.15)}
 # Where on a figure the camera looks: the chest, or the eyes for a close-up, as a share of its height.
 CHEST, EYES = 0.72, 0.92
+# Seated, a figure's chest and eyes drop by about this share of its standing height.
+SEATED_DROP = 0.25
+# A held prop is this far in front of the one holding it, at this share of their height.
+HELD_REACH_M, HELD_SHARE = 0.3, 0.6
 # How far inside the walls and below the ceiling a camera stays.
 WALL_MARGIN_M = 0.15
 
@@ -94,15 +98,16 @@ def focus(data, state, slug, share=CHEST):
     if slug in actors:
         actor = actors[slug]
         seated = dict(actor.get("layers") or []).get("sit", 0.0)
-        # Seated, a figure's chest and eyes sit about 0.4 of its height lower.
-        z = height * (share - 0.4 * seated) + placement["position"][2]
+        z = height * (share - SEATED_DROP * seated) + placement["position"][2]
         return {"point": [actor["position"][0], actor["position"][1], z], "heading": actor["heading"]}
     prop = props.get(slug)
     if prop and prop.get("heldBy") and prop["heldBy"] in actors:
         holder = actors[prop["heldBy"]]
         held = _size(data, prop["heldBy"])
-        z = (held["sizeMeters"]["z"] if held else 1.6) * 0.6
-        return {"point": [holder["position"][0], holder["position"][1], z], "heading": holder["heading"]}
+        seated = dict(holder.get("layers") or []).get("sit", 0.0)
+        z = (held["sizeMeters"]["z"] if held else 1.6) * (HELD_SHARE - SEATED_DROP * seated)
+        fx, fy = _front(holder["heading"])
+        return {"point": [holder["position"][0] + fx * HELD_REACH_M, holder["position"][1] + fy * HELD_REACH_M, z], "heading": holder["heading"]}
     if prop and prop.get("position"):
         x, y, z = prop["position"]
         return {"point": [x, y, z + height / 2.0], "heading": prop.get("heading") or 0.0}
@@ -154,8 +159,11 @@ def _directed(data, entry, t, aspect, state, reach):
         if over is None:
             return None
         dx, dy = target[0] - over["point"][0], target[1] - over["point"][1]
-        length = math.hypot(dx, dy) or 1.0
-        ux, uy = dx / length, dy / length
+        length = math.hypot(dx, dy)
+        # A subject at the shoulder itself (or the shoulder framing its own figure): look the way that figure faces.
+        ux, uy = (dx / length, dy / length) if length > 0.1 else _front(over["heading"])
+        if length <= 0.1:
+            target = (over["point"][0] + ux * HELD_REACH_M, over["point"][1] + uy * HELD_REACH_M, target[2])
         back = 0.7 * scale
         # Behind and to the right of the shoulder, a little above the eyes.
         location = (over["point"][0] - ux * back + uy * 0.3, over["point"][1] - uy * back - ux * 0.3, over["point"][2] + 0.1)
