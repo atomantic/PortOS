@@ -302,7 +302,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <Pill tone={jobStatusTone(job.status)} bordered={false}>{job.hold ? 'held' : job.status}</Pill>
+          <Pill tone={jobStatusTone(job.status)}>{job.hold ? 'held' : job.status}</Pill>
           {job.cancelRequested && (
             <span className="text-xs text-port-warning" title="Cancellation requested — waiting for worker">cancelling…</span>
           )}
