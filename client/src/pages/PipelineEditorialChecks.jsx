@@ -77,8 +77,6 @@ export default function PipelineEditorialChecks() {
   // Per-check nonce bumped on a FAILED series-override save so the check card can
   // revert its draft inputs to the persisted value (#1591).
   const [seriesResetNonces, setSeriesResetNonces] = useState(() => ({}));
-  // Bumped on a FAILED severity-config save (#1616) so the severity-tuning panel
-  // re-seeds its number-input drafts from the persisted (untouched) values.
   // In-flight COUNT of severity-config saves (#1616), not set membership: two
   // quick same-field edits (high then medium weight) queue two saves under the
   // same field name, so a Set key would be deleted by the first save's `finally`
