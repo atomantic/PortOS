@@ -12,8 +12,7 @@ import { PROVIDER_TYPES } from '../../lib/aiToolkit/constants.js';
 import { SLASHDO_INLINE_BUDGET_CHARS } from '../../lib/slashdoInvocation.js';
 import { getDigitalTwinForPrompt } from '../digitalTwin/digital-twin.js';
 import { getActiveTwinBriefing } from '../digitalTwin/digital-twin-context.js';
-import { getTaskPrompt, TASK_PROMPT_KEY } from '../../lib/cos/cosTaskPrompt.js';
-import { AGENT_API_AUTH_CURL_ARG } from '../../lib/agent/agentApiToken.js';
+import { TASK_PROMPT_KEY } from '../../lib/cos/cosTaskPrompt.js';
 import { injectReconcileAgentId } from '../../lib/claimContinuation.js';
 import { resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge } from '../../lib/prDisposition.js';
 import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
@@ -333,7 +332,6 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
   const briefCreativeDirector = !isolatedPrompt && (cdStage === 'treatment' || cdStage === 'plan');
   // Creative Director tasks supply their own creative tools and instructions.
   const skipDevContext = !!task.metadata?.creativeDirector;
-  const appId = task.metadata?.app || undefined;
   const [{ memorySection, digitalTwinSection, injectedMemories }, forgeCli, agentInstructionsSection] = await Promise.all([
     skipPersonalContext
       ? loadCreativeContext(briefCreativeDirector)
