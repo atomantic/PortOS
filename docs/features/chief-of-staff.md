@@ -54,6 +54,25 @@ Claim selection checks current need, security-model compatibility, active owners
 
 The Persistent Mind is separately opt-in. Its decision journal stores typed, source-grounded decisions, commitments, questions, risks, goals and preferences. Superseding or resolving an entry keeps the historical record while excluding outdated statements from active context. Extraction shares the rollup's configured provider boundary, answers in the closed operations schema, and does not block the rollup on failure; the journal keeps its own extraction watermark, so a failed range is retried on a later wake. On a bounded local window, extraction is chunked to fit the prompt budget and counts any event too large to fit instead of truncating it. History cleanup includes cited journal state. See [continuous play](persistent-mind-continuous-play.md).
 
+### Disk space and performance
+
+Each health check reads the free space on the volume that holds the home directory. Below
+**Low-space limit** (20 GB by default), CoS raises one alert with a **Recover** button, on the
+Chief of Staff page and in **System Resources → Storage**. It alerts again only if space gets
+worse. The check also reports critical memory pressure, and a CPU load of four or more waiting
+tasks per core over 15 minutes. High memory use alone is not reported.
+
+- **Rebuildable caches** (uv, npm, pip, Homebrew, Go, grype and Xcode DerivedData) are cleared
+  together by the button. With **Clear caches automatically** on, CoS clears them itself when
+  space is low. That setting is off by default, needs the CoS domain set to Execute, and runs
+  at most every six hours.
+- **Items that need a decision** (shut-down iOS simulators, simulator runtimes the selected
+  Xcode does not use, and models of 1 GB or more) are never cleared automatically.
+
+The cache list is fixed in `server/lib/hostCaches.js`. A cache is skipped while its tool may be
+running, when the process list cannot be read (always on Windows), or when its folder resolves
+outside the home directory.
+
 ## Hybrid memory search and local models
 
 Hybrid memory search combines semantic and text retrieval against the configured memory backend. Local execution remains subject to actual runtime/model availability and the task's routing controls. A saved thinking preset changes only the explicitly selected turn. See [AI providers](../AI_PROVIDERS.md) for routing and [Grok box local mind](grok-box-local-mind.md) for one deployment pattern.

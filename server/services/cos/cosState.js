@@ -16,6 +16,7 @@ import { ensureDirs, safeJSONParse, readJSONFileStrict, PATHS, atomicWrite } fro
 import { sweepAtomicWriteTemps } from '../../lib/atomicWriteTempSweep.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { normalizeDomainAutonomy, getDomainMode } from '../../lib/domainAutonomy.js';
+import { normalizeResourceGuard } from '../../lib/cos/resourceGuardConfig.js';
 import { normalizeDomainBudgets } from '../../lib/domainBudgets.js';
 import { createDefaultPersistentMindState, normalizePersistentMindState } from '../../lib/persistent/persistentMind.js';
 import { createDefaultPersistentMindCapabilities, normalizePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
@@ -144,6 +145,8 @@ export const DEFAULT_CONFIG = {
   // domain — so an install with no stored value enforces nothing (no migration).
   domainBudgets: normalizeDomainBudgets({}),
   completedAgentRetentionMs: 86400000,
+  // Host checks are read-only and on; clearing caches is a separate grant and off.
+  resourceGuard: normalizeResourceGuard(),
   embeddingProviderId: 'lmstudio',
   embeddingModel: '',
   // Kinds of task held for the user's approval (#2440). The default list is
@@ -236,6 +239,7 @@ function mergeStoredConfig(storedConfig) {
     persistentMindPrompt: normalizePersistentMindPrompt(persistedConfig.persistentMindPrompt),
     persistentMindPlaybook: normalizePersistentMindPlaybook(persistedConfig.persistentMindPlaybook),
     persistentMindWakeSignals: normalizePersistentMindWakeSignals(persistedConfig.persistentMindWakeSignals),
+    resourceGuard: normalizeResourceGuard(persistedConfig.resourceGuard),
   };
 }
 

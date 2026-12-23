@@ -20,6 +20,11 @@ vi.mock('../services/runner.js', () => ({
   stopRun: lifecycle.stopRun,
 }));
 
+vi.mock('../services/spaceRecovery/spaceRecovery.js', () => ({
+  peekSpaceRecovery: vi.fn(() => ({ level: 'low', plan: null })), refreshSpacePlan: vi.fn(), recoverSpace: vi.fn(async () => ({ recovery: { results: [] }, state: {} })),
+}));
+vi.mock('../services/cos/cosState.js', () => ({ loadConfig: vi.fn(async () => ({ resourceGuard: {} })) }));
+const space = await import('../services/spaceRecovery/spaceRecovery.js');
 vi.mock('../services/apps.js', () => ({ getActiveApps: vi.fn(async () => []) }));
 vi.mock('../lib/spotlightIndexing.js', async (importOriginal) => ({ ...(await importOriginal()), checkSpotlightIndexing: vi.fn(async () => ({ supported: false })) }));
 vi.mock('../lib/backup/timeMachineQuickExclusions.js', () => ({
@@ -59,6 +64,18 @@ describe('system resources routes', () => {
     expect(dirs.slice(0, 4).map((d) => d.label)).toEqual(['PortOS', 'PortOS data', 'Example App', 'PortOS runtimes']);
     expect(dirs[2].path).toBe('/example/code/example-app');
     expect(dirs.filter((d) => d.kind === 'tool').map((d) => d.label)).toEqual(expect.arrayContaining(['Claude Code', 'Codex', 'OpenCode']));
+  });
+
+  it('reads space recovery without a scan and recovers only allowlisted ids', async () => {
+    const base = '/api/system-resources/recovery';
+    expect((await request(makeApp()).get(base)).body).toEqual({ level: 'low', plan: null });
+    expect(space.refreshSpacePlan).not.toHaveBeenCalled();
+    for (const ids of [[], ['/example/home'], ['cache:../documents'], ['data:videos']]) {
+      expect((await request(makeApp()).post(base).send({ ids })).status).toBe(400);
+    }
+    expect(space.recoverSpace).not.toHaveBeenCalled();
+    expect((await request(makeApp()).post(base).send({ ids: ['cache:uv'] })).status).toBe(200);
+    expect(space.recoverSpace).toHaveBeenCalledExactlyOnceWith(['cache:uv'], { config: { resourceGuard: {} } });
   });
 
   it('checks exclusions explicitly and accepts only server-issued folder IDs for adding', async () => {
