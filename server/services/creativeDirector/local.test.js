@@ -40,7 +40,7 @@ vi.mock('../catalogDB/ingredients.js', () => ({ getIngredient: vi.fn() }));
 import { getIngredient } from '../catalogDB/ingredients.js';
 
 const finishedMock = vi.fn(async () => {});
-vi.mock('../creativeCommissions/finishedRun.js', () => ({ fileFinishedCommissionProject: (...args) => finishedMock(...args) }));
+registerLateBoundService('commissionFinishedRun', () => ({ fileFinishedCommissionProject: finishedMock }));
 
 const notifyMock = vi.fn(async () => {});
 vi.mock('../notifications.js', () => ({
