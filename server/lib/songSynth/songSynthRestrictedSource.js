@@ -31,7 +31,8 @@ function keyOf(node) {
   return key;
 }
 
-export function compileRestrictedSongSynth(source) {
+/** Compile restricted source to a raw score. The defaults are a sketch's limits; a DAW lane passes its own. */
+export function compileRestrictedSongSynth(source, { maxSeconds = LOCAL_SYNTH_MAX_SECONDS, maxOperations = 4096 } = {}) {
   const { program } = parse(source, { sourceType: 'module' });
   if (program.directives.length) reject(program.directives[0], 'Directives are not supported.');
   const bindings = new Map(Object.entries(SONG_SYNTH_API).filter(([, value]) => typeof value !== 'function'));
@@ -40,7 +41,7 @@ export function compileRestrictedSongSynth(source) {
   let operations = 0;
 
   function readExpression(node, depth = 0) {
-    if (!node || depth > 64 || ++operations > 4096) reject(node, 'Synth source is too complex.');
+    if (!node || depth > 64 || ++operations > maxOperations) reject(node, 'Synth source is too complex.');
     const nested = (child) => readExpression(child, depth + 1);
     switch (node.type) {
       case 'StringLiteral':
@@ -119,7 +120,7 @@ export function compileRestrictedSongSynth(source) {
       const [settings, tracks] = call.arguments.map(arg => readExpression(arg));
       // Reject an oversized song before the language expands its notes.
       const seconds = settings?.bars * (60 / settings?.bpm) * (settings?.beats ?? 4);
-      if (seconds > LOCAL_SYNTH_MAX_SECONDS) reject(node, `A local sketch must be at most ${LOCAL_SYNTH_MAX_SECONDS} seconds.`);
+      if (seconds > maxSeconds) reject(node, `The song must be at most ${maxSeconds} seconds.`);
       return SONG_SYNTH_API.song(settings, tracks);
     } else {
       reject(node, 'Use an optional Synth import, const parts, and a final export default song(...).');

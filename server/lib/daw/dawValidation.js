@@ -141,8 +141,9 @@ export const dawBounceSchema = z.strictObject({
   format: z.enum(['wav', 'flac', 'mp3']).default('wav'),
   scope: z.enum(['mix', 'stems']).default('mix'),
   saveToTrackId: trackId.optional(), createTrackTitle: title.optional(),
-  // The score the browser compiled for each Synth lane, by lane ID. Each is
-  // checked against its lane's source (`checkDawSynthScore`) before it renders.
+  // The score the browser compiled for each Synth lane, by lane ID. The server
+  // compiles an absent one (`compileMissingSynthScores`). Each is checked
+  // against its lane's source (`checkDawSynthScore`) before it renders.
   synthScores: z.record(id, z.custom((score) => !!score && typeof score === 'object' && !Array.isArray(score), 'Expected a compiled Synth score'))
     .refine((scores) => Object.keys(scores).length <= 32, 'At most one Synth score per lane').optional(),
 }).refine((value) => !value.saveToTrackId || !value.createTrackTitle, 'Choose an existing or a new output track');
