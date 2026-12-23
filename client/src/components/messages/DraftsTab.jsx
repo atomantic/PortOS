@@ -319,6 +319,8 @@ export default function DraftsTab({ accounts }) {
 
   const handleSend = async (id) => {
     if (sendingRef.current.has(id)) return;
+    // A delete armed before the send must not come back once it settles.
+    if (isConfirming(id)) cancelDelete();
     sendingRef.current.add(id);
     setSendingIds(new Set(sendingRef.current));
     const result = await sendMessageDraft(id).catch(() => null).finally(() => {
