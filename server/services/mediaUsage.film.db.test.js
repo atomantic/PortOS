@@ -28,6 +28,11 @@ const workIds = [];
 const { createWork, saveDraftBody, editActiveDraftBody, snapshotDraft, setActiveDraft } = await import('./writersRoom/local.js');
 const { insertFilmTake } = await import('../lib/film/filmScript.js');
 const { getMediaUsageIndex, assertMediaDeletable } = await import('./mediaUsage.js');
+const { getWorkForSync, mergeWorksFromSync } = await import('./writersRoom/sync.js');
+const { applyPulledDraftBody } = await import('./writersRoom/drafts.js');
+const { readScriptText } = await import('./writersRoom/search/scriptText.js');
+const { getWork } = await import('./writersRoom/workManifest.js');
+const { contentHash } = await import('./writersRoom/textIndex.js');
 
 afterAll(async () => {
   if (ready) {
@@ -58,6 +63,41 @@ describe.skipIf(!ready)('Film take media usage on PostgreSQL', () => {
     ]);
     await expect(assertMediaDeletable(`image:${filed}`)).rejects.toMatchObject({ status: 409, code: 'MEDIA_IN_USE' });
     await expect(assertMediaDeletable(`image:${filed}`, { force: true })).resolves.toBeUndefined();
+  });
+
+  it('follows a synced script whose row lands before its text (#25980)', async () => {
+    const title = `Usage ${randomUUID()}`;
+    const work = await createWork({ title, kind: 'screenplay' });
+    workIds.push(work.id);
+    await saveDraftBody(work.id, script);
+    const draftId = work.activeDraftVersionId;
+    const newer = `${script}A harbor seal.\n[[TAKE keeper.png | Still 1 | approved]]\n`;
+    const sha256 = contentHash(newer);
+    const remote = await getWorkForSync(work.id);
+    await mergeWorksFromSync([{
+      ...remote,
+      updatedAt: new Date(Date.parse(remote.updatedAt) + 60_000).toISOString(),
+      drafts: remote.drafts.map(d => (d.id === draftId ? { ...d, contentHash: sha256 } : d)),
+    }]);
+
+    // Row here, text not: both caches are read now.
+    await getMediaUsageIndex();
+    expect(await readScriptText(await getWork(work.id))).not.toContain('harbor seal');
+    await expect(assertMediaDeletable('image:keeper.png')).rejects.toMatchObject({
+      status: 409, code: 'MEDIA_IN_USE', context: { usages: [] },
+      message: `The latest text of "${title}" is not on this machine yet, so PortOS cannot tell whether it uses this file.`,
+    });
+    await expect(assertMediaDeletable('image:keeper.png', { force: true })).resolves.toBeUndefined();
+    const before = (await getWork(work.id)).updatedAt;
+
+    expect(await applyPulledDraftBody({ workId: work.id, draftId, sha256 }, Buffer.from(newer), { via: 'sync', peerId: null })).toBe(true);
+
+    expect((await getWork(work.id)).updatedAt).toBe(before);
+    expect(await readScriptText(await getWork(work.id))).toContain('harbor seal');
+    await expect(assertMediaDeletable('image:keeper.png')).rejects.toMatchObject({
+      code: 'MEDIA_IN_USE', context: { usages: [expect.objectContaining({ source: 'film', id: work.id })] },
+    });
+    await expect(assertMediaDeletable('image:never-used.png')).resolves.toBeUndefined();
   });
 
   it('keeps a take that only an earlier version lists in use after the active version changes', async () => {
