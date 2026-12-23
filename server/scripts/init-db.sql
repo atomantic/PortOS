@@ -71,31 +71,69 @@ CREATE TABLE IF NOT EXISTS brain_memory_links (
       memory_id UUID NOT NULL
     );
 
-CREATE TABLE IF NOT EXISTS brain_idea_drafts (
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'brain_idea_drafts')
+    AND NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'creative_sketches') THEN
+    ALTER TABLE brain_idea_drafts RENAME TO creative_sketches;
+    ALTER TABLE creative_sketches RENAME CONSTRAINT brain_idea_drafts_pkey TO creative_sketches_pkey;
+    ALTER TABLE creative_sketches RENAME CONSTRAINT brain_idea_drafts_status_check TO creative_sketches_status_check;
+    ALTER TABLE creative_sketches RENAME CONSTRAINT brain_idea_drafts_parent_id_fkey TO creative_sketches_parent_id_fkey;
+    ALTER TABLE creative_sketches RENAME CONSTRAINT brain_idea_drafts_instance_id_idea_id_version_key TO creative_sketches_instance_id_idea_id_version_key;
+    ALTER TABLE creative_sketches DROP CONSTRAINT brain_idea_drafts_instance_id_attempted_day_key;
+    DROP INDEX IF EXISTS idx_brain_idea_drafts_active;
+    ALTER INDEX IF EXISTS idx_brain_idea_drafts_queue RENAME TO idx_creative_sketches_queue;
+    ALTER TABLE creative_sketches
+      ADD COLUMN IF NOT EXISTS failure_reason TEXT,
+      ADD COLUMN kind TEXT,
+      ADD COLUMN source TEXT,
+      ADD COLUMN source_id TEXT,
+      ADD COLUMN run_id TEXT,
+      ADD COLUMN seed JSONB,
+      ADD COLUMN media_key TEXT,
+      ADD COLUMN job_id TEXT,
+      ADD COLUMN rating TEXT CHECK (rating IN ('good', 'bad')),
+      ADD COLUMN note TEXT,
+      ADD COLUMN rated_at TIMESTAMPTZ,
+      ALTER COLUMN idea_id DROP NOT NULL;
+    UPDATE creative_sketches SET kind = request->>'kind', source = 'idea';
+    ALTER TABLE creative_sketches ALTER COLUMN kind SET NOT NULL, ALTER COLUMN source SET NOT NULL;
+  END IF;
+END$$;
+
+CREATE TABLE IF NOT EXISTS creative_sketches (
       id UUID PRIMARY KEY,
       instance_id TEXT NOT NULL,
-      idea_id TEXT NOT NULL,
+      idea_id TEXT,
       version INTEGER NOT NULL,
       title TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'ready', 'failed', 'kept', 'parked', 'superseded')),
       request JSONB NOT NULL,
-      parent_id UUID REFERENCES brain_idea_drafts(id),
+      parent_id UUID REFERENCES creative_sketches(id),
       feedback TEXT,
       output TEXT,
       sent_prompt TEXT,
       attempted_day DATE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      UNIQUE (instance_id, idea_id, version),
-      UNIQUE (instance_id, attempted_day)
+      failure_reason TEXT,
+      kind TEXT NOT NULL,
+      source TEXT NOT NULL,
+      source_id TEXT,
+      run_id TEXT,
+      seed JSONB,
+      media_key TEXT,
+      job_id TEXT,
+      rating TEXT CHECK (rating IN ('good', 'bad')),
+      note TEXT,
+      rated_at TIMESTAMPTZ,
+      UNIQUE (instance_id, idea_id, version)
     );
 
-ALTER TABLE brain_idea_drafts ADD COLUMN IF NOT EXISTS failure_reason TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_creative_sketches_active ON creative_sketches (instance_id, idea_id)
+      WHERE idea_id IS NOT NULL AND status IN ('queued', 'running', 'ready', 'failed');
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_brain_idea_drafts_active ON brain_idea_drafts (instance_id, idea_id)
-      WHERE status IN ('queued', 'running', 'ready', 'failed');
-
-CREATE INDEX IF NOT EXISTS idx_brain_idea_drafts_queue ON brain_idea_drafts (instance_id, status, created_at, id);
+CREATE INDEX IF NOT EXISTS idx_creative_sketches_queue ON creative_sketches (instance_id, status, created_at, id);
 
 ALTER TABLE memory_links ADD COLUMN IF NOT EXISTS id UUID NOT NULL DEFAULT gen_random_uuid();
 

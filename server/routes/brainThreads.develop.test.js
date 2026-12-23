@@ -49,11 +49,11 @@ vi.mock('../services/threadRefs.js', async (importOriginal) => ({
     ? { kind: ref.kind, id: ref.id, label: EXISTING_FILMS[ref.id], url: `/film/${ref.id}`, resolved: true, state: 'live' }
     : { kind: ref.kind, id: ref.id, label: ref.kind, url: null, resolved: false, reason: 'missing-target' }]),
 }));
-vi.mock('../services/brain/ideaWorkbenchStore.js', async (importOriginal) => ({ ...(await importOriginal()), readDraft: vi.fn() }));
+vi.mock('../services/creativeSketches/store.js', async (importOriginal) => ({ ...(await importOriginal()), readSketch: vi.fn() }));
 vi.mock('../services/auth.js', async (importOriginal) => ({ ...(await importOriginal()), verifyRequestSessionIdentity: vi.fn() }));
 
 import * as brainStorage from '../services/brain/brainStorage.js';
-import { readDraft } from '../services/brain/ideaWorkbenchStore.js';
+import { readSketch } from '../services/creativeSketches/store.js';
 import { verifyRequestSessionIdentity } from '../services/auth.js';
 import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { createWork, saveDraftBody } from '../services/writersRoom/local.js';
@@ -216,7 +216,7 @@ describe('POST /api/brain/develop', () => {
   describe('a Workbench draft source', () => {
     const source = { kind: 'brain.workbench-draft', id: DRAFT_ID };
     beforeEach(() => {
-      readDraft.mockImplementation(async (id) => {
+      readSketch.mockImplementation(async (id) => {
         if (id !== DRAFT_ID) throw Object.assign(new Error('Idea draft not found.'), { status: 404, code: 'NOT_FOUND' });
         return { ...DRAFT };
       });
@@ -248,7 +248,7 @@ describe('POST /api/brain/develop', () => {
     });
 
     it('seeds a screenplay from a ready draft and shares the idea thread with the idea-level action', async () => {
-      readDraft.mockResolvedValueOnce({ ...DRAFT, status: 'ready' });
+      readSketch.mockResolvedValueOnce({ ...DRAFT, status: 'ready' });
       await develop(source, 'screenplay');
       expect(saveDraftBody).toHaveBeenCalledWith('wr-work-1', DRAFT.output);
       const second = await develop({ kind: 'brain.idea', id: IDEA.id }, 'music-video');
@@ -258,7 +258,7 @@ describe('POST /api/brain/develop', () => {
     });
 
     it('cuts a draft longer than the Music Video concept limit and reports the count', async () => {
-      readDraft.mockResolvedValueOnce({ ...DRAFT, output: 'x'.repeat(8500) });
+      readSketch.mockResolvedValueOnce({ ...DRAFT, output: 'x'.repeat(8500) });
       const res = await develop(source, 'music-video');
       expect(createProject.mock.calls[0][0].concept.prompt).toHaveLength(8000);
       expect(res.body.truncated).toEqual({ field: 'concept.prompt', limit: 8000, length: 8500 });
@@ -266,7 +266,7 @@ describe('POST /api/brain/develop', () => {
 
     it('keeps the whole draft for a screenplay, which has no length limit', async () => {
       const output = 'y'.repeat(8500);
-      readDraft.mockResolvedValueOnce({ ...DRAFT, output });
+      readSketch.mockResolvedValueOnce({ ...DRAFT, output });
       const res = await develop(source, 'screenplay');
       expect(saveDraftBody).toHaveBeenCalledWith('wr-work-1', output);
       expect(res.body.truncated).toBeNull();
@@ -274,7 +274,7 @@ describe('POST /api/brain/develop', () => {
 
     it('refuses a draft that is not ready or kept, or has no text, and creates nothing', async () => {
       for (const patch of [{ status: 'queued' }, { status: 'running' }, { status: 'failed' }, { status: 'parked' }, { output: '  ' }]) {
-        readDraft.mockResolvedValueOnce({ ...DRAFT, ...patch });
+        readSketch.mockResolvedValueOnce({ ...DRAFT, ...patch });
         const res = await develop(source, 'music-video');
         expect(res.status).toBe(409);
         expect(res.body.code).toBe('IDEA_DRAFT_NOT_READY');

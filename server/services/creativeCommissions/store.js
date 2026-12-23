@@ -85,7 +85,9 @@ import {
   listFeedbackByCommissionIds,
   backfillInlineFeedback,
   tombstoneFeedbackForCommission,
+  deleteCommissionFeedback,
 } from './feedbackStore.js';
+import { deterministicFeedbackId } from './feedbackLogic.js';
 import { isStr } from '../../lib/textUtils.js';
 import { codedError } from '../../lib/codedError.js';
 
@@ -898,6 +900,12 @@ export async function submitCommissionFeedback(id, input) {
   emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
   commission.feedback = await listFeedbackForCommission(id).catch(() => []);
   return commission;
+}
+
+/** Take back the reaction to one run. A tombstone, so peers drop it too. */
+export async function clearCommissionFeedback(id, runId) {
+  await deleteCommissionFeedback(deterministicFeedbackId(runId));
+  emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
 }
 
 /**
