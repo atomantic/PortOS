@@ -1,8 +1,7 @@
 /**
  * Drop the retired per-app `verifyRepoStateOnCompletion` setting.
  *
- * It switched the repository audit after each agent run, which was removed: branch reconcile
- * already takes a branch that a run leaves behind.
+ * It switched the repository audit after each agent run, which was removed.
  *
  * Idempotent: with no app carrying the key nothing is written.
  */
