@@ -79,20 +79,20 @@ describe('Idea Workbench', () => {
 
   const open = () => render(<MemoryRouter initialEntries={[`/brain/ideas?view=workbench&sketch=${id}`]}><IdeaWorkbench /></MemoryRouter>);
 
-  it.each(['ready', 'kept'])('offers "Develop this draft as…" on a %s draft and develops from the draft', async status => {
+  it.each(['ready', 'kept'])('offers "Develop as…" on a %s draft and develops from the draft', async status => {
     sketches.getSketch.mockResolvedValue({ ...draft, status });
     developIdea.mockResolvedValue({ target: { openPath: '/music-video/mv-1/setup' } });
     open();
-    fireEvent.click(await screen.findByRole('button', { name: 'Develop this draft as…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Develop as…' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: /Music Video/ }));
-    await waitFor(() => expect(developIdea).toHaveBeenCalledWith({ kind: 'brain.workbench-draft', id }, 'music-video'));
+    await waitFor(() => expect(developIdea).toHaveBeenCalledWith({ kind: 'creative.sketch', id }, 'music-video'));
   });
 
   it.each(['queued', 'running', 'failed', 'parked'])('does not offer the menu on a %s draft', async status => {
     sketches.getSketch.mockResolvedValue({ ...draft, status, output: status === 'failed' ? null : draft.output });
     open();
     expect(await within(await screen.findByRole('dialog')).findByRole('heading', { name: 'A quiet room' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Develop this draft as/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Develop as/ })).toBeNull();
   });
 
   it('shows the Developed as links of the parent idea on the draft', async () => {

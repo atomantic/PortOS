@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from '../../lib/router/index.js';
 import socket from '../../services/socket';
+import { developIdea } from '../../services/apiBrainThreads.js';
 import toast from '../ui/Toast';
 import IdeaFeed from './IdeaFeed';
 
@@ -111,6 +112,18 @@ describe('Ideas feed', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Next media' })[0]);
     await act(async () => {});
     expect(where.search).toBe('?sketch=c-1');
+  });
+
+  it.each([['Paper boat', 'Mood board'], ['Slow ferry', 'Mood board'], ['Ramp tune', 'Music Video'], ['Small weather', 'Screenplay']])('develops %s, with %s first', async (title, first) => {
+    developIdea.mockResolvedValue({ target: { openPath: '/made' } });
+    await show();
+    fireEvent.click(card(title));
+    fireEvent.click(await screen.findByRole('button', { name: 'Develop as…' }));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items).toHaveLength(8);
+    expect(items[0]).toHaveTextContent(first);
+    fireEvent.click(items[0]);
+    await waitFor(() => expect(where.pathname).toBe('/made'));
   });
 
   it('parks the open idea, goes to its neighbor, and brings it back', async () => {

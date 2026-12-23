@@ -68,14 +68,17 @@ takes the place of the one before it, which stays one click away. Your likes,
 dislikes and notes become part of your [taste memory](./digital-twin.md);
 feedback on a revision changes only that revision.
 
-A ready or kept draft has **Develop this draft as…** (Screenplay, Music Video, Storyboard or Story Builder story). It
-copies the draft's title and text into the new project, with no model call, and
-links it to the parent idea's thread, so the idea and the draft both show
+An open sketch has **Develop as…**: a Screenplay, Music Video, Storyboard, Story Builder story, mood board, track or
+Catalog idea, best match first. It copies the sketch's title and text, with no model call, and carries its media: a
+picture is pinned to the mood board, becomes a reference of the Music Video or Storyboard, the poster of the film and
+the portrait of the Catalog idea; a tune becomes the song of the Music Video and opens as the track it already is. The
+mood board a sketch started from becomes the project's mood board. The sketch is kept, and it and the new record are
+linked by a thread. A draft of a Brain idea links to that idea's thread, so the idea and the draft both show
 "Developed as". **Develop as…** on the idea card starts from the original one-liner
-and notes instead. A Music Video concept holds 8,000 characters: a longer draft is
-cut and the toast reports the kept and full counts; a screenplay keeps the whole
-draft; a Story Builder story seeds 4,000. The thread carries the parent idea's tags.
-**Link to an existing project…** attaches the idea to a Film, Music Video, Storyboard
+and notes instead. A Music Video concept and a track hold 8,000 characters, a mood board
+5,000 and a Story Builder story 4,000: longer text is cut and the toast reports the kept
+and full counts. A screenplay keeps the whole text. The thread carries the parent idea's tags.
+**Link to a project…** attaches the idea to a Film, Music Video, Storyboard
 or Story Builder story already in progress, with no new project: the project shows
 "Developed from" the idea and the idea shows "Developed as" the project. The idea
 stores stay separate; this is a promotion path only.

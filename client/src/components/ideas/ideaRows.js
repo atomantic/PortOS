@@ -26,6 +26,13 @@ export function ideaPicture(sketch) {
 /** A sketch's rating and note as `RunFeedback` shows them. */
 export const sketchReaction = ({ rating, note }) => ({ rating: { good: 'up', bad: 'down' }[rating], note: note || '' });
 
+const STORY_FIRST = ['screenplay', 'story-builder', 'storyboard', 'music-video', 'catalog-idea', 'mood-board', 'track'];
+const PICTURE_FIRST = ['mood-board', 'music-video', 'storyboard', 'screenplay', 'catalog-idea', 'story-builder', 'track'];
+const TUNE_FIRST = ['music-video', 'track', 'storyboard', 'screenplay', 'mood-board', 'catalog-idea', 'story-builder'];
+
+/** What a sketch can be developed as, best match first. */
+export const developTargets = ({ kind }) => (kind === 'synth' ? TUNE_FIRST : kind === 'image' || kind === 'clip' ? PICTURE_FIRST : STORY_FIRST);
+
 /** The first words of a text idea: no headings, no markdown marks, no empty lines. */
 export const ideaText = (sketch) => (sketch.excerpt || sketch.premise || '')
   .replace(/^\s*#{1,6}\s.*$/gm, '').replace(/^\s*(?:[-*+]|>)\s+/gm, '').replace(/\*\*|__|`/g, '').replace(/\n\s*\n+/g, '\n').trim();

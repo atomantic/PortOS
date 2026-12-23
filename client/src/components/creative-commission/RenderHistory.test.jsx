@@ -129,7 +129,7 @@ describe('RenderHistory sketch sets', () => {
     mount({ sketchesByRun: new Map([[run.id, sketches.map((row) => ({ ...row, seed: { 's-image': mashup, 's-text': idea }[row.id] ?? null }))]]) });
     expect(screen.getByRole('link', { name: 'Kiln' })).toHaveAttribute('href', '/mood-boards/mb-1');
     expect(screen.getByRole('link', { name: 'Glass orchard' })).toHaveAttribute('href', '/catalog/idea/idea-1');
-    fireEvent.click(screen.getByRole('button', { name: 'Save as mood board' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Combine the two boards' }));
     expect(await screen.findByLabelText('First board')).toHaveValue('mb-1');
     expect(screen.getByLabelText('Second board')).toHaveValue('mb-2');
     expect(screen.getByLabelText('New board name')).toHaveValue('Kiln and Harbour');

@@ -10,7 +10,7 @@ import DevelopAsMenu from '../threads/DevelopAsMenu';
 import DevelopedAsLinks from '../threads/DevelopedAsLinks';
 import { Archive, Bookmark } from '../icons';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { SOURCES, WAITING, ideaPicture, sketchReaction } from './ideaRows';
+import { SOURCES, WAITING, developTargets, ideaPicture, sketchReaction } from './ideaRows';
 
 const REVISION_LIMIT = 3000;
 
@@ -63,9 +63,7 @@ export default function IdeaDetails({ sketch, onToggleKeep, onRestore, onPark, o
         {status === 'parked' && (sketch.output || sketch.media_key) && (
           <button type="button" onClick={() => onRestore(sketch)} className="port-btn port-btn-secondary min-h-11">Bring back</button>
         )}
-        {sketch.idea_id && sketch.output && ['ready', 'kept'].includes(status) && (
-          <DevelopAsMenu source={{ kind: 'brain.workbench-draft', id }} label="Develop this draft as…" />
-        )}
+        {['ready', 'kept'].includes(status) && <DevelopAsMenu source={{ kind: 'creative.sketch', id }} targets={developTargets(sketch)} triggerClassName="port-btn port-btn-secondary min-h-11" showLabel />}
       </div>
       {status === 'failed' && <p role="alert" className="text-port-error">{sketch.failure_reason || 'No text was saved.'}</p>}
       <div className="space-y-1 text-xs">
@@ -73,7 +71,7 @@ export default function IdeaDetails({ sketch, onToggleKeep, onRestore, onPark, o
         <p className="text-port-text-muted">
           From {from.to ? <Link to={from.to} className="text-port-accent hover:underline">{from.label}</Link> : from.label}, {formatDateTime(sketch.updated_at)}
         </p>
-        {sketch.idea_id && <DevelopedAsLinks kind="brain.idea" id={sketch.idea_id} />}
+        {sketch.idea_id ? <DevelopedAsLinks kind="brain.idea" id={sketch.idea_id} /> : <DevelopedAsLinks kind="creative.sketch" id={id} />}
         {sketch.parent_id && <button type="button" onClick={() => onOpen(sketch.parent_id)} className="text-port-accent hover:underline pointer-coarse:min-h-11">Previous version</button>}
       </div>
       {revisable && <Revision key={`revise-${id}`} onRevise={(feedback) => onRevise(sketch, feedback)} />}
