@@ -66,6 +66,7 @@ and `PORTS.CDP_HEALTH` on `127.0.0.1`; the saved `cdpPort`, `healthPort` and
 | 8002 | portos-mkserve | - | Loopback mkserve API; managed from Models → Runtimes. |
 | 8004 | portos-splash-companion | - | Opt-in loopback Glimmer companion, sharing the Splash installation; not started at boot. |
 | 8003 | portos-omlx | - | Loopback oMLX API; managed from Models → Runtimes. See [oMLX setup](./features/local-llm-runtimes.md#omlx-on-apple-silicon). |
+| 8005 | Rapid-MLX (operator-started) | - | Loopback Rapid-MLX OpenAI-compatible API. Operator-started with `--port 8005` (off its `:8000` default, which MTPLX holds) — PortOS never starts it. See [Rapid-MLX setup](./features/local-llm-runtimes.md#rapid-mlx-on-apple-silicon). |
 | 18022 | PortOS model host | - | Opt-in bearer-authenticated inference queue for dedicated hosts; one active generation. See [fleet host](./features/fleet-llm-host.md). |
 | 18020 | vLLM (Docker) | - | Loopback vLLM Qwen3.8-27B / DFlash 2 container on an RTX 3090 host. Started explicitly from host setup or by the operator. Dedicated hosting opts into Docker restart persistence. See [vLLM setup](./features/local-llm-runtimes.md#vllm-on-rtx-3090). |
 | 18021 | SGLang (Docker) | - | Loopback SGLang Qwen3.8-27B container on a Hopper/Blackwell host. Operator-started (`docker compose up -d`) — PortOS never brings it up on boot. See [SGLang setup](./features/local-llm-runtimes.md#sglang-on-hopper-or-blackwell). |
@@ -146,7 +147,7 @@ describes the `PORTS` object and how the Apps page classifies process ports.
 
 PostgreSQL in native mode listens on the system default `:5432`, outside these ranges. Several local
 and dedicated-host runtimes also sit outside them: MTPLX on `:8000` (its upstream default) with
-managed Splash (`:8001`), mkserve (`:8002`) and oMLX (`:8003`) beside it; the vLLM Qwen3.8-27B container on
+managed Splash (`:8001`), mkserve (`:8002`), oMLX (`:8003`) and operator-started Rapid-MLX (`:8005`) beside it; the vLLM Qwen3.8-27B container on
 `:18020` (`syv-ai/qwen38-27b-rtx3090`'s own compose file); the SGLang Qwen3.8-27B container on
 `:18021` (PortOS's own choice rather than SGLang's `:30000` default); and the authenticated
 Fleet LLM host on `:18022`.

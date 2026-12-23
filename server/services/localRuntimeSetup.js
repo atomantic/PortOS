@@ -157,6 +157,7 @@ async function runManagedStep(run, { emit, isCancelled, signal }, onProgress = e
   }
 }
 
+const RAPID_MLX_INSTALL_REFUSED = 'PortOS does not install Rapid-MLX. Install it yourself (`pip install rapid-mlx` with Python 3.12+, or `brew install raullenchai/rapid-mlx/rapid-mlx`), then follow docs/features/local-llm-runtimes.md#rapid-mlx-on-apple-silicon for the loopback launch line.';
 const SGLANG_INSTALL_REFUSED = 'PortOS does not install this stack. On the Hopper or Blackwell host, set up Docker with the NVIDIA Container Toolkit, then follow docs/features/local-llm-runtimes.md#sglang-on-hopper-or-blackwell — it carries the compose file (with the verified launch line) and the one-time weight download.';
 
 /**
@@ -349,6 +350,15 @@ const SETUP_ROWS = Object.freeze({
         { timeoutMs: CONTROL_TIMEOUT_MS, cwd: project.dir, isCancelled },
       );
     },
+  }),
+
+  rapidmlx: Object.freeze({
+    platforms: ['darwin'],
+    unsupportedReason: 'Rapid-MLX runs on Apple Silicon Macs only.',
+    installBlockedReason: RAPID_MLX_INSTALL_REFUSED,
+    async install() { return { success: false, error: RAPID_MLX_INSTALL_REFUSED }; },
+    // No unattended start: the operator's launch line pins loopback, the port and the telemetry opt-outs, which PortOS does not own.
+    start: null,
   }),
 
   ollama: Object.freeze({

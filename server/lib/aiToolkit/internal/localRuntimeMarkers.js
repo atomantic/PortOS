@@ -22,6 +22,7 @@ export const LOCAL_RUNTIME_MARKERS = Object.freeze({
   mkserve: 'mkserveBacked',
   omlx: 'omlxBacked',
   slotstream: 'slotstreamBacked',
+  rapidmlx: 'rapidmlxBacked',
 });
 
 /** The marker field names, in registry order. */
@@ -31,7 +32,7 @@ export const LOCAL_RUNTIME_MARKER_KEYS = Object.freeze(Object.values(LOCAL_RUNTI
  * The id of the first local runtime `provider` is marked for, or `null`. Reads the marker booleans
  * only: id/endpoint-based inference (`isOllamaBackedProvider`, loopback endpoints) stays with callers.
  * @param {object|null|undefined} provider
- * @returns {'ollama'|'lmstudio'|'mtplx'|'llama'|'vllm'|'sglang'|'splash'|'mkserve'|'omlx'|'slotstream'|null}
+ * @returns {'ollama'|'lmstudio'|'mtplx'|'llama'|'vllm'|'sglang'|'splash'|'mkserve'|'omlx'|'slotstream'|'rapidmlx'|null}
  */
 export function markedLocalRuntime(provider) {
   for (const [id, key] of Object.entries(LOCAL_RUNTIME_MARKERS)) {
