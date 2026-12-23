@@ -262,39 +262,41 @@ async function applyRestore(plan) {
   const releaseSnapshotCut = await acquireBackupSnapshotCut({ purpose: 'restore' });
   let writing = false;
   try {
-    if (scope === 'cos' || restoreScopeTouchesDirectory(scope, 'cos/agents')) await renewArchivePolicyRevision();
-    let typeConflicts = [];
-    const changedFiles = await transferWithIdentityFence({
-      installsIdentity: identity.installs,
-      assertIdentityUnchanged: async () => {
-        if (JSON.stringify(await plan.readIdentity()) !== JSON.stringify(identity)) throw identityChangedError();
-      },
-      transferFiles: async () => {
-        typeConflicts = await planRestoreTypeConflicts(srcDir, PATHS.data, filter);
-        writing = true;
-        return transferWithCredentials(credentials, PATHS.data, async () => {
-          await removeRestoreTypeConflicts(PATHS.data, typeConflicts);
-          return runRsync(srcDir, PATHS.data, plan.flags, { idleTimeoutMs });
-        }, { dryRun: false, scope: filter });
-      },
-    });
-    if (plan.restoresCosFiles) await markRestoredMind(plan, scope);
-    // Conversion moves live stores aside, so it runs only after a complete copy. It
-    // follows ledger adoption, so a replay reads the ledger this start will read.
-    const restoredLegacyLedger = plan.legacyLedger && await adoptRestoredLegacyLedger(plan.legacyLedger);
-    const restoredLegacy = await convertRestoredLegacySplitStores(plan.legacyStores);
-    if (legacyCosConfig) await supersedeConfigForRestoredLegacySlice(legacyCosConfig);
-    // Otherwise the migrations of this start convert the plan, in their order.
-    if (!plan.migratesOnStart) await convertRestoredQuotaBurnPlan(scope);
-    console.log(`💾 Restore complete: snapshot ${snapshotId}, ${changedFiles.length} files changed`);
-    return restoreReport(plan, { changedFiles, typeConflicts, restoredLegacy, restoredLegacyLedger, dryRun: false });
+    try {
+      if (scope === 'cos' || restoreScopeTouchesDirectory(scope, 'cos/agents')) await renewArchivePolicyRevision();
+      let typeConflicts = [];
+      const changedFiles = await transferWithIdentityFence({
+        installsIdentity: identity.installs,
+        assertIdentityUnchanged: async () => {
+          if (JSON.stringify(await plan.readIdentity()) !== JSON.stringify(identity)) throw identityChangedError();
+        },
+        transferFiles: async () => {
+          typeConflicts = await planRestoreTypeConflicts(srcDir, PATHS.data, filter);
+          writing = true;
+          return transferWithCredentials(credentials, PATHS.data, async () => {
+            await removeRestoreTypeConflicts(PATHS.data, typeConflicts);
+            return runRsync(srcDir, PATHS.data, plan.flags, { idleTimeoutMs });
+          }, { dryRun: false, scope: filter });
+        },
+      });
+      if (plan.restoresCosFiles) await markRestoredMind(plan, scope);
+      // Conversion moves live stores aside, so it runs only after a complete copy. It
+      // follows ledger adoption, so a replay reads the ledger this start will read.
+      const restoredLegacyLedger = plan.legacyLedger && await adoptRestoredLegacyLedger(plan.legacyLedger);
+      const restoredLegacy = await convertRestoredLegacySplitStores(plan.legacyStores);
+      if (legacyCosConfig) await supersedeConfigForRestoredLegacySlice(legacyCosConfig);
+      // Otherwise the migrations of this start convert the plan, in their order.
+      if (!plan.migratesOnStart) await convertRestoredQuotaBurnPlan(scope);
+      console.log(`💾 Restore complete: snapshot ${snapshotId}, ${changedFiles.length} files changed`);
+      return restoreReport(plan, { changedFiles, typeConflicts, restoredLegacy, restoredLegacyLedger, dryRun: false });
+    } finally {
+      releaseSnapshotCut();
+    }
   } catch (error) {
     if (!writing || error.beforeTransfer) throw error;
     throw Object.assign(new Error(
       `${error.message}. Some files may already have been overwritten because file restore is not transactional.`, { cause: error },
     ), { partial: true, ...(error.code && { code: error.code }) });
-  } finally {
-    releaseSnapshotCut();
   }
 }
 
