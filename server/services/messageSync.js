@@ -360,6 +360,8 @@ export async function syncAccount(accountId, io, options = {}) {
   // `getAccount` is in flight must not pass `has()` and start another full sync.
   // Early refusals and thrown reads release it in the `finally` below.
   syncLocks.set(accountId, true);
+  // Announced after the lock is released, so a sync started on this event is not refused as a duplicate.
+  let announceEnd = null;
   try {
     const account = await getAccount(accountId);
     if (!account) return { error: 'Account not found' };
@@ -553,10 +555,10 @@ export async function syncAccount(accountId, io, options = {}) {
           console.error(`🤝 Sent-ingest watermark failed for account ${accountId}: ${messageLogError(err)}`));
       }
 
-      emitToOperatorsOn(io, 'messages:sync:completed', { accountId, newMessages: uniqueNew.length, pruned, status: providerStatus, ...providerReason });
-      if (providerStatus === 'success') {
-        emitToOperatorsOn(io, 'messages:changed', {});
-      }
+      announceEnd = () => {
+        emitToOperatorsOn(io, 'messages:sync:completed', { accountId, newMessages: uniqueNew.length, pruned, status: providerStatus, ...providerReason });
+        if (providerStatus === 'success') emitToOperatorsOn(io, 'messages:changed', {});
+      };
       console.log(`📧 Sync complete for account ${account.id}: ${uniqueNew.length} new, ${pruned} pruned, status=${providerStatus}`);
 
       return { newMessages: uniqueNew.length, pruned, total: cache.messages.length, status: providerStatus, ...providerReason };
@@ -571,13 +573,14 @@ export async function syncAccount(accountId, io, options = {}) {
       await updateSyncStatus(accountId, 'error').catch((statusError) => {
         console.error(`📧 Sync error status write failed for account ${accountId}: ${messageLogError(statusError)}`);
       });
-      emitToOperatorsOn(io, 'messages:sync:failed', { accountId, error: error.message });
+      announceEnd = () => emitToOperatorsOn(io, 'messages:sync:failed', { accountId, error: error.message });
       return { error: error.message, status: 502 };
     });
 
     return result;
   } finally {
     syncLocks.delete(accountId);
+    announceEnd?.();
   }
 }
 
