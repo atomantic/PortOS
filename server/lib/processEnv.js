@@ -231,8 +231,9 @@ export function withoutServerSecretsEnv(env = process.env, { keep = [] } = {}) {
  * selected. `HOMEBREW_NO_AUTO_UPDATE` alone also freezes Homebrew's cached package
  * metadata, so `brew upgrade` answers "already installed" from a stale copy while
  * PortOS compares against what Homebrew has published live. Forcing the metadata
- * refresh lets install, upgrade and outdated see the published version; it
- * downloads package data only and upgrades nothing else.
+ * refresh lets install, upgrade and outdated see the published version. The
+ * refresh itself downloads package data only; the selected package may still pull
+ * in its own dependencies.
  */
 export const HOMEBREW_SINGLE_PACKAGE_ENV = Object.freeze({
   HOMEBREW_NO_AUTO_UPDATE: '1',
