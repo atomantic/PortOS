@@ -33,6 +33,9 @@ export function deterministicFeedbackId(targetId) {
   return `cfeedback-${targetId}`;
 }
 
+/** Whether a reaction is to one sketch of a run and not to the run as a whole. */
+export const isSketchReaction = ({ id, runId }) => !!runId && id !== deterministicFeedbackId(runId);
+
 /**
  * Normalize a raw feedback record into the canonical stored/wire shape. Returns null for a non-object, an
  * invalid id, or no usable rating ('up'/'down' or a non-zero number), so a malformed peer payload can't land.
