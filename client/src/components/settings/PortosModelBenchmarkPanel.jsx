@@ -185,7 +185,7 @@ export default function PortosModelBenchmarkPanel() {
             PortOS runs the same deterministic tasks on models this install can use. Results stay on this machine.
           </p>
         </div>
-        <button type="button" onClick={load} disabled={selectionLocked} className="inline-flex items-center gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2 text-sm disabled:opacity-50">
+        <button type="button" onClick={load} disabled={selectionLocked} className="pointer-coarse:min-h-11 inline-flex items-center gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2 text-sm disabled:opacity-50">
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Refresh
         </button>
       </header>
@@ -205,31 +205,31 @@ export default function PortosModelBenchmarkPanel() {
           <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(14rem,1fr)_minmax(14rem,1fr)_12rem_auto_auto]">
             <div>
               <label htmlFor="benchmark-provider" className="mb-1 block text-sm font-medium">Provider</label>
-              <select id="benchmark-provider" value={providerId} onChange={event => { setProviderId(event.target.value); setModel(''); setEffort(''); }} disabled={selectionLocked} className="w-full rounded-lg border border-port-border bg-port-bg px-3 py-2">
+              <select id="benchmark-provider" value={providerId} onChange={event => { setProviderId(event.target.value); setModel(''); setEffort(''); }} disabled={selectionLocked} className="pointer-coarse:min-h-11 w-full rounded-lg border border-port-border bg-port-bg px-3 py-2">
                 {inventory.map(provider => <option key={provider.id} value={provider.id}>{provider.name || provider.id} · {provider.billing}</option>)}
               </select>
             </div>
             <div>
               <label htmlFor="benchmark-model" className="mb-1 block text-sm font-medium">Model</label>
-              <select id="benchmark-model" value={model} onChange={event => { setModel(event.target.value); setEffort(''); }} disabled={selectionLocked || models.length === 0} className="w-full rounded-lg border border-port-border bg-port-bg px-3 py-2">
+              <select id="benchmark-model" value={model} onChange={event => { setModel(event.target.value); setEffort(''); }} disabled={selectionLocked || models.length === 0} className="pointer-coarse:min-h-11 w-full rounded-lg border border-port-border bg-port-bg px-3 py-2">
                 {models.length === 0 && <option value="">No discovered models</option>}
                 {models.map(entry => <option key={entry.model} value={entry.model}>{entry.model}</option>)}
               </select>
             </div>
             <div>
               <label htmlFor="benchmark-effort" className="mb-1 block text-sm font-medium">Reasoning effort</label>
-              <select id="benchmark-effort" value={effort} onChange={event => setEffort(event.target.value)} disabled={selectionLocked || efforts.length === 0} className="w-full rounded-lg border border-port-border bg-port-bg px-3 py-2">
+              <select id="benchmark-effort" value={effort} onChange={event => setEffort(event.target.value)} disabled={selectionLocked || efforts.length === 0} className="pointer-coarse:min-h-11 w-full rounded-lg border border-port-border bg-port-bg px-3 py-2">
                 <option value="">Provider default</option>
                 {efforts.map(value => <option key={value} value={value}>{value}</option>)}
               </select>
             </div>
             {selectedProvider?.canDiscover && (
-              <button type="button" onClick={discover} disabled={selectionLocked} className="inline-flex items-center justify-center gap-2 rounded-lg border border-port-border px-3 py-2 text-sm disabled:opacity-50">
+              <button type="button" onClick={discover} disabled={selectionLocked} className="pointer-coarse:min-h-11 inline-flex items-center justify-center gap-2 rounded-lg border border-port-border px-3 py-2 text-sm disabled:opacity-50">
                 <Search size={16} /> Discover models
               </button>
             )}
             {running ? (
-              <button type="button" onClick={stopBenchmark} className="inline-flex items-center justify-center gap-2 rounded-lg bg-port-error px-4 py-2 font-medium text-white">
+              <button type="button" onClick={stopBenchmark} className="pointer-coarse:min-h-11 inline-flex items-center justify-center gap-2 rounded-lg bg-port-error px-4 py-2 font-medium text-white">
                 <Square size={15} /> Stop
               </button>
             ) : (
@@ -268,8 +268,8 @@ export default function PortosModelBenchmarkPanel() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-lg border border-port-border p-1" role="group" aria-label="Chart usage metric">
-              <button type="button" aria-pressed={chartMetric === 'tokens'} onClick={() => setChartMetric('tokens')} className={`rounded-md px-3 py-1.5 text-sm ${chartMetric === 'tokens' ? 'bg-port-accent text-port-on-accent' : 'text-port-text-muted'}`}>Tokens</button>
-              <button type="button" aria-pressed={chartMetric === 'cost'} onClick={() => setChartMetric('cost')} className={`rounded-md px-3 py-1.5 text-sm ${chartMetric === 'cost' ? 'bg-port-accent text-port-on-accent' : 'text-port-text-muted'}`}>API equivalent</button>
+              <button type="button" aria-pressed={chartMetric === 'tokens'} onClick={() => setChartMetric('tokens')} className={`pointer-coarse:min-h-11 rounded-md px-3 py-1.5 text-sm ${chartMetric === 'tokens' ? 'bg-port-accent text-port-on-accent' : 'text-port-text-muted'}`}>Tokens</button>
+              <button type="button" aria-pressed={chartMetric === 'cost'} onClick={() => setChartMetric('cost')} className={`pointer-coarse:min-h-11 rounded-md px-3 py-1.5 text-sm ${chartMetric === 'cost' ? 'bg-port-accent text-port-on-accent' : 'text-port-text-muted'}`}>API equivalent</button>
             </div>
             <div className="text-sm text-port-text-muted">{plotted.length} scored runs · {observations.length} total records</div>
           </div>
@@ -298,6 +298,16 @@ export default function PortosModelBenchmarkPanel() {
               </ScatterChart>
             </ResponsiveContainer>
           </div>
+        )}
+        {grouped.length > 1 && (
+          <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {grouped.map(group => (
+              <li key={group.name} className="flex items-center gap-2">
+                <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: group.color }} />
+                {group.name}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
