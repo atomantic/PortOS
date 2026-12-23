@@ -21,7 +21,7 @@ function Proposal({ project, run, proposal, index, busy, onSave }) {
         <p className="text-sm text-port-text">{proposal.name} <span className="text-xs text-port-text-muted">· {library?.singular || proposal.type}{size ? ` · ${size}` : ''}</span></p>
         {proposal.catalogId
           ? <Link to={detailTabPath(library, proposal.catalogId, '3d')} className="text-xs text-port-accent hover:underline">Saved · open its 3D tab</Link>
-          : <button type="button" className="port-btn-primary text-xs" disabled={busy} onClick={() => onSave(run, index)}>Save to catalog</button>}
+          : <button type="button" className="port-btn port-btn-primary text-xs" disabled={busy} onClick={() => onSave(run, index)}>Save to catalog</button>}
       </div>
       <p className="text-xs text-port-text-muted whitespace-pre-wrap break-words">{proposal.description}</p>
       {!proposal.catalogId && project.style?.universeId && <p className="text-[11px] text-port-text-muted">Saved into the world's universe.</p>}
@@ -75,8 +75,8 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="port-btn-secondary text-sm" disabled={!ready || composing || busy} onClick={() => compose()}>Preview prompt</button>
-        <button type="button" className="port-btn-primary text-sm" disabled={!ready || busy}
+        <button type="button" className="port-btn port-btn-secondary" disabled={!ready || composing || busy} onClick={() => compose()}>Preview prompt</button>
+        <button type="button" className="port-btn port-btn-primary" disabled={!ready || busy}
           onClick={() => act(() => startWorldRun(project.id, body(), { silent: true }))}>Design</button>
       </div>
       {preview && <pre className="whitespace-pre-wrap break-words rounded bg-port-bg p-2 text-xs text-port-text">{preview.prompt}</pre>}
@@ -87,7 +87,7 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
             {run.status === 'running' && (
               <span className="inline-flex items-center gap-2 text-xs text-port-accent">
                 <span role="status" className="inline-flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Designing</span>
-                <button type="button" className="port-btn-secondary text-xs inline-flex items-center gap-1" disabled={busy}
+                <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy}
                   onClick={() => act(() => cancelWorldRun(project.id, run.id, { silent: true }))}><Square size={12} aria-hidden="true" /> Stop</button>
               </span>
             )}
