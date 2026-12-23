@@ -58,7 +58,10 @@ beforeEach(async () => {
   vi.clearAllMocks();
   terminalEvents.clear();
   await mkdir(PATHS.uploads, { recursive: true });
-  submitGoogleOperation.mockReset().mockResolvedValue(operationName);
+  submitGoogleOperation.mockReset().mockImplementation(async (_config, _modelId, _body, { onAccepted }) => {
+    onAccepted();
+    return operationName;
+  });
   awaitGoogleOperation.mockReset().mockResolvedValue({
     outcome: 'completed',
     response: { videos: [{ bytesBase64Encoded: videoBytes.toString('base64') }] },
@@ -148,7 +151,7 @@ describe('Google Veo video generation', () => {
         instances: [{ prompt: 'A lighthouse at dawn', image: expect.any(Object), lastFrame: expect.any(Object) }],
         parameters: { sampleCount: 1, durationSeconds: 4, aspectRatio: '16:9', resolution: '720p', seed: 0, generateAudio: false, negativePrompt: 'flicker' },
       },
-      { signal: expect.any(AbortSignal) },
+      { signal: expect.any(AbortSignal), onAccepted: expect.any(Function) },
     );
     expect(awaitGoogleOperation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       entry: expect.objectContaining({ operationName }), modelId,

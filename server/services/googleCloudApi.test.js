@@ -125,6 +125,20 @@ describe('Veo operations', () => {
     expect(maintenance.markCurrentUnsettled).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['canceled before Google answered', (abort) => { abort(); throw new DOMException('aborted', 'AbortError'); }, 1],
+    ['that timed out', () => { throw new DOMException('timed out', 'TimeoutError'); }, 1],
+    ['answered without an operation name', () => json(200, {}), 1],
+    ['that Google refused', () => json(429, {}), 0],
+    ['that never reached Google', () => { throw new TypeError('fetch failed'); }, 0],
+  ])('reports a paid submit %s as accepted only when Google may have started it', async (_case, answer, accepted) => {
+    const controller = new AbortController();
+    const onAccepted = vi.fn();
+    fetchWithTimeout.mockImplementationOnce(async () => answer(() => controller.abort()));
+    await expect(submitGoogleOperation(config, 'veo-3.1-generate-001', { instances: [] }, { signal: controller.signal, onAccepted })).rejects.toThrow();
+    expect(onAccepted).toHaveBeenCalledTimes(accepted);
+  });
+
   it('gives up on an operation read Google refuses for good', async () => {
     fetchWithTimeout.mockResolvedValue(json(404, { error: { message: 'operation not found' } }));
     const entry = createGoogleOperationEntry();
