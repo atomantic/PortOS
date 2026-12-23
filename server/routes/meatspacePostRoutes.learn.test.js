@@ -318,11 +318,13 @@ describe('memory items made from a track', () => {
     expect((await request(app).get(items)).body.filter(item => item.trackId === 'track-1')).toHaveLength(1);
   });
 
-  it('accepts blank lines from the Memory Builder form', async () => {
+  it('accepts blank lines from the Memory Builder form, but not a text of only blank lines', async () => {
     const lines = [...verse, '', ...hook].map(text => ({ text }));
     const response = await create(lines, { trackId: undefined });
     expect(response.status).toBe(201);
     expect(chunks(response.body)).toEqual([verse, hook]);
+    expect((await create([{ text: ' ' }, ''])).status).toBe(400);
+    expect((await request(app).put(`${items}/${response.body.id}`).send({ lines: [''] })).status).toBe(400);
   });
 
   it('updates the text, keeps progress on unchanged sections and brings the item back', async () => {
