@@ -242,7 +242,7 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'dashboard', label: 'Dashboard', navPathPrefixes: ['/', '/dashboard'],
     platformEssential: true,
     codeGlobs: [
-      'server/routes/{dashboardLayouts,dailyDriver}*',
+      'server/routes/dashboardLayouts*',
       'server/services/{activeProcessing,dashboardEvents,dashboardLayouts}*',
       'client/src/pages/Dashboard*',
       'client/src/services/apiDashboard.js',

@@ -101,7 +101,6 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/creative-director': 'open',
   // Sketches quote private notes, boards and the user's own reactions.
   '/api/creative-sketches': 'operator',
-  '/api/daily-driver': 'operator',
   '/api/dashboard/layouts': 'open',
   // Private storage inventory and raw CoS recordings (#18851).
   '/api/data': 'operator',

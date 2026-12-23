@@ -1,6 +1,6 @@
 /**
  * Re-export of `server/lib/goalFeatureMap.js` — deterministic goal `category` → PortOS feature-area
- * deep-link map (Daily Driver).
+ * deep-link map (the Goal Progress dashboard row).
  *
  * `getGoalFeatureAreas(goal)` honors the per-goal `featureAreas` override.
  */
