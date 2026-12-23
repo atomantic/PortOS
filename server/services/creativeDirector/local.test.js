@@ -39,7 +39,14 @@ vi.mock('./firstPassGen.js', () => ({
 vi.mock('../catalogDB/ingredients.js', () => ({ getIngredient: vi.fn() }));
 import { getIngredient } from '../catalogDB/ingredients.js';
 
-const { setTreatment, setPlan, recordRun, updateRun, getProjectsByIds, listProjectPage } = await import('./local.js');
+const notifyMock = vi.fn(async () => {});
+vi.mock('../notifications.js', () => ({
+  addNotification: (...args) => notifyMock(...args),
+  NOTIFICATION_TYPES: { CREATIVE_COMMISSION: 'creative_commission' },
+  PRIORITY_LEVELS: { MEDIUM: 'medium' },
+}));
+
+const { setTreatment, setPlan, recordRun, updateRun, updateProject, getProjectsByIds, listProjectPage } = await import('./local.js');
 const { trimRuns } = await import('./projectsLogic.js');
 import * as firstPassGen from './firstPassGen.js';
 
@@ -356,5 +363,24 @@ describe('listProjectPage', () => {
     expect(items[0]).toMatchObject({ id: 'cd-1', hasTreatment: true, sceneCount: 2, acceptedSceneCount: 1 });
     expect(items[0]).not.toHaveProperty('treatment');
     expect(items[0]).not.toHaveProperty('runs');
+  });
+});
+
+describe('updateProject — commission notifications', () => {
+  it('announces a commission project that fails or pauses on its own, once, and not a user stop or pause', async () => {
+    let rows = [{ id: 'cd-1', status: 'rendering', name: 'Nightly', commissionId: 'commission-1' }];
+    mockReadJSONFile.mockImplementation(async () => structuredClone(rows));
+    mockAtomicWrite.mockImplementation(async (_path, data) => { rows = data; });
+
+    await updateProject('cd-1', { status: 'paused' });
+    await updateProject('cd-1', { status: 'paused', failureReason: 'Stopped by user' }, { userStop: true });
+    expect(notifyMock).not.toHaveBeenCalled();
+
+    await updateProject('cd-1', { status: 'failed', failureReason: 'Render failed' });
+    await updateProject('cd-1', { status: 'failed', failureReason: 'Render failed' });
+    expect(notifyMock).toHaveBeenCalledTimes(1);
+    expect(notifyMock).toHaveBeenCalledWith(expect.objectContaining({
+      description: 'Render failed', link: '/creative-commission/commission-1',
+    }));
   });
 });
