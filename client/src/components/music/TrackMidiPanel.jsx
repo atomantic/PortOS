@@ -20,6 +20,7 @@ import { trackAudioUrl } from '../../services/apiTracks.js';
 import { GHOST_BTN } from './designerStyles';
 import InlineStatus from '../ui/InlineStatus.jsx';
 import toast from '../ui/Toast';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export default function TrackMidiPanel({ trackId, title, onOpenInSynth = null }) {
   const navigate = useNavigate();
@@ -36,6 +37,7 @@ export default function TrackMidiPanel({ trackId, title, onOpenInSynth = null })
       toast.success('MIDI transcription ready');
     },
   });
+  const swapRef = useSwapFocus(job.active);
 
   useEffect(() => {
     let live = true;
@@ -64,7 +66,7 @@ export default function TrackMidiPanel({ trackId, title, onOpenInSynth = null })
         {job.active ? (
           <span className="flex items-center gap-1.5 px-2 py-1 text-xs rounded-lg border border-port-border text-gray-300">
             <InlineStatus iconSize={13} className="gap-1.5">{job.stageLabel}</InlineStatus>
-            <button type="button" onClick={job.cancel} title="Cancel MIDI transcription" aria-label="Cancel MIDI transcription"
+            <button ref={swapRef} type="button" onClick={job.cancel} title="Cancel MIDI transcription" aria-label="Cancel MIDI transcription"
               className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-1 text-gray-400 hover:text-port-error">
               <X size={13} />
             </button>
@@ -76,7 +78,7 @@ export default function TrackMidiPanel({ trackId, title, onOpenInSynth = null })
               className="bg-port-bg border border-port-border rounded-lg px-1.5 py-1 text-xs text-white capitalize focus:border-port-accent focus:outline-none">
               {MUSCRIPTOR_MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
-            <button type="button" className={GHOST_BTN} disabled={midi === undefined} onClick={() => job.start(trackId)}
+            <button ref={swapRef} type="button" className={GHOST_BTN} disabled={midi === undefined} onClick={() => job.start(trackId)}
               title="Transcribe the active take to MIDI with MuScriptor (local; installs on first use)">
               <Music size={13} /> {midi ? 'Transcribe again' : 'Transcribe to MIDI'}
             </button>

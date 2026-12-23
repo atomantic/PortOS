@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { AlertTriangle, Play, ChevronDown, ChevronUp, Clock, ToggleLeft, ToggleRight, Edit3 } from '../icons';
 import toast from '../ui/Toast';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton';
@@ -11,7 +11,7 @@ import useLiveNextRun from '../../hooks/useLiveNextRun.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
-import useReturnFocusOnExit from '../../hooks/useReturnFocusOnExit';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import JobEditForm from './JobEditForm';
 import JobDetailsPanel from './JobDetailsPanel';
 import { isAgentJobType, isOnDemandSchedule } from './jobCardConfig';
@@ -193,9 +193,8 @@ export default function JobCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
-  const editButtonRef = useRef(null);
   // Cancel and Save unmount the form that held focus; hand it back to Edit once it is re-enabled.
-  useReturnFocusOnExit(editing, editButtonRef);
+  const editButtonRef = useSwapFocus(editing);
   // The ad-hoc dial for the next Run now. `null` = "whatever the job is saved
   // with", which is why this is a nullable override rather than a copy: a value
   // the user never touched must keep tracking the saved one, so an edit made in

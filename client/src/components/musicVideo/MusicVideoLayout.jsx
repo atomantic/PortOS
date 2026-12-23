@@ -8,6 +8,7 @@ import Pill from '../ui/Pill.jsx';
 import OverflowMenu from '../ui/OverflowMenu.jsx';
 import { formatUsd } from '../../lib/formatters.js';
 import { MUSIC_VIDEO_PAGES, failedBilledLabel } from '../../lib/musicVideoStages.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // One icon per step: the phone's bottom bar collapses to icons, and a repeated
 // glyph would be a repeated destination.
@@ -170,6 +171,7 @@ export default function MusicVideoLayout({
 }) {
   const [railCollapsed, , toggleRail] = useLocalStorageBool(STEP_RAIL_COLLAPSED_KEY, false);
   const headerRef = useRef(null);
+  const renameRef = useSwapFocus(!!renameForm);
   const rootRef = useRef(null);
   const dockRef = useRef(null);
   // On a step reviewed by watching with an approval (Final render) the player is the main
@@ -332,7 +334,7 @@ export default function MusicVideoLayout({
             </button>
           )}
           {editing && <div ref={editorMenuRef} className="flex shrink-0" />}
-          <OverflowMenu label="Project actions" items={menuItems} width={256} className="shrink-0"
+          <OverflowMenu label="Project actions" items={menuItems} width={256} triggerRef={renameRef} className="shrink-0"
             triggerClassName={editing ? 'port-studio-btn pointer-coarse:min-w-11' : 'port-btn port-btn-secondary min-h-[44px] min-w-[44px]'} />
           {attention}
         </div>
