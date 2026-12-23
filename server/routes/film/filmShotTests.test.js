@@ -199,6 +199,8 @@ describe('Film shot tests', () => {
     await request(app).put(`/api/writers-room/works/${workId}/versions/${snapshot.draftVersionId}/finishing`).send({ baseRevision: null, shots: { A1: { speedFps: 24 } } });
     const listed = (await request(app).get(`${url(workId)}?draftVersionId=${snapshot.draftVersionId}&expectedContentHash=${snapshot.expectedContentHash}`)).body;
     expect(listed.stale).toEqual([{ testId: test.id, shotId: 'A1' }]);
+    const preview = (await request(app).post(url(workId, '/preview')).send(clipTest(snapshot))).body;
+    expect(preview.seconds).toBe(8);
   });
 
   const currentSnapshot = async (workId) => {

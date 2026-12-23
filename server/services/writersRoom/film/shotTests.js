@@ -69,12 +69,14 @@ async function shotBasisInputs(script, shot, { route, lane = null, mode = null, 
     continuity: continuity?.chips.length ? continuityFactsHash(continuity.chips) : null,
     camera: filmShotCamera(script.active.finishing, shot.sceneId), references: composed.referenceFiles || [], motion: composed.prompt,
     ...(reference ? { reference: await (await import('./referenceTake.js')).referenceTestBasis(shot, reference) } : {}),
-    model, lane: route === 'clip' ? lane : mode,
-    // A clip from a still is ordered at the take length its speed and start offset need (filmClips.js).
-    seconds: clip ? filmShotSourceWindow(shot, script.active.finishing?.shots?.[shot.sceneId]).requiredEndSec
-      : Math.round((shot.endSec - shot.startSec) * 1000) / 1000,
+    model, lane: route === 'clip' ? lane : mode, seconds: testSeconds(script, shot, clip),
   };
 }
+
+const shotLength = (shot) => Math.round((shot.endSec - shot.startSec) * 1000) / 1000;
+/** A clip from a still is ordered at the take length its speed and start offset need (filmClips.js). */
+const testSeconds = (script, shot, clip) => (clip
+  ? filmShotSourceWindow(shot, script.active.finishing?.shots?.[shot.sceneId]).requiredEndSec : shotLength(shot));
 
 const requireShot = (script, shotId) => {
   const shot = script.plan.scenes.find((item) => item.sceneId === shotId);
@@ -94,8 +96,7 @@ export async function suggestFilmShotTest(workId, input) {
 async function buildPlan(workId, input) {
   const script = await loadScript(workId, input);
   const shot = requireShot(script, input.shotId);
-  const seconds = Math.round((shot.endSec - shot.startSec) * 1000) / 1000;
-  const built = buildShotTestSpec(input, { shotSeconds: seconds });
+  const built = buildShotTestSpec(input, { shotSeconds: shotLength(shot) });
   if (built.problem) throw fail(built.problem);
   const planned = planShotTestRoute(built.spec.requirements);
   // The approval belongs to one submission, not to what the test depends on.
@@ -109,6 +110,7 @@ async function buildPlan(workId, input) {
   const tests = await readTests(workId);
   const order = script.plan.scenes.map((item) => item.sceneId);
   const next = order[order.indexOf(input.shotId) + 1];
+  const seconds = testSeconds(script, shot, route === 'clip' && !input.reference);
   return { script, shot, spec: built.spec, planned, route, request, basis, seconds, tests,
     dependents: [...new Set([...(input.batchShotIds || []).filter((id) => id !== input.shotId), ...(next ? [next] : [])])] };
 }
