@@ -336,7 +336,7 @@ describe('pr-reviewer model-abuse preflight', () => {
     expect(execGhMock.mock.calls.filter(([args]) => args[1] === 'diff')).toHaveLength(diffReads)
   })
 
-  it('names the PR whose diff GitHub refuses, and only waits when gh itself is paused', async () => {
+  it('names the PR whose diff GitHub refuses, and ends the run when gh is paused or offline', async () => {
     const refuse = async (error) => {
       execGhMock.mockClear()
       routeGh({ prs: [listedPr(12, 'contributor-a', 'b'.repeat(40))], diffs: { 12: error } })
@@ -349,9 +349,18 @@ describe('pr-reviewer model-abuse preflight', () => {
     })
     expect(execGhMock.mock.calls.filter(([args]) => args[1] === 'diff')).toHaveLength(1)
 
-    const paused = await refuse(Object.assign(new Error('Waiting for GitHub quota'), { code: 'GITHUB_QUOTA_WAIT' }))
-    expect(paused).toMatchObject({ ok: false, code: 'security-scan-diff-unavailable' })
-    expect(paused).not.toHaveProperty('unreadable')
+    // One huge diff can time out, so the next request still gets its turn.
+    const slow = await refuse(Object.assign(new Error('gh pr timed out after 60000ms'), { code: 'GATEWAY_TIMEOUT' }))
+    expect(slow).toMatchObject({ unreadable: 12 })
+
+    for (const error of [
+      Object.assign(new Error('Waiting for GitHub quota'), { code: 'GITHUB_QUOTA_WAIT' }),
+      Object.assign(new Error('gh failed'), { ghExitCode: 1, ghStderr: 'dial tcp: lookup api.github.com: no such host' }),
+    ]) {
+      const refused = await refuse(error)
+      expect(refused).toMatchObject({ ok: false, code: 'security-scan-diff-unavailable' })
+      expect(refused).not.toHaveProperty('unreadable')
+    }
     expect(runModelAbuseScanMock).not.toHaveBeenCalled()
   })
 
