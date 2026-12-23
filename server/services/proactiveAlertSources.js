@@ -15,8 +15,12 @@ import { annotateExpectedExit } from './appProcessStatus.js';
 import { getCareSummary } from './tribe.js';
 import { findUnansweredTribeThreads } from './tribeOutreach.js';
 import { getNativeWatchHealth, nativeFileNotificationsUnavailable, nativeWatchRepairHint } from './nativeWatchHealth.js';
+import { readGoalEvidence } from './goalEvidence.js';
 import { formatBytes } from '../lib/fileCore.js';
+import { GOAL_FEATURE_AREAS, goalEvidenceText } from '../lib/goalFeatureMap.js';
 import { goalStall } from '../lib/goalTimeline.js';
+import { pluralize } from '../lib/textUtils.js';
+import { threadRefUrl } from '../lib/threadRefKinds.js';
 
 const GOAL_STALL_ID = 'goal_stall:all';
 
@@ -31,6 +35,39 @@ function alertId(condition, resource) {
     : Number.isSafeInteger(resource) && resource >= 0;
   if (!valid) throw new Error('Alert resource identity is unavailable');
   return `${condition}:${encodeURIComponent(resource)}`;
+}
+
+/**
+ * What the alert says: news to report when PortOS recorded work for a goal since its last update, and the plain
+ * date for the goals without any. Goals share one read per area, so an area's highest count covers them all.
+ */
+function describeStalledGoals(stalled, evidence) {
+  const hasNews = ({ goal }) => evidence[goal.id]?.areas.some(({ count }) => count !== null);
+  const news = stalled.filter(hasNews);
+  const quiet = stalled.filter(item => !hasNews(item));
+  const areas = new Map();
+  for (const row of Object.values(evidence).flatMap(({ areas: rows }) => rows)) {
+    if (!areas.has(row.area) || row.count > areas.get(row.area).count) areas.set(row.area, row);
+  }
+  const counted = [...areas.values()].filter(({ count }) => count !== null);
+  const uncounted = [...areas.values()].filter(({ count }) => count === null);
+
+  const title = news.length ? `Any news on ${news.length === 1 ? `“${news[0].goal.title}”` : `${news.length} goals`}?`
+    : quiet.length === 1 ? `Goal stalled: ${quiet[0].goal.title}` : `${quiet.length} goals stalled`;
+  const sentences = [];
+  if (news.length) {
+    const since = news.some(({ goal }) => evidence[goal.id].sinceCheckIn) ? 'your last update' : `you set ${news.length === 1 ? 'it' : 'them'}`;
+    sentences.push(`${counted.map(goalEvidenceText).join(', ')} since ${since}`);
+  }
+  if (stalled.length === 1 && quiet.length) {
+    sentences.push(`No update in ${quiet[0].daysSince} days`);
+  } else if (quiet.length) {
+    const latest = quiet.map(({ lastUpdate }) => lastUpdate).reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+    const who = news.length ? pluralize(quiet.length, 'other goal has', 'other goals have') : `${quiet.length} goals have`;
+    sentences.push(`${who} had no update since ${latest.slice(0, 10)}`);
+  }
+  if (uncounted.length) sentences.push(`Could not count ${uncounted.map(({ area }) => GOAL_FEATURE_AREAS[area].label).join(', ')}`);
+  return { title, detail: sentences.join('. ') };
 }
 
 /**
@@ -59,19 +96,14 @@ async function checkGoalStalls(resolutions) {
   if (!stalled.length) return [];
 
   stalled.sort((a, b) => String(a.goal.id).localeCompare(String(b.goal.id)));
-  const [first] = stalled;
-  const single = stalled.length === 1;
-  const newest = stalled.reduce((a, b) => Date.parse(b.lastUpdate) > Date.parse(a.lastUpdate) ? b : a);
+  const evidence = await readGoalEvidence(stalled.map(({ goal }) => goal));
   const longest = Math.max(...stalled.map(item => item.daysSince));
   return [{
     id: GOAL_STALL_ID,
     type: 'goal_stall',
     severity: longest >= 30 ? 'high' : 'medium',
-    title: single ? `Goal stalled: ${first.goal.title}` : `${stalled.length} goals stalled`,
-    detail: single
-      ? `No progress in ${first.daysSince} days`
-      : `${stalled.length} goals have had no update since ${newest.lastUpdate.slice(0, 10)}`,
-    link: '/goals',
+    ...describeStalledGoals(stalled, evidence),
+    link: stalled.length === 1 ? threadRefUrl('goal', stalled[0].goal.id) : '/goals',
     metadata: { goalIds: stalled.map(item => item.goal.id), daysSince: longest },
     // Constant, so a snooze holds while the list of stalled goals changes.
     evidence: 'goal_stall',

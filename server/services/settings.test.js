@@ -36,8 +36,7 @@ import { join as joinPath } from 'path';
 import { tmpdir } from 'os';
 import { atomicWrite, tryReadFile, tryReadFileStrict } from '../lib/fileUtils.js';
 import { recordUserAction } from './userActions.js';
-import { onboardingSettingsSchema } from '../lib/settingsValidation.js';
-import { acknowledgeSetupPresentation, reserveSetupPresentation, setRecoveryCoverage, setSetupRecipeDecision, getSettings, updateSettings, updateSettingsWith, withLiveSettingsRestore, reloadSettings, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';
+import { getSettings, updateSettings, updateSettingsWith, refreshSettingsIfChangedOnDisk, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';
 
 describe('settings.js', () => {
   beforeEach(() => {
@@ -155,24 +154,6 @@ describe('settings.js', () => {
       const second = await getSettings();
       // The cache is isolated from the mutation — second read is untouched.
       expect(second.display.theme).toBe('dark');
-    });
-  });
-
-  describe('reloadSettings', () => {
-    it('re-syncs the cache with the current on-disk file (for out-of-band writes like restore)', async () => {
-      // Warm the cache with the original file.
-      tryReadFile.mockResolvedValue(JSON.stringify({ theme: 'dark' }));
-      expect(await getSettings()).toEqual({ theme: 'dark' });
-
-      // A restore rsyncs a new settings.json into place, bypassing save().
-      tryReadFile.mockResolvedValue(JSON.stringify({ theme: 'light', added: true }));
-      // Without reloadSettings the cache would still serve the stale value...
-      expect(await getSettings()).toEqual({ theme: 'dark' });
-
-      // ...reloadSettings re-reads disk and refreshes every settings consumer.
-      const reloaded = await reloadSettings();
-      expect(reloaded).toEqual({ theme: 'light', added: true });
-      expect(await getSettings()).toEqual({ theme: 'light', added: true });
     });
   });
 
@@ -391,40 +372,6 @@ describe('settings.js', () => {
     });
   });
 
-  it('reserves welcome and recipe revisions once across devices and merges racing choices', async () => {
-    let disk = { onboarding: { welcomeRevision: 0 } };
-    tryReadFile.mockImplementation(async () => JSON.stringify(disk));
-    atomicWrite.mockImplementation(async (_path, content) => { disk = JSON.parse(content); });
-    const recipes = [{ id: 'local-coding', revision: 1, suggested: true }];
-    let clock = 1000;
-    const present = () => reserveSetupPresentation({ welcome: true, recipes }, recipes, () => clock);
-    expect(await Promise.all([present(), present()])).toEqual([
-      { welcome: true, suggestions: ['local-coding'], presentationId: expect.any(String) }, { welcome: false, suggestions: [] },
-    ]);
-    expect(atomicWrite).not.toHaveBeenCalled();
-    clock += 31000;
-    const recovered = await present();
-    expect(recovered.welcome).toBe(true);
-    await acknowledgeSetupPresentation(recovered.presentationId);
-    expect(atomicWrite).toHaveBeenCalledTimes(1);
-    await Promise.all([setSetupRecipeDecision('local-coding', 'not_interested', 1), setSetupRecipeDecision('provider', 'interested', 1)]);
-    expect(disk.onboarding.recipes).toMatchObject({ 'local-coding': { decision: 'not_interested' }, provider: { decision: 'interested' } });
-    recipes[0].revision = 2;
-    expect((await present()).suggestions).toEqual([]);
-    await setSetupRecipeDecision('local-coding', 'reopen', 2);
-    expect(disk.onboarding.recipes['local-coding'].decision).toBe('reopen');
-  });
-
-  it('records operator-asserted recovery coverage beside recipe choices', async () => {
-    let disk = { onboarding: { welcomeRevision: 1, recipes: { 'recovery-plan': { decision: 'interested', presentedRevision: 1 } } } };
-    tryReadFile.mockImplementation(async () => JSON.stringify(disk));
-    atomicWrite.mockImplementation(async (_path, content) => { disk = JSON.parse(content); });
-    const saved = await setRecoveryCoverage('time-machine', () => new Date('2026-12-01T00:00:00.000Z'));
-    expect(saved).toEqual({ kind: 'time-machine', recordedAt: '2026-12-01T00:00:00.000Z' });
-    expect(onboardingSettingsSchema.parse(disk.onboarding)).toEqual(disk.onboarding);
-    expect(disk.onboarding.recipes['recovery-plan'].decision).toBe('interested');
-  });
-
   describe('partial writes refuse an unreadable or malformed file', () => {
     // Before this contract a failed read merged the patch onto `{}`, so one
     // unrelated save replaced every persisted setting, including secrets.auth.
@@ -447,59 +394,6 @@ describe('settings.js', () => {
         expect(JSON.parse(atomicWrite.mock.calls[0][1])).toEqual({ secrets: { auth: { enabled: true } }, theme: 'dark' });
       });
     }
-  });
-
-  describe('live settings restore boundary', () => {
-    it('drains admitted mutations and gives waiting mutations the restored warm-store base', async () => {
-      let disk = { exampleSetting: 'before' };
-      tryReadFile.mockImplementation(async () => JSON.stringify(disk));
-      atomicWrite.mockImplementation(async (_path, content) => { disk = JSON.parse(content); });
-      expect(await getSettings()).toEqual(disk);
-      const admitted = Promise.withResolvers();
-      const resumeMutation = Promise.withResolvers();
-      const transferStarted = Promise.withResolvers();
-      const finishTransfer = Promise.withResolvers();
-      const mutation = updateSettingsWith(async current => {
-        admitted.resolve();
-        await resumeMutation.promise;
-        return { ...current, earlier: true };
-      });
-      await admitted.promise;
-      const transfer = vi.fn(async () => {
-        expect(disk).toEqual({ exampleSetting: 'before', earlier: true });
-        disk = { exampleSetting: 'snapshot' };
-        transferStarted.resolve();
-        await finishTransfer.promise;
-        await reloadSettings();
-      });
-      const restore = withLiveSettingsRestore(transfer);
-      await Promise.resolve();
-      expect(transfer).not.toHaveBeenCalled();
-      resumeMutation.resolve();
-      await transferStarted.promise;
-      const laterMutation = vi.fn(current => ({ ...current, later: true }));
-      const later = updateSettingsWith(laterMutation);
-      await Promise.resolve();
-      expect(laterMutation).not.toHaveBeenCalled();
-      finishTransfer.resolve();
-      await Promise.all([mutation, restore, later]);
-      expect(disk).toEqual({ exampleSetting: 'snapshot', later: true });
-      expect(await getSettings()).toEqual(disk);
-    });
-
-    it('releases a rejected restore so a later update reads the partially restored file', async () => {
-      let disk = { exampleSetting: 'before' };
-      tryReadFile.mockImplementation(async () => JSON.stringify(disk));
-      atomicWrite.mockImplementation(async (_path, content) => { disk = JSON.parse(content); });
-      await getSettings();
-      await expect(withLiveSettingsRestore(async () => {
-        disk = { exampleSetting: 'partial snapshot' };
-        await reloadSettings();
-        throw new Error('partial transfer failed');
-      })).rejects.toThrow('partial transfer failed');
-      await updateSettings({ later: true });
-      expect(await getSettings()).toEqual({ exampleSetting: 'partial snapshot', later: true });
-    });
   });
 
   describe('timezoneUpdatedAt stamping (#2040)', () => {
@@ -807,10 +701,9 @@ describe('settings.js', () => {
     });
   });
 
-  // reloadSettings must not broadcast a corrupt file as `{}` (#2684) — that path
-  // (backup restore of a malformed snapshot) is what would prime the auth cache
-  // to disabled and fail open.
-  describe('reloadSettings corruption handling', () => {
+  // A re-read must not broadcast a corrupt file as `{}` (#2684): that would prime the
+  // auth cache to disabled and fail open.
+  describe('refreshSettingsIfChangedOnDisk corruption handling', () => {
     it('emits settings:invalidated (not settings:updated) and drops the cache on a corrupt file', async () => {
       const onUpdated = vi.fn();
       const onInvalidated = vi.fn();
@@ -818,9 +711,8 @@ describe('settings.js', () => {
       settingsEvents.on('settings:invalidated', onInvalidated);
 
       tryReadFile.mockResolvedValue('{ truncated');
-      const result = await reloadSettings();
+      await refreshSettingsIfChangedOnDisk();
 
-      expect(result).toEqual({});
       expect(onInvalidated).toHaveBeenCalledTimes(1);
       expect(onUpdated).not.toHaveBeenCalled();
 
@@ -837,9 +729,8 @@ describe('settings.js', () => {
       settingsEvents.on('settings:updated', onUpdated);
 
       tryReadFile.mockResolvedValue(JSON.stringify({ theme: 'light' }));
-      const result = await reloadSettings();
+      await refreshSettingsIfChangedOnDisk();
 
-      expect(result).toEqual({ theme: 'light' });
       expect(onUpdated).toHaveBeenCalledWith({ theme: 'light' });
 
       settingsEvents.off('settings:updated', onUpdated);

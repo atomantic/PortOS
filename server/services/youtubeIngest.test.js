@@ -69,8 +69,6 @@ import {
   assertYoutubeIngestUrl,
   cancelYoutubeIngest,
   listActiveYoutubeIngests,
-  updateSettings,
-  withLiveRestore,
   __testing,
 } from './youtubeIngest.js';
 import { listActiveRenders } from './renderActivity.js';
@@ -369,32 +367,5 @@ describe('YouTube ingest audio handoff', () => {
       const stagingPath = testDoubles.copyFileGuarded.mock.calls.at(-1)?.[1];
       if (stagingPath) await actualFileUtils.unlinkGuarded(stagingPath).catch(() => {});
     }
-  });
-});
-
-describe('youtubeIngest withLiveRestore', () => {
-  it('holds settings PATCHes until the transfer settles and then reads the restored file', async () => {
-    const { PATHS } = await import('../lib/fileUtils.js');
-    const settingsFile = join(PATHS.brain, 'youtube-ingest-settings.json');
-    const { mkdir } = await import('fs/promises');
-    await mkdir(PATHS.brain, { recursive: true });
-    await writeFile(settingsFile, JSON.stringify({ obsidianFolder: 'Before' }));
-
-    const entered = Promise.withResolvers();
-    const release = Promise.withResolvers();
-    const restoring = withLiveRestore(async () => {
-      entered.resolve();
-      await release.promise;
-      await writeFile(settingsFile, JSON.stringify({ obsidianFolder: 'Restored' }));
-    });
-    await entered.promise;
-
-    const patching = updateSettings({ autoSync: false });
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(JSON.parse(await readFile(settingsFile, 'utf8')).obsidianFolder).toBe('Before');
-
-    release.resolve();
-    await Promise.all([restoring, patching]);
-    expect(JSON.parse(await readFile(settingsFile, 'utf8'))).toMatchObject({ obsidianFolder: 'Restored', autoSync: false });
   });
 });

@@ -11,7 +11,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import {
-  LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES, VIEW_SLOTS, mapCandidates, normalizeDimensions, viewImages,
+  LOCAL_SURFACE_MAP_MODE, REFERENCE_SLOTS, REFERENCE_SLOT_LABELS, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES, mapCandidates, normalizeDimensions, viewImages,
 } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
@@ -32,17 +32,17 @@ export async function conceptContext(catalogId, { mapsPerType = MAPS_PER_TYPE, s
   const media = await listMediaForIngredient(item.id);
   const views = viewImages(media);
   const images = [];
-  for (const slot of VIEW_SLOTS) {
+  for (const slot of REFERENCE_SLOTS) {
     const view = views[slot];
     if (!view) continue;
-    images.push({ label: `${slot} view`, mediaKey: view.mediaKey });
+    images.push({ label: REFERENCE_SLOT_LABELS[slot], mediaKey: view.mediaKey });
     for (const type of SURFACE_MAP_TYPES) {
       const candidates = mapCandidates(media, view.mediaKey, type).filter((m) => !skipFailed || m.library?.map?.check?.ok !== false);
       for (const [index, m] of candidates.slice(0, mapsPerType).entries()) {
         const check = m.library?.map?.check;
         const source = m.library?.map?.source?.model || m.library?.map?.source?.mode || 'unknown model';
         images.push({
-          label: `${slot} ${SURFACE_MAP_LABELS[type].toLowerCase()} candidate ${index + 1} (${source}; format check ${check ? (check.ok ? 'passed' : 'failed') : 'not run'})`,
+          label: `${REFERENCE_SLOT_LABELS[slot]} ${SURFACE_MAP_LABELS[type].toLowerCase()} candidate ${index + 1} (${source}; format check ${check ? (check.ok ? 'passed' : 'failed') : 'not run'})`,
           mediaKey: m.mediaKey, slot, type,
         });
       }
@@ -54,6 +54,10 @@ export async function conceptContext(catalogId, { mapsPerType = MAPS_PER_TYPE, s
   }
   return { item, views, images: attached };
 }
+
+// A reference sheet is several views in panels on one image; say so, so it is not read as one view.
+export const sheetLines = ({ views }) => (views?.sheet
+  ? ['The reference sheet shows the subject from several angles in separate panels of one image, and each of its maps covers every panel.'] : []);
 
 export function subjectLines({ item }) {
   const dims = normalizeDimensions(item.payload?.dimensions);
@@ -71,6 +75,7 @@ export function buildConceptReviewPrompt(context) {
   return [
     'You are reviewing the 3D references for one subject that will be modeled in Blender.',
     ...subjectLines(context),
+    ...sheetLines(context),
     'The attached images, in order:',
     imageList(context.images),
     '',
@@ -81,7 +86,7 @@ export function buildConceptReviewPrompt(context) {
 
 /** The editor prompt: the reviewer's findings and the actions PortOS can take. */
 export function buildConceptImprovePrompt(context, findings) {
-  const filled = VIEW_SLOTS.filter((slot) => context.views[slot]);
+  const filled = REFERENCE_SLOTS.filter((slot) => context.views[slot]);
   return [
     'You are improving the 3D references for one subject that will be modeled in Blender.',
     ...subjectLines(context),
@@ -89,10 +94,10 @@ export function buildConceptImprovePrompt(context, findings) {
     'A reviewer found:',
     findingsBrief(findings) || '(no findings)',
     '',
-    'You can fix a finding about a depth map, normal map or mask by making a new candidate for that view; the old ones are kept. Only views with an image can get maps.',
+    'You can fix a finding about a depth map, normal map or mask by making a new candidate for that view; the old ones are kept. Only views with an image can get maps. The "sheet" slot is the reference sheet, which shows several views in panels of one image; it can get maps but is never made here.',
     'You can fix a missing or poor view by making a new view image: the side and back views are made to match the front view, and the front view from the cover image. A new image fills an empty view slot; otherwise it waits for the person to choose it. Maps for a new view are made after it exists, in a later run.',
     'Choose the fewest actions that address the findings.',
-    'Answer with JSON only: {"actions":[{"action":"make-map","slot":"front"|"side"|"back","type":"depth"|"normals"|"mask","reason":"<the finding it fixes>"} or {"action":"make-view","slot":"front"|"side"|"back","reason":"<the finding it fixes>"}]}. Use an empty list when nothing would help.',
+    'Answer with JSON only: {"actions":[{"action":"make-map","slot":"front"|"side"|"back"|"sheet","type":"depth"|"normals"|"mask","reason":"<the finding it fixes>"} or {"action":"make-view","slot":"front"|"side"|"back","reason":"<the finding it fixes>"}]}. Use an empty list when nothing would help.',
   ].join('\n');
 }
 

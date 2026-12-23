@@ -18,6 +18,7 @@ import useWorkLiveDirector from './useWorkLiveDirector';
 import WorkEditorToolbar, { DRAWER } from './WorkEditorToolbar';
 import WorkEditorSidebar from './WorkEditorSidebar';
 import WorkEditorProsePane from './WorkEditorProsePane';
+import DraftTextNotice from './DraftTextNotice';
 import useWorkDraftPersistence from './useWorkDraftPersistence';
 import useWorkExternalSync from './useWorkExternalSync';
 import useWorkAnalysisPipeline, { ANALYSIS_LABELS } from './useWorkAnalysisPipeline';
@@ -340,13 +341,7 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
         onDiscard={discardAndExit}
       />
 
-      {external.elsewhere && (
-        <div role="alert" className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded border border-port-warning/40 bg-port-warning/10 px-3 py-2 text-sm text-port-warning">
-          <span className="flex-1 min-w-0">This work was changed elsewhere. Your unsaved edits are untouched.</span>
-          <button type="button" onClick={external.reload} className="port-btn port-btn-secondary min-h-[44px]">Reload latest</button>
-          <button type="button" onClick={external.keepEditing} className="port-btn port-btn-tint min-h-[44px]">Keep editing</button>
-        </div>
-      )}
+      <DraftTextNotice work={work} draft={persistence} sync={external} busy={saving || switchingDraft || polishBusy || exercisePending} />
 
       {runningKind && (
         <AnalysisRunBanner

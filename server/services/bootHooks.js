@@ -16,7 +16,7 @@
 import { warmModuleLoads } from '../lib/moduleWarmup.js';
 import {
   registerCosOrphanRecoveryHandlers, registerMediaJobTerminalHooks, registerMediaRuntimeModules,
-  registerManagedVisitorCredentialRestore, registerMergedBranchCleanup, registerMusicVideoRecovery,
+  registerMergedBranchCleanup, registerMusicVideoRecovery,
   registerAutonomousJobIncidentCleanup,
 } from './bootHookRegistry.js';
 import { parseComicPagesOwner, parseSeasonCoverOwner, parseStoryboardsShotOwner } from './pipeline/owners.js';
@@ -169,10 +169,6 @@ export const warmOtherBootHooks = (options) => warmModuleLoads([
 
 export function registerBootHooks() {
   registerAutoReviewCompletionListeners();
-  registerManagedVisitorCredentialRestore(async operation => {
-    const { getManagedVisitorBroker } = await managedVisitors();
-    return getManagedVisitorBroker().withLiveCredentialRestore(operation);
-  });
   registerCosOrphanRecoveryHandlers({
     cleanupOrphanedAgents: async (...args) => (await agentManagement()).cleanupOrphanedAgents(...args),
     handleOrphanedTask: async (...args) => (await agentManagement()).handleOrphanedTask(...args),

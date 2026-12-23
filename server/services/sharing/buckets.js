@@ -37,9 +37,6 @@ export const ERR_PATH_UNUSABLE = 'SHARING_BUCKET_PATH_UNUSABLE';
 // queue would still let two snapshots overwrite each other.
 const queueRegistryWrite = createFileWriteQueue();
 
-export const withLiveRestore = (restore) => queueRegistryWrite(() => restore());
-
-
 const sanitizeBucket = (raw) => {
   if (!raw || typeof raw !== 'object') return null;
   if (!isStr(raw.id) || !raw.id) return null;
@@ -66,8 +63,8 @@ async function writeRegistry(state) {
   await atomicWrite(REGISTRY_PATH(), state);
 }
 
-/** Validate that the bucket path is a readable+writable directory. */
-async function assertPathUsable(path) {
+/** Validate that the bucket path is a directory this install can read, and write unless `write` is false. */
+export async function assertPathUsable(path, { write = true } = {}) {
   let st;
   try {
     st = await stat(path);
@@ -78,9 +75,9 @@ async function assertPathUsable(path) {
     throw codedError(`Bucket path is not a directory: ${path}`, ERR_PATH_UNUSABLE);
   }
   try {
-    await access(path, constants.R_OK | constants.W_OK);
+    await access(path, write ? constants.R_OK | constants.W_OK : constants.R_OK);
   } catch (_err) {
-    throw codedError(`Bucket path is not writable: ${path}`, ERR_PATH_UNUSABLE);
+    throw codedError(`Bucket path is not ${write ? 'writable' : 'readable'}: ${path}`, ERR_PATH_UNUSABLE);
   }
 }
 
@@ -109,8 +106,7 @@ export function bucketBlobSidecarPath(bucketPath, hash) {
   if (!isHexHash(hash)) throw codedError(`Invalid asset hash: ${hash}`, ERR_VALIDATION);
   return join(bucketBlobsDir(bucketPath), `${hash}.metadata.json`);
 }
-// Sidecar mapping `<sourcePath>:<mtimeMs>:<size> → <hash>` so the exporter can
-// skip `sha256File` + `copyFile` on re-export of unchanged assets.
+// Where earlier versions kept the index that now lives in `bucketAssetIndex.js`, outside the bucket.
 export function bucketBlobIndexPath(bucketPath) { return join(bucketBlobsDir(bucketPath), '.index.json'); }
 export function imageSidecarName(filename) { return filename.replace(/\.[^.]+$/, '') + '.metadata.json'; }
 
@@ -268,4 +264,3 @@ export function deleteBucket(id) {
     return { id };
   });
 }
-

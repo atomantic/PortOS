@@ -32,7 +32,7 @@ import { musicVideoCompletionBlocker } from '../../lib/musicVideo/musicVideoComp
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { writeOriginScope } from '../../lib/writeOrigin.js';
-import { emptyQuerySchema, isPaginationRequested, parsePagination } from '../../lib/queryValidation.js';
+import { emptyQuerySchema, isPaginationRequested, parsePagination, projectBundleStreamQuerySchema } from '../../lib/queryValidation.js';
 import {
   listProjectPickerPage,
   listMidiSourceRows,
@@ -106,9 +106,10 @@ router.get('/:id/bundle-check', asyncHandler(async (req, res) => {
   res.json(await (await import('../../services/musicVideo/bundle.js')).checkMusicVideoBundle(req.params.id));
 }));
 router.get('/:id/bundle-stream', asyncHandler(async (req, res) => {
+  const { locations } = validateRequest(projectBundleStreamQuerySchema, req.query);
   const abort = new AbortController(), onClose = () => { if (!res.writableFinished) abort.abort(); };
   res.once('close', onClose);
-  try { await (await import('../../services/musicVideo/bundle.js')).streamMusicVideoBundle(req.params.id, res, { signal: abort.signal }); }
+  try { await (await import('../../services/musicVideo/bundle.js')).streamMusicVideoBundle(req.params.id, res, { signal: abort.signal, omitLocations: locations === 'omit' }); }
   catch (error) { throw bundleSpaceError(error); }
   finally { res.off('close', onClose); }
 }));

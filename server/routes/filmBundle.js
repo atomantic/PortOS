@@ -2,7 +2,7 @@
 import { Router } from '../lib/http/index.js';
 import { readFile, unlink } from 'node:fs/promises';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
-import { emptyQuerySchema } from '../lib/queryValidation.js';
+import { emptyQuerySchema, projectBundleStreamQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../lib/projectBundles/bundleUpload.js';
 import { isFileBackend } from '../lib/pgFileFacade.js';
@@ -39,12 +39,12 @@ router.get('/works/:id/film-bundle', asyncHandler(async (req, res) => {
   res.send(zip);
 }));
 router.get('/works/:id/film-bundle-stream', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
+  const { locations } = validateRequest(projectBundleStreamQuerySchema, req.query);
   const { streamFilmBundle } = await import('../services/writersRoom/filmBundleExport.js');
   const abort = new AbortController();
   const onClose = () => { if (!res.writableFinished) abort.abort(); };
   res.once('close', onClose);
-  try { await streamFilmBundle(req.params.id, res, { signal: abort.signal }); }
+  try { await streamFilmBundle(req.params.id, res, { signal: abort.signal, omitLocations: locations === 'omit' }); }
   catch (error) { throw bundleSpaceError(error); }
   finally { res.off('close', onClose); }
 }));

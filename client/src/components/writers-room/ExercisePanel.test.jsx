@@ -8,6 +8,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 // append would be overwritten by the next save.
 
 vi.mock('../ui/Toast');
+const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: false }));
+vi.mock('../../services/socket', () => ({ default: socket }));
 
 const listWritersRoomExercises = vi.fn(async () => []);
 const promoteWritersRoomExercise = vi.fn(async () => ({
@@ -101,6 +103,21 @@ describe('ExercisePanel promote-to-draft button (#5300)', () => {
 
     expect(onWorkChange).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith('Could not add to draft: Exercise already promoted');
+  });
+
+  // #25940: the server adds the sprint by itself when the draft's text arrives from the other machine.
+  it('marks a sprint that waits for the draft text, and shows it in the draft once the server added it', async () => {
+    promoteWritersRoomExercise.mockRejectedValueOnce(Object.assign(new Error('Not here yet'), { code: 'DRAFT_TEXT_PENDING' }));
+    await renderPanel({ history: [exercise()] });
+    await act(async () => { fireEvent.click(promoteButton()); });
+    expect(screen.getByText('waits for text')).toBeInTheDocument();
+    expect(promoteButton()).toBeEnabled();
+
+    listWritersRoomExercises.mockResolvedValue([exercise({ promotedAt: '2026-01-01T00:00:00.000Z' })]);
+    const [, announce] = socket.on.mock.calls.findLast(([event]) => event === 'writers-room:work-changed');
+    await act(async () => { announce({ workId: 'wr-work-1', part: 'meta' }); });
+    expect(screen.getByText('✓ in draft')).toBeInTheDocument();
+    expect(screen.queryByText('waits for text')).toBeNull();
   });
 
   it('shows a load error with Retry — not "No sessions yet" — when the history read fails', async () => {

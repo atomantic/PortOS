@@ -352,7 +352,7 @@ describe('imageGen local.buildArgs flux2 dispatch', () => {
         repo: 'Disty0/FLUX.2-klein-4B-SDNQ-4bit-dynamic',
         tokenizerRepo: 'black-forest-labs/FLUX.2-klein-4B',
       },
-    })).toThrow(/INSTALL_FLUX2=1/);
+    })).toThrow(/Create → Image, pick this model and use Install runtime/);
   });
 
   it('throws when an SDNQ flux2 model is missing tokenizerRepo', () => {
@@ -387,7 +387,7 @@ describe('imageGen local.buildArgs flux2 dispatch', () => {
     expect(() => buildArgs({
       ...baseInput,
       model: { id: 'flux2-broken', runner: 'flux2', quantization: 'sdnq' },
-    })).toThrow(/missing the 'repo' field/);
+    })).toThrow(/has no repository/);
   });
 
   it('passes init-image args for flux2 i2i', () => {
@@ -736,7 +736,7 @@ describe('imageGen local.buildArgs z-image dispatch', () => {
     expect(() => buildArgs({
       ...baseInput,
       model: { id: 'z-image-turbo-bf16', runner: 'z-image', repo: 'Tongyi-MAI/Z-Image-Turbo' },
-    })).toThrow(/INSTALL_FLUX2=1/);
+    })).toThrow(/Create → Image, pick this model and use Install runtime/);
   });
 
   it('throws when a z-image model is missing repo', () => {
@@ -744,7 +744,7 @@ describe('imageGen local.buildArgs z-image dispatch', () => {
     expect(() => buildArgs({
       ...baseInput,
       model: { id: 'z-image-broken', runner: 'z-image' },
-    })).toThrow(/missing the 'repo' field/);
+    })).toThrow(/has no repository/);
   });
 
   it('throws when a z-image model has empty repo string', () => {
@@ -752,7 +752,7 @@ describe('imageGen local.buildArgs z-image dispatch', () => {
     expect(() => buildArgs({
       ...baseInput,
       model: { id: 'z-image-quant', runner: 'z-image', repo: '' },
-    })).toThrow(/missing the 'repo' field/);
+    })).toThrow(/has no repository/);
   });
 
   it('passes init-image args for z-image i2i', () => {

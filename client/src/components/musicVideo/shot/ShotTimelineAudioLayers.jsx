@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { AudioLines, Copy, Crosshair, Mic, Scissors, Trash2, Undo2, Volume2, VolumeX, X } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { clipSoundSummary, songClipSound } from '../../../../../server/lib/musicVideo/musicVideoClipSound.js';
@@ -186,13 +187,7 @@ const buttonCls = 'flex min-h-[44px] items-center gap-1 rounded border border-po
 export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove, onClose, tools = null, maxVolume = MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME, showVoiceEnhance = false }) {
   const controls = useRef(null);
   useEffect(() => { controls.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
-  const [volume, setVolume] = useState(layer.volume);
-  const [label, setLabel] = useState(layer.label);
-  const [start, setStart] = useState(String(layer.startSec));
   const [confirmRemove, setConfirmRemove] = useState(false);
-  useEffect(() => { setVolume(layer.volume); }, [layer.volume]);
-  useEffect(() => { setLabel(layer.label); }, [layer.label]);
-  useEffect(() => { setStart(String(layer.startSec)); }, [layer.startSec]);
   const id = `mv-audio-layer-${layer.id}`;
   const trim = audioLayerTrim(layer);
   const trimmed = trim.inSec > 0 || trim.outSec != null;
@@ -200,30 +195,28 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
   const isolation = tools?.isolation || null;
   const isolating = Boolean(isolation?.active && isolation.context?.layerId === layer.id);
   const otherJobRunning = Boolean(isolation?.active && !isolating);
-  const commitVolume = () => { if (volume !== layer.volume) onChange({ volume }); };
-  const gainDb = layerGainDb(volume);
+  const volumeDraft = useFieldDraft(layer.volume, (text) => { if (Number(text) !== layer.volume) onChange({ volume: Number(text) }); });
+  const gainDb = layerGainDb(Number(volumeDraft.value));
   const gainText = formatGainDb(gainDb);
-  const commitLabel = () => {
-    const next = label.trim();
+  const label = useFieldDraft(layer.label, (text) => {
+    const next = text.trim();
     if (next && next !== layer.label) onChange({ label: next });
-    else setLabel(layer.label);
-  };
-  const commitStart = () => {
-    const next = Number(start);
+  });
+  const start = useFieldDraft(layer.startSec, (text) => {
+    const next = Number(text);
     if (Number.isFinite(next) && next >= 0 && Math.abs(next - layer.startSec) > 1e-4) onChange({ startSec: roundMs(next) });
-    else setStart(String(layer.startSec));
-  };
+  });
   return (
     <section ref={controls} aria-label={`Audio layer ${layer.label}`} className="flex min-w-0 flex-wrap items-end gap-2 border-t border-port-border px-2 py-2 text-xs">
       <div className="min-w-0">
         <label htmlFor={`${id}-label`} className="block text-[10px] text-port-text-muted">Audio layer</label>
-        <input id={`${id}-label`} value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} onBlur={commitLabel}
+        <input id={`${id}-label`} value={label.value} maxLength={120} onChange={label.onChange} onBlur={label.onBlur}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={`${fieldCls} w-44 max-w-full`} />
       </div>
       <div>
         <label htmlFor={`${id}-start`} className="block text-[10px] text-port-text-muted">Starts at (seconds)</label>
-        <input id={`${id}-start`} type="number" min={0} step={0.01} inputMode="decimal" value={start}
-          onChange={(e) => setStart(e.target.value)} onBlur={commitStart}
+        <input id={`${id}-start`} type="number" min={0} step={0.01} inputMode="decimal" value={start.value}
+          onChange={start.onChange} onBlur={start.onBlur}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={`${fieldCls} w-24 tabular-nums`} />
       </div>
       <div>
@@ -232,8 +225,8 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
           value={Math.round(gainDb)} aria-valuetext={gainText}
           onChange={(e) => {
             const db = Number(e.target.value);
-            setVolume(db === GAIN_OFF_DB ? 0 : roundMs(voiceoverDbToGain(db)));
-          }} onPointerUp={commitVolume} onKeyUp={commitVolume} onBlur={commitVolume}
+            volumeDraft.onChange(String(db === GAIN_OFF_DB ? 0 : roundMs(voiceoverDbToGain(db))));
+          }} onPointerUp={volumeDraft.onBlur} onKeyUp={volumeDraft.onBlur} onBlur={volumeDraft.onBlur}
           className="w-32" />
       </div>
       {showVoiceEnhance && (

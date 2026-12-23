@@ -12,7 +12,6 @@ export default function AgentResultLine({ agent, className = '' }) {
     <div className={`text-sm ${state.tone} min-w-0 max-w-full ${className}`.trim()}>
       <ResultVerdict state={state} agent={agent} />
       <CleanupEvidence state={state} />
-      <CompletionAuditStatus metadata={agent.metadata} />
       <InterruptionEvidence interruption={state.interruption} />
       {!state.handoff && state.cleanupTracked && <CleanupStatus cleanup={state.cleanup} outcome={state.outcome} />}
       <SecurityScanEvidence scanner={state.scanner} control={agent.metadata?.securityScanControl} />
@@ -20,17 +19,6 @@ export default function AgentResultLine({ agent, className = '' }) {
       <ValidationEvidence state={state} />
     </div>
   );
-}
-
-function CompletionAuditStatus({ metadata }) {
-  const verification = metadata?.repoStateVerification;
-  if (verification?.status === 'abandoned') {
-    return <p className="text-port-text-muted">Completion audit abandoned because the task was deleted.</p>;
-  }
-  if (verification?.status === 'unresolved' || metadata?.completionCleanup?.status === 'unresolved') {
-    return <p className="text-port-warning">Completion audit unresolved. Scheduled retries stopped.</p>;
-  }
-  return null;
 }
 
 /** Derive display decisions without coupling them to React rendering. */
@@ -44,11 +32,11 @@ export function deriveAgentResultState(agent) {
   const executionSuccess = result.executionSuccess ?? result.success;
   const assessment = selectAssessment(metadata.auditAssessment, result.auditAssessment);
   const cleanup = metadata.cleanupOutcome;
-  const cleanupTracked = metadata.recoveryOrigin?.subsystem === 'repository-cleanup' || cleanup || result.cleanupPending === true;
+  const cleanupTracked = metadata.recoveryOrigin?.subsystem === 'repository-cleanup' || Boolean(cleanup);
+  const worktreeHeld = metadata.completionCleanup?.stages?.worktree?.status === 'held';
   const cleanupComplete = isCleanupComplete(cleanup);
-  const cleanupPending = cleanupTracked && !cleanupComplete;
-  const assignedPrMerged = hasVerifiedMergedReviewFollowUp(metadata);
-  const cleanupResolved = cleanupComplete && isCleanupSuperseded(outcome, executionSuccess, metadata);
+  const cleanupPending = worktreeHeld || (cleanupTracked && !cleanupComplete);
+  const cleanupResolved = cleanupComplete && outcome?.recovery?.mode === 'cleanup';
   const deliveryHeld = ['blocked', 'incomplete'].includes(outcome?.status) && !cleanupResolved;
   const deliveryComplete = isTaskDeliveryComplete(agent) || cleanupResolved;
   const publicationValidation = metadata.publicationValidation;
@@ -60,8 +48,8 @@ export function deriveAgentResultState(agent) {
   const incomplete = Boolean(reviewWithheld) || hasIncompleteEvidence({ cleanupPending, interruption, scanner, assessment, validationFailed, publicationIncomplete });
   return {
     hasResult: true, handoff, outcome, executionSuccess, assessment, reviewWithheld,
-    cleanup, cleanupTracked, cleanupComplete, cleanupPending,
-    merged: cleanup?.committedIntegrationVerified === true, assignedPrMerged,
+    cleanup, cleanupTracked, cleanupComplete, worktreeHeld,
+    merged: cleanup?.committedIntegrationVerified === true, mergedPullRequests: mergedPullRequestUrls(metadata),
     deliveryHeld, deliveryComplete, interruption, scanner, validationFailed,
     publicationValidation, publicationIncomplete, incomplete,
     tone: resultTone({ handoff, executionSuccess, incomplete, deliveryHeld, deliveryComplete }),
@@ -73,16 +61,13 @@ function selectAssessment(metadataAssessment, resultAssessment) {
     || metadataAssessment || resultAssessment;
 }
 
-function hasVerifiedMergedReviewFollowUp(metadata) {
+/** The run's merged pull requests, as the forge reported them: its own, and the one it was assigned to finish. */
+function mergedPullRequestUrls(metadata) {
   const followUp = metadata.mergedReviewFollowUp;
-  return metadata.taskOutcomeSource === 'forge-verification' && followUp?.status === 'verified'
+  const assignedMerged = metadata.taskOutcomeSource === 'forge-verification' && followUp?.status === 'verified'
     && typeof followUp.prUrl === 'string' && !!followUp.prUrl
     && followUp.prUrl === metadata.reviewLoopMergeTarget?.url;
-}
-
-function isCleanupSuperseded(outcome, executionSuccess, metadata) {
-  return outcome?.recovery?.mode === 'cleanup'
-    || (executionSuccess && metadata.repoStateVerification?.deliveryVerified === true);
+  return [...new Set([...(metadata.mergedPullRequests || []).map(pr => pr.url), ...(assignedMerged ? [followUp.prUrl] : [])])];
 }
 
 function hasIncompleteEvidence({ cleanupPending, interruption, scanner, assessment, validationFailed, publicationIncomplete }) {
@@ -112,14 +97,16 @@ function ResultVerdict({ state, agent }) {
 }
 
 function CleanupEvidence({ state }) {
-  const { handoff, cleanupTracked, assignedPrMerged, merged, cleanupPending, cleanupComplete, deliveryComplete, outcome } = state;
+  const { handoff, cleanupTracked, worktreeHeld, mergedPullRequests, merged, cleanupComplete, deliveryComplete, outcome } = state;
   if (handoff) return null;
   if (state.reviewWithheld) return <div>{state.reviewWithheld}</div>;
   return <>
-    {cleanupTracked && (assignedPrMerged && (!merged || cleanupPending) ? <>
-      <div>Assigned pull request merged.</div>
-      <div>Later local work may still need delivery verification.</div>
-    </> : <div>{merged ? 'Code merged.' : cleanupComplete ? 'Local worktree cleaned up.' : deliveryComplete ? 'Delivery verified.' : 'Cleanup pending.'}</div>)}
+    {mergedPullRequests.map(url => <div key={url}>Pull request merged: <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center pointer-coarse:min-h-11 underline">#{url.split('/').pop()}</a></div>)}
+    {cleanupTracked && !mergedPullRequests.length && <div>{merged ? 'Code merged.' : cleanupComplete ? 'Local worktree cleaned up.' : deliveryComplete ? 'Delivery verified.' : 'Cleanup pending.'}</div>}
+    {worktreeHeld && !cleanupTracked && <>
+      <div>Local worktree cleanup is pending.</div>
+      <div>Work that is not merged is kept. To clean up now, run branch reconcile from the <Link className="underline" to="/cos/schedule?task=branch-reconcile">schedule</Link>.</div>
+    </>}
     {outcome?.reason && (!cleanupTracked || outcome.recovery?.mode === 'approval') && <div>{outcome.reason}</div>}
   </>;
 }

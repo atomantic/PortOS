@@ -132,6 +132,15 @@ export default function WritersRoom() {
     if (!workId) setLibraryCollapsed(false);
   }, [workId, setLibraryCollapsed]);
 
+  // The library's first page is sorted by last edit, so with no work in the URL
+  // open that one. Replace the entry so Back never returns to this redirect. A
+  // failed or unfinished list load is not "no works", so it waits.
+  const firstWorkId = works[0]?.id;
+  useEffect(() => {
+    if (workId || !worksPage.loaded || worksPage.error || !firstWorkId) return;
+    navigate(`/writers-room/works/${encodeURIComponent(firstWorkId)}`, { replace: true });
+  }, [workId, worksPage.loaded, worksPage.error, firstWorkId, navigate]);
+
   const handleWorkChange = (updated, patch) => {
     // Draft operations replace the owned record; metadata responses merge only
     // their canonical fields so an older manifest cannot restore saved prose.
@@ -287,7 +296,16 @@ export default function WritersRoom() {
               )}
             </div>
           )}
-          {!loadingWork && !activeWork && !workError && !workId && (
+          {!loadingWork && !activeWork && !workError && !workId && worksPage.error && (
+            <div role="status" className="flex-1 flex items-center justify-center p-8">
+              <LoadFailedState
+                title="Couldn't load your works"
+                hint={worksPage.error.message}
+                onRetry={worksPage.reload}
+              />
+            </div>
+          )}
+          {!loadingWork && !activeWork && !workError && !workId && worksPage.loaded && !worksPage.error && works.length === 0 && (
             <div className="flex-1 flex items-center justify-center p-8">
               <EmptyState
                 icon={NotebookPen}

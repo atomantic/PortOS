@@ -4,7 +4,7 @@ import { FormField } from '../ui/FormField';
 import ExecutionOptionsSelect from './ExecutionOptionsSelect.jsx';
 import ProviderModelAccess from './ProviderModelAccess';
 import ProviderModelAutocomplete from './ProviderModelAutocomplete';
-import { configuredDefaultIn, mergeModelLists, sortProviderModels } from '../../lib/providers/providerModels';
+import { configuredDefaultIn, mergeModelLists, newerModelInFamily, sortProviderModels } from '../../lib/providers/providerModels';
 import { filterGenerationModels, isEmbeddingModel } from '../../lib/localModelHeuristics';
 import {
   filterHardwareCompatibleProviderModels,
@@ -217,9 +217,9 @@ export default function ProviderModelsTab({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {TIER_FIELDS.map(({ key, label, dot, placeholder }) => {
             const tierLabel = <><span className={`inline-block w-2 h-2 rounded-full ${dot} mr-1`}></span>{label}</>;
-            return availableModels.length > 0 ? (
+            const newer = newerModelInFamily(formData[key], availableModels);
+            const picker = availableModels.length > 0 ? (
               <ProviderModelAutocomplete
-                key={key}
                 label={tierLabel}
                 labelClassName="block text-xs text-gray-400 mb-1"
                 value={formData[key]}
@@ -228,7 +228,7 @@ export default function ProviderModelsTab({
                 className="w-full px-2 py-1.5 bg-port-bg border border-port-border rounded-lg text-white text-sm focus:border-port-accent focus:outline-hidden"
               />
             ) : (
-              <FormField key={key} labelClassName="block text-xs text-gray-400 mb-1" label={tierLabel}>
+              <FormField labelClassName="block text-xs text-gray-400 mb-1" label={tierLabel}>
                 <input
                   type="text"
                   value={formData[key]}
@@ -237,6 +237,25 @@ export default function ProviderModelsTab({
                   className="w-full px-2 py-1.5 bg-port-bg border border-port-border rounded-lg text-white text-sm focus:border-port-accent focus:outline-hidden"
                 />
               </FormField>
+            );
+            return (
+              <div key={key} className="min-w-0">
+                {picker}
+                {newer && (
+                  <p className="text-xs text-port-text-muted mt-1 break-words">
+                    {newer} is newer than this pin.{' '}
+                    <button
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, [key]: newer }))}
+                      aria-label={`Use ${newer} for ${label}`}
+                      className="inline-flex items-center text-port-accent underline min-h-[44px] pointer-fine:sm:min-h-0"
+                    >
+                      Use it
+                    </button>
+                    , then save.
+                  </p>
+                )}
+              </div>
             );
           })}
         </div>

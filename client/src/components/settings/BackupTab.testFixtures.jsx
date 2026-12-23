@@ -13,6 +13,7 @@ vi.mock('../../services/apiSystem.js', () => ({
   downloadBackupSnapshot: vi.fn(),
   recheckFolderAccessHealth: vi.fn().mockResolvedValue(undefined),
   restoreBackup: vi.fn(),
+  dismissFileRestore: vi.fn(),
   restoreDatabase: vi.fn(),
   recoverDatabaseRestore: vi.fn(),
   deleteBackupSnapshot: vi.fn(),

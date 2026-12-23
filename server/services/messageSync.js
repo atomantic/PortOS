@@ -16,7 +16,6 @@ import { access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS, readJSONFileStrict, safeDate, safeJSONParse, UUID_RE, tryReadFile, unreadableStoreError } from '../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { createFileWorkFence } from '../lib/fileWriteQueue.js';
 import { getAccount, listAccounts, updateSyncStatus, markSentIngested, updateSendAsAliases } from './messageAccounts.js';
 import { defaultSyncModeForAccountType, isBridgeAccountType, MESSAGE_ACCOUNT_TRANSPORT, MESSAGE_TRIAGE_FILTERS, SLACK_MEMBER_ID_PATTERN, syncModesForAccountType } from '../lib/messageTransport.js';
 import { getLocalParts } from '../lib/timezone.js';
@@ -43,24 +42,8 @@ const syncLocks = new Map();
 const accountWriteQueue = createKeyCachedQueue();
 const summarySnapshots = createBoundedStateMap({ maxSize: 8 });
 const summaryReads = new Map();
-// Live restore drains every account's cache writers before replacing files. Publication
-// admission is the OUTER hold so a writer parked behind a backup cut is not counted as
-// active work the restore would wait on.
-const cacheFence = createFileWorkFence();
 function queueAccountWrite(accountId, work) {
-  return withBackupAssetPublication(() => cacheFence.run(() => accountWriteQueue(accountId, work)));
-}
-
-/** Hold all cache writers out while a live restore replaces `messages/cache`, then drop cached summaries. */
-export function withLiveRestore(restore) {
-  return cacheFence.exclusive(async () => {
-    try {
-      return await restore();
-    } finally {
-      summarySnapshots.clear();
-      for (const pending of summaryReads.values()) pending.generation++;
-    }
-  });
+  return withBackupAssetPublication(() => accountWriteQueue(accountId, work));
 }
 
 const MESSAGE_SEARCH_FIELDS = ['subject', 'from.name', 'from.email', 'bodyText'];
