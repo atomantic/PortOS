@@ -79,6 +79,32 @@ describe('TasteMemory', () => {
     await waitFor(() => expect(screen.queryByText('Slow or fast cuts?')).toBeNull());
   });
 
+  it('answers a question about an entry on that entry', async () => {
+    updateTasteEntry.mockImplementation(async (_id, answer) => entry('a', { ...answer, source: 'owner' }));
+    deleteTasteEntry.mockResolvedValue({});
+    const about = (id, over) => entry(id, { kind: 'question', about: 'a', text: `Still true, ${id}?`, ...over });
+    await show({ entries: [entry('a'), entry('b'), about('q1', { answers: [{ kind: 'like', text: 'Softer grain.' }] }), about('q2')] });
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Keep it as it is' })[1]);
+    await waitFor(() => expect(screen.queryByText('Still true, q2?')).toBeNull());
+    expect(deleteTasteEntry).toHaveBeenCalledWith('q2', { silent: true });
+
+    await userEvent.click(screen.getByRole('button', { name: /Softer grain/ }));
+    await waitFor(() => expect(screen.queryByText('Still true, q1?')).toBeNull());
+    expect(updateTasteEntry).toHaveBeenCalledWith('q1', { kind: 'like', text: 'Softer grain.' }, { silent: true });
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.queryByText('Entry a')).toBeNull();
+  });
+
+  it('removes the entry a question is about, and the question with it', async () => {
+    deleteTasteEntry.mockResolvedValue({});
+    await show({ entries: [entry('a'), entry('q1', { kind: 'question', about: 'a', text: 'Still true?' })] });
+    await userEvent.click(screen.getByRole('button', { name: 'Remove it' }));
+    await waitFor(() => expect(screen.queryByText('Entry a')).toBeNull());
+    expect(deleteTasteEntry).toHaveBeenCalledWith('a', { silent: true });
+    expect(screen.queryByText('Still true?')).toBeNull();
+  });
+
   it('adds an entry', async () => {
     addTasteEntry.mockImplementation(async (draft) => entry('new', { ...draft, source: 'owner', evidence: [] }));
     await show();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyMemoryOperations, emptyTasteMemory, MAX_MEMORY_ENTRIES, MAX_OPEN_QUESTIONS, MAX_RENDERED_MEMORY_CHARS, renderTasteMemory } from './tasteMemory.js';
-import { buildTasteMemoryPrompt, chooseReactions } from './tasteMemoryPrompt.js';
+import { buildTasteMemoryPrompt, chooseReactions, MAX_SENT_PER_PLACE } from './tasteMemoryPrompt.js';
 import { mergeTaste } from './syncMerge.js';
 
 const at = (day) => `2026-01-${String(day).padStart(2, '0')}T00:00:00.000Z`;
@@ -15,7 +15,7 @@ describe('two machines', () => {
   };
 
   it('converge on edits, deletes and additions, whichever side reads first', () => {
-    const a = profile([entry('1', { text: 'Edited here', source: 'owner', updatedAt: at(3) }), entry('2'), entry('4', { source: 'owner', deletedAt: at(5), updatedAt: at(5) })]);
+    const a = profile([entry('1', { text: 'Edited here', source: 'owner', updatedAt: at(3), ownerAt: at(3) }), entry('2'), entry('4', { source: 'owner', deletedAt: at(5), updatedAt: at(5), ownerAt: at(5) })]);
     const b = profile([entry('1', { text: 'Learned later there', updatedAt: at(9) }), entry('2', { text: 'Newer', updatedAt: at(4) }), entry('3'), entry('4')], { learnedAt: at(9), evidenceThrough: at(8) });
     const [fromA, thenB] = sync(a, b);
     const [fromB, thenA] = sync(b, a);
@@ -27,6 +27,17 @@ describe('two machines', () => {
     ]);
     expect(fromA.memory).toMatchObject({ learnedAt: at(9), evidenceThrough: at(8) });
     expect(mergeTaste(fromA, thenB).changed).toBe(false);
+  });
+
+  it('keep a pin over a later learning run elsewhere, and let the user take the pin back', () => {
+    const pinned = entry('1', { pinned: true, updatedAt: at(3), ownerAt: at(3) });
+    const [a, b] = sync(profile([pinned]), profile([entry('1', { text: 'Learned later there', updatedAt: at(9) })]));
+    expect([a, b].map(({ memory }) => memory.entries[0])).toEqual([pinned, pinned]);
+
+    const unpinned = { ...pinned, pinned: false, updatedAt: at(5), ownerAt: at(5) };
+    const relearned = { ...unpinned, text: 'Learned after the unpin', updatedAt: at(8) };
+    expect(sync(profile([unpinned]), profile([pinned])).map(({ memory }) => memory.entries[0])).toEqual([unpinned, unpinned]);
+    expect(sync(profile([pinned]), profile([relearned])).map(({ memory }) => memory.entries[0])).toEqual([relearned, relearned]);
   });
 
   it('settle on one of two different texts with the same time', () => {
@@ -42,10 +53,14 @@ describe('two machines', () => {
 });
 
 describe('applyMemoryOperations', () => {
-  const evidence = new Map([['r1', { key: 'image:a', link: '/a', at: at(1), label: 'a', strength: 1 }], ['r2', { key: 'image:b', link: '/b', at: at(2), label: 'b', strength: 3 }]]);
+  const item = (key, strength, over) => ({ key: `image:${key}`, link: `/${key}`, at: at(1), label: key, strength, domain: 'image', from: key, note: false, ...over });
+  const evidence = new Map([
+    ['r1', item('a', 1)], ['r2', item('b', 3, { note: true })], ['r3', item('c', 3)],
+    ['pin1', item('d', 2, { from: 'Board one' })], ['pin2', item('e', 2, { from: 'Board one' })], ['pin3', item('f', 2, { from: 'Board two', domain: 'video' })],
+  ]);
   const run = (memory, operations) => {
     let id = 0;
-    return applyMemoryOperations(memory, operations, { evidence, entryIds: new Map(memory.entries.map((e) => [`m-${e.id}`, e.id])), at: at(9), newId: () => `new-${(id += 1)}` });
+    return applyMemoryOperations(memory, operations, { evidence, sentEntries: new Map(memory.entries.map((e) => [`m-${e.id}`, e])), at: at(9), newId: () => `new-${(id += 1)}` });
   };
   const add = (text, over) => ({ op: 'add', kind: 'like', domain: 'image', text, evidence: ['r2'], confidence: 3, ...over });
 
@@ -53,14 +68,46 @@ describe('applyMemoryOperations', () => {
     const { memory, counts } = run(emptyTasteMemory(), [
       ...Array.from({ length: 45 }, (_, i) => add(`Line ${i}`)), ...Array.from({ length: 5 }, (_, i) => add(`Which one ${i}?`, { kind: 'question' })),
     ]);
-    expect(counts).toMatchObject({ added: MAX_MEMORY_ENTRIES, asked: MAX_OPEN_QUESTIONS, dropped: 7 });
+    expect(counts).toMatchObject({ added: MAX_MEMORY_ENTRIES, asked: MAX_OPEN_QUESTIONS, skipped: 7, dropped: 0 });
     expect(memory.entries).toHaveLength(MAX_MEMORY_ENTRIES + MAX_OPEN_QUESTIONS);
   });
 
-  it('keeps a line learned from weak signals a guess', () => {
-    const { memory } = run(emptyTasteMemory(), [add('From one unused take', { evidence: ['r1'] }), add('From the user\'s words', { evidence: ['r1', 'r2'] })]);
-    expect(memory.entries.map(({ confidence }) => confidence)).toEqual([1, 3]);
-    expect(renderTasteMemory(memory)).toContain('- Images: From one unused take (a guess so far)');
+  it('makes room with what the same reply retires', () => {
+    const full = { ...emptyTasteMemory(), entries: Array.from({ length: MAX_MEMORY_ENTRIES }, (_, i) => entry(`${i}`)) };
+    expect(run(full, [add('A new line'), { op: 'retire', id: 'm-3', evidence: ['r2'] }]).counts).toMatchObject({ added: 1, retired: 1, skipped: 0 });
+  });
+
+  it.each([
+    ['one take', ['r1'], 1],
+    ['one rating without a word', ['r3'], 1],
+    ['one whole board', ['pin1', 'pin2'], 1],
+    ['the same item cited twice', ['r3', 'r3'], 1],
+    ['two boards', ['pin1', 'pin3'], 2],
+    ['one note of the user', ['r2'], 2],
+    ['a note and another rating', ['r2', 'r3'], 3],
+  ])('lets the evidence and not the model decide how sure a line from %s is', (_name, cited, confidence) => {
+    const { memory } = run(emptyTasteMemory(), [add('A line', { evidence: cited })]);
+    expect(memory.entries[0].confidence).toBe(confidence);
+    expect(renderTasteMemory(memory).includes('A line (a guess so far)')).toBe(confidence === 1);
+  });
+
+  it('does not make a rule for everything from one kind of work', () => {
+    const { memory } = run(emptyTasteMemory(), [add('From pictures', { domain: 'any' }), add('From both', { domain: 'any', evidence: ['pin1', 'pin3'] })]);
+    expect(memory.entries.map(({ domain }) => domain)).toEqual(['image', 'any']);
+  });
+
+  it('keeps how sure an entry was when a weak item sharpens it', () => {
+    const { memory } = run({ ...emptyTasteMemory(), entries: [entry('1', { confidence: 3 })] }, [{ op: 'update', id: 'm-1', text: 'Sharper', evidence: ['r1'], confidence: 3 }]);
+    expect(memory.entries[0]).toMatchObject({ text: 'Sharper', confidence: 3 });
+  });
+
+  it('asks about an entry the user keeps, with the new wording as one answer', () => {
+    const { memory, counts } = run({ ...emptyTasteMemory(), entries: [entry('1', { source: 'owner' })] },
+      [{ op: 'update', id: 'm-1', text: 'Softer', evidence: ['r2'], confidence: 3 }, add('Is it?', { kind: 'question', about: 'm-1' }), add('Which?', { kind: 'question', about: 'm-gone' })]);
+    expect(counts).toMatchObject({ asked: 3, updated: 0 });
+    expect(memory.entries.find(({ id }) => id === '1').text).toBe('Entry 1');
+    expect(memory.entries.filter(({ kind }) => kind === 'question').map(({ about, answers }) => [about, answers]))
+      .toEqual([['1', [{ kind: 'like', text: 'Softer' }]], ['1', undefined], [undefined, undefined]]);
   });
 
   it('updates and retires learned entries, and keeps the evidence of an update together', () => {
@@ -89,6 +136,20 @@ describe('renderTasteMemory', () => {
 });
 
 describe('the learning prompt', () => {
+  it('lets places take turns, with the look of a board before its pins', () => {
+    const board = (name, count) => Array.from({ length: count }, (_, i) => reaction(`${name}-${i}`, { source: 'board', context: name, at: at(9) }));
+    const look = reaction('look', { source: 'board', context: 'Large', whole: true });
+    const rated = Array.from({ length: 12 }, (_, i) => reaction(`rated-${i}`, { source: 'commission', context: 'Daily', strength: 3, note: `Note ${i}` }));
+    const chosen = chooseReactions([...board('Large', 20), look, ...board('Small', 2), reaction('star', { at: at(2) }), ...rated]);
+    const of = (name) => chosen.filter(({ context }) => context === name).map(({ key }) => key);
+    expect(of('Large')).toHaveLength(MAX_SENT_PER_PLACE);
+    expect(of('Large')[0]).toBe('image:look');
+    // The user's own words are never held back.
+    expect([of('Small').length, of('Daily').length]).toEqual([2, 12]);
+    expect(chooseReactions([...board('Large', 20), ...board('Small', 2), reaction('star', { at: at(2) })], 3).map(({ context }) => context).sort())
+      .toEqual(['Large', 'Small', null].sort());
+  });
+
   it('sends the few dislikes along with many likes, and near copies once', () => {
     const likes = Array.from({ length: 200 }, (_, i) => reaction(`l${i}`));
     const copies = Array.from({ length: 20 }, (_, i) => reaction(`c${i}`, { subject: `${'The same long opening of a prompt that repeats in every take of a shot. '.repeat(2)}${i}` }));

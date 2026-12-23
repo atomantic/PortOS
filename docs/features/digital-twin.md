@@ -21,7 +21,7 @@ Manage this context in **Personas** and **Documents**. These workflows send the 
 
 ## See what your choices say
 
-**Digital Twin → Taste → What your choices say** lists what you liked, disliked and picked, newest first, with a link to each: commission reactions, stars, ratings and notes on media, mood board looks and pins, music video marks and take notes, takes in finished videos and how a release was received. It calls no model. One project or board adds at most 20 rows, and an item without a prompt or a note is counted but not listed. The same list is at `GET /api/digital-twin/taste/reactions`.
+**Digital Twin → Taste → What your choices say** lists what you liked, disliked and picked, newest first, with a link to each: commission reactions, stars, ratings and notes on media, mood board looks and pins, music video marks and take notes, takes you chose over others in finished videos and how a release was received. It calls no model. One project or board adds at most 20 rows, and an item without a prompt or a note is counted but not listed. The same list is at `GET /api/digital-twin/taste/reactions`.
 
 ## Teach PortOS what you like and avoid
 
@@ -29,11 +29,12 @@ Manage this context in **Personas** and **Documents**. These workflows send the 
 
 - **Learn now** sends one model your recent choices with their prompts and notes, and what you listened to and watched most. The model may add, change or remove entries, and each change must cite the choices behind it or it is dropped. With fewer than five new choices no model is called.
 - **Schedule and model** repeats that weekly, or as often as you set. It is off until you turn it on. Learning runs on your default model unless you choose another one that works without tools.
-- Open an entry to change it, see the choices it came from, pin it or delete it. A run never changes an entry that you wrote, changed or pinned, and never adds back one that you deleted. If new choices disagree with it, PortOS asks you a question instead.
-- An entry marked **guess** rests on weak evidence. Prompts say so.
+- Open an entry to change it, see the choices it came from, pin it or delete it. A run never changes an entry that you wrote, changed or pinned, and never adds back one that you deleted. If new choices disagree with it, PortOS asks you instead: keep it, change it or remove it.
+- An entry marked **guess** rests on weak evidence: one star, one take, or one mood board. Prompts say so. A note in your own words, or the same thing in two places, makes an entry surer.
+- When a store of your choices cannot be read, the run stops and changes nothing.
 - **What the last run sent** shows the exact prompt. That record stays on this machine. The memory itself syncs to your other machines.
 
-Edit likes and dislikes here and not in `AESTHETICS.md`: PortOS rewrites that part of the document after each change. The rest of the document stays as you wrote it.
+Edit likes and dislikes here and not in `AESTHETICS.md`: PortOS writes its lines in that document again after each change. Everything you write there yourself stays, also a line you add to one of its lists.
 
 The cross-domain narrative on **Insights** reads the same likes and dislikes. A taste profile that an earlier version wrote from your answers stays visible until the memory has its first entry.
 

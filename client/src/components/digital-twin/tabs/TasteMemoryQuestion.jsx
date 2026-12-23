@@ -1,15 +1,21 @@
-/** An open question of the aesthetic memory. One tap on an answer turns it into a like or something to avoid. */
+/**
+ * An open question of the aesthetic memory. One tap on an answer turns it into a like or something to avoid.
+ * A question about an entry can also keep that entry, change it or remove it.
+ */
 import { useState } from 'react';
 import { CircleHelp } from '../../icons';
 import CollapsibleSection from '../../ui/CollapsibleSection';
 import useAsyncAction from '../../../hooks/useAsyncAction';
 import { KINDS, TasteEntryEditor, TasteEvidence } from './TasteMemoryEntry';
 
-export default function TasteMemoryQuestion({ question, onAnswer, onDismiss }) {
+const TEXT_BUTTON = 'min-h-[44px] text-sm disabled:opacity-50';
+
+export default function TasteMemoryQuestion({ question, about, onAnswer, onDismiss, onRemoveAbout }) {
   const [writing, setWriting] = useState(false);
   const [answer, answering] = useAsyncAction(({ kind, text }) => onAnswer({ kind, text }));
   const [dismiss, dismissing] = useAsyncAction(onDismiss);
-  const busy = answering || dismissing;
+  const [removeAbout, removing] = useAsyncAction(onRemoveAbout);
+  const busy = answering || dismissing || removing;
   return (
     <div className="rounded-lg border border-port-border p-4">
       <div className="flex gap-3">
@@ -31,13 +37,16 @@ export default function TasteMemoryQuestion({ question, onAnswer, onDismiss }) {
           </div>
         )}
         {writing ? (
-          <TasteEntryEditor autoFocus entry={{ kind: 'like', domain: question.domain, text: '' }} onSave={onAnswer} onCancel={() => setWriting(false)} />
+          <TasteEntryEditor autoFocus entry={about || { kind: 'like', domain: question.domain, text: '' }} onSave={onAnswer} onCancel={() => setWriting(false)} />
         ) : (
           <div className="flex flex-wrap gap-x-5">
-            <button type="button" className="min-h-[44px] text-sm text-port-accent hover:underline" onClick={() => setWriting(true)} disabled={busy}>
-              {question.answers?.length ? 'Something else' : 'Answer'}
+            {about && <button type="button" className={`${TEXT_BUTTON} text-port-accent hover:underline`} onClick={dismiss} disabled={busy}>Keep it as it is</button>}
+            <button type="button" className={`${TEXT_BUTTON} text-port-accent hover:underline`} onClick={() => setWriting(true)} disabled={busy}>
+              {about ? 'Change it' : question.answers?.length ? 'Something else' : 'Answer'}
             </button>
-            <button type="button" className="min-h-[44px] text-sm text-port-text-muted hover:text-port-text" onClick={dismiss} disabled={busy}>Do not ask again</button>
+            {about
+              ? <button type="button" className={`${TEXT_BUTTON} text-port-text-muted hover:text-port-error`} onClick={removeAbout} disabled={busy}>Remove it</button>
+              : <button type="button" className={`${TEXT_BUTTON} text-port-text-muted hover:text-port-text`} onClick={dismiss} disabled={busy}>Do not ask again</button>}
           </div>
         )}
         {question.evidence?.length > 0 && (
