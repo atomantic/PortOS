@@ -346,6 +346,45 @@ describe('Runway hosted submission', () => {
   });
 });
 
+describe('Vivix hosted submission', () => {
+  const { stageInputs } = HOSTED_VIDEO_SUBMISSIONS.vivix;
+  const avatar = { backend: 'vivix', vivixModelId: 'vivix-a1' };
+  const referenceUpload = { path: '/upload/reference.png' };
+  const staged = (_file, kind) => `/staged/${kind}`;
+
+  it.each([
+    ['an avatar without a start frame', avatar, {}, null, /needs a start frame/],
+    ['an avatar with an uploaded end frame', avatar, { lastImage: endUpload }, startFrame, /takes no end frame/],
+    ['an avatar with a gallery end frame', { ...avatar, lastImageFile: 'end.png' }, {}, startFrame, /takes no end frame/],
+    ['an avatar with gallery references', { ...avatar, referenceImageFiles: ['present.png'] }, {}, startFrame, /takes no reference images/],
+    ['an avatar with uploaded references', avatar, { referenceImageUpload0: referenceUpload }, startFrame, /takes no reference images/],
+    ['source audio on a W1.2 clip', {}, { audioFile: audioUpload }, startFrame, /Song audio control/],
+    ['an end frame beside references', {}, { lastImage: endUpload, referenceImageUpload0: referenceUpload }, startFrame, /cannot combine/i],
+    ['a missing gallery reference', { referenceImageFiles: ['missing.png'] }, { referenceImageUpload0: referenceUpload }, null, /missing.png.*could not be found/],
+    ['a missing gallery end frame', { lastImageFile: 'missing.png' }, {}, startFrame, /end frame is missing/],
+  ])('refuses %s before staging', async (_name, body, uploads, sourceImagePath, message) => {
+    const ctx = stagingContext({ body: { prompt: 'A test shot', ...body }, uploads, sourceImagePath, falSourceAudio: true });
+
+    await expect(stageInputs(ctx)).rejects.toMatchObject({ status: 400, message: expect.stringMatching(message) });
+    expect(ctx.stageUploadDurable).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an uploaded end frame', {}, { lastImage: endUpload }, { lastImagePath: '/staged/last', uploadedTempPaths: ['/staged/last'] }],
+    ['uploaded references, but not gallery ones', { referenceImageFiles: ['present.png'] }, { referenceImageUpload0: referenceUpload },
+      { referenceImagePaths: ['/gallery/present.png', '/staged/reference'], uploadedTempPaths: ['/staged/reference'] }],
+    ['avatar audio', avatar, { audioFile: audioUpload }, { audioFilePath: '/staged/audio', uploadedTempPaths: ['/staged/audio'] }],
+  ])('hands the queue ownership of %s', async (_name, body, uploads, expected) => {
+    vi.mocked(probeVideoDuration).mockResolvedValue(5);
+    const ctx = stagingContext({
+      body: { prompt: 'A test shot', ...body }, uploads, sourceImagePath: startFrame, falSourceAudio: !!uploads.audioFile,
+      stageUploadDurable: vi.fn(async (...args) => staged(...args)),
+    });
+
+    await expect(stageInputs(ctx)).resolves.toStrictEqual(expected);
+  });
+});
+
 describe('hostedVideoRetryValidator', () => {
   it.each(['local', 'unknown-mode', 'constructor', '__proto__', 'toString', null, undefined, ['fal']])(
     'returns no hosted validator for %j',

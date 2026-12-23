@@ -1,13 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
+  getProviderCatalog: vi.fn(),
+  createProviderPreset: vi.fn(),
 }));
 vi.mock('../../services/apiLocalLlm', () => ({ getVisionModels: vi.fn(), getToolUseModels: vi.fn() }));
 
 import VisionProviderPicker from './VisionProviderPicker';
-import { getProviders } from '../../services/apiProviders.js';
+import { getProviderCatalog, getProviders } from '../../services/apiProviders.js';
+import { __resetProviderCatalogCache } from '../../hooks/useProviderCatalog.js';
+import { COMPOSE_OPTION_VALUE } from '../../lib/providers/providerSelection.js';
 import { getVisionModels } from '../../services/apiLocalLlm';
 
 // A local backend whose ONLY vision-capable model belongs to a family the
@@ -44,6 +48,29 @@ beforeEach(() => {
 });
 
 describe('VisionProviderPicker', () => {
+  it('offers only API combinations, since image analysis runs on nothing else', async () => {
+    __resetProviderCatalogCache();
+    getProviders.mockResolvedValue({ providers: [CLOUD] });
+    getProviderCatalog.mockResolvedValue({
+      harnesses: [
+        { id: 'claude', label: 'Claude Code', modes: ['cli', 'tui'], enabled: true, detected: true },
+        { id: 'direct', label: 'Direct API', modes: ['api'], enabled: true, detected: true },
+      ],
+      services: [{ slug: 'example', label: 'Example', plan: 'paid', enabled: true, credentialVia: 'stored', readiness: 'ready', catalog: { models: ['example-model'] } }],
+      bootstraps: [],
+      compatibility: { claude: ['example'], direct: ['example'] },
+      effortLevels: {},
+      effortLevelsByModel: {},
+      presets: [],
+    });
+    render(<VisionProviderPicker onChange={vi.fn()} />);
+
+    fireEvent.change(await screen.findByLabelText('Vision provider'), { target: { value: COMPOSE_OPTION_VALUE } });
+    const harness = within(await screen.findByRole('dialog')).getByRole('combobox', { name: 'Harness' });
+    await waitFor(() => expect(within(harness).getByRole('option', { name: /Direct API/ })).toBeInTheDocument());
+    expect(within(harness).queryByRole('option', { name: /Claude Code/ })).toBeNull();
+  });
+
   it('offers a VLM the client id regex does not recognize, once the server list lands', async () => {
     getVisionModels.mockResolvedValue({
       models: [{ id: VLM_ID, backend: 'ollama', providerId: 'ollama', vision: true }],

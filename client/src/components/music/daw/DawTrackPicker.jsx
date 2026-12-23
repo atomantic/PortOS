@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { getTrack, listMusicLibrary, searchTrackSummaries } from '../../../services/apiTracks.js';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatTimecode } from '../../../lib/formatters';
 import { Plus } from '../../icons';
 import LoadFailedState from '../../ui/LoadFailedState';
@@ -112,7 +113,7 @@ function TrackTakes({ selected, onImport, busy, onClose }) {
     <section className="rounded border border-port-border p-2" aria-label={`Takes for ${selected.title}`}>
       <div className="mb-1 flex items-center justify-between gap-2">
         <h3 className="truncate text-sm font-medium text-white">{selected.title}</h3>
-        <button type="button" className={GHOST_BTN} onClick={onClose}>Close takes</button>
+        <button type="button" className={GHOST_BTN} onClick={(event) => { focusGroup(event.currentTarget.closest('[role="dialog"]')); onClose(); }}>Close takes</button>
       </div>
       {state.status === 'error' ? <LoadFailedState title="Could not load takes" hint={state.error} onRetry={() => setAttempt((n) => n + 1)} />
         : state.status === 'loading' ? <p role="status" className="text-xs text-gray-500">Loading takes…</p>

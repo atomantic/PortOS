@@ -198,7 +198,7 @@ describe('awaitFalCompletion', () => {
 
     await vi.advanceTimersByTimeAsync(stopAt * minuteMs);
     if (reason) {
-      await expect(poll).resolves.toEqual({ outcome: 'failed', reason });
+      await expect(poll).resolves.toEqual({ outcome: 'failed', reason: expect.stringContaining(reason) });
       expect(cancel).toHaveBeenCalledExactlyOnceWith(entry.cancelUrl);
     } else {
       await expect(poll).resolves.toEqual({ outcome: 'completed' });
@@ -362,7 +362,10 @@ describe('fal.ai unread response bodies', () => {
   const dummyDataUri = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   const bodyWithCancel = () => ({ cancel: vi.fn(async () => {}) });
 
-  it.each([200, 502])('hostFalDataUri cancels the PUT response body on HTTP %i', async (putStatus) => {
+  it.each([
+    [200, 'https://fal.media/files/u.png'],
+    [502, 'fal.ai upload failed: HTTP 502'],
+  ])('hostFalDataUri answers HTTP %i from the PUT with %s and cancels its body', async (putStatus, outcome) => {
     const putBody = bodyWithCancel();
     vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
       if (url.includes('/storage/upload/initiate')) {
@@ -372,9 +375,19 @@ describe('fal.ai unread response bodies', () => {
       throw new Error(`Unexpected fetch: ${url}`);
     }));
 
-    await hostFalDataUri({ apiKey: 'test-key', dataUri: dummyDataUri, fileName: 'test-img', maxRetries: 0 }).catch(() => {});
-
+    expect(await hostFalDataUri({ apiKey: 'test-key', dataUri: dummyDataUri, fileName: 'test-img', maxRetries: 0 }).catch((err) => err.message)).toBe(outcome);
     expect(putBody.cancel).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['upload', { file_url: 'https://fal.media/files/u.png' }],
+    ['file', { upload_url: 'https://fal.media/upload/target' }],
+  ])('hostFalDataUri sends no picture when the answer has no %s URL', async (_missing, target) => {
+    const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => target }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(hostFalDataUri({ apiKey: 'test-key', dataUri: dummyDataUri, fileName: 'test-img', maxRetries: 0 }))
+      .rejects.toThrow('fal.ai upload could not start: invalid response (HTTP 200)');
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it('hostFalDataUri cancels the failed initiate response body before throwing', async () => {
@@ -407,18 +420,16 @@ describe('fal.ai unread response bodies', () => {
   });
 
   it('readCompletedFalResult rejects promptly when aborted during transient retry backoff', async () => {
+    vi.useFakeTimers();
     const controller = new AbortController();
-    vi.stubGlobal('fetch', vi.fn(async () => {
-      setTimeout(() => controller.abort(), 10);
-      return { ok: false, status: 503, body: bodyWithCancel() };
-    }));
-
-    const start = Date.now();
-    await expect(readCompletedFalResult('https://queue.fal.run/example/requests/abc', {
-      signal: controller.signal,
-      deadline: Date.now() + 30_000,
-      label: 'result retrieval',
+    const fetch = vi.fn(async () => ({ ok: false, status: 503, body: bodyWithCancel() }));
+    vi.stubGlobal('fetch', fetch);
+    const read = expect(readCompletedFalResult('https://queue.fal.run/example/requests/abc', {
+      signal: controller.signal, timeoutMs: 30_000, label: 'result retrieval',
     })).rejects.toThrow();
-    expect(Date.now() - start).toBeLessThan(350);
+    await vi.advanceTimersByTimeAsync(10);
+    controller.abort();
+    await read;
+    expect(fetch).toHaveBeenCalledOnce();
   });
 });

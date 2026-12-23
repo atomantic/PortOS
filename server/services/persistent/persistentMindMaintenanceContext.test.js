@@ -195,3 +195,81 @@ it('gives the direct maintenance read the same selected evidence as the wake', a
   mock.responsibility.mockResolvedValue({ ...evidence, rows: [{ ...evidence.rows[0], taskType: 'pr-reviewer' }] });
   expect((await read({ visibility, now })).changed).toBe(true);
 });
+
+const scanApps = (count, openTail = 0) => Array.from({ length: count }, (_, index) => {
+  const appId = `app-${String(index + 1).padStart(2, '0')}`;
+  const open = index >= count - openTail;
+  return { appId, complete: true, blockers: [], pullRequests: open ? [{ number: 100 + index, disposition: 'actively-owned' }] : [], issues: [] };
+});
+const withApps = (apps, appIds) => {
+  mock.root.config.persistentMindMaintainer.appIds = appIds;
+  mock.root.config.persistentMindCapabilities.allowedAppIds = appIds;
+  mock.scan.mockResolvedValue({ id: 'receipt', checkedAt: new Date(now).toISOString(), complete: apps.every(app => app.complete), blockers: [], apps, recoveryByApp: {} });
+};
+
+it('names an app with open work in full and every quiet app once in quietApps', async () => {
+  const appIds = scanApps(18).map(app => app.appId);
+  withApps(scanApps(18, 2), appIds);
+  const result = await read({ visibility, now });
+  const { apps, quietApps, leftOutCount, truncated } = result.sources.watchdog;
+  expect(apps.map(app => app.appId)).toEqual(['app-17', 'app-18']);
+  expect(apps[0]).toMatchObject({ appId: 'app-17', pullRequests: { 'actively-owned': 1 } });
+  expect(quietApps).toHaveLength(16);
+  expect(leftOutCount).toBe(0);
+  expect(truncated).toBe(false);
+  const named = [...apps.map(app => app.appId), ...quietApps].sort();
+  expect(named).toEqual([...appIds].sort());
+  expect(result.sources.watchdog.partial).toBe(false);
+});
+
+it('names every selected app once, counts incomplete and blocked apps as not quiet, and flags a missing entry', async () => {
+  const apps = scanApps(18, 1).map((app, index) => index === 3 ? { ...app, complete: false, blockers: ['gh-rate-limited'] }
+    : index === 5 ? { ...app, blockers: ['unsupported-forge'] } : app);
+  const appIds = [...scanApps(18).map(app => app.appId), 'app-19'];
+  withApps(apps.slice(0, 17), appIds);
+  const result = await read({ visibility, now });
+  const watchdog = result.sources.watchdog;
+  const named = [...watchdog.apps.map(app => app.appId), ...watchdog.quietApps, ...watchdog.leftOutApps];
+  expect(named.sort()).toEqual([...appIds].sort());
+  expect(new Set(named).size).toBe(named.length);
+  expect(watchdog.quietApps).not.toContain('app-04');
+  expect(watchdog.quietApps).not.toContain('app-06');
+  expect(watchdog.apps.find(app => app.appId === 'app-19')).toMatchObject({ blockers: ['no-receipt-entry'] });
+  expect(watchdog.partial).toBe(true);
+});
+
+it('counts apps with open work beyond the ten full entries as left out and names them', async () => {
+  const appIds = scanApps(12).map(app => app.appId);
+  withApps(scanApps(12, 12).map(app => ({ ...app, pullRequests: [{ number: 1, disposition: 'idle' }] })), appIds);
+  const result = await read({ visibility, now });
+  const watchdog = result.sources.watchdog;
+  expect(watchdog.apps).toHaveLength(10);
+  expect(watchdog.leftOutCount).toBe(2);
+  expect(watchdog.leftOutApps).toEqual(['app-11', 'app-12']);
+  expect(watchdog.truncated).toBe(true);
+  expect(prompt(result)).toContain('"leftOutCount":2');
+});
+
+it('orders by dispositions and app ID, not by observation time', async () => {
+  const appIds = scanApps(3).map(app => app.appId);
+  const idle = { number: 9, disposition: 'idle', firstObservedAt: new Date(now - 1000).toISOString() };
+  const first = [{ appId: 'app-03', complete: true, blockers: [], pullRequests: [{ ...idle }], issues: [] },
+    { appId: 'app-01', complete: true, blockers: [], pullRequests: [], issues: [] }, { appId: 'app-02', complete: true, blockers: [], pullRequests: [], issues: [] }];
+  withApps(first, appIds);
+  const a = (await read({ visibility, now })).sources.watchdog;
+  withApps(first.map(app => ({ ...app, pullRequests: app.pullRequests.map(pr => ({ ...pr, firstObservedAt: new Date(now - 999999).toISOString() })) })).reverse(), appIds);
+  const b = (await read({ visibility, now: now + 60000 })).sources.watchdog;
+  expect(a.apps.map(app => app.appId)).toEqual(b.apps.map(app => app.appId));
+  expect(a.quietApps).toEqual(b.quietApps);
+});
+
+it('keeps an 18-app context under the summary threshold and within 20% of the prior length', async () => {
+  // 5867 characters for this fixture on the implementation before this change (origin/main).
+  const BEFORE_PROMPT_CHARS = 5867;
+  const appIds = scanApps(18).map(app => app.appId);
+  withApps(scanApps(18, 2), appIds);
+  const rendered = prompt(await read({ visibility, now }));
+  expect(rendered).not.toContain('"truncated":true');
+  expect(rendered.length).toBeLessThan(10000);
+  expect(rendered.length).toBeLessThanOrEqual(BEFORE_PROMPT_CHARS * 1.2);
+});

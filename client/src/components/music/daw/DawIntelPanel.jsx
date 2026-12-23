@@ -46,7 +46,7 @@ function Progress({ job, label }) {
 function Row({ title, children }) {
   return (
     <div className="space-y-1 border-t border-port-border pt-2 first:border-t-0 first:pt-0">
-      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">{title}</h4>
+      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">{title}</h3>
       <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
   );
@@ -65,7 +65,7 @@ function MixReport({ report }) {
     ['Tilt', fmt(report.tiltDbPerOctave, ' dB/oct')], ['Correlation', fmt(report.correlation)], ['Below 120 Hz', fmt(report.lowCorrelation)],
   ];
   return (
-    <div className="w-full space-y-2 text-xs text-gray-300" aria-label="Mix check report">
+    <div className="w-full space-y-2 text-xs text-gray-300" role="group" aria-label="Mix check report">
       <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-1">
         {stats.map(([label, value]) => (
           <div key={label} className="rounded border border-port-border bg-port-bg px-2 py-1">
@@ -141,9 +141,9 @@ export default function DawIntelPanel({ flush = false } = {}) {
       <MidiInstallModal {...transcribe.installGate} />
       <MidiGatedModal {...transcribe.gatedGate} />
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="mr-auto min-w-0 truncate text-xs font-semibold uppercase tracking-wider text-gray-400">
+        <h2 className="mr-auto min-w-0 truncate text-xs font-semibold uppercase tracking-wider text-gray-400">
           Audio intelligence · {data.track?.title || target.laneName}
-        </h3>
+        </h2>
         <CreateMusicVideo trackId={target.trackId} />
       </div>
       {state.status === 'error' && <ListLoadError what="this track's audio intelligence" error={state.error} onRetry={intel.reload} />}

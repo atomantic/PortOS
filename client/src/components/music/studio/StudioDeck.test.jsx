@@ -171,6 +171,7 @@ describe('<StudioDeck>', () => {
     expect(controls.pause).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(controls.stop).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Pause' })).toHaveFocus();
 
     rerender(<StudioDeck score={TWO_PART} paused controls={controls} />);
     fireEvent.keyDown(window, { key: ' ', code: 'Space' });

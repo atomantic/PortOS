@@ -270,12 +270,20 @@ export default function RunwayCreative() {
   const showPreview = () => act(async () => {
     setPreview({ key: requestKey, ...await runwayCreativePreview(previewInput, OPTIONS) });
   });
+  const requireRoom = () => {
+    const room = makeRoom(tasksRef.current);
+    if (!room) throw new Error('All 20 Runway results are still unsaved. Save or clear one first.');
+    return room;
+  };
+  // Lists a task this browser never recorded (a lost submit response, another browser). Nothing is submitted.
+  const retrieve = ({ taskId, kind: taskKind, model: taskModel }) => act(async () => {
+    commitTasks([{ id: taskId, kind: taskKind, model: taskModel, status: 'running' }, ...requireRoom()]);
+  });
   const generate = (event) => {
     event.preventDefault();
     if (!canGenerate) return;
     void act(async () => {
-      const room = makeRoom(tasksRef.current);
-      if (!room) throw new Error('All 20 Runway results are still unsaved. Save or clear one before generating again.');
+      requireRoom();
       let body = input;
       if (videoFile) {
         body = new FormData();
@@ -457,7 +465,7 @@ export default function RunwayCreative() {
           ))}
         </>
       )}
-      <RunwayCreativeCreditUsage usage={usage} />
+      <RunwayCreativeCreditUsage usage={usage} listedIds={tasks.map(({ id }) => id)} busy={busy} onRetrieve={connected ? retrieve : null} />
     </section>
   );
 }

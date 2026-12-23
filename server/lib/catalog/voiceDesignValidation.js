@@ -16,7 +16,7 @@ export const voiceDesignDraftSchema = z.object({
   brief: brief.refine(value => value.trim().length > 0, 'Enter a voice brief'),
   description: z.string().max(VOICE_DESIGN_DESCRIPTION_MAX).optional().default(''),
   feedback: brief.optional().default(''),
-  providerId: z.string().trim().min(1).max(120),
+  providerId: z.string().trim().min(1).max(200),
   model: z.string().trim().max(200).optional(),
   effort: z.string().trim().max(32).optional(),
 }).strict();

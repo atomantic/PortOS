@@ -7,6 +7,7 @@ import { useSocketResource } from '../../../hooks/useSocketResource.js';
 import ListLoadError from '../../ui/ListLoadError.jsx';
 import TabPills, { tabButtonId, tabPanelId } from '../../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
+import TakeReasonChips from '../../media/TakeReasonChips.jsx';
 import toast from '../../ui/Toast.jsx';
 import { DeleteConfirm, applyPoolDelete, filterPool, poolInUseFor, poolInUseRefusal, poolKey, settlePoolDelete, usedLabel } from '../scene/SceneTakePicker.jsx';
 import { shotNumbers as numberShots } from '../shot/ShotStepper.jsx';
@@ -189,6 +190,12 @@ export default function AssetsStage({ board }) {
       ), { duration: 8000, label: toastText });
     }
   });
+  // Why the picked file is bad, kept on the takes that hold it. The mark itself stays as it is.
+  const setReasons = (reasons) => run(async () => {
+    const result = await markMusicVideoPoolAssets(projectId, [{ kind: picked.kind, assetId: picked.assetId }], 'bad', { reasons, keepInUse: true, silent: true });
+    takes?.applyPoolMarks?.(projectId, result);
+    updatePool((prev) => prev.map((item) => (poolKey(item) === poolKey(picked) ? { ...item, reasons } : item)), RECONCILE_PENDING);
+  });
   const remove = (targets) => run(async () => {
     const items = targets.map(({ kind: k, assetId }) => ({ kind: k, assetId }));
     const result = await deleteMusicVideoPoolAssets(projectId, items, { silent: true, force: poolInUseFor(refusal, targets) !== null })
@@ -301,6 +308,7 @@ export default function AssetsStage({ board }) {
                 </button>
               )}
             </div>
+            {picked.mark === 'bad' && picked.takeStatus && <TakeReasonChips reasons={picked.reasons} onChange={setReasons} disabled={working} />}
             {confirmDelete === 'picked' && (
               <DeleteConfirm count={1} noun={noun} working={working} inUse={poolInUseFor(refusal, [picked])} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
             )}

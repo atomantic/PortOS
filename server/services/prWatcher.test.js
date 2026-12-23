@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { registerLateBoundService } from '../lib/lateBoundServices.js';
 
 registerLateBoundService('agentWorktreeCleanup', () => import('./agent/agentWorktreeCleanup.js'));
+registerLateBoundService('agentReleasedCompletion', () => import('./agent/agentReleasedCompletion.js'));
 
 // ─── mocks (must precede the import under test) ──────────────────────────────
 
@@ -68,6 +69,11 @@ vi.mock('./notifications.js', () => ({
 const retireCheckoutMock = vi.fn();
 vi.mock('./heldCheckoutRecovery.js', () => ({
   retirePendingMergeCheckout: (...args) => retireCheckoutMock(...args),
+}));
+
+const finishReleasedCompletionMock = vi.fn();
+vi.mock('./agent/agentReleasedCompletion.js', () => ({
+  finishReleasedCompletion: async agentId => finishReleasedCompletionMock(agentId),
 }));
 
 const spawnReviewLoopFollowUpMock = vi.fn();
@@ -142,6 +148,7 @@ beforeEach(() => {
   mergePrMock.mockReset();
   pregateSpawns.length = 0;
   addNotificationMock.mockReset();
+  finishReleasedCompletionMock.mockReset();
   spawnReviewLoopFollowUpMock.mockReset();
   addNotificationMock.mockResolvedValue({ id: 'notification-1' });
   spawnReviewLoopFollowUpMock.mockResolvedValue({ id: 'follow-up-1' });
@@ -745,6 +752,8 @@ describe('merge-only PR watcher', () => {
         expect(retireCheckoutMock).toHaveBeenCalledOnce();
         expect(readPendingMergePrs(mockApps.get(app.id))).toEqual([]);
         expect(warnings).toEqual([]);
+        // The run ended before its pull request merged; its card and Codex chat settle now.
+        expect(finishReleasedCompletionMock).toHaveBeenCalledExactlyOnceWith('agent-88');
       },
     );
 
@@ -765,6 +774,7 @@ describe('merge-only PR watcher', () => {
         expect(retained.cleanup).toMatchObject({ status: 'held', reason, recoveryCompleted: true });
         expect(retained.cleanup.retryAt).toBeGreaterThanOrEqual(started + day);
         expect(retained.cleanup.retryAt).toBeLessThanOrEqual(Date.now() + day);
+        expect(finishReleasedCompletionMock).not.toHaveBeenCalled();
 
         await processPendingMergePrs(current);
         expect(execGhMock).toHaveBeenCalledOnce();

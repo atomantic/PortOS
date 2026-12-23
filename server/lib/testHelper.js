@@ -51,6 +51,14 @@ export function waitForAbort(signal) {
     : new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
 }
 
+/** Resolve with the arguments of a mock's next call, which `answer` handles: a wait that no slow runner can time out. */
+export function nextCall(mock, answer = () => undefined) {
+  return new Promise((resolve) => mock.mockImplementationOnce((...args) => {
+    resolve(args);
+    return answer(...args);
+  }));
+}
+
 class RequestBuilder {
   constructor(app, method, path) {
     this._app = app;

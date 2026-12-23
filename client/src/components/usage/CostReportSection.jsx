@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Pill from '../ui/Pill';
 import { formatCompactCountOrDash as formatNumber, formatCount, formatUsd } from '../../lib/formatters';
 import { USAGE_PERIOD_OPTIONS } from '../../lib/usagePeriods';
@@ -223,11 +223,10 @@ export function CostReportTable({ report }) {
 // report view is shareable/bookmarkable (linkable-routes convention).
 // A native date input reports "" while its mm/dd/yyyy segments are only
 // partly typed, so binding it straight to the URL param wiped the field
-// mid-keystroke. Hold the draft locally and commit only complete dates (or an
-// explicit clear); re-sync when the committed value changes underneath.
+// mid-keystroke. Hold the draft locally until the field loses focus and commit
+// only complete dates (or an explicit clear).
 export function RangeDateInput({ id, label, value, onCommit }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => { setDraft(value); }, [value]);
+  const [draft, setDraft] = useState(null);
   const handleChange = (e) => {
     const next = e.target.value;
     setDraft(next);
@@ -241,8 +240,9 @@ export function RangeDateInput({ id, label, value, onCommit }) {
       id={id}
       aria-label={label}
       type="date"
-      value={draft}
+      value={draft ?? value}
       onChange={handleChange}
+      onBlur={() => setDraft(null)}
       className="bg-transparent text-xs text-white outline-none [color-scheme:dark]"
     />
   );

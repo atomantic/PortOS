@@ -6,12 +6,16 @@ import { __testing, getInstalledBlenderCandidates, getSoftwareInventory } from '
 import { ytDlpJobs } from './ytdlpUpdate.js';
 
 const statusReads = vi.hoisted(() => ({ jev: vi.fn(), laya: vi.fn(), guard: vi.fn(), candidate: vi.fn() }));
+const ffmpegProbe = vi.hoisted(() => vi.fn());
+vi.mock('./ffmpegInstall.js', () => ({
+  ffmpegJobs: { status: () => ({ job: null, lastJob: null }) }, getLastFfmpegInstallProbe: ffmpegProbe,
+}));
 vi.mock('./jev.js', () => ({ getJevStatus: statusReads.jev }));
 vi.mock('./layaMlx.js', () => ({ getLayaStatus: statusReads.laya }));
 vi.mock('./modelAbuseGuard.js', () => ({ getModelAbuseGuardStatus: statusReads.guard }));
 vi.mock('./modelAbuseGuardCandidate.js', () => ({ getModelAbuseGuardCandidateStatus: statusReads.candidate }));
 
-const { COLLECTORS, blenderRow, browserRow, postgresRow, condaRows, decisionEngineRow, guardCandidateRow, harnessRows, localLlmRows, nodeRows, promptGuardRow, readBlenderVersion, ytDlpRow } = __testing;
+const { COLLECTORS, blenderRow, browserRow, postgresRow, condaRows, decisionEngineRow, ffmpegRow, guardCandidateRow, harnessRows, localLlmRows, nodeRows, promptGuardRow, readBlenderVersion, ytDlpRow } = __testing;
 
 const runtime = (overrides = {}) => ({
   node: { version: 'v26.12.1', inSupportedRange: true, securityBaseline: { compliant: true }, pinned: '/x/node' },
@@ -34,12 +38,22 @@ describe('software inventory snapshot', () => {
     readCache: vi.fn(async () => null),
     writeCache: vi.fn(async () => {}),
     emitChange: vi.fn(),
+    softwareChangedAt: () => 0,
     ...overrides,
   });
 
   afterEach(async () => {
     const pending = __testing.inventoryRefresh();
     if (pending) await pending.catch(() => {});
+  });
+
+  it('shows what an install run found over an older cached FFmpeg row', async () => {
+    const deps = cacheDeps({ readCache: vi.fn(async () => ({
+      components: [{ id: 'ffmpeg', state: 'missing' }], groups: ['Media tools'], checkedAt: freshCheckedAt,
+    })) });
+    ffmpegProbe.mockReturnValue({ at: nowMs + 1, status: { installed: true, version: '8.0.1' } });
+    const { components } = await getSoftwareInventory({ collectors: collectorsFor(vi.fn()), deps });
+    expect(components[0]).toMatchObject({ state: 'current', version: '8.0.1', action: null });
   });
 
   it('covers the managed runtimes and decision classifiers the review monitor observes', () => {
@@ -241,6 +255,84 @@ describe('software inventory snapshot', () => {
     expect(limitedFinished.components[0]).not.toHaveProperty('recentJobLines');
   });
 
+  describe('after a software job', () => {
+    const missing = ytDlpRow({ installed: false, canInstall: true });
+    const installed = ytDlpRow({ installed: true, version: '2026.02.01', latestVersion: '2026.02.01' });
+    const realDeps = (checkedAt) => {
+      let saved = { components: [missing], groups: ['Media tools'], checkedAt: new Date(checkedAt).toISOString() };
+      return cacheDeps({
+        ttlMs: 15 * 60_000, now: Date.now, softwareChangedAt: undefined,
+        readCache: async () => saved,
+        writeCache: async (snapshot) => { saved = snapshot; },
+      });
+    };
+    const runInstall = (result) => new Promise((resolve) => {
+      ytDlpJobs.start({
+        kind: 'ytdlp-install', current: 'yt-dlp', lease: { release: vi.fn() },
+        work: async () => result, completeMessage: () => 'Installed', failureMessage: 'Failed', emit: () => {}, onSettled: resolve,
+      });
+    });
+    // A later millisecond, so "before" and "after" the job are never the same instant.
+    const tick = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+
+    it.each([
+      ['a finished install', { success: true }, installed],
+      ['a failed install', { success: false, error: 'No network' }, missing],
+    ])('probes once more after %s, then paints the new snapshot', async (_name, result, after) => {
+      const read = vi.fn(async () => [after]);
+      const collectors = [{ id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', read }];
+      const deps = realDeps(Date.now());
+      await tick();
+      await runInstall(result);
+      await tick();
+
+      const painted = await getSoftwareInventory({ collectors, deps });
+      expect(painted).toMatchObject({ stale: true, components: [{ id: 'yt-dlp', state: 'missing' }] });
+      await __testing.inventoryRefresh();
+      expect(deps.emitChange).toHaveBeenCalledTimes(after === installed ? 1 : 0);
+
+      const next = await getSoftwareInventory({ collectors, deps });
+      expect(next.stale).toBeUndefined();
+      expect(next.components[0]).toMatchObject({ state: after.state, version: after.version, action: after.action });
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a snapshot taken after the job finished', async () => {
+      const read = vi.fn();
+      await runInstall({ success: true });
+      await tick();
+      const result = await getSoftwareInventory({
+        collectors: [{ id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', read }], deps: realDeps(Date.now()),
+      });
+      expect(result.stale).toBeUndefined();
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('does not take the answer of a probe that began before the job finished', async () => {
+      let finishFirst;
+      const read = vi.fn()
+        .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+        .mockImplementation(async () => [installed]);
+      const collectors = [{ id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', read }];
+      const deps = realDeps(0);
+      await getSoftwareInventory({ collectors, deps });
+      const first = __testing.inventoryRefresh();
+      await tick();
+      await runInstall({ success: true });
+      await tick();
+      await getSoftwareInventory({ collectors, deps });
+      await __testing.inventoryRefresh();
+      expect((await getSoftwareInventory({ collectors, deps })).components[0]).toMatchObject({ state: 'current', action: null });
+
+      // The older probe saves its answer last; the next read still corrects it.
+      finishFirst([missing]);
+      await first;
+      expect(await getSoftwareInventory({ collectors, deps })).toMatchObject({ stale: true });
+      await __testing.inventoryRefresh();
+      expect((await getSoftwareInventory({ collectors, deps })).components[0]).toMatchObject({ state: 'current' });
+    });
+  });
+
   it('releases a stale cached busy state once the job is no longer active', async () => {
     const cachedBusy = {
       ...ytDlpRow({ installed: true, version: '2026.01.01', latestVersion: '2026.02.01', updateAvailable: true, canUpdate: true }),
@@ -408,6 +500,18 @@ describe('decision classifier and Prompt Guard rows', () => {
     statusReads.jev.mockRejectedValue(new Error('probe failed'));
     const { components } = await getSoftwareInventory({ collectors: COLLECTORS.filter(({ id }) => id === 'jev') });
     expect(components).toEqual([expect.objectContaining({ id: 'jev', name: 'OpenJEV decision scorer', state: 'unknown', home: { path: '/models/decision-classifiers/jev', label: 'Local Classifier' } })]);
+  });
+});
+
+describe('FFmpeg row', () => {
+  const missing = { installed: false, version: null, canInstall: true, blockedReason: null };
+
+  it('shows installed, installable and not-installable states, staying listed when missing', () => {
+    expect(ffmpegRow({ ...missing, installed: true, version: '8.0.1', canInstall: false }))
+      .toMatchObject({ state: 'current', version: '8.0.1', action: null });
+    expect(ffmpegRow(missing)).toMatchObject({ state: 'missing', required: true, action: { kind: 'ffmpeg-install' } });
+    expect(ffmpegRow({ ...missing, canInstall: false, blockedReason: 'Needs Homebrew.' }))
+      .toMatchObject({ state: 'missing', summary: 'Needs Homebrew.', action: null });
   });
 });
 

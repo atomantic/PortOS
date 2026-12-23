@@ -54,6 +54,7 @@ vi.mock('../../lib/ffmpeg.js', () => ({
   findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
   hasAudioStream: vi.fn(async () => false),
   safeUnder: (root, name) => (name ? `${root}/${name}` : null),
+  STRIP_METADATA_ARGS: ['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1'],
   generateThumbnail: vi.fn(async () => 'thumb.jpg'),
   probeVideoDuration: vi.fn(async () => null), // no bed probing in these render-lifecycle cases
   bt709TagFilter: vi.fn(async () => null), // no setparams on this stub build

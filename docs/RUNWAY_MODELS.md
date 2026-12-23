@@ -117,7 +117,10 @@ that quote on this machine. A generation Runway refuses or fails counts as
 **Refunded** (0 credits). One Runway did not quote counts as unpriced, not free.
 A submit whose answer was lost counts as **Unconfirmed**, outside the total.
 
-- **Media Gen → Runway** shows the total and recent generations.
+- **Media Gen → Runway** shows the total and recent generations. **Retrieve** on
+  a row puts a paid task this browser does not list back on the page, to check
+  and save. Use it when the page closed or the connection dropped before
+  Runway's answer arrived. It never submits again.
 - **Media History** shows **Runway credits** on an imported image or clip.
 - A Music Video's **Spend** panel and a Film's **Spent** total list the credits
   apart from USD. A Film's own Runway submissions always count for that film.

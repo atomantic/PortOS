@@ -8,6 +8,7 @@ import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import { lazyWithReload } from '../lib/lazyWithReload.js';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import useWorkDraftPersistence from '../components/writers-room/useWorkDraftPersistence';
+import DraftTextNotice from '../components/writers-room/DraftTextNotice';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import useFilmSoundtrack from '../components/film/useFilmSoundtrack.js';
 import useFilmFinishing from '../components/film/useFilmFinishing.js';
@@ -27,7 +28,6 @@ import useMounted from '../hooks/useMounted';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { getWritersRoomWork } from '../services/apiWritersRoom';
 import { filmScript } from '../lib/filmScript.js';
-import { copyToClipboard } from '../lib/clipboard.js';
 import { filmGeneratorPath } from '../lib/filmFiling.js';
 import { formatDateTime } from '../lib/formatters';
 import useRecordTitle from '../hooks/useRecordTitle.js';
@@ -99,7 +99,6 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     else onChange(updated);
   } });
   const { editBody, replaceBody } = useFilmBodyEdits({ draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset });
-  const copyMine = () => copyToClipboard(draft.bodyRef.current, 'Copied your script text');
   const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
@@ -140,13 +139,11 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     panelIds: FILM_PANEL_IDS,
   });
 
-  const { focusPanel } = dock;
-  const [mobileFocus, setMobileFocus] = useState(null);
-  const handleFocusPanel = useCallback((panelId) => {
+  const { showPanel } = dock;
+  const handleFocusPanel = useCallback((panelId, takeFocus) => {
     if (panelId === 'cast') setCastLoaded(true);
-    focusPanel(panelId);
-    setMobileFocus({ panelId });
-  }, [focusPanel]);
+    showPanel(panelId, takeFocus);
+  }, [showPanel]);
   useEffect(() => {
     if (showArtifacts) handleFocusPanel('development');
   }, [handleFocusPanel, showArtifacts]);
@@ -194,14 +191,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
       bodyClassName="flex flex-1 flex-col min-h-0 overflow-hidden"
     >
       <FilmImportNotices filmBundle={data.filmBundle} />
-      {sync.elsewhere && (
-        <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1 text-xs text-port-warning">
-          <span>Saved text changed elsewhere</span>
-          <button type="button" className="port-studio-btn" disabled={writing} onClick={sync.reload}>Reload (discard mine)</button>
-          <button type="button" className="port-studio-btn" onClick={sync.keepEditing}>Keep editing (cannot save until reloaded)</button>
-          <button type="button" className="port-studio-btn" onClick={copyMine}>Copy my text</button>
-        </div>
-      )}
+      <DraftTextNotice work={data} draft={draft} sync={sync} busy={writing} />
       <UnsavedChangesConfirm
         guard={draft.routeGuard}
         when={!busy}
@@ -245,7 +235,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             onView={onView}
             playingShotRef={playingShotRef}
             dockLayout={dock.layout}
-            mobileFocus={mobileFocus}
+            panelRequest={dock.panelRequest}
             onDockLayoutChange={dock.setLayout}
             castLoaded={castLoaded}
             onLoadCast={() => setCastLoaded(true)}

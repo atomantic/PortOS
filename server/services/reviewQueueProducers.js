@@ -34,7 +34,7 @@ export const SEVERITY_ORDER = { critical: 0, high: 1, normal: 2 };
 
 export const ACTION_KINDS = Object.freeze({
   brain: 'brain.classify',
-  'idea-workbench': 'brain.idea-draft',
+  ideas: 'creative.new-ideas',
   ask: 'ask.promote',
   cos: 'cos.approve',
   drafts: 'message.approve',
@@ -47,6 +47,7 @@ export const ACTION_KINDS = Object.freeze({
   'music-video': 'music-video.attention',
   schedule: 'schedule.retry',
   threads: 'brain.thread',
+  'brain-question': 'brain.question',
   todo: 'review.todo',
   history: 'review.history',
   feedback: 'cos.feedback',
@@ -292,6 +293,31 @@ const PRODUCERS = [
     },
   },
   {
+    source: 'brain-question',
+    label: 'Brain question',
+    drillTo: '/brain/question',
+    // A question put off today is not in this read; its snooze still decides when it may return.
+    preserveTriageActionKinds: [ACTION_KINDS['brain-question']],
+    async gather() {
+      const { getDailyQuestion } = await import('./brain/brainQuestion.js');
+      const question = await getDailyQuestion();
+      return question ? [question] : [];
+    },
+    map(question) {
+      return {
+        id: `brain-question:${question.id}`,
+        title: question.title,
+        summary: question.summary,
+        severity: 'normal',
+        required: false,
+        isRecommendation: true,
+        drillTo: question.link.to,
+        drillLabel: question.link.label,
+        operations: question.answers.map((answer) => ({ ...answer, available: true })),
+      };
+    },
+  },
+  {
     source: 'ask',
     label: 'Ask answers',
     drillTo: '/ask',
@@ -501,23 +527,28 @@ const PRODUCERS = [
     },
   },
   {
-    source: 'idea-workbench',
-    label: 'Idea Workbench',
-    async gather(limit) {
-      const { listDrafts } = await import('./brain/ideaWorkbenchStore.js');
-      return listDrafts(limit, ['ready', 'failed']);
+    source: 'ideas',
+    label: 'Ideas feed',
+    drillTo: '/creative-commission',
+    async gather() {
+      const { readNewSketches } = await import('./creativeSketches/store.js');
+      const [{ count, newest_at: newestAt }, timezone] = await Promise.all([readNewSketches(), getUserTimezone()]);
+      return count ? [{ count, newestAt, day: todayInTimezone(timezone, newestAt) }] : [];
     },
-    map(draft) {
+    // One quiet row for everything new. Dismissed, it stays away until another of the user's days brings something.
+    map({ count, newestAt, day }) {
       return {
-        id: `idea-workbench:${draft.id}`,
-        title: draft.title,
-        summary: draft.status === 'failed' ? `Idea draft v${draft.version} did not finish.` : `Idea draft v${draft.version} is ready for feedback.`,
-        timestamp: draft.updated_at,
+        id: 'ideas:new',
+        title: count === 1 ? '1 new idea' : `${count} new ideas`,
+        summary: 'Something PortOS made for you to look at, whenever you like.',
+        timestamp: newestAt,
+        severity: 'normal',
         required: false,
         isRecommendation: true,
+        occurrence: day,
         operations: [],
-        drillTo: `/brain/ideas?view=workbench&draft=${encodeURIComponent(draft.id)}`,
-        drillLabel: 'Review draft',
+        drillTo: '/creative-commission',
+        drillLabel: 'Look at them',
       };
     },
   },
@@ -686,14 +717,7 @@ const PRODUCERS = [
     async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT) {
       const result = await getProductEngagement();
       const actions = Array.isArray(result?.actions) ? result.actions : [];
-      const unavailable = [result?.post, result?.creativeCommissions]
-        .filter((metric) => metric?.status === 'unavailable');
-      if (unavailable.length) {
-        const reasons = unavailable
-          .map((metric) => metric.reason)
-          .filter((reason) => typeof reason === 'string' && reason.trim());
-        throw new Error(`Product metrics unavailable${reasons.length ? `: ${reasons.join(', ')}` : ''}`);
-      }
+      if (result?.post?.status === 'unavailable') throw new Error(`Product metrics unavailable: ${result.post.reason}`);
       if (actions.some((action) => typeof action?.id !== 'string' || !action.id.trim())) {
         throw new Error('Product recommendation identity is unavailable');
       }

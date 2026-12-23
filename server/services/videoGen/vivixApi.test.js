@@ -4,7 +4,7 @@ vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn() }));
 vi.mock('../../lib/maintenanceAdmission.js', () => ({ maintenance: { markCurrentUnsettled: vi.fn() } }));
 const { fetchWithTimeout } = await import('../../lib/fetchWithTimeout.js');
 const { maintenance } = await import('../../lib/maintenanceAdmission.js');
-const { resolveVivixApiKey, submitVivixAvatarJob, submitVivixVideoJob, uploadVivixAudio, uploadVivixFile, vivixGet } = await import('./vivixApi.js');
+const { awaitVivixVideoJob, createVivixJobEntry, resolveVivixApiKey, submitVivixAvatarJob, submitVivixVideoJob, uploadVivixAudio, uploadVivixFile, vivixGet } = await import('./vivixApi.js');
 
 const json = (status, payload) => ({ ok: status >= 200 && status < 300, status, json: async () => payload });
 
@@ -32,19 +32,43 @@ describe('vivixGet', () => {
   });
 });
 
-describe('submitVivixVideoJob', () => {
-  it('returns the job id, and leaves the run settled on a 4xx refusal', async () => {
-    fetchWithTimeout.mockResolvedValueOnce(json(200, { code: 0, data: { results: [{ job_id: 'j1' }] } }));
-    await expect(submitVivixVideoJob({ apiKey: 'k', body: { model: 'vivix-w1.2', jobs: [] } })).resolves.toEqual({ jobId: 'j1' });
-    fetchWithTimeout.mockResolvedValueOnce(json(400, { code: 20004, message: 'keyframes cannot mix with refs' }));
-    await expect(submitVivixVideoJob({ apiKey: 'k', body: {} })).rejects.toThrow(/HTTP 400 — code 20004: keyframes/);
-    expect(maintenance.markCurrentUnsettled).not.toHaveBeenCalled();
+describe('awaitVivixVideoJob', () => {
+  const poll = () => awaitVivixVideoJob({
+    entry: createVivixJobEntry('k'), apiKey: 'k', jobId: 'j1', deadline: Date.now() + 10_000, timeoutMs: 10_000, pollIntervalMs: 1,
   });
 
-  it('marks the run unsettled when the POST response is lost', async () => {
-    fetchWithTimeout.mockRejectedValueOnce(new Error('socket hang up'));
-    await expect(submitVivixVideoJob({ apiKey: 'k', body: {} })).rejects.toThrow('socket hang up');
-    expect(maintenance.markCurrentUnsettled).toHaveBeenCalledTimes(1);
+  it('waits out an outage but gives up on a job Vivix refuses to show', async () => {
+    const unreadable = { ok: true, status: 200, json: async () => { throw new TypeError('terminated'); } };
+    fetchWithTimeout
+      .mockRejectedValueOnce(new TypeError('fetch failed')).mockResolvedValueOnce(json(502, null)).mockResolvedValueOnce(unreadable)
+      .mockResolvedValueOnce(json(200, { code: 0, data: { status: 'succeeded', video_url: 'https://cdn.example/v.mp4' } }));
+    await expect(poll()).resolves.toEqual({ outcome: 'completed', outputUrl: 'https://cdn.example/v.mp4' });
+    fetchWithTimeout.mockReset().mockResolvedValue(json(404, { code: 10011, message: 'job not found' }));
+    await expect(poll()).resolves.toEqual({ outcome: 'failed', reason: expect.stringContaining('HTTP 404') });
+    expect(fetchWithTimeout).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe.each([['W1.2', submitVivixVideoJob], ['A1', submitVivixAvatarJob]])('a paid %s submit', (_model, submit) => {
+  it.each([
+    ['a lost response', () => { throw new Error('socket hang up'); }, 'socket hang up', { unsettled: true }],
+    ['an HTTP 503', () => json(503, null), 'HTTP 503', { unsettled: true }],
+    ['a success without an id', () => json(200, { code: 0, data: {} }), 'HTTP 200', { unsettled: true }],
+    ['an HTTP 429', () => json(429, null), 'HTTP 429', { notRendered: true }],
+    ['an HTTP 400', () => json(400, { code: 20004, message: 'keyframes cannot mix with refs' }), 'HTTP 400 — code 20004: keyframes', {}],
+  ])('reports what %s says about the render', async (_answer, answer, message, { unsettled = false, notRendered }) => {
+    fetchWithTimeout.mockImplementationOnce(async () => answer());
+    const error = await submit({ apiKey: 'k', body: {} }).catch((err) => err);
+    expect(error.message).toContain(message);
+    expect(error.notRendered).toBe(notRendered);
+    expect(maintenance.markCurrentUnsettled).toHaveBeenCalledTimes(unsettled ? 1 : 0);
+  });
+});
+
+describe('submitVivixVideoJob', () => {
+  it('returns the job id', async () => {
+    fetchWithTimeout.mockResolvedValueOnce(json(200, { code: 0, data: { results: [{ job_id: 'j1' }] } }));
+    await expect(submitVivixVideoJob({ apiKey: 'k', body: { model: 'vivix-w1.2', jobs: [] } })).resolves.toEqual({ jobId: 'j1' });
   });
 });
 

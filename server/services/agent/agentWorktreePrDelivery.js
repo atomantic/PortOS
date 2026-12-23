@@ -22,7 +22,9 @@ export async function openWorktreePullRequest(context, publicationHolds) {
   const { agentId, sourceWorkspace, worktreeBranch, worktreePath, warnings, description, agentOutput } = context;
   emitLog('info', `🌳 Opening PR for worktree agent ${agentId} branch ${worktreeBranch}`, { agentId, branchName: worktreeBranch });
 
-  if (context.originalTask?.metadata?.app === PORTOS_APP_ID) {
+  // PortOS's pre-push hook is the same gate, so a validated head is pushed past it.
+  const gated = context.originalTask?.metadata?.app === PORTOS_APP_ID;
+  if (gated) {
     try {
       publicationHolds.set(agentId, { status: 'running' });
       await updateAgent(agentId, { metadata: { publicationValidation: { status: 'running', startedAt: new Date().toISOString() } } });
@@ -43,7 +45,7 @@ export async function openWorktreePullRequest(context, publicationHolds) {
   }
 
   const [pushResult, branchInfo] = await Promise.all([
-    push(worktreePath, worktreeBranch).then(() => true).catch(err => {
+    push(worktreePath, worktreeBranch, { skipHook: gated }).then(() => true).catch(err => {
       emitLog('warn', `🌳 Failed to push worktree branch ${worktreeBranch}: ${err.message}`, { agentId });
       return false;
     }),
@@ -193,6 +195,7 @@ async function completeOpenedPullRequest(context, prResult, { adopted = false, p
     }
   }
 
+  await updateAgent(agentId, { metadata: { publishedPrUrl: prResult.url } });
   const { recordBranchCompletionPolicy } = await import('../branchCompletionPolicy.js');
   await recordBranchCompletionPolicy({ agentId, task: originalTask, repoPath: sourceWorkspace,
     branch: worktreeBranch, prUrl: prResult.url });
@@ -282,12 +285,9 @@ async function completeReleasedPullRequest(context, prResult, resolvedPrCompleti
     emitLog('info', `🤝 Leaving ${prResult.url} open by task completion policy`, { agentId, prUrl: prResult.url });
   } else if (leaveOpen && !runsReviewLoop) {
     emitLog('info', `🤝 Leaving ${prResult.url} open for a human — JIRA-tracked task, no reviewers configured`, { agentId, prUrl: prResult.url });
-  } else {
-    const queuedDeterministicMerge = await queueWorktreeMerge(context, prResult, resolvedPrCompletion);
-
-    if (!queuedDeterministicMerge && branchHeld) {
-      deferFollowUpWhileBranchHeld(context, prResult.url);
-    } else if (!queuedDeterministicMerge) {
+  } else if (!await queueWorktreeMerge(context, prResult, resolvedPrCompletion)) {
+    if (branchHeld) deferFollowUpWhileBranchHeld(context, prResult.url);
+    else {
       await handoffFollowUpAfterRelease(context, prResult.url, {
         prCompletion: resolvedPrCompletion,
         reviewers: runsReviewLoop ? reviewerList : [],
@@ -296,7 +296,9 @@ async function completeReleasedPullRequest(context, prResult, resolvedPrCompleti
         reviewerMaxRounds: runsReviewLoop ? context.reviewerMaxRounds : {},
       });
     }
+    return;
   }
+  await updateAgent(agentId, { metadata: { handedOffPrUrl: prResult.url } });
 }
 
 async function queueWorktreeMerge({ agentId, worktreeBranch, originalTask, description }, prResult, resolvedPrCompletion) {
@@ -346,9 +348,10 @@ async function queueWorktreeMerge({ agentId, worktreeBranch, originalTask, descr
 // add` refuses while the old checkout still holds it. When cleanup could not
 // release the branch, dispatching now just blocks the task and orphans the PR it
 // exists to land — so the dispatch is withheld and the state is reported as a
-// retryable cleanup warning (the post-cleanup repo-state audit independently
-// observes the surviving worktree and files the recovery that retries removal
-// and drives the PR). The PR itself is untouched: it stays open/merged as it was.
+// retryable cleanup warning. That warning holds the worktree step, so the replay
+// when the process exits or PortOS starts retries the removal and hands the PR
+// over; branch reconcile drives a PR whose branch is still held then. The PR
+// itself is untouched: it stays open/merged as it was.
 export function deferFollowUpWhileBranchHeld({ agentId, worktreeBranch, worktreePath, warnings }, prUrl) {
   // The failed removal that left the branch held reported itself; this line only records the deferral.
   emitLog('info', `🌳 Deferring follow-up for ${prUrl} — worktree ${agentId} still holds ${worktreeBranch}`, { agentId, prUrl, branchName: worktreeBranch });
@@ -362,13 +365,15 @@ export async function handoffFollowUpAfterRelease(context, prUrl, overrides, fai
   const { agentId, worktreeBranch, sourceWorkspace, warnings, originalTask,
     prCompletion, reviewers, usernames, optionalReviewers, reviewerMaxRounds,
     reviewStopMode, reviewerModels, reviewerEfforts } = context;
+  // A replay after the follow-up ended would otherwise queue the next one, for ever.
+  if (context.handedOffPrUrl === prUrl) return;
   await spawnReviewLoopFollowUp({
     originalAgentId: agentId, originalTask, prUrl, prBranch: worktreeBranch,
     sourceWorkspace, prCompletion, reviewers, usernames, optionalReviewers,
     reviewerMaxRounds, reviewStopMode, reviewerModels, reviewerEfforts,
     leaveOpen: leavesPrForHuman(originalTask),
     ...overrides,
-  }).catch(err => {
+  }).then(() => updateAgent(agentId, { metadata: { handedOffPrUrl: prUrl } })).catch(err => {
     if (failureKind === 'orphaned') {
       emitLog('warn', `🌳 Failed to spawn a follow-up for orphaned ${prUrl}: ${err.message}`, { agentId });
       warnings.push(`Could not queue a follow-up for ${prUrl}: ${err.message}`);

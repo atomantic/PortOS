@@ -118,4 +118,58 @@ describe.skipIf(!runDb)('generated init-db.sql ↔ ensureSchema catalog', () => 
       expect(fromFile[kind], `${kind} differ between init-db.sql and ensureSchema`).toEqual(fromBoot[kind]);
     }
   }, 120_000);
+
+  // #25734: the table shipped as brain_idea_drafts. An upgraded install must keep its rows and end
+  // with the schema a new install gets.
+  it('turns brain_idea_drafts into the same creative_sketches a new install has', async () => {
+    const PARENT = '00000000-0000-4000-8000-000000000001';
+    const CHILD = '00000000-0000-4000-8000-000000000002';
+    const SHIPPED = `CREATE TABLE brain_idea_drafts (
+        id UUID PRIMARY KEY, instance_id TEXT NOT NULL, idea_id TEXT NOT NULL, version INTEGER NOT NULL, title TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'ready', 'failed', 'kept', 'parked', 'superseded')),
+        request JSONB NOT NULL, parent_id UUID REFERENCES brain_idea_drafts(id), feedback TEXT, output TEXT, sent_prompt TEXT, attempted_day DATE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (instance_id, idea_id, version), UNIQUE (instance_id, attempted_day));
+      ALTER TABLE brain_idea_drafts ADD COLUMN IF NOT EXISTS failure_reason TEXT;
+      CREATE UNIQUE INDEX idx_brain_idea_drafts_active ON brain_idea_drafts (instance_id, idea_id) WHERE status IN ('queued', 'running', 'ready', 'failed');
+      CREATE INDEX idx_brain_idea_drafts_queue ON brain_idea_drafts (instance_id, status, created_at, id);
+      INSERT INTO brain_idea_drafts (id, instance_id, idea_id, version, title, status, request, parent_id, output, attempted_day) VALUES
+        ('${PARENT}', 'here', 'idea-1', 1, 'The room', 'superseded', '{"kind":"story"}', NULL, 'first output', '2026-01-05'),
+        ('${CHILD}', 'here', 'idea-1', 2, 'The room', 'queued', '{"kind":"story"}', '${PARENT}', NULL, NULL);`;
+    const sketchDdl = buildUpgradeDdl().filter((sql) => sql.includes('creative_sketches'));
+    let fresh;
+    let upgraded;
+    let rows;
+    let returned;
+    let left;
+    await withTransaction(async (client) => {
+      const apply = async () => { for (const sql of sketchDdl) await client.query(sql); };
+      fresh = await buildSchema(client, FROM_FILE, apply);
+      upgraded = await buildSchema(client, FROM_BOOT, async () => {
+        await client.query(SHIPPED);
+        await apply();
+        await apply(); // The next boot runs the same statements again.
+      });
+      ({ rows } = await client.query('SELECT id, version, kind, source, status, parent_id, output FROM creative_sketches ORDER BY version'));
+      // An older release makes its table again, and its drafts are kept when the user upgrades once more.
+      const revert = async (idea) => {
+        await client.query(SHIPPED.replaceAll('idea-1', idea).replaceAll('00000000-', `${idea.slice(-1)}0000000-`));
+        await apply();
+        return (await client.query(`SELECT to_regclass(current_schema() || '.brain_idea_drafts') IS NULL AS gone, (SELECT COUNT(*)::int FROM creative_sketches WHERE idea_id = $1) AS drafts`, [idea])).rows[0];
+      };
+      returned = await revert('idea-2');
+      left = await revert('idea-1');
+      throw ROLLBACK;
+    }).catch((err) => {
+      if (err !== ROLLBACK) throw err;
+    });
+    expect(upgraded).toEqual(fresh);
+    expect(rows).toEqual([
+      { id: PARENT, version: 1, kind: 'story', source: 'idea', status: 'superseded', parent_id: null, output: 'first output' },
+      { id: CHILD, version: 2, kind: 'story', source: 'idea', status: 'queued', parent_id: PARENT, output: null },
+    ]);
+    expect(returned).toEqual({ gone: true, drafts: 2 });
+    // An idea with drafts on both sides stays where it is, so nothing is lost.
+    expect(left).toEqual({ gone: false, drafts: 2 });
+  }, 60_000);
 });

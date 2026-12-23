@@ -1,0 +1,161 @@
+/* The Continue card. Sizes follow the card's own width (its root is the `@container`), never the window's. */
+
+/* The large project has a fixed dark surround in every theme, so its text reads the same over any picture. */
+.continue-hero {
+  --hero-ground: 13 14 18;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  height: min(56.25cqw + 8.5rem, 26rem);
+  background:
+    radial-gradient(ellipse 60% 90% at 88% 0%, rgb(120 134 178 / 0.3), transparent),
+    radial-gradient(ellipse 60% 80% at 100% 100%, rgb(168 118 74 / 0.32), transparent),
+    rgb(var(--hero-ground));
+}
+/* The same picture again, small and out of focus, so the surround takes its color. */
+.continue-hero-glow {
+  position: absolute;
+  inset: -3rem;
+  z-index: -3;
+  width: calc(100% + 6rem);
+  height: calc(100% + 6rem);
+  max-width: none;
+  object-fit: cover;
+  filter: blur(40px);
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+[data-picture='ready'] > .continue-hero-glow { opacity: 0.6; }
+.continue-hero-picture {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -2;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: center 30%;
+  mask-image: linear-gradient(#000 60%, transparent);
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+[data-picture='ready'] > .continue-hero-picture { opacity: 1; }
+.continue-hero-copy {
+  display: grid;
+  justify-items: start;
+  gap: 0.375rem;
+  width: 100%;
+  min-width: 0;
+  padding: 3rem 1rem 1rem;
+  /* The scrim is as tall as the text, so the text keeps 4.5:1 even on pure white art. */
+  background: linear-gradient(0deg, rgb(var(--hero-ground) / 0.82) calc(100% - 3.5rem), transparent);
+}
+.continue-hero-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: clamp(1.5rem, 4cqw, 2.75rem);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+[data-picture='missing'] .continue-hero-name { font-size: clamp(2rem, 6cqw, 4.25rem); }
+
+.continue-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 0.75rem;
+}
+
+/* One row at every width, so four small pictures never push the card out. */
+.continue-ideas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+.continue-ideas .continue-tile-art { aspect-ratio: 1; margin-bottom: 0; }
+.continue-ideas [data-picture='missing'] .continue-tile-art { padding-bottom: 0; }
+@container (min-width: 40rem) {
+  .continue-ideas .continue-tile-art { aspect-ratio: 16 / 9; }
+}
+.continue-ideas .continue-tile-plain { inset: 0.5rem 0.5rem auto; -webkit-line-clamp: 4; font-size: clamp(0.6875rem, 2.4cqw, 1rem); }
+
+.continue-tile { display: flex; height: 100%; flex-direction: column; border-radius: 0.5rem; }
+.continue-tile-art {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  flex: 1;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 0.5rem;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: rgb(var(--port-text) / 0.06);
+}
+.continue-tile-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 30%;
+  opacity: 0;
+  transition: opacity 300ms ease, scale 300ms ease;
+}
+[data-picture='ready'] .continue-tile-picture { opacity: 1; }
+/* What a missing picture leaves behind is for retrying only, so nobody should see, hover or hear it. */
+[data-picture='missing'] :is(.continue-hero-picture, .continue-hero-glow, .continue-tile-picture) { visibility: hidden; }
+/* A project with no picture is a title card in the theme's own color, taller by the name line it replaces. */
+[data-picture='missing'] .continue-tile-art {
+  box-sizing: content-box;
+  padding-bottom: 1.25rem;
+  background: radial-gradient(ellipse 90% 120% at 100% 100%, rgb(var(--port-accent) / 0.24), transparent), rgb(var(--port-text) / 0.06);
+}
+.continue-tile:hover .continue-tile-picture { scale: 1.03; }
+/* No bottom inset: a height of its own would show the lines past the clamp. */
+.continue-tile-plain {
+  position: absolute;
+  inset: 0.75rem 0.75rem auto;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: rgb(var(--port-text));
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+/* Room for the "Waiting on you" label below the name. */
+.continue-tile-plain:not(:last-child) { -webkit-line-clamp: 2; }
+
+@container (width >= 34rem) {
+  .continue-hero { --hero-copy: min(58%, 36rem); height: min(56.25cqw, 22.5rem); }
+  /* Here the scrim follows the text column's width instead. */
+  .continue-hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(90deg,
+      rgb(var(--hero-ground) / 0.8) calc(var(--hero-copy) * 0.7),
+      rgb(var(--hero-ground) / 0.68) var(--hero-copy),
+      rgb(var(--hero-ground) / 0) calc(var(--hero-copy) * 1.5));
+  }
+  .continue-hero-picture {
+    inset: 0 0 0 auto;
+    width: auto;
+    max-width: 100%;
+    height: 100%;
+    mask-image: linear-gradient(90deg, transparent, #000 35%);
+  }
+  .continue-hero-copy { max-width: var(--hero-copy); padding: 1.75rem; background: none; }
+  .continue-hero-name { -webkit-line-clamp: 3; }
+  [data-picture='missing'].continue-hero { --hero-copy: 80%; }
+}
+@container (width >= 42rem) {
+  .continue-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .continue-hero-picture, .continue-hero-glow, .continue-tile-picture { transition: none; }
+}

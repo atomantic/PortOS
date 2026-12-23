@@ -1,8 +1,10 @@
 # Local pregate
 
-Run `npm run pregate` before every push and again after rebasing. Use
-`node scripts/pregate.js` directly from a Windows shell if cmd cannot locate
-the repository's `exec.cmd` shim. Hosted checks remain required.
+Every push needs pregate, also after a rebase. Where `git config core.hooksPath`
+prints `.githooks`, the push runs it: let the push finish before opening a pull
+request. Run `npm run pregate` in a checkout without that hook, or to check
+early. Use `node scripts/pregate.js` directly from a Windows shell if cmd cannot
+locate the repository's `exec.cmd` shim. Hosted checks remain required.
 See [GitHub Actions](GITHUB_ACTIONS.md).
 
 ## Automatic pre-push hook
@@ -11,9 +13,18 @@ See [GitHub Actions](GITHUB_ACTIONS.md).
 `core.hooksPath` to `.githooks` and ensures `.githooks/pre-push` is executable
 on POSIX hosts. On `git push`, `.githooks/pre-push` resolves the active
 checkout or linked worktree root with `git rev-parse --show-toplevel` and runs
-`node scripts/pregate.js` directly. Delete-only pushes (all-zero local object
-names) skip pregate and exit 0. Use `git push --no-verify` for the standard
-Git bypass.
+`node scripts/pregate.js` directly. Pregate reads the checkout, so the hook runs
+it only when a pushed ref is the checked-out commit. A push of only other
+branches or tags names them and passes unchecked, and a delete-only push passes.
+After a pass, the hook names pushed refs it did not check and says when
+uncommitted changes were part of the check. Use `git push --no-verify` for the
+standard Git bypass, and `git config --unset core.hooksPath` to remove the hook.
+
+The hook comes from the branch that is checked out, so rebase a linked worktree
+made before #25839 before you push from it. If Git answers `this operation must
+be run in a work tree` after such a push, the old hook marked the shared
+repository bare: run `git config --file <repo>/.git/config core.bare false`, then
+`git reset` in that worktree to unstage the deletions it recorded.
 
 ## Focused and full runs
 
@@ -75,9 +86,9 @@ because a pin would add a download to CI and still leave local installs differen
 
 ## Dependencies and working-tree stability
 
-Pregate checks all three installed workspaces against their lockfiles before
-lint and tests. A linked worktree can continue with a warning for version-only
-drift when its branch and working tree leave manifests and lockfiles untouched.
+Pregate checks both installed workspaces, `client` and `server`, against their
+lockfiles before lint and tests. A linked worktree can continue with a warning
+for version-only drift when its branch and working tree leave manifests and lockfiles untouched.
 Dependency edits with drift, drift in an owned install, and missing or unreadable
 evidence stop validation. Pregate can link a missing worktree dependency
 tree from the primary checkout. Install development dependencies in the

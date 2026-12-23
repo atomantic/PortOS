@@ -4,6 +4,7 @@ import {
   createMusicVideoFestivalVariant, deleteMusicVideoFestivalVariant, getMusicVideoFestivalVariants, musicVideoRenderEventsUrl,
   publishMusicVideoFestivalVariant, renderMusicVideoFestivalVariant, updateMusicVideoFestivalVariant,
 } from '../../services/apiMusicVideo.js';
+import useBaselineDraft from '../../hooks/useBaselineDraft.js';
 import useCurrentSseRun from '../../hooks/useCurrentSseRun.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { formatTime } from '../../lib/formatters.js';
@@ -36,15 +37,18 @@ function RenderProgress({ jobId, run }) {
 }
 
 function VariantRow({ projectId, variant, destinations, blocker, busy, run, onRemove }) {
-  const [draft, setDraft] = useState(variant.lines);
+  const { draft, setDraft, save: saveDraft } = useBaselineDraft(variant.lines);
   const [jobId, setJobId] = useState(null);
   const [again, setAgain] = useState(null);
   const renderRun = useCurrentSseRun(jobId ? musicVideoRenderEventsUrl(jobId) : null, { maxFrames: 0 });
   const rendering = renderStatus(jobId, renderRun) === 'rendering';
-  useEffect(() => { setDraft(variant.lines); }, [variant.lines.titleCardLine, variant.lines.creditsRole, variant.lines.creditsLine]);
   const fieldId = (name) => `festival-variant-${variant.id}-${name}`;
   const dirty = ['titleCardLine', 'creditsRole', 'creditsLine'].some((key) => draft[key] !== variant.lines[key]);
-  const save = () => run(() => updateMusicVideoFestivalVariant(projectId, variant.id, draft, { silent: true }));
+  // The server trims the lines and fills blank ones, so the fields show what it saved.
+  const save = () => saveDraft(async () => {
+    const result = await run(() => updateMusicVideoFestivalVariant(projectId, variant.id, draft, { silent: true }));
+    return result?.variants?.find(({ id }) => id === variant.id)?.lines;
+  });
   const render = () => run(async () => {
     const { jobId: started } = await renderMusicVideoFestivalVariant(projectId, variant.id, { silent: true });
     setJobId(started);
@@ -117,7 +121,7 @@ function FestivalVariantsBody({ project }) {
   const run = (action, { keep = false } = {}) => {
     setBusy(true); setError('');
     return Promise.resolve().then(action)
-      .then((result) => { if (!keep && result?.variants) setData(result); })
+      .then((result) => { if (!keep && result?.variants) setData(result); return result; })
       .catch((err) => setError(err.message || 'Festival variant action failed.'))
       .finally(() => setBusy(false));
   };

@@ -1,9 +1,8 @@
 /**
  * Task Learning — metrics aggregation
  *
- * Records completed tasks into the learning store and rebuilds derived
- * aggregates (per-tier metrics) from the
- * authoritative sources. This is the "write" side of the learning data:
+ * Records completed tasks into the learning store. This is the "write" side of
+ * the learning data:
  * everything here mutates and persists `learning.json`.
  */
 
@@ -14,9 +13,6 @@ import {
   extractTaskType,
   loadLearningData,
   saveLearningData,
-  appendInsight,
-  buildRecurrenceInsight,
-  recurrenceMilestoneReached,
   appendRecentOutcome,
   hasCountedAgent,
   markAgentCounted,
@@ -25,14 +21,13 @@ import {
 } from './store.js';
 import { isSkipLearningVerdict, toValidationVerdict } from '../../lib/learningVerdict.js';
 
-// Cap on retained per-category signature samples — bounds file growth the same
-// way `recentUnknownErrors` does, while keeping enough recent context to spot
-// trends (provider/model/tier correlation) without a full agent-archive scan.
+// Cap on retained per-category signature samples — bounds file growth while
+// keeping enough recent context to spot trends (provider/model/tier correlation)
+// without a full agent-archive scan.
 const MAX_SIGNATURE_SAMPLES = 10;
 
-// ENVIRONMENTAL_ERROR_CATEGORIES lives in store.js (the leaf module) so both
-// this recorder and routing.js can consume it without deepening the existing
-// metrics⇄routing import cycle; re-exported here for back-compat.
+// ENVIRONMENTAL_ERROR_CATEGORIES lives in store.js (the leaf module); it is
+// re-exported here for back-compat.
 export { ENVIRONMENTAL_ERROR_CATEGORIES };
 
 
@@ -159,8 +154,7 @@ export function shouldDivertToEnvironmental(outcomeSuccess, category, origin) {
 }
 
 // `purgeEnvironmentalFailuresForType` lives in the reset leaf (`reset.js`, issue
-// #5916) so routing.js can reach the reset path without closing a
-// metrics⇄routing static import cycle; re-exported here for back-compat.
+// #5916); re-exported here for back-compat.
 export { purgeEnvironmentalFailuresForType } from './reset.js';
 
 /**
@@ -438,24 +432,13 @@ export function buildLiExecutionVerdict({ liProposal, success, validationPassed,
 }
 
 /**
- * Fold a non-environmental completion into every aggregate the routing, skip and
- * approval decisions read: the task-type bucket and its recency ring, the
- * execution-scoped duration bucket, the model-tier bucket, and the
- * taskType × modelTier routing-accuracy cell. Mutates `data`.
+ * Fold a non-environmental completion into the aggregates success rates and ETAs
+ * are read from: the task-type bucket and its recency ring, and the
+ * execution-scoped duration bucket. Mutates `data`.
  */
-function foldRoutableCompletion(data, { agent, telemetry, taskType, modelTier, outcomeSuccess, duration, at }) {
+function foldRoutableCompletion(data, { agent, telemetry, taskType, outcomeSuccess, duration, at }) {
   // Bounded recency ring (issue #2460) — feeds the windowed rate LI reads.
   if (!data.byTaskType[taskType]) data.byTaskType[taskType] = { ...emptyDurationBucket(), recentOutcomes: [] };
-  if (!data.byModelTier[modelTier]) {
-    data.byModelTier[modelTier] = {
-      completed: 0,
-      succeeded: 0,
-      failed: 0,
-      totalDurationMs: 0,
-      successDurationMs: 0,
-      avgDurationMs: 0
-    };
-  }
 
   const typeMetrics = foldDurationOutcome(data.byTaskType[taskType], { success: outcomeSuccess, duration, at });
   // The lifetime counters above never decay; the ring lets LI read a
@@ -487,35 +470,10 @@ function foldRoutableCompletion(data, { agent, telemetry, taskType, modelTier, o
     duration,
     at
   });
-
-  const tierMetrics = data.byModelTier[modelTier];
-  tierMetrics.completed++;
-  if (outcomeSuccess) {
-    tierMetrics.succeeded++;
-    tierMetrics.successDurationMs = (tierMetrics.successDurationMs || 0) + duration;
-  } else {
-    tierMetrics.failed++;
-  }
-  tierMetrics.totalDurationMs += duration;
-  tierMetrics.avgDurationMs = calculateDurationETA(tierMetrics).avgDurationMs;
-
-  if (!data.routingAccuracy) data.routingAccuracy = {};
-  if (!data.routingAccuracy[taskType]) data.routingAccuracy[taskType] = {};
-  if (!data.routingAccuracy[taskType][modelTier]) {
-    data.routingAccuracy[taskType][modelTier] = { succeeded: 0, failed: 0, lastAttempt: null };
-  }
-  const routing = data.routingAccuracy[taskType][modelTier];
-  if (outcomeSuccess) routing.succeeded++;
-  else routing.failed++;
-  routing.lastAttempt = laterIso(routing.lastAttempt, at);
 }
 
-/**
- * Count a failed run's error category and the task type that produced it. An
- * `unknown` category also keeps a bounded sample (the last 20) so missing
- * ERROR_PATTERNS entries stay diagnosable. Mutates `data`.
- */
-function recordErrorPattern(data, { agent, taskType, errorCategory, at }) {
+/** Count a failed run's error category and the task type that produced it. Mutates `data`. */
+function recordErrorPattern(data, { taskType, errorCategory, at }) {
   if (!data.errorPatterns[errorCategory]) {
     data.errorPatterns[errorCategory] = { count: 0, taskTypes: {}, lastOccurred: null };
   }
@@ -524,43 +482,6 @@ function recordErrorPattern(data, { agent, taskType, errorCategory, at }) {
   pattern.lastOccurred = laterIso(pattern.lastOccurred, at);
   if (!pattern.taskTypes[taskType]) pattern.taskTypes[taskType] = 0;
   pattern.taskTypes[taskType]++;
-
-  if (errorCategory !== 'unknown') return;
-  const errorAnalysis = agent.result?.errorAnalysis || {};
-  if (!data.recentUnknownErrors) data.recentUnknownErrors = [];
-  data.recentUnknownErrors.push({
-    taskType,
-    message: (errorAnalysis.message || '').substring(0, 200),
-    details: (errorAnalysis.details || '').substring(0, 500),
-    agentId: agent.agentId || agent.id,
-    recordedAt: at
-  });
-  if (data.recentUnknownErrors.length > 20) data.recentUnknownErrors = data.recentUnknownErrors.slice(-20);
-}
-
-/**
- * Fold a recurring failure category into a standing, provenance-stamped insight
- * (issue #2443) when its recurrence count lands on a milestone, so it escalates
- * instead of spamming. Appended inline (not via recordLearningInsight) because
- * the caller already holds the non-reentrant store lock and persists `data`.
- * Privacy: buildRecurrenceInsight uses only controlled fields — no raw error
- * message (which could embed a path/PII).
- */
-function recordRecurrenceInsight(data, { agent, taskType, errorCategory }) {
-  const recurrenceCount = data.errorPatterns[errorCategory]?.count || 0;
-  if (!recurrenceMilestoneReached(recurrenceCount)) return;
-  appendInsight(data, buildRecurrenceInsight({
-    category: errorCategory,
-    count: recurrenceCount,
-    taskType,
-    agentId: agent.agentId || agent.id || null,
-    failureSignatures: data.failureSignatures
-  }));
-  emitLog('info', `📚 Auto-recorded recurring-failure insight: "${errorCategory}" ×${recurrenceCount} (${taskType})`, {
-    category: errorCategory,
-    recurrenceCount,
-    taskType
-  }, '[TaskLearning]');
 }
 
 /** Fold a non-environmental completion into the overall totals. Mutates `totals`. */
@@ -683,10 +604,9 @@ export async function recordTaskCompletion(agent, task) {
   const errorOrigin = telemetry.failureSignature?.origin ?? null;
 
   // Environmental failure gate (issue #2618): a rate-limit/auth/billing/startup
-  // failure says nothing about the task type or the model tier, so it must not
-  // dent any success-rate aggregate or routing matrix — an outage would otherwise
-  // get a healthy task type skipped (<30% gate) or a healthy tier avoided. Such
-  // runs are diverted to `environmentalFailures` below; errorPatterns and
+  // failure says nothing about the task type, so it must not dent any
+  // success-rate aggregate — an outage would otherwise raise a health alert on a
+  // healthy task type. Such runs are diverted to `environmentalFailures` below; errorPatterns and
   // failureSignatures still record them for diagnostics/prompt hints.
   // Provenance gate (#2642): a category derived only from the output-text regex
   // sweep (`origin: 'output-scan'`) is NOT diverted — it may be a false positive
@@ -702,22 +622,19 @@ export async function recordTaskCompletion(agent, task) {
   if (isEnvironmentalFailure) {
     // Divert to the separate environmental record (issue #2618): the event stays
     // visible (count + lastOccurred + affected task types) without touching any
-    // bucket the routing/skip/approval decisions read. Deliberately skips even
+    // bucket the alerts, churn detector and ETAs read. Deliberately skips even
     // bucket *initialization* so a task type whose only history is an outage
     // never grows an empty aggregate entry.
     recordEnvironmentalFailure(data, { category: errorCategory, taskType, at: completedAt });
   } else {
-    foldRoutableCompletion(data, { agent, telemetry, taskType, modelTier, outcomeSuccess, duration, at: completedAt });
+    foldRoutableCompletion(data, { agent, telemetry, taskType, outcomeSuccess, duration, at: completedAt });
   }
 
-  if (errorCategory) recordErrorPattern(data, { agent, taskType, errorCategory, at: completedAt });
+  if (errorCategory) recordErrorPattern(data, { taskType, errorCategory, at: completedAt });
 
   // Aggregate the enriched failure signature (category + snippet + position +
-  // execution context + latency) — a no-op on success (issue #2329). It runs
-  // before the recurrence insight, which reads the updated failureSignatures.
+  // execution context + latency) — a no-op on success (issue #2329).
   recordFailureSignature(data, telemetry, { at: completedAt });
-
-  if (errorCategory) recordRecurrenceInsight(data, { agent, taskType, errorCategory });
 
   // Environmental failures stay out of the totals (issue #2618): the overall
   // success rate is a rate aggregate too, and an outage must not dent it.
@@ -747,95 +664,3 @@ export async function recordTaskCompletion(agent, task) {
 // leaf (`reset.js`, issue #5916); re-exported here so existing direct
 // importers (`./metrics.js`, migrations) keep working.
 export { resetTaskTypeLearning, removeTaskTypeFromLearningData } from './reset.js';
-
-/**
- * Recalculate byModelTier from routingAccuracy data.
- *
- * The byModelTier aggregate accumulates raw counts over time, including
- * historical failures from before routingAccuracy tracking existed.
- * This creates drift — e.g., the "heavy" tier can show 0% success from
- * old misconfigured runs even though recent routing data is clean.
- *
- * This function rebuilds byModelTier entirely from routingAccuracy
- * (the authoritative per-task-type per-tier source of truth) and uses
- * byTaskType average durations to estimate timing.
- *
- * Called on init to self-heal and exposed for manual triggering.
- *
- * @returns {Object} Summary of changes made
- */
-export async function recalculateModelTierMetrics() {
-  return withLock(async () => {
-  const data = await loadLearningData();
-  const routingData = data.routingAccuracy || {};
-  const oldTiers = data.byModelTier || {};
-
-  const newTiers = {};
-
-  for (const [taskType, tiers] of Object.entries(routingData)) {
-    const taskMetrics = data.byTaskType?.[taskType];
-    const avgDurationPerAgent = taskMetrics?.avgDurationMs || 0;
-
-    for (const [tier, counts] of Object.entries(tiers)) {
-      const total = (counts.succeeded || 0) + (counts.failed || 0);
-      if (total === 0) continue;
-
-      if (!newTiers[tier]) {
-        newTiers[tier] = {
-          completed: 0,
-          succeeded: 0,
-          failed: 0,
-          totalDurationMs: 0,
-          avgDurationMs: 0
-        };
-      }
-
-      newTiers[tier].completed += total;
-      newTiers[tier].succeeded += counts.succeeded || 0;
-      newTiers[tier].failed += counts.failed || 0;
-      newTiers[tier].totalDurationMs += avgDurationPerAgent * total;
-    }
-  }
-
-  // Calculate averages
-  for (const metrics of Object.values(newTiers)) {
-    metrics.avgDurationMs = metrics.completed > 0
-      ? Math.round(metrics.totalDurationMs / metrics.completed)
-      : 0;
-  }
-
-  // Build change summary
-  const changes = [];
-  const allTierKeys = new Set([...Object.keys(oldTiers), ...Object.keys(newTiers)]);
-  for (const tier of allTierKeys) {
-    const oldSuccessRate = oldTiers[tier]?.completed > 0
-      ? Math.round((oldTiers[tier].succeeded / oldTiers[tier].completed) * 100)
-      : null;
-    const newSuccessRate = newTiers[tier]?.completed > 0
-      ? Math.round((newTiers[tier].succeeded / newTiers[tier].completed) * 100)
-      : null;
-
-    if (oldSuccessRate !== newSuccessRate || oldTiers[tier]?.completed !== newTiers[tier]?.completed) {
-      changes.push({
-        tier,
-        old: { completed: oldTiers[tier]?.completed || 0, successRate: oldSuccessRate },
-        new: { completed: newTiers[tier]?.completed || 0, successRate: newSuccessRate }
-      });
-    }
-  }
-
-  if (changes.length > 0) {
-    data.byModelTier = newTiers;
-    await saveLearningData(data);
-
-    const summary = changes.map(c =>
-      `${c.tier}: ${c.old.completed}@${c.old.successRate ?? 0}% → ${c.new.completed}@${c.new.successRate ?? 0}%`
-    ).join(', ');
-    emitLog('info', `Recalculated model tier metrics from routing accuracy: ${summary}`, {
-      changes: changes.length
-    }, '📚 TaskLearning');
-  }
-
-  return { recalculated: changes.length > 0, changes };
-  });
-}

@@ -13,7 +13,8 @@ import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosi
 // always-visible control set, so the row keeps a single primary affordance.
 // An item is `{ id, label, icon?, tone?, group?, checked? }` plus one of
 // `onSelect` (a callback, which may also take `disabled`), `to` (a router
-// route), or `href` (a direct link, optionally with `download`). A `to` item
+// route), or `href` (a direct link, optionally with `download`, or `external`
+// to open another site in a new tab). A `to` item
 // renders a real `<Link>` and an `href` item renders a real `<a>` so
 // middle-click, Save As and open-in-new-tab keep working. Navigation is never
 // conditionally unavailable here, so `to` / `href` items have no disabled
@@ -51,9 +52,9 @@ function groupMenuItems(items) {
 
 // `open` + `onOpenChange` make it controlled, for a host that also opens the
 // menu another way (a right-click or long-press on the card it belongs to).
-// An item's optional `shortcut` text shows at the row's end.
+// An item's optional `shortcut` text shows at the row's end. `showLabel` puts the label on the trigger instead of "…".
 export default function OverflowMenu({
-  label, items = [], className = '', triggerClassName = '', triggerRef: externalTriggerRef, open: openProp, onOpenChange,
+  label, items = [], className = '', triggerClassName = '', triggerRef: externalTriggerRef, open: openProp, onOpenChange, showLabel = false,
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
   const open = openProp ?? innerOpen;
@@ -163,6 +164,7 @@ export default function OverflowMenu({
     if (item.href) {
       return (
         <a key={item.id} href={item.href} download={item.download} role="menuitem" title={item.title} className={itemClass}
+          target={item.external ? '_blank' : undefined} rel={item.external ? 'noopener noreferrer' : undefined}
           onClick={() => close(true)}>
           {content}
         </a>
@@ -203,7 +205,7 @@ export default function OverflowMenu({
         title={label}
         className={triggerClassName || 'px-2 py-1.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-port-border text-gray-400 hover:text-white hover:bg-port-border transition-colors focus:outline-hidden focus:ring-2 focus:ring-port-accent'}
       >
-        <MoreHorizontal size={16} aria-hidden="true" />
+        {showLabel ? label : <MoreHorizontal size={16} aria-hidden="true" />}
       </button>
       {open && createPortal(
         <div

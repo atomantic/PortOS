@@ -24,6 +24,7 @@ import { getHistoryItem } from '../videoGen/history.js';
 import { musicVideoEvents } from './events.js';
 import { requireProject } from './requireProject.js';
 import { createDraftTabs } from './publish/draftTabs.js';
+import { withoutFilmingLocations } from './publish/files.js';
 import { assertAccount, getPublishPlatforms } from './publish/platforms.js';
 import { xAdapter } from './publish/x.js';
 
@@ -129,12 +130,12 @@ export async function prepareMakingOfXDraft(projectId, postId, options = {}, dep
   }
 
   const platforms = deps.platforms || await getPublishPlatforms();
-  const payload = await buildMakingOfXThreadPayload(post, story.items, {
+  const { payload, mediaDir } = await withoutFilmingLocations(await buildMakingOfXThreadPayload(post, story.items, {
     ...deps,
     includeVideoLink: options.includeVideoLink === true,
     projectName: project.name,
     videoXUrl: project.publishKit?.posts?.x?.url || '',
-  });
+  }));
   const adapter = deps.adapter || xAdapter;
 
   const progress = (state, message) => musicVideoEvents.emit('making-of-draft', { projectId, postId, state, message });
@@ -144,6 +145,7 @@ export async function prepareMakingOfXDraft(projectId, postId, options = {}, dep
     stepLabel: 'X',
     opening: 'Opening X in the PortOS Browser',
     progress,
+    mediaDir,
     replaces: (previous) => previous.projectId === projectId && previous.postId === postId,
   }, async (page) => {
     const adapterSummary = await adapter.prepare(page, payload);

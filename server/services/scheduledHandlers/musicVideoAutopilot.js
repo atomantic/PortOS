@@ -3,7 +3,7 @@
  * autonomous music video per run.
  *
  * PROGRAMMATIC: no agent is spawned. Each run picks the OLDEST active Brain idea
- * no earlier autonomous run used (optionally limited to ideas carrying one of
+ * that is not a project yet (optionally limited to ideas carrying one of
  * `ideaTags`), then starts the same autonomous run the Music Video page's
  * "Autonomous" entry point starts: creative brief → lyrics → mood board → Suno
  * song → analysis → production. The task's `taskMetadata.musicVideoAutopilot`
@@ -12,8 +12,9 @@
  *
  * It declines (never queues a second one) while a previous autonomous run is
  * still live, so a slow Suno login or a long production cannot pile up videos.
- * An idea only counts as used once its run is live or finished; a failed or
- * canceled run leaves the idea available for the next fire.
+ * An idea is a project once a thread links it to one (a run links its idea, and takes
+ * the link back if it fails, is stopped or is canceled), and is left alone while a
+ * video or film that looks like it waits for the user's Link or Not this.
  *
  * `countPending` is side-effect free and makes no provider call.
  */
@@ -22,18 +23,17 @@ import { isDeepStrictEqual } from 'node:util';
 import { autopilotStandingGrantSchema } from '../../lib/musicVideo/routeValidation/autopilot.js';
 import { getIdeas } from '../brain/brainStorage.js';
 import { listProjects } from '../musicVideo/projects/projects.js';
-import { AUTONOMOUS_LIVE_STATUSES, autonomousAttentionLink, describeAutonomousWait, ideaToPrompt, normalizeAutopilotParams, pickBrainIdea } from '../../lib/musicVideo/musicVideoAutonomous.js';
+import { developedIdeaKeys, ideaKey, proposeIdeaMatches } from '../brain/ideaProjects.js';
+import { AUTONOMOUS_LIVE_STATUSES, autonomousAttentionLink, autonomousRunHoldsIdea, describeAutonomousWait, ideaToPrompt, normalizeAutopilotParams, pickBrainIdea } from '../../lib/musicVideo/musicVideoAutonomous.js';
 
-const USED_STATUSES = new Set([...AUTONOMOUS_LIVE_STATUSES, 'completed']);
-
-/** Brain ideas an earlier run already turned into a video, and whether a run is still live. */
+/** Ideas an earlier run turned into a video (runs from before the link existed), and whether a run is still live. */
 function priorRuns(projects) {
   const usedIdeaIds = [];
   let live = null;
   for (const project of projects || []) {
     const run = project?.autonomousRun;
     if (!run || project.deleted) continue;
-    if (run.brief?.origin?.ideaId && USED_STATUSES.has(run.status)) usedIdeaIds.push(run.brief.origin.ideaId);
+    if (run.brief?.origin?.ideaId && autonomousRunHoldsIdea(run.status)) usedIdeaIds.push(run.brief.origin.ideaId);
     if (run.brief?.origin?.kind === 'schedule' && AUTONOMOUS_LIVE_STATUSES.includes(run.status)) live = project;
   }
   return { usedIdeaIds, live };
@@ -50,9 +50,11 @@ const blockingOf = (project) => ({
 
 async function inspect(params) {
   const settings = normalizeAutopilotParams(params?.musicVideoAutopilot) || normalizeAutopilotParams({});
-  const [ideas, projects] = await Promise.all([getIdeas(), listProjects()]);
+  const [ideas, projects, developed] = await Promise.all([getIdeas(), listProjects(), developedIdeaKeys()]);
   const { usedIdeaIds, live } = priorRuns(projects);
-  const idea = pickBrainIdea(ideas, { usedIdeaIds, tags: settings.ideaTags });
+  const undeveloped = ideas.filter(({ id }) => !developed.has(ideaKey('brain.idea', id)));
+  const lookMade = await proposeIdeaMatches({ ideas: undeveloped, developed });
+  const idea = pickBrainIdea(undeveloped, { usedIdeaIds: [...usedIdeaIds, ...lookMade.map(({ ideaId }) => ideaId)], tags: settings.ideaTags });
   return { settings, idea, live };
 }
 

@@ -261,7 +261,7 @@ export default function EmbeddingsTab() {
               <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
               <span>
                 No installed embedding models detected on {provider}. Install one in{' '}
-                <Link to="/models/llms" className="underline hover:text-amber-300">LLMs</Link>
+                <Link to="/models/llms?source=recommended" className="underline hover:text-amber-300">LLMs</Link>
                 {' '}(e.g. <code className="text-amber-300">nomic-embed-text</code> on Ollama).
               </span>
             </div>

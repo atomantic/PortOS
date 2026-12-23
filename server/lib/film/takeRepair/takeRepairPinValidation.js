@@ -16,6 +16,8 @@ const field = z.string().max(500).nullable().optional();
 // Every field is optional or null: a field the pinned take never recorded stays unknown.
 export const takeRepairRequestSchema = z.object({
   prompt: z.string().max(TAKE_REPAIR_PROMPT_MAX).nullable().optional(),
+  // The sender read the take without its prompt (#25799); a Music Video pin takes it from the stored take.
+  promptOmitted: z.boolean().optional(),
   promptAdditions: z.array(z.string().max(500)).max(32).nullable().optional(),
   references: z.array(z.object({ id, role: z.string().max(80).nullable().optional() }).strict())
     .max(TAKE_REPAIR_REFERENCES_MAX).nullable().optional(),

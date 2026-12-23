@@ -254,6 +254,30 @@ describe('goal row accessibility', () => {
   });
 });
 
+describe('work PortOS recorded for a goal', () => {
+  const withEvidence = (evidence) => ({ ...DATA, evidence });
+  const area = (id, count, newest) => ({ area: id, count, ...(newest ? { newest } : {}) });
+
+  it('links each count to its page and opens the goal to update its progress', async () => {
+    const user = userEvent.setup();
+    await renderList(vi.fn(), { data: withEvidence({ [GOALS[0].id]: { sinceCheckIn: true, areas: [area('musicVideo', 3), area('music', 1)] } }) });
+
+    expect(screen.getAllByText('Since your last check-in:')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: '3 videos finished' })).toHaveAttribute('href', '/music-video');
+    expect(screen.getByRole('link', { name: '1 track added' })).toHaveAttribute('href', '/music');
+    await user.click(screen.getByRole('link', { name: 'Update progress' }));
+    expect(currentPath()).toBe(`/goals/list/${GOALS[0].id}`);
+    expect(updateGoal).not.toHaveBeenCalled();
+  });
+
+  it('names a count that failed without a number or a prompt', async () => {
+    await renderList(vi.fn(), { data: withEvidence({ [GOALS[0].id]: { sinceCheckIn: true, areas: [area('music', null)] } }) });
+    expect(screen.getByText('Could not count Music.')).toBeInTheDocument();
+    expect(screen.queryByText(/Since your/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Update progress' })).not.toBeInTheDocument();
+  });
+});
+
 // #4121: which goal is open lives in the URL, never in local state — so a specific goal is
 // shareable, bookmarkable, reload-safe, and linkable from the Character sheet's Goals card.
 describe('routed goal selection', () => {

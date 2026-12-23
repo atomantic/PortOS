@@ -22,7 +22,7 @@ import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { getApps } from '../services/apiApps.js';
 import { getBrainOnThisDay } from '../services/apiBrain.js';
 import { getCalendarAgenda } from '../services/apiCalendar.js';
-import { deleteDashboardLayout, getDailyDriverState, getDashboardLayouts, saveDashboardLayout, setActiveDashboardLayout } from '../services/apiDashboard.js';
+import { deleteDashboardLayout, getDashboardLayouts, saveDashboardLayout, setActiveDashboardLayout } from '../services/apiDashboard.js';
 import { getMeatspaceLoggingStats } from '../services/apiMeatspace.js';
 import { getFeedStats } from '../services/apiMessages.js';
 import { getSystemHealth } from '../services/apiSystem.js';
@@ -42,7 +42,7 @@ const APP_EVENTS = ['apps:changed'];
 const DASHBOARD_VIEW_MODE_KEY = 'portos.dashboard.viewMode';
 
 // Optional dashboardState streams, fetched only when a visible widget `needs`
-// one. The Daily Driver read records the first-visit-of-day signal (#2666).
+// one.
 const OPTIONAL_STREAMS = {
   tribeCare: () => getTribeCareSummary({ silent: true }),
   feeds: () => getFeedStats({ silent: true }),
@@ -66,7 +66,6 @@ export default function Dashboard() {
   // a successful empty response so the Apps tile cannot flash its empty-state
   // CTA while an existing installation is still being read.
   const [streams, setStreams] = useState({});
-  const [dailyDriver, setDailyDriver] = useState(null);
   const [layoutsError, setLayoutsError] = useState(null);
 
   const [layouts, setLayouts] = useState(() => layoutCache?.layouts ?? []);
@@ -253,9 +252,6 @@ export default function Dashboard() {
     needed.forEach((name) => fetchedStreamsRef.current.add(name));
     await Promise.all([
       includeApps && needed.includes('health') ? refreshHealth() : null,
-      // GET records the first-visit-of-day signal (issue #2666); a failure just
-      // hides the Daily Driver card via its gate. No LLM calls here.
-      getDailyDriverState({ silent: true }).catch(() => null).then(setDailyDriver),
       includeApps && needed.includes('apps') ? fetchApps() : null,
       fetchStreams(needed),
     ]);
@@ -278,8 +274,8 @@ export default function Dashboard() {
 
   const { tribeCare = null, feeds = null, meatspaceLogging = null, calendarAgenda = null, brainOnThisDay = null } = streams;
   const dashboardState = useMemo(
-    () => ({ apps: appList, appsLoading, appsError, refetchApps: fetchApps, sortedApps, activeApps, appStats, health: health ?? null, tribeCare, feeds, meatspaceLogging, calendarAgenda, brainOnThisDay, dailyDriver, refetch: fetchData, refetchHealth: refreshHealth }),
-    [appList, appsLoading, appsError, fetchApps, sortedApps, activeApps, appStats, health, tribeCare, feeds, meatspaceLogging, calendarAgenda, brainOnThisDay, dailyDriver, fetchData, refreshHealth]
+    () => ({ apps: appList, appsLoading, appsError, refetchApps: fetchApps, sortedApps, activeApps, appStats, health: health ?? null, tribeCare, feeds, meatspaceLogging, calendarAgenda, brainOnThisDay, refetch: fetchData, refetchHealth: refreshHealth }),
+    [appList, appsLoading, appsError, fetchApps, sortedApps, activeApps, appStats, health, tribeCare, feeds, meatspaceLogging, calendarAgenda, brainOnThisDay, fetchData, refreshHealth]
   );
 
   const visibleWidgets = useMemo(

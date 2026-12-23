@@ -48,7 +48,7 @@ export const BUILT_IN_ORCHESTRATION_PROFILES = Object.freeze([
   }),
 ]);
 
-const MAX_PROVIDER_ID_LENGTH = 120;
+const MAX_PROVIDER_ID_LENGTH = 200;
 const MAX_MODEL_ID_LENGTH = 300;
 
 /** The six parts every delegated unit of work must carry: a delegated lane shares NONE of the architect's context, so a spec missing one makes it guess. Rendered into the doctrine so the architect prompt and spec checks share one definition. */

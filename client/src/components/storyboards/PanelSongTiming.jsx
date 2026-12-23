@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import useBaselineDraft from '../../hooks/useBaselineDraft';
 import { STORYBOARD_LIMITS } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
 import { formatTimecode } from '../../lib/formatters';
 
@@ -8,23 +8,30 @@ const round = (t) => Math.round(t * 100) / 100;
 // How far past the panel's start the "end on a sung line" picker looks.
 const LINE_PICK_WINDOW_SEC = 30;
 
-/** A number field that saves on blur or Enter; an out-of-range entry reverts. */
+/**
+ * A number field that saves on blur or Enter; an out-of-range entry reverts.
+ * It holds the entry while `onCommit` runs, then shows the saved time, which the song may have moved.
+ */
 function SecondsField({ id, label, value, min, max, onCommit }) {
-  const [draft, setDraft] = useState(value ?? '');
-  useEffect(() => { setDraft(value ?? ''); }, [value]);
+  const saved = { seconds: value ?? '' };
+  const { draft, setDraft, save } = useBaselineDraft(saved);
   const commit = () => {
-    const next = Number(String(draft).trim());
-    if (String(draft).trim() === '' || !Number.isFinite(next) || next < min || next > max) {
-      setDraft(value ?? '');
+    const text = String(draft.seconds).trim();
+    const next = Number(text);
+    if (text === '' || !Number.isFinite(next) || next < min || next > max || round(next) === value) {
+      setDraft(saved);
       return;
     }
-    if (round(next) !== value) onCommit(round(next));
+    save(async () => {
+      await onCommit(round(next));
+      return { seconds: round(next) };
+    });
   };
   return (
     <div className="min-w-0">
       <label htmlFor={id} className={labelClass}>{label}</label>
-      <input id={id} type="number" inputMode="decimal" step="0.01" min={min} max={max} value={draft}
-        onChange={(event) => setDraft(event.target.value)} onBlur={commit}
+      <input id={id} type="number" inputMode="decimal" step="0.01" min={min} max={max} value={draft.seconds}
+        onChange={(event) => setDraft({ seconds: event.target.value })} onBlur={commit}
         onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} className={inputClass} />
     </div>
   );

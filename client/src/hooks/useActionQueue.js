@@ -16,7 +16,7 @@ import { ACTION_QUEUE_CHANGED, INSTANCE_FEATURES_CHANGED } from '../constants/ev
 // Shared by the bell, dashboard previews, and Actions page. These events carry
 // invalidations only; source records are always re-read from this install.
 const EVENTS = [
-  'brain:classified', 'brain:threads:changed',
+  'brain:classified', 'brain:threads:changed', 'goals:changed',
   'cos:tasks:changed', 'cos:agent:completed',
   'cos:memory:approval-needed', 'cos:agent:feedback',
   'messages:changed', 'messages:draft:created', 'messages:draft:sent',
@@ -27,6 +27,8 @@ const EVENTS = [
   'review:queue:changed',
   'notifications:added', 'notifications:removed', 'notifications:cleared',
 ];
+// The other brain:changed types (settings, links, inbox) leave the queue as it is.
+const QUEUED_BRAIN_TYPES = new Set(['ideas', 'projects']);
 // One server change often emits several of these together (a task change sends both
 // cos:tasks:changed and review:queue:changed), and each read rebuilds the whole queue.
 const EVENT_COALESCE_MS = 150;
@@ -96,7 +98,10 @@ function queueStore(view) {
   const subscribe = (notify) => {
     listeners.add(notify);
     if (listeners.size === 1) {
-      unsubscribeEvents = EVENTS.map(event => subscribeSocketEvent(event, invalidateFromEvent));
+      unsubscribeEvents = [
+        ...EVENTS.map(event => subscribeSocketEvent(event, invalidateFromEvent)),
+        subscribeSocketEvent('brain:changed', (payload) => { if (QUEUED_BRAIN_TYPES.has(payload?.type)) invalidateFromEvent(); }),
+      ];
       unsubscribeReconnect = onSocketReconnect(invalidateFromEvent);
       window.addEventListener(ACTION_QUEUE_CHANGED, invalidate);
       window.addEventListener(INSTANCE_FEATURES_CHANGED, invalidate);

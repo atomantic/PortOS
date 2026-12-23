@@ -3,7 +3,7 @@
 import { isLegacyDeepAudit } from '../../lib/auditWorkflow.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { updateTask, getTaskById, getAllTasks } from '../cos/cosTaskStore.js';
-import { getAgentRecord, updateAgent, recordRepoStateVerification } from '../cos/cosAgentLifecycle.js';
+import { getAgentRecord } from '../cos/cosAgentLifecycle.js';
 import { isTruthyMeta } from './agentState.js';
 import { isRetryHoldOwner, clearedRetryHoldMetadata } from '../../lib/taskRetryHold.js';
 import { DELIVERY_RECOVERY_BLOCKED_CATEGORIES } from '../../lib/taskBlockCategories.js';
@@ -71,13 +71,9 @@ async function handoffExistingDeliveryFollowUp({ agentId, task, persisted, metad
   const current = await getAgentRecord(agentId);
   if (current?.status !== 'completed' || current.taskId !== persisted.id
     || current.result?.executionSuccess !== true || current.result?.validationPassed === false) return true;
-  const recorded = await recordRepoStateVerification(agentId, { status: 'pending', reason: 'existing-delivery-follow-up',
-    followUpTaskId: followUps[0].id, checkedAt: new Date().toISOString() });
-  if (recorded !== true) throw new Error('Delivery follow-up receipt could not be recorded');
-  await updateAgent(agentId, { result: { ...current.result, cleanupPending: true } });
-  const result = await updateTask(persisted.id, { status: 'in_progress', metadata: {
-    ...clearedRetryHoldMetadata(), deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: agentId,
-    deliveryFollowUpTaskId: followUps[0].id,
+  const result = await updateTask(persisted.id, { status: 'completed', metadata: {
+    ...clearedRetryHoldMetadata(), taskOutcome: { status: 'completed',
+      reason: `Pull request ${followUps[0].metadata.reviewLoopPRUrl} was handed to review and merge task ${followUps[0].id}` },
   } }, task.taskType || persisted.taskType || 'user', { expectedStatus: 'in_progress',
     expectedTask: { description: persisted.description, priority: persisted.priority, metadata: persisted.metadata } });
   if (result?.error) throw new Error(result.error);

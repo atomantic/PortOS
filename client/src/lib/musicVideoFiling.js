@@ -35,14 +35,15 @@ export function musicVideoShotOf(searchParams) {
  * The request fields that file a render into the video named in the URL. A named shot sends the
  * `musicVideo` tag, so the finished render joins that shot's takes as a candidate (no
  * `replaceSelection`, the chosen take stays); otherwise the render files into the video's
- * collection only. `kind: 'image'` also carries the end-frame slot; a clip has no slot.
+ * collection only. `kind: 'image'` also carries the end-frame slot; a clip has no slot. `houseRules`
+ * false leaves the house rules out of a shot's render.
  */
-export function musicVideoFilingFields(searchParams, { kind = 'video' } = {}) {
+export function musicVideoFilingFields(searchParams, { kind = 'video', houseRules = true } = {}) {
   const target = musicVideoShotOf(searchParams);
   if (!target) return {};
   if (!target.sceneId) return { musicVideoProjectId: target.projectId };
   // A take sent from Image Gen / Video Gen is sent as typed and judged as a free-form candidate, not the shot's planned clip.
-  const musicVideo = { projectId: target.projectId, sceneId: target.sceneId, promptAsTyped: true, candidate: true };
+  const musicVideo = { projectId: target.projectId, sceneId: target.sceneId, promptAsTyped: true, candidate: true, ...(houseRules ? {} : { houseRules: false }) };
   if (kind === 'image' && target.slot) musicVideo.slot = target.slot;
   return { musicVideo };
 }
