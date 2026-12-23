@@ -6,6 +6,12 @@ import * as brainStorage from './brainStorage.js';
 
 export const sameRef = (a, b) => canonicalThreadRefKind(a?.kind) === canonicalThreadRefKind(b?.kind) && a?.id === b?.id;
 
+/** Whether a thread of any status links `ref` to a record of `kind`. */
+export async function hasLinkedRecord(ref, kind) {
+  return (await brainStorage.getThreadListRows()).some(({ refs }) => Array.isArray(refs)
+    && refs.some((other) => sameRef(other, ref)) && refs.some((other) => canonicalThreadRefKind(other?.kind) === kind));
+}
+
 /**
  * An open thread that already holds `sourceRef` gets `targetRef` added; without one, a new
  * thread holds both. `canJoin(refs)` can turn an open thread down. Resolves `{ thread, created }`.

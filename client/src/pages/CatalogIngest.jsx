@@ -107,7 +107,7 @@ export default function CatalogIngest() {
   const [isStructuredDraft, setIsStructuredDraft] = useState(false);
   const [optedOutRelationships, setOptedOutRelationships] = useState(new Set());
   const [overflow, setOverflow] = useState(null);
-  // Only the shortened preview of a long imported conversation was on this machine.
+  // The full text of a long imported conversation was not on this machine.
   const [sourceCut, setSourceCut] = useState(false);
   // The draft returned by extractFromCatalogScrap(): per-kind candidate arrays
   // editable inline + checkbox-gated. Defaults all to selected.
@@ -864,7 +864,7 @@ export default function CatalogIngest() {
                 </div>
               </div>
               {sourceCut && (
-                <Banner tone="warning" title="Only the start of this conversation was read">
+                <Banner tone="warning" title="A part of this conversation was not read">
                   The full conversation is not on this machine. Import the ChatGPT export here, or send it from the machine that imported it.
                 </Banner>
               )}
