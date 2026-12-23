@@ -37,7 +37,7 @@ async function seed(path, value) {
 const synced = (profile) => seed(join(PATHS.data, 'source.json'), typeof profile === 'string' ? profile : { profile });
 const local = async (birthDate) => {
   await seed(goalsFile(), { birthDate, goals: [{ id: 'g1', title: 'Example', horizon: '5-year', status: 'active', urgency: 0.5 }] });
-  await seed(join(PATHS.digitalTwin, 'longevity.json'), { lifeExpectancy: { adjusted: 80 }, derivedAt: '2026-01-01T00:00:00.000Z' });
+  await seed(join(PATHS.digitalTwin, 'longevity.json'), { longevityMarkers: {}, cardiovascularMarkers: {}, lifeExpectancy: { adjusted: 80 }, derivedAt: '2026-01-01T00:00:00.000Z' });
 };
 const ageFrom = (date) => Math.round((Date.now() - new Date(date).getTime()) / (365.25 * 86400000) * 10) / 10;
 
