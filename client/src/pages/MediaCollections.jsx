@@ -23,7 +23,7 @@ import {
   applyCollectionView, splitCollectionName, collectionItemCount,
   COLLECTION_SORTS, DEFAULT_COLLECTION_SORT, normalizeCollectionSort,
 } from '../lib/mediaCollectionList';
-import { formatCount, middleTruncate } from '../lib/formatters';
+import { formatCount, middleTruncate, plural } from '../lib/formatters';
 import MediaImage from '../components/MediaImage';
 import SyncBadge from '../components/sync/SyncBadge';
 import { useSyncIntegrity, syncBadgeStatus } from '../hooks/useSyncIntegrity';
@@ -143,7 +143,7 @@ export default function MediaCollections() {
         ? `Added ${formatCount(added)} memberships across ${formatCount(updatedCollections)} collections.`
         : 'No new collection memberships found.';
       const summary = mergedCollections
-        ? `Merged ${formatCount(mergedCollections)} Creative Director run collections into their jobs. ${filed}`
+        ? `Merged ${plural(mergedCollections, 'collection')} into the job or film they belong to. ${filed}`
         : filed;
       const missing = missingAssets ? ` ${formatCount(missingAssets)} unavailable assets skipped.` : '';
       if (failedCollections) toast.error(`${summary}${missing} ${formatCount(failedCollections)} collections could not be updated.`);

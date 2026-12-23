@@ -60,6 +60,7 @@ import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
+import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
 
 const PROJECTS_FILE = join(PATHS.data, 'video-projects.json');
 
@@ -155,6 +156,10 @@ export async function getProject(id) {
 
 export const createProject = (name, lanes) => queueProjectWrite(() => createProjectNow(name, lanes));
 
+// Two cuts of one film never share a name. Read and written inside one queued write, so two cuts prepared at once differ too.
+const cutNameFor = (name, source, projects, exceptId) => (source?.kind === 'film'
+  ? uniqueFilmCutName(name, projects.filter((p) => p.source?.workId === source.workId && p.id !== exceptId).map((p) => p.name)) : name);
+
 // A cut tied to a film announces itself so that film's cut list updates without a read on a timer.
 const announceFilmCuts = (project) => {
   if (project?.source?.workId) writersRoomEvents.emit('film-cuts', { workId: project.source.workId });
@@ -170,7 +175,7 @@ async function createProjectNow(name, { segments: input, audio, finishing: finis
   const now = new Date().toISOString();
   const project = {
     id: randomUUID(),
-    name: trimmed,
+    name: cutNameFor(trimmed, source, projects),
     createdAt: now,
     updatedAt: now,
     schemaVersion: TIMELINE_SCHEMA_VERSION,
@@ -219,7 +224,8 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   if (patch.name != null) {
     const trimmed = String(patch.name).trim();
     if (!trimmed) throw new ServerError('Project name cannot be empty', { status: 400, code: 'VALIDATION_ERROR' });
-    project.name = trimmed;
+    // Only Film sends a source with a name (its cut moved to another version); a name the user types is kept as typed.
+    project.name = cutNameFor(trimmed, patch.source, projects, id);
   }
   if (patch.segments != null) {
     project.segments = validateSegments(patch.segments);

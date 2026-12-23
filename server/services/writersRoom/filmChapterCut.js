@@ -13,6 +13,7 @@ import { frameSize } from '../../lib/film/filmFrame.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.js';
+import { filmCutName, isFilmCutName } from '../../lib/video/filmCutNames.js';
 import { validateSegments, validateAudio, segmentDuration, MAX_HOLD_SEC } from '../videoTimeline/segments.js';
 
 const invalid = (message, status = 422, context) => new ServerError(message, { status, code: 'FILM_CHAPTER_CUT', ...(context ? { context } : {}) });
@@ -141,7 +142,6 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
       ? plan.chapters.filter(part => part.id === shot.chapterId).map(part => ({ label: part.title, shotIndex })) : []),
     { label: shot.sceneId, shotIndex },
   ]);
-  const suffix = chapter ? ` · ${chapter.title}` : ' · Full film';
   const finishing = input.range ? null : cutFinishing(active.finishing);
   return {
     markers,
@@ -150,7 +150,7 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
     // One name per soundtrack track that made the cut, in lane order.
     generatedAudio: placed.map(({ track }) => !!track.runwayCue),
     audioNames: placed.map(({ track }) => (track.role ? `${track.role[0].toUpperCase()}${track.role.slice(1)}` : track.label || 'Music')),
-    name: `${work.title.slice(0, 200 - suffix.length)}${suffix}`, segments: validateSegments(segments), audio: validateAudio({ tracks }),
+    name: filmCutName(work.title, active.label, chapter?.title), segments: validateSegments(segments), audio: validateAudio({ tracks }),
     ...(finishing ? { finishing } : {}),
     // The film's frame is the cut's canvas, so it never depends on which clip comes first.
     canvas: frameSize(active.finishing?.frame),
@@ -222,9 +222,10 @@ const STALE_WRITE = 'This timeline was edited in Video Timeline after the cut li
 
 /**
  * Re-prepare a stale cut in its own timeline. Film replaces what it owns (shots, finishing, canvas and its
- * soundtrack tracks); overlays, other audio tracks and the name stay. Video Timeline stores no name on an audio
- * track, so a Film track is a music track whose file is in the new soundtrack or the soundtrack of the draft the
- * cut came from, takes that no longer play included, or a file built for Follow shots. Overlays keep their absolute times and the ones now past the end are returned.
+ * soundtrack tracks); overlays and other audio tracks stay. A Film track is a music track whose file is in the
+ * new soundtrack or the soundtrack of the draft the cut came from, takes that no longer play included, or a file
+ * built for Follow shots. Overlays keep their absolute times and the ones now past the end are returned. A name Film
+ * gave the cut follows it to the new version; a name the user typed stays.
  */
 export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedAt, ...snapshot }) {
   const { getProject, updateProject } = await import('../videoTimeline/local.js');
@@ -233,17 +234,28 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   if (source?.kind !== 'film' || source.workId !== workId) throw invalid('This cut is not part of this film.', 404);
   if (existing.updatedAt !== expectedUpdatedAt) throw invalid(STALE_WRITE, 409);
   const input = { ...snapshot, target: source.chapterId ? 'chapter' : 'film', ...(source.chapterId ? { chapterId: source.chapterId } : {}) };
-  const [{ lanes }, { getWorkWithBody }] = await Promise.all([resolveFilmCut(workId, input), import('./local.js')]);
-  const { manifest } = await getWorkWithBody(workId);
+  const [{ lanes }, { getWork, readDraftFile }] = await Promise.all([resolveFilmCut(workId, input), import('./workManifest.js')]);
+  const manifest = await getWork(workId);
+  const oldDraft = manifest.drafts.find(draft => draft.id === source.draftId);
   const owned = new Set([
     ...lanes.audio.tracks.map(track => track.assetFile),
-    ...(manifest.drafts.find(draft => draft.id === source.draftId)?.soundtrack?.tracks ?? []).flatMap(trackFilenames),
+    ...(oldDraft?.soundtrack?.tracks ?? []).flatMap(trackFilenames),
   ]);
+  // The names Film gave this cut: the one for the version it came from, and the one without a version that older cuts have.
+  const scope = source.chapterId
+    ? filmScript(await readDraftFile(workId, source.draftId)).chapters.find(chapter => chapter.id === source.chapterId)?.title
+    : 'Full film';
+  const oldNames = !scope ? [] : [
+    filmCutName(manifest.title, scope),
+    ...(oldDraft?.label ? [filmCutName(manifest.title, oldDraft.label, source.chapterId ? scope : null)] : []),
+  ];
+  const renamed = !isFilmCutName(existing.name, [lanes.name]) && isFilmCutName(existing.name, oldNames);
   const extraAudio = existing.audio.tracks.filter(track => !(track.assetKind === 'music' && (owned.has(track.assetFile) || isFollowShotsFile(track.assetFile))));
   const patch = {
     segments: lanes.segments, finishing: lanes.finishing ?? null, canvas: lanes.canvas,
     audio: { clipVolume: existing.audio.clipVolume, tracks: [...lanes.audio.tracks, ...extraAudio] },
     source: filmCutSource(workId, input),
+    ...(renamed ? { name: lanes.name } : {}),
   };
   const project = await updateProject(projectId, patch, expectedUpdatedAt).catch(error => {
     throw error?.code === 'CONFLICT' ? invalid(STALE_WRITE, 409) : error;
