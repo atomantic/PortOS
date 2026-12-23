@@ -110,15 +110,7 @@ function setupBrainBridge() {
     brainEvents.on(`${type}:deleted`, ({ id }) => changed(type, id));
   }
   brainEvents.on('record:changed', ({ type, id }) => changed(type, id));
-  brainEvents.on('meta:changed', (meta) => emitToOperators('brain:changed', {
-    type: 'meta',
-    scheduleStatus: {
-      lastDailyDigest: meta.lastDailyDigest ?? null,
-      lastWeeklyReview: meta.lastWeeklyReview ?? null,
-      lastDailyDigestError: meta.lastDailyDigestError ?? null,
-      lastWeeklyReviewError: meta.lastWeeklyReviewError ?? null,
-    },
-  }));
+  brainEvents.on('meta:changed', () => emitToOperators('brain:changed', { type: 'meta' }));
   sourceWatchEvents.on('changed', ({ sourceType, sourceId, alertsChanged }) => {
     emitToOperators('brain:watches:changed', { sourceType, sourceId });
     if (alertsChanged) reviewEvents.emit('queue:changed');

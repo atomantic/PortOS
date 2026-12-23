@@ -21,7 +21,7 @@ export default function ListLoadError({ what, error = null, onRetry, retrying = 
           type="button"
           onClick={onRetry}
           disabled={retrying}
-          className="ml-auto min-h-[32px] rounded border border-port-border bg-port-card px-2 text-port-accent hover:text-white disabled:opacity-50"
+          className="ml-auto min-h-[32px] pointer-coarse:min-h-11 rounded border border-port-border bg-port-card px-2 text-port-accent hover:text-white disabled:opacity-50"
         >
           {retrying ? 'Retrying…' : 'Retry'}
         </button>

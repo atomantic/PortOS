@@ -85,6 +85,24 @@ export const SOFTWARE_SOCKET_CONTRACTS = {
       },
     },
   }),
+  'localLlm:agent-benchmark:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'The local agent task check in progress and the last result, when a check starts or ends.',
+    payloadSchema: {
+      type: 'object',
+      required: ['active', 'lastResult'],
+      properties: {
+        active: { type: ['object', 'null'], properties: {
+          backend: { type: 'string' }, modelId: { type: 'string' }, cancelling: { type: 'boolean' },
+        } },
+        lastResult: { type: ['object', 'null'], properties: {
+          backend: { type: 'string' }, modelId: { type: 'string' }, completed: { type: 'boolean' },
+          elapsedMs: { type: ['number', 'null'] }, toolCalls: { type: ['integer', 'null'] },
+          error: { type: ['string', 'null'] }, measuredAt: { type: 'number' },
+        } },
+      },
+    },
+  }),
   'localLlm:sweep:changed': Object.freeze({
     direction: 'server-to-client',
     summary: 'Public assessment sweep snapshot after a queue state change, including cancellation and final runtime restoration.',

@@ -451,7 +451,7 @@ export default function AssessmentSweepPanel({
                 : totalTargets === 0 ? 'No models are listable to measure right now'
                   : 'Measure every installed model, one after another'
             }
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent hover:bg-port-accent/80 text-port-on-accent font-medium transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent hover:bg-port-accent/80 text-port-on-accent font-medium transition-colors disabled:opacity-50 pointer-coarse:min-h-11"
           >
             <PlayCircle size={13} /> Measure all models
           </button>

@@ -133,7 +133,7 @@ export default function AppQualityRunner({ app, children }) {
     </label>
       <p className="text-xs text-gray-400 mt-1">{prCompletion === 'inherit' ? 'Each check uses its saved PR completion policy; fixes and quality snapshots may merge automatically.' : 'Fixes stay in draft pull requests for review. Automatic quality snapshot publication is skipped.'} This setting does not schedule additional checks or rescans.</p>
     </div>}
-    <ProviderModelSelector layout="stacked" providers={picker.providers} selectedProviderId={picker.selectedProviderId} selectedModel={picker.selectedModel}
+    <ProviderModelSelector layout="stacked" composeMethods={['cli', 'tui']} providers={picker.providers} selectedProviderId={picker.selectedProviderId} selectedModel={picker.selectedModel}
       availableModels={picker.availableModels} onProviderChange={value => { picker.setSelectedProviderId(value); setEffort(''); }}
       onModelChange={picker.setSelectedModel} effort={effort} onEffortChange={setEffort} loading={picker.loading} disabled={busy}
       emptyProviderOption="Select a CLI/TUI provider" emptyModelOption="Select a model" includeDefaultModel highlightToolUse />

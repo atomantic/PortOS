@@ -26,8 +26,8 @@ import { TASK_BLOCKED_WAIT_CATEGORY } from '../../../../../server/lib/taskBlockC
 // — agent failures, AI-provider failures, critical crashes, repeated orphaning),
 // so the two investigation tokens below cover all of them. Other producers that
 // hold a task add their own entries here rather than a parallel field. The
-// `safety-kind:*` and `confidence:low` tokens come from the scheduled-task
-// approval decision (server: cosImprovementPolicy.resolveConfidenceApproval).
+// `safety-kind:*` tokens come from the scheduled-task
+// approval decision (server: cosImprovementPolicy.resolveTaskApproval).
 const APPROVAL_REASON_HINTS = {
   'investigation-loop:repeat-fingerprint': 'Held for you: this same failure cause was investigated within the last 24 hours and came back.',
   'investigation-loop:failure-storm': 'Held for you: this hour is nearly out of investigation budget — failures are cascading, not isolated.',
@@ -37,7 +37,8 @@ const APPROVAL_REASON_HINTS = {
   'safety-kind:publish': 'Held for you: this task publishes media to a public service.',
   'safety-kind:federation': 'Held for you: Federation is checked under Config, Approval gates.',
   'safety-kind:external-pr': 'Held for you: External PR is checked under Config, Approval gates.',
-  'confidence:low': 'Held for you: the confidence gate is on and this task type has a low success rate.'
+  // Tasks queued while the removed confidence gate was on keep this token.
+  'confidence:low': 'Held for you by the confidence gate, which has been removed. Approve it to run.'
 };
 
 export const taskRowId = (taskId, source) => `cos-task-${source}-${encodeURIComponent(taskId)}`;

@@ -13,9 +13,7 @@ vi.mock('../services/brain/brain.js', () => ({
   resolveReview: vi.fn(),
   fixClassification: vi.fn(),
   retryClassification: vi.fn(),
-  deleteMemoryEntry: vi.fn(),
-  runDailyDigest: vi.fn(),
-  runWeeklyReview: vi.fn()
+  deleteMemoryEntry: vi.fn()
 }));
 vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -49,10 +47,6 @@ vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
   getMemoryEntryById: vi.fn(),
   createMemoryEntry: vi.fn(),
   updateMemoryEntry: vi.fn(),
-  getLatestDigest: vi.fn(),
-  getDigests: vi.fn(),
-  getLatestReview: vi.fn(),
-  getReviews: vi.fn(),
   loadMeta: vi.fn(),
   updateMeta: vi.fn(),
   getSummary: vi.fn(),
@@ -933,103 +927,6 @@ describe('Brain Routes', () => {
   });
 
   // ===========================================================================
-  // DIGEST & REVIEW
-  // ===========================================================================
-
-  describe('GET /api/brain/digest/latest', () => {
-    it('should return latest digest', async () => {
-      brainStorage.getLatestDigest.mockResolvedValue({
-        id: 'digest-001',
-        digestText: 'Today summary...'
-      });
-
-      const response = await request(app).get('/api/brain/digest/latest');
-
-      expect(response.status).toBe(200);
-      expect(response.body.id).toBe('digest-001');
-    });
-  });
-
-  describe('GET /api/brain/digests', () => {
-    it('should return digest history', async () => {
-      brainStorage.getDigests.mockResolvedValue([
-        { id: 'digest-001' },
-        { id: 'digest-002' }
-      ]);
-
-      const response = await request(app).get('/api/brain/digests');
-
-      expect(response.status).toBe(200);
-      expect(response.body).toHaveLength(2);
-    });
-
-    it('should pass limit parameter', async () => {
-      brainStorage.getDigests.mockResolvedValue([]);
-
-      await request(app).get('/api/brain/digests?limit=5');
-
-      expect(brainStorage.getDigests).toHaveBeenCalledWith(5);
-    });
-  });
-
-  describe('POST /api/brain/digest/run', () => {
-    it('should run daily digest manually', async () => {
-      brainService.runDailyDigest.mockResolvedValue({
-        id: 'digest-001',
-        digestText: 'New digest...'
-      });
-
-      const response = await request(app)
-        .post('/api/brain/digest/run')
-        .send({});
-
-      expect(response.status).toBe(200);
-      expect(brainService.runDailyDigest).toHaveBeenCalled();
-    });
-  });
-
-  describe('GET /api/brain/review/latest', () => {
-    it('should return latest weekly review', async () => {
-      brainStorage.getLatestReview.mockResolvedValue({
-        id: 'review-001',
-        reviewText: 'Weekly summary...'
-      });
-
-      const response = await request(app).get('/api/brain/review/latest');
-
-      expect(response.status).toBe(200);
-      expect(response.body.id).toBe('review-001');
-    });
-  });
-
-  describe('GET /api/brain/reviews', () => {
-    it('should return review history', async () => {
-      brainStorage.getReviews.mockResolvedValue([{ id: 'review-001' }]);
-
-      const response = await request(app).get('/api/brain/reviews');
-
-      expect(response.status).toBe(200);
-      expect(response.body).toHaveLength(1);
-    });
-  });
-
-  describe('POST /api/brain/review/run', () => {
-    it('should run weekly review manually', async () => {
-      brainService.runWeeklyReview.mockResolvedValue({
-        id: 'review-001',
-        reviewText: 'New review...'
-      });
-
-      const response = await request(app)
-        .post('/api/brain/review/run')
-        .send({});
-
-      expect(response.status).toBe(200);
-      expect(brainService.runWeeklyReview).toHaveBeenCalled();
-    });
-  });
-
-  // ===========================================================================
   // SETTINGS & SUMMARY
   // ===========================================================================
 
@@ -1037,7 +934,6 @@ describe('Brain Routes', () => {
     it('should return brain settings', async () => {
       brainStorage.loadMeta.mockResolvedValue({
         confidenceThreshold: 0.6,
-        dailyDigestTime: '09:00',
         defaultProvider: 'lmstudio'
       });
 
@@ -1051,13 +947,12 @@ describe('Brain Routes', () => {
   describe('PUT /api/brain/settings', () => {
     it('should update brain settings', async () => {
       brainStorage.updateMeta.mockResolvedValue({
-        confidenceThreshold: 0.8,
-        dailyDigestTime: '10:00'
+        confidenceThreshold: 0.8
       });
 
       const response = await request(app)
         .put('/api/brain/settings')
-        .send({ confidenceThreshold: 0.8, dailyDigestTime: '10:00' });
+        .send({ confidenceThreshold: 0.8 });
 
       expect(response.status).toBe(200);
       expect(brainStorage.updateMeta).toHaveBeenCalledWith(

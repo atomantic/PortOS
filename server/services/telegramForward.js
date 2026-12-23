@@ -22,15 +22,17 @@ const DOMAIN = 'messages';
 /**
  * Whether a notification may be forwarded to Telegram.
  *
- * The cached forward-type filter runs FIRST so a filtered-out notification skips
- * the state reads entirely, and so `dry-run` only reports what `execute` would
- * actually have sent.
+ * In-app-only types (`daily_post_reminder`) and the cached forward-type filter
+ * run FIRST so a suppressed notification skips the state reads entirely, and so
+ * `dry-run` only reports what `execute` would actually have sent.
  *
  * @param {object} notification - the notification record
  * @param {string[]|null} cachedForwardTypes - configured whitelist; null/empty means "all"
  * @returns {Promise<boolean>}
  */
 async function shouldForward(notification, cachedForwardTypes) {
+  if (notification?.type === 'daily_post_reminder') return false;
+
   if (Array.isArray(cachedForwardTypes) && cachedForwardTypes.length > 0
     && !cachedForwardTypes.includes(notification.type)) {
     return false;
@@ -78,11 +80,9 @@ export async function forwardNotification(notification, { cachedForwardTypes, se
     // their existing type/autonomy/budget behavior.
     const { adaptNotification } = await import('./reviewActionAdapters.js');
     const action = adaptNotification(notification);
-    const actionId = action?.id || (notification.type === 'daily_post_reminder'
-      && notification.metadata?.actionId === 'product:daily-post' ? 'product:daily-post' : null);
-    if (actionId) {
+    if (action?.id) {
       const { claimQueueDelivery } = await import('./reviewQueueDelivery.js');
-      if (!(await claimQueueDelivery(actionId, 'telegram', notification.metadata?.occurrence)).claimed) return;
+      if (!(await claimQueueDelivery(action.id, 'telegram', notification.metadata?.occurrence)).claimed) return;
     }
 
     // Count the forward (and its wall-clock) against the messages daily budget

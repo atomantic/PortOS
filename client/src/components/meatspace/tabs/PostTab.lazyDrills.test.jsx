@@ -158,7 +158,7 @@ describe('PostTab lazy drills', () => {
     await settle();
     fireEvent.click(screen.getByText('start cognitive'));
     await settle();
-    expect(reportPostFunnelStep.mock.calls).toEqual([['opened', 'reminder'], ['started']]);
+    expect(reportPostFunnelStep.mock.calls).toEqual([['opened', 'reminder'], ['started', 'reminder']]);
   });
 
   it.each(TRAINERS)('counts an abandoned $id trainer run as started', async ({ button }) => {
@@ -166,7 +166,7 @@ describe('PostTab lazy drills', () => {
     await settle();
     fireEvent.click(screen.getByText(button));
     await settle();
-    expect(reportPostFunnelStep.mock.calls).toEqual([['opened', 'dashboard'], ['started']]);
+    expect(reportPostFunnelStep.mock.calls).toEqual([['opened', 'dashboard'], ['started', 'dashboard']]);
   });
 
   it.each(['/post/morse', '/post/rhetoric', '/post/wordplay', '/post/memory/raven', '/post/memory/elements'])('does not count browsing %s as a start', async (path) => {

@@ -16,11 +16,12 @@ import { combineMoodBoards } from '../../services/apiMoodBoard';
 
 const visionProviderFilter = provider => provider.enabled && (provider.type === 'api' || isVisionCapableCliProvider(provider) || isVisionCapableCodexTuiProvider(provider));
 
-export default function CombineMoodBoards({ boards, onClose, onCreated }) {
+/** `pair` opens the dialog with two boards chosen. */
+export default function CombineMoodBoards({ boards, pair = null, onClose, onCreated }) {
   const sortedBoards = useMemo(() => [...boards].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })), [boards]);
-  const [firstId, setFirstId] = useState('');
-  const [secondId, setSecondId] = useState('');
-  const [name, setName] = useState('Composite board');
+  const [firstId, setFirstId] = useState(pair?.[0].id ?? '');
+  const [secondId, setSecondId] = useState(pair?.[1].id ?? '');
+  const [name, setName] = useState(pair ? `${pair[0].name} and ${pair[1].name}`.slice(0, 200) : 'Composite board');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [effort, setEffort] = useState('');

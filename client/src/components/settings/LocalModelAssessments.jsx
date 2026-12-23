@@ -399,8 +399,6 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
       {/* No refresh control: the report loads with the tab and reloads itself
           after every run, sweep and discard, so a manual refresh only ever
           re-fetched what was already on screen. */}
-      {loading && <BrailleSpinner />}
-
       <TabPills
         tabs={PERFORMANCE_VIEWS}
         activeTab={activeView}
@@ -509,11 +507,12 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
           id="assessment-intent"
           value={intent}
           onChange={(e) => setIntent(e.target.value)}
-          className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+          className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text pointer-coarse:min-h-11"
         >
           {INTENTS.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
         </select>
         <span className="text-xs text-gray-500">{activeIntent?.blurb}</span>
+        {loading && report && <BrailleSpinner />}
       </div>
 
       {reportError && <ListLoadError what="assessments" error={reportError} onRetry={() => load(intent)} retrying={loading} />}
@@ -562,7 +561,9 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
               </div>
             ) : (
               <p className="text-xs text-gray-500">
-                Nothing measured yet. Pick a model below and run an assessment to see how it actually performs here.
+                Nothing measured yet. {report.unassessed?.length > 0
+                  ? 'Measure a model below to see how it performs here.'
+                  : <>No local model is ready to measure. <Link to="/models/llms" className="text-port-accent hover:underline">Open Model Library</Link></>}
               </p>
             )}
 
@@ -602,7 +603,7 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
                     <button
                       onClick={() => openTarget(entry)}
                       disabled={busy}
-                      className="flex items-center gap-1 px-2 py-1 text-[11px] rounded border border-port-border text-gray-300 hover:border-port-accent hover:text-white transition-colors disabled:opacity-50 shrink-0"
+                      className="flex items-center gap-1 px-2 py-1 pointer-coarse:min-h-11 text-xs rounded border border-port-border text-port-text hover:border-port-accent transition-colors disabled:opacity-50 shrink-0"
                     >
                       <Play size={11} /> Measure
                     </button>

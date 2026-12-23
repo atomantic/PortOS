@@ -126,20 +126,6 @@
       "returnsJson": true,
       "variables": []
     },
-    "brain-daily-digest": {
-      "name": "Brain Daily Digest",
-      "description": "Generate daily actionable digest",
-      "model": "default",
-      "returnsJson": true,
-      "variables": []
-    },
-    "brain-weekly-review": {
-      "name": "Brain Weekly Review",
-      "description": "Generate weekly review and open loops analysis",
-      "model": "default",
-      "returnsJson": true,
-      "variables": []
-    },
     "soul-contradiction-detector": {
       "name": "Soul Contradiction Detector",
       "description": "Analyze soul documents for internal contradictions and inconsistencies",

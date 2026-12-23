@@ -348,6 +348,7 @@ export default function OrchestrationTab() {
                       <ProviderModelSelector
                         label={`${label} Provider`}
                         providers={providers}
+                        composeMethods={['cli', 'tui']}
                         selectedProviderId={roleData.provider || ''}
                         onProviderChange={(id) => updateRoleField(key, 'provider', id)}
                         emptyProviderOption="Default (Auto / Inherit)"

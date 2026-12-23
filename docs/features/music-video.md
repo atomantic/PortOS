@@ -43,8 +43,11 @@ Suno and can use Music Designer engines, including Gemini's Create music through
 signed-in PortOS Browser. Production uses the chosen footage
 tools or a code renderer. Set tools, model pins and budgets at start, or configure
 them explicitly for the `music-video-autopilot` scheduled task. Use **Run Now** to
-launch a single run, or set a cron cadence under **Global defaults**. Its **Video
-settings** offer standing grants for selected production approvals or an orchestrator.
+launch a single run, or set a cron cadence under **Global defaults**. The task takes the
+oldest open Brain idea that is not developed into a project yet and links the two; it
+leaves an idea alone while the idea card asks whether it already became a project. A run that
+fails, is stopped or is canceled gives its idea back, so it shows as open again and a later run
+can take it; resuming the run links it again. The task's **Video settings** offer standing grants for selected production approvals or an orchestrator.
 Both start off. An operator session (including a delegated agent session), or a
 local connection on a password-free install, can save the grant. Clear the
 settings and save to revoke it for future runs. Review still requires evidence
@@ -74,7 +77,8 @@ with the run, within configured revision and spend limits.
 
 **Project settings > Spend** lists each paid lane's renders, estimated from list
 prices. Higgsfield, Google and Vivix bill every submit and cannot always cancel
-it (Vivix has no cancel at all), so a render that fails or is canceled after the provider accepted it is still charged.
+it (Vivix has no cancel at all), so a render that fails, is canceled or is interrupted by a PortOS restart after the
+provider accepted it is still charged.
 Those are totalled apart from completed spend ("$4.20 spent · 3 failed renders
 billed ($1.05)") at the job's stored estimate. A render that failed before
 submit, or a busy-provider attempt that was requeued, is not counted. Past jobs

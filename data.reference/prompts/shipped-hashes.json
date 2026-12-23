@@ -121,12 +121,14 @@
     ]
   },
   "stages/brain-daily-digest.md": {
-    "current": "b5ae96d123ebb8f4ee1bd808fec1e2b0",
-    "retired": []
+    "retired": [
+      "b5ae96d123ebb8f4ee1bd808fec1e2b0"
+    ]
   },
   "stages/brain-weekly-review.md": {
-    "current": "5e00357f617e89d61f49b6f1eba811d2",
-    "retired": []
+    "retired": [
+      "5e00357f617e89d61f49b6f1eba811d2"
+    ]
   },
   "stages/catalog-extract.md": {
     "current": "937ab88c94f4c0c34b3edc420d10decf",

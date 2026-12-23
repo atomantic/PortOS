@@ -63,8 +63,9 @@ export function modelOptionState(provider, model, value, modelAllowed, unlisted 
   };
 }
 
-// Models the select may offer: the caller's list (or the provider's own catalog
-// when it came from the shared catalog), the pinned default, hardware/policy
+// Models the select may offer: the caller's list (or a custom combination's own
+// catalog when the caller's list does not hold it, since the caller's models then
+// belong to some other provider), the pinned default, hardware/policy
 // filtering, and the selected value kept visible even when it is unavailable.
 // A saved model a non-empty list omits (an uninstalled Ollama model) is kept
 // too, as `unlistedModel` so the view marks it unavailable: without an option
@@ -72,10 +73,9 @@ export function modelOptionState(provider, model, value, modelAllowed, unlisted 
 // every run on it still fails model-not-found. An empty list cannot vouch
 // either way, so it adds nothing.
 function deriveModelOptions({ availableModels, providerFromCatalog, selectedProvider, includeDefaultModel, selectedModel, modelAllowed }) {
-  const callerModels = Array.isArray(availableModels) ? availableModels : [];
-  const catalogModels = callerModels.length === 0 && providerFromCatalog
+  const catalogModels = providerFromCatalog
     ? filterSelectableModels(providerModelList(selectedProvider).filter(Boolean))
-    : callerModels;
+    : Array.isArray(availableModels) ? availableModels : [];
   const defaultModel = selectedProvider?.defaultModel;
   const selectableModels = includeDefaultModel && defaultModel
     && !catalogModels.some((model) => modelOption(model)?.value === defaultModel)

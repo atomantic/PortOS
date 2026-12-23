@@ -460,6 +460,10 @@ export const runLocalLlmAssessment = (payload, options) =>
 export const runOpenCodeAgentBenchmark = (payload, options) =>
   request('/local-llm/assessments/agent-benchmark', { method: 'POST', body: JSON.stringify(payload), ...options });
 
+// The check in progress and the last result, for a page opened while one runs.
+export const getOpenCodeAgentBenchmarkStatus = (options) =>
+  request('/local-llm/assessments/agent-benchmark', options);
+
 export const cancelOpenCodeAgentBenchmark = (options) =>
   request('/local-llm/assessments/agent-benchmark/cancel', { method: 'POST', ...options });
 

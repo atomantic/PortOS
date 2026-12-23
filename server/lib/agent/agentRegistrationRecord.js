@@ -58,7 +58,7 @@ function worktreeProvenance({
   };
 }
 
-function providerProvenance({ provider, providerEndpoint, localPromptBudget, leanMode, prOpenedBy, selectedModel, effort = null, modelSelection }) {
+function providerProvenance({ provider, providerEndpoint, localPromptBudget, leanMode, prOpenedBy, selectedModel, effort = null, modelSelection, providerNote = null }) {
   return {
     providerId: provider.id,
     // Immutable, non-secret route provenance. Individual fields, never the provider record (envVars, endpoints, args and
@@ -96,6 +96,8 @@ function providerProvenance({ provider, providerEndpoint, localPromptBudget, lea
     effort,
     modelTier: modelSelection.tier,
     modelReason: modelSelection.reason,
+    // Why this run used another provider than the one picked; null when it ran as picked.
+    providerNote,
   };
 }
 

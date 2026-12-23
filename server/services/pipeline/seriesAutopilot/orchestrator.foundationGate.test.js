@@ -30,6 +30,7 @@ vi.mock('../canonReadiness.js', () => h.canonReadinessFactory());
 vi.mock('../foundationJudge.js', (importOriginal) => h.foundationJudgeFactory(importOriginal));
 vi.mock('./modelPerformance.js', () => h.modelPerformanceFactory());
 vi.mock('../../notifications.js', () => h.notificationsFactory());
+vi.mock('../../provider/pickedProvider.js', () => h.pickedProviderFactory());
 
 // Mocked bindings, so a test can drive the budget and persisted settings per call.
 const { getDomainBudgetStatus } = await import('../../domainUsage.js');
@@ -101,6 +102,30 @@ describe('autopilot conductor', () => {
     // The same values ride the retained start frame, so a client attaching
     // mid-run can name what the run is spending on.
     expect(run.startPayload).toMatchObject({ type: 'start', provider: 'codex', model: 'gpt-x' });
+  });
+
+  it('runs on the default when the picked providers are unavailable, says so, and resumes with the picks', async () => {
+    state.unavailableProviders = ['codex', 'retired'];
+    state.foundationScore = 3;
+    const { seriesId } = await seedComplete();
+    await seriesSvc.updateSeries(seriesId, { llm: { provider: 'codex', model: 'gpt-x' } });
+    await autopilot.startSeriesAutopilot(seriesId, {
+      judgeLlm: { modelOverride: 'gpt-judge' },
+      stageLlm: { foundationGate: { creative: { providerOverride: 'retired', modelOverride: 'old' } } },
+      maxFoundationRounds: 2,
+    });
+    await waitFor(runFinished(seriesId));
+
+    // No model chosen for a lost provider reaches the default one.
+    expect(arcSpies.verifyArc.mock.calls[0]?.[1]?.providerDefault).toBeUndefined();
+    expect(judgeFoundation.mock.calls[0][1]).toMatchObject({ providerDefault: undefined, modelDefault: undefined });
+    expect(applyFoundationFix.mock.calls[0][2]).toMatchObject({ providerOverride: undefined, modelOverride: undefined });
+    const { autopilot: marker } = await seriesSvc.getSeries(seriesId);
+    expect(marker.providerNote).toContain('"codex", "retired" are missing or turned off');
+    expect(marker.resumeOptions).toMatchObject({
+      providerOverride: 'codex', modelOverride: 'gpt-x', judgeLlm: { modelOverride: 'gpt-judge' },
+      stageLlm: { foundationGate: { creative: { providerOverride: 'retired', modelOverride: 'old' } } },
+    });
   });
 
   // `overrideStagePins` reaches stageRunner through an async-context flag rather

@@ -262,6 +262,22 @@ export async function deleteEvents({ ids, source, chatGuid, conversationId, thre
   return { deleted };
 }
 
+/** Delete exact events by their ingest keys, for messages the source says must not be kept (#25712). */
+export async function deleteEventsByDedupeKey(source, dedupeKeys) {
+  if (!source || !dedupeKeys?.length) return { deleted: 0 };
+  await ensureReady();
+  const { rowCount } = await query(
+    'DELETE FROM human_activity_events WHERE source = $1 AND dedupe_key = ANY($2::text[])',
+    [String(source), dedupeKeys.map(String)],
+  );
+  const deleted = rowCount || 0;
+  if (deleted > 0) {
+    console.log(`🗓️  Deleted ${deleted} activity event(s) (source=${source})`);
+    notifyTimelineChanged();
+  }
+  return { deleted };
+}
+
 /**
  * User-driven erasure of one source's events (#12987), optionally limited to a
  * `kind` and a `from` (inclusive) / `to` (exclusive) range. `source` is

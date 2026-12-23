@@ -222,10 +222,9 @@ export async function renameScheduledTaskDependencies({ rootDir, from, to }) {
 }
 
 /**
- * Move a renamed task type's learning history to the new name, so the
- * confidence gate and tier advice keep it — without it the renamed
- * type reads as "new" and auto-approves even when its record required
- * approval. Covers the bucket-keyed aggregates plus the nested references:
+ * Move a renamed task type's learning history to the new name; without it the
+ * renamed type reads as "new" and loses its success rate, durations and
+ * failure record. Covers the bucket-keyed aggregates plus the nested references:
  * `taskTypes` maps/lists (errorPatterns, environmentalFailures) and
  * `taskType` fields on history entries (correlationWindow, failure-signature
  * `recent` lists). A key whose target already exists is left in place rather

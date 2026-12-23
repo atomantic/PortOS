@@ -381,6 +381,58 @@ describe('telegram service', () => {
       expect(bodyLine.endsWith('&amp;…')).toBe(true);
       expect(bodyLine).not.toContain('b');
     });
+
+    it.each([
+      ['null', null],
+      ['empty', []],
+      ['explicitly configured', ['daily_post_reminder']],
+    ])('never forwards daily_post_reminder when forwardTypes is %s', async (_label, forwardTypes) => {
+      cfg.settings.telegram.forwardTypes = forwardTypes;
+      const telegram = await loadTelegramActive();
+      await telegram.init(false);
+      const { getDomainAutonomyMode } = await import('./cos/cosState.js');
+      getDomainAutonomyMode.mockClear();
+      h.sendMessage.mockClear();
+
+      const listeners = notifEmitter.listeners?.added || [];
+      expect(listeners).toHaveLength(1);
+      await Promise.all(listeners.map((fn) => fn({
+        id: 'post-reminder-1',
+        type: 'daily_post_reminder',
+        title: "Today's POST is still open",
+        description: "You haven't completed a Power On Self Test session today.",
+        priority: 'low',
+        metadata: { actionId: 'product:daily-post', occurrence: '2026-12-23' },
+      })));
+
+      expect(h.sendMessage).not.toHaveBeenCalled();
+      expect(getDomainAutonomyMode).not.toHaveBeenCalled();
+    });
+
+    it('suppresses daily_post_reminder before dry-run logging so no false Telegram send is logged', async () => {
+      cfg.settings.telegram.forwardTypes = ['daily_post_reminder'];
+      const telegram = await loadTelegramActive();
+      await telegram.init(false);
+      const { getDomainAutonomyMode } = await import('./cos/cosState.js');
+      getDomainAutonomyMode.mockResolvedValueOnce('dry-run');
+      getDomainAutonomyMode.mockClear();
+      logSpy.mockClear();
+      h.sendMessage.mockClear();
+
+      const listeners = notifEmitter.listeners?.added || [];
+      await Promise.all(listeners.map((fn) => fn({
+        id: 'post-reminder-dry',
+        type: 'daily_post_reminder',
+        title: "Today's POST is still open",
+        priority: 'low',
+        metadata: { actionId: 'product:daily-post', occurrence: '2026-12-23' },
+      })));
+
+      expect(h.sendMessage).not.toHaveBeenCalled();
+      expect(getDomainAutonomyMode).not.toHaveBeenCalled();
+      const logged = logSpy.mock.calls.map((c) => c.join(' '));
+      expect(logged.some((line) => line.includes('[dry-run]') || line.includes('post-reminder-dry'))).toBe(false);
+    });
   });
 
   /**

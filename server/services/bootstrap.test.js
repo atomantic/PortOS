@@ -208,6 +208,7 @@ const reconcileReviewIncidents = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('./reviewInfrastructureFailure.js', () => ({ reconcileReviewInfrastructureIncidents: reconcileReviewIncidents }));
 vi.mock('./seriesAutopilotScheduler.js', () => ({ startSeriesAutopilotScheduler: asyncNoop }));
 vi.mock('./creativeCommissions/scheduler.js', () => ({ startCommissionScheduler: asyncNoop }));
+vi.mock('./creativeSketches/store.js', () => ({ failInterruptedSketches: asyncNoop }));
 vi.mock('./eidoverse/eidoverseControllerRuntime.js', () => ({ startEidoverseControllerSupervisor: asyncNoop }));
 vi.mock('./imessageScheduler.js', () => ({ startImessageScheduler: asyncNoop }));
 vi.mock('./signalScheduler.js', () => ({ startSignalScheduler: asyncNoop }));

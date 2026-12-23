@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render as renderView, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
@@ -166,7 +166,7 @@ describe('content safety policy configuration', () => {
     expect(screen.getByLabelText('Minimum benign score')).toHaveValue(0.98);
     fireEvent.click(screen.getByRole('button', { name: 'Use message defaults for this source' }));
     expect(screen.getByLabelText('Classifier requirement')).toHaveValue('');
-    expect(screen.getByRole('option', { name: 'Inherit message defaults (required)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Inherit message defaults (Required)' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
       defaults: { providerId: 'cloud-api', model: 'cloud-model', minBenignScore: 0.9 },
@@ -225,4 +225,31 @@ describe('content safety policy configuration', () => {
       sources: { email: {} },
     }));
   });
+});
+
+it('asks before unsaved policies are left behind, but not when only the source changes', async () => {
+  renderView(
+    <MemoryRouter initialEntries={['/models/llms/abuse']}>
+      <Link to="/models/status">Status</Link>
+      <Routes>
+        <Route path="/models/llms/abuse" element={<UntrustedContentPolicyPanel />} />
+        <Route path="*" element={<p>Status page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.change(await screen.findByLabelText('Classifier requirement'), { target: { value: 'optional' } });
+  fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'email' } });
+  expect(screen.queryByRole('button', { name: 'Keep editing' })).not.toBeInTheDocument();
+  // An unset mode is stored as "off", which the menu calls Shadow.
+  expect(within(screen.getByLabelText('Local scorer')).getByRole('option', { name: 'Inherit message defaults (Shadow)' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('link', { name: 'Status' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+  fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'defaults' } });
+  expect(screen.getByLabelText('Classifier requirement')).toHaveValue('optional');
+
+  fireEvent.click(screen.getByRole('link', { name: 'Status' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(await screen.findByText('Status page')).toBeInTheDocument();
+  expect(patchSettingsSlice).not.toHaveBeenCalled();
 });

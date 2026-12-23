@@ -34,7 +34,7 @@ import { getMeasuredFits } from '../services/localModelAssessmentStore.js';
 import { listEndpointRuntimeModels } from '../services/localRuntimeEndpoints.js';
 import { runAssessment } from '../services/localModelAssessments.js';
 import { startSweep, getSweepStatus, cancelSweep } from '../services/localModelAssessmentSweep.js';
-import { cancelOpenCodeAgentBenchmark, runOpenCodeAgentBenchmark } from '../services/localModelAgentBenchmark.js';
+import { cancelOpenCodeAgentBenchmark, getOpenCodeAgentBenchmarkStatus, runOpenCodeAgentBenchmark } from '../services/localModelAgentBenchmark.js';
 import { getLoadedModels, unloadModel } from '../services/ollamaManager.js';
 import { getLoadedModels as getLoadedLmStudioModels, getLastLoadedModelsError as getLmStudioResidencyError, controlLmStudioServer } from '../services/lmStudioManager.js';
 import { getSettings, readSettingsStrict, updateSettingsWith } from '../services/settings.js';
@@ -175,6 +175,7 @@ vi.mock('../services/jevTraining.js', () => ({
 }));
 vi.mock('../services/localModelAgentBenchmark.js', () => ({
   cancelOpenCodeAgentBenchmark: vi.fn(),
+  getOpenCodeAgentBenchmarkStatus: vi.fn(),
   runOpenCodeAgentBenchmark: vi.fn(async ({ backend, modelId, timeoutMs }) => ({
     backend, modelId, timeoutMs, completed: true, taskCharsPerSecond: 100,
   })),
@@ -1112,8 +1113,19 @@ describe('measured assessments wiring', () => {
       backend, modelId, timeoutMs: 120000, completed: true,
     });
     expect(runOpenCodeAgentBenchmark).toHaveBeenCalledWith({
-      backend, modelId, timeoutMs: 120000,
+      backend, modelId, timeoutMs: 120000, onChange: expect.any(Function),
     });
+  });
+
+  it('pushes agent benchmark changes and serves the same status to a page opened later', async () => {
+    const status = { active: { backend: 'ollama', modelId: 'example-coder:30b', cancelling: false }, lastResult: null };
+    runOpenCodeAgentBenchmark.mockImplementationOnce(async ({ onChange }) => { onChange(status); return { completed: true }; });
+    const app = makeApp();
+    await request(app).post('/api/local-llm/assessments/agent-benchmark').send({ backend: 'ollama', modelId: 'example-coder:30b' });
+    expect(app.get('io').emit).toHaveBeenCalledWith('localLlm:agent-benchmark:changed', status);
+
+    getOpenCodeAgentBenchmarkStatus.mockReturnValueOnce(status);
+    expect((await request(app).get('/api/local-llm/assessments/agent-benchmark')).body).toEqual(status);
   });
 
   it('returns the benchmark cancellation outcome', async () => {

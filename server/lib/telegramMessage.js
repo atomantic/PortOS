@@ -30,8 +30,7 @@ export const NOTIFICATION_EMOJI = {
   health_issue: '⚠️',
   briefing_ready: '📋',
   autobiography_prompt: '📝',
-  plan_question: '❓',
-  daily_post_reminder: '🧪'
+  plan_question: '❓'
 };
 
 export const PRIORITY_EMOJI = {

@@ -30,7 +30,7 @@ import { randomUUID } from 'crypto';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
-import { findFfmpeg, hasAudioStream, safeUnder, generateThumbnail, probeVideoDuration, BT709_CONTAINER_ARGS, bt709TagFilter } from '../../lib/ffmpeg.js';
+import { findFfmpeg, hasAudioStream, safeUnder, generateThumbnail, probeVideoDuration, BT709_CONTAINER_ARGS, bt709TagFilter, STRIP_METADATA_ARGS } from '../../lib/ffmpeg.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
@@ -669,6 +669,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     // player; stills and overlays re-encoded here must match the tagged stitch
     // path or one output file carries two colour interpretations.
     ...BT709_CONTAINER_ARGS,
+    ...STRIP_METADATA_ARGS,
     '-movflags', '+faststart',
     '-progress', 'pipe:2',
     '-y',

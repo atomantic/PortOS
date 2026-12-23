@@ -9,10 +9,9 @@
 
 import { PROVIDER_TYPES } from '../lib/aiToolkit/constants.js';
 import { applyTemplate } from '../lib/promptTemplate.js';
-import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { getStage, buildPrompt } from './promptService.js';
 import { runPromptThroughProvider } from './promptRunner.js';
-import { resolveModel } from './stageRunner.js';
+import { resolveModel, resolveProviderForStage } from './stageRunner.js';
 
 const STAGE_NAME = 'cos-task-enhance';
 
@@ -46,35 +45,15 @@ export async function enhanceTaskPrompt(description, context = '') {
   // Get prompt stage configuration for cos-task-enhance
   const stage = getStage(STAGE_NAME);
 
-  // Determine provider and model from stage config or fallback.
+  // The stage's own provider, else the active one (a disabled stage's pin is not read).
   // `stage.model` is usually a TIER name (`default`/`quick`/`coding`/`heavy`)
   // rather than a model id — that is what the Prompt Manager's model dropdown
   // writes — so it has to go through `resolveModel`, which maps the tier onto
   // the provider's per-tier model field and falls back to defaultModel /
   // models[0]. Passing the raw value straight through would send the literal
-  // string `default` to the provider as a model name (#3314: shipping the
-  // `cos-task-enhance` stage-config entry is what first made stage.model
-  // non-null here).
-  let provider;
-  let model;
-
-  if (stage?.provider && stage.enabled !== false) {
-    // Use stage-configured provider
-    provider = await getProviderById(stage.provider).catch(() => null);
-    if (provider?.enabled === false) provider = null;
-    if (provider) model = resolveModel(provider, stage.model);
-  }
-
-  // Fallback to active provider if stage provider not available
-  if (!provider) {
-    provider = await getActiveProvider();
-    if (provider?.enabled === false) provider = null;
-    if (provider) model = resolveModel(provider, stage?.model);
-  }
-
-  if (!provider) {
-    throw new Error('No AI provider available for enhancement');
-  }
+  // string `default` to the provider as a model name (#3314).
+  const provider = await resolveProviderForStage(stage?.enabled === false ? null : stage);
+  const requestedModel = resolveModel(provider, stage?.model);
 
   const hasTools = provider.type === PROVIDER_TYPES.CLI || provider.type === PROVIDER_TYPES.TUI;
   const templatePrompt = await buildPrompt(STAGE_NAME, { description, context, hasTools }).catch(() => null);
@@ -85,7 +64,7 @@ export async function enhanceTaskPrompt(description, context = '') {
   });
 
   const { text, model: effectiveModel } = await runPromptThroughProvider({
-    provider, prompt: fullPrompt, source: 'task-enhancement', model,
+    provider, prompt: fullPrompt, source: 'task-enhancement', model: requestedModel,
     // The runner can swap providers while reusing the already-rendered prompt.
     callerPolicy: hasTools ? 'agent-harness' : 'direct-api',
   });
@@ -93,7 +72,7 @@ export async function enhanceTaskPrompt(description, context = '') {
   // resolves to a null effectiveModel — overwriting unconditionally would
   // report `model: null` in logs + return values even though we explicitly
   // chose one upstream.
-  model = effectiveModel || model || provider.defaultModel || null;
+  const model = effectiveModel || requestedModel || provider.defaultModel || null;
 
   // Clean up the response - remove any leading/trailing whitespace and common prefixes
   let enhancedDescription = text.trim();

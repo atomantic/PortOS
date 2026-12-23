@@ -18,7 +18,7 @@ import {
 const DIRECTION_LIMIT = 5000;
 const FEEDBACK_LIMIT = 3000;
 
-const EVENTS = ['review:queue:changed'];
+const EVENTS = ['creative-sketch:changed'];
 const NO_EVENTS = [];
 const READ_PROVIDERS = ({ signal }) => getIdeaWorkbenchProviders({ silent: true, signal });
 const READ_LIST = ({ signal }) => getIdeaWorkbenchDrafts({ silent: true, signal });

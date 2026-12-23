@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import useProviderModels from '../../hooks/useProviderModels.js';
+import { isCompositeProviderId } from '../../lib/providers/providerRef.js';
 import { EMPTY_LLM_DRAFT } from '../../lib/musicVideoAutomation.js';
 
 /**
@@ -36,7 +37,7 @@ export default function MusicVideoLlmPicker({
     if (seeded || loading) return;
     setSeeded(true);
     if (!current.providerId) return;
-    if (providers.some((p) => p.id === current.providerId)) {
+    if (isCompositeProviderId(current.providerId) || providers.some((p) => p.id === current.providerId)) {
       setSelectedProviderId(current.providerId);
       setSelectedModel(current.model || '');
     } else if (providers.length) {

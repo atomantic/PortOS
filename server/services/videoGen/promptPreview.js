@@ -193,7 +193,7 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
     return { backend, ...vivixVideoSentPrompt({
       modelId: clip.modelId, prompt: body.prompt, negativePrompt: body.negativePrompt,
       seconds: clip.duration, width: body.width, height: body.height, resolution: clip.resolution, seed: clip.seed, promptAdditions,
-      hasImage: hasSourceImage, hasEndImage: !!uploads.lastImage || !!body.lastImageFile,
+      hasImage: hasSourceImage, hasEndImage: !!uploads.lastImage || !!body.lastImageFile, hasAudio: !!uploads.audioFile,
       referenceCount: totalFormRefCount,
     }).record };
   }
