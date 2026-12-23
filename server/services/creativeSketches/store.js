@@ -10,6 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
+import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
@@ -193,16 +194,19 @@ export async function decideSketch(id, { action, feedback }) {
   return result;
 }
 
+// A changed mind is a second request soon after the first. Each waits for the one before it, so every store ends with the last word.
+const inOrder = createKeyCachedQueue();
+
 /** Save the user's reaction, then copy it to each store that already learns from one. */
-export async function rateSketch(id, input) {
+export const rateSketch = (id, input) => inOrder(id, async () => {
   const instanceId = await owner();
-  const sketch = await withTransaction(async client => {
+  const { sketch, before } = await withTransaction(async client => {
     const { rows: [current] } = await client.query('SELECT rating, note FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [id, instanceId]);
     if (!current) throw missing();
     const { rating, note } = { ...current, ...input };
     const { rows: [saved] } = await client.query(`UPDATE creative_sketches SET rating = $2, note = $3,
         rated_at = CASE WHEN $2::text IS NULL THEN NULL ELSE NOW() END WHERE id = $1 RETURNING *`, [id, rating, note || null]);
-    return saved;
+    return { sketch: saved, before: current };
   });
   await announce([id]);
   if (/^(image|video):/.test(sketch.media_key ?? '')) {
@@ -210,9 +214,9 @@ export async function rateSketch(id, input) {
     await setAnnotation(sketch.media_key, input);
   }
   if (sketch.source === 'commission' && sketch.run_id) await rateCommissionRun(sketch);
-  if (sketch.source === 'mind' && sketch.rating) await tellMind(sketch);
+  if (sketch.source === 'mind' && (sketch.rating || sketch.note || before.rating || before.note)) await tellMind(sketch);
   return sketch;
-}
+});
 
 async function rateCommissionRun({ id: sketchId, source_id: commissionId, run_id: runId, rating, note }) {
   const { submitCommissionFeedback, clearCommissionFeedback, ERR_NOT_FOUND, ERR_VALIDATION } = await import('../creativeCommissions/store.js');
@@ -225,10 +229,13 @@ async function rateCommissionRun({ id: sketchId, source_id: commissionId, run_id
 
 async function tellMind({ id, title, rating, note, rated_at: ratedAt }) {
   const { appendPersistentMindAnnotation } = await import('../persistent/persistentMindContext.js');
+  // The Mind keeps every event, so what the user took back needs one too.
+  const said = rating ? `rated your sketch "${title}": thumbs ${rating === 'good' ? 'up' : 'down'}.`
+    : note ? `wrote a note on your sketch "${title}".` : `took back the rating of your sketch "${title}".`;
   const result = await appendPersistentMindAnnotation({
-    id: `sketch-feedback-${id}-${ratedAt.getTime()}`,
-    text: `Owner rated your sketch "${title}": thumbs ${rating === 'good' ? 'up' : 'down'}.${note ? ` Feedback: ${note}` : ''}`,
-    outputFeedback: { kind: 'research-draft', rating: rating === 'good' ? 'positive' : 'negative', target: id, link: `/creative-commission?sketch=${id}` },
+    id: `sketch-feedback-${id}-${(ratedAt ?? new Date()).getTime()}`,
+    text: `Owner ${said}${note ? ` Feedback: ${note}` : ''}`,
+    outputFeedback: { kind: 'research-draft', rating: { good: 'positive', bad: 'negative' }[rating] ?? null, target: id, link: `/creative-commission?sketch=${id}` },
   });
   if (result.error) throw new ServerError(result.error, { status: 409, code: 'MIND_OUTPUT_FEEDBACK_CONFLICT' });
 }

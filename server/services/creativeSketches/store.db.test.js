@@ -213,6 +213,16 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect(spread.emit).toHaveBeenLastCalledWith('creative-sketch:changed', { ids: [sketch.id] });
     });
 
+    it('ends with the last word in every store when the user changes their mind at once', async () => {
+      const [sketch] = await insertSketches([image({ status: 'ready', mediaKey: 'image:a.png' })]);
+      const told = [];
+      spread.feedback.mockImplementationOnce(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); told.push('liked'); });
+      spread.clear.mockImplementationOnce(async () => { told.push('taken back'); });
+      await Promise.all([rateSketch(sketch.id, { rating: 'good' }), rateSketch(sketch.id, { rating: null })]);
+      expect(told).toEqual(['liked', 'taken back']);
+      expect((await readSketch(sketch.id)).rating).toBeNull();
+    });
+
     it('still saves the rating when the commission or its run is gone', async () => {
       const [sketch] = await insertSketches([image({ status: 'ready' })]);
       spread.feedback.mockRejectedValueOnce(Object.assign(new Error('gone'), { code: 'NOT_FOUND' }));
@@ -221,15 +231,18 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       await expect(rateSketch(sketch.id, { rating: 'good' })).rejects.toThrow('database down');
     });
 
-    it('tells the Mind about each rating of its own sketch', async () => {
+    it('tells the Mind about each rating of its own sketch, also when the user takes it back', async () => {
       const [sketch] = await insertSketches([image({ source: 'mind', sourceId: null, runId: null, status: 'ready', mediaKey: 'video:v1' })]);
       await rateSketch(sketch.id, { rating: 'bad', note: 'Too busy.' });
       await new Promise((resolve) => { setTimeout(resolve, 5); }); // The event id carries the time of the rating in milliseconds.
       await rateSketch(sketch.id, { rating: 'good' });
+      await new Promise((resolve) => { setTimeout(resolve, 5); });
+      await rateSketch(sketch.id, { rating: null, note: '' });
       expect(spread.mind.mock.calls.map(([event]) => event.text)).toEqual([
         'Owner rated your sketch "Low tide": thumbs down. Feedback: Too busy.', 'Owner rated your sketch "Low tide": thumbs up. Feedback: Too busy.',
+        'Owner took back the rating of your sketch "Low tide".',
       ]);
-      expect(new Set(spread.mind.mock.calls.map(([event]) => event.id)).size).toBe(2);
+      expect(new Set(spread.mind.mock.calls.map(([event]) => event.id)).size).toBe(3);
       expect(spread.annotate).toHaveBeenCalledWith('video:v1', { rating: 'bad', note: 'Too busy.' });
       expect(spread.feedback).not.toHaveBeenCalled();
     });
