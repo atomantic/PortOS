@@ -27,7 +27,6 @@ vi.mock('./fileUtils.js', async (importOriginal) => {
 });
 
 const cj = await import('./conflictJournal.js');
-const { sanitizeRecordForWire } = await import('./syncWire.js');
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
