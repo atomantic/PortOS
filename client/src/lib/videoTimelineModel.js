@@ -81,6 +81,25 @@ export const segmentStarts = (segments) => {
   });
 };
 
+// Film places a cue at a sum of shot lengths, so two that touch can overlap by a rounding error.
+const ROW_TOLERANCE_SEC = 0.005;
+
+/**
+ * Which row each free-lane entry is drawn in, so that none covers another: by start time, the first row that is
+ * free. An entry takes up at least `minSec`, the length its smallest target is drawn at.
+ */
+export const laneRows = (entries, minSec = 0) => {
+  const rows = new Array(entries.length);
+  const rowEnds = [];
+  const start = (index) => entries[index].startSec || 0;
+  for (const index of entries.map((_, i) => i).sort((a, b) => start(a) - start(b))) {
+    const free = rowEnds.findIndex((end) => end <= start(index) + ROW_TOLERANCE_SEC);
+    rows[index] = free < 0 ? rowEnds.length : free;
+    rowEnds[rows[index]] = start(index) + Math.max(minSec, entries[index].durationSec || 0);
+  }
+  return { rows, count: Math.max(1, rowEnds.length) };
+};
+
 const sameFades = (entry, fades) => (entry.fadeInSec || 0) === fades.fadeInSec && (entry.fadeOutSec || 0) === fades.fadeOutSec;
 
 /**

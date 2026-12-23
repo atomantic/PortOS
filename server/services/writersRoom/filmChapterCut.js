@@ -126,13 +126,14 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
   if (shorts.length) throw shortClipRefusal(shorts);
   const start = shots[0].startSec;
   const end = shots.at(-1).endSec;
-  // One audio track per soundtrack track or cue that sounds inside the cut, in lane order; `audioNames` names each the same way.
+  // One audio track per soundtrack track or cue that sounds inside the cut, in lane order, named by its role.
   const placed = resolveSoundtrackCues(plan, input.range ? [] : soundtrack ?? active.soundtrack?.tracks).flatMap(track => {
     const window = cueWindow(track, start, end);
     return window ? [{ track, window }] : [];
   });
-  const tracks = placed.map(({ track, window }) => ({
-    assetKind: 'music', assetFile: track.filename, offsetSec: rounded(window.mediaOffsetSec),
+  const audioNames = placed.map(({ track }) => (track.role ? `${track.role[0].toUpperCase()}${track.role.slice(1)}` : track.label || 'Music'));
+  const tracks = placed.map(({ track, window }, index) => ({
+    assetKind: 'music', assetFile: track.filename, label: audioNames[index], offsetSec: rounded(window.mediaOffsetSec),
     startSec: rounded(window.startSec - start), durationSec: rounded(window.durationSec), volume: track.gain,
     ...(window.fadeOutSec ? { fadeOutSec: rounded(window.fadeOutSec) } : {}),
   }));
@@ -149,7 +150,7 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
     shotIds: shots.map(shot => shot.sceneId), held,
     // One name per soundtrack track that made the cut, in lane order.
     generatedAudio: placed.map(({ track }) => !!track.runwayCue),
-    audioNames: placed.map(({ track }) => (track.role ? `${track.role[0].toUpperCase()}${track.role.slice(1)}` : track.label || 'Music')),
+    audioNames,
     name: filmCutName(work.title, active.label, chapter?.title), segments: validateSegments(segments), audio: validateAudio({ tracks }),
     ...(finishing ? { finishing } : {}),
     // The film's frame is the cut's canvas, so it never depends on which clip comes first.

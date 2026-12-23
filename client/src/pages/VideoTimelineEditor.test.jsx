@@ -175,6 +175,28 @@ describe('timeline block removal undo', () => {
   });
 });
 
+describe('audio track names', () => {
+  it('shows a track by its own name, then its library title, then its file, and names an added track', async () => {
+    const track = (over) => ({ ...bedEntry, ...over });
+    api.music = { tracks: [{ filename: 'bed.mp3', title: 'Slow tide' }, { filename: 'plain.mp3' }] };
+    api.project = project({ segments: [stillSegment], audio: { clipVolume: 1, tracks: [
+      track({ label: 'Dialogue' }), track(), track({ assetFile: 'plain.mp3' }),
+    ] } });
+    await renderEditor();
+    for (const [name, file] of [['Dialogue', 'bed.mp3'], ['Slow tide', 'bed.mp3'], ['plain.mp3', 'plain.mp3']]) {
+      const block = screen.getByRole('button', { name });
+      expect(block).toHaveAttribute('title', file);
+      fireEvent.click(block);
+      expect(within(screen.getByRole('region', { name: 'Inspector' })).getByText(name)).toHaveAttribute('title', file);
+    }
+    fireEvent.click(screen.getByRole('tab', { name: /Audio/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[0]);
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+    const { tracks } = api.updateTimelineProject.mock.lastCall[1].audio;
+    expect(tracks.map((entry) => entry.label)).toEqual(['Dialogue', undefined, undefined, 'Slow tide']);
+  });
+});
+
 describe('a clip too short for controls on it', () => {
   it('is stepped to, moved and removed from the inspector', async () => {
     api.project = project({ segments: [{ ...clipSegment, outSec: 0.1 }, stillSegment, { ...stillSegment, assetFile: 'logo.png' }] });
@@ -431,7 +453,7 @@ describe('lane visibility', () => {
     expect(screen.queryByText(/Add clips, stills, overlays and audio/)).not.toBeInTheDocument();
     expect(screen.getByText('Add a clip or a still from the library')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Remove logo.png from timeline' })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Remove bed.mp3 from timeline' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Remove Bed from timeline' })).toBeInTheDocument();
   });
 
   it('summarises every lane in the header, not just the video lane', async () => {
@@ -702,7 +724,7 @@ describe('source-aware playback', () => {
   describe('bed audio', () => {
     const shortBed = { ...bedEntry, durationSec: 10, fadeInSec: 4, fadeOutSec: 4 };
     // The lane block is the one carrying an inline width.
-    const bedBlock = () => screen.getByRole('button', { name: 'bed.mp3' }).parentElement;
+    const bedBlock = () => screen.getByRole('button', { name: 'Bed' }).parentElement;
     const reportBedLength = (el, seconds) => {
       Object.defineProperty(el, 'duration', { configurable: true, value: seconds });
       // No act here: the early-metadata fixture calls this inside render's act; test-side callers use reportBedLengthInAct.
@@ -770,7 +792,7 @@ describe('source-aware playback', () => {
       // Metadata updates React state; wait for the measured span to render.
       await waitFor(() => expect(bedBlock().style.width).toBe('120px'));
 
-      fireEvent.click(screen.getByRole('button', { name: 'Remove bed.mp3 from timeline' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Bed from timeline' }));
       expect(container.querySelector('audio')).toBeNull();
 
       fireEvent.click(screen.getByRole('tab', { name: /Audio/ }));

@@ -9,16 +9,17 @@
  * (and, in the video lane, re-run `useSortable`) 60×/s.
  */
 
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
 import MediaImage from '../MediaImage';
 import { X, Film, Plus, Pause, Play } from '../icons';
 import { formatDurationSec } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
-import { assetUrl, historySourceDuration, segmentDuration } from '../../lib/videoTimelineModel';
+import { assetUrl, historySourceDuration, laneRows, segmentDuration } from '../../lib/videoTimelineModel';
 
 // Below this width a block has no room for its text and buttons: it only selects, and the inspector holds the actions.
 const CONTROLS_MIN_PX = 56;
+const LANE_ROW_PX = 32;
 // A finger needs 44px to select the block beside the 44px button.
 const TOUCH_CONTROLS_MIN_PX = 100;
 const touchControls = (width) => (width < TOUCH_CONTROLS_MIN_PX ? 'pointer-coarse:hidden' : '');
@@ -143,36 +144,43 @@ export const TimelineBlock = memo(function TimelineBlock({
   );
 });
 
+// Narrower than this, a free-lane block keeps a target this wide around a bar of its true length.
+const MIN_TARGET_PX = 28;
+
 // A free-floating lane block (overlay or audio bed). Unlike the video lane
 // these are positioned by absolute project time, so they carry no sort order —
 // the inspector's start field is what moves them.
 export const LaneBlock = memo(function LaneBlock({
-  entry, label, tone, isSelected, isMissing, pxPerSec, onSelect, onRemove,
+  entry, label, tone, isSelected, isMissing, pxPerSec, row = 0, onSelect, onRemove,
 }) {
-  const dur = Math.max(0.05, entry.durationSec || 0);
-  const width = Math.max(28, dur * pxPerSec);
-  const showRemove = width >= 56;
+  const barWidth = (entry.durationSec || 0) * pxPerSec;
+  const width = Math.max(MIN_TARGET_PX, barWidth);
+  const showRemove = width >= CONTROLS_MIN_PX;
   const style = {
     left: `${(entry.startSec || 0) * pxPerSec}px`,
     width: `${width}px`,
+    top: `${row * LANE_ROW_PX + 4}px`,
   };
   return (
-    <div
-      style={style}
-      className={`absolute top-1 bottom-1 rounded border ${
-        isMissing
-          ? 'bg-port-error/20 border-port-error'
-          : isSelected
-            ? 'z-10 border-port-accent bg-port-accent/20'
-            : `${tone} hover:border-port-accent/50`
-      }`}
-    >
+    <div style={style} className={`absolute h-6 group focus-within:z-10 ${isSelected ? 'z-10' : ''}`}>
       <button
         type="button"
         className="absolute inset-0 h-full w-full rounded text-left"
+        title={entry.assetFile}
         onClick={() => onSelect(entry._key)}
       >
-        <span className={`absolute top-0.5 text-[9px] text-white truncate ${showRemove ? 'left-1 right-7' : 'inset-x-1'}`}>
+        <span
+          style={{ width: `${Math.max(1, barWidth)}px` }}
+          className={`absolute inset-y-0 left-0 rounded border ${
+            isMissing
+              ? 'bg-port-error/20 border-port-error'
+              : isSelected
+                ? 'border-port-accent bg-port-accent/20'
+                : `${tone} group-hover:border-port-accent/50`
+          }`}
+        />
+        {/* In normal flow, so a long block's name stays in view while the lanes scroll. */}
+        <span className={`sticky left-1 inline-block max-w-full truncate px-1 text-[9px] leading-6 text-white ${showRemove ? 'pr-8' : ''}`}>
           {isMissing ? '(missing)' : label}
         </span>
       </button>
@@ -196,18 +204,19 @@ export const LaneTitle = ({ children }) => (
   <div className="sticky left-0 w-fit text-[9px] uppercase tracking-wide text-gray-600 px-0.5 pt-1">{children}</div>
 );
 
-/** One free-floating lane (overlays or audio). */
+/** One free-floating lane (overlays or audio). Entries that would cover each other get a row each. */
 export const FloatingLane = memo(function FloatingLane({
   title, entries, emptyHint, tone, labelOf, isMissing, selectedKey, pxPerSec, onSelect, onRemove,
 }) {
+  const { rows, count } = useMemo(() => laneRows(entries, MIN_TARGET_PX / pxPerSec), [entries, pxPerSec]);
   return (
     <>
       <LaneTitle>{title}</LaneTitle>
-      <div className="relative h-8 bg-port-bg/40 rounded">
+      <div className="relative bg-port-bg/40 rounded" style={{ height: `${count * LANE_ROW_PX}px` }}>
         {entries.length === 0 && (
           <span className="sticky left-2 inline-block text-[10px] leading-8 text-gray-600">{emptyHint}</span>
         )}
-        {entries.map((entry) => (
+        {entries.map((entry, index) => (
           <LaneBlock
             key={entry._key}
             entry={entry}
@@ -216,6 +225,7 @@ export const FloatingLane = memo(function FloatingLane({
             isSelected={entry._key === selectedKey}
             isMissing={isMissing(entry)}
             pxPerSec={pxPerSec}
+            row={rows[index]}
             onSelect={onSelect}
             onRemove={onRemove}
           />

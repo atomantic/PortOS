@@ -33,7 +33,7 @@ function TimelineProjectEditor({ projectId }) {
   const {
     project, loading, error, lanes, selection, selected, metaFor, library,
     setSelection, updateLanes, patchLane, removeFromLane, nameDraft, setNameDraft, renameProject, removeFinishing,
-    isSegmentMissing, isOverlayMissing, isBedMissing, save,
+    isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save,
   } = useTimelineProjectData(projectId);
   useRecordTitle(project && project.id === projectId ? project.name : undefined);
   const filmWorkId = project?.source?.kind === 'film' ? project.source.workId : null;
@@ -280,6 +280,7 @@ function TimelineProjectEditor({ projectId }) {
             isSegmentMissing={isSegmentMissing}
             isOverlayMissing={isOverlayMissing}
             isBedMissing={isBedMissing}
+            bedName={bedName}
           />
 
           {ready && (
@@ -292,6 +293,7 @@ function TimelineProjectEditor({ projectId }) {
               onMove={moveClip}
               clipVolume={audio.clipVolume}
               metaFor={metaFor}
+              bedName={bedName}
               isSegmentMissing={isSegmentMissing}
               patchLane={patchLane}
               removeFromLane={removeFromLane}

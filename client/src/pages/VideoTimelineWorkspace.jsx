@@ -9,7 +9,7 @@ import { useTimelinePlayback } from './useTimelinePlayback';
 export default function VideoTimelineWorkspace({
   visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, reportBedDuration,
   metaFor, selection, setSelection, removeFromLane, updateLanes,
-  isSegmentMissing, isOverlayMissing, isBedMissing,
+  isSegmentMissing, isOverlayMissing, isBedMissing, bedName,
 }) {
   const { segments, overlays, audio } = lanes;
   const [pxPerSec, setPxPerSec] = useState(60);
@@ -183,6 +183,7 @@ export default function VideoTimelineWorkspace({
         isSegmentMissing={isSegmentMissing}
         isOverlayMissing={isOverlayMissing}
         isBedMissing={isBedMissing}
+        bedName={bedName}
         total={total}
         pxPerSec={pxPerSec}
         playheadSec={playheadSec}

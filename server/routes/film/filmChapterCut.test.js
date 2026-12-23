@@ -230,7 +230,7 @@ it('updates a stale cut in place: Film lanes and soundtrack are replaced, overla
     .send({ draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null, target: 'film' });
   expect(cut.status).toBe(201);
   const overlay = { assetKind: 'images', assetFile: 'logo.png', startSec: 3, durationSec: 2 };
-  const bed = { assetKind: 'music', assetFile: 'bed.wav', startSec: 0, durationSec: 4 };
+  const bed = { assetKind: 'music', assetFile: 'bed.wav', label: 'Room tone', startSec: 0, durationSec: 4 };
   const edited = await request(app).patch(`/api/video-timeline/projects/${cut.body.id}`)
     .send({ overlays: [overlay], audio: { tracks: [bed] }, expectedUpdatedAt: cut.body.updatedAt });
   expect(edited.status).toBe(200);
@@ -252,7 +252,7 @@ it('updates a stale cut in place: Film lanes and soundtrack are replaced, overla
   const project = await getProject(cut.body.id);
   expect(project).toMatchObject({
     name: 'Updated Film · Draft 1', segments: [{ assetFile: 'a.png', durationSec: 2 }],
-    overlays: [overlay], audio: { tracks: [{ assetFile: 'bed.wav' }] }, source: { draftId: fresh.id, contentHash: fresh.contentHash },
+    overlays: [overlay], audio: { tracks: [{ assetFile: 'bed.wav', label: 'Room tone' }] }, source: { draftId: fresh.id, contentHash: fresh.contentHash },
   });
   const listed = (await request(app).get(`${base}/film-cuts`)).body;
   expect(listed).toHaveLength(1);
