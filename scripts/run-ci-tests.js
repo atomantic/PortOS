@@ -51,10 +51,10 @@ let deadlineExpired = false;
 // Suites that need the CI numpy venv (ci.yml `tool-selection` step) and fail rather than skip without it.
 const NUMPY_PYTHON_SUITES = ['scripts/ml/align_lyrics_ctc.test.js', 'scripts/ml/avatarforcing/avatarforcing.test.js'];
 
-/** The server files whose tools the `--check-tools` preflight asks about. */
-function toolGatedSuites() {
+/** Every server test file that probes for ffmpeg. */
+function ffmpegSuiteInventory() {
   return listWorkspaceTests('server', { repoRoot }).map(file => toRepoPath('server', file))
-    .filter(file => NUMPY_PYTHON_SUITES.includes(file) || isFfmpegSuite(file, repoRoot));
+    .filter(file => isFfmpegSuite(file, repoRoot));
 }
 
 const DEADLINE_ENV = 'PORTOS_CI_TEST_DEADLINE_MINUTES';
@@ -204,8 +204,8 @@ function readPreplannedRun(path, selection, toolVersion) {
 }
 
 function planLauncherMemo({
-  scope, mode, repoFiles, repoSources, shard, profile, browserJob, preplannedPath, checkRemaining, checkTools, beforeAudioSetup,
-}, { memoDir, readOnlyMemo }) {
+  scope, mode, repoFiles, repoSources, shard, profile, browserJob, preplannedPath, checkRemaining, beforeAudioSetup,
+}, { memoDir, readOnlyMemo, inspectOnly = null }) {
   // PRs may reuse parsed facts within a job. Only trusted runs may update
   // the memo directory that Actions restores and publishes across jobs.
   const scratchFacts = readOnlyMemo && preplannedPath && process.env.RUNNER_TEMP
@@ -234,7 +234,7 @@ function planLauncherMemo({
     plan = planTestMemo({ ...analysisOptions, ...selection, repoSources, acceptVerdictsFrom,
       planBeforeClientSetup: browserJob && checkRemaining,
       provisionableTool, factsCache: memoDir ? loadFactsCache(factsDir, scope) : null,
-      inspectOnly: checkTools ? toolGatedSuites() : null });
+      inspectOnly });
     if (memoDir) {
       console.log(memoSummaryLine(plan));
       if (process.env.PORTOS_TEST_MEMO_VERBOSE === '1') {
@@ -405,11 +405,15 @@ async function main() {
     // Inspect just the tool-gated suites on their actual owning shard, using the
     // same related reach and memo verdicts as the subsequent test step.
     // The venv does not exist yet, so a CTC suite in reach stays selected.
-    const { plan } = planLauncherMemo(input, { memoDir: resolveMemoDir(), readOnlyMemo: true });
+    const memoDir = resolveMemoDir();
+    const { plan } = planLauncherMemo(input, { memoDir, readOnlyMemo: true, inspectOnly: NUMPY_PYTHON_SUITES });
     writeStepOutput('numpy', String(NUMPY_PYTHON_SUITES.some((suite) => plan.run.includes(suite))));
     // Reach, not the memo remainder: a verdict is keyed on the ffmpeg version,
-    // which is unknown until it is installed.
-    writeStepOutput('ffmpeg', String(plan.slice.some((file) => isFfmpegSuite(file, repoRoot))));
+    // unknown until it is installed. Only related reach needs the memo's recorded
+    // modules; without them a full or files shard analyzes none of these suites.
+    const { plan: reach } = planLauncherMemo(input,
+      { memoDir: mode === 'related' ? memoDir : null, readOnlyMemo: true, inspectOnly: ffmpegSuiteInventory() });
+    writeStepOutput('ffmpeg', String(reach.slice.length > 0));
     return;
   }
   // process.exitCode, not process.exit(): the runner streams the child's
