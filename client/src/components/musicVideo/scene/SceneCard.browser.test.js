@@ -112,7 +112,12 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
               // without reloading the page, so the module graph is fetched only once.
               function Mount() {
                 const [mount, setMount] = React.useState({ key: 0, width: Number(params.get('width')) });
-                window.showShotCard = width => flushSync(() => setMount(({ key }) => ({ key: key + 1, width })));
+                window.showShotCard = width => {
+                  // The card remembers the last render choice; every row starts without one.
+                  localStorage.clear();
+                  sessionStorage.clear();
+                  flushSync(() => setMount(({ key }) => ({ key: key + 1, width })));
+                };
                 return h(Fixture, { key: mount.key, width: mount.width });
               }
               createRoot(document.getElementById('root')).render(h(Mount));
@@ -432,10 +437,15 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
     const sharedPage = async () => {
       if (shared && !shared.isClosed()) return shared;
       const page = await fixture.browser.newPage();
-      await isolateFixturePage(page, fixture.origin);
-      await page.goto(`${fixture.origin}shot-editor-test?width=320`);
-      // React renders after `load`; the hook exists once the first card mounts.
-      await page.waitForFunction(() => window.showShotCard);
+      try {
+        await isolateFixturePage(page, fixture.origin);
+        await page.goto(`${fixture.origin}shot-editor-test?width=320`);
+        // React renders after `load`; the hook exists once the first card mounts.
+        await page.waitForFunction(() => window.showShotCard);
+      } catch (error) {
+        await page.close();
+        throw error;
+      }
       // Cached only once loaded, so a failed load is retried by the next row.
       shared = page;
       return shared;
