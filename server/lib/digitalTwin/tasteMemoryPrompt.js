@@ -82,6 +82,7 @@ Below you get the current memory, what the person reacted to since the last run,
 
 - First compare each idea with the memory. If an entry already says it, do nothing. If an entry is nearly right, update it instead of adding another.
 - Retire an entry that new evidence contradicts, that another entry covers, or that is too vague to act on.
+- When new evidence answers an open question, retire the question and add what the evidence shows. Never update a question.
 - Entries kept by the person are theirs: never update or retire them. If new evidence disagrees with one, ask a question.
 - Never add back anything the person removed.
 - Every operation cites, in "evidence", the ids of the reactions or counts that support it. An operation that cites none is thrown away.

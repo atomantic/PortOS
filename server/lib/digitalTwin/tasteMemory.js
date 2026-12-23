@@ -92,6 +92,8 @@ export function applyMemoryOperations(memory, operations, { evidence, entryIds, 
       entries.set(entry.id, { ...entry, updatedAt: at, deletedAt: at });
       return 'retired';
     }
+    // Its offered answers belong to its words, so a question is only retired or asked anew.
+    if (entry.kind === 'question') return null;
     entries.set(entry.id, {
       ...entry, text: operation.text, confidence: boundedConfidence(operation.confidence, cited),
       evidence: asEvidence([...cited, ...entry.evidence]), updatedAt: at,

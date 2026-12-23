@@ -166,12 +166,11 @@ async function runLearning(choose, trigger) {
   return record;
 }
 
-/** The model saved for learning, else the one the click named, else the default model. */
+/** The model the click named, else the one saved for learning, else the default model. */
 async function chooseModel(choice) {
   const { getSettings } = await import('../settings.js');
-  const saved = resolveTasteMemorySettings(await getSettings());
-  if (saved.providerId) return resolveLearningProvider(saved);
-  return { ...await resolveLearningProvider(choice), effort: choice.effort };
+  const wanted = choice.providerId ? choice : resolveTasteMemorySettings(await getSettings());
+  return { ...await resolveLearningProvider(wanted), effort: wanted.effort };
 }
 
 /** Start a run for a click. It answers at once; `taste:profile-updated` tells the page when it ends. */

@@ -243,6 +243,11 @@ export const getRecentBehavioralFeedback = (contentType, limit = 20, options) =>
 // Digital Twin - Taste Questionnaire
 export const getTasteProfile = (options) => request('/digital-twin/taste', options);
 export const getTasteReactions = (options) => request('/digital-twin/taste/reactions', options);
+export const getTasteMemory = (options) => request('/digital-twin/taste/memory', options);
+export const learnTasteMemory = (choice, options) => request('/digital-twin/taste/memory/learn', { method: 'POST', body: JSON.stringify(choice), ...options });
+export const addTasteEntry = (entry, options) => request('/digital-twin/taste/memory/entries', { method: 'POST', body: JSON.stringify(entry), ...options });
+export const updateTasteEntry = (id, patch, options) => request(`/digital-twin/taste/memory/entries/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch), ...options });
+export const deleteTasteEntry = (id, options) => request(`/digital-twin/taste/memory/entries/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 export const getTasteNextQuestion = (section, options = {}) => request(`/digital-twin/taste/${encodeURIComponent(section)}/next`, options);
 export const skipTasteFollowUp = (section, questionId, options = {}) => request(`/digital-twin/taste/${encodeURIComponent(section)}/skip`, {
   method: 'POST',

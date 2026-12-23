@@ -43,7 +43,8 @@ function react(count, { rating = 'up', note = '', intent = 'worn tape footage' }
 }
 /** The prompt's id of the first reaction whose line contains `text`. */
 const cite = (prompt, text) => prompt.split('\n').find((line) => /^r\d+ \[/.test(line) && line.includes(text)).split(' ')[0];
-const entryId = (prompt, text) => prompt.split('\n').find((line) => /^m\d+ \[/.test(line) && line.includes(text))?.split(' ')[0];
+// An open question quotes the entry it is about, so match likes and dislikes only.
+const entryId = (prompt, text) => prompt.split('\n').find((line) => /^m\d+ \[(like|dislike)/.test(line) && line.includes(text))?.split(' ')[0];
 const add = (over) => ({ op: 'add', kind: 'like', domain: 'video', text: 'A camera held low and close.', evidence: ['r1'], confidence: 2, ...over });
 const learn = () => memory.learnOnSchedule();
 const texts = async () => (await memory.getTasteMemory()).entries.map(({ kind, text }) => `${kind}: ${text}`);
