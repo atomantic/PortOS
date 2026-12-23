@@ -138,7 +138,8 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     const requestedIdentity = productionIdentity;
     const res = await startLoomEpisodeProductionBatch(loom.id, episode.id, {
       ...renderOptions(),
-      ...(selectedAssetTypes ? { assetTypes: selectedAssetTypes } : {}),
+      // The provider on screen: a default changed since this plan must not send paid clips elsewhere.
+      ...(selectedAssetTypes ? { assetTypes: selectedAssetTypes } : { videoMode: plan.renderOptions?.videoMode }),
     }, { silent: true });
     if (productionIdentityRef.current === requestedIdentity) setActiveBatchRun(res);
   }, { errorMessage: 'Starting production batch failed' });
