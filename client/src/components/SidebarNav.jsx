@@ -314,6 +314,14 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
   const railActive = desktopNav && sidebarCollapsed;
   useEffect(() => { closeFlyout(); }, [closeFlyout, location.pathname, railActive]);
   const flyoutSection = railActive && flyout?.pathname === location.pathname ? flyout.label : null;
+  useEscLayer(Boolean(flyoutSection), () => {
+    const active = document.activeElement;
+    const flyoutEl = document.getElementById(flyoutId);
+    const restoreFocus = Boolean(
+      active && (active === flyoutTriggerRef.current || flyoutEl?.contains(active)),
+    );
+    dismissFlyout({ restoreFocus });
+  });
   const { isFeatureEnabled } = useInstanceFeatures();
   const workingSet = useNavWorkingSet();
   const { pin, unpin, isPinned, pinnedPaths, recentPaths } = workingSet;
