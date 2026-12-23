@@ -4,13 +4,14 @@
  * The match runs entirely in the browser on the shared engine. Each move
  * produces a new state, kept as history so Undo steps back to the last human
  * decision. Bot seats move on a short local timer (a pacing delay so a person
- * can follow along, not a poll) that pauses with the Pause button.
+ * can follow along, not a poll) that pauses with the Pause button. The page
+ * holds the match (`play`), so it waits here while another tab is open.
  *
  * Hot-seat visibility: a zone visible to its owner is shown face up only for
  * the player whose turn it is; hidden zones always show a count.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Bot, Pause, Play, RotateCcw, Undo2, User } from '../icons';
 import MediaImage from '../MediaImage';
@@ -30,6 +31,16 @@ const INPUT = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-
 const BUTTON = 'inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-port-border px-3 py-2 text-sm text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-50';
 
 const randomSeed = () => Math.floor(Math.random() * 1_000_000) + 1;
+
+const NO_MATCH = { rulesKey: null, history: null, paused: false, moveError: null };
+
+/** The Play tab before its first match; `players: null` is the game's minimum. */
+export const newTabletopPlay = () => ({
+  players: null,
+  seats: [HUMAN, ...Array(TABLETOP_LIMITS.PLAYERS_MAX - 1).fill(TABLETOP_BOTS[1])],
+  seed: randomSeed(),
+  ...NO_MATCH,
+});
 
 /** The engine for the saved rules, or the reason there isn't one. */
 export function useTabletopEngine(game) {
@@ -64,53 +75,35 @@ export function NoEngine({ game, problem }) {
   );
 }
 
-export default function TabletopPlayPanel({ game }) {
+export default function TabletopPlayPanel({ game, play }) {
   const { engine, problem } = useTabletopEngine(game);
   const range = playerRange(game);
-  const [players, setPlayers] = useState(range.min);
-  const [seats, setSeats] = useState(() => [HUMAN, ...Array(TABLETOP_LIMITS.PLAYERS_MAX - 1).fill(TABLETOP_BOTS[1])]);
-  const [seed, setSeed] = useState(randomSeed);
-  const [history, setHistory] = useState(null);
-  const [paused, setPaused] = useState(false);
-  const [moveError, setMoveError] = useState(null);
+  const { players, seats, seed, update } = play;
   const rulesKey = useMemo(() => JSON.stringify(game.rules ?? null), [game.rules]);
-  const [matchRulesKey, setMatchRulesKey] = useState(rulesKey);
-  const playerCount = Math.min(range.max, Math.max(range.min, players));
+  const playerCount = Math.min(range.max, Math.max(range.min, players ?? range.min));
 
-  // A rules spec saved elsewhere can remove a phase or add a zone that the
-  // running match was built on. Drop that match before MatchView renders it
-  // against the new engine; unrelated game edits leave the rules key unchanged.
-  if (matchRulesKey !== rulesKey) {
-    setMatchRulesKey(rulesKey);
-    setHistory(null);
-    setMoveError(null);
-    setPaused(false);
-  }
-
+  // A new rules spec can remove a phase or add a zone that the match was built
+  // on, so a match is shown only with the rules it started on; unrelated game
+  // edits leave the rules key unchanged.
+  const { history, paused, moveError } = play.rulesKey === rulesKey ? play : NO_MATCH;
   const state = history?.at(-1) || null;
   const seatKind = state ? seatKindAt(seats, state.current) : null;
   const botTurn = Boolean(state && !state.over && seatKind !== HUMAN);
 
   const start = () => {
-    setMoveError(null);
-    setPaused(false);
     try {
-      setHistory([engine.newMatch({ players: playerCount, seed })]);
+      update({ ...NO_MATCH, rulesKey, history: [engine.newMatch({ players: playerCount, seed })] });
     } catch (err) {
-      setHistory(null);
-      setMoveError(err.message);
-      setPaused(true);
+      update({ rulesKey, history: null, paused: true, moveError: err.message });
     }
   };
 
   const apply = (move) => {
     try {
       const next = engine.applyMove(state, move);
-      setHistory((h) => [...h, next]);
-      setMoveError(null);
+      update((p) => ({ history: [...p.history, next], moveError: null }));
     } catch (err) {
-      setMoveError(err.message);
-      setPaused(true);
+      update({ paused: true, moveError: err.message });
     }
   };
 
@@ -122,26 +115,20 @@ export default function TabletopPlayPanel({ game }) {
         const move = chooseTabletopMove(engine, state, seatKind, tabletopDecisionRandom(state.seed, state.moves));
         if (!move) return;
         const next = engine.applyMove(state, move);
-        setHistory((h) => [...h, next]);
-        setMoveError(null);
+        update((p) => ({ history: [...p.history, next], moveError: null }));
       } catch (err) {
-        setMoveError(err.message);
-        setPaused(true);
+        update({ paused: true, moveError: err.message });
       }
     }, BOT_DELAY_MS);
     return () => clearTimeout(timer);
   }, [botTurn, paused, engine, state, seatKind]);
 
-  const undo = () => {
-    setMoveError(null);
-    setHistory((h) => {
-      // Step back to the previous state where a human was to move.
-      for (let i = h.length - 2; i >= 0; i -= 1) {
-        if (seatKindAt(seats, h[i].current) === HUMAN && !h[i].over) return h.slice(0, i + 1);
-      }
-      return h.slice(0, 1);
-    });
-  };
+  const undo = () => update(({ history: h }) => {
+    // Step back to the previous state where a human was to move.
+    let at = Math.max(0, h.length - 2);
+    while (at > 0 && (seatKindAt(seats, h[at].current) !== HUMAN || h[at].over)) at -= 1;
+    return { history: h.slice(0, at + 1), moveError: null };
+  });
 
   if (!engine) return <NoEngine game={game} problem={problem} />;
 
@@ -151,13 +138,13 @@ export default function TabletopPlayPanel({ game }) {
         <div className="grid gap-3 sm:grid-cols-[8rem_10rem_minmax(0,1fr)]">
           <div>
             <label htmlFor="tabletop-play-players" className="mb-1 block text-xs text-gray-400">Players</label>
-            <select id="tabletop-play-players" value={playerCount} onChange={(e) => setPlayers(Number(e.target.value))} className={INPUT}>
+            <select id="tabletop-play-players" value={playerCount} onChange={(e) => update({ players: Number(e.target.value) })} className={INPUT}>
               {Array.from({ length: range.max - range.min + 1 }, (_, i) => range.min + i).map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </div>
           <div>
             <label htmlFor="tabletop-play-seed" className="mb-1 block text-xs text-gray-400">Seed</label>
-            <DraftNumber value={seed} min={1} integer onCommit={setSeed}>
+            <DraftNumber value={seed} min={1} integer onCommit={(next) => update({ seed: next })}>
               {(field) => <input id="tabletop-play-seed" type="number" className={INPUT} {...field} />}
             </DraftNumber>
           </div>
@@ -168,12 +155,7 @@ export default function TabletopPlayPanel({ game }) {
                 <select
                   id={`tabletop-seat-${i}`}
                   value={seatKindAt(seats, i)}
-                  onChange={(e) => setSeats((s) => {
-                    const next = s.slice();
-                    while (next.length <= i) next.push(TABLETOP_BOTS[1]);
-                    next[i] = e.target.value;
-                    return next;
-                  })}
+                  onChange={(e) => update((p) => ({ seats: p.seats.map((kind, at) => (at === i ? e.target.value : kind)) }))}
                   className={INPUT}
                 >
                   {[HUMAN, ...TABLETOP_BOTS].map((kind) => <option key={kind} value={kind}>{SEAT_LABELS[kind]}</option>)}
@@ -186,7 +168,7 @@ export default function TabletopPlayPanel({ game }) {
           <button type="button" onClick={start} className="port-btn port-btn-primary min-h-[44px] gap-2">
             <Play className="h-4 w-4" aria-hidden="true" /> {state ? 'Restart' : 'Start match'}
           </button>
-          <button type="button" onClick={() => setSeed(randomSeed())} className={BUTTON}>
+          <button type="button" onClick={() => update({ seed: randomSeed() })} className={BUTTON}>
             <RotateCcw className="h-4 w-4" aria-hidden="true" /> New seed
           </button>
           {state ? (
@@ -194,7 +176,7 @@ export default function TabletopPlayPanel({ game }) {
               <button type="button" onClick={undo} disabled={history.length < 2} className={BUTTON}>
                 <Undo2 className="h-4 w-4" aria-hidden="true" /> Undo
               </button>
-              <button type="button" onClick={() => setPaused((p) => !p)} disabled={!botTurn && !paused} className={BUTTON}>
+              <button type="button" onClick={() => update({ paused: !paused })} disabled={!botTurn && !paused} className={BUTTON}>
                 <Pause className="h-4 w-4" aria-hidden="true" /> {paused ? 'Resume bots' : 'Pause bots'}
               </button>
             </>

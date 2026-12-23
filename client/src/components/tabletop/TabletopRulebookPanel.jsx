@@ -8,7 +8,6 @@ import useBaselineDraft from '../../hooks/useBaselineDraft';
 import { Check, ChevronDown, ChevronUp, Plus, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import TabletopWriterPanel from './TabletopWriterPanel.jsx';
-import useMounted from '../../hooks/useMounted';
 import { TABLETOP_ITEM_STATUS, TABLETOP_LIMITS } from '../../lib/tabletop.js';
 import {
   addTabletopSections, deleteTabletopSection, updateTabletopSection,
@@ -18,24 +17,21 @@ const silent = { silent: true };
 const INPUT = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
 const ICON_BUTTON = 'inline-flex h-11 w-11 items-center justify-center rounded-lg border border-port-border text-gray-300 hover:text-white disabled:opacity-30';
 
-export default function TabletopRulebookPanel({ game, mutate, onDirtyChange, writer }) {
-  const [newTitle, setNewTitle] = useState('');
-  const [adding, setAdding] = useState(false);
+export default function TabletopRulebookPanel({ game, mutate, onDirtyChange, writer, newSection }) {
+  const { title: newTitle, adding, update } = newSection;
   const addingRef = useRef(false);
-  const mounted = useMounted();
 
   const addSection = async (event) => {
     event.preventDefault();
     if (addingRef.current || !newTitle.trim()) return;
     addingRef.current = true;
-    setAdding(true);
-    const submitted = newTitle;
+    update({ adding: true });
     try {
       const next = await mutate(() => addTabletopSections(game.id, [{ title: newTitle.trim() }], silent));
-      if (next) setNewTitle((current) => (current === submitted ? '' : current));
+      if (next) update(({ title }) => (title === newTitle ? { title: '' } : {}));
     } finally {
       addingRef.current = false;
-      if (mounted.current) setAdding(false);
+      update({ adding: false });
     }
   };
 
@@ -77,7 +73,7 @@ export default function TabletopRulebookPanel({ game, mutate, onDirtyChange, wri
         <input
           id="tabletop-new-section"
           value={newTitle}
-          onChange={(e) => setNewTitle(e.target.value)}
+          onChange={(e) => update({ title: e.target.value })}
           maxLength={TABLETOP_LIMITS.SECTION_TITLE_MAX}
           placeholder="Setup"
           className={`${INPUT} min-w-0 flex-1`}

@@ -30,14 +30,15 @@ import TabPills, { tabButtonId } from '../components/ui/TabPills.jsx';
 import toast from '../components/ui/Toast';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import useCoalescedRead from '../hooks/useCoalescedRead';
+import useMounted from '../hooks/useMounted';
 import TabletopOverview from '../components/tabletop/TabletopOverview.jsx';
 import TabletopComponentsPanel from '../components/tabletop/TabletopComponentsPanel.jsx';
 import TabletopRulebookPanel from '../components/tabletop/TabletopRulebookPanel.jsx';
 import TabletopPrintPanel from '../components/tabletop/TabletopPrintPanel.jsx';
 import TabletopRulesPanel from '../components/tabletop/TabletopRulesPanel.jsx';
-import TabletopPlayPanel from '../components/tabletop/TabletopPlayPanel.jsx';
+import TabletopPlayPanel, { newTabletopPlay } from '../components/tabletop/TabletopPlayPanel.jsx';
 import TabletopSimulatePanel from '../components/tabletop/TabletopSimulatePanel.jsx';
-import { TABLETOP_FORMAT, TABLETOP_FORMAT_LABELS, tabletopCompletion, TABLETOP_LIMITS } from '../lib/tabletop.js';
+import { TABLETOP_COMPONENT_KIND, TABLETOP_FORMAT, TABLETOP_FORMAT_LABELS, tabletopCompletion, TABLETOP_LIMITS } from '../lib/tabletop.js';
 import { timeAgo } from '../lib/formatters.js';
 import {
   createTabletopGame, deleteTabletopGame, getTabletopGame, importTabletopDeck, listTabletopGames,
@@ -59,6 +60,16 @@ const TAB_IDS = TABS.map((t) => t.id);
 const SUBTITLE = 'Design a board or card game: components, art, rulebook, playable rules, balance tests and print-ready files.';
 const TITLE = 'Board & Card Games';
 const EMPTY_WRITER = { request: '', running: false, preview: null, result: null, kept: new Set(), adding: false };
+// What each tab keeps while the game is open. A panel unmounts on a tab change (the component forms on the
+// gallery switch too), which must not drop an AI draft, a typed name or a running match.
+const newPanelState = () => ({
+  componentsWriter: EMPTY_WRITER,
+  rulebookWriter: EMPTY_WRITER,
+  rulesWriter: EMPTY_WRITER,
+  newComponent: { kind: TABLETOP_COMPONENT_KIND.CARD, name: '', adding: false },
+  newSection: { title: '', adding: false },
+  play: newTabletopPlay(),
+});
 // How a new card game's cards start: empty, a standard roster, or a deck from Decks (`deck:<id>`).
 const START_EMPTY = '';
 const START_PLAYING = 'roster:playing';
@@ -80,6 +91,7 @@ function TabletopIndex() {
   const [start, setStart] = useState(START_EMPTY);
   const deckChoices = useTabletopDeckChoices(format === TABLETOP_FORMAT.CARD);
   const [creating, setCreating] = useState(false);
+  const mounted = useMounted();
 
   const load = useCallback(async () => {
     const rows = await listTabletopGames(silent).catch(() => null);
@@ -108,7 +120,8 @@ function TabletopIndex() {
       }
     }
     setCreating(false);
-    if (game) navigate(`/tabletop/${game.id}/${seeded ? 'components' : 'overview'}`);
+    // Adding a deck takes a moment: do not pull back a user who has moved on.
+    if (game && mounted.current) navigate(`/tabletop/${game.id}/${seeded ? 'components' : 'overview'}`);
   };
 
   return (
@@ -235,14 +248,12 @@ function TabletopEditor({ id }) {
   const [dirtyDrafts, setDirtyDrafts] = useState(() => new Set());
   // Set once the game is deleted: disarms the guard so the navigation away is not parked as an unsaved-changes exit.
   const [deleted, setDeleted] = useState(false);
-  // AI writer state per target. It lives with the open game so a draft survives filter, gallery and tab changes.
-  const [writers, setWriters] = useState({});
-  const writerFor = (target) => ({
-    ...(writers[target] || EMPTY_WRITER),
-    update: (change) => setWriters((all) => {
-      const slot = all[target] || EMPTY_WRITER;
-      return { ...all, [target]: { ...slot, ...(typeof change === 'function' ? change(slot) : change) } };
-    }),
+  const [panelState, setPanelState] = useState(newPanelState);
+  const panel = (key) => ({
+    ...panelState[key],
+    update: (change) => setPanelState((all) => ({
+      ...all, [key]: { ...all[key], ...(typeof change === 'function' ? change(all[key]) : change) },
+    })),
   });
   const onDirtyChange = useCallback((key, dirty) => {
     setDirtyDrafts((previous) => {
@@ -401,10 +412,10 @@ function TabletopEditor({ id }) {
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div key={pathname} id={`tabletop-panel-${tab}`} role="tabpanel" aria-labelledby={tabButtonId('tabletop-panel', tab)}>
           {tab === 'overview' && <TabletopOverview game={game} mutate={mutate} onDirtyChange={onDirtyChange} />}
-          {tab === 'components' && <TabletopComponentsPanel game={game} setGame={setGame} mutate={mutate} onDirtyChange={onDirtyChange} discardPrompt={discardPrompt} guardBlocked={routeGuard.blocked} writer={writerFor('components')} />}
-          {tab === 'rulebook' && <TabletopRulebookPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} writer={writerFor('rulebook')} />}
-          {tab === 'rules' && <TabletopRulesPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} writer={writerFor('rules')} />}
-          {tab === 'play' && <TabletopPlayPanel game={game} />}
+          {tab === 'components' && <TabletopComponentsPanel game={game} setGame={setGame} mutate={mutate} onDirtyChange={onDirtyChange} discardPrompt={discardPrompt} guardBlocked={routeGuard.blocked} writer={panel('componentsWriter')} newComponent={panel('newComponent')} />}
+          {tab === 'rulebook' && <TabletopRulebookPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} writer={panel('rulebookWriter')} newSection={panel('newSection')} />}
+          {tab === 'rules' && <TabletopRulesPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} writer={panel('rulesWriter')} />}
+          {tab === 'play' && <TabletopPlayPanel game={game} play={panel('play')} />}
           {tab === 'simulate' && <TabletopSimulatePanel game={game} />}
           {tab === 'print' && <TabletopPrintPanel game={game} />}
         </div>

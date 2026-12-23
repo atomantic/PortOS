@@ -47,7 +47,7 @@ function readInitialDensity() {
   return TABLETOP_GALLERY_DENSITIES.some((d) => d.id === saved) ? saved : 'medium';
 }
 
-export default function TabletopComponentsPanel({ game, setGame, mutate, onDirtyChange, discardPrompt, guardBlocked = false, writer }) {
+export default function TabletopComponentsPanel({ game, setGame, mutate, onDirtyChange, discardPrompt, guardBlocked = false, writer, newComponent }) {
   const [params, updateParams] = useUrlParams();
   const kindParam = params.get('kind');
   const filter = FILTERS.includes(kindParam) ? kindParam : 'all';
@@ -57,9 +57,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
   const showingGallery = galleryView && !openId;
   const [densityId, setDensityId] = useState(readInitialDensity);
   const density = TABLETOP_GALLERY_DENSITIES.find((d) => d.id === densityId) || TABLETOP_GALLERY_DENSITIES[1];
-  const [newKind, setNewKind] = useState('card');
-  const [newName, setNewName] = useState('');
-  const [adding, setAdding] = useState(false);
+  const { kind: newKind, name: newName, adding, update: updateNew } = newComponent;
   const addingRef = useRef(false);
   const mounted = useMounted();
   const [rendering, setRendering] = useState(false);
@@ -182,21 +180,23 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
     toast.success(`${result.jobs.length} render${result.jobs.length === 1 ? '' : 's'} queued`);
   };
 
+  // An add or delete can finish after this tab closed: changing the query then would pull the user back here.
+  const showEditor = (id) => { if (mounted.current) updateParams({ component: id }); };
+
   const addOne = async (event) => {
     event.preventDefault();
     if (addingRef.current || !newName.trim()) return;
     addingRef.current = true;
-    setAdding(true);
-    const submitted = newName;
+    updateNew({ adding: true });
     try {
       const next = await mutate(() => addTabletopComponents(game.id, [{ kind: newKind, name: newName.trim() }], silent));
       if (next) {
-        setNewName((current) => (current === submitted ? '' : current));
-        updateParams({ component: next.components.at(-1).id });
+        updateNew(({ name }) => (name === newName ? { name: '' } : {}));
+        showEditor(next.components.at(-1).id);
       }
     } finally {
       addingRef.current = false;
-      if (mounted.current) setAdding(false);
+      updateNew({ adding: false });
     }
   };
 
@@ -277,14 +277,14 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
               <h2 className="text-sm font-medium text-white">Add a component</h2>
               <div className="flex flex-wrap gap-2">
                 <label htmlFor="tabletop-new-kind" className="sr-only">Kind</label>
-                <select id="tabletop-new-kind" value={newKind} onChange={(e) => setNewKind(e.target.value)} className={`${INPUT} w-auto`}>
+                <select id="tabletop-new-kind" value={newKind} onChange={(e) => updateNew({ kind: e.target.value })} className={`${INPUT} w-auto`}>
                   {TABLETOP_COMPONENT_KINDS.map((k) => <option key={k} value={k}>{tabletopKindLabel(k, game.format)}</option>)}
                 </select>
                 <label htmlFor="tabletop-new-component" className="sr-only">Name</label>
                 <input
                   id="tabletop-new-component"
                   value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
+                  onChange={(e) => updateNew({ name: e.target.value })}
                   maxLength={TABLETOP_LIMITS.COMPONENT_NAME_MAX}
                   placeholder="Storm Surge"
                   className={`${INPUT} min-w-0 flex-1`}
@@ -328,7 +328,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
               component={open}
               mutate={mutate}
               onDirtyChange={onDirtyChange}
-              onClose={() => updateParams({ component: null })}
+              onClose={() => showEditor(null)}
               onRender={() => render({ componentIds: [open.id] })}
               rendering={rendering}
             />
