@@ -102,17 +102,25 @@ describe('maintenance notifications', () => {
 
     // External disk changes are observable even with no journal mutations.
     const journalEvents = count('maintenance:changed');
+    const statusSpy = vi.spyOn(maintenance, 'statusAsync');
+    const drainPoll = async () => {
+      await Promise.allSettled(statusSpy.mock.results.map(r => r.value));
+      await Promise.resolve();
+      await Promise.resolve();
+    };
     const measureDisk = vi.spyOn(maintenance, 'agentDiskPressureAsync').mockResolvedValue('low');
     await vi.advanceTimersByTimeAsync(15_000);
     await vi.waitFor(() => expect(sent.at(-1)).toEqual({ name: 'maintenance:readiness', payload: { state: 'normal', blockerCount: 0, agentDiskPressure: 'low' } }));
+    await drainPoll();
     const callsAfterFirst = measureDisk.mock.calls.length;
     await vi.advanceTimersByTimeAsync(15_000);
     await vi.waitFor(() => expect(measureDisk.mock.calls.length).toBeGreaterThan(callsAfterFirst));
-    await maintenance.statusAsync();
+    await drainPoll();
     expect(count('maintenance:readiness')).toBe(4);
     measureDisk.mockResolvedValue(null);
     await vi.advanceTimersByTimeAsync(15_000);
     await vi.waitFor(() => expect(sent.at(-1)).toEqual({ name: 'maintenance:readiness', payload: { state: 'normal', blockerCount: 0 } }));
+    await drainPoll();
     expect(count('maintenance:changed')).toBe(journalEvents);
     await vi.waitFor(() => expect(resumeWork.queue).toHaveBeenCalledOnce());
 
@@ -124,12 +132,13 @@ describe('maintenance notifications', () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(measureDisk).toHaveBeenCalledTimes(1);
     resolvePending(null);
-    await maintenance.statusAsync();
+    await drainPoll();
     await vi.advanceTimersByTimeAsync(15_000);
     expect(measureDisk).toHaveBeenCalledTimes(2);
     resolvePending(null);
-    await maintenance.statusAsync();
+    await drainPoll();
     measureDisk.mockRestore();
+    statusSpy.mockRestore();
   });
 
   it('handles watcher error without throwing and recovers watching on next emit', async () => {

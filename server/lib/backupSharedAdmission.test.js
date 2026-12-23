@@ -416,7 +416,7 @@ describe('shared snapshot admission between real server and runner processes', (
     expect(lease.active).toBe(false);
     expect((await admission.statusAsync()).publications).toHaveLength(0);
 
-    // Durable markUncertainAsync syncs the marker file and parent directory ancestry
+    // Durable markUncertainAsync syncs the marker file and full ancestry including `readers` for non-durable publication leases
     const uncertainLease = await admission.tryPublicationAsync();
     synced.length = 0;
     await uncertainLease.markUncertainAsync();
@@ -429,5 +429,16 @@ describe('shared snapshot admission between real server and runner processes', (
       expect.objectContaining({ id: uncertainLease.owner.id, uncertain: true }),
     ]);
     expect(syncSpy).not.toHaveBeenCalled();
+
+    // Durable snapshot cut leases sync their own ancestry (`cut -> backup-admission -> data`) without `readers`
+    const cutAdmission = createBackupSharedAdmission(directory, { io: syncFs, ioPromises });
+    const cutLease = cutAdmission.reserveCut('backup');
+    synced.length = 0;
+    await cutLease.markUncertainAsync();
+    expect(synced).toEqual([
+      join(cutLease.path, 'uncertain'),
+      ...(nativeWindows ? [] : [cutLease.path, directory, join(path, 'data')]),
+    ]);
+    expect((await cutAdmission.statusAsync()).cut).toMatchObject({ id: cutLease.owner.id, uncertain: true });
   });
 });

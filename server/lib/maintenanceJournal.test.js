@@ -359,4 +359,48 @@ describe('maintenanceJournal async I/O', () => {
     expect(fs.existsSync(journal.lock)).toBe(true);
     expect(createMaintenanceJournal(root).read().operations).toEqual([]);
   });
+
+  it('fails closed and keeps the lock if superseded sync publish is missing from disk when async resumes', async () => {
+    const root = makeRoot();
+    let onWritePaused;
+    const writePaused = new Promise(resolve => { onWritePaused = resolve; });
+    let releaseWrite;
+    const holdWrite = new Promise(resolve => { releaseWrite = resolve; });
+    // Simulate a torn/unpersisted sync rename where renameSync does not update state.json
+    const renameSpy = vi.fn(() => {});
+    const io = { ...fs, renameSync: renameSpy };
+    const ioPromises = {
+      ...fsPromises,
+      async open(filePath, flags, mode) {
+        const handle = await fsPromises.open(filePath, flags, mode);
+        if (flags === 'wx') {
+          const origWrite = handle.writeFile.bind(handle);
+          handle.writeFile = async (...args) => {
+            onWritePaused();
+            await holdWrite;
+            return origWrite(...args);
+          };
+        }
+        return handle;
+      },
+    };
+    const journal = createMaintenanceJournal(root, { io, ioPromises, lockRetryAttempts: 5, lockRetryDelayMs: 5 });
+    const asyncTx = journal.transactionAsync(state => {
+      state.operations.push({ id: '00000000-0000-4000-8000-000000000501', kind: 'async', resource: 'a', pid: process.pid, startedAt: new Date().toISOString() });
+    });
+    await writePaused;
+
+    // Piggybacking sync transaction believes it published rev 2, but state.json was never updated on disk
+    journal.transaction(state => {
+      state.operations.push({ id: '00000000-0000-4000-8000-000000000502', kind: 'sync', resource: 's', pid: process.pid, startedAt: new Date().toISOString() });
+    });
+    const renamesBeforeResume = renameSpy.mock.calls.length;
+    releaseWrite();
+
+    // Resuming async transaction re-reads state.json, detects revision 0 < 2, marks uncertain, and preserves lock
+    await expect(asyncTx).rejects.toMatchObject({ code: 'MAINTENANCE_UNAVAILABLE' });
+    expect(journal.isUncertain()).toBe(true);
+    expect(renameSpy.mock.calls.length).toBe(renamesBeforeResume);
+    expect(fs.existsSync(journal.lock)).toBe(true);
+  });
 });
