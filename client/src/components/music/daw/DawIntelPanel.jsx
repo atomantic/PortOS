@@ -12,6 +12,7 @@ import { Film, Loader2, X } from '../../icons';
 import MidiGatedModal from '../../install/MidiGatedModal.jsx';
 import MidiInstallModal from '../../install/MidiInstallModal.jsx';
 import toast from '../../ui/Toast';
+import JobProgress from '../../ui/JobProgress';
 import ListLoadError from '../../ui/ListLoadError';
 import { MUSCRIPTOR_MODELS } from '../../../lib/muscriptorModels.js';
 import { createMusicVideoFromTrack } from '../../../services/apiMusicVideoProjects.js';
@@ -34,12 +35,10 @@ const Cached = ({ children }) => <span className="rounded bg-port-success/20 px-
 
 function Progress({ job, label }) {
   return (
-    <span role="status" className="inline-flex flex-wrap items-center gap-2 text-xs text-gray-300">
-      <Loader2 className="h-3 w-3 animate-spin" />
-      {job.stageLabel ?? `${STAGE_LABELS[job.stage] || label}${job.percent ? ` ${job.percent}%` : ''}`}
-      {job.stageLabel === undefined && job.percent > 0 && <progress aria-label={`${label} progress`} value={job.percent} max="100" className="h-1.5 w-24" />}
-      <button type="button" className={BTN} onClick={job.cancel} aria-label={`Cancel ${label.toLowerCase()}`}><X className="h-3 w-3" /> Cancel</button>
-    </span>
+    <JobProgress className="text-xs text-gray-300" label={job.stageLabel ?? (STAGE_LABELS[job.stage] || label)}
+      percent={job.stageLabel === undefined && job.percent > 0 ? job.percent : null} barLabel={`${label} progress`}
+      onCancel={job.cancel} cancelClassName={BTN} cancelAriaLabel={`Cancel ${label.toLowerCase()}`}
+      cancelLabel={<><X className="h-3 w-3" aria-hidden="true" /> Cancel</>} />
   );
 }
 

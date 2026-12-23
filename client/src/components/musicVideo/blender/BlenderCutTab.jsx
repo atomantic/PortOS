@@ -100,8 +100,8 @@ export default function BlenderCutTab({ blender, onGoToFinalRender, standalone =
       </div>
 
       {cutJobs.map((job) => (
-        <div key={job.id} role="status" className="flex min-w-0 flex-wrap items-center gap-2 rounded border border-port-border p-2 text-xs">
-          <span className="shrink-0">Assembling the {job.quality || ''} cut{job.status === 'queued' ? ' (queued)' : ''}</span>
+        <div key={job.id} className="flex min-w-0 flex-wrap items-center gap-2 rounded border border-port-border p-2 text-xs">
+          <span role="status" className="shrink-0">Assembling the {job.quality || ''} cut{job.status === 'queued' ? ' (queued)' : ''}</span>
           <ProgressBar percent={job.status === 'queued' ? 0 : blenderJobPercent(job)} label={`${job.quality || ''} cut progress`} className="min-w-[6rem] flex-1" />
           <button type="button" className={buttonCls} disabled={!!pending[`cancel:${job.id}`]} onClick={() => blender.cancelJob(job.id)}>
             <Square size={14} aria-hidden="true" /> Cancel

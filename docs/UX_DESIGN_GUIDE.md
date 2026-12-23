@@ -109,6 +109,12 @@ behavior and browser checks for geometry. See
 [WCAG 2.2](https://www.w3.org/TR/WCAG22/) and
 [W3C reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html).
 
+## Running jobs for keyboard and screen reader users
+
+Announce a stage change and the end, never each percent, count or second:
+`JobProgress` (or its `JobStage` alone in a special layout) keeps the stage in
+the live region and the number, the bar and Cancel beside it.
+
 ## List deletion and reading position
 
 Keep the populated list and scroll container mounted. After server

@@ -294,7 +294,7 @@ export default function EpisodeVideoStage({ issue, onStageUpdate }) {
       ) : (
         <div className="p-4 bg-port-card border border-port-border rounded-lg space-y-3">
           <div className="flex items-center justify-between text-sm">
-            <div role="status" className="flex items-center gap-2">
+            <div className="flex items-center gap-2">
               {isComplete ? (
                 <CheckCircle2 size={16} aria-hidden="true" className="text-port-success" />
               ) : isFailed ? (
@@ -302,7 +302,7 @@ export default function EpisodeVideoStage({ issue, onStageUpdate }) {
               ) : (
                 <Loader2 size={16} aria-hidden="true" className={generating ? 'animate-spin text-port-accent' : 'text-gray-500'} />
               )}
-              <span className="text-white">
+              <span role="status" className="text-white">
                 {STATUS_LABEL[cdProject?.status || 'draft'] || cdProject?.status || 'Preparing'}
               </span>
               {total > 0 && (

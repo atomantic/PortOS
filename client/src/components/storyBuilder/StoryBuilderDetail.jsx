@@ -10,6 +10,7 @@ import RecordThreadsStrip from '../threads/RecordThreadsStrip.jsx';
 import PageSkeleton from '../ui/PageSkeleton';
 import Banner from '../ui/Banner';
 import TabPills, { TabPanel } from '../ui/TabPills';
+import InlineStatus from '../ui/InlineStatus.jsx';
 import ProviderModelPicker from './ProviderModelPicker';
 import StepPanel from './StoryStepPanels';
 import useStorySessionDetail, { RUN_OP_LABEL } from './useStorySessionDetail';
@@ -102,17 +103,16 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
         {/* Live runs — own kickoffs and ones adopted after a reload / second tab —
             stay visible whichever step is open, with a way back to the step. */}
         {activeRuns.length > 0 && (
-          <div role="status" aria-live="polite" className="mb-4 space-y-2">
+          <div className="mb-4 space-y-2">
             {activeRuns.map((run) => {
               const label = steps.find((st) => st.id === run.stepId)?.label || run.stepId;
               return (
                 <div key={run.stepId} className="flex items-center flex-wrap gap-x-3 gap-y-1 text-sm bg-port-card border border-port-accent/40 rounded-lg px-3 py-2">
-                  <Loader2 className="w-4 h-4 animate-spin text-port-accent shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 break-words">
+                  <InlineStatus className="gap-3" iconSize={16} iconClassName="text-port-accent"><span className="min-w-0 break-words">
                     <span className="font-medium">{RUN_OP_LABEL[run.op]?.active || 'Running'} {label}</span>
                     {run.phase ? <span className="text-gray-400"> — {run.phase}</span> : null}
                     {run.adopted ? <span className="text-xs text-gray-500"> (resumed monitoring)</span> : null}
-                  </span>
+                  </span></InlineStatus>
                   {run.stepId !== activeStepId && (
                     <button type="button" onClick={() => goToStep(run.stepId)} className="ml-auto text-xs text-port-accent hover:underline">
                       Go to step
