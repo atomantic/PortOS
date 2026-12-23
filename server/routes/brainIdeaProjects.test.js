@@ -68,6 +68,12 @@ describe('Brain idea matches', () => {
     expect(await matches()).toEqual([]);
   });
 
+  it('says which words two different names share', async () => {
+    state.ideas = [{ id: 'idea-3', title: 'The Glass, City Lights', createdAt: IDEA.createdAt }];
+    state.videos = [video('mv', { name: 'Glass City', prompt: null })];
+    expect((await matches())[0].reason).toBe('Both names have “Glass” and “City”');
+  });
+
   it('never proposes for a done or already developed idea, until its project is gone', async () => {
     state.videos = [video('done', { status: 'complete' })];
     state.threads = [link('elsewhere')];
