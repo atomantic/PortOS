@@ -469,9 +469,7 @@ const toNamedValue = (value) => (typeof value === 'string' ? { name: value } : v
  */
 async function buildIssueFields(instanceId, instance, client, data, epicLinkAs = EPIC_LINK_CUSTOM_FIELD) {
   const fieldIds = resolveCustomFieldIds(instance);
-  // `customFields` keys are JIRA field ids, so they sit at the top level of
-  // `fields`. Spread first: a named domain key below wins over a duplicate here.
-  const fields = { ...data.customFields };
+  const fields = {};
 
   if (data.summary !== undefined) fields.summary = data.summary;
   if (data.priority) fields.priority = toNamedValue(data.priority);
@@ -536,6 +534,9 @@ export async function createTicket(instanceId, ticketData) {
 
   const buildIssue = async (epicLinkAs) => ({
     fields: {
+      // `customFields` keys are JIRA field ids, so they sit at the top level of
+      // `fields`. Spread first: a named key below wins over a duplicate here.
+      ...ticketData.customFields,
       project: {
         key: ticketData.projectKey
       },
@@ -659,7 +660,7 @@ export async function updateTicket(instanceId, ticketId, updates) {
   // on an update — the route schema no longer accepts them, and sprint membership
   // moves via addIssuesToSprint rather than a field write.
   const { projectKey, sprintId, summary, issueType, priority, components, customFields, storyPoints, epicKey, labels, assignee, ...rest } = updates;
-  const builtFields = await buildIssueFields(instanceId, instance, client, { summary, issueType, priority, components, customFields, storyPoints, epicKey, labels, assignee });
+  const builtFields = await buildIssueFields(instanceId, instance, client, { summary, issueType, priority, components, storyPoints, epicKey, labels, assignee });
   // Unlike createTicket (which falls back to filing an unassigned ticket), an
   // explicit assignee update whose lookup failed or was ambiguous must fail
   // instead of PUTting `{ fields: {} }` and reporting success.
@@ -671,6 +672,7 @@ export async function updateTicket(instanceId, ticketId, updates) {
   }
   const payload = {
     fields: {
+      ...customFields,
       ...rest,
       ...builtFields
     }

@@ -217,7 +217,13 @@ export default function JiraReports() {
     setGenerating(false);
   };
 
-  const handleSelectReport = (reportMeta) => selectReport(reportMeta.appId, reportMeta.date);
+  const retryReport = () => setReportAttempt(n => n + 1);
+
+  const handleSelectReport = (reportMeta) => {
+    // Re-clicking the report that failed changes no URL param, so retry it directly.
+    if (reportError && reportMeta.appId === reportApp && reportMeta.date === reportDate) return retryReport();
+    selectReport(reportMeta.appId, reportMeta.date);
+  };
 
   const handleFilterApp = (appId) => {
     // Changing the project filter drops the open report (its params too) so a
@@ -284,7 +290,7 @@ export default function JiraReports() {
       )}
 
       {reportsState === 'error' && <ListLoadError what="JIRA reports" error={reportsError} onRetry={loadReports} className="mb-4" />}
-      {reportError && <ListLoadError what="the selected report" error={reportError} onRetry={() => setReportAttempt(n => n + 1)} className="mb-4" />}
+      {reportError && <ListLoadError what="the selected report" error={reportError} onRetry={retryReport} className="mb-4" />}
       {reportsState === 'loading' && !reports.length ? (
         <PageSkeleton header="none" label="Loading JIRA reports" cards={3} sidebar={false} />
       ) : filteredReports.length === 0 ? reportsState === 'ready' && (

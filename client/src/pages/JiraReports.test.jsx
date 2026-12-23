@@ -96,6 +96,14 @@ describe('opening a report', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('retries a failed report when its card is clicked again', async () => {
+    api.getJiraReport.mockRejectedValue(new Error('Offline'));
+    await openLink();
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Example report/ })));
+    expect(api.getJiraReport).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the placeholder for a deleted report', async () => {
     api.getJiraReport.mockRejectedValue(Object.assign(new Error('Report not found'), { status: 404 }));
     await openLink();
