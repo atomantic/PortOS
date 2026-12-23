@@ -7,6 +7,7 @@
  *   node scripts/portos-api.js get /api/cos/tasks
  *   node scripts/portos-api.js post /api/image-gen/generate '{"prompt":"a lighthouse at dusk"}'
  *   node scripts/portos-api.js post /api/music-video/autonomous @brief.json
+ *   node scripts/portos-api.js upload /api/video-gen/upload clip.mp4 @fields.json
  *   echo '{"description":"…"}' | node scripts/portos-api.js post /api/cos/tasks -
  *   node scripts/portos-api.js notepad set <job-id> last-pr 12345
  *   node scripts/portos-api.js task "Fix the flaky upload test" --app portos --priority HIGH
@@ -27,7 +28,7 @@
  */
 
 import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { PORTS } from '../server/lib/ports.js';
 import { resolveInstallRoot } from '../server/lib/dataRoot.js';
 import { certPaths } from '../lib/certPaths.js';
@@ -55,6 +56,7 @@ const PRIORITIES = new Set(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 export const USAGE = `Usage:
   portos-api whoami [--timeout <seconds>]
   portos-api <get|post|put|patch|delete> <path> [json | @file | -] [--timeout <seconds>]
+  portos-api upload <path> <file> [json | @file | -] [--timeout <seconds>]   (multipart: the file as "file", each top-level JSON key as a field)
   portos-api fableloom-export <preflight|start|status|watch|download> <loom-id> [job-id] [--episodes id1,id2] [--player true|false] [--characters true|false] [--voice true|false] [--allow-draft true|false] [--profile source|web-720p|web-1080p] [--webm true|false] [--output file.zip] [--timeout seconds]
   portos-api notepad <list|get|set|delete|clear> <job-id> [key] [value | @file | -] [--timeout <seconds>]
   portos-api task "<description>" [--app <id>] [--priority LOW|MEDIUM|HIGH|CRITICAL] [--context "<note>"] [--timeout <seconds>]
@@ -224,7 +226,18 @@ const parseTimeout = (value) => {
   return { timeoutMs: seconds * 1000 };
 };
 
+const parseUploadArgs = ({ rest }) => {
+  const [path, file, payload, ...extra] = rest;
+  if (!path || !file || extra.length) throw new Error('upload needs a path, a file and optionally its JSON fields');
+  let fields = null;
+  if (payload === '-') fields = { stdin: true };
+  else if (payload?.startsWith('@')) fields = { file: payload.slice(1) };
+  else if (payload !== undefined) fields = payload;
+  return { method: 'POST', path: normalizePath(path), body: { upload: file, fields } };
+};
+
 const SUBCOMMAND_PARSERS = new Map([
+  ['upload', parseUploadArgs],
   ['fableloom-export', parseFableLoomExportArgs],
   ['notepad', parseNotepadArgs],
   ['whoami', () => ({ method: 'GET', path: '/api/auth/whoami', body: null })],
@@ -275,6 +288,16 @@ const resolveBody = async (body) => {
   return text;
 };
 
+/** `{ bytes, contentType }` for one file plus its text fields. */
+const multipartBody = async ({ upload, fields }) => {
+  const form = new FormData();
+  const values = fields === null ? {} : JSON.parse(await resolveBody(fields));
+  for (const [name, value] of Object.entries(values)) form.append(name, typeof value === 'string' ? value : JSON.stringify(value));
+  form.append('file', new Blob([await readFile(upload)]), basename(upload));
+  const encoded = new Response(form);
+  return { bytes: Buffer.from(await encoded.arrayBuffer()), contentType: encoded.headers.get('content-type') };
+};
+
 const isLoopback = ({ hostname }) => ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
 
 export const validateRequestTransport = (target, headers) => {
@@ -312,13 +335,14 @@ export const main = async (argv = process.argv.slice(2), env = process.env) => {
     return 0;
   }
   const { url, token } = await resolveCredentials(env);
-  const body = await resolveBody(parsed.body);
+  const multipart = parsed.body?.upload ? await multipartBody(parsed.body) : null;
+  const body = multipart ? multipart.bytes : await resolveBody(parsed.body);
   const headers = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   // Node's http client never chunks a DELETE body, so without a length the server
   // reads it as empty and the route rejects the request.
   if (body !== null) {
-    headers['Content-Type'] = 'application/json';
+    headers['Content-Type'] = multipart?.contentType ?? 'application/json';
     headers['Content-Length'] = Buffer.byteLength(body);
   }
   const deadline = Date.now() + (parsed.timeoutMs ?? DEFAULT_TIMEOUT_MS);

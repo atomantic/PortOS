@@ -32,7 +32,7 @@ describe('validateVideoKeyframes', () => {
 
   it('rejects indices outside the resolution-dependent pixel budget', () => {
     expect(validate({ keyframes: [frame(0), frame(24)], maxSafeFrames: 17 }))
-      .toBe('Keyframe 2 frame 24 exceeds the 768×512 pixel budget (max frame 16). Lower the resolution or raise FFLF_LTX2_PIXEL_BUDGET.');
+      .toBe('Keyframe 2 frame 24 exceeds the 768×512 pixel budget (max frame 16). Lower the resolution or raise FFLF_LTX2_PIXEL_BUDGET in the .env file in the PortOS folder, then run npm run pm2:restart there.');
   });
 
   it('accepts the upper frame and cardinality boundaries', () => {

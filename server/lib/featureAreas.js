@@ -340,7 +340,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/footageArchive/**',
       'server/lib/{media,threejs,sprite,html,lora,flux,runway,higgsfield,grok,fal,photoreal}*',
       'server/services/{image,media,video,htmlPages,codeAnimation,lora,sprite,threejs,runway,higgsfield,fal,grok}*',
-      'server/services/{imageGen,imageTo3d,mediaCollections,mediaJobQueue,mediaJobRetry,mediaAssetIndex,mediaPrompt,videoGen,videoInspection,videoTimeline,htmlPages,htmlComposition,codeAnimation,sprites,threejsModels,blenderModels,blenderWorkspace,generatedPreview,runwayCreative}/**',
+      'server/services/{imageGen,imageTo3d,mediaCollections,mediaJobQueue,mediaJobRetry,mediaAssetIndex,mediaPlacement,mediaPrompt,videoGen,videoInspection,videoTimeline,htmlPages,htmlComposition,codeAnimation,sprites,threejsModels,blenderModels,blenderWorkspace,generatedPreview,runwayCreative}/**',
       'server/services/blenderInstaller*',
       // Export review judges a Media History export, shared by Film cuts and Music Video finals.
       'server/{routes,services}/exportReview/**',
@@ -516,7 +516,6 @@ export const FEATURE_AREAS = Object.freeze([
   area({
     id: 'digital-twin', label: 'Digital twin and identity', navSections: ['Identity', 'Goals'],
     codeGlobs: [
-      'server/services/feedbackLoop.js',
       'server/routes/{digital-twin,identity,character,avatar,ask,insights,privacy,legacyExport}*',
       'server/routes/digital-twin/**',
       'server/lib/{digital,persona,character,avatar,privacy,identity,insights,goal}*',

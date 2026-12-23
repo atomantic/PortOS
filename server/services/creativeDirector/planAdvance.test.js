@@ -512,6 +512,20 @@ describe('advanceAfterPlanStepSettled — executor', () => {
     }
   });
 
+  it.each([
+    ['a paid render whose answer was lost blocks the step for the user', { params: { mode: 'fal' }, error: 'fetch failed' }, 'blocked', 'paused', 0],
+    ['a refused paid render is re-planned', { params: { mode: 'fal' }, error: 'HTTP 422', submitRefused: true }, 'failed', 'planning', 1],
+    ['a local render is re-planned', { params: { mode: 'text' }, error: 'render timed out' }, 'failed', 'planning', 1],
+  ])('%s (#25880)', async (_label, job, stepStatus, projectStatus, replans) => {
+    const read = makeStore(planProject([step('clip', { toolName: 'media_enqueueVideoJob' })]));
+    mockDispatch.mockResolvedValue({ ok: true, mode: 'execute', longRunning: true, result: { jobId: 'job-1' } });
+    mockListJobs.mockReturnValue([{ id: 'job-1', status: 'failed', ...job }]);
+    await advanceAfterPlanStepSettled('cd-1');
+    await vi.waitFor(() => expect(read()).toMatchObject({ status: projectStatus, plan: { steps: [{ status: stepStatus }] } }));
+    expect(mockEnqueuePlanTask).toHaveBeenCalledTimes(replans);
+    if (stepStatus === 'blocked') expect(read().failureReason).toMatch(/may already be billed: render job-1 on fal\.ai/);
+  });
+
   it('threads expectedProductionRevision into every Video plan step update', async () => {
     const review = await import('./videoReview.js');
     const gate = vi.spyOn(review, 'videoReviewAllowsDispatch').mockResolvedValue(true);

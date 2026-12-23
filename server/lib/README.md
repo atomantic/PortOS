@@ -60,7 +60,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `periodicSync/` | Single-flight personal-data sync, machine-local cursors, and run status persistence. |
 | `persistent/` | Persistent Mind capabilities, validation, policy, and runtime data projections. Orchestration lives in `server/services/persistent/`. |
 | `provider/` | Provider models, execution options, harness and gateway registries, and configuration projections. Orchestration lives in `server/services/provider/`. |
-| `ui/` | Browser-safe shared UI copy glossary (`copyGlossary.js`) used by navigation, headers, widgets, and local model controls. |
+| `ui/` | Browser-safe shared UI copy glossary (`copyGlossary.js`) used by navigation, headers, widgets, local model controls, and advice about `.env` settings. |
 | `universe/` | Universe bible completeness and limits, canon, markdown, prompt renderers, starters, visual profile and style, and builder validation. |
 | `uv/` | The pinned uv release: version and per-target archive digests shared by every uv bootstrap. |
 | `print/` | Print layout shared by the board game studio and the deck designer: paper sizes, card trims, bleed, N-up imposition with duplex backs, board tiling, crop marks and print resolution (`printLayout.js`, re-exported by `client/src/lib/printLayout.js`), the print-ready PDF builder (`printSheetPdf.js`) and the print query schema (`printValidation.js`). |

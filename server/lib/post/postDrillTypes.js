@@ -5,6 +5,29 @@
  * A leaf (no imports): service modules re-export the lists they used to own and the client's `meatspace/post/constants.js` re-exports them, so each vocabulary has one definition.
  */
 
+// Mental math drill types.
+export const MATH_DRILL_TYPES = Object.freeze([
+  'doubling-chain',
+  'serial-subtraction',
+  'multiplication',
+  'powers',
+  'estimation',
+  'applied-numeracy',
+]);
+
+// Standalone rhetoric training modes and drill types.
+export const RHETORIC_MODE_IDS = Object.freeze([
+  'meter',
+  'diacope',
+  'chiasmus',
+  'progressia',
+  'brainstorm',
+]);
+
+export const RHETORIC_DRILL_TYPES = Object.freeze(
+  RHETORIC_MODE_IDS.map((mode) => `rhetoric-${mode}`),
+);
+
 // Every drill type the LLM drill generator (`services/meatspace/meatspacePostLlm.js`) can produce and score; also the enum behind the llm-drill config/task schemas in `lib/post/postValidation.js` and the client's "is this an LLM drill?" checks.
 export const LLM_DRILL_TYPES = Object.freeze([
   'word-association',

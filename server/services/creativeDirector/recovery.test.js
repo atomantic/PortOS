@@ -297,6 +297,19 @@ describe('recoverInFlightProjects', () => {
     expect(mockAdvance).toHaveBeenCalledWith('cd-1');
   });
 
+  it.each([
+    ['blocks a plan step whose paid render was interrupted', { status: 'failed', error: 'interrupted by restart', params: { mode: 'fal' } }, { status: 'blocked' }],
+    ['finishes a plan step whose paid render completed', { status: 'completed', params: { mode: 'fal' } }, { status: 'done', result: { jobId: 'job-1' } }],
+    ['runs a plan step again when its render was local', { status: 'failed', error: 'interrupted by restart', params: { mode: 'text' } }, { status: 'pending' }],
+  ])('%s (#25880)', async (_label, job, patch) => {
+    mockListProjects.mockResolvedValue([
+      { id: 'cd-1', status: 'rendering', directive: { goal: 'g' }, plan: { steps: [{ stepId: 'a', status: 'running', startedAt: '2026-01-01T00:00:00.000Z' }] } },
+    ]);
+    mockListJobs.mockReturnValue([{ id: 'job-1', owner: 'creative-director:cd-1', queuedAt: '2026-01-01T00:00:01.000Z', ...job }]);
+    await recoverInFlightProjects();
+    expect(mockUpdatePlanStep).toHaveBeenCalledExactlyOnceWith('cd-1', 'a', expect.objectContaining(patch));
+  });
+
   it('resumes planning-state projects (treatment task interrupted)', async () => {
     mockListProjects.mockResolvedValue([
       { id: 'cd-1', status: 'planning', treatment: null },
