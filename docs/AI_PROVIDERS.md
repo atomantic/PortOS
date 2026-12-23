@@ -118,9 +118,16 @@ CLI or TUI. Create combinations with **Custom…** and check them through the
 provider catalog and readiness view. A disabled or missing part, an
 incompatible route or a required credential that cannot be resolved makes
 the saved selection unavailable. PortOS preserves the selection so repairing
-the parts can restore it. Work that picked an unavailable provider stops and
-names it; only work with no pick uses the active provider. Fallbacks you
-configured still cover a provider that is rate limited or out of quota.
+the parts can restore it.
+
+Work that picked an unavailable provider stops and names it: an agent task is
+blocked, a commission skips that fire with a notice and a Creative Director
+project pauses. Three kinds of unattended work go on instead and name the
+missing provider on the run: a Schedule task whose pinned preset was deleted
+uses the system default, a Series Autopilot run that starts without one of its
+providers uses the next choice (the run's, the series' or the default), and
+scene evaluation uses an installed local vision model. Fallbacks you configured
+still cover a provider that is rate limited or out of quota.
 
 Use **Save as preset** when a surface needs a stored provider. The global
 active provider, a preset's fallback field and managed-app task type
