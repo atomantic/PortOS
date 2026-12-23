@@ -106,7 +106,8 @@ export async function copyBlobWithoutLocation(sourcePath, kind, bucketPath) {
     const known = kind === 'image' && sharedPath === sourcePath ? await getOrComputeImageSha256(sourcePath) : null;
     const hash = known?.hash || await sha256File(sharedPath);
     const blobPath = bucketBlobPath(bucketPath, hash);
-    if (!existsSync(blobPath)) await copyFileGuarded(sharedPath, blobPath);
+    // A full disk or a restart can have cut an earlier copy short.
+    if (await sha256File(blobPath).catch(() => null) !== hash) await copyFileGuarded(sharedPath, blobPath);
     return hash;
   } finally {
     await removeSharedCopyDir(dir);
