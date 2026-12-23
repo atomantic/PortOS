@@ -12,7 +12,7 @@ import {
   RefreshCw,
   Sparkles
 } from '../icons';
-import { createSoulDocument } from '../../services/apiDigitalTwin.js';
+import { createDigitalTwinDocument } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
 
@@ -153,7 +153,7 @@ ${boundaries.irritant ? `- **Pet Peeve**: ${boundaries.irritant}` : ''}
     const content = generateSoulDocument();
 
     try {
-      await createSoulDocument({
+      await createDigitalTwinDocument({
         filename: 'SOUL.md',
         title: 'Soul',
         category: 'core',

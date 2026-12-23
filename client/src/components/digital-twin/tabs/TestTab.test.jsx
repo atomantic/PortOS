@@ -21,10 +21,10 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinTestHistory: vi.fn(),
   getBehavioralFeedbackStats: vi.fn(),
   getDigitalTwinPersonas: vi.fn(),
-  runSoulTests: vi.fn(),
-  runSoulMultiTests: vi.fn(),
+  runDigitalTwinTests: vi.fn(),
+  runDigitalTwinMultiTests: vi.fn(),
   submitBehavioralFeedback: vi.fn(),
-  generateSoulTests: vi.fn(),
+  generateDigitalTwinTests: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
@@ -40,10 +40,10 @@ import {
   getDigitalTwinTestHistory,
   getBehavioralFeedbackStats,
   getDigitalTwinPersonas,
-  runSoulMultiTests,
-  runSoulTests,
+  runDigitalTwinMultiTests,
+  runDigitalTwinTests,
   submitBehavioralFeedback,
-  generateSoulTests,
+  generateDigitalTwinTests,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 
@@ -60,7 +60,7 @@ beforeEach(() => {
   getDigitalTwinTestHistory.mockResolvedValue([]);
   getBehavioralFeedbackStats.mockResolvedValue(null);
   getDigitalTwinPersonas.mockResolvedValue([]);
-  runSoulMultiTests.mockImplementation(() => new Promise((resolve) => { finalResponse = resolve; }));
+  runDigitalTwinMultiTests.mockImplementation(() => new Promise((resolve) => { finalResponse = resolve; }));
 });
 
 // Start a two-model batch and return the request id the tab minted for it.
@@ -69,8 +69,8 @@ async function startBatch(user) {
   await user.click(await screen.findByRole('button', { name: 'alpha' }));
   await user.click(screen.getByRole('button', { name: 'beta' }));
   await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
-  await waitFor(() => expect(runSoulMultiTests).toHaveBeenCalled());
-  return runSoulMultiTests.mock.calls[0][3];
+  await waitFor(() => expect(runDigitalTwinMultiTests).toHaveBeenCalled());
+  return runDigitalTwinMultiTests.mock.calls[0][3];
 }
 
 const frame = (requestId, model, result) => ({ requestId, providerId: 'p1', model, result });
@@ -138,12 +138,12 @@ describe('TestTab multi-model progress (#10063)', () => {
 
   it('leaves single-model runs on the single-provider endpoint', async () => {
     const user = userEvent.setup();
-    runSoulTests.mockResolvedValue(passed('alpha'));
+    runDigitalTwinTests.mockResolvedValue(passed('alpha'));
     render(<TestTab onRefresh={vi.fn()} />);
     await user.click(await screen.findByRole('button', { name: 'alpha' }));
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
-    await waitFor(() => expect(runSoulTests).toHaveBeenCalled());
-    expect(runSoulMultiTests).not.toHaveBeenCalled();
+    await waitFor(() => expect(runDigitalTwinTests).toHaveBeenCalled());
+    expect(runDigitalTwinMultiTests).not.toHaveBeenCalled();
   });
 });
 
@@ -207,7 +207,7 @@ describe('TestTab result-row disclosure (#22889)', () => {
       { testId: 1, testName: 'Honesty', prompt: 'first prompt', expectedBehavior: 'e', failureSignals: 'f' },
       { testId: 2, testName: 'Humor', prompt: 'second prompt', expectedBehavior: 'e', failureSignals: 'f' },
     ]);
-    runSoulTests.mockResolvedValue({
+    runDigitalTwinTests.mockResolvedValue({
       score: 1, passed: 2, total: 2, model: 'alpha', providerId: 'p1',
       results: [{ testId: 1, result: 'passed', response: 'r1' }, { testId: 2, result: 'passed', response: 'r2' }],
     });
@@ -241,7 +241,7 @@ describe('TestTab result-row disclosure (#22889)', () => {
 describe('TestTab expanded model response status (#22890)', () => {
   it('labels the expanded response heading with visible status text and hides the decorative icon', async () => {
     const user = userEvent.setup();
-    runSoulTests.mockResolvedValue({ providerId: 'p1', model: 'alpha', score: 0, passed: 0, total: 1, results: [{ testId: 1, result: 'failed', response: 'nope' }] });
+    runDigitalTwinTests.mockResolvedValue({ providerId: 'p1', model: 'alpha', score: 0, passed: 0, total: 1, results: [{ testId: 1, result: 'failed', response: 'nope' }] });
     render(<TestTab onRefresh={vi.fn()} />);
     await user.click(await screen.findByRole('button', { name: 'alpha' }));
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
@@ -278,7 +278,7 @@ describe('TestTab selection state is exposed to assistive tech (#22888)', () => 
 
   it('marks the submitted feedback rating as pressed and the others as not pressed', async () => {
     const user = userEvent.setup();
-    runSoulTests.mockResolvedValue({ ...passed('alpha'), results: [{ testId: 1, result: 'passed', response: 'An answer' }] });
+    runDigitalTwinTests.mockResolvedValue({ ...passed('alpha'), results: [{ testId: 1, result: 'passed', response: 'An answer' }] });
     submitBehavioralFeedback.mockResolvedValue({});
     render(<TestTab onRefresh={vi.fn()} />);
     await user.click(await screen.findByRole('button', { name: 'alpha' }));
@@ -310,13 +310,13 @@ describe('TestTab run selection guards (#23986)', () => {
     const runButton = screen.getByRole('button', { name: /Run Selected Tests/ });
     expect(runButton).toBeDisabled();
     await user.click(runButton);
-    expect(runSoulTests).not.toHaveBeenCalled();
-    expect(runSoulMultiTests).not.toHaveBeenCalled();
+    expect(runDigitalTwinTests).not.toHaveBeenCalled();
+    expect(runDigitalTwinMultiTests).not.toHaveBeenCalled();
   });
 
   it('keeps every executed test row visible when checkboxes change after a run', async () => {
     const user = userEvent.setup();
-    runSoulTests.mockResolvedValue({ score: 1, passed: 1, total: 1, results: [{ testId: 1, result: 'passed', response: 'hello' }] });
+    runDigitalTwinTests.mockResolvedValue({ score: 1, passed: 1, total: 1, results: [{ testId: 1, result: 'passed', response: 'hello' }] });
     render(<TestTab onRefresh={vi.fn()} />);
     await user.click(await screen.findByRole('button', { name: 'alpha' }));
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
@@ -332,7 +332,7 @@ describe('TestTab run selection guards (#23986)', () => {
 describe('TestTab failed re-run', () => {
   it('keeps the previous results on screen and shows the error when a later run is rejected', async () => {
     const user = userEvent.setup();
-    runSoulTests.mockResolvedValueOnce(passed('alpha')).mockRejectedValueOnce(new Error('provider down'));
+    runDigitalTwinTests.mockResolvedValueOnce(passed('alpha')).mockRejectedValueOnce(new Error('provider down'));
     render(<TestTab onRefresh={vi.fn()} />);
     await user.click(await screen.findByRole('button', { name: 'alpha' }));
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
@@ -346,7 +346,7 @@ describe('TestTab failed re-run', () => {
 
 describe('TestTab generated-test context chip', () => {
   const generate = async (context) => {
-    generateSoulTests.mockResolvedValue({ tests: [{ testId: 'g1', testName: 'Gen', prompt: 'p', expectedBehavior: 'e', failureSignals: 'f' }], context });
+    generateDigitalTwinTests.mockResolvedValue({ tests: [{ testId: 'g1', testName: 'Gen', prompt: 'p', expectedBehavior: 'e', failureSignals: 'f' }], context });
     const user = userEvent.setup();
     render(<TestTab onRefresh={vi.fn()} />);
     await user.click(await screen.findByRole('button', { name: 'alpha' }));

@@ -5,11 +5,11 @@ import userEvent from '@testing-library/user-event';
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinDocuments: vi.fn(),
   getDigitalTwinExportFormats: vi.fn(),
-  exportSoul: vi.fn(),
+  exportDigitalTwin: vi.fn(),
 }));
 
 import * as downloadBlobModule from '../../../lib/downloadBlob';
-import { getDigitalTwinDocuments, getDigitalTwinExportFormats, exportSoul } from '../../../services/apiDigitalTwin.js';
+import { getDigitalTwinDocuments, getDigitalTwinExportFormats, exportDigitalTwin } from '../../../services/apiDigitalTwin.js';
 import ExportTab from './ExportTab.jsx';
 
 describe('ExportTab', () => {
@@ -20,7 +20,7 @@ describe('ExportTab', () => {
   });
 
   it('re-enables Generate Export after the export request fails', async () => {
-    exportSoul.mockRejectedValueOnce(new Error('export unavailable'));
+    exportDigitalTwin.mockRejectedValueOnce(new Error('export unavailable'));
 
     render(<ExportTab />);
     const exportButton = await screen.findByRole('button', { name: 'Generate Export' });
@@ -41,9 +41,9 @@ describe('ExportTab', () => {
 
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
     expect(await screen.findByRole('button', { name: 'Generate Export' })).toBeEnabled();
-    exportSoul.mockResolvedValueOnce({ content: 'x' });
+    exportDigitalTwin.mockResolvedValueOnce({ content: 'x' });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate Export' })); });
-    await waitFor(() => expect(exportSoul).toHaveBeenCalledWith('system_prompt', ['doc-1'], false));
+    await waitFor(() => expect(exportDigitalTwin).toHaveBeenCalledWith('system_prompt', ['doc-1'], false));
   });
 
   it('fails into a retry when only the formats read fails', async () => {
@@ -59,7 +59,7 @@ describe('ExportTab', () => {
       { id: 'system_prompt', label: 'System Prompt', description: 'One prompt' },
       { id: 'json', label: 'JSON', description: 'Structured' },
     ]);
-    exportSoul.mockResolvedValue({ content: 'x' });
+    exportDigitalTwin.mockResolvedValue({ content: 'x' });
     render(<ExportTab />);
 
     const group = await screen.findByRole('group', { name: 'Export Format' });
@@ -80,7 +80,7 @@ describe('ExportTab', () => {
     expect(json).toBeChecked();
 
     await user.click(screen.getByRole('button', { name: 'Generate Export' }));
-    await waitFor(() => expect(exportSoul).toHaveBeenCalledWith('json', ['doc-1'], false));
+    await waitFor(() => expect(exportDigitalTwin).toHaveBeenCalledWith('json', ['doc-1'], false));
     expect(await screen.findByRole('button', { name: 'Download' })).toBeInTheDocument();
 
     // Re-activating the already-checked format dismisses the previous result.
@@ -100,7 +100,7 @@ describe('ExportTab', () => {
     const user = userEvent.setup();
     const downloadSpy = vi.spyOn(downloadBlobModule, 'downloadBlob').mockImplementation(() => {});
     getDigitalTwinExportFormats.mockResolvedValue([{ id: 'individual', label: 'Individual Files', description: 'Separate' }]);
-    exportSoul.mockResolvedValue({
+    exportDigitalTwin.mockResolvedValue({
       format: 'individual',
       files: [
         { filename: 'VALUES.md', title: 'Values', category: 'core', content: 'Be kind.' },
@@ -131,7 +131,7 @@ describe('ExportTab', () => {
       { id: 'doc-2', enabled: false, title: 'Off' },
     ]);
     getDigitalTwinExportFormats.mockResolvedValue([{ id: 'json', label: 'JSON', description: 'Structured' }]);
-    exportSoul.mockResolvedValue({ content: 'x' });
+    exportDigitalTwin.mockResolvedValue({ content: 'x' });
     render(<ExportTab />);
 
     const off = await screen.findByRole('checkbox', { name: /Off/ });
@@ -144,7 +144,7 @@ describe('ExportTab', () => {
     expect(off).toBeChecked();
     expect(screen.getByRole('heading', { name: 'Documents (2)' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Generate Export' }));
-    await waitFor(() => expect(exportSoul).toHaveBeenCalledWith('system_prompt', ['doc-1', 'doc-2'], true));
+    await waitFor(() => expect(exportDigitalTwin).toHaveBeenCalledWith('system_prompt', ['doc-1', 'doc-2'], true));
 
     await user.click(includeDisabled);
     expect(off).toBeDisabled();

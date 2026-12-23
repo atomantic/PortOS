@@ -4,14 +4,14 @@ import { MemoryRouter } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinEnrichQuestion: vi.fn(),
-  submitSoulEnrichAnswer: vi.fn(),
+  submitDigitalTwinEnrichAnswer: vi.fn(),
 }));
 vi.mock('../../services/apiDefaultModel.js', () => ({
   getActiveProvider: vi.fn(),
 }));
 vi.mock('../ui/Toast');
 
-import { getDigitalTwinEnrichQuestion, submitSoulEnrichAnswer } from '../../services/apiDigitalTwin.js';
+import { getDigitalTwinEnrichQuestion, submitDigitalTwinEnrichAnswer } from '../../services/apiDigitalTwin.js';
 import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import NextActionBanner from './NextActionBanner';
 
@@ -60,7 +60,7 @@ describe('NextActionBanner question load', () => {
     getDigitalTwinEnrichQuestion
       .mockResolvedValueOnce({ questionId: 'q1', question: 'First question?', questionIndex: 0 })
       .mockResolvedValue({ questionId: 'q2', question: 'Second question?', questionIndex: 1 });
-    submitSoulEnrichAnswer.mockResolvedValue({ ok: true });
+    submitDigitalTwinEnrichAnswer.mockResolvedValue({ ok: true });
     let rerenderBanner;
     const onRefresh = vi.fn(() => {
       // The Overview reloads gaps on refresh: same categories, new array.
