@@ -22,7 +22,7 @@ import { Timer, Copy, Check } from '../icons';
 import useCopied from '../../hooks/useCopied';
 import InlineStatus from '../ui/InlineStatus';
 import { tuningNoticeChip } from '../../lib/assessmentTuningNotice';
-import { formatContextTokens, formatDurationMs, formatRuntime } from '../../lib/formatters';
+import { formatContextTokens, formatRuntime } from '../../lib/formatters';
 
 // One rate, as text. `null` is not measured and renders as an em dash — never a
 // zero; `estimated` marks a frame-counted figure with a `~` so it is never
@@ -43,12 +43,11 @@ const Rate = ({ value, estimated, suffix = '' }) => (
     : <span className="text-gray-600">{rateText(value, estimated)}</span>
 );
 
-// Per-context tests can be shorter than a second, so use the formatter that
-// preserves milliseconds rather than the coarse multi-second formatter used by
-// summary cards. A finite zero is still an observed duration, not an unknown.
+// A first token or a short test takes less than a second, so use the formatter that
+// keeps milliseconds. A finite zero is still an observed duration, not an unknown.
 const elapsedText = (value) => {
   if (!Number.isFinite(value) || value < 0) return '—';
-  return formatRuntime(value) || '0ms';
+  return formatRuntime(Math.round(value)) || '0ms';
 };
 
 const timingLabel = (source) => ({
@@ -88,8 +87,8 @@ export function toMarkdown(report) {
       rateText(row.meanTokensPerSecond, row.tokensEstimated),
       charsRateText(row),
       rateText(row.meanPromptTokensPerSecond, row.tokensEstimated),
-      Number.isFinite(row.meanTtftMs) ? formatDurationMs(row.meanTtftMs) : '—',
-      Number.isFinite(row.warmupMs) ? formatDurationMs(row.warmupMs) : '—',
+      elapsedText(row.meanTtftMs),
+      elapsedText(row.warmupMs),
       ...contexts.map((c) => contextMarkdown(byContext.get(c), row.tokensEstimated)),
     ].join(' | ')} |`);
   }
@@ -197,10 +196,10 @@ export default function ModelThroughputReport({ report, runtimeLabelFor }) {
                   </td>
                   <td className="px-2 py-1.5 text-right"><Rate value={row.meanPromptTokensPerSecond} estimated={row.tokensEstimated} /></td>
                   <td className="px-2 py-1.5 text-right text-gray-200 whitespace-nowrap">
-                    {Number.isFinite(row.meanTtftMs) ? formatDurationMs(row.meanTtftMs) : <span className="text-gray-600">—</span>}
+                    {elapsedText(row.meanTtftMs)}
                   </td>
                   <td className="px-2 py-1.5 text-right text-gray-400 whitespace-nowrap">
-                    {Number.isFinite(row.warmupMs) ? formatDurationMs(row.warmupMs) : <span className="text-gray-600">—</span>}
+                    {elapsedText(row.warmupMs)}
                   </td>
                   {contexts.map((context) => {
                     const point = byContext.get(context);

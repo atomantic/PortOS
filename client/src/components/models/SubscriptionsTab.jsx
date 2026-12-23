@@ -145,7 +145,7 @@ export const resolvePlanTier = (row, quota) => {
   return scraped && scraped !== 'unknown' ? scraped : null;
 };
 
-function SubscriptionRow({ row, savingsRow, quota, resetTimeZone, draft, busy, onDraft, onSave, onToggle }) {
+function SubscriptionRow({ row, savingsRow, quota, quotaLoading, resetTimeZone, draft, busy, onDraft, onSave, onToggle }) {
   const patch = buildRowPatch(row, draft);
   const rejectedCost = isRejectedCost(draft);
   const costErrorId = `subscriptions-cost-error-${row.family}`;
@@ -235,7 +235,7 @@ function SubscriptionRow({ row, savingsRow, quota, resetTimeZone, draft, busy, o
       <div className="border-t border-port-border pt-2">
         {quota
           ? <ProviderQuotaBody quota={quota} resetTimeZone={resetTimeZone} showActivity={false} showNote={false} />
-          : <p className="text-xs text-gray-500">No subscription quota reading available.</p>}
+          : <p className="text-xs text-port-text-muted">{quotaLoading ? 'Reading the quota…' : 'No subscription quota reading available.'}</p>}
       </div>
     </div>
   );
@@ -250,6 +250,8 @@ export default function SubscriptionsTab() {
     useListResource(fetchPlans, { retainOnRetry: true });
   const [savings, setSavings] = useState(null);
   const [quotas, setQuotas] = useState(null);
+  const [quotaFailed, setQuotaFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [drafts, setDrafts] = useState({});
   const [busyFamily, setBusyFamily] = useState(null);
   const beginSavingsLoad = useLatestRequest();
@@ -265,11 +267,15 @@ export default function SubscriptionsTab() {
 
   const loadQuotas = useCallback(async (refresh = false) => {
     const data = await getProviderUsage({ refresh }).catch(() => null);
-    // A failed read keeps whatever was already on screen: the meters are
-    // supporting detail here, and blanking them would look like "the plan has
-    // no quota" rather than "the scrape didn't answer".
+    // A failed read keeps the meters that are already on screen.
     if (data?.providers) setQuotas(data.providers);
+    setQuotaFailed(!data?.providers);
   }, []);
+  const refreshQuotas = async () => {
+    setRefreshing(true);
+    await loadQuotas(true);
+    setRefreshing(false);
+  };
 
   // Window-INDEPENDENT reads, once. `loadQuotas` is deliberately not awaited
   // with the rows: it is a CLI scrape per family and must never gate the page.
@@ -369,13 +375,21 @@ export default function SubscriptionsTab() {
         </div>
         <button
           type="button"
-          onClick={() => loadQuotas(true)}
-          className="flex items-center gap-1.5 self-start px-2 sm:px-3 py-1.5 text-xs sm:text-sm text-gray-400 hover:text-white"
+          onClick={refreshQuotas}
+          disabled={refreshing}
+          className="flex items-center gap-1.5 self-start px-2 sm:px-3 py-1.5 pointer-coarse:min-h-11 text-xs sm:text-sm text-port-text-muted hover:text-port-text disabled:opacity-60"
           title="Re-read every plan's quota"
         >
-          <RefreshCw size={15} className="will-change-transform" /> Refresh quota
+          <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} /> {refreshing ? 'Refreshing…' : 'Refresh quota'}
         </button>
       </div>
+
+      {quotaFailed && (
+        <Banner tone="warning" role="alert">
+          Could not refresh quota.{quotas ? ' The meters show the last reading.' : ''}{' '}
+          <button type="button" onClick={refreshQuotas} disabled={refreshing} className="underline pointer-coarse:min-h-11">Retry</button>
+        </Banner>
+      )}
 
       <Banner tone="info">
         PortOS tracking only. Switching a subscription off here stops this install dispatching work to that plan — it
@@ -388,7 +402,8 @@ export default function SubscriptionsTab() {
             key={option.id}
             type="button"
             onClick={() => setPeriod(option.id)}
-            className={`px-3 py-1 rounded-full text-xs sm:text-sm border ${period === option.id
+            aria-pressed={period === option.id}
+            className={`px-3 py-1 pointer-coarse:min-h-11 rounded-full text-xs sm:text-sm border ${period === option.id
               ? 'border-port-accent text-port-text bg-port-accent/20'
               : 'border-port-border text-gray-400 hover:text-white'}`}
           >
@@ -425,6 +440,7 @@ export default function SubscriptionsTab() {
               row={row}
               savingsRow={savingsByFamily.get(row.family)}
               quota={quotaByFamily.get(row.family)}
+              quotaLoading={quotas === null && !quotaFailed}
               resetTimeZone={resetTimeZone}
               draft={drafts[row.family]}
               busy={busyFamily === row.family}

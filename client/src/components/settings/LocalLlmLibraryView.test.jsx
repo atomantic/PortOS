@@ -281,7 +281,7 @@ describe('LocalLlmLibraryView Ollama auto-upgrade', () => {
     upgradeLocalLlmBackend.mockReturnValue(new Promise(() => {}));
 
     await renderLibrary('recommended');
-    fireEvent.change(screen.getByLabelText('Install a Ollama model by id'), { target: { value: 'llama3.2' } });
+    fireEvent.change(screen.getByLabelText('Install a model by id from Ollama'), { target: { value: 'llama3.2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
     await clickStartDownload();
 
@@ -297,7 +297,7 @@ describe('LocalLlmLibraryView Ollama auto-upgrade', () => {
     upgradeLocalLlmBackend.mockResolvedValue({ started: true, jobId });
 
     await renderLibrary('recommended');
-    fireEvent.change(screen.getByLabelText('Install a Ollama model by id'), { target: { value: 'llama3.2' } });
+    fireEvent.change(screen.getByLabelText('Install a model by id from Ollama'), { target: { value: 'llama3.2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
     await clickStartDownload();
     expect(await screen.findByText('Upgrading Ollama')).toBeInTheDocument();

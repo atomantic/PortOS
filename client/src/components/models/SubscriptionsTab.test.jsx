@@ -158,6 +158,20 @@ describe('SubscriptionsTab', () => {
     expect(api.getProviderUsage).toHaveBeenLastCalledWith({ refresh: false });
   });
 
+  it('shows that a quota refresh runs, and keeps the meters when it fails', async () => {
+    renderTab();
+    await screen.findByText('Weekly');
+    const { promise, reject } = Promise.withResolvers();
+    api.getProviderUsage.mockReturnValueOnce(promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh quota' }));
+    expect(screen.getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+    await act(async () => reject(new Error('offline')));
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh quota');
+    expect(screen.getByText('Weekly')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
   it('renders one row per plan with its tier, price, spend and quota', async () => {
     renderTab();
     expect(await screen.findByText('Claude Code')).toBeInTheDocument();

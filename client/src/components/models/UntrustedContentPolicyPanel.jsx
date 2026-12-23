@@ -37,6 +37,8 @@ const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-bord
  * `onActorPresetsSaved(ids)` reports the stored actor preset ids after each successful save, so a sibling that
  * offers them (managed app credentials) applies the change without a refetch.
  */
+const JEV_MODE_LABELS = { off: 'Shadow', disabled: 'Disabled', prefer: 'Prefer', only: 'Only' };
+
 export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}) {
   const [config, setConfig] = useState(null);
   const [saved, setSaved] = useState(null);
@@ -119,7 +121,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
                   if (value) patch({ classifierMode: value });
                   else clearField('classifierMode');
                 }} className={INPUT_CLASS}>
-                  <option value="">{source === 'defaults' ? 'Required (shipped default)' : `Inherit ${inheritanceName} (${defaults.classifierMode || 'required'})`}</option>
+                  <option value="">{source === 'defaults' ? 'Required (shipped default)' : `Inherit ${inheritanceName} (${defaults.classifierMode === 'optional' ? 'Optional' : 'Required'})`}</option>
                   <option value="required">Required</option>
                   <option value="optional">Optional only when never installed</option>
                 </select>
@@ -137,11 +139,11 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
                     if (value) patch({ jevMode: value });
                     else clearField('jevMode');
                   }} className={INPUT_CLASS}>
-                    <option value="">{source === 'defaults' ? 'Shadow (shipped default)' : `Inherit ${inheritanceName} (${defaults.jevMode || 'off'})`}</option>
-                    <option value="off">Shadow — compare with the provider</option>
-                    <option value="disabled">Disabled — do not run Jev</option>
-                    <option value="prefer">Prefer — local first, provider on abstain</option>
-                    <option value="only">Only — local first, skip the item on abstain</option>
+                    <option value="">{source === 'defaults' ? `${JEV_MODE_LABELS.off} (shipped default)` : `Inherit ${inheritanceName} (${JEV_MODE_LABELS[defaults.jevMode || 'off']})`}</option>
+                    <option value="off">{JEV_MODE_LABELS.off} — compare with the provider</option>
+                    <option value="disabled">{JEV_MODE_LABELS.disabled} — do not run Jev</option>
+                    <option value="prefer">{JEV_MODE_LABELS.prefer} — local first, provider on abstain</option>
+                    <option value="only">{JEV_MODE_LABELS.only} — local first, skip the item on abstain</option>
                   </select>
                 </div>
                 <div>

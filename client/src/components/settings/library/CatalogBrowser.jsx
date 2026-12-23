@@ -22,7 +22,7 @@ export default memo(function CatalogBrowser({
 
   const manualInstall = (
     <div className="flex items-center gap-2">
-      <FormField label={`Install a ${labelFor(selected)} model by id`} labelClassName="sr-only" className="flex-1 sm:w-56">
+      <FormField label={`Install a model by id from ${labelFor(selected)}`} labelClassName="sr-only" className="flex-1 sm:w-56">
         <input
           id="llm-manual-install"
           value={manualId}
