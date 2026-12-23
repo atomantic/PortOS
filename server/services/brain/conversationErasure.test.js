@@ -132,6 +132,7 @@ describe('deleting an imported conversation', () => {
 
     await deleteMemoryEntry(note.id);
     await deleteMemoryEntry(crafted.id);
+    await settled();
 
     expect(await missingFrom(before)).toEqual([]);
     expect(await storage.listErasures()).toEqual([]);
@@ -271,27 +272,26 @@ describe('a removal that could not run at once', () => {
     const before = await filesNow();
 
     await expect(deleteMemoryEntry(id)).resolves.toBe(true);
+    await vi.waitFor(() => expect(printed.filter((line) => line.startsWith('❌ Files of a deleted conversation'))).toHaveLength(1));
     expect(await missingFrom(before)).toEqual([]);
-    expect(printed.filter((line) => line.startsWith('❌ Files of a deleted conversation'))).toHaveLength(1);
 
     await rm(unreadable, { recursive: true });
     await settled();
     expect(await missingFrom(before)).toEqual(filesOf('blocked', 'blocked-1'));
   });
 
-  it('waits for a running import, which can write the archive again', async () => {
+  it('waits for a running import, which can write the archive again, and lets the delete answer meanwhile', async () => {
     const id = await importConversation('during', ['during-1']);
     const before = await filesNow();
-    let removal;
 
     await whileImporting(async () => {
-      removal = deleteMemoryEntry(id);
-      await vi.waitFor(async () => expect(await storage.getMemoryEntryById(id)).toBeNull());
+      expect(await deleteMemoryEntry(id)).toBe(true);
+      expect(await storage.getMemoryEntryById(id)).toBeNull();
       await new Promise((resolve) => { setTimeout(resolve, 50); });
       expect(await missingFrom(before)).toEqual([]);
     });
 
-    await removal;
+    await settled();
     expect(await missingFrom(before)).toEqual(filesOf('during', 'during-1'));
   });
 
@@ -317,14 +317,13 @@ describe('a removal that could not run at once', () => {
     const before = await filesNow();
     const release = await acquireBackupSnapshotCut();
 
-    const local = deleteMemoryEntry(here);
+    await deleteMemoryEntry(here);
     await syncedDelete(there);
     await vi.waitFor(() => expect(_backupSnapshotWaitersForTests().publications).toBe(1));
     expect((await storage.listErasures()).sort()).toEqual([here, there].sort());
     expect(await missingFrom(before)).toEqual([]);
 
     release();
-    await local;
     await settled();
     expect(await missingFrom(before)).toEqual([...filesOf('here', 'here-1', 'both'), ...filesOf('there', 'there-1')].sort());
   });
