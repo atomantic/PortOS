@@ -35,6 +35,7 @@ export const INSTANCE_FEATURES_WITHOUT_AREA = Object.freeze(['cos-task-templates
 
 // Feature-layer directories intentionally used across areas. Add a reason when introducing a shared directory.
 export const SHARED_CODE_DIRS = Object.freeze({
+  'server/services/mediaPlacement': 'Files an upload from the media routes onto a Music Video or Film shot.',
   'server/services/portosMetrics': 'Builds the PortOS Metrics report read by Insights, agents and the Persistent Mind; only its Stitch reporter belongs to the stitch-loop area.',
   'client/src/components/featureUsage': 'Records page dwell across all ranked areas.',
   'client/src/components/graphCanvas': 'Provides canvas and drag controls for several graph editors.',
