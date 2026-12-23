@@ -32,7 +32,7 @@ const citedSchema = z.array(z.string()).min(1);
 const operationSchema = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('add'), kind: z.enum(['like', 'dislike', 'question']), domain: domainSchema, text: memoryTextSchema,
-    evidence: citedSchema, confidence: confidenceSchema,
+    evidence: citedSchema, confidence: confidenceSchema, about: z.string().optional(),
     answers: z.array(z.object({ kind: statedKindSchema, text: memoryTextSchema })).max(3).optional(),
   }),
   z.object({ op: z.literal('update'), id: z.string(), text: memoryTextSchema, evidence: citedSchema, confidence: confidenceSchema }),
@@ -51,67 +51,95 @@ export const withEntries = (memory, entries) => ({ ...memory, entries: [...entri
 
 const sameText = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
+// A retired line makes room for a new one in the same reply.
+const OPERATION_ORDER = { retire: 0, update: 1, add: 2 };
+
 /**
  * Apply a learning run's operations to `memory`.
  *
- * `evidence` maps the ids used in the prompt to `{ key, link, at, label, strength }`,
- * `entryIds` maps the prompt's entry ids to real ones. An operation that is not
- * valid, or that cites nothing from `evidence`, is dropped. One that would change
- * an entry the user keeps asks a question instead.
+ * `evidence` maps the ids used in the prompt to `{ key, link, at, label, strength, domain, from, note }`,
+ * `sentEntries` maps the prompt's entry ids to the entries as they were sent.
+ * An operation that is not valid, or that cites nothing from `evidence`, is
+ * dropped. One that says nothing new, finds no room or is about an entry that
+ * changed during the run is skipped. One that would change an entry the user
+ * keeps asks a question instead.
  */
-export function applyMemoryOperations(memory, operations, { evidence, entryIds, at, newId }) {
+export function applyMemoryOperations(memory, operations, { evidence, sentEntries, at, newId }) {
   const entries = new Map((memory.entries || []).map((entry) => [entry.id, entry]));
   const live = (wanted) => [...entries.values()].filter((entry) => !entry.deletedAt && wanted(entry)).length;
   const isKnown = (text) => [...entries.values()].some((entry) => (!entry.deletedAt || entry.source === 'owner') && sameText(entry.text) === sameText(text));
 
-  const add = ({ kind, domain, text, confidence, answers }, cited) => {
+  const add = ({ kind, domain, text, confidence, answers }, cited, aboutId) => {
     const room = kind === 'question'
       ? live((entry) => entry.kind === 'question') < MAX_OPEN_QUESTIONS
       : live((entry) => entry.kind !== 'question') < MAX_MEMORY_ENTRIES;
-    if (!room || isKnown(text)) return null;
+    if (!room || isKnown(text)) return 'skipped';
     const id = newId();
     entries.set(id, {
-      id, kind, domain, text, evidence: asEvidence(cited), confidence: boundedConfidence(confidence, cited),
+      id, kind, domain: supportedDomain(domain, cited), text, evidence: asEvidence(cited), confidence: Math.min(confidence, support(cited)),
       source: 'learned', pinned: false, updatedAt: at, deletedAt: null,
+      ...(kind === 'question' && aboutId ? { about: aboutId } : {}),
       ...(kind === 'question' && answers?.length ? { answers } : {}),
     });
     return kind === 'question' ? 'asked' : 'added';
   };
 
   const perform = (operation, cited) => {
-    if (operation.op === 'add') return add(operation, cited);
-    const entry = entries.get(entryIds.get(operation.id));
-    if (!entry || entry.deletedAt) return null;
+    if (operation.op === 'add') return add(operation, cited, sentEntries.get(operation.about)?.id);
+    const sent = sentEntries.get(operation.id);
+    const entry = entries.get(sent?.id);
+    if (!entry) return 'dropped';
+    // The user changed or removed it while the model worked, so the operation is about old words.
+    if (entry.deletedAt || entry.updatedAt !== sent.updatedAt) return 'skipped';
     if (isKeptByOwner(entry)) {
       return add({
         kind: 'question', domain: entry.domain, confidence: 1,
-        text: `Your recent choices disagree with "${trimTo(entry.text, 200)}" Is it still true?`,
-      }, cited);
+        text: `Your recent choices may not fit "${trimTo(entry.text, 200)}" Is it still true?`,
+        answers: operation.op === 'update' ? [{ kind: entry.kind, text: operation.text }] : [],
+      }, cited, entry.id);
     }
     if (operation.op === 'retire') {
       entries.set(entry.id, { ...entry, updatedAt: at, deletedAt: at });
       return 'retired';
     }
     // Its offered answers belong to its words, so a question is only retired or asked anew.
-    if (entry.kind === 'question') return null;
+    if (entry.kind === 'question') return 'dropped';
     entries.set(entry.id, {
-      ...entry, text: operation.text, confidence: boundedConfidence(operation.confidence, cited),
+      ...entry, text: operation.text, confidence: Math.min(operation.confidence, Math.max(entry.confidence, support(cited))),
       evidence: asEvidence([...cited, ...entry.evidence]), updatedAt: at,
     });
     return 'updated';
   };
 
-  const counts = { added: 0, updated: 0, retired: 0, asked: 0, dropped: 0 };
+  const counts = { added: 0, updated: 0, retired: 0, asked: 0, skipped: 0, dropped: 0 };
+  const valid = [];
   for (const raw of operations) {
     const { success, data } = operationSchema.safeParse(raw);
-    const cited = success ? data.evidence.map((id) => evidence.get(id)).filter(Boolean) : [];
-    counts[(cited.length && perform(data, cited)) || 'dropped'] += 1;
+    const cited = success ? [...new Set(data.evidence)].map((id) => evidence.get(id)).filter(Boolean) : [];
+    if (cited.length) valid.push({ operation: data, cited });
+    else counts.dropped += 1;
   }
+  valid.sort((a, b) => OPERATION_ORDER[a.operation.op] - OPERATION_ORDER[b.operation.op]);
+  for (const { operation, cited } of valid) counts[perform(operation, cited)] += 1;
   return { memory: withEntries(memory, entries.values()), counts };
 }
 
-/** A line cannot be surer than its strongest evidence: weak signals alone stay a guess. */
-const boundedConfidence = (confidence, cited) => Math.min(confidence, Math.max(...cited.map(({ strength }) => strength)));
+/**
+ * How sure the cited items let a line be, whatever the model says. 3: the user rated two items and said why
+ * at least once. 2: a note of the user, or items from two places. 1: a guess, so one star, one pick or one whole board.
+ */
+function support(cited) {
+  const said = cited.filter(({ strength }) => strength === 3);
+  const noted = said.some(({ note }) => note);
+  if (noted && said.length > 1) return 3;
+  return noted || new Set(cited.filter(({ strength }) => strength > 1).map(({ from }) => from)).size > 1 ? 2 : 1;
+}
+
+/** A line for everything needs evidence from more than one domain; otherwise it is about the one it came from. */
+function supportedDomain(domain, cited) {
+  const seen = new Set(cited.map((item) => item.domain).filter(Boolean));
+  return domain === 'any' && seen.size === 1 ? [...seen][0] : domain;
+}
 
 function asEvidence(cited) {
   const byKey = new Map();
@@ -124,27 +152,39 @@ const strongestFirst = (a, b) => Number(b.pinned) - Number(a.pinned)
   || b.confidence - a.confidence
   || String(b.updatedAt).localeCompare(String(a.updatedAt));
 
-/** The likes and dislikes as Markdown, strongest first within `maxChars`; '' when there are none. */
-export function renderTasteMemory(memory, maxChars = MAX_RENDERED_MEMORY_CHARS) {
-  const sections = { like: { heading: '## What I like', lines: [] }, dislike: { heading: '## What I avoid', lines: [] } };
-  let left = maxChars - Object.values(sections).reduce((sum, { heading }) => sum + heading.length + 4, 0);
-  for (const entry of liveEntries(memory).filter(({ kind }) => sections[kind]).sort(strongestFirst)) {
-    const guess = entry.confidence === 1 && !isKeptByOwner(entry) ? ' (a guess so far)' : '';
-    const line = `- ${DOMAIN_LABELS[entry.domain] || DOMAIN_LABELS.any}: ${entry.text}${guess}`;
+const GUESS = ' (a guess so far)';
+const entryLine = ({ domain, text }) => `- ${DOMAIN_LABELS[domain] || DOMAIN_LABELS.any}: ${text}`;
+
+/** Every line `renderTasteMemory` can have written for these memories, so the rest of a list is the user's own. */
+export const renderedLines = (memories) => new Set(memories.flatMap((memory) => memory?.entries || [])
+  .flatMap((entry) => [entryLine(entry), entryLine(entry) + GUESS]));
+
+export const MEMORY_HEADINGS = { like: '## What I like', dislike: '## What I avoid' };
+
+/**
+ * The likes and dislikes as Markdown, strongest first within `maxChars`; '' when there are none.
+ * `own` holds lines the user wrote into either list by hand; they stay below the learned ones.
+ */
+export function renderTasteMemory(memory, { maxChars = MAX_RENDERED_MEMORY_CHARS, own = {} } = {}) {
+  const lists = { like: [], dislike: [] };
+  let left = maxChars - Object.values(MEMORY_HEADINGS).reduce((sum, heading) => sum + heading.length + 4, 0);
+  for (const entry of liveEntries(memory).filter(({ kind }) => lists[kind]).sort(strongestFirst)) {
+    const line = entryLine(entry) + (entry.confidence === 1 && !isKeptByOwner(entry) ? GUESS : '');
     if (line.length + 1 > left) continue;
     left -= line.length + 1;
-    sections[entry.kind].lines.push({ line, domain: TASTE_MEMORY_DOMAINS.indexOf(entry.domain) });
+    lists[entry.kind].push({ line, domain: TASTE_MEMORY_DOMAINS.indexOf(entry.domain) });
   }
-  return Object.values(sections).filter(({ lines }) => lines.length)
-    .map(({ heading, lines }) => `${heading}\n\n${lines.sort((a, b) => a.domain - b.domain).map(({ line }) => line).join('\n')}`)
-    .join('\n\n');
+  return Object.entries(lists).map(([kind, lines]) => {
+    const all = [...lines.sort((a, b) => a.domain - b.domain).map(({ line }) => line), ...(own[kind] || [])];
+    return all.length ? `${MEMORY_HEADINGS[kind]}\n\n${all.join('\n')}` : '';
+  }).filter(Boolean).join('\n\n');
 }
 
 /**
  * Join two machines' memories entry by entry.
  *
- * What the user wrote or removed beats what a run learned, because a learned
- * entry can become the user's but never the reverse. Otherwise the newest wins.
+ * The user's newest change (`ownerAt`: an edit, a pin, an unpin, a delete) wins,
+ * also over a later learning run that had not seen it. Otherwise the newest wins.
  */
 export function mergeTasteMemory(local, remote) {
   if (!Array.isArray(remote?.entries)) return { merged: local, changed: false };
@@ -166,8 +206,9 @@ export function mergeTasteMemory(local, remote) {
 }
 
 function supersedes(theirs, ours) {
-  if ((theirs.source === 'owner') !== (ours.source === 'owner')) return theirs.source === 'owner';
-  if (compareNewerWins(theirs.updatedAt, ours.updatedAt)) return true;
-  if (compareNewerWins(ours.updatedAt, theirs.updatedAt)) return false;
+  for (const field of ['ownerAt', 'updatedAt']) {
+    if (compareNewerWins(theirs[field], ours[field])) return true;
+    if (compareNewerWins(ours[field], theirs[field])) return false;
+  }
   return canonicalStringify(theirs) > canonicalStringify(ours);
 }

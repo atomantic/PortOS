@@ -4,8 +4,8 @@
  * `taste-questionnaire.js` owns `taste-profile.json`, so every change goes
  * through its `changeTasteMemory`, which also rewrites the likes and dislikes in
  * AESTHETICS.md. A learning run makes one tool-free model call and only on a
- * click or on the schedule the user turned on. The record of the last run, with
- * the exact prompt, stays on this machine.
+ * click or on the schedule the user turned on. The record of the last run that
+ * sent something, with the exact prompt, stays on this machine.
  */
 import { join } from 'path';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
@@ -31,14 +31,16 @@ const LAST_RUN_FILE = join(PATHS.digitalTwin, 'taste-memory-run.json');
 const now = () => new Date().toISOString();
 const changed = () => digitalTwinEvents.emit('taste:profile-updated', {});
 let learning = false;
+/** The last run when it ended before it sent anything. It must not replace the record of what was sent. */
+let unsentRun = null;
 
 /** The live entries, the learning settings and the last run on this machine. */
 export async function getTasteMemory() {
   const { getSettings } = await import('../settings.js');
-  const [memory, settings, lastRun] = await Promise.all([readTasteMemory(), getSettings(), readJSONFile(LAST_RUN_FILE, null)]);
+  const [memory, settings, sentRun] = await Promise.all([readTasteMemory(), getSettings(), readJSONFile(LAST_RUN_FILE, null)]);
   return {
     entries: liveEntries(memory), learnedAt: memory.learnedAt, evidenceThrough: memory.evidenceThrough,
-    learning, settings: resolveTasteMemorySettings(settings), lastRun,
+    learning, settings: resolveTasteMemorySettings(settings), lastRun: sentRun || unsentRun ? { ...sentRun, ...unsentRun } : null,
   };
 }
 
@@ -46,21 +48,32 @@ export async function getTasteMemory() {
 // The user's own changes. They make an entry the user's, so no run changes it.
 // ---------------------------------------------------------------------------
 
-async function changeEntry(id, change) {
+/** The entry stays as deleted, so it leaves the other machines too and no run adds it again. */
+const removed = (entry, at) => ({ ...entry, source: 'owner', deletedAt: at, updatedAt: at, ownerAt: at });
+
+/** Change the live entry `id`, or the one `redirect` names for it. A change answers the open questions about that entry. */
+async function changeEntry(id, change, redirect = () => null) {
   let result;
   await changeTasteMemory((memory) => {
-    const entry = liveEntries(memory).find((candidate) => candidate.id === id);
-    if (!entry) throw new ServerError('That entry is no longer in the memory.', { status: 404, code: 'NOT_FOUND' });
-    result = { ...change(entry), updatedAt: now() };
-    return withEntries(memory, memory.entries.map((candidate) => (candidate.id === id ? result : candidate)));
+    const find = (wanted) => liveEntries(memory).find((candidate) => candidate.id === wanted);
+    const named = find(id);
+    if (!named) throw new ServerError('That entry is no longer in the memory.', { status: 404, code: 'NOT_FOUND' });
+    const entry = find(redirect(named)) || named;
+    const at = now();
+    result = { ...change(entry, at), updatedAt: at, ownerAt: at };
+    return withEntries(memory, memory.entries.map((candidate) => {
+      if (candidate.id === entry.id) return result;
+      return candidate.kind === 'question' && candidate.about === entry.id && !candidate.deletedAt ? removed(candidate, at) : candidate;
+    }));
   });
   changed();
   return result;
 }
 
 export async function addTasteEntry({ kind, domain, text }) {
+  const at = now();
   const entry = {
-    id: uuidv4(), kind, domain, text, evidence: [], confidence: 3, source: 'owner', pinned: false, updatedAt: now(), deletedAt: null,
+    id: uuidv4(), kind, domain, text, evidence: [], confidence: 3, source: 'owner', pinned: false, updatedAt: at, ownerAt: at, deletedAt: null,
   };
   await changeTasteMemory((memory) => {
     if (liveEntries(memory).filter((live) => live.kind !== 'question').length >= MAX_MEMORY_ENTRIES) {
@@ -72,21 +85,25 @@ export async function addTasteEntry({ kind, domain, text }) {
   return entry;
 }
 
-/** Edit an entry, pin it, or answer a question by giving it a kind and a text. */
+/**
+ * Edit an entry, pin it, or answer a question by giving it a kind and a text.
+ * The answer to a question about an entry changes that entry, so the two never stand side by side.
+ */
 export function updateTasteEntry(id, { pinned, ...stated }) {
-  return changeEntry(id, ({ answers, ...entry }) => {
-    if (entry.kind === 'question' && !(stated.kind && stated.text)) {
+  const answered = (question) => {
+    if (question.kind !== 'question') return null;
+    if (!(stated.kind && stated.text)) {
       throw new ServerError('Answer the question with something you like or avoid.', { status: 400, code: 'TASTE_QUESTION_UNANSWERED' });
     }
-    return {
-      ...entry, ...(pinned === undefined ? {} : { pinned }), ...stated,
-      ...(Object.keys(stated).length ? { source: 'owner', confidence: 3 } : {}),
-    };
-  });
+    return question.about;
+  };
+  return changeEntry(id, ({ answers, about, ...entry }) => ({
+    ...entry, ...(pinned === undefined ? {} : { pinned }), ...stated,
+    ...(Object.keys(stated).length ? { source: 'owner', confidence: 3 } : {}),
+  }), answered);
 }
 
-/** The entry stays as deleted, so it leaves the other machines too and no run adds it again. */
-export const deleteTasteEntry = (id) => changeEntry(id, (entry) => ({ ...entry, source: 'owner', deletedAt: now() }));
+export const deleteTasteEntry = (id) => changeEntry(id, removed);
 
 // ---------------------------------------------------------------------------
 // Learning
@@ -115,14 +132,18 @@ async function learn(choose, record) {
   const { provider, model, effort } = await choose();
   const { evidenceThrough } = await readTasteMemory();
   const since = evidenceThrough && new Date(Date.parse(evidenceThrough) - LOOK_BACK_MS).toISOString();
-  const { reactions } = await readTasteReactions({ since, limit: Infinity });
+  const { reactions, sources } = await readTasteReactions({ since, limit: Infinity });
+  // A run moves on in time, so what it could not read now would never be learned from.
+  if (sources.some(({ state }) => state === 'unavailable')) {
+    throw new ServerError('PortOS could not read all your choices. Try again later.', { status: 503, code: 'TASTE_EVIDENCE_UNAVAILABLE' });
+  }
   record.newReactions = reactions.filter(({ at }) => !evidenceThrough || at > evidenceThrough).length;
   if (record.newReactions < MIN_NEW_REACTIONS) {
     record.status = 'too-few';
     return;
   }
 
-  const { prompt, evidence, entryIds } = buildTasteMemoryPrompt({
+  const { prompt, evidence, sentEntries } = buildTasteMemoryPrompt({
     memory: await readTasteMemory(), reactions: chooseReactions(reactions), consumption: await readConsumption(),
   });
   Object.assign(record, { sentPrompt: prompt, providerName: provider.name || provider.id, model });
@@ -137,7 +158,7 @@ async function learn(choose, record) {
   await changeTasteMemory((memory) => {
     // The user may have edited during the call, so the changes meet the memory as it is now.
     const at = now();
-    const applied = applyMemoryOperations(memory, operations, { evidence, entryIds, at, newId: uuidv4 });
+    const applied = applyMemoryOperations(memory, operations, { evidence, sentEntries, at, newId: uuidv4 });
     if (operations.length && applied.counts.dropped === operations.length) {
       throw new ServerError('The model gave no change with evidence behind it. Nothing was changed.', { status: 502, code: 'TASTE_MEMORY_REPLY' });
     }
@@ -160,7 +181,8 @@ async function runLearning(choose, trigger) {
     throw err;
   } finally {
     learning = false;
-    await atomicWrite(LAST_RUN_FILE, record, { mode: 0o600, dirMode: 0o700 });
+    unsentRun = record.sentPrompt ? null : record;
+    if (record.sentPrompt) await atomicWrite(LAST_RUN_FILE, record, { mode: 0o600, dirMode: 0o700 });
     changed();
   }
   return record;

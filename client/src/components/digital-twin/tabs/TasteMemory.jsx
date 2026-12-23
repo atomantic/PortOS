@@ -53,13 +53,15 @@ export default function TasteMemory({ onChanged }) {
     setEntries((entries) => [...entries.filter(({ id }) => id !== saved.id), saved]);
     setAdding(false);
   };
+  // A change to an entry also answers the questions about it, and an answer can come back as the entry it was about.
   const save = async (id, patch) => {
     const saved = await updateTasteEntry(id, patch, silent);
-    setEntries((entries) => entries.map((entry) => (entry.id === id ? saved : entry)));
+    setEntries((entries) => entries.filter((entry) => entry.about !== saved.id && (entry.id !== id || id === saved.id))
+      .map((entry) => (entry.id === saved.id ? saved : entry)));
   };
   const remove = async (id) => {
     await deleteTasteEntry(id, silent);
-    setEntries((entries) => entries.filter((entry) => entry.id !== id));
+    setEntries((entries) => entries.filter((entry) => entry.id !== id && entry.about !== id));
   };
 
   const entries = data?.entries || [];
@@ -103,8 +105,8 @@ export default function TasteMemory({ onChanged }) {
           {questions.length > 0 && (
             <div className="mt-5 space-y-3">
               {questions.map((question) => (
-                <TasteMemoryQuestion key={question.id} question={question}
-                  onAnswer={(answer) => save(question.id, answer)} onDismiss={() => remove(question.id)} />
+                <TasteMemoryQuestion key={question.id} question={question} about={stated.find(({ id }) => id === question.about)}
+                  onAnswer={(answer) => save(question.id, answer)} onDismiss={() => remove(question.id)} onRemoveAbout={() => remove(question.about)} />
               ))}
             </div>
           )}
