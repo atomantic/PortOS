@@ -27,7 +27,9 @@ vi.mock('../prProbe.js', async original => ({ ...await original(), readMergedPrT
   probePrForBranch: async () => fixture.pull || { readable: true, prState: null } }));
 vi.mock('../forgeAuth.js', async original => ({ ...await original(), resolveForgeForRepo: async () => ({ cli: 'gh', env: null }) }));
 vi.mock('../github/github.js', async original => ({ ...await original(), findPullRequestForBranch: async () => fixture.pull
-  ? { status: 'found', url: fixture.pull.prUrl, number: fixture.pull.prNumber, detail: fixture.pull.prState, headRefOid: fixture.pull.prHead } : { status: 'unavailable' } }));
+  ? { status: 'found', url: fixture.pull.prUrl, number: fixture.pull.prNumber, detail: fixture.pull.prState, headRefOid: fixture.pull.prHead,
+      headBranch: 'claim/issue-42', baseBranch: 'main', sameRepository: true, isDraft: false } : { status: 'unavailable' } }));
+vi.mock('../../lib/gitRemote.js', async original => ({ ...await original(), readOriginRemoteUrl: async () => 'https://github.com/example/repo.git' }));
 vi.mock('../git/prs.js', async original => ({ ...await original(), suggestPRTitle: async () => 'Title', generatePRDescription: async () => 'Body', createPR: vi.fn() }));
 vi.mock('../codexAppServer.js', () => ({ archivePortosCodexChat: async ({ binding }) => { fixture.archived.push(binding.token); return 'thread-example'; } }));
 
