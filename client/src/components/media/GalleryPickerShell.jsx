@@ -8,12 +8,13 @@ import MediaCard from './MediaCard';
 export default function GalleryPickerShell({
   open, onClose, title, ariaLabel, searchId, searchLabel, searchPlaceholder, query, onQueryChange,
   upload, filters, items, loading, loadingText, error, errorSubject, onRetry, hasMore, remaining,
-  onLoadMore, emptyText, onSelect, sourceTabs = null, body = null, panelProps, selectedKeys = null,
+  onLoadMore, emptyText, onSelect, sourceTabs = null, body = null, panelProps, selectedKeys = null, disabledKeys = null,
 }) {
   // `sourceTabs` is a source switcher rendered under the title row. A non-null `body` replaces the
   // search row and the paginated grid, for sources that bring their own browser (Catalog, Mood Boards).
   // `panelProps` lands on the scroll region so it can be the tabpanel of `sourceTabs`.
-  // `selectedKeys` (filenames) marks picked cards in a picker that stays open for several picks.
+  // `selectedKeys` (filenames) marks picked cards in a picker that stays open for several picks;
+  // `disabledKeys` (filenames) cannot be picked.
   return (
     <Modal
       open={open}
@@ -92,6 +93,7 @@ export default function GalleryPickerShell({
                 showCollectionMenu={false}
                 onClick={onSelect}
                 selected={selectedKeys ? selectedKeys.has(item.filename) : undefined}
+                disabled={Boolean(disabledKeys?.has(item.filename))}
               />
             ))}
           </div>

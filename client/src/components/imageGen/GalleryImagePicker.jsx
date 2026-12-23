@@ -70,7 +70,9 @@ const asText = (value) => (typeof value === 'string' && value.trim() ? value : n
 // `moodBoardId` opens the picker on the Mood Boards tab with that board selected (a record linked to a board starts there).
 export default function GalleryImagePicker({
   open, onClose, onSelect, allowUpload = false, maxBytes = Infinity, excluded = [], moodBoardId = null,
-  // `multiple` keeps the picker open: each new image is handed to `onSelect` once and shown as picked.
+  // `multiple` keeps the picker open: each image is handed to `onSelect`, which resolves truthy once
+  // the host has taken it (a no-op counts) and falsy on failure. Only a taken image shows as picked;
+  // a failed one can be picked again, and `excluded` images cannot be picked from any source.
   multiple = false,
 }) {
   const startSource = moodBoardId ? 'mood-boards' : 'gallery';
@@ -87,19 +89,28 @@ export default function GalleryImagePicker({
   // tell whether the picker session it started in is still the current one.
   const sessionRef = useRef(0);
   const [picked, setPicked] = useState(() => new Set());
-  const handleSelectCard = useCallback((item) => {
+  // Images handed to the host and not yet answered, so a second click cannot send one twice.
+  const inFlightRef = useRef(new Set());
+  const handleSelectCard = useCallback(async (item) => {
     if (multiple) {
-      if (!item?.filename || picked.has(item.filename)) return;
-      setPicked((prev) => new Set(prev).add(item.filename));
-      onSelect?.(item);
+      const key = item?.filename;
+      if (!key || picked.has(key) || excluded.includes(key) || inFlightRef.current.has(key)) return;
+      const session = sessionRef.current;
+      inFlightRef.current.add(key);
+      const taken = await Promise.resolve(onSelect?.(item)).catch(() => false);
+      // A picker closed or reopened meanwhile starts clean; its old answer marks nothing.
+      if (sessionRef.current !== session) return;
+      inFlightRef.current.delete(key);
+      if (taken) setPicked((prev) => new Set(prev).add(key));
       return;
     }
     onSelect?.(item);
     onClose?.();
-  }, [multiple, picked, onClose, onSelect]);
+  }, [multiple, picked, excluded, onClose, onSelect]);
   useEffect(() => {
     sessionRef.current += 1;
     setPicked(new Set());
+    inFlightRef.current = new Set();
     return () => { sessionRef.current += 1; };
   }, [open]);
   const held = multiple ? [...excluded, ...picked] : excluded;
@@ -238,6 +249,7 @@ export default function GalleryImagePicker({
       emptyText={query || scope || type ? 'No images match your search or filters.' : 'No images in your gallery yet.'}
       onSelect={handleSelectCard}
       selectedKeys={multiple ? picked : null}
+      disabledKeys={multiple ? new Set(excluded) : null}
     />
   );
 }

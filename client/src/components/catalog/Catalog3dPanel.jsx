@@ -138,15 +138,17 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
       : body.mode === LOCAL_SURFACE_MAP_MODE ? 'Making the depth map on this machine. It appears here when done.'
         : `${SURFACE_MAP_LABELS[body.type]} queued. It appears here when rendered.`);
   };
+  // Resolves true once the image is a candidate (already one counts), false when filing failed, so the picker can offer it again.
   const fileExistingMap = async ({ filename }) => {
     const { source, type } = choosingMaps;
     const result = await attachCatalogExistingSurfaceMap(record.id, { mediaKey: source.mediaKey, kind: source.kind, type, mapKey: filename }).catch(() => null);
-    if (!result) return;
+    if (!result) return false;
     if (result.attached) {
       const verdict = result.check ? (result.check.ok ? 'It passes the format check.' : `It failed the check: ${result.check.reasons.join(' ')}`) : '';
       toast.success(`Added as a ${SURFACE_MAP_LABELS[type].toLowerCase()} candidate. ${verdict}`.trim());
     }
     onChanged?.();
+    return true;
   };
   const sendBar = (working) => (
     <div className="space-y-2 rounded border border-port-border p-2">
