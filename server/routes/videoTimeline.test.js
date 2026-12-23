@@ -16,6 +16,7 @@ vi.mock('../services/videoTimeline/local.js', () => ({
 }));
 
 import * as svc from '../services/videoTimeline/local.js';
+import { validateSegments } from '../services/videoTimeline/segments.js';
 import videoTimelineRoutes from './videoTimeline.js';
 
 describe('videoTimeline routes', () => {
@@ -106,6 +107,19 @@ describe('videoTimeline routes', () => {
       });
       expect(r.status).toBe(200);
       expect(svc.updateProject).toHaveBeenCalledWith('p1', { name: 'X' }, '2026-01-01T00:00:00Z');
+    });
+
+    it('keeps speed and reverse on every segment when one clip changes volume', async () => {
+      const base = { type: 'clip', inSec: 0, outSec: 6, fadeInSec: 0, fadeOutSec: 0, volume: 1 };
+      const segments = [
+        { ...base, clipId: '11111111-1111-4111-8111-111111111111', speedFps: 24, reverse: true },
+        { ...base, clipId: '22222222-2222-4222-8222-222222222222', speedFps: -12 },
+      ];
+      svc.updateProject.mockImplementation(async (_id, patch) => ({ id: 'p1', segments: validateSegments(patch.segments) }));
+      const edited = [segments[0], { ...segments[1], volume: 0.5 }];
+      const r = await request(app).patch('/api/video-timeline/projects/p1').send({ segments: edited });
+      expect(r.status).toBe(200);
+      expect(r.body.segments).toEqual(edited);
     });
 
     it('forwards a multi-clip update', async () => {
