@@ -503,6 +503,9 @@ describe('ci.yml seeded checkout (#25504)', () => {
     expect(isRepositoryCache(restore)).toBe(true);
     expect(restore).toContain('uses: actions/cache/restore@');
     expect(restore).toContain('continue-on-error: true');
+    // A dispatched branch would keep the entry's stale origin/main, which the
+    // hidden-content scan takes as its base and cannot diff against.
+    expect(restore).toContain("if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)\n");
     expect(restore).toContain('restore-keys: git-seed-v1-${{ runner.os }}-\n');
     expect(checkout).toContain('uses: actions/checkout@');
   });
