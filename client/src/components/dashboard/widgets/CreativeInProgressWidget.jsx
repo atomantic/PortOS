@@ -94,6 +94,7 @@ function Picture({ picture, large = false, className, onReady, onMissing }) {
       thumbnail={!large}
       alt=""
       className={className}
+      loading={large ? undefined : 'lazy'}
       onLoad={onReady}
       onError={picture.video ? () => setPosterFailed(true) : onMissing}
     />
@@ -102,8 +103,10 @@ function Picture({ picture, large = false, className, onReady, onMissing }) {
 
 /** `loading | ready | missing`. The picture stays mounted while missing, so one that arrives from a peer still appears. */
 function usePictureState(picture) {
-  const [state, setState] = useState(picture ? 'loading' : 'missing');
-  return { state, onReady: () => setState('ready'), onMissing: () => setState('missing') };
+  const [seen, setSeen] = useState(null);
+  const src = picture?.src;
+  const state = !src ? 'missing' : seen?.src === src ? seen.state : 'loading';
+  return { state, onReady: () => setSeen({ src, state: 'ready' }), onMissing: () => setSeen({ src, state: 'missing' }) };
 }
 
 function WaitingPill() {
@@ -121,8 +124,8 @@ function Hero({ row, name, picture, to }) {
   const edited = timeAgo(project.updatedAt, '');
   return (
     <section aria-label={name} data-picture={state} className="continue-hero always-dark">
-      {picture && <Picture picture={picture} className="continue-hero-glow" />}
-      {picture && <Picture picture={picture} large className="continue-hero-picture" onReady={onReady} onMissing={onMissing} />}
+      {picture && <Picture key={`glow ${picture.src}`} picture={picture} className="continue-hero-glow" />}
+      {picture && <Picture key={picture.src} picture={picture} large className="continue-hero-picture" onReady={onReady} onMissing={onMissing} />}
       <div className="continue-hero-copy">
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-gray-200">
           {joined([CREATIVE_SUITES[suite], project.seriesName])}
@@ -141,21 +144,18 @@ function Hero({ row, name, picture, to }) {
 function Tile({ row, name, picture, to }) {
   const { suite, project, thread, waiting } = row;
   const { state, onReady, onMissing } = usePictureState(picture);
+  const line = nextStep(thread) || joined([CREATIVE_SUITES[suite], project.seriesName, timeAgo(project.updatedAt, '')]);
+  const pin = thread?.pinned === true && <Pin size={12} aria-hidden="true" className="mr-1.5 inline text-port-text-muted" />;
   return (
     <li className="min-w-0">
-      <Link to={to} data-picture={state} className="continue-tile group">
+      <Link to={to} data-picture={state} className="continue-tile group" aria-label={[name, line, waiting && 'Waiting on you', pin && 'Pinned'].filter(Boolean).join(', ')}>
         <span className="continue-tile-art">
-          {picture && <Picture picture={picture} className="continue-tile-picture" onReady={onReady} onMissing={onMissing} />}
-          {state === 'missing' && <span title={name} className="continue-tile-plain">{name}</span>}
+          {picture && <Picture key={picture.src} picture={picture} className="continue-tile-picture" onReady={onReady} onMissing={onMissing} />}
+          {state === 'missing' && <span title={name} className="continue-tile-plain">{pin}{name}</span>}
           {waiting && <span className="absolute bottom-2 left-2"><WaitingPill /></span>}
         </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-port-text">
-          {thread?.pinned === true && <span role="img" aria-label="Pinned" className="shrink-0 text-port-text-muted"><Pin size={12} aria-hidden="true" /></span>}
-          {state !== 'missing' && <span title={name} className="truncate">{name}</span>}
-        </span>
-        <span className="block truncate text-xs text-port-text-muted">
-          {nextStep(thread) || joined([CREATIVE_SUITES[suite], project.seriesName, timeAgo(project.updatedAt, '')])}
-        </span>
+        {state !== 'missing' && <span title={name} className="block truncate text-sm font-medium text-port-text">{pin}{name}</span>}
+        <span className="block truncate text-xs text-port-text-muted">{line}</span>
       </Link>
     </li>
   );

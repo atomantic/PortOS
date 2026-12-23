@@ -81,6 +81,7 @@ describe('CreativeInProgressWidget', () => {
     await hero();
     expect(names()).toEqual(['Night Drive', 'Harbor Reel', 'Glass Sea']);
     expect(within(tile('Glass Sea')).getByText('Waiting on you')).toBeInTheDocument();
+    expect(within(tile('Glass Sea')).getByRole('link', { name: 'Glass Sea, Music Video · 2d ago, Waiting on you' })).toBeInTheDocument();
     expect(within(tile('Harbor Reel')).queryByText('Waiting on you')).toBeNull();
     for (const item of tiles()) {
       expect(within(item).getAllByRole('link')).toHaveLength(1);
@@ -95,8 +96,7 @@ describe('CreativeInProgressWidget', () => {
     renderWidget();
     expect(within(await hero()).getByRole('heading', { name: 'The Long Road' })).toBeInTheDocument();
     expect(names()).toEqual(['Harbor Reel', 'Night Drive', 'Glass Sea']);
-    expect(within(tile('Harbor Reel')).getByRole('img', { name: 'Pinned' })).toBeInTheDocument();
-    expect(within(tile('Harbor Reel')).getByText('Next: Cut the second verse')).toBeInTheDocument();
+    expect(within(tile('Harbor Reel')).getByRole('link', { name: 'Harbor Reel, Next: Cut the second verse, Pinned' })).toBeInTheDocument();
   });
 
   it('shows a mood board and a DAW project the moment they are saved', async () => {

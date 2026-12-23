@@ -103,9 +103,10 @@
   background: radial-gradient(ellipse 90% 120% at 100% 100%, rgb(var(--port-accent) / 0.24), transparent), rgb(var(--port-text) / 0.06);
 }
 .continue-tile:hover .continue-tile-picture { scale: 1.03; }
+/* No bottom inset: a height of its own would show the lines past the clamp. */
 .continue-tile-plain {
   position: absolute;
-  inset: 0.75rem;
+  inset: 0.75rem 0.75rem auto;
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -116,6 +117,8 @@
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
+/* Room for the "Waiting on you" label below the name. */
+.continue-tile-plain:not(:last-child) { -webkit-line-clamp: 2; }
 
 @container (width >= 34rem) {
   .continue-hero { --hero-copy: min(58%, 36rem); height: min(56.25cqw, 22.5rem); }
