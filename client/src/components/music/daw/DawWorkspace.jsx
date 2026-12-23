@@ -12,13 +12,14 @@
  * Track (`DawTrackDetailsPanel` replacing the retired standalone Tracks page).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '../../../lib/router/index.js';
 import {
   AudioLines, AudioWaveform, ChevronDown, Code2, Copy, Disc3, FileText, FolderOpen, Loader2, Play, Plus, Repeat, Scissors, Sliders, SlidersHorizontal, Sparkles, Trash2, Undo2,
 } from '../../icons';
 import toast from '../../ui/Toast';
 import useKeyCapture from '../../../hooks/useKeyCapture';
+import { focusGroup, passPointerFocusProps } from '../../../lib/a11yKeyboard';
 import useDockLayout from '../../../hooks/useDockLayout.js';
 import LoadFailedState from '../../ui/LoadFailedState';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
@@ -33,7 +34,7 @@ import { DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js
 import { repointSessionTrack } from '../../../../../server/lib/daw/dawRepoint.js';
 import { PRIMARY_BTN } from '../designerStyles';
 import {
-  SNAP_MODES, arrangementSeconds, duplicateClip, isCodeLane, laneCodeField, mapClip, mapLane, moveClip, setClipFades, setClipRate, splitClip, toggleClipLoop,
+  SNAP_MODES, arrangementSeconds, duplicateClip, isCodeLane, laneCodeField, mapClip, mapLane, moveClip, setClipFades, setClipRate, splitClip, toggleClipLoop, trimClipEnd, trimClipStart,
 } from './dawArrangement.js';
 import { DAW_ARRANGE_LAYOUT, DAW_LAYOUT_PRESETS, DAW_PANEL_IDS } from './dawDockLayout.js';
 import { CommitNumber, CommitSlider, CommitText } from './DawFields';
@@ -49,6 +50,7 @@ import DawIntelPanel from './DawIntelPanel';
 import { DawIntelScope } from './DawIntelProvider';
 import DawIntelTimeline from './DawIntelTimeline';
 import { clipTimeMapper, intelTargetOf, midiSynthLanes } from './dawIntel.js';
+import DawSynthBars from './DawSynthBars';
 import DawSynthStudio from './DawSynthStudio';
 import DawCodePanel from './DawCodePanel';
 import DawTrackDetailsPanel from './DawTrackDetailsPanel';
@@ -58,6 +60,7 @@ import useDawSession from './useDawSession';
 import { dawSessionPath } from './useDawSessionList.js';
 import useDawSynthCompiler from './useDawSynthCompiler';
 
+const MIN_CLIP_SEC = 0.01;
 const DENOMINATORS = [1, 2, 4, 8, 16, 32];
 const SAVE_LABELS = { saved: 'Saved', dirty: 'Unsaved changes', saving: 'Saving…', error: 'Save failed' };
 const ICON_BTN = 'port-studio-btn min-w-7 px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
@@ -71,15 +74,17 @@ const DAW_PANEL_META = [
   { id: 'track', title: 'Track', icon: FileText },
 ];
 
-function ClipInspector({ lane, clip, onSplit, onEdit, onSelect }) {
+function ClipInspector({ lane, clip, sourceSeconds, onSplit, onDuplicate, onEdit, onSelect }) {
   const change = (next) => onEdit((session) => mapClip(session, lane.id, clip.id, () => next));
   const prefix = `daw-clip-${clip.id}`;
+  // A one-shot ends with its source, as when its right edge is dragged.
+  const longest = clip.loop ? undefined : (Math.max(clip.outSec, sourceSeconds ?? 0) - clip.inSec) / clip.playbackRate;
   return (
     <section aria-label="Clip inspector" className="@container space-y-2.5">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-port-border/60 pb-2">
-        <h3 className="mr-auto truncate text-xs font-semibold uppercase tracking-wider text-port-text-muted">
+        <h2 className="mr-auto truncate text-xs font-semibold uppercase tracking-wider text-port-text-muted">
           Clip · {lane.name}
-        </h3>
+        </h2>
         <button type="button" className="port-studio-btn" aria-pressed={clip.loop} onClick={() => change(toggleClipLoop(clip))}>
           <Repeat className="h-3 w-3" aria-hidden="true" /> Loop
         </button>
@@ -95,18 +100,15 @@ function ClipInspector({ lane, clip, onSplit, onEdit, onSelect }) {
         <button
           type="button"
           className="port-studio-btn"
-          onClick={() => {
-            const copy = duplicateClip(clip);
-            onEdit((session) => mapLane(session, lane.id, (current) => ({ clips: [...current.clips, copy] })));
-            onSelect({ laneId: lane.id, clipId: copy.id, synthTrack: null });
-          }}
+          onClick={onDuplicate}
         >
           <Copy className="h-3 w-3" aria-hidden="true" /> Duplicate (D)
         </button>
         <button
           type="button"
           className="port-studio-btn"
-          onClick={() => {
+          onClick={(event) => {
+            focusGroup(event.currentTarget.closest('[role="tabpanel"]'));
             onEdit((session) => mapLane(session, lane.id, (current) => ({ clips: current.clips.filter((c) => c.id !== clip.id) })));
             onSelect({ laneId: lane.id, clipId: null, synthTrack: null });
           }}
@@ -117,6 +119,12 @@ function ClipInspector({ lane, clip, onSplit, onEdit, onSelect }) {
       <div className="grid grid-cols-2 gap-2 @md:grid-cols-3">
         <CommitText id={`${prefix}-label`} label="Label" value={clip.label} maxLength={200} onCommit={(label) => change({ ...clip, label })} className="col-span-2" />
         <CommitNumber id={`${prefix}-start`} label="Start (s)" value={clip.startSec} min={0} onCommit={(startSec) => change({ ...clip, startSec })} />
+        <CommitNumber id={`${prefix}-length`} label="Length (s)" value={clip.durationSec} min={MIN_CLIP_SEC} max={longest}
+          onCommit={(length) => change(trimClipEnd(clip, clip.startSec + length, sourceSeconds))} />
+        {!clip.loop && (
+          <CommitNumber id={`${prefix}-trim`} label="Trim start (s)" value={clip.inSec} min={Math.max(0, clip.inSec - clip.startSec * clip.playbackRate)} max={clip.outSec - MIN_CLIP_SEC}
+            onCommit={(inSec) => change(trimClipStart(clip, clip.startSec + (inSec - clip.inSec) / clip.playbackRate))} />
+        )}
         <CommitNumber id={`${prefix}-gain`} label="Gain (dB)" value={clip.gainDb} min={-60} max={12} onCommit={(gainDb) => change({ ...clip, gainDb })} />
         <CommitNumber id={`${prefix}-rate`} label="Rate" value={clip.playbackRate} min={0.25} max={4} step={0.01} onCommit={(rate) => change(setClipRate(clip, rate))} />
         <CommitNumber id={`${prefix}-fade-in`} label="Fade in (s)" value={clip.fadeInSec} min={0} onCommit={(fadeInSec) => change(setClipFades(clip, { fadeInSec }))} />
@@ -129,6 +137,8 @@ function ClipInspector({ lane, clip, onSplit, onEdit, onSelect }) {
 function LaneInspector({ session, lane, synthTrack, live, studio, onEdit, onPlaceTake, onOpenCode, onOpenTrack }) {
   const { lanes } = session;
   const change = (fields) => onEdit((current) => mapLane(current, lane.id, () => fields));
+  const score = live?.validated?.engineScore;
+  const track = synthTrack && score?.tracks.find(({ name }) => name === synthTrack);
   const band = (key, label) => (
     <CommitSlider
       label={`${lane.name} ${label}`}
@@ -148,15 +158,18 @@ function LaneInspector({ session, lane, synthTrack, live, studio, onEdit, onPlac
   return (
     <section aria-label="Lane inspector" className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-port-border/60 pb-1">
-        <h3 className="truncate text-xs font-semibold uppercase tracking-wider text-port-text-muted">
+        <h2 className="truncate text-xs font-semibold uppercase tracking-wider text-port-text-muted">
           Lane · {lane.name}{synthTrack ? ` / ${synthTrack}` : ''}
-        </h3>
+        </h2>
         {isCodeLane(lane) && (
           <button type="button" className="port-studio-btn text-[11px]" onClick={onOpenCode}>
             <Code2 className="h-3 w-3" aria-hidden="true" /> Open Code
           </button>
         )}
       </div>
+      {track?.windows?.length > 0 && (
+        <DawSynthBars key={`bars-${lane.id}-${synthTrack}`} lane={lane} track={track} bars={Math.max(1, Math.round(score.bars || 1))} onChange={(synthSource) => change({ synthSource })} />
+      )}
       <CommitText id={`daw-lane-${lane.id}-name`} label="Name" value={lane.name} maxLength={200} onCommit={(name) => change({ name })} />
       <div className="space-y-1">
         {band('lowDb', 'Low')}
@@ -271,12 +284,12 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
 
   const openTrackPanel = useCallback((trackId) => {
     if (trackId) setTrackOverrideId(trackId);
-    dock.focusPanel('track');
+    dock.showPanel('track');
   }, [dock]);
 
   const openCodeForLane = useCallback((laneId, synthTrack = null) => {
     setSelection({ laneId, clipId: null, synthTrack });
-    dock.focusPanel('code');
+    dock.showPanel('code');
   }, [dock]);
 
   const selectAndFocus = useCallback((next) => {
@@ -291,12 +304,31 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
     engine?.seek(at);
     setPositionRevision((n) => n + 1);
   }, [engine]);
+  // The transport seeks through here too, so the timeline's playhead follows its keys while the song is stopped.
+  const deckControls = useMemo(() => controls && { ...controls, seek }, [controls, seek]);
 
-  const splitSelected = () => {
-    const parts = clip && splitClip(clip, engine?.position() ?? 0);
-    if (parts) edit((current) => mapLane(current, lane.id, (l) => ({ clips: l.clips.flatMap((c) => (c.id === clip.id ? parts : [c])) })));
-    return !!parts;
+  const splitAtPlayhead = (target) => {
+    const parts = splitClip(target.clip, engine?.position() ?? 0);
+    if (parts) edit((current) => mapLane(current, target.lane.id, (l) => ({ clips: l.clips.flatMap((c) => (c.id === target.clip.id ? parts : [c])) })));
   };
+
+  const duplicate = (target) => {
+    const copy = duplicateClip(target.clip);
+    edit((current) => mapLane(current, target.lane.id, (l) => ({ clips: [...l.clips, copy] })));
+    setSelection({ laneId: target.lane.id, clipId: copy.id, synthTrack: null });
+    return copy;
+  };
+
+  // The clip keys act on the clip that has keyboard focus. The mouse leaves no focus on a clip, so there it is the selected one.
+  const focusedClip = () => {
+    const id = document.activeElement?.closest('[data-clip-id]')?.dataset.clipId;
+    const owner = id && session.lanes.find((candidate) => candidate.clips.some((c) => c.id === id));
+    return owner ? { lane: owner, clip: owner.clips.find((c) => c.id === id) } : null;
+  };
+  const [copyToFocus, setCopyToFocus] = useState(null);
+  useLayoutEffect(() => {
+    if (copyToFocus) document.querySelector(`[data-clip-id="${copyToFocus}"] > button`)?.focus();
+  }, [copyToFocus]);
 
   const importTake = async (take) => {
     if (!sessionId) return null;
@@ -523,20 +555,23 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
         daw.redo();
         return true;
       }
-      if (mod || event.altKey || !clip) return false;
+      if (mod || event.altKey) return false;
+      const focused = focusedClip();
+      const target = focused ?? (clip && { lane, clip });
+      if (!target) return false;
       if (key === 's') {
-        splitSelected();
+        splitAtPlayhead(target);
         return true;
       }
       if (key === 'd') {
-        const copy = duplicateClip(clip);
-        edit((current) => mapLane(current, lane.id, (l) => ({ clips: [...l.clips, copy] })));
-        setSelection({ laneId: lane.id, clipId: copy.id, synthTrack: null });
+        const copy = duplicate(target);
+        if (focused) setCopyToFocus(copy.id);
         return true;
       }
       if (event.key === 'Delete' || event.key === 'Backspace') {
-        edit((current) => mapLane(current, lane.id, (l) => ({ clips: l.clips.filter((c) => c.id !== clip.id) })));
-        setSelection({ laneId: lane.id, clipId: null, synthTrack: null });
+        if (focused) focusGroup(document.activeElement.closest('[data-daw-lane]'));
+        edit((current) => mapLane(current, target.lane.id, (l) => ({ clips: l.clips.filter((c) => c.id !== target.clip.id) })));
+        setSelection({ laneId: target.lane.id, clipId: null, synthTrack: null });
         return true;
       }
       return false;
@@ -556,7 +591,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
   if (sessionId && daw.load.status === 'error') {
     return <LoadFailedState title="Could not load the DAW project" hint={daw.load.error} onRetry={daw.reload} />;
   }
-  if (sessionId && !session) return <p className="p-6 text-sm text-gray-400">Loading project…</p>;
+  if (sessionId && !session) return <p role="status" className="p-6 text-sm text-gray-400">Loading project…</p>;
 
   const setField = (fields) => edit((current) => ({ ...current, ...fields }));
   const prefix = `daw-${session?.id ?? 'empty'}`;
@@ -644,7 +679,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
       title: 'Inspector',
       icon: SlidersHorizontal,
       content: session && clip ? (
-        <ClipInspector lane={lane} clip={clip} onSplit={splitSelected} onEdit={edit} onSelect={setSelection} />
+        <ClipInspector lane={lane} clip={clip} sourceSeconds={sources[clip.audioFilename]?.seconds ?? null} onSplit={() => splitAtPlayhead({ lane, clip })} onDuplicate={() => duplicate({ lane, clip })} onEdit={edit} onSelect={setSelection} />
       ) : session && lane ? (
         <LaneInspector
           session={session}
@@ -677,7 +712,8 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
           paused={transport.paused}
           canPlay={canPlay}
           error={playError}
-          controls={controls ?? undefined}
+          controls={deckControls ?? undefined}
+          positionRevision={positionRevision}
           engineInfo={session ? 'Web Audio clock · sidechain on bounce' : 'Open a project to play'}
         />
       ),
@@ -705,6 +741,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
     <DockWorkspace
       layout={dock.layout}
       onLayoutChange={dock.setLayout}
+      panelRequest={dock.panelRequest}
       panels={panels}
       ariaLabel="DAW workspace"
       className="flex-1 min-h-0"
@@ -712,7 +749,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
   );
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col">
+    <div className="@container flex h-full min-h-0 flex-col" {...passPointerFocusProps}>
       {session && (
         <UnsavedChangesConfirm
           guard={routeGuard}
@@ -731,7 +768,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
           type="button"
           className="port-studio-btn max-w-[14rem] min-w-0 self-center"
           onClick={() => setBrowserOpen(true)}
-          aria-label="Open DAW project"
+          aria-label={session ? `Open DAW project, now ${session.title}` : undefined}
           title="Switch project, open a library track, or start a new project"
         >
           <FolderOpen className="h-3.5 w-3.5 shrink-0 text-port-accent" aria-hidden="true" />
@@ -769,10 +806,10 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
             </div>
 
             <div className="ml-auto flex flex-wrap items-center gap-1 self-center">
-              <button type="button" className={ICON_BTN} disabled={!daw.canUndo} onClick={daw.undo} aria-label="Undo" title="Undo (⌘Z)">
+              <button type="button" className={ICON_BTN} aria-disabled={!daw.canUndo} onClick={daw.undo} aria-label="Undo" title="Undo (⌘Z)">
                 <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
-              <button type="button" className={ICON_BTN} disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo" title="Redo (⇧⌘Z)">
+              <button type="button" className={ICON_BTN} aria-disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo" title="Redo (⇧⌘Z)">
                 <Undo2 className="h-3.5 w-3.5 -scale-x-100" aria-hidden="true" />
               </button>
               <span role="status" className={`px-1 text-[11px] ${daw.save.status === 'error' ? 'text-port-error' : 'text-port-text-muted'}`} title={daw.save.error}>
@@ -795,7 +832,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
                 activePresetId={dock.activePresetId}
                 panels={DAW_PANEL_META}
                 onApplyPreset={dock.applyPreset}
-                onFocusPanel={dock.focusPanel}
+                onFocusPanel={dock.showPanel}
                 onResetLayout={dock.resetLayout}
                 label="DAW workspace layout"
               />
@@ -808,7 +845,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
               activePresetId={dock.activePresetId}
               panels={DAW_PANEL_META}
               onApplyPreset={dock.applyPreset}
-              onFocusPanel={dock.focusPanel}
+              onFocusPanel={dock.showPanel}
               onResetLayout={dock.resetLayout}
               label="DAW workspace layout"
             />

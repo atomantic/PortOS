@@ -22,6 +22,7 @@ vi.mock('fs/promises', async (importOriginal) => ({
 vi.mock('../../../lib/ffmpeg.js', () => ({
   findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
   safeUnder: (root, name) => (name ? `${root}/${name}` : null),
+  STRIP_METADATA_ARGS: ['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1'],
   generateThumbnail: vi.fn(async () => 'thumb.jpg'),
   probeVideoDuration: vi.fn(async () => 30),
   probeVideoGeometryResult: vi.fn(async () => ({ status: 'invalid' })),
@@ -58,6 +59,13 @@ beforeEach(() => {
 });
 
 describe('buildMusicVideoFfmpegArgs', () => {
+  it('strips the container tags of the first clip as output options before the output path', () => {
+    const { args } = buildMusicVideoFfmpegArgs([clip({ videoPath: '/v/a.mp4' })], '/music/track.wav', '/out.mp4', { audioDurationSec: 30 });
+    const strip = args.indexOf('-map_metadata');
+    expect(strip).toBeGreaterThan(args.lastIndexOf('-i'));
+    expect(args.slice(strip, strip + 6)).toEqual(['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1']);
+    expect(strip).toBeLessThan(args.indexOf('-y'));
+  });
   it('concats video-only and maps one external audio bed', () => {
     const { args } = buildMusicVideoFfmpegArgs([clip({ videoPath: '/v/a.mp4' }), clip({ videoPath: '/v/b.mp4' })], '/music/track.wav', '/out.mp4', { audioDurationSec: 30 });
     const fc = args[args.indexOf('-filter_complex') + 1];

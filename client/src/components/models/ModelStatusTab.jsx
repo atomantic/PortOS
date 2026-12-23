@@ -1,54 +1,52 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ModelsPanel from './ModelsPanel.jsx';
+import ListLoadError from '../ui/ListLoadError.jsx';
 import { getTrackedModelInventory } from '../../services/apiSystem.js';
 import { useSystemResourceReport } from '../../hooks/useSystemResourceReport.js';
 
 /**
  * Models → Status: what is resident right now, plus what is on disk.
  *
- * Residency (`MemoryManagement`) and the downloaded-model inventory used to be
- * two pages in two sections — `/models/status` and Dev Tools'
- * `/system-resources/models` — answering the same question ("what models does
- * this machine have, and what is loaded?") in different places. `ModelsPanel`
- * already rendered residency above the inventory, so folding them is a matter of
- * hosting that panel here and feeding it the shared scan (#4728).
- *
- * The scan is still deliberately NOT run on mount: it walks the Hugging Face
- * cache, `data/loras/`, Ollama and LM Studio, which is slow and pointless for a
- * user who came here to unload a model. What arrives instead is the MANIFEST —
- * the record the server keeps as models are installed and deleted — so the
- * inventory is on screen immediately and the scan becomes the explicit "Refresh"
- * that reconciles it with the disk.
- *
- * The manifest only fills an EMPTY slot (`previous ?? tracked`). Today the panel
- * cannot start a scan before the record lands — the Refresh button is behind
- * `initializing` — but the rule is what makes this safe if that ever changes: a
- * scan read the disk itself, and must never be replaced by the cheaper record.
+ * The page opens on the MANIFEST, the record the server keeps as models are
+ * installed and deleted, because the scan behind it walks every model store and
+ * is slow. A record that no scan has verified (`reconciledAt: null`) only holds
+ * models PortOS downloaded itself, so the page then runs the scan once. A
+ * finished scan sets `reconciledAt`, and later visits are instant again.
  */
 export default function ModelStatusTab() {
   const { report, setReport, loading, runReport, cleanup } = useSystemResourceReport();
-  const [trackedLoaded, setTrackedLoaded] = useState(false);
+  const [record, setRecord] = useState({ loading: true, error: null });
+  const readId = useRef(0);
+
+  const readRecord = useCallback(() => {
+    const id = ++readId.current;
+    setRecord((previous) => ({ ...previous, loading: true }));
+    getTrackedModelInventory({ silent: true }).then(
+      (tracked) => {
+        if (id !== readId.current) return;
+        setRecord({ loading: false, error: null });
+        const verified = Boolean(tracked?.reconciledAt);
+        // A scan read the disk itself and must never be replaced by the cheaper record.
+        if (verified || tracked?.models?.downloaded?.length) setReport((previous) => previous ?? tracked);
+        if (!verified) runReport();
+      },
+      (error) => { if (id === readId.current) setRecord({ loading: false, error }); },
+    );
+  }, [runReport, setReport]);
 
   useEffect(() => {
-    let active = true;
-    getTrackedModelInventory({ silent: true }).catch(() => null).then((tracked) => {
-      if (!active) return;
-      setTrackedLoaded(true);
-      // `reconciledAt: null` means no scan has ever verified this install, so an
-      // empty list is "we have not looked" rather than "nothing installed" —
-      // leave the panel on its run-the-inventory prompt.
-      if (tracked?.reconciledAt || tracked?.models?.downloaded?.length) {
-        setReport((previous) => previous ?? tracked);
-      }
-    });
-    return () => { active = false; };
-  }, [setReport]);
+    readRecord();
+    return () => { readId.current += 1; };
+  }, [readRecord]);
 
   return (
     <ModelsPanel
       report={report}
       loading={loading}
-      initializing={!trackedLoaded}
+      initializing={record.loading && !record.error}
+      loadError={record.error && !report && !loading
+        ? <ListLoadError what="the list of downloaded models" error={record.error} onRetry={readRecord} retrying={record.loading} />
+        : null}
       onRunReport={runReport}
       cleanup={cleanup}
     />

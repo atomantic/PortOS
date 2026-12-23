@@ -138,10 +138,8 @@ describe('MemoryManagement', () => {
      // The banned nag is suppressed for the disabled backend, even though its
      // residency is unknown.
     expect(screen.queryByText(/Status unavailable for LM Studio/i)).not.toBeInTheDocument();
-     // The "free everything" guard and empty-state check still key off the full
-     // unavailable list, so "nothing resident" is NOT claimed while lmstudio's
-     // residency is unconfirmed.
-    expect(screen.queryByText(/full unified memory is available/i)).not.toBeInTheDocument();
+     // The empty state still names the backend it could not read.
+    expect(screen.getByText(/Not checked: LM Studio\./)).toBeInTheDocument();
         });
 
   describe('socket reconciliation', () => {

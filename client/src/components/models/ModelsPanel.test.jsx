@@ -121,14 +121,20 @@ describe('ModelsPanel live residency', () => {
     expect(screen.queryByRole('button', { name: 'Remove Example model' })).not.toBeInTheDocument();
   });
 
-  it('hides unavailable sources the user intentionally disabled', () => {
+  it('names what is missing from the total instead of passing a smaller number', () => {
+    const rows = [
+      { ...model, sizeBytes: null },
+      { ...model, id: 'hf:models--example--one', backend: 'huggingface', name: 'One', sizeBytes: 2048 },
+      { ...model, id: 'lmstudio:example/two', backend: 'lmstudio', name: 'Two', sizeBytes: 1024 },
+    ];
     render(
       <MemoryRouter>
         <ModelsPanel
           report={{
             ...report,
-            sourceErrors: ['lmstudio-backend', 'ollama-backend'],
+            sourceErrors: ['lmstudio-backend', 'ollama-backend', 'mtplx'],
             disabledSources: ['lmstudio'],
+            models: { downloaded: rows, totals: { all: 3072 }, unlisted: ['mtplx'] },
           }}
           loading={false}
           onRunReport={vi.fn()}
@@ -137,9 +143,14 @@ describe('ModelsPanel live residency', () => {
       </MemoryRouter>,
     );
 
-    const warning = screen.getByText(/Some model sources are unavailable:/);
-    expect(warning.textContent).toContain('ollama-backend');
-    expect(warning.textContent).not.toContain('lmstudio-backend');
+    expect(screen.getByText('3 items · at least 3 KB · 1 of unknown size')).toBeInTheDocument();
+    expect(screen.getByText(/could not read MTPLX/)).toBeInTheDocument();
+    // LM Studio is off because the user turned it off, so only Ollama is reported as silent.
+    expect(screen.getByText(/did not answer/)).toHaveTextContent('Ollama did not answer, so its models cannot be removed from here.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hugging Face (1)' }));
+    expect(screen.getByText('One')).toBeInTheDocument();
+    expect(screen.queryByText('Two')).not.toBeInTheDocument();
   });
 });
 

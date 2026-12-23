@@ -1,5 +1,6 @@
 // Shared polling, cancellation and unsettled billing bookkeeping for paid remote media jobs.
 import { maintenance } from '../maintenanceAdmission.js';
+import { hostSleptMs, isPermanentReadRefusal } from './remoteResultRead.js';
 
 export function createRemoteJobEntry(meta, signal) {
   const entry = { ...meta, remoteTerminal: false, cancelPromise: null };
@@ -35,33 +36,69 @@ export async function cancelRemoteJobOnce(entry, sendCancel) {
   if (!entry.remoteTerminal) maintenance.markCurrentUnsettled();
 }
 
+/** Add where to look to the failure of a submitted render whose result never arrived here. */
+export function withAccountHint(reason, entry, providerName) {
+  const id = String(entry.requestId || entry.taskId || entry.operationName || 'it').split('/').at(-1);
+  return `${reason}. This render may be billed: look for ${id} in your ${providerName} account before you render it again`;
+}
+
+/** The failure of a run after its submit: a result the provider has, but that was not saved here, says where to look. */
+export const unsavedResultReason = (reason, err, entry, providerName) => (
+  entry.remoteTerminal && !err?.renderFailed ? withAccountHint(reason, entry, providerName) : reason);
+
+/** True for a failure that leaves open whether the provider rendered and billed the job: ask before paying again. */
+export const isUncertainRenderError = (message) => /interrupted|after restart|timeout|timed out|may be billed/i.test(message || '');
+
 /**
  * interpretStatus returns an outcome for terminal responses. A nonterminal
  * response can replace the deadline via onRunning before reporting progress.
+ *
+ * A status read is free and safe to repeat, and the render behind it is already
+ * paid for, so an outage (no connection, a timeout, an unreadable body, 5xx) is
+ * waited out until the deadline or a local cancel. Only a permanent refusal
+ * counts toward maxStatusRetries. `readTimeoutMs` is fetchStatus's own limit.
  */
 export async function pollRemoteJob({
-  entry, deadline, timeoutMs, pollIntervalMs, maxStatusRetries, providerName,
+  entry, deadline, timeoutMs, pollIntervalMs, readTimeoutMs, maxStatusRetries, providerName,
   fetchStatus, interpretStatus, onRunning, onAbandon, onTerminal, onPoll, onStatus,
   timeoutReason = () => `${providerName} did not finish within ${Math.round(timeoutMs / 1000)}s`,
 }) {
   const signal = entry.signal ?? entry.controller.signal;
-  let statusFailures = 0;
+  let refusals = 0;
+  let failedReads = 0;
+  let lastReadError = null;
+  let readStartedAt;
+  const waitForNextRead = async () => {
+    await waitWithAbort(pollIntervalMs, signal);
+    // The provider kept rendering while the host slept, so a laptop waking past
+    // the deadline still gets to read the result.
+    deadline += hostSleptMs(readStartedAt, readTimeoutMs + pollIntervalMs);
+  };
   while (Date.now() < deadline && !entry.aborted) {
     onPoll?.();
+    readStartedAt = Date.now();
     let status;
     try {
       status = await fetchStatus();
     } catch (err) {
-      statusFailures += 1;
-      if (statusFailures > maxStatusRetries) {
+      // A cancel can end the read itself; that is not an outage.
+      if (entry.aborted) break;
+      failedReads += 1;
+      lastReadError = err?.message || String(err);
+      if (isPermanentReadRefusal(err)) refusals += 1;
+      if (refusals > maxStatusRetries) {
         await onAbandon(entry);
-        return { outcome: 'failed', reason: `${providerName} status checks failed ${statusFailures} times in a row: ${err?.message || err}` };
+        return { outcome: 'failed', reason: withAccountHint(`${providerName} status checks failed ${refusals} times in a row: ${lastReadError}`, entry, providerName) };
       }
-      await waitWithAbort(pollIntervalMs, signal);
+      if (failedReads === 1) console.log(`⏳ ${providerName} status is unavailable, still waiting for the render: ${lastReadError}`);
+      await waitForNextRead();
       continue;
     }
 
-    statusFailures = 0;
+    if (failedReads) console.log(`📡 ${providerName} status is available again after ${failedReads} failed read${failedReads === 1 ? '' : 's'}`);
+    refusals = 0;
+    failedReads = 0;
+    lastReadError = null;
     const terminal = interpretStatus(status);
     if (terminal) {
       // A terminal response from a read started within budget counts even
@@ -72,10 +109,11 @@ export async function pollRemoteJob({
     }
     deadline = onRunning?.(status) ?? deadline;
     onStatus?.(status);
-    await waitWithAbort(pollIntervalMs, signal);
+    await waitForNextRead();
   }
 
   // This also sends cancellation when the receipt arrived after a local abort.
   await onAbandon(entry);
-  return entry.aborted ? { outcome: 'canceled' } : { outcome: 'failed', reason: timeoutReason() };
+  if (entry.aborted) return { outcome: 'canceled' };
+  return { outcome: 'failed', reason: withAccountHint(`${timeoutReason()}${lastReadError ? `; last status error: ${lastReadError}` : ''}`, entry, providerName) };
 }

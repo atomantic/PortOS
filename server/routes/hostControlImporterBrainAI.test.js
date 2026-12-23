@@ -37,8 +37,6 @@ vi.mock('../services/brain/brain.js', async (importOriginal) => ({
   ...await importOriginal(),
   captureThought: vi.fn(async () => ({})),
   retryClassification: vi.fn(async () => ({})),
-  runDailyDigest: vi.fn(async () => ({})),
-  runWeeklyReview: vi.fn(async () => ({})),
 }));
 vi.mock('../services/userActions.js', () => ({ recordUserAction: vi.fn(async () => {}) }));
 vi.mock('../services/activityDigest.js', async (importOriginal) => ({
@@ -62,12 +60,11 @@ vi.mock('../services/goalScorecard.js', async (importOriginal) => ({
 
 import importerRoutes from './importer.js';
 import brainCaptureRoutes from './brainCapture.js';
-import brainDigestRoutes from './brainDigest.js';
 import brainDailyLogRoutes from './brainDailyLog.js';
 import modelPersonalityRoutes from './model-personality.js';
 import insightsRoutes from './insights.js';
 import { classifyImportContent, analyzeImport, retryIssueSplit, commitImport } from '../services/importer.js';
-import { captureThought, retryClassification, runDailyDigest, runWeeklyReview } from '../services/brain/brain.js';
+import { captureThought, retryClassification } from '../services/brain/brain.js';
 import { runDigestForDate, updateSettings } from '../services/activityDigest.js';
 import { appendJournal } from '../services/brain/brainJournal.js';
 import { runPersonalityTest } from '../services/modelPersonality.js';
@@ -88,8 +85,6 @@ const operations = [
   ['post', '/api/importer/commit', { ...commitBody, cleanupFormatting: true }, commitImport, 200],
   ['post', '/api/brain/capture', { text: 'Example thought', ...picker }, captureThought, 200],
   ['post', '/api/brain/inbox/example-id/retry', picker, retryClassification, 200],
-  ['post', '/api/brain/digest/run', picker, runDailyDigest, 200],
-  ['post', '/api/brain/review/run', picker, runWeeklyReview, 200],
   ['post', '/api/brain/daily-log/2026-01-02/draft', {}, runDigestForDate, 200],
   ['put', '/api/brain/daily-log/digest-settings', { enabled: true, provider: 'example-cli', model: 'example-model' }, updateSettings, 200],
   ['post', '/api/model-personality/run', { providerId: 'example-cli', includeAlignment: true }, runPersonalityTest, 200],
@@ -98,7 +93,6 @@ const operations = [
 const mounts = [
   ['/api/importer', importerRoutes],
   ['/api/brain', brainCaptureRoutes],
-  ['/api/brain', brainDigestRoutes],
   ['/api/brain', brainDailyLogRoutes],
   ['/api/model-personality', modelPersonalityRoutes],
   ['/api/insights', insightsRoutes],

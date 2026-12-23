@@ -1,5 +1,22 @@
-import { describe, it, expect } from 'vitest';
+import { afterAll, describe, it, expect, vi } from 'vitest';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+
+vi.mock('../lib/fileUtils.js', async original => makePathsProxy(await original(), {
+  dataRoot: () => lazyTempDataRoot('youtube-sync-'),
+  overrides: { sleep: async () => {}, dataPath: (...parts) => [lazyTempDataRoot('youtube-sync-'), ...parts].join('/') },
+}));
+vi.mock('./browserService.js', () => ({
+  findOrOpenPage: async () => ({ id: 'tab', url: 'https://www.youtube.com/feed/history' }),
+  listCdpPages: async () => [],
+  isAuthPage: () => false,
+  evaluateOnPage: async () => ({ signedOut: false, entries: [{ title: 'A', url: 'https://youtu.be/aaaaaaaaaaa', dayLabel: 'Today' }] }),
+}));
+vi.mock('./humanActivity.js', async original => ({ ...await original(), recordEvents: vi.fn(async () => ({ recorded: 0, skipped: 1 })) }));
+afterAll(cleanupTempDataRoots);
+
+import { recordEvents } from './humanActivity.js';
 import {
+  runSync,
   resolveHistoryDay,
   youtubeWatchCandidate,
   youtubeWatchCandidates,
@@ -94,6 +111,11 @@ describe('youtubeWatchCandidates', () => {
   it('returns [] for a non-array', () => {
     expect(youtubeWatchCandidates(null, { today: TODAY, timezone: TZ })).toEqual([]);
   });
+});
+
+it('records a scrape as a sync write, so an erased history stays erased (#25713)', async () => {
+  expect(await runSync()).toMatchObject({ ok: true, mapped: 1 });
+  expect(recordEvents).toHaveBeenCalledWith([expect.objectContaining({ source: 'youtube' })], { fromSync: true });
 });
 
 describe('YOUTUBE_SELECTORS', () => {

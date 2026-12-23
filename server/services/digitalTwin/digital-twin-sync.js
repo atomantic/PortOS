@@ -286,8 +286,8 @@ async function applyTaste(remoteTaste) {
   return (await applyTasteProfileMerge((local) => mergeTaste(local, remoteTaste))) ? 1 : 0;
 }
 
-// taste-observed.json is also written by twinEnrichment (aggregate + interpret);
-// merge inside its queue so a sync can't clobber a fresh interpretation.
+// taste-observed.json is also written by twinEnrichment (aggregate);
+// merge inside its queue so a sync can't clobber fresh counts.
 async function applyTasteObserved(remote) {
   if (remote === undefined || remote === null) return 0;
   const { applyTasteObservedMerge } = await import('../twinEnrichment.js');
@@ -357,7 +357,10 @@ export async function applyDigitalTwinRemote(remoteData) {
     }
   }
   count += await applyFeedback(remoteData.feedback);
-  count += await applyTaste(remoteData.taste);
+  const { readTasteMemory, publishMergedTasteMemory } = await import('../taste-questionnaire.js');
+  const tasteBefore = await readTasteMemory();
+  const tasteChanged = await applyTaste(remoteData.taste);
+  count += tasteChanged;
   // Observed evidence (Phase 7): regenerated derived records — body is LWW on
   // derivedAt; taste also preserves the newest user-triggered AI interpretation.
   count += await applyTasteObserved(remoteData.tasteObserved);
@@ -366,7 +369,7 @@ export async function applyDigitalTwinRemote(remoteData) {
   // The meta lock (inside the backup lease, the order document writes use) keeps
   // a local edit from landing between the stamp comparison and the body write,
   // where the peer's older body would replace it under the local newer stamp.
-  count += await withBackupAssetPublication(() => withMetaLock(async () => {
+  const applyMetaAndDocuments = () => withMetaLock(async () => {
     // Load before copying: a missing meta file is rebuilt from local markdown,
     // and must not manufacture defaults for the peer's not-yet-published files.
     const local = await loadMeta();
@@ -389,7 +392,13 @@ export async function applyDigitalTwinRemote(remoteData) {
     }
     documentCount += await reapTombstonedDocuments(suppressedDocuments(await loadMeta()));
     return documentCount;
-  }));
+  });
+  count += await withBackupAssetPublication(async () => {
+    const documentsChanged = await applyMetaAndDocuments();
+    // The newer AESTHETICS.md may be one that never saw this machine's likes and dislikes.
+    if (tasteChanged || documentsChanged) await publishMergedTasteMemory([tasteBefore, remoteData.taste?.memory]);
+    return documentsChanged;
+  });
 
   if (isPlainObject(remoteData.autobiography)) {
     // stories only — config (prompt schedule) is intentionally machine-local.

@@ -27,6 +27,7 @@ import { tmpdir } from 'node:os';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { atomicWrite } from '../lib/fileCore.js';
 import { withGitMutationLifetime } from '../lib/gitMutationLifetime.js';
+import { GIT_PUSH_OPTIONS } from './worktree/gitErrors.js';
 import {
   APP_QUALITY_LEGACY_SNAPSHOT_FILENAME,
   APP_QUALITY_SNAPSHOT_FILENAME,
@@ -531,10 +532,12 @@ async function cleanupSnapshotWorktree(app, git, worktreePath, removeTemp) {
 async function pushSnapshotBranch(git, worktreePath, remoteSha) {
   // Pin the exact ref whose contents were inspected, including its absence.
   // Re-reading a newer ref here would authorize discarding uninspected work.
+  // The repository's pre-push hook is skipped: this commit holds only generated
+  // measurements in a temporary checkout, and its pull request still runs CI.
   await git.execGit([
-    'push', `--force-with-lease=refs/heads/${QUALITY_SNAPSHOT_BRANCH}:${remoteSha}`,
+    'push', '--no-verify', `--force-with-lease=refs/heads/${QUALITY_SNAPSHOT_BRANCH}:${remoteSha}`,
     'origin', `HEAD:refs/heads/${QUALITY_SNAPSHOT_BRANCH}`,
-  ], worktreePath);
+  ], worktreePath, GIT_PUSH_OPTIONS);
 }
 
 async function openOrAdoptPr(git, cwd, base, deps) {

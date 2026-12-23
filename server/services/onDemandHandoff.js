@@ -72,7 +72,7 @@ export async function reconcileOnDemandHandoffs() {
       }
       const task = tasks.find(entry => quotaBurnProvenance(entry.metadata).requestId === claim.request.id);
       Object.assign(claim, { status: task ? 'accepted' : 'interrupted', taskId: task?.id ?? null,
-        reason: task ? null : 'Server restarted during request preparation; resume explicitly.', settledAt: new Date().toISOString() });
+        reason: task ? null : 'Server restarted during request preparation; start the check again.', settledAt: new Date().toISOString() });
       changed = true;
     }
     return { changed };

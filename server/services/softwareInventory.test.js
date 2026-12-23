@@ -34,6 +34,7 @@ describe('software inventory snapshot', () => {
     readCache: vi.fn(async () => null),
     writeCache: vi.fn(async () => {}),
     emitChange: vi.fn(),
+    softwareChangedAt: () => 0,
     ...overrides,
   });
 
@@ -239,6 +240,84 @@ describe('software inventory snapshot', () => {
     expect(limitedFinished.components[0]).not.toHaveProperty('activeJobId');
     expect(limitedFinished.components[0]).not.toHaveProperty('activeJobLines');
     expect(limitedFinished.components[0]).not.toHaveProperty('recentJobLines');
+  });
+
+  describe('after a software job', () => {
+    const missing = ytDlpRow({ installed: false, canInstall: true });
+    const installed = ytDlpRow({ installed: true, version: '2026.02.01', latestVersion: '2026.02.01' });
+    const realDeps = (checkedAt) => {
+      let saved = { components: [missing], groups: ['Media tools'], checkedAt: new Date(checkedAt).toISOString() };
+      return cacheDeps({
+        ttlMs: 15 * 60_000, now: Date.now, softwareChangedAt: undefined,
+        readCache: async () => saved,
+        writeCache: async (snapshot) => { saved = snapshot; },
+      });
+    };
+    const runInstall = (result) => new Promise((resolve) => {
+      ytDlpJobs.start({
+        kind: 'ytdlp-install', current: 'yt-dlp', lease: { release: vi.fn() },
+        work: async () => result, completeMessage: () => 'Installed', failureMessage: 'Failed', emit: () => {}, onSettled: resolve,
+      });
+    });
+    // A later millisecond, so "before" and "after" the job are never the same instant.
+    const tick = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+
+    it.each([
+      ['a finished install', { success: true }, installed],
+      ['a failed install', { success: false, error: 'No network' }, missing],
+    ])('probes once more after %s, then paints the new snapshot', async (_name, result, after) => {
+      const read = vi.fn(async () => [after]);
+      const collectors = [{ id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', read }];
+      const deps = realDeps(Date.now());
+      await tick();
+      await runInstall(result);
+      await tick();
+
+      const painted = await getSoftwareInventory({ collectors, deps });
+      expect(painted).toMatchObject({ stale: true, components: [{ id: 'yt-dlp', state: 'missing' }] });
+      await __testing.inventoryRefresh();
+      expect(deps.emitChange).toHaveBeenCalledTimes(after === installed ? 1 : 0);
+
+      const next = await getSoftwareInventory({ collectors, deps });
+      expect(next.stale).toBeUndefined();
+      expect(next.components[0]).toMatchObject({ state: after.state, version: after.version, action: after.action });
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a snapshot taken after the job finished', async () => {
+      const read = vi.fn();
+      await runInstall({ success: true });
+      await tick();
+      const result = await getSoftwareInventory({
+        collectors: [{ id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', read }], deps: realDeps(Date.now()),
+      });
+      expect(result.stale).toBeUndefined();
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('does not take the answer of a probe that began before the job finished', async () => {
+      let finishFirst;
+      const read = vi.fn()
+        .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }))
+        .mockImplementation(async () => [installed]);
+      const collectors = [{ id: 'yt-dlp', name: 'yt-dlp', group: 'Media tools', read }];
+      const deps = realDeps(0);
+      await getSoftwareInventory({ collectors, deps });
+      const first = __testing.inventoryRefresh();
+      await tick();
+      await runInstall({ success: true });
+      await tick();
+      await getSoftwareInventory({ collectors, deps });
+      await __testing.inventoryRefresh();
+      expect((await getSoftwareInventory({ collectors, deps })).components[0]).toMatchObject({ state: 'current', action: null });
+
+      // The older probe saves its answer last; the next read still corrects it.
+      finishFirst([missing]);
+      await first;
+      expect(await getSoftwareInventory({ collectors, deps })).toMatchObject({ stale: true });
+      await __testing.inventoryRefresh();
+      expect((await getSoftwareInventory({ collectors, deps })).components[0]).toMatchObject({ state: 'current' });
+    });
   });
 
   it('releases a stale cached busy state once the job is no longer active', async () => {

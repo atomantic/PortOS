@@ -30,6 +30,7 @@ import { emitRecordUpdated, emitRecordDeleted, emitRecordInvalidated, autoSubscr
 import { resolveIngredientsByIds, linkIngredientsToCreativeDirector } from '../catalog/catalogDB.js';
 import { buildCastFromIngredients } from './catalogSeed.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
+import { surfaceCommissionProjectBlocked } from '../creativeCommissions/surface.js';
 
 import { restoreProjectRecord } from './projectsLogic.js';
 
@@ -146,8 +147,14 @@ export async function repointProjectCollections(fromIds, toId) {
   return projects.length;
 }
 
-export async function updateProject(id, patch) {
-  const next = await (await selectBackend()).updateProject(id, patch);
+/** `userStop` marks a write the user asked for, which a commission does not announce. */
+export async function updateProject(id, patch, { userStop = false } = {}) {
+  const backend = await selectBackend();
+  // A manual pause carries no reason. Read first so only the transition announces.
+  const blocks = !userStop && (patch.status === 'failed' || (patch.status === 'paused' && Boolean(patch.failureReason)));
+  const before = blocks ? await backend.getProject(id) : null;
+  const next = await backend.updateProject(id, patch);
+  if (blocks && next.commissionId && before?.status !== next.status) await surfaceCommissionProjectBlocked(next);
   // A standalone project reaches peers only via its per-record subscription —
   // without this emit a structural edit never propagates after the initial
   // subscribe. The hot-path render mutators (recordRun/updateRun) deliberately

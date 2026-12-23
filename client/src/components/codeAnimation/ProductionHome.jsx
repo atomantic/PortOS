@@ -63,7 +63,10 @@ export default function ProductionHome() {
   const loadProjects = useCallback(({ cursor, signal }) => listCodeAnimationProjects({ cursor, signal }), []);
   const projects = usePagedCollection(loadProjects);
   useSocketSubscription('code-animation', { onResubscribe: () => projects.refreshFirst() });
-  useEffect(() => subscribeSocketEvent('code-animation:changed', () => projects.refreshFirst()), [projects.refreshFirst]);
+  useEffect(() => subscribeSocketEvent('code-animation:changed', event => {
+    if (event?.kind === 'deleted') projects.removeItem(event.id);
+    else projects.refreshFirst();
+  }), [projects.refreshFirst, projects.removeItem]);
   const [act, busy] = useAsyncAction(async operation => operation());
   const [creating, setCreating] = useState(false);
   const listEmpty = projects.loaded && !projects.loading && !projects.error && projects.items.length === 0;

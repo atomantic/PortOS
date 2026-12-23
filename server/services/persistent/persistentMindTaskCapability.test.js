@@ -68,11 +68,11 @@ const taskRequest = (overrides = {}) => ({
   ...overrides,
 });
 
-it('routes maintainer-repository work through tracked issues and watchdog ownership instead of generic tasks', async () => {
+it('routes maintainer-repository work through tracked issues instead of generic tasks', async () => {
   mocks.root.config.persistentMindMaintainer = { enabled: true, appIds: ['portos'] };
   const [result] = await executePersistentMindTaskRequests({ turnId: 'maintainer-turn', taskRequests: [taskRequest()] });
   expect(result.success).toBe(false);
-  expect(result.error).toContain('maintenance.refresh');
+  expect(result.error).toContain('tracked issue');
   expect(mocks.addTask).not.toHaveBeenCalled();
 });
 

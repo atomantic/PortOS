@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Loader2, Music, Play, Plus, Save, Square } from '../../icons';
 import toast from '../../ui/Toast';
 import useMounted from '../../../hooks/useMounted';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatTimecode } from '../../../lib/formatters';
 import { createTrack, renderTrackCode } from '../../../services/apiTracks.js';
 import { DAW_CODE_SOURCE_MAX, DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
@@ -27,6 +28,7 @@ import { scoreStarter } from '../studio/scoreStarters';
 import { selectErrorLine } from '../CodePanelEditor';
 import { activeRenderId, isCodeLane, laneCodeField, LANE_KIND_LABELS, mapLane, synthTrackMixOf, synthTrackSilentNames } from './dawArrangement.js';
 import { loadSynthPlayer } from './useDawSynthCompiler.js';
+import { ApplyCodeButton } from './DawFields';
 import DawLaneCodeWriter from './DawLaneCodeWriter';
 import { SuperColliderLanePanel, TakeHistory, useLaneTrack } from './DawGeneratedLane';
 
@@ -37,27 +39,25 @@ const ENGINE_OPTIONS = [
   { id: 'strudel', label: 'Strudel' },
 ];
 
+/** What became of the applied code. The status box stays mounted, so a screen reader hears each change. */
 function SynthStatus({ lane, live }) {
-  if (live?.status === 'compiling') {
-    return <span role="status" className="text-port-text-muted"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Compiling…</span>;
-  }
-  if (live?.status === 'live') {
-    const score = live.validated?.engineScore;
-    const count = score?.tracks?.length ?? 0;
-    return (
-      <div className="min-w-0 space-y-1">
-        <span role="status" className="text-port-success">
-          Live · {score ? `${score.seconds.toFixed(1)}s · ${count} ${count === 1 ? 'track' : 'tracks'}` : 'Ready'}
-        </span>
-        {live.validated?.warning && <p role="status" className="break-words text-port-warning">{live.validated.warning}</p>}
+  const { status, validated } = live ?? {};
+  const score = validated?.engineScore;
+  const count = score?.tracks?.length ?? 0;
+  return (
+    <div className="min-w-0 space-y-1">
+      <div role="status" className="space-y-1">
+        {status === 'compiling' && <span className="text-port-text-muted"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" />Compiling…</span>}
+        {status === 'live' && (
+          <span className="text-port-success">Live · {score ? `${score.seconds.toFixed(1)}s · ${count} ${count === 1 ? 'track' : 'tracks'}` : 'Ready'}</span>
+        )}
+        {status === 'live' && validated?.warning && <p className="break-words text-port-warning">{validated.warning}</p>}
       </div>
-    );
-  }
-  if (live?.status === 'error') {
-    const stale = live.validated && live.source !== lane.synthSource;
-    return <span role="alert" className="text-port-error">{live.error}{stale ? ' The last version keeps playing.' : ''}</span>;
-  }
-  return null;
+      {status === 'error' && (
+        <p role="alert" className="text-port-error">{live.error}{validated && live.source !== lane.synthSource ? ' The last version keeps playing.' : ''}</p>
+      )}
+    </div>
+  );
 }
 
 function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onChange, onApplySource, onSelectTrack, onSavedTrack }) {
@@ -142,6 +142,7 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
             <button
               key={name}
               type="button"
+              aria-pressed={focusTrack === name}
               onClick={() => locateTrack(name)}
               className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] transition-colors ${
                 focusTrack === name ? 'border-port-accent bg-port-accent/15 text-port-text' : 'border-port-border bg-port-bg text-gray-300 hover:border-port-accent'
@@ -159,11 +160,7 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <label htmlFor={`daw-code-${lane.id}`} className={LABEL_CLASS}>PortOS Synth source</label>
           <div className="flex items-center gap-1.5">
-            {dirty && (
-              <button type="button" className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commit}>
-                Apply (⌘↵)
-              </button>
-            )}
+            <ApplyCodeButton dirty={dirty} onApply={commit} />
             {!inert && (
               <button
                 type="button"
@@ -365,9 +362,7 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
       <div>
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <label htmlFor={`daw-code-${lane.id}`} className={LABEL_CLASS}>{lang.label} code</label>
-          {draft !== source && (
-            <button type="button" className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commit}>Apply (⌘↵)</button>
-          )}
+          <ApplyCodeButton dirty={draft !== source} onApply={commit} />
         </div>
         <StudioEditor
           editorRef={editorRef}
@@ -463,9 +458,11 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
               {saving ? `Recording ${formatTimecode(recordedSec)}…` : 'Record to lane'}
             </button>
           </div>
-          {frameState === 'blocked' && (
-            <p className="text-xs text-port-warning">Click “Enable audio” in the player bar above to unlock audio.</p>
-          )}
+          <div role="status">
+            {frameState === 'blocked' && (
+              <p className="text-xs text-port-warning">Click “Enable audio” in the player bar above to unlock audio.</p>
+            )}
+          </div>
           <p className="text-[11px] text-port-text-subtle">
             Audition plays in an isolated browser sandbox; Record to lane captures a WAV take and places it on the DAW timeline at bar 1.
           </p>
@@ -516,7 +513,7 @@ export default function DawCodePanel({
         </p>
         <div className="flex flex-wrap gap-1.5">
           {ENGINE_OPTIONS.map((item) => (
-            <button key={item.id} type="button" className="port-studio-btn" onClick={() => onAddCodeLane(item.id)}>
+            <button key={item.id} type="button" className="port-studio-btn" onClick={(event) => { focusGroup(event.currentTarget.closest('[role="tabpanel"]')); onAddCodeLane(item.id); }}>
               <Plus className="h-3 w-3" aria-hidden="true" /> {item.label}
             </button>
           ))}
@@ -526,7 +523,7 @@ export default function DawCodePanel({
             <span className={LABEL_CLASS}>Built-in PortOS Synth demos</span>
             <div className="flex flex-wrap gap-1.5">
               {LIBRARY_DEMOS.map((demo) => (
-                <button key={demo.id} type="button" className="port-studio-btn" onClick={() => onStartDemo(demo)}>
+                <button key={demo.id} type="button" className="port-studio-btn" onClick={(event) => { focusGroup(event.currentTarget.closest('[role="tabpanel"]')); onStartDemo(demo); }}>
                   <Music className="h-3 w-3" aria-hidden="true" /> {demo.title}
                 </button>
               ))}

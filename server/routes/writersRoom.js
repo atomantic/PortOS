@@ -107,7 +107,10 @@ router.patch('/works/:id', asyncHandler(async (req, res) => {
 }));
 
 router.delete('/works/:id', asyncHandler(async (req, res) => {
-  res.json(await deleteWork(req.params.id));
+  const result = await deleteWork(req.params.id);
+  const { dropLinksTo } = await import('../services/brain/threadLinks.js');
+  await dropLinksTo({ kind: 'work', id: req.params.id });
+  res.json(result);
 }));
 
 // ---------- pipeline bridge (item 6 of the WR↔Pipeline DRY unification) ----------

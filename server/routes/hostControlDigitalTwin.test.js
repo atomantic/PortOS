@@ -24,7 +24,6 @@ const privateReads = vi.hoisted(() => ({
   previewLegacyExport: vi.fn(async () => ({})),
 }));
 const evidence = vi.hoisted(() => ({
-  interpretConsumption: vi.fn(async () => ({ text: 'Example interpretation' })),
   aggregateTwinEvidence: vi.fn(async () => ({})),
   getObservedEvidence: vi.fn(async () => ({})),
 }));
@@ -99,7 +98,6 @@ const operations = [
   ['import/spotify/browser/import', picker, spotify.importSpotifyFromBrowser],
   // Opens a tab in the operator's signed-in managed browser (#13055).
   ['import/spotify/browser/open', {}, spotify.openSpotifyBrowser],
-  ['twin-evidence/interpret', picker, evidence.interpretConsumption],
 ];
 
 const mounts = [[

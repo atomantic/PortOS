@@ -1,7 +1,7 @@
 // Flush page header for the catalog ingredient editor: back link, the page's
 // own <h1> (`heading`) and type badge, the caller's record controls
 // (`children`), then the unsaved status, Save, Thread and an inline-confirmed
-// Delete.
+// Delete. An idea also shows what it became, or that it was dropped.
 
 import { useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
@@ -11,10 +11,19 @@ import AddToThreadButton from '../../threads/AddToThreadButton';
 import DevelopAsMenu from '../../threads/DevelopAsMenu';
 import DevelopedAsLinks from '../../threads/DevelopedAsLinks';
 import { CATALOG_BADGE_BY_ID } from '../../../lib/catalogTypes';
+import { resolveReviewQueueItem } from '../../../services/apiReview.js';
 
-export default function IngredientHeader({ heading, title, record, name, backPath, backLabel, isDirty, overlongVideoDescription, saving, saveDisabled, onSave, readOnly, onDelete, children }) {
+export default function IngredientHeader({ heading, title, record, name, backPath, backLabel, isDirty, overlongVideoDescription, saving, saveDisabled, onSave, readOnly, onDelete, onReopened, children }) {
   const [armedDelete, setArmedDelete] = useState(false);
   const badgeClass = CATALOG_BADGE_BY_ID[record.type] || 'bg-gray-500/20 text-gray-300 border-gray-500/40';
+  const [reopening, setReopening] = useState(false);
+  // "Drop" on the Brain's daily question marked this note done; nothing else on the page can say so.
+  const reopen = async () => {
+    setReopening(true);
+    const reopened = await resolveReviewQueueItem(`brain-question:idea:catalog.ingredient:${record.id}`, { operation: 'undo-drop' }).catch(() => null);
+    setReopening(false);
+    if (reopened) onReopened();
+  };
   const confirmDelete = () => {
     setArmedDelete(false);
     onDelete();
@@ -84,6 +93,12 @@ export default function IngredientHeader({ heading, title, record, name, backPat
       {record.type === 'idea' && (
         <div className="px-3 sm:px-4 border-b border-port-border">
           <DevelopedAsLinks kind="catalog.ingredient" id={record.id} />
+          {record.payload?.status === 'done' && (
+            <p className="flex flex-wrap items-center gap-2 py-1 text-xs text-port-text-muted">
+              You dropped this idea, so it is not suggested any more.
+              <button type="button" disabled={reopening || readOnly} onClick={reopen} className="port-btn port-btn-secondary min-h-[44px] px-2 py-1 text-xs pointer-fine:min-h-0">Reopen</button>
+            </p>
+          )}
         </div>
       )}
     </header>

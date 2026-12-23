@@ -87,12 +87,18 @@ Reference material:
 ${reference}`;
   // Stamped here (idempotent) so the panel can show the exact text sent, with
   // the prompt-writing instructions and policy clause listed (#11317).
-  const prompt = withCreativeLatitude(instructions(JSON.stringify({ board: context, direction: input.direction })));
+  const { getActiveTwinBriefing } = await import('../digitalTwin/digital-twin-context.js');
+  const briefing = await getActiveTwinBriefing({ creative: true });
+  const taste = briefing
+    ? `The mood board decides the look. The briefing below only guides your choice of subjects.\n\n${briefing}`
+    : '';
+  const prompt = withCreativeLatitude([instructions(JSON.stringify({ board: context, direction: input.direction })), taste].filter(Boolean).join('\n\n'));
   const sentInput = {
     sentPrompt: prompt,
     promptAdditions: [
       CREATIVE_LATITUDE_ADDITION,
       promptAddition('prompt-writing', 'Prompt-writing instructions', instructions('[the board text and your direction]')),
+      promptAddition('taste', 'Your voice and taste', taste),
     ].filter(Boolean),
   };
   const result = await runPromptThroughProvider({

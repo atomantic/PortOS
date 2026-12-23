@@ -45,30 +45,22 @@ export const ADDABLE_VIDEO_RUNTIMES = Object.freeze(['mlx_video', 'ltx2', 'ltx25
 // Detect the underlying video runtime family from the classification blob, so
 // the allowlist above can refuse the rest symmetrically with the image path.
 // Unsupported families still resolve to a non-addable runtime id so they can
-// never be override-laundered into another runner. A provisionable runtime may
-// also carry the install hint the refusal surfaces; Hunyuan deliberately does
-// not because its legacy PortOS runtime has been retired. LTX resolves to
+// never be override-laundered into another runner. A runtime that ships built-in
+// models names the ones the refusal points to; Hunyuan deliberately
+// does not because its legacy PortOS runtime has been retired. LTX resolves to
 // mlx_video (the safetensors/MLX default). A NEW BYO-venv runtime added upstream
 // automatically falls through to "not addable" instead of silently registering
 // as a broken mlx_video entry.
 const detectVideoRuntime = (blob) => {
   if (/\bwan[\s._-]?2|wan-ai\b/.test(blob) || /\bwan2\.\d/.test(blob)) {
-    return { runtime: 'wan22', installHint: 'INSTALL_WAN22=1 bash scripts/setup-image-video.sh' };
+    return { runtime: 'wan22', builtIn: 'Wan 2.2 models in Video Gen' };
   }
   if (/fastvideo|fastmetal|fasth3/i.test(blob)) {
-    // FastH3 needs more than the venv: the row also has to declare
-    // `fastvideoFamily: 'fasth3'` (a different entry script and argv shape),
-    // and an upstream bf16 snapshot additionally needs `fastvideoMlxFormat` or
-    // its DiT never becomes loadable — neither of which a self-service add,
-    // which only knows a repo id, can infer. Say that instead of pointing at
-    // an install script that would not fix it.
-    if (/fasth3/i.test(blob)) {
-      return {
-        runtime: 'fastvideo',
-        refusal: 'needs a FastH3 registry row (its own entry script, and for an upstream snapshot the MLX format to convert its transformer to) that the self-service add flow cannot express — use a shipped FastH3 entry in Video Gen, or add it to data/media-models.json by hand',
-      };
-    }
-    return { runtime: 'fastvideo', installHint: 'INSTALL_FASTVIDEO=1 bash scripts/setup-image-video.sh' };
+    // A shipped row carries fields a self-service add, which only knows a repo
+    // id, cannot infer (FastH3 also needs its own entry script and, for an
+    // upstream snapshot, `fastvideoMlxFormat`). FastH3 is the family PortOS
+    // still offers to download, and only the MLX catalog has it.
+    return { runtime: 'fastvideo', builtIn: 'FastH3 models in Video Gen on an Apple Silicon Mac' };
   }
   if (/hunyuan/.test(blob)) {
     return { runtime: 'hunyuan' };
@@ -282,12 +274,11 @@ export const classifyHfMediaModel = ({ repo, model, kind, runtime, runner, isWin
   // (which would otherwise route it into the image branch and skip this check
   // entirely, persisting a Wan/Hunyuan repo as a bogus image model).
   if (detectedVideo && !ADDABLE_VIDEO_RUNTIMES.includes(detectedVideo.runtime)) {
-    const runtimeReason = detectedVideo.refusal
-      || (detectedVideo.installHint
-        ? `needs a dedicated venv (${detectedVideo.installHint}) and can't be added self-service — set it up via the script, then edit data/media-models.json`
-        : 'is not supported by PortOS');
+    const runtimeReason = detectedVideo.builtIn
+      ? `and this kind of model can't be added by hand. Use one of the built-in ${detectedVideo.builtIn}. Picking one there offers to install the runtime`
+      : 'which is not supported by PortOS';
     throw new ServerError(
-      `HuggingFace repo "${repo}" targets the "${detectedVideo.runtime}" runtime, which ${runtimeReason}.`,
+      `HuggingFace repo "${repo}" targets the "${detectedVideo.runtime}" runtime, ${runtimeReason}.`,
       { status: 422, code: 'HF_UNSUPPORTED_RUNTIME' },
     );
   }

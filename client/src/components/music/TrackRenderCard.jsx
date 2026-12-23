@@ -9,10 +9,11 @@
  * the ones the parent wants rendered.
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Maximize2, Sparkles, Download, Trash2, CheckCircle2, Music2, Upload, Film, AudioWaveform } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import TrackTakeJudgement from './TrackTakeJudgement';
+import { focusGroup } from '../../lib/a11yKeyboard';
 import { formatTimecode, timeAgo } from '../../lib/formatters';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { renderSourceLabel, sunoRenderHref } from '../../lib/trackProvenance';
@@ -29,6 +30,7 @@ export default function TrackRenderCard({
   onAnnotate,
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const deleteRef = useRef(null);
   const { prompt, engine, modelId, durationSec, audioFilename, createdAt } = render;
   // An uploaded take has no engine (the studio cleared the gen metadata on
   // attach) — label it so a generated vs. imported take reads at a glance.
@@ -38,7 +40,7 @@ export default function TrackRenderCard({
   const songHref = sunoRenderHref(render);
 
   return (
-    <div className={`bg-port-card border rounded-xl p-2.5 space-y-2 ${active ? 'border-port-accent' : 'border-port-border'}`}>
+    <div role="group" aria-label={`Take ${createdAt ? timeAgo(createdAt) : audioFilename}`} className={`bg-port-card border rounded-xl p-2.5 space-y-2 ${active ? 'border-port-accent' : 'border-port-border'}`}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           {isUpload
@@ -84,7 +86,13 @@ export default function TrackRenderCard({
           question="Delete this render?"
           confirmText="Delete"
           confirmTitle="Remove from history (audio stays in the library)"
-          onConfirm={() => { setConfirmingDelete(false); onDelete(render); }}
+          autoFocus
+          returnFocusRef={deleteRef}
+          onConfirm={(event) => {
+            focusGroup(event.currentTarget.closest('[role="tabpanel"], [role="dialog"]'));
+            setConfirmingDelete(false);
+            onDelete(render);
+          }}
           onCancel={() => setConfirmingDelete(false)}
         />
       ) : (
@@ -150,6 +158,7 @@ export default function TrackRenderCard({
           </a>
           {onDelete ? (
             <button
+              ref={deleteRef}
               type="button"
               onClick={() => setConfirmingDelete(true)}
               className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 px-1.5 py-1 bg-port-error/20 hover:bg-port-error/40 text-port-error text-[10px] rounded flex items-center justify-center"

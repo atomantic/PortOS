@@ -4,11 +4,13 @@
  * A large preview with a zoomable filmstrip under it: drag across the strip to
  * scrub, zoom in to spread the frames out, step one frame at a time, then tap
  * "Pick" to keep the moment on screen. "Add" sends the picked times to the
- * server, which extracts each one at source resolution.
+ * server, which extracts each one at source resolution. "Evenly spaced" asks
+ * for a number of frames across the whole video instead.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play, Plus, X, ZoomIn, ZoomOut } from '../icons';
+import DraftNumber from '../ui/DraftNumber';
 import Modal from '../ui/Modal';
 import { formatTimecode as formatFrameTime } from '../../lib/formatters.js';
 
@@ -41,7 +43,7 @@ async function drawThumbnails(src, duration, count, isCurrent, onThumb) {
   video.load();
 }
 
-export default function VideoFramePicker({ src, poster, busy = false, onAdd, onClose }) {
+export default function VideoFramePicker({ src, poster, busy = false, onAdd, onExtract, onClose }) {
   const videoRef = useRef(null);
   const stripRef = useRef(null);
   const scrubbingRef = useRef(false);
@@ -51,6 +53,7 @@ export default function VideoFramePicker({ src, poster, busy = false, onAdd, onC
   const [zoom, setZoom] = useState(1);
   const [thumbs, setThumbs] = useState([]);
   const [picked, setPicked] = useState([]);
+  const [spacedCount, setSpacedCount] = useState(4);
 
   const thumbCount = Math.min(64, 8 * zoom);
   useEffect(() => {
@@ -202,7 +205,18 @@ export default function VideoFramePicker({ src, poster, busy = false, onAdd, onC
         ))}
       </div>
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-2 text-xs text-port-text-muted">
+            Evenly spaced
+            <DraftNumber integer min={1} max={MAX_PICKS} value={spacedCount} onCommit={setSpacedCount}>
+              {(field) => <input type="number" aria-label="Number of evenly spaced frames" className="min-h-[44px] w-14 rounded border border-port-border bg-port-bg px-2 text-xs text-port-text outline-none focus:border-port-accent" {...field} />}
+            </DraftNumber>
+          </label>
+          <button type="button" onClick={() => onExtract(spacedCount)} disabled={busy} className="port-btn port-btn-secondary min-h-[44px]">
+            Add {spacedCount} spaced frame{spacedCount === 1 ? '' : 's'}
+          </button>
+        </div>
         <button
           type="button"
           onClick={() => onAdd(picked)}

@@ -310,6 +310,7 @@ const COGNITIVE_DRILL_META = {
 };
 
 const COGNITIVE_TYPES = Object.keys(COGNITIVE_DRILL_META);
+const EXECUTIVE_CONTROL_TYPES = ['task-switching', 'go-no-go', 'flanker'];
 
 // String-valued cognitive config keys must NOT be coerced to Number on edit.
 const COGNITIVE_STRING_FIELDS = new Set(['direction', 'mode', 'lureSimilarity']);
@@ -789,6 +790,21 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
     if (enabled) setCognitiveEnabled(true);
   }
 
+  const executiveControlEnabled = EXECUTIVE_CONTROL_TYPES.every(
+    type => cognitiveDrillTypes[type]?.enabled !== false
+  );
+
+  function toggleExecutiveControlPack() {
+    const nextEnabled = !executiveControlEnabled;
+    setCognitiveDrillTypes(prev => {
+      const out = { ...prev };
+      for (const type of EXECUTIVE_CONTROL_TYPES) {
+        out[type] = { ...out[type], enabled: nextEnabled };
+      }
+      return out;
+    });
+  }
+
   // Never bulk-enable LLM drills without a chosen provider — respects the
   // AI-provider consent posture (no silent expansion into a provider the
   // user hasn't picked; issue #2101 explicitly requires a non-empty provider
@@ -1090,35 +1106,52 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
       </div>
 
       {cognitiveEnabled && (
-        <div className={CARD_GRID}>
-          {Object.entries(COGNITIVE_DRILL_META).map(([type, meta]) => {
-            const drillConfig = cognitiveDrillTypes[type] || {};
-            // Laddered cognitive drills expose a Progressive toggle + rung badge
-            // (reaction-time has no ladder). When on, every difficulty knob is
-            // ladder-managed and hidden (issue #2095).
-            const supportsProgressive = meta.progressive === true;
-            const progressive = supportsProgressive ? drillConfig.progressive !== false : undefined;
-            return (
-              <DrillCard
-                key={type}
-                type={type}
-                meta={meta}
-                drillConfig={drillConfig}
-                enabled={drillConfig.enabled !== false}
-                accent="accent"
-                onToggle={() => toggleCognitiveDrill(type)}
-                onUpdateField={(key, value) => updateCognitiveField(type, key, value)}
-                progressive={progressive}
-                onToggleProgressive={supportsProgressive ? () => toggleCognitiveProgressive(type) : undefined}
-                progressInfo={supportsProgressive ? cognitiveProgress?.[type] : null}
-                managedFieldKeys={supportsProgressive ? (meta.ladderFields || []) : []}
-                speedGated={false}
-                managedLabel="The difficulty knobs"
-                onPreviewHowItWorks={() => setHowItWorksType(type)}
-                fieldErrors={validateCognitivePair(type, drillConfig)}
-              />
-            );
-          })}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3 p-3 bg-port-card border border-port-border rounded-lg">
+            <div>
+              <span className="text-sm font-medium text-port-text">Executive-control pack (optional)</span>
+              <p className="text-xs text-port-text-muted">
+                Opt-in drills for Task Switching, Go/No-Go, and Flanker. Off by default so existing sessions stay the same length.
+              </p>
+            </div>
+            <ToggleSwitch
+              size="sm"
+              enabled={executiveControlEnabled}
+              onChange={toggleExecutiveControlPack}
+              ariaLabel="Executive-control pack"
+              activeColor="bg-rose-400"
+            />
+          </div>
+          <div className={CARD_GRID}>
+            {Object.entries(COGNITIVE_DRILL_META).map(([type, meta]) => {
+              const drillConfig = cognitiveDrillTypes[type] || {};
+              // Laddered cognitive drills expose a Progressive toggle + rung badge
+              // (reaction-time has no ladder). When on, every difficulty knob is
+              // ladder-managed and hidden (issue #2095).
+              const supportsProgressive = meta.progressive === true;
+              const progressive = supportsProgressive ? drillConfig.progressive !== false : undefined;
+              return (
+                <DrillCard
+                  key={type}
+                  type={type}
+                  meta={meta}
+                  drillConfig={drillConfig}
+                  enabled={drillConfig.enabled !== false}
+                  accent="accent"
+                  onToggle={() => toggleCognitiveDrill(type)}
+                  onUpdateField={(key, value) => updateCognitiveField(type, key, value)}
+                  progressive={progressive}
+                  onToggleProgressive={supportsProgressive ? () => toggleCognitiveProgressive(type) : undefined}
+                  progressInfo={supportsProgressive ? cognitiveProgress?.[type] : null}
+                  managedFieldKeys={supportsProgressive ? (meta.ladderFields || []) : []}
+                  speedGated={false}
+                  managedLabel="The difficulty knobs"
+                  onPreviewHowItWorks={() => setHowItWorksType(type)}
+                  fieldErrors={validateCognitivePair(type, drillConfig)}
+                />
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -1159,6 +1192,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
             <ProviderModelSelector
               label="Provider"
               providers={providers}
+              composeMethods={['api']}
               selectedProviderId={llmProviderId}
               selectedModel={llmModel}
               availableModels={availableModels}

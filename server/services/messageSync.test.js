@@ -559,6 +559,23 @@ describe('syncAccount', () => {
     expect(syncGmail).toHaveBeenCalledTimes(2);
   });
 
+  it('lets a sync start as soon as the previous one is announced as finished', async () => {
+    getAccount.mockResolvedValue({ id: VALID_UUID, name: 'Example', type: 'gmail', enabled: true });
+    readFile.mockResolvedValue(JSON.stringify({ syncCursor: null, messages: [] }));
+    syncGmail.mockResolvedValueOnce({ messages: [], status: 'success' }).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ messages: [], status: 'success' });
+    const followUps = [];
+    mockIo.emit.mockImplementation((event) => {
+      if (/^messages:sync:(completed|failed)$/.test(event) && followUps.length < 2) followUps.push([event, syncAccount(VALID_UUID, mockIo)]);
+    });
+
+    await syncAccount(VALID_UUID, mockIo);
+    expect(followUps[0][0]).toBe('messages:sync:completed');
+    expect(await followUps[0][1]).toMatchObject({ status: 502 });
+    expect(followUps[1][0]).toBe('messages:sync:failed');
+    expect(await followUps[1][1]).toMatchObject({ status: 'success' });
+    mockIo.emit.mockReset();
+  });
+
   it('should call syncPlaywright for outlook accounts with mode', async () => {
     getAccount.mockResolvedValue({ id: VALID_UUID, name: 'Outlook', type: 'outlook', enabled: true });
     readFile.mockResolvedValue(JSON.stringify({ syncCursor: null, messages: [] }));
@@ -1179,6 +1196,12 @@ describe('logMessageTouchpoints — candidate building (#2033)', () => {
       id: 'm3', date: '2026-06-01T00:00:00Z',
       from: { name: 'Me', email: 'me@work.com' }, to: ['me@work.com'], cc: [],
     }]);
+    expect(autoLogTouchpoints).not.toHaveBeenCalled();
+  });
+
+  it('logs no contact for a message without a usable date, on any day it is re-read (#25713)', async () => {
+    const from = { name: 'Ada', email: 'ada@work.com' };
+    await logMessageTouchpoints(account, [{ id: 'm6', date: '', from }, { id: 'm7', from }, { id: 'm8', date: '10:00', from }]);
     expect(autoLogTouchpoints).not.toHaveBeenCalled();
   });
 

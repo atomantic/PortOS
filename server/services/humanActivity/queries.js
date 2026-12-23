@@ -262,13 +262,32 @@ export async function deleteEvents({ ids, source, chatGuid, conversationId, thre
   return { deleted };
 }
 
+/** Delete exact events by their ingest keys, for messages the source says must not be kept (#25712). */
+export async function deleteEventsByDedupeKey(source, dedupeKeys) {
+  if (!source || !dedupeKeys?.length) return { deleted: 0 };
+  await ensureReady();
+  const { rowCount } = await query(
+    'DELETE FROM human_activity_events WHERE source = $1 AND dedupe_key = ANY($2::text[])',
+    [String(source), dedupeKeys.map(String)],
+  );
+  const deleted = rowCount || 0;
+  if (deleted > 0) {
+    console.log(`🗓️  Deleted ${deleted} activity event(s) (source=${source})`);
+    notifyTimelineChanged();
+  }
+  return { deleted };
+}
+
 /**
  * User-driven erasure of one source's events (#12987), optionally limited to a
  * `kind` and a `from` (inclusive) / `to` (exclusive) range. `source` is
  * required so a single call can never wipe the whole table. Importers are
- * idempotent, so re-importing the same export restores erased rows.
+ * idempotent, so re-importing the same export restores erased rows. Erasing
+ * without `kind` or `from` also moves the source's sync floor, so background
+ * syncs do not (#25713). `allowResync` leaves the floor alone, for a cleanup
+ * the user did not ask for as an erasure.
  */
-export async function eraseEvents({ source, kind, from, to } = {}) {
+export async function eraseEvents({ source, kind, from, to, allowResync = false } = {}) {
   if (!source) return { deleted: 0 };
   await ensureReady();
   const params = [String(source)];
@@ -276,6 +295,14 @@ export async function eraseEvents({ source, kind, from, to } = {}) {
   if (kind) { params.push(String(kind)); clauses.push(`kind = $${params.length}`); }
   if (from) { params.push(new Date(from).toISOString()); clauses.push(`happened_at >= $${params.length}`); }
   if (to) { params.push(new Date(to).toISOString()); clauses.push(`happened_at < $${params.length}`); }
+  if (!kind && !from && !allowResync) {
+    // Committed before the delete: a sync that runs during a long one must already see it.
+    await query(
+      `INSERT INTO human_activity_sync_floors (source, floor) VALUES ($1, LEAST($2::timestamptz, NOW()))
+       ON CONFLICT (source) DO UPDATE SET floor = GREATEST(human_activity_sync_floors.floor, EXCLUDED.floor)`,
+      [String(source), to ? new Date(to).toISOString() : null],
+    );
+  }
   const result = await query(
     `DELETE FROM human_activity_events WHERE ${clauses.join(' AND ')}`,
     params,

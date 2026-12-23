@@ -2,7 +2,6 @@
 import { safeDate } from '../../../lib/fileUtils.js';
 import { linkIsRepo, normalizeRepoLinkFields } from '../../../lib/repoLinkFields.js';
 import { searchText } from '../brainSearchText.js';
-import { loadMeta } from './logStore.js';
 import {
   create, createRecordIndex, getAll, getById, isTombstone, now, query, remove,
   resolveRecordIndex, update, updateMany, updateManyWithBatchLog, updateWith,
@@ -100,9 +99,8 @@ export async function getInboxLog(options = {}) {
 }
 
 /**
- * Internal (unclamped) inbox read for server-side consumers — weekly review,
- * daily digest, Ask and voice search. getInboxPage clamps to 100 rows to bound
- * the HTTP route; internal callers that need a larger window must use this so
+ * Internal (unclamped) inbox read for server-side consumers — Ask and voice
+ * search. getInboxPage clamps to 100 rows to bound the HTTP route; internal callers that need a larger window must use this so
  * their own `limit` is honored instead of silently truncated (#21333).
  * Filters run against the summary index, so only matching bodies are read.
  *
@@ -347,6 +345,7 @@ const projectEntitySummary = (record) => (record && !isTombstone(record)
   ? {
     status: record.status || null,
     archived: !!record.archived,
+    sourceRef: record.sourceRef,
     sortKey: memoryRecencyMs(record) || safeDate(record.updatedAt || record.createdAt),
     searchableText: searchText(record),
   }
@@ -408,7 +407,8 @@ export async function getLinkByUrl(url) {
 /**
  * One page of entity records (people, projects, ideas, admin, memories) with
  * stable cursor pagination, query-wide search, status filter, and compact row
- * projections for memory list items.
+ * projections for memory list items. `sourceRefs` (a Set or Map) keeps only the
+ * records imported from one of those sources.
  */
 export async function getEntityPage(type, options = {}) {
   const {
@@ -418,6 +418,7 @@ export async function getEntityPage(type, options = {}) {
     limit = 25,
     offset = 0,
     includeArchived = false,
+    sourceRefs,
   } = options;
   const boundedLimit = Math.min(Math.max(1, limit), 100);
   const rows = await resolveRecordIndex(entitySummaryIndex, type, 0);
@@ -427,6 +428,7 @@ export async function getEntityPage(type, options = {}) {
     if (!summary) return false;
     if (!includeArchived && summary.archived) return false;
     if (status && summary.status !== status) return false;
+    if (sourceRefs && !sourceRefs.has(summary.sourceRef)) return false;
     if (searchLower && !summary.searchableText.includes(searchLower)) return false;
     return true;
   });
@@ -522,11 +524,10 @@ export const deleteThread = (id) => remove('threads', id);
  */
 export async function getSummary() {
   const types = ['people', 'projects', 'ideas', 'admin', 'memories', 'buckets'];
-  const [typeRows, linkRows, inboxCounts, meta] = await Promise.all([
+  const [typeRows, linkRows, inboxCounts] = await Promise.all([
     Promise.all(types.map((type) => resolveRecordIndex(summaryIndex, type, 0))),
     resolveLinkSummaries(),
-    getInboxLogCounts(),
-    loadMeta()
+    getInboxLogCounts()
   ]);
   // Archived records are hidden everywhere else in Brain, so the header counts
   // exclude them too (summary rows carry the `archived` flag).
@@ -551,8 +552,6 @@ export async function getSummary() {
     activeIdeas: summaries.ideas.filter(i => !i.status || i.status === 'active').length,
     openAdmin: summaries.admin.filter(a => a.status === 'open').length,
     repos: links.filter(l => l.isRepo).length,
-    needsReview: inboxCounts.needs_review,
-    lastDailyDigest: meta.lastDailyDigest,
-    lastWeeklyReview: meta.lastWeeklyReview
+    needsReview: inboxCounts.needs_review
   };
 }

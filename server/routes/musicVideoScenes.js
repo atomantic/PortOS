@@ -309,6 +309,15 @@ router.post('/:id/scenes/:sceneId/end', asyncHandler(async (req, res) => {
 const pushRunwayTakeSpend = (projectId, assetIds) => void announceRunwayTakeSpend(projectId, assetIds)
   .catch((err) => console.error(`❌ Runway credit spend push failed for ${projectId}: ${err.message}`));
 
+// A shot's takes in full: the open project leaves out the prompt of takes the shot does not use (#25799).
+router.get('/:id/scenes/:sceneId/takes', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { scenes } = await requireProject(req.params.id, { summary: true });
+  const scene = scenes?.find(({ sceneId }) => sceneId === req.params.sceneId);
+  if (!scene) throw new ServerError('Shot not found', { status: 404, code: 'NOT_FOUND' });
+  res.json({ takes: scene.takes ?? [] });
+}));
+
 // Add one candidate take to a scene: the synchronous image lane's inline
 // render, or an asset the director imports from the gallery.
 router.post('/:id/scenes/:sceneId/takes', asyncHandler(async (req, res) => {

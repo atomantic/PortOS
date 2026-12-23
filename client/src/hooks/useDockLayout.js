@@ -105,6 +105,14 @@ export default function useDockLayout({ workspaceId, version = 1, defaultLayout,
     });
   }, [persist, visibleTree]);
 
+  // The layout menu's choice. DockWorkspace takes it as `panelRequest`: it also selects the panel in the
+  // one-column phone view and, when chosen by keyboard, moves focus to its tab.
+  const [panelRequest, setPanelRequest] = useState(null); // { panelId, takeFocus }
+  const showPanel = useCallback((panelId, takeFocus = false) => {
+    focusPanel(panelId);
+    setPanelRequest({ panelId, takeFocus });
+  }, [focusPanel]);
+
   const isModified = useMemo(() => state.presetId === null, [state.presetId]);
 
   return {
@@ -114,6 +122,8 @@ export default function useDockLayout({ workspaceId, version = 1, defaultLayout,
     applyPreset,
     resetLayout,
     focusPanel,
+    showPanel,
+    panelRequest,
     isModified,
   };
 }

@@ -163,9 +163,9 @@ const createFixtureContract = (fixture, settings) => {
       rejectIfConfigured('brain');
       return structuredClone(isolated.brain?.[type] ?? []);
     },
-    previewIdentityExport: async () => {
+    getIdentitySections: async () => {
       rejectIfConfigured('identity');
-      return { sections: structuredClone(isolated.identity ?? {}) };
+      return structuredClone(isolated.identity ?? {});
     },
     getSourceStatus: async (scope) => {
       rejectIfConfigured(scope);

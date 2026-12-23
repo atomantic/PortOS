@@ -21,7 +21,6 @@
  */
 export const SCHEDULED_HANDLER_MODULES = {
   'quality-audit-batch': () => import('./qualityAuditBatch.js'),
-  'development-watchdog': () => import('./developmentWatchdog.js'),
   'music-video-autopilot': () => import('./musicVideoAutopilot.js'),
   'code-animation-benchmark': () => import('./codeAnimationBenchmark.js'),
   'universe-bible-describe': () => import('./universeBibleDescribe.js'),

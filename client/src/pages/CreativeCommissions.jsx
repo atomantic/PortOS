@@ -16,7 +16,7 @@
 
 import { useMemo, useState, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from '../lib/router/index.js';
-import { CalendarClock, Plus, Sparkles, Trash2, Clock, Cpu, Pause, Play, Zap, Music } from '../components/icons';
+import { CalendarClock, Plus, Sparkles, Trash2, Clock, Cpu, Pause, Play, Zap, Images } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -30,8 +30,9 @@ import { timeAgo } from '../lib/formatters';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import CommissionConfigForm from '../components/creative-commission/CommissionConfigForm.jsx';
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';
+import { PROJECT_STATE } from '../components/creative-commission/RenderHistory.jsx';
 import {
-  blankForm, dailySynthSketchForm, toPayload, patchFormState, validateForm, describeSchedule, describeAssignment,
+  blankForm, dailySketchSetForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
   COMMISSION_STOP_COPY,
 } from '../components/creative-commission/commissionForm.js';
 import {
@@ -47,11 +48,11 @@ const fetchCommissions = () => listCommissions({ silent: true });
 const NEW_COMMISSION_PATH = '/creative-commission/new';
 const COMMISSION_STARTERS = [
   {
-    id: 'daily-synth',
-    label: 'Daily Synth Sketch',
-    description: 'Turn your listening notes into original instrumental sketches. Starts paused.',
-    icon: Music,
-    makeForm: dailySynthSketchForm,
+    id: 'daily-sketches',
+    label: 'Daily sketch set',
+    description: 'A few small ideas to like or dislike each morning: images, a text, a clip or a tune. Starts paused.',
+    icon: Images,
+    makeForm: dailySketchSetForm,
   },
   {
     id: 'blank',
@@ -62,10 +63,31 @@ const COMMISSION_STARTERS = [
   },
 ];
 
+const OUTCOME_STATE = {
+  ...PROJECT_STATE,
+  completed: PROJECT_STATE.complete,
+  skipped: ['Skipped', 'text-port-warning'],
+};
+
+// What the newest run came to; a bare "Last run" only when that is unknown.
+function LastOutcome({ commission }) {
+  const latest = commission.runs?.at(-1);
+  const outcome = commission.lastOutcome;
+  if (!outcome) return latest ? <span>Last run {timeAgo(latest.ranAt)}</span> : null;
+  const [label, tone] = OUTCOME_STATE[outcome.state] || [outcome.state, ''];
+  return (
+    <span className="min-w-0 break-words">
+      <span className={tone}>{label}</span>
+      {outcome.reason && ['skipped', 'failed', 'paused'].includes(outcome.state) ? `: ${outcome.reason}` : ''}
+      {` · ${timeAgo(outcome.at)}`}
+    </span>
+  );
+}
+
 function CommissionPresetPicker() {
   return (
     <div className="space-y-4">
-      <p className="text-sm text-gray-400">Choose a preset or start with a blank commission.</p>
+      <p className="text-sm text-port-text-muted">Choose a preset or start with a blank commission.</p>
       <ul className="space-y-3">
         {COMMISSION_STARTERS.map(({ id, label, description, icon: Icon }) => (
           <li key={id}>
@@ -77,8 +99,8 @@ function CommissionPresetPicker() {
             >
               <Icon className="mt-0.5 h-5 w-5 shrink-0 text-port-accent" aria-hidden="true" />
               <span className="min-w-0">
-                <span id={`commission-starter-${id}`} className="block text-sm font-semibold text-gray-100">{label}</span>
-                <span id={`commission-starter-${id}-description`} className="mt-1 block text-sm text-gray-400">{description}</span>
+                <span id={`commission-starter-${id}`} className="block text-sm font-semibold text-port-text">{label}</span>
+                <span id={`commission-starter-${id}-description`} className="mt-1 block text-sm text-port-text-muted">{description}</span>
               </span>
             </Link>
           </li>
@@ -124,7 +146,11 @@ export default function CreativeCommissions() {
   const location = useLocation();
   const { items: commissions, setItems: setCommissions, state, error, retry } = useListResource(fetchCommissions, { retainOnRetry: true });
   useSocketEvent('commission:changed', retry, { reconcile: retry });
-  const loading = state === 'loading';
+  // A row states what its newest run came to, and that run's project settles later.
+  useSocketEvent('creative-director:project:changed', (event) => {
+    if (commissions.some((c) => c.runs?.at(-1)?.projectId === event?.id)) retry();
+  });
+  const loading = state === 'loading' && commissions.length === 0;
   const [runningIds, setRunningIds] = useState(() => new Set()); // per-card "Run Now" in flight
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
@@ -160,7 +186,12 @@ export default function CreativeCommissions() {
       const result = await runCommissionNow(commission.id, { silent: true });
       if (result?.commission?.id) {
         const fresh = result.commission;
-        setCommissions((prev) => prev.map((c) => (c.id === fresh.id ? { ...c, runs: fresh.runs, feedback: fresh.feedback } : c)));
+        const lastOutcome = {
+          state: result.status === 'started' ? 'planning' : result.status,
+          reason: result.reason || result.error || null,
+          at: fresh.runs?.at(-1)?.ranAt,
+        };
+        setCommissions((prev) => prev.map((c) => (c.id === fresh.id ? { ...c, runs: fresh.runs, feedback: fresh.feedback, lastOutcome } : c)));
       }
       toastRunOutcome(result, 'Run started — open the commission to watch the render');
     } catch (err) {
@@ -226,21 +257,19 @@ export default function CreativeCommissions() {
                   className="flex-1 text-left min-w-0"
                   onClick={() => navigate(`/creative-commission/${encodeURIComponent(c.id)}`)}
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="text-gray-100 font-medium truncate">{c.name}</span>
-                    <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded ${c.enabled ? 'bg-port-success/20 text-port-success' : 'bg-gray-700 text-gray-400'}`}>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="max-w-full text-port-text font-medium truncate">{c.name}</span>
+                    <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded ${c.enabled ? 'bg-port-success/20 text-port-success' : 'bg-port-border text-port-text-muted'}`}>
                       {c.enabled ? 'Active' : 'Paused'}
                     </span>
-                    <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-port-accent/20 text-port-accent">{c.targetAbility}</span>
+                    <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-port-accent/20 text-port-accent">{describeOutput(c)}</span>
                   </div>
-                  <div className="flex items-center gap-3 mt-1 text-xs text-gray-500">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-port-text-muted">
                     <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {describeSchedule(c.schedule)}</span>
-                    <span className="flex items-center gap-1" title={c.dailySynth ? 'Local API model that writes the Synth score' : 'AI provider that writes the treatment & plan'}>
-                      <Cpu className="w-3 h-3" /> {c.dailySynth ? 'Persistent Mind model' : describeAssignment(c.assignment)}
+                    <span className="flex items-center gap-1" title={describeWriter(c).title}>
+                      <Cpu className="w-3 h-3" /> {describeWriter(c).label}
                     </span>
-                    {Array.isArray(c.runs) && c.runs.length > 0 && (
-                      <span>Last run {timeAgo(c.runs[c.runs.length - 1].ranAt)}</span>
-                    )}
+                    <LastOutcome commission={c} />
                   </div>
                 </button>
                 <button
@@ -248,7 +277,7 @@ export default function CreativeCommissions() {
                   disabled={runningIds.has(c.id)}
                   title="Run now (ignores schedule)"
                   aria-label={`Run commission ${c.name} now`}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-port-accent disabled:opacity-50"
+                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-port-text-muted hover:text-port-accent disabled:opacity-50"
                 >
                   <Zap className={`w-4 h-4 ${runningIds.has(c.id) ? 'animate-pulse text-port-accent' : ''}`} />
                 </button>
@@ -256,7 +285,7 @@ export default function CreativeCommissions() {
                   onClick={() => toggleEnabled(c)}
                   title={c.enabled ? COMMISSION_STOP_COPY.pauseTitle : COMMISSION_STOP_COPY.resumeTitle}
                   aria-label={c.enabled ? 'Pause' : 'Resume'}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-gray-100"
+                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-port-text-muted hover:text-port-text"
                 >
                   {c.enabled ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                 </button>
@@ -273,7 +302,7 @@ export default function CreativeCommissions() {
                     onClick={() => requestDelete(c.id)}
                     title={COMMISSION_STOP_COPY.deleteTitle}
                     aria-label={`Delete commission ${c.name}`}
-                    className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-port-error"
+                    className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-port-text-muted hover:text-port-error"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -287,7 +316,7 @@ export default function CreativeCommissions() {
           open={creating}
           onClose={closeDrawer}
           title="New Commission"
-          subtitle={starter?.id === 'daily-synth' ? starter.label : undefined}
+          subtitle={starter && starter.id !== 'blank' ? starter.label : undefined}
           closeLabel="Close new commission"
           size="md"
           closeOnEsc={!starter}

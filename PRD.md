@@ -63,7 +63,7 @@ See [GOALS.md](./GOALS.md#core-goals) for the core goals and objectives.
 | FR-12 | The system MUST provide hybrid (vector + BM25) semantic search across Memory. | Must | A search query returns results ranked by combined vector-similarity and keyword relevance, not vector-only or keyword-only. |
 | FR-13 | The system MUST support a date-keyed daily log with optional Obsidian sync. | Must | A daily-log entry created in PortOS is retrievable by date and, when sync is enabled, mirrors to the configured Obsidian vault. |
 | FR-14 | The system MUST reconcile Brain records across federated peers via delta-log sync. | Must | Running sync against a peer applies only records newer than the last synced cursor, not a full re-send. |
-| FR-15 | The system SHOULD generate daily/weekly digests surfacing patterns across captured knowledge. | Should | A digest is produced on schedule and references at least one cross-entity pattern (e.g. recurring topic across captures). |
+| FR-15 | The system SHOULD ask at most one question a day that keeps captured knowledge current. | Should | The question is chosen without a model call, is answered with one click, and never returns once answered. |
 
 ### Digital Identity Modeling
 
@@ -112,7 +112,6 @@ See [GOALS.md](./GOALS.md#core-goals) for the core goals and objectives.
 | FR-33 | The system MUST support a voice agent with TTS and STT (Whisper) for spoken interaction. | Must | A spoken query is transcribed, processed, and answered with synthesized speech in one round trip. |
 | FR-34 | The system MUST support Telegram as an additional interaction surface over the same agent/task backend. | Must | A command issued via Telegram produces the same class of result (task created, question answered) as the equivalent web-UI action. |
 | FR-35 | The system MUST provide an account-based inbox for connected Gmail, Outlook, and Teams accounts, with triage and a review-before-send email outbox. | Must | Messages from configured accounts appear in the Inbox; an AI-drafted email stays in the outbox until the user approves it, by a click on the draft or by a schedule or standing rule they configured. |
-
 | FR-36 | The system SHOULD support multi-account social posting (X/Twitter) with a draft-review workflow. | Should | A prepared post stays a draft until the user approves it, by a click on the draft or by a schedule or standing rule they configured, and then goes to the correct configured account; a configured schedule is not asked for again when it fires. |
 
 The shipped Inbox does not unify SMS, iMessage, or Signal with those accounts, and does not provide cross-channel triage or programmatic sending for those sources. Browse iMessage under Messages → iMessage; imported Signal activity appears in the Activity Timeline and Tribe. A unified cross-channel inbox remains a future requirement, not a shipped capability.

@@ -13,6 +13,12 @@ import { hasLocalRuntimeMarker } from '../aiToolkit/internal/localRuntimeMarkers
  */
 
 /**
+ * A provider id without a combination's service part (`opencode.cli@grok-api` → `opencode.cli`).
+ * The harness decides the family; a service is named freely and may contain another family's name.
+ */
+export const withoutService = (id) => String(id || '').split('@')[0];
+
+/**
  * A provider config belongs to at most one family. CLI/TUI commands are matched
  * by binary basename; the Grok/Kimi-style API providers by id or endpoint.
  * Local-runtime CLI wrappers (Ollama, MTPLX, llama.cpp, vLLM) are local/free and have no
@@ -35,13 +41,13 @@ export const PROVIDER_FAMILIES = [
     id: 'agy',
     label: 'Antigravity',
     idPattern: /antigravity|(^|[-_])agy([-_]|$)/i,
-    matches: (p) => commandBasename(p.command) === 'agy' || /antigravity/i.test(p.id || '')
+    matches: (p) => commandBasename(p.command) === 'agy' || /antigravity/i.test(withoutService(p.id))
   },
   {
     id: 'grok',
     label: 'Grok',
     idPattern: /grok/i,
-    matches: (p) => commandBasename(p.command) === 'grok' || /grok/i.test(p.id || '')
+    matches: (p) => commandBasename(p.command) === 'grok' || /grok/i.test(withoutService(p.id))
   }
 ];
 
@@ -62,7 +68,7 @@ export function familyForProvider(provider) {
  * Used by `quotaBurnValidation.js` to reject a burn step pinned to another family's subscription before it reaches disk; an id naming no family is accepted there and resolved at dispatch.
  */
 export function familyForProviderId(id) {
-  const value = typeof id === 'string' ? id.trim() : '';
+  const value = typeof id === 'string' ? withoutService(id.trim()) : '';
   if (!value) return null;
   return PROVIDER_FAMILIES.find((f) => f.idPattern.test(value))?.id ?? null;
 }

@@ -146,7 +146,7 @@ describe('DawSunoDrawer', () => {
         clips: [{ id: 'clip-s', label: 'Suno take', audioFilename: 's.wav', sourceTrackId: take.trackId, startSec: 0, inSec: 0, outSec: 10, durationSec: 10, playbackRate: 1, fadeInSec: 0, fadeOutSec: 0, loop: false }] }],
     }));
     render(<Harness initial={baseSession({ ingredients: [ingredient({ songIds: [SONG] })] })} onImportTake={onImportTake} />);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Import to lane' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Import to lane/ })[0]);
     await screen.findByText(/Matched 100 BPM to 96 BPM/);
     expect(importTrackFromSuno).toHaveBeenCalledWith(`https://suno.com/song/${SONG}`, { silent: true });
     expect(onImportTake).toHaveBeenCalledWith({ trackId: 'track-s' }, expect.anything());

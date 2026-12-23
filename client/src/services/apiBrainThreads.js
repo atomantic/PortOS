@@ -51,3 +51,7 @@ export const syncGithubThreads = (body, options) =>
 // records the idea → project link on a Brain thread and never changes the idea.
 export const developIdea = (source, target, { targetId, ...options } = {}) =>
   request('/brain/develop', { method: 'POST', body: JSON.stringify({ source, target, ...(targetId ? { targetId } : {}) }), ...options });
+
+// Unlink an idea from the project `ref: { kind, id }` it was developed as or linked to. The project stays. Resolves `{ unlinked }`.
+export const undevelopIdea = (source, ref, options) =>
+  request('/brain/develop/undo', { method: 'POST', body: JSON.stringify({ source, ref }), ...options });

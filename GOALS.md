@@ -20,7 +20,7 @@ Chief of Staff (CoS) system that autonomously generates tasks from goals, routes
 
 ### 3. Personal Knowledge Management
 
-Brain (thought capture and classification) and Memory (vector-embedded semantic retrieval) systems that function as a persistent second brain. Thoughts are captured, auto-classified by LLM, and indexed for hybrid retrieval (vector similarity + BM25 keyword search). Daily and weekly digests surface patterns and connections across captured knowledge.
+Brain (thought capture and classification) and Memory (vector-embedded semantic retrieval) systems that function as a persistent second brain. Thoughts are captured, auto-classified by LLM, and indexed for hybrid retrieval (vector similarity + BM25 keyword search). One short question a day, answered with one click, keeps projects and ideas current.
 
 ### 4. Digital Identity Modeling
 

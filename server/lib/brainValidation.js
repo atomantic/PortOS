@@ -6,6 +6,7 @@ import { z } from './schema/index.js';
 import { THREAD_STATUSES } from './brainThreads.js';
 import { partialWithoutDefaults, optionalBooleanMap } from './zodCompat.js';
 import { REPO_INTAKE_KEYS } from './repoIntakeActions.js';
+import { DEVELOPED_REF_KIND_IDS } from './brain/developTargets.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { MAX_QUALITY } from './spacedRepetition.js';
 import { httpUrlSchema, nullishString } from './sharedSchemas.js';
@@ -24,8 +25,6 @@ import {
   extractedAdminSchema,
   extractedMemorySchema,
   classifierOutputSchema,
-  digestOutputSchema,
-  reviewOutputSchema,
   threadStatusEnum,
   threadPriorityEnum,
   threadRefKindValue,
@@ -48,8 +47,6 @@ export {
   extractedAdminSchema,
   extractedMemorySchema,
   classifierOutputSchema,
-  digestOutputSchema,
-  reviewOutputSchema,
   threadStatusEnum,
   threadPriorityEnum,
   threadRefSchema,
@@ -59,27 +56,12 @@ export {
 // Inbox log status enum
 export const inboxStatusEnum = z.enum(['classifying', 'filed', 'needs_review', 'corrected', 'done', 'error']);
 
-const scheduleErrorSchema = z.object({
-  at: z.string().datetime(),
-  code: z.string(),
-  message: z.string()
-});
-
 // Meta/Settings schema
 export const brainSettingsSchema = z.object({
   version: z.number().int().positive().default(1),
   confidenceThreshold: z.number().min(0).max(1).default(0.6),
-  dailyDigestTime: z.string().regex(/^\d{2}:\d{2}$/).default('00:00'),
-  weeklyReviewTime: z.string().regex(/^\d{2}:\d{2}$/).default('00:00'),
-  weeklyReviewDay: z.enum(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']).default('sunday'),
   defaultProvider: z.string().default('lmstudio'),
-  defaultModel: z.string().default('gptoss-20b'),
-  scheduledReviewsEnabled: z.boolean().default(false),
-  lastDailyDigest: z.string().datetime().optional(),
-  lastWeeklyReview: z.string().datetime().optional(),
-  lastDailyDigestSkippedAt: z.string().datetime().optional(),
-  lastDailyDigestError: scheduleErrorSchema.nullable().optional(),
-  lastWeeklyReviewError: scheduleErrorSchema.nullable().optional()
+  defaultModel: z.string().default('gptoss-20b')
 });
 
 // --- Input schemas for API endpoints ---
@@ -93,7 +75,7 @@ export const repoIntakeSchema = z.object(optionalBooleanMap(REPO_INTAKE_KEYS)).e
   // These pins apply only to the opt-in repo-study CoS task. Empty values are
   // the UI's "use the configured default" sentinel and are omitted before
   // the link stores the intake request.
-  providerId: z.string().trim().min(1).max(120).optional(),
+  providerId: z.string().trim().min(1).max(200).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   effort: z.preprocess(
     value => typeof value === 'string' ? (value.trim().toLowerCase() || undefined) : value,
@@ -226,12 +208,7 @@ export const memoryInputSchema = z.object({
 // 'lmstudio') and overwrite the stored values — Zod 4's .partial() keeps inner
 // defaults (see zodCompat.js).
 export const settingsUpdateInputSchema = partialWithoutDefaults(brainSettingsSchema).omit({
-  version: true,
-  lastDailyDigest: true,
-  lastWeeklyReview: true,
-  lastDailyDigestSkippedAt: true,
-  lastDailyDigestError: true,
-  lastWeeklyReviewError: true
+  version: true
 });
 
 // Inbox query schema
@@ -272,6 +249,17 @@ export const entityQuerySchema = z.object({
     z.boolean()
   ).optional().default(false)
 });
+
+// GET /api/brain/memories?yourWriting=true — only imported conversations that hold the user's own writing.
+export const yourWritingQuerySchema = entityQuerySchema.extend({ yourWriting: z.literal('true') });
+
+// POST /api/brain/memories/:id/story — open the chosen messages of an imported conversation in the Writers Room.
+export const conversationStorySchema = z.object({
+  messageIds: z.array(z.string().min(1).max(200)).min(1).max(10_000),
+  // The works the user already saw for this conversation and wants a further one beside. A linked work that is
+  // not named here is opened instead, so a repeated request does not create a second copy.
+  besides: z.array(z.string().min(1).max(200)).max(1000).optional().default([]),
+}).strict();
 
 // =============================================================================
 // LINKS SCHEMAS
@@ -431,13 +419,6 @@ export const activityDigestSettingsSchema = z.object({
   runTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected HH:MM (24h)').optional(),
   catchUpDays: z.number().int().min(0).max(30).optional()
 }).strict();
-
-// POST /api/brain/{digest,review}/run — manual trigger with optional provider /
-// model overrides (both absent = use configured defaults).
-export const brainDigestRunSchema = z.object({
-  providerOverride: z.string().optional(),
-  modelOverride: z.string().optional()
-});
 
 // =============================================================================
 // SONGBOOK SCHEMAS (Brain entity type `songs` — guitar tabs / chord sheets)
@@ -663,6 +644,18 @@ export const developIdeaSchema = z.object({
   target: z.enum(['screenplay', 'music-video', 'storyboard', 'story-builder']),
   // Link the source to this existing project of the `target` kind instead of creating one.
   targetId: z.string().trim().min(1).max(128).optional(),
+}).strict();
+
+// POST /api/brain/develop/undo: unlink an idea from a project it was linked to; the project stays.
+export const undevelopIdeaSchema = z.object({
+  source: z.object({ kind: z.enum(['brain.idea', 'catalog.ingredient']), id: z.string().trim().min(1).max(128) }).strict(),
+  ref: z.object({ kind: z.enum(DEVELOPED_REF_KIND_IDS), id: z.string().trim().min(1).max(128) }).strict(),
+}).strict();
+
+// GET /api/brain/idea-suggestions: today's ideas to start from, or a search over every open one (#25755).
+export const ideaSuggestionsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(20).optional(),
+  q: z.string().trim().max(200).optional(),
 }).strict();
 
 // =============================================================================

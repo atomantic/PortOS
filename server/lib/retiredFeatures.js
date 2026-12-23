@@ -8,6 +8,7 @@
  * table that lingers here, or comes back from an older snapshot, is a known object rather than
  * an unexpected one.
  *
+ * A `dataDirs` entry can also name one file inside a directory that is still in use.
  * Tables are listed children first. Nothing outside a feature's own tables may reference them.
  */
 
@@ -46,6 +47,22 @@ export const RETIRED_FEATURES = Object.freeze([
     retiredIn: 'v7.0.0',
     description: 'The OpenClaw runtime address, auth token and default session settings.',
     dataDirs: Object.freeze(['openclaw']),
+    tables: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: 'taste-themes',
+    label: 'Taste & Identity themes',
+    retiredIn: 'v10.0.0',
+    description: 'Themes that a model wrote from your taste section summaries. What you like and avoid, on the Taste tab, replaces them.',
+    dataDirs: Object.freeze(['insights/themes.json']),
+    tables: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: 'brain-digests',
+    label: 'Brain digests and weekly reviews',
+    retiredIn: 'v10.0.0',
+    description: 'The daily digests and weekly reviews a model wrote from your Brain, one per line as plain text. The Brain now asks one question a day instead.',
+    dataDirs: Object.freeze(['brain/digests.jsonl', 'brain/reviews.jsonl']),
     tables: Object.freeze([]),
   }),
 ]);

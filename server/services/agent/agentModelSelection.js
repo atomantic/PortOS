@@ -7,8 +7,7 @@
  * user's behalf (#8149): the description-regex heuristics, the priority-driven
  * thinking-level mapping, and the learning store's tier substitution all used
  * to, which let a task configured for "default model" silently run on a
- * lighter model (#8148). The learning store's per-tier success rates are still
- * recorded and shown in the CoS Learning view as advice; they never apply here.
+ * lighter model (#8148).
  */
 
 import { MODEL_TIERS, resolveProviderModelTier } from '../../lib/aiToolkit/constants.js';

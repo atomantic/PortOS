@@ -49,6 +49,7 @@ export default function TaskItemInlineEditor({ task, idScope, editData, setEditD
       />
       <ProviderModelSelector
         providers={providers}
+        composeMethods={['cli', 'tui']}
         selectedProviderId={editData.provider}
         selectedModel={editData.model}
         availableModels={editModels}

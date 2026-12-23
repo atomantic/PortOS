@@ -44,6 +44,11 @@ export const CREATIVE_SOCKET_CONTRACTS = {
     summary: 'A tabletop game record was created, saved or deleted (including a render filed onto a component from any client); refetch it.',
     payloadSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
   },
+  'creative-sketch:changed': {
+    direction: 'server-to-client',
+    summary: 'Creative sketches were created, finished, rated or decided; refetch the list, or the open sketch when `ids` names it.',
+    payloadSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } }, required: ['ids'], additionalProperties: false },
+  },
   'mood-board:analyze': {
     direction: 'server-to-client',
     summary: 'Progress of a mood board analyze run (prompt-from-media over pins, then style compose) so a reopened board page can resume showing it.',
@@ -186,6 +191,11 @@ export const CREATIVE_SOCKET_CONTRACTS = {
   'mood-board:changed': Object.freeze({
     direction: 'server-to-client',
     summary: 'A mood board changed or was deleted after persistence; refetch the referenced board.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
+  'daw:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A DAW project was created, saved, imported or deleted after persistence; refetch the project list.',
     payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
   }),
   'track:changed': Object.freeze({

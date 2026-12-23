@@ -18,7 +18,7 @@ export default function VoiceSourceCards({ cards }) {
         <li key={href} className="min-w-0">
           <Link
             to={href}
-            className="flex min-h-11 min-w-0 flex-col justify-center rounded border border-port-border bg-port-card px-2 py-1 text-port-accent-text hover:border-port-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-port-accent"
+            className="flex min-h-11 min-w-0 flex-col justify-center rounded border border-port-border bg-port-card px-2 py-1 text-port-accent-text hover:border-port-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-port-accent"
             title={title}
           >
             <span className="truncate">{title}</span>

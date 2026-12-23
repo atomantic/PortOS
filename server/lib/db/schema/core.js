@@ -150,30 +150,80 @@ export const coreDdl = [
       bridge_key TEXT PRIMARY KEY,
       memory_id UUID NOT NULL
     )`,
-    // Machine-local queue; source snapshots and approved context never federate.
-    `CREATE TABLE IF NOT EXISTS brain_idea_drafts (
+    // creative_sketches began as brain_idea_drafts. One atomic step gives an upgraded install the
+    // shape the CREATE TABLE below gives a new one. Both names present means an older release ran in
+    // between and made its table again: take over the ideas only that one has, and drop it once empty.
+    `DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'brain_idea_drafts')
+    AND NOT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'creative_sketches') THEN
+    ALTER TABLE brain_idea_drafts RENAME TO creative_sketches;
+    ALTER TABLE creative_sketches RENAME CONSTRAINT brain_idea_drafts_pkey TO creative_sketches_pkey;
+    ALTER TABLE creative_sketches RENAME CONSTRAINT brain_idea_drafts_status_check TO creative_sketches_status_check;
+    ALTER TABLE creative_sketches RENAME CONSTRAINT brain_idea_drafts_parent_id_fkey TO creative_sketches_parent_id_fkey;
+    ALTER TABLE creative_sketches RENAME CONSTRAINT brain_idea_drafts_instance_id_idea_id_version_key TO creative_sketches_instance_id_idea_id_version_key;
+    ALTER TABLE creative_sketches DROP CONSTRAINT brain_idea_drafts_instance_id_attempted_day_key;
+    DROP INDEX IF EXISTS idx_brain_idea_drafts_active;
+    ALTER INDEX IF EXISTS idx_brain_idea_drafts_queue RENAME TO idx_creative_sketches_queue;
+    ALTER TABLE creative_sketches
+      ADD COLUMN IF NOT EXISTS failure_reason TEXT,
+      ADD COLUMN kind TEXT,
+      ADD COLUMN source TEXT,
+      ADD COLUMN source_id TEXT,
+      ADD COLUMN run_id TEXT,
+      ADD COLUMN seed JSONB,
+      ADD COLUMN media_key TEXT,
+      ADD COLUMN job_id TEXT,
+      ADD COLUMN rating TEXT CHECK (rating IN ('good', 'bad')),
+      ADD COLUMN note TEXT,
+      ADD COLUMN rated_at TIMESTAMPTZ,
+      ALTER COLUMN idea_id DROP NOT NULL;
+    UPDATE creative_sketches SET kind = request->>'kind', source = 'idea';
+    ALTER TABLE creative_sketches ALTER COLUMN kind SET NOT NULL, ALTER COLUMN source SET NOT NULL;
+  ELSIF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'brain_idea_drafts') THEN
+    ALTER TABLE brain_idea_drafts ADD COLUMN IF NOT EXISTS failure_reason TEXT;
+    WITH moved AS (
+      DELETE FROM brain_idea_drafts draft WHERE NOT EXISTS (
+        SELECT 1 FROM creative_sketches known WHERE known.instance_id = draft.instance_id AND known.idea_id = draft.idea_id)
+      RETURNING *)
+    INSERT INTO creative_sketches (id, instance_id, idea_id, version, title, status, request, parent_id, feedback, output, sent_prompt, attempted_day, created_at, updated_at, failure_reason, kind, source)
+      SELECT id, instance_id, idea_id, version, title, status, request, parent_id, feedback, output, sent_prompt, attempted_day, created_at, updated_at, failure_reason, request->>'kind', 'idea' FROM moved;
+    IF NOT EXISTS (SELECT 1 FROM brain_idea_drafts) THEN DROP TABLE brain_idea_drafts; END IF;
+  END IF;
+END$$`,
+    // Machine-local; source snapshots and approved context never federate. kind and source are
+    // checked in lib/creative/creativeSketchValidation.js, so a new one needs no schema change.
+    `CREATE TABLE IF NOT EXISTS creative_sketches (
       id UUID PRIMARY KEY,
       instance_id TEXT NOT NULL,
-      idea_id TEXT NOT NULL,
+      idea_id TEXT,
       version INTEGER NOT NULL,
       title TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'ready', 'failed', 'kept', 'parked', 'superseded')),
       request JSONB NOT NULL,
-      parent_id UUID REFERENCES brain_idea_drafts(id),
+      parent_id UUID REFERENCES creative_sketches(id),
       feedback TEXT,
       output TEXT,
       sent_prompt TEXT,
       attempted_day DATE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      UNIQUE (instance_id, idea_id, version),
-      UNIQUE (instance_id, attempted_day)
+      failure_reason TEXT,
+      kind TEXT NOT NULL,
+      source TEXT NOT NULL,
+      source_id TEXT,
+      run_id TEXT,
+      seed JSONB,
+      media_key TEXT,
+      job_id TEXT,
+      rating TEXT CHECK (rating IN ('good', 'bad')),
+      note TEXT,
+      rated_at TIMESTAMPTZ,
+      UNIQUE (instance_id, idea_id, version)
     )`,
-    // Short coded reason a draft failed; never a raw provider error body.
-    `ALTER TABLE brain_idea_drafts ADD COLUMN IF NOT EXISTS failure_reason TEXT`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_brain_idea_drafts_active ON brain_idea_drafts (instance_id, idea_id)
-      WHERE status IN ('queued', 'running', 'ready', 'failed')`,
-    `CREATE INDEX IF NOT EXISTS idx_brain_idea_drafts_queue ON brain_idea_drafts (instance_id, status, created_at, id)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_creative_sketches_active ON creative_sketches (instance_id, idea_id)
+      WHERE idea_id IS NOT NULL AND status IN ('queued', 'running', 'ready', 'failed')`,
+    `CREATE INDEX IF NOT EXISTS idx_creative_sketches_queue ON creative_sketches (instance_id, status, created_at, id)`,
     ...memoryHistoryDdl,
     ...memoryReviewDdl,
     `CREATE TABLE IF NOT EXISTS app_quality_measurements (

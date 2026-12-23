@@ -25,7 +25,7 @@ import { listCommissions, getCommission, recordCommissionRun, commissionEvents, 
 import { commissionToCron, commissionToRecurrence } from './directive.js';
 import { buildCommissionDirective, getAbilityAdapter } from './abilityAdapters.js';
 import { buildMusicTasteRecipe } from './musicTasteRecipe.js';
-import { surfaceCommissionRun, surfaceCommissionHistoryLoss } from './surface.js';
+import { surfaceCommissionBlocked, surfaceCommissionHistoryLoss } from './surface.js';
 import { registerCommissionProjectReconciler } from './projectControl.js';
 
 /**
@@ -118,8 +118,8 @@ export const HISTORY_UNAVAILABLE = 'run-history-unavailable';
  * started, the project existed, and the caller still got `run: null` — which
  * reads exactly like "the commission was deleted mid-fire". The commission's
  * gallery is derived from persisted run ids, so a lost write leaves a project
- * running with no history row, no rating control, and no surfaced notification
- * (surfacing is gated on a real run), with nothing anywhere saying so.
+ * running with no history row and no rating control, with nothing anywhere
+ * saying so.
  *
  * Never throws: every caller is outside the Express request lifecycle. The
  * console.error IS the scheduled path's diagnostic — it does not depend on the
@@ -210,6 +210,22 @@ export async function runCommissionNow(commissionId) {
   return fireCommission(commission, 'manual');
 }
 
+const MAX_SEED_REFS = 8;
+
+// `brief.seedRefs` are catalog ingredient ids; the planner gets names and summaries.
+async function resolveCommissionSeeds(commission) {
+  const ids = commission.brief?.seedRefs || [];
+  if (!ids.length) return [];
+  const [{ resolveIngredientsByIds }, { buildCastFromIngredients }] = await Promise.all([
+    import('../catalog/catalogDB.js'),
+    import('../creativeDirector/catalogSeed.js'),
+  ]);
+  const found = await resolveIngredientsByIds(ids);
+  const missing = new Set(ids).size - found.length;
+  if (missing > 0) console.log(`⚠️ Creative commission ${commission.id}: ${missing} seed reference(s) not in the catalog, skipped`);
+  return buildCastFromIngredients(found.slice(0, MAX_SEED_REFS));
+}
+
 // Source reads are intentionally lazy and machine-local. The recipe receives
 // only the bounded stated summary and observed rollup; raw Digital Twin answers,
 // Spotify caches, and activity events never enter a commission record or CD
@@ -245,8 +261,9 @@ async function resolveMusicTasteRecipe(commission) {
  * request lifecycle — a throw would crash Node). Re-reads the creative autonomy
  * config every fire; gates on execute-mode + budget; then mints a
  * directive-driven CD project and nudges the advance loop (which runs each plan
- * step through the gated `dispatchCreativeTool`). Every path records a run
- * (tagged with its trigger) and returns an outcome:
+ * step through the gated `dispatchCreativeTool`). Every path except a scheduled
+ * Synth tick with nothing to do records a run (tagged with its trigger) and
+ * returns an outcome:
  *   { status: 'started', projectId, run }
  *   { status: 'skipped', reason, run }
  *   { status: 'failed',  error, run }
@@ -265,14 +282,31 @@ async function fireCommission(commission, trigger) {
   // in, so without this the unattended case — the one this fix is actually about
   // — would be a console line nobody reads. Manual callers get both.
   const outcome = async (base, persisted) => {
-    // .catch like the surfaceCommissionRun call below: fireCommission promises
-    // its callers an outcome and never a throw, and one of them is a cron tick
-    // outside the request lifecycle where an escaping rejection kills the process.
+    // .catch: fireCommission promises its callers an outcome and never a throw,
+    // and one of them is a cron tick outside the request lifecycle where an
+    // escaping rejection kills the process.
     if (persisted.historyWarning) await surfaceCommissionHistoryLoss(commission, persisted.historyWarning).catch(() => {});
     return { ...base, ...persisted };
   };
-  const skip = async (reason) =>
-    outcome({ status: 'skipped', reason }, await persistRun(commissionId, { status: 'skipped', reason, trigger }));
+  const skip = async (reason) => {
+    const persisted = await persistRun(commissionId, { status: 'skipped', reason, trigger });
+    // The store counts a repeat on the previous row, so a streak announces once.
+    // A manual skip is already answered on screen.
+    if (trigger === 'schedule' && persisted.run && !(persisted.run.skippedCount > 1)) {
+      await surfaceCommissionBlocked(commission, persisted.run).catch(() => {});
+    }
+    return outcome({ status: 'skipped', reason }, persisted);
+  };
+  // A run that failed before it made a project has nothing else to announce it, so the
+  // first one of a streak does.
+  const fail = async (error, entry = {}) => {
+    const persisted = await persistRun(commissionId, { status: 'failed', error, trigger, ...entry });
+    if (trigger === 'schedule' && persisted.run && !entry.projectId && commission.runs?.at(-1)?.status !== 'failed') {
+      await surfaceCommissionBlocked(commission, persisted.run).catch(() => {});
+    }
+    const { projectId, sketchIds } = entry;
+    return outcome({ status: 'failed', error, ...(sketchIds ? { sketchIds } : { projectId }) }, persisted);
+  };
   try {
     // Gate on creative autonomy mode + daily cos budget BEFORE spawning anything
     // (the planner is itself an LLM call) — honors "off ⇒ no generation" and the
@@ -291,17 +325,14 @@ async function fireCommission(commission, trigger) {
     if (!budget) return skip('budget-unavailable');
     if (!budget.withinBudget) return skip('budget');
 
-    if (commission.dailySynth) {
-      const { runDailySynthSketch } = await import('./dailySynthSketch.js');
-      const sketch = await runDailySynthSketch({
-        commission, trigger, profile: state.config.persistentMindProfile,
-        reload: () => getCommission(commissionId),
-        persist: (entry) => persistRun(commissionId, entry),
-        charge: () => recordDomainUsage('cos', { actions: 1 }),
-      });
-      if (sketch.status === 'completed') return outcome({ status: sketch.status, trackId: sketch.trackId }, sketch.persisted);
-      if (sketch.status === 'skipped') return skip(sketch.reason);
-      return outcome(sketch, await persistRun(commissionId, { ...sketch, trigger }));
+    if (commission.sketchSet) {
+      const { runSketchSet } = await import('../creativeSketches/sketchSet.js');
+      const { runId, sketchIds, status, reason, busy } = await runSketchSet({ commission, charge: () => recordDomainUsage('cos', { actions: 1 }) });
+      // The set being written answers this tick, so nothing is blocked.
+      if (busy && trigger === 'schedule') return { status, reason, run: null };
+      if (status === 'skipped') return skip(reason);
+      if (status === 'failed') return fail(reason, { id: runId, sketchIds });
+      return outcome({ status, sketchIds }, await persistRun(commissionId, { id: runId, status, reason, trigger, sketchIds }));
     }
 
     // Resolve the output-type adapter (#2769). Every supported type (video,
@@ -310,6 +341,10 @@ async function fireCommission(commission, trigger) {
     // is skipped rather than mis-generated as a video.
     const abilityAdapter = getAbilityAdapter(commission.targetAbility);
     if (!abilityAdapter) return skip('unknown-ability');
+
+    const { stageProviderProblem } = await import('../creativeDirector/agentBridge.js');
+    const providerProblem = await stageProviderProblem('plan', { commissionId });
+    if (providerProblem) return skip(providerProblem);
 
     const tasteResult = await resolveMusicTasteRecipe(commission);
     if (tasteResult?.status === 'unavailable') return skip(tasteResult.reason);
@@ -362,6 +397,7 @@ async function fireCommission(commission, trigger) {
     const styleSource = await resolveCommissionStyleSource(commission);
     const directive = buildCommissionDirective(commission, {
       styleSource,
+      seeds: await resolveCommissionSeeds(commission),
       tasteRecipe: startedTasteRecipe,
       defaultVideoModelId,
       effectiveVideoMode,
@@ -417,13 +453,6 @@ async function fireCommission(commission, trigger) {
     // look legitimately absent and silently release planner defaults instead.
     if (startedTasteRecipe && !run) throw new Error('taste-run-persistence-unavailable');
 
-    // Surface the fire (notification + brain inbox) so the user can rate the
-    // result once it lands — the reaction feeds the next run via
-    // buildCommissionDirective. Best-effort; surface.js swallows its own errors,
-    // and the outer catch backstops anything unexpected (we're outside the
-    // request lifecycle). Only surface real runs (a run row was persisted).
-    if (run) await surfaceCommissionRun(commission, run).catch(() => {});
-
     // Kick the planner → plan → execute loop. Fire-and-forget within this
     // try/catch (already outside the request lifecycle).
     await advanceAfterPlanStepSettled(project.id);
@@ -432,13 +461,13 @@ async function fireCommission(commission, trigger) {
     // instead of promising the render will appear in the commission's gallery.
     return outcome({ status: 'started', projectId: project.id }, persisted);
   } catch (err) {
-    console.error(`❌ Creative commission ${commissionId} ${trigger} fire failed: ${err?.message || err}`);
     const error = err?.message || String(err);
-    const persisted = await persistRun(commissionId, {
-      status: 'failed', error, trigger, projectId: startedProjectId,
+    if (err?.status >= 400 && err.status < 500) console.log(`⏭️ Creative commission ${commissionId} ${trigger} fire refused: ${error}`);
+    else console.error(`❌ Creative commission ${commissionId} ${trigger} fire failed: ${error}`);
+    return fail(error, {
+      projectId: startedProjectId,
       ...(startedTasteRecipe ? { tasteRecipe: startedTasteRecipe } : {}),
       ...(startedMusicGeneration ? { musicGeneration: startedMusicGeneration } : {}),
     });
-    return outcome({ status: 'failed', error, projectId: startedProjectId }, persisted);
   }
 }

@@ -18,6 +18,21 @@ The optional [Jev decision service](../JEV_SETUP.md) handles certain closed-set 
 
 Message triage produces recommendations. Replies remain drafts until the existing send authorization flow acts. Keep draft review and provider setup separate from permission to deliver a message.
 
+## Disappearing messages
+
+PortOS keeps no copy of a message its sender set to disappear, in Messages or the Timeline:
+
+| Chat source | Skipped |
+| --- | --- |
+| Signal linked device | Disappearing and view-once messages |
+| Signal Desktop sync | Messages with a disappearing timer, view-once messages and deleted messages |
+| Telegram | Messages in a chat with an auto-delete timer and self-destructing media |
+| WhatsApp bridge | Disappearing and view-once messages |
+
+iMessage, Slack, and the WhatsApp and Discord export importers apply no such filter. PortOS keeps what they provide.
+
+Earlier versions stored some of these messages from Signal Desktop and Telegram. The first Signal Desktop sync after upgrading deletes the Timeline events for flagged messages still in Signal's database, and retries on the next sync if that fails. A Telegram sync deletes the cached row and Timeline event for each disappearing message it still finds in recent history. Messages that already expired at the source, or that fall outside that history, cannot be identified. Remove them with **Purge history** for a Signal conversation, or **Manage imported data** on the Timeline for a whole source. Deleting a Telegram account deletes its Messages cache. Existing database backups keep their copies.
+
 ## Connect a Slack workspace
 
 1. Create an internal Slack app in the workspace you want to connect. Enable Socket Mode and generate an app-level token with `connections:write`. Use a separate app profile for each internal app. [Slack Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/)
@@ -55,7 +70,7 @@ The bridge runs on macOS and Linux. Existing Java installs can use Java 25 or ne
 
 The daemon’s identity keys stay under `data/messages/sessions/signal/`, outside backups and federation. Installed native runtimes are reused on reconnect; starting pairing can install a missing native runtime. Neither route changes the existing linked-device data layout.
 
-Signal replies use the normal Messages draft approval flow. The bridge skips disappearing and view-once messages. Unpairing unregisters the linked device and deletes its local signal-cli data. To remove a remaining device entry from Signal, use **Linked devices** on the primary phone. Signal's [JSON-RPC reference](https://github.com/AsamK/signal-cli/blob/v0.14.11/man/signal-cli-jsonrpc.5.adoc) describes the sidecar interface.
+Signal replies use the normal Messages draft approval flow. Unpairing unregisters the linked device and deletes its local signal-cli data. To remove a remaining device entry from Signal, use **Linked devices** on the primary phone. Signal's [JSON-RPC reference](https://github.com/AsamK/signal-cli/blob/v0.14.11/man/signal-cli-jsonrpc.5.adoc) describes the sidecar interface.
 
 The local Signal Desktop history reader is separate from the linked-device bridge. It loads its pinned snapshot driver on the first read of a present local database, not when sync is off. Its read-only behavior, OS access requirements, and saved sync state are unchanged.
 

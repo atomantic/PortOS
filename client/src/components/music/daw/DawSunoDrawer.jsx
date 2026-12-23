@@ -18,6 +18,7 @@ import { Copy, Disc3, Download, ExternalLink, Loader2, Send, Split, Trash2 } fro
 import Drawer from '../../Drawer';
 import LimitedTextarea from '../../ui/LimitedTextarea';
 import { copyToClipboard } from '../../../lib/clipboard';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatDateTime, formatTimecode } from '../../../lib/formatters';
 import { uuidv4 } from '../../../lib/uuid.js';
 import { bounceDawSession, dawBounceEventsUrl } from '../../../services/apiDaw.js';
@@ -231,7 +232,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
         <section aria-labelledby="daw-suno-ingredient" className="space-y-2">
           <h3 id="daw-suno-ingredient" className="text-xs font-semibold uppercase tracking-wider text-gray-400">1 · Audio ingredient</h3>
           <p>
-            Loop range: {loop ? `${formatTimecode(loop.startSec)}–${formatTimecode(loop.endSec)} (${loopSeconds.toFixed(1)} s)` : 'none — drag the ruler to set one'}.
+            Loop range: {loop ? `${formatTimecode(loop.startSec)}–${formatTimecode(loop.endSec)} (${loopSeconds.toFixed(1)} s)` : 'none — set one in the timeline'}.
             {loop && !loopFits && ` Suno takes ${DAW_SUNO_INGREDIENT_MIN_SEC} to ${DAW_SUNO_INGREDIENT_MAX_SEC} s.`}
           </p>
           <fieldset className="flex flex-wrap gap-x-4 gap-y-1">
@@ -256,19 +257,25 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
           </div>
           {session.ingredients.length > 0 && (
             <ul className="space-y-1">
-              {session.ingredients.map((item) => (
+              {session.ingredients.map((item) => {
+                const range = `${formatTimecode(item.range.startSec)}–${formatTimecode(item.range.endSec)}`;
+                return (
                 <li key={item.id} className="flex flex-wrap items-center gap-2 rounded border border-port-border p-2">
                   <label className="flex min-h-9 flex-1 items-center gap-2">
                     <input type="radio" name="daw-suno-ingredient" checked={item.id === ingredient?.id} onChange={() => setIngredientId(item.id)} />
-                    {formatTimecode(item.range.startSec)}–{formatTimecode(item.range.endSec)} · {item.laneIds.length} lane{item.laneIds.length === 1 ? '' : 's'} · {formatDateTime(item.createdAt)}
+                    {range} · {item.laneIds.length} lane{item.laneIds.length === 1 ? '' : 's'} · {formatDateTime(item.createdAt)}
                   </label>
-                  <a className={SMALL_BTN} href={trackAudioUrl(item.audioFilename)} download><Download className="h-3 w-3" /> Download</a>
-                  <button type="button" className={`${SMALL_BTN} pointer-coarse:min-w-11`} aria-label="Remove ingredient" disabled={!!busy}
-                    onClick={() => onEdit((current) => ({ ...current, ingredients: current.ingredients.filter((other) => other.id !== item.id) }))}>
+                  <a className={SMALL_BTN} href={trackAudioUrl(item.audioFilename)} download aria-label={`Download ingredient ${range}`}><Download className="h-3 w-3" /> Download</a>
+                  <button type="button" className={`${SMALL_BTN} pointer-coarse:min-w-11`} aria-label={`Remove ingredient ${range}`} disabled={!!busy}
+                    onClick={(event) => {
+                      focusGroup(event.currentTarget.closest('section'));
+                      onEdit((current) => ({ ...current, ingredients: current.ingredients.filter((other) => other.id !== item.id) }));
+                    }}>
                     <Trash2 className="h-3 w-3" />
                   </button>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </section>
@@ -366,7 +373,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
               {songs.map((song) => (
                 <li key={song.id} className="flex flex-wrap items-center gap-2">
                   <a href={song.songUrl} target="_blank" rel="noreferrer" className="flex-1 truncate text-port-accent hover:underline">{song.songUrl}</a>
-                  <button type="button" className={SMALL_BTN} disabled={!!busy} onClick={() => importSong(song.songUrl)}>Import to lane</button>
+                  <button type="button" className={SMALL_BTN} aria-label={`Import to lane, ${song.songUrl}`} disabled={!!busy} onClick={() => importSong(song.songUrl)}>Import to lane</button>
                 </li>
               ))}
             </ul>

@@ -43,8 +43,11 @@ Suno and can use Music Designer engines, including Gemini's Create music through
 signed-in PortOS Browser. Production uses the chosen footage
 tools or a code renderer. Set tools, model pins and budgets at start, or configure
 them explicitly for the `music-video-autopilot` scheduled task. Use **Run Now** to
-launch a single run, or set a cron cadence under **Global defaults**. Its **Video
-settings** offer standing grants for selected production approvals or an orchestrator.
+launch a single run, or set a cron cadence under **Global defaults**. The task takes the
+oldest open Brain idea that is not developed into a project yet and links the two; it
+leaves an idea alone while the idea card asks whether it already became a project. A run that
+fails, is stopped or is canceled gives its idea back, so it shows as open again and a later run
+can take it; resuming the run links it again. The task's **Video settings** offer standing grants for selected production approvals or an orchestrator.
 Both start off. An operator session (including a delegated agent session), or a
 local connection on a password-free install, can save the grant. Clear the
 settings and save to revoke it for future runs. Review still requires evidence
@@ -74,7 +77,8 @@ with the run, within configured revision and spend limits.
 
 **Project settings > Spend** lists each paid lane's renders, estimated from list
 prices. Higgsfield, Google and Vivix bill every submit and cannot always cancel
-it (Vivix has no cancel at all), so a render that fails or is canceled after the provider accepted it is still charged.
+it (Vivix has no cancel at all), so a render that fails, is canceled or is interrupted by a PortOS restart after the
+provider accepted it is still charged.
 Those are totalled apart from completed spend ("$4.20 spent · 3 failed renders
 billed ($1.05)") at the job's stored estimate. A render that failed before
 submit, or a busy-provider attempt that was requeued, is not counted. Past jobs
@@ -108,6 +112,11 @@ evidence: `productionReview.reviewedRevisions`, `approvalHistory` and the `input
 `values` each approval keeps for the staleness report and revert. Read the first two
 from `GET /api/music-video/:id/review-history`; the stored record keeps all of them,
 and no write accepts `productionReview` from the client.
+
+It also leaves out the `prompt` of every take its shot does not use now. Such a take
+says `promptOmitted: true`; `prompt: null` still means the take never recorded one.
+`GET /api/music-video/:id/scenes/:sceneId/takes` returns one shot's takes in full, and
+`GET /api/music-video/:id?view=full` returns every take's prompt.
 
 Analyze the exact master to get the beat and downbeat grids, sections and feature
 track. Check lyric placement against the song. Vocal projects require positive,
@@ -441,7 +450,8 @@ API: `GET /api/music-video/:id/take-repair-pins`,
 (read-only: the request diff, check times, neighbors, whether the pinned media
 is still a take and the candidate's recorded check). `baseRevision` is the
 pin's own revision (null for a shot without one); a stale write answers 409
-`TAKE_REPAIR_PIN_CONFLICT`. Film uses the same bodies under
+`TAKE_REPAIR_PIN_CONFLICT`. When `pin.request` has no `prompt`, or says
+`promptOmitted: true`, the server uses the prompt stored on that take. Film uses the same bodies under
 `/api/writers-room/works/:id/film/take-repair-pins` and
 `/api/writers-room/works/:id/film/shots/:shotId/take-repair-pin`.
 

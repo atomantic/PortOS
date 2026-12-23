@@ -7,7 +7,7 @@ import QualityPeerWarning, { instancePeerLink } from './QualityPeerWarning';
 import { useState } from 'react';
 import { CalendarClock, Play } from '../icons';
 import { Link, useSearchParams } from '../../lib/router/index.js';
-import { formatDateShort } from '../../lib/formatters';
+import { formatDateShort, plural } from '../../lib/formatters';
 import { publishAppQualitySnapshot } from '../../services/apiApps';
 import toast from '../ui/Toast';
 import InfoTooltip from '../ui/InfoTooltip';
@@ -134,17 +134,17 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
         <section aria-label="Quality status" className="space-y-2 sm:space-y-3 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
-              <h3 className="text-3xl font-semibold tabular-nums text-white shrink-0">
+              <h2 className="text-3xl font-semibold tabular-nums text-white shrink-0">
                 <span className="sr-only">{label}</span>
                 <span aria-hidden="true">{score ?? '—'}<span className="text-sm font-normal text-gray-500">/100</span></span>
-              </h3>
+              </h2>
               <div className="min-w-0 text-xs text-gray-400">
                 {score != null && score >= QUALITY_HEALTHY_THRESHOLD && <p className="flex flex-wrap items-center gap-1.5">
                   <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 font-medium text-port-success">Target met ({QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX})</span>
                 </p>}
                 <div className="flex flex-wrap items-center gap-x-1.5">
                   <span className="tabular-nums" title={`${quality?.ratedCategories ?? 0} of ${categoryCount} applicable categories contribute`}>
-                    {quality?.ratedCategories ?? 0}/{categoryCount} rated{federation && ` · ${federation.available ?? 0} peers`}
+                    {quality?.ratedCategories ?? 0}/{categoryCount} rated{federation && ` · ${plural(federation.available ?? 0, 'peer')}`}
                   </span>
                   {score != null && score < QUALITY_HEALTHY_THRESHOLD && <span>Target: {QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX}</span>}
                   <InfoTooltip label="How the quality score works" placement="below" align="start" width={320}>

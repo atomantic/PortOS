@@ -458,8 +458,8 @@ export async function syncBridgeAccount(account) {
   if (!account.bridge?.paired) return { messages: [], status: 'error', error: 'Pair this account first.' };
   const bridge = await connectedBridge(account);
   if (!bridge) return { messages: [], status: 'error', error: publicStatus(account.id)?.error ?? 'The bridge is not connected.' };
-  const { inbox, sent } = await bridge.fetchRecent(account);
-  return { messages: inbox, sentMessages: sent, status: 'success' };
+  const { inbox, sent, expiredExternalIds } = await bridge.fetchRecent(account);
+  return { messages: inbox, sentMessages: sent, expiredExternalIds, status: 'success' };
 }
 
 export function bridgeChatApp(type) {

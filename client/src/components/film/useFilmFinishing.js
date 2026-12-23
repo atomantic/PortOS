@@ -1,6 +1,6 @@
 // Persist the active draft version's film look, frame, per-shot finishing effects and camera setups, one save at a time.
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { cleanShotFinishing, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
@@ -18,6 +18,9 @@ function applyShotPatch(shots, sceneId, patch) {
   return next;
 }
 
+const applyShotPatches = (shots, patches) => Object.entries(patches ?? {})
+  .reduce((next, [sceneId, patch]) => applyShotPatch(next, sceneId, patch), shots);
+
 export default function useFilmFinishing({ work, onChange, onConflict }) {
   const draftId = work.activeDraftVersionId;
   const stored = work.drafts?.find((draft) => draft.id === draftId)?.finishing;
@@ -28,7 +31,8 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
 
   // `liveLook` updates on every slider drag; `pending` holds the latest committed payload in flight.
   const [liveLook, setLiveLook] = useState(undefined);
-  // Shot finishing while a slider drags; `liveShotsRef` mirrors it for handlers that run between renders.
+  // Only what a slider drag changed, `{ [sceneId]: patch }`, so a change to another shot that arrives during the drag is kept.
+  // `liveShotsRef` mirrors it for handlers that run between renders.
   const [liveShots, setLiveShots] = useState(null);
   const liveShotsRef = useRef(null);
   const { pending, inFlight, commit: commitSlot, retry, error } = useDraftSlotSave({
@@ -119,22 +123,25 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
 
   // A slider drag previews here (playback follows it) and commits once in `settleShot`.
   const previewShot = useCallback((sceneId, patch) => {
-    const next = applyShotPatch(liveShotsRef.current ?? shownShots, sceneId, patch);
+    const live = liveShotsRef.current;
+    const next = { ...live, [sceneId]: { ...live?.[sceneId], ...patch } };
     liveShotsRef.current = next;
     setLiveShots(next);
-  }, [shownShots]);
+  }, []);
 
   const settleShot = useCallback(() => {
     const next = liveShotsRef.current;
     if (!next) return;
     liveShotsRef.current = null;
     setLiveShots(null);
-    commit((state) => ({ ...state, shots: next }));
+    commit((state) => ({ ...state, shots: applyShotPatches(state.shots, next) }));
   }, [commit]);
+
+  const shots = useMemo(() => applyShotPatches(shownShots, liveShots), [shownShots, liveShots]);
 
   return {
     filmLook: activeLook,
-    shots: liveShots ?? shownShots,
+    shots,
     cameras: pending ? pending.cameras : serverCameras,
     frame: normalizeFrame(pending ? pending.frame : serverFrame),
     available: Boolean(draftId),

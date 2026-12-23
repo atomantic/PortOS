@@ -37,6 +37,7 @@ import CodePanel from './CodePanel';
 import MusicGenPanel from './MusicGenPanel';
 import SunoMcpPanel from './SunoMcpPanel.jsx';
 import WaveformPanel from './WaveformPanel';
+import MemorizeLyrics from '../meatspace/post/MemorizeLyrics.jsx';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import ListLoadError from '../ui/ListLoadError';
@@ -641,6 +642,7 @@ export default function MusicDesigner() {
               className={`${FIELD_CLASS} font-mono`}
             />
           </label>
+          <MemorizeLyrics trackId={trackId} title={title} lyrics={lyrics} />
           {lyricsSent && (
             <div className="text-xs">
               <span className="block mb-1 text-gray-500">Last sent to the AI</span>
@@ -732,6 +734,7 @@ export default function MusicDesigner() {
               providerPicker={providerPicker}
               onRendered={openTrack}
               {...(renderEngine === 'code' ? {
+                allowParts: true,
                 initialLanguage: searchParams.get('lang'),
                 loadDemo: searchParams.get('demo') === '1',
                 onDemoLoaded: clearDemoParam,

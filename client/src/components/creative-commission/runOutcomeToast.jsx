@@ -7,9 +7,8 @@
  * That case used to be invisible. The scheduler returned `status: 'started'`
  * with `run: null` and both pages toasted an unconditional success promising the
  * render would show up — but the commission's render history is derived from
- * PERSISTED run ids, so nothing ever appeared there, no rating control existed,
- * and no notification was attempted (surfacing is gated on a real run). The
- * project was real and running the whole time; only its bookkeeping was lost.
+ * PERSISTED run ids, so nothing ever appeared there and no rating control
+ * existed. The project was real and running the whole time; only its bookkeeping was lost.
  * `historyWarning` is the server saying exactly that, so the toast says it too
  * and hands over the project link, which is the only surviving route to the work.
  */
@@ -31,13 +30,14 @@ function failureSummary(result) {
   return `Run failed: ${result?.error || 'unknown error'}`;
 }
 
-function HistoryWarningToast({ t, projectId, trackId, outcome }) {
-  const link = trackId ? `/music/daw/track/${encodeURIComponent(trackId)}`
-    : projectId ? `/creative-director/${encodeURIComponent(projectId)}` : null;
+const sketchSummary = (count) => `${count} new ${count === 1 ? 'sketch' : 'sketches'}. Renders finish on their own`;
+
+function HistoryWarningToast({ t, projectId, outcome }) {
+  const link = projectId ? `/creative-director/${encodeURIComponent(projectId)}` : null;
   const description = outcome === 'started'
     ? 'Generation started, but this run could not be written to the commission’s history, so it will not show up in the render history.'
     : outcome === 'completed'
-      ? 'The Synth sketch was saved to Music, but this run was not recorded in the commission’s history.'
+      ? 'The sketches were made, but this run was not recorded in the commission’s history.'
       : `This run was ${outcome}, but the outcome could not be written to the commission’s history.`;
   return (
     <div className="flex items-start gap-2">
@@ -53,7 +53,7 @@ function HistoryWarningToast({ t, projectId, trackId, outcome }) {
             onClick={() => toast.dismiss(t.id)}
             className="inline-flex items-center gap-1 mt-1 text-port-accent hover:underline"
           >
-            {trackId ? 'Open the Synth sketch' : 'Open the project'} <ExternalLink className="w-3 h-3" aria-hidden="true" />
+            Open the project <ExternalLink className="w-3 h-3" aria-hidden="true" />
           </Link>
         ) : null}
       </div>
@@ -77,7 +77,7 @@ function HistoryWarningToast({ t, projectId, trackId, outcome }) {
 export function toastRunOutcome(result, startedMessage) {
   const warning = result?.historyWarning;
   if (!warning) {
-    if (result?.status === 'completed') toast.success('Synth sketch saved to Music');
+    if (result?.status === 'completed') toast.success(sketchSummary(result.sketchIds.length));
     else if (result?.status === 'started') toast.success(startedMessage);
     else toast.error(failureSummary(result));
     return;
@@ -88,7 +88,6 @@ export function toastRunOutcome(result, startedMessage) {
     <HistoryWarningToast
       t={t}
       projectId={warning.projectId || result?.projectId || null}
-      trackId={result?.trackId || null}
       outcome={warning.outcome || result?.status || 'started'}
     />
   ), { duration: WARNING_DURATION_MS, icon: null, label: WARNING_LABEL });

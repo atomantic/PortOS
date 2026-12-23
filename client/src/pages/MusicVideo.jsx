@@ -27,6 +27,7 @@ import useListResource from '../hooks/useListResource.js';
 import MidiInstallModal from '../components/install/MidiInstallModal.jsx';
 import MidiGatedModal from '../components/install/MidiGatedModal.jsx';
 import { listTrackSummaries } from '../services/apiTracks.js';
+import { developIdea } from '../services/apiBrainThreads.js';
 import { trackLabel } from '../lib/trackReference.js';
 import CreateProjectDrawer from '../components/musicVideo/CreateProjectDrawer.jsx';
 import AutonomousStartDrawer from '../components/musicVideo/AutonomousStartDrawer.jsx';
@@ -51,6 +52,8 @@ const ProjectWorkspace = lazyWithReload(loadProjectWorkspace);
 // Automation first: a new project defaults to autopilot with the free tools.
 const emptyCreateForm = () => ({
   name: '', mode: 'autonomous', trackId: '', characterStyleId: '', universeId: '', moodBoardId: '', automation: automationDraftFrom(null),
+  // An idea picked in the drawer: `{ source, title }`; `concept` starts as its text.
+  idea: null, concept: '',
 });
 
 // Format project label for the header dropdown: omit trailing media type parentheticals
@@ -429,7 +432,7 @@ export default function MusicVideo() {
       mediaMode: form.mediaMode || 'code-images-video',
       mode: form.mode,
       trackId: form.trackId || null,
-      concept: { universeId: form.universeId || null, ...(form.characterStyleId ? { characterStyleId: form.characterStyleId } : {}) },
+      concept: { universeId: form.universeId || null, ...(form.characterStyleId ? { characterStyleId: form.characterStyleId } : {}), ...(form.idea && form.concept.trim() ? { prompt: form.concept.trim() } : {}) },
       ...(form.moodBoardId ? { visualSpec: { moodBoardId: form.moodBoardId } } : {}),
       ...(form.mode === 'autonomous' ? { automation: automationFromDraft(form.automation) } : {}),
     }, { silent: true })
@@ -439,6 +442,8 @@ export default function MusicVideo() {
         setForm(emptyCreateForm());
         toast.success('Project created');
         if (proj.trackId) prepareSong(proj.id);
+        // The project page shows "Developed from" when the link lands; a failed link reports itself.
+        if (form.idea) developIdea(form.idea.source, 'music-video', { targetId: proj.id }).catch(() => {});
       })
       .catch((err) => toast.error(err?.message || 'Failed to create project'))
       .finally(() => setCreating(false));
