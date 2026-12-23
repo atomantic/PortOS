@@ -14,7 +14,7 @@ const initial = {
   morph: 0.5, morphrate: 0.5, damping: 0.18, modrate: 1, lfodelay: 0, modattack: 0.01, moddecay: 0.4, modrelease: 0.1,
   lpf: 20000, lpdecay: 0.2, cutoff2: 20000, pw: 0.5, fmh: 2, vibrate: 5.5, vibdelay: 0.25, keytrack: 0, detune2: 0, width: 1,
   volume: 1, buslpf: 20000, bushpf: 20, delayfeedback: 0.4, delaytime: 0.25, delaytone: 0.45, delayping: 1, phaserrate: 0.35,
-  duckrelease: 0.18, eqfreq: 1000, eqq: 1, eq2freq: 3200, eq2q: 1, threshold: -18, compattack: 0.01, comprelease: 0.15,
+  duckrelease: 0.18, gatetime: 0.25, eqfreq: 1000, eqq: 1, eq2freq: 3200, eq2q: 1, threshold: -18, compattack: 0.01, comprelease: 0.15,
 };
 
 export const defaultValue = (key, spec) => initial[key] ?? spec.values?.[0] ?? Math.max(0, spec.min);
@@ -56,7 +56,7 @@ const families = [
   ['Vocoder', 'vocoder vocattack vocrelease vocair', 'Select a lane to shape this sound. Set its volume to zero to hear only the carrier. Adjust mix, attack and release in seconds, and air.'],
   ['Modulation', 'modrate lfodelay modattack moddecay modsustain modrelease lfofilter lfopitch lfomorph lfoamp envpitch envmorph envfilter'],
   ['Channel & dynamics', 'volume width midgain eqfreq eqgain eqq eq2freq eq2gain eq2q threshold ratio compattack comprelease makeup transient duck duckrelease cut'],
-  ['Effects & sends', 'buslpf bushpf busq evolve chorus wow saturate coarse crush phaser phaserrate delay delaytime delaysync delayfeedback delaytone delayping room hall'],
+  ['Effects & sends', 'buslpf bushpf busq evolve chorus wow saturate coarse crush phaser phaserrate delay delaytime delaysync delayfeedback delaytone delayping room hall gatedverb gatetime'],
 ];
 
 const bankKey = 'portos.synth.instruments';

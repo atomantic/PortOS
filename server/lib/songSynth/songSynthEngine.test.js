@@ -200,4 +200,18 @@ describe('song synth engine', () => {
     expect(sharp.every(Number.isFinite)).toBe(true);
     expect(peak(sharp, 0, 2000)).toBeGreaterThan(peak(plain, 0, 2000) * 1.1);
   });
+  it('a gated reverb holds a tail after each hit and shuts it at the gate time', () => {
+    const render = (body) => renderSongSynth(
+      scoreOf(`${body}\nexport default song({ bpm: 120, bars: 1, loop: false }, { a });`),
+      { sampleRate: RATE },
+    ).left;
+    const dry = render('const a = sound("snare ~");');
+    const gated = render('const a = sound("snare ~").gatedverb(0.8).gatetime(0.2);');
+    const ms = (t) => Math.round(RATE * t / 1000);
+    // Inside the gate the tail stays well above the dry snare's decay ...
+    expect(peak(gated, ms(140), ms(180))).toBeGreaterThan(peak(dry, ms(140), ms(180)) * 3);
+    // ... and once it closes the tail is gone, leaving no long wash in the shared room.
+    expect(peak(gated, ms(320), ms(500))).toBeLessThan(peak(gated, ms(140), ms(180)) * 0.05);
+    expect(gated.every(Number.isFinite)).toBe(true);
+  });
 });
