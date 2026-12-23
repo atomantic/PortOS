@@ -620,6 +620,22 @@ describe('GlobalConfigControls — perpetual probe-failure stall', () => {
     });
     expect(screen.queryByText(/Probe failing/)).not.toBeInTheDocument();
   });
+
+  it('says when an idle drain starts instead of calling it draining', () => {
+    renderControls({
+      openSections: false,
+      config: {
+        type: 'on-demand',
+        cronExpression: null,
+        perpetual: true,
+        autoStart: true,
+        status: { reason: 'perpetual-drain', idleUntil: '2999-01-01T00:00:00Z' },
+        perpetualStatus: { globalParked: false, parkedAppCount: 0, trackedAppCount: 1, nextRecheckAt: null, parkReason: null, stall: null }
+      }
+    });
+    expect(screen.getByText(/Waiting — next run/)).toBeVisible();
+    expect(screen.queryByText(/Draining/)).not.toBeInTheDocument();
+  });
 });
 
 
