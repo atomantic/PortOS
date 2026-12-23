@@ -42,7 +42,7 @@ const APPROVAL_REASON_HINTS = {
 
 export const taskRowId = (taskId, source) => `cos-task-${source}-${encodeURIComponent(taskId)}`;
 
-export default function TaskItem({ task, recordLabel = taskCardLabel(task), agent = null, liveOutput, isSystem, spawning = false, waiting = false, unconfirmed = null, retryIdentity, retryIdentityLoading = false, selected = false, onRefresh, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, durations, dragHandleProps, reorderControls = null, apps, instances = null, onEditingChange, onDirtyChange }) {
+export default function TaskItem({ task, recordLabel = taskCardLabel(task), agent = null, isSystem, spawning = false, waiting = false, unconfirmed = null, retryIdentity, retryIdentityLoading = false, selected = false, onRefresh, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, durations, dragHandleProps, reorderControls = null, apps, instances = null, onEditingChange, onDirtyChange }) {
   // System tasks live in the internal queue. Every task mutation must name that
   // source; otherwise the API's user-queue default searches the user queue and
   // reports the system task as missing.
@@ -186,7 +186,7 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
           : requiresApproval ? 'border-yellow-500/50' : 'border-port-border'
       }`}
     >
-      {showAgent && <AgentCard agent={agent} providers={providers} liveOutput={liveOutput} durations={durations}
+      {showAgent && <AgentCard agent={agent} providers={providers} durations={durations}
         onRelaunch={() => setRelaunching(true)} />}
       <TaskDetails className={showAgent ? 'mt-3' : undefined}>
         {showAgent && <summary className="cursor-pointer text-sm text-gray-400">Task details and actions</summary>}
