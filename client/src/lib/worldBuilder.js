@@ -9,7 +9,7 @@ export const WORLD_BUILDER_TABS = [
   { id: 'assets', label: 'Assets', holds: 'the Blender models built from approved concepts, with their real size and triangle budget' },
   { id: 'scene', label: 'Scene', holds: 'the assembled Blender environment, with its placed assets and named positions' },
   { id: 'direct', label: 'Direct', holds: 'shots with their action, camera and lighting, and preview renders' },
-  { id: 'runs', label: 'Runs', holds: 'the history of agent runs and reviews, and which model did each one' },
+  { id: 'runs', label: 'Runs' },
 ];
 
 export const worldProjectPath = (id, tab) => `/world-builder/${encodeURIComponent(id)}${tab ? `/${tab}` : ''}`;

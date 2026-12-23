@@ -7,7 +7,8 @@ import { Router } from '../../lib/http/index.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
-  addWorldConceptSchema, createWorldProjectSchema, patchWorldConceptSchema, patchWorldProjectSchema,
+  addWorldConceptSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema,
+  putWorldRolesSchema, startWorldRunSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
 const router = Router();
@@ -52,6 +53,34 @@ router.patch('/projects/:id/concepts/:catalogId', asyncHandler(async (req, res) 
 
 router.delete('/projects/:id/concepts/:catalogId', asyncHandler(async (req, res) => {
   await answer(res, await (await concepts()).removeWorldConcept(req.params.id, req.params.catalogId));
+}));
+
+// Roles and runs (#25618): who does each job, and review / improve runs on a concept.
+const orchestrator = () => import('../../services/worldBuilder/orchestrator.js');
+
+router.put('/projects/:id/roles', asyncHandler(async (req, res) => {
+  const patch = validateRequest(putWorldRolesSchema, req.body ?? {});
+  const { setWorldRoles } = await import('../../services/worldBuilder/roles.js');
+  await answer(res, await setWorldRoles(req.params.id, patch));
+}));
+
+router.post('/projects/:id/runs/compose', asyncHandler(async (req, res) => {
+  const input = validateRequest(startWorldRunSchema, req.body ?? {});
+  res.json(await (await orchestrator()).composeWorldRun(req.params.id, input));
+}));
+
+router.post('/projects/:id/runs', asyncHandler(async (req, res) => {
+  const input = validateRequest(startWorldRunSchema, req.body ?? {});
+  await answer(res, await (await orchestrator()).startWorldRun(req.params.id, input));
+}));
+
+router.post('/projects/:id/runs/:runId/cancel', asyncHandler(async (req, res) => {
+  await answer(res, await (await orchestrator()).cancelWorldRun(req.params.id, req.params.runId));
+}));
+
+router.post('/projects/:id/runs/:runId/review', asyncHandler(async (req, res) => {
+  const input = validateRequest(followUpWorldRunSchema, req.body ?? {});
+  await answer(res, await (await orchestrator()).followUpWorldRun(req.params.id, req.params.runId, input));
 }));
 
 router.delete('/projects/:id', asyncHandler(async (req, res) => {

@@ -10,6 +10,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import WorldConceptsTab from '../components/worldBuilder/WorldConceptsTab.jsx';
 import WorldOverviewTab from '../components/worldBuilder/WorldOverviewTab.jsx';
+import WorldRunsTab from '../components/worldBuilder/WorldRunsTab.jsx';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 import { useValidTab } from '../hooks/useValidTab';
@@ -60,6 +61,8 @@ function WorldProjectPage({ id }) {
           ? <EmptyState icon={ICONS[tab]} title={`${label} is not available yet`} message={`This tab will hold ${holds}.`} messageClassName="max-w-md" />
           : tab === 'concepts'
             ? <WorldConceptsTab project={project} onSaved={updateData} />
+            : tab === 'runs'
+            ? <WorldRunsTab project={project} onSaved={updateData} />
             : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={updateData} />}
       </TabPanel>
     </PageLayout>
