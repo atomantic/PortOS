@@ -59,6 +59,10 @@ const SAFE_ENV_PREFIXES = [
   'KUBECONFIG', 'LESS', 'PAGER', 'MANPATH', 'INFOPATH', 'ZDOTDIR', 'STARSHIP_'
 ];
 
+// Never inherited, though `NODE_` matches: PortOS's own PM2 run mode would otherwise put every project's
+// tests and builds into development mode. A shell profile or a caller's `options.env` can still set them.
+const NEVER_INHERITED_ENV = new Set(['NODE_ENV', 'NODE_APP_INSTANCE']);
+
 // Windows-only additions, matched as EXACT names, not prefixes. The POSIX list above drops
 // variables Windows needs for a working process (DLL search root, temp dir, per-user app data
 // where `claude`/`codex` keep credentials). Prefix-matching would admit `APPDATA_TOKEN`,
@@ -80,7 +84,7 @@ const SAFE_ENV_NAMES_WIN32 = new Set([
 ]);
 
 /**
- * Filter `process.env` down to the allowlist above.
+ * Filter `process.env` down to the allowlist above, minus `NEVER_INHERITED_ENV`.
  *
  *   - `SAFE_ENV_PREFIXES` is matched **case-sensitively on both platforms**:
  *     folding case widens a prefix (npm's lower-case `npm_config__authToken`
@@ -99,6 +103,7 @@ export function buildSafeEnv(env = process.env, platform = process.platform) {
   const isWin32 = platform === 'win32';
   const safeEnv = {};
   for (const [key, value] of Object.entries(env)) {
+    if (NEVER_INHERITED_ENV.has(isWin32 ? key.toUpperCase() : key)) continue;
     const allowed = SAFE_ENV_PREFIXES.some(prefix => key.startsWith(prefix))
       || (isWin32 && SAFE_ENV_NAMES_WIN32.has(key.toUpperCase()));
     if (allowed) safeEnv[key] = value;
@@ -715,11 +720,12 @@ export function killSession(sessionId) {
         session.pty.kill();
       } else {
         // node-pty exposes exit through onExit, so adapt the ChildProcess fields.
+        // SIGHUP, not SIGTERM: interactive zsh/bash ignore SIGTERM, and on hangup they stop their background jobs.
         killWithEscalation({
           kill: signal => session.pty.kill(signal),
           exitCode: null,
           signalCode: null,
-        }, { label: `Shell session ${sessionId}`, stillRunning: () => !session.exited });
+        }, { label: `Shell session ${sessionId}`, stillRunning: () => !session.exited, signal: 'SIGHUP' });
       }
     } catch (err) {
       console.warn(`🐚 Failed to kill shell session ${sessionId}: ${err.message}`);
