@@ -58,6 +58,15 @@ describe('NodeRuntimePanel', () => {
     expect(api.updateNodeRuntime).toHaveBeenCalledWith('v27.1.0');
   });
 
+  it('shows a failed read with a Retry instead of leaving the panel out', async () => {
+    api.getNodeRuntimeStatus.mockRejectedValueOnce(new Error('status down')).mockResolvedValueOnce(status());
+    render(<NodeRuntimePanel onLaunch={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the Node.js runtime — status down');
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('v26.0.0')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('shows why an install cannot update instead of a button', async () => {
     api.getNodeRuntimeStatus.mockResolvedValue(status({ canUpdate: false, blockedReason: 'nvm is not installed.' }));
     render(<NodeRuntimePanel onLaunch={vi.fn()} />);

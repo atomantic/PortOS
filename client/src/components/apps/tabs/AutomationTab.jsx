@@ -6,6 +6,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import useListResource from '../../../hooks/useListResource.js';
+import { useSocketResource } from '../../../hooks/useSocketResource';
 import CronInput from '../../CronInput';
 import ToggleSwitch from '../../ToggleSwitch';
 import AppProviderPin from '../../cos/AppProviderPin';
@@ -21,6 +22,8 @@ import AppTaskCard from '../../cos/tabs/schedule/AppTaskCard';
 import CustomTasksSection from './CustomTasksSection';
 
 const RUNNABLE_PROVIDER_TYPES = Object.values(PROVIDER_TYPES);
+
+const COS_STATUS_EVENTS = ['cos:status', 'cos:status:paused', 'cos:status:resumed'];
 
 const INTERVAL_OPTIONS = [
   { value: null, label: 'Inherit Global' },
@@ -51,7 +54,10 @@ export default function AutomationTab({ app }) {
   const [providersError, setProvidersError] = useState(null);
   const [providerCatalog, setProviderCatalog] = useState([]);
   const [activeProviderId, setActiveProviderId] = useState('');
-  const [paused, setPaused] = useState(false);
+  const { data: cosStatus, error: cosStatusError, refetch: fetchCosStatus, updateData: updateCosStatus } = useSocketResource(
+    ({ signal }) => getCosStatus({ signal, silent: true }),
+    { namespace: 'cos', events: COS_STATUS_EVENTS },
+  );
   const [resuming, setResuming] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -79,12 +85,8 @@ export default function AutomationTab({ app }) {
   const overridesReady = overridesResource.state === 'ready';
   const scheduleReady = scheduleResource.state === 'ready';
 
-  const fetchData = useCallback(async () => {
-    const [statusData, providersData] = await Promise.all([
-      getCosStatus({ silent: true }).catch(() => null),
-      getProviders({ silent: true }).catch((error) => ({ error }))
-    ]);
-    setPaused(statusData?.paused === true);
+  const fetchProviders = useCallback(async () => {
+    const providersData = await getProviders({ silent: true }).catch((error) => ({ error }));
     // A failed provider read keeps the last good catalogue and shows a retry row.
     setProvidersError(providersData?.error || null);
     if (providersData?.error) { setLoading(false); return; }
@@ -99,8 +101,8 @@ export default function AutomationTab({ app }) {
   }, [appId]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    fetchProviders();
+  }, [fetchProviders]);
 
   const handleResume = async () => {
     setResuming(true);
@@ -110,7 +112,7 @@ export default function AutomationTab({ app }) {
     });
     setResuming(false);
     if (result?.success) {
-      setPaused(false);
+      updateCosStatus(status => ({ ...status, paused: false }));
       toast.success('Scheduled automation resumed');
     }
   };
@@ -181,7 +183,8 @@ export default function AutomationTab({ app }) {
   const refreshAll = () => {
     overridesResource.retry();
     scheduleResource.retry();
-    fetchData();
+    fetchCosStatus();
+    fetchProviders();
   };
 
   if (loading) {
@@ -238,7 +241,10 @@ export default function AutomationTab({ app }) {
           activeProviderId={activeProviderId}
         />
       </div>
-      {paused && (
+      {cosStatusError && (
+        <ListLoadError what="the Chief of Staff status" error={cosStatusError} onRetry={fetchCosStatus} />
+      )}
+      {cosStatus?.paused && (
         <div className="bg-port-warning/10 border border-port-warning/40 rounded-lg p-3 flex items-start gap-3">
           <PauseCircle size={18} className="text-port-warning shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
@@ -301,7 +307,7 @@ export default function AutomationTab({ app }) {
       )}
 
       {providersError && (
-        <ListLoadError what="the provider list" error={providersError} onRetry={fetchData} />
+        <ListLoadError what="the provider list" error={providersError} onRetry={fetchProviders} />
       )}
       {overridesResource.state === 'error' && (
         <ListLoadError what="this app's automation settings" error={overridesResource.error} onRetry={overridesResource.retry} />

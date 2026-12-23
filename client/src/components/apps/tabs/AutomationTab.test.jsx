@@ -467,4 +467,19 @@ describe('AutomationTab read failures', () => {
     mountTab();
     expect(await screen.findByText(/Could not load the provider list/)).toBeInTheDocument();
   });
+
+  it('says the Chief of Staff status could not be read, and a failed refresh keeps the paused banner', async () => {
+    api.getCosStatus.mockRejectedValueOnce(new Error('status down')).mockResolvedValueOnce({ paused: true }).mockRejectedValueOnce(new Error('status down'));
+    await renderTab();
+    const alert = screen.getByText(/Could not load the Chief of Staff status/).closest('[role="alert"]');
+    expect(screen.queryByText('Scheduled automation is globally paused')).toBeNull();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Scheduled automation is globally paused')).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/Could not load the Chief of Staff status/)).toBeInTheDocument();
+    expect(screen.getByText('Scheduled automation is globally paused')).toBeInTheDocument();
+  });
 });

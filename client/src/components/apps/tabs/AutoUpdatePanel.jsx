@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Bot, Check, Clock, GitBranch, Loader, Tag } from '../../icons';
 import toast from '../../ui/Toast';
+import ListLoadError from '../../ui/ListLoadError';
 import { getAutoUpdateStatus, patchSettingsSlice } from '../../../services/apiSystem.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { formatDateTime, timeAgo } from '../../../lib/formatters';
@@ -42,7 +43,7 @@ const CHANNELS = [
  * sitting behind says so here.
  */
 export default function AutoUpdatePanel() {
-  const { data: status, refetch, updateData } = useSocketResource(
+  const { data: status, error, refetch, updateData } = useSocketResource(
     () => getAutoUpdateStatus({ silent: true }), { events: STATUS_EVENTS }
   );
   const config = status?.config;
@@ -68,7 +69,8 @@ export default function AutoUpdatePanel() {
     setDraft(config);
   }, [config]);
 
-  if (!draft) return null;
+  const loadError = error && <ListLoadError what="automatic updates" error={error} onRetry={refetch} />;
+  if (!draft) return loadError;
 
   const save = async (patch) => {
     // Clamp before sending, not just on blur: `onChange` writes whatever is in
@@ -97,6 +99,7 @@ export default function AutoUpdatePanel() {
 
   return (
     <div className="p-4 rounded-lg border border-port-border bg-port-card">
+      {loadError && <div className="mb-4">{loadError}</div>}
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="text-sm text-white font-medium flex items-center gap-2">
