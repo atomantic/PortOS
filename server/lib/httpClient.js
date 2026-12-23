@@ -123,7 +123,7 @@ export function insecureFetch(agent) {
             ),
           });
         });
-        res.on('error', (err) => { if (capTripped) return; cleanup(); reject(err); });
+        res.on('error', (err) => { if (capTripped) return; cleanup(); reject(signal?.reason?.name === 'TimeoutError' ? signal.reason : err); });
       });
       req.on('error', (err) => { cleanup(); reject(err); });
       if (body) req.write(body);
@@ -131,8 +131,10 @@ export function insecureFetch(agent) {
 
       // Register abort handler after req exists to avoid TDZ; also handle already-aborted case
       if (signal) {
-        if (signal.aborted) { req.destroy(new Error('Request aborted')); return; }
-        const onAbort = () => req.destroy(new Error('Request aborted'));
+        // A deadline keeps its `TimeoutError`, as native fetch does.
+        const abortFailure = () => (signal.reason?.name === 'TimeoutError' ? signal.reason : new Error('Request aborted'));
+        if (signal.aborted) { req.destroy(abortFailure()); return; }
+        const onAbort = () => req.destroy(abortFailure());
         signal.addEventListener('abort', onAbort, { once: true });
         cleanup = () => signal.removeEventListener('abort', onAbort);
       }

@@ -27,20 +27,27 @@ let lastCheckAt = null
 
 const status = { lastError: null, lastSuccessAt: null, consecutiveErrors: 0 }
 
+// The daemon never answered: 504 for a deadline, 502 otherwise. A caller's cancel gets neither.
+const unreachableError = (err) => Object.assign(new Error(err.message, { cause: err }), {
+  unreachable: true,
+  ...(err.name === 'TimeoutError' ? { status: 504 }
+    : err.name === 'AbortError' ? {} : { status: 502, code: 'UPSTREAM_UNREACHABLE' })
+})
+
 export async function ollamaRequestAt(baseUrl, endpoint, options = {}) {
   const { timeout, headers, ...rest } = options
   const response = await fetchWithTimeout(`${normalizeOllamaBaseUrl(baseUrl)}${endpoint}`, {
     ...rest,
     headers: { 'Content-Type': 'application/json', ...headers }
   }, timeout ?? config.timeout).catch((err) => {
-    throw Object.assign(new Error(err.message, { cause: err }), { unreachable: true })
+    throw unreachableError(err)
   })
   if (!response.ok) {
     const body = await response.text().catch(() => '')
     throw new Error(`Ollama API error: ${response.status} ${response.statusText}${body ? ` — ${body.slice(0, 200)}` : ''}`)
   }
   return readResponseJson(response).catch((err) => {
-    throw Object.assign(new Error(err.message, { cause: err }), { unreachable: true })
+    throw unreachableError(err)
   })
 }
 
