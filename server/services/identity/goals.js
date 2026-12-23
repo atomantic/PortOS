@@ -1028,8 +1028,8 @@ export async function checkInGoal(goalId, { providerId, model, background = fals
 
 Goal: ${goal.title}
 Description: ${goal.description || 'No description'}
-Category: ${goal.category}
-Horizon: ${goal.horizon}
+Category: ${goal.category || 'None set'}
+Horizon: ${goal.horizon || 'None set'}
 Current progress: ${goal.progress}%${expectedProgress != null ? `\nExpected progress by now: ${expectedProgress}%` : ''}
 Target date: ${goal.targetDate || 'None set'}
 Created: ${createdAt?.slice(0, 10) ?? 'Unknown'}
