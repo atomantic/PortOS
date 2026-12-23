@@ -82,10 +82,10 @@ export const INTENT_LAYOUTS = [
 ];
 
 // Product engagement is a landing action surface, so seed it at the front of
-// the two user-facing day-start layouts. Existing installs receive the same
-// change through migration 297; custom layouts remain user-owned.
+// the Morning Review layout. Existing installs receive the same change through
+// migration 297; custom layouts remain user-owned.
 const seedDailyActions = (layout) => {
-  if (!['default', 'morning-review'].includes(layout.id)) return layout;
+  if (layout.id !== 'morning-review') return layout;
   const existingGrid = Array.isArray(layout.grid) ? layout.grid : [];
   if (layout.widgets.includes('daily-actions') && existingGrid.some((item) => item.id === 'daily-actions')) return layout;
   const grid = existingGrid.filter((item) => item.id !== 'daily-actions').map((item) => ({
@@ -102,17 +102,17 @@ const seedDailyActions = (layout) => {
   };
 };
 
-// Creative work in flight beside the Brain's open loops and the review queue.
-// Migration 502 ships a frozen copy of the post-mapping entry to existing installs.
+// Creative work across the top, with the Brain's open loops and the review queue side by side below.
+// Migrations 502 and 515 give existing installs the same layout.
 const STUDIO_LAYOUT = {
   id: 'studio',
   name: 'Studio',
   builtIn: true,
-  widgets: ['creative-in-progress', 'open-threads', 'review-hub'],
+  widgets: ['creative-in-progress', 'open-threads', 'actions'],
   grid: [
-    { id: 'creative-in-progress', x: 0, w: 6, order: 0, h: 6 },
-    { id: 'open-threads',         x: 6, w: 6, order: 1, h: 4 },
-    { id: 'review-hub',           x: 6, w: 6, order: 2, h: 3 },
+    { id: 'creative-in-progress', x: 0, w: 12, order: 0, h: 9 },
+    { id: 'open-threads',         x: 0, w: 6,  order: 1, h: 4 },
+    { id: 'actions',              x: 6, w: 6,  order: 2, h: 4 },
   ],
 };
 
@@ -136,28 +136,26 @@ const DEFAULT_LAYOUTS = [
     name: 'Everything',
     builtIn: true,
     widgets: [
+      'creative-in-progress', 'actions',
       'quick-brain', 'quick-idea', 'quick-image', 'quick-task',
       'apps',
       'cos', 'goal-progress', 'upcoming-tasks',
-      'proactive-alerts', 'review-hub', 'while-away', 'system-health', 'active-processing', 'network-exposure', 'backup', 'death-clock', 'quick-stats', 'decision-log',
-      'tribe-care', 'feeds', 'today-agenda', 'on-this-day', 'open-threads', 'creative-in-progress',
+      'while-away', 'system-health', 'active-processing', 'network-exposure', 'backup', 'death-clock', 'quick-stats', 'decision-log',
+      'tribe-care', 'feeds', 'today-agenda', 'on-this-day', 'open-threads',
     ],
-    // Above-the-fold capture row stretches to h=5 so the Quick Task card
-    // can show its expanded options (worktree/PR/simplify/etc.) without
-    // forcing a "More options" click. Quick-brain stays small and
-    // upcoming-tasks aligns with the taller capture cards.
     grid: [
+      // The page opens on the project last worked on: a large picture with a Continue button.
+      { id: 'creative-in-progress', x: 0, w: 12, order: 0, h: 9 },
+      { id: 'actions',          x: 0, w: 12, order: 1,  h: 4 },
       // Capture band + tasks
-      { id: 'quick-brain',      x: 0, w: 3,  order: 0,  h: 2 },
-      { id: 'quick-task',       x: 3, w: 5,  order: 1,  h: 5 },
-      { id: 'upcoming-tasks',   x: 8, w: 4,  order: 2,  h: 5 },
-      { id: 'quick-image',      x: 0, w: 3,  order: 3,  h: 3 },
-      // Primary monitoring + alerts
-      { id: 'system-health',    x: 0, w: 5,  order: 4,  h: 5 },
-      { id: 'active-processing',x: 5, w: 3,  order: 5,  h: 5 },
-      { id: 'proactive-alerts', x: 8, w: 3,  order: 6,  h: 3 },
-      { id: 'death-clock',      x: 8, w: 4,  order: 7,  h: 2 },
-      { id: 'review-hub',       x: 5, w: 3,  order: 8,  h: 2 },
+      { id: 'quick-brain',      x: 0, w: 3,  order: 2,  h: 2 },
+      { id: 'quick-task',       x: 3, w: 5,  order: 3,  h: 5 },
+      { id: 'upcoming-tasks',   x: 8, w: 4,  order: 4,  h: 5 },
+      { id: 'quick-image',      x: 0, w: 3,  order: 5,  h: 3 },
+      // Primary monitoring
+      { id: 'system-health',    x: 0, w: 5,  order: 6,  h: 5 },
+      { id: 'active-processing',x: 5, w: 3,  order: 7,  h: 5 },
+      { id: 'death-clock',      x: 8, w: 4,  order: 8,  h: 2 },
       // Secondary widgets
       { id: 'backup',           x: 0, w: 3,  order: 9,  h: 4 },
       { id: 'quick-stats',      x: 3, w: 3,  order: 10, h: 3 },
@@ -184,8 +182,6 @@ const DEFAULT_LAYOUTS = [
       // Open loops from the Brain bullet journal (#7664) — the same list the
       // Threads tab shows, so the next action on each is one glance away.
       { id: 'open-threads',     x: 8, w: 4,  order: 23, h: 4 },
-      // Music Video, Film and Creative Director work in flight, waiting-on-you first.
-      { id: 'creative-in-progress', x: 0, w: 6, order: 24, h: 5 },
     ],
   },
   {
@@ -193,10 +189,8 @@ const DEFAULT_LAYOUTS = [
     name: 'Focus',
     builtIn: true,
     widgets: ['quick-task', 'upcoming-tasks', 'cos'],
-    // All three widgets above the fold. Quick-task is sized to show its
-    // expanded options (matches the Everything layout's h=5 capture row);
-    // upcoming-tasks tall on the right (the focus list); cos below
-    // quick-task for status/progress context.
+    // All three widgets above the fold: upcoming-tasks tall on the right (the
+    // focus list), cos below quick-task for status/progress context.
     grid: [
       { id: 'quick-task',     x: 0, w: 6, order: 0, h: 5 },
       { id: 'upcoming-tasks', x: 6, w: 6, order: 1, h: 10 },

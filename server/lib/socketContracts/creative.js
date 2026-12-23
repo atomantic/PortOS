@@ -188,6 +188,11 @@ export const CREATIVE_SOCKET_CONTRACTS = {
     summary: 'A mood board changed or was deleted after persistence; refetch the referenced board.',
     payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
   }),
+  'daw:changed': Object.freeze({
+    direction: 'server-to-client',
+    summary: 'A DAW project was created, saved, imported or deleted after persistence; refetch the project list.',
+    payloadSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } }, additionalProperties: false },
+  }),
   'track:changed': Object.freeze({
     direction: 'server-to-client',
     summary: 'A music track changed or was deleted after persistence; refetch the referenced track.',

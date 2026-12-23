@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCreativeRows, CREATIVE_SUITES, creativeFilmGlance, creativeNextStepText, creativeProjectPath, creativeProjectPhase, creativeProjectStatusLabel,
-  indexThreadsByRecord, threadForProject,
+  creativeResumePath, indexThreadsByRecord, pickContinueRow, threadForProject,
 } from './creativeProjectPhase.js';
 
 const LOCKED_STEPS = Object.fromEntries(['idea', 'universeAesthetic', 'plotArc', 'readerMap', 'characters', 'issues', 'production']
@@ -30,6 +30,8 @@ describe('creativeProjectPhase', () => {
     ['pipeline-issue', { status: 'needs-review' }, 'waiting-on-you'],
     ['pipeline-issue', { status: 'shipped' }, 'done'],
     ['code-animation', { kind: 'film' }, 'active'],
+    ['mood-board', { id: 'mb1' }, 'active'],
+    ['daw', { id: 'd1' }, 'active'],
     ['story-builder', { currentStep: 'plotArc', steps: { plotArc: { status: 'in-progress' } } }, 'active'],
     ['story-builder', { currentStep: 'plotArc', steps: { plotArc: { status: 'pending' } } }, 'active'],
     ['story-builder', { currentStep: 'characters', steps: { characters: { status: 'ready' } } }, 'waiting-on-you'],
@@ -62,11 +64,47 @@ describe('creativeProjectStatusLabel and path', () => {
     expect(creativeProjectPath('pipeline-issue', { id: 'iss-1' })).toBe('/pipeline/issues/iss-1/concept');
     expect(creativeProjectPath('code-animation', { id: 'f 1' })).toBe('/code-animation/production/films/f%201/shots');
     expect(creativeProjectPath('story-builder', { id: 'stb-1' })).toBe('/story-builder/stb-1');
+    expect(creativeProjectPath('mood-board', { id: 'mb 1' })).toBe('/mood-boards/mb%201');
+    expect(creativeProjectPath('daw', { id: 'd1' })).toBe('/music/daw/d1');
+  });
+});
+
+describe('creativeResumePath', () => {
+  const visits = (recent, lastShot = null) => ({ recent, lastShot });
+  const work = { id: 'w1', activeDraftVersionId: 'v2' };
+
+  it.each([
+    ['music-video', { id: 'mv1', stage: 'board' }, '/music-video/mv1/editor'],
+    ['pipeline-issue', { id: 'i1' }, '/pipeline/issues/i1/audio'],
+    ['code-animation', { id: 'f1' }, '/code-animation/production/films/f1/export'],
+    ['creative-director', { id: 'c1' }, '/creative-director/c1/runs'],
+  ])('reopens a %s where Recent left it', (suite, project, path) => {
+    expect(creativeResumePath(suite, project, visits(['/film', path]))).toBe(path);
+    expect(creativeResumePath(suite, project, visits(['/film']))).toBe(creativeProjectPath(suite, project));
+  });
+
+  it('reopens a film at its last shot, unless the script was open or the draft has changed', () => {
+    const shot = { work: 'w1', draft: 'v2', shot: '12' };
+    expect(creativeResumePath('film', work, visits(['/film/w1'], shot))).toBe('/film/w1/shot/12');
+    expect(creativeResumePath('film', work, visits([], shot))).toBe('/film/w1/shot/12');
+    expect(creativeResumePath('film', work, visits(['/film/w1/script/4'], shot))).toBe('/film/w1/script/4');
+    expect(creativeResumePath('film', work, visits(['/film/w1/shot/3'], { ...shot, draft: 'v1' }))).toBe('/film/w1/shot/3');
+    expect(creativeResumePath('film', work, visits([], { ...shot, work: 'w2' }))).toBe('/film/w1');
+  });
+
+  it('continues the project opened last, else the newest', () => {
+    const rows = buildCreativeRows({
+      film: [{ id: 'w1', updatedAt: '2026-01-01T00:00:00Z' }],
+      'mood-board': [{ id: 'mb1', updatedAt: '2026-03-01T00:00:00Z' }, { id: 'mb2', updatedAt: '2026-02-01T00:00:00Z' }],
+    });
+    expect(pickContinueRow(rows, visits(['/apps/a1', '/film/w1/script', '/mood-boards/mb2'])).project.id).toBe('w1');
+    expect(pickContinueRow(rows, visits([])).project.id).toBe('mb1');
+    expect(pickContinueRow([], visits([]))).toBeNull();
   });
 });
 
 describe('buildCreativeRows', () => {
-  it('drops done and parked, then orders waiting-on-you first and newest next', () => {
+  it('drops done and parked, then orders newest first and only marks what waits on you', () => {
     const rows = buildCreativeRows({
       'music-video': [
         { id: 'mv-old', updatedAt: '2026-01-01T00:00:00Z' },
@@ -79,7 +117,7 @@ describe('buildCreativeRows', () => {
       ],
       'creative-director': [{ id: 'cd-paused', status: 'paused', updatedAt: '2025-06-01T00:00:00Z' }],
     });
-    expect(rows.map((r) => r.project.id)).toEqual(['cd-paused', 'mv-wait', 'f-new', 'mv-old']);
+    expect(rows.map((r) => [r.project.id, r.waiting])).toEqual([['f-new', false], ['mv-old', false], ['cd-paused', true], ['mv-wait', true]]);
   });
 });
 
@@ -112,23 +150,18 @@ describe('threads by record', () => {
     expect(creativeNextStepText(thread({ title: 'Finish the edit' }))).toBe('Finish the edit');
   });
 
-  it('puts an overdue thread ahead of waiting-on-you, then newest, and does not lift done work', () => {
+  it('marks work whose thread is overdue as waiting on you, and does not lift done work', () => {
     const index = indexThreadsByRecord([
       thread({ id: 't-1', dueAt: '2026-12-01T00:00:00Z', refs: [{ kind: 'code-animation-film', id: 'f-old' }] }),
       thread({ id: 't-2', dueAt: '2026-12-01T00:00:00Z', refs: [{ kind: 'issue', id: 'i-shipped' }] }),
       thread({ id: 't-3', dueAt: '2027-01-01T00:00:00Z', refs: [{ kind: 'story-builder', id: 's-new' }] }),
     ], NOW);
     const rows = buildCreativeRows({
-      'pipeline-issue': [
-        { id: 'i-wait', status: 'needs-review', updatedAt: '2026-12-19T00:00:00Z' },
-        { id: 'i-shipped', status: 'shipped', updatedAt: '2026-12-19T00:00:00Z' },
-      ],
+      'pipeline-issue': [{ id: 'i-shipped', status: 'shipped', updatedAt: '2026-12-19T00:00:00Z' }],
       'code-animation': [{ id: 'f-old', updatedAt: '2026-01-01T00:00:00Z' }],
       'story-builder': [{ id: 's-new', currentStep: 'idea', steps: {}, updatedAt: '2026-12-20T00:00:00Z' }],
     }, index, NOW);
-    expect(rows.map((r) => r.project.id)).toEqual(['f-old', 'i-wait', 's-new']);
-    expect(rows.map((r) => r.overdue)).toEqual([true, false, false]);
-    expect(rows.map((r) => r.waiting)).toEqual([true, true, false]);
+    expect(rows.map((r) => [r.project.id, r.waiting])).toEqual([['s-new', false], ['f-old', true]]);
   });
 });
 
@@ -157,7 +190,7 @@ describe('storyboards and finished code-animation films', () => {
     expect(creativeProjectPhase('code-animation', { finished: false, updatedAt: finishedAt })).toBe('active');
   });
 
-  it('sorts a pinned thread above newer unpinned rows that need no action', () => {
+  it('sorts a pinned thread above newer unpinned rows', () => {
     const newer = { id: 'new', updatedAt: '2026-12-20T12:00:00.000Z' };
     const older = { id: 'pinned', updatedAt: '2026-12-01T00:00:00.000Z' };
     const thread = { id: 't-pin', status: 'open', pinned: true, refs: [{ kind: 'work', id: 'pinned' }] };
