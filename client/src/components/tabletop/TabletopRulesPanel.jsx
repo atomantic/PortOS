@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, Save } from '../icons';
 import TabletopWriterPanel from './TabletopWriterPanel.jsx';
 import toast from '../ui/Toast';
+import useBaselineDraft from '../../hooks/useBaselineDraft';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { checkTabletopRules, starterTabletopRules, TABLETOP_PASS_ACTION, TABLETOP_RULES_GRAMMAR } from '../../lib/tabletop.js';
 import { setTabletopRules } from '../../services/apiTabletop.js';
@@ -80,43 +81,26 @@ function issuesFor(rules, game) {
 
 export default function TabletopRulesPanel({ game, mutate, onDirtyChange, writer }) {
   const saved = format(game.rules);
-  const [text, setText] = useState(saved);
-  const [base, setBase] = useState(saved);
-  const [saving, setSaving] = useState(false);
+  const { draft: { text }, setDraft, saving, save } = useBaselineDraft({ text: saved });
+  const setText = (next) => setDraft({ text: next });
   const [showGrammar, setShowGrammar] = useState(false);
-
   const [confirmingTemplate, setConfirmingTemplate] = useState(false);
-
-  // A save from elsewhere (another tab) replaces a clean editor. Held off while
-  // our own save runs, or undoing back to the old text mid-save would be lost.
-  if (!saving && saved !== base && text === base) {
-    setBase(saved);
-    setText(saved);
-  }
 
   const parsed = useMemo(() => parse(text), [text]);
   const issues = useMemo(() => (parsed.error ? [] : issuesFor(parsed.rules, game)), [parsed, game]);
   const errors = issues.filter((i) => i.severity === 'error');
   const dirty = text !== saved;
+  // Nothing is left to replace once the text is saved or put back.
+  if (confirmingTemplate && !dirty) setConfirmingTemplate(false);
   useEffect(() => {
     onDirtyChange?.('rules', dirty);
     return () => onDirtyChange?.('rules', false);
   }, [dirty, onDirtyChange]);
 
-  const save = async () => {
-    if (parsed.error || saving) return;
-    setSaving(true);
-    setConfirmingTemplate(false);
-    const submitted = text;
+  const submit = () => save(async () => {
     const next = await mutate(() => setTabletopRules(game.id, parsed.rules, silent), parsed.rules ? 'Rules saved' : 'Rules cleared');
-    setSaving(false);
-    if (next) {
-      const formatted = format(next.rules);
-      setBase(formatted);
-      // Adopt the server's formatting, unless the user kept typing mid-save.
-      setText((current) => (current === submitted ? formatted : current));
-    }
-  };
+    return next && { text: format(next.rules) };
+  });
 
   const loadTemplate = () => {
     setText(JSON.stringify(starterTabletopRules(game), null, 2));
@@ -147,10 +131,10 @@ export default function TabletopRulesPanel({ game, mutate, onDirtyChange, writer
           <button type="button" onClick={() => setShowGrammar((v) => !v)} className={BUTTON} aria-expanded={showGrammar}>
             {showGrammar ? 'Hide format' : 'Show format'}
           </button>
-          <button type="button" onClick={() => { setText(saved); setConfirmingTemplate(false); }} disabled={!dirty} className={BUTTON}>Revert</button>
+          <button type="button" onClick={() => setText(saved)} disabled={!dirty} className={BUTTON}>Revert</button>
           <button
             type="button"
-            onClick={save}
+            onClick={submit}
             disabled={!dirty || saving || Boolean(parsed.error)}
             className="port-btn port-btn-primary min-h-[44px] gap-2"
           >

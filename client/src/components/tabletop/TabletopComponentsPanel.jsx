@@ -446,14 +446,13 @@ function draftFromComponent(component) {
 
 function ComponentEditor({ game, component, mutate, onClose, onRender, rendering, onDirtyChange }) {
   const baseline = draftFromComponent(component);
-  const [draft, setDraft] = useBaselineDraft(baseline);
+  const { draft, setDraft, saving, save } = useBaselineDraft(baseline);
   // Renders read the saved record, so unsaved edits gate Save and Render.
   const dirty = Object.keys(baseline).some((key) => String(draft[key]) !== String(baseline[key]));
   useEffect(() => {
     onDirtyChange?.(`component:${component.id}`, dirty);
     return () => onDirtyChange?.(`component:${component.id}`, false);
   }, [component.id, dirty, onDirtyChange]);
-  const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target.value }));
   const idp = `tabletop-cmp-${component.id}`;
@@ -463,32 +462,30 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
   const overLimit = isTextOverLimit(draft.text, TABLETOP_LIMITS.COMPONENT_TEXT_MAX)
     || isTextOverLimit(draft.prompt, TABLETOP_LIMITS.COMPONENT_PROMPT_MAX)
     || isTextOverLimit(draft.notes, TABLETOP_LIMITS.COMPONENT_NOTES_MAX);
-  const save = async (event) => {
+  const submit = (event) => {
     event.preventDefault();
     if (!dirty || !draft.name.trim() || !sizeOk || !quantityOk || overLimit) return;
-    setSaving(true);
-    const submitted = draft;
-    const next = await mutate(() => updateTabletopComponent(game.id, component.id, {
-      kind: draft.kind,
-      name: draft.name.trim(),
-      group: draft.group,
-      quantity: Number(draft.quantity),
-      size: { widthMm: Number(draft.widthMm), heightMm: Number(draft.heightMm) },
-      text: draft.text,
-      prompt: draft.prompt,
-      notes: draft.notes,
-      cardBack: draft.kind === TABLETOP_COMPONENT_KIND.CARD && draft.cardBack,
-    }, silent), 'Component saved');
-    setSaving(false);
-    const saved = next?.components.find((c) => c.id === component.id);
-    // Adopt the server's normalized values, unless the user kept typing mid-save.
-    if (saved) setDraft((d) => (d === submitted ? draftFromComponent(saved) : d));
+    save(async () => {
+      const next = await mutate(() => updateTabletopComponent(game.id, component.id, {
+        kind: draft.kind,
+        name: draft.name.trim(),
+        group: draft.group,
+        quantity: Number(draft.quantity),
+        size: { widthMm: Number(draft.widthMm), heightMm: Number(draft.heightMm) },
+        text: draft.text,
+        prompt: draft.prompt,
+        notes: draft.notes,
+        cardBack: draft.kind === TABLETOP_COMPONENT_KIND.CARD && draft.cardBack,
+      }, silent), 'Component saved');
+      const saved = next?.components.find((c) => c.id === component.id);
+      return saved && draftFromComponent(saved);
+    });
   };
 
   const approved = component.status === TABLETOP_ITEM_STATUS.APPROVED;
 
   return (
-    <form onSubmit={save} className="space-y-3 rounded-xl border border-port-accent/40 bg-port-card p-4" aria-label={`Edit ${component.name}`}>
+    <form onSubmit={submit} className="space-y-3 rounded-xl border border-port-accent/40 bg-port-card p-4" aria-label={`Edit ${component.name}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-semibold text-white break-words">{component.name}</h2>

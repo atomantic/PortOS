@@ -33,6 +33,8 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
 
   // A preview is shown only while it still matches what Draft would send.
   const previewIsCurrent = preview && preview.kind === kind && preview.request === request.trim() && preview.updatedAt === game.updatedAt;
+  // Nothing is left to replace once the rules are saved or put back.
+  if (confirmingLoad && !confirmReplace) setConfirmingLoad(false);
   const discard = () => {
     setConfirmingLoad(false);
     update({ result: null });
@@ -136,7 +138,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
             {result.valid ? 'well-formed' : 'not well-formed'}, {result.issues.length} issue{result.issues.length === 1 ? '' : 's'}.
             Loading it replaces the editor's unsaved text; nothing is saved until you press Save.
           </p>
-          {confirmingLoad && confirmReplace ? (
+          {confirmingLoad ? (
             <InlineConfirmRow
               question="Replace your unsaved rules with this proposal?"
               confirmText="Replace"

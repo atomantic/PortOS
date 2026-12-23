@@ -831,6 +831,31 @@ describe('Tabletop editors follow external updates', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
+  it.each([
+    ['overview', 'Name', 'updateTabletopGame', (value) => ({ ...baseGame, name: value })],
+    ['components?component=cmp-1', 'Deck or set', 'updateTabletopComponent', (value) => ({ ...baseGame, components: [{ ...baseGame.components[0], group: value }] })],
+    ['rulebook', 'Section text', 'updateTabletopSection', (value) => ({ ...baseGame, rulebook: [{ ...baseGame.rulebook[0], body: value }] })],
+    ['rules', 'Rules spec JSON', 'setTabletopRules', (value) => ({ ...baseGame, rules: JSON.parse(value) })],
+  ])('keeps an edit on %s that is undone while its save is in flight', async (tab, label, route, savedGame) => {
+    renderAt(`/tabletop/tabletop-1/${tab}`);
+    const field = await screen.findByLabelText(label);
+    const original = field.value;
+    const edited = tab === 'rules' ? '{"draft":true}' : 'Edited';
+    let finishSave;
+    api[route].mockReturnValueOnce(new Promise((resolve) => { finishSave = resolve; }));
+    fireEvent.change(field, { target: { value: edited } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(field, { target: { value: original } });
+
+    // The save's own event is read back before its response arrives.
+    api.getTabletopGame.mockResolvedValueOnce(savedGame(edited)).mockResolvedValueOnce(savedGame(edited));
+    await emitChanged();
+    await act(async () => { finishSave(savedGame(edited)); });
+
+    expect(screen.getByLabelText(label)).toHaveValue(original);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
   it('adopts an external component update while clean, keeping Render art enabled', async () => {
     renderAt('/tabletop/tabletop-1/components?component=cmp-1');
     const editor = await screen.findByRole('form', { name: 'Edit Storm Surge' });
