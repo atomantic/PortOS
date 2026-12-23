@@ -201,6 +201,18 @@ describe('FableLoom visual conditioning compiler', () => {
     expect((await compile(null)).prompt).toContain('Shot duration: 10 seconds.');
   });
 
+  it('keeps canon exclusions in the prompt for a local video model that refuses a negative prompt', async () => {
+    const loom = loomWith(lockedBinding);
+    const compile = (supportsNegativePrompt) => compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video', sourceImagePath: '/approved/storyboard.png',
+      capability: fableLoomVideoCapabilities({ backend: 'local', model: { supportedModes: ['image'], supportsNegativePrompt } }), ...deps(loom),
+    });
+    const refusing = await compile(false);
+    expect(refusing.negativePrompt).toBe('');
+    expect(refusing.prompt).toContain('Avoid: subtitles');
+    expect((await compile(undefined)).negativePrompt).toContain('subtitles');
+  });
+
   it('preserves complete Reactor dialogue and rejects oversize shots before rendering', async () => {
     const loom = loomWith(lockedBinding);
     const current = loom.episodes[0].nodes[1];

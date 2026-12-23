@@ -482,6 +482,6 @@ export function fableLoomVideoCapabilities({ backend, model = null }) {
     firstFrame: supportedModes.includes('image'),
     lastFrame: supportedModes.includes('fflf'),
     extension: supportedModes.includes('extend'),
-    ...(VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT.includes(backend) ? { supportsNegativePrompt: false } : {}),
+    ...(VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT.includes(backend) || model?.supportsNegativePrompt === false ? { supportsNegativePrompt: false } : {}),
   });
 }
