@@ -88,9 +88,9 @@ it('explains when the composite score is unavailable for below-score selection',
   </MemoryRouter>);
 
   await waitFor(() => expect(screen.queryByText('Loading runner status…')).not.toBeInTheDocument());
-  expect(screen.getByRole('button', { name: 'Run 0 checks now' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
   fireEvent.click(screen.getByText('Selected checks (0)'));
-  expect(screen.getByText(/No overall composite score is available/)).toBeInTheDocument();
+  expect(screen.getAllByText(/No overall composite score is available/)).not.toHaveLength(0);
 });
 
 it('allows one category and recovers from launch failure without reporting a run', async () => {
@@ -151,8 +151,8 @@ it('excludes known unavailable and N/A assessments from suggestions while allowi
   startMaintenanceRun.mockResolvedValue({ run: { id: 'run-3', status: 'running', steps: [] } });
   const { rerender } = render(<MemoryRouter><AppQualityRunner app={{ ...app, quality: { categories } }} /></MemoryRouter>);
   await waitFor(() => expect(screen.queryByText('Loading runner status…')).not.toBeInTheDocument());
-  expect(screen.getByRole('button', { name: 'Run 0 checks now' })).toBeDisabled();
-  expect(screen.getByText(/No checks need evidence/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
+  expect(screen.getAllByText(/No checks need evidence/)).not.toHaveLength(0);
 
   // The same unavailable coverage without an assessment means it has never run.
   rerender(<MemoryRouter><AppQualityRunner app={{ ...app, quality: { categories: [...categories,
@@ -200,6 +200,27 @@ it('leaves audits that cannot apply to this repository out of batch runs, but ru
   fireEvent.change(screen.getByLabelText('Checks'), { target: { value: 'accessibility' } });
   fireEvent.click(await findEnabledByRole('button', { name: 'Run now' }));
   await waitFor(() => expect(startMaintenanceRun).toHaveBeenLastCalledWith(expect.objectContaining({ taskTypes: ['accessibility'], explicitCheck: true }), { silent: true }));
+});
+
+it('leaves checks a running batch has not finished out of a new batch', async () => {
+  const quality = { categories: ['security', 'ux', 'performance'].map(id => ({ id, label: id.toUpperCase(), score: null })) };
+  getMaintenanceRuns.mockResolvedValue({ runs: [{ id: 'busy', appId: app.id, status: 'running',
+    steps: ['security', 'ux'].map(id => ({ id, taskRef: { taskType: id } })), completed: { security: '2026-10-01T00:00:00Z' } }] });
+  startMaintenanceRun.mockResolvedValue({ run: { id: 'next', appId: app.id, status: 'running',
+    steps: ['security', 'performance'].map(id => ({ id, taskRef: { taskType: id } })) } });
+  render(<MemoryRouter><AppQualityRunner app={{ ...app, quality }} /></MemoryRouter>);
+  await screen.findByText('Left out: 1 already running or queued.');
+
+  fireEvent.change(screen.getByLabelText('Checks'), { target: { value: 'ux' } });
+  expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
+  expect(screen.getByText('This check is already running or queued.')).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText('Checks'), { target: { value: 'all' } });
+  fireEvent.click(await findEnabledByRole('button', { name: 'Run 2 checks now' }));
+  await waitFor(() => expect(startMaintenanceRun).toHaveBeenCalledWith(expect.objectContaining({ taskTypes: ['security', 'performance'] }), { silent: true }));
+  // The new batch now holds the rest, so nothing matching is left to start.
+  expect((await screen.findAllByText('Every matching check is already running or queued.')).length).toBeGreaterThan(0);
+  expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
 });
 
 it('shows active, queued and held checks on the status card and stops only the selected batch', async () => {

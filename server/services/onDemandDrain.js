@@ -116,7 +116,7 @@ async function openCard(request, apps) {
 async function dropRequest(queuedRequest, apps, taskScheduleMod, level, reason, note) {
   const { claim, request } = await acquireQueuedRequest(queuedRequest, taskScheduleMod);
   if (!request) return;
-  if (claim) await settleOnDemandRequest(claim, { reason: `${note} Resume explicitly.` });
+  if (claim) await settleOnDemandRequest(claim, { reason: `${note} Start the check again.` });
   await openCard(request, apps);
   emitLog(level, `On-demand request dropped — ${note}`, { requestId: queuedRequest.id, taskType: queuedRequest.taskType });
   await finishPreflightCard(cardIdForRequest(request), { outcome: 'failed', reason, note });
@@ -199,6 +199,8 @@ async function processClaimedRequest(request, claim, activity, {
       return;
     }
     if (persisted.outcome === 'duplicate') {
+      // Read only when this request's delivery was not accepted (another owns the task).
+      activity.refusalReason = 'This check is already queued or running for this app. Start the remaining checks again when it finishes.';
       await finishPreflightCard(cardId, {
         outcome: 'nothing-to-do', reason: 'existing-task', note: 'An existing task already owns this request.',
       });
@@ -231,7 +233,7 @@ async function processClaimedRequest(request, claim, activity, {
 async function settleClaim(claim, { acceptedTaskId, refusalReason }, preparationFailed) {
   await settleOnDemandRequest(claim, {
     taskId: acceptedTaskId,
-    reason: acceptedTaskId ? null : refusalReason ?? (preparationFailed ? 'Request preparation failed; resume explicitly.' : 'Request produced no task; resume explicitly.'),
+    reason: acceptedTaskId ? null : refusalReason ?? (preparationFailed ? 'Request preparation failed; start the check again.' : 'Request produced no task; start the check again.'),
   });
 }
 
