@@ -248,7 +248,7 @@ export default function ProviderModelsTab({
                       type="button"
                       onClick={() => setFormData(prev => ({ ...prev, [key]: newer }))}
                       aria-label={`Use ${newer} for ${label}`}
-                      className="text-port-accent underline min-h-[44px] sm:min-h-0"
+                      className="inline-flex items-center text-port-accent underline min-h-[44px] pointer-fine:sm:min-h-0"
                     >
                       Use it
                     </button>
