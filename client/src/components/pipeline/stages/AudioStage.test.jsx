@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiPipeline.js', () => ({
   PIPELINE_STAGE_LABELS: { audio: 'Audio' },
@@ -383,11 +384,11 @@ describe('AudioStage generator readiness', () => {
     expect(await screen.findByLabelText('Describe the music')).toBeInTheDocument();
   });
 
-  it('shows the runtime installation command when the runtime is unavailable', async () => {
+  it('links to the in-app installer when the runtime is unavailable', async () => {
     listPipelineMusicGenerators.mockResolvedValue(NOT_READY_ENGINE);
-    render(<AudioStage issue={makeIssue()} />);
+    render(<AudioStage issue={makeIssue()} />, { wrapper: MemoryRouter });
     await openGenerator();
-    expect(await screen.findByText('INSTALL_MUSICGEN=1 bash scripts/setup-image-video.sh')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Music → Generate' })).toHaveAttribute('href', '/music/generate');
     expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled();
   });
 });
