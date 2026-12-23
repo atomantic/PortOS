@@ -12,6 +12,16 @@
  *
  * It lives outside test/guards/ because mounting every router exceeds the always-run guard
  * budget; scripts/lib/ciPlanRules.js selects it for every server source change.
+ *
+ * Runtime (#25636): the 6 s target for the main case is not met (12.4 s of a 33.6 s file in the
+ * hosted run after #25541), and what is left is the coverage itself. Local proportions, under load:
+ * - Importing the mounted routers in `beforeAll` is about half the file. The cost is spread over
+ *   ~180 mounts and their shared graph, which Vitest loads again for each test file.
+ * - The main case is mostly the first read of 600+ routes: CPU-bound lazy imports and tree-parsing
+ *   reads (api-docs events/asyncapi took ~2 s of a 2 s first pass). The second pass is under 1.5 s
+ *   and the quiet checks about 1 s.
+ * Getting under 6 s would mean reading fewer routes or doubling the modules under test. Do not
+ * import the routers concurrently to save time: a mock can be missed, which runs real commands.
  */
 import { EventEmitter } from 'node:events';
 import { writeFile, mkdir } from 'node:fs/promises';
@@ -350,8 +360,10 @@ const probeRepeatedReads = async (get, paths) => {
     if (first.status === null || (first.status === 404 && first.text.includes('Cannot GET'))) unexercised.push(`GET ${path}`);
   });
   await quiet();
-  for (const path of paths) await BACKGROUND_REFRESHES[`GET ${path}`]?.();
-  await quiet();
+  const refreshes = paths.map((path) => BACKGROUND_REFRESHES[`GET ${path}`]).filter(Boolean);
+  for (const refresh of refreshes) await refresh();
+  // Without a refresh nothing has started since the check above.
+  if (refreshes.length) await quiet();
 
   // A route with reviewed per-request work is repeated alone, so its allowance covers no other route.
   const offenders = [];
