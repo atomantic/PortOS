@@ -125,7 +125,13 @@ export function insecureFetch(agent) {
         });
         res.on('error', (err) => { if (capTripped) return; cleanup(); reject(signal?.reason?.name === 'TimeoutError' ? signal.reason : err); });
       });
-      req.on('error', (err) => { cleanup(); reject(err); });
+      req.on('error', (err) => {
+        cleanup();
+        // errorHandler answers 502 for this, as for native fetch's `fetch failed`.
+        // Marked rather than wrapped, so callers keep reading `code` and `message`.
+        if (!signal?.aborted) err.upstreamUnreachable = true;
+        reject(err);
+      });
       if (body) req.write(body);
       req.end();
 

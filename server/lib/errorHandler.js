@@ -435,9 +435,11 @@ export function normalizeError(err) {
     const timedOut = err.name === 'TimeoutError' && !err.status;
     // A stalled git remote or a refused connection is the other side's fault too.
     // Git keeps its own `GIT_TIMEOUT` code and message; native fetch says only
-    // `fetch failed`, with the reason in the cause chain logged below.
+    // `fetch failed`, with the reason in the cause chain logged below. Our own
+    // `http(s).request` clients mark the raw socket error `upstreamUnreachable`.
     const gitTimedOut = err.code === 'GIT_TIMEOUT' && !err.status;
-    const unreachable = err instanceof TypeError && err.message === 'fetch failed' && !err.status;
+    const unreachable = !err.status && (err.upstreamUnreachable === true
+      || (err instanceof TypeError && err.message === 'fetch failed'));
     const status = err.status || (timedOut || gitTimedOut ? 504 : unreachable ? 502 : 500);
     const code = timedOut ? getErrorCode(504)
       : unreachable ? 'UPSTREAM_UNREACHABLE' : err.code || getErrorCode(status);
