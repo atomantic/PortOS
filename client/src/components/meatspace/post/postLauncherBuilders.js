@@ -62,9 +62,10 @@ const mathDrillConfig = (cfg) => ({
   family: cfg.family,
 });
 
-const memoryDrillConfig = (enabledMemoryItems, type, count) => ({
+const memoryDrillConfig = (enabledMemoryItems, type, count, { dueOnly = false } = {}) => ({
   count,
   memoryItemId: selectMemoryItemForDrill(enabledMemoryItems, type)?.id,
+  ...(dueOnly ? { dueOnly: true } : {}),
 });
 
 // Only the fields each cognitive generator reads; extras are harmless.
@@ -265,7 +266,7 @@ export function buildFullSessionDrills({
   const memoryConfigs = (moduleAllowed('memory') ? sessionMemoryDrills : []).map(([type, cfg]) => ({
     type,
     domain: 'memory',
-    config: memoryDrillConfig(sessionMemoryItems, type, cfg.count),
+    config: memoryDrillConfig(sessionMemoryItems, type, cfg.count, { dueOnly: true }),
     timeLimitSec: DOMAINS.memory.timeBudgetSec,
   }));
 
@@ -365,7 +366,11 @@ export function buildOneDrill(drillCatalog, { recentSessions, recommendations, n
   const fresh = [...(recommendations || []).map(rec => runnable.find(entry => entry.type === rec.drillType)).filter(Boolean), ...runnable];
   const pick = mostDone || fresh.find(entry => !needsHowTo(entry.type)) || fresh[0];
   if (!pick) return null;
-  const quickConfig = buildQuickDrillConfig({ ...pick, memoryItemId: selectMemoryItemForDrill(sessionMemoryItems, pick.type)?.id });
+  const quickConfig = buildQuickDrillConfig({
+    ...pick,
+    memoryItemId: selectMemoryItemForDrill(sessionMemoryItems, pick.type)?.id,
+    dueOnly: pick.source === 'memory',
+  });
   return { drill: buildQuickSessionDrills({ selected: [{ ...pick, quickConfig }] }, drillCatalog)[0], known: Boolean(mostDone) };
 }
 

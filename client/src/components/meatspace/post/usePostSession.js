@@ -158,6 +158,14 @@ export function countFillBlankAnswers(answers = []) {
   };
 }
 
+function isStaleComposedMemoryError(drillSpec, err) {
+  return Boolean(
+    drillSpec?.config?.dueOnly
+    && MEMORY_DRILL_TYPES.includes(drillSpec?.type)
+    && (err?.code === 'MEMORY_NO_DUE_ITEMS' || err?.status === 409)
+  );
+}
+
 // States: idle → loading → drilling → between-drills → complete → saving → saved
 const STATES = {
   IDLE: 'idle',
@@ -287,20 +295,37 @@ export function usePostSession() {
     // tags — those belong only to the resumed run they were restored with.
     setLegacyTags(null);
 
-    const first = drillConfigs[0];
-    const drill = await generatePostDrill(first.type, first.config, first.providerId, first.model, { silent: true }).catch(err => {
-      toast.error(`Failed to generate drill: ${err.message}`);
-      setState(STATES.IDLE);
-      return null;
-    });
-    if (!drill) return;
-    setCurrentDrill({ ...drill, timeLimitSec: first.timeLimitSec });
-    setCurrentQuestionIndex(0);
-    setAnswers([]);
-    questionStartRef.current = Date.now();
-    drillStartRef.current = Date.now();
-    setState(STATES.DRILLING);
-    return drill;
+    const activeDrills = [...drillConfigs];
+    while (activeDrills.length > 0) {
+      const first = activeDrills[0];
+      let staleSkip = false;
+      const drill = await generatePostDrill(first.type, first.config, first.providerId, first.model, { silent: true }).catch(err => {
+        if (isStaleComposedMemoryError(first, err)) {
+          staleSkip = true;
+          return null;
+        }
+        toast.error(`Failed to generate drill: ${err.message}`);
+        setState(STATES.IDLE);
+        return null;
+      });
+      if (staleSkip) {
+        activeDrills.shift();
+        setDrills([...activeDrills]);
+        continue;
+      }
+      if (!drill) return;
+      setDrills(activeDrills);
+      setCurrentDrill({ ...drill, timeLimitSec: first.timeLimitSec });
+      setCurrentQuestionIndex(0);
+      setAnswers([]);
+      questionStartRef.current = Date.now();
+      drillStartRef.current = Date.now();
+      setState(STATES.DRILLING);
+      return drill;
+    }
+    toast('No due memory items remain to practice');
+    setState(STATES.IDLE);
+    return null;
   }, []);
 
   const finishDrill = useCallback((finalAnswers) => {
@@ -440,31 +465,54 @@ export function usePostSession() {
   }, [currentQuestionIndex, currentDrill, answers]);
 
   const nextDrill = useCallback(async () => {
+    const activeDrills = [...drills];
     const nextIndex = currentDrillIndex + 1;
     setCurrentDrillIndex(nextIndex);
     setDrillError(null);
     setState(STATES.LOADING);
 
-    const next = drills[nextIndex];
-    const drill = await generatePostDrill(next.type, next.config, next.providerId, next.model, { silent: true }).catch(err => {
-      toast.error(`Failed to generate drill: ${err.message}`);
-      // Completed results are real work: return to the between-drills screen
-      // with the previous index so Continue retries this same drill, instead of
-      // going idle (which clears the snapshot and drops every result).
-      setDrillError(err.message || 'Drill generation failed');
-      setCurrentDrillIndex(nextIndex - 1);
-      setState(STATES.BETWEEN_DRILLS);
-      return null;
-    });
-    if (!drill) return false;
-    setCurrentDrill({ ...drill, timeLimitSec: next.timeLimitSec });
-    setCurrentQuestionIndex(0);
-    setAnswers([]);
-    questionStartRef.current = Date.now();
-    drillStartRef.current = Date.now();
-    setState(STATES.DRILLING);
+    while (nextIndex < activeDrills.length) {
+      const next = activeDrills[nextIndex];
+      let staleSkip = false;
+      const drill = await generatePostDrill(next.type, next.config, next.providerId, next.model, { silent: true }).catch(err => {
+        if (isStaleComposedMemoryError(next, err)) {
+          staleSkip = true;
+          return null;
+        }
+        toast.error(`Failed to generate drill: ${err.message}`);
+        // Completed results are real work: return to the between-drills screen
+        // with the previous index so Continue retries this same drill, instead of
+        // going idle (which clears the snapshot and drops every result).
+        setDrillError(err.message || 'Drill generation failed');
+        setCurrentDrillIndex(nextIndex - 1);
+        setState(STATES.BETWEEN_DRILLS);
+        return null;
+      });
+      if (staleSkip) {
+        activeDrills.splice(nextIndex, 1);
+        setDrills([...activeDrills]);
+        continue;
+      }
+      if (!drill) return false;
+      setDrills(activeDrills);
+      setCurrentDrill({ ...drill, timeLimitSec: next.timeLimitSec });
+      setCurrentQuestionIndex(0);
+      setAnswers([]);
+      questionStartRef.current = Date.now();
+      drillStartRef.current = Date.now();
+      setState(STATES.DRILLING);
+      return true;
+    }
+
+    // All remaining drills were stale composed memory drills — finish cleanly
+    // with the results already completed.
+    setDrills(activeDrills);
+    setCurrentDrillIndex(Math.max(0, activeDrills.length - 1));
+    runCompletedAtRef.current = new Date().toISOString();
+    setSessionScore(computeSessionScoreFromResults(drillResults));
+    setState(STATES.COMPLETE);
     return true;
-  }, [currentDrillIndex, drills]);
+  }, [currentDrillIndex, drills, drillResults]);
 
   const timeExpired = useCallback(() => {
     if (state !== STATES.DRILLING || !currentDrill) return;

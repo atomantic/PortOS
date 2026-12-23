@@ -22,6 +22,7 @@ export {
   isStatMastered,
   scheduleSpotCheckAt,
   scheduleNextSpotCheckAt,
+  effectiveSpotCheckAtMs,
   isMemorySpotCheckDue,
   isMemoryItemDue,
   summarizeDelayedRecall,

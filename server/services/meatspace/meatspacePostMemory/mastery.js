@@ -170,16 +170,47 @@ export function promoteCompletedMastery(item, now, random = Math.random) {
   return true;
 }
 
-export function isMemorySpotCheckDue(item, now = new Date()) {
+function resolveSpotCheckIntervalDays(item) {
   const retention = item?.mastery?.retention;
-  if (!['attested', 'mastered'].includes(retention?.status)) return false;
-  const dueAt = Date.parse(retention.spotCheckAt ?? '');
-  if (!Number.isFinite(dueAt)) return false;
-  // Legacy passed spot checks left `spotCheckAt <= spotCheckCompletedAt`;
-  // recurring audits advance `spotCheckAt` past `spotCheckCompletedAt`.
-  const completedAt = Date.parse(retention.spotCheckCompletedAt ?? '');
-  if (Number.isFinite(completedAt) && dueAt <= completedAt) return false;
-  return dueAt <= now.getTime();
+  const scheduleInterval = Number.isFinite(item?.schedule?.intervalDays) && item.schedule.intervalDays > 0
+    ? item.schedule.intervalDays
+    : 0;
+  const completedMs = Date.parse(retention?.spotCheckCompletedAt ?? '');
+  const dueMs = Date.parse(retention?.spotCheckAt ?? '');
+  const anchorMs = Number.isFinite(completedMs) && Number.isFinite(dueMs) && dueMs > completedMs
+    ? completedMs
+    : Date.parse(retention?.masteredAt || retention?.attestedAt || '');
+  const derivedInterval = Number.isFinite(anchorMs) && Number.isFinite(dueMs) && dueMs > anchorMs
+    ? Math.round((dueMs - anchorMs) / DAY_MS)
+    : 0;
+  return Math.max(SPOT_CHECK_MIN_DAYS, scheduleInterval || derivedInterval || SPOT_CHECK_MIN_DAYS);
+}
+
+/**
+ * Effective timestamp (ms) when a mastered/attested item's next spot check is
+ * due. For legacy items whose one-time check already passed (`spotCheckAt <=
+ * spotCheckCompletedAt`), derives the next recurring audit date from
+ * `spotCheckCompletedAt` while preserving the completed evidence.
+ */
+export function effectiveSpotCheckAtMs(item) {
+  const retention = item?.mastery?.retention;
+  if (!['attested', 'mastered'].includes(retention?.status)) return null;
+  const dueMs = Date.parse(retention.spotCheckAt ?? '');
+  const completedMs = Date.parse(retention.spotCheckCompletedAt ?? '');
+  if (Number.isFinite(dueMs) && (!Number.isFinite(completedMs) || dueMs > completedMs)) {
+    return dueMs;
+  }
+  if (Number.isFinite(completedMs)) {
+    const baseDays = resolveSpotCheckIntervalDays(item);
+    const nextDays = Math.min(SPOT_CHECK_MAX_INTERVAL_DAYS, Math.round(baseDays * 2));
+    return completedMs + nextDays * DAY_MS;
+  }
+  return null;
+}
+
+export function isMemorySpotCheckDue(item, now = new Date()) {
+  const dueMs = effectiveSpotCheckAtMs(item);
+  return Number.isFinite(dueMs) && dueMs <= now.getTime();
 }
 
 function statForRecallResult(item, result, defaultChunkId = null) {
@@ -219,15 +250,15 @@ export function collectDelayedRecallResults(item, results, now = new Date(), def
 /** Expand the recurring spot-check audit interval (doubling up to 180 days). */
 export function scheduleNextSpotCheckAt(item, now = new Date()) {
   const retention = item?.mastery?.retention;
-  const scheduleInterval = Number.isFinite(item?.schedule?.intervalDays) && item.schedule.intervalDays > 0
-    ? item.schedule.intervalDays
-    : 0;
-  const anchorMs = Date.parse(retention?.spotCheckCompletedAt || retention?.masteredAt || retention?.attestedAt || '');
-  const dueMs = Date.parse(retention?.spotCheckAt || '');
-  const derivedInterval = Number.isFinite(anchorMs) && Number.isFinite(dueMs) && dueMs > anchorMs
-    ? Math.round((dueMs - anchorMs) / DAY_MS)
-    : 0;
-  const baseDays = Math.max(SPOT_CHECK_MIN_DAYS, scheduleInterval || derivedInterval || SPOT_CHECK_MIN_DAYS);
+  const completedMs = Date.parse(retention?.spotCheckCompletedAt ?? '');
+  const dueMs = Date.parse(retention?.spotCheckAt ?? '');
+  const isLegacyCompleted = Number.isFinite(completedMs) && (!Number.isFinite(dueMs) || dueMs <= completedMs);
+  let baseDays = resolveSpotCheckIntervalDays(item);
+  if (isLegacyCompleted) {
+    // The audit just completed was itself the derived recurring check (2x the
+    // prior interval), so expand from that interval on the next cycle.
+    baseDays = Math.min(SPOT_CHECK_MAX_INTERVAL_DAYS, Math.round(baseDays * 2));
+  }
   const nextDays = Math.min(SPOT_CHECK_MAX_INTERVAL_DAYS, Math.round(baseDays * 2));
   return new Date(now.getTime() + nextDays * DAY_MS).toISOString();
 }

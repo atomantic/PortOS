@@ -57,7 +57,7 @@ export function deriveQuickObservedDurations(sessions = []) {
 }
 
 /** Mirror the launcher's existing short-form config rules in one pure helper. */
-export function buildQuickDrillConfig({ cfg = {}, source, memoryItemId } = {}) {
+export function buildQuickDrillConfig({ cfg = {}, source, memoryItemId, dueOnly = false } = {}) {
   if (source === 'math') {
     return {
       steps: cfg.steps,
@@ -91,7 +91,7 @@ export function buildQuickDrillConfig({ cfg = {}, source, memoryItemId } = {}) {
   }
   const count = Math.min(cfg.count || 5, source === 'learn' ? 5 : 3);
   return source === 'memory'
-    ? { count, memoryItemId }
+    ? { count, memoryItemId, ...(dueOnly ? { dueOnly: true } : {}) }
     : { count };
 }
 
@@ -199,6 +199,7 @@ function candidateForDomain(domain, drills, recommendation, memoryItemIds = {}, 
   const quickConfig = pick.quickConfig || buildQuickDrillConfig({
     ...pick,
     memoryItemId: memoryItemIdFor(pick),
+    dueOnly: pick.source === 'memory',
   });
   return {
     kind: 'drill',

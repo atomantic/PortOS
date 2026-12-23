@@ -93,6 +93,13 @@ function lineMasteryStat(item, lineIndex) {
 // DRILL GENERATION (for POST sessions)
 // =============================================================================
 
+function memoryItemSupportsMode(item, mode) {
+  if (!item?.content) return false;
+  if (mode === 'element-flash') return item.id === 'elements-song' && Boolean(item.content.elementMap);
+  if (mode === 'sequence') return sequenceStarts(item.content.lines || []).length > 0;
+  return fillBlankLines(item.content.lines || []).length > 0;
+}
+
 /**
  * Generate a memory drill for a POST session.
  * Picks the memory item with the lowest mastery (or user-configured item)
@@ -102,41 +109,56 @@ function lineMasteryStat(item, lineIndex) {
  *
  * `postConfig` (the saved POST config) scopes the automatic lowest-mastery
  * candidate pool to items the user hasn't switched off in their Practice Plan
- * (issue #3252). An EXPLICIT `config.memoryItemId` always wins — a disabled item
- * stays practiceable on demand from its own page, it just isn't auto-picked.
- * When `config.dueOnly` is true (composed sessions), returns `null` if memory is
- * disabled or no enabled item is currently due.
+ * (issue #3252). Outside composed sessions (`!config.dueOnly`), an explicit
+ * `config.memoryItemId` always wins so a disabled or non-due item stays
+ * practiceable on demand.
+ * When `config.dueOnly` is true (composed sessions), module/item/due/mode
+ * eligibility is enforced even for an explicit `memoryItemId`; if that item is
+ * stale (reviewed, disabled, deleted, or incompatible), another eligible due
+ * item replaces it or `null` is returned so the session can skip it gracefully.
  */
 export async function generateMemoryDrill(config = {}, postConfig = null, now = new Date()) {
   const items = await loadMemoryItems();
   if (!items.length) return null;
 
+  const mode = config.mode || 'fill-blank';
+  const count = config.count || 5;
+
   // Pick target item — configured or lowest mastery
   let item;
-  if (config.memoryItemId) {
-    item = items.find(i => i.id === config.memoryItemId);
-  }
-  if (!item) {
-    if (config.dueOnly) {
-      if (
-        postConfig?.memory?.enabled === false
-        || !isTopicEnabled(postConfig, 'memory')
-        || (Array.isArray(postConfig?.sessionModules) && !postConfig.sessionModules.includes('memory'))
-      ) {
-        return null;
-      }
-      const dueEnabled = items.filter(i => isMemoryItemEnabled(postConfig, i.id) && isMemoryItemDue(i, now));
+  if (config.dueOnly) {
+    if (
+      postConfig?.memory?.enabled === false
+      || !isTopicEnabled(postConfig, 'memory')
+      || (Array.isArray(postConfig?.sessionModules) && !postConfig.sessionModules.includes('memory'))
+    ) {
+      return null;
+    }
+    const isEligibleDue = (candidate) => (
+      Boolean(candidate)
+      && isMemoryItemEnabled(postConfig, candidate.id)
+      && isMemoryItemDue(candidate, now)
+      && memoryItemSupportsMode(candidate, mode)
+    );
+    if (config.memoryItemId) {
+      const requested = items.find(i => i.id === config.memoryItemId);
+      if (isEligibleDue(requested)) item = requested;
+    }
+    if (!item) {
+      const dueEnabled = items.filter(isEligibleDue);
       if (!dueEnabled.length) return null;
       item = dueEnabled.reduce((lowest, i) => i.mastery.overallPct < lowest.mastery.overallPct ? i : lowest, dueEnabled[0]);
-    } else {
+    }
+  } else {
+    if (config.memoryItemId) {
+      item = items.find(i => i.id === config.memoryItemId);
+    }
+    if (!item) {
       const enabled = items.filter(i => isMemoryItemEnabled(postConfig, i.id));
       const pool = enabled.length ? enabled : items;
       item = pool.reduce((lowest, i) => i.mastery.overallPct < lowest.mastery.overallPct ? i : lowest, pool[0]);
     }
   }
-
-  const mode = config.mode || 'fill-blank';
-  const count = config.count || 5;
 
   switch (mode) {
     case 'fill-blank':

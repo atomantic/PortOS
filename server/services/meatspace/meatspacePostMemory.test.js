@@ -463,6 +463,40 @@ describe('generateMemoryDrill', () => {
         now,
       );
       expect(omittedModule).toBeNull();
+
+      // Explicit memoryItemId under dueOnly still enforces due/enabled/mode checks:
+      // a non-due explicit ID is replaced by an eligible due item for that mode.
+      const replacedNonDue = await generateMemoryDrill(
+        { mode: 'sequence', count: 1, memoryItemId: 'elements-song', dueOnly: true },
+        { sessionModules: ['mental-math', 'memory'], memory: { enabled: true } },
+        now,
+      );
+      expect(replacedNonDue.memoryItemId).toBe('due-item');
+
+      // Mode compatibility: element-flash requires elements-song, which is not due,
+      // so dueOnly returns null instead of falling back to due-item or non-due elements-song.
+      const incompatibleDue = await generateMemoryDrill(
+        { mode: 'element-flash', count: 1, memoryItemId: 'elements-song', dueOnly: true },
+        { sessionModules: ['mental-math', 'memory'], memory: { enabled: true } },
+        now,
+      );
+      expect(incompatibleDue).toBeNull();
+
+      // A deleted explicit ID with no other due item returns null (never falls back to non-due).
+      const deletedNoReplacement = await generateMemoryDrill(
+        { mode: 'sequence', count: 1, memoryItemId: 'deleted-id', dueOnly: true },
+        { sessionModules: ['mental-math', 'memory'], memory: { enabled: true, items: { 'due-item': { enabled: false } } } },
+        now,
+      );
+      expect(deletedNoReplacement).toBeNull();
+
+      // Explicit practice outside composition (no dueOnly) keeps its bypass behavior.
+      const explicitNonDue = await generateMemoryDrill(
+        { mode: 'sequence', count: 1, memoryItemId: 'elements-song' },
+        { sessionModules: ['mental-math'], memory: { enabled: false } },
+        now,
+      );
+      expect(explicitNonDue.memoryItemId).toBe('elements-song');
     });
   });
 
@@ -1288,6 +1322,44 @@ describe('durable memory mastery', () => {
         new Date(thirdAt),
       );
       expect(Math.round((Date.parse(fourthAt) - Date.parse(thirdAt)) / (24 * 60 * 60 * 1000))).toBe(SPOT_CHECK_MAX_INTERVAL_DAYS);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('brings previously verified legacy items (spotCheckAt <= spotCheckCompletedAt) into the recurring spot-check cycle while preserving completed evidence', async () => {
+    const completedAt = new Date('2026-06-01T00:00:00.000Z');
+    const legacyVerified = masteredCustomItem({
+      status: 'mastered',
+      masteredAt: '2026-05-01T00:00:00.000Z',
+      spotCheckAt: '2026-06-01T00:00:00.000Z',
+      spotCheckCompletedAt: completedAt.toISOString(),
+    });
+    legacyVerified.schedule = { ease: 2.5, intervalDays: 31, nextReview: '2026-06-01T00:00:00.000Z', lastReviewed: completedAt.toISOString() };
+
+    // Not due immediately after completion, nor before the derived 62-day audit date.
+    expect(isMemorySpotCheckDue(legacyVerified, completedAt)).toBe(false);
+    expect(isMemorySpotCheckDue(legacyVerified, new Date('2026-08-01T00:00:00.000Z'))).toBe(false);
+    // Completed evidence stays untouched.
+    expect(legacyVerified.mastery.retention.spotCheckCompletedAt).toBe(completedAt.toISOString());
+
+    // Becomes due 62 days after spotCheckCompletedAt (2x the prior 31-day interval).
+    const derivedDueDate = new Date('2026-08-02T00:00:00.000Z');
+    expect(isMemorySpotCheckDue(legacyVerified, derivedDueDate)).toBe(true);
+    expect(isMemoryItemDue(legacyVerified, derivedDueDate)).toBe(true);
+
+    // Passing the derived recurring audit advances spotCheckAt by 124 days and updates spotCheckCompletedAt.
+    vi.useFakeTimers();
+    vi.setSystemTime(derivedDueDate);
+    try {
+      readJSONFile.mockResolvedValueOnce({ items: [legacyVerified] }).mockResolvedValueOnce({ entries: [] });
+      const result = await submitPractice('custom-durable', {
+        mode: 'sequence', chunkId: 'verse-1', results: [{ correct: true }], totalMs: 100,
+      });
+      expect(result.mastery.retention.spotCheckCompletedAt).toBe(derivedDueDate.toISOString());
+      expect(result.schedule.intervalDays).toBe(124);
+      expect(isMemorySpotCheckDue({ mastery: result.mastery, schedule: result.schedule }, derivedDueDate)).toBe(false);
+      expect(isMemorySpotCheckDue({ mastery: result.mastery, schedule: result.schedule }, new Date(result.mastery.retention.spotCheckAt))).toBe(true);
     } finally {
       vi.useRealTimers();
     }
