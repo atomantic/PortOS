@@ -1,7 +1,8 @@
 /**
  * DawProjectBrowser — the unified project, track, demo, audio-file, and bundle
  * loader that lives inside the DAW (both as the header project switcher modal
- * and as the empty-arrangement starter view when landing on `/music` or `/music/daw`).
+ * and as the full-width project page at `/music` and `/music/daw`, where `embedded`
+ * lists projects first, then tracks, newest first).
  *
  * Replaces the standalone SessionList, NewSession, DawProjectLoader, and
  * DawTrackPicker pages/bars so opening a project, browsing tracks by engine,
@@ -215,15 +216,20 @@ function BrowserBody({
     return words.every((word) => haystack.includes(word));
   };
 
-  const filteredSessions = useMemo(() => list.sessions.filter((session) => {
+  // The project page lists newest edits first; the modal keeps the server order.
+  const ordered = (items) => (embedded ? [...items].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')) : items);
+  const filteredSessions = useMemo(() => ordered(list.sessions.filter((session) => {
     const kinds = session.kinds ?? [];
     return matchesEngine(engineFilter, kinds) && matchesQuery(session.title, ...kinds.map(kindLabel));
-  }), [list.sessions, engineFilter, query]);
+  })), [list.sessions, engineFilter, query, embedded]);
 
-  const filteredLibrary = useMemo(() => list.library.filter((item) => {
+  const filteredLibrary = useMemo(() => ordered(list.library.filter((item) => {
     const kinds = item.language ? [item.language] : ['audio'];
     return matchesEngine(engineFilter, kinds) && matchesQuery(item.title, item.artist, item.language, kindLabel(item.language));
-  }), [list.library, engineFilter, query]);
+  })), [list.library, engineFilter, query, embedded]);
+
+  const listClass = embedded ? 'grid gap-2 sm:grid-cols-2 xl:grid-cols-3' : 'divide-y divide-port-border rounded-lg border border-port-border bg-port-card';
+  const itemClass = embedded ? 'rounded-lg border border-port-border bg-port-card' : '';
 
   const filteredDemos = useMemo(() => LIBRARY_DEMOS.filter((demo) => (
     matchesQuery(demo.title, demo.language, kindLabel(demo.language))
@@ -234,7 +240,7 @@ function BrowserBody({
   )), [filesState.files, query]);
 
   return (
-    <div className={embedded ? 'mx-auto flex h-full max-w-4xl flex-col gap-3 p-4' : 'flex max-h-[78vh] flex-col gap-3'}>
+    <div className={embedded ? 'flex h-full flex-col gap-3 p-4' : 'flex max-h-[78vh] flex-col gap-3'}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-port-text-muted" aria-hidden="true" />
@@ -316,11 +322,11 @@ function BrowserBody({
                   <h3 className="text-[11px] font-semibold uppercase tracking-wider text-port-text-muted">
                     DAW projects ({filteredSessions.length})
                   </h3>
-                  <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
+                  <ul className={listClass}>
                     {filteredSessions.map((session) => {
                       const active = session.id === currentSessionId;
                       return (
-                        <li key={session.id} className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 ${active ? 'bg-port-accent/10' : ''}`}>
+                        <li key={session.id} className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 ${itemClass} ${active ? 'bg-port-accent/10' : ''}`}>
                           <button
                             type="button"
                             className="min-w-0 flex-1 text-left"
@@ -372,12 +378,12 @@ function BrowserBody({
                   <h3 className="text-[11px] font-semibold uppercase tracking-wider text-port-text-muted">
                     Music library ({filteredLibrary.length})
                   </h3>
-                  <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
+                  <ul className={listClass}>
                     {filteredLibrary.map((item) => {
                       const isOpening = busyKey === `track:${item.trackId}`;
                       const isExpanded = expandedTrackId === item.trackId;
                       return (
-                        <li key={item.trackId}>
+                        <li key={item.trackId} className={itemClass}>
                           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                             <button
                               type="button"

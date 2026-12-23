@@ -1,9 +1,9 @@
 /**
  * DawStudio — the Music hub's full-screen DAW workstation.
  *
- * Every DAW address drops directly into the full-screen dockable `DawWorkspace`:
- *   - `/music` and `/music/daw` open the DAW ready to select or start a project
- *   - `/music/daw/:sessionId` opens that DAW project
+ *   - `/music` and `/music/daw` show the project and track library (`DawProjectBrowser`) with no
+ *     studio mounted; the audio engine and panels load only once a project opens
+ *   - `/music/daw/:sessionId` opens that DAW project in the full-screen dockable `DawWorkspace`
  *   - `/music/daw/track/:trackId` (and legacy `/music/tracks/:id`, `/music/daw/library/:id`)
  *     opens that track directly as a DAW project (expanding PortOS Synth tracks and loading code)
  *   - `/music/daw/code/:language/:trackId?/:renderId?` opens the code take, demo, starter, or
@@ -25,8 +25,18 @@ import { clipTimeMapper, midiSynthLanes } from './dawIntel.js';
 import { isCodeLane } from './dawArrangement.js';
 import { newCodeLane, newLane, synthSourceBpm } from './dawLaneStarters.js';
 import { dawSessionPath } from './useDawSessionList.js';
+import DawProjectBrowser from './DawProjectBrowser';
 
 const DawWorkspace = lazyWithReload(() => import('./DawWorkspace'));
+
+// The no-project page. It mounts no studio, so the audio engine and panels stay unloaded until a project opens.
+function DawProjectStart() {
+  const navigate = useNavigate();
+  const openSession = (id, options = {}) => {
+    navigate(dawSessionPath(id), options.focusPanel ? { state: { focusPanel: options.focusPanel } } : undefined);
+  };
+  return <DawProjectBrowser embedded onOpenSession={openSession} />;
+}
 
 function TrackProjectLoader({ trackId, renderId = null, focusPanel = null }) {
   const navigate = useNavigate();
@@ -197,5 +207,6 @@ export default function DawStudio({ initialPanel = null }) {
   if (id === 'code' || language) return <CodeRouteLoader languageParam={language} />;
   if (trackId) return <TrackProjectLoader key={trackId} trackId={trackId} focusPanel={initialPanel || location.state?.focusPanel || null} />;
   if (id === 'new') return <NewHandoffLoader />;
+  if (!id) return <DawProjectStart />;
   return <DawWorkspace key={id || 'empty'} sessionId={id || null} initialPanel={initialPanel || location.state?.focusPanel || null} />;
 }

@@ -6,7 +6,7 @@
  * bars, snap, zoom, undo/redo, save state, layout presets) over a full-viewport
  * DockWorkspace hosting Transport & Spectrum (`StudioDeck`), Audio Intel
  * (`DawIntelPanel`), Arrangement (`DawIntelTimeline` with multi-track PortOS
- * Synth expansion, or `DawProjectBrowser` when no project is open), Mixer
+ * Synth expansion), Mixer
  * (`DawMixerDrawer`), Inspector (clip/lane controls + Synth Studio), Code
  * (`DawCodePanel` for PortOS Synth, Tone.js, SuperCollider, and Strudel), and
  * Track (`DawTrackDetailsPanel` replacing the retired standalone Tracks page).
