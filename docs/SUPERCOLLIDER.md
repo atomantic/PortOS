@@ -39,7 +39,7 @@ A source checksum mismatch stops the build.
 
 ## Render and save
 
-1. In **Music → Generate**, choose the **Code** engine and **SuperCollider**,
+1. In **Music → Generate → Render**, choose **Code** and **SuperCollider**,
    then enter or generate the source. Its last expression must be a pattern
    such as `Pbind` or `Ppar`. You can give the track a title before saving its
    first take. Writing code does not start a render. If the result exceeds the
@@ -57,8 +57,8 @@ A source checksum mismatch stops the build.
 
 ## Mix and export separate parts
 
-In **Music → Generate**, with the **Code** engine and the SuperCollider source
-in the editor, choose **Open part mixer**. Music Designer has no saved-take
+In **Music → Generate → Render**, with **Code** chosen and the SuperCollider
+source in the editor, choose **Open part mixer**. Music Designer has no saved-take
 picker, so the mixer works on the code in the editor. SuperCollider renders
 the top-level `Ppar` as synchronized stereo pairs. Each part has a waveform, a
 level fader, mute and solo. A source comment like
@@ -73,6 +73,8 @@ number of parts puts it over budget.
 - **Bounce Mix as Take** saves the current fader, mute and solo settings as a
   stereo Track take. FFmpeg sums the parts and limits the output peak to
   about −1.5 dBFS. The take keeps the mix settings with its render provenance.
+  Saving it opens the track in the DAW and closes the mixer, so export the
+  stems first if you want both.
 - **Export Part Stems to Library** writes each original stereo pair as a
   48 kHz, 32-bit float WAV. Audition or download the stems from the mixer, or
   select them from the music library. Every stem shares the mixer's time
