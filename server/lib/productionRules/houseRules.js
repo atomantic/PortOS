@@ -45,10 +45,13 @@ export function mergeProductionRules(local, remote) {
   for (const [key, entry] of Object.entries(isPlainObject(theirs.projects) ? theirs.projects : {})) {
     if (isPlainObject(entry)) projects[key] = newer(projects[key], entry);
   }
+  // Dismissed on both machines: the first date stands, so both keep the same one.
+  const dismissed = { ...(isPlainObject(theirs.dismissed) ? theirs.dismissed : {}) };
+  for (const [reason, at] of Object.entries(local?.dismissed || {})) if (!(dismissed[reason] < at)) dismissed[reason] = at;
   const merged = {
     // A machine that adds a rule keeps its order; ids it never saw go in by age.
     rules: [...rules.values()].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id)),
-    dismissed: { ...(isPlainObject(theirs.dismissed) ? theirs.dismissed : {}), ...(local?.dismissed || {}) },
+    dismissed,
     projects,
   };
   return { merged, changed: canonicalStringify(merged) !== canonicalStringify({ ...emptyProductionRules(), ...local }) };
