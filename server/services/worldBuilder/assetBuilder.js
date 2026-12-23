@@ -247,25 +247,34 @@ export async function runAssetBuild({
   const model = await ensureBlenderModel(concept, context.item);
   const modelId = model.id;
   await onModel(modelId);
-  // The source of a published model, put back when this run publishes nothing. Null when there is none to keep.
-  const original = !model.publishedBuildId ? null : await readBlenderModelFile(modelId, 'model.py').then((file) => file.content, (error) => {
+  const readModelPy = () => readBlenderModelFile(modelId, 'model.py').then((file) => file.content, (error) => {
     if (error?.status === 404) return null;
     throw error;
   });
+  // A published model's source, put back when this run publishes nothing: what the workspace held
+  // before this run's writes, or a person's edit made between them. Null when there is none to keep.
+  let original = null;
   let lastWrite = null;
   const writeModelPy = async (content) => {
+    if (model.publishedBuildId) {
+      const now = await readModelPy();
+      if (now !== lastWrite) original = now;
+    }
     await writeBlenderModelFile(modelId, 'model.py', content);
     lastWrite = content;
   };
-  // Put the published source back; true when it was. A person's edit since the last write is kept.
+  // Put that source back; true when it was. A person's edit since the last write is kept.
   const restoreSource = async () => {
-    if (original === null || lastWrite === null) return false;
-    const now = await readBlenderModelFile(modelId, 'model.py').then((file) => file.content, () => null);
-    if (now !== lastWrite) return false;
-    return writeModelPy(original).then(() => { lastWrite = null; return true; }, (error) => {
+    if (original === null) return false;
+    try {
+      if (await readModelPy() !== lastWrite) return false;
+      await writeBlenderModelFile(modelId, 'model.py', original);
+      original = null;
+      return true;
+    } catch (error) {
       console.log(`⚠️ World Builder could not restore ${modelId} model.py: ${error.message}`);
       return false;
-    });
+    }
   };
   let published = false;
   try {
