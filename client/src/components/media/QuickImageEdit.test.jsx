@@ -17,8 +17,13 @@ vi.mock('../imageGen/GalleryImagePicker', () => ({
     : null),
 }));
 
+const editChoiceInputs = vi.hoisted(() => ({ backends: [{ id: 'codex' }, { id: 'fal' }] }));
+vi.mock('../../hooks/useImageEditChoices.js', async () => {
+  const { imageEditChoices } = await import('../../lib/imageEditChoices.js');
+  return { default: () => imageEditChoices(editChoiceInputs) };
+});
+
 import QuickImageEdit from './QuickImageEdit';
-import { FAL_FEATURED_EDIT_MODEL_IDS } from '../../lib/imageGenBackends';
 
 describe('QuickImageEdit', () => {
   beforeEach(() => {
@@ -126,29 +131,35 @@ describe('QuickImageEdit', () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 
-  it('offers the featured edit models and sends a chosen one without changing the default render', async () => {
+  it('offers every enabled edit backend and sends a chosen model without changing the default render', async () => {
     generateImage.mockResolvedValue({ position: 1 });
     render(<QuickImageEdit item={{ filename: 'a.png' }} />);
     const editWith = screen.getByLabelText('Edit with');
-    expect([...editWith.options].map((option) => option.value)).toEqual(['', ...FAL_FEATURED_EDIT_MODEL_IDS]);
+    const values = [...editWith.options].map((option) => option.value);
+    expect(values.slice(0, 2)).toEqual(['', 'codex']);
+    expect(values).toContain('fal::fal-ai/nano-banana-pro/edit');
+    expect(screen.getByRole('group', { name: 'fal.ai' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: 'red coat' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /^edit$/i })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /^edit$/i }));
     await waitFor(() => expect(generateImage).toHaveBeenCalled());
     expect(generateImage.mock.calls[0][0].mode).toBeUndefined();
     expect(generateImage.mock.calls[0][0].cloudModel).toBeUndefined();
-    fireEvent.change(editWith, { target: { value: FAL_FEATURED_EDIT_MODEL_IDS[0] } });
+    fireEvent.change(editWith, { target: { value: 'fal::fal-ai/nano-banana-pro/edit' } });
     await waitFor(() => expect(previewImagePrompt).toHaveBeenLastCalledWith(expect.objectContaining({
-      mode: 'fal', cloudModel: FAL_FEATURED_EDIT_MODEL_IDS[0],
+      mode: 'fal', cloudModel: 'fal-ai/nano-banana-pro/edit',
     }), expect.anything()));
     await waitFor(() => expect(screen.getByRole('button', { name: /^edit$/i })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /^edit$/i }));
     await waitFor(() => expect(generateImage).toHaveBeenLastCalledWith(expect.objectContaining({
       mode: 'fal',
-      cloudModel: FAL_FEATURED_EDIT_MODEL_IDS[0],
+      cloudModel: 'fal-ai/nano-banana-pro/edit',
       prompt: 'red coat',
       quickEdit: true,
     }), { silent: true }));
+    fireEvent.change(editWith, { target: { value: 'codex' } });
+    await waitFor(() => expect(previewImagePrompt).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'codex' }), expect.anything()));
+    expect(previewImagePrompt.mock.lastCall[0].cloudModel).toBeUndefined();
   });
 
   it('forwards generateParams and calls onDone with result and edit metadata', async () => {

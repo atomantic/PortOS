@@ -6,18 +6,15 @@ import { previewImagePrompt, generateImage } from '../../services/apiImageVideo.
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import { formatCount } from '../../lib/formatters';
 import ModelInputPreview from './ModelInputPreview';
-import { FAL_FEATURED_EDIT_MODEL_IDS, FAL_IMAGE_MODEL_OPTIONS, IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
+import { IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
+import { findImageEditChoice } from '../../lib/imageEditChoices.js';
+import useImageEditChoices from '../../hooks/useImageEditChoices.js';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import MediaImage from '../MediaImage';
 
 // Extra pictures to draw from (a place, a prop, a face) beside the edited image.
 export const QUICK_EDIT_MAX_REFERENCES = 3;
 const thumbUrl = (filename) => `/data/images/${encodeURIComponent(filename)}`;
-// The edit endpoints to offer here. Leaving the select blank keeps the
-// install's current image render; picking one sends this edit to that fal model.
-const QUICK_EDIT_MODELS = FAL_FEATURED_EDIT_MODEL_IDS
-  .map((id) => FAL_IMAGE_MODEL_OPTIONS.find((row) => row.id === id))
-  .filter(Boolean);
 
 /**
  * One-step "change this about the image" action: sends the image as the
@@ -28,7 +25,10 @@ const QUICK_EDIT_MODELS = FAL_FEATURED_EDIT_MODEL_IDS
  */
 export default function QuickImageEdit({ item, onDone, generateParams, referenceChoices = [] }) {
   const [instruction, setInstruction] = useState('');
+  // Blank keeps the install's current image render; a choice routes this one edit to that backend/model.
   const [editModel, setEditModel] = useState('');
+  const editChoices = useImageEditChoices();
+  const chosenEdit = findImageEditChoice(editChoices, editModel);
   const [references, setReferences] = useState([]);
   const [choosing, setChoosing] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -49,9 +49,8 @@ export default function QuickImageEdit({ item, onDone, generateParams, reference
     prompt: instruction,
     quickEdit: true,
     referenceImageFiles: [item.filename, ...references],
-    ...(editModel ? { mode: IMAGE_GEN_MODE.FAL, cloudModel: editModel } : {}),
+    ...(chosenEdit?.request || {}),
   };
-  const chosenEdit = QUICK_EDIT_MODELS.find((model) => model.id === editModel);
   const modelInputPreview = useModelInputPreview(previewImagePrompt, { ...request, reviewReference: true }, { enabled: Boolean(instruction.trim()), revision: previewRevision });
   const { preview } = modelInputPreview;
   const canSubmit = instruction.trim() && !busy && Boolean(preview?.reviewedPromptDigest && preview?.reviewedReferenceDigest && preview?.reviewedReferenceImage);
@@ -107,7 +106,13 @@ export default function QuickImageEdit({ item, onDone, generateParams, reference
           className="min-w-0 flex-1 px-2 py-1 text-xs rounded bg-port-card border border-port-border text-port-text focus:outline-none focus:border-port-accent disabled:opacity-50"
         >
           <option value="">Current image render</option>
-          {QUICK_EDIT_MODELS.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
+          {editChoices.map((group) => (group.single
+            ? <option key={group.mode} value={group.options[0].value}>{group.label}</option>
+            : (
+              <optgroup key={group.mode} label={group.label}>
+                {group.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </optgroup>
+            )))}
         </select>
       </div>
       <div className="flex flex-wrap items-end gap-2">

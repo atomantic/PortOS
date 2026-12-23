@@ -26,6 +26,8 @@ vi.mock('../../services/apiMoodBoard', () => ({
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
 vi.mock('../ui/Toast');
 
+vi.mock('../../hooks/useImageEditChoices.js', () => ({ default: () => [] }));
+
 import QuickImageEdit from './QuickImageEdit';
 
 describe('QuickImageEdit with the unified picker', () => {
