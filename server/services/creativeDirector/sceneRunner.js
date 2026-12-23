@@ -18,9 +18,10 @@
  *   4. listen for mediaJobEvents 'completed'/'failed' for that jobId.
  *   5a. on 'completed': updateScene(renderedJobId, status='evaluating')
  *       and enqueue evaluate agent task.
- *   5b. on 'failed': bump retryCount; if < 3, retry with same prompt; else
- *       updateScene(status='failed') and let completionHook decide what to
- *       do next.
+ *   5b. on 'failed': sceneRetryPolicy.js decides. Retry with the same prompt
+ *       within the limit, hold the scene for the user and pause the project
+ *       when a retry could pay twice, or updateScene(status='failed') and let
+ *       completionHook decide what to do next.
  *
  * Each call sets up its own event listeners and detaches them on settle.
  * Multiple concurrent runners are not expected (the queue serializes
@@ -37,7 +38,8 @@ import { verifyVideoPlayable } from '../../lib/ffmpeg.js';
 import { isUncertainRenderError } from '../../lib/provider/remoteMediaJobPoll.js';
 import { musicVideoClipReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { presetToRenderParams } from '../../lib/creative/creativeDirectorPresets.js';
-import { CD_MAX_SCENE_RETRIES } from '../creativeDirectorPrompts.js';
+import { decideSceneRetry, isMeteredBackend, sceneRetryLimit } from './sceneRetryPolicy.js';
+import { holdScene } from './sceneHolds.js';
 import { extractLastFrame, sampleEvaluationFrames } from '../videoGen/frameExtraction.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { videoBackendJobParams, resolveVideoBackendPin } from '../videoGen/backendPin.js';
@@ -49,9 +51,6 @@ import { dispatchSceneEvaluation } from './sceneEvaluator.js';
 import { videoAudioIsDisabled } from './videoAudio.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { addItem } from '../mediaCollections.js';
-
-// Max render+eval attempts per scene (shared with the evaluator so render-retry
-// and eval-retry caps can't silently diverge — both bump the same scene.retryCount).
 
 // Default image strength when an i2v continuation scene has no explicit
 // per-scene `imageStrength`. Anchors the next clip to the prior last-frame
@@ -261,12 +260,17 @@ async function buildContinuityRenderParams({ project, scene, settings, videoPin,
   return params;
 }
 
+/** Listen to a render that outlived the process that queued it (boot recovery), so it is neither lost nor paid for twice. */
+export function adoptSceneRender(project, scene, jobId) {
+  attachRenderJobListeners({ projectId: project.id, sceneId: scene.sceneId, jobId, replaySettled: true });
+}
+
 function attachRenderJobListeners({
   projectId,
   sceneId,
   jobId,
   videoAttemptId,
-  isVideoWorkspace,
+  replaySettled,
   workRevision,
   continuationFellBack,
 }) {
@@ -289,7 +293,7 @@ function attachRenderJobListeners({
   const onFailed = (job) => {
     if (settled || job.id !== jobId) return;
     cleanup();
-    maintenance.continueSettlement(() => settleReceipt(isUncertainRenderError(job.error) ? 'uncertain' : 'failed').then(() => handleRenderFailed(projectId, sceneId, job.error || 'render failed', { workRevision })))
+    maintenance.continueSettlement(() => settleReceipt(isUncertainRenderError(job.error) ? 'uncertain' : 'failed').then(() => handleRenderFailed(projectId, sceneId, job.error || 'render failed', { workRevision, job })))
       .catch(error => console.error(`❌ CD render failure handling failed: ${error.message}`));
   };
   const onCanceled = (job) => {
@@ -327,7 +331,7 @@ function attachRenderJobListeners({
   mediaJobEvents.on('completed', onCompleted);
   mediaJobEvents.on('failed', onFailed);
   mediaJobEvents.on('canceled', onCanceled);
-  if (isVideoWorkspace) {
+  if (replaySettled) {
     const settledJob = getJob(jobId);
     if (settledJob?.status === 'completed') onCompleted(settledJob);
     if (settledJob?.status === 'failed') onFailed(settledJob);
@@ -350,12 +354,14 @@ export async function runSceneRender(initialProject, initialScene) {
   }
   const isVideoWorkspace = project.workspace === 'video';
   const workRevision = isVideoWorkspace ? scene.workRevision || 0 : undefined;
-  console.log(`🎞️  CD scene render starting: ${project.id} / ${scene.sceneId} (order ${scene.order}, attempt ${(scene.retryCount || 0) + 1}/${CD_MAX_SCENE_RETRIES + 1})`);
+  console.log(`🎞️  CD scene render starting: ${project.id} / ${scene.sceneId} (order ${scene.order}, attempt ${(scene.retryCount || 0) + 1}/${sceneRetryLimit(project) + 1})`);
 
   await updateScene(project.id, scene.sceneId, {
     ...revisionPatch(workRevision),
     status: 'rendering',
     renderedJobId: null,
+    ...(scene.renderHold ? { renderHold: null } : {}),
+    ...(scene.renderAttempt ? { renderAttempt: null } : {}),
   });
 
   const settings = await getSettings();
@@ -443,6 +449,7 @@ export async function runSceneRender(initialProject, initialScene) {
   // advance the project. Settle it through the normal failure path instead.
   let jobId;
   let videoAttemptId;
+  let renderAttempt = null;
   try {
     const params = await buildContinuityRenderParams({ project, scene, settings, videoPin, useLocal, sceneParams });
     if (isVideoWorkspace) {
@@ -455,7 +462,16 @@ export async function runSceneRender(initialProject, initialScene) {
       jobId = queued.jobId;
       videoAttemptId = queued.attemptId;
       await updateScene(project.id, scene.sceneId, { ...revisionPatch(workRevision), renderedJobId: jobId });
-    } else ({ jobId } = await enqueueUnattendedMediaJob({ kind: 'video', params, owner }));
+    } else {
+      if (isMeteredBackend(videoPin.mode)) {
+        // Recovery and Stop read this record: a paid render that reached the queue is never
+        // submitted again just because its listener is gone. Written before the enqueue too,
+        // so an earlier attempt's job is not mistaken for this one.
+        renderAttempt = { backend: videoPin.mode, startedAt: new Date().toISOString() };
+        await updateScene(project.id, scene.sceneId, { renderAttempt });
+      }
+      ({ jobId } = await enqueueUnattendedMediaJob({ kind: 'video', params, owner }));
+    }
   } catch (error) {
     console.error(`❌ CD scene ${scene.sceneId}: could not queue the render: ${error.message}`);
     if (isVideoWorkspace) {
@@ -475,10 +491,16 @@ export async function runSceneRender(initialProject, initialScene) {
     sceneId: scene.sceneId,
     jobId,
     videoAttemptId,
-    isVideoWorkspace,
+    replaySettled: isVideoWorkspace,
     workRevision,
     continuationFellBack,
   });
+  if (renderAttempt) {
+    // The job is queued and listened to: a failed write here must not reach the enqueue
+    // catch above, which would queue a second paid render.
+    await updateScene(project.id, scene.sceneId, { renderAttempt: { ...renderAttempt, jobId } })
+      .catch((e) => console.log(`⚠️ CD scene ${scene.sceneId}: render job ${jobId.slice(0, 8)} was not recorded on the scene: ${e.message}`));
+  }
 
   return jobId;
 }
@@ -629,19 +651,24 @@ async function handleRenderCanceled(projectId, sceneId, workRevision, isCurrent)
   await advanceAfterSceneSettled(projectId);
 }
 
-async function handleRenderFailed(projectId, sceneId, errorMsg, { retry = true, workRevision } = {}) {
+async function handleRenderFailed(projectId, sceneId, errorMsg, { retry = true, workRevision, job = null } = {}) {
   const fresh = await getProject(projectId);
   if (!fresh) return;
   const scene = fresh.treatment?.scenes?.find((s) => s.sceneId === sceneId);
   if (!scene || (workRevision !== undefined && workRevision !== (scene.workRevision || 0))) return;
-  const nextRetry = (scene.retryCount || 0) + 1;
-  if (fresh.workspace === 'video' && (isUncertainRenderError(errorMsg) || /quota|credit|balance|429|runtime (?:preparation|verification) failed|custom Reactor Python runtime|Reactor (?:connecting|session connection) failed/i.test(errorMsg))) {
-    const { pauseVideoExecution } = await import('./videoExecution.js');
-    await pauseVideoExecution(projectId, `Render blocked: ${errorMsg}. Review the provider and saved job before Resume.`);
+  const decision = decideSceneRetry({ project: fresh, scene, cause: 'render-failed', error: errorMsg, job });
+  if (decision.action === 'hold') {
+    if (fresh.workspace === 'video') {
+      const { pauseVideoExecution } = await import('./videoExecution.js');
+      await pauseVideoExecution(projectId, decision.reason);
+      return;
+    }
+    await holdScene(fresh, scene, { ...decision, jobId: job.id, params: job.params });
     return;
   }
-  if (retry && nextRetry <= (fresh.workspace === 'video' ? fresh.videoExecution?.limits?.maxRetries ?? 0 : CD_MAX_SCENE_RETRIES)) {
-    console.log(`🔁 CD scene ${sceneId} render failed (${errorMsg}) — retry ${nextRetry}/${CD_MAX_SCENE_RETRIES}`);
+  if (retry && decision.action === 'retry') {
+    const { nextRetry, limit } = decision;
+    console.log(`🔁 CD scene ${sceneId} render failed (${errorMsg}) — retry ${nextRetry}/${limit}`);
     await updateScene(projectId, sceneId, { ...revisionPatch(workRevision), status: 'pending', retryCount: nextRetry });
     const updated = { ...scene, retryCount: nextRetry };
     await runSceneRender(fresh, updated);

@@ -149,7 +149,8 @@ export function stageTerminalTransition(job, apply, acknowledge) {
   job.durabilityPending = { status: target.status, result: target.result, error: target.error,
     completedAt: target.completedAt, progress: target.progress, statusMsg: target.statusMsg, videoFailure: target.videoFailure,
     ...(target.errorCode ? { errorCode: target.errorCode } : {}),
-    ...(target.remoteSubmittedAt ? { remoteSubmittedAt: target.remoteSubmittedAt } : {}) };
+    ...(target.remoteSubmittedAt ? { remoteSubmittedAt: target.remoteSubmittedAt } : {}),
+    ...(target.submitRefused === true ? { submitRefused: true } : {}) };
   pendingTransitions.set(job, acknowledge);
 }
 // A momentarily locked destination (concurrent reader, AV scan) clears within
@@ -263,11 +264,12 @@ function captureQueueSnapshot() {
   const canWriteOutcome = (job) => completionAdmitted || job.durabilityPending?.status !== 'completed';
   const hasDeferredCompletion = [...pendingTransitions.keys()].some((job) => !canWriteOutcome(job));
   // Strip non-serializable bits.
-  const serializable = live.map((job) => (canWriteOutcome(job) ? { ...job, ...job.durabilityPending } : job)).map(({ id, kind, owner, status, queuedAt, startedAt, completedAt, params, result, error, position, progress, statusMsg, etaMs, durabilityPending, imported, referenceImageFilenames, videoExecution, videoExecutions, cancelRequested, visualProfileFinishing, transientAttempts, transientRetryAt, remoteSubmittedAt }) =>
+  const serializable = live.map((job) => (canWriteOutcome(job) ? { ...job, ...job.durabilityPending } : job)).map(({ id, kind, owner, status, queuedAt, startedAt, completedAt, params, result, error, position, progress, statusMsg, etaMs, durabilityPending, imported, referenceImageFilenames, videoExecution, videoExecutions, cancelRequested, visualProfileFinishing, transientAttempts, transientRetryAt, remoteSubmittedAt, submitRefused }) =>
     ({ id, kind, owner, status, queuedAt, startedAt, completedAt, params, result, error, position, progress, statusMsg, etaMs,
       ...((status === 'running' && visualProfileFinishing || kind === 'video-upscale' && params?.mode === 'topaz') && cancelRequested === true ? { cancelRequested: true } : {}),
       ...(imported === true ? { imported } : {}),
       ...(remoteSubmittedAt ? { remoteSubmittedAt } : {}),
+      ...(submitRefused === true ? { submitRefused } : {}),
       ...(Array.isArray(referenceImageFilenames) ? { referenceImageFilenames } : {}),
       ...(videoExecution ? { videoExecution } : {}),
       ...(videoExecutions ? { videoExecutions } : {}),
