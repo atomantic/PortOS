@@ -16,7 +16,7 @@ describe('SearchTab superseded searches (#12951)', () => {
     searchNotes.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
     searchNotes.mockResolvedValueOnce({ results: [], total: 0 });
     const { rerender } = render(renderTab('v1'));
-    const box = screen.getByLabelText('Search wiki pages and raw sources');
+    const box = screen.getByLabelText('Search all notes in this vault');
     fireEvent.change(box, { target: { value: 'alpha' } });
     fireEvent.keyDown(box, { key: 'Enter' });
 
@@ -30,7 +30,7 @@ describe('SearchTab superseded searches (#12951)', () => {
 
   it('lays out search input, clear button, and submit button in flow without overlapping', () => {
     render(renderTab('v1'));
-    const box = screen.getByLabelText('Search wiki pages and raw sources');
+    const box = screen.getByLabelText('Search all notes in this vault');
     expect(box.className).toContain('min-w-0');
     expect(box.parentElement.className).toContain('flex');
 
