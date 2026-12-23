@@ -25,7 +25,7 @@ export const ROLE_FOR_RUN_KIND = Object.freeze({
 });
 
 /** The kinds a person can start today; the others arrive with their stages. */
-export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'assemble', 'review', 'improve']);
+export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'rig', 'assemble', 'review', 'improve']);
 
 // Runs kept on a project, newest last.
 export const MAX_WORLD_RUNS = 40;
@@ -132,3 +132,39 @@ export const assemblerResponseSchema = z.object({
   notes: z.string().trim().max(2000).optional(),
 });
 export const isAssemblerResponse = (value) => assemblerResponseSchema.safeParse(value).success;
+
+// The rigger's rig (#25622): the built model's model.py again, with controls on its moving
+// parts and named actions posing them. A cast member needs the actions scene beats are made
+// of and a part per hand to hold things with; an object declares what moves on it.
+export const CAST_ACTIONS = Object.freeze(['walk', 'sit', 'reach', 'carry']);
+export const HAND_PARTS = Object.freeze(['hand_left', 'hand_right']);
+// How far a rig may change the declared size of the model it rigs.
+const RIG_SIZE_TOLERANCE = 0.02;
+const AXES = ['x', 'y', 'z'];
+
+/**
+ * The errors a clean rig build still has for World Builder, as build findings:
+ * what a cast member or object must declare, and the size it must keep. `report`
+ * is the rig build's report and `size` the published model's declared sizeMeters.
+ */
+export function rigFindings({ type, report, size }) {
+  const findings = [];
+  const add = (code, message) => findings.push({ severity: 'error', code, message });
+  const described = report?.describe;
+  const motion = report?.checks?.motion;
+  if (!motion?.controls?.length) add('rig-no-controls', 'describe() declares no control the build could rig, so nothing on the model moves.');
+  const actions = new Set((motion?.actions || []).filter((action) => !action.error).map((action) => action.id));
+  if (type === 'character') {
+    const missing = CAST_ACTIONS.filter((id) => !actions.has(id));
+    if (missing.length) add('rig-actions-missing', `A cast member needs the actions ${CAST_ACTIONS.join(', ')}; missing or not evaluated: ${missing.join(', ')}.`);
+    const parts = new Set((described?.parts || []).map((part) => part.id));
+    const hands = HAND_PARTS.filter((id) => !parts.has(id));
+    if (hands.length) add('rig-hands-missing', `A cast member needs a part per hand, named ${HAND_PARTS.join(' and ')}; missing: ${hands.join(', ')}.`);
+  } else if (!actions.size) add('rig-actions-missing', 'Declare at least one action that uses what moves on it, such as open.');
+  const now = described?.sizeMeters;
+  const changed = size && now ? AXES.filter((axis) => Math.abs(now[axis] - size[axis]) > size[axis] * RIG_SIZE_TOLERANCE) : [];
+  if (changed.length) {
+    add('rig-size-changed', `Rigging must keep the model's size; sizeMeters changed on ${changed.join(', ')} (was ${AXES.map((a) => size[a]).join(' x ')} m).`);
+  }
+  return findings;
+}

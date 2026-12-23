@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 const SHIPPED_BEFORE = Object.freeze({
   'film.py': ['a551f055dfd0f97b7056315d0087ba54539a7d86efb728976912a1e1f49a04ec'],
   'kit/layout.py': ['15b5f01d7072072b2c089036eb3c8b33d7014b5f69f3a0a3566b6f93ba9e7de8'],
-  'kit/stage.py': ['50db097b85a261a22e78be74e3fb58a5094d04ea9db1ccbf5bf1e3e83c8a0e18'],
+  'kit/stage.py': ['50db097b85a261a22e78be74e3fb58a5094d04ea9db1ccbf5bf1e3e83c8a0e18', '7d778c0e394970069f40a012e2ca5ddce68bc7bacd55e6d9eed3e48552a34d51'],
 });
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');

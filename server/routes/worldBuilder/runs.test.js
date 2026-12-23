@@ -66,7 +66,10 @@ vi.mock('../../services/codeAnimation/execution.js', () => ({ getCodeAnimationEx
 })) }));
 
 // Blender model doubles: a build settles on the next tick with the report the test queues.
-const blender = vi.hoisted(() => ({ models: new Map(), reports: [], uploads: [], asset: null, toolReady: true, holdStart: null, onStart: null, renders: true, holdBuild: false }));
+const blender = vi.hoisted(() => ({ models: new Map(), reports: [], uploads: [], asset: null, toolReady: true, holdStart: null, onStart: null, renders: true, holdBuild: false, srcHash: 'src-1' }));
+// The hash of a model's source as it is now (a rig refuses source that is not the published build's).
+vi.mock('../../services/blenderWorkspace/treeHash.js', async (original) => ({ ...await original(), hashSourceEntries: vi.fn(async () => ({ tree: blender.srcHash })) }));
+vi.mock('../../services/blenderWorkspace/sourceTree.js', async (original) => ({ ...await original(), walkSourceTree: vi.fn(async () => []) }));
 vi.mock('../../services/blenderModels/store.js', async () => {
   const { modelLifecycleEvents } = await import('../../services/modelLifecycleEvents.js');
   return {
@@ -93,6 +96,7 @@ vi.mock('../../services/blenderModels/models.js', () => ({
     return { id };
   }),
   writeBlenderModelFile: vi.fn(async (id, path, content) => { blender.models.get(id).files[path] = content; }),
+  readBlenderModelFile: vi.fn(async (id, path) => ({ path, content: blender.models.get(id).files[path] })),
   publishBlenderModelBuild: vi.fn(async (id, buildId) => { blender.models.get(id).publishedBuildId = buildId; }),
   getBlenderModelBuildFile: vi.fn(async (id, buildId) => ({ absolute: blender.asset.absolute, buildId })),
 }));
@@ -210,7 +214,9 @@ describe('World Builder role capability (real provider checks, no doubles)', () 
     expect(tuiReviewer.body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     expect((await request(app).put(`${BASE}/${ID}/roles`).send({ editor: { providerId: 'opencode' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     // A role the stages do not run yet keeps any agent.
-    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ rigger: { providerId: 'tui' } })).status).toBe(200);
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ animator: { providerId: 'tui' } })).status).toBe(200);
+    // The rigger rigs the model from its views, so it must see them without host tools too.
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ rigger: { providerId: 'tui' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     // The assembler lays the scene out from the environment's images, so it must see them without host tools.
     expect((await request(app).put(`${BASE}/${ID}/roles`).send({ assembler: { providerId: 'tui' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     // The modeler writes the script from the images, so it must see them without host tools.
@@ -417,7 +423,7 @@ describe('World Builder asset build (#25620)', () => {
   // The reviewer passes unless a test queues its verdicts; every other prompt is the modeler's.
   const say = (modeler, reviews = []) => {
     world.prompt = async (args) => {
-      if (args.source === 'world-builder-build-review') return { text: JSON.stringify(reviews.shift() ?? { verdict: 'pass', findings: [] }) };
+      if (args.source.endsWith('-review')) return { text: JSON.stringify(reviews.shift() ?? { verdict: 'pass', findings: [] }) };
       return typeof modeler === 'function' ? modeler(args) : modeler;
     };
   };
@@ -721,5 +727,107 @@ describe('World Builder asset build (#25620)', () => {
     release(new Error('stopped'));
     await settled();
     expect(project().runs.filter((r) => r.kind === 'build')).toHaveLength(1);
+  });
+
+  describe('rig run (#25622)', () => {
+    const KIM_MODEL = 'bmodel-00000009-0000-4000-8000-000000000000';
+    const SIZE = { x: 0.5, y: 0.3, z: 1.7 };
+    const RIGGED_PY = MODEL_PY.replace('pass', 'pass\n\ndef pose(ctx, action, t):\n    return {}');
+    const rigReport = ({ actions = ['walk', 'sit', 'reach', 'carry'], parts = ['torso', 'hand_left', 'hand_right'], size = SIZE } = {}) => ({
+      publishable: true, findings: [],
+      describe: { sizeMeters: size, parts: parts.map((id) => ({ id })) },
+      checks: { motion: { controls: [{ id: 'elbow_r' }, { id: 'knee_l' }], actions: actions.map((id) => ({ id, error: null })) } },
+    });
+    const kim = { type: 'concept', catalogId: 'kim' };
+
+    beforeEach(() => {
+      blender.srcHash = 'src-1';
+      world.items.kim = { id: 'kim', name: 'Kim', type: 'character', payload: { dimensions: { heightM: 1.7 } } };
+      world.media.kim = [
+        { mediaKey: 'kim-front.png', kind: 'reference', library: { view: { slot: 'front' } } },
+        { mediaKey: 'kim-depth.png', kind: 'reference', role: 'map:depth', library: { derivedFrom: { mediaKey: 'kim-front.png' }, map: { type: 'depth', source: { mode: 'codex' }, check: { ok: true, reasons: [] } } } },
+        // The published model, built from a front view since replaced: the rig stays as out of date as it.
+        { mediaKey: 'models/kim.glb', kind: 'model', library: { builtFrom: { front: 'kim-front-old.png' } } },
+      ];
+      blender.models.set(KIM_MODEL, {
+        id: KIM_MODEL, name: 'Kim', files: { 'model.py': MODEL_PY }, publishedBuildId: 'build-20261201T000000Z-00000000',
+        builds: [{ id: 'build-20261201T000000Z-00000000', status: 'complete', publishable: true, srcHash: 'src-1', report: rigReport({ actions: [] }) }],
+      });
+      world.rows.get(ID).concepts.push({ catalogId: 'kim', type: 'character', approved: true, modelBuildId: 'run-old', blenderModelId: KIM_MODEL });
+      world.rows.get(ID).roles.rigger = { providerId: 'codex', model: 'gpt-5.5', effort: 'medium' };
+    });
+
+    it('rigs the published model, sends back a rig missing a cast action, then publishes the one with every action and hand', async () => {
+      blender.reports = [rigReport({ actions: ['walk', 'sit'] }), rigReport()];
+      const replies = [answer(RIGGED_PY, { notes: 'Hinges at the joints.' }), answer(RIGGED_PY, { notes: 'Added reach and carry.' })];
+      say((args) => replies.shift() ?? args);
+
+      const started = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      expect(started.status, JSON.stringify(started.body)).toBe(200);
+      // The rigger sees the views, not the maps the shape was built from.
+      expect(started.body.runs.at(-1).images.map((i) => i.mediaKey)).toEqual(['kim-front.png']);
+      await settled();
+
+      const calls = runPromptThroughProvider.mock.calls.map(([args]) => args);
+      expect(calls.map((c) => c.source)).toEqual(['world-builder-rig', 'world-builder-rig', 'world-builder-rig-review']);
+      expect(calls[0]).toMatchObject({ model: 'gpt-5.5', effort: 'medium', toolFree: true, allowFallback: false });
+      expect(calls[0].prompt).toContain('hand_left and hand_right');
+      expect(calls[0].prompt).toContain('ids exactly walk, sit, reach, carry');
+      expect(calls[0].prompt).toContain(MODEL_PY.trim());
+      expect(calls[1].prompt).toContain('rig-actions-missing: A cast member needs the actions walk, sit, reach, carry; missing or not evaluated: reach, carry.');
+
+      const model = blender.models.get(KIM_MODEL);
+      expect(lastRun().error ?? null).toBeNull();
+      expect(model.publishedBuildId).toBe(model.builds[2].id);
+      expect(model.files['model.py']).toBe(RIGGED_PY);
+      expect(blender.uploads).toEqual([expect.objectContaining({
+        ingredientId: 'kim',
+        library: { builtFrom: { front: 'kim-front-old.png' }, motion: { controls: ['elbow_r', 'knee_l'], actions: ['walk', 'sit', 'reach', 'carry'] } },
+      })]);
+      const run = lastRun();
+      expect(run).toMatchObject({ kind: 'rig', status: 'complete', blenderModelId: KIM_MODEL, notes: 'Added reach and carry.', rigActions: ['walk', 'sit', 'reach', 'carry'] });
+      expect(run.attempts.map((a) => a.publishable)).toEqual([false, true]);
+      expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ blenderModelId: KIM_MODEL, rigRunId: run.id, rigActions: ['walk', 'sit', 'reach', 'carry'] });
+
+      // A rebuild from the views replaces the rig, so the concept is no longer rigged.
+      blender.reports = [{ publishable: true, findings: [] }];
+      say(answer(MODEL_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: kim });
+      await settled();
+      expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ rigRunId: null, rigActions: null });
+    });
+
+    it('keeps the last good model when no rig builds cleanly: a changed size and missing hands count as errors', async () => {
+      blender.reports = [
+        rigReport({ size: { ...SIZE, z: 1.9 } }),
+        rigReport({ parts: ['torso', 'hand_right'] }),
+        { publishable: false, findings: [{ severity: 'error', code: 'sweep-overlap', message: 'forearm_r and torso pass through each other' }] },
+      ];
+      say(answer(RIGGED_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('The rig still had build errors after 3 attempts') });
+      expect(lastRun().attempts.map((a) => a.findings.map((f) => f.code))).toEqual([['rig-size-changed'], ['rig-hands-missing'], ['sweep-overlap']]);
+      expect(blender.models.get(KIM_MODEL).publishedBuildId).toBe('build-20261201T000000Z-00000000');
+      expect(blender.uploads).toEqual([]);
+    });
+
+    it('refuses an environment, an unbuilt concept, a model whose source changed since publishing, and a second run on the concept', async () => {
+      world.items.hall = { id: 'hall', name: 'Hall', type: 'place', payload: {} };
+      world.rows.get(ID).concepts.push({ catalogId: 'hall', type: 'place', approved: true, modelBuildId: null });
+      const start = (target) => request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target });
+      expect((await start({ type: 'concept', catalogId: 'hall' })).body.code).toBe('WORLD_RIG_TYPE');
+      expect((await start(lamp)).body.code).toBe('WORLD_RIG_NO_MODEL');
+      blender.srcHash = 'src-2';
+      expect((await start(kim)).body.code).toBe('WORLD_RIG_SOURCE_CHANGED');
+      blender.srcHash = 'src-1';
+      let release;
+      runPromptThroughProvider.mockImplementationOnce(() => new Promise((_resolve, reject) => { release = reject; }));
+      await start(kim);
+      expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: kim })).body.code).toBe('WORLD_BUILD_RUNNING');
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+      release(new Error('stopped'));
+      await settled();
+    });
   });
 });

@@ -24,6 +24,23 @@ WALL_COLOR = (0.78, 0.76, 0.72)
 FLOOR_COLOR = (0.55, 0.5, 0.45)
 
 
+def _rest():
+    """Stop the clip the importer left playing and stand every rigged model in its rest pose.
+
+    A rigged model's rest pose is each control at its default (#25622), so a
+    model posed by no action stands as it was built.
+    """
+    for obj in bpy.data.objects:
+        if obj.animation_data:
+            obj.animation_data.action = None
+        if obj.type == "ARMATURE" and obj.pose:
+            for bone in obj.pose.bones:
+                bone.location = (0.0, 0.0, 0.0)
+                bone.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+                bone.rotation_euler = (0.0, 0.0, 0.0)
+                bone.scale = (1.0, 1.0, 1.0)
+
+
 def _material(name, color, roughness=0.8):
     made = bpy.data.materials.new(name)
     if made.node_tree is None:
@@ -106,7 +123,7 @@ def build(ctx, data, kind):
 
     placed = {}
     for placement in data.get("placements") or []:
-        root, _actions = models.load(ctx, placement["slug"])
+        root, _actions = models.load(ctx, placement["slug"], settle=_rest)
         x, y, z = placement["position"]
         # models.load grounds the model; also center its footprint on the root so the position is the
         # footprint's center, as the layout checks assume, and keep the grounding offset under `z`.
