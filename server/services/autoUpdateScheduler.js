@@ -8,8 +8,8 @@
  *      During cooldown, main may only reconcile a checkout already advanced
  *      on disk. That repair never pulls new commits.
  *   3. There is actually something to update to — a newer release tag on the
- *      `release` channel, or origin's default branch ahead of this checkout on
- *      the `main` channel. Nothing to do is a no-op, not a restart.
+ *      `release` channel, or on the `main` channel a commit that CI passed and
+ *      this checkout lacks. Nothing to do is a no-op, not a restart.
  *   4. The checkout is on the default branch and clean, or is one mechanical
  *      repair away (`updateRepoReadiness.js`). What no script may safely fix
  *      queues a CoS agent and waits.
@@ -207,29 +207,74 @@ async function standDown(reason, detail) {
   return { ran: false, reason, detail: detail || null };
 }
 
+const shortSha = (sha) => sha.slice(0, 10);
+
+/**
+ * Which incoming commit `main` may move to: the newest one CI passed.
+ *
+ * @returns {Promise<{commit: string|null} | {waiting: true} | {unknown: string}>}
+ *   a null commit follows origin's default branch, because there is no CI to wait for.
+ */
+async function ciTargetFor(branch) {
+  const { readCiPassedCommit } = await import('./ciPassedCommit.js'); // deferred: boot closure is capped
+  const answer = await readCiPassedCommit(branch);
+  if (answer.state === 'none') return { commit: null };
+  if (answer.state !== 'passed') return { unknown: answer.detail };
+  const ancestryOf = (ref) => execGit(['merge-base', '--is-ancestor', answer.sha, ref], PATHS.root, { ignoreExitCode: true })
+    .then((result) => result.exitCode, () => null);
+  if (await ancestryOf(`refs/remotes/origin/${branch}`) !== 0) {
+    return { unknown: `the commit CI passed (${shortSha(answer.sha)}) is not on origin/${branch}` };
+  }
+  const held = await ancestryOf('HEAD');
+  if (held === 0) return { waiting: true };
+  return held === 1 ? { commit: answer.sha } : { unknown: `could not compare ${shortSha(answer.sha)} with this checkout` };
+}
+
 /**
  * Is there anything to update TO on this channel?
  *
- * @returns {{available: boolean, detail: string}}
+ * @returns {Promise<{available: boolean, detail: string, reason?: string, commit?: string|null}>}
+ *   `commit` pins a `main` update; without one it follows origin's default branch.
  */
 async function updateAvailableFor(channel, status, verdict) {
   if (channel === 'release') {
     if (status.updateAvailable) return { available: true, detail: `release v${status.latestRelease?.version}` };
     return { available: false, detail: 'no newer release' };
   }
-  // `main`: origin's default branch is the target, and `verdict.behind` is the
-  // count of commits this checkout is missing — measured after a real fetch, so
-  // it cannot report a stale "up to date" and skip a real update. An install
-  // whose code is ahead of what is RUNNING (a bare `git pull`) has already been
-  // updated on disk; `installState.outOfSync` is what catches that, and it
-  // needs the same reconcile run.
-  if (verdict.behind > 0) return { available: true, detail: `${verdict.behind} commit(s) behind origin/${verdict.defaultBranch}` };
-  if (status.installState?.outOfSync) return { available: true, detail: 'install out of sync with the checked-out code' };
-  // A fast-forward under agent work (`ensureLatest`) moved the checkout onto new
-  // lockfiles without reinstalling; the update's install step reconciles them (#17511).
-  const { isDependencyReconcilePending } = await import('../../scripts/lib/dependencyReconcile.js'); // deferred: boot closure is capped
-  if (isDependencyReconcilePending(PATHS.data)) return { available: true, detail: 'dependency reconcile pending after a lockfile change' };
-  return { available: false, detail: `up to date with origin/${verdict.defaultBranch || 'default'}` };
+  // `main`: `verdict.behind` is the count of commits this checkout is missing —
+  // measured after a real fetch, so it cannot report a stale "up to date" and
+  // skip a real update.
+  let waiting = null;
+  if (verdict.behind > 0) {
+    const target = await ciTargetFor(verdict.defaultBranch);
+    if (target.unknown) return { available: false, reason: 'ci-check-unavailable', detail: target.unknown };
+    if (!target.waiting) {
+      const detail = target.commit
+        ? `${shortSha(target.commit)}, the newest commit CI passed`
+        : `${verdict.behind} commit(s) behind origin/${verdict.defaultBranch}`;
+      return { available: true, detail, commit: target.commit };
+    }
+    waiting = verdict.behind === 1 ? '1 newer commit waits for CI' : `${verdict.behind} newer commits wait for CI`;
+  }
+  // An install whose code is ahead of what is RUNNING (a bare `git pull`) has
+  // already been updated on disk; `installState.outOfSync` catches that. A
+  // fast-forward under agent work (`ensureLatest`) can also leave new lockfiles
+  // without a reinstall, which the update's install step reconciles (#17511).
+  let repair = status.installState?.outOfSync ? 'install out of sync with the checked-out code' : null;
+  if (!repair) {
+    const { isDependencyReconcilePending } = await import('../../scripts/lib/dependencyReconcile.js'); // deferred: boot closure is capped
+    if (isDependencyReconcilePending(PATHS.data)) repair = 'dependency reconcile pending after a lockfile change';
+  }
+  if (!repair) {
+    return waiting
+      ? { available: false, reason: 'waiting-for-ci', detail: waiting }
+      : { available: false, detail: `up to date with origin/${verdict.defaultBranch || 'default'}` };
+  }
+  // A repair run must not pull anything: pin it to what is already checked out.
+  const tip = await execGit(['rev-parse', `refs/heads/${verdict.defaultBranch}`], PATHS.root, { ignoreExitCode: true }).catch(() => null);
+  const commit = tip?.exitCode === 0 ? tip.stdout.trim() : '';
+  if (!/^[0-9a-f]{40}$/.test(commit)) return { available: false, reason: 'ci-check-unavailable', detail: 'could not read the checked-out revision' };
+  return { available: true, detail: repair, commit };
 }
 
 const MANUAL_UPDATE_HINT = 'read the release notes and update manually from the Update tab';
@@ -239,20 +284,22 @@ const MANUAL_UPDATE_HINT = 'read the release notes and update manually from the 
  * commits that mark a breaking change, can retire a feature and delete its data,
  * and the release notes on the Update tab are where that is announced. An
  * unreadable version or commit range refuses too: "could not tell" is not "safe".
+ * On `main` only the commits up to the chosen one count.
  *
  * @returns {Promise<{reason: string, detail: string}|null>}
  */
-async function breakingUpgradeFor(channel, status, verdict) {
+async function breakingUpgradeFor(channel, status, verdict, commit) {
   if (channel === 'release') {
     const target = status.latestRelease?.version;
     const crosses = crossesMajorVersion(status.currentVersion, target);
     if (crosses === null) return { reason: 'version-unknown', detail: `cannot compare v${status.currentVersion} with v${target}` };
     return crosses ? { reason: 'major-release', detail: `v${target} is a major release; ${MANUAL_UPDATE_HINT}` } : null;
   }
-  const target = `origin/${verdict.defaultBranch}`;
+  const ref = commit || `origin/${verdict.defaultBranch}`;
+  const target = commit ? shortSha(commit) : ref;
   const [log, manifest] = await Promise.all([
-    execGit(['log', '--format=%B%x1e', `HEAD..${target}`], PATHS.root, { ignoreExitCode: true }).catch(() => null),
-    execGit(['show', `${target}:package.json`], PATHS.root, { ignoreExitCode: true }).catch(() => null),
+    execGit(['log', '--format=%B%x1e', `HEAD..${ref}`], PATHS.root, { ignoreExitCode: true }).catch(() => null),
+    execGit(['show', `${ref}:package.json`], PATHS.root, { ignoreExitCode: true }).catch(() => null),
   ]);
   if (log?.exitCode !== 0 || manifest?.exitCode !== 0) {
     return { reason: 'breaking-check-unavailable', detail: `could not read the incoming commits on ${target}` };
@@ -460,9 +507,9 @@ export async function runAutoUpdateTick({ io = ioRef } = {}) {
   }
 
   const availability = await updateAvailableFor(config.channel, status, read);
-  if (!availability.available) return standDown('up-to-date', availability.detail);
+  if (!availability.available) return standDown(availability.reason || 'up-to-date', availability.detail);
 
-  const breaking = await breakingUpgradeFor(config.channel, status, read);
+  const breaking = await breakingUpgradeFor(config.channel, status, read, availability.commit);
   if (breaking) return standDown(breaking.reason, breaking.detail);
 
   return runIdleGatedLaunch({
@@ -474,7 +521,7 @@ export async function runAutoUpdateTick({ io = ioRef } = {}) {
       verdict: { ready: false, reasons: ['git-unreadable'], summary: err.message },
       actions: [],
     })),
-    launch: () => launchUpdateFor(config.channel, io),
+    launch: () => launchUpdateFor(config.channel, io, availability.commit),
   });
 }
 
@@ -482,12 +529,12 @@ export async function runAutoUpdateTick({ io = ioRef } = {}) {
  * Dispatch the channel's action — the SAME service call its button makes.
  * Nothing about the update lifecycle belongs here.
  */
-async function launchUpdateFor(channel, io) {
+async function launchUpdateFor(channel, io, commit) {
   if (channel === 'release') {
     await startPortosSelfUpdate({ io, mode: 'release', automatic: true });
     return { ok: true };
   }
-  const result = await runAppUpdate({ io, appId: PORTOS_APP_ID, automatic: true });
+  const result = await runAppUpdate({ io, appId: PORTOS_APP_ID, automatic: true, ...(commit ? { targetCommit: commit } : {}) });
   return result.ok ? { ok: true } : { ok: false, message: result.message };
 }
 

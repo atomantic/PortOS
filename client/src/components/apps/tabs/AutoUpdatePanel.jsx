@@ -13,6 +13,8 @@ const SKIP_LABELS = {
   busy: 'Waiting for the system to go idle',
   'repo-not-ready': 'Waiting on the checkout',
   'up-to-date': 'Nothing to update to',
+  'waiting-for-ci': 'Waiting for CI',
+  'ci-check-unavailable': 'Could not check CI results',
   'major-release': 'A major release needs you to update by hand',
   'breaking-change': 'Breaking changes need you to update by hand',
   'version-unknown': 'Could not compare versions',
@@ -28,7 +30,7 @@ const STATUS_EVENTS = ['portos:auto-update:changed', 'portos:update:checked', 's
 
 const CHANNELS = [
   { id: 'release', label: 'Releases', icon: Tag, hint: 'Same as “Update Now” — installs each newer GitHub release at its tagged commit.' },
-  { id: 'main', label: 'origin/main', icon: GitBranch, hint: 'Same as App Management’s “Update app” — updates whenever origin’s default branch moves ahead.' },
+  { id: 'main', label: 'origin/main', icon: GitBranch, hint: 'Installs the newest commit on origin’s default branch that CI passed. App Management’s “Update app” takes the latest commit without waiting.' },
 ];
 
 /**

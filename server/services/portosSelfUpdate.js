@@ -86,6 +86,8 @@ function forceCleanWorkspacesFor(status) {
  * @param {'release'|'reconcile'|'refresh'} [options.mode]
  * @param {(step: string, status: string, message: string) => void} [options.onStep]
  *   Extra progress sink, for a caller with its own step stream.
+ * @param {string} [options.targetCommit] - a `refresh` installs exactly this
+ *   commit instead of origin's default branch.
  * @returns {Promise<{started: true, tag: string}>}
  */
 async function startSelfUpdate({
@@ -100,7 +102,13 @@ async function startSelfUpdate({
   acknowledgeInterruption = false,
   applyPm2Privacy = false,
   localHead,
+  targetCommit,
 } = {}) {
+  // The value reaches a shell script; refuse anything but a full object name,
+  // and never fall back to the branch tip on a bad one.
+  if (targetCommit !== undefined && !(typeof targetCommit === 'string' && /^[0-9a-f]{40}$/.test(targetCommit))) {
+    throw new ServerError('Invalid update commit', { status: 400, code: 'INVALID_TARGET_COMMIT' });
+  }
   // The Git-tab caller already advanced HEAD; read its new install state.
   // Activity is deferred by the script, not blocked here by a process-local flag.
   const status = preflightAlreadyRun
@@ -130,7 +138,7 @@ async function startSelfUpdate({
     console.error(`❌ Update launch failed for ${tag}: ${err.message}`);
     emitToOperatorsOn(io, 'portos:update:error', { message: err.message, step: 'unknown' });
   };
-  const launch = await launchUpdate(tag, emit, { forceCleanWorkspaces, ...(mode === 'release' && !peerExecution ? { releaseTag: tag } : {}), ...(localHead ? { localHead } : {}), ...(applyPm2Privacy ? { applyPm2Privacy } : {}), ...(automatic ? { automatic } : {}), ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}), ...(acknowledgePersistentMindImageBackup ? { acknowledgePersistentMindImageBackup } : {}), ...(peerExecution ? { peerExecution } : {}) }).catch(err => {
+  const launch = await launchUpdate(tag, emit, { forceCleanWorkspaces, ...(mode === 'release' && !peerExecution ? { releaseTag: tag } : {}), ...(localHead ? { localHead } : {}), ...(targetCommit ? { targetCommit } : {}), ...(applyPm2Privacy ? { applyPm2Privacy } : {}), ...(automatic ? { automatic } : {}), ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}), ...(acknowledgePersistentMindImageBackup ? { acknowledgePersistentMindImageBackup } : {}), ...(peerExecution ? { peerExecution } : {}) }).catch(err => {
     reportFailure(err);
     throw err;
   });
