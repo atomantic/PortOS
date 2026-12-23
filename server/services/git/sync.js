@@ -56,14 +56,14 @@ async function updateBranchesAdmitted(dir) {
   return results;
 }
 
-/** Push to origin. */
-export async function push(dir, branch = null) {
-  return withCheckoutMutation(dir, () => pushAdmitted(dir, branch));
+/** Push to origin. `skipHook` is for a caller that has already run the repository's gate on this commit. */
+export async function push(dir, branch = null, { skipHook = false } = {}) {
+  return withCheckoutMutation(dir, () => pushAdmitted(dir, branch, skipHook));
 }
 
-async function pushAdmitted(dir, branch = null) {
+async function pushAdmitted(dir, branch, skipHook) {
   if (branch) assertSafeRef(branch);
-  const args = branch ? ['push', 'origin', branch] : ['push'];
+  const args = ['push', ...(skipHook ? ['--no-verify'] : []), ...(branch ? ['origin', branch] : [])];
   const result = await execGitMutation(args, dir, 'GIT_PUSH_FAILED', { timeout: GIT_PUSH_TIMEOUT_MS });
   return { success: true, output: result.stdout + result.stderr };
 }

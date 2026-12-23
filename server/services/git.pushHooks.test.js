@@ -54,6 +54,13 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('pushes in a repository with a pre-push 
     }
   });
 
+  it('skips the hook for a caller that already ran the gate on the commit', async () => {
+    await commitFile('local.txt');
+    await installHook('exit 1');
+    expect(await git.push(repo, 'main', { skipHook: true })).toMatchObject({ success: true });
+    expect(await refHead(origin, 'main')).toBe(await refHead(repo, 'main'));
+  });
+
   it('publishes the generated quality snapshot past a hook that refuses', async () => {
     await installHook('exit 1');
     vi.spyOn(console, 'log').mockImplementation(() => {});
