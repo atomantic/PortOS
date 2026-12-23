@@ -702,6 +702,21 @@ describe('Tabletop page', () => {
     expect(simulationStarted).toHaveBeenCalledTimes(1);
   });
 
+  it('compares a simulation with the run before a trip to the Rules tab', async () => {
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
+    renderAt('/tabletop/tabletop-1/simulate');
+    fireEvent.change(await screen.findByLabelText('Matches'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: /run simulation/i }));
+    expect(await screen.findByText(/^20 matches/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Rules' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Simulate' }));
+    expect(screen.getByLabelText('Matches')).toHaveValue(20);
+    fireEvent.click(screen.getByRole('button', { name: /run simulation/i }));
+
+    expect(await screen.findByRole('columnheader', { name: 'Previous run' })).toBeInTheDocument();
+  });
+
   it('toggles metadata-free gallery view, respects kind filters and density, and opens the lightbox editor handoff', async () => {
     const withArt = {
       ...baseGame,
