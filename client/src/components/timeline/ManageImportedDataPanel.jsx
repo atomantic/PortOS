@@ -7,6 +7,13 @@ import useMounted from '../../hooks/useMounted';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { formatCount, formatDateNumeric } from '../../lib/formatters';
 
+// What a sync may still add after the delete, where the general sentence is not true.
+const NEW_ACTIVITY = {
+  spotify: 'This also disconnects Spotify.',
+  // YouTube dates a watch only by its day.
+  youtube: 'If youtube is still connected, watches from tomorrow on will be added.',
+};
+
 // Per-source counts with a typed-confirmation erase (#12987). Deleting is
 // irreversible locally: background syncs skip what was erased (#25713), and only
 // re-importing the same export restores it. `onChanged` lets the page refresh the day view.
@@ -148,7 +155,7 @@ export default function ManageImportedDataPanel({ reloadKey, onChanged }) {
                 </button>
                 <button type="button" disabled={busy} onClick={cancel} className="px-2 py-1 text-gray-400 hover:text-gray-200">Cancel</button>
                 <p className="w-full text-gray-400">
-                  Sync will not bring these events back. If {s.source} is still connected, new activity will be added.
+                  Sync will not bring these events back. {NEW_ACTIVITY[s.source] ?? `If ${s.source} is still connected, new activity will be added.`}
                 </p>
               </div>
             )}

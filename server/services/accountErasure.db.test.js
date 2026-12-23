@@ -143,9 +143,10 @@ describe.skipIf(!runDb)('derived-data erasure (#12984)', () => {
 
     await sync(old);
     expect(await stored()).toEqual({ events: 1, touchpoints: 1 });
-    // A partial erase leaves the sync alone.
+    // A partial erase, or a cleanup that is not the user's erasure, leaves the sync alone.
     await erase({ kind: 'message.received' });
     await erase({ from: '2026-01-01T00:00:00Z' });
+    await erase({ allowResync: true });
     await sync(old);
     expect(await stored()).toEqual({ events: 1, touchpoints: 1 });
 
