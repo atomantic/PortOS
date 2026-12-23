@@ -524,6 +524,25 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     expect(restored.publishKit).toMatchObject({ note: 'mine', posts: { youtube: { url: 'https://example.com/v' } } });
   });
 
+  const makingOfItem = (id) => ({ id, kind: 'note', assetId: null, sceneId: null, refId: null, label: id, role: 'process', tags: [], note: '', sourceUrl: '', capturedAt: '' });
+  const makingOfPost = (id, status, extra = {}) => ({
+    id, title: id, status, platform: 'x', tags: [], summary: '', body: '', itemIds: [], partItemIds: [], publishedUrl: '', publishedAt: null, updatedAt: '', ...extra,
+  });
+  const posted = makingOfPost('post-1', 'posted', { itemIds: ['item-1'], publishedUrl: 'https://example.com/thread', publishedAt: '2026-05-02T00:00:00Z' });
+
+  it.each([
+    ['still staged', { makingOfStory: { version: 1, items: [], posts: [makingOfPost('post-1', 'staged'), makingOfPost('post-2', 'idea')] } }, ['post-1', 'post-2']],
+    ['absent', { filmLook: { grain: 0.4 } }, ['post-1']],
+  ])('keeps a making-of thread posted since, when the archived story is %s', async (_label, local, postIds) => {
+    const { id, entryId } = await overwrittenFilm(local, { makingOfStory: { version: 1, items: [makingOfItem('item-1')], posts: [posted] } });
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    const { makingOfStory } = await videoSvc.getProject(id);
+    expect(makingOfStory.posts.map((post) => post.id)).toEqual(postIds);
+    expect(makingOfStory.posts[0]).toEqual(posted);
+    // The media the post went out with stays in the story.
+    expect(makingOfStory.items.map((item) => item.id)).toEqual(['item-1']);
+  });
+
   it('refuses a render pointer and a deleted film, leaving the entry pending', async () => {
     const { id, entryId } = await overwrittenFilm({ filmLook: { grain: 0.4 } }, { filmLook: { grain: 0.9 } });
     await expect(resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['renderHistoryId'] }))
