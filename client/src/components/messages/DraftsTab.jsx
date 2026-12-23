@@ -367,8 +367,10 @@ export default function DraftsTab({ accounts }) {
     failed: 'bg-port-error/20 text-port-error'
   };
 
-  const activeDrafts = drafts.filter(draft => draft.status !== 'sent');
-  const sentDrafts = drafts.filter(draft => draft.status === 'sent');
+  // An open editor stays visible even if its draft is sent elsewhere.
+  const isFiledSent = draft => draft.status === 'sent' && draft.id !== editingId;
+  const activeDrafts = drafts.filter(draft => !isFiledSent(draft));
+  const sentDrafts = drafts.filter(isFiledSent);
 
   const renderDraft = (draft) => (
     <div
