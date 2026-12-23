@@ -37,14 +37,14 @@ describe('durable action delivery', () => {
     const sendMessage = vi.fn().mockResolvedValue({});
     const deps = { cachedForwardTypes: [], sendMessage };
     const notice = { type: 'task_approval', title: 'Approve task', link: '/cos/tasks', metadata: { taskId: 'example-task' } };
-    mock.buildQueue.mockResolvedValue({ items: [{ id: 'memory:example-memory', occurrence: null, severity: 'high' }] });
+    mock.buildQueue.mockResolvedValue({ items: [{ id: 'cos:example-task', occurrence: null, severity: 'high' }] });
     await forwardNotification(notice, { ...deps, cachedForwardTypes: ['briefing_ready'] });
     expect(await listReviewQueueTriage()).toEqual([]);
     await forwardNotification(notice, deps);
     resetReviewQueueTriageStore();
     await forwardNotification(notice, deps);
     expect(sendMessage).toHaveBeenCalledTimes(1);
-    mock.buildQueue.mockResolvedValue({ items: [{ id: 'memory:example-memory', occurrence: null, severity: 'critical' }] });
+    mock.buildQueue.mockResolvedValue({ items: [{ id: 'cos:example-task', occurrence: null, severity: 'critical' }] });
     await forwardNotification(notice, deps);
     expect(sendMessage).toHaveBeenCalledTimes(2);
     const legacy = { type: 'agent_warning', title: 'Legacy context', metadata: {} };

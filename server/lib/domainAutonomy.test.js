@@ -31,11 +31,11 @@ describe('normalizeDomainAutonomy', () => {
   });
 
   it('keeps valid modes and drops unknown keys', () => {
-    const result = normalizeDomainAutonomy({ brain: 'off', memory: 'dry-run', bogus: 'execute' });
+    const result = normalizeDomainAutonomy({ brain: 'off', messages: 'dry-run', memory: 'off', bogus: 'execute' });
     expect(result.brain).toBe('off');
-    expect(result.memory).toBe('dry-run');
+    expect(result.messages).toBe('dry-run');
     expect(result.cos).toBe('execute'); // unspecified → default
-    expect(result.messages).toBe('execute');
+    expect(result.memory).toBeUndefined(); // retired with the transcript scan
     expect(result.bogus).toBeUndefined();
   });
 
