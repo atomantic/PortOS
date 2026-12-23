@@ -108,7 +108,7 @@ function StageReady({ stage, active, onReady }) {
 export default function ProjectWorkspace({
   selected, tracks, trackLibrary, trackName, youtube, separation, lyricAlign, midi, renderJob, videoSettings, publishing, analyzing, cloning,
   replaceProject, patchProject, patchScene, openProject, prepareSong, onAnalyze, onClone, onTrackImported,
-  editorControls, onRename, renameForm, versionPicker, deletion, unsavedSceneFields, takesRef, mergeFetchedProject, applyEdit, reloadOpenProject,
+  headerControls, headerMenuItems, onRename, renameForm, versionPicker, deletion, unsavedSceneFields, takesRef, mergeFetchedProject, applyEdit, reloadOpenProject,
 }) {
   const selectedId = selected.id;
   const previzRunning = usePrevizJobs(selected).running.length > 0;
@@ -387,7 +387,8 @@ export default function ProjectWorkspace({
           previewExpanded={dockExpanded}
           onRename={onRename}
           renameForm={renameForm}
-          editorControls={editorControls}
+          headerControls={headerControls}
+          headerMenuItems={headerMenuItems}
           editorMenuRef={setEditorMenuEl}
           versionPicker={versionPicker}
           cancelRender={renderTargetsSelected && !renderJob.pending ? { onCancel: renderJob.cancel, cancelling: renderJob.cancelling } : null}
