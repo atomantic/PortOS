@@ -58,6 +58,8 @@ const conceptRef = z.looseObject({
   approved: z.boolean(),
   // The build run that made the model saved on the catalog item, once one has.
   modelBuildId: id.nullable(),
+  // The Blender model workspace its builds use (#25620), kept so a rebuild continues there.
+  blenderModelId: id.nullable().optional(),
 });
 
 const asset = z.looseObject({

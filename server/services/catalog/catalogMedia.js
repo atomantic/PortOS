@@ -118,7 +118,7 @@ async function requireIngredient(getIngredientFn, ingredientId) {
  * the attached media row. `deps` lets tests run without DB/disk.
  */
 export async function uploadIngredientMediaFile(
-  { ingredientId, dataBase64, mimeType, filename = null, role = null, caption = null } = {},
+  { ingredientId, dataBase64, mimeType, filename = null, role = null, caption = null, library = null } = {},
   {
     getIngredientFn = getIngredient,
     assertWritableFn = assertCatalogIdentityWritable,
@@ -155,7 +155,9 @@ export async function uploadIngredientMediaFile(
   const dir = { audio: PATHS.audio, video: PATHS.videos, model: PATHS.models }[classified.category];
   const mediaKey = await persistFileFn(buffer, dir, classified.ext);
   console.log(`📎 Catalog media upload: ${classified.kind} ${mediaKey} → ingredient ${ingredientId} (${(buffer.length / 1024).toFixed(0)}KB)`);
-  return attachUnderLease(attachMediaFn, ingredientId, mediaKey, classified.kind, mediaAttachOptions(meta));
+  // `library` is server-set (a built model's builtFrom); the upload route never passes it.
+  const options = library ? { ...mediaAttachOptions(meta), library } : mediaAttachOptions(meta);
+  return attachUnderLease(attachMediaFn, ingredientId, mediaKey, classified.kind, options);
 }
 
 /**

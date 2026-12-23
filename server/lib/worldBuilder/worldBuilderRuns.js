@@ -24,7 +24,7 @@ export const ROLE_FOR_RUN_KIND = Object.freeze({
 });
 
 /** The kinds a person can start today; the others arrive with their stages. */
-export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'review', 'improve']);
+export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'review', 'improve']);
 
 // Runs kept on a project, newest last.
 export const MAX_WORLD_RUNS = 40;
@@ -82,3 +82,33 @@ export const conceptProposalSchema = z.object({
 });
 export const conceptResponseSchema = z.object({ concepts: z.array(conceptProposalSchema).min(1).max(MAX_CONCEPT_PROPOSALS) });
 export const isConceptResponse = (value) => conceptResponseSchema.safeParse(value).success;
+
+// The modeler's answer (#25620): the whole src/model.py in a ```python fence, then a
+// ```json fence naming the candidate map it used per view and map type.
+export const MAX_BUILD_ATTEMPTS = 3;
+export const MAX_MODEL_SOURCE_BYTES = 200_000;
+const mapKey = z.string().trim().min(1).max(512).nullable().optional();
+export const modelerChoicesSchema = z.object({
+  mapsUsed: z.partialRecord(z.enum(VIEW_SLOTS), z.object({ depth: mapKey, normals: mapKey, mask: mapKey })).optional(),
+  notes: z.string().trim().max(2000).optional(),
+});
+
+/** `{ modelPy, mapsUsed, notes }` from a modeler answer, or null when it has no usable model.py. */
+export function parseModelerAnswer(text) {
+  const source = String(text || '');
+  const fence = source.match(/```(?:python|py)\s*\n([\s\S]*?)```/);
+  const modelPy = fence?.[1]?.trim();
+  if (!modelPy || Buffer.byteLength(modelPy) > MAX_MODEL_SOURCE_BYTES) return null;
+  if (!/^def describe\(/m.test(modelPy) || !/^def build\(/m.test(modelPy)) return null;
+  const json = source.slice(fence.index + fence[0].length).match(/```json\s*\n([\s\S]*?)```/)?.[1];
+  let choices = {};
+  if (json) {
+    try {
+      const parsed = modelerChoicesSchema.safeParse(JSON.parse(json));
+      if (parsed.success) choices = parsed.data;
+    } catch {
+      // The choices are a record of the agent's reasoning; a model.py without them still builds.
+    }
+  }
+  return { modelPy: `${modelPy}\n`, mapsUsed: choices.mapsUsed || {}, notes: choices.notes || '' };
+}

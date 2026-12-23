@@ -21,6 +21,7 @@ import { admittedRenderMap } from '../renderActivity.js';
 import {
   applyConceptActions, buildConceptImprovePrompt, buildConceptReviewPrompt, conceptContext,
 } from './reviewLoop.js';
+import { buildModelerPrompt, modelerContext, runAssetBuild } from './assetBuilder.js';
 import { buildConceptDesignPrompt, proposalRecord } from './conceptDesign.js';
 import { assertRoleCapable, resolveWorldAgent } from './roles.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
@@ -60,6 +61,14 @@ function requireReview(project, parentRunId) {
   return parent;
 }
 
+function requireApprovedConcept(project, target) {
+  const concept = project.concepts.find((c) => c.catalogId === target.catalogId);
+  if (!concept.approved) {
+    throw new ServerError('Approve this concept on the Concepts tab before building its model.', { status: 400, code: 'WORLD_CONCEPT_NOT_APPROVED' });
+  }
+  return concept;
+}
+
 /** Everything a run needs before it starts: its agent, prompt and images. Throws on any refusal. */
 async function prepareRun(project, { kind, target, agent: override, parentRunId, brief, conceptType }) {
   const role = ROLE_FOR_RUN_KIND[kind];
@@ -69,6 +78,13 @@ async function prepareRun(project, { kind, target, agent: override, parentRunId,
     return { provider, agent, context: null, prompt: await buildConceptDesignPrompt(project, { brief, conceptType }), screenshots: [] };
   }
   requireLinkedConcept(project, target);
+  if (kind === 'build') {
+    requireApprovedConcept(project, target);
+    const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
+    assertRoleCapable(role, provider);
+    const context = await modelerContext(target.catalogId);
+    return { provider, agent, context, prompt: await buildModelerPrompt(context), screenshots: context.images.map((image) => image.path) };
+  }
   const parent = kind === 'improve' ? requireReview(project, parentRunId) : null;
   const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
   assertRoleCapable(role, provider);
@@ -87,6 +103,7 @@ export async function composeWorldRun(projectId, input) {
 export async function startWorldRun(projectId, input) {
   const project = await requireProject(projectId);
   const prepared = await prepareRun(project, input);
+  if (input.kind === 'build') await refuseBuild(project, input.target);
   const runId = `run-${randomUUID()}`;
   const controller = new AbortController();
   controllers.set(runId, controller);
@@ -123,7 +140,16 @@ export async function startWorldRun(projectId, input) {
   return next;
 }
 
-async function askAgent({ provider, agent, prompt, screenshots }, { predicate, schema, source }, signal) {
+/** A build needs Trusted local Blender and no other build of the same concept running. */
+async function refuseBuild(project, target) {
+  const running = settleOrphanedRuns(project.runs).some((run) => run.kind === 'build' && run.status === 'running' && run.target?.catalogId === target?.catalogId);
+  if (running) throw new ServerError('This concept is already building. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
+  const { requireBlenderModelTool } = await import('../blenderModels/driver.js');
+  await requireBlenderModelTool();
+}
+
+/** The run's agent answer as text. */
+async function promptAgent({ provider, agent, screenshots }, prompt, { source, predicate }, signal) {
   const result = await runCancellablePrompt(runPromptThroughProvider, {
     provider,
     model: agent.model || undefined,
@@ -136,26 +162,57 @@ async function askAgent({ provider, agent, prompt, screenshots }, { predicate, s
     // and no swap to another provider or model than the one the run records.
     toolFree: true,
     allowFallback: false,
-    responseSchema: predicate,
+    ...(predicate ? { responseSchema: predicate } : {}),
     timeout: Math.max(provider.timeout || 0, RUN_TIMEOUT_MS),
   }, signal);
-  const { value } = extractJson(result.text, { shapePredicate: predicate, skipInnerFence: true });
+  return result.text;
+}
+
+async function askAgent(prepared, { predicate, schema, source }, signal) {
+  const text = await promptAgent(prepared, prepared.prompt, { source, predicate }, signal);
+  const { value } = extractJson(text, { shapePredicate: predicate, skipInnerFence: true });
   const parsed = schema.safeParse(value);
   if (!parsed.success) throw new Error('The agent did not answer in the expected format.');
   return parsed.data;
 }
 
-const finishRun = (projectId, runId, patch) => mutateWorldProject(projectId, (current) => ({
+const patchRun = (projectId, runId, patch, extra = (current) => current) => mutateWorldProject(projectId, (current) => extra({
   ...current,
-  runs: current.runs.map((run) => (run.id === runId ? { ...run, ...patch, finishedAt: new Date().toISOString() } : run)),
+  runs: current.runs.map((run) => (run.id === runId ? { ...run, ...patch } : run)),
 })).catch((error) => {
   // A project deleted mid-run has nowhere to record the result.
   if (error?.code !== 'NOT_FOUND') throw error;
 });
+const finishRun = (projectId, runId, patch, extra) => patchRun(projectId, runId, { ...patch, finishedAt: new Date().toISOString() }, extra);
+
+/** Set fields on one concept ref of the project. */
+const withConcept = (catalogId, patch) => (current) => ({
+  ...current,
+  concepts: current.concepts.map((c) => (c.catalogId === catalogId ? { ...c, ...patch } : c)),
+});
+
+async function executeBuild(projectId, runId, input, prepared, signal) {
+  const catalogId = input.target.catalogId;
+  const project = await getWorldProject(projectId);
+  const concept = project?.concepts.find((c) => c.catalogId === catalogId) || { catalogId };
+  const result = await runAssetBuild({
+    concept,
+    context: prepared.context,
+    prompt: prepared.prompt,
+    ask: (prompt) => promptAgent(prepared, prompt, { source: 'world-builder-build' }, signal),
+    record: (patch) => patchRun(projectId, runId, patch),
+    // Kept on the concept at once, so a failed build's workspace is reused by the next.
+    onModel: (blenderModelId) => patchRun(projectId, runId, { blenderModelId }, withConcept(catalogId, { blenderModelId })),
+    signal,
+  });
+  await finishRun(projectId, runId, { status: 'complete', ...result }, withConcept(catalogId, { blenderModelId: result.blenderModelId, modelBuildId: runId }));
+}
 
 async function executeRun(projectId, runId, input, prepared, signal) {
   try {
-    if (input.kind === 'concept') {
+    if (input.kind === 'build') {
+      await executeBuild(projectId, runId, input, prepared, signal);
+    } else if (input.kind === 'concept') {
       const { concepts } = await askAgent(prepared, { predicate: isConceptResponse, schema: conceptResponseSchema, source: 'world-builder-concept' }, signal);
       const project = await getWorldProject(projectId);
       // Each proposal carries the record it would save as; nothing is created until the person saves it.
