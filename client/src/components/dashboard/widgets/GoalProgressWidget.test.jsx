@@ -89,13 +89,14 @@ describe('GoalProgressWidget related pages', () => {
 });
 
 describe('GoalProgressWidget stalled goals', () => {
-  it('counts companion-app goals from their creation date and check-ins', async () => {
+  it('counts companion-app goals from their creation date and check-ins, except a deferred one', async () => {
     const phoneGoal = (id, extra) => ({ id, title: `Example ${id}`, status: 'active', createdDate: '2020-01-01', progressHistory: [], ...extra });
     mocks.resource = {
       loading: false,
       data: {
         goals: [
           phoneGoal('a'),
+          phoneGoal('later', { deferredUntil: '2999-01-01' }),
           phoneGoal('b', { checkIns: [{ date: '2020-02-01', progressPct: 10 }] }),
           phoneGoal('c', { checkIns: [{ date: new Date().toISOString().slice(0, 10), progressPct: 10 }] }),
         ],

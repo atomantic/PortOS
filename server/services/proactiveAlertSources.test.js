@@ -336,6 +336,38 @@ describe('proactive alert sources — stalled goals', () => {
     mock.goals = [{ id: 'a', title: 'Example', status: 'active', createdDate: '2020-01-01' }];
     expect(await stallAlerts()).toHaveLength(1);
   });
+
+  it('leaves out a goal that is deferred, muted or still inside its own check-in interval', async () => {
+    mock.resolutions = [];
+    setProcesses();
+    const daysFromNow = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+    const goal = (id, extra) => ({ id, title: `Example ${id}`, status: 'active', createdDate: daysFromNow(-40), ...extra });
+    mock.goals = [
+      goal('deferred', { deferredUntil: daysFromNow(3) }),
+      goal('muted', { mutedSignals: ['Check-in overdue'] }),
+      goal('slow', { checkInIntervalDays: 60 }),
+      goal('back', { deferredUntil: daysFromNow(-3), checkInIntervalDays: 7, mutedSignals: ['Slipping past deadline'] }),
+    ];
+    expect((await stallAlerts()).map(alert => alert.metadata.goalIds)).toEqual([['back']]);
+  });
+
+  it('stays resolved when a goal moves and returns only for goals that stall later', async () => {
+    mock.resolutions = [];
+    setProcesses();
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-01T12:00:00Z') });
+    const goal = (id, createdDate) => ({ id, title: `Example ${id}`, status: 'active', createdDate, checkIns: [] });
+    mock.goals = [goal('a', '2026-01-01'), goal('b', '2026-02-01'), goal('c', '2026-05-25')];
+    await resolveHealthAlert('goal_stall:all');
+
+    mock.goals[1].checkIns.push({ date: '2026-06-01', progressPct: 20 });
+    expect(await stallAlerts()).toEqual([]);
+
+    vi.setSystemTime(new Date('2026-06-10T12:00:00Z'));
+    const [later] = await stallAlerts();
+    vi.useRealTimers();
+    expect(later.metadata.goalIds).toEqual(['c']);
+    expect(later.occurrence).toBe('2026-06-01T12:00:00.000Z');
+  });
 });
 
 
