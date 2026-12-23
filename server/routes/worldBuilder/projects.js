@@ -8,7 +8,7 @@ import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
   addWorldConceptSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema,
-  putWorldRolesSchema, saveWorldProposalSchema, startWorldRunSchema,
+  putWorldRolesSchema, startWorldRunSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
 const router = Router();
@@ -83,12 +83,12 @@ router.post('/projects/:id/runs/:runId/review', asyncHandler(async (req, res) =>
   await answer(res, await (await orchestrator()).followUpWorldRun(req.params.id, req.params.runId, input));
 }));
 
-// A concept proposal saved as a catalog item (#25619): the client creates the item and adds it to the world first.
-router.put('/projects/:id/runs/:runId/proposals/:index', asyncHandler(async (req, res) => {
-  const input = validateRequest(saveWorldProposalSchema, req.body ?? {});
+// Save a concept proposal (#25619) as a catalog item in this world; a retry resumes the same item.
+router.post('/projects/:id/runs/:runId/proposals/:index/save', asyncHandler(async (req, res) => {
   const index = Number(req.params.index);
   if (!Number.isInteger(index) || index < 0) throw new ServerError('Proposal not found', { status: 404, code: 'NOT_FOUND' });
-  await answer(res, await (await orchestrator()).saveWorldProposal(req.params.id, req.params.runId, index, input));
+  const { saveConceptProposal } = await import('../../services/worldBuilder/conceptDesign.js');
+  await answer(res, await saveConceptProposal(req.params.id, req.params.runId, index));
 }));
 
 router.delete('/projects/:id', asyncHandler(async (req, res) => {

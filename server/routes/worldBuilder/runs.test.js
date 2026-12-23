@@ -9,7 +9,7 @@ import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { resolveCliEffort } from '../../lib/provider/providerModels.js';
 
-const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, items: {}, media: {}, prompt: null, queued: [] }));
+const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, items: {}, media: {}, prompt: null, queued: [], failMutate: 0, created: [] }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -20,6 +20,8 @@ vi.mock('../../services/modelStore.js', async () => {
   return {
     createJsonRowStore: ({ deriveStatus }) => ({
       mutateModel: async (id, mutate) => {
+        // A write that fails after earlier steps succeeded (a lost connection, a crash).
+        if (world.failMutate > 0) { world.failMutate -= 1; throw new Error('Database unavailable'); }
         const current = live(id);
         if (!current) throw new Refusal('World Project not found', { status: 404, code: 'NOT_FOUND' });
         const next = mutate(current);
@@ -38,7 +40,19 @@ vi.mock('../../services/provider/providers.js', () => ({
   getActiveProvider: vi.fn(async () => world.providers.api),
 }));
 vi.mock('../../services/promptRunner.js', () => ({ runPromptThroughProvider: vi.fn(async (args) => world.prompt(args)) }));
-vi.mock('../../services/catalogDB/ingredients.js', () => ({ getIngredient: vi.fn(async (id) => world.items[id] ?? null) }));
+const makeRecord = async (input) => {
+  world.created.push(input);
+  world.items[input.id] = { id: input.id, type: input.type, name: input.name, payload: input.payload };
+  return world.items[input.id];
+};
+vi.mock('../../services/catalogDB/ingredients.js', () => ({
+  getIngredient: vi.fn(async (id) => world.items[id] ?? null), createIngredient: vi.fn(async (input) => makeRecord(input)),
+}));
+vi.mock('../../services/catalog/catalogPrimitives.js', () => ({
+  createOwnedPrimitive: vi.fn(async (input, universeId, operationKey) => makeRecord({ ...input, universeId, operationKey })),
+  withUserCreatedLock: (input) => input,
+}));
+vi.mock('../../services/embeddings.js', () => ({ embedIngredient: vi.fn(async () => ({})) }));
 vi.mock('../../services/catalogDB/media.js', () => ({ listMediaForIngredient: vi.fn(async (id) => world.media[id] ?? []) }));
 vi.mock('../../services/catalog/catalogSurfaceMaps.js', () => ({
   generateCatalogSurfaceMap: vi.fn(async (id, body) => { world.queued.push({ id, ...body }); return { jobId: 'job' }; }),
@@ -72,6 +86,8 @@ const review = { verdict: 'needs-work', findings: [
 beforeEach(() => {
   vi.clearAllMocks();
   world.queued = [];
+  world.failMutate = 0;
+  world.created = [];
   world.providers = {
     api: { id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' },
     codex: { id: 'codex', name: 'Codex', type: 'cli', command: 'codex', harnessId: 'codex', enabled: true, defaultModel: 'gpt-5.5' },
@@ -255,15 +271,34 @@ describe('World Builder concept design (#25619)', () => {
       type: 'character', name: 'Night porter', payload: { physicalDescription: 'Tall, grey wool coat, brass keys.', dimensions: { heightM: 1.85 } }, universeId: 'u1',
     } });
     expect(run.proposals[1].record.payload).toEqual({ description: 'Oak board with brass hooks.' });
+    // The second proposal is saved outside any universe.
+    world.rows.set(ID, { ...project(), runs: project().runs.map((r) => (r.id === run.id
+      ? { ...r, proposals: r.proposals.map((p, i) => (i === 1 ? { ...p, record: { ...p.record, universeId: undefined } } : p)) } : r)) });
 
-    // Saving records an item already in the world, and nothing else.
-    const save = (index, catalogId) => request(app).put(`${BASE}/${ID}/runs/${run.id}/proposals/${index}`).send({ catalogId });
-    expect((await save(0, 'porter')).body.code).toBe('WORLD_CONCEPT_NOT_LINKED');
-    world.rows.set(ID, { ...project(), concepts: [...project().concepts, { catalogId: 'porter', type: 'character', approved: false, modelBuildId: null }] });
-    expect((await save(5, 'porter')).status).toBe(404);
-    const saved = await save(0, 'porter');
+    // Saving creates the record in the world's universe, adds it and binds it, in one call.
+    const save = (index) => request(app).post(`${BASE}/${ID}/runs/${run.id}/proposals/${index}/save`).send({});
+    expect((await save(5)).status).toBe(404);
+    world.failMutate = 1; // the record is created, then linking fails
+    expect((await save(0)).status).toBe(500);
+    expect(world.created).toHaveLength(1);
+    const [made] = world.created;
+    expect(made).toMatchObject({ type: 'character', name: 'Night porter', universeId: 'u1', id: expect.stringMatching(/^cat-[a-z]+-[0-9a-f-]{36}$/) });
+    expect(made.operationKey).toBe(made.id.slice(-36));
+    expect(lastRun().proposals[0].catalogId).toBeNull();
+    // The retry resumes the same record instead of making another.
+    const saved = await save(0);
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-    expect(lastRun().proposals.map((p) => p.catalogId)).toEqual(['porter', null]);
+    expect(world.created).toHaveLength(1);
+    expect(lastRun().proposals.map((p) => p.catalogId)).toEqual([made.id, null]);
+    expect(project().concepts.filter((c) => c.catalogId === made.id)).toEqual([{ catalogId: made.id, type: 'character', approved: false, modelBuildId: null }]);
+    // Saving again changes nothing.
+    expect((await save(0)).status).toBe(200);
+    expect(world.created).toHaveLength(1);
+    expect(project().concepts.filter((c) => c.catalogId === made.id)).toHaveLength(1);
+    // A record without a universe is created directly, with its own fixed id.
+    expect((await save(1)).status).toBe(200);
+    expect(world.created[1]).toMatchObject({ type: 'object', name: 'Key rack', id: expect.stringMatching(/^cat-/) });
+    expect(world.created[1].universeId).toBeUndefined();
     expect((await request(app).post(`${BASE}/${ID}/runs/${run.id}/review`).send({})).body.code).toBe('WORLD_RUN_NO_TARGET');
   });
 
@@ -276,5 +311,22 @@ describe('World Builder concept design (#25619)', () => {
     await settled();
     expect(lastRun()).toMatchObject({ kind: 'concept', status: 'failed' });
     expect(lastRun().proposals).toBeUndefined();
+  });
+
+  it('refuses to rebind a proposal that another save bound to a different item while this one ran', async () => {
+    const runId = 'run-race';
+    const proposal = { type: 'object', name: 'Bell', description: 'Brass desk bell.', record: { type: 'object', name: 'Bell', payload: { description: 'Brass desk bell.' }, tags: [] }, catalogId: null };
+    world.items.other = { id: 'other', type: 'object', name: 'Other bell', payload: {} };
+    world.rows.set(ID, { ...project(), runs: [{ id: runId, kind: 'concept', status: 'complete', agent: null, startedAt: null, finishedAt: null, error: null, target: null, proposals: [proposal] }] });
+    // While this save creates its record, another save binds the proposal elsewhere.
+    const { embedIngredient } = await import('../../services/embeddings.js');
+    embedIngredient.mockImplementationOnce(async () => {
+      world.rows.set(ID, { ...project(), runs: project().runs.map((r) => ({ ...r, proposals: [{ ...proposal, catalogId: 'other' }] })) });
+      return {};
+    });
+    const res = await request(app).post(`${BASE}/${ID}/runs/${runId}/proposals/0/save`).send({});
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('WORLD_PROPOSAL_SAVED');
+    expect(lastRun().proposals[0].catalogId).toBe('other');
   });
 });

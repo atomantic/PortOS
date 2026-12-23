@@ -268,16 +268,24 @@ describe('World Project workspace', () => {
     expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'concept', brief: 'Night desk staff', conceptType: 'character' }, { silent: true });
     expect(await screen.findByText('Grey wool coat.')).toBeInTheDocument();
 
-    createCatalogIngredient.mockResolvedValue({ id: 'porter' });
-    api.addWorldConcept.mockResolvedValue(project(base));
     const porter = { catalogId: 'porter', type: 'character', approved: false, modelBuildId: null };
     api.saveWorldProposal.mockResolvedValue(project({ ...base, concepts: [porter],
       conceptItems: [{ ...porter, item: { id: 'porter', name: 'Night porter', type: 'character', imageKey: null, views: [], passingMaps: {}, models: 0, staleModels: 0, dimensions: { heightM: 1.85 } } }],
       runs: [{ ...designRun, proposals: [{ ...proposal, catalogId: 'porter' }] }] }));
     await userEvent.click(screen.getByRole('button', { name: 'Save to catalog' }));
-    expect(createCatalogIngredient).toHaveBeenCalledWith(record, { silent: true });
-    expect(api.addWorldConcept).toHaveBeenCalledWith(ID, 'porter', { silent: true });
-    expect(api.saveWorldProposal).toHaveBeenCalledWith(ID, 'run-c', 0, 'porter', { silent: true });
+    expect(api.saveWorldProposal).toHaveBeenCalledWith(ID, 'run-c', 0, { silent: true });
+    expect(createCatalogIngredient).not.toHaveBeenCalled();
     expect(await screen.findByText('Saved · open its 3D tab')).toBeInTheDocument();
+  });
+
+  it('keeps an older design run in view while it has a proposal left to save', async () => {
+    const run = (n, catalogId) => ({ id: `run-${n}`, kind: 'concept', status: 'complete', agent: null, startedAt: null, target: null, brief: `Brief ${n}`,
+      proposals: [{ type: 'object', name: `Thing ${n}`, description: 'A thing.', record: {}, catalogId }] });
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], roles: {},
+      runs: [run(1, null), run(2, 'saved-2'), run(3, 'saved-3'), run(4, 'saved-4'), run(5, 'saved-5')] }));
+    renderAt(`/world-builder/${ID}/concepts`);
+    expect(await screen.findByText('Brief: Brief 1')).toBeInTheDocument();
+    expect(screen.queryByText('Brief: Brief 2')).not.toBeInTheDocument();
+    expect(screen.getByText('Brief: Brief 5')).toBeInTheDocument();
   });
 });

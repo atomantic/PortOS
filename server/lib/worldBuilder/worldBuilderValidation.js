@@ -160,8 +160,5 @@ const targetRunInput = z.object({
 }).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, 'an improve run names the review it acts on');
 export const startWorldRunSchema = z.union([conceptRunInput, targetRunInput]);
 
-/** Record the catalog item a concept proposal was saved as; it must already be in the world. */
-export const saveWorldProposalSchema = z.object({ catalogId: id }).strict();
-
 /** A follow-up review of a finished run's target, optionally with another agent. */
 export const followUpWorldRunSchema = z.object({ agent: agentInput.optional() }).strict();

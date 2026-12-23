@@ -201,19 +201,6 @@ export async function cancelWorldRun(projectId, runId) {
   }));
 }
 
-/** Record the catalog item a concept proposal was saved as. The item must already be in this world. */
-export async function saveWorldProposal(projectId, runId, index, { catalogId }) {
-  const project = await requireProject(projectId);
-  const run = project.runs.find((r) => r.id === runId);
-  if (!run || run.kind !== 'concept' || !run.proposals?.[index]) throw new ServerError('Proposal not found', { status: 404, code: 'NOT_FOUND' });
-  requireLinkedConcept(project, { catalogId });
-  return mutateWorldProject(projectId, (current) => ({
-    ...current,
-    runs: current.runs.map((r) => (r.id === runId
-      ? { ...r, proposals: r.proposals.map((p, i) => (i === index ? { ...p, catalogId } : p)) } : r)),
-  }));
-}
-
 /** Review a finished run's target again, with the reviewer role or another agent. */
 export async function followUpWorldRun(projectId, runId, { agent } = {}) {
   const project = await requireProject(projectId);

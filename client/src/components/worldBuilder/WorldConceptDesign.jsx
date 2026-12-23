@@ -6,8 +6,7 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import WorldAgentPicker from './WorldAgentPicker';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { detailTabPath, libraryForType } from '../../lib/creativeLibraries';
-import { createCatalogIngredient } from '../../services/apiCatalog';
-import { addWorldConcept, cancelWorldRun, composeWorldRun, saveWorldProposal, startWorldRun } from '../../services/apiWorldBuilder.js';
+import { cancelWorldRun, composeWorldRun, saveWorldProposal, startWorldRun } from '../../services/apiWorldBuilder.js';
 
 const BRIEF_LIMIT = 2000;
 const SHOWN_RUNS = 3;
@@ -43,16 +42,14 @@ export default function WorldConceptDesign({ project, onSaved }) {
   const agent = override?.providerId ? { providerId: override.providerId, model: override.model || null, effort: override.effort || null } : null;
   const body = () => ({ kind: 'concept', brief: brief.trim(), ...(conceptType ? { conceptType } : {}), ...(agent ? { agent } : {}) });
   const ready = brief.trim() && !isTextOverLimit(brief, BRIEF_LIMIT);
-  const runs = (project.runs || []).filter((run) => run.kind === 'concept').slice(-SHOWN_RUNS).reverse();
+  // The latest runs, plus any older one with a proposal still to save.
+  const conceptRuns = (project.runs || []).filter((run) => run.kind === 'concept');
+  const runs = conceptRuns.filter((run, i) => i >= conceptRuns.length - SHOWN_RUNS || run.proposals?.some((p) => !p.catalogId)).reverse();
 
   const [act, busy] = useAsyncAction(async (call) => onSaved(await call()), { errorMessage: 'Could not complete that' });
   const [compose, composing] = useAsyncAction(async () => setPreview(await composeWorldRun(project.id, body(), { silent: true })),
     { errorMessage: 'Could not build the prompt' });
-  const save = (run, index) => act(async () => {
-    const created = await createCatalogIngredient(run.proposals[index].record, { silent: true });
-    await addWorldConcept(project.id, created.id, { silent: true });
-    return saveWorldProposal(project.id, run.id, index, created.id, { silent: true });
-  });
+  const save = (run, index) => act(() => saveWorldProposal(project.id, run.id, index, { silent: true }));
   const edit = (apply) => (value) => { apply(value); setPreview(null); };
 
   return (
