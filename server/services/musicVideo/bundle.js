@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { PATHS } from '../../lib/fileUtils.js';
+import { PATHS, sha256File } from '../../lib/fileUtils.js';
 import { withTransaction } from '../../lib/db.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -36,7 +36,7 @@ import { normalizeAudioLayers } from './audioLayers.js';
 import { normalizeSoundBed } from './soundBed.js';
 import { resolveDevArtifactFile } from './devArtifactStore.js';
 import { validateMusicVideoBundle } from './bundleManifest.js';
-import { documentDirectories, pruneDocumentAliases, remapDocumentDirectories, snapshotDocuments, validateGeneratedIndexes } from './bundles/documents.js';
+import { documentFileSizes, pruneDocumentAliases, remapDocumentDirectories, snapshotDocuments, validateGeneratedIndexes } from './bundles/documents.js';
 import { assertInsideWithoutSymlinks } from '../film/workspace.js';
 import { publishWorkspace } from '../film/bundleWorkspace.js';
 
@@ -179,28 +179,38 @@ async function planMusicVideoExport(id) {
     const info = await regularFile(join(PATHS[ref.area], ref.filename), ref.filename);
     assets.set(key, { area: ref.area, filename: ref.filename, sha256: ref.expectedSha ?? standIn(key), size: ref.expectedSize ?? info.size });
   }
+  const packed = [...assets.values()].map(({ area, filename, size }) => ({ path: join(PATHS[area], filename), size }));
   const devFiles = [];
   for (const file of devSources) {
     await assertInsideWithoutSymlinks(PATHS.data, file.source);
-    devFiles.push({ path: file.path, sha256: standIn(file.path), size: (await regularFile(file.source, file.path)).size });
+    const { size } = await regularFile(file.source, file.path);
+    devFiles.push({ path: file.path, sha256: standIn(file.path), size });
+    packed.push({ path: file.source, size });
   }
-  if (hasDocumentVersions(project)) for (const directory of documentDirectories(project).directories) {
-    const info = await lstat(join(PATHS.data, ...directory.split('/'))).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
-    if (!info?.isDirectory()) throw conflict('A Music Video document revision is missing');
-  }
+  if (hasDocumentVersions(project)) packed.push(...await documentFileSizes(project));
   const version = omitted.length || soundTracks.length || devFiles.length || project.soundBed || project.audioLayers?.length || project.vocalStemFilename || project.excerpts?.length
     || project.devArtifacts?.length || project.publishKit ? 3 : hasDocumentVersions(project) ? 2 : 1;
   const manifest = { format: 'portos.music-video.bundle', version,
     ...(version === 3 ? { omitted, ...(soundTracks.length ? { soundTracks } : {}), ...(devFiles.length ? { devFiles } : {}) } : {}),
     project: JSON.parse(JSON.stringify(project)), collection, catalog, history, audio, assets: [...assets.values()] };
   catalogMediaPlan(catalog, validateMusicVideoBundle(manifest, { structureOnly: true }).assets, { preserveIdentity: true });
-  return { source, project, omitted, manifest, references, devSources, collection, catalog, history };
+  return { source, project, omitted, manifest, references, devSources, packed, collection, catalog, history };
+}
+
+/** The bytes the ZIP will hold. It stores identical files once, so files of the same size are compared by digest. */
+async function storedBytes(files) {
+  let total = 0;
+  for (const [size, group] of Map.groupBy(files, file => file.size)) {
+    const digests = new Set();
+    if (group.length > 1) for (const { path } of group) digests.add(await sha256File(path));
+    total += size * (digests.size || 1);
+  }
+  return total;
 }
 
 export async function checkMusicVideoBundle(id) {
-  const { omitted, manifest } = await planMusicVideoExport(id);
-  const sizeBytes = [...manifest.assets, ...(manifest.devFiles || [])].reduce((sum, file) => sum + file.size, 0);
-  return { ok: true, omitted, sizeBytes };
+  const { omitted, packed } = await planMusicVideoExport(id);
+  return { ok: true, omitted, sizeBytes: await storedBytes(packed) };
 }
 
 export async function streamMusicVideoBundle(id, res, { signal } = {}) {
