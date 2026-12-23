@@ -77,6 +77,10 @@ const exporter = await import('./exporter.js');
 
 const importer = await import('./importer.js');
 
+const { writeManifest } = await import('./manifest.js');
+
+const { exportAnnotationsToBucket } = await import('./annotationsSync.js');
+
 const series = await import('../pipeline/series.js');
 
 const issues = await import('../pipeline/issues.js');
@@ -233,6 +237,11 @@ it('leaves no local path in a bucket, also not one that an earlier version wrote
     await share();
     expect(existsSync(old)).toBe(false);
     expect(statSync(blob).mtimeMs).toBe(copied);
+
+    // The text around a share: a collection's description in the manifest, and a note on the picture.
+    await writeManifest(tempBucket, { id: 'with-collection', createdAt: '2026-12-01T10:00:00.000Z', senderInstanceId: 'test-instance-id', collection: { description: log } });
+    await exportAnnotationsToBucket(bucket, { 'image:fakeasset.png': { starred: true, note: log, updatedAt: '2026-12-01T10:00:00.000Z' } }, 'test-instance-id');
+    expect(existsSync(join(tempBucket, 'records', 'media-annotations', 'test-instance-id.json'))).toBe(true);
 
     const files = readdirSync(tempBucket, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
     expect(files.length).toBeGreaterThan(4);

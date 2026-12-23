@@ -27,6 +27,7 @@ import { isStr } from '../../lib/textUtils.js';
 import { isTopLevelEntryName } from '../../lib/pathSafety.js';
 import { codedError } from '../../lib/codedError.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { withoutLocalPaths } from '../../lib/sharing/withoutLocalPaths.js';
 import { readBucketJson } from './bucketRead.js';
 import { ERR_PATH_UNUSABLE } from './buckets.js';
 
@@ -322,7 +323,7 @@ const queueManifestWrite = createKeyCachedQueue();
 export async function writeManifest(bucketPath, manifest) {
   await ensureDir(join(bucketPath, 'manifests'));
   const filename = manifestFilename(manifest);
-  await queueManifestWrite(bucketPath, () => atomicWrite(join(bucketPath, 'manifests', filename), manifest));
+  await queueManifestWrite(bucketPath, () => atomicWrite(join(bucketPath, 'manifests', filename), withoutLocalPaths(manifest)));
   return filename;
 }
 
