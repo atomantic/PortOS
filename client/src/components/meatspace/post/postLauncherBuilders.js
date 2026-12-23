@@ -1,5 +1,6 @@
 import { DOMAINS, DRILL_TO_DOMAIN, isTopicEnabled, selectMemoryItemForDrill, resolveTopicForDrillType } from './constants';
 import { QUICK_DURATION_TOLERANCE_SEC, buildQuickDrillConfig, deriveQuickObservedDurations, composeQuickSession } from '../../../lib/postQuickSession.js';
+import { orderByRecencyRotation } from '../../../lib/postRotation.js';
 
 // Canonical domain visiting order for interleaved "Full POST" composition
 // (issue #2100): alternate domains — math → cognitive → memory → learn → verbal — so a
@@ -216,10 +217,49 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
   };
 }
 
+const MAX_FULL_SESSION_REVIEWS = 2;
+
+function reviewRepSource(rep) {
+  if (rep?.module === 'cognitive' || DRILL_TO_DOMAIN[rep?.type] === 'cognitive') return 'cognitive';
+  if (rep?.module === 'llm-drills') return 'llm';
+  if (rep?.module === 'memory') return 'memory';
+  if (rep?.module === 'learn') return 'learn';
+  return 'math';
+}
+
+function normalizeReviewConfig(rep) {
+  const baseConfig = { ...(rep?.config || {}) };
+  if (rep?.skillId && !baseConfig.reviewSkillId) {
+    baseConfig.reviewSkillId = rep.skillId;
+  }
+  if (baseConfig.reviewSkillId) {
+    baseConfig.review = true;
+  }
+  return baseConfig;
+}
+
 export function buildFullSessionDrills({
   moduleAllowed, enabledMathDrills, enabledLlmDrills, enabledCognitiveDrills,
   enabledMemoryDrills, enabledLearnDrills, enabledMemoryItems, llmProviderId, llmModel,
+  allowedReviewReps = [],
 }) {
+  const reviewConfigs = (allowedReviewReps || [])
+    .filter(rep => rep?.type && (!moduleAllowed || moduleAllowed(reviewRepSource(rep))))
+    .slice(0, MAX_FULL_SESSION_REVIEWS)
+    .map(rep => {
+      const domain = rep.domain || DRILL_TO_DOMAIN[rep.type];
+      return {
+        type: rep.type,
+        domain,
+        config: normalizeReviewConfig(rep),
+        ...(domain !== 'cognitive' && DOMAINS[domain]?.timeBudgetSec ? { timeLimitSec: DOMAINS[domain].timeBudgetSec } : {}),
+        isReview: true,
+        reviewLabel: rep.label,
+        ...(rep.providerId && { providerId: rep.providerId }),
+        ...(rep.model && { model: rep.model }),
+      };
+    });
+
   const mathConfigs = (moduleAllowed('math') ? enabledMathDrills : []).map(([type, cfg]) => ({
     type,
     domain: DRILL_TO_DOMAIN[type],
@@ -260,9 +300,9 @@ export function buildFullSessionDrills({
 
   // Interleave across domains (math → cognitive → memory → verbal …) rather
   // than running each module blocked, so a full session spaces varied work
-  // for better retention (issue #2100). Full coverage is preserved — every
-  // enabled drill still runs, just reordered.
-  return interleaveByDomain([...mathConfigs, ...llmConfigs, ...cognitiveConfigs, ...memoryConfigs, ...learnConfigs]);
+  // for better retention (issue #2100). Due maintenance review reps lead their
+  // domain so formal re-verifications run alongside regular drills.
+  return interleaveByDomain([...reviewConfigs, ...mathConfigs, ...llmConfigs, ...cognitiveConfigs, ...memoryConfigs, ...learnConfigs]);
 }
 
 export function buildLauncherQuickPlan({
@@ -313,39 +353,70 @@ export function buildQuickSessionDrills(quickPlan, { llmProviderId, llmModel }) 
   });
 }
 
-const ONE_DRILL_HISTORY_MS = 90 * 24 * 60 * 60 * 1000;
-
 /**
  * The single drill a one-tap start runs, in its short Quick form: a due review,
- * else the drill done most in the last 90 days, else the first recommended drill,
- * else the first enabled one. Provider drills are left out because they cannot
- * start at once. With no history to go on, a drill whose how-to card has not been
- * read (`needsHowTo`) waits behind the ones that can be answered cold.
+ * else a fresh recommended or unpracticed runnable drill rotated by recency and
+ * local day across enabled domains. Provider drills are left out because they
+ * cannot start at once. With no history to go on, a drill whose how-to card has
+ * not been read (`needsHowTo`) waits behind the ones that can be answered cold.
  * Returns `{ drill, known }` (`known`: practiced before), or null when none can run.
  */
-export function buildOneDrill(drillCatalog, { recentSessions, recommendations, needsHowTo }) {
+export function buildOneDrill(drillCatalog, { recentSessions, recommendations, recentPractice, needsHowTo = () => false } = {}) {
   const { sessionEnabledDomains, enabledMemoryItems, allowedReviewReps } = drillCatalog;
-  const [review] = allowedReviewReps;
+  const [review] = allowedReviewReps || [];
   if (review) {
-    const candidate = { ...review, kind: 'review', reviewLabel: review.label };
+    const candidate = { ...review, config: normalizeReviewConfig(review), kind: 'review', reviewLabel: review.label };
     return { drill: buildQuickSessionDrills({ selected: [candidate] }, drillCatalog)[0], known: true };
   }
 
-  const runnable = Object.values(sessionEnabledDomains).flat().filter(entry => entry.source !== 'llm');
-  const counts = new Map();
-  // Newest first, so a tie goes to the drill done most recently.
-  for (const session of [...(recentSessions || [])].reverse()) {
-    if (Date.now() - Date.parse(session.startedAt || session.date) > ONE_DRILL_HISTORY_MS) continue;
-    for (const task of session.tasks || []) counts.set(task.type, (counts.get(task.type) || 0) + 1);
+  const rawRunnable = Object.values(sessionEnabledDomains || {})
+    .flat()
+    .filter(entry => entry.source !== 'llm');
+  if (!rawRunnable.length) return null;
+
+  // Interleave across enabled domains before day-based rotation so consecutive
+  // days step across domains instead of staying within one module's drills.
+  const runnable = interleaveByDomain(
+    rawRunnable.map(entry => ({ ...entry, domain: entry.domain || DRILL_TO_DOMAIN[entry.type] }))
+  );
+
+  const practicedTypes = new Set(recentPractice?.drillTypes || []);
+  for (const session of recentSessions || []) {
+    for (const task of session?.tasks || []) {
+      if (task?.type) practicedTypes.add(task.type);
+    }
   }
-  const mostDone = [...counts].sort((a, b) => b[1] - a[1])
-    .map(([type]) => runnable.find(entry => entry.type === type))
-    .find(Boolean);
-  const fresh = [...(recommendations || []).map(rec => runnable.find(entry => entry.type === rec.drillType)).filter(Boolean), ...runnable];
-  const pick = mostDone || fresh.find(entry => !needsHowTo(entry.type)) || fresh[0];
+  const hasHistory = practicedTypes.size > 0;
+
+  const recentTypes = new Set(recentPractice?.drillTypes || []);
+  const recentMemoryItems = new Set(recentPractice?.memoryItemIds || []);
+  const isRecent = (entry) => {
+    if (entry.source === 'memory') {
+      const memoryItemId = selectMemoryItemForDrill(enabledMemoryItems, entry.type)?.id;
+      if (memoryItemId) return recentMemoryItems.has(memoryItemId);
+    }
+    return recentTypes.has(entry.type);
+  };
+
+  const recRank = new Map();
+  for (const [index, rec] of (recommendations || []).entries()) {
+    if (rec?.drillType && !recRank.has(rec.drillType)) recRank.set(rec.drillType, index);
+  }
+  const fallbackRank = recRank.size;
+
+  const ordered = orderByRecencyRotation(runnable, {
+    dayKey: recentPractice?.dayKey || null,
+    isRecent,
+    rank: (entry) => recRank.get(entry.type) ?? fallbackRank,
+  });
+
+  const pick = (!hasHistory ? ordered.find(entry => !needsHowTo(entry.type)) : null) || ordered[0];
   if (!pick) return null;
   const quickConfig = buildQuickDrillConfig({ ...pick, memoryItemId: selectMemoryItemForDrill(enabledMemoryItems, pick.type)?.id });
-  return { drill: buildQuickSessionDrills({ selected: [{ ...pick, quickConfig }] }, drillCatalog)[0], known: Boolean(mostDone) };
+  return {
+    drill: buildQuickSessionDrills({ selected: [{ ...pick, quickConfig }] }, drillCatalog)[0],
+    known: practicedTypes.has(pick.type),
+  };
 }
 
 // Build a full-length (non-abbreviated) drill config for a single enabled

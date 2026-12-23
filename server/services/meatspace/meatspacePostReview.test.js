@@ -119,13 +119,31 @@ describe('applyReviewResult — expanding intervals', () => {
 });
 
 describe('applyPractice — active use resets staleness', () => {
-  it('pushes nextReviewAt forward and clears needs-refresh, but never pulls it earlier', () => {
+  it('pushes nextReviewAt forward for a fresh overdue skill, but never pulls it earlier', () => {
     const now = new Date('2026-08-01T00:00:00.000Z');
-    const stale = { ...defaultReviewEntry(skill(), new Date('2026-07-01T00:00:00.000Z')), status: 'needs-refresh', reviewStage: 0, nextReviewAt: '2026-07-08T00:00:00.000Z' };
+    const stale = { ...defaultReviewEntry(skill(), new Date('2026-07-01T00:00:00.000Z')), status: 'fresh', reviewStage: 0, nextReviewAt: '2026-07-08T00:00:00.000Z' };
     const after = applyPractice(stale, now);
     expect(after.status).toBe('fresh');
     expect(Date.parse(after.nextReviewAt)).toBeGreaterThan(now.getTime());
     expect(after.lastPracticedAt).toBe(now.toISOString());
+  });
+  it('preserves needs-refresh status and nextReviewAt while updating lastPracticedAt', () => {
+    const retryAt = '2026-07-13T00:00:00.000Z';
+    const awaitingRefresh = {
+      ...defaultReviewEntry(skill(), new Date('2026-07-01T00:00:00.000Z')),
+      status: 'needs-refresh',
+      reviewStage: 0,
+      nextReviewAt: retryAt,
+    };
+    const beforeDue = applyPractice(awaitingRefresh, new Date('2026-07-11T00:00:00.000Z'));
+    expect(beforeDue.status).toBe('needs-refresh');
+    expect(beforeDue.nextReviewAt).toBe(retryAt);
+    expect(beforeDue.lastPracticedAt).toBe('2026-07-11T00:00:00.000Z');
+
+    const afterDue = applyPractice(awaitingRefresh, new Date('2026-08-01T00:00:00.000Z'));
+    expect(afterDue.status).toBe('needs-refresh');
+    expect(afterDue.nextReviewAt).toBe(retryAt);
+    expect(afterDue.lastPracticedAt).toBe('2026-08-01T00:00:00.000Z');
   });
   it('does not pull a far-future review earlier', () => {
     const now = new Date('2026-08-01T00:00:00.000Z');
@@ -214,6 +232,36 @@ describe('applySessionToReviewSchedule — session sync', () => {
     expect((await getDueReviews(new Date('2026-07-01T00:00:00.000Z'))).length).toBe(1);
     await applySessionToReviewSchedule({ masteredSkills: [skill()], practicedSkillIds: ['multiplication:L0'], now: new Date('2026-07-01T00:00:00.000Z') });
     expect((await getDueReviews(new Date('2026-07-01T00:00:00.000Z'))).length).toBe(0); // no longer stale
+  });
+
+  it('keeps a failed skill in needs-refresh after normal practice until a formal review passes', async () => {
+    await applySessionToReviewSchedule({ masteredSkills: [skill()], now: new Date('2026-07-01T00:00:00.000Z') });
+    await applySessionToReviewSchedule({
+      reviewResults: [{ skillId: 'multiplication:L0', passed: false }],
+      now: new Date('2026-07-10T00:00:00.000Z'),
+    });
+    const retryAt = store.skills['multiplication:L0'].nextReviewAt;
+
+    // Normal practice updates lastPracticedAt without clearing needs-refresh or delaying retryAt.
+    await applySessionToReviewSchedule({
+      masteredSkills: [skill()],
+      practicedSkillIds: ['multiplication:L0'],
+      now: new Date('2026-07-11T00:00:00.000Z'),
+    });
+    expect(store.skills['multiplication:L0'].status).toBe('needs-refresh');
+    expect(store.skills['multiplication:L0'].nextReviewAt).toBe(retryAt);
+    expect(store.skills['multiplication:L0'].lastPracticedAt).toBe('2026-07-11T00:00:00.000Z');
+
+    // Still due once the refresh interval elapses.
+    const dueAt = new Date(Date.parse('2026-07-10T00:00:00.000Z') + (REFRESH_INTERVAL_DAYS + 1) * DAY);
+    expect((await getDueReviews(dueAt)).map(d => d.skillId)).toEqual(['multiplication:L0']);
+
+    // Formal review pass clears needs-refresh.
+    await applySessionToReviewSchedule({
+      reviewResults: [{ skillId: 'multiplication:L0', passed: true }],
+      now: dueAt,
+    });
+    expect(store.skills['multiplication:L0'].status).toBe('fresh');
   });
 });
 

@@ -41,6 +41,7 @@ vi.mock('../../../services/apiSystem.js', () => ({
 }));
 
 import PostSessionLauncher, { buildCleanConditions, cognitiveSummary, interleaveByDomain } from './PostSessionLauncher';
+import { buildOneDrill, buildFullSessionDrills, collectLauncherDrills } from './postLauncherBuilders';
 import {
   getPostRecommendations,
   getMorseProgress,
@@ -796,6 +797,18 @@ describe('PostSessionLauncher review-rep topic gating (issue #3252)', () => {
     expect(onStart.mock.calls[0][0].drills.some(d => d.isReview && d.type === 'n-back')).toBe(true);
   });
 
+  it('mixes a due review rep into Full POST with isReview and reviewSkillId preserved', async () => {
+    const onStart = vi.fn();
+    renderWith(twoDomainConfig(null), onStart);
+    await waitFor(() => expect(screen.getByText(/due for a maintenance rep/)).toBeTruthy());
+    fireEvent.click(screen.getByText('Full POST'));
+
+    const drills = onStart.mock.calls[0][0].drills;
+    const review = drills.find(d => d.isReview && d.type === 'n-back');
+    expect(review).toBeTruthy();
+    expect(review.config).toMatchObject({ n: 2, review: true, reviewSkillId: 'n-back:L2' });
+  });
+
   it('drops the review rep — and its launcher nudge — when its topic is switched off', async () => {
     const onStart = vi.fn();
     renderWith(twoDomainConfig({ cognitive: { enabled: false } }), onStart);
@@ -805,6 +818,153 @@ describe('PostSessionLauncher review-rep topic gating (issue #3252)', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Quick 5 Min/ }));
     expect(onStart.mock.calls[0][0].drills.some(d => d.isReview)).toBe(false);
     expect(onStart.mock.calls[0][0].drills.some(d => d.type === 'n-back')).toBe(false);
+  });
+});
+
+describe('buildOneDrill and buildFullSessionDrills — rotation and Full POST reviews', () => {
+  const multiDomainConfig = {
+    mentalMath: {
+      enabled: true,
+      drillTypes: {
+        multiplication: { enabled: true, count: 10, timeLimitSec: 120 },
+        powers: { enabled: true, count: 8, timeLimitSec: 90 },
+      },
+    },
+    cognitive: {
+      enabled: true,
+      drillTypes: {
+        'n-back': { enabled: true, n: 2, length: 20 },
+        stroop: { enabled: true, count: 15 },
+      },
+    },
+    llmDrills: {
+      enabled: true,
+      drillTypes: { 'wit-comeback': { enabled: true, count: 5 } },
+    },
+    sessionModules: ['mental-math', 'cognitive', 'llm-drills'],
+  };
+
+  it('prioritizes a due review rep in buildOneDrill with reviewSkillId preserved', () => {
+    const catalog = collectLauncherDrills(
+      multiDomainConfig,
+      [{ skillId: 'multiplication:L1', type: 'multiplication', label: 'Multiplication 1×2', module: 'mental-math', config: { count: 5, level: 1, review: true, reviewSkillId: 'multiplication:L1' } }],
+      { status: 'ready', items: [] },
+    );
+    const pick = buildOneDrill(catalog, {
+      recentSessions: [],
+      recommendations: [{ drillType: 'powers' }],
+      recentPractice: { dayKey: '2026-12-23', drillTypes: [], memoryItemIds: [] },
+    });
+    expect(pick).toMatchObject({
+      known: true,
+      drill: {
+        type: 'multiplication',
+        isReview: true,
+        config: expect.objectContaining({ review: true, reviewSkillId: 'multiplication:L1' }),
+      },
+    });
+  });
+
+  it('rotates away from recently practiced drills instead of picking 90-day mostDone', () => {
+    const catalog = collectLauncherDrills(multiDomainConfig, [], { status: 'ready', items: [] });
+    const heavyMathHistory = Array.from({ length: 20 }, () => ({
+      startedAt: '2026-12-22T10:00:00.000Z',
+      tasks: [{ type: 'multiplication' }],
+    }));
+    const pick = buildOneDrill(catalog, {
+      recentSessions: heavyMathHistory,
+      recommendations: [],
+      recentPractice: { dayKey: '2026-12-23', drillTypes: ['multiplication'], memoryItemIds: [] },
+    });
+    expect(pick.drill.type).not.toBe('multiplication');
+    expect(pick.drill.type).not.toBe('wit-comeback');
+    expect(pick.known).toBe(false);
+  });
+
+  it('prefers a fresh recommended drill and rotates across enabled domains on consecutive days', () => {
+    const catalog = collectLauncherDrills(multiDomainConfig, [], { status: 'ready', items: [] });
+    const recPick = buildOneDrill(catalog, {
+      recentSessions: [],
+      recommendations: [{ drillType: 'powers' }],
+      recentPractice: { dayKey: '2026-12-23', drillTypes: [], memoryItemIds: [] },
+    });
+    expect(recPick.drill.type).toBe('powers');
+
+    const day1 = buildOneDrill(catalog, {
+      recentSessions: [],
+      recommendations: [],
+      recentPractice: { dayKey: '2026-12-23', drillTypes: [], memoryItemIds: [] },
+    });
+    const day2 = buildOneDrill(catalog, {
+      recentSessions: [],
+      recommendations: [],
+      recentPractice: { dayKey: '2026-12-24', drillTypes: [], memoryItemIds: [] },
+    });
+    expect(day1.drill.type).not.toBe(day2.drill.type);
+    expect(day1.drill.domain).not.toBe(day2.drill.domain);
+  });
+
+  it('defers drills with unread tutorials when no history exists', () => {
+    const catalog = collectLauncherDrills(multiDomainConfig, [], { status: 'ready', items: [] });
+    const pick = buildOneDrill(catalog, {
+      recentSessions: [],
+      recommendations: [{ drillType: 'n-back' }],
+      recentPractice: { dayKey: '2026-12-23', drillTypes: [], memoryItemIds: [] },
+      needsHowTo: (type) => type === 'n-back',
+    });
+    expect(pick.drill.type).not.toBe('n-back');
+    expect(pick.known).toBe(false);
+  });
+
+  it('passes recentPractice into buildOneDrill from PostSessionLauncher startOne mode', async () => {
+    const onStartOne = vi.fn();
+    getPostRecommendations.mockResolvedValue({
+      recommendations: [],
+      recentPractice: { dayKey: '2026-12-23', drillTypes: ['multiplication'], memoryItemIds: [] },
+    });
+    getPostReviewReps.mockResolvedValue({ reps: [] });
+    getMemoryItems.mockResolvedValue([]);
+    getLearnDecks.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter>
+        <PostSessionLauncher
+          config={{
+            mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: true, count: 10 }, powers: { enabled: true, count: 8 } } },
+            cognitive: { enabled: false, drillTypes: {} },
+            llmDrills: { enabled: false, drillTypes: {} },
+            sessionModules: ['mental-math'],
+          }}
+          recentSessions={[{ startedAt: '2026-12-22T10:00:00.000Z', tasks: [{ type: 'multiplication' }] }]}
+          stats={null}
+          statsWeek={null}
+          onStart={vi.fn()}
+          startOne
+          onStartOne={onStartOne}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onStartOne).toHaveBeenCalledTimes(1));
+    expect(onStartOne.mock.calls[0][0].type).toBe('powers');
+  });
+
+  it('interleaves due review reps in buildFullSessionDrills and preserves config.reviewSkillId', () => {
+    const catalog = collectLauncherDrills(
+      multiDomainConfig,
+      [
+        { skillId: 'multiplication:L1', type: 'multiplication', label: 'Multiplication 1×2', module: 'mental-math', config: { count: 5, level: 1, review: true, reviewSkillId: 'multiplication:L1' } },
+        { skillId: 'cognitive:n-back:L0', type: 'n-back', label: 'n-back L0', module: 'cognitive', config: { n: 1, level: 0, review: true, reviewSkillId: 'cognitive:n-back:L0' } },
+      ],
+      { status: 'ready', items: [] },
+    );
+    const drills = buildFullSessionDrills(catalog);
+    const reviews = drills.filter(d => d.isReview);
+    expect(reviews).toHaveLength(2);
+    expect(reviews[0]).toMatchObject({ type: 'multiplication', domain: 'math', isReview: true, config: expect.objectContaining({ review: true, reviewSkillId: 'multiplication:L1' }) });
+    expect(reviews[1]).toMatchObject({ type: 'n-back', domain: 'cognitive', isReview: true, config: expect.objectContaining({ review: true, reviewSkillId: 'cognitive:n-back:L0' }) });
+    // Interleaved: round 0 leads with math review, cognitive review, then verbal drill.
+    expect(drills.slice(0, 3).map(d => d.domain)).toEqual(['math', 'cognitive', 'verbal']);
   });
 });
 
