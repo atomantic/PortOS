@@ -308,5 +308,17 @@ describe('AutobiographyTab draft guards and story actions', () => {
     expect((await screen.findAllByText('New question?')).length).toBeGreaterThan(0);
     expect(screen.queryByText('Old question?')).toBeNull();
     expect(screen.queryByText('From an earlier version')).toBeNull();
+
+    // Editing again retires the "Go Deeper" panel, and a theme filter can't revive it.
+    expect(screen.getByText('Go Deeper')).toBeInTheDocument();
+    updateAutobiographyStory.mockResolvedValue({ ...STORY, content: 'Again', updatedAt: '2026-01-05T00:00:00.000Z' });
+    await user.click(screen.getByRole('button', { name: /Edit/ }));
+    await user.type(screen.getByLabelText('Edit story'), '!');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('From an earlier version')).toBeInTheDocument();
+    expect(screen.queryByText('Go Deeper')).toBeNull();
+    getAutobiographyStories.mockResolvedValue([]);
+    await user.click(screen.getByRole('button', { name: 'Childhood' }));
+    expect(screen.queryByText('Go Deeper')).toBeNull();
   });
 });
