@@ -27,7 +27,7 @@ import { readCreativeImageReference } from '../../runwayCreative/imageReferences
 import { getRunwayCreativeTask, importRunwayCreativeTask } from '../../runwayCreative/media.js';
 import { inspectMotionReference, previewMotionReference, submitMotionReference } from '../../runwayCreative/motionReference.js';
 import { getHistoryItem } from '../../videoGen/history.js';
-import { editDescendantDraftBody } from '../drafts.js';
+import { editDescendantDraftBody, onceDraftTextArrives } from '../drafts.js';
 import { checkedFilmScript, composeFilmShot } from '../filmStills.js';
 import { loadWorkCast } from '../workCast.js';
 import { getWorkWithBody } from '../workManifest.js';
@@ -249,6 +249,10 @@ async function fileTake(workId, run) {
     return insertFilmTake(body, run.shotId, run.filename, `Clip ${count} · Motion reference · ${run.model}`);
   });
   if (result.status === 'saved') return patchReferenceRun(workId, run.id, { status: 'filed', message: null });
+  if (result.status === 'text-pending') {
+    onceDraftTextArrives(result.draftId, run.id, () => actOnFilmReferenceRun(workId, run.shotId, run.id, { action: 'check' }));
+    return patchReferenceRun(workId, run.id, { message: 'The latest script text is not on this machine yet. The clip is in Media History and joins the shot when the text is here.' });
+  }
   // Already listed by an earlier attempt whose status write was lost.
   if (result.status === 'unchanged' && !shotGone) return patchReferenceRun(workId, run.id, { status: 'filed', message: null });
   return patchReferenceRun(workId, run.id, { message: 'The shot or its draft is no longer in the film. The clip is in Media History.' });
