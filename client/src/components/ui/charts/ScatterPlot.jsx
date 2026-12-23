@@ -3,7 +3,7 @@ import ChartFrame, { useFrameSize } from './ChartFrame';
 import { axisTicks, plotBounds, PlotAxis } from './PlotAxes';
 import { CartesianGrid, elements, LabelList, Scatter, Tooltip, XAxis, YAxis } from './chartElements';
 
-export default function ScatterPlot({ title, desc, margin, children }) {
+export default function ScatterPlot({ title, desc, margin, onPoint, children }) {
   const [xAxis] = elements(children, XAxis);
   const [yAxis] = elements(children, YAxis);
   const [tooltip] = elements(children, Tooltip);
@@ -25,7 +25,7 @@ export default function ScatterPlot({ title, desc, margin, children }) {
       return [{ x: x(xv), y: y(yv), row, payload: [{ name: group.name, value: yv, payload: row, color: group.fill }] }];
     }),
   }));
-  return <ChartFrame title={title} desc={desc} points={series.flatMap(group => group.points)} tooltip={tooltip}>
+  return <ChartFrame title={title} desc={desc} points={series.flatMap(group => group.points)} tooltip={tooltip} onPoint={onPoint && (point => onPoint(point && point.row))}>
     <PlotAxis axis={xAxis} direction="x" bounds={bounds} ticks={axisTicks(xScale, x)} grid={grid} />
     <PlotAxis axis={yAxis} direction="y" bounds={bounds} ticks={axisTicks(yScale, y)} grid={grid} />
     {series.map(({ name, points, fill, label, line }) => <g key={name} fill={fill}>
