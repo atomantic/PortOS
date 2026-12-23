@@ -266,7 +266,7 @@ export default function Media3D() {
                         onClick={() => updateParams({ target: t.id })}
                         aria-pressed={active}
                         className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-lg border px-3 py-1.5 text-xs ${active
-                          ? 'border-port-accent bg-port-accent/10 text-white'
+                          ? 'border-port-accent bg-port-accent/10 text-port-text'
                           : 'border-port-border bg-port-bg text-gray-300 hover:border-port-accent'}`}
                       >
                         {t.label}

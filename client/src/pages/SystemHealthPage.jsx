@@ -20,6 +20,7 @@ import BuildStampPanel from '../components/system-resources/BuildStampPanel.jsx'
 import SupervisorPanel from '../components/system-resources/SupervisorPanel.jsx';
 import SpotlightPanel from '../components/system-resources/SpotlightPanel.jsx';
 import TimeMachinePanel from '../components/system-resources/TimeMachinePanel.jsx';
+import FeaturePrioritiesSection from '../components/settings/FeaturePrioritiesSection.jsx';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { PROCESS_COPY } from '../../../server/lib/ui/copyGlossary.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
@@ -396,6 +397,8 @@ function SystemHealthOverview() {
             </>
           )}
         </section>
+
+        <FeaturePrioritiesSection />
     </div>
   );
 }

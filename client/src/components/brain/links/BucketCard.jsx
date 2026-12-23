@@ -119,7 +119,7 @@ export default function BucketCard({
                   key={key}
                   type="button"
                   onClick={() => setForm({ ...form, color: key })}
-                  className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-5 h-5 rounded-full ${BUCKET_COLORS[key].dot} flex items-center justify-center`}
+                  className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-5 h-5 rounded-full ${BUCKET_COLORS[key].dot} flex items-center justify-center`}
                   title={key}
                   aria-label={`Color ${key}`}
                 >
@@ -152,7 +152,7 @@ export default function BucketCard({
             ref={setBucketActivatorRef}
             {...bucketDragAttrs}
             {...bucketDragListeners}
-            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 flex items-center justify-center touch-none text-gray-500 cursor-grab active:cursor-grabbing"
+            className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 flex items-center justify-center touch-none text-gray-500 cursor-grab active:cursor-grabbing"
             aria-label={`Reorder bucket ${bucket.name}`}
             title="Drag to reorder buckets"
           >
@@ -230,7 +230,7 @@ export default function BucketCard({
         <button
           type="submit"
           disabled={adding || !addUrl.trim()}
-          className="shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] bg-port-accent/80 hover:bg-port-accent text-white rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          className="port-btn port-btn-primary shrink-0 min-h-[44px] min-w-[44px] items-center justify-center p-0"
           title="Add link to bucket" aria-label="Add link to bucket"
         >
           {adding ? <BrailleSpinner /> : <Plus size={14} />}

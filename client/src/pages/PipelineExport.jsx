@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import PageHeader from '../components/PageHeader';
 import { Link, useParams, useNavigate } from '../lib/router/index.js';
 import { Loader2, ArrowLeft, Download, Save, BookText, FileText, FileType } from '../components/icons';
 import toast from '../components/ui/Toast';
@@ -199,19 +200,21 @@ export default function PipelineExport() {
 
   return (
     <div className="h-full overflow-y-auto p-4 md:p-6">
-      <header className="flex flex-wrap items-center gap-2 mb-6">
-        <Link
-          to={`/pipeline/series/${seriesId}`}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-white border border-port-border bg-port-card"
-          title="Back to series"
-        >
-          <ArrowLeft size={12} /> Series
-        </Link>
-        <h1 className="text-lg font-semibold text-white flex items-center gap-2">
-          <Download size={18} className="text-port-accent" /> Export
-        </h1>
-        {series?.name ? <span className="text-sm text-gray-400 truncate">— {series.name}</span> : null}
-      </header>
+      <PageHeader
+        className="mb-6 -mx-4 md:-mx-6 -mt-4 md:-mt-6"
+        leading={
+          <Link
+            to={`/pipeline/series/${seriesId}`}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-port-text-muted hover:text-port-text border border-port-border bg-port-card shrink-0"
+            title="Back to series"
+          >
+            <ArrowLeft size={12} /> Series
+          </Link>
+        }
+        icon={Download}
+        title="Export"
+        subtitle={series?.name || undefined}
+      />
 
       <div className="grid gap-6 lg:grid-cols-2 max-w-5xl">
         {/* Settings */}

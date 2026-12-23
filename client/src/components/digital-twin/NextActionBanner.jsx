@@ -10,7 +10,7 @@ import {
   Copy,
   Check
 } from '../icons';
-import { getDigitalTwinEnrichQuestion, submitSoulEnrichAnswer } from '../../services/apiDigitalTwin.js';
+import { getDigitalTwinEnrichQuestion, submitDigitalTwinEnrichAnswer } from '../../services/apiDigitalTwin.js';
 import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
@@ -168,7 +168,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
       payload.answer = answer.trim();
     }
 
-    const result = await submitSoulEnrichAnswer(payload).catch(() => null);
+    const result = await submitDigitalTwinEnrichAnswer(payload).catch(() => null);
     if (!result) {
       setSubmitting(false);
       return;

@@ -57,7 +57,6 @@ export PGUSER PGDATABASE PGPASSWORD PGPORT_DOCKER
 # The maintenance coordinator names its install's dump directory explicitly
 # (its data root can differ from this checkout); otherwise use this checkout.
 DUMP_DIR="${PORTOS_DUMP_DIR:-$ROOT_DIR/data/db-dumps}"
-ENV_FILE="$ROOT_DIR/.env"
 
 # Colors
 RED='\033[0;31m'
@@ -156,7 +155,7 @@ docker_running() {
 # Bash 3.2 and macOS do not provide a portable timeout command. Give Docker
 # its own process group so a timed-out CLI cannot leave a helper running.
 docker_daemon_ready() (
-  local version_file pid attempt
+  local version_file pid
   version_file=$(mktemp "${TMPDIR:-/tmp}/portos-docker-version.XXXXXXXX") || {
     err "Could not prepare Docker version probe" >&2
     return 1
@@ -350,7 +349,7 @@ start_docker() {
   docker compose up -d db
   info "Waiting for PostgreSQL..."
 
-  for i in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     # -h 127.0.0.1 forces TCP: during first-time init the entrypoint runs a
     # socket-only temp server, so a default (socket) probe passes too early.
     # Also require the base schema (01-init.sql) so dependents don't race it.
@@ -387,8 +386,7 @@ linux_privileged() {
 
 # Poll up to 15s for the native endpoint to accept connections.
 wait_native_ready() {
-  local i
-  for i in $(seq 1 15); do
+  for _ in $(seq 1 15); do
     if pg_bound pg_isready -h "$PGHOST" -p "$PGPORT" >/dev/null 2>&1; then
       log "Native PostgreSQL ready on port $PGPORT"
       return 0
@@ -417,7 +415,7 @@ start_native() {
     if brew services list 2>/dev/null | grep -q "postgresql@17"; then
       info "Starting PostgreSQL via Homebrew services..."
       brew services start postgresql@17 2>/dev/null || true
-      for i in $(seq 1 15); do
+      for _ in $(seq 1 15); do
         if pg_bound pg_isready -h "$PGHOST" -p "$PGPORT" >/dev/null 2>&1; then
           log "Native PostgreSQL ready on port $PGPORT"
           return
@@ -702,8 +700,7 @@ restart_stale_brew_pg17() {
   if brew services list 2>/dev/null | awk '$1 == "postgresql@17" { print $2 }' | grep -qx started; then
     warn "PostgreSQL server ($running) is older than the installed postgresql@17 ($installed) after a Homebrew upgrade; restarting it"
     brew services restart postgresql@17 >/dev/null || true
-    local i
-    for i in $(seq 1 30); do
+    for _ in $(seq 1 30); do
       pg_bound pg_isready -h "$PGHOST" -p "$PGPORT" >/dev/null 2>&1 && break
       sleep 1
     done
@@ -742,6 +739,7 @@ cmd_setup_native() {
     else
       log "pgvector already installed"
     fi
+    # shellcheck source=/dev/null
     source "$SCRIPT_DIR/lib/dbPgvector.sh"
     ensure_pgvector_for_pg17
 

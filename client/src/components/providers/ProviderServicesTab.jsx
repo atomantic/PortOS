@@ -466,7 +466,7 @@ export default function ProviderServicesTab({
                 type="button"
                 aria-pressed={category === entry.id}
                 onClick={() => setCategory(entry.id)}
-                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${category === entry.id ? 'border-port-accent bg-port-accent/15 text-white' : 'border-port-border text-gray-300 hover:text-white'}`}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${category === entry.id ? 'border-port-accent bg-port-accent/15 text-port-text' : 'border-port-border text-gray-300 hover:text-white'}`}
               >
                 <span>{entry.label}</span>
                 <span className="text-gray-400">{formatCount(organized.counts[entry.id] || 0)}</span>

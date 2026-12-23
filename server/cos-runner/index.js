@@ -16,7 +16,8 @@ import { persistRunnerCompletion as defaultPersistRunnerCompletion } from './com
 import { createSecurityScanManager } from './securityScan.js';
 import { maintenance as defaultMaintenance } from '../lib/maintenanceAdmission.js';
 import express from '../lib/http/index.js';
-import { runnerRequestGuard, runnerRequestRefusal } from './requestGuard.js';
+import { createRunnerRequestGuard, runnerRequestRefusal } from './requestGuard.js';
+import { ensureCosRunnerAuthToken } from '../lib/cos/cosRunnerAuth.js';
 import { assertDatabaseAdmission as defaultAssertDatabaseAdmission } from '../lib/databaseMaintenanceJournal.js';
 import { existsSync as defaultExistsSync } from 'fs';
 import http from 'http';
@@ -91,8 +92,10 @@ export function createCosRunner(deps = {}) {
   const withState = deps.withState ?? defaultWithState;
   const drainState = deps.drainState ?? defaultDrainState;
   const armForceKillImpl = deps.armForceKill ?? armForceKillShared;
-  const requestGuard = deps.requestGuard ?? runnerRequestGuard;
-  const requestRefusal = deps.requestRefusal ?? runnerRequestRefusal;
+  const authToken = deps.authToken ?? ensureCosRunnerAuthToken({ dataDir: deps.dataDir, env: proc.env });
+  const guardOptions = { host: proc.env?.HOST, authToken };
+  const requestGuard = deps.requestGuard ?? createRunnerRequestGuard(guardOptions);
+  const requestRefusal = deps.requestRefusal ?? ((req) => runnerRequestRefusal(req, guardOptions));
   const exit = deps.exit ?? ((code) => proc.exit(code));
 
   // Active agent processes (in memory)

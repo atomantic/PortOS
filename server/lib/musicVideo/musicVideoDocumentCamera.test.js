@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { documentCameraCss, documentCameraView, documentSceneIndexes } from './musicVideoDocumentCamera.js';
 import { documentHandheld } from '../handheldCamera.js';
 import { templateEffects } from './musicVideoTemplateEffects.js';
+import * as documentPainters from './musicVideoDocumentPainters.js';
 
 const W = 1920, H = 1080;
 
@@ -30,6 +31,7 @@ async function engineViews(scenes, song, times) {
     document: { getElementById: () => front, createElement: () => makeCanvas(), fonts: { load: () => Promise.resolve() } },
     PORTOS_MV: { render: { width: W, height: H, fps: 24, durationSec: 20 }, song, composition: {}, scenes },
     PORTOS_MV_EVENT_STATE: (_song, t) => ({ t, hold: false, activeEvents: [], reactiveGain: 0 }),
+    PORTOS_MV_DOCUMENT_PAINTERS: documentPainters,
     PORTOS_LYRIC_TYPE: { createLyricType: () => ({ ready: Promise.resolve(), draw() {} }) }, postMessage() {} };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;

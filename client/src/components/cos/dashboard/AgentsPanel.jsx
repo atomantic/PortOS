@@ -4,6 +4,7 @@ import { Cpu } from '../../icons';
 import { GreebleRelayBank } from '../../greebles';
 import ListLoadError from '../../ui/ListLoadError';
 import useAgentRunControls from '../useAgentRunControls';
+import { useAgentsLiveOutputPresence } from '../cosLiveStore';
 import AgentCard from '../tabs/AgentCard';
 import RelaunchAgentModal from '../tabs/RelaunchAgentModal';
 import DashboardPanel, { PanelEmpty } from './DashboardPanel';
@@ -12,6 +13,32 @@ import DashboardPanel, { PanelEmpty } from './DashboardPanel';
 // page's longest column; the Agents tab lists every run.
 const CARDS_SHOWN = 4;
 
+function AgentRelayBank({ running, slotCapacity, slots, liveOutputs }) {
+  const runningIds = useMemo(() => running.map(agent => agent.id), [running]);
+  const presenceMask = useAgentsLiveOutputPresence(runningIds, liveOutputs);
+  const agentRelaySlots = useMemo(() => (
+    Array.from({ length: Math.min(12, slotCapacity) }, (_, idx) => {
+      const occupant = running[idx];
+      if (!occupant) return { label: `S${idx + 1}`, state: 'idle' };
+      const hasLiveOutput = presenceMask[idx] === '1';
+      return { label: `A${idx + 1}`, state: 'active', tone: hasLiveOutput ? 'success' : 'accent', pulse: true };
+    })
+  ), [slotCapacity, running, presenceMask]);
+
+  return (
+    <div className="mb-2 overflow-hidden rounded-md">
+      <GreebleRelayBank
+        slots={agentRelaySlots}
+        tone={running.length > 0 ? 'accent' : 'muted'}
+        animate={running.length > 0}
+        height={30}
+        tooltip={`Agent concurrency slots — ${running.length}${slots} running`}
+        decorative
+      />
+    </div>
+  );
+}
+
 /**
  * The agents working right now, as the Agents tab renders them — the same card,
  * live output and Pause / Kill / Relaunch controls. Paused and finished runs
@@ -19,17 +46,9 @@ const CARDS_SHOWN = 4;
  */
 export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetryAgents, liveOutputs, providers, providersLoaded, apps, durations, maxAgents, onRefresh }) {
   const [relaunchingAgent, setRelaunchingAgent] = useState(null);
-  const running = agents.filter(agent => agent.status === 'running');
+  const running = useMemo(() => agents.filter(agent => agent.status === 'running'), [agents]);
   const slots = Number.isFinite(maxAgents) ? ` / ${maxAgents}` : '';
   const slotCapacity = Number.isFinite(maxAgents) && maxAgents > 0 ? Math.max(maxAgents, running.length) : Math.max(4, running.length);
-  const agentRelaySlots = useMemo(() => (
-    Array.from({ length: Math.min(12, slotCapacity) }, (_, idx) => {
-      const occupant = running[idx];
-      if (!occupant) return { label: `S${idx + 1}`, state: 'idle' };
-      const hasLiveOutput = Boolean(liveOutputs?.[occupant.id]);
-      return { label: `A${idx + 1}`, state: 'active', tone: hasLiveOutput ? 'success' : 'accent', pulse: true };
-    })
-  ), [slotCapacity, running, liveOutputs]);
 
   const { kill: handleKill, pause: handlePause } = useAgentRunControls(onRefresh, { pauseReason: 'Paused from the Chief of Staff dashboard' });
 
@@ -45,16 +64,12 @@ export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetry
       bodyClassName="p-2"
     >
       {agentsLoaded && !agentsError && (
-        <div className="mb-2 overflow-hidden rounded-md">
-          <GreebleRelayBank
-            slots={agentRelaySlots}
-            tone={running.length > 0 ? 'accent' : 'muted'}
-            animate={running.length > 0}
-            height={30}
-            tooltip={`Agent concurrency slots — ${running.length}${slots} running`}
-            decorative
-          />
-        </div>
+        <AgentRelayBank
+          running={running}
+          slotCapacity={slotCapacity}
+          slots={slots}
+          liveOutputs={liveOutputs}
+        />
       )}
       {agentsError && <ListLoadError what="active agents" error={{ message: agentsError }} onRetry={onRetryAgents} className="mb-2" />}
       {!agentsLoaded && !agentsError && <PanelEmpty>Loading agents…</PanelEmpty>}
@@ -71,7 +86,7 @@ export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetry
               onPause={handlePause}
               onKill={handleKill}
               onRelaunch={setRelaunchingAgent}
-              liveOutput={liveOutputs[agent.id]}
+              liveOutput={liveOutputs?.[agent.id]}
               durations={durations}
             />
           ))}

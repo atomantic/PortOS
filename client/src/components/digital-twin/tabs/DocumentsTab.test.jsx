@@ -6,9 +6,9 @@ import { Link, MemoryRouter, useLocation } from '../../../lib/router/index.js';
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinDocuments: vi.fn(),
   getDigitalTwinDocument: vi.fn(),
-  updateSoulDocument: vi.fn(),
-  createSoulDocument: vi.fn(),
-  deleteSoulDocument: vi.fn(),
+  updateDigitalTwinDocument: vi.fn(),
+  createDigitalTwinDocument: vi.fn(),
+  deleteDigitalTwinDocument: vi.fn(),
 }));
 
 vi.mock('../../ui/Toast');
@@ -22,8 +22,8 @@ import DocumentsTab from './DocumentsTab';
 import {
   getDigitalTwinDocuments,
   getDigitalTwinDocument,
-  updateSoulDocument,
-  deleteSoulDocument,
+  updateDigitalTwinDocument,
+  deleteDigitalTwinDocument,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 
@@ -39,7 +39,7 @@ describe('DocumentsTab failed save', () => {
   });
 
   it('re-enables Save after a rejected update so the unsaved edit can be retried', async () => {
-    updateSoulDocument.mockRejectedValueOnce(new Error('Document is locked'));
+    updateDigitalTwinDocument.mockRejectedValueOnce(new Error('Document is locked'));
     const user = userEvent.setup();
     renderTab();
 
@@ -47,12 +47,12 @@ describe('DocumentsTab failed save', () => {
     await user.type(await screen.findByLabelText('Soul document'), ' edited');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(updateSoulDocument).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(updateDigitalTwinDocument).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled());
     expect(toast.success).not.toHaveBeenCalled();
 
     // The retry goes through: the editor was not stranded behind a stuck `saving` flag.
-    updateSoulDocument.mockResolvedValueOnce({ ...DOC, content: 'original edited' });
+    updateDigitalTwinDocument.mockResolvedValueOnce({ ...DOC, content: 'original edited' });
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Document saved'));
   });
@@ -94,11 +94,11 @@ describe('DocumentsTab inline editing and deep link', () => {
     renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
     const box = await screen.findByLabelText('Soul document');
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
-    updateSoulDocument.mockResolvedValueOnce({ ...DOC, content: 'original!' });
+    updateDigitalTwinDocument.mockResolvedValueOnce({ ...DOC, content: 'original!' });
     await user.type(box, '!');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Document saved'));
-    expect(updateSoulDocument).toHaveBeenCalledTimes(1);
+    expect(updateDigitalTwinDocument).toHaveBeenCalledTimes(1);
     expect(getDigitalTwinDocuments).toHaveBeenCalledTimes(1);
     expect(getDigitalTwinDocument).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
@@ -111,9 +111,9 @@ describe('DocumentsTab inline editing and deep link', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('?doc=doc-1');
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    deleteSoulDocument.mockResolvedValueOnce();
+    deleteDigitalTwinDocument.mockResolvedValueOnce();
     await user.click(screen.getByRole('button', { name: 'Delete', exact: true }));
-    await waitFor(() => expect(deleteSoulDocument).toHaveBeenCalledWith('doc-1'));
+    await waitFor(() => expect(deleteDigitalTwinDocument).toHaveBeenCalledWith('doc-1'));
   });
 });
 
@@ -147,7 +147,7 @@ describe('DocumentsTab unsaved edits and weight slider', () => {
   });
 
   it('clears the discard prompt once the edit is saved', async () => {
-    updateSoulDocument.mockResolvedValue({ ...DOC, content: 'original edited' });
+    updateDigitalTwinDocument.mockResolvedValue({ ...DOC, content: 'original edited' });
     const user = userEvent.setup();
     renderTab();
     await user.click(await screen.findByRole('button', { name: /Core Values/ }));
@@ -170,7 +170,7 @@ describe('DocumentsTab unsaved edits and weight slider', () => {
   });
 
   it('commits the weight once on release instead of on every drag tick', async () => {
-    updateSoulDocument.mockResolvedValue({ ...DOC, weight: 8 });
+    updateDigitalTwinDocument.mockResolvedValue({ ...DOC, weight: 8 });
     renderTab();
     fireEvent.click(await screen.findByRole('button', { name: /Core Values/ }));
     const slider = await screen.findByLabelText('Document weight');
@@ -178,16 +178,16 @@ describe('DocumentsTab unsaved edits and weight slider', () => {
     fireEvent.change(slider, { target: { value: '6' } });
     fireEvent.change(slider, { target: { value: '7' } });
     fireEvent.change(slider, { target: { value: '8' } });
-    expect(updateSoulDocument).not.toHaveBeenCalled();
+    expect(updateDigitalTwinDocument).not.toHaveBeenCalled();
 
     fireEvent.pointerUp(slider);
-    await waitFor(() => expect(updateSoulDocument).toHaveBeenCalledTimes(1));
-    expect(updateSoulDocument).toHaveBeenCalledWith('doc-1', { weight: 8 });
+    await waitFor(() => expect(updateDigitalTwinDocument).toHaveBeenCalledTimes(1));
+    expect(updateDigitalTwinDocument).toHaveBeenCalledWith('doc-1', { weight: 8 });
     expect(toast.success).toHaveBeenCalledTimes(1);
   });
 
   it('does not leak an unhandled rejection when a toggle fails', async () => {
-    updateSoulDocument.mockRejectedValueOnce(new Error('nope'));
+    updateDigitalTwinDocument.mockRejectedValueOnce(new Error('nope'));
     const user = userEvent.setup();
     renderTab();
     await user.click(await screen.findByRole('button', { name: /Core Values/ }));

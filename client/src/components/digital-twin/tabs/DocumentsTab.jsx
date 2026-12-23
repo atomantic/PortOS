@@ -14,9 +14,9 @@ import {
 import {
   getDigitalTwinDocuments,
   getDigitalTwinDocument,
-  updateSoulDocument,
-  createSoulDocument,
-  deleteSoulDocument,
+  updateDigitalTwinDocument,
+  createDigitalTwinDocument,
+  deleteDigitalTwinDocument,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import Modal from '../../ui/Modal';
@@ -133,7 +133,7 @@ export default function DocumentsTab({ onRefresh }) {
     setSaving(true);
     // request() already toasted a failure; release Save either way so the unsaved
     // edit can be retried instead of stranding the editor behind a disabled button.
-    const saved = await updateSoulDocument(selectedDoc.id, { content: editContent }).then((doc) => doc || {}, () => null);
+    const saved = await updateDigitalTwinDocument(selectedDoc.id, { content: editContent }).then((doc) => doc || {}, () => null);
     setSaving(false);
     if (!saved) return;
     toast.success('Document saved');
@@ -153,14 +153,14 @@ export default function DocumentsTab({ onRefresh }) {
   };
 
   const handleToggleEnabled = (doc, enabled) => runMutation(async () => {
-    const saved = await updateSoulDocument(doc.id, { enabled });
+    const saved = await updateDigitalTwinDocument(doc.id, { enabled });
     toast.success(enabled ? 'Document enabled' : 'Document disabled');
     applyUpdated(doc, saved?.id ? saved : { enabled });
     onRefresh();
   });
 
   const handleWeightChange = (doc, weight) => runMutation(async () => {
-    const saved = await updateSoulDocument(doc.id, { weight })
+    const saved = await updateDigitalTwinDocument(doc.id, { weight })
       .catch((err) => { setWeightDraft(doc.weight ?? 5); throw err; });
     toast.success(`Weight set to ${weight}`);
     applyUpdated(doc, saved?.id ? saved : { weight });
@@ -192,7 +192,7 @@ export default function DocumentsTab({ onRefresh }) {
     const filename = newDoc.filename.endsWith('.md') ? newDoc.filename : `${newDoc.filename}.md`;
 
     setSaving(true);
-    const created = await createSoulDocument({
+    const created = await createDigitalTwinDocument({
       ...newDoc,
       filename
     }).then(() => true, () => false);
@@ -207,7 +207,7 @@ export default function DocumentsTab({ onRefresh }) {
 
   const handleDelete = (id) => runMutation(async () => {
     try {
-      await deleteSoulDocument(id);
+      await deleteDigitalTwinDocument(id);
     } catch (err) {
       setConfirmingDelete(false);
       throw err;

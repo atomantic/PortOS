@@ -69,7 +69,7 @@ export default function ShellSessionTabs({ sessions, activeSessionId, onSwitch, 
             <button
               type="button"
               onClick={() => onKill(s.sessionId)}
-              className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 mr-1.5 p-0.5 rounded transition-colors ${
+              className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 mr-1.5 p-0.5 rounded transition-colors ${
                 isActive ? 'text-port-accent/60 hover:text-port-error' : 'text-gray-600 hover:text-port-error'
               }`}
               title={closeLabel}

@@ -886,7 +886,7 @@ describe('ChiefOfStaff active-agent snapshot readiness', () => {
     let resolveAgents;
     api.getCosAgents.mockReturnValueOnce(new Promise(resolve => { resolveAgents = resolve; }));
     api.getCosStatus.mockReturnValue(new Promise(() => {}));
-    fireEvent.click(screen.getByRole('tab', { name: 'Agents' }));
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Chief of Staff sections' })).getByRole('link', { name: 'Agents' }));
     expect(await screen.findByText('Loading active agents…')).toBeInTheDocument();
     expect(screen.queryByText(/No active agents/)).toBeNull();
     await act(async () => resolveAgents([agent]));
@@ -908,10 +908,11 @@ describe('ChiefOfStaff active-agent snapshot readiness', () => {
     api.getCosAgents.mockResolvedValue([agent]);
     await renderSettledAt('agents');
     expect(await screen.findByText('Example active work')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Mind' }));
+    const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
+    fireEvent.click(within(nav).getByRole('link', { name: 'Mind' }));
     await screen.findByTestId('mind-tab');
     api.getCosAgents.mockRejectedValue(new Error('Unavailable'));
-    fireEvent.click(screen.getByRole('tab', { name: 'Agents' }));
+    fireEvent.click(within(nav).getByRole('link', { name: 'Agents' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Showing the last loaded agents.');
     expect(screen.getByText('Example active work')).toBeInTheDocument();
     expect(screen.queryByText(/No active agents/)).toBeNull();
@@ -921,7 +922,7 @@ describe('ChiefOfStaff active-agent snapshot readiness', () => {
     await renderSettledAt('mind');
     let resolveAgents;
     api.getCosAgents.mockReturnValueOnce(new Promise(resolve => { resolveAgents = resolve; }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Agents' }));
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Chief of Staff sections' })).getByRole('link', { name: 'Agents' }));
     await waitFor(() => expect(api.getCosAgents).toHaveBeenCalled());
     await act(async () => {
       socketHandler('cos:agent:updated')({ ...agent, status: 'paused' });

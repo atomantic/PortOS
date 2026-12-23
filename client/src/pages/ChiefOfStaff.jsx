@@ -6,11 +6,11 @@ import { useLocation, useParams, useNavigate, useSearchParams } from '../lib/rou
 import { useLocalStorageBool } from '../hooks/useLocalStorageBool';
 import { useValidTab } from '../hooks/useValidTab';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
-import { filterNavByFeatures } from '../lib/navFeatures.js';
+import { buildPageNavGroups } from '../lib/pageNavTabs.js';
 import { useAvatarCapabilities } from '../hooks/useAvatarCapabilities';
 import { Crown, PanelLeftOpen } from '../components/icons';
 import { TABS as GLOSSARY_TABS, WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
-import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import { TABS } from '../components/cos/constants';
@@ -19,6 +19,7 @@ import StatusIndicator from '../components/cos/StatusIndicator';
 import ActionableInsightsBanner from '../components/cos/ActionableInsightsBanner';
 import CosAgentPanel, { CosStatusPlaceholder } from '../components/cos/CosAgentPanel';
 import CosStatsCards from '../components/cos/CosStatsCards';
+import { CosLiveStoreProvider } from '../components/cos/cosLiveStore';
 import useCosPageData from '../components/cos/useCosPageData';
 
 const TAB_LOADERS = {
@@ -89,8 +90,7 @@ export default function ChiefOfStaff() {
   // manifest destinations; detail routes still select their owning tab.
   const activeTab = TABS.find(({ to }) => to === pathname.replace(/\/$/, ''))?.id ?? routeTab;
   const { isFeatureEnabled } = useInstanceFeatures();
-  const visibleTabs = filterNavByFeatures(TABS, isFeatureEnabled);
-  const visibleActiveTab = visibleTabs.find(({ id }) => id === activeTab);
+  const navGroups = buildPageNavGroups(TABS, isFeatureEnabled);
   // Preload the active tab chunk while the initial CoS snapshot is in flight
   // instead of waiting until `loading` clears to start fetching the tab bundle.
   useEffect(() => {
@@ -98,10 +98,10 @@ export default function ChiefOfStaff() {
   }, [activeTab]);
   const cos = useCosPageData({ activeTab, selectedTask });
   const {
-    status, statusReadFailed, loading, agentState, insights, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
+    status, statusReadFailed, loading, agentState, insights, tasks, tasksError, agents, agentsLoaded, agentsError,
     providers, providersLoaded, activeProviderId, apps, appsStatus, readApps, learningDurations,
     completedRevision, taskHistoryRevision, configAvatarStyle, avatarStyle, fetchData, fetchQueue,
-    setAvatarStyle, handleForceEvaluate, handleTaskUnblocked, handleTaskDeleted, handleUserTaskAdded,
+    setAvatarStyle, handleForceEvaluate, handleTaskUnblocked, handleTaskDeleted, handleUserTaskAdded, liveStore,
   } = cos;
   const [desktopPanelCollapsed, setDesktopPanelCollapsed] = useLocalStorageBool(
     'cos-panel-collapsed',
@@ -132,17 +132,10 @@ export default function ChiefOfStaff() {
   }, [tab, routeTab, navigate]);
 
   const navigation = (
-    <TabPills
-      tabs={visibleTabs}
+    <GroupedRouteTabsHeader
+      groups={navGroups}
       activeTab={activeTab}
-      onChange={(id) => {
-        const destination = visibleTabs.find((entry) => entry.id === id);
-        if (destination) navigate(destination.to);
-      }}
-      mobileCompact
       ariaLabel="Chief of Staff sections"
-      controlsIdPrefix={loading ? undefined : 'tabpanel'}
-      className="w-full min-w-0 shrink-0"
     />
   );
 
@@ -183,6 +176,7 @@ export default function ChiefOfStaff() {
     : desktopPanelCollapsed ? 'cos-wide:grid-cols-[0px_1fr]' : 'cos-wide:grid-cols-[320px_1fr]';
 
   return (
+    <CosLiveStoreProvider store={liveStore}>
     <PageLayout className="@container/cos" bodyClassName="overflow-hidden"
       header={<PageHeader icon={Crown} title={WORKSPACES.chiefOfStaff.label} />}
       navigation={navigation}
@@ -227,10 +221,6 @@ export default function ChiefOfStaff() {
         </div>
 
         <div
-          role="tabpanel"
-          id={`tabpanel-${activeTab}`}
-          aria-labelledby={visibleActiveTab ? tabButtonId('tabpanel', activeTab) : undefined}
-          aria-label={visibleActiveTab ? undefined : TABS.find(({ id }) => id === activeTab)?.label}
           className={activeTab === 'mind' ? 'flex min-h-0 flex-col cos-wide:flex-1' : undefined}
         >
           <SectionErrorBoundary
@@ -252,13 +242,13 @@ export default function ChiefOfStaff() {
             <>
               <ActionableInsightsBanner insights={insights} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
               <Suspense fallback={<TabLoadFallback label="tasks" />}>
-                <TasksTab completedRevision={taskHistoryRevision} tasks={tasks} tasksError={tasksError} onRetryTasks={fetchQueue} agents={agents} agentsLoaded={agentsLoaded} agentsError={agentsError} liveOutputs={liveOutputs} onRefresh={fetchData} onTaskAdded={handleUserTaskAdded} onTaskUnblocked={handleTaskUnblocked} onTaskDeleted={handleTaskDeleted} providers={providers} providersLoaded={providersLoaded} apps={apps} durations={learningDurations} />
+                <TasksTab completedRevision={taskHistoryRevision} tasks={tasks} tasksError={tasksError} onRetryTasks={fetchQueue} agents={agents} agentsLoaded={agentsLoaded} agentsError={agentsError} onRefresh={fetchData} onTaskAdded={handleUserTaskAdded} onTaskUnblocked={handleTaskUnblocked} onTaskDeleted={handleTaskDeleted} providers={providers} providersLoaded={providersLoaded} apps={apps} durations={learningDurations} />
               </Suspense>
             </>
           )}
           {activeTab === 'agents' && (
             <Suspense fallback={<TabLoadFallback label="agents" />}>
-              <AgentsTab agentsLoaded={agentsLoaded} agentsError={agentsError} onRetryAgents={fetchQueue} completedRevision={completedRevision} agents={agents} onRefresh={fetchData} liveOutputs={liveOutputs} providers={providers} providersLoaded={providersLoaded} apps={apps} durations={learningDurations} />
+              <AgentsTab agentsLoaded={agentsLoaded} agentsError={agentsError} onRetryAgents={fetchQueue} completedRevision={completedRevision} agents={agents} onRefresh={fetchData} providers={providers} providersLoaded={providersLoaded} apps={apps} durations={learningDurations} />
             </Suspense>
           )}
           {activeTab === 'jobs' && (
@@ -327,5 +317,6 @@ export default function ChiefOfStaff() {
       </div>
     </div>
     </PageLayout>
+    </CosLiveStoreProvider>
   );
 }

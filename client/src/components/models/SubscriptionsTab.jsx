@@ -377,7 +377,7 @@ export default function SubscriptionsTab() {
             type="button"
             onClick={() => setPeriod(option.id)}
             className={`px-3 py-1 rounded-full text-xs sm:text-sm border ${period === option.id
-              ? 'border-port-accent text-white bg-port-accent/20'
+              ? 'border-port-accent text-port-text bg-port-accent/20'
               : 'border-port-border text-gray-400 hover:text-white'}`}
           >
             {option.label}

@@ -1,4 +1,7 @@
+import { AlertTriangle } from '../icons';
+import Banner from '../ui/Banner';
 import { formatCount } from '../../lib/formatters';
+import { runnerBlockedEnvVarKeys } from '../../lib/providers/providerReadiness';
 
 // The new-variable row's state is owned by ProviderForm: the drawer remounts
 // this panel on every tab switch, so state held here would be lost.
@@ -7,6 +10,15 @@ export default function ProviderEnvironmentTab({
 }) {
   const rows = Object.entries(formData.envVars).filter(([key]) => key !== managedContext?.key);
   const reservedKey = managedContext && newEnvKey.trim() === managedContext.key;
+  const blockedEnvKeys = formData.type !== 'api' ? runnerBlockedEnvVarKeys(formData.envVars) : [];
+  const removeBlockedEnvVars = () => {
+    const blocked = new Set(blockedEnvKeys);
+    setFormData((prev) => ({
+      ...prev,
+      envVars: Object.fromEntries(Object.entries(prev.envVars).filter(([key]) => !blocked.has(key))),
+      secretEnvVars: prev.secretEnvVars.filter((key) => !blocked.has(key)),
+    }));
+  };
   return (
     <div className="space-y-4">
       {onEditHarnessContext && (
@@ -27,6 +39,22 @@ export default function ProviderEnvironmentTab({
           "set" here by mistake, but existing entries stay
           editable/removable. */}
       <div>
+        {blockedEnvKeys.length > 0 && (
+          <Banner tone="warning" icon={AlertTriangle} className="mb-3">
+            <p>
+              The CoS Agent Runner strips <code className="font-mono">{blockedEnvKeys.join(', ')}</code> before
+              resolving or spawning commands (it always uses its own trusted <code className="font-mono">PATH</code>).
+              Direct (non-runner) spawns still receive these entries.
+            </p>
+            <button
+              type="button"
+              onClick={removeBlockedEnvVars}
+              className="mt-2 px-3 py-1.5 text-xs rounded-lg border border-port-warning/50 text-port-warning hover:bg-port-warning/10"
+            >
+              Remove runner-blocked variables
+            </button>
+          </Banner>
+        )}
         {formData.type === 'api' && rows.length > 0 && (
           <p className="text-xs text-port-warning mb-2">
             API providers ignore environment variables — these entries have no effect.

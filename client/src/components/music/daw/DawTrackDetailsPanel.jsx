@@ -509,7 +509,7 @@ export default function DawTrackDetailsPanel({
               type="button"
               onClick={() => setGenMode(mode)}
               aria-pressed={genMode === mode}
-              className={`px-2.5 py-1 ${genMode === mode ? 'bg-port-accent/20 text-white' : 'bg-port-bg text-gray-400 hover:text-white'}`}
+              className={`px-2.5 py-1 ${genMode === mode ? 'bg-port-accent/20 text-port-text' : 'bg-port-bg text-gray-400 hover:text-white'}`}
             >
               {label}
             </button>

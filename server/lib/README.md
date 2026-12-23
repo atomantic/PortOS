@@ -89,7 +89,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `requestAdmission/` | In-memory request queues with bounded concurrency, priority aging, and caller-owned admission policy. |
 | `schema/` | Shared schema primitives and JSON Schema conversion. |
 | `schemaVersions/` | Versioned schema identifiers for creative media, music, platform, and story canon. |
-| `setupScript/` | Shared media runtime setup-script launch, cancellation and streamed install progress. |
+| `setupScript/` | Shared media runtime setup-script launch, cancellation and streamed install progress, plus the offline Python runtime's environment, probe and virtualenv path helpers. |
 | `sharing/` | Shared peer sync result codes and user-facing labels. |
 | `skills/` | Skill applicability, linting, and registry metadata. |
 | `socketContracts/` | Domain-owned Socket.IO payload contracts composed by `socketEventContracts.js`. |

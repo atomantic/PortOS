@@ -54,6 +54,11 @@ export function setupInstanceBridge(subscribers) {
       .catch(() => publishIfCurrent(sanitized));
   });
 
+  // Realtime pending-discovery queue updates for the Instances UI.
+  instanceEvents.on('discoveries:updated', (data) => {
+    subscribers.broadcast('instances', 'instances:discoveries:updated', Array.isArray(data) ? data : []);
+  });
+
   // Realtime sync lifecycle for the Instances cards: { phase, peerId, ... }.
   // No secrets — just a peer instanceId + counts — so forward as-is.
   instanceEvents.on('sync:progress', (data) => {

@@ -47,34 +47,71 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { parseWorkStatusFilter } from '../../lib/writersRoomPresets.js';
 import { toPgJson } from '../../lib/pgJson.js';
 
+const SYNC_MERGE_CHUNK_SIZE = 100;
+
+function withSortedWorkQueues(ids, fn) {
+  let run = fn;
+  for (let i = ids.length - 1; i >= 0; i -= 1) {
+    const id = ids[i];
+    const next = run;
+    run = () => queueWorkWrite(id, next);
+  }
+  return run();
+}
+
 /**
- * Shared per-record LWW merge for a body-less Writers Room record (folder /
- * exercise) — both federate as of #1645 (follow-up to #1565). Same posture as
- * `mergeWorksFromSync` minus the draft-row decomposition: take the shared write
- * queue (a local mutator holds it across its own read/write), lock the row, rebuild
- * the local record from its `data` JSONB, run the shared pure decision, journal
- * the about-to-be-overwritten local version when remote wins, and persist + seed
- * the conflict-journal base hash. `table` is a hardcoded constant (never user
+ * Shared chunked LWW merge for body-less Writers Room records (folder /
+ * exercise) — both federate as of #1645 (follow-up to #1565). Takes the shared
+ * write queue once per chunk, bulk-locks existing rows in sorted ID order,
+ * folds duplicates sequentially in memory, journals diverged overwrites, and
+ * persists via one UNNEST upsert. `table` is a hardcoded constant (never user
  * input). Returns `{ applied, count }`.
  */
-async function mergeBodylessFromSync(table, kind, queue, mergeFn, persistFn, remoteRecords, source) {
+async function mergeBodylessFromSync(table, kind, queue, mergeFn, persistManyFn, remoteRecords, source) {
   if (!Array.isArray(remoteRecords)) return { applied: false, count: 0 };
   let changed = 0;
-  for (const remote of remoteRecords) {
-    const applied = await queue(() => withTransaction(async (client) => {
-      const sel = await client.query(`SELECT data FROM ${table} WHERE id = $1 FOR UPDATE`, [remote?.id]);
-      const local = sel.rows[0]?.data ?? null;
-      const { next, inserted, remoteWins, changed: didChange } = mergeFn(local, remote);
-      if (!next) return false; // malformed remote → dropped
-      if (!inserted && (!remoteWins || !didChange)) return false; // local wins, or no-op
-      if (!inserted) {
-        await maybeJournalBeforeOverwrite({ kind, id: next.id, local, remote: next, source });
+  for (let offset = 0; offset < remoteRecords.length; offset += SYNC_MERGE_CHUNK_SIZE) {
+    const chunk = remoteRecords.slice(offset, offset + SYNC_MERGE_CHUNK_SIZE);
+    const ids = [...new Set(chunk.map((r) => (typeof r?.id === 'string' && r.id ? r.id : null)).filter(Boolean))].sort();
+    if (ids.length === 0) continue;
+    const chunkChanged = await queue(() => withTransaction(async (client) => {
+      const sel = await client.query(
+        `SELECT id, data FROM ${table} WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE`,
+        [ids],
+      );
+      const byId = new Map();
+      for (const row of sel.rows) {
+        if (row.data) byId.set(row.id, row.data);
       }
-      await persistFn(client, next);
-      await setSyncBaseHash(kind, next.id, contentHashForRecord(kind, next));
-      return true;
+      const finalById = new Map();
+      const toJournal = [];
+      const seenIds = new Set();
+      let appliedCount = 0;
+      for (const remote of chunk) {
+        const local = typeof remote?.id === 'string' ? (byId.get(remote.id) ?? null) : null;
+        const { next, inserted, remoteWins, changed: didChange } = mergeFn(local, remote);
+        if (!next) continue; // malformed remote → dropped
+        if (!inserted && (!remoteWins || !didChange)) continue; // local wins, or no-op
+        if (!inserted && !seenIds.has(next.id)) {
+          toJournal.push({ kind, id: next.id, local, remote: next, source });
+        }
+        seenIds.add(next.id);
+        byId.set(next.id, next);
+        finalById.set(next.id, next);
+        appliedCount += 1;
+      }
+      if (finalById.size === 0) return 0;
+      for (const entry of toJournal) {
+        await maybeJournalBeforeOverwrite(entry);
+      }
+      const ordered = [...finalById.keys()].sort().map((id) => finalById.get(id));
+      await persistManyFn(client, ordered);
+      for (const record of ordered) {
+        await setSyncBaseHash(kind, record.id, contentHashForRecord(kind, record));
+      }
+      return appliedCount;
     }));
-    if (applied) changed += 1;
+    changed += chunkChanged;
   }
   await flushBaseHashes();
   return changed === 0 ? { applied: false, count: 0 } : { applied: true, count: changed };
@@ -129,17 +166,31 @@ export async function listFolderIds({ includeDeleted = false } = {}) {
   return rows.map((r) => r.id);
 }
 
+function prepareFolderRow(folder, now) {
+  const createdAt = mirrorTimestamp(folder?.createdAt, now);
+  const deleted = folder?.deleted === true;
+  const deletedAt = deleted ? mirrorTimestamp(folder?.deletedAt, now) : null;
+  const folderData = { ...folder, deleted, deletedAt };
+  return {
+    id: folder.id,
+    parentId: typeof folder?.parentId === 'string' && folder.parentId ? folder.parentId : null,
+    name: String(folder?.name ?? ''),
+    sortOrder: Number.isInteger(folder?.sortOrder) ? folder.sortOrder : 0,
+    data: toPgJson(folderData),
+    createdAt,
+    updatedAt: mirrorTimestamp(folder?.updatedAt, createdAt),
+    deleted,
+    deletedAt,
+  };
+}
+
 /**
  * Upsert one folder on an open transaction client. The `data` JSONB mirrors the
  * normalized soft-delete pair so `readFolder(includeDeleted)` surfaces a tombstone
  * to the sync sanitizer (the columns alone are never read back into `data`).
  */
 function persistFolderTx(client, folder) {
-  const now = new Date().toISOString();
-  const createdAt = mirrorTimestamp(folder?.createdAt, now);
-  const deleted = folder?.deleted === true;
-  const deletedAt = deleted ? mirrorTimestamp(folder?.deletedAt, now) : null;
-  const folderData = { ...folder, deleted, deletedAt };
+  const row = prepareFolderRow(folder, new Date().toISOString());
   return client.query(
     `INSERT INTO writers_room_folders (id, parent_id, name, sort_order, data, created_at, updated_at, deleted, deleted_at)
      VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9)
@@ -151,16 +202,36 @@ function persistFolderTx(client, folder) {
        updated_at = EXCLUDED.updated_at,
        deleted = EXCLUDED.deleted,
        deleted_at = EXCLUDED.deleted_at`,
+    [row.id, row.parentId, row.name, row.sortOrder, row.data, row.createdAt, row.updatedAt, row.deleted, row.deletedAt],
+  );
+}
+
+/** Bulk-upsert folders on an open transaction client via UNNEST. */
+function persistFoldersTx(client, folders) {
+  if (folders.length === 0) return;
+  const now = new Date().toISOString();
+  const rows = folders.map((folder) => prepareFolderRow(folder, now));
+  return client.query(
+    `INSERT INTO writers_room_folders (id, parent_id, name, sort_order, data, created_at, updated_at, deleted, deleted_at)
+     SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::int[], $5::jsonb[], $6::timestamptz[], $7::timestamptz[], $8::boolean[], $9::timestamptz[])
+     ON CONFLICT (id) DO UPDATE SET
+       parent_id = EXCLUDED.parent_id,
+       name = EXCLUDED.name,
+       sort_order = EXCLUDED.sort_order,
+       data = EXCLUDED.data,
+       updated_at = EXCLUDED.updated_at,
+       deleted = EXCLUDED.deleted,
+       deleted_at = EXCLUDED.deleted_at`,
     [
-      folder.id,
-      typeof folder?.parentId === 'string' && folder.parentId ? folder.parentId : null,
-      String(folder?.name ?? ''),
-      Number.isInteger(folder?.sortOrder) ? folder.sortOrder : 0,
-      toPgJson(folderData),
-      createdAt,
-      mirrorTimestamp(folder?.updatedAt, createdAt),
-      deleted,
-      deletedAt,
+      rows.map((r) => r.id),
+      rows.map((r) => r.parentId),
+      rows.map((r) => r.name),
+      rows.map((r) => r.sortOrder),
+      rows.map((r) => r.data),
+      rows.map((r) => r.createdAt),
+      rows.map((r) => r.updatedAt),
+      rows.map((r) => r.deleted),
+      rows.map((r) => r.deletedAt),
     ],
   );
 }
@@ -189,7 +260,7 @@ export async function deleteFolder(id) {
 
 /** Merge an incoming batch of folder records from a peer (LWW, tombstone-aware). */
 export async function mergeFoldersFromSync(remoteFolders, { source = { via: 'sync', peerId: null } } = {}) {
-  return mergeBodylessFromSync('writers_room_folders', WRITERS_ROOM_FOLDER_KIND, queueFolderWrite, mergeFolderRecord, persistFolderTx, remoteFolders, source);
+  return mergeBodylessFromSync('writers_room_folders', WRITERS_ROOM_FOLDER_KIND, queueFolderWrite, mergeFolderRecord, persistFoldersTx, remoteFolders, source);
 }
 
 /** Hard-remove tombstoned folders whose `deleted_at` is older than the cutoff. */
@@ -228,11 +299,25 @@ export async function listExerciseIds({ includeDeleted = false } = {}) {
   return rows.map((r) => r.id);
 }
 
+function prepareExerciseRow(exercise, now) {
+  const deleted = exercise?.deleted === true;
+  const deletedAt = deleted ? mirrorTimestamp(exercise?.deletedAt, now) : null;
+  const exerciseData = { ...exercise, deleted, deletedAt };
+  return {
+    id: exercise.id,
+    workId: typeof exercise?.workId === 'string' && exercise.workId ? exercise.workId : null,
+    status: typeof exercise?.status === 'string' ? exercise.status.slice(0, 16) : null,
+    data: toPgJson(exerciseData),
+    startedAt: mirrorTimestamp(exercise?.startedAt, null),
+    finishedAt: mirrorTimestamp(exercise?.finishedAt, null),
+    deleted,
+    deletedAt,
+  };
+}
+
 /** Upsert one exercise on an open transaction client (mirrors the soft-delete pair into `data`). */
 function persistExerciseTx(client, exercise) {
-  const deleted = exercise?.deleted === true;
-  const deletedAt = deleted ? mirrorTimestamp(exercise?.deletedAt, new Date().toISOString()) : null;
-  const exerciseData = { ...exercise, deleted, deletedAt };
+  const row = prepareExerciseRow(exercise, new Date().toISOString());
   return client.query(
     `INSERT INTO writers_room_exercises (id, work_id, status, data, started_at, finished_at, deleted, deleted_at)
      VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
@@ -244,15 +329,35 @@ function persistExerciseTx(client, exercise) {
        finished_at = EXCLUDED.finished_at,
        deleted = EXCLUDED.deleted,
        deleted_at = EXCLUDED.deleted_at`,
+    [row.id, row.workId, row.status, row.data, row.startedAt, row.finishedAt, row.deleted, row.deletedAt],
+  );
+}
+
+/** Bulk-upsert exercises on an open transaction client via UNNEST. */
+function persistExercisesTx(client, exercises) {
+  if (exercises.length === 0) return;
+  const now = new Date().toISOString();
+  const rows = exercises.map((exercise) => prepareExerciseRow(exercise, now));
+  return client.query(
+    `INSERT INTO writers_room_exercises (id, work_id, status, data, started_at, finished_at, deleted, deleted_at)
+     SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::jsonb[], $5::timestamptz[], $6::timestamptz[], $7::boolean[], $8::timestamptz[])
+     ON CONFLICT (id) DO UPDATE SET
+       work_id = EXCLUDED.work_id,
+       status = EXCLUDED.status,
+       data = EXCLUDED.data,
+       started_at = EXCLUDED.started_at,
+       finished_at = EXCLUDED.finished_at,
+       deleted = EXCLUDED.deleted,
+       deleted_at = EXCLUDED.deleted_at`,
     [
-      exercise.id,
-      typeof exercise?.workId === 'string' && exercise.workId ? exercise.workId : null,
-      typeof exercise?.status === 'string' ? exercise.status.slice(0, 16) : null,
-      toPgJson(exerciseData),
-      mirrorTimestamp(exercise?.startedAt, null),
-      mirrorTimestamp(exercise?.finishedAt, null),
-      deleted,
-      deletedAt,
+      rows.map((r) => r.id),
+      rows.map((r) => r.workId),
+      rows.map((r) => r.status),
+      rows.map((r) => r.data),
+      rows.map((r) => r.startedAt),
+      rows.map((r) => r.finishedAt),
+      rows.map((r) => r.deleted),
+      rows.map((r) => r.deletedAt),
     ],
   );
 }
@@ -264,7 +369,7 @@ export async function writeExercise(exercise) {
 
 /** Merge an incoming batch of exercise records from a peer (LWW, tombstone-aware). */
 export async function mergeExercisesFromSync(remoteExercises, { source = { via: 'sync', peerId: null } } = {}) {
-  return mergeBodylessFromSync('writers_room_exercises', WRITERS_ROOM_EXERCISE_KIND, queueExerciseWrite, mergeExerciseRecord, persistExerciseTx, remoteExercises, source);
+  return mergeBodylessFromSync('writers_room_exercises', WRITERS_ROOM_EXERCISE_KIND, queueExerciseWrite, mergeExerciseRecord, persistExercisesTx, remoteExercises, source);
 }
 
 /** Hard-remove tombstoned exercises whose `deleted_at` is older than the cutoff. */
@@ -394,29 +499,97 @@ export async function countWorks() {
   return parseInt(rows[0].count, 10);
 }
 
-// Bind tuple for one draft-version row from a manifest draft entry.
-function draftBinds(workId, draft) {
-  return [
-    draft.id,
+function prepareDraftRow(workId, draft, now) {
+  return {
+    id: draft.id,
     workId,
-    typeof draft?.label === 'string' ? draft.label : null,
-    String(draft?.contentFile ?? ''),
-    typeof draft?.contentHash === 'string' ? draft.contentHash : null,
-    Number.isInteger(draft?.wordCount) ? draft.wordCount : 0,
-    toPgJson(Array.isArray(draft?.segmentIndex) ? draft.segmentIndex : []),
-    typeof draft?.createdFromVersionId === 'string' ? draft.createdFromVersionId : null,
-    toPgJson(draft),
-    mirrorTimestamp(draft?.createdAt, new Date().toISOString()),
-  ];
+    label: typeof draft?.label === 'string' ? draft.label : null,
+    contentFile: String(draft?.contentFile ?? ''),
+    contentHash: typeof draft?.contentHash === 'string' ? draft.contentHash : null,
+    wordCount: Number.isInteger(draft?.wordCount) ? draft.wordCount : 0,
+    segmentIndex: toPgJson(Array.isArray(draft?.segmentIndex) ? draft.segmentIndex : []),
+    createdFromVersionId: typeof draft?.createdFromVersionId === 'string' ? draft.createdFromVersionId : null,
+    data: toPgJson(draft),
+    createdAt: mirrorTimestamp(draft?.createdAt, now),
+  };
+}
+
+/** Bulk-upsert draft-version rows via one UNNEST statement, deduplicating by draft id. */
+async function upsertDraftVersionsTx(client, draftEntries) {
+  const byId = new Map();
+  for (const entry of draftEntries) {
+    if (!entry?.draft || typeof entry.draft.id !== 'string') continue;
+    byId.set(entry.draft.id, entry);
+  }
+  if (byId.size === 0) return;
+  const now = new Date().toISOString();
+  const rows = [...byId.values()].map(({ workId, draft }) => prepareDraftRow(workId, draft, now));
+  await client.query(
+    `INSERT INTO writers_room_draft_versions
+       (id, work_id, label, content_file, content_hash, word_count,
+        segment_index, created_from_version_id, data, created_at)
+     SELECT * FROM UNNEST(
+       $1::text[], $2::text[], $3::text[], $4::text[], $5::text[],
+       $6::int[], $7::jsonb[], $8::text[], $9::jsonb[], $10::timestamptz[]
+     )
+     ON CONFLICT (id) DO UPDATE SET
+       work_id = EXCLUDED.work_id,
+       label = EXCLUDED.label,
+       content_file = EXCLUDED.content_file,
+       content_hash = EXCLUDED.content_hash,
+       word_count = EXCLUDED.word_count,
+       segment_index = EXCLUDED.segment_index,
+       created_from_version_id = EXCLUDED.created_from_version_id,
+       data = EXCLUDED.data`,
+    [
+      rows.map((r) => r.id),
+      rows.map((r) => r.workId),
+      rows.map((r) => r.label),
+      rows.map((r) => r.contentFile),
+      rows.map((r) => r.contentHash),
+      rows.map((r) => r.wordCount),
+      rows.map((r) => r.segmentIndex),
+      rows.map((r) => r.createdFromVersionId),
+      rows.map((r) => r.data),
+      rows.map((r) => r.createdAt),
+    ],
+  );
+}
+
+function prepareWorkRow(manifest, now) {
+  const createdAt = mirrorTimestamp(manifest?.createdAt, now);
+  const deleted = manifest?.deleted === true;
+  const deletedAt = deleted ? mirrorTimestamp(manifest?.deletedAt, now) : null;
+  const { drafts: _omit, ...rest } = manifest;
+  // Mirror the tombstone trio INTO the JSONB so readWork(includeDeleted) surfaces
+  // it to the sync sanitizer (the columns alone are never read back into data).
+  const workData = { ...rest, deleted, deletedAt };
+  return {
+    id: manifest.id,
+    folderId: typeof manifest?.folderId === 'string' && manifest.folderId ? manifest.folderId : null,
+    title: String(manifest?.title ?? ''),
+    kind: typeof manifest?.kind === 'string' ? manifest.kind.slice(0, 32) : null,
+    status: typeof manifest?.status === 'string' ? manifest.status.slice(0, 32) : null,
+    activeDraftVersionId: typeof manifest?.activeDraftVersionId === 'string' ? manifest.activeDraftVersionId : null,
+    pipelineSeriesId: typeof manifest?.pipelineSeriesId === 'string' ? manifest.pipelineSeriesId : null,
+    pipelineIssueId: typeof manifest?.pipelineIssueId === 'string' ? manifest.pipelineIssueId : null,
+    cdProjectId: typeof manifest?.cdProjectId === 'string' ? manifest.cdProjectId : null,
+    mediaCollectionId: typeof manifest?.mediaCollectionId === 'string' ? manifest.mediaCollectionId : null,
+    data: toPgJson(workData),
+    createdAt,
+    updatedAt: mirrorTimestamp(manifest?.updatedAt, createdAt),
+    deleted,
+    deletedAt,
+  };
 }
 
 /**
  * Upsert a work manifest AND its draft versions atomically. The manifest's
- * `drafts[]` array is the authoritative version set: we upsert each draft row
- * and DELETE any draft rows for this work no longer in the array (covers a
- * version delete). `created_at` is preserved on conflict for both the work and
- * each draft. Runs in a transaction so a half-written work never leaves orphan
- * draft rows or a draft set out of sync with the manifest.
+ * `drafts[]` array is the authoritative version set: we upsert all draft rows
+ * in one UNNEST query and DELETE any draft rows for this work no longer in the
+ * array (covers a version delete). `created_at` is preserved on conflict for
+ * both the work and each draft. Runs in a transaction so a half-written work
+ * never leaves orphan draft rows or a draft set out of sync with the manifest.
  */
 export async function writeWork(manifest) {
   await withTransaction((client) => persistWorkTx(client, manifest));
@@ -425,16 +598,15 @@ export async function writeWork(manifest) {
 
 /**
  * Upsert a work manifest + its draft rows on an open transaction client. Shared
- * by `writeWork` (its own transaction) and `mergeWorksFromSync` (the per-record
- * merge transaction). The work row's `data` holds the manifest WITHOUT the
- * drafts[] array — the draft rows are authoritative — but WITH the normalized
- * soft-delete pair so the sync sanitizer round-trips a tombstone. Honors
- * `manifest.deleted`/`manifest.deletedAt` (default live) so a tombstone merge
- * persists the deletion instead of resurrecting the row.
+ * by `writeWork` (its own transaction) and `deleteWork`. The work row's `data`
+ * holds the manifest WITHOUT the drafts[] array — the draft rows are
+ * authoritative — but WITH the normalized soft-delete pair so the sync
+ * sanitizer round-trips a tombstone. Honors `manifest.deleted`/`manifest.deletedAt`
+ * (default live) so a tombstone merge persists the deletion instead of
+ * resurrecting the row.
  */
 export async function persistWorkTx(client, manifest, { insertOnly = false } = {}) {
-  const now = new Date().toISOString();
-  const createdAt = mirrorTimestamp(manifest?.createdAt, now);
+  const row = prepareWorkRow(manifest, new Date().toISOString());
   // `drafts` absent (not an array) means "don't touch the draft rows" — the
   // soft-delete tombstone path persists only the work row and must KEEP the
   // existing draft rows (+ .md bodies) until hard-prune. An empty array still
@@ -442,12 +614,6 @@ export async function persistWorkTx(client, manifest, { insertOnly = false } = {
   // behavior writeWork relied on for a version delete).
   const hasDrafts = Array.isArray(manifest?.drafts);
   const drafts = hasDrafts ? manifest.drafts : [];
-  const deleted = manifest?.deleted === true;
-  const deletedAt = deleted ? mirrorTimestamp(manifest?.deletedAt, now) : null;
-  const { drafts: _omit, ...rest } = manifest;
-  // Mirror the tombstone trio INTO the JSONB so readWork(includeDeleted) surfaces
-  // it to the sync sanitizer (the columns alone are never read back into data).
-  const workData = { ...rest, deleted, deletedAt };
   const result = await client.query(
     `INSERT INTO writers_room_works
        (id, folder_id, title, kind, status, active_draft_version_id,
@@ -469,44 +635,29 @@ export async function persistWorkTx(client, manifest, { insertOnly = false } = {
        deleted = EXCLUDED.deleted,
        deleted_at = EXCLUDED.deleted_at`}`,
     [
-      manifest.id,
-      typeof manifest?.folderId === 'string' && manifest.folderId ? manifest.folderId : null,
-      String(manifest?.title ?? ''),
-      typeof manifest?.kind === 'string' ? manifest.kind.slice(0, 32) : null,
-      typeof manifest?.status === 'string' ? manifest.status.slice(0, 32) : null,
-      typeof manifest?.activeDraftVersionId === 'string' ? manifest.activeDraftVersionId : null,
-      typeof manifest?.pipelineSeriesId === 'string' ? manifest.pipelineSeriesId : null,
-      typeof manifest?.pipelineIssueId === 'string' ? manifest.pipelineIssueId : null,
-      typeof manifest?.cdProjectId === 'string' ? manifest.cdProjectId : null,
-      typeof manifest?.mediaCollectionId === 'string' ? manifest.mediaCollectionId : null,
-      toPgJson(workData),
-      createdAt,
-      mirrorTimestamp(manifest?.updatedAt, createdAt),
-      deleted,
-      deletedAt,
+      row.id,
+      row.folderId,
+      row.title,
+      row.kind,
+      row.status,
+      row.activeDraftVersionId,
+      row.pipelineSeriesId,
+      row.pipelineIssueId,
+      row.cdProjectId,
+      row.mediaCollectionId,
+      row.data,
+      row.createdAt,
+      row.updatedAt,
+      row.deleted,
+      row.deletedAt,
     ],
   );
   if (insertOnly && result.rowCount !== 1) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
   if (!hasDrafts) return; // tombstone-only persist — leave draft rows untouched
-  for (const draft of drafts) {
-    if (!draft || typeof draft.id !== 'string') continue;
-    await client.query(
-      `INSERT INTO writers_room_draft_versions
-         (id, work_id, label, content_file, content_hash, word_count,
-          segment_index, created_from_version_id, data, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9::jsonb,$10)
-       ON CONFLICT (id) DO UPDATE SET
-         work_id = EXCLUDED.work_id,
-         label = EXCLUDED.label,
-         content_file = EXCLUDED.content_file,
-         content_hash = EXCLUDED.content_hash,
-         word_count = EXCLUDED.word_count,
-         segment_index = EXCLUDED.segment_index,
-         created_from_version_id = EXCLUDED.created_from_version_id,
-         data = EXCLUDED.data`,
-      draftBinds(manifest.id, draft),
-    );
-  }
+  await upsertDraftVersionsTx(
+    client,
+    drafts.filter((d) => d && typeof d.id === 'string').map((draft) => ({ workId: manifest.id, draft })),
+  );
   // Prune draft rows that are no longer part of the manifest (version delete).
   const keepIds = drafts.map((d) => d?.id).filter((id) => typeof id === 'string');
   if (keepIds.length > 0) {
@@ -520,6 +671,86 @@ export async function persistWorkTx(client, manifest, { insertOnly = false } = {
   // A removed version's Film continuity bindings go with it; the other versions keep theirs.
   const { pruneFilmDraftBindings } = await import('../continuityAudit/scopeLifecycle.js');
   await pruneFilmDraftBindings(manifest.id, keepIds, client.query.bind(client));
+}
+
+/**
+ * Bulk-upsert a chunk of work manifests + their draft versions in constant SQL
+ * statements per chunk. Tombstone-only manifests (where `manifest.drafts` is
+ * absent) leave their existing draft rows untouched.
+ */
+async function persistWorksTx(client, manifests) {
+  if (manifests.length === 0) return;
+  const now = new Date().toISOString();
+  const rows = manifests.map((manifest) => prepareWorkRow(manifest, now));
+  await client.query(
+    `INSERT INTO writers_room_works
+       (id, folder_id, title, kind, status, active_draft_version_id,
+        pipeline_series_id, pipeline_issue_id, cd_project_id, media_collection_id,
+        data, created_at, updated_at, deleted, deleted_at)
+     SELECT * FROM UNNEST(
+       $1::text[], $2::text[], $3::text[], $4::text[], $5::text[],
+       $6::text[], $7::text[], $8::text[], $9::text[], $10::text[],
+       $11::jsonb[], $12::timestamptz[], $13::timestamptz[], $14::boolean[], $15::timestamptz[]
+     )
+     ON CONFLICT (id) DO UPDATE SET
+       folder_id = EXCLUDED.folder_id,
+       title = EXCLUDED.title,
+       kind = EXCLUDED.kind,
+       status = EXCLUDED.status,
+       active_draft_version_id = EXCLUDED.active_draft_version_id,
+       pipeline_series_id = EXCLUDED.pipeline_series_id,
+       pipeline_issue_id = EXCLUDED.pipeline_issue_id,
+       cd_project_id = EXCLUDED.cd_project_id,
+       media_collection_id = EXCLUDED.media_collection_id,
+       data = EXCLUDED.data,
+       updated_at = EXCLUDED.updated_at,
+       deleted = EXCLUDED.deleted,
+       deleted_at = EXCLUDED.deleted_at`,
+    [
+      rows.map((r) => r.id),
+      rows.map((r) => r.folderId),
+      rows.map((r) => r.title),
+      rows.map((r) => r.kind),
+      rows.map((r) => r.status),
+      rows.map((r) => r.activeDraftVersionId),
+      rows.map((r) => r.pipelineSeriesId),
+      rows.map((r) => r.pipelineIssueId),
+      rows.map((r) => r.cdProjectId),
+      rows.map((r) => r.mediaCollectionId),
+      rows.map((r) => r.data),
+      rows.map((r) => r.createdAt),
+      rows.map((r) => r.updatedAt),
+      rows.map((r) => r.deleted),
+      rows.map((r) => r.deletedAt),
+    ],
+  );
+  const worksWithDraftsIds = [];
+  const draftEntries = [];
+  const keepWorkIds = [];
+  const keepDraftIds = [];
+  for (const manifest of manifests) {
+    if (!Array.isArray(manifest?.drafts)) continue; // tombstone-only persist — leave draft rows untouched
+    worksWithDraftsIds.push(manifest.id);
+    for (const draft of manifest.drafts) {
+      if (!draft || typeof draft.id !== 'string') continue;
+      draftEntries.push({ workId: manifest.id, draft });
+      keepWorkIds.push(manifest.id);
+      keepDraftIds.push(draft.id);
+    }
+  }
+  if (worksWithDraftsIds.length === 0) return;
+  await upsertDraftVersionsTx(client, draftEntries);
+  await client.query(
+    `DELETE FROM writers_room_draft_versions d
+     WHERE d.work_id = ANY($1::text[])
+       AND NOT EXISTS (
+         SELECT 1 FROM UNNEST($2::text[], $3::text[]) AS keep(work_id, id)
+         WHERE keep.work_id = d.work_id AND keep.id = d.id
+       )`,
+    [worksWithDraftsIds, keepWorkIds, keepDraftIds],
+  );
+  const { pruneFilmDraftBindingsBatch } = await import('../continuityAudit/scopeLifecycle.js');
+  await pruneFilmDraftBindingsBatch(worksWithDraftsIds, keepWorkIds, keepDraftIds, client.query.bind(client));
 }
 
 /**
@@ -562,33 +793,79 @@ export async function deleteWork(id) {
 export async function mergeWorksFromSync(remoteWorks, { source = { via: 'sync', peerId: null }, senderSchemaVersions = null } = {}) {
   if (!Array.isArray(remoteWorks)) return { applied: false, count: 0 };
   const changedWorks = [];
-  for (const remote of remoteWorks) {
-    const applied = await queueWorkWrite(remote?.id, () => withTransaction(async (client) => {
-      // Lock the work row, then rebuild the local manifest (row data + its draft
-      // rows) so the LWW comparison + journaled snapshot see the full record.
-      const sel = await client.query(`SELECT data FROM writers_room_works WHERE id = $1 FOR UPDATE`, [remote?.id]);
-      let local = null;
-      if (sel.rows[0]) {
+  for (let offset = 0; offset < remoteWorks.length; offset += SYNC_MERGE_CHUNK_SIZE) {
+    const chunk = remoteWorks.slice(offset, offset + SYNC_MERGE_CHUNK_SIZE);
+    const ids = [...new Set(chunk.map((r) => (typeof r?.id === 'string' && r.id ? r.id : null)).filter(Boolean))].sort();
+    if (ids.length === 0) continue;
+    const chunkChanged = await withSortedWorkQueues(ids, () => withTransaction(async (client) => {
+      // Lock all work rows for this chunk in sorted ID order, then hydrate all
+      // existing draft rows in one query so LWW + conflict journal see full manifests.
+      const sel = await client.query(
+        `SELECT id, data FROM writers_room_works WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE`,
+        [ids],
+      );
+      const byId = new Map();
+      if (sel.rows.length > 0) {
+        const existingIds = sel.rows.map((r) => r.id);
         const draftRows = await client.query(
-          `SELECT data FROM writers_room_draft_versions WHERE work_id = $1 ORDER BY created_at, id`,
-          [remote.id],
+          `SELECT work_id, data FROM writers_room_draft_versions WHERE work_id = ANY($1::text[]) ORDER BY work_id, created_at, id`,
+          [existingIds],
         );
-        local = rowsToManifest(sel.rows[0], draftRows.rows);
+        const draftsByWork = new Map();
+        for (const row of draftRows.rows) {
+          let list = draftsByWork.get(row.work_id);
+          if (!list) {
+            list = [];
+            draftsByWork.set(row.work_id, list);
+          }
+          list.push({ data: row.data });
+        }
+        for (const workRow of sel.rows) {
+          const manifest = rowsToManifest(workRow, draftsByWork.get(workRow.id) || []);
+          if (manifest) byId.set(workRow.id, manifest);
+        }
       }
-      const { next, inserted, remoteWins, combined, changed: didChange } = mergeWorkRecord(local, remote, { senderSchemaVersions });
-      if (!next) return false; // malformed remote → dropped
-      if (inserted) {
-        await persistWorkTx(client, next);
-        await setSyncBaseHash(WRITERS_ROOM_WORK_KIND, next.id, contentHashForRecord(WRITERS_ROOM_WORK_KIND, next));
-        return { work: next };
+      const finalById = new Map();
+      const baseHashById = new Map();
+      const toJournal = [];
+      const overwrittenOrInsertedIds = new Set();
+      const chunkApplied = [];
+      for (const remote of chunk) {
+        const local = typeof remote?.id === 'string' ? (byId.get(remote.id) ?? null) : null;
+        const { next, inserted, remoteWins, combined, changed: didChange } = mergeWorkRecord(local, remote, { senderSchemaVersions });
+        if (!next) continue; // malformed remote → dropped
+        if (inserted) {
+          byId.set(next.id, next);
+          finalById.set(next.id, next);
+          baseHashById.set(next.id, next);
+          overwrittenOrInsertedIds.add(next.id);
+          chunkApplied.push({ work: next });
+          continue;
+        }
+        if (!didChange) continue;
+        if (remoteWins && !overwrittenOrInsertedIds.has(next.id)) {
+          toJournal.push({ kind: WRITERS_ROOM_WORK_KIND, id: next.id, local, remote: next, source });
+        }
+        byId.set(next.id, next);
+        finalById.set(next.id, next);
+        if (remoteWins) {
+          baseHashById.set(next.id, next);
+          overwrittenOrInsertedIds.add(next.id);
+        }
+        chunkApplied.push({ work: next, combined });
       }
-      if (!didChange) return false;
-      if (remoteWins) await maybeJournalBeforeOverwrite({ kind: WRITERS_ROOM_WORK_KIND, id: next.id, local, remote: next, source });
-      await persistWorkTx(client, next);
-      if (remoteWins) await setSyncBaseHash(WRITERS_ROOM_WORK_KIND, next.id, contentHashForRecord(WRITERS_ROOM_WORK_KIND, next));
-      return { work: next, combined };
+      if (finalById.size === 0) return [];
+      for (const entry of toJournal) {
+        await maybeJournalBeforeOverwrite(entry);
+      }
+      const ordered = [...finalById.keys()].sort().map((id) => finalById.get(id));
+      await persistWorksTx(client, ordered);
+      for (const [id, work] of baseHashById) {
+        await setSyncBaseHash(WRITERS_ROOM_WORK_KIND, id, contentHashForRecord(WRITERS_ROOM_WORK_KIND, work));
+      }
+      return chunkApplied;
     }));
-    if (applied) changedWorks.push(applied);
+    if (chunkChanged.length > 0) changedWorks.push(...chunkChanged);
   }
   await flushBaseHashes();
   announceSyncedWorks(changedWorks);

@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { isValidTimeString } from '../../lib/timeWindow';
 import { FormField } from '../ui/FormField';
 
@@ -14,6 +15,7 @@ export function quietWindowError({ start, end, daysOfWeek }) {
 }
 
 export default function QuietHoursFields({ windows, onChange, timezone, inputClass }) {
+  const baseId = useId();
   const patchWindow = (id, changes) => onChange(windows.map(window => window.id === id ? { ...window, ...changes } : window));
   const addWindow = () => {
     const id = Math.max(-1, ...windows.map(window => window.id)) + 1;
@@ -30,19 +32,22 @@ export default function QuietHoursFields({ windows, onChange, timezone, inputCla
       {windows.map((window, index) => {
         const days = window.daysOfWeek ?? EVERY_DAY;
         const error = quietWindowError(window);
+        const errorId = error ? `${baseId}-window-${window.id}-error` : undefined;
+        const timeInvalid = !isValidTimeString(window.start) || !isValidTimeString(window.end) || window.start === window.end;
+        const daysInvalid = !timeInvalid && days.length === 0;
         return (
           <fieldset key={window.id} className="min-w-0 space-y-2 rounded-lg border border-port-border p-3">
             <legend className="px-1 text-sm text-port-text-muted">Quiet window {index + 1}</legend>
             <div className="flex flex-wrap items-end gap-3">
               <FormField label="Start" className="max-w-full">
-                <input type="time" required value={window.start} onChange={event => patchWindow(window.id, { start: event.target.value })} className={inputClass} />
+                <input type="time" required value={window.start} aria-invalid={timeInvalid ? 'true' : undefined} aria-describedby={timeInvalid ? errorId : undefined} onChange={event => patchWindow(window.id, { start: event.target.value })} className={inputClass} />
               </FormField>
               <FormField label="End" className="max-w-full">
-                <input type="time" required value={window.end} onChange={event => patchWindow(window.id, { end: event.target.value })} className={inputClass} />
+                <input type="time" required value={window.end} aria-invalid={timeInvalid ? 'true' : undefined} aria-describedby={timeInvalid ? errorId : undefined} onChange={event => patchWindow(window.id, { end: event.target.value })} className={inputClass} />
               </FormField>
               <button type="button" className={buttonClass} aria-label={`Remove quiet window ${index + 1}`} onClick={() => onChange(windows.filter(item => item.id !== window.id))}>Remove</button>
             </div>
-            <fieldset className="min-w-0">
+            <fieldset className="min-w-0" aria-describedby={daysInvalid ? errorId : undefined}>
               <legend className="text-xs text-port-text-muted">Days</legend>
               <div className="flex flex-wrap gap-x-3">
                 {DAYS.map((label, day) => (
@@ -55,7 +60,7 @@ export default function QuietHoursFields({ windows, onChange, timezone, inputCla
                 ))}
               </div>
             </fieldset>
-            {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
+            {error && <p id={errorId} role="alert" className="text-xs text-port-error">{error}</p>}
           </fieldset>
         );
       })}

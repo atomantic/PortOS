@@ -882,4 +882,81 @@ describe('harness context editor', () => {
     switchTab('Generation');
     expect(screen.queryByLabelText('OpenCode context')).not.toBeInTheDocument();
   });
+
+  describe('legacy CoS runner migration and repair', () => {
+    const legacyCodex = {
+      id: 'legacy-codex',
+      name: 'Legacy Codex',
+      type: 'cli',
+      command: '/opt/tools/codex',
+      runnerCommandAllowed: false,
+      envVars: { PATH: '/opt/tools/bin:/usr/bin', FOO: 'bar' },
+      secretEnvVars: [],
+    };
+
+    it('offers one-click migration from a legacy explicit path and PATH override to the detected bare binary', async () => {
+      renderForm({
+        provider: legacyCodex,
+        runnerAllowedCommands: ['claude', 'codex'],
+        runtimes: { codex: { installed: true, path: '/usr/local/bin/codex' } },
+      });
+
+      expect(screen.getByText(/uses an explicit path/i)).toBeInTheDocument();
+      expect(screen.getByText(/PORTOS_COS_TRUSTED_BIN_DIRS/)).toBeInTheDocument();
+      expect(screen.getByText('/opt/tools')).toBeInTheDocument();
+      expect(screen.getByText(/PortOS already detected bare/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Use detected bare command "codex" & remove PATH/i }));
+
+      expect(screen.getByLabelText('Command *')).toHaveValue('codex');
+      expect(screen.queryByText(/uses an explicit path/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/strips/i)).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(api.updateProvider).toHaveBeenCalledWith('legacy-codex', expect.objectContaining({
+        command: 'codex',
+        envVars: { FOO: 'bar' },
+      })));
+    });
+
+    it('suppresses the command warning for a server-verified trusted absolute path while still offering PATH cleanup', async () => {
+      renderForm({
+        provider: { ...legacyCodex, runnerCommandAllowed: true },
+        runnerAllowedCommands: ['claude', 'codex'],
+      });
+
+      expect(screen.queryByText(/uses an explicit path/i)).not.toBeInTheDocument();
+      expect(screen.getByText(/strips/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Remove PATH/i }));
+      expect(screen.queryByText(/strips/i)).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(api.updateProvider).toHaveBeenCalledWith('legacy-codex', expect.objectContaining({
+        command: '/opt/tools/codex',
+        envVars: { FOO: 'bar' },
+      })));
+    });
+
+    it('warns and removes runner-blocked env vars in the Environment tab', async () => {
+      renderForm({
+        provider: {
+          ...legacyCodex,
+          command: 'codex',
+          runnerCommandAllowed: true,
+          envVars: { Path: '/opt/tools/bin', NODE_OPTIONS: '--max-old-space-size=4096', FOO: 'bar' },
+        },
+        runnerAllowedCommands: ['claude', 'codex'],
+      });
+
+      switchTab('Environment');
+      expect(screen.getByText(/CoS Agent Runner strips/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Remove runner-blocked variables/i }));
+
+      expect(screen.queryByText(/CoS Agent Runner strips/i)).not.toBeInTheDocument();
+      expect(screen.getByLabelText('FOO value')).toHaveValue('bar');
+      expect(screen.queryByLabelText('Path value')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('NODE_OPTIONS value')).not.toBeInTheDocument();
+    });
+  });
 });

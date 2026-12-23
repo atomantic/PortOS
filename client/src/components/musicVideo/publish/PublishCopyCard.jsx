@@ -58,7 +58,7 @@ function CopyField({ id, field, platformLabel, initial, onSave }) {
         <div className="flex items-center gap-2">
           {field.max && <span className={`text-[10px] font-mono ${over ? 'text-port-error' : 'text-port-text-muted'}`}>{value.length}/{field.max}</span>}
           <button type="button" onClick={() => copyToClipboard(value, `${field.label} copied`)} disabled={!value}
-            aria-label={`Copy ${field.label} for ${platformLabel}`} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted disabled:opacity-40 min-h-[44px] sm:min-h-0 px-1"><Copy size={12} /></button>
+            aria-label={`Copy ${field.label} for ${platformLabel}`} className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted disabled:opacity-40 min-h-[44px] sm:min-h-0 px-1"><Copy size={12} /></button>
         </div>
       </div>
       <Input id={id} value={value} rows={field.multiline ? 4 : undefined}

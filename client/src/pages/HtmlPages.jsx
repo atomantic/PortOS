@@ -368,7 +368,7 @@ function RunCard({ run, selected, compareFull, onToggle, onDelete, onResume }) {
         {run.status === 'complete' && run.finishedAt && run.startedAt ? ` · ${formatDurationMs(Date.parse(run.finishedAt) - Date.parse(run.startedAt))}` : ''}
       </p>
       <div className="mt-auto flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => onToggle(run.id)} disabled={!selected && compareFull} aria-pressed={selected} className={`min-h-[44px] rounded border px-3 text-xs ${selected ? 'border-port-accent bg-port-accent/10 text-white' : 'border-port-border text-gray-300 hover:border-port-accent'} disabled:opacity-40`}>
+        <button type="button" onClick={() => onToggle(run.id)} disabled={!selected && compareFull} aria-pressed={selected} className={`min-h-[44px] rounded border px-3 text-xs ${selected ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-gray-300 hover:border-port-accent'} disabled:opacity-40`}>
           {selected ? 'In comparison' : 'Compare'}
         </button>
         {retryable(run) && (
