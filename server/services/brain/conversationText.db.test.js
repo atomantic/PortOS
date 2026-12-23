@@ -8,7 +8,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { readFile, stat, utimes, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import express from '../../lib/http/index.js';
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeerSync, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
 import { request } from '../../lib/testHelper.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
@@ -18,18 +18,23 @@ const state = vi.hoisted(() => ({ failIndex: false }));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-conversation-text-') }));
 vi.mock('../../lib/pgFileFacade.js', async (importOriginal) => ({ ...await importOriginal(), isFileBackend: () => false }));
-vi.mock('../instanceIdentity.js', () => ({ getInstanceId: () => Promise.resolve('test-instance') }));
+vi.mock('../instanceIdentity.js', () => mockTestIdentity());
+vi.mock('../sharing/peerSync.js', async (importOriginal) => mockNoPeerSync(await importOriginal()));
 vi.mock('./conversationTextDb.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
     replaceArchive: (...args) => (state.failIndex ? Promise.reject(new Error('index down')) : actual.replaceArchive(...args)),
+    removeArchive: (...args) => (state.failIndex ? Promise.reject(new Error('index down')) : actual.removeArchive(...args)),
   };
 });
 
 const { importConversations, parseExport } = await import('../chatgptImport.js');
 const { chatgptArchiveRoot } = await import('../chatgptArchive.js');
 const { deleteMemoryEntry } = await import('./brain.js');
+const { createMemoryEntry, listErasures } = await import('./brainStorage.js');
+const { applyRemoteChanges } = await import('./brainSync.js');
+const { eraseDeletedConversations, initConversationErasure } = await import('./conversationErasure.js');
 const { fanOutSearch } = await import('../search.js');
 const { fillConversationText, findConversationMatches } = await import('./conversationText.js');
 const { default: brainCrudRoutes } = await import('../../routes/brainCrud.js');
@@ -84,6 +89,12 @@ const rowsOf = async (id) => (await query(
 const brainHits = async (q) => (await fanOutSearch(q)).sources.find((source) => source.id === 'brain')?.results ?? [];
 const listSearch = async (q) => (await request(app).get(`/api/brain/memories?search=${encodeURIComponent(q)}&limit=25`)).body;
 const matchedNames = async (q) => [...(await findConversationMatches(q))?.names ?? []];
+const archiveExists = (id) => stat(join(chatgptArchiveRoot(), archiveName(id))).then(() => true, () => false);
+const deleteOnPeer = (id) => applyRemoteChanges([{
+  op: 'delete', type: 'memories', id, record: { updatedAt: new Date(Date.now() + 60_000).toISOString() }, originInstanceId: 'peer-instance',
+}]);
+// A delete answers before its files are removed (conversationErasure.js). This waits for the removals.
+const filesRemoved = () => eraseDeletedConversations();
 
 afterAll(async () => {
   if (dbReady) {
@@ -97,6 +108,7 @@ describe.skipIf(!runDb)('full-text search of imported conversations', () => {
   let imported;
 
   beforeAll(async () => {
+    await initConversationErasure();
     imported = await importAll(
       conversation('long', 'A long walk', longTexts(`The keeper of the ${word('vellichor')} and/or the ${word('lantern')}.Then silence.`)),
       conversation('early', 'An early note', [`We met the ${word('heron')} at the start.`, 'It flew.']),
@@ -191,8 +203,53 @@ describe.skipIf(!runDb)('full-text search of imported conversations', () => {
     expect(await rowsOf('broken')).toEqual(damagedRows);
   });
 
+  it('removes the rows when the delete arrives from another machine', async () => {
+    const [{ memoryId: id }] = (await importAll(conversation('synced', 'Deleted elsewhere', [`A ${word('marmot')} sleeps.`]))).results;
+    expect(await matchedNames(word('marmot'))).toEqual([archiveName('synced')]);
+
+    await deleteOnPeer(id);
+    await filesRemoved();
+
+    expect(await rowsOf('synced')).toEqual([]);
+    expect(await archiveExists('synced')).toBe(false);
+  });
+
+  it('keeps the rows of an archive that another memory still names, until that one goes too', async () => {
+    const [{ memoryId: first }] = (await importAll(conversation('twice', 'Imported twice', [`An ${word('ibex')} climbs.`]))).results;
+    const second = await createMemoryEntry({ title: 'Imported twice', content: 'x', source: 'chatgpt-import', sourceRef: archiveName('twice') });
+
+    await deleteMemoryEntry(first);
+    await filesRemoved();
+
+    expect(await archiveExists('twice')).toBe(true);
+    expect(await matchedNames(word('ibex'))).toEqual([archiveName('twice')]);
+    expect((await brainHits(word('ibex'))).map((hit) => hit.id)).toEqual([second.id]);
+
+    await deleteOnPeer(second.id);
+    await filesRemoved();
+    expect(await rowsOf('twice')).toEqual([]);
+    expect(await archiveExists('twice')).toBe(false);
+  });
+
+  it('deletes a conversation when the index cannot be written, and the fill drops its rows', async () => {
+    const [{ memoryId: id }] = (await importAll(conversation('stuck', 'Stuck rows', [`A ${word('osprey')} dives.`]))).results;
+
+    state.failIndex = true;
+    await expect(deleteMemoryEntry(id)).resolves.toBe(true);
+    await filesRemoved();
+    state.failIndex = false;
+    expect(await archiveExists('stuck')).toBe(false);
+    expect((await rowsOf('stuck')).length).toBe(1);
+    // The failure left nothing for the deletion to do again.
+    expect(await listErasures()).toEqual([]);
+
+    await fillConversationText({ pauseMs: 0 });
+    expect(await rowsOf('stuck')).toEqual([]);
+  });
+
   it('removes the rows of a deleted conversation and of an archive that is gone', async () => {
     await deleteMemoryEntry(memoryId('long'));
+    await filesRemoved();
 
     expect(await rowsOf('long')).toEqual([]);
     expect(await brainHits(word('vellichor'))).toEqual([]);
