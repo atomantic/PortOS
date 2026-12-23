@@ -1,0 +1,89 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../../../hooks/useInstanceFeatures.js';
+import GoalProgressWidget from './GoalProgressWidget';
+
+const mocks = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  resource: { data: null, loading: false },
+}));
+
+vi.mock('../../../hooks/useSocketResource', () => ({
+  useSocketResource: () => mocks.resource,
+}));
+vi.mock('../../../services/apiGoals.js', () => ({ getGoals: vi.fn() }));
+// useInstanceFeatures reads apiAppShell.js directly, not the api barrel (#16562).
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: mocks.getInstanceFeatures,
+}));
+
+const goal = (overrides) => ({
+  status: 'active',
+  horizon: '1-year',
+  progress: 40,
+  progressHistory: [],
+  createdAt: new Date().toISOString(),
+  ...overrides,
+});
+
+// Settle the instance-feature read so its state update lands inside the test.
+const renderWidget = async () => {
+  render(
+    <MemoryRouter>
+      <GoalProgressWidget />
+    </MemoryRouter>
+  );
+  await act(async () => {});
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  __resetInstanceFeatureCache();
+  mocks.getInstanceFeatures.mockResolvedValue({
+    features: [{ id: 'post', enabled: true }, { id: 'health', enabled: false }],
+  });
+  mocks.resource = {
+    loading: false,
+    data: {
+      goals: [
+        goal({ id: 'g-film', title: 'Finish the film', category: 'creative' }),
+        goal({ id: 'g-tribe', title: 'Call the family', category: 'health', featureAreas: ['tribe'] }),
+        goal({ id: 'g-fit', title: 'Stay fit', category: 'health', featureAreas: ['post', 'bodyHealth'] }),
+      ],
+    },
+  };
+});
+
+describe('GoalProgressWidget related pages', () => {
+  it('links each goal to the pages for its category on its own row', async () => {
+    await renderWidget();
+
+    expect(screen.getByRole('link', { name: 'Writers Room' }).getAttribute('href')).toBe('/writers-room');
+    expect(screen.getByRole('link', { name: 'Universes' }).getAttribute('href')).toBe('/universes');
+    expect(screen.getByRole('link', { name: 'Series Pipeline' }).getAttribute('href')).toBe('/pipeline');
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Daily POST' })).toBeTruthy());
+  });
+
+  it('uses the per-goal override instead of the category default', async () => {
+    await renderWidget();
+
+    expect(screen.getByRole('link', { name: 'Tribe' }).getAttribute('href')).toBe('/tribe');
+    // Health's category default includes Body Health; the override on this goal replaces it.
+    expect(screen.queryAllByRole('link', { name: 'Body Health' })).toHaveLength(0);
+  });
+
+  it('hides an overridden page whose feature is switched off', async () => {
+    await renderWidget();
+
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Daily POST' })).toBeTruthy());
+    expect(screen.queryAllByRole('link', { name: 'Body Health' })).toHaveLength(0);
+  });
+
+  it('keeps each goal title linked to its detail page', async () => {
+    await renderWidget();
+
+    expect(screen.getByRole('link', { name: /Finish the film/ }).getAttribute('href')).toBe('/goals/list/g-film');
+  });
+});

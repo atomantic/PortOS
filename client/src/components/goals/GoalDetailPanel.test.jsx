@@ -319,7 +319,7 @@ describe('GoalDetailPanel provenance chip', () => {
   });
 });
 
-describe('GoalDetailPanel Daily Driver feature-area override (issue #2679)', () => {
+describe('GoalDetailPanel related-pages override (issue #2679)', () => {
   it('shows the category default (greyed) when no per-goal override is set', async () => {
     // mastery → ['post', 'memory'] → "Daily POST, Memory" per goalFeatureMap.
     await renderPanel();
@@ -406,7 +406,7 @@ describe('GoalDetailPanel Daily Driver feature-area override (issue #2679)', () 
 
   it('shows the category-default hint for an override of only forward-unknown ids', async () => {
     // Only forward-unknown ids selected → no visible button is active and the
-    // Daily Driver falls back to the category default at read time, so the hint
+    // the Goal Progress links fall back to the category default at read time, so the hint
     // must be shown (gating on known-selection, not raw array length).
     await renderPanel({ ...baseGoal, featureAreas: ['someFutureAreaFromANewerPeer'] });
     await openEdit();
