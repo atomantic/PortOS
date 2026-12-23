@@ -178,7 +178,7 @@ export async function startExploreRound(input, { preview = false } = {}) {
   const settings = await getSettings();
   const mode = input.imageMode || null;
   const model = mode ? input.imageModelId || null : null;
-  const target = refinement.resolveImageTargetLimits(settings, null, { mode, model, usableInstallFallback: true },
+  const target = await refinement.resolveImageTargetLimits(settings, null, { mode, model, usableInstallFallback: true },
     'Choose a queueable image backend before exploring', mode === IMAGE_GEN_MODE.LOCAL ? model || undefined : undefined);
   if (mode && target.mode !== mode) throw new ServerError(`The ${mode} image backend is not available`, { status: 409, code: 'EXPLORE_BACKEND_UNAVAILABLE' });
   const branch = !!input.parent;

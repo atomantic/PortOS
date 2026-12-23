@@ -79,7 +79,7 @@ export async function resolveQueueableImage(settings, route, refusal) {
   return { settings, mode, cloud, localModel, route, modelCandidates };
 }
 
-async function selectLocalModel({ settings, localModel, route, modelCandidates }, common) {
+async function selectLocalModel({ settings, localModel, route = {}, modelCandidates }, common) {
   const prepare = await import('./prepareParams.js');
   const chosen = localModel?.id ?? route.localModelId;
   const { pythonPath, selectedModel } = route.checkLocalRuntime === false
@@ -102,8 +102,8 @@ async function selectLocalModel({ settings, localModel, route, modelCandidates }
  * @returns {Promise<{ mode: string, model: string|null, localModel: object|null, params: object }>}
  */
 export async function imageJob(target, common) {
-  const { settings, mode, cloud, route } = target;
-  const shared = route?.savedCleaners === false ? common : { ...common, ...resolveImageCleaners(common, settings, mode) };
+  const { settings, mode, cloud, route = {} } = target;
+  const shared = route.savedCleaners === false ? common : { ...common, ...resolveImageCleaners(common, settings, mode) };
   if (cloud) return { mode, model: cloud.modelId || null, localModel: null, params: { ...cloud.jobParams, ...shared } };
   if (mode === IMAGE_GEN_MODE.EXTERNAL) {
     const { externalImageJobParams } = await import('./external.js');
