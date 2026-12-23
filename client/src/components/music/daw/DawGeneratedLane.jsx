@@ -20,6 +20,7 @@ import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerSty
 import StudioEditor from '../studio/StudioEditor';
 import { selectErrorLine } from '../CodePanelEditor';
 import { activeRenderId, arrangementSeconds } from './dawArrangement.js';
+import { ApplyCodeButton } from './DawFields';
 import DawLaneCodeWriter from './DawLaneCodeWriter';
 import { DAW_SUPERCOLLIDER_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
 
@@ -210,9 +211,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
       <div>
         <div className="mb-1 flex items-center justify-between gap-2">
           <label htmlFor={`daw-lane-${lane.id}-sc`} className={LABEL_CLASS}>SuperCollider code</label>
-          {draft !== source && (
-            <button type="button" tabIndex={-1} className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commitDraft}>Apply</button>
-          )}
+          <ApplyCodeButton dirty={draft !== source} onApply={commitDraft} />
         </div>
         <StudioEditor
           editorRef={editorRef}
