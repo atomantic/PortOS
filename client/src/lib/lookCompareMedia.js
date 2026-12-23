@@ -7,8 +7,9 @@
 
 import { filmShotSourceWindow } from '../../../server/lib/film/retime/shotSourceWindow.js';
 import { shotPlayedSourceWindow } from '../../../server/lib/musicVideo/musicVideoClipTrim.js';
-import { wordTimedScenes } from '../../../server/lib/musicVideo/musicVideoLayers.js';
+import { CLIP_TIMING_FPS, wordTimedScenes } from '../../../server/lib/musicVideo/musicVideoLayers.js';
 import { isContinuingScene, resolveSourceTake } from '../../../server/lib/musicVideo/musicVideoSourceTake.js';
+import { round3 } from '../../../server/lib/primitives/roundNumber.js';
 
 const dur = (scene) => (Number.isFinite(scene?.endSec) && Number.isFinite(scene?.startSec) ? Math.max(0, scene.endSec - scene.startSec) : null);
 
@@ -20,7 +21,9 @@ export function filmCompareMedia(scenes = []) {
       // A film shot carries its finishing fields, so it is its own finishing entry. Reverse plays this same window backwards.
       const { startSec, requiredEndSec } = filmShotSourceWindow(scene, scene);
       const length = dur(scene);
-      const trim = take.video && (startSec > 0 || length) ? { startSec, ...(length ? { endSec: requiredEndSec } : {}) } : null;
+      // A very short slowed-down shot still shows one frame.
+      const endSec = Math.max(requiredEndSec, round3(startSec + 1 / CLIP_TIMING_FPS));
+      const trim = take.video && (startSec > 0 || length) ? { startSec, ...(length ? { endSec } : {}) } : null;
       return {
         id: `${scene.sceneId}:${take.filename}`,
         label: `Shot ${scene.sceneId} · ${take.label || take.name || `Take ${index + 1}`}${take.video ? ' (clip)' : ''}`,

@@ -14,7 +14,7 @@
  * card asks it whether to offer the step, the server plans the cut with it.
  */
 
-import { isPreMusicShot } from './musicVideoColdOpen.js';
+import { isPreMusicShot, normalizePreMusic } from './musicVideoColdOpen.js';
 import { plannedTransitions, sceneCutEffect } from './musicVideoCutEffects.js';
 import {
   CLIP_TIMING_FPS, clipLoops, clipOffsetSec, clipReversed, clipSpeedRate,
@@ -42,8 +42,9 @@ export const shotPlayedSpanSec = (scene) => (scene.wordCut
  * the `{ inSec, outSec }` of a performance take or a returning shot's window. Follows renderPlan.js: an authored or
  * repaired span plays for the shot's length, past any edit out-point; any other shot plays through that out-point.
  */
-export function shotPlayedSourceWindow(scene, edit = selectedPerformanceInstruction(scene)?.edit ?? null) {
-  if (isPreMusicShot(scene)) return null;
+export function shotPlayedSourceWindow(shot, edit = selectedPerformanceInstruction(shot)?.edit ?? null) {
+  // A shot before the song is cut as an authored span of its own length (renderPlan.js resolveColdOpenClips).
+  const scene = isPreMusicShot(shot) ? { ...shot, startSec: 0, endSec: normalizePreMusic(shot.preMusic).durationSec, beatAligned: true } : shot;
   const rate = clipSpeedRate(scene);
   const start = (edit?.inSec ?? 0) + clipOffsetSec(scene);
   const startSec = Math.max(0, start);
