@@ -350,3 +350,57 @@ it.skipIf(!ready)('leaves rebuildable state out, lists it first, and carries the
     }
   } finally { await closeLoopbackServer(server); }
 }, 120000);
+
+it.skipIf(!ready)('says the true size of a project with document versions, keeps no derived stem, and refuses a damaged copy', async () => {
+  const sourceRoot = createTempDataRoot('mv-bundle-size-source-'), targetRoot = createTempDataRoot('mv-bundle-size-target-');
+  roots.push(sourceRoot, targetRoot); fixture.root = sourceRoot; fixture.instance = 'fictional-mv-size';
+  await mkdir(PATHS.music, { recursive: true });
+  const bin = await findFfmpegWithLimiterLatency();
+  for (const [name, hz] of [['song.wav', 440], ['separated.wav', 550]]) {
+    expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', `sine=frequency=${hz}:duration=1`, '-c:a', 'pcm_s16le', join(PATHS.music, name)] })).ok).toBe(true);
+  }
+  const name = `Fictional sizes ${randomUUID()}`;
+  const project = await projects.createProject({ name, uploadedAudioFilename: 'song.wav' }); projectIds.push(project.id);
+  const versions = ['doc-active', 'doc-draft'].map(version => `music-video/${project.id}/composition/${version}`);
+  for (const directory of versions) {
+    const path = join(PATHS.data, ...directory.split('/')); await mkdir(join(path, 'media'), { recursive: true });
+    await writeFile(join(path, 'index.html'), `<p>${directory.split('/').at(-1)}</p>`);
+    await writeFile(join(path, 'manifest.json'), JSON.stringify({ version: 1, basis: 'fictional', sections: [], baseDocumentDirectory: versions[0] }));
+    // Both versions use the same picture, which the ZIP holds once.
+    await writeFile(join(path, 'media', 'shared.bin'), Buffer.alloc(300_000, 7));
+  }
+  const pointer = directory => ({ directory, entry: 'index.html', source: { kind: 'generated', name: null }, revisionNotes: [] });
+  await projects.mutateProjectRecord(project.id, current => ({ project: { ...current,
+    vocalStemFilename: 'separated.wav', vocalStemMasterFilename: 'song.wav', vocalStemDerived: true, performanceConditioningSource: 'vocal-stem',
+    composition: { mode: 'document', document: pointer(versions[0]), documentDraft: pointer(versions[1]) } } }));
+  const app = express(); app.use(express.json()); app.use('/api/music-video', routes); app.use(errorMiddleware);
+  const server = await startLoopbackServer(app), base = `http://127.0.0.1:${server.address().port}/api/music-video`;
+  const upload = bytes => { const form = new FormData(); form.append('file', new Blob([bytes]), 'music-video.zip'); return fetch(`${base}/import-bundle`, { method: 'POST', body: form }); };
+  try {
+    const check = await (await fetch(`${base}/${project.id}/bundle-check`)).json();
+    expect(check.omitted).toEqual(['Vocal stem (separate it from the song again)']);
+    const exported = await fetch(`${base}/${project.id}/bundle-stream`); expect(exported.status, await exported.clone().text()).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer()), archivePath = join(sourceRoot, 'fixture.zip');
+    await writeFile(archivePath, zip);
+    const packed = await withTemporaryStoredZip64(archivePath, async archive => archive.entries.filter(entry => entry.name.startsWith('assets/')).reduce((sum, entry) => sum + entry.size, 0));
+    expect(check.sizeBytes).toBe(packed);
+
+    fixture.root = targetRoot;
+    const changed = Buffer.from(zip); changed[changed.indexOf(Buffer.alloc(64, 7)) + 1000] ^= 1;
+    for (const damaged of [changed, zip.subarray(0, zip.length - 200), zip.subarray(0, 5000)]) {
+      const refused = await upload(damaged);
+      expect(refused.status).toBe(400);
+      expect((await refused.json()).error).toEqual(expect.any(String));
+    }
+    expect((await query("SELECT id FROM music_video_projects WHERE data->>'name' = $1", [name])).rows).toEqual([{ id: project.id }]);
+    expect(await readdir(PATHS.data).catch(() => [])).not.toContain('music-video');
+
+    const response = await upload(zip), { project: imported, ...rest } = await response.json();
+    expect(response.status, JSON.stringify(rest)).toBe(201); projectIds.push(imported.id);
+    expect(imported.vocalStemFilename ?? null).toBeNull();
+    expect(imported.performanceConditioningSource).toBe('master');
+    expect(await readFile(join(PATHS.data, ...imported.composition.documentDraft.directory.split('/'), 'index.html'), 'utf8')).toBe('<p>doc-draft</p>');
+    const again = await (await fetch(`${base}/${imported.id}/bundle-check`)).json();
+    expect(again).toMatchObject({ ok: true, sizeBytes: packed });
+  } finally { await closeLoopbackServer(server); }
+}, 120000);

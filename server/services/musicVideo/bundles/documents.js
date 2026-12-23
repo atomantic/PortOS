@@ -1,6 +1,6 @@
 /** Snapshot, validate and remap immutable Music Video document versions without running them. */
 import { isUtf8 } from 'node:buffer';
-import { lstat, readFile } from 'node:fs/promises';
+import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from '../../../lib/schema/index.js';
 import { ServerError } from '../../../lib/errorHandler.js';
@@ -124,6 +124,22 @@ export async function snapshotDocuments(project, snapshot, { signal } = {}) {
   validateDocuments(project, documents);
   await validateGeneratedIndexes(project, documents, contents);
   return { documents, contents };
+}
+
+/** Path and size of every file in the versions a project exports. */
+export async function documentFileSizes(project) {
+  const files = [];
+  for (const directory of documentDirectories(project).directories) {
+    const root = join(PATHS.data, ...directory.split('/'));
+    const info = await lstat(root).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+    if (!info?.isDirectory()) throw fail('A Music Video document revision is missing');
+    for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const path = join(entry.parentPath, entry.name);
+      files.push({ path, size: (await lstat(path)).size });
+    }
+  }
+  return files;
 }
 
 /** Rewrite exact known directory pointers, preserving source records in bundleImport. */
