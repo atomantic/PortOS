@@ -192,7 +192,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
                 ].map(([name, label, min, max, step, fallback]) => (
                   <div key={name}>
                     <label htmlFor={`abuse-policy-${name}`} className="block text-xs text-gray-400 mb-1">{label}</label>
-                    <DraftNumber value={policy[name] ?? defaults[name] ?? fallback} min={min} max={max} onCommit={limit => patch({ [name]: limit })}>
+                    <DraftNumber value={policy[name] ?? defaults[name] ?? fallback} min={min} max={max} integer={step === 1} onCommit={limit => patch({ [name]: limit })}>
                       {field => <input id={`abuse-policy-${name}`} className={INPUT_CLASS} type="number" onInvalid={event => { event.currentTarget.closest('details').open = true; }} step={step} required {...field} />}
                     </DraftNumber>
                   </div>
