@@ -392,3 +392,19 @@ describe('removeFilmShot', () => {
     expect(removeFilmShot('[[SHOT x 1s]]\nHi.', 'x')).toBeNull();
   });
 });
+
+describe('mergeFilmShot paragraph boundary', () => {
+  const compact = '[[SHOT a 3s]]\nALICE\nHi.\n[[SHOT b 3s]]\nBOB\nHello.';
+  const speakers = (text) => filmScript(text).scenes.map(shot => shot.dialogue.map(line => [line.name, line.text]));
+  it('keeps each shot\'s speakers apart in both directions', () => {
+    const expected = [[['ALICE', 'Hi.'], ['BOB', 'Hello.']]];
+    expect(speakers(mergeFilmShot(compact, 'a', 'next').body)).toEqual(expected);
+    expect(speakers(mergeFilmShot(compact, 'b', 'previous').body)).toEqual(expected);
+    expect(mergeFilmShot(compact, 'a', 'next').body).toBe('[[SHOT a 6s]]\nALICE\nHi.\n\nBOB\nHello.');
+  });
+  it('adds one CRLF blank line, and none on top of an existing one', () => {
+    expect(mergeFilmShot(compact.replaceAll('\n', '\r\n'), 'a', 'next').body).toBe('[[SHOT a 6s]]\r\nALICE\r\nHi.\r\n\r\nBOB\r\nHello.');
+    expect(mergeFilmShot('[[SHOT a 3s]]\nHi.\n\n[[SHOT b 3s]]\n\nBye.\n\n[[SHOT c 1s]]', 'a', 'next').body).toBe('[[SHOT a 6s]]\nHi.\n\nBye.\n\n[[SHOT c 1s]]');
+    expect(mergeFilmShot('[[SHOT a 3s]]\nHi.\n[[SHOT b 3s]]\n\n[[SHOT c 1s]]', 'a', 'next').body).toBe('[[SHOT a 6s]]\nHi.\n\n[[SHOT c 1s]]');
+  });
+});

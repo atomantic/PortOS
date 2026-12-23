@@ -553,10 +553,13 @@ export function mergeFilmShot(body, sceneId, side) {
     .map(lineOf).sort((a, b) => a.start - b.start);
   const regionStart = ranges[0].start;
   const regionEnd = lineOf(filmShotEnd(body, second)).end;
+  // The later SHOT line becomes a blank line: a SHOT note ends a paragraph, so without one the second shot's
+  // first block would run on into the first shot's last (a speaker name read as spoken text).
+  const laterMarker = lineOf(second.markerStart).start;
   let joined = '';
   let at = regionStart;
   for (const range of ranges) {
-    joined += body.slice(at, range.start);
+    joined += body.slice(at, range.start) + (range.start === laterMarker ? eol : '');
     at = range.end;
   }
   joined += body.slice(at, regionEnd);
@@ -567,7 +570,7 @@ export function mergeFilmShot(body, sceneId, side) {
     .map(item => `${indent}${body.slice(item.start, item.end)}${eol}`);
   const marker = `${indent}${withShotLength(kept, roundMs(second.endSec - first.startSec))}${eol}`;
   // Removing the other shot's lines can leave a run of blank lines where it began; one blank line separates blocks.
-  const rest = joined.replace(/(?:[ \t]*\r?\n){3,}/g, eol + eol).replace(/^(?:[ \t]*\r?\n)+/, '');
+  const rest = joined.replace(/(?:[ \t]*\r?\n){3,}/g, eol + eol).replace(/^(?:[ \t]*\r?\n)+/, '').replace(/(?:\r?\n[ \t]*)+(\r?\n)$/, '$1');
   const merged = marker + takeNotes.join('') + rest;
   // The region ended on a line break; keep the break before what follows when the merged text no longer has one.
   const tail = body.slice(regionEnd);
