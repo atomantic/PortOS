@@ -6,6 +6,8 @@ a library track or use **Autonomous** to turn a brief into a song and video.
 
 ## Organize the project library
 
+The library sorts by **Sort**: **Last updated** (the default), **Name** or **Created**. The choice is kept in the page address as `?sort=`; Last updated is left out of it. Each project is one card: a fork collapses under its root with a version switcher, and the card shows the version edited last until you step to another one. Click the picture or the title to open the project (middle-click opens it in a new tab). **Review draft** or **Review video** appears when there is a draft or final to review. Rename, Fork and Add to thread are in the card's **More actions** menu.
+
 Open **Project settings → Project → Library status** to choose **Complete**,
 **In progress**, or **Automatic** (follow the current final render). Marking
 a project Complete still requires an attached final render.
