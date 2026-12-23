@@ -2,6 +2,7 @@ import {
   personSchema,
   personUpdateSchema,
   touchpointSchema,
+  touchpointListQuerySchema,
   touchpointUpdateSchema,
   memoryLinkSchema,
   outreachDraftSchema,
@@ -106,10 +107,14 @@ router.delete('/people/:id', asyncHandler(async (req, res) => {
 }));
 
 router.get('/people/:id/touchpoints', asyncHandler(async (req, res) => {
-  // The panel's "Load more" grows the limit, so the cap covers a long history.
-  const { limit } = parsePagination(validateRequest(paginationQuerySchema, req.query), { defaultLimit: 50, maxLimit: 5000 });
-  const touchpoints = await tribe.listTouchpoints(req.params.id, limit);
-  res.json({ touchpoints });
+  const query = validateRequest(touchpointListQuerySchema, req.query);
+  const { limit } = parsePagination(query, { defaultLimit: 50, maxLimit: 200 });
+  const [happenedAt, id] = query.before?.split('_') ?? [];
+  // One row past the page tells whether there is a next one.
+  const rows = await tribe.listTouchpoints(req.params.id, limit + 1, query.before ? { happenedAt, id } : null);
+  const touchpoints = rows.slice(0, limit);
+  const last = touchpoints.at(-1);
+  res.json({ touchpoints, nextCursor: rows.length > limit ? `${last.happenedAt}_${last.id}` : null });
 }));
 
 // Each touchpoint write answers with the person it changed (last contact, count),

@@ -285,6 +285,8 @@ CREATE INDEX IF NOT EXISTS idx_tribe_people_phones ON tribe_people USING gin (ph
 
 ALTER TABLE tribe_people ADD COLUMN IF NOT EXISTS last_contact_manual_on DATE;
 
+ALTER TABLE tribe_people ADD COLUMN IF NOT EXISTS last_contact_manual_at TIMESTAMPTZ;
+
 CREATE TABLE IF NOT EXISTS tribe_touchpoints (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       person_id UUID NOT NULL REFERENCES tribe_people(id) ON DELETE CASCADE,
@@ -300,6 +302,8 @@ CREATE TABLE IF NOT EXISTS tribe_touchpoints (
     );
 
 ALTER TABLE tribe_touchpoints ADD COLUMN IF NOT EXISTS dedupe_key TEXT;
+
+ALTER TABLE tribe_touchpoints ADD COLUMN IF NOT EXISTS dated_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_tribe_touchpoints_person ON tribe_touchpoints (person_id, happened_at DESC);
 

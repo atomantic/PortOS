@@ -8,6 +8,10 @@
 export const DEFAULT_CADENCE_DAYS = 45;
 // A member with <= this many days left before their next check-in is "soon".
 export const SOON_WINDOW_DAYS = 7;
+// The span of timezone offsets (UTC-12 to UTC+14): which calendar days an
+// instant can be logged as.
+export const EARLIEST_ZONE_OFFSET_HOURS = -12;
+export const LATEST_ZONE_OFFSET_HOURS = 14;
 
 // Default check-in cadence (days) per ring, used by server/services/tribe.js for new people and mirrored in `client/src/lib/tribe.js` (RINGS `cadenceDays`); the SQL column default is a flat 45 (`cadence_days` in db.js / init-db.sql) because the ring-aware default resolves here before insert.
 export const DEFAULT_RING_CADENCE = {

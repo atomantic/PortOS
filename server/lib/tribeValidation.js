@@ -1,6 +1,7 @@
 // Zod request schemas for the tribe routes.
 
 import { paginationQuerySchema } from './queryValidation.js';
+import { EARLIEST_ZONE_OFFSET_HOURS, LATEST_ZONE_OFFSET_HOURS } from './tribeCadence.js';
 import { z } from './schema/index.js';
 import { calendarDateSchema, instantSchema } from './sharedSchemas.js';
 import { partialWithoutDefaults } from './zodCompat.js';
@@ -35,6 +36,32 @@ export const personUpdateSchema = partialWithoutDefaults(personSchema).extend({
   id: z.never().optional(),
 });
 
+const CLOCK_TOLERANCE_MS = 5 * 60_000;
+const HOUR_MS = 3_600_000;
+const dayAt = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+// A touchpoint already happened, and `localDate` is the sender's calendar day for
+// it. The sender's zone need not be the configured one, so any day that some
+// timezone has at that instant agrees.
+function checkTouchpointTime({ happenedAt, localDate }, ctx) {
+  const at = happenedAt === undefined ? Date.now() : Date.parse(happenedAt);
+  if (at > Date.now() + CLOCK_TOLERANCE_MS) {
+    ctx.addIssue({ code: 'custom', path: ['happenedAt'], message: 'happenedAt is in the future' });
+  }
+  if (localDate !== undefined
+    && (localDate < dayAt(at + EARLIEST_ZONE_OFFSET_HOURS * HOUR_MS) || localDate > dayAt(at + LATEST_ZONE_OFFSET_HOURS * HOUR_MS))) {
+    ctx.addIssue({ code: 'custom', path: ['localDate'], message: 'localDate is not the day of happenedAt' });
+  }
+}
+
+export const touchpointListQuerySchema = paginationQuerySchema.extend({
+  // `<happenedAt>_<id>` of the last row already loaded.
+  before: z.string().refine((value) => {
+    const [at, id, ...rest] = value.split('_');
+    return !rest.length && instantSchema.safeParse(at).success && z.string().guid().safeParse(id).success;
+  }, { message: 'Invalid cursor' }).optional(),
+});
+
 export const touchpointSchema = z.object({
   happenedAt: instantSchema.optional(),
   localDate: calendarDateSchema.optional(),
@@ -44,7 +71,7 @@ export const touchpointSchema = z.object({
   calendarAccountId: z.string().max(200).nullable().optional(),
   calendarEventId: z.string().max(500).nullable().optional(),
   metadata: z.record(z.unknown()).optional().default({}),
-});
+}).superRefine(checkTouchpointTime);
 
 // Edit of a logged touchpoint. `localDate` is the browser's calendar day for `happenedAt`.
 export const touchpointUpdateSchema = z.object({
@@ -55,7 +82,7 @@ export const touchpointUpdateSchema = z.object({
   message: 'Provide a summary or a date to change',
 }).refine((d) => d.localDate === undefined || d.happenedAt !== undefined, {
   message: 'localDate needs happenedAt', path: ['localDate'],
-});
+}).superRefine(checkTouchpointTime);
 
 export const memoryLinkSchema = z.object({
   memoryId: z.string().guid(),
