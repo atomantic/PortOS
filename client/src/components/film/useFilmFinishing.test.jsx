@@ -105,7 +105,7 @@ describe('useFilmFinishing split of a retimed shot (#25487)', () => {
     // The same calls the workspace's Apply makes.
     act(() => {
       applied.splits.forEach(({ fromId, toId, firstSec, lengthSec, video }) => result.current.splitShot(fromId, toId, firstSec, { video, lengthSec }));
-      Object.entries(applied.clipStarts).forEach(([sceneId, clipStartSec]) => result.current.patchShot(sceneId, { clipStartSec }));
+      Object.entries(applied.clipStarts).forEach(([sceneId, clipStartSec]) => result.current.patchShot(sceneId, { clipStartSec, speedFps: null, reverse: false }));
     });
     await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalled());
     expectSamePicture(shots, applied.body, result.current.shots);
