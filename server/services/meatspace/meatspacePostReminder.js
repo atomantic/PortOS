@@ -31,10 +31,11 @@ const scheduler = createDailyReminderScheduler({
   featureId: 'post',
   notificationType: NOTIFICATION_TYPES.DAILY_POST_REMINDER,
   readReminderSlice: async () => (await getPostConfig()).reminder,
-  // Derive each scored session and training entry's local calendar day via the
-  // shared `recordDayKey` helper (through `hasPostActivityOnDay`) so evening
-  // activity in any timezone matches the user's local day consistently with
-  // `getPostStats` and `summarizePostEngagement`.
+  // Derive each scored session and training entry's local calendar day via
+  // `hasPostActivityOnDay` (which uses `recordDayKey`, preferring precise
+  // `startedAt` / `completedAt` / `timestamp` instants over any stored `date`
+  // bucket with legacy date-only fallback), matching `getPostStats` and
+  // `summarizePostEngagement`.
   alreadyHandledToday: async ({ timezone, todayStr }) => {
     const [sessions, trainingEntries] = await Promise.all([
       getPostSessions(),
@@ -50,7 +51,7 @@ const scheduler = createDailyReminderScheduler({
       title: "Today's POST is still open",
       description: "You haven't completed a Power On Self Test session today — a quick one keeps your streak alive.",
       priority: PRIORITY_LEVELS.LOW,
-      link: '/post/launcher?from=reminder',
+      link: '/post/launcher?start=one&from=reminder',
       metadata: { actionId: 'product:daily-post', occurrence: todayStr },
     });
     await recordPostFunnelStep('shown', 'reminder');

@@ -12,7 +12,17 @@ import PostPromptShown from './meatspace/post/PostPromptShown.jsx';
 
 export { actionSelectionLink, isOptionalSoftwareUpdate };
 
+const DAILY_POST_ID = 'product:daily-post';
 const isBrainQuestion = (item) => item.source === 'brain-question';
+
+// Reserve one slot inside the preview cap for product:daily-post so higher-severity
+// optional items (e.g. creative-feedback) do not evict it from default dashboards.
+function selectPreviewItems(items, limit) {
+  const visible = items.slice(0, limit);
+  if (visible.some((item) => item.id === DAILY_POST_ID)) return visible;
+  const dailyPost = items.find((item) => item.id === DAILY_POST_ID);
+  return dailyPost ? [...items.slice(0, limit - 1), dailyPost] : visible;
+}
 
 /** The same canonical rows and failure contract in every compact surface. */
 export default function ActionQueuePreview({ title = 'Actions', sources, queue, onSelect, compact = false, summary }) {
@@ -64,7 +74,7 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
         <div key={group.label} className={summary ? 'mb-1' : 'mb-3'}>
           {(!summary || group.label === 'Required') && <h3 className="text-xs text-port-text-muted mb-1">{group.label}</h3>}
           <ul aria-label={group.label} className="space-y-1">
-            {group.items.slice(0, summary ? 3 : 5).map((item) => (item.id === 'product:daily-post' ? (
+            {selectPreviewItems(group.items, summary ? 3 : 5).map((item) => (item.id === DAILY_POST_ID ? (
               // Starts the drill itself instead of opening the action's details first.
               <li key={item.id} data-action-id={item.id} className="flex items-center gap-1">
                 <PostPromptShown surface="review" />
