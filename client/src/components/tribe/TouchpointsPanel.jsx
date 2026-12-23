@@ -128,9 +128,15 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
   };
 
   const save = async (touchpoint, { note, date }) => {
-    const data = { summary: note };
-    // An unchanged day keeps the stored instant.
+    // Send only what changed: an unchanged day keeps the stored instant, and an
+    // unchanged synced summary is never re-validated against the note cap.
+    const data = {};
+    if (note !== (touchpoint.summary || '').trim()) data.summary = note;
     if (date !== dayOf(touchpoint)) Object.assign(data, touchpointInstant(date, touchpoint.happenedAt));
+    if (!Object.keys(data).length) {
+      setActive(null);
+      return true;
+    }
     const result = await write(() => updateTribeTouchpoint(personId, touchpoint.id, data, { silent: true }), 'Failed to save touchpoint');
     if (!result) return false;
     setItems((current) => current.map((item) => (item.id === touchpoint.id ? result.touchpoint : item)).sort(newestFirst));

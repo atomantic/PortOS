@@ -2,6 +2,9 @@
 
 import { useId, useState } from 'react';
 import { localDateKey } from '../../lib/formatters.js';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea';
+
+const NOTE_LIMIT = 2000; // mirrors the server's touchpoint summary cap
 
 /** The instant and local day to store for a picked day, keeping the time of day of `from`. */
 export function touchpointInstant(day, from = new Date()) {
@@ -17,9 +20,12 @@ export default function TouchpointForm({ initialNote = '', initialDate, submitLa
   const [note, setNote] = useState(initialNote);
   const [date, setDate] = useState(initialDate || today);
 
+  // A synced summary can exceed the cap; it only blocks saving once it is changed.
+  const tooLong = note !== initialNote && isTextOverLimit(note, NOTE_LIMIT);
+
   const submit = async (event) => {
     event.preventDefault();
-    if (!date) return;
+    if (!date || tooLong) return;
     if (await onSubmit({ note: note.trim(), date }) && !onCancel) {
       setNote('');
       setDate(localDateKey());
@@ -29,11 +35,11 @@ export default function TouchpointForm({ initialNote = '', initialDate, submitLa
   return (
     <form onSubmit={submit} className="grid gap-2">
       <label htmlFor={`${id}-note`} className="text-xs text-port-text-muted">Note (optional)</label>
-      <textarea
+      <LimitedTextarea
         id={`${id}-note`}
         value={note}
         onChange={(event) => setNote(event.target.value)}
-        maxLength={2000}
+        limit={NOTE_LIMIT}
         rows={2}
         className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text outline-none focus:border-port-accent"
       />
@@ -50,7 +56,7 @@ export default function TouchpointForm({ initialNote = '', initialDate, submitLa
             className="rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text outline-none focus:border-port-accent"
           />
         </div>
-        <button type="submit" disabled={saving || !date} className="port-btn port-btn-secondary">
+        <button type="submit" disabled={saving || !date || tooLong} className="port-btn port-btn-secondary">
           {saving ? 'Saving…' : submitLabel}
         </button>
         {onCancel && (
