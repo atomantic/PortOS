@@ -27,6 +27,12 @@ describe('ConnectingPortrait', () => {
     expect(canvas.width).toBe(CONNECTING_STEPS[1]);
   });
 
+  it('falls back to the original when the derivative fails', () => {
+    render(<ConnectingPortrait src="/data/image-thumbnails/a.webp" fallbackSrc="/data/images/a.png" />);
+    images[0].onerror();
+    expect(images[0].src).toBe('/data/images/a.png');
+  });
+
   it('holds one coarse frame under reduced motion', () => {
     window.matchMedia = vi.fn().mockReturnValue({ matches: true });
     render(<ConnectingPortrait src="/portrait.webp" />);

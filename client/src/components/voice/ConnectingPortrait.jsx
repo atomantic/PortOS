@@ -10,7 +10,7 @@ const REDUCED_MOTION_STEP = 16;
  * is connecting (AvatarForcing warming up or the realtime voice loading). Under reduced motion it holds one coarse
  * frame. Purely decorative: the status chip says what is happening.
  */
-export default function ConnectingPortrait({ src }) {
+export default function ConnectingPortrait({ src, fallbackSrc }) {
   const canvas = useRef(null);
   useEffect(() => {
     const target = canvas.current;
@@ -37,9 +37,13 @@ export default function ConnectingPortrait({ src }) {
       };
       tick();
     };
+    image.onerror = () => {
+      image.onerror = null;
+      if (!disposed && fallbackSrc && fallbackSrc !== src) image.src = fallbackSrc;
+    };
     image.src = src;
-    return () => { disposed = true; clearTimeout(timer); image.onload = null; };
-  }, [src]);
+    return () => { disposed = true; clearTimeout(timer); image.onload = null; image.onerror = null; };
+  }, [src, fallbackSrc]);
 
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0">
