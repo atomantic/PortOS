@@ -3,6 +3,7 @@ import { rmSync } from 'fs';
 import { join } from 'path';
 import { describe, it, expect, vi, afterEach, afterAll } from 'vitest';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { jiraTicketCreateSchema, jiraTicketUpdateSchema } from '../lib/jiraValidation.js';
 
 const tempRoot = createTempDataRoot('portos-jira-');
 
@@ -855,6 +856,45 @@ describe('epic-decomposition reads (#5042)', () => {
       const fetchMock = stubFetchSequence([{ body: { issues: [] } }, { body: { issues: [] } }]);
       await expect(getEpicChildren(INSTANCE_ID, 'PROJ-1')).resolves.toEqual([]);
       expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('priority, components and custom fields', () => {
+    const data = { priority: 'High', components: ['API'], customFields: { customfield_12345: { value: 'Example' } } };
+    const shaped = {
+      priority: { name: 'High' },
+      components: [{ name: 'API' }],
+      customfield_12345: { value: 'Example' }
+    };
+
+    // Through the route schemas, so a value the route would refuse fails here too.
+    const createFields = async (body) => {
+      stubInstance();
+      const fetchMock = stubFetchSequence([{ body: { key: 'PROJ-5' } }]);
+      await createTicket(INSTANCE_ID, jiraTicketCreateSchema.parse(body));
+      return JSON.parse(fetchMock.mock.calls[0][1].body).fields;
+    };
+    const updateFields = async (body) => {
+      stubInstance();
+      const fetchMock = stubFetchSequence([{ body: {} }]);
+      await updateTicket(INSTANCE_ID, 'PROJ-5', jiraTicketUpdateSchema.parse(body));
+      return JSON.parse(fetchMock.mock.calls[0][1].body).fields;
+    };
+
+    it('sends them in the create request body', async () => {
+      const fields = await createFields({ projectKey: 'PROJ', summary: 'Slice', ...data });
+      expect(fields).toMatchObject(shaped);
+      expect(fields).not.toHaveProperty('customFields');
+    });
+
+    it('sends the same shapes on update', async () => {
+      expect(await updateFields(data)).toEqual(shaped);
+    });
+
+    it('keeps already-shaped values and an empty component list on update', async () => {
+      expect(await updateFields({ priority: { id: '2' }, components: [{ name: 'API' }] }))
+        .toEqual({ priority: { id: '2' }, components: [{ name: 'API' }] });
+      expect(await updateFields({ components: [] })).toEqual({ components: [] });
     });
   });
 
