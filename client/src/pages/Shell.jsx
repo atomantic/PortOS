@@ -145,7 +145,7 @@ function PortosShellView() {
         <PageHeader
           compact
           title="Shell"
-          className="-mx-2 md:-mx-6 -mt-2 md:-mt-6"
+          className="-mx-2 md:-mx-6 -mt-2 md:-mt-6 py-0"
           actions={
             <>
               <ShellSourceSwitch source="portos" />

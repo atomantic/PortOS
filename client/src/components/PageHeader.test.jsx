@@ -118,4 +118,11 @@ describe('PageHeader', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Studio' })).toBeTruthy();
     expect(screen.getByText('Draft 1')).toBeTruthy();
   });
+
+  it('lets a caller-supplied vertical padding utility replace the default vertical padding', () => {
+    const { container } = render(<PageHeader compact title="Shell" className="-mx-2 py-0" />);
+    const cls = container.firstChild.getAttribute('class');
+    expect(cls).toContain('py-0');
+    expect(cls).not.toContain('py-1');
+  });
 });

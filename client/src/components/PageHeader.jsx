@@ -34,7 +34,10 @@ export default function PageHeader({
   compact = false,
   className = '',
 }) {
-  const barPadding = compact ? 'px-3 py-1 sm:px-4' : 'px-3 py-1.5 sm:px-4 sm:py-2';
+  const hasVerticalPadding = /(?:^|\s)(?:[a-z0-9-]+:)?p(?:y|t|b)?-/.test(className);
+  const barPadding = compact
+    ? `px-3 ${hasVerticalPadding ? '' : 'py-1 '}sm:px-4`
+    : `px-3 ${hasVerticalPadding ? '' : 'py-1.5 '}sm:px-4${hasVerticalPadding ? '' : ' sm:py-2'}`;
   const iconSize = compact ? 'w-4 h-4' : 'w-5 h-5 sm:w-6 sm:h-6';
   const titleCls = compact
     ? 'text-sm sm:text-base font-semibold text-port-text leading-tight truncate'
