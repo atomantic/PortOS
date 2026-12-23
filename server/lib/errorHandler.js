@@ -163,7 +163,7 @@ export function failValidation(parsed) {
  *   context builder (e.g. a merge-cascade or delete-guard diagnostic payload);
  *   an empty/undefined result is omitted from the response envelope.
  * @returns {(err: any) => any} mapper — recognized codes become a `ServerError`;
- *   anything else passes through untouched (it normalizes to a 500).
+ *   anything else passes through untouched (its own `status`, else a 500).
  */
 export function createServiceErrorMapper(statusMap, buildContext) {
   return (err) => {
