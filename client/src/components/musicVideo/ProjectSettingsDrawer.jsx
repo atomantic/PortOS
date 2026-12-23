@@ -20,7 +20,7 @@ import ProjectSpendPanel from './ProjectSpendPanel.jsx';
  * (Audio), the automation brief, production runs and the autonomous run log
  * (Autopilot), what its paid renders cost by lane with manual true-ups (Spend), and every development file, the external handoff and the
  * making-of export (Files). `tab` is the open tab, held in the page URL.
- * `manageActions` (fork and delete) leads the Project tab.
+ * `manageActions` (cuts, fork and delete) leads the Project tab.
  */
 export default function ProjectSettingsDrawer({ open, tab, onTabChange, onClose, board, manageActions = null }) {
   if (!board) return null;

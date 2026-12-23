@@ -25,6 +25,8 @@ const pickDefined = (source, keys) => Object.fromEntries(keys.filter((key) => so
 const BOARD_SHOT_FIELDS = ['sceneId', 'panelId', 'order', 'startSec', 'endSec', 'preMusic', 'lyricText', 'label',
   'sectionIndex', 'sectionLabel', 'setReference', 'visualIntent', 'panelRev', 'panelArt'];
 const boardView = (scenes) => (scenes || []).map((scene) => pickDefined(scene, BOARD_SHOT_FIELDS));
+/** Whether returned shots differ in what a storyboard sync writes, so its next sync would overwrite them. */
+export const shotsLeaveBoard = (current, returned) => !isDeepStrictEqual(boardView(returned), boardView(current));
 
 const itemIdsOf = (posts) => new Set(posts.flatMap((post) => [...(post.itemIds || []), ...(post.partItemIds || []).flat()]));
 
@@ -133,7 +135,7 @@ export function restoreProjectRecord(project, archived, { replace = false } = {}
   const touchesMedia = 'mediaMode' in patch || patch.automation || patch.scenes || patch.visualSpec || patch.styleReferences;
   if (!replace && touchesMedia) assertMusicVideoMediaSelections(next);
   // A board that times the shots would write over the returned ones at its next edit, so stop following it.
-  if (next.storyboardSync === true && Object.hasOwn(patch, 'scenes') && !isDeepStrictEqual(boardView(next.scenes), boardView(project.scenes))) {
+  if (next.storyboardSync === true && Object.hasOwn(patch, 'scenes') && shotsLeaveBoard(project.scenes, next.scenes)) {
     next.storyboardSync = false;
   }
   return next;

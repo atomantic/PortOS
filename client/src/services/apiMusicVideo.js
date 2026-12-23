@@ -360,6 +360,11 @@ export {
   setMusicVideoCompletion,
   setMusicVideoLibraryArchive,
   deleteMusicVideoProject,
+  listMusicVideoCuts,
+  saveMusicVideoCut,
+  saveMusicVideoCutBeforeSongChange,
+  restoreMusicVideoCut,
+  deleteMusicVideoCut,
 } from './apiMusicVideoProjects.js';
 
 export const importMusicVideoBundle = (file, options = {}) => request('/music-video/import-bundle', { ...options, method: 'POST', body: uploadBody(file, file.name) });

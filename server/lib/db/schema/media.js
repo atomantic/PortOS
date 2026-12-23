@@ -211,6 +211,18 @@ export const mediaDdl = [
         OR data#>>'{composition,mode}' = 'blender'
       ) STORED`,
     `CREATE INDEX IF NOT EXISTS idx_music_video_projects_live_created ON music_video_projects (created_at ASC) WHERE deleted = FALSE`,
+    // Named cuts of a Music Video (#25763): saved edits the director can restore. Rows never
+    // change after insert. Machine-local, never federated; a synced tombstone keeps them until
+    // the project row itself is pruned, since a newer edit elsewhere can still bring it back.
+    `CREATE TABLE IF NOT EXISTS music_video_cuts (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES music_video_projects(id) ON DELETE CASCADE,
+      label TEXT NOT NULL,
+      note TEXT,
+      data JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_music_video_cuts_project ON music_video_cuts (project_id, created_at DESC)`,
 
     // Mood boards (issue #911). A dedicated inspiration/mood-board canvas,
     // distinct from raw Media History, for collecting visual + textual

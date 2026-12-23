@@ -30,6 +30,10 @@ export const MUSIC_VIDEO_SOCKET_CONTRACTS = {
     direction: 'server-to-client', summary: 'Derived render cleanup changed; refresh the project render inventory.',
     payloadSchema: { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string' } }, additionalProperties: false },
   },
+  'music-video:cuts': {
+    direction: 'server-to-client', summary: "A cut of the project was saved, restored or deleted; read the project's list of cuts again.",
+    payloadSchema: { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string' } }, additionalProperties: false },
+  },
   'music-video:render-spend': {
     direction: 'server-to-client', summary: "A paid render reached the project's spend ledger, or a spend adjustment changed; apply the project's new render spend summary.",
     payloadSchema: { type: 'object', required: ['projectId', 'renderSpend'], properties: { projectId: { type: 'string' }, renderSpend: { type: 'object' } }, additionalProperties: false },

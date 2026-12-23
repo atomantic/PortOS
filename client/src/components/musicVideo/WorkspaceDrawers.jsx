@@ -90,6 +90,7 @@ export default function WorkspaceDrawers({
             manageActions={(
               <ProjectManageActions
                 project={selected}
+                onRestored={board.replaceProject}
                 cloning={cloning}
                 onFork={(options) => onClone(options)}
                 confirmingDelete={deletion.isConfirming(selected.id)}

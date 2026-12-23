@@ -74,6 +74,7 @@ vi.mock('../services/apiMusicVideo.js', async (importOriginal) => {
   const real = await importOriginal();
   return {
     ...Object.fromEntries(Object.keys(real).map((key) => [key, typeof real[key] === 'function' ? vi.fn() : real[key]])),
+    listMusicVideoCuts: vi.fn(async () => ({ cuts: [] })),
     // The dock asks before it plays a document; these projects stay in the isolated worker.
   getMusicVideoCompositionPlayback: vi.fn(async () => ({ native: false })),
     mixMusicVideoColdOpenAudio: vi.fn(async () => ({})),

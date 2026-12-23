@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import toast from '../../ui/Toast';
 import {
-  cloneMusicVideoProject,
   importMusicVideoLyrics,
   importMusicVideoTrackLyrics,
+  saveMusicVideoCutBeforeSongChange,
   updateMusicVideoProject,
 } from '../../../services/apiMusicVideo.js';
 import { getTrack, trackAudioUrl } from '../../../services/apiTracks.js';
@@ -15,7 +15,7 @@ import useMusicVideoManualTempo from './useMusicVideoManualTempo.js';
  * project switch); this binds them to the open project by id.
  */
 export default function useSetupStageWiring({
-  selected, tracks, midi, lyricAlign, renderTargetsSelected, replaceProject, openProject, prepareSong, navigate, onClone, saveOwnEdit,
+  selected, tracks, midi, lyricAlign, renderTargetsSelected, replaceProject, prepareSong, onClone, saveOwnEdit,
 }) {
   const [importingLyrics, setImportingLyrics] = useState(false);
   const tempo = useMusicVideoManualTempo({ project: selected, onUpdated: replaceProject });
@@ -26,7 +26,7 @@ export default function useSetupStageWiring({
   // Re-point the selected project at a different library track (the detail
   // view's "Change track" picker — previously there was no way to relink a
   // project's audio after creation at all).
-  const handleChangeTrack = (trackId, { fork = false } = {}) => {
+  const handleChangeTrack = (trackId, { saveCut = false } = {}) => {
     if (!selected) return;
     // Preparation is already resolving the project's audio at kickoff;
     // relinking the track now would leave the project pointing at a NEW track
@@ -42,22 +42,16 @@ export default function useSetupStageWiring({
       return '';
     });
     // The track's Suno style becomes the project's song style on the server.
-    // Fork first so the original keeps its analysis/alignment; the new track is
-    // applied to the fork only.
-    const base = fork
-      ? cloneMusicVideoProject(selected.id, {}, { silent: true })
-      : Promise.resolve(selected);
-    Promise.all([base, conceptRead])
-      .then(([target, concept]) => {
+    // The cut comes first: a track change that cannot be undone from one does not happen.
+    const cut = saveCut ? saveMusicVideoCutBeforeSongChange(selected.id, { silent: true }) : null;
+    Promise.all([conceptRead, cut])
+      .then(([concept]) => {
         const patch = { trackId };
         if (concept && !selected.concept?.prompt) patch.concept = { ...(selected.concept || {}), prompt: concept };
-        return updateMusicVideoProject(target.id, patch, { silent: true }).then((proj) => ({ proj, forked: target !== selected }));
+        return updateMusicVideoProject(selected.id, patch, { silent: true });
       })
-      .then(({ proj, forked }) => {
-        if (forked) {
-          openProject(proj);
-          navigate(`/music-video/${proj.id}/setup`);
-        } else replaceProject(proj);
+      .then((proj) => {
+        replaceProject(proj);
         prepareSong(proj.id);
       })
       .catch((err) => toast.error(err?.message || 'Failed to change track'));
@@ -90,12 +84,11 @@ export default function useSetupStageWiring({
   // A re-align is a click (imports align through prepareSong). The panel shows
   // the alignment setup error itself, so this request stays silent.
   const handleAlignLyrics = (cueId, options) => lyricAlign.run(selected.id, cueId, options);
-  // Revise song: open the new version on its Song step and follow its re-time job there.
-  const handleSongRevised = ({ project, retimeJobId }) => {
-    openProject(project);
-    navigate(`/music-video/${project.id}/setup`);
+  // Revise song: show the new song here and follow its re-time job.
+  const handleSongRevised = ({ project, retimeJobId, cut }) => {
+    replaceProject(project);
     if (retimeJobId) lyricAlign.attach(retimeJobId, project.id);
-    toast.success(`Created ${project.name} with the new song`);
+    toast.success(`Song changed. The previous edit is saved as the cut “${cut.label}”.`);
   };
   const handleRetimeSong = () => lyricAlign.run(selected.id, null, { retimeSong: true })
     .catch((err) => toast.error(err?.message || 'Could not re-time to the new song'));

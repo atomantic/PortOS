@@ -19,6 +19,33 @@ project, media and progress; it does not cancel running jobs.
 
 A completed project whose Publish kit has a YouTube link shows a **Watch** link on its library card (opens in a new tab). The summary carries it as `releaseUrl`, which is null unless the link is http or https. The Publish stage still lists every posted platform; Watch is the one primary link.
 
+## Save and restore cuts
+
+A cut is a named copy of the edit: the shots with their timing, prompts and
+chosen media, the storyboard rows, lyrics, audio layers, song, composition and
+the final it was rendered to. Save one before a large change in **Project
+settings → Project → Cuts**. It copies no media and needs no second project.
+
+**Restore** puts the edit back and first saves the one it replaces as
+"Before restoring …", so you can return to it the same way. Shots keep their
+identity and every take they have now; the cut only decides which take is
+chosen. A shot deleted since comes back with its chosen media, and a shot added
+since leaves the board. Approvals read as approved again when the restored edit
+is the one that was approved. A cut made with another song brings that song
+back and analyzes it again.
+
+- Restore waits for production, song generation and lyric alignment to end.
+- Stills, clips and audio layers a cut uses count as in use. If you delete one
+  anyway, the restore leaves its place empty and says so.
+- When the cut's shots differ from the board's, the board stops following the
+  storyboard.
+- Cuts stay on this machine and are covered by the database backup. Deleting
+  the project deletes them.
+
+**Revise song** and **Change track** on the Song step save a cut before they
+change the song. **Fork as a new project** is for a second video that goes its
+own way, not for a backup.
+
 ## Analyze a video reference
 
 In **Board → Analyze reference**, choose a video already in this instance’s media
@@ -220,8 +247,8 @@ data-directory import, and generated mixed-media compositions. Imports and
 regenerations create immutable versions. Generated candidates leave the active
 version in place until accepted. Regenerate a single section against the same
 style and production basis, or regenerate the document if the treatment, timing
-or selected assets change. Fork before revisions that need an independently
-editable original. A footage adaptation retains the song, timing, storyboard and
+or selected assets change. Save a cut before a large revision; fork only for a
+second, separate video. A footage adaptation retains the song, timing, storyboard and
 lineage while starting fresh footage conditioning and production.
 
 **Production medium.** Project settings → Project → Production medium picks an

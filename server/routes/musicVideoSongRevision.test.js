@@ -166,49 +166,48 @@ describe('revise the song from an imported track', () => {
     return store.getProject(project.id);
   }
 
-  it('forks a new version on the track, re-times the board through shared lines and acts on flagged shots', async () => {
+  it('puts the track on this project behind a saved cut, re-times the board through shared lines and acts on flagged shots', async () => {
     const before = await source();
     const proposeShotRevisions = vi.fn(async (_project, notes) => new Map(notes.map((note) => [note.target, { prompt: `Replanned for ${note.target}` }])));
     setDeps({ getTrack: async (id) => (id === track.id ? track : null), proposeShotRevisions });
     expect((await post(before.id, 'track', { trackId: 'missing' })).status).toBe(404);
+    // Nothing to re-time on a project without a revised song.
+    expect((await request(app).post(`/api/music-video/${before.id}/lyrics/align`).send({ retimeSong: true })).status).toBe(409);
+    const projectCount = (await store.listProjects({ stored: true })).length;
     const created = await post(before.id, 'track', { trackId: track.id });
     expect(created.status).toBe(201);
-    const fork = created.body.project;
-    expect(fork).toMatchObject({ parentProjectId: before.id, trackId: track.id, audioAnalysis: null });
-    expect(fork.lyricCues.map((c) => c.id)).toEqual(['cue-a', expect.any(String), 'cue-b']);
+    const revised = created.body.project;
+    expect(await store.listProjects({ stored: true })).toHaveLength(projectCount);
+    expect(revised).toMatchObject({ id: before.id, trackId: track.id, audioAnalysis: null });
+    expect(revised.lyricCues.map((c) => c.id)).toEqual(['cue-a', expect.any(String), 'cue-b']);
+    expect(created.body.cut).toMatchObject({ label: 'Before changing the song to Example song v2', shotCount: 4, durationSec: 30 });
     expect(created.body.retimeJobId).toBe('retime-job');
-    expect(startRetime).toHaveBeenCalledWith(fork.id);
-    expect(fork.songRevision).toMatchObject({ source: 'track', status: 'selected', lyricDiff: { kept: 2, changed: 0, added: 1, removed: 2 }, retime: { status: 'pending' } });
-    expect(await store.getProject(before.id)).toEqual(before);
-    const revisionId = fork.songRevision.id;
-
-    // Nothing to re-time on a version without a revised song.
-    const refused = await request(app).post(`/api/music-video/${before.id}/lyrics/align`).send({ retimeSong: true });
-    expect(refused.status).toBe(409);
+    expect(startRetime).toHaveBeenCalledWith(before.id);
+    expect(revised.songRevision).toMatchObject({ source: 'track', status: 'selected', lyricDiff: { kept: 2, changed: 0, added: 1, removed: 2 }, retime: { status: 'pending' } });
+    const revisionId = revised.songRevision.id;
+    expect((await post(before.id, 'track', { trackId: track.id })).body.code).toBe('SONG_REVISION_SAME_TRACK');
 
     // The new song sings everything 2 s later and drops the last line.
-    const retimed = await service.retimeRevisedSong(fork.id, {
+    const retimed = await service.retimeRevisedSong(before.id, {
       analyze: (id) => store.mutateProjectRecord(id, (p) => ({ project: { ...p, audioAnalysis: { durationSec: 32 } } })),
       align: (id) => store.mutateProjectRecord(id, (p) => ({ project: { ...p, lyricCues: timed(p, [[12, 16], [16, 20], [22, 26]]) } })),
     });
-    // A fork mints its own scene ids; the shots are told apart by their prompts.
-    const ids = Object.fromEntries(fork.scenes.map((s) => [s.prompt, s.sceneId]));
-    const scene = (prompt) => retimed.scenes.find((s) => s.sceneId === ids[prompt]);
-    const status = (prompt) => retimed.songRevision.sceneReview[ids[prompt]].status;
-    expect(scene('Opening')).toMatchObject({ startSec: 0, endSec: 12, referenceImageId: 'intro.png' });
-    expect(scene('Line b shot')).toMatchObject({ startSec: 20, endSec: 28 });
-    expect(['Opening', 'Middle', 'Line b shot', 'Tail'].map(status)).toEqual(['kept', 'changed', 'kept', 'removed']);
+    const scene = (id) => retimed.scenes.find((s) => s.sceneId === id);
+    const status = (id) => retimed.songRevision.sceneReview[id].status;
+    expect(scene('intro')).toMatchObject({ startSec: 0, endSec: 12, referenceImageId: 'intro.png' });
+    expect(scene('b')).toMatchObject({ startSec: 20, endSec: 28 });
+    expect(['intro', 'middle', 'b', 'tail'].map(status)).toEqual(['kept', 'changed', 'kept', 'removed']);
     expect(retimed.songRevision.retime.status).toBe('done');
-    expect(scene('Middle').lyricText).toBe('Line a / A brand new line');
+    expect(scene('middle').lyricText).toBe('Line a / A brand new line');
 
-    const replanned = await post(fork.id, 'scenes', { revisionId, action: 'replan' });
+    const replanned = await post(before.id, 'scenes', { revisionId, action: 'replan' });
     expect(replanned.status).toBe(200);
-    expect(proposeShotRevisions.mock.calls[0][1].map((n) => n.target)).toEqual([ids.Middle]);
+    expect(proposeShotRevisions.mock.calls[0][1].map((n) => n.target)).toEqual(['middle']);
     expect(proposeShotRevisions.mock.calls[0][0].productionReview.feedback.at(-1).text).toContain('Old middle line');
-    expect(replanned.body.project.scenes.find((s) => s.sceneId === ids.Middle).prompt).toBe(`Replanned for ${ids.Middle}`);
-    const removed = await post(fork.id, 'scenes', { revisionId, action: 'remove' });
-    expect(removed.body.project.scenes.map((s) => s.sceneId)).toEqual([ids.Opening, ids.Middle, ids['Line b shot']]);
-    expect((await post(fork.id, 'scenes', { revisionId, action: 'remove' })).status).toBe(409);
+    expect(replanned.body.project.scenes.find((s) => s.sceneId === 'middle').prompt).toBe('Replanned for middle');
+    const removed = await post(before.id, 'scenes', { revisionId, action: 'remove' });
+    expect(removed.body.project.scenes.map((s) => s.sceneId)).toEqual(['intro', 'middle', 'b']);
+    expect((await post(before.id, 'scenes', { revisionId, action: 'remove' })).status).toBe(409);
     expect(stripMusicVideoLocalRenderPins(removed.body.project)).not.toHaveProperty('songRevision');
   });
 

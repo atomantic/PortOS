@@ -107,7 +107,7 @@ function StageReady({ stage, active, onReady }) {
  */
 export default function ProjectWorkspace({
   selected, tracks, trackLibrary, trackName, youtube, separation, lyricAlign, midi, renderJob, videoSettings, publishing, analyzing, cloning,
-  replaceProject, patchProject, patchScene, openProject, prepareSong, onAnalyze, onClone, onTrackImported,
+  replaceProject, patchProject, patchScene, prepareSong, onAnalyze, onClone, onTrackImported,
   editorControls, onRename, renameForm, versionPicker, deletion, unsavedSceneFields, takesRef, mergeFetchedProject, applyEdit, reloadOpenProject,
 }) {
   const selectedId = selected.id;
@@ -185,7 +185,7 @@ export default function ProjectWorkspace({
 
   const review = useReviewStageWiring({ selected, replaceProject, activeStage });
   const setup = useSetupStageWiring({
-    selected, tracks, midi, lyricAlign, renderTargetsSelected, replaceProject, openProject, prepareSong, navigate, onClone, saveOwnEdit,
+    selected, tracks, midi, lyricAlign, renderTargetsSelected, replaceProject, prepareSong, onClone, saveOwnEdit,
   });
   const produce = useProduceStageWiring({
     selected, videoSettings, renderJob, productionReview, excerpts: review.excerpts, unsavedSceneFields, takesRef, mergeFetchedProject, applyEdit, reloadOpenProject,
