@@ -24,6 +24,7 @@ Released: 2026-12-23
 - Assign agents, models and reasoning effort to concept, modeler, assembler, rigger, animator, director, reviewer and editor roles.
 - Preview the concept agent's exact request, generate proposals with descriptions and real-world dimensions, and save selected proposals to Casting, Objects or Environments.
 - Review a concept's images and surface maps, queue improvements from structured findings, and revisit or stop runs from the run history.
+- Have the modeler agent build an approved concept into a Blender model from its views and passing maps, repair build errors and save the resulting GLB to the catalog.
 - Use the Catalog's 3D tab to designate front, side and back views, generate matching views, record dimensions, create candidate depth, normal and cutout maps, and view uploaded GLB models.
 - Choose an image-editing backend for maps or generate depth locally with Depth Anything V2; inspect alignment and encoding checks and see candidates or models made from outdated views.
 - Offer every configured edit-capable backend and model in Edit image, with the composed request available before submission.
@@ -64,7 +65,7 @@ Released: 2026-12-23
 - Redesign the Code Animation Productions index and film workspace around creating a named film and completing its starter workspace, Blender setup and shot sync.
 - Navigate between timeline shots without automatically opening Shot Studio, and load the Film editor and 3D stage on demand.
 - Preserve played source frames, timing, sound cues and review staleness across Film retiming, shot splits, take replacement and timeline exports.
-- Use the Antigravity preset's default model for Agy image generation and expose the CLI's currently offered models; refresh the shipped model choices to current Gemini families.
+- Use the shipped economical Gemini Helium tier for unpinned Agy image renders, falling back to the cheapest offered tier if unavailable; expose current model choices and clear retired image-model pins on update.
 - Simplify CoS tier advice around successful measured outcomes, preserve the user-selected model evidence, and make task times and dependency state reflect actual eligible runs.
 - Continue perpetual drains when checkout cleanup settles, and respect per-app cadence, run windows, dependencies and on-demand schedules.
 - Reduce repeated provider and status probes, batch media operations and peer sync, and improve responsiveness of CoS live output, Brain threads, memory graphs, universe graphs and calendar sorting.
@@ -77,6 +78,7 @@ Released: 2026-12-23
 - Require a machine-local grant to run a peer's tasks and keep unverified peer announcements separate from trusted instances.
 - Restrict managed-app editor commands to supported choices and make provider endpoint probes reject disallowed destinations and redirects.
 - Expand hosted CI coverage for media tools, platform-sensitive jobs and full release validation, and improve test timing reports and release retry handling.
+- Let test-quality audits follow each repository's documented testing strategy.
 
 ## Fixed
 
