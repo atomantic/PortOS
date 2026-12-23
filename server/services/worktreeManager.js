@@ -26,5 +26,5 @@ export {
   removeWorktree,
   removeWorktreeAtPath,
 } from './worktree/remove.js';
-export { createPersistentWorktree, removePersistentWorktree, mergeBaseIntoFeatureWorktree } from './worktree/persistent.js';
+export { removePersistentWorktree, mergeBaseIntoFeatureWorktree } from './worktree/persistent.js';
 export { cleanupOrphanedWorktrees, reapMergedWorktrees, listWorktrees } from './worktree/cleanup.js';

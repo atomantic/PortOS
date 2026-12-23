@@ -20,13 +20,13 @@ vi.mock('./cos/cosAgentLifecycle.js', async (importActual) => ({
   getAgents: vi.fn()
 }));
 vi.mock('./agent/agentManagement.js', () => ({ killAgent: vi.fn() }));
-vi.mock('./worktreeManager.js', () => ({ createPersistentWorktree: vi.fn(), removePersistentWorktree: vi.fn() }));
+vi.mock('./worktreeManager.js', () => ({ removePersistentWorktree: vi.fn() }));
 vi.mock('./apps.js', () => ({ getAppById: vi.fn() }));
 
 const { getAgentRecord, getAgents } = await import('./cos/cosAgentLifecycle.js');
 import { addTask, deleteTask } from './cos/cosTaskStore.js';
 import { killAgent } from './agent/agentManagement.js';
-import { createPersistentWorktree, removePersistentWorktree } from './worktreeManager.js';
+import { removePersistentWorktree } from './worktreeManager.js';
 import { getAppById } from './apps.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { admitFeatureAgentTasks } from './cos/cosDequeueAdmission.js';
@@ -139,7 +139,6 @@ describe('Feature Agent lifecycle', () => {
       expect(created.status).toBe('active');
       expect(created).not.toHaveProperty('startOnCreate');
       expect(created.git).toBeUndefined();
-      expect(createPersistentWorktree).not.toHaveBeenCalled();
       expect(wake).toHaveBeenCalledTimes(1);
       expect(await wake.mock.results[0].value).toContainEqual(created);
       expect(addTask).not.toHaveBeenCalled();
@@ -186,7 +185,6 @@ describe('Feature Agent lifecycle', () => {
   it.each([['standby', true], ['assistant', false]])('preserves draft for %s with startOnCreate=%s', async (autonomyLevel, startOnCreate) => {
     const created = await createFeatureAgent({ name: 'Draft Feature', appId: agent.appId, autonomyLevel, startOnCreate });
     expect(created.status).toBe('draft');
-    expect(createPersistentWorktree).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -214,7 +212,6 @@ describe('Feature Agent lifecycle', () => {
     expect(result.task.metadata).not.toHaveProperty('existingBranch');
     expect(permitsNoChangeCompletion(result.task)).toBe(true);
     expect(permitsNoChangeCompletion({ metadata: { noChangeSuccess: true, featureAgentRun: true } })).toBe(false);
-    expect(createPersistentWorktree).not.toHaveBeenCalled();
     expect(existsSync(worktree)).toBe(true);
     expect((await getFeatureAgent(agent.id)).git).toEqual(agent.git);
     rmSync(worktree, { recursive: true, force: true });

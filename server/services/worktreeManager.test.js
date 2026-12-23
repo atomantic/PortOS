@@ -66,7 +66,6 @@ const {
   adoptWorktree,
   findAdoptableWorktreeForBranch,
   createWorktree,
-  createPersistentWorktree,
   linkWorktreeDependencies,
   unlinkWorktreeDependencies,
   listWorktrees,
@@ -2021,31 +2020,6 @@ describe('createWorktree upstream safety (#4172)', () => {
     await createWorktree('agent-4', '/repo', 'task-4', { existingBranch: 'cos/task-0/agent-0' });
 
     expect(argsFor(a => a[0] === 'branch' && a[1] === '--unset-upstream')).toHaveLength(1);
-  });
-
-  // The persistent feature-agent tree needs its own coverage, not just the CoS
-  // one: it lives OUTSIDE `WORKTREES_DIR`, so neither `cleanupOrphanedWorktrees`
-  // nor `reapMergedWorktrees` reaps it, and its only caller does not catch. A
-  // stranded tree there blocks every retry with "already exists" until a human
-  // prunes it, so the undo has to happen here rather than being left to a sweeper.
-  it('creates the persistent feature-agent branch with --no-track too', async () => {
-    const worktreePath = join(PATHS.worktrees, '..', 'feature-agents', 'fa-1', 'worktree');
-    expect(await createPersistentWorktree('fa-1', '/repo', 'feature/x', 'main'))
-      .toEqual({ worktreePath, branchName: 'feature/x', baseBranch: 'main' });
-    expect(execGitMock).toHaveBeenCalledWith(
-      ['worktree', 'add', '--no-track', '-b', 'feature/x', worktreePath, 'origin/main'],
-      '/repo', expect.objectContaining({ timeout: WORKTREE_ADD_TIMEOUT_MS })
-    );
-  });
-
-  it('undoes the persistent add when the upstream cannot be made safe', async () => {
-    scriptGit({ mergeReadings: ['refs/heads/main', 'refs/heads/main'] });
-
-    await expect(createPersistentWorktree('fa-2', '/repo', 'feature/y', 'main'))
-      .rejects.toThrow(/still resolves to/);
-
-    expect(argsFor(a => a[0] === 'worktree' && a[1] === 'remove')).toHaveLength(1);
-    expect(argsFor(a => a[0] === 'branch' && a[1] === '-D')).toHaveLength(1);
   });
 });
 
