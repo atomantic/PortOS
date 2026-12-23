@@ -732,6 +732,7 @@ export default function MusicDesigner() {
               providerPicker={providerPicker}
               onRendered={openTrack}
               {...(renderEngine === 'code' ? {
+                allowParts: true,
                 initialLanguage: searchParams.get('lang'),
                 loadDemo: searchParams.get('demo') === '1',
                 onDemoLoaded: clearDemoParam,
