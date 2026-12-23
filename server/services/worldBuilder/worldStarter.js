@@ -6,8 +6,9 @@
  * starter (one that builds more of world.json, such as doors and ceilings), a
  * copy still exactly as an earlier PortOS shipped it is replaced, and a file the
  * starter has that the film lacks is added. A file someone edited is never
- * replaced on its own: it is reported, and only the person's explicit refresh
- * replaces it.
+ * replaced on its own, and while one is edited the rest stay as they are too,
+ * since the files call into each other: it is reported, and only the person's
+ * explicit refresh replaces the set.
  */
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -50,17 +51,20 @@ export async function editedWorldStarterFiles(owner) {
 
 /**
  * Bring the film's starter code up to the current starter: replace files still
- * as an earlier PortOS shipped them and add missing ones. With `replaceEdited`
- * (the person's explicit refresh) edited files are replaced too. Returns
- * `{ updated, edited }`: the paths written, and the edited ones left as they are.
+ * as an earlier PortOS shipped them and add missing ones. The files are one
+ * set, so when any is edited none is touched. With `replaceEdited` (the
+ * person's explicit refresh) the whole set is replaced, edited files included.
+ * Returns `{ updated, edited }`: the paths written, and the edited ones.
  */
 export async function updateWorldStarter(owner, { replaceEdited = false } = {}) {
   const { writeBlenderFile } = await sources();
+  const files = await starterState(owner);
+  const edited = files.filter((file) => file.state === 'edited').map((file) => file.path);
+  // The starter's files call into each other: updating some around an edited one could break a working film.
+  if (edited.length && !replaceEdited) return { updated: [], edited };
   const updated = [];
-  const edited = [];
-  for (const file of await starterState(owner)) {
+  for (const file of files) {
     if (file.state === 'current') continue;
-    if (file.state === 'edited' && !replaceEdited) { edited.push(file.path); continue; }
     await writeBlenderFile(owner, file.path, file.content);
     updated.push(file.path);
   }

@@ -436,6 +436,14 @@ describe('World Builder scene', () => {
     for (const file of FILES) await writeFile(join(src, file), await readFile(join(OLD, `${file}.txt`), 'utf8'));
     expect((await request(app).get(`${BASE}/scene`)).body.starter).toEqual({ edited: [] });
 
+    // An earlier starter with one file customized stays exactly as it is: the files call into each other.
+    const oldStage = `${await readFile(join(OLD, 'kit/stage.py.txt'), 'utf8')}\n# my older tweak\n`;
+    await writeFile(join(src, 'kit', 'stage.py'), oldStage);
+    expect((await request(app).post(`${BASE}/scene/models`).send({})).body.starter).toEqual({ edited: ['kit/stage.py'] });
+    for (const file of ['film.py', 'kit/layout.py']) expect(await readFile(join(src, file), 'utf8'), file).toBe(await readFile(join(OLD, `${file}.txt`), 'utf8'));
+    expect(await readFile(join(src, 'kit', 'stage.py'), 'utf8')).toBe(oldStage);
+    await writeFile(join(src, 'kit', 'stage.py'), await readFile(join(OLD, 'kit/stage.py.txt'), 'utf8'));
+
     expect((await request(app).post(`${BASE}/scene/models`).send({})).status).toBe(200);
     for (const file of FILES) expect(await readFile(join(src, file), 'utf8'), file).toBe(await readFile(join(STARTER, file), 'utf8'));
 
