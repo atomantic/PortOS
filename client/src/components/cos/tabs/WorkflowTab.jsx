@@ -446,7 +446,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
     // from this page entirely. Shares the Schedule card's predicate so the two
     // pages cannot disagree about what "manual only" means.
     const isFlexible = node => node.kind === 'task'
-      && isManualOnlyCadence({ ...node.schedule, appSchedules: node.appSchedules });
+      && isManualOnlyCadence({ ...node.schedule, appSchedules: node.appSchedules, statusReason: node.statusReason });
     const scheduled = graph.nodes
       .filter(node => node.enabled && !isFlexible(node) && !node.background)
       .sort((a, b) => {

@@ -1748,6 +1748,43 @@ describe('shown times match what the queue path dispatches', () => {
       .toMatchObject({ shouldRun: true, reason: 'perpetual-recheck' })
   })
 
+  it('does not count a no-record app that is still waiting for its cron slot', async () => {
+    clock('2026-01-05T03:00:00Z')
+    useApps(['app-1', 'app-2'])
+    drain({ type: 'cron', cronExpression: '0 9 * * *' }, { 'app-2': record({ parkedUntil: '2026-01-05T09:00:00Z' }) })
+    expect(await cardOf()).toMatchObject({ trackedAppCount: 1, parkedAppCount: 1 })
+  })
+
+  it('keeps reading a record whose failure date is unreadable', async () => {
+    clock('2026-01-05T03:00:00Z')
+    const parkedUntil = '2026-01-05T09:00:00.000Z'
+    drain({}, { 'app-1': record({ parkedUntil, lastFailureAt: 'garbage', consecutiveFailures: 1 }) })
+    expect(await shouldRunTask('claim-issue', 'app-1')).toMatchObject({ reason: 'perpetual-parked', nextRunAt: parkedUntil })
+    expect(await upcomingOf()).toMatchObject({ eligibleAt: at(parkedUntil) })
+  })
+
+  it.each([
+    ['no app takes it', 'do-release', { enabled: false }],
+    ['its only app is on demand', 'do-release', { enabled: true, interval: 'on-demand' }],
+    ['it is an app-less handler', 'universe-bible-images', { enabled: false }],
+    ['it is a shipped drain no app takes', 'branch-reconcile', { enabled: false }],
+  ])('reports no automatic run on the card when %s', async (_name, type, override) => {
+    useApps(['app-1'], override, type)
+    getAppTaskTypeInterval.mockResolvedValue(override.interval || null)
+    const task = type === 'branch-reconcile'
+      ? { type: 'on-demand', perpetual: true, enabled: true }
+      : { type: 'cron', cronExpression: '0 9 * * *', enabled: true }
+    mockSchedule({ tasks: { [type]: task } })
+    expect((await getScheduleStatus()).tasks[type].status).toEqual({ shouldRun: false, reason: 'on-demand-only' })
+    expect(await upcomingOf(type)).toBeUndefined()
+    getAppTaskTypeInterval.mockResolvedValue(null)
+  })
+
+  it('does not call an on-demand handler drain ready: its lane runs only on a cron slot', async () => {
+    mockSchedule({ tasks: { 'quality-audit-batch': { type: 'on-demand', perpetual: true, enabled: true } } })
+    expect(await upcomingOf('quality-audit-batch')).toBeUndefined()
+  })
+
   it('counts an app with no record as tracked, as Upcoming does', async () => {
     useApps(['app-1', 'app-2'])
     drain({}, { 'app-2': record({ parkedUntil: new Date(Date.now() + HOUR_MS).toISOString() }) })

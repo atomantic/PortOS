@@ -426,6 +426,15 @@ describe('isManualOnlyCadence', () => {
     expect(isManualOnlyCadence({ type: 'cron', cronExpression: '0 7 * * *' })).toBe(false);
   });
 
+  it('is true when the server says nothing starts the task, unless an app pins a cron', () => {
+    const unused = { type: 'cron', cronExpression: '0 7 * * *', status: { reason: 'on-demand-only' } };
+    expect(isManualOnlyCadence(unused)).toBe(true);
+    expect(describeNextRun({ enabled: true, ...unused }).text).toBe('Manual trigger only');
+    expect(describeNextRun({ enabled: true, ...unused, type: 'on-demand', perpetual: true }).text).toBe('Manual trigger only');
+    expect(isManualOnlyCadence({ type: 'cron', statusReason: 'on-demand-only' })).toBe(true);
+    expect(isManualOnlyCadence({ ...unused, appSchedules: [{ appId: 'acme', cronExpression: '0 7 * * *' }] })).toBe(false);
+  });
+
   it('treats a manual drain as manual and an auto-starting one as not', () => {
     expect(isManualOnlyCadence({ type: 'on-demand', perpetual: true, autoStart: false })).toBe(true);
     expect(isManualOnlyCadence({ type: 'on-demand', perpetual: true })).toBe(false);
