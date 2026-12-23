@@ -256,7 +256,7 @@ async function finishMergedReceipt(app, entry, binding) {
   // The run that opened this pull request ended before it merged.
   const agentId = binding?.agentId || entry.sourceAgentId;
   if (!outcome && agentId) {
-    await import('../agent/agentReleasedCompletion.js').then(({ finishReleasedCompletion }) => finishReleasedCompletion(agentId))
+    await loadLateBoundService('agentReleasedCompletion').then(({ finishReleasedCompletion }) => finishReleasedCompletion(agentId))
       .catch(error => console.warn(`⚠️ Completion of ${agentId} not settled after PR #${entry.prNumber} merged: ${error.message}`));
   }
   return outcome;
