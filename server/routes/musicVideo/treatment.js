@@ -83,11 +83,12 @@ router.get('/:id/treatment/apply-preview', asyncHandler(async (req, res) => {
   res.json(await previewTreatmentApply(req.params.id));
 }));
 
-// Queue one planned run as a single fal request; the clip is cut onto its scenes on completion.
+// Preview (`dryRun`) or queue one planned run as a single request; the clip is cut onto its scenes on completion.
 router.post('/:id/sequence-coverage/render', asyncHandler(async (req, res) => {
-  const { sceneIds } = validateRequest(musicVideoSequenceRenderSchema, req.body ?? {});
+  const body = validateRequest(musicVideoSequenceRenderSchema, req.body ?? {});
   const { submitSequenceCoverage } = await import('../../services/musicVideo/sequenceCoverage.js');
-  res.status(202).json(await submitSequenceCoverage(req.params.id, { sceneIds }));
+  const result = await submitSequenceCoverage(req.params.id, body);
+  res.status(result.dryRun ? 200 : 202).json(result);
 }));
 
 // #16128: plan (`dryRun`) or queue one hosted take across consecutive shots.

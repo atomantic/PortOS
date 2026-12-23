@@ -6,10 +6,12 @@
  */
 
 import { describe, it, expect, vi, afterAll } from 'vitest';
-import { mkdirSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 import { collectZipEntries } from '../../lib/zipStream.js';
+import { pngBytes } from '../sharing/integration.testFixtures.js';
+import sharp from 'sharp';
 
 const ROOT = () => lazyTempDataRoot('mv-handoff-bundle-test-');
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
@@ -21,9 +23,9 @@ const { buildHandoffBundle, buildHandoffManifest } = await import('./handoff.js'
 
 afterAll(cleanupTempDataRoots);
 
-function seedImage(name) {
+function seedImage(name, bytes = pngBytes(name)) {
   mkdirSync(join(ROOT(), 'images'), { recursive: true });
-  writeFileSync(join(ROOT(), 'images', name), `bytes-for-${name}`);
+  writeFileSync(join(ROOT(), 'images', name), bytes);
 }
 
 // Read every entry out of a zip Buffer via a temp file (collectZipEntries
@@ -40,6 +42,18 @@ async function readZipEntries(zipBuf) {
 }
 
 describe('buildHandoffBundle', () => {
+  it('hands on a photo without the place it was taken, and leaves the gallery file as it is', async () => {
+    const photo = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } })
+      .withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '12/1 34/1 56/1' } }).jpeg().toBuffer();
+    seedImage('ref-phone.jpg', photo);
+    const project = await projects.createProject({ name: 'Phone Reference' });
+    await projects.updateProject(project.id, { visualSpec: { references: [{ imageId: 'ref-phone.jpg', role: 'mood', condition: false }] } });
+    const { zip } = await buildHandoffBundle(await projects.getProject(project.id));
+    const { exif } = await sharp((await readZipEntries(zip))['references/ref-phone.jpg']).metadata();
+    expect(exif).toBeUndefined();
+    expect(readFileSync(join(ROOT(), 'images', 'ref-phone.jpg')).equals(photo)).toBe(true);
+  });
+
   it('bundles the manifest, every reference image and each scene\'s selected frame, reporting a missing file rather than failing', async () => {
     seedImage('ref-mood.png');
     seedImage('scene-frame.png');
@@ -70,8 +84,8 @@ describe('buildHandoffBundle', () => {
       `scenes/${manifest.scenes[0].fileTag}-scene-frame.png`,
     ].sort());
 
-    expect(entries['references/ref-mood.png'].toString()).toBe('bytes-for-ref-mood.png');
-    expect(entries[`scenes/${manifest.scenes[0].fileTag}-scene-frame.png`].toString()).toBe('bytes-for-scene-frame.png');
+    expect(entries['references/ref-mood.png'].equals(pngBytes('ref-mood.png'))).toBe(true);
+    expect(entries[`scenes/${manifest.scenes[0].fileTag}-scene-frame.png`].equals(pngBytes('scene-frame.png'))).toBe(true);
 
     // manifest.json inside the zip is the same object buildHandoffBundle returned.
     const manifestInZip = JSON.parse(entries['manifest.json'].toString());

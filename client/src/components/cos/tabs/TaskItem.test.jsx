@@ -11,7 +11,6 @@ const api = vi.hoisted(() => ({
   approveCosTask: vi.fn(),
   forceSpawnTask: vi.fn(),
   resetSpawnBudgetAndRun: vi.fn(),
-  recheckCosAgentCleanup: vi.fn(),
   resolveCosTaskChallenge: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -22,7 +21,6 @@ vi.mock('../../../services/apiAgents.js', () => ({
   approveCosTask: api.approveCosTask,
   forceSpawnTask: api.forceSpawnTask,
   resetSpawnBudgetAndRun: api.resetSpawnBudgetAndRun,
-  recheckCosAgentCleanup: api.recheckCosAgentCleanup,
   resolveCosTaskChallenge: api.resolveCosTaskChallenge,
 }));
 vi.mock('../../../services/apiProviders.js', async (importOriginal) => ({
@@ -72,7 +70,6 @@ describe('TaskItem task source', () => {
   });
 
   it.each([
-    ['delivery cleanup', { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-owner' }, /Cleanup must finish/],
     ['retry cleanup', { retryPendingCleanup: 'agent-owner' }, /Cleanup must finish/],
     ['pre-agent progress', { preflight: { requestId: 'demand-1' } }, /Pre-agent progress is updated/],
   ])('cannot mark %s complete using the status glyph', (_label, metadata, reason) => {
@@ -86,7 +83,7 @@ describe('TaskItem task source', () => {
   });
 
   it('does not show a new agent duration for a completed execution awaiting cleanup', () => {
-    const held = { ...task, status: 'in_progress', metadata: { analysisType: 'security', deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-owner' } };
+    const held = { ...task, status: 'in_progress', metadata: { analysisType: 'security', retryPendingCleanup: 'agent-owner' } };
     const durations = { 'self-improve:security': { avgDurationMs: 120000, p80DurationMs: 120000, completed: 5, successRate: 100 } };
     render(<MemoryRouter><TaskItem task={held} isSystem waiting onRefresh={vi.fn()} providers={providers} durations={durations} /></MemoryRouter>);
     expect(screen.queryByText('~2m')).toBeNull();

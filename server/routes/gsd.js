@@ -7,9 +7,9 @@
 
 import { Router } from '../lib/http/index.js'
 import { existsSync } from 'fs'
-import { readFile } from 'fs/promises'
 import { asyncHandler, ServerError } from '../lib/errorHandler.js'
 import { atomicWrite } from '../lib/fileUtils.js'
+import { assertRepoDocumentRevision, readRepoDocument } from '../lib/git/repoDocument.js'
 import { validateRequest } from '../lib/validateRequest.js';
 import * as gsdService from '../services/gsdService.js'
 import { resolveGsdPath } from '../services/gsdPaths.js'
@@ -141,12 +141,12 @@ router.get('/projects/:appId/documents/:docName', asyncHandler(async (req, res) 
 
   const resolved = await resolveGsdPath(ctx.app.repoPath, docName)
 
-  if (!existsSync(resolved)) {
+  const document = await readRepoDocument(resolved)
+  if (!document) {
     throw new ServerError('Document not found', { status: 404, code: 'NOT_FOUND' })
   }
 
-  const content = await readFile(resolved, 'utf-8')
-  res.json({ filename: docName, content })
+  res.json({ filename: docName, ...document })
 }))
 
 // PUT /projects/:appId/documents/:docName — save and git commit a .planning/ document
@@ -163,7 +163,8 @@ router.put('/projects/:appId/documents/:docName', asyncHandler(async (req, res) 
 
   const resolved = await resolveGsdPath(ctx.app.repoPath, docName)
 
-  const { content, commitMessage } = validateRequest(documentUpdateSchema, req.body)
+  const { content, commitMessage, baseRevision } = validateRequest(documentUpdateSchema, req.body)
+  await assertRepoDocumentRevision(resolved, baseRevision)
   const created = !existsSync(resolved)
 
   await atomicWrite(resolved, content)

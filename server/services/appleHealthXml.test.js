@@ -67,7 +67,6 @@ vi.mock('./appleHealthXmlParser.js', async (importOriginal) => {
 });
 
 const { importAppleHealthXml } = await import('./appleHealthXml.js');
-const { withLiveHealthRestore } = await import('./appleHealthIngest.js');
 
 const XML = `<?xml version="1.0" encoding="UTF-8"?>
 <HealthData locale="en_US">
@@ -194,27 +193,4 @@ describe('importAppleHealthXml upsert behavior', () => {
     const day15 = writeCalls.find(c => c.dateStr === '2025-01-15');
     expect(day15.data.metrics.sleep_analysis).toBeDefined();
   });
-
-  it('keeps the old copy when a live restore replaces the newly written destination', async () => {
-    const oldDay = '2025-01-14';
-    const newDay = '2025-01-15';
-    const oldPoint = { date: `${oldDay} 23:30:00 -0800`, src: 'Watch', qty: 5, origin: 'xml' };
-    const days = new Map([[oldDay, { date: oldDay, metrics: { active_energy: [oldPoint] } }]]);
-    store.readDayFile = (date) => structuredClone(days.get(date));
-    let restore;
-    store.writeDayFile = async (date, data) => {
-      days.set(date, structuredClone(data));
-      if (date === newDay) {
-        restore = withLiveHealthRestore(async () => { days.delete(newDay); });
-      }
-    };
-    await writeFile(xmlPath, `<HealthData>
-      <Record type="HKQuantityTypeIdentifierActiveEnergyBurned" sourceName="Watch" unit="kcal" startDate="${newDay} 00:30:00 -0700" value="5"/>
-    </HealthData>`);
-
-    await importAppleHealthXml(xmlPath);
-    await restore;
-    expect(days.get(oldDay).metrics.active_energy).toEqual([oldPoint]);
-  });
-
 });

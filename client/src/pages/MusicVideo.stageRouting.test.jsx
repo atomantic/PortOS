@@ -5,7 +5,7 @@ import { PROJECT_WITH_CLIP, providerModelsState, PROJECT_NO_CLIP, PROJECT_ANALYZ
 import { MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
-import { importMusicVideoBundle, trustImportedMusicVideoSource, createMusicVideoProject, startAutonomousMusicVideo, listMusicVideoProjects, listMusicVideoProjectVersions, planMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, getMusicVideoProject, approveMusicVideoCastAndSets, stopMusicVideoProduction, buildMusicVideoPublishKit } from '../services/apiMusicVideo.js';
+import { checkMusicVideoBundle, importMusicVideoBundle, trustImportedMusicVideoSource, createMusicVideoProject, startAutonomousMusicVideo, listMusicVideoProjects, listMusicVideoProjectVersions, planMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, getMusicVideoProject, approveMusicVideoCastAndSets, stopMusicVideoProduction, buildMusicVideoPublishKit } from '../services/apiMusicVideo.js';
 import { developIdea } from '../services/apiBrainThreads.js';
 import { getIdeaSuggestions } from '../services/apiBrainIdeas.js';
 import { listTrackSummaries } from '../services/apiTracks.js';
@@ -773,7 +773,7 @@ describe('Music Video native bundles', () => {
     const message = await screen.findByText('Bundle is missing project.json.');
     expect(message.textContent).not.toMatch(/\.\./);
     expect(screen.getByText(/Bundles support footage, code, and document compositions/)).toBeInTheDocument();
-    expect(screen.getByText(/Blender and some external dependencies are not supported/)).toBeInTheDocument();
+    expect(screen.getByText(/Blender films, Eidoverse scenes and code shots are not supported/)).toBeInTheDocument();
     expect(screen.getByTestId('loc')).toHaveTextContent('/music-video');
   });
 
@@ -790,7 +790,9 @@ describe('Music Video native bundles', () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
     getMusicVideoProject.mockResolvedValue(PROJECT_WITH_CLIP);
     render(<MemoryRouter initialEntries={['/music-video/mv-1/board']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
-    expect(await screen.findByRole('link', { name: 'Export project bundle (preview)' })).toHaveAttribute('href', '/api/music-video/mv-1/bundle-stream');
+    checkMusicVideoBundle.mockResolvedValue({ ok: true, omitted: ['Excerpt renders'] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Export project bundle (preview)' }));
+    expect(await screen.findByRole('link', { name: 'Download bundle' })).toHaveAttribute('href', '/api/music-video/mv-1/bundle-stream');
   });
 });
 

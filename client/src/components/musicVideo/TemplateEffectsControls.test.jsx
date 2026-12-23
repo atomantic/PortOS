@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { renderAndTypeOnMount } from '../../test/typeOnMount.jsx';
 import TemplateEffectsControls from './TemplateEffectsControls.jsx';
 
 const save = vi.fn();
@@ -46,4 +47,15 @@ it('keeps shot overrides independent and restores per-field inheritance from the
   expect(screen.getByLabelText('Template grain')).toHaveValue('0.09');
   fireEvent.click(screen.getByRole('button', { name: 'Follow video for all' }));
   expect(save).toHaveBeenLastCalledWith({ templateEffects: null });
+});
+
+it('keeps a shot slider moved as it appears, and saves a drag that ends without a release', () => {
+  const beat = renderAndTypeOnMount(
+    <TemplateEffectsControls project={{ id: 'p', templateEffects: { beatReaction: 0.3 } }} scene={{ sceneId: 's' }} onCommit={save} />,
+    'Beat reaction', '0.6',
+  );
+  expect(beat).toHaveValue('0.6');
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.blur(beat);
+  expect(save).toHaveBeenCalledExactlyOnceWith({ templateEffects: { beatReaction: 0.6 } });
 });

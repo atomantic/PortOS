@@ -1,5 +1,5 @@
 import { DOMAINS, DRILL_TO_DOMAIN, isTopicEnabled, selectMemoryItemForDrill, resolveTopicForDrillType } from './constants';
-import { QUICK_DURATION_TOLERANCE_SEC, buildQuickDrillConfig, deriveQuickObservedDurations, composeQuickSession } from '../../../lib/postQuickSession.js';
+import { QUICK_DURATION_TOLERANCE_SEC, buildCognitiveDrillConfig, buildQuickDrillConfig, deriveQuickObservedDurations, composeQuickSession } from '../../../lib/postQuickSession.js';
 import { orderByRecencyRotation } from '../../../lib/postRotation.js';
 
 // Canonical domain visiting order for interleaved "Full POST" composition
@@ -66,39 +66,6 @@ const mathDrillConfig = (cfg) => ({
 const memoryDrillConfig = (enabledMemoryItems, type, count) => ({
   count,
   memoryItemId: selectMemoryItemForDrill(enabledMemoryItems, type)?.id,
-});
-
-// Only the fields each cognitive generator reads; extras are harmless.
-// stimulusMs (n-back) / showMs (digit-span) are forwarded so that manual mode
-// (Progressive off) actually uses the presentation-speed values the user set
-// in PostDrillConfig.jsx (issue #2095) — under the progressive ladder the
-// server overrides them per rung anyway, so forwarding is safe in both modes.
-const cognitiveDrillConfig = (cfg) => ({
-  n: cfg.n,
-  length: cfg.length,
-  stimulusMs: cfg.stimulusMs,
-  direction: cfg.direction,
-  startLength: cfg.startLength,
-  maxLength: cfg.maxLength,
-  showMs: cfg.showMs,
-  count: cfg.count,
-  incongruentPct: cfg.incongruentPct,
-  size: cfg.size,
-  rotationComplexity: cfg.rotationComplexity,
-  optionCount: cfg.optionCount,
-  mode: cfg.mode,
-  minDelayMs: cfg.minDelayMs,
-  maxDelayMs: cfg.maxDelayMs,
-  choices: cfg.choices,
-  ruleCount: cfg.ruleCount,
-  switchRatePct: cfg.switchRatePct,
-  cueStimulusIntervalMs: cfg.cueStimulusIntervalMs,
-  responseDeadlineMs: cfg.responseDeadlineMs,
-  noGoPct: cfg.noGoPct,
-  lureSimilarity: cfg.lureSimilarity,
-  congruentPct: cfg.congruentPct,
-  flankerDistance: cfg.flankerDistance,
-  flankerStrength: cfg.flankerStrength,
 });
 
 
@@ -296,7 +263,7 @@ export function buildFullSessionDrills({
   const cognitiveConfigs = (moduleAllowed('cognitive') ? enabledCognitiveDrills : []).map(([type, cfg]) => ({
     type,
     domain: DRILL_TO_DOMAIN[type],
-    config: cognitiveDrillConfig(cfg)
+    config: buildCognitiveDrillConfig(cfg)
     // No timeLimitSec — cognitive drills are self-paced/stimulus-driven and
     // never enforce a countdown (see PostCognitiveDrillRunner.jsx).
   }));
@@ -445,7 +412,7 @@ export function buildFocusDrillConfig({ type, cfg, source }, { enabledMemoryItem
   if (source === 'math') {
     focusConfig = mathDrillConfig(cfg);
   } else if (source === 'cognitive') {
-    focusConfig = cognitiveDrillConfig(cfg);
+    focusConfig = buildCognitiveDrillConfig(cfg);
   } else {
     focusConfig = source === 'memory'
       ? memoryDrillConfig(enabledMemoryItems, type, cfg.count || 5)

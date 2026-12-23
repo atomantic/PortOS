@@ -14,7 +14,7 @@ import {
   localLlmSettingsSchema, autoUpdateSettingsSchema, softwareAutoMaintenanceSettingsSchema, autofixerSettingsSchema, creativeDirectorSettingsSchema, creativeProvidersSettingsSchema, musicSettingsSchema,
   seriesAutopilotSettingsSchema, imageGenGrokSettingsSchema, imageGenAgySettingsSchema, imageGenFalSettingsSchema, imageGenRunwaySettingsSchema,
   imageGenHiggsfieldSettingsSchema, imageGenGoogleSettingsSchema, imageGenGeminiSettingsSchema, renderDefaultsSettingsSchema, videoGenSettingsSchema,
-  onboardingSettingsSchema, timezoneSettingSchema, themeSettingSchema, themeModeSettingSchema, themeEffectsSettingSchema, mortalloomSettingsSchema, messagesSettingsSchema, overlayParsedSlice,
+  timezoneSettingSchema, themeSettingSchema, themeModeSettingSchema, themeEffectsSettingSchema, mortalloomSettingsSchema, messagesSettingsSchema, overlayParsedSlice,
   googlePlacementFields, renderFormSettingsSchema,
 } from './settingsValidation.js';
 import { voiceConfigPatchSchema } from './voice/voiceValidation.js';
@@ -65,7 +65,6 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['music', musicSettingsSchema.partial()],
   ['location', locationSettingsSchema],
   ['networkSetupPreference', networkSetupPreferenceSchema],
-  ['onboarding', onboardingSettingsSchema],
   ['hideFirstRunCard', hideFirstRunCardSchema],
   ['embeddings', settingsEmbeddingsSchema.partial()],
   ['defaultModel', defaultModelSettingsSchema],

@@ -21,6 +21,8 @@ const requestFields = {
   ratio: runwayCreativeRatioSchema.optional(),
   resolution: z.string().regex(/^[1-9]\d{2,3}p$/).optional(),
   audio: z.boolean().default(false),
+  // false leaves the owner's house rules out of this take (#25770).
+  houseRules: z.boolean().optional(),
 };
 const approval = { expectedRevision: z.string().regex(/^[a-f0-9]{64}$/), expectedCredits: z.number().min(0).finite() };
 const draft = {

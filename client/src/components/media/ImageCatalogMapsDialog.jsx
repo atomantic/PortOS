@@ -138,7 +138,7 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
   const linkedIds = [...records.map((r) => r.ingredientId), ...mapOf.map((m) => m.ingredientId)];
 
   return (
-    <Modal open onClose={onClose} size="lg" ariaLabel="Catalog and 3D maps">
+    <Modal open onClose={onClose} size="lg" ariaLabel="Catalog and 3D maps" panelClassName="bg-port-card border border-port-border rounded-xl shadow-2xl">
       <div className="p-4 space-y-4">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">

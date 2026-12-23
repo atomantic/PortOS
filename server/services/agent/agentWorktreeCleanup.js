@@ -3,7 +3,7 @@
 import { join } from 'path';
 import { emitLog } from '../cos/cosEvents.js';
 import { getTaskById } from '../cos/cosTaskStore.js';
-import { getAgentRecord, getAgent, recordRepoStateVerification, recordCleanupOutcome } from '../cos/cosAgentLifecycle.js';
+import { getAgent } from '../cos/cosAgentLifecycle.js';
 import { deleteRemoteBranchAtHead } from '../git/remoteBranch.js';
 import { hasBranchMergeEvidence } from '../git/branchEvidence.js';
 import { resolveForgeForRepo } from '../forgeAuth.js';
@@ -12,11 +12,12 @@ import { isTruthyMeta } from './agentState.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { execGit } from '../../lib/execGit.js';
 import { resolveTaskRemoteBranch } from '../../lib/taskTargetBranch.js';
-import { PR_COMPLETIONS, resolvePrCompletion, PR_COMPLETION_VALUES, PR_CREATION, PR_MISSING_CATEGORY, leavesPrForHuman, prClaimWasVerified } from '../../lib/prDisposition.js';
+import { PR_COMPLETIONS, PR_COMPLETION_VALUES, PR_CREATION, PR_MISSING_CATEGORY, leavesPrForHuman, prClaimWasVerified } from '../../lib/prDisposition.js';
 import { DEFAULT_REVIEW_STOP_MODE } from '../../lib/reviewerConfig.js';
 import { findPullRequestForBranch } from '../github/github.js';
 import { lockfileDeliverable } from './agentResumePointers.js';
 import { cleanupClaimBranchWorktrees } from './agentClaimBranchCleanup.js';
+import { readCheckoutPathPresence } from '../repoCleanupObservation.js';
 import { deferFollowUpWhileBranchHeld, handoffFollowUpAfterRelease, openWorktreePullRequest } from './agentWorktreePrDelivery.js';
 
 export { releaseRetryHold } from './agentRetryHoldRelease.js';
@@ -80,52 +81,7 @@ export async function cleanupAgentWorktree(agentId, success, options = {}) {
   const run = runCleanupAgentWorktree(agentId, success, options);
   const settled = run.finally(() => { inFlightCleanups.delete(agentId); });
   inFlightCleanups.set(agentId, settled);
-
-  // The audit hangs off THIS wrapper rather than off `runCleanupAgentWorktree`,
-  // so its disposition handlers do not each need the call, and because every
-  // completion path — runner, TUI `finish()`, direct-CLI, the manual stop in
-  // agentManagement — funnels through here. One `.then` on `run` means a
-  // duplicate completion callback that JOINS the in-flight pass audits once.
-  //
-  // Detached, NOT awaited: it makes two network calls and nothing downstream
-  // consumes its result, while the callers awaiting cleanup still owe the run a
-  // retry-hold release, a lane release and a shell-session kill. Only
-  // `originalTask` is captured — closing over `options` would pin the whole TUI
-  // output buffer for the duration of the probes.
-  const originalTask = options?.originalTask || null;
-  run.then(
-    (warnings) => auditRepoState(agentId, success, originalTask, warnings)
-      .catch(err => emitLog('warn', `🔎 Repo-state audit failed for ${agentId}: ${err.message}`, { agentId })),
-    // A cleanup that threw has no end state to audit; `settled` still rejects.
-    () => {}
-  // Nothing awaits this chain, so a throw from the reporting itself would surface
-  // as an unhandled rejection and take the process down outside any request.
-  ).catch(() => {});
-
   return settled;
-}
-
-/**
- * Post-cleanup repo-state audit — did this run actually leave the repository the
- * way its task asked? `verifyAgentRepoState` itself decides whether the run is
- * even auditable, and files a recovery task when it is not clean.
- *
- * Imported lazily so the cleanup graph doesn't pull the verification module's
- * branch-reconcile / apps / github reach into every consumer's module-init.
- */
-async function auditRepoState(agentId, success, originalTask, warnings) {
-  const { verifyAgentRepoState } = await import('./agentRepoStateVerification.js');
-  // `getAgentRecord`, not `getAgent` — the audit reads three worktree metadata
-  // fields and has no use for the run's whole output.txt.
-  const agentState = await getAgentRecord(agentId).catch(() => null);
-  if (publicationHolds.has(agentId) || ['running', 'blocked'].includes(agentState?.metadata?.publicationValidation?.status)) return;
-  await verifyAgentRepoState({
-    agentId,
-    task: originalTask,
-    agentState,
-    success,
-    cleanupWarnings: warnings || [],
-  });
 }
 
 // A disposition is selected once, after forge evidence is available. Merge is
@@ -153,7 +109,7 @@ export function resolveWorktreeDisposition({ isWorktree, success, prCreation, di
       else name = prClaimWasVerified(prClaimVerdict) ? 'stand-down' : 'stand-down-uncertain';
     } else if (prClaimVerdict?.mergedExactHead === true) {
       name = 'delivered-pr';
-    } else if (prClaimVerdict?.status === 'found' && prClaimVerdict.url) {
+    } else if (prClaimVerdict?.status === 'found' && prClaimVerdict.url && String(prClaimVerdict.detail).toUpperCase() === 'OPEN') {
       name = 'stranded-pr-handoff';
     }
   } else if (success && prCreation === PR_CREATION.ALWAYS) name = 'open-pr';
@@ -206,6 +162,7 @@ async function worktreeCleanupContext(agentId, options) {
     isWorktree: true, agentId, sourceWorkspace, worktreeBranch, claimBranches,
     discardWorktree: isTruthyMeta(normalized.originalTask?.metadata?.discardWorktree),
     worktreePath: metadata.workspacePath || join(PATHS.worktrees, agentId),
+    publishedPrUrl: metadata.publishedPrUrl, handedOffPrUrl: metadata.handedOffPrUrl,
     publicationValidation: publicationHolds.get(agentId) || metadata.publicationValidation,
     securityScan: metadata.securityScan,
     securityScanControl: metadata.securityScanControl,
@@ -272,6 +229,8 @@ async function runCleanupAgentWorktree(agentId, success, options = {}) {
   if (['running', 'blocked'].includes(context.publicationValidation?.status)) {
     return [`Publication validation ${context.publicationValidation.status} for ${context.worktreeBranch}; worktree preserved at ${context.worktreePath}. Resume the task after resolving the validation outcome.`];
   }
+  context.checkoutGone = context.isWorktree && await readCheckoutPathPresence(context.worktreePath) === false;
+  if (success && context.publishedPrUrl) return settlePublishedPullRequest(context);
   const verdict = await probeWorktreePr(context, success);
   const disposition = resolveWorktreeDisposition({ ...context, success, prClaimVerdict: verdict });
   reportWorktreeDisposition(context, disposition, verdict);
@@ -306,7 +265,20 @@ async function runCleanupAgentWorktree(agentId, success, options = {}) {
   return context.warnings;
 }
 
-function reportWorktreeDisposition({ agentId, worktreeBranch, prCreation, warnings }, { disposition }, verdict) {
+/** PortOS already opened this run's pull request, so a replay only finishes what
+ * is left. Publishing again would restore the merged branch and open a second one.
+ */
+async function settlePublishedPullRequest(context) {
+  if (context.handedOffPrUrl !== context.publishedPrUrl) {
+    const { probePrForBranch } = await import('../prProbe.js');
+    const pr = await probePrForBranch(context.sourceWorkspace, context.worktreeBranch).catch(() => null);
+    if (pr?.readable && pr.prState === 'OPEN') return openWorktreePullRequest(context, publicationHolds);
+  }
+  await mergeOrPreserveWorktree({ ...context, skipMerge: true }, { merge: false });
+  return context.warnings;
+}
+
+function reportWorktreeDisposition({ agentId, worktreeBranch, prCreation, warnings, checkoutGone }, { disposition }, verdict) {
   switch (disposition) {
     case 'open-pr':
       if (prCreation !== PR_CREATION.IF_MISSING) break;
@@ -317,6 +289,8 @@ function reportWorktreeDisposition({ agentId, worktreeBranch, prCreation, warnin
       emitLog('info', `🌳 ${agentId} opened its own pull request for ${worktreeBranch} — PortOS is standing down`, { agentId, branchName: worktreeBranch });
       break;
     case 'stand-down-uncertain': {
+      // An earlier pass removed the checkout with merge evidence: nothing is left to confirm.
+      if (checkoutGone) break;
       const why = verdict?.category || 'nothing to verify against';
       emitLog('warn', `🌳 Could not confirm a pull request for ${worktreeBranch} (${why}) — keeping the branch rather than opening a possible duplicate`, { agentId, branchName: worktreeBranch });
       warnings.push(`Could not confirm a pull request for ${worktreeBranch} (${why}); the branch was preserved for manual follow-up rather than risking a duplicate PR.`);
@@ -354,7 +328,15 @@ async function discardAgentWorktree({ agentId, sourceWorkspace, worktreeBranch }
 const preservedPrState = (pr) => (pr?.mergeHandoffQueued === true ? 'pending-merge handoff'
   : pr?.autoMergeEnabled === true ? 'pending GitHub auto-merge' : 'unconfirmed PR recovery');
 
-async function mergeOrPreserveWorktree({ agentId, sourceWorkspace, worktreeBranch, warnings, skipMerge, originalTask }, disposition) {
+/** Why this checkout stays, in the words the run's card shows. */
+function keptPrWarning(pr, branch) {
+  if (!pr?.readable) return `The pull request for ${branch} could not be read; the branch and its worktree were kept.`;
+  const request = `Pull request ${pr.prUrl || `for ${branch}`}`;
+  return pr.prState === 'CLOSED' ? `${request} was closed without merging; the branch and its worktree were kept.`
+    : `${request} is still open; the branch and its worktree are kept until it merges.`;
+}
+
+async function mergeOrPreserveWorktree({ agentId, sourceWorkspace, worktreeBranch, warnings, skipMerge, originalTask, prCompletion, publishedPrUrl, checkoutGone }, disposition) {
   // Default: auto-merge on success, just cleanup on failure.
   // Review-loop follow-up agents pass skipMerge: true because gh pr merge already
   // handled the merge upstream — re-merging the worktree branch into the local
@@ -369,8 +351,11 @@ async function mergeOrPreserveWorktree({ agentId, sourceWorkspace, worktreeBranc
         : probePrForBranch(sourceWorkspace, worktreeBranch)).catch(() => null);
     if (!pr?.readable || (pr.prState && pr.prState !== 'MERGED')) {
       // Failed/unreadable CI or unpublished commits need recovery, which needs this
-      // branch. Only a healthy handoff suppresses the post-cleanup audit.
+      // branch. The warning keeps this step pending, so a later merge finishes it.
+      // A request left open on purpose is the finished result, not a held cleanup.
       emitLog('info', `🌳 Preserving ${preservedPrState(pr)} worktree for ${agentId}`, { agentId, branchName: worktreeBranch });
+      const expected = prCompletion === PR_COMPLETIONS.LEAVE_OPEN && !publishedPrUrl;
+      if (!expected && !checkoutGone) warnings.push(keptPrWarning(pr, worktreeBranch));
       return;
     }
   }
@@ -394,9 +379,7 @@ async function mergeOrPreserveWorktree({ agentId, sourceWorkspace, worktreeBranc
   // The branch just landed by local merge. If the agent pushed it anyway — an
   // older prompt said `/do:push` under this posture, and the repo's own
   // "commit and push" convention still reaches every agent — origin holds a
-  // copy nothing will ever read, which the post-completion audit reports as a
-  // leaked remote branch and hands to a recovery agent. Finish the job here,
-  // deterministically, instead of paying a model to run one `git push --delete`.
+  // copy nothing will ever read.
   if (result?.merged) await deleteMergedRemoteCopy(agentId, sourceWorkspace, worktreeBranch);
   return result;
 }
@@ -408,7 +391,7 @@ async function mergeOrPreserveWorktree({ agentId, sourceWorkspace, worktreeBranc
  *   - A push from the worktree updates the shared clone's remote-tracking ref,
  *     so `refs/remotes/origin/<branch>` answers "did this agent push?" with one
  *     local rev-parse and no network. Absent ⇒ nothing to do. (A push from some
- *     other clone is invisible here; the repo-state audit still reports it.)
+ *     other clone is invisible here; branch reconcile still sees it.)
  *   - Merge evidence uses `git.hasBranchMergeEvidence` — the predicate the branch-
  *     reconcile reaper and `removeWorktree` already use — so a copy the agent
  *     amended or rebased after pushing (patch-equivalent, not an ancestor) still
@@ -416,9 +399,8 @@ async function mergeOrPreserveWorktree({ agentId, sourceWorkspace, worktreeBranc
  *   - The delete goes through `deleteRemoteBranchAtHead`, leased on the SHA this
  *     clone last pushed: refused as "head changed" if origin has since moved or
  *     the tracking ref is stale. Nothing is deleted on stale knowledge.
- * Never adds a warning: a warning is what spawns cleanup's own merge-recovery
- * task, and a copy that could not be deleted is exactly what the audit exists
- * to catch on its own.
+ * Never adds a warning: a warning holds the run's cleanup open, and a copy that
+ * could not be deleted is what branch reconcile's orphan-remote pass removes.
  */
 async function deleteMergedRemoteCopy(agentId, sourceWorkspace, branchName) {
   const tracked = await execGit(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branchName}`], sourceWorkspace, { ignoreExitCode: true })
@@ -427,7 +409,7 @@ async function deleteMergedRemoteCopy(agentId, sourceWorkspace, branchName) {
   if (!pushedSha) return;
   const hasMergeEvidence = await hasBranchMergeEvidence(sourceWorkspace, pushedSha, 'HEAD').catch(() => false);
   if (!hasMergeEvidence) {
-    emitLog('warn', `🌳 origin/${branchName} (${pushedSha.slice(0, 7)}) has no established merge evidence in the checkout that received the branch — left in place for the repo-state audit`, { agentId, branchName });
+    emitLog('warn', `🌳 origin/${branchName} (${pushedSha.slice(0, 7)}) has no established merge evidence in the checkout that received the branch — left in place for branch reconcile`, { agentId, branchName });
     return;
   }
   const why = await deleteRemoteBranchAtHead(sourceWorkspace, branchName, pushedSha).catch(err => `deletion failed: ${err.message}`);
@@ -435,29 +417,5 @@ async function deleteMergedRemoteCopy(agentId, sourceWorkspace, branchName) {
     emitLog('info', `🌳 ${agentId} pushed ${branchName} but cleanup merged it locally — deleted the remote copy`, { agentId, branchName });
     return;
   }
-  emitLog('warn', `🌳 Could not delete origin/${branchName} after merging it locally (${why}) — left for the repo-state audit`, { agentId, branchName });
-}
-
-/** Retain warning recovery on the original completion receipt. No new agent,
- * retry budget or personal obligation is created by a cleanup warning. */
-export async function spawnMergeRecoveryTask(cleanupWarnings, agentId, task, appName, sourceWorkspace) {
-  if (!cleanupWarnings?.length || !agentId || !sourceWorkspace) return null;
-  // Draft/review-only delivery remains with its explicit owner. A warning
-  // cannot grant the completion sweep authority to retire that checkout.
-  if (resolvePrCompletion(task?.metadata) === PR_COMPLETIONS.LEAVE_OPEN) return null;
-  const agent = await getAgentRecord(agentId);
-  const branch = agent?.metadata?.worktreeBranch || agent?.metadata?.claimBranch
-    || cleanupWarnings.map(warning => warning.match(/(?:Auto-merge failed|PR creation failed) for branch (\S+?)(?=:|\s|$)/)?.[1]).find(Boolean);
-  if (branch) {
-    const worktreePath = agent?.metadata?.isWorktree
-      ? (agent.metadata.workspacePath || join(PATHS.worktrees, agentId))
-      : (agent?.metadata?.worktreePath || null);
-    const recorded = await recordCleanupOutcome(agentId, { status: 'pending', reason: 'cleanup-warning-pending', branch,
-      path: worktreePath, warnings: cleanupWarnings, sourceWorkspace, taskId: task?.id || null });
-    if (!recorded) throw new Error('cleanup-warning-receipt-unavailable');
-  }
-  const pending = await recordRepoStateVerification(agentId, { status: 'pending', reasons: ['cleanup-warning-pending'] });
-  if (!pending) throw new Error('cleanup-warning-replay-unavailable');
-  emitLog('info', 'Cleanup warning retained for deterministic completion recovery', { agentId, appName });
-  return null;
+  emitLog('warn', `🌳 Could not delete origin/${branchName} after merging it locally (${why}) — left for branch reconcile`, { agentId, branchName });
 }

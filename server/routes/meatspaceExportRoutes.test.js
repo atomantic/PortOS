@@ -109,6 +109,17 @@ describe('GET /api/meatspace/export/mortalloom', () => {
     expect(response.body.goals[0].milestones[0]).toEqual({ id: expect.any(String), title: 'Done', completed: true, completedDate: '2026-02-02' });
   });
 
+  it('exports a companion-app goal with its own start date and reminder choices', async () => {
+    const phone = { checkInIntervalDays: 30, mutedSignals: ['Check-in overdue'], deferredUntil: '2026-09-01' };
+    getGoals.mockResolvedValue({ goals: [{ title: 'Sail', status: 'active', createdDate: '2026-01-15', checkIns: [{ progressPct: 10 }], ...phone }] });
+
+    const response = await request(makeApp()).get('/api/meatspace/export/mortalloom');
+
+    expect(response.status).toBe(200);
+    expect(response.body.goals[0]).toMatchObject({ createdDate: '2026-01-15', ...phone });
+    expect(response.body.goals[0].checkIns[0]).toMatchObject({ date: '2026-01-15', progressPct: 10 });
+  });
+
   it('returns empty collections when optional sources are absent', async () => {
     readLocalDailyLog.mockResolvedValue(null);
     getGoals.mockResolvedValue(null);

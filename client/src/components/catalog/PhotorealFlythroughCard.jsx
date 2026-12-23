@@ -1,10 +1,9 @@
 import { Film } from '../icons';
 import { Link } from '../../lib/router/index.js';
-import { copyToClipboard } from '../../lib/clipboard';
 import { FLY_FPS, FLY_SECONDS, photorealActionButton, useDraftNumber } from './photorealControls';
 
 export default function PhotorealFlythroughCard({
-  canRender, running, cameraCount, missingFfmpeg, platform, flySeconds, onSecondsChange, video, onRender,
+  canRender, running, cameraCount, missingFfmpeg, flySeconds, onSecondsChange, video, onRender,
 }) {
   const secondsField = useDraftNumber({ committed: flySeconds, min: FLY_SECONDS.min, max: FLY_SECONDS.max, onCommit: onSecondsChange });
 
@@ -15,11 +14,8 @@ export default function PhotorealFlythroughCard({
         One camera glides through the chosen cameras in the order listed, with the same engine and samples. The MP4 is saved to Media History, where you can pick it as a video reference.
       </p>
       {missingFfmpeg && <div role="alert" className="space-y-2 rounded border border-port-warning p-3 text-sm">
-        <p>Fly-throughs need FFmpeg on the computer running PortOS. Install it, then try the fly-through again.</p>
-        {platform === 'darwin' && <div className="flex flex-wrap items-center gap-2">
-          <code>brew install ffmpeg</code>
-          <button type="button" className={photorealActionButton} onClick={() => copyToClipboard('brew install ffmpeg', 'Install command copied')}>Copy install command</button>
-        </div>}
+        <p>Fly-throughs need FFmpeg on the computer running PortOS. Install it from Settings → Software, then try the fly-through again.</p>
+        <Link to="/settings/software" className={photorealActionButton}>Open Settings → Software</Link>
         <a href="https://ffmpeg.org/download.html" target="_blank" rel="noopener noreferrer" className={photorealActionButton}>FFmpeg install options</a>
       </div>}
       <div className="flex flex-wrap items-center gap-3">

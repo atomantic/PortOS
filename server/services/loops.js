@@ -90,7 +90,7 @@ async function executeIteration(loopId) {
     // other resolution failure keeps the generic event message (its detail is not for the loop UI).
     let { provider, error } = await resolveProviderAndModel({ providerId: loop.providerId })
       .catch((err) => ({ provider: null, error: err }));
-    // Stop/delete/restore during setup must never dispatch a billable run.
+    // Stop/delete during setup must never dispatch a billable run.
     if (activeLoops.get(id) !== active) {
       active.running = false;
       return;
@@ -507,32 +507,4 @@ export async function restoreLoops() {
   if (restored > 0) {
     console.log(`🔄 Restored ${restored} active loop(s)`);
   }
-}
-
-/**
- * Live-restore fence for data/loops.json: holds the file tail, disarms every timer
- * and in-flight iteration before the transfer, and re-arms from the restored file
- * once it settles. The reload callback lets the restore re-arm inside its fence;
- * a restore that never reaches it (refused or failed early) still re-arms here.
- */
-export function withLiveRestore(restore) {
-  return withLoopsTail(async () => {
-    for (const [id, active] of activeLoops) {
-      cancel(eventIdFor(id));
-      cancelActiveIteration(active);
-    }
-    activeLoops.clear();
-    let rearmed = false;
-    const reload = async () => {
-      rearmed = true;
-      await restoreLoops();
-    };
-    try {
-      return await restore(reload);
-    } finally {
-      if (!rearmed) {
-        await restoreLoops().catch(err => console.error(`❌ [loops] re-arm after restore failed: ${err.message}`));
-      }
-    }
-  });
 }

@@ -165,19 +165,15 @@ describe('retireDeadAgent (#8440)', () => {
     verifyMergedReviewFollowUp.mockResolvedValue(null);
   });
 
-  it.each([false, true])('retires only the dead run when the guarded recovery write loses task ownership (cleanup=%s)', async cleanup => {
+  it('retires only the dead run when the guarded recovery write loses task ownership', async () => {
     const taskOutcome = { status: 'incomplete', reason: 'Original attempt needs validation.' };
-    const task = { ...TASK, status: 'in_progress', metadata: { claimedBy: 'original', lastSpawnedAt: AGENT.startedAt,
-      ...(cleanup && { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: AGENT.id }) } };
+    const task = { ...TASK, status: 'in_progress', metadata: { claimedBy: 'original', lastSpawnedAt: AGENT.startedAt } };
     updateTask.mockResolvedValueOnce({ statusChanged: true, task: { ...task, metadata: { ...task.metadata, blocker: 'Operator hold' } } });
     await retireDeadAgent({ agent: { ...AGENT, result: { taskOutcome } }, task, success: true, exitCode: 0, duration: 100 });
     expect(updateTask).toHaveBeenCalledWith(TASK.id, expect.any(Object), 'user', expect.objectContaining({
       expectedStatus: 'in_progress', expectedTask: { description: task.description, priority: task.priority, metadata: task.metadata },
       recoveryOwner: { id: AGENT.id, startedAt: AGENT.startedAt },
     }));
-    expect(completeAgent.mock.calls.at(-1)[1].deliveryRecoveryOwned).not.toBe(true);
-    expect(completeAgent.mock.calls.at(-1)[1].cleanupPending).not.toBe(true);
-    expect(completeAgent.mock.calls.at(-1)[1].cleanupDeliveryVerified).not.toBe(true);
     expect(releaseRetryHold).not.toHaveBeenCalled();
   });
 

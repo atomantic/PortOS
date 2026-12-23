@@ -256,7 +256,7 @@ export default function LyricsPanel({ project, onEditLocal, onSave, onImport, im
   return (
     <>
     {separationConsent && (
-      <Modal open onClose={() => setSeparationConsent(null)} size="sm" ariaLabel="Separate vocals before alignment">
+      <Modal open onClose={() => setSeparationConsent(null)} size="sm" ariaLabel="Separate vocals before alignment" panelClassName="bg-port-card border border-port-border rounded-xl shadow-2xl">
         <div className="p-4 space-y-3">
           <h3 className="font-medium text-port-text">Separate vocals before alignment</h3>
           <p className="text-sm text-port-text-muted">Use local Demucs htdemucs_ft to create a vocal stem, then align your lyrics with MMS_FA. The first run installs their private Python environments and downloads model weights. Your audio stays on this machine.</p>

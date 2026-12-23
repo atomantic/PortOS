@@ -4,7 +4,6 @@ import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { z } from '../lib/schema/index.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
 import { isInvestigationTask } from '../lib/investigationTasks.js';
-import { isTaskDeliveryComplete } from '../lib/agent/agentOutcome.js';
 import { matchesCompletionTaskDispatch } from './agent/agentCompletionTaskHandoff.js';
 import { MAX_TOTAL_SPAWNS } from '../lib/cos/cosTaskMetadata.js';
 import { MAX_TASK_RETRIES } from './agent/agentErrorAnalysis.js';
@@ -58,16 +57,8 @@ async function delivered(owner, task, wait) {
   if (captures.length !== 1 || !await sameRepository(captures[0].repoPath, wait.repoPath)) return null;
   const { readMergedPrDelivery } = await import('./mergedPrEvidence.js');
   const capture = captures[0];
-  const executionDelivered = isTaskDeliveryComplete(owner) && owner.result.validationPassed === true
-    && owner.result.taskOutcome?.status === 'completed';
-  // A later exact server verification can settle delivery without rewriting
-  // the historical execution verdict. Neither the marker nor a receipt alone
-  // replaces the fresh capture/forge/integration proof below.
-  const verification = owner.metadata.repoStateVerification;
-  const verifiedAfterExecution = verification?.status === 'completed' && verification.deliveryVerified === true
-    && Object.values(owner.metadata.cleanupOutcomes || {}).some(row => row.status === 'verified'
-      && row.branch === capture.branch && row.path === capture.path && row.committedIntegrationVerified === true);
-  if (!executionDelivered && !verifiedAfterExecution) return null;
+  // Neither the run's verdict nor its receipt replaces the fresh forge and integration proof below.
+  if (owner.result?.executionSuccess !== true || owner.result.validationPassed === false) return null;
   const proof = await readMergedPrDelivery(wait.repoPath, capture.branch, wait.prUrl, { exactDeliveredHead: capture.head });
   if (proof.prHead !== capture.head || proof.scopeProof !== 'exact-delivered-head') return null;
   const included = await execGit(['merge-base', '--is-ancestor', proof.mergeCommit, proof.targetHead ?? proof.defaultHead],

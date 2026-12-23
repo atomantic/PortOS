@@ -19,6 +19,7 @@ import { tryReadFile, safeJSONParse } from '../../lib/fileUtils.js';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
 import * as pm2Service from '../../services/pm2.js';
+import { restartPortosSoon } from '../../services/selfRestart.js';
 import * as appBuilder from '../../services/appBuilder.js';
 import { logAction } from '../../services/history.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
@@ -65,9 +66,6 @@ async function handleConfiguredLifecycle(app, action, res) {
   notifyAppsChanged(action, app.id);
   return res.json({ success: true, results: { [app.name]: result } });
 }
-
-// Delay before restarting PortOS itself so the JSON response reaches the client
-const SELF_RESTART_RESPONSE_DELAY_MS = 500;
 
 async function launchDesktopProcess(app, processName, command) {
   const current = await pm2Service.getAppStatus(processName, app.pm2Home).catch(() => null);
@@ -242,13 +240,7 @@ router.post('/:id/restart', loadApp, asyncHandler(async (req, res) => {
     await logAction('restart', app.id, app.name, { processNames: app.pm2ProcessNames }, true);
     notifyAppsChanged('restart');
     res.json({ success: true, selfRestart: true });
-    setTimeout(async () => {
-      console.log('🔄 Self-restart: restarting PortOS processes');
-      for (const name of app.pm2ProcessNames || []) {
-        await pm2Service.restartApp(name, app.pm2Home)
-          .catch(err => console.error(`❌ Self-restart failed for ${name}: ${err.message}`));
-      }
-    }, SELF_RESTART_RESPONSE_DELAY_MS);
+    restartPortosSoon(app.pm2ProcessNames || [], { pm2Home: app.pm2Home });
     return;
   }
 

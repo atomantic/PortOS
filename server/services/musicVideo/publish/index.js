@@ -18,7 +18,7 @@ import { findFfmpeg, runFfmpegProcess } from '../../../lib/ffmpeg.js';
 import { mutateProjectRecord } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
 import { buildPublishPayload, publishPreviewParts, publishSongUrl } from './payloads.js';
-import { missingReleaseFile, resolvePublishFiles } from './files.js';
+import { missingReleaseFile, resolvePublishFiles, withoutFilmingLocations } from './files.js';
 import { activeTrackSunoUrl } from '../../../lib/sunoSong.js';
 import { canonicalizeSunoUrl, isSunoShareLink, readSunoSongTitle } from '../../sunoShareLink.js';
 import { connectPortosBrowser, serializeBrowserOperation as serialize } from './browser.js';
@@ -232,9 +232,11 @@ export async function preparePublishDraft(projectId, target, options = {}, deps 
   payload = await withAudio(target, payload, project, deps);
   payload = await withCovers(target, payload, deps);
   payload = await withSunoTitle(target, payload, deps);
+  const shared = await withoutFilmingLocations(payload);
+  payload = shared.payload;
   const progress = (state, message) => musicVideoEvents.emit('publish-draft', { projectId, target, state, message });
   return tabs.open({
-    deps, label: adapter.label, stepLabel: adapter.label, opening: `Opening ${adapter.label} in the PortOS Browser`, progress,
+    deps, label: adapter.label, stepLabel: adapter.label, opening: `Opening ${adapter.label} in the PortOS Browser`, progress, mediaDir: shared.mediaDir,
     replaces: (previous) => previous.projectId === projectId && previous.target === target,
   }, async (page) => {
     const summary = await adapter.prepare(page, payload).catch((err) => {

@@ -40,19 +40,24 @@ vi.mock('../services/writersRoom/db.js', async original => {
 });
 vi.mock('../services/writersRoom/local.js', async original => {
   const actual = await original();
-  return { ...actual, getWork: async id => {
-    if (!fixture.importPg) return actual.getWork(id);
-    const work = await (await import('../services/writersRoom/db.js')).readWork(id);
-    if (!work) throw Object.assign(new Error('Work not found'), { status: 404, code: 'NOT_FOUND' });
-    return work;
-  }, getWorkWithBody: async id => {
-    if (!fixture.importPg) return actual.getWorkWithBody(id);
+  const readImported = async id => {
     const manifest = await (await import('../services/writersRoom/db.js')).readWork(id);
     if (!manifest) throw Object.assign(new Error('Work not found'), { status: 404, code: 'NOT_FOUND' });
     const { readFile: read } = await import('node:fs/promises');
     const { join: pathJoin } = await import('node:path');
     const body = await read(pathJoin(fixture.root, 'writers-room', 'works', id, 'drafts', `${manifest.activeDraftVersionId}.md`), 'utf8');
     return { manifest, body };
+  };
+  return { ...actual, getWork: async id => {
+    if (!fixture.importPg) return actual.getWork(id);
+    const work = await (await import('../services/writersRoom/db.js')).readWork(id);
+    if (!work) throw Object.assign(new Error('Work not found'), { status: 404, code: 'NOT_FOUND' });
+    return work;
+  }, getWorkWithBody: async id => (fixture.importPg ? readImported(id) : actual.getWorkWithBody(id)),
+  getWorkForEditor: async id => {
+    if (!fixture.importPg) return actual.getWorkForEditor(id);
+    const { manifest, body } = await readImported(id);
+    return { ...manifest, activeDraftBody: body };
   } };
 });
 const subscribed = [];

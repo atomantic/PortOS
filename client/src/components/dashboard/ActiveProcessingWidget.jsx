@@ -163,18 +163,33 @@ function MediaJobsLane({ jobs, now }) {
   );
 }
 
-// Renders outside the media queue (music video, video timeline, Code Animation).
+const renderLabel = ({ noun }) => (noun ? noun.charAt(0).toUpperCase() + noun.slice(1) : 'Render');
+
+// Renders outside the media queue (music video, video timeline, Code Animation). A film can have
+// a hundred shots waiting, so the waiting ones of one page share a row.
 function RenderLane({ renders, now }) {
-  return renders.map((render) => (
-    <LaneRow
-      key={`render-${render.kind}-${render.id || render.jobId || `${render.to}-${render.startedAt}`}`}
-      to={render.to || '/system-resources/overview'}
-      icon={Film}
-      label={render.noun ? render.noun.charAt(0).toUpperCase() + render.noun.slice(1) : 'Render'}
-      detail={elapsed(render.startedAt, now)}
-      shell={render.shell}
-    />
-  ));
+  const waiting = new Map();
+  for (const render of renders.filter((entry) => entry.queued)) {
+    const key = `queued-${render.kind}-${render.to}`;
+    waiting.set(key, { render, count: (waiting.get(key)?.count || 0) + 1 });
+  }
+  return (
+    <>
+      {renders.filter((render) => !render.queued).map((render) => (
+        <LaneRow
+          key={`render-${render.kind}-${render.id || render.jobId || `${render.to}-${render.startedAt}`}`}
+          to={render.to || '/system-resources/overview'}
+          icon={Film}
+          label={renderLabel(render)}
+          detail={elapsed(render.startedAt, now)}
+          shell={render.shell}
+        />
+      ))}
+      {[...waiting].map(([key, { render, count }]) => (
+        <LaneRow key={key} to={render.to || '/system-resources/overview'} icon={Film} label={renderLabel(render)} detail={`${formatCount(count)} queued`} />
+      ))}
+    </>
+  );
 }
 
 function ollamaModelDetail({ size, sizeVram }) {
@@ -277,7 +292,7 @@ function deriveProcessingSummary(snapshot, status, telemetry) {
   const jobs = snapshot?.jobs ?? [];
   const renders = snapshot?.renders ?? [];
   const gpu = telemetry?.gpu;
-  const runningJobs = jobs.filter((job) => job.status !== 'queued').length + renders.length;
+  const runningJobs = jobs.filter((job) => job.status !== 'queued').length + renders.filter((render) => !render.queued).length;
   const confirmed = status === 'ready';
   // The server's verdict also controls the unattended updater. Retain the last
   // rows after a failed read, but only a confirmed verdict can show idle.
@@ -353,7 +368,7 @@ function ActiveProcessingWidget() {
     const agentActive = (agents?.active ?? 0) > 0;
     const agentQueued = (agents?.queued ?? 0) > 0;
     const renderActive = runningJobs > 0;
-    const renderQueued = jobs.some((job) => job.status === 'queued');
+    const renderQueued = jobs.some((job) => job.status === 'queued') || renders.some((render) => render.queued);
     const llmActive = (llm?.active ?? 0) > 0;
     const mindActive = Boolean(mind?.thinking);
     const mindQueued = Boolean(mind?.queued);
@@ -365,7 +380,7 @@ function ActiveProcessingWidget() {
       { label: 'MIND', state: mindActive ? 'active' : mindQueued ? 'queued' : 'idle', tone: 'success', pulse: mindActive },
       { label: 'GPU', state: gpuActive ? 'active' : gpu?.status === 'available' ? 'online' : 'idle', tone: gpuActive ? 'warning' : 'success', pulse: gpuActive },
     ];
-  }, [agents, runningJobs, jobs, llm, mind, gpu]);
+  }, [agents, runningJobs, jobs, renders, llm, mind, gpu]);
   return (
     <div ref={rootRef} className="@container h-full rounded-xl border border-port-border bg-port-card p-4">
       <ActivityHeader confirmed={confirmed} idle={idle} activity={activity} />

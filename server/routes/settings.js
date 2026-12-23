@@ -1,16 +1,13 @@
 import { saveCredential } from '../services/credentialWriter.js';
 import { Router } from '../lib/http/index.js';
 import {
-  settingsPutSchema, onboardingDecisionSchema, onboardingRecipeSchema, onboardingPresentationRequestSchema, onboardingAcknowledgmentSchema, recoveryCoverageSchema,
+  settingsPutSchema,
   aiAssignmentUpdateSchema,
   eidoverseRepoSchema,
   overlayParsedSlice,
 } from '../lib/settingsValidation.js';
 import { settingsSlicePatchSchema, SETTINGS_SLICE_VALIDATORS, isKnownSettingsRoot, withoutRetiredSliceKeys } from '../lib/settingsSlices.js';
-import { emitToOperators } from '../services/socketIo.js';
-import { emptyQuerySchema } from '../lib/queryValidation.js';
-import { SETUP_RECIPES } from '../lib/setupRecipes.js';
-import { getSettings, updateSettingsWith, reserveSetupPresentation, acknowledgeSetupPresentation, setSetupRecipeDecision, setRecoveryCoverage } from '../services/settings.js';
+import { getSettings, updateSettingsWith } from '../services/settings.js';
 import { getAiAssignments, updateAiAssignment } from '../services/aiAssignments.js';
 import { assertAutofixerProvider } from '../services/provider/autofixerProvider.js';
 import { saveSubscriptionCosts } from '../services/subscriptionCosts.js';
@@ -509,6 +506,8 @@ const saveSettingsPatch = async (body, slicePatch) => {
     calendarSync: _ignoredCalendarSync,
     // Retired with the memory scan of agent transcripts (#25801).
     memoryClassifier: _ignoredMemoryClassifier,
+    // Retired with the setup guide (#25928): a client that sends its whole settings form back must not write it.
+    onboarding: _ignoredOnboarding,
     subscriptionCosts: subscriptionCostsPatch,
     subscriptionPlanTiers: subscriptionPlanTiersPatch,
     usageApiBilledInstanceIds: apiBilledPatch,
@@ -600,7 +599,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
 };
 
 // Keys a PUT may still carry but never writes: `saveSettingsPatch` strips them, so a legacy client or restore dump that echoes one is tolerated.
-const STRIPPED_PUT_KEYS = new Set(['secrets', 'passwordRiskRevision', 'gpuQuietHours', 'catalogUserTypes', 'usageNativeAccountSelections', 'calendarSync', 'memoryClassifier']);
+const STRIPPED_PUT_KEYS = new Set(['secrets', 'passwordRiskRevision', 'gpuQuietHours', 'catalogUserTypes', 'usageNativeAccountSelections', 'calendarSync', 'memoryClassifier', 'onboarding']);
 
 // PUT writes top-level keys. A key whose stored value is an object is merged one level, exactly as the slice PATCH merges (see mergeSlices), and
 // every slice is validated through the same table. A key no validator owns is refused rather than stored unchecked.
@@ -611,43 +610,7 @@ router.put('/', asyncHandler(async (req, res) => {
     throw new ServerError(`Unknown settings key: ${unknown.join(', ')}`, { status: 400, code: 'VALIDATION_ERROR' });
   }
   const patch = await parseSettingsPatch(body);
-  // Whole-form clients may echo an old GET. Only keyed operations own guide choices.
-  delete patch.onboarding;
   res.json(await saveSettingsPatch(patch));
-}));
-
-router.post('/onboarding/present', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  validateRequest(onboardingPresentationRequestSchema, req.body);
-  const { getGettingStarted } = await import('../services/gettingStarted.js');
-  const { welcome, recipes } = await getGettingStarted({ dashboard: true });
-  if (!welcome && !recipes.length) return res.json({ welcome: false, suggestions: [] });
-  res.json(await reserveSetupPresentation({ welcome,
-    recipes: recipes.map(({ id, revision, suggest }) => ({ id, revision, suggested: suggest })) }, SETUP_RECIPES));
-}));
-
-router.post('/onboarding/presented', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const { presentationId } = validateRequest(onboardingAcknowledgmentSchema, req.body);
-  await acknowledgeSetupPresentation(presentationId);
-  res.json({ success: true });
-}));
-
-router.put('/onboarding/recovery-coverage', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const { kind } = validateRequest(recoveryCoverageSchema, req.body);
-  const saved = await setRecoveryCoverage(kind);
-  emitToOperators('onboarding:changed', { id: 'recovery-plan', decision: 'coverage' });
-  res.json(saved);
-}));
-
-router.patch('/onboarding/:recipeId', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const id = validateRequest(onboardingRecipeSchema, req.params.recipeId);
-  const { decision } = validateRequest(onboardingDecisionSchema, req.body);
-  const saved = await setSetupRecipeDecision(id, decision, SETUP_RECIPES.find(recipe => recipe.id === id).revision);
-  emitToOperators('onboarding:changed', { id, decision });
-  res.json(saved);
 }));
 
 router.patch('/slice', asyncHandler(async (req, res) => {

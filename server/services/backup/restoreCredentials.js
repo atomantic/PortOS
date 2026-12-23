@@ -1,4 +1,4 @@
-/** Stage verified credential records and publish them with owner-only permissions during live restore. */
+/** Stage verified credential records and publish them with owner-only permissions during a file restore. */
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';

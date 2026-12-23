@@ -5,7 +5,7 @@
  *
  * Ensures the browser profile dir exists, and (interactively, first run only)
  * offers to use Chrome Canary as the PortOS-managed browser. Differentiating
- * PortOS's CDP browser from the user's daily-driver Chrome avoids profile
+ * PortOS's CDP browser from the user's everyday Chrome avoids profile
  * collisions and TCC ambiguity, and the Canary update cadence keeps the
  * automation surface fresh.
  *
