@@ -316,6 +316,12 @@ describe('MoodBoardDetail item removal', () => {
     await waitFor(() => expect(screen.getAllByRole('button', { name: /^Preview image / })).toHaveLength(1));
     expect(mockRemoveMoodBoardItem).toHaveBeenCalledWith('a', 'i1', { silent: true });
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Preview image 1' }));
+
+    mockRemoveMoodBoardItem.mockResolvedValue({ id: 'a', items: [] });
+    await pinAction('image 1', 'Remove');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove', exact: true }));
+    expect(await screen.findByText(/^No items yet/)).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Mood board items' }));
   });
 });
 

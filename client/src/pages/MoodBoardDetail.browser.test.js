@@ -270,7 +270,7 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
           if (before) expect(box.y > before.y + 1 ? box.x <= before.x || box.y >= before.y + before.height : box.x > before.x).toBe(true);
         });
 
-        const pin = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Preview image 2/ }) });
+        const pin = page.getByRole('region', { name: 'Mood board items' }).getByRole('listitem').nth(1);
         await pinAction(page, 'image 2', 'Remove');
         const confirmation = page.getByRole('group', { name: 'Remove this mood board item?' });
         const bounds = await confirmation.boundingBox();

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Clapperboard, ExternalLink, FileText, Film, GalleryHorizontal, ImageIcon, Paintbrush, Pencil, Play, ScanEye, Trash2, Wand2,
 } from '../icons';
@@ -14,8 +14,10 @@ import { isHttpUrl } from '../../lib/urlNormalize';
 
 const CAPTION_LIMIT = 10000;
 const QUICK_FRAMES = 4;
-// The gallery thumbnail's short side is 512 px; a picture shown much larger than that uses the 1920 px cover.
-const THUMBNAIL_REACH = 720;
+// The gallery thumbnail's short side is 512 px; a picture shown larger than about that uses the 1920 px cover, so it stays sharp.
+const THUMBNAIL_REACH = 576;
+
+const focusWithoutScroll = (element) => element?.focus({ preventScroll: true });
 
 function PinCaptionField({ caption, onSave, onClose, returnFocusRef }) {
   const fieldRef = useRef(null);
@@ -50,6 +52,23 @@ function PinCaptionField({ caption, onSave, onClose, returnFocusRef }) {
   );
 }
 
+/** A note's text. One that is longer than its place in the row fades at the end, scrolls, and takes keyboard focus. */
+function PinNote({ text, name }) {
+  const ref = useRef(null);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => { setScrolls(ref.current.scrollHeight > ref.current.clientHeight + 1); });
+  return (
+    // The floated gap keeps the first line clear of the menu button.
+    <div
+      ref={ref}
+      {...(scrolls ? { role: 'group', 'aria-label': name, tabIndex: 0 } : {})}
+      className={`min-h-0 overflow-y-auto whitespace-pre-wrap p-3 text-sm text-port-text before:float-right before:h-5 before:w-7 before:content-[''] focus-visible:-outline-offset-2! ${scrolls ? 'pb-8 [mask-image:linear-gradient(#000_calc(100%-2rem),transparent)]' : ''}`}
+    >
+      {text}
+    </div>
+  );
+}
+
 function PinStatus({ children }) {
   return (
     <div role="status" className="port-media-overlay absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 py-1.5 text-xs">
@@ -65,6 +84,7 @@ function MoodBoardItemCard({
   const [editing, setEditing] = useState(null); // 'caption' | 'prompt' | 'remove'
   const pinRef = useRef(null);
   const menuRef = useRef(null);
+  const removing = editing === 'remove';
   const close = () => setEditing(null);
 
   const src = moodBoardItemSrc(item);
@@ -76,9 +96,10 @@ function MoodBoardItemCard({
   const isNote = item.type === 'text';
   const queued = isNote && item.render?.status === 'queued';
 
-  const oneLine = caption.replace(/\s+/g, ' ');
-  const shortCaption = oneLine.length > 60 ? `${oneLine.slice(0, 59)}…` : oneLine;
-  const itemName = `${isNote ? 'note' : item.type} ${position}${shortCaption ? ` (${shortCaption})` : ''}`;
+  // Says what the pin shows: its caption, else the start of the prompt that describes the picture.
+  const about = (caption || (isNote ? item.text : prompt) || '').trim().replace(/\s+/g, ' ');
+  const shortAbout = about.length > 60 ? `${about.slice(0, 59)}…` : about;
+  const itemName = `${isNote ? 'note' : item.type} ${position}${shortAbout ? ` (${shortAbout})` : ''}`;
 
   const sendLinks = moodBoardItemSendLinks(item);
   const actions = [
@@ -98,9 +119,11 @@ function MoodBoardItemCard({
   const remove = async () => {
     close();
     if (!await onRemove(item.id)) return;
-    // Keep a keyboard user's place: the pin after this one, else the one before it.
-    const next = pinRef.current?.nextElementSibling ?? pinRef.current?.previousElementSibling;
-    next?.querySelector('button')?.focus({ preventScroll: true });
+    const pin = pinRef.current;
+    // Someone who has moved on keeps their place.
+    if (!pin || (document.activeElement !== document.body && !pin.contains(document.activeElement))) return;
+    // The pin after this one, else the one before it, else the empty board.
+    focusWithoutScroll((pin.nextElementSibling ?? pin.previousElementSibling)?.querySelector('button') ?? pin.closest('section'));
   };
 
   const shortSide = width ? Math.min(width, height) * window.devicePixelRatio : 0;
@@ -123,46 +146,48 @@ function MoodBoardItemCard({
 
   return (
     <li ref={pinRef} className="group @container/pin min-w-0 [&_button]:scroll-my-20" style={{ width }}>
-      {/* A picture fills its place in the row; a note is as tall as its text, up to that height. */}
-      <div className="relative flex flex-col overflow-hidden rounded-md bg-port-card" style={isNote ? { minHeight: 88, maxHeight: height } : { height }}>
-        {isNote ? (
-          // The floated gap keeps the first line clear of the menu button.
-          <div className="min-h-0 overflow-y-auto whitespace-pre-wrap p-3 text-sm text-port-text before:float-right before:h-5 before:w-7 before:content-['']">{item.text}</div>
-        ) : playing && videoSrc ? (
-          // reference clips have no caption track
-          <video aria-label="Mood board video" src={videoSrc} poster={src || undefined} controls autoPlay playsInline className="h-full w-full bg-black object-contain" />
-        ) : videoSrc ? (
-          <button type="button" onClick={() => onPlay(item.id)} aria-label={`Play ${itemName}`} className="relative block h-full min-h-11 w-full min-w-11 focus-visible:-outline-offset-2!">
-            {picture}
-            <span className="port-media-overlay absolute left-1/2 top-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full">
-              <Play className="ml-0.5 h-4 w-4" aria-hidden="true" />
+      {/* A picture fills its place in the row; a note is as tall as its text, up to that height or about six lines. */}
+      <div className="relative flex flex-col overflow-hidden rounded-md bg-port-card" style={isNote ? { minHeight: 88, maxHeight: Math.max(height ?? 0, 160) } : { height }}>
+        {/* Nothing under the remove question can be seen, so nothing there takes focus. */}
+        <div className={removing ? 'invisible contents' : 'contents'}>
+          {isNote ? (
+            <PinNote text={item.text} name={itemName} />
+          ) : playing && videoSrc ? (
+            // reference clips have no caption track
+            <video ref={focusWithoutScroll} aria-label="Mood board video" src={videoSrc} poster={src || undefined} controls autoPlay playsInline className="h-full w-full bg-black object-contain" />
+          ) : videoSrc ? (
+            <button type="button" onClick={() => onPlay(item.id)} aria-label={`Play ${itemName}`} className="relative block h-full min-h-11 w-full min-w-11 focus-visible:-outline-offset-2!">
+              {picture}
+              <span className="port-media-overlay absolute left-1/2 top-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full">
+                <Play className="ml-0.5 h-4 w-4" aria-hidden="true" />
+              </span>
+            </button>
+          ) : src ? (
+            <button type="button" onClick={() => onPreview(item.id)} aria-label={`Preview ${itemName}`} className="block h-full min-h-11 w-full min-w-11 cursor-zoom-in focus-visible:-outline-offset-2!">
+              {picture}
+            </button>
+          ) : (
+            <div className="flex h-full min-h-24 items-center justify-center text-port-text-muted"><ImageIcon className="h-8 w-8" aria-hidden="true" /></div>
+          )}
+
+          {analyzed && markAnalyzed ? (
+            <span role="img" aria-label="Analyzed" title="Analyzed" data-testid="item-indicator-analyzed" className="port-media-overlay pointer-events-none absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full">
+              <ScanEye className="h-3 w-3" aria-hidden="true" />
             </span>
-          </button>
-        ) : src ? (
-          <button type="button" onClick={() => onPreview(item.id)} aria-label={`Preview ${itemName}`} className="block h-full min-h-11 w-full min-w-11 cursor-zoom-in focus-visible:-outline-offset-2!">
-            {picture}
-          </button>
-        ) : (
-          <div className="flex h-full min-h-24 items-center justify-center text-port-text-muted"><ImageIcon className="h-8 w-8" aria-hidden="true" /></div>
-        )}
+          ) : null}
+          {queued ? <PinStatus>Rendering…</PinStatus> : extracting ? <PinStatus>Extracting frames…</PinStatus> : null}
 
-        {analyzed && markAnalyzed ? (
-          <span role="img" aria-label="Analyzed" title="Analyzed" data-testid="item-indicator-analyzed" className="port-media-overlay pointer-events-none absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full">
-            <ScanEye className="h-3 w-3" aria-hidden="true" />
-          </span>
-        ) : null}
-        {queued ? <PinStatus>Rendering…</PinStatus> : extracting ? <PinStatus>Extracting frames…</PinStatus> : null}
-
-        <div className="absolute right-0 top-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 has-[[aria-expanded=true]]:opacity-100">
-          <OverflowMenu
-            label={`Actions for ${itemName}`}
-            items={actions}
-            triggerRef={menuRef}
-            triggerClassName="relative isolate flex h-11 w-11 items-center justify-center text-port-text before:absolute before:inset-2.5 before:-z-10 before:rounded-full before:bg-port-card/85 hover:before:bg-port-card pointer-fine:before:inset-2 focus-visible:-outline-offset-2!"
-          />
+          <div className="absolute right-0 top-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 has-[[aria-expanded=true]]:opacity-100">
+            <OverflowMenu
+              label={`Actions for ${itemName}`}
+              items={actions}
+              triggerRef={menuRef}
+              triggerClassName="relative isolate flex h-11 w-11 items-center justify-center text-port-text before:absolute before:inset-2.5 before:-z-10 before:rounded-full before:bg-port-card/85 hover:before:bg-port-card pointer-fine:before:inset-2 focus-visible:-outline-offset-2!"
+            />
+          </div>
         </div>
 
-        {editing === 'remove' ? (
+        {removing ? (
           <div className="absolute inset-0 z-10 flex items-center justify-center overflow-y-auto bg-port-card p-1 @max-[6rem]/pin:p-0">
             <InlineConfirmRow
               question="Remove this item?"
