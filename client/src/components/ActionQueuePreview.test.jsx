@@ -9,9 +9,9 @@ import ProactiveAlertsWidget from './dashboard/widgets/ProactiveAlertsWidget';
 import { __resetActionQueue } from '../hooks/useActionQueue';
 import { ACTION_QUEUE_CHANGED } from '../constants/events';
 
-const mock = vi.hoisted(() => ({ getReviewQueue: vi.fn(), on: vi.fn(), off: vi.fn() }));
+const mock = vi.hoisted(() => ({ getReviewQueue: vi.fn(), resolveReviewQueueItem: vi.fn(), triageReviewQueueItem: vi.fn(), on: vi.fn(), off: vi.fn() }));
 vi.mock('../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
-vi.mock('../services/apiReview.js', () => ({ getReviewQueue: mock.getReviewQueue }));
+vi.mock('../services/apiReview.js', () => ({ getReviewQueue: mock.getReviewQueue, resolveReviewQueueItem: mock.resolveReviewQueueItem, triageReviewQueueItem: mock.triageReviewQueueItem }));
 vi.mock('../services/socket', () => ({ onSocketReconnect: () => vi.fn(), default: { on: mock.on, off: mock.off } }));
 
 const required = { id: 'health:disk', source: 'health', required: true, title: 'Disk needs attention', reason: 'Free space is low' };
@@ -60,6 +60,30 @@ describe('canonical action previews', () => {
     const updates = within(panel).getByRole('list', { name: 'Software updates' });
     expect(within(updates).getByRole('link', { name: /Blender update available/ })).toHaveAttribute('href', '/review/updates%3Asoftware%3Ablender?view=today');
     expect(within(panel).queryByRole('list', { name: 'Required' })).not.toBeInTheDocument();
+  });
+
+  it('answers the Brain question in the bell with one click, without counting it on the badge', async () => {
+    const question = {
+      id: 'brain-question:project:p1', source: 'brain-question', required: false, isRecommendation: true,
+      title: 'Still working on “Harbor”?', summary: 'Untouched for 90 days.', drillTo: '/brain/memory/projects/p1', drillLabel: 'Open it',
+      operations: [{ id: 'keep', label: 'Keep', available: true }, { id: 'done', label: 'Done', available: true }],
+    };
+    mock.getReviewQueue.mockResolvedValue(envelope([question]));
+    mock.resolveReviewQueueItem.mockResolvedValue({ resolved: true });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Notifications (no action items)' }));
+    const card = await within(screen.getByRole('dialog', { name: 'Notifications' })).findByRole('group', { name: question.title });
+    expect(within(card).getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '/brain/memory/projects/p1');
+    fireEvent.click(within(card).getByRole('button', { name: 'Keep' }));
+    await waitFor(() => expect(card).not.toBeInTheDocument());
+    expect(mock.resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('brain-question:project:p1', { operation: 'keep' });
+
+    // The dashboard's copy of the same question: "Not now" puts it off for a week.
+    mock.triageReviewQueueItem.mockResolvedValue({});
+    fireEvent.click(screen.getByRole('button', { name: 'Not now', hidden: true }));
+    await waitFor(() => expect(screen.queryByText(question.title)).not.toBeInTheDocument());
+    const [id, { operation, snoozedUntil }] = mock.triageReviewQueueItem.mock.calls[0];
+    expect([id, operation, Math.round((Date.parse(snoozedUntil) - Date.now()) / 86_400_000)]).toEqual([question.id, 'snooze', 7]);
   });
 
   it('shares IDs and required counts across the bell and saved widgets; history controls cannot complete actions', async () => {

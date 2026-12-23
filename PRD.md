@@ -63,7 +63,7 @@ See [GOALS.md](./GOALS.md#core-goals) for the core goals and objectives.
 | FR-12 | The system MUST provide hybrid (vector + BM25) semantic search across Memory. | Must | A search query returns results ranked by combined vector-similarity and keyword relevance, not vector-only or keyword-only. |
 | FR-13 | The system MUST support a date-keyed daily log with optional Obsidian sync. | Must | A daily-log entry created in PortOS is retrievable by date and, when sync is enabled, mirrors to the configured Obsidian vault. |
 | FR-14 | The system MUST reconcile Brain records across federated peers via delta-log sync. | Must | Running sync against a peer applies only records newer than the last synced cursor, not a full re-send. |
-| FR-15 | The system SHOULD generate daily/weekly digests surfacing patterns across captured knowledge. | Should | A digest is produced on schedule and references at least one cross-entity pattern (e.g. recurring topic across captures). |
+| FR-15 | The system SHOULD ask at most one question a day that keeps captured knowledge current. | Should | The question is chosen without a model call, is answered with one click, and never returns once answered. |
 
 ### Digital Identity Modeling
 

@@ -24,8 +24,6 @@ import {
   extractedAdminSchema,
   extractedMemorySchema,
   classifierOutputSchema,
-  digestOutputSchema,
-  reviewOutputSchema,
   threadStatusEnum,
   threadPriorityEnum,
   threadRefKindValue,
@@ -48,8 +46,6 @@ export {
   extractedAdminSchema,
   extractedMemorySchema,
   classifierOutputSchema,
-  digestOutputSchema,
-  reviewOutputSchema,
   threadStatusEnum,
   threadPriorityEnum,
   threadRefSchema,
@@ -59,27 +55,12 @@ export {
 // Inbox log status enum
 export const inboxStatusEnum = z.enum(['classifying', 'filed', 'needs_review', 'corrected', 'done', 'error']);
 
-const scheduleErrorSchema = z.object({
-  at: z.string().datetime(),
-  code: z.string(),
-  message: z.string()
-});
-
 // Meta/Settings schema
 export const brainSettingsSchema = z.object({
   version: z.number().int().positive().default(1),
   confidenceThreshold: z.number().min(0).max(1).default(0.6),
-  dailyDigestTime: z.string().regex(/^\d{2}:\d{2}$/).default('00:00'),
-  weeklyReviewTime: z.string().regex(/^\d{2}:\d{2}$/).default('00:00'),
-  weeklyReviewDay: z.enum(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']).default('sunday'),
   defaultProvider: z.string().default('lmstudio'),
-  defaultModel: z.string().default('gptoss-20b'),
-  scheduledReviewsEnabled: z.boolean().default(false),
-  lastDailyDigest: z.string().datetime().optional(),
-  lastWeeklyReview: z.string().datetime().optional(),
-  lastDailyDigestSkippedAt: z.string().datetime().optional(),
-  lastDailyDigestError: scheduleErrorSchema.nullable().optional(),
-  lastWeeklyReviewError: scheduleErrorSchema.nullable().optional()
+  defaultModel: z.string().default('gptoss-20b')
 });
 
 // --- Input schemas for API endpoints ---
@@ -226,12 +207,7 @@ export const memoryInputSchema = z.object({
 // 'lmstudio') and overwrite the stored values — Zod 4's .partial() keeps inner
 // defaults (see zodCompat.js).
 export const settingsUpdateInputSchema = partialWithoutDefaults(brainSettingsSchema).omit({
-  version: true,
-  lastDailyDigest: true,
-  lastWeeklyReview: true,
-  lastDailyDigestSkippedAt: true,
-  lastDailyDigestError: true,
-  lastWeeklyReviewError: true
+  version: true
 });
 
 // Inbox query schema
@@ -442,13 +418,6 @@ export const activityDigestSettingsSchema = z.object({
   runTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected HH:MM (24h)').optional(),
   catchUpDays: z.number().int().min(0).max(30).optional()
 }).strict();
-
-// POST /api/brain/{digest,review}/run — manual trigger with optional provider /
-// model overrides (both absent = use configured defaults).
-export const brainDigestRunSchema = z.object({
-  providerOverride: z.string().optional(),
-  modelOverride: z.string().optional()
-});
 
 // =============================================================================
 // SONGBOOK SCHEMAS (Brain entity type `songs` — guitar tabs / chord sheets)

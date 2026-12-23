@@ -5,6 +5,7 @@
  */
 
 import { z } from './schema/index.js';
+import { QUESTION_ANSWER_IDS } from './brain/questionAnswers.js';
 import { instantSchema } from './sharedSchemas.js';
 import { emptyToUndefined } from './zodCompat.js';
 import { MAX_REVIEW_QUEUE_SNOOZE_MS } from './reviewQueueLimits.js';
@@ -30,7 +31,7 @@ export const updateItemSchema = z.object({
 
 export const resolveQueueSchema = z.object({
   id: z.string().min(1).max(500),
-  operation: z.enum(['resolve', 'approve', 'reject', 'complete', 'dismiss', 'reopen', 'rate']).optional(),
+  operation: z.enum(['resolve', 'approve', 'reject', 'complete', 'dismiss', 'reopen', 'rate', ...QUESTION_ANSWER_IDS]).optional(),
   rating: z.enum(['positive', 'negative', 'neutral']).optional(),
   comment: z.string().max(5000).optional(),
 }).superRefine((value, context) => {

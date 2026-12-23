@@ -31,10 +31,12 @@ import { timeAgo, formatCount } from '../../lib/formatters';
 import PostMoreOptionsLink from '../meatspace/post/PostMoreOptionsLink.jsx';
 import PostPromptShown from '../meatspace/post/PostPromptShown.jsx';
 import { getCosAgent } from '../../services/apiAgents.js';
+import { QUESTION_ANSWER_IDS } from '../../../../server/lib/brain/questionAnswers.js';
 
 // Cross-domain queue source → icon + accent (M42 P5 inbox-zero aggregator).
 const QUEUE_SOURCE_CONFIG = {
   brain: { icon: BrainIcon, color: 'text-port-accent-2' },
+  'brain-question': { icon: BrainIcon, color: 'text-port-accent-2' },
   ask: { icon: MessageCircle, color: 'text-port-accent' },
   cos: { icon: Crown, color: 'text-port-accent' },
   drafts: { icon: Mail, color: 'text-port-accent' },
@@ -64,7 +66,7 @@ const QUEUE_PRIORITY_STYLE = {
   LOW: 'text-gray-400 border-gray-500/30 bg-gray-500/10'
 };
 
-const INLINE_RESOLUTION_OPERATIONS = new Set(['resolve', 'approve', 'reject', 'complete', 'dismiss', 'reopen', 'rate']);
+const INLINE_RESOLUTION_OPERATIONS = new Set(['resolve', 'approve', 'reject', 'complete', 'dismiss', 'reopen', 'rate', ...QUESTION_ANSWER_IDS]);
 
 const QUEUE_SNOOZE_OPTIONS = [
   { value: 60 * 60 * 1000, label: '1 hour' },
