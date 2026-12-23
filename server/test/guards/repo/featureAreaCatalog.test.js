@@ -18,7 +18,9 @@ import {
   expandCodeGlob,
   matchesCodeGlob,
   areasForFile,
+  getFeatureArea,
 } from '../../../lib/featureAreas.js';
+import { collectTierInventory } from '../../../../scripts/audit/areas.js';
 
 const files = trackedFiles(REPO_ROOT);
 const sourceFiles = files.filter((file) => /\.(js|jsx|mjs)$/.test(file)
@@ -274,6 +276,22 @@ describe('feature area catalog', () => {
   // An audit drops a dormant area by subtracting its globs from the inventory (`audit:areas --inventory`) and from
   // the complexity shortlist (`complexity-report.js --exclude-area`). That subtraction is exact only while no other area
   // claims the same file: a shared file would leave a P1 area's code unaudited.
+  it('builds the same tier inventory the area patterns describe: P3 removed, unlisted files P1', () => {
+    const ids = { p0: ['brain', 'cos'], p2: ['jira'], p3: ['gsd', 'music-video', 'settings-core'] };
+    // The patterns an audit used to be told to apply by hand, applied with the matcher it was told to use.
+    const matching = (tier) => files.filter((file) => ids[tier]
+      .some((id) => getFeatureArea(id).codeGlobs.some((glob) => posix.matchesGlob(file, glob))));
+    const [p0, p2, p3] = ['p0', 'p2', 'p3'].map(matching);
+    const listed = new Set([...p0, ...p2, ...p3]);
+    expect(p3.length).toBeGreaterThan(0);
+    expect(collectTierInventory({ ...ids, files })).toEqual({ P0: p0, P1: files.filter((file) => !listed.has(file)), P2: p2, P3: [] });
+
+    // An exempt lane removes nothing.
+    const exempt = collectTierInventory({ p3: ids.p3, keepP3: true, files });
+    expect(exempt.P3).toEqual(p3);
+    expect(Object.values(exempt).flat().sort()).toEqual([...files].sort());
+  });
+
   it('gives every file at most one owning area', () => {
     const shared = [...owners()]
       .filter(([, areas]) => areas.length > 1)

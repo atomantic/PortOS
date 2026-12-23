@@ -1,7 +1,4 @@
-import { posix } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { getFeatureArea } from '../../server/lib/featureAreas.js';
-import { REPO_ROOT, trackedFiles } from '../lib/guardCorpus.js';
 
 describe('areas audit', () => {
   it('imports without printing, so tests can use its helpers', async () => {
@@ -29,24 +26,6 @@ describe('areas audit', () => {
       ],
     });
     expect(text).toBe('lib: 2 unowned (1 declared shared) — a.js, b.js\nscripts: 0 unowned');
-  });
-
-  it('builds the same inventory the area patterns describe: P3 removed, unlisted files P1', async () => {
-    const { collectTierInventory } = await import('./areas.js');
-    const files = trackedFiles(REPO_ROOT);
-    const ids = { p0: ['brain', 'cos'], p2: ['jira'], p3: ['gsd', 'music-video', 'settings-core'] };
-    // The patterns an audit used to be told to apply by hand, applied with the matcher it was told to use.
-    const matching = (tier) => files.filter((file) => ids[tier]
-      .some((id) => getFeatureArea(id).codeGlobs.some((glob) => posix.matchesGlob(file, glob))));
-    const [p0, p2, p3] = ['p0', 'p2', 'p3'].map(matching);
-    const listed = new Set([...p0, ...p2, ...p3]);
-    const inventory = collectTierInventory(ids);
-    expect(p3.length).toBeGreaterThan(0);
-    expect(inventory).toEqual({ P0: p0, P1: files.filter((file) => !listed.has(file)), P2: p2, P3: [] });
-
-    const exempt = collectTierInventory({ p3: ids.p3, keepP3: true });
-    expect(exempt.P3).toEqual(p3);
-    expect(Object.values(exempt).flat().sort()).toEqual([...files].sort());
   });
 
   it('prints one tier and path per line, and refuses an unknown area id', async () => {
