@@ -664,6 +664,23 @@ describe('managed app updates', () => {
     expect(mock.dashboardOpen.mock.invocationCallOrder[0]).toBeLessThan(mock.restart.mock.invocationCallOrder[0]);
   });
 
+  it('passes a pinned commit to the self-updater, and refuses a routine that would pull the tip instead', async () => {
+    await writeFile(join(repo, 'update.sh'), '#!/bin/sh\nexit 0\n');
+    await writeFile(join(repo, 'update.ps1'), 'exit 0\n');
+    const app = { id: 'portos-default', name: 'PortOS', type: 'express', repoPath: repo, pm2ProcessNames: ['portos-server'] };
+    const targetCommit = 'a'.repeat(40);
+
+    await updateApp(app, vi.fn(), { automatic: true, targetCommit });
+    expect(mock.startPortosSelfUpdate).toHaveBeenCalledWith(expect.objectContaining({ mode: 'refresh', targetCommit }));
+
+    mock.startPortosSelfUpdate.mockClear();
+    const refused = await updateApp({ ...app, updateCommand: 'npm run update' }, vi.fn(), { automatic: true, targetCommit });
+    expect(refused.success).toBe(false);
+    expect(mock.startPortosSelfUpdate).not.toHaveBeenCalled();
+    expect(mock.updateDefaultBranch).not.toHaveBeenCalled();
+    expect(mock.spawn).not.toHaveBeenCalled();
+  });
+
   it('runs an explicit update command before restarting', async () => {
     const emit = vi.fn();
     const managed = {
