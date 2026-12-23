@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync, readFileSync
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { execFileSync } from 'node:child_process';
+import sharp from 'sharp';
 import { ASSET_PULL_MAX_BYTES, SIDECAR_MAX_BYTES } from './assetLimits.js';
 import { makePathsProxy, mockNoPeerSync, mockNoPeers, mockTestIdentity, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { PNG, pngBytes, sha256Hex, simulateRemoteSender, tempBuckets } from './integration.testFixtures.js';
@@ -153,6 +154,21 @@ it('shares a video without the place it was filmed, and leaves one it cannot che
     expect(sha256Hex(readFileSync(blob))).toBe(manifest.assetRefs[0].hash);
     expect(await probeMediaTags(source)).toHaveProperty('location');
     expect(await probeMediaTags(blob)).not.toHaveProperty('location');
+  });
+
+it('shares a photo without the place it was taken, and leaves one it cannot check out', async () => {
+    const bucket = await buckets.createBucket({ name: 'Located photo', path: tempBucket, mode: 'inbox' });
+    const source = join(tempData, 'images', 'phone.jpg');
+    await sharp({ create: { width: 8, height: 8, channels: 3, background: 'blue' } })
+      .withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '12/1 34/1 56/1' } }).toFile(source);
+    writeFileSync(join(tempData, 'images', 'broken.jpg'), 'not a picture');
+    const { filename } = await exporter.exportMedia([{ kind: 'image', ref: 'phone.jpg' }, { kind: 'image', ref: 'broken.jpg' }], bucket.id);
+    const manifest = JSON.parse(readFileSync(join(tempBucket, 'manifests', filename), 'utf8'));
+    expect(manifest.assetRefs).toEqual([{ kind: 'image', ref: 'phone.jpg', hash: expect.any(String) }]);
+    const blob = readFileSync(join(tempBucket, 'assets', 'blobs', manifest.assetRefs[0].hash));
+    expect(sha256Hex(blob)).toBe(manifest.assetRefs[0].hash);
+    expect((await sharp(source).metadata()).exif).toBeDefined();
+    expect((await sharp(blob).metadata()).exif).toBeUndefined();
   });
 
 for (const mode of ['auto-merge', 'inbox']) {

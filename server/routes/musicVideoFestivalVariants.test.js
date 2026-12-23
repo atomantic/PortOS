@@ -93,7 +93,7 @@ describe('festival variant routes', () => {
     await writeFile(join(PATHS.videos, 'variant.mp4'), 'video');
     listed = await call('post', '/:id/festival-variants/:variantId/publish/:destination', { ...params, destination: 'youtube-unlisted' });
     expect(youtubeAdapter.prepare).toHaveBeenCalledWith(h.pages[0], expect.objectContaining({
-      visibility: 'unlisted', youtubeAiDisclosure: 'yes', title: 'Example Song (Example AI Film Festival)', video: { path: expect.stringMatching(/portos-publish-.*variant\.mp4$/) },
+      visibility: 'unlisted', youtubeAiDisclosure: 'yes', title: 'Example Song (Example AI Film Festival)', video: { path: expect.stringMatching(/portos-share-.*variant\.mp4$/) },
     }));
     expect(listed.variants[0].publications['youtube-unlisted']).toMatchObject({ state: 'current', url: 'https://youtu.be/example01', historyId: 'job-variant-1' });
     await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', { ...params, destination: 'youtube-unlisted' })).rejects.toThrow(/Publish again/);

@@ -4,9 +4,11 @@
  * manual links persist, and discard/re-prepare close the old tab.
  */
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { access, mkdir, readFile, truncate, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, readdir, truncate, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../../lib/mockPathsDataRoot.js';
+import { PNG } from '../../sharing/integration.testFixtures.js';
 
 vi.mock('../../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-mv-publish-'),
@@ -728,13 +730,45 @@ describe('publish drafts (#9282)', () => {
       expect(draft.error).toBeTruthy();
       expect(await exists(payload.video.path)).toBe(false);
     });
+
+    it('leaves no copy behind when the browser cannot be reached', async () => {
+      const id = await readyProject();
+      await projects.mutateProjectRecord(id, (current) => ({ project: { ...current, publishKit: { ...current.publishKit, master: { filename: 'located-offline.mp4' }, copy: { youtube: { title: 'Song' } } } } }));
+      await mkdir(PATHS.videos, { recursive: true });
+      await writeFile(join(PATHS.videos, 'located-offline.mp4'), 'with a location');
+      located.add('located-offline.mp4');
+      const copies = async () => (await readdir(tmpdir(), { recursive: true })).filter((name) => /portos-share-.*located-offline\.mp4$/.test(name));
+      const connect = vi.fn(async () => { expect(await copies()).toHaveLength(1); throw new Error('no browser'); });
+      await expect(preparePublishDraft(id, 'youtube', {}, { connect, adapters: { youtube: adapter({ label: 'YouTube' }) }, platforms })).rejects.toThrow('no browser');
+      expect(connect).toHaveBeenCalled();
+      expect(await copies()).toEqual([]);
+    });
+
+    it('drops the copy of a detached draft once its tab is found closed', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const id = await readyProject();
+      await projects.mutateProjectRecord(id, (current) => ({ project: { ...current, publishKit: { ...current.publishKit, master: { filename: 'located-detached.mp4' }, copy: { youtube: { title: 'Song' } } } } }));
+      await mkdir(PATHS.videos, { recursive: true });
+      await writeFile(join(PATHS.videos, 'located-detached.mp4'), 'with a location');
+      located.add('located-detached.mp4');
+      const { connect, pages } = fakeBrowser();
+      const youtube = adapter({ label: 'YouTube' });
+      await preparePublishDraft(id, 'youtube', {}, { connect, adapters: { youtube }, platforms });
+      await vi.advanceTimersByTimeAsync(31 * 60 * 1000);
+      vi.useRealTimers();
+      const { path } = youtube.prepare.mock.calls[0][1].video;
+      expect(await exists(path)).toBe(true);
+      pages[0].closed = true;
+      expect((await listPublishDrafts(id, { connect })).map((draft) => draft.state)).toEqual(['closed']);
+      expect(await exists(path)).toBe(false);
+    });
   });
 
   it('sends the song to DistroKid with its audio, a square store cover, and the account as the artist', async () => {
     const id = await readyProject();
     await projects.mutateProjectRecord(id, (current) => ({ project: { ...current, uploadedAudioFilename: 'song.wav', publishKit: { ...current.publishKit, thumbnail: 'thumb.jpg' } } }));
     await mkdir(PATHS.videoThumbnails, { recursive: true });
-    await writeFile(join(PATHS.videoThumbnails, 'thumb.jpg'), 'x');
+    await writeFile(join(PATHS.videoThumbnails, 'thumb.jpg'), PNG);
     const audio = join(PATHS.videoThumbnails, 'thumb.jpg'); // any file on disk stands in for the song
     const dk = { distrokid: { enabled: true, account: 'Example Artist', fillMandatoryChecks: true } };
     const { connect } = fakeBrowser();
@@ -747,7 +781,7 @@ describe('publish drafts (#9282)', () => {
       .rejects.toMatchObject({ status: 422, code: 'PUBLISH_ASSET_MISSING' });
     expect(connect).not.toHaveBeenCalled();
 
-    const runFfmpegProcess = vi.fn(async () => ({ ok: true }));
+    const runFfmpegProcess = vi.fn(async ({ args }) => { await writeFile(args.at(-1), PNG); return { ok: true }; });
     await preparePublishDraft(id, 'distrokid', options, { connect, adapters, platforms: dk, resolveAudio, findFfmpeg: async () => 'ffmpeg', runFfmpegProcess });
     const payload = adapters.distrokid.prepare.mock.calls[0][1];
     expect(payload.fillMandatoryChecks).toBe(true);
@@ -758,7 +792,7 @@ describe('publish drafts (#9282)', () => {
     expect(resolveAudio.mock.calls[0][0]).toMatchObject({ id, uploadedAudioFilename: 'song.wav' });
 
     // Composed cover art is already store size: it goes up as is, with no ffmpeg cut.
-    await writeFile(join(PATHS.videoThumbnails, 'cover-example.jpg'), 'x');
+    await writeFile(join(PATHS.videoThumbnails, 'cover-example.jpg'), PNG);
     await projects.mutateProjectRecord(id, (current) => ({ project: { ...current, publishKit: { ...current.publishKit, coverArt: { filename: 'cover-example.jpg' } } } }));
     runFfmpegProcess.mockClear();
     await preparePublishDraft(id, 'distrokid', options, { connect, adapters, platforms: dk, resolveAudio, findFfmpeg: async () => null, runFfmpegProcess });

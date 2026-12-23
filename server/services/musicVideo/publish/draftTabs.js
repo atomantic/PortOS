@@ -6,7 +6,7 @@
  * the shared browser queue.
  */
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { removeSharedCopyDir } from '../../../lib/sharing/sharedCopies.js';
 import { browserOperationInProgress, connectPortosBrowser, pageTargetId, serializeBrowserOperation } from './browser.js';
 
 // The tab stays open past this: the human publishes from it. After the TTL only
@@ -16,11 +16,6 @@ const DRAFT_DETACH_MS = 30 * 60 * 1000;
 // A fill that failed after the platform kept something (an interrupted X edit, a YouTube upload
 // saved as a Private draft) leaves its tab open so the director can finish or inspect it there.
 const KEEPS_TAB = new Set(['PUBLISH_EDIT_INTERRUPTED', 'PUBLISH_PARTIAL_FILL']);
-
-// The browser reads an upload until its tab is gone, so the copies made for it go with the tab.
-// A posted draft keeps its tab open, so its copies are left to the system's temporary-file cleanup.
-const dropMedia = (mediaDir) => (mediaDir
-  ? rm(mediaDir, { recursive: true, force: true }).catch((err) => console.warn(`⚠️ publish: could not remove upload copies (${err.code})`)) : null);
 
 /**
  * A draft registry. `emit(draft, state?)` tells the UI a draft changed;
@@ -63,7 +58,7 @@ export function createDraftTabs({ idPrefix, emit, present }) {
     if (draft.state === 'closed') return;
     const { page, reconnect } = await findPage(draft, deps);
     await reconnect?.browser.close().catch(() => {});
-    if (!page) { draft.state = 'closed'; emit(draft); }
+    if (!page) { draft.state = 'closed'; await removeSharedCopyDir(draft.mediaDir); emit(draft); }
   }
 
   async function close(draft, deps, replacement = null) {
@@ -75,7 +70,7 @@ export function createDraftTabs({ idPrefix, emit, present }) {
     } finally {
       await (reconnect?.browser || draft.browser)?.close().catch(() => {}); // disconnects; the PortOS Browser keeps running
     }
-    await dropMedia(draft.mediaDir);
+    await removeSharedCopyDir(draft.mediaDir);
     emit(draft, 'discarded');
   }
 
@@ -84,7 +79,8 @@ export function createDraftTabs({ idPrefix, emit, present }) {
    * own fields, screenshot it for review and register the draft, then resolve
    * `opened(draft)`. `progress(state, message)` reports the queue and each step.
    * A draft `replaces(previous, draft)` stays available until this one is ready.
-   * `mediaDir` holds copies made for this upload; it is removed once the tab is closed.
+   * `mediaDir` holds copies made for this upload. The browser reads them until the tab is gone, so they go with
+   * the tab; `sharedCopyGc.js` removes those of a tab that stays open after its post.
    */
   function open({ deps = {}, label, stepLabel, opening, progress, mediaDir, replaces }, fill, opened) {
     // The PortOS Browser fills one post at a time (X can hold it for minutes while its
@@ -97,7 +93,10 @@ export function createDraftTabs({ idPrefix, emit, present }) {
     let tab = null;
     return serializeBrowserOperation(async () => {
       progress('filling', opening);
-      const { browser, context } = await (deps.connect || connectPortosBrowser)();
+      const { browser, context } = await (deps.connect || connectPortosBrowser)().catch(async (err) => {
+        await removeSharedCopyDir(mediaDir);
+        throw err;
+      });
       try {
         const page = await context.newPage();
         tab = page;
@@ -114,13 +113,13 @@ export function createDraftTabs({ idPrefix, emit, present }) {
         }
         draft.timer = setTimeout(() => { detach(draft).catch(() => {}); }, DRAFT_DETACH_MS);
         draft.timer.unref?.();
-        page.once?.('close', () => { if (draft.page === page && draft.state === 'open' && drafts.has(id)) { draft.state = 'closed'; void dropMedia(mediaDir); emit(draft); } });
+        page.once?.('close', () => { if (draft.page === page && draft.state === 'open' && drafts.has(id)) { draft.state = 'closed'; void removeSharedCopyDir(mediaDir); emit(draft); } });
         drafts.set(id, draft);
         return opened(draft);
       } catch (err) {
         if (!KEEPS_TAB.has(err?.code)) {
           await tab?.close().catch(() => {});
-          await dropMedia(mediaDir);
+          await removeSharedCopyDir(mediaDir);
         }
         await browser.close().catch(() => {});
         throw err;
