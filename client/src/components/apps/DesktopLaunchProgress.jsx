@@ -3,6 +3,7 @@ import { X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import ProcessLogLines from '../ui/ProcessLogLines';
 import { useProcessLogs } from '../../hooks/useProcessLogs';
+import useStickToBottom from '../../hooks/useStickToBottom';
 
 /**
  * Live build/launch output for a desktop app or native GUI launch target.
@@ -39,9 +40,7 @@ export default function DesktopLaunchProgress({ appId, processName, online, rela
   }, [online]);
   const phase = online ? 'running' : wasOnline ? 'exited' : 'launching';
 
-  useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [logs]);
+  useStickToBottom(scrollRef, { enabled: processName, revision: logs });
 
   return (
     <div className="bg-port-card border border-port-border rounded-xl overflow-hidden">

@@ -2,6 +2,7 @@ import { Link } from '../../lib/router/index.js';
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, BookOpen, Eye, FlaskConical, Play, Terminal, Trash2, Wrench } from '../icons';
 import { formatDurationMs } from '../../lib/formatters';
+import useStickToBottom from '../../hooks/useStickToBottom';
 import BrailleSpinner from '../BrailleSpinner';
 import Drawer from '../Drawer';
 import { CAPABILITY_META } from '../models/CapabilityBadges.jsx';
@@ -111,11 +112,8 @@ export default function CapabilityTestDrawer({
   const result = slot?.result || null;
   const meta = testMeta(test?.id);
 
-  // Follow the tail while the agent works — a transcript you have to scroll to
-  // keep up with is not a live view.
-  useEffect(() => {
-    if (running && liveRef.current) liveRef.current.scrollTop = liveRef.current.scrollHeight;
-  }, [running, liveLines]);
+  const showLive = !batch && Boolean(test) && running && liveLines.length > 0;
+  useStickToBottom(liveRef, { enabled: showLive, revision: liveLines });
 
   // A finished run lands on its output rather than leaving the reader on the
   // transcript they were watching.
@@ -208,7 +206,7 @@ export default function CapabilityTestDrawer({
               <span className="text-xs text-gray-300">{progress || 'Starting…'}</span>
               <BrailleSpinner className="ml-auto" />
             </div>
-            {liveLines.length > 0 && (
+            {showLive && (
               <div ref={liveRef} data-scroll-restore="off" className="bg-port-bg p-3 max-h-72 overflow-y-auto">
                 {liveLines.map((line, i) => (
                   // Lines are append-only and never reordered, so the index is a

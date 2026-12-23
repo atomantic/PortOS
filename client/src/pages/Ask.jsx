@@ -21,6 +21,7 @@ import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useMounted from '../hooks/useMounted';
+import useStickToBottom from '../hooks/useStickToBottom';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
 import { DefaultModelRunsOn, describeDefaultModel } from '../components/models/DefaultModelWidget';
 import { modKey } from '../lib/platform';
@@ -524,12 +525,10 @@ export default function Ask() {
     return () => { cancelled = true; };
   }, [conversationId, convLoadAttempt]);
 
-  // Auto-scroll the transcript to the bottom on new turns / streaming deltas.
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [activeConv?.turns?.length, streamingTurn?.content]);
+  // Follow new turns and the answer being written, until the reader scrolls up.
+  const followTranscript = useStickToBottom(scrollRef, {
+    revision: `${activeConv?.turns?.length}:${streamingTurn?.content.length}`,
+  });
 
   // Abort the in-flight stream only when the user navigates *away* from the
   // conversation it belongs to. Brand-new conversations transition through
@@ -613,6 +612,7 @@ export default function Ask() {
     if (!trimmed || abortRef.current || !scopeValid || convLoadError || (conversationId && (!routeConv || loadingConv))) return;
     setQuestion('');
     setUnavailableSelection(null);
+    followTranscript();
     setStreamingTurn({ content: '', sources: [], context: null });
     const controller = new AbortController();
     abortRef.current = controller;
@@ -828,7 +828,7 @@ export default function Ask() {
       });
     }
     refreshList();
-  }, [activeConv, convLoadError, conversationId, loadingConv, mode, model, navigate, providerId, question, refreshList, scope, scopeValid]);
+  }, [activeConv, convLoadError, conversationId, followTranscript, loadingConv, mode, model, navigate, providerId, question, refreshList, scope, scopeValid]);
 
   // Effects run after render, so a route switch can otherwise render the old
   // conversation once under the new URL before the fetch effect clears it.
