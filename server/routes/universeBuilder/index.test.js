@@ -311,7 +311,7 @@ describe('universe-builder routes', () => {
   });
 
 
-  it('serves names and summaries before the id route while keeping the full list', async () => {
+  it('serves names and summaries before the id route and no full list', async () => {
     const app = buildApp();
     const created = await request(app).post('/api/universe-builder').send({
       name: 'Projected', logline: 'A world', premise: 'A large bible',
@@ -327,8 +327,9 @@ describe('universe-builder routes', () => {
     expect(summaries.body[0]).toMatchObject({ canonCount: 1, styleImageRef: 'latest.png', logline: 'A world' });
     expect(summaries.body[0]).not.toHaveProperty('characters');
     expect(summaries.body[0]).not.toHaveProperty('premise');
-    const full = await request(app).get('/api/universe-builder');
-    expect(full.body[0]).toMatchObject({ premise: 'A large bible', characters: [{ name: 'Ada' }] });
+    const full = await request(app).get(`/api/universe-builder/${created.body.id}`);
+    expect(full.body).toMatchObject({ premise: 'A large bible', characters: [{ name: 'Ada' }] });
+    expect((await request(app).get('/api/universe-builder')).status).toBe(404);
   });
 
   it('picks the newest image across universe collections on each summaries read', async () => {
@@ -353,25 +354,6 @@ describe('universe-builder routes', () => {
     firstCollection.items.push({ kind: 'image', ref: 'just-added.png', addedAt: '2026-01-04T00:00:00Z' });
     const refreshed = await list();
     expect(refreshed.body.find(row => row.id === first.body.id).latestImageRef).toBe('just-added.png');
-  });
-
-  it('GET / returns []', async () => {
-    const res = await request(buildApp()).get('/api/universe-builder');
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual([]);
-  });
-
-  it('GET / returns a bounded envelope when pagination is requested', async () => {
-    const app = buildApp();
-    for (const name of ['Alpha', 'Beta', 'Gamma']) {
-      await request(app).post('/api/universe-builder').send({ name });
-    }
-    const res = await request(app).get('/api/universe-builder?limit=2&offset=1');
-    expect(res.status).toBe(200);
-    expect(res.body.items).toHaveLength(2);
-    expect(res.body.total).toBe(3);
-    expect(res.body.limit).toBe(2);
-    expect(res.body.offset).toBe(1);
   });
 
   it('GET /:id for a missing universe 404s without spamming console.error', async () => {
@@ -825,7 +807,7 @@ describe('universe-builder routes', () => {
     const c = await request(app).post('/api/universe-builder').send({ name: 'A' });
     const del = await request(app).delete(`/api/universe-builder/${c.body.id}`);
     expect(del.status).toBe(200);
-    const list = await request(app).get('/api/universe-builder');
+    const list = await request(app).get('/api/universe-builder/summaries');
     expect(list.body).toEqual([]);
   });
 

@@ -41,12 +41,6 @@ router.get('/learning/dashboard', asyncHandler(async (req, res) => {
   });
 }));
 
-// GET /api/cos/learning - Get learning insights
-router.get('/learning', asyncHandler(async (req, res) => {
-  const insights = await taskLearning.getLearningInsights();
-  res.json(insights);
-}));
-
 // GET /api/cos/learning/durations - Get all task type duration estimates
 router.get('/learning/durations', asyncHandler(async (req, res) => {
   const durations = await taskLearning.getAllTaskDurations();

@@ -72,9 +72,6 @@ export const workItemsQuerySchema = z.object({ issueAuthorFilter: scalar });
 /** GET /api/apps/:id/vite-host-check. */
 export const viteHostCheckQuerySchema = z.object({ host: scalar });
 
-/** GET /api/review/items. */
-export const reviewItemsQuerySchema = paginationQuerySchema.extend({ status: scalar, type: scalar });
-
 /** GET /api/sharing/subscriptions. */
 export const sharingSubscriptionsQuerySchema = z.object({ bucketId: scalar, recordKind: scalar, recordId: scalar });
 

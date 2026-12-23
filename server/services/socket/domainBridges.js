@@ -140,9 +140,6 @@ function setupReviewBridge() {
   for (const event of ['item:created', 'item:updated', 'item:deleted']) {
     reviewEvents.on(event, (data) => emitToOperators(`review:${event}`, { id: data?.id }));
   }
-  // Bulk status changes ("Mark all read" / "Complete all") carry only ids, a
-  // status and a timestamp — nothing to redact.
-  reviewEvents.on('items:bulk-updated', (data) => emitToOperators('review:items:bulk-updated', data));
 }
 
 function setupRecordBridge() {

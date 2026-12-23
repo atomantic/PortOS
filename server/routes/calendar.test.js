@@ -170,10 +170,9 @@ describe('Calendar Routes — normalized error handling', () => {
       expect(response.body.code).toBe('CONFLICT');
     });
 
-    it.each(['google', 'discover'])('refuses retired Claude Calendar %s without a provider call', async (method) => {
+    it.each(['google', 'discover'])('has no retired Claude Calendar %s route', async (method) => {
       const response = await request(app).post(`/api/calendar/sync/${ACCOUNT_ID}/${method}`);
-      expect(response.status).toBe(410);
-      expect(response.body.code).toBe('GOOGLE_CALENDAR_LEGACY_SYNC_RETIRED');
+      expect(response.status).toBe(404);
     });
 
     it('POST /sync/:accountId/api surfaces a 401 missing-OAuth error', async () => {

@@ -74,8 +74,7 @@ import {
   addEyeExam,
   getEyeExams,
   updateEyeExam,
-  removeEyeExam,
-  resolveEyeExamId
+  removeEyeExam
 } from './meatspaceHealth.js';
 import { isMortalLoomEnabled, mlArrayIfEnabled, mlPush, mlRemoveById, mlClearHealthMetricFields } from '../mortalLoomStore.js';
 
@@ -271,15 +270,13 @@ describe('eye exams by id', () => {
     expect(disk.exams.map(e => e.id)).toEqual([c.id, a.id]);
   });
 
-  it('stamps ids onto a legacy id-less file and resolves numeric legacy indexes', async () => {
+  it('stamps ids onto a legacy id-less file so its rows can be removed by id', async () => {
     disk = { exams: [{ date: '2026-03-01' }, { date: '2025-01-01' }] };
     const { exams } = await getEyeExams();
     expect(exams.every(e => e.id)).toBe(true);
     expect(disk.exams.map(e => e.date)).toEqual(['2025-01-01', '2026-03-01']);
     expect(disk.exams.every(e => e.id)).toBe(true);
-    expect(await resolveEyeExamId('0')).toBe(exams[0].id);
-    expect(await resolveEyeExamId('9')).toBeNull();
-    const removedId = await resolveEyeExamId('0');
+    const removedId = exams[0].id;
     await removeEyeExam(removedId);
     expect(disk.exams.map(e => e.date)).toEqual(['2026-03-01']);
     // The delete leaves a marker for peers; readers never see it.

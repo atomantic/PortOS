@@ -136,7 +136,7 @@ it('refuses empty, date-only and unparsed body composition submissions without w
 describe('/api/meatspace/eyes updates', () => {
   const path = '/api/meatspace/eyes';
 
-  it('resolves the legacy numeric index, validates the patch and preserves omitted fields', async () => {
+  it('updates by id, validates the patch and preserves omitted fields', async () => {
     const created = await request(app).post(path).send({ date, rightSphere: -1, leftSphere: -2 });
     expect(created.status).toBe(201);
     const id = created.body.id;
@@ -146,7 +146,7 @@ describe('/api/meatspace/eyes updates', () => {
     expect(await request(app).get(path)).toMatchObject({
       status: 200, body: { exams: [expect.objectContaining({ id, rightSphere: -1 })] },
     });
-    expect(await request(app).put(`${path}/0`).send({ rightSphere: null })).toMatchObject({
+    expect(await request(app).put(`${path}/${id}`).send({ rightSphere: null })).toMatchObject({
       status: 200, body: { id, date, rightSphere: null, leftSphere: -2 },
     });
     expect(await request(app).get(path)).toMatchObject({
@@ -154,14 +154,18 @@ describe('/api/meatspace/eyes updates', () => {
     });
   });
 
-  it('returns a JSON 404 for unknown IDs and out-of-range legacy indices', async () => {
+  it('returns a JSON 404 for unknown IDs, including a list position', async () => {
+    const created = await request(app).post(path).send({ date, rightSphere: -1 });
     expect(await request(app).put(`${path}/missing-exam`).send({ rightSphere: 1 })).toMatchObject({
       status: 404, body: { code: 'NOT_FOUND' },
     });
-    expect(await request(app).put(`${path}/42`).send({ rightSphere: 1 })).toMatchObject({
+    expect(await request(app).put(`${path}/0`).send({ rightSphere: 1 })).toMatchObject({
       status: 404, body: { code: 'NOT_FOUND' },
     });
-    expect(await request(app).delete(`${path}/42`)).toMatchObject({
+    expect(await request(app).get(path)).toMatchObject({
+      body: { exams: expect.arrayContaining([expect.objectContaining({ id: created.body.id, rightSphere: -1 })]) },
+    });
+    expect(await request(app).delete(`${path}/0`)).toMatchObject({
       status: 404, body: { code: 'NOT_FOUND' },
     });
   });
