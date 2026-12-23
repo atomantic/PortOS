@@ -99,7 +99,7 @@ describe('cosHealthMonitor.runHealthCheck', () => {
     const disk = { level: 'low', freeBytes: 1, totalBytes: 10 };
     checkHostResources.mockResolvedValue({ issues: [{ type: 'warning', category: 'disk', message: 'Low disk space: 1 B free' }], disk, performance: null });
     const { metrics, issues } = await runHealthCheck();
-    expect(checkHostResources).toHaveBeenCalledWith({ config: mock.state.config, paused: false });
+    expect(checkHostResources).toHaveBeenCalledWith({ config: mock.state.config });
     expect(issues).toEqual([expect.objectContaining({ category: 'disk' })]);
     expect(metrics.disk).toEqual(disk);
     expect(mock.savedState.stats.healthIssues).toEqual(issues);

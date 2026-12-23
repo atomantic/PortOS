@@ -14,6 +14,7 @@ import { formatBytes, HOUR, parseFilesystemStats } from '../../lib/fileCore.js';
 import { OVERLOAD_PER_CORE, readHostPerformance } from '../../lib/hostPerformance.js';
 import { normalizeResourceGuard } from '../../lib/cos/resourceGuardConfig.js';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
+import { isDaemonRunning, loadState } from '../cos/cosState.js';
 import { addNotification, exists, removeByMetadata, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { clearHostCache, listHostCaches } from './hostCacheCleanup.js';
 import { clearSimulatorStorage, isSimulatorStorageId, listSimulatorStorage } from './simulatorStorage.js';
@@ -120,11 +121,13 @@ export function refreshSpacePlan() {
   return planning;
 }
 
-async function clearItems(ids, trigger) {
+/** `mayContinue` is asked before each item, after any wait for another cleanup. */
+async function clearItems(ids, trigger, mayContinue = async () => true) {
   return inRecovery(async () => {
     const before = await readVolume();
     const results = [];
     for (const id of ids) {
+      if (!(await mayContinue())) break;
       const clear = isSimulatorStorageId(id) ? clearSimulatorStorage : clearHostCache;
       results.push(await clear(id).catch((error) => {
         console.error(`❌ Space recovery failed for ${id}: ${error.message}`);
@@ -150,7 +153,7 @@ async function clearAlert() {
 /** Raise one bell card per episode, and again only if it gets worse. Dismissing it is respected. */
 async function raiseAlert(guard) {
   const { level, plan } = state;
-  if ((RANK[alertedLevel] ?? 0) >= RANK[level]) return;
+  if (!RANK[level] || (RANK[alertedLevel] ?? 0) >= RANK[level]) return;
   // After a restart, a card from the same episode is still in the store.
   if (!(await exists(NOTIFICATION_TYPES.HEALTH_ISSUE, 'spaceLevel', level))) {
     await removeByMetadata('source', ALERT_SOURCE);
@@ -169,22 +172,34 @@ async function raiseAlert(guard) {
   alertedLevel = level;
 }
 
-/** Clear granted caches. Runs only while CoS may execute, and at most once per cooldown. */
-async function autoClear(guard, { config, paused }) {
-  if (!guard.autoClearCaches || paused || getDomainMode(config, 'cos') !== 'execute') return;
-  if (Date.now() - lastAutoClearAt < AUTO_CLEAR_COOLDOWN_MS) return;
+/** Whether CoS may clear a cache by itself right now: granted, not paused, allowed to execute, and still low on space. */
+async function mayAutoClear() {
+  const { config, paused } = await loadState();
+  const guard = normalizeResourceGuard(config?.resourceGuard);
+  if (!guard.enabled || !guard.autoClearCaches || paused || !isDaemonRunning() || getDomainMode(config, 'cos') !== 'execute') return false;
+  const volume = await readVolume();
+  return volume !== null && spaceLevel(volume.freeBytes, guard.minFreeGb, state.level) !== 'ok';
+}
+
+/** Clear granted caches, at most once per cooldown. A scan can take a while, so the grant is reread before every deletion. */
+async function autoClear() {
+  if (Date.now() - lastAutoClearAt < AUTO_CLEAR_COOLDOWN_MS || !(await mayAutoClear())) return;
   lastAutoClearAt = Date.now();
   const ids = (await listHostCaches()).filter((cache) => !cache.busy).map((cache) => cache.id);
   if (!ids.length) return;
-  const { results } = await clearItems(ids, 'auto');
+  const { results } = await clearItems(ids, 'auto', mayAutoClear);
+  // Stopped before the first deletion, so a new grant need not wait out the cooldown.
+  if (!results.length) lastAutoClearAt = 0;
   const cleared = results.filter((result) => result.status === 'cleared').map((result) => result.label);
   if (cleared.length) emitLog('success', `🧹 Low disk space: cleared ${cleared.join(', ')}`);
   state = { ...state, plan: null };
-  await observeVolume(guard);
 }
 
-async function respondToLowSpace(guard, context) {
-  await autoClear(guard, context);
+async function respondToLowSpace() {
+  await autoClear();
+  const guard = normalizeResourceGuard((await loadState()).config?.resourceGuard);
+  if (!guard.enabled) return;
+  await observeVolume(guard);
   if (state.level === null) return;
   if (state.level === 'ok') {
     await clearAlert();
@@ -208,7 +223,7 @@ function performanceIssues({ loadPerCore, memoryPressure }) {
  * The health-check entry point. Reads the host and returns issues right away; clearing, scanning and
  * alerting continue in the background so a slow disk cannot hold up the health check.
  */
-export async function checkHostResources({ config, paused = false }) {
+export async function checkHostResources({ config }) {
   const guard = normalizeResourceGuard(config?.resourceGuard);
   if (!guard.enabled) {
     // Keep the plan: the user can still scan and recover by hand.
@@ -226,7 +241,7 @@ export async function checkHostResources({ config, paused = false }) {
     await clearAlert();
   } else {
     issues.push({ type: 'warning', category: 'disk', message: `Low disk space: ${formatBytes(freeBytes)} free` });
-    responding ??= respondToLowSpace(guard, { config, paused })
+    responding ??= respondToLowSpace()
       .catch((error) => console.error(`❌ Space recovery failed: ${error.message}`))
       .finally(() => { responding = null; });
   }

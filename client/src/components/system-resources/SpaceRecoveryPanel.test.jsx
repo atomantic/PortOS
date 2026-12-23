@@ -16,7 +16,7 @@ const SpaceRecoveryPanel = (await import('./SpaceRecoveryPanel.jsx')).default;
 
 const GB = 1024 ** 3;
 const cache = (id, label, gb) => ({ id, label, reason: 'Rebuilt.', estimatedBytes: gb * GB, busy: false, action: { type: 'space-recovery', id } });
-const simulators = { ...cache('simulators:shutdown', '3 shut-down iOS simulators', 25), kind: 'simulator' };
+const simulators = { ...cache('simulators:shutdown:0123456789abcdef', '3 shut-down simulators', 25), kind: 'simulator', confirmPrompt: 'Delete 3 shut-down simulators and all app data?' };
 const state = (plan = {}) => ({
   level: 'low', freeBytes: 5 * GB, totalBytes: 900 * GB, lastRecovery: null,
   plan: {
@@ -52,6 +52,7 @@ describe('SpaceRecoveryPanel', () => {
     renderPanel();
     await userEvent.click(await screen.findByRole('button', { name: `Remove ${simulators.label}` }));
     expect(api.recoverSpace).not.toHaveBeenCalled();
+    expect(screen.getByText(simulators.confirmPrompt)).toBeInTheDocument();
     const question = screen.getByRole('group', { name: `Confirm removal of ${simulators.label}` });
     await userEvent.click(within(question).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(api.recoverSpace).toHaveBeenCalledExactlyOnceWith([simulators.id], { silent: true }));

@@ -43,8 +43,11 @@ describe('clearing an allowlisted cache', () => {
     expect(readFileSync(join(outside, 'record'), 'utf8')).toBe('keep');
   });
 
-  it.each(['the cache folder', 'a parent folder'])('leaves a cache alone when %s points outside home', async (which) => {
-    const outside = join(root, 'outside');
+  it.each([
+    ['the cache folder', 'outside home'], ['a parent folder', 'outside home'],
+    ['the cache folder', 'inside home'], ['a parent folder', 'inside home'],
+  ])('leaves a cache alone when %s links to a folder %s', async (which, where) => {
+    const outside = where === 'inside home' ? join(home, 'Projects', 'backup') : join(root, 'outside');
     const linked = which === 'the cache folder' ? uvCache : dirname(uvCache);
     const target = which === 'the cache folder' ? outside : join(outside, 'uv');
     rmSync(linked, { recursive: true });
@@ -53,6 +56,7 @@ describe('clearing an allowlisted cache', () => {
     symlinkSync(outside, linked, 'junction');
     expect(await clearHostCache('cache:uv', { home, listCommands: idle })).toMatchObject({ status: 'skipped' });
     expect(readFileSync(join(target, 'record'), 'utf8')).toBe('keep');
+    expect(await listHostCaches({ home, listCommands: idle, minBytes: 1 })).toEqual([]);
   });
 
   it.each([['its tool is running', async () => ['uv sync']], ['the process list is unreadable', async () => null]])('skips a cache when %s', async (_when, listCommands) => {

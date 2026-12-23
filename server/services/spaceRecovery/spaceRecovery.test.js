@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const GB = 1024 ** 3;
-const host = vi.hoisted(() => ({ freeGb: 100, cards: [] }));
+const host = vi.hoisted(() => ({ freeGb: 100, cards: [], cos: { config: {}, paused: false }, running: true }));
 
 vi.mock('fs/promises', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -17,6 +17,7 @@ vi.mock('./simulatorStorage.js', () => ({
 }));
 vi.mock('../systemResources.js', () => ({ getTrackedModelInventory: vi.fn() }));
 vi.mock('../../lib/hostPerformance.js', async (importOriginal) => ({ ...(await importOriginal()), readHostPerformance: vi.fn() }));
+vi.mock('../cos/cosState.js', () => ({ loadState: vi.fn(async () => host.cos), isDaemonRunning: () => host.running }));
 vi.mock('../cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn() }, emitLog: vi.fn() }));
 vi.mock('../notifications.js', () => ({
   NOTIFICATION_TYPES: { HEALTH_ISSUE: 'health_issue' },
@@ -34,7 +35,8 @@ const {
 } = await import('./spaceRecovery.js');
 
 const check = async (resourceGuard = {}, extra = {}) => {
-  const result = await checkHostResources({ config: { resourceGuard, ...extra.config }, paused: extra.paused });
+  host.cos = { config: { resourceGuard, ...extra.config }, paused: extra.paused ?? false };
+  const result = await checkHostResources({ config: host.cos.config });
   await settleSpaceRecovery();
   return result;
 };
@@ -44,6 +46,7 @@ beforeEach(() => {
   resetSpaceRecoveryForTests();
   host.freeGb = 100;
   host.cards = [];
+  host.running = true;
   listHostCaches.mockReset().mockResolvedValue([
     { id: 'cache:uv', label: 'uv package cache', estimatedBytes: 20 * GB, busy: false },
     { id: 'cache:npm', label: 'npm download cache', estimatedBytes: 9 * GB, busy: true },
@@ -125,6 +128,35 @@ describe('automatic clearing', () => {
     expect(clearHostCache.mock.calls.map(([id]) => id)).toEqual(['cache:uv']);
     expect(host.cards).toEqual([]);
     expect(peekSpaceRecovery().lastRecovery).toMatchObject({ trigger: 'auto' });
+  });
+
+  const twoIdle = [{ id: 'cache:uv', label: 'uv', estimatedBytes: 2, busy: false }, { id: 'cache:pip', label: 'pip', estimatedBytes: 1, busy: false }];
+  const revocations = [
+    ['the grant is turned off', () => { host.cos = { config: { resourceGuard: { autoClearCaches: false } }, paused: false }; }],
+    ['monitoring is turned off', () => { host.cos = { config: { resourceGuard: { autoClearCaches: true, enabled: false } }, paused: false }; }],
+    ['CoS is paused', () => { host.cos = { ...host.cos, paused: true }; }],
+    ['CoS leaves Execute', () => { host.cos = { config: { ...host.cos.config, domainAutonomy: { cos: 'dry-run' } }, paused: false }; }],
+    ['CoS is stopped', () => { host.running = false; }],
+    ['space is no longer low', () => { host.freeGb = 60; }],
+  ];
+
+  it.each(revocations)('deletes nothing when %s during the scan', async (_when, revoke) => {
+    listHostCaches.mockImplementationOnce(async () => { revoke(); return twoIdle; });
+    await check({ autoClearCaches: true });
+    expect(clearHostCache).not.toHaveBeenCalled();
+  });
+
+  it.each(revocations)('starts no further deletion when %s partway', async (_when, revoke) => {
+    listHostCaches.mockResolvedValueOnce(twoIdle);
+    clearHostCache.mockImplementation(async (id) => { revoke(); return { id, label: id, status: 'cleared', reason: null }; });
+    await check({ autoClearCaches: true });
+    expect(clearHostCache.mock.calls.map(([id]) => id)).toEqual(['cache:uv']);
+  });
+
+  it('raises no alert when monitoring is turned off during the scan', async () => {
+    listHostCaches.mockImplementationOnce(async () => { host.cos = { config: { resourceGuard: { enabled: false } }, paused: false }; return twoIdle; });
+    await check({ autoClearCaches: true });
+    expect(host.cards).toEqual([]);
   });
 
   it('waits out the cooldown before clearing again', async () => {

@@ -70,8 +70,10 @@ tasks per core over 15 minutes. High memory use alone is not reported.
   Xcode does not use, and models of 1 GB or more) are never cleared automatically.
 
 The cache list is fixed in `server/lib/hostCaches.js`. A cache is skipped while its tool may be
-running, when the process list cannot be read (always on Windows), or when its folder resolves
-outside the home directory.
+running, when the process list cannot be read (always on Windows), or when a folder on the way to
+it is a link. The automatic grant is read again before each cache, so turning it off, pausing CoS
+or leaving Execute stops a cleanup that is under way. Only the simulators named in the list you
+confirmed are deleted.
 
 ## Hybrid memory search and local models
 

@@ -209,7 +209,7 @@ export async function runHealthCheck() {
   metrics.memory = await getMemoryStats();
 
   // Free space and real slowdown. Any cleanup this starts continues in the background.
-  const host = await checkHostResources({ config: state.config, paused: state.paused === true }).catch((error) => {
+  const host = await checkHostResources({ config: state.config }).catch((error) => {
     console.error(`❌ Host resource check failed: ${error.message}`);
     return { issues: [{ type: 'warning', category: 'disk', message: 'Host resources could not be checked.' }], disk: null, performance: null };
   });
