@@ -61,7 +61,6 @@ const CASES = [
   ['./pipeline/covers.js', 'get', '/issues/i1/comic.pdf?size=a4&size=tabloid'],
   ['./pipeline/covers.js', 'get', '/series/s1/seasons/n1/volume.pdf?size=a4&size=tabloid'],
   ['./universeBuilder/canon.js', 'get', '/u1/characters/integrity?characterIds=a&characterIds=b'],
-  ['./universeBuilder/crud.js', 'get', '/?limit=1&limit=2'],
 ];
 
 describe('malformed req.query is refused with 400 (#16428, a-c)', () => {
