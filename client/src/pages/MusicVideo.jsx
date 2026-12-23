@@ -629,7 +629,7 @@ export default function MusicVideo() {
           <p>{bundleImportError}</p>
           <p>{BUNDLE_SUPPORT_NOTE}</p>
         </Banner>}
-        {selected?.bundleImport && <Banner tone="warning" size="md" title="Imported project" className="mb-4">
+        {selected?.bundleImport && <Banner tone="warning" size="md" title="Imported project" className="mb-5 md:mb-8">
           {(selected.bundleImport.notes || []).map(note => <p key={note}>{note}</p>)}
           {(selected.bundleImport.catalogReport || []).some(item => item.metadataMismatch || item.referenceMismatch) && <p>A reused Catalog item differs from the source. Review its references before rendering again.</p>}
         </Banner>}
