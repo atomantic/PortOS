@@ -364,3 +364,22 @@ describe('Tailwind class conventions', () => {
     expect(probe('// ' + fixture, 'modal')).toEqual([]);
   });
 });
+
+// `index.css` sets the focus ring's offset outside any layer, so a utility only
+// takes effect with `!` (#25847).
+const DEAD_FOCUS_OFFSET = /[\w[\]&-]*focus(?:-visible\]?)?:-?outline-offset-[^\s'"`}]+(?<!!)(?=[\s'"`}]|$)/g;
+const PEER_VARIANT = /^(?:peer|group)-/;
+
+describe('focus outline offset utilities', () => {
+  it('carry `!`, or they do nothing on the focused control', () => {
+    const offenders = trackedSourceFiles(CLIENT_ROOT)
+      .flatMap((file) => {
+        const source = maskComments(readText(join(CLIENT_ROOT, file)));
+        return [...source.matchAll(DEAD_FOCUS_OFFSET)]
+          .filter(([token]) => !PEER_VARIANT.test(token))
+          .map((match) => `${file}:${lineOf(source, match.index)} ${match[0]}`);
+      });
+
+    expect(offenders).toEqual([]);
+  });
+});
