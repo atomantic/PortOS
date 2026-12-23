@@ -4,6 +4,7 @@
  * - `data/cos/task-schedule.json`: the schedule store keeps task types it does not know, so the stored task
  *   would stay on the Schedule page with a Run now that starts an agent on the fallback prompt. Its execution
  *   record and queued requests go with it.
+ * - `data/apps.json`: each app's switch for the task, which no page can change any more.
  * - `data/cos/state.json`: the 24 old scan results that nothing read, and the queue counts in the maintenance
  *   baseline. The next scan would drop the results, but an install with the maintainer role off never scans.
  *
@@ -37,6 +38,11 @@ function cleanSchedule(schedule) {
   return changed;
 }
 
+function cleanApps(document) {
+  if (!isRecord(document.apps)) return false;
+  return Object.values(document.apps).filter(app => dropKeys(app?.taskTypeOverrides, [TASK_TYPE])).length > 0;
+}
+
 function cleanState(state) {
   const history = dropKeys(state.developmentWatchdog, ['history']);
   return dropKeys(state.persistentMindMaintenanceContext?.baseline, DISPATCH_METRICS) || history;
@@ -52,8 +58,9 @@ async function rewrite(path, clean) {
 export default {
   async up({ rootDir }) {
     const schedule = await rewrite(join(rootDir, 'data', SCHEDULE_PATH), cleanSchedule);
+    const apps = await rewrite(join(rootDir, 'data', 'apps.json'), cleanApps);
     const state = await rewrite(join(rootDir, 'data', 'cos', 'state.json'), cleanState);
-    if (schedule || state) console.log('🧹 Removed the retired development watchdog task and its old scan results');
-    return { schedule, state };
+    if (schedule || apps || state) console.log('🧹 Removed the retired development watchdog task and its old scan results');
+    return { schedule, apps, state };
   },
 };

@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import migration from './512-retire-development-watchdog-task.js';
 
 let rootDir;
-const path = name => join(rootDir, 'data', 'cos', name);
+const path = name => join(rootDir, 'data', name);
+const FILES = ['cos/task-schedule.json', 'apps.json', 'cos/state.json'];
 const write = (name, value) => writeFileSync(path(name), JSON.stringify(value));
 const read = name => JSON.parse(readFileSync(path(name), 'utf8'));
 
@@ -17,33 +18,44 @@ afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
 
 it('removes the task and the unread scan results and keeps everything else', async () => {
   const claim = { type: 'cron', cronExpression: '0 7 * * *', enabled: true };
-  write('task-schedule.json', {
+  write('cos/task-schedule.json', {
     version: 2,
     tasks: { 'development-watchdog': { type: 'on-demand', enabled: true }, 'claim-issue': claim },
     executions: { 'task:development-watchdog': { count: 1 }, 'task:claim-issue': { count: 2 } },
     onDemandRequests: [{ id: 'one', taskType: 'development-watchdog' }, { id: 'two', taskType: 'claim-issue' }],
   });
-  write('state.json', {
+  write('apps.json', { apps: {
+    one: { name: 'One', taskTypeOverrides: { 'development-watchdog': { enabled: false }, 'claim-issue': { enabled: true } } },
+    two: { name: 'Two' },
+  } });
+  write('cos/state.json', {
     paused: true,
     developmentWatchdog: { policyKey: 'key', latest: { id: 'b' }, history: [{ id: 'a' }, { id: 'b' }] },
     persistentMindMaintenanceContext: { baseline: { observedAt: 'then', dispatched: 3, recoveryFollowUps: 2 } },
   });
 
-  expect(await migration.up({ rootDir })).toEqual({ schedule: true, state: true });
-  expect(read('task-schedule.json')).toEqual({
+  expect(await migration.up({ rootDir })).toEqual({ schedule: true, apps: true, state: true });
+  expect(read('cos/task-schedule.json')).toEqual({
     version: 2, tasks: { 'claim-issue': claim }, executions: { 'task:claim-issue': { count: 2 } },
     onDemandRequests: [{ id: 'two', taskType: 'claim-issue' }],
   });
-  expect(read('state.json')).toEqual({
+  expect(read('apps.json')).toEqual({ apps: { one: { name: 'One', taskTypeOverrides: { 'claim-issue': { enabled: true } } }, two: { name: 'Two' } } });
+  expect(read('cos/state.json')).toEqual({
     paused: true, developmentWatchdog: { policyKey: 'key', latest: { id: 'b' } },
     persistentMindMaintenanceContext: { baseline: { observedAt: 'then', recoveryFollowUps: 2 } },
   });
 
-  const written = ['task-schedule.json', 'state.json'].map(name => statSync(path(name)).ino);
-  expect(await migration.up({ rootDir })).toEqual({ schedule: false, state: false });
-  expect(['task-schedule.json', 'state.json'].map(name => statSync(path(name)).ino)).toEqual(written);
+  const written = FILES.map(name => statSync(path(name)).ino);
+  expect(await migration.up({ rootDir })).toEqual({ schedule: false, apps: false, state: false });
+  expect(FILES.map(name => statSync(path(name)).ino)).toEqual(written);
 });
 
-it('does nothing on an install without these files', async () => {
-  expect(await migration.up({ rootDir })).toEqual({ schedule: false, state: false });
+it('leaves missing and damaged files alone', async () => {
+  const nothing = { schedule: false, apps: false, state: false };
+  expect(await migration.up({ rootDir })).toEqual(nothing);
+  for (const damaged of ['{"developmentWatchdog":{"history":[', '[]', '{"tasks":null,"apps":[],"developmentWatchdog":null}']) {
+    for (const file of FILES) writeFileSync(path(file), damaged);
+    expect(await migration.up({ rootDir })).toEqual(nothing);
+    for (const file of FILES) expect(readFileSync(path(file), 'utf8')).toBe(damaged);
+  }
 });

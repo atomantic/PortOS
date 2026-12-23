@@ -59,6 +59,20 @@ describe('development watchdog scan', () => {
         apps: [{ appId: 'app', complete: true, issues: { eligible: 1 }, pullRequests: { idle: 1 } }] });
     }
   });
+  it('a wake uses an old saved scan with its age and does not wait for the new one', async () => {
+    m.backlog = [{ ref: '42' }];
+    const old = await scan();
+    old.checkedAt = new Date(Date.now() - 90 * 60_000).toISOString();
+    let answer; m.metadata.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    m.backlog = [];
+    const wake = await readPersistentMindMaintenanceContext({ waitForScan: false });
+    expect(wake.sources.watchdog).toMatchObject({ observedAt: old.checkedAt, ageMinutes: 90, apps: [{ issues: { eligible: 1 } }] });
+    answer({ metadata: {} });
+    const refreshed = await readPersistentMindMaintenanceContext();
+    expect(refreshed.sources.watchdog.ageMinutes).toBe(0);
+    expect(refreshed.sources.watchdog.apps[0].issues).toEqual({});
+    expect(m.userCalls).toBe(2);
+  });
   it('scans again only after the role interval or a change of scope', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-01T07:00:00Z') });
     try {

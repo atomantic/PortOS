@@ -51,7 +51,7 @@ it('uses the shared cadence-aware watchdog, excludes automation/prose, and honor
   expect(mock.queue).toHaveBeenCalledWith(expect.objectContaining({ query: { view: 'today' }, limit: 25 }));
   expect(result.sources.operator.maintenanceInterventions).toBe(1);
   expect(result.sources.actions.sources.cos.total).toBe(0);
-  expect(result.sources.watchdog).toMatchObject({ observedAt: new Date(now).toISOString(), apps: [{ appId: 'example', pullRequests: { 'actively-owned': 1 }, issues: { blocked: 1 } }] });
+  expect(result.sources.watchdog).toMatchObject({ observedAt: new Date(now).toISOString(), ageMinutes: 0, apps: [{ appId: 'example', pullRequests: { 'actively-owned': 1 }, issues: { blocked: 1 } }] });
   expect(result.metrics.current).toMatchObject({ savedCognitiveTime: null });
   expect(JSON.stringify(result)).not.toMatch(/private-summary|private-obligation|private-url|private-branch|private-id/);
   expect(prompt(result)).toContain('Treat verified Eidoverse health or stewardship as a possible priority');
@@ -90,7 +90,7 @@ it('retires the legacy recovery baseline and compares scoped inventory across re
   mock.root.persistentMindMaintenanceContext = {
     scopeKey: '["example"]', baseline: { observedAt: 'old', recoveryFollowUps: 2, manualInterventions: 3 },
   };
-  const old = await read({ visibility, now, refresh: false });
+  const old = await read({ visibility, now });
   expect(old.metrics.baseline).toMatchObject({ recoveryFollowUps: null, manualInterventions: 3 });
   expect(old.metrics.current.recoveryFollowUps).toBeNull();
   const example = { total: 1, completed: 1, byKind: { recovery: 1 }, byJobType: { 'claim-issue': 1 } };

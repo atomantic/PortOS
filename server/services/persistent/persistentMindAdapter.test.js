@@ -177,7 +177,7 @@ it('uses bounded maintenance context on opted-in wakes instead of raw action sni
   mock.runPrompt.mockResolvedValueOnce({ text: JSON.stringify({ message: '', thinkingSummary: '' }) });
   const result = await createPersistentMindTurnAdapter().run({ ...profile, turnId: 'maintenance', wake: { kind: 'self' }, context: { text: 'Identity' } });
   const text = mock.runPrompt.mock.calls[0][0].prompt;
-  expect(mock.readMaintenance).toHaveBeenCalledWith({ visibility: { readiness: 'ready', workspaces: [] } });
+  expect(mock.readMaintenance).toHaveBeenCalledWith({ visibility: { readiness: 'ready', workspaces: [] }, waitForScan: false });
   expect(text).toMatch(/# Current wake\nCurrent local time: .+ P[SD]T \(America\/Los_Angeles\)\. In user-facing prose, write times in this timezone/);
   expect(text).toContain('Read the development maintenance evidence first');
   expect(text).toContain('always include a brief user-visible thinkingSummary');
