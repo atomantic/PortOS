@@ -26,6 +26,7 @@ vi.mock('../services/settings.js', async () => {
 vi.mock('../services/mortalLoomCommit.js', async (original) => ({
   ...await original(),
   commitMortalLoomRevision: async (path, _before, after) => (await import('fs/promises')).writeFile(path, after),
+  recordMortalLoomCommit: async () => {},
 }));
 vi.mock('../services/genome.js', () => ({ getSnpIndex: async () => null }));
 
