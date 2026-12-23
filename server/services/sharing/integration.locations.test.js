@@ -124,9 +124,15 @@ describe('filming locations in a bucket from an earlier version', () => {
     const archived = shareAsBefore('image', 'archived.jpg', await sharp(await photo(true)).keepMetadata().png().toBuffer());
     mkdirSync(join(folder, '.archive', 'manifests'), { recursive: true });
     writeFileSync(join(folder, '.archive', 'manifests', 'old.json'), JSON.stringify({ id: 'old', senderInstanceId: 'test-instance-id', assetRefs: [archived] }));
+    expect((await checkBucketLocations(bucket.id)).located.sort()).toEqual(['archived.jpg', 'orphan.jpg']);
     const { replaced } = await replaceBucketLocations(bucket.id);
     expect(replaced.sort()).toEqual(['archived.jpg', 'orphan.jpg']);
     for (const { hash } of [orphan, archived]) expect(existsSync(blob(hash))).toBe(false);
+
+    // The index is out of the folder now; the one on this computer still finds a file that a slow sync brings back.
+    expect(existsSync(blob('.index.json'))).toBe(false);
+    writeFileSync(blob(orphan.hash), await photo(true));
+    expect((await checkBucketLocations(bucket.id)).located).toEqual(['orphan.jpg']);
   });
 
   it('lists a file it cannot check and leaves it alone', async () => {
