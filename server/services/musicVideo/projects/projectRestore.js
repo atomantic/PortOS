@@ -6,6 +6,7 @@
  */
 
 import { assertMusicVideoMediaSelections } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
+import { emptyMakingOfStory } from '../../../lib/musicVideo/musicVideoMakingOfStoryShared.js';
 // Reuse the frozen v53 -> v54 transform for a snapshot archived before it ran.
 import { migrateMusicVideoPreviz } from '../../../../scripts/migrations/459-music-video-previz-timeline.js';
 import { applyProjectPatch } from './projectRecordLogic.js';
@@ -18,6 +19,25 @@ const AUDIO_SOURCE_FIELDS = ['trackId', 'uploadedAudioFilename'];
 // Sync never carries these, so the snapshot says nothing about them and this machine keeps its own.
 const LOCAL_SUB_FIELDS = { composition: ['document', 'documentDraft'], videoSettings: ['backend', 'renderPool'] };
 const pickDefined = (source, keys) => Object.fromEntries(keys.filter((key) => source?.[key] !== undefined).map((key) => [key, source[key]]));
+
+/**
+ * The archived making-of story with every thread posted since kept as posted, and the media it
+ * went out with. Drafting refuses a second post only while the record says `posted`.
+ */
+function keepPostedThreads(current, archived) {
+  const posted = new Map((current?.posts || []).filter((post) => post.status === 'posted').map((post) => [post.id, post]));
+  if (!posted.size) return archived;
+  const story = archived || emptyMakingOfStory();
+  const posts = story.posts.map((post) => posted.get(post.id) || post);
+  const listed = new Set(posts.map((post) => post.id));
+  const used = new Set([...posted.values()].flatMap((post) => [...(post.itemIds || []), ...(post.partItemIds || []).flat()]));
+  const kept = new Set(story.items.map((item) => item.id));
+  return {
+    ...story,
+    posts: [...posts, ...[...posted.values()].filter((post) => !listed.has(post.id))],
+    items: [...story.items, ...(current.items || []).filter((item) => used.has(item.id) && !kept.has(item.id))],
+  };
+}
 
 /** Next record with the archived `patch` written back. `replace` is the whole-version restore. */
 export function restoreProjectRecord(project, patch, { replace = false } = {}) {
@@ -48,6 +68,7 @@ export function restoreProjectRecord(project, patch, { replace = false } = {}) {
   if (Object.hasOwn(values, 'publishKit') && Object.keys(project.publishKit?.posts || {}).length) {
     values.publishKit = { ...values.publishKit, posts: { ...values.publishKit?.posts, ...project.publishKit.posts } };
   }
+  if (Object.hasOwn(values, 'makingOfStory')) values.makingOfStory = keepPostedThreads(project.makingOfStory, values.makingOfStory);
 
   const next = migrateMusicVideoPreviz(touchProjectRecord(base, values));
   // A whole restore returns to a state that already existed; a partial one can combine a policy with media it forbids.
