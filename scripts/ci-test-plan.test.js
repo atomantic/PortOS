@@ -72,6 +72,28 @@ it('requires every fixture owner rule to match a tracked file', () => {
   }
 });
 
+it.each([
+  ['requirements-mkserve-mlx.lock.txt', 'server/services/mkserveRuntimeInstall.test.js'],
+  ['requirements-demucs.lock.txt', 'server/services/stemSeparation/demucsRuntime.test.js'],
+  ['requirements-avatarforcing-mps.lock.txt', 'server/services/voice/avatarInstall.test.js'],
+  ['requirements-sophon-mlx.lock.txt', 'server/services/voice/realtimeInstall.test.js'],
+  ['requirements-auk-mlx.lock.txt', 'server/services/voice/aukRuntime.test.js'],
+  ['requirements-reactor.txt', 'server/services/videoGen/reactorRuntime.test.js'],
+  ['requirements-mtplx-mlx.lock.txt', 'server/services/mtplxServerManager.test.js'],
+  ['requirements-conversational-gemma-converter.lock.txt', 'server/services/voice/conversationalGemmaSetup.test.js'],
+  ['requirements-qwen3-tts-mlx.lock.txt', 'server/services/voice/qwen3TtsInstall.test.js'],
+  ['requirements-uv-bootstrap.lock.txt', 'server/lib/privateUv.test.js'],
+  ['requirements-flux3-mlx.lock.txt', 'server/services/imageGen/flux3Runtime.test.js'],
+  ['requirements-lyric-align.lock.txt', 'server/services/musicVideo/lyrics/lyricForcedAlign.test.js'],
+  ['requirements-mflux-mlx.lock.txt', 'server/lib/pythonSetup.install.test.js'],
+  ['requirements-laya-mlx.lock.txt', 'server/lib/pythonSetup.install.test.js'],
+  ['requirements-guard-runtime.lock.txt', 'server/lib/pythonSetup.install.test.js'],
+])('selects a test exercising the fixed-path lock reader for a lock-only change to %s', (lock, test) => {
+  const plan = buildCiTestPlan([`scripts/ml/requirements/${lock}`], realTree());
+  expect(plan).toMatchObject({ full: false });
+  expect(plan.server.files).toContain(test);
+});
+
 it('scopes prompt-surface fixture changes to the repo guard without selecting Windows', () => {
   const owner = 'server/test/guards/repo.guard.test.js';
   expect(runnerForTest(owner)).toBe('server');

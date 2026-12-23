@@ -208,6 +208,73 @@ export const FIXTURE_OWNERS = [
     fileRe: /^requirements-trellis2-mps(?:\.lock)?\.txt$/,
     tests: ['scripts/ml/setup-trellis2-mps.test.js', 'server/routes/imageTo3d.test.js'],
   },
+  // Locks read at a fixed path by one server module. They precede the generic
+  // requirements entry below, which the planner's first-match lookup would
+  // otherwise use alone, dropping the reader's own suite.
+  {
+    re: /^scripts\/ml\/requirements\/requirements-mkserve-mlx(?:\.lock)?\.txt$/,
+    dir: 'scripts/ml/requirements',
+    fileRe: /^requirements-mkserve-mlx(?:\.lock)?\.txt$/,
+    tests: ['server/services/mkserveRuntimeInstall.test.js'],
+  },
+  {
+    re: /^scripts\/ml\/requirements\/requirements-demucs(?:\.lock)?\.txt$/,
+    dir: 'scripts/ml/requirements',
+    fileRe: /^requirements-demucs(?:\.lock)?\.txt$/,
+    tests: ['server/services/stemSeparation/demucsRuntime.test.js'],
+  },
+  {
+    re: /^scripts\/ml\/requirements\/requirements-avatarforcing-mps(?:\.lock)?\.txt$/,
+    dir: 'scripts/ml/requirements',
+    fileRe: /^requirements-avatarforcing-mps(?:\.lock)?\.txt$/,
+    tests: ['server/services/voice/avatarInstall.test.js'],
+  },
+  {
+    re: /^scripts\/ml\/requirements\/requirements-sophon-mlx(?:\.lock)?\.txt$/,
+    dir: 'scripts/ml/requirements',
+    fileRe: /^requirements-sophon-mlx(?:\.lock)?\.txt$/,
+    tests: ['server/services/voice/realtimeInstall.test.js'],
+  },
+  {
+    re: /^scripts\/ml\/requirements\/requirements-auk-mlx(?:\.lock)?\.txt$/,
+    dir: 'scripts/ml/requirements',
+    fileRe: /^requirements-auk-mlx(?:\.lock)?\.txt$/,
+    tests: ['server/services/voice/aukRuntime.test.js', 'server/lib/pythonSetup.install.test.js'],
+  },
+  {
+    re: /^scripts\/ml\/requirements\/requirements-reactor\.txt$/,
+    dir: 'scripts/ml/requirements',
+    fileRe: /^requirements-reactor\.txt$/,
+    tests: ['server/services/videoGen/reactorRuntime.test.js'],
+  },
+  {
+    re: /^scripts\/ml\/requirements\/requirements-mtplx-mlx(?:\.lock)?\.txt$/,
+    dir: 'scripts/ml/requirements',
+    fileRe: /^requirements-mtplx-mlx(?:\.lock)?\.txt$/,
+    tests: ['server/services/mtplxServerManager.test.js'],
+  },
+  {
+    re: /^scripts\/ml\/requirements\/requirements-conversational-gemma-converter(?:\.lock)?\.txt$/,
+    dir: 'scripts/ml/requirements',
+    fileRe: /^requirements-conversational-gemma-converter(?:\.lock)?\.txt$/,
+    tests: ['server/services/voice/conversationalGemmaSetup.test.js'],
+  },
+  {
+    re: /^scripts\/ml\/requirements\/requirements-qwen3-tts-mlx(?:\.lock)?\.txt$/,
+    dir: 'scripts/ml/requirements',
+    fileRe: /^requirements-qwen3-tts-mlx(?:\.lock)?\.txt$/,
+    tests: ['server/services/voice/qwen3TtsInstall.test.js'],
+  },
+  {
+    re: /^scripts\/ml\/requirements\/requirements-uv-bootstrap(?:\.lock)?\.txt$/,
+    dir: 'scripts/ml/requirements',
+    fileRe: /^requirements-uv-bootstrap(?:\.lock)?\.txt$/,
+    tests: [
+      'server/lib/privateUv.test.js',
+      'scripts/setup-image-video.privateUv.test.js',
+      'server/lib/pythonSetup.install.test.js',
+    ],
+  },
   // Pip pins consumed only by an explicit Install/Repair (`setup-image-video.sh`,
   // and the FLUX.3 and lyric-alignment locks read by flux3Runtime.js and
   // lyricForcedAlign.js). The installer-contract tests exercise those installers.
