@@ -30,10 +30,14 @@ export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'rig', 'as
 
 // Runs kept on a project, newest last. A queued or running one is never dropped: its record is how it starts, stops and reports.
 export const MAX_WORLD_RUNS = 40;
+// Design runs kept on top of those while one of their proposals is not saved to the catalog, newest first.
+export const MAX_UNSAVED_DESIGN_RUNS = 20;
+const hasUnsavedProposal = (run) => run.kind === 'concept' && (run.proposals || []).some((proposal) => !proposal.catalogId);
 export function trimWorldRuns(runs) {
-  let excess = runs.length - MAX_WORLD_RUNS;
+  const held = new Set(runs.filter(hasUnsavedProposal).slice(-MAX_UNSAVED_DESIGN_RUNS));
+  let excess = runs.length - held.size - MAX_WORLD_RUNS;
   return runs.filter((run) => {
-    if (excess <= 0 || run.status === 'queued' || run.status === 'running') return true;
+    if (excess <= 0 || held.has(run) || run.status === 'queued' || run.status === 'running') return true;
     excess -= 1;
     return false;
   });
