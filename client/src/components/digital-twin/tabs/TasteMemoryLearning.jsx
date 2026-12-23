@@ -34,7 +34,7 @@ function LearningSettings({ settings, onSaved }) {
       {providers.state === 'error'
         ? <ListLoadError what="AI providers" error={providers.error} onRetry={providers.retry} />
         : (
-          <ProviderModelSelector label="Model for learning" providers={usable} loading={providers.state === 'loading'} emptyProviderOption="Default model"
+          <ProviderModelSelector label="Model for learning" providers={usable} loading={providers.state === 'loading'} emptyProviderOption="Default model" compose={false}
             selectedProviderId={draft.providerId || ''} selectedModel={draft.model || ''} availableModels={providerModelList(chosen || {}).filter(Boolean)}
             onProviderChange={(providerId) => change({ providerId: providerId || null, model: usable.find(({ id }) => id === providerId)?.defaultModel || null })}
             onModelChange={(model) => change({ model: model || null })} />
@@ -48,8 +48,8 @@ function LearningSettings({ settings, onSaved }) {
 }
 
 export default function TasteMemoryLearning({ data: { settings, lastRun }, selection, onSaved }) {
-  const providers = useProviderList();
-  const saved = settings.providerId && !selection.providerId;
+  const saved = Boolean(settings.providerId) && !selection.providerId;
+  const providers = useProviderList({ enabled: saved });
   return (
     <div className="mt-1">
       {saved
