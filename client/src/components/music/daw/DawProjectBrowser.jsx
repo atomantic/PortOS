@@ -16,6 +16,7 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import FilePickerButton from '../../ui/FilePickerButton';
 import LoadFailedState from '../../ui/LoadFailedState';
 import TabPills, { TabPanel } from '../../ui/TabPills';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatDurationSec, formatTimecode, timeAgo } from '../../../lib/formatters';
 import {
   createDawSession, deleteDawSession, importDawBundle, openDawTrackProject,
@@ -70,7 +71,7 @@ function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake }) 
     return () => { live = false; };
   }, [trackId]);
 
-  if (state.status === 'loading') return <p className="px-3 py-1.5 text-[11px] text-port-text-muted">Loading takes…</p>;
+  if (state.status === 'loading') return <p role="status" className="px-3 py-1.5 text-[11px] text-port-text-muted">Loading takes…</p>;
   if (state.status === 'error') return <p role="alert" className="px-3 py-1.5 text-[11px] text-port-error">{state.error}</p>;
   const renders = (state.track?.renders ?? []).filter((take) => take.audioFilename || take.codeProvenance?.source).toReversed();
   if (!renders.length) return <p className="px-3 py-1.5 text-[11px] text-port-text-muted">No saved takes on this track.</p>;
@@ -356,7 +357,7 @@ function BrowserBody({
                             </a>
                             {confirmDeleteId === session.id ? (
                               <ConfirmButtonPair prompt="Delete?" confirmText="Delete" tone="error" ariaLabel={`Confirm delete ${session.title}`}
-                                onConfirm={() => handleDeleteSession(session.id)} onCancel={() => setConfirmDeleteId(null)} />
+                                onConfirm={(event) => { focusGroup(event.currentTarget.closest('[role="tabpanel"]')); handleDeleteSession(session.id); }} onCancel={() => setConfirmDeleteId(null)} />
                             ) : (
                               <button type="button" className="port-studio-btn pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Delete ${session.title}`} onClick={() => setConfirmDeleteId(session.id)}>
                                 <Trash2 className="h-3.5 w-3.5" />

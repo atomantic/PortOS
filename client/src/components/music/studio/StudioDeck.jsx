@@ -354,6 +354,7 @@ export default function StudioDeck({
   const controlsRef = useRef(controls);
   controlsRef.current = controls;
   const lanesRef = useRef(null);
+  const playRef = useRef(null);
 
   useEffect(() => {
     if (!playing) return undefined;
@@ -515,14 +516,18 @@ export default function StudioDeck({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => controls?.stop?.()}
+              onClick={(event) => {
+                controls?.stop?.();
+                // Stopping disables this button: a keyboard press moves on to Play.
+                if (event.detail === 0) playRef.current?.focus();
+              }}
               disabled={canStop === null ? !playing && !paused && !busy : !canStop}
               className={compact ? 'port-studio-btn' : GHOST_BTN}
             >
               <Square className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
               <span>Stop</span>
             </button>
-            <button type="button" onClick={togglePlay} disabled={busy || !canPlay} className={compact ? 'port-studio-btn port-studio-btn-primary' : `${PRIMARY_BTN} min-w-[6.5rem]`}>
+            <button ref={playRef} type="button" onClick={togglePlay} disabled={busy || !canPlay} className={compact ? 'port-studio-btn port-studio-btn-primary' : `${PRIMARY_BTN} min-w-[6.5rem]`}>
               {busy ? <Loader2 className={compact ? 'h-3.5 w-3.5 animate-spin' : 'h-4 w-4 animate-spin'} /> : playing && controls?.pause ? <Pause className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} /> : <Play className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />}
               <span>{busy ? 'Loading…' : playing ? playingLabel : 'Play'}</span>
             </button>

@@ -17,6 +17,7 @@ import { Copy, Disc3, Download, ExternalLink, Loader2, Send, Split, Trash2 } fro
 import Drawer from '../../Drawer';
 import LimitedTextarea from '../../ui/LimitedTextarea';
 import { copyToClipboard } from '../../../lib/clipboard';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatDateTime, formatTimecode } from '../../../lib/formatters';
 import { uuidv4 } from '../../../lib/uuid.js';
 import { bounceDawSession, dawBounceEventsUrl } from '../../../services/apiDaw.js';
@@ -232,7 +233,10 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
                   </label>
                   <a className={SMALL_BTN} href={trackAudioUrl(item.audioFilename)} download><Download className="h-3 w-3" /> Download</a>
                   <button type="button" className={`${SMALL_BTN} pointer-coarse:min-w-11`} aria-label={`Remove ingredient ${formatTimecode(item.range.startSec)}–${formatTimecode(item.range.endSec)}`} disabled={!!busy}
-                    onClick={() => onEdit((current) => ({ ...current, ingredients: current.ingredients.filter((other) => other.id !== item.id) }))}>
+                    onClick={(event) => {
+                      focusGroup(event.currentTarget.closest('section'));
+                      onEdit((current) => ({ ...current, ingredients: current.ingredients.filter((other) => other.id !== item.id) }));
+                    }}>
                     <Trash2 className="h-3 w-3" />
                   </button>
                 </li>

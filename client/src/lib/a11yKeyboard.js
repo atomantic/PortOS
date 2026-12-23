@@ -174,6 +174,17 @@ export function isApplicationTarget(el) {
   return typeof el?.closest === 'function' && el.closest('[role="application"]') != null;
 }
 
+/**
+ * Give focus to a named group before the focused control inside or beside it goes away (a row deleted, an editor closed).
+ * Tab continues from the group. The group is no tab stop and takes no keys, so page shortcuts such as Space still work.
+ * @param {HTMLElement | null | undefined} group
+ */
+export function focusGroup(group) {
+  if (!group) return;
+  group.tabIndex = -1;
+  group.focus({ preventScroll: true });
+}
+
 const NAVIGATION_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
 const NAVIGATION_WIDGETS = [
   '[role="separator"][tabindex]',

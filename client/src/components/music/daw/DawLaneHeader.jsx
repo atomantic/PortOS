@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { LANE_KIND_LABELS, mapLane } from './dawArrangement.js';
 import { CommitSlider } from './DawFields';
 
@@ -24,8 +25,36 @@ function LaneMeter({ engine, laneId, color, playing }) {
   return <span ref={ref} aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />;
 }
 
-export default function DawLaneHeader({ lane, color, engine, playing, groups, selected, onSelect, onEdit }) {
+const laneRow = (element) => (element?.matches('[data-daw-lane]') ? element : null);
+
+/** The Remove button of a lane and its confirmation. Focus moves to the lane that takes its place. */
+export function RemoveLane({ lane, className, onEdit }) {
   const [confirming, setConfirming] = useState(false);
+  if (!confirming) {
+    return (
+      <button type="button" className={className} aria-label={`Remove ${lane.name}`} onClick={() => setConfirming(true)}>
+        <Trash2 className="h-3 w-3" />
+      </button>
+    );
+  }
+  return (
+    <ConfirmButtonPair prompt="" confirmText="Remove" tone="error" ariaLabel={`Confirm remove ${lane.name}`}
+      onConfirm={(event) => {
+        const row = event.currentTarget.closest('[data-daw-lane]');
+        focusGroup(laneRow(row?.nextElementSibling) ?? laneRow(row?.previousElementSibling) ?? row?.closest('[role="tabpanel"]'));
+        setConfirming(false);
+        onEdit((session) => ({
+          ...session,
+          // A lane that sidechained from this one stops ducking rather than pointing at nothing.
+          lanes: session.lanes.filter((other) => other.id !== lane.id)
+            .map((other) => (other.duckByLaneId === lane.id ? { ...other, duckByLaneId: null, duckAmount: 0 } : other)),
+        }));
+      }}
+      onCancel={() => setConfirming(false)} />
+  );
+}
+
+export default function DawLaneHeader({ lane, color, engine, playing, groups, selected, onSelect, onEdit }) {
   const change = (fields) => onEdit((session) => mapLane(session, lane.id, () => fields));
   return (
     <div className={`space-y-1 p-2 ${selected ? 'bg-port-accent/10' : ''}`}>
@@ -46,23 +75,7 @@ export default function DawLaneHeader({ lane, color, engine, playing, groups, se
             {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
           </select>
         )}
-        {confirming ? (
-          <ConfirmButtonPair prompt="" confirmText="Remove" tone="error" ariaLabel={`Confirm remove ${lane.name}`}
-            onConfirm={() => {
-              setConfirming(false);
-              onEdit((session) => ({
-                ...session,
-                // A lane that sidechained from this one stops ducking rather than pointing at nothing.
-                lanes: session.lanes.filter((other) => other.id !== lane.id)
-                  .map((other) => (other.duckByLaneId === lane.id ? { ...other, duckByLaneId: null, duckAmount: 0 } : other)),
-              }));
-            }}
-            onCancel={() => setConfirming(false)} />
-        ) : (
-          <button type="button" className={`${TOGGLE} ml-auto`} aria-label={`Remove ${lane.name}`} onClick={() => setConfirming(true)}>
-            <Trash2 className="h-3 w-3" />
-          </button>
-        )}
+        <RemoveLane lane={lane} className={`${TOGGLE} ml-auto`} onEdit={onEdit} />
       </div>
       <CommitSlider label={`${lane.name} level`} value={lane.gainDb} min={-60} max={12} step={0.5}
         format={(db) => `${db > 0 ? '+' : ''}${db}`} onCommit={(gainDb) => change({ gainDb })} />

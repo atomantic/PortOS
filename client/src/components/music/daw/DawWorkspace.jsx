@@ -19,6 +19,7 @@ import {
 } from '../../icons';
 import toast from '../../ui/Toast';
 import useKeyCapture from '../../../hooks/useKeyCapture';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import useDockLayout from '../../../hooks/useDockLayout.js';
 import LoadFailedState from '../../ui/LoadFailedState';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
@@ -105,7 +106,8 @@ function ClipInspector({ lane, clip, onSplit, onEdit, onSelect }) {
         <button
           type="button"
           className="port-studio-btn"
-          onClick={() => {
+          onClick={(event) => {
+            focusGroup(event.currentTarget.closest('[role="tabpanel"]'));
             onEdit((session) => mapLane(session, lane.id, (current) => ({ clips: current.clips.filter((c) => c.id !== clip.id) })));
             onSelect({ laneId: lane.id, clipId: null, synthTrack: null });
           }}
@@ -522,6 +524,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
         return true;
       }
       if (event.key === 'Delete' || event.key === 'Backspace') {
+        focusGroup(document.activeElement?.closest('[data-clip-id]')?.closest('[data-daw-lane]'));
         edit((current) => mapLane(current, lane.id, (l) => ({ clips: l.clips.filter((c) => c.id !== clip.id) })));
         setSelection({ laneId: lane.id, clipId: null, synthTrack: null });
         return true;
@@ -543,7 +546,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
   if (sessionId && daw.load.status === 'error') {
     return <LoadFailedState title="Could not load the DAW project" hint={daw.load.error} onRetry={daw.reload} />;
   }
-  if (sessionId && !session) return <p className="p-6 text-sm text-gray-400">Loading project…</p>;
+  if (sessionId && !session) return <p role="status" className="p-6 text-sm text-gray-400">Loading project…</p>;
 
   const setField = (fields) => edit((current) => ({ ...current, ...fields }));
   const prefix = `daw-${session?.id ?? 'empty'}`;
@@ -757,10 +760,10 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
             </div>
 
             <div className="ml-auto flex flex-wrap items-center gap-1 self-center">
-              <button type="button" className={ICON_BTN} disabled={!daw.canUndo} onClick={daw.undo} aria-label="Undo" title="Undo (⌘Z)">
+              <button type="button" className={ICON_BTN} aria-disabled={!daw.canUndo} onClick={daw.undo} aria-label="Undo" title="Undo (⌘Z)">
                 <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
-              <button type="button" className={ICON_BTN} disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo" title="Redo (⇧⌘Z)">
+              <button type="button" className={ICON_BTN} aria-disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo" title="Redo (⇧⌘Z)">
                 <Undo2 className="h-3.5 w-3.5 -scale-x-100" aria-hidden="true" />
               </button>
               <span role="status" className={`px-1 text-[11px] ${daw.save.status === 'error' ? 'text-port-error' : 'text-port-text-muted'}`} title={daw.save.error}>

@@ -8,13 +8,12 @@
  */
 
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { Code2, Trash2, X } from '../../icons';
-import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
+import { Code2, X } from '../../icons';
 import { studioColor } from '../studio/studioCode';
 import { barSeconds, mapLane, snapSeconds, synthTrackMixOf, updateSynthTrackMix } from './dawArrangement.js';
 import { synthBufferKey } from './dawAudioEngine.js';
 import DawClipTrack from './DawClipTrack';
-import DawLaneHeader from './DawLaneHeader';
+import DawLaneHeader, { RemoveLane } from './DawLaneHeader';
 import DawSynthTrackRow from './DawSynthTrackRow';
 
 export const HEADER_WIDTH_REM = 14;
@@ -146,12 +145,11 @@ function Playhead({ engine, playing, pxPerSec, revision }) {
 }
 
 function SynthGroupHeader({ lane, score, session, width, headerWidthRem, selected, onSelect, onOpenCode, onEdit }) {
-  const [confirming, setConfirming] = useState(false);
   const mix = synthTrackMixOf(lane);
   const hasIntensity = score.tracks.some((track) => typeof track.intensity === 'number');
   const change = (fields) => onEdit((current) => mapLane(current, lane.id, () => fields));
   return (
-    <div className="flex border-b border-port-border bg-port-card/70" data-lane-id={lane.id}>
+    <div className="flex border-b border-port-border bg-port-card/70">
       <div className={`sticky left-0 z-10 flex shrink-0 items-center gap-1.5 border-r border-port-border px-2 py-1 ${selected ? 'bg-port-accent/15' : 'bg-port-card/90'}`}
         style={{ width: `${headerWidthRem}rem` }}>
         <button type="button" className="min-w-0 flex-1 truncate text-left text-[11px] font-semibold text-white hover:text-port-accent"
@@ -165,23 +163,10 @@ function SynthGroupHeader({ lane, score, session, width, headerWidthRem, selecte
             <Code2 className="h-3 w-3" />
           </button>
         )}
-        {session.lanes.length > 1 && (confirming ? (
-          <ConfirmButtonPair prompt="" confirmText="Remove" tone="error" ariaLabel={`Confirm remove ${lane.name}`}
-            onConfirm={() => {
-              setConfirming(false);
-              onEdit((current) => ({
-                ...current,
-                lanes: current.lanes.filter((other) => other.id !== lane.id)
-                  .map((other) => (other.duckByLaneId === lane.id ? { ...other, duckByLaneId: null, duckAmount: 0 } : other)),
-              }));
-            }}
-            onCancel={() => setConfirming(false)} />
-        ) : (
-          <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-            aria-label={`Remove ${lane.name}`} onClick={() => setConfirming(true)}>
-            <Trash2 className="h-3 w-3" />
-          </button>
-        ))}
+        {session.lanes.length > 1 && (
+          <RemoveLane lane={lane} onEdit={onEdit}
+            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11" />
+        )}
       </div>
       <div className="flex shrink-0 items-center gap-3 px-2 py-1 text-[11px] text-port-text-muted" style={{ width }}>
         <span>PortOS Synth · {Math.round(score.bpm)} BPM · {score.bars} bars</span>
@@ -241,7 +226,7 @@ export default function DawTimeline({
             const synthSource = sources[synthBufferKey(lane.id)];
             const allTrackNames = synthScore.tracks.map((track) => track.name);
             return (
-              <div key={lane.id} data-synth-group={lane.id}>
+              <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane>
                 <SynthGroupHeader
                   lane={lane}
                   score={synthScore}
@@ -277,7 +262,7 @@ export default function DawTimeline({
             );
           }
           return (
-            <div key={lane.id} className="flex border-b border-port-border last:border-b-0" data-lane-id={lane.id}>
+            <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane className="flex border-b border-port-border last:border-b-0">
               <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
                 <DawLaneHeader lane={lane} color={lane.color || studioColor(index)} engine={engine} playing={playing} groups={session.groups}
                   selected={selection?.laneId === lane.id} onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })} onEdit={onEdit} />

@@ -525,6 +525,37 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[0].clips).toHaveLength(3), { timeout: 2000 });
   });
 
+  it('keeps a place for the keyboard when a clip, a lane or the last undo step goes away', async () => {
+    const two = session();
+    two.lanes.push({ ...two.lanes[0], id: 'lane-2', name: 'Chorus', clips: [{ ...two.lanes[0].clips[0], id: 'clip-2', label: 'Hook' }] });
+    getDawSession.mockResolvedValue(two);
+    renderAt(`/music/daw/${SESSION_ID}`);
+    const press = (name) => {
+      const button = screen.getByRole('button', { name });
+      act(() => button.focus());
+      fireEvent.click(button);
+    };
+    await screen.findByRole('button', { name: 'Clip Verse' });
+    press('Clip Verse');
+    fireEvent.keyDown(document.activeElement, { key: 'Delete' });
+    expect(screen.queryByRole('button', { name: 'Clip Verse' })).toBeNull();
+    expect(screen.getByRole('group', { name: two.lanes[0].name })).toHaveFocus();
+
+    press('Clip Hook');
+    press('Delete');
+    expect(screen.getByRole('tabpanel', { name: 'Inspector' })).toHaveFocus();
+
+    press('Remove Chorus');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Confirm remove Chorus' })).getByRole('button', { name: 'Remove' }));
+    expect(screen.queryByRole('group', { name: 'Chorus' })).toBeNull();
+    expect(screen.getByRole('group', { name: two.lanes[0].name })).toHaveFocus();
+
+    for (let step = 0; step < 3; step += 1) press('Undo');
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
+  });
+
   it('opens a /music/daw/new take handoff straight into a DAW session without an intermediate form', async () => {
     getTrack.mockResolvedValue({ id: 'track-1', title: 'Hook demo' });
     createDawSession.mockResolvedValue(session());

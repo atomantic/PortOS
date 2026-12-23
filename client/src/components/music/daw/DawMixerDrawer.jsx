@@ -10,6 +10,7 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { GHOST_BTN } from '../designerStyles';
 import { newDawId } from './dawArrangement.js';
 import { CommitSlider, CommitText } from './DawFields';
@@ -41,7 +42,7 @@ function GroupStrip({ group, onChange, onRemove }) {
         <button type="button" className={TOGGLE} aria-label={`Solo ${group.name}`} aria-pressed={group.solo} onClick={() => onChange({ solo: !group.solo })}>S</button>
         {confirming ? (
           <ConfirmButtonPair prompt="" confirmText="Remove" tone="error" ariaLabel={`Confirm remove ${group.name}`}
-            onConfirm={() => { setConfirming(false); onRemove(); }} onCancel={() => setConfirming(false)} />
+            onConfirm={(event) => { focusGroup(event.currentTarget.closest('[role="tabpanel"]')); onRemove(); }} onCancel={() => setConfirming(false)} />
         ) : (
           <button type="button" className={TOGGLE} aria-label={`Remove ${group.name}`} onClick={() => setConfirming(true)}><Trash2 className="h-3 w-3" /></button>
         )}

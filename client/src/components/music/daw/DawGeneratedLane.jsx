@@ -90,7 +90,7 @@ export function TakeHistory({ trackId, currentRenderId, refreshKey, onUse, onOpe
         )}
       </div>
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
-      {takes === null && !error && <p className="text-xs text-gray-500">Loading takes…</p>}
+      {takes === null && !error && <p role="status" className="text-xs text-gray-500">Loading takes…</p>}
       <ul className="space-y-1">
         {(takes ?? []).map((take) => (
           <li key={take.id} className="flex items-center justify-between gap-2 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
@@ -210,7 +210,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
         <div className="mb-1 flex items-center justify-between gap-2">
           <label htmlFor={`daw-lane-${lane.id}-sc`} className={LABEL_CLASS}>SuperCollider code</label>
           {draft !== source && (
-            <button type="button" className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commitDraft}>Apply</button>
+            <button type="button" tabIndex={-1} className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={commitDraft}>Apply</button>
           )}
         </div>
         <StudioEditor
