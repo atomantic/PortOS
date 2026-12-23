@@ -97,7 +97,8 @@ async function copyModels(owner, built, existing) {
   const taken = new Set(existing.map((a) => a.slug));
   const out = [];
   for (const entry of built) {
-    let known = existing.find((a) => a.catalogId === entry.item.id)?.slug;
+    // By the concept's own id: a catalog merge changes which item it reads as, never which asset it is.
+    let known = existing.find((a) => a.catalogId === entry.concept.catalogId)?.slug;
     // A copy no asset claims yet (world.json was replaced) is this item's when it is of its model.
     known ||= copies.find((m) => m.kind === 'blender-model' && m.sourceId === entry.modelId && !taken.has(m.slug))?.slug;
     const slug = known || (await addFilmModel(owner, { kind: 'blender-model', id: entry.modelId })).model.slug;
@@ -129,13 +130,12 @@ function reconcileShell(previous, assets) {
 /** world.json for these assets, keeping the room, placements and anchors of `previous`. */
 async function worldData(project, copies, previous) {
   const assets = copies.map(({ built, slug, current }) => {
-    // A copy not yet updated is still the model it was: keep what world.json said of it.
     // A copy not yet updated is still the model it was: keep what world.json said of it, and
     // claim no actions for one it never described.
     const was = !current && previous?.assets.find((a) => a.slug === slug);
     if (was) return was;
     return {
-      slug, catalogId: built.item.id, name: String(built.item.name).slice(0, 200), type: built.item.type, sizeMeters: built.sizeMeters,
+      slug, catalogId: built.concept.catalogId, name: String(built.item.name).slice(0, 200), type: built.item.type, sizeMeters: built.sizeMeters,
       ...(current && built.actions.length ? { actions: built.actions } : {}),
     };
   });
