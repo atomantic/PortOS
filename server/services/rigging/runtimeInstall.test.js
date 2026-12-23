@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, existsSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +7,6 @@ const mock = vi.hoisted(() => ({
   readiness: [],
   runs: [],
   runResult: { success: true },
-  busy: false,
   onRun: null,
 }));
 
@@ -22,11 +21,16 @@ vi.mock('../../lib/streamingSpawn.js', () => ({
     return mock.runResult;
   }),
 }));
-vi.mock('./inFlight.js', () => ({ hasRiggingInFlight: () => mock.busy }));
 vi.mock('../softwareHistory.js', () => ({ recordSoftwareMaintenance: vi.fn(async () => {}) }));
 
-const { installRiggingRuntime, reconcileRiggingRuntime, riggingInstallPlan, uninstallRiggingRuntime } = await import('./runtimeInstall.js');
-const { riggingOwnedPrefix } = await import('./runtime.js');
+vi.mock('../socketIo.js', () => ({ emitToOperatorsOn: vi.fn() }));
+
+const {
+  __resetRiggingDesiredState, installRiggingRuntime, reconcileRiggingRuntime, riggingInstallPlan,
+  riggingPrefixOwnership, riggingRuntimeJobs, uninstallRiggingRuntime,
+} = await import('./runtimeInstall.js');
+const { riggingOwnedPrefix, riggingOwnershipMarker } = await import('./runtime.js');
+const { acquireRigLane, releaseRigLane } = await import('./inFlight.js');
 
 const roots = [];
 const tempDir = (prefix) => {
@@ -51,9 +55,17 @@ beforeEach(() => {
   mock.readiness = [];
   mock.runs = [];
   mock.runResult = { success: true };
-  mock.busy = false;
   mock.onRun = null;
+  __resetRiggingDesiredState();
 });
+
+/** A home whose prefix was reserved by the setup script (marker beside it). */
+function ownedHome({ withContent = true } = {}) {
+  const home = tempDir(join(tmpdir(), 'portos-home-'));
+  mkdirSync(join(riggingOwnedPrefix(home), withContent ? 'bin' : ''), { recursive: true });
+  writeFileSync(riggingOwnershipMarker(home), 'rigging\n');
+  return home;
+}
 
 describe('riggingInstallPlan', () => {
   it('installs directly when conda is present', () => {
@@ -88,13 +100,24 @@ describe('installRiggingRuntime', () => {
 
   it('clears an interrupted PortOS-owned prefix before reinstalling', async () => {
     const { conda } = fakeConda();
-    const home = tempDir(join(tmpdir(), 'portos-home-'));
-    mkdirSync(riggingOwnedPrefix(home), { recursive: true });
+    const home = ownedHome();
     mock.onRun = () => expect(existsSync(riggingOwnedPrefix(home))).toBe(false);
     mock.readiness = [{ ready: false, installable: true }, { ready: true }];
     const progress = [];
     await installRiggingRuntime({ home, env: { CONDA_EXE: conda }, onProgress: (f) => progress.push(f.message) });
     expect(progress).toContain('Removed an incomplete rigging runtime');
+  });
+
+  it('refuses to clear a folder at the reserved path that PortOS did not create', async () => {
+    const { conda } = fakeConda();
+    const home = tempDir(join(tmpdir(), 'portos-home-'));
+    mkdirSync(join(riggingOwnedPrefix(home), 'mine'), { recursive: true });
+    mock.readiness = [{ ready: false, installable: true }];
+    const result = await installRiggingRuntime({ home, env: { CONDA_EXE: conda } });
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/PortOS did not create it/);
+    expect(existsSync(join(riggingOwnedPrefix(home), 'mine'))).toBe(true);
+    expect(mock.runs).toHaveLength(0);
   });
 
   it('fails with the probe detail when setup exits but bpy still does not import', async () => {
@@ -111,27 +134,88 @@ describe('installRiggingRuntime', () => {
   });
 });
 
-describe('uninstallRiggingRuntime', () => {
-  it('removes only the PortOS-owned prefix', async () => {
+describe('riggingPrefixOwnership', () => {
+  it('trusts the marker, an empty dir, or a verified legacy env, and nothing else', () => {
+    expect(riggingPrefixOwnership({ home: ownedHome() })).toBe('portos');
+    const empty = tempDir(join(tmpdir(), 'portos-home-'));
+    mkdirSync(riggingOwnedPrefix(empty), { recursive: true });
+    expect(riggingPrefixOwnership({ home: empty })).toBe('empty');
+    const legacy = tempDir(join(tmpdir(), 'portos-home-'));
+    mkdirSync(join(riggingOwnedPrefix(legacy), 'bin'), { recursive: true });
+    const python = join(riggingOwnedPrefix(legacy), 'bin', 'python');
+    expect(riggingPrefixOwnership({ home: legacy })).toBe('foreign');
+    expect(riggingPrefixOwnership({ home: legacy, readiness: { ready: true, interpreter: python, moduleVersion: '5.2.3' } })).toBe('portos');
+    expect(riggingPrefixOwnership({ home: legacy, readiness: { ready: true, interpreter: python, moduleVersion: '4.2.0' } })).toBe('foreign');
+  });
+
+  it('treats a redirected parent as foreign, so removal cannot follow it', () => {
+    const target = tempDir(join(tmpdir(), 'portos-target-'));
+    mkdirSync(join(target, 'envs', 'rigging', 'bin'), { recursive: true });
+    writeFileSync(join(target, 'envs', '.rigging.portos-owned'), 'rigging\n');
     const home = tempDir(join(tmpdir(), 'portos-home-'));
-    mkdirSync(join(riggingOwnedPrefix(home), 'bin'), { recursive: true });
-    mock.readiness = [{ ready: false }];
+    symlinkSync(target, join(home, '.portos'));
+    expect(riggingPrefixOwnership({ home })).toBe('foreign');
+  });
+});
+
+describe('uninstallRiggingRuntime', () => {
+  it('removes the PortOS-owned prefix and its marker', async () => {
+    const home = ownedHome();
+    mock.readiness = [{ ready: false }, { ready: false }];
     expect(await uninstallRiggingRuntime({ home })).toEqual({ success: true, note: 'removed' });
     expect(existsSync(riggingOwnedPrefix(home))).toBe(false);
+    expect(existsSync(riggingOwnershipMarker(home))).toBe(false);
+  });
+
+  it('leaves a foreign folder and a redirected parent untouched', async () => {
+    const home = tempDir(join(tmpdir(), 'portos-home-'));
+    mkdirSync(join(riggingOwnedPrefix(home), 'mine'), { recursive: true });
+    mock.readiness = [{ ready: false }];
+    expect((await uninstallRiggingRuntime({ home })).success).toBe(false);
+    expect(existsSync(join(riggingOwnedPrefix(home), 'mine'))).toBe(true);
+
+    const target = tempDir(join(tmpdir(), 'portos-target-'));
+    mkdirSync(join(target, 'envs', 'rigging', 'bin'), { recursive: true });
+    writeFileSync(join(target, 'envs', '.rigging.portos-owned'), 'rigging\n');
+    const redirected = tempDir(join(tmpdir(), 'portos-home-'));
+    symlinkSync(target, join(redirected, '.portos'));
+    mock.readiness = [{ ready: false }];
+    expect((await uninstallRiggingRuntime({ home: redirected })).success).toBe(false);
+    expect(existsSync(join(target, 'envs', 'rigging', 'bin'))).toBe(true);
   });
 
   it('keeps a conda env PortOS did not create, and says so', async () => {
-    mock.readiness = [{ ready: true, interpreter: '/opt/conda/envs/rigging/bin/python' }];
+    mock.readiness = [{ ready: true, interpreter: '/opt/conda/envs/rigging/bin/python' }, { ready: true, interpreter: '/opt/conda/envs/rigging/bin/python' }];
     const result = await uninstallRiggingRuntime({ home: tempDir(join(tmpdir(), 'h-')) });
     expect(result.note).toMatch(/was not installed by PortOS/);
   });
 
-  it('refuses while a rigging run is using the runtime', async () => {
-    mock.busy = true;
-    const home = tempDir(join(tmpdir(), 'portos-home-'));
-    mkdirSync(riggingOwnedPrefix(home), { recursive: true });
-    expect((await uninstallRiggingRuntime({ home })).success).toBe(false);
+  it('waits for a held rig to finish and refuses new rigs during removal', async () => {
+    const home = ownedHome();
+    acquireRigLane('model-a', 'rig');
+    mock.readiness = [{ ready: false }, { ready: false }];
+    const pending = uninstallRiggingRuntime({ home });
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(existsSync(riggingOwnedPrefix(home))).toBe(true);
+    expect(() => acquireRigLane('model-b', 'rig')).toThrow(/being installed or removed/);
+    releaseRigLane('model-a', 'rig');
+    expect((await pending).success).toBe(true);
+    expect(existsSync(riggingOwnedPrefix(home))).toBe(false);
+    // Released: separate model lanes admit again.
+    expect(() => acquireRigLane('model-b', 'rig')).not.toThrow();
+    releaseRigLane('model-b', 'rig');
+  });
+
+  it('refuses an install while a held rig keeps maintenance waiting', async () => {
+    const home = ownedHome();
+    acquireRigLane('model-a', 'retarget');
+    mock.readiness = [{ ready: false }, { ready: false }];
+    const removal = uninstallRiggingRuntime({ home });
+    const { conda } = fakeConda();
+    mock.readiness.push({ ready: false, installable: true });
+    await expect(installRiggingRuntime({ home, env: { CONDA_EXE: conda } })).rejects.toThrow(/already being installed or removed/);
+    releaseRigLane('model-a', 'retarget');
+    await removal;
   });
 });
 
@@ -139,5 +223,52 @@ describe('reconcileRiggingRuntime', () => {
   it('starts no install when the runtime is ready or cannot be installed here', async () => {
     mock.readiness = [{ ready: true, installable: false }];
     expect(await reconcileRiggingRuntime({ io: null, enabled: true })).toBeNull();
+  });
+
+  // Stub each job's work so it settles at once; what is under test is which job runs next.
+  function recordJobs() {
+    const kinds = [];
+    const original = riggingRuntimeJobs.start;
+    const spy = vi.spyOn(riggingRuntimeJobs, 'start').mockImplementation((options) => {
+      kinds.push(options.kind);
+      return original({ ...options, work: async () => ({ success: true, note: 'stubbed' }) });
+    });
+    return { kinds, restore: () => spy.mockRestore() };
+  }
+
+  it('lets the latest toggle win: off during an install removes the runtime once it settles', async () => {
+    const home = ownedHome();
+    __resetRiggingDesiredState(home);
+    const env = process.env.CONDA_EXE;
+    process.env.CONDA_EXE = fakeConda().conda;
+    const jobs = recordJobs();
+    try {
+      mock.readiness = [{ ready: false, installable: true }];
+      await reconcileRiggingRuntime({ io: null, enabled: true });
+      expect(await reconcileRiggingRuntime({ io: null, enabled: false })).toBeNull();
+      await vi.waitFor(() => expect(jobs.kinds).toEqual(['rigging-install', 'rigging-uninstall']));
+    } finally {
+      jobs.restore();
+      if (env === undefined) delete process.env.CONDA_EXE;
+      else process.env.CONDA_EXE = env;
+    }
+  });
+
+  it('lets the latest toggle win: on during a removal reinstalls once it settles', async () => {
+    const home = ownedHome();
+    __resetRiggingDesiredState(home);
+    const env = process.env.CONDA_EXE;
+    process.env.CONDA_EXE = fakeConda().conda;
+    const jobs = recordJobs();
+    try {
+      await reconcileRiggingRuntime({ io: null, enabled: false });
+      mock.readiness = [{ ready: false, installable: true }];
+      expect(await reconcileRiggingRuntime({ io: null, enabled: true })).toBeNull();
+      await vi.waitFor(() => expect(jobs.kinds).toEqual(['rigging-uninstall', 'rigging-install']));
+    } finally {
+      jobs.restore();
+      if (env === undefined) delete process.env.CONDA_EXE;
+      else process.env.CONDA_EXE = env;
+    }
   });
 });

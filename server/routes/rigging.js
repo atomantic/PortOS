@@ -1,5 +1,6 @@
 import { Router } from '../lib/http/index.js';
-import { asyncHandler } from '../lib/errorHandler.js';
+import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { isInstanceFeatureEnabled } from '../services/instanceFeatures.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { rigImageTo3dModel } from '../services/rigging/autoSkin.js';
 import { AUTO_SKIN_DEFAULTS } from '../services/rigging/autoSkinReport.js';
@@ -50,6 +51,10 @@ router.get('/readiness', asyncHandler(async (req, res) => {
  * the feature on starts the same job (routes/settings.js); this is its Retry path.
  */
 router.post('/runtime/install', asyncHandler(async (req, res) => {
+  // The toggle is the desired state: an install for a feature that is off would be undone.
+  if (!await isInstanceFeatureEnabled('rigging')) {
+    throw new ServerError('Turn Character rigging on to install its runtime.', { status: 409, code: 'RIGGING_FEATURE_OFF' });
+  }
   res.status(202).json(startRiggingInstall({ io: req.app.get('io') }));
 }));
 

@@ -62,6 +62,7 @@ with tempfile.TemporaryDirectory() as temporary:
     result['python'] = str(root / '.portos/envs/rigging/bin/python')
     result['prefixExists'] = (root / '.portos/envs/rigging').exists()
     result['preserved'] = (root / '.portos/envs/rigging/custom.txt').is_file()
+    result['marked'] = (root / '.portos/envs/.rigging.portos-owned').is_file()
     result['calls'] = calls
     print(json.dumps(result))
 `;
@@ -82,6 +83,8 @@ describe('reviewed rigging provisioning', () => {
     expect(install.at(-1)).toContain(target === 'linux' ? 'requirements-rigging-linux-x64.lock.txt' : 'requirements-rigging-macos-arm64.lock.txt');
     expect(result.calls.at(-1).at(-1)).toContain('import bpy');
     expect(result.calls.at(-1).at(-1)).toContain('(3, 13, 18)');
+    // PortOS proves ownership by this marker before it ever removes the prefix.
+    expect(result.marked).toBe(true);
   });
 
   it.skipIf(!python).each(['unsupported', 'musl', 'intel', 'existing', 'tamper', 'unregistered'])('refuses %s before creating or installing an environment', (target) => {
@@ -90,12 +93,14 @@ describe('reviewed rigging provisioning', () => {
     expect(result.reason).toMatch(/No reviewed|already exists|File exists|SHA-256 mismatch/);
     expect(result.calls.some((args) => args.includes('create') || args.includes('install'))).toBe(false);
     if (target === 'unregistered') expect(result.preserved).toBe(true);
+    expect(result.marked).toBe(false);
   });
 
   it.skipIf(!python)('removes only the environment this invocation created when package installation fails', () => {
     const result = provision('install-failed');
     expect(result.ok).toBe(false);
     expect(result.prefixExists).toBe(false);
+    expect(result.marked).toBe(false);
     expect(result.calls.some((args) => args.includes('remove'))).toBe(false);
   });
 

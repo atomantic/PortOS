@@ -27,6 +27,8 @@ vi.mock('../services/rigging/clipLibrary.js', async (importOriginal) => ({
   ...(await importOriginal()),
   listClipSources: vi.fn(async () => []),
 }));
+const featureOn = vi.hoisted(() => ({ value: true }));
+vi.mock('../services/instanceFeatures.js', () => ({ isInstanceFeatureEnabled: vi.fn(async () => featureOn.value) }));
 vi.mock('../services/rigging/runtimeInstall.js', () => ({
   riggingInstallPlan: vi.fn(() => ({ canInstall: true, blockedReason: null })),
   riggingRuntimeJobs: { status: () => ({ job: null, lastJob: null }) },
@@ -58,9 +60,17 @@ describe('rigging routes', () => {
   });
 
   it('POST /runtime/install accepts a background job', async () => {
+    featureOn.value = true;
     const res = await request(makeApp()).post('/api/rigging/runtime/install');
     expect(res.status).toBe(202);
     expect(res.body).toEqual({ started: true, jobId: 'job-install' });
+  });
+
+  it('POST /runtime/install refuses while the feature is off, so the toggle stays the desired state', async () => {
+    featureOn.value = false;
+    const res = await request(makeApp()).post('/api/rigging/runtime/install');
+    expect(res.status).toBe(409);
+    featureOn.value = true;
   });
 
   it('GET /readiness offers an install only when the runtime needs one', async () => {

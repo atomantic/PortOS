@@ -37,8 +37,11 @@ export const RIGGING_MODULE_REQUIREMENT = `${RIGGING_RUNTIME.module}==${RIGGING_
  */
 export const RIGGING_SETUP_SCRIPT = 'scripts/ml/setup-rigging.py';
 
-/** The private prefix `setup-rigging.py` creates. PortOS owns it, so only it may be removed on uninstall. */
+/** The private prefix `setup-rigging.py` reserves with an exclusive mkdir. */
 export const riggingOwnedPrefix = (home = homedir()) => join(home, '.portos', 'envs', RIGGING_RUNTIME.condaEnv);
+
+/** The provenance marker `setup-rigging.py` writes right after reserving the prefix (kept beside it, not in it). */
+export const riggingOwnershipMarker = (home = homedir()) => join(home, '.portos', 'envs', `.${RIGGING_RUNTIME.condaEnv}.portos-owned`);
 
 /**
  * Can this host run the rigging runtime? macOS on Apple Silicon and Linux; not Intel Mac or

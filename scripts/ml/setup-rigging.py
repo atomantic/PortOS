@@ -59,6 +59,9 @@ def install():
     # mkdir is the ownership boundary, including unregistered and partial prefixes.
     # A second invocation cannot reserve the same path, even before Conda registers it.
     prefix.mkdir()
+    # Provenance for PortOS uninstall/repair: only a prefix this script reserved may be removed.
+    marker = prefix.parent / '.rigging.portos-owned'
+    marker.write_text('rigging\n')
     env = {key: value for key, value in os.environ.items() if key not in {'PYTHONPATH', 'PYTHONHOME'}}
     env['PYTHONNOUSERSITE'] = '1'
     try:
@@ -80,6 +83,7 @@ def install():
     except BaseException:
         # Only the path atomically reserved by this invocation may be removed.
         shutil.rmtree(prefix)
+        marker.unlink(missing_ok=True)
         raise
     print('Reviewed rigging profile installed. Import success does not establish render or GPU correctness.')
 
