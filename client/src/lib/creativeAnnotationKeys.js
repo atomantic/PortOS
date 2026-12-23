@@ -1,7 +1,8 @@
 /**
- * Annotation keys (`<kind>:<ref>`) for the creative outputs rated outside the
- * media gallery. Ratings and notes on them share the media annotation store, so
- * they sync between the user's machines and feed taste evidence like images do.
+ * Annotation keys (`<kind>:<ref>`) for the creative outputs rated outside the media gallery.
+ *
+ * Ratings and notes on them share the media annotation store, so they sync
+ * between the user's machines and feed taste evidence like images do.
  */
 import { ANNOTATION_REF_SEPARATOR as SEP, CREATIVE_ANNOTATION_KINDS as K } from '../../../server/lib/mediaItemKey.js';
 
