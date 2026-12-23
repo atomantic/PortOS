@@ -68,7 +68,7 @@ const toCount = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
 const sanitizeAutopilotLlmRoute = (raw) => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const out = {};
-  const providerOverride = trimTo(raw.providerOverride, 80);
+  const providerOverride = trimTo(raw.providerOverride, 200);
   const modelOverride = trimTo(raw.modelOverride, 200);
   if (providerOverride) out.providerOverride = providerOverride;
   if (modelOverride) out.modelOverride = modelOverride;
@@ -352,6 +352,8 @@ export const sanitizeAutopilot = (raw) => {
       AUTOPILOT_DISCARDED_MAX,
     ),
     lastError: trimTo(raw.lastError, AUTOPILOT_ERROR_MAX) || null,
+    // Which picked providers this run could not use (runRoutes.js).
+    providerNote: trimTo(raw.providerNote, AUTOPILOT_ERROR_MAX) || null,
     // No `pipelineSeries` schema-gate bump for this (or any) autopilot field: the
     // marker is transient, regenerated-every-run status, NOT durable creative
     // content. Unlike readerMap/styleGuide/characterArcs (gated because an LWW

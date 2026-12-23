@@ -499,7 +499,7 @@ describe('AutopilotPanel', () => {
 
     renderPanel({ id: 's1', targetFormat: 'comic', llm: { provider: 'gone' } });
     fireEvent.click(await screen.findByRole('button', { name: /options/i }));
-    expect(await screen.findByText(/disabled or missing, so the run will stop/)).toBeInTheDocument();
+    expect(await screen.findByText(/disabled or missing, so the run falls back to/)).toBeInTheDocument();
   });
 
   it('falls back to the active provider when the series pins no llm', async () => {

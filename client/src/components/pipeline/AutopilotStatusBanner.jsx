@@ -119,6 +119,7 @@ export default function AutopilotStatusBanner({ ap }) {
           </Pill>
         ) : null}
       </div>
+      {ap.providerNote ? <p className="text-[11px] text-port-warning mt-1">{ap.providerNote}</p> : null}
       {ap.lastError && ap.status !== 'done' ? <p className="text-[11px] text-gray-400 mt-1">{ap.lastError}</p> : null}
       {/* Pipeline self-improvement verdict for that run — the run's trouble
           was the automation, and a PortOS fix task exists for it. */}
