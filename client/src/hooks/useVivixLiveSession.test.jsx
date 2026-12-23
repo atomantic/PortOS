@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FAKE_LIVE_SESSION as opened, installFakeVivixLive, removeFakeVivixLive } from '../test/fakeVivixLive.js';
 
 const api = vi.hoisted(() => ({ prepare: vi.fn(), start: vi.fn(), close: vi.fn() }));
 vi.mock('../services/apiVivixLive.js', () => ({
@@ -9,10 +10,6 @@ vi.mock('../services/apiVivixLive.js', () => ({
 
 const { useVivixLiveSession } = await import('./useVivixLiveSession.js');
 
-const opened = {
-  sessionId: 'sess_1', control: { url: 'wss://control.example.test/s', clientSecret: 'secret' },
-  trtc: { sdkAppId: 1, roomId: 'room', userId: 'viewer', userSig: 'sig', publisherUserId: 'avatar' },
-};
 const deferred = () => {
   let resolve;
   const promise = new Promise((done) => { resolve = done; });
@@ -21,42 +18,12 @@ const deferred = () => {
 
 let rtc;
 let sockets;
-class FakeSocket {
-  static OPEN = 1;
-  constructor(url) { this.url = url; this.readyState = 1; this.listeners = {}; sockets.push(this); }
-  addEventListener(type, fn) { this.listeners[type] = fn; }
-  send() {}
-  close() { this.readyState = 3; }
-}
-class FakeRecorder {
-  static isTypeSupported = () => true;
-  constructor() { this.state = 'inactive'; this.mimeType = 'video/webm'; this.listeners = {}; }
-  addEventListener(type, fn) { this.listeners[type] = fn; }
-  start() { this.state = 'recording'; }
-  stop() {
-    this.state = 'inactive';
-    this.listeners.dataavailable({ data: new Blob(['frame'], { type: 'video/webm' }) });
-    this.listeners.stop();
-  }
-}
-
 beforeEach(() => {
-  sockets = [];
-  rtc = {
-    on: vi.fn(), enterRoom: vi.fn(async () => {}), exitRoom: vi.fn(async () => {}), destroy: vi.fn(),
-    startRemoteVideo: vi.fn(), getVideoTrack: vi.fn(() => ({ kind: 'video' })), getAudioTrack: vi.fn(() => ({ kind: 'audio' })),
-  };
-  window.TRTC = { create: () => rtc, EVENT: {}, TYPE: { SCENE_RTC: 'rtc' } };
-  vi.stubGlobal('WebSocket', FakeSocket);
-  vi.stubGlobal('MediaRecorder', FakeRecorder);
-  vi.stubGlobal('MediaStream', class { constructor(tracks) { this.tracks = tracks; } });
+  ({ rtc, sockets } = installFakeVivixLive());
   for (const fn of Object.values(api)) fn.mockReset();
   api.close.mockResolvedValue({ status: 'closed' });
 });
-afterEach(() => {
-  delete window.TRTC;
-  vi.unstubAllGlobals();
-});
+afterEach(removeFakeVivixLive);
 
 describe('useVivixLiveSession', () => {
   it('closes a session that Vivix opens after the page was left, without joining it', async () => {
