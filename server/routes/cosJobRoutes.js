@@ -4,7 +4,7 @@
 
 import { buildScheduledJobIncidentInvestigation } from '../services/healthAlertAgentTask.js';
 import { Router } from '../lib/http/index.js';
-import { addTask, reviveBlockedTask } from '../services/cos/cosTaskStore.js';
+import { addTask, getTaskById, reviveBlockedTask } from '../services/cos/cosTaskStore.js';
 import { forceSpawnTask } from '../services/cos/cos.js';
 import * as autonomousJobs from '../services/autonomousJobs.js';
 import { hasGate, getRegisteredGates } from '../services/jobGates.js';
@@ -237,10 +237,12 @@ router.post('/jobs/:id/trigger', writeOriginScope, asyncHandler(async (req, res)
   const spawnResult = await forceSpawnTask(taskResult.id);
   if (!spawnResult?.success) {
     const reason = (spawnResult?.error || 'Task could not be started').replace(/\.$/, '');
-    throw new ServerError(`${reason}. The task stays in the queue.`, {
+    // Another dispatch may have taken the task meanwhile, so read where it is now.
+    const status = (await getTaskById(taskResult.id))?.status ?? null;
+    throw new ServerError(status === 'pending' ? `${reason}. The task stays in the queue.` : reason, {
       status: 409,
       code: 'JOB_SPAWN_REFUSED',
-      context: { taskId: taskResult.id, status: taskResult.status ?? 'pending' }
+      context: { taskId: taskResult.id, status }
     });
   }
   res.json({ success: true, type: 'agent', status: 'queued', started: true, taskId: taskResult.id });
