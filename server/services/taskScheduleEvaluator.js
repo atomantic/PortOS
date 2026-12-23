@@ -75,9 +75,11 @@ async function resolveEffectiveCadence(taskType, appId, interval) {
 }
 
 // When the failure backoff (#2616) of a record lifts, or 0 if it never failed.
-const failureCooldownEndsAt = record => (record?.lastFailureAt
-  ? new Date(record.lastFailureAt).getTime() + computeFailureBackoffMs(record.consecutiveFailures)
-  : 0);
+// An unreadable date is no cooldown, as `parkedUntilMs` reads an unreadable park.
+const failureCooldownEndsAt = (record) => {
+  const failedAt = record?.lastFailureAt ? new Date(record.lastFailureAt).getTime() : Number.NaN;
+  return Number.isFinite(failedAt) ? failedAt + computeFailureBackoffMs(record.consecutiveFailures) : 0;
+};
 
 /**
  * Whether one scope of a dependency (an app's runs, or the install-wide run when
