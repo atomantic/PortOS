@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import {
-  draft, keepAlternativeButton, muteScore, openSoundtrack, openSources, savedWork, soundtrackAudio, takeUseButton,
+  draft, errorAlert, keepAlternativeButton, muteScore, openSoundtrack, openSources, savedWork, soundtrackAudio, takeUseButton,
 } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import { actOnFilmAudioCue, previewFilmAudioCue, readElevenLabsAccount, readFilmLineWithElevenLabs, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
@@ -178,7 +178,7 @@ it('keeps the reason of a failed Suno import on the cue and takes the downloaded
   const view = await openChooser([score], 'Score', 'suno');
   expect(view.queryByText('Upload the song file')).toBeNull();
   act(() => { api.slot.onErrorFrame({ type: 'error', error: 'The song was not imported: the WAV did not arrive from Suno.' }); });
-  expect(view.getByRole('alert')).toHaveTextContent('the WAV did not arrive from Suno');
+  expect(errorAlert(view)).toHaveTextContent('the WAV did not arrive from Suno');
   uploadMusicLibraryFile.mockResolvedValueOnce({ filename: 'brass.wav' });
   fireEvent.change(view.getByLabelText('Upload the song file'), { target: { files: [new File(['audio'], 'Brass.wav', { type: 'audio/wav' })] } });
   expect(await view.findByRole('button', { name: 'Use this take' })).toBeInTheDocument();

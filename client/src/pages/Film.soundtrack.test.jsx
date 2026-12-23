@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import {
-  cabinLine, draft, muteScore, openFilm, openPanel, openSoundtrack, panel, renderVoicesButton, savedWork, saveScript, saveScriptButton,
+  cabinLine, draft, errorAlert, muteScore, openFilm, openPanel, openSoundtrack, panel, renderVoicesButton, savedWork, saveScript, saveScriptButton,
   soundtrackAudio, staleVoiceLines, timeline,
 } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
@@ -54,7 +54,7 @@ describe('Film soundtrack', () => {
     expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(1);
 
     fireEvent.error(soundtrackAudio('effects'));
-    expect(screen.getByRole('alert')).toHaveTextContent('Effects audio is missing');
+    expect(errorAlert()).toHaveTextContent('Effects audio is missing');
     expect(screen.queryByText(/Playback failed/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Dialogue level')).toHaveValue('1');
   });
