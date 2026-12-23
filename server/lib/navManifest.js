@@ -73,6 +73,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.media', path: '/media', label: 'Media Gen', section: 'Create', previousPaths: ['/create/media'] },
   { id: 'nav.media.image', path: '/media/image', parentPath: '/media', label: 'Image', section: 'Create', tabGroup: 'media', tabId: 'image', navGroup: 'Generate', previousPaths: ['/image-gen'] },
   { id: 'nav.media.video', path: '/media/video', parentPath: '/media', label: 'Generate Video', tabLabel: 'Video', section: 'Create', tabGroup: 'media', tabId: 'video', navGroup: 'Generate', previousPaths: ['/video-gen', '/video/generate'] },
+  { id: 'nav.media.avatar-studio', path: '/media/avatar-studio', parentPath: '/media', label: 'Avatar Studio', tabLabel: 'Avatar', section: 'Create', tabGroup: 'media', tabId: 'avatar-studio', navGroup: 'Generate' },
   { id: 'nav.media.runway', path: '/media/runway', parentPath: '/media', label: 'Runway Creative', tabLabel: 'Runway', section: 'Create', tabGroup: 'media', tabId: 'runway', navGroup: 'Generate' },
   { id: 'nav.media.gif', path: '/media/gif', parentPath: '/media', label: 'Animated GIF', tabLabel: 'GIF', section: 'Create', tabGroup: 'media', tabId: 'gif', navGroup: 'Generate' },
   { id: 'nav.media.prompt', path: '/media/prompt', parentPath: '/media', label: 'Prompt from Media', tabLabel: 'Prompt', section: 'Create', tabGroup: 'media', tabId: 'prompt', navGroup: 'Tools' },

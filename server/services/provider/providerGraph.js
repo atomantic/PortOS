@@ -53,6 +53,7 @@ import {
 import { planServiceInstanceMerges } from '../../lib/provider/providerServiceMerge.js';
 import { SERVICE_CREDENTIAL_VIAS, assertServicePlan, serviceDefinitionById } from '../../lib/serviceDefinitions.js';
 import { requireToolkit } from '../../lib/aiToolkitState.js';
+import { providerModeGroups } from '../../lib/aiToolkit/internal/providerModes.js';
 import {
   acknowledgeProjection,
   applyReconciliation,
@@ -274,7 +275,7 @@ async function backfillPresets(graph, providers) {
  * @param {object} connection - the row as saved
  * @param {{providerIds?: string[]|null}} [options] - the derived presets to re-derive
  *   ONTO this row (a binding that just moved here), instead of the ones already naming it
- * @param {string|null} [options.resetPresetId] preset whose explicit refresh clears its model narrowing
+ * @param {string|null} [options.resetPresetId] preset whose explicit refresh clears its model narrowing (and its mode sibling's)
  * @returns {Promise<string[]>} the preset ids rewritten
  */
 export async function rematerializeDerivedPresets(connection, { providerIds = null, resetPresetId = null } = {}) {
@@ -282,12 +283,20 @@ export async function rematerializeDerivedPresets(connection, { providerIds = nu
   if (!instance) return [];
   const [{ providers }, bootstraps] = await Promise.all([providerService().getAllProviders(), bootstrapApps()]);
   const onRow = (record) => (providerIds ? providerIds.includes(record.id) : record.serviceId === connection.slug);
+  // `catalogNarrowing` is shared by a preset's CLI and TUI modes, and
+  // `unifyProviderModes` copies the CLI mode's value onto both on save. Clearing
+  // it on the refreshed mode alone was reverted at once, so the next re-derive
+  // cut both modes back to the old list. Reset the whole mode pair.
+  const resetIds = new Set(resetPresetId
+    ? (providerModeGroups(providers).find((group) => group.some((record) => record.id === resetPresetId)) || [])
+      .map((record) => record.id)
+    : []);
   const patches = {};
   for (const record of providers) {
     if (!isDerivedPreset(record) || !onRow(record)) continue;
     // A preset refresh explicitly replaces its model list. Service refreshes
-    // and sibling presets retain their declared narrowing.
-    const candidate = record.id === resetPresetId ? { ...record, catalogNarrowing: null } : record;
+    // and other presets on the service retain their declared narrowing.
+    const candidate = resetIds.has(record.id) ? { ...record, catalogNarrowing: null } : record;
     const patch = rederivePreset(candidate, { instance, catalog: connection.catalog, bootstraps, stored: record })?.patch;
     if (patch && Object.keys(patch).length > 0) patches[record.id] = patch;
   }

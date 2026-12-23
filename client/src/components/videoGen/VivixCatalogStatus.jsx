@@ -5,7 +5,7 @@ const LEDGER_LABELS = Object.freeze({ A: 'A credits (avatar)', W: 'W credits (W1
 
 /**
  * The Vivix key's credit balances and enabled models, with Refresh. A model PortOS
- * cannot render yet (Streaming Avatar sessions) is listed so the account's reach is visible.
+ * cannot use yet (Streaming World sessions) is listed so the account's reach is visible.
  */
 export default function VivixCatalogStatus({ className = '' }) {
   const { catalog, refresh, refreshing } = useVivixCatalog();

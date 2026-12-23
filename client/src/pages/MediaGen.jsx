@@ -1,5 +1,5 @@
 import { useLocation, Outlet } from '../lib/router/index.js';
-import { Archive, Layers, Image as ImageIcon, Film, Repeat2, History, Scissors, FolderOpen, Pencil, ScanEye, LayoutGrid } from '../components/icons';
+import { Archive, Layers, Image as ImageIcon, Film, Repeat2, History, Scissors, FolderOpen, Pencil, ScanEye, LayoutGrid, UserRound } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
@@ -14,6 +14,7 @@ import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 const TAB_PRESENTATION = {
   image: { icon: ImageIcon },
   video: { icon: Film },
+  'avatar-studio': { icon: UserRound },
   runway: { icon: Film },
   gif: { icon: Repeat2 },
   prompt: { icon: ScanEye },

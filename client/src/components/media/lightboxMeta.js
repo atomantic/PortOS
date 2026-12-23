@@ -96,6 +96,12 @@ function formatUserLoraStagesApplied(raw) {
     .map((adapter) => `${adapter.name}: ${adapter.stages.join(', ')} = ${adapter.strength}`).join('; ');
 }
 
+/** The workspace quote a Runway Creative result was submitted at; no row for anything else. */
+function runwayCreditsLabel(raw) {
+  if (raw?.runwayCredits === undefined) return null;
+  return raw.runwayCredits === null ? 'Not quoted' : `${raw.runwayCredits} (quoted)`;
+}
+
 export function buildLightboxMeta(item, isVideo) {
   const isCodex = item.mode === IMAGE_GEN_MODE.CODEX;
   return [
@@ -107,6 +113,7 @@ export function buildLightboxMeta(item, isVideo) {
     ['Kind', ENTRY_KIND_LABELS[item.entryKind] || item.entryKind],
     ['Category', item.entryCategory],
     ['Model', item.modelId],
+    ['Runway credits', runwayCreditsLabel(item.raw)],
     ['Resolution', formatResolution(item, isVideo)],
     ['Speed profile', formatSpeedProfileLabel(item)],
     ['Steps', item.steps],

@@ -12,7 +12,7 @@ export const LOW_MIDI = 48;
 /** The General MIDI family index (0–15) of a program, or null without one. */
 export const gmFamily = (program) => (Number.isInteger(program) && program >= 0 && program <= 127 ? Math.floor(program / 8) : null);
 
-const median = (values) => {
+export const median = (values) => {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.floor(sorted.length / 2)];

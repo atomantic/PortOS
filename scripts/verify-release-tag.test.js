@@ -82,9 +82,10 @@ describe('release.yml publication contract', () => {
   const { version, 'full-ci': fullCi, release } = jobs;
 
   it('publishes only version bumps on main and short-circuits completed publication', () => {
-    expect(yaml).toMatch(/push:\n +branches: \[main\]\n +paths: \[package.json\]/);
+    expect(yaml).toMatch(/push:\n +branches: \[main\]\n +paths: \[package.json\]\n +workflow_dispatch:/);
     expect(jobs['verify-ci']).toBeUndefined();
     expect(version).toContain('node scripts/release-version-change.js');
+    expect(version).toMatch(/GITHUB_EVENT_NAME: \$\{\{ github\.event_name \}\}[\s\S]*?node scripts\/release-version-change\.js/);
     expect(version).toContain('REQUIRE_TAG:');
     expect(version).toContain('node scripts/verify-ci-status.js');
     expect(version).toMatch(/permissions:\n +contents: read\n +checks: read/);
@@ -94,6 +95,13 @@ describe('release.yml publication contract', () => {
     }
     expect(fullCi).toContain("needs.version.result == 'success'");
     expect(fullCi).toContain("needs.version.outputs.verified != 'true'");
+  });
+
+  it('guards workflow_dispatch to refs/heads/main before checkout', () => {
+    const guardMatch = version.match(/if: github\.event_name == 'workflow_dispatch' && github\.ref != 'refs\/heads\/main'[\s\S]*?exit 1/);
+    const checkoutIdx = version.indexOf('uses: actions/checkout@');
+    expect(guardMatch).not.toBeNull();
+    expect(guardMatch.index).toBeLessThan(checkoutIdx);
   });
 
   it('fails fast before checkout on CI failure and unshallows only when RELEASE.md is missing', () => {
