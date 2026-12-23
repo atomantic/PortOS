@@ -141,16 +141,20 @@ export async function readTasteMemory() {
  */
 export function changeTasteMemory(change) {
   return withBackupAssetPublication(() => mutateTasteProfile(async (profile) => {
-    profile.memory = change(profile.memory || emptyTasteMemory());
+    const before = profile.memory || emptyTasteMemory();
+    profile.memory = change(before);
     await writeTasteProfile(profile);
-    await writeAestheticsMemory(profile.memory, sectionsWithResponses(profile));
+    await writeAestheticsMemory(profile.memory, { earlier: [before], completedSections: sectionsWithResponses(profile) });
   }));
 }
 
-/** Bring AESTHETICS.md in line after a peer's memory was merged in: the document that won may be the peer's. */
-export function publishMergedTasteMemory() {
+/**
+ * Bring AESTHETICS.md in line after a sync: the document that won may be the peer's, written from the peer's memory.
+ * `earlier` are this machine's memory before the sync and the peer's.
+ */
+export function publishMergedTasteMemory(earlier) {
   return withBackupAssetPublication(() => mutateTasteProfile((profile) => (
-    profile.memory ? writeAestheticsMemory(profile.memory) : undefined)));
+    profile.memory ? writeAestheticsMemory(profile.memory, { earlier }) : undefined)));
 }
 
 // Order-insensitive identity of a transcript's inputs: the federation merge

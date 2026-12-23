@@ -6,7 +6,7 @@ import { readFile, unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { atomicWrite, PATHS } from '../lib/fileUtils.js';
-import { renderTasteMemory } from '../lib/digitalTwin/tasteMemory.js';
+import { MEMORY_HEADINGS, renderedLines, renderTasteMemory } from '../lib/digitalTwin/tasteMemory.js';
 import { TASTE_SECTIONS, resolveQuestionText } from '../lib/digitalTwin/tasteSections.js';
 import { loadMeta, saveMeta, withMetaLock } from './digitalTwin/digital-twin-meta.js';
 import { ensureDocumentInMeta } from './digitalTwin/digital-twin-helpers.js';
@@ -109,21 +109,37 @@ async function appendToAestheticsFile(sectionId, config, questionText, answer) {
 
 const TITLE = '# Aesthetic Preferences';
 // Only the heading and its list: text the user put below the list stays.
-const MEMORY_SECTION = /^## What I (?:like|avoid)\n\n(?:- .*(?:\n|$))*\n*/gm;
+const MEMORY_SECTION = new RegExp(`^(${Object.values(MEMORY_HEADINGS).join('|')})\\n\\n((?:- .*(?:\\n|$))+)\\n*`, 'gm');
 // Versions before the aesthetic memory put a generated summary above the answers, between these exact lines.
 const RETIRED_SUMMARY = /^## Taste Profile Summary\n[\s\S]*?^---\n\n(?=## Detailed Responses$)/m;
 
+/** `document` without the lines PortOS wrote for `memories`, and the lines the user added to those lists. */
+function takeOutMemory(document, memories) {
+  const written = renderedLines(memories);
+  const own = { like: [], dislike: [] };
+  const rest = document.replace(MEMORY_SECTION, (section, heading, list) => {
+    const lines = list.split('\n').filter(Boolean);
+    const added = lines.filter((line) => !written.has(line));
+    // A list without a line of PortOS is a section of the user that happens to have this heading.
+    if (added.length === lines.length) return section;
+    own[heading === MEMORY_HEADINGS.like ? 'like' : 'dislike'].push(...added);
+    return '';
+  });
+  return { rest, own };
+}
+
 /**
  * Put the memory's likes and dislikes first in AESTHETICS.md. The rest of an existing document stays as it is,
- * because the user can edit it. A missing document is created with `completedSections`, or not at all without them.
+ * because the user can edit it. `earlier` are the memories the present document can have been written from.
+ * A missing document is created with `completedSections`, or not at all without them.
  */
-export const writeAestheticsMemory = (memory, completedSections = null) => publishAestheticsDoc(async () => {
+export const writeAestheticsMemory = (memory, { earlier = [], completedSections = null } = {}) => publishAestheticsDoc(async () => {
   const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
   const current = (await readAestheticsBytes(targetPath))?.toString('utf-8') ?? null;
   if (current === null && !completedSections) return UNCHANGED;
-  const likes = renderTasteMemory(memory);
-  let rest = current === null ? renderAnswers(completedSections)
-    : current.replace(MEMORY_SECTION, '').replace(new RegExp(`^${TITLE}\\n+`), '');
+  const { rest: document, own } = takeOutMemory(current ?? renderAnswers(completedSections), [memory, ...earlier]);
+  const likes = renderTasteMemory(memory, { own });
+  let rest = document.replace(new RegExp(`^${TITLE}\\n+`), '');
   if (likes) rest = rest.replace(RETIRED_SUMMARY, '');
   const content = `${[TITLE, likes, rest.trim()].filter(Boolean).join('\n\n')}\n\n`;
   if (content === (current ?? `${TITLE}\n\n`)) return UNCHANGED;

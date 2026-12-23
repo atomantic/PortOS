@@ -7,9 +7,9 @@ const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-taste-memory-
 vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
 
 // Only the stores with the evidence and the model are fakes; profile, document and briefing are real.
-const fake = vi.hoisted(() => ({ commissions: [], settings: {}, reply: null, prompts: [], provider: null }));
+const fake = vi.hoisted(() => ({ annotationsError: null, commissions: [], settings: {}, reply: null, prompts: [], provider: null }));
 vi.mock('../creativeCommissions/store.js', () => ({ listCommissions: async () => fake.commissions }));
-vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: async () => ({}) }));
+vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: async () => { if (fake.annotationsError) throw fake.annotationsError; return {}; } }));
 vi.mock('../moodBoard/index.js', () => ({ listBoards: async () => [] }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: async () => [] }));
 vi.mock('../mediaAssetIndex/db.js', () => ({ listAssetPrompts: async () => new Map() }));
@@ -54,7 +54,7 @@ beforeEach(async () => {
   taste.invalidateCache();
   invalidateDigitalTwinCaches();
   runPromptThroughProvider.mockClear();
-  Object.assign(fake, { commissions: [], settings: {}, reply: () => [], prompts: [], provider: { id: 'example', name: 'Example', type: 'api', enabled: true } });
+  Object.assign(fake, { annotationsError: null, commissions: [], settings: {}, reply: () => [], prompts: [], provider: { id: 'example', name: 'Example', type: 'api', enabled: true } });
   day = 0;
 });
 afterAll(cleanup);
@@ -129,9 +129,26 @@ describe('learning', () => {
       await memory.updateTasteEntry(id, { text: 'A camera held low, never close.' });
       return [{ op: 'update', id: entryId(prompt, 'low and close'), text: 'Something else.', evidence: ['r1'], confidence: 3 }];
     };
+    // The change was about the old words, so it neither lands nor asks about the new ones.
+    expect(await learn()).toMatchObject({ status: 'learned', counts: { skipped: 1, asked: 0 } });
+    expect(await texts()).toEqual(['like: A camera held low, never close.']);
+  });
+
+  it('succeeds with nothing new when the reply only repeats what the memory holds', async () => {
+    react(5);
+    fake.reply = () => [add()];
     await learn();
-    expect(await texts()).toContain('like: A camera held low, never close.');
-    expect(await texts()).not.toContain('like: Something else.');
+    react(5);
+    expect(await learn()).toMatchObject({ status: 'learned', counts: { skipped: 1, added: 0 } });
+  });
+
+  it('sends nothing and does not move on while a store cannot be read', async () => {
+    react(5);
+    fake.annotationsError = new Error('disk');
+    await expect(learn()).rejects.toMatchObject({ code: 'TASTE_EVIDENCE_UNAVAILABLE' });
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    fake.annotationsError = null;
+    expect(await learn()).toMatchObject({ status: 'learned', newReactions: 5 });
   });
 
   it('does not learn again what the user deleted, and tells the model so', async () => {
@@ -143,7 +160,7 @@ describe('learning', () => {
     fake.reply = () => [add(), add({ text: 'Long takes.' })];
     await learn();
     expect(await texts()).toEqual(['like: Long takes.']);
-    expect(fake.prompts.at(-1).prompt).toMatch(/Removed by the person:\n```text\n- A camera held low and close\./);
+    expect(fake.prompts.at(-1).prompt).toMatch(/Removed by the person:\n```text\n- \[like, video\] A camera held low and close\./);
   });
 
   it('keeps the exact prompt of the last run on this machine and runs without tools or a fallback', async () => {
@@ -152,6 +169,9 @@ describe('learning', () => {
     const [sent] = fake.prompts;
     expect(sent).toMatchObject({ toolFree: true, allowFallback: false, source: 'taste-memory' });
     expect((await memory.getTasteMemory()).lastRun).toMatchObject({ sentPrompt: sent.prompt, trigger: 'schedule', status: 'learned' });
+    // A run that sends nothing says so and leaves the prompt of the one that did.
+    await learn();
+    expect((await memory.getTasteMemory()).lastRun).toMatchObject({ sentPrompt: sent.prompt, status: 'too-few', newReactions: 0 });
     expect(await readFile(join(twinDir, 'taste-profile.json'), 'utf-8')).not.toContain('commission:run-1"');
   });
 
@@ -178,6 +198,26 @@ describe('another machine of the user', () => {
   });
 });
 
+describe('a document from another machine', () => {
+  it('gets this machine\'s newer lines, keeps its hand-written ones and loses the old', async () => {
+    const { applyDigitalTwinRemote } = await import('./digital-twin-sync.js');
+    const { loadMeta } = await import('./digital-twin-meta.js');
+    const path = join(twinDir, 'AESTHETICS.md');
+    const old = await memory.addTasteEntry({ kind: 'like', domain: 'image', text: 'Window light.' });
+    const theirProfile = JSON.parse(await readFile(join(twinDir, 'taste-profile.json'), 'utf-8'));
+    const theirDocument = `${await readFile(path, 'utf-8')}## My notes\n\nWritten over there.\n`;
+    await memory.updateTasteEntry(old.id, { text: 'Low window light.' });
+
+    const meta = structuredClone(await loadMeta());
+    meta.documents.find(({ filename }) => filename === 'AESTHETICS.md').updatedAt = new Date(Date.now() + 60_000).toISOString();
+    await applyDigitalTwinRemote({ taste: theirProfile, meta, documents: { 'AESTHETICS.md': theirDocument } });
+    const document = await readFile(path, 'utf-8');
+    expect(document).toContain('Written over there.');
+    expect(document).toContain('- Images: Low window light.');
+    expect(document).not.toContain('- Images: Window light.');
+  });
+});
+
 describe('the user\'s own changes', () => {
   it('turns an answered question into a like or a dislike of the user', async () => {
     react(5);
@@ -189,6 +229,23 @@ describe('the user\'s own changes', () => {
     const answered = await memory.updateTasteEntry(question.id, question.answers[0]);
     expect(answered).toMatchObject({ id: question.id, kind: 'dislike', source: 'owner', text: 'Grain in moving footage.' });
     expect(answered).not.toHaveProperty('answers');
+  });
+
+  it('gives the answer about an entry to that entry, and closes the question when the entry changes', async () => {
+    const mine = await memory.addTasteEntry({ kind: 'like', domain: 'video', text: 'Long takes.' });
+    const ask = async () => {
+      react(5);
+      fake.reply = (prompt) => [{ op: 'update', id: entryId(prompt, 'takes'), text: `Short takes ${day}.`, evidence: ['r1'], confidence: 3 }];
+      await learn();
+      return (await memory.getTasteMemory()).entries.find(({ kind }) => kind === 'question');
+    };
+    const question = await ask();
+    expect(await memory.updateTasteEntry(question.id, question.answers[0])).toMatchObject({ id: mine.id, text: 'Short takes 5.' });
+    expect(await texts()).toEqual(['like: Short takes 5.']);
+
+    expect(await ask()).toMatchObject({ about: mine.id });
+    await memory.deleteTasteEntry(mine.id);
+    expect(await texts()).toEqual([]);
   });
 
   it('puts likes and dislikes first in AESTHETICS.md and leaves the rest of the document alone', async () => {
@@ -203,6 +260,22 @@ describe('the user\'s own changes', () => {
     expect(document).toContain('## My own notes\n\nNever lens flares.');
     await memory.deleteTasteEntry(id);
     expect(await readFile(path, 'utf-8')).not.toContain('What I like');
+  });
+
+  it('keeps lines the user added to the lists, and a section of theirs with the same heading', async () => {
+    const path = join(twinDir, 'AESTHETICS.md');
+    await taste.submitAnswer('food', 'food-core-1', 'Smoky');
+    await writeFile(path, `${await readFile(path, 'utf-8')}## What I like\n\n- Rain on tin roofs\n\nSince I was small.\n`);
+    const { id } = await memory.addTasteEntry({ kind: 'like', domain: 'image', text: 'Window light.' });
+    let document = await readFile(path, 'utf-8');
+    expect(document).toContain('## What I like\n\n- Rain on tin roofs\n\nSince I was small.');
+
+    await writeFile(path, document.replace('- Images: Window light.\n', '- Images: Window light.\n- Images: No text in pictures.\n'));
+    await memory.updateTasteEntry(id, { text: 'Low window light.' });
+    document = await readFile(path, 'utf-8');
+    expect(document).toMatch(/^# Aesthetic Preferences\n\n## What I like\n\n- Images: Low window light\.\n- Images: No text in pictures\.\n\n/);
+    expect(document).not.toContain('- Images: Window light.');
+    expect(document).toContain('## What I like\n\n- Rain on tin roofs\n\nSince I was small.');
   });
 
   it('replaces the generated summary of an older version once the memory has an entry', async () => {
