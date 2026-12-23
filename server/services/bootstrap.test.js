@@ -229,6 +229,7 @@ vi.mock('./loops.js', () => ({ restoreLoops: asyncNoop }));
 vi.mock('./importerOrphanGc.js', () => ({ startOrphanShellGc: noop }));
 vi.mock('./imageRefsGc.js', () => ({ startImageRefsGc: noop }));
 vi.mock('./imageCleanTmpGc.js', () => ({ startImageCleanTmpGc: noop }));
+vi.mock('./sharedCopyGc.js', () => ({ startSharedCopyGc: noop }));
 vi.mock('./orphanedPartialGc.js', () => ({ startOrphanedPartialGc: noop }));
 vi.mock('./tribePurge.js', () => ({ startTribePurge: noop }));
 vi.mock('./screenshotsGc.js', () => ({ startScreenshotsGc: noop }));

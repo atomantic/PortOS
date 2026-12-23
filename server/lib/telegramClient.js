@@ -6,6 +6,7 @@
 import { EventEmitter } from 'events';
 import { readResponseJson } from './readResponseJson.js';
 import { readFile } from 'fs/promises';
+import { basename, join } from 'path';
 import { sleep } from './fileCore.js';
 
 const BASE_URL = 'https://api.telegram.org/bot';
@@ -45,6 +46,21 @@ async function apiCall(token, method, body = {}) {
   return unwrapResult(await readResponseJson(res), method);
 }
 
+/** The bytes to send, without the place a picture or video was taken. Rejects when a file cannot be checked. */
+async function readAttachment(path) {
+  // Lazy: FFmpeg stays out of the server boot closure.
+  const { sharedMediaKind, withoutLocation } = await import('./sharing/withoutLocation.js');
+  const kind = sharedMediaKind(path);
+  if (!kind) return readFile(path);
+  const { createSharedCopyDir, removeSharedCopyDir } = await import('./sharing/sharedCopies.js');
+  const dir = await createSharedCopyDir();
+  try {
+    return await readFile(await withoutLocation(path, join(dir, basename(path)), { kind }));
+  } finally {
+    await removeSharedCopyDir(dir);
+  }
+}
+
 /**
  * Upload one file through a multipart Bot API media method using Node's
  * built-in FormData/Blob. `attachment` is a `resolveDeliverable` result from
@@ -56,7 +72,7 @@ async function apiCall(token, method, body = {}) {
  * @param {{ path: string, filename: string, method: string, field: string, caption?: string|null }} attachment
  */
 export async function uploadMedia(token, chatId, attachment) {
-  const bytes = await readFile(attachment.path);
+  const bytes = await readAttachment(attachment.path);
   const form = new FormData();
   form.append('chat_id', String(chatId));
   // Plain-text caption: it comes from a filename or producer text, so no

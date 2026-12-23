@@ -1,11 +1,10 @@
 /** Poster edits and disposable sharing copies of local video history. */
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { safeUnder, generateThumbnail, probeVideoDuration, probeVideoStreamInfo, findFfmpeg, runFfmpegProcess, STRIP_METADATA_ARGS } from '../../lib/ffmpeg.js';
+import { createSharedCopyDir, removeSharedCopyDir } from '../../lib/sharing/sharedCopies.js';
 import { getHistoryItem, mutateVideoHistory } from './history.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 
@@ -64,9 +63,9 @@ export async function createSharingCopy(id, { signal } = {}) {
   if (!poster) throw new ServerError('Set a poster before downloading for sharing', { status: 422 });
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) throw new ServerError('ffmpeg is unavailable', { status: 503 });
-  const dir = await mkdtemp(join(tmpdir(), 'portos-share-'));
+  const dir = await createSharedCopyDir();
   const path = join(dir, 'sharing.mp4');
-  const cleanup = () => rm(dir, { recursive: true, force: true });
+  const cleanup = () => removeSharedCopyDir(dir);
   try {
     const result = await runFfmpegProcess({ bin: ffmpeg, signal, args: [
       '-i', source, '-i', poster,
