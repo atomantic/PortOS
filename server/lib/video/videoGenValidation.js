@@ -11,6 +11,7 @@ import { a2vLoraStageStrengthsSchema, isDefaultA2vLoraStages } from './videoLora
 import { grokVideoLengthSchema, modelDownloadQuerySchema } from '../sharedSchemas.js';
 import { HANDHELD_SEED_MAX } from '../handheldCamera.js';
 import { JSON_BODY_LIMIT_BYTES } from '../uploadLimits.js';
+import { mediaUploadFields } from '../mediaUploadValidation.js';
 import { VERTICAL_RATIO_IDS } from '../verticalReframe.js';
 import {
   REACTOR_MAX_CLIP_ID_LENGTH, REACTOR_MIN_CLIP_SECONDS, REACTOR_MAX_CLIP_SECONDS,
@@ -516,6 +517,7 @@ export const visibilitySchema = z.object({ hidden: z.boolean() });
 export const uploadVideoSchema = z.object({
   data: z.string().min(1).max(JSON_BODY_LIMIT_BYTES),
   filename: z.string().max(255).optional(),
+  ...mediaUploadFields,
 });
 
 export const posterSchema = z.object({ atSec: z.number().finite().nullable() });

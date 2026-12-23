@@ -13,6 +13,7 @@ import { filmShotTagFieldSchema } from '../film/filmShotTagValidation.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { continuityShotSchema } from '../continuityValidation.js';
 import { promptAdditionsSchema } from '../modelInput.js';
+import { mediaUploadFields } from '../mediaUploadValidation.js';
 import { imageEdgeSchema, refineImagePixelCap, PIXEL_CAP_MESSAGE } from '../sharedSchemas.js';
 
 export { filmLookBakeSchema };
@@ -288,6 +289,7 @@ export const uploadImageSchema = z.object({
   data: z.string().min(1).max(24 * 1024 * 1024)
     .describe('Base64-encoded image bytes, optionally as a data:image/*;base64, URL')
     .transform((value) => value.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '')),
+  ...mediaUploadFields,
 });
 
 // SynthID-defeat regen (issue #912). Body is optional — every field defaults

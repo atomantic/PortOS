@@ -459,6 +459,10 @@ render. A sequence take carries the addition once for the whole take. This
 changes the composer only; no shipped prompt template or integrity snapshot
 changes.
 
+## Bring in outside footage
+
+One gallery upload files a clip or still on a shot: send `target: { kind: "music-video", projectId, sceneId, use }` to `POST /api/video-gen/upload` or `POST /api/image-gen/upload`, with `origin: { prompt, model, provider, sourceIds, note }` to record what made it. `use` also selects the take. The upload is kept when placing fails, and `placement.error` says why. Media History shows **Made from** with a link to each source. Zip handoffs still import through `handoff/import`.
+
 ## Refine a clip
 
 In the shot editor's **Clip** tab, choose **Refine clip** on any saved local
