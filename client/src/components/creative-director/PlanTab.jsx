@@ -253,9 +253,9 @@ export default function PlanTab({ project, onProjectUpdate }) {
 
       {/* Blocked-step triage banner */}
       {blocked && (
-        <div className="bg-port-error/10 border border-port-error/40 rounded p-4">
+        <div role="alert" className="bg-port-error/10 border border-port-error/40 rounded p-4">
           <div className="flex items-center gap-2 text-port-error font-medium mb-1">
-            <AlertTriangle className="w-4 h-4" /> Plan paused
+            <AlertTriangle aria-hidden="true" className="w-4 h-4" /> Plan paused
           </div>
           {project.failureReason && (
             <p className="text-sm text-port-text-muted mb-3 break-words">{project.failureReason}</p>

@@ -137,7 +137,12 @@ function AudioStageContent({ issue, onStageUpdate }) {
           <div className="flex items-center gap-2 mb-2">
             <ListMusic className="w-4 h-4 text-port-accent" />
             <label htmlFor="audio-mode" className="text-sm font-medium text-white">Episode audio</label>
-            {audioModeSaving ? <Loader2 size={12} className="animate-spin text-gray-500" /> : null}
+            {audioModeSaving ? (
+              <span role="status" className="inline-flex items-center">
+                <Loader2 size={12} aria-hidden="true" className="animate-spin text-gray-500" />
+                <span className="sr-only">Saving audio mode…</span>
+              </span>
+            ) : null}
           </div>
           <div className="flex items-center gap-3 flex-wrap">
             <select

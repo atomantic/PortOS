@@ -326,8 +326,8 @@ export default function CatalogReferenceLibrary({
                     </p>
                   )}
                 </div>
-                <div className="flex items-center gap-2 text-xs text-gray-500">
-                  <Loader2 size={12} className="animate-spin text-port-accent" />
+                <div role="status" className="flex items-center gap-2 text-xs text-gray-500">
+                  <Loader2 size={12} aria-hidden="true" className="animate-spin text-port-accent" />
                   <span>Live updating…</span>
                 </div>
               </div>

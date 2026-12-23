@@ -23,7 +23,7 @@
 import { sortByLabel } from '../lib/sortByLabel.js';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link } from '../lib/router/index.js';
-import { Search, Plus, Loader2, X, Sparkles } from './icons';
+import { Search, Plus, X, Sparkles } from './icons';
 import Modal from './ui/Modal';
 import { listCatalogIngredients, listCatalogIngredientsForRef } from '../services/apiCatalog';
 import { CATALOG_BADGE_BY_ID, payloadSnippet } from '../lib/catalogTypes';
@@ -31,6 +31,7 @@ import { ingredientPath, usageSummary } from '../lib/creativeLibraries';
 import ListLoadError from './ui/ListLoadError';
 import InfiniteScrollFooter from './ui/InfiniteScrollFooter';
 import { usePagedCollection } from '../hooks/usePagedCollection';
+import InlineStatus from './ui/InlineStatus';
 
 // Type chip color comes from the shared registry. Snippet uses the registry's
 // per-type fallback chain at a slightly longer cap for the picker rows.
@@ -169,10 +170,7 @@ export default function IngredientPicker({
 
       <div className="flex-1 overflow-y-auto p-4 min-h-0">
         {loading && items.length === 0 ? (
-          <div className="flex items-center gap-2 text-sm text-gray-400">
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            Searching…
-          </div>
+          <InlineStatus as="div" iconClassName="w-4 h-4" className="flex items-center gap-2 text-sm text-gray-400">Searching…</InlineStatus>
         ) : loadError && items.length === 0 ? (
           <ListLoadError
             what="ingredients"

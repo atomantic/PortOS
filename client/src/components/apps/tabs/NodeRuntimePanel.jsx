@@ -9,6 +9,7 @@ import {
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { formatDateNumeric } from '../../../lib/formatters';
+import InlineStatus from '../../ui/InlineStatus';
 
 const STATUS_EVENTS = ['portos:node-runtime:changed'];
 
@@ -35,9 +36,9 @@ export default function NodeRuntimePanel({ onLaunch, busy = false }) {
 
   if (loading && !status) {
     return (
-      <div className="p-4 rounded-lg border border-port-border bg-port-card text-sm text-gray-400 flex items-center gap-2">
-        <Loader2 size={14} className="animate-spin" /> Reading Node.js runtime…
-      </div>
+      <InlineStatus as="div" className="p-4 rounded-lg border border-port-border bg-port-card text-sm text-gray-400 flex">
+        Reading Node.js runtime…
+      </InlineStatus>
     );
   }
   if (!status) return null;

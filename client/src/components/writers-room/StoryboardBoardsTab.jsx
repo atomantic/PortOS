@@ -1,4 +1,4 @@
-import { Loader2, Palette } from '../icons';
+import { Palette } from '../icons';
 import { timeAgo } from '../../lib/formatters';
 import { STYLE_ID } from '../../lib/wrImageDefaults';
 import SceneCard from './SceneCard';
@@ -8,6 +8,7 @@ import {
   BiblesMissingNotice,
   StaleBanner,
 } from './StoryboardBoardsBanners';
+import InlineStatus from '../ui/InlineStatus';
 
 function styleChip(style, presets) {
   if (!style || style.presetId === STYLE_ID.NONE) return null;
@@ -71,9 +72,7 @@ export default function StoryboardBoardsTab({
       )}
 
       {loading && (
-        <div className="flex items-center justify-center text-[11px] text-gray-500 gap-2 py-6">
-          <Loader2 size={14} className="animate-spin" /> Loading storyboard…
-        </div>
+        <InlineStatus as="div" className="flex items-center justify-center text-[11px] text-gray-500 gap-2 py-6">Loading storyboard…</InlineStatus>
       )}
 
       {!loading && latestFailure && (

@@ -73,8 +73,8 @@ export default function ModelDownloadBadge({
         : formatBytes(frame.downloaded))
       : '';
     return (
-      <div className="mt-1 flex items-center gap-2 text-[11px]">
-        <Loader2 className="w-3.5 h-3.5 animate-spin text-port-accent" />
+      <div role="status" className="mt-1 flex items-center gap-2 text-[11px]">
+        <Loader2 aria-hidden="true" className="w-3.5 h-3.5 animate-spin text-port-accent" />
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2 text-port-accent">
             <span className="truncate">

@@ -203,7 +203,7 @@ export default function SunoMcpPanel({ title, prompt, lyrics, disabled = false, 
             </label>}
           </>}
           <p className="text-xs text-gray-400">{prompt.length}/{promptMax} characters. {refined || chosenLyrics ? 'The prompt above is sent as style guidance.' : 'Suno writes the style and lyrics in simple mode; the title above applies only with custom lyrics.'}</p>
-          {chosenLyrics?.length > 5000 && <p className="text-sm text-port-error">Suno accepts at most 5000 characters of lyrics.</p>}
+          {chosenLyrics?.length > 5000 && <p role="alert" className="text-sm text-port-error">Suno accepts at most 5000 characters of lyrics.</p>}
           <button type="button" className={PRIMARY_BTN} disabled={busy || disabled || !canSend} onClick={() => act(submit)}>
             {busy ? 'Working with Suno…' : `${operation === 'create' ? 'Create' : operation === 'cover' ? 'Cover' : 'Extend'} on Suno (uses credits)`}
           </button>

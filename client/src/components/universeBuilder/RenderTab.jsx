@@ -15,6 +15,7 @@ import {
   isValidRendersPerPrompt,
 } from '../../lib/universeBuilderShared';
 import { totalVariationCount, countCanonWithContent } from '../../lib/universeBuilderCounts';
+import InlineStatus from '../ui/InlineStatus';
 
 // Batch-render tab for the Universe Builder. Renders the shared image-gen
 // settings form plus per-trunk / canon / composite bulk-render targets and a
@@ -312,7 +313,7 @@ export default function RenderTab({
             </div>
           )}
           {runsStatus === 'loading' && runs.length === 0 && (
-            <p className="text-sm text-gray-500 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading runs…</p>
+            <InlineStatus as="p" className="text-sm text-gray-500 flex items-center gap-2">Loading runs…</InlineStatus>
           )}
           {runsStatus === 'ready' && runs.length === 0 && (
             <p className="text-sm text-gray-500">No renders yet.</p>

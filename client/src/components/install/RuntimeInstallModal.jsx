@@ -12,6 +12,7 @@ import { CheckCircle2, Loader2, AlertCircle, Download, X } from '../icons';
 import { useInstallStream } from '../../hooks/useInstallStream';
 import Modal from '../ui/Modal';
 import InstallErrorFooter from './InstallErrorFooter';
+import InlineStatus from '../ui/InlineStatus';
 
 const MAX_LOG_LINES = 1000;
 
@@ -43,7 +44,10 @@ function InstallStages({ stages, currentStage, done, error }) {
                   ) : isDone ? (
                     <CheckCircle2 size={16} />
                   ) : isCurrent ? (
-                    <Loader2 size={16} className="animate-spin" />
+                    <span role="status" className="inline-flex items-center">
+                      <Loader2 size={16} aria-hidden="true" className="animate-spin" />
+                      <span className="sr-only">In progress</span>
+                    </span>
                   ) : (
                     <span className="text-[10px] font-bold">{i + 1}</span>
                   )}
@@ -164,10 +168,7 @@ export default function RuntimeInstallModal({
 
         <div className="flex-1 overflow-auto bg-port-bg px-4 py-3 font-mono text-[11px] leading-relaxed">
           {logs.length === 0 ? (
-            <div className="text-gray-500 italic flex items-center gap-2">
-              <Loader2 size={12} className="animate-spin" />
-              Connecting to installer...
-            </div>
+            <InlineStatus as="div" iconSize={12} className="text-gray-500 italic flex items-center gap-2">Connecting to installer...</InlineStatus>
           ) : (
             logs.map((entry, i) => (
               <div

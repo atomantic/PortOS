@@ -14,7 +14,7 @@ export default function SongLinkField({ song }) {
         placeholder="https://suno.com/song/…"
         className={`${inputClass} text-xs`}
       />
-      {song.invalidLink && <p className="text-xs text-port-error mt-1">Enter a Suno song link or ID.</p>}
+      {song.invalidLink && <p role="alert" className="text-xs text-port-error mt-1">Enter a Suno song link or ID.</p>}
     </div>
   );
 }

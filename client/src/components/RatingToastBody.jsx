@@ -6,11 +6,12 @@
 
 import { Suspense, useState, useEffect, useRef } from 'react';
 import toast from './ui/Toast';
-import { ThumbsUp, ThumbsDown, Loader2, AlertTriangle } from './icons';
+import { ThumbsUp, ThumbsDown, AlertTriangle } from './icons';
 import { getCosAgent } from '../services/apiAppShell.js';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { agentIssueLinkifier } from '../lib/issueRefs';
 import { AUTO_DISMISS_MS } from './useAgentFeedbackToast.jsx';
+import InlineStatus from './ui/InlineStatus';
 
 // OutputBlocks pulls in MarkdownOutput; load it only when a user expands an
 // agent completion toast so the cold-load shell stays free of markdown rendering.
@@ -97,12 +98,9 @@ export default function AgentFeedbackToast({ t, agentData, onFeedback }) {
       {expanded && (
         <div className="border-t border-port-border/30 pt-2 max-h-[400px] overflow-y-auto">
           {loadingOutput ? (
-            <div className="flex items-center gap-2 text-gray-500 text-xs">
-              <Loader2 size={12} className="animate-spin" />
-              Loading output...
-            </div>
+            <InlineStatus as="div" iconSize={12} className="flex items-center gap-2 text-gray-500 text-xs">Loading output...</InlineStatus>
           ) : output.length > 0 ? (
-            <Suspense fallback={<div className="flex items-center gap-2 text-gray-500 text-xs"><Loader2 size={12} className="animate-spin" />Loading output...</div>}>
+            <Suspense fallback={<InlineStatus as="div" iconSize={12} className="flex items-center gap-2 text-gray-500 text-xs">Loading output...</InlineStatus>}>
               <OutputBlocks output={output} linkifyText={agentIssueLinkifier(agentData)} />
             </Suspense>
           ) : (

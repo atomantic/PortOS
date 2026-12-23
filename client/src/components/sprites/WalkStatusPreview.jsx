@@ -211,7 +211,7 @@ export default function WalkStatusPreview({
           Generate button below). Deliberately not the status==='error' path, which offers a
           "Retry postprocess" that 409s for a finalized/approved run. */}
       {(approved || candidate) && run?.stripMissing && (
-        <p className="text-[10px] text-port-error border border-port-error/60 rounded px-1.5 py-1 leading-tight">
+        <p role="status" className="text-[10px] text-port-error border border-port-error/60 rounded px-1.5 py-1 leading-tight">
           {/* A missing strip has its own recovery path. The action below carries
               the server's exact reopen/unlock decision, including whether a
               clipless import can be regenerated from its locked anchor. */}

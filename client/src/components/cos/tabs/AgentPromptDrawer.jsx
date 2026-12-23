@@ -1,6 +1,7 @@
-import { Loader2, MessageSquare } from '../../icons';
+import { MessageSquare } from '../../icons';
 import Modal from '../../ui/Modal';
 import { formatCount } from '../../../lib/formatters';
+import InlineStatus from '../../ui/InlineStatus';
 
 export default function AgentPromptDrawer({ prompt }) {
   const { promptOpen, closePrompt, promptContent, loadingPrompt, promptError, copyPromptToClipboard } = prompt;
@@ -43,10 +44,7 @@ export default function AgentPromptDrawer({ prompt }) {
       </div>
       <div className="flex-1 overflow-auto p-4">
         {loadingPrompt && (
-          <div className="flex items-center gap-2 text-gray-500 text-sm">
-            <Loader2 size={14} aria-hidden="true" className="animate-spin" />
-            Loading prompt…
-          </div>
+          <InlineStatus as="div" className="flex items-center gap-2 text-gray-500 text-sm">Loading prompt…</InlineStatus>
         )}
         {promptError && (
           <div role="status" className="text-port-error text-sm">{promptError}</div>

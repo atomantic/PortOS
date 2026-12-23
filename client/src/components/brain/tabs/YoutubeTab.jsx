@@ -264,8 +264,8 @@ export function YoutubeTab() {
 
         {downloading && (
           <div className="mb-4 rounded border border-port-accent/30 bg-port-accent/10 p-3 text-sm text-port-accent">
-            <div className="flex items-center gap-2">
-              <Loader2 size={15} className="animate-spin shrink-0" />
+            <div role="status" className="flex items-center gap-2">
+              <Loader2 size={15} aria-hidden="true" className="animate-spin shrink-0" />
               <span className="truncate">{stage ? `${stage}…` : 'Downloading video…'} {percent > 0 ? `${percent}%` : ''}</span>
               <button type="button" onClick={cancelDownload} className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs text-gray-300 hover:text-white"><X size={13} /> Cancel</button>
             </div>

@@ -220,7 +220,10 @@ export default function CreativeInProgressWidget() {
       )}
 
       {shown.length === 0 && pending && (
-        <div className="flex items-center justify-center min-h-[80px]"><Loader2 className="w-5 h-5 text-gray-500 animate-spin" /></div>
+        <div role="status" className="flex items-center justify-center min-h-[80px]">
+          <Loader2 aria-hidden="true" className="w-5 h-5 text-gray-500 animate-spin" />
+          <span className="sr-only">Loading…</span>
+        </div>
       )}
       {shown.length === 0 && !pending && failed.length === 0 && (
         <p className="text-sm text-gray-500">Nothing in progress. Start one from Music Video, Film, Creative Director, the Pipeline, Code Animation or Story Builder.</p>

@@ -493,8 +493,8 @@ export default function TextStagePanel({
           <div className="flex items-center justify-between gap-2 text-[11px] flex-wrap">
             <span className="uppercase tracking-wider text-gray-500">Generation progress</span>
             {activePhase ? (
-              <span className="flex items-center gap-1.5 text-port-accent">
-                <Loader2 size={11} className="animate-spin" />
+              <span role="status" className="flex items-center gap-1.5 text-port-accent">
+                <Loader2 size={11} aria-hidden="true" className="animate-spin" />
                 {PHASE_LABEL[activePhase.phase] || activePhase.label || activePhase.phase}
                 {activePhase.attempts > 1 ? (
                   <span className="text-gray-500">· attempt {activePhase.attempt} of {activePhase.attempts}</span>

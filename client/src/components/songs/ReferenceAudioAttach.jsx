@@ -158,8 +158,8 @@ export default function ReferenceAudioAttach({ reference, onUpdate, roundId }) {
             </button>
           </>
         ) : midiJob.active ? (
-          <span className="flex items-center gap-1.5 px-2 py-1 text-xs rounded-lg border border-port-border text-gray-300">
-            <Loader2 size={13} className="animate-spin" /> {midiJob.stageLabel}
+          <span role="status" className="flex items-center gap-1.5 px-2 py-1 text-xs rounded-lg border border-port-border text-gray-300">
+            <Loader2 size={13} aria-hidden="true" className="animate-spin" /> {midiJob.stageLabel}
             <button type="button" onClick={midiJob.cancel} title="Cancel MIDI transcription" aria-label="Cancel MIDI transcription" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-1 text-gray-400 hover:text-port-error">
               <X size={13} />
             </button>
@@ -244,8 +244,8 @@ export default function ReferenceAudioAttach({ reference, onUpdate, roundId }) {
           </button>
         )}
         {downloading ? (
-          <span className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border border-port-border text-gray-300">
-            <Loader2 size={14} className="animate-spin" /> {downloadLabel}
+          <span role="status" className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border border-port-border text-gray-300">
+            <Loader2 size={14} aria-hidden="true" className="animate-spin" /> {downloadLabel}
             <button type="button" onClick={audioImport.cancel} title="Cancel download" aria-label="Cancel download" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-1 text-gray-400 hover:text-port-error">
               <X size={13} />
             </button>

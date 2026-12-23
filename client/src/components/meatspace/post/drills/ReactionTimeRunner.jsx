@@ -179,8 +179,8 @@ export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onCo
         )}
 
         {phase === 'result' && lastResult && (
-          <div className={`flex flex-col items-center gap-2 ${lastResult.correct ? 'text-port-success' : 'text-port-error'}`}>
-            {lastResult.correct ? <Check size={32} /> : <X size={32} />}
+          <div role="status" className={`flex flex-col items-center gap-2 ${lastResult.correct ? 'text-port-success' : 'text-port-error'}`}>
+            {lastResult.correct ? <Check size={32} aria-hidden="true" /> : <X size={32} aria-hidden="true" />}
             <div className="text-sm">
               {lastResult.falseStart ? 'Too soon!' : lastResult.correct ? `${lastResult.responseMs}ms` : 'Wrong'}
             </div>

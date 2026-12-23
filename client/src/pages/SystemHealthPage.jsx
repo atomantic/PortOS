@@ -376,7 +376,7 @@ function SystemHealthOverview() {
                 <ThresholdField id="system-health-disk-critical" label="Disk critical %" value={draft?.diskCritical} onChange={(v) => setDraft(d => ({ ...d, diskCritical: v }))} />
               </div>
               {!draftValid && (
-                <p className="mt-2 text-xs text-port-error">Warn thresholds must be lower than critical thresholds.</p>
+                <p role="alert" className="mt-2 text-xs text-port-error">Warn thresholds must be lower than critical thresholds.</p>
               )}
               <div className="mt-3 flex gap-2">
                 <button

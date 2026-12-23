@@ -5,6 +5,7 @@ import { createPipelineIssue } from '../../../services/apiPipeline.js';
 import VerifyScopeHint from './VerifyScopeHint.jsx';
 import { pluralize } from '../../../lib/textUtils';
 import { useSingleFlight } from '../../../hooks/useSingleFlight';
+import InlineStatus from '../../ui/InlineStatus';
 
 const VERIFY_VOLUME_SCOPE = {
   depth: 'One volume in depth — reads beat sheets (stages.idea.output) for issues that have them, falls back to synopsis depth for un-expanded issues. Boundary checks against the immediate-neighbor volumes only.',
@@ -209,10 +210,7 @@ export default function SeasonActions({
         </div>
       ) : null}
       {beatsLabel ? (
-        <div className="px-3 pb-2 text-xs text-gray-400 flex items-center gap-2">
-          <Loader2 size={12} className="animate-spin" />
-          {beatsLabel}
-        </div>
+        <InlineStatus as="div" iconSize={12} className="px-3 pb-2 text-xs text-gray-400 flex items-center gap-2">{beatsLabel}</InlineStatus>
       ) : null}
       {!adding ? (
         <div className="px-3 pb-3">
