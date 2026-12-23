@@ -14,6 +14,7 @@ import {
   extractLongevityMarkers,
   extractCardiovascularMarkers
 } from './markers.js';
+import { readEffectiveBirthDate } from '../meatspace/effectiveProfile.js';
 
 /**
  * Overlay freshly-computed `timeHorizons` onto a stored longevity snapshot.
@@ -35,6 +36,22 @@ export function applyFreshTimeHorizons(longevity, birthDate) {
 }
 
 /**
+ * `applyFreshTimeHorizons` against the birth date goals are planned from: the
+ * synced MortalLoom one when sync supplies it, else goals.json. A synced clear
+ * (or unusable date) drops the horizons rather than keeping ones computed from
+ * a date the user has since removed.
+ */
+export async function applyGoalTimeHorizons(longevity, goals) {
+  const birth = await readEffectiveBirthDate(goals?.birthDate);
+  const dropped = birth.synced && Number.isNaN(new Date(birth.birthDate || '').getTime());
+  return {
+    birth,
+    dropped,
+    longevity: dropped ? { ...longevity, timeHorizons: null } : applyFreshTimeHorizons(longevity, birth.birthDate),
+  };
+}
+
+/**
  * Load the persisted longevity snapshot with `timeHorizons` re-derived against
  * today. Callers that already hold the goals record should call
  * `applyFreshTimeHorizons` directly rather than paying for the extra read here.
@@ -44,7 +61,7 @@ export async function readLongevity() {
     loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY),
     loadJSON(GOALS_FILE, DEFAULT_GOALS)
   ]);
-  return applyFreshTimeHorizons(longevity, goals?.birthDate);
+  return (await applyGoalTimeHorizons(longevity, goals)).longevity;
 }
 
 export async function getLongevity() {
@@ -67,9 +84,9 @@ async function saveLongevity(birthDate, { withoutGenetics = false } = {}) {
   const longevityMarkers = extractLongevityMarkers(savedMarkers);
   const cardiovascularMarkers = extractCardiovascularMarkers(savedMarkers);
 
-  // Use provided birthDate or fall back to stored goals birthDate
+  // Use the provided birthDate, else the effective one over goals.json
   const goals = await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true });
-  const effectiveBirthDate = birthDate || goals.birthDate || null;
+  const effectiveBirthDate = birthDate || (await readEffectiveBirthDate(goals.birthDate)).birthDate || null;
 
   const { longevityScore, cardiovascularRisk, lifeExpectancy, timeHorizons, confidence } =
     computeLifeExpectancy(longevityMarkers, cardiovascularMarkers, effectiveBirthDate);

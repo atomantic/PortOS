@@ -13,7 +13,7 @@ import { isPlainObject } from '../../lib/objects.js';
 import { readLocalDailyLog } from './meatspaceDailyLog.js';
 import { getSnpIndex } from '../genome.js';
 import { mlGetProfileIfEnabled, mlPatchProfileIfEnabled } from '../mortalLoomStore.js';
-import { overlayMortalLoomProfile } from './effectiveProfile.js';
+import { overlayMortalLoomProfile, readEffectiveBirthDate } from './effectiveProfile.js';
 
 // MortalLoom `LifestyleData` uses a subset of PortOS lifestyle fields.
 // Only mirror these when writing back to avoid introducing PortOS-only keys.
@@ -370,12 +370,8 @@ export async function getBirthDateStrict() {
   // so the CTA prompts "fix" rather than the friendly "set" (#2757, codex review).
   if (!ok || !isPlainObject(config)) return { birthDate: null, readable: false };
   const migrated = await migrateBirthDateFromGoals(config);
-  // `undefined` = sync is on but the store is unreadable. A local date still
-  // serves (as on every other surface); with none, "unset" cannot be trusted.
-  const profile = await mlGetProfileIfEnabled({ strict: true }).catch(() => undefined);
-  if (profile === undefined && !migrated.birthDate) return { birthDate: null, readable: false };
-  const { birthDate } = overlayMortalLoomProfile(migrated, profile);
-  return { birthDate, readable: true };
+  const { birthDate, readable } = await readEffectiveBirthDate(migrated.birthDate);
+  return { birthDate, readable };
 }
 
 export async function updateBirthDate(birthDate, { syncGoals = true } = {}) {

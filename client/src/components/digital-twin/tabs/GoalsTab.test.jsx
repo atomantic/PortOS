@@ -90,6 +90,14 @@ describe('GoalsTab', () => {
     expect(currentLocation()).toBe('/goals/list/g1');
   });
 
+  it('reports an unreadable synced birth date instead of asking for one', async () => {
+    getGoals.mockResolvedValue({ birthDate: null, birthDateUnreadable: true, goals: [] });
+    renderTab();
+
+    expect(await screen.findByText(/could not be read/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Birth date')).not.toBeInTheDocument();
+  });
+
   it('the add link opens the Goals page ready to create', async () => {
     renderTab();
     fireEvent.click(await screen.findByRole('link', { name: /Add Goal/ }));

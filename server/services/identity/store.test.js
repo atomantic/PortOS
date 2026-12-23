@@ -20,6 +20,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
 // MortalLoom is the swappable "active source" these tests drive.
 const ml = vi.hoisted(() => ({ goals: null }));
 vi.mock('../mortalLoomStore.js', () => ({
+  mlGetProfileIfEnabled: async () => null,
   isMortalLoomEnabled: vi.fn(async () => ml.goals !== null),
   mlArrayIfEnabled: vi.fn(async (key) => (key === 'goals' ? ml.goals : null)),
   mlApplyGoalChanges: vi.fn(async () => {}),

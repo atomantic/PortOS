@@ -1,3 +1,5 @@
+import { mlGetProfileIfEnabled } from '../mortalLoomStore.js';
+
 /**
  * MortalLoom iCloud: `store.profile` is authoritative over the local MeatSpace
  * config while sync is enabled, so edits made in the iOS/macOS app take effect
@@ -17,4 +19,18 @@ export function overlayMortalLoomProfile(config, profile) {
     effective.lifestyle = { ...config?.lifestyle, ...profile.lifestyle };
   }
   return effective;
+}
+
+/**
+ * The effective birth date over a local fallback. `synced` means the MortalLoom
+ * profile supplied it (an empty value is a clear). `readable: false` means sync
+ * is on, the store is unreadable and there is no local date, so "unset" cannot
+ * be trusted; with a local date, that date serves.
+ */
+export async function readEffectiveBirthDate(localBirthDate) {
+  // `undefined` = sync is on but the store is unreadable.
+  const profile = await mlGetProfileIfEnabled({ strict: true }).catch(() => undefined);
+  if (profile === undefined && !localBirthDate) return { birthDate: null, readable: false, synced: false };
+  const { birthDate } = overlayMortalLoomProfile({ birthDate: localBirthDate }, profile);
+  return { birthDate, readable: true, synced: Boolean(profile) && 'birthDate' in profile };
 }
