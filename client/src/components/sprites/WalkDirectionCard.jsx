@@ -79,6 +79,8 @@ export default function WalkDirectionCard({
         approving={deciding}
       />
       <WalkReopenControls
+        // An armed confirm must not survive the set freezing or un-freezing.
+        key={finalized ? 'frozen' : 'open'}
         direction={direction}
         run={run}
         approved={approved}
