@@ -9,7 +9,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { isDevelopedRef } from '../../lib/brain/developTargets.js';
+import { DEVELOP_TARGETS, isDevelopedRef } from '../../lib/brain/developTargets.js';
 import { matchIdeasToProjects } from '../../lib/brain/ideaProjectMatch.js';
 import { isMusicVideoCompleted } from '../../lib/musicVideo/musicVideoSummary.js';
 import { AUTONOMOUS_LIVE_STATUSES } from '../../lib/musicVideo/musicVideoAutonomous.js';
@@ -43,12 +43,14 @@ export async function developedIdeaKeys() {
     .flatMap(({ ideas }) => ideas.map((ref) => ideaKey(canonicalThreadRefKind(ref.kind), ref.id))));
 }
 
-/** Does this project leave the user nothing to do: finished, or being made by an autonomous run that asks for what it needs? */
-export async function isSettledProject(refKind, id) {
-  if (refKind === 'work') return FINISHED_WORK_STATUSES.has((await getWork(id)).status);
-  if (refKind !== 'music-video') return false;
+/** The next action an existing project leaves for the user; '' when it is finished, or an autonomous run is making it and asks for what it needs. */
+export async function remainingAction(target, id) {
+  const { nextAction } = DEVELOP_TARGETS[target];
+  if (target === 'screenplay') return FINISHED_WORK_STATUSES.has((await getWork(id)).status) ? '' : nextAction;
+  if (target !== 'music-video') return nextAction;
   const [project] = await getProjectSummariesByIds([id]);
-  return isMusicVideoCompleted(project) || AUTONOMOUS_LIVE_STATUSES.includes(project?.autonomousRun?.status);
+  if (isMusicVideoCompleted(project) || AUTONOMOUS_LIVE_STATUSES.includes(project?.autonomousRun?.status)) return '';
+  return project?.trackId || project?.uploadedAudioFilename ? 'Plan the scenes' : nextAction;
 }
 
 // Finished before unfinished, then newest: the order equal matches are offered in. Versions of one

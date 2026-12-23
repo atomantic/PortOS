@@ -175,14 +175,14 @@ describe('POST /api/brain/develop', () => {
     });
 
     it.each([
-      ['a finished video', { status: 'complete', renderHistoryId: 'r1' }, 'done'],
-      ['a video its autonomous run is making', { status: 'draft', autonomousRun: { status: 'running' } }, 'done'],
-      ['an unfinished video', { status: 'analyzed' }, 'open'],
-    ])('links %s with a thread that asks only for work still to do', async (_label, project, status) => {
+      ['a finished video', { status: 'complete', renderHistoryId: 'r1' }, ''],
+      ['a video its autonomous run is making', { status: 'draft', autonomousRun: { status: 'running' } }, ''],
+      ['a video without a song', { status: 'draft' }, 'Choose the song'],
+      ['a video with a song', { status: 'draft', trackId: 't1' }, 'Plan the scenes'],
+    ])('links %s with a thread that asks only for work still to do', async (_label, project, nextAction) => {
       getProjectSummariesByIds.mockResolvedValue([{ id: 'mv-made', ...project }]);
       const res = await request(app).post('/api/brain/develop').send({ source: { kind: 'brain.idea', id: IDEA.id }, target: 'music-video', targetId: 'mv-made' });
-      const settled = status === 'done';
-      expect(res.body.thread).toMatchObject({ status, nextAction: settled ? '' : 'Choose the song', closedAt: settled ? expect.any(String) : null });
+      expect(res.body.thread).toMatchObject({ nextAction, status: nextAction ? 'open' : 'done', closedAt: nextAction ? null : expect.any(String) });
     });
 
     it('returns 404 and changes nothing when the project does not exist', async () => {
