@@ -1,4 +1,4 @@
-"""Provision the reviewed Blender profile. Run explicitly from the PortOS checkout."""
+"""Provision the reviewed Blender profile. PortOS runs this when Character rigging is turned on."""
 import hashlib
 import json
 import os

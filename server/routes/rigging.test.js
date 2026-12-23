@@ -27,6 +27,11 @@ vi.mock('../services/rigging/clipLibrary.js', async (importOriginal) => ({
   ...(await importOriginal()),
   listClipSources: vi.fn(async () => []),
 }));
+vi.mock('../services/rigging/runtimeInstall.js', () => ({
+  riggingInstallPlan: vi.fn(() => ({ canInstall: true, blockedReason: null })),
+  riggingRuntimeJobs: { status: () => ({ job: null, lastJob: null }) },
+  startRiggingInstall: vi.fn(() => ({ started: true, jobId: 'job-install' })),
+}));
 vi.mock('../services/rigging/autoSkin.js', () => ({ rigImageTo3dModel: vi.fn() }));
 vi.mock('../services/rigging/retarget.js', () => ({ retargetImageTo3dModel: vi.fn() }));
 
@@ -50,6 +55,17 @@ describe('rigging routes', () => {
     const res = await request(makeApp()).get('/api/rigging/readiness');
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ ready: true, retargetDefaults: RETARGET_DEFAULTS });
+  });
+
+  it('POST /runtime/install accepts a background job', async () => {
+    const res = await request(makeApp()).post('/api/rigging/runtime/install');
+    expect(res.status).toBe(202);
+    expect(res.body).toEqual({ started: true, jobId: 'job-install' });
+  });
+
+  it('GET /readiness offers an install only when the runtime needs one', async () => {
+    const res = await request(makeApp()).get('/api/rigging/readiness');
+    expect(res.body).toMatchObject({ canInstall: false, blockedReason: null, job: null });
   });
 
   it('GET /clips answers the local roster with its CoS-state coverage attached', async () => {

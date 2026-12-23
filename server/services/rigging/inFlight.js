@@ -50,3 +50,6 @@ export function throwIfCancelled(signal) {
     throw new ServerError('Rigging was cancelled because the model was deleted.', { status: 409, code: 'RIGGING_CANCELLED' });
   }
 }
+
+/** Whether any rig or retarget run holds a model; uninstalling the runtime under one would crash it. */
+export const hasRiggingInFlight = () => held.size > 0;
