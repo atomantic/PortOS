@@ -93,7 +93,7 @@ export const repoIntakeSchema = z.object(optionalBooleanMap(REPO_INTAKE_KEYS)).e
   // These pins apply only to the opt-in repo-study CoS task. Empty values are
   // the UI's "use the configured default" sentinel and are omitted before
   // the link stores the intake request.
-  providerId: z.string().trim().min(1).max(120).optional(),
+  providerId: z.string().trim().min(1).max(200).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   effort: z.preprocess(
     value => typeof value === 'string' ? (value.trim().toLowerCase() || undefined) : value,
