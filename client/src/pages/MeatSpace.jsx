@@ -1,7 +1,8 @@
 import { Suspense } from 'react';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { useParams } from '../lib/router/index.js';
-import { Skull } from '../components/icons';
+import { Heart } from '../components/icons';
+import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 
 import { TABS } from '../components/meatspace/constants';
 import MortalLoomBanner from '../components/MortalLoomBanner';
@@ -63,21 +64,21 @@ export default function MeatSpace() {
   return (
     <div className="flex flex-col h-full">
       <div className="print:hidden">
-        <MortalLoomBanner section="Meatspace health data" />
+        <MortalLoomBanner section={WORKSPACES.health.bannerSection} />
       </div>
 
       <PageHeader
-        icon={Skull}
+        icon={Heart}
         iconColor="text-port-error"
-        title="MeatSpace"
-        subtitle="Physical Health Dashboard"
+        title={WORKSPACES.health.label}
+        subtitle={WORKSPACES.health.subtitle}
         className="print:hidden"
       />
 
       <GroupedRouteTabsHeader
         groups={navGroups}
         activeTab={activeTab}
-        ariaLabel="MeatSpace sections"
+        ariaLabel={WORKSPACES.health.ariaLabel}
         className="print:hidden"
       />
 

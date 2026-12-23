@@ -11,6 +11,7 @@ import {
   TrendingUp,
   Zap,
 } from '../components/icons';
+import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 import { useParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
@@ -32,7 +33,7 @@ const TAB_PRESENTATION = {
   config: { icon: Settings },
 };
 
-export const TABS = buildPageNavTabs(getPageNavTabs('post'), TAB_PRESENTATION, 'POST');
+export const TABS = buildPageNavTabs(getPageNavTabs('post'), TAB_PRESENTATION, WORKSPACES.brainTraining.label);
 
 export default function Post() {
   const { tab, subtab, mode } = useParams();
@@ -47,13 +48,13 @@ export default function Post() {
         <PageHeader
           icon={Zap}
           iconColor="text-port-warning"
-          title="Power On Self Test"
+          title={WORKSPACES.brainTraining.label}
         />
         {!inSession && (
           <GroupedRouteTabsHeader
             groups={navGroups}
             activeTab={activeTab}
-            ariaLabel="POST sections"
+            ariaLabel={WORKSPACES.brainTraining.ariaLabel}
           />
         )}
       </header>

@@ -204,7 +204,7 @@ function PromoteBar({ conversationId, turn, goals, goalsState, goalsError, retry
     setPickingGoal(false);
     onPromoted?.(data, turn.id);
     if (payload.target === 'brain') toast.success('Saved to Brain inbox');
-    else if (payload.target === 'task') toast.success('Created CoS task');
+    else if (payload.target === 'task') toast.success('Created Chief of Staff task');
     else if (payload.target === 'goal') toast.success('Attached to goal');
   }, [conversationId, turn.id, onPromoted]);
 

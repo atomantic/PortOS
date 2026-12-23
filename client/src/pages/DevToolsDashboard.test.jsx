@@ -56,4 +56,9 @@ describe('DevToolsDashboard', () => {
     expect(dashboard?.section).toBe('Dev Tools');
     expect(dashboard?.previousPaths).toContain('/devtools');
   });
+
+  it('uses plain user-facing copy for the Processes destination blurb', () => {
+    expect(DEV_TOOL_BLURBS['/devtools/processes']).toMatch(/Background processes/i);
+    expect(DEV_TOOL_BLURBS['/devtools/processes']).not.toMatch(/\bPM2\b/);
+  });
 });

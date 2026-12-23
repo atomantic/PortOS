@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Brain, ArrowRight, Compass } from '../../icons';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 import { getPostStats, getPostConfig, getPostRecommendations } from '../../../services/apiMeatspace.js';
 import { streakGlyph } from '../../../lib/streakGlyph.js';
 import { computeGoalProgress } from '../../meatspace/post/constants';
@@ -62,7 +63,7 @@ export default function DailyPostWidget() {
 
   if (!stats) return (
     <div className="bg-port-card border border-port-border rounded-xl p-4">
-      <h2 className="mb-2 text-sm font-semibold text-white">Daily POST</h2>
+      <h2 className="mb-2 text-sm font-semibold text-white">{WORKSPACES.brainTraining.widgetTitle}</h2>
       <WidgetUnavailable onRetry={() => setAttempt(n => n + 1)} />
     </div>
   );
@@ -87,7 +88,7 @@ export default function DailyPostWidget() {
     >
       <div className="flex items-center gap-2 mb-3">
         <Brain size={16} className="text-gray-500" />
-        <h2 className="text-sm font-semibold text-white">Daily POST</h2>
+        <h2 className="text-sm font-semibold text-white">{WORKSPACES.brainTraining.widgetTitle}</h2>
         {completedToday ? (
           <span className="ml-auto px-2 py-0.5 bg-port-success/20 text-port-success text-xs rounded-full">
             Done today{typeof todayScore === 'number' ? ` · ${todayScore}%` : ''}

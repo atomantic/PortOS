@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import '../../voice/satphone.css';
 import { Link } from '../../../lib/router/index.js';
 import { ChevronRight, PhoneOff, Radio, Settings2 } from '../../icons';
-import { SchematicLabel } from '../../micrographics';
+import Pill from '../../ui/Pill';
 import AvatarPortrait from '../../voice/AvatarPortrait';
 import { activeChannelOf, useAvatarLibrary } from '../../voice/useAvatarLibrary';
 import { useVoiceCallLive, useVoiceConsole, useVoiceEnabled } from '../../voice/VoiceWidgetGate';
@@ -77,8 +77,9 @@ export default function CallRail() {
       <header className="flex min-h-11 shrink-0 items-center gap-2">
         <Radio size={16} aria-hidden="true" className="shrink-0 text-port-accent" />
         <h2 id="cos-call-rail-title" className="text-sm font-semibold text-port-text">Call</h2>
-        <span className="sr-only">{live ? 'live' : enabled ? 'standby' : 'voice off'}</span>
-        <SchematicLabel module="T1" prefix="COS" status={live ? 'LIVE' : enabled ? 'STANDBY' : 'OFF'} state={live ? 'active' : 'idle'} className="min-w-0 overflow-hidden whitespace-nowrap" />
+        <Pill tone={live ? 'success' : enabled ? 'accent' : 'muted'} size="xs" className="shrink-0">
+          {live ? 'Live' : enabled ? 'Standby' : 'Voice off'}
+        </Pill>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {docked && (
             <button

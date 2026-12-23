@@ -1,6 +1,13 @@
 import { Link } from '../../../lib/router/index.js';
 import { ChevronRight } from '../../icons';
-import { SchematicLabel } from '../../micrographics';
+import Pill from '../../ui/Pill';
+
+const STATUS_TONE = {
+  active: 'accent',
+  warn: 'warning',
+  error: 'error',
+  idle: 'muted',
+};
 
 /**
  * One panel of the Chief of Staff dashboard: a titled frame at its content's
@@ -9,7 +16,6 @@ import { SchematicLabel } from '../../micrographics';
  */
 export default function DashboardPanel({
   id,
-  code,
   title,
   icon: Icon,
   meta,
@@ -23,6 +29,7 @@ export default function DashboardPanel({
 }) {
   const headingId = `cos-dash-${id}-title`;
   const corner = tone === 'warning' ? 'border-port-warning' : tone === 'error' ? 'border-port-error' : 'border-port-accent';
+  const badgeTone = STATUS_TONE[state] || 'muted';
   return (
     <section
       aria-labelledby={headingId}
@@ -33,15 +40,11 @@ export default function DashboardPanel({
       <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-port-border px-3 py-1">
         {Icon && <Icon size={15} aria-hidden="true" className="shrink-0 text-port-accent" />}
         <h2 id={headingId} className="min-w-0 shrink-0 truncate text-sm font-semibold text-port-text">{title}</h2>
-        {/* The schematic label is decoration (aria-hidden); the status it carries is repeated for screen readers. */}
-        {meta && <span className="sr-only">{meta}</span>}
-        <SchematicLabel
-          module={code}
-          prefix="COS"
-          status={meta ? String(meta).toUpperCase() : undefined}
-          state={state}
-          className="min-w-0 shrink overflow-hidden whitespace-nowrap"
-        />
+        {meta && (
+          <Pill tone={badgeTone} size="xs" className="min-w-0 shrink truncate">
+            {meta}
+          </Pill>
+        )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {to && (
             <Link

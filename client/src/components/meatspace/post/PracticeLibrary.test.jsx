@@ -4,6 +4,7 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 import PracticeLibrary from './PracticeLibrary';
 import { otherPostSections, PRACTICE_ENTRIES } from './practiceCatalog';
 import { NAV_COMMANDS } from '../../../../../server/lib/navManifest.js';
+import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 // A config with math switched on and everything else off, so the "In your plan"
 // badge has something to be right AND something to be wrong about.
@@ -37,7 +38,7 @@ describe('PracticeLibrary', () => {
     const missing = PRACTICE_ENTRIES.map(e => e.to).filter(to => to && !linked.has(to));
     expect([...new Set(missing)]).toEqual([]);
 
-    const registered = new Set(NAV_COMMANDS.filter(command => command.section === 'POST').map(command => command.path));
+    const registered = new Set(NAV_COMMANDS.filter(command => command.section === WORKSPACES.brainTraining.label).map(command => command.path));
     const unregistered = [...linked].filter(to => to?.startsWith('/post/') && !registered.has(to));
     expect(unregistered).toEqual([]);
   });

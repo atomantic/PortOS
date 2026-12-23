@@ -27,6 +27,7 @@
 import { createNavRouteLookups } from '../../lib/navRouteLookups.js';
 import { PORTOS_APP_ID } from './appIdentity.js';
 import { DECISION_CLASSIFIERS_PATH } from './decisionClassifiers/paths.js';
+import { LOCAL_MODEL_ENGINES, TABS, WORKSPACES } from './ui/copyGlossary.js';
 
 // Sections whose every page belongs to one optional instance feature, so a page
 // added there inherits the gate with no edit. A single page inside an otherwise
@@ -36,8 +37,8 @@ import { DECISION_CLASSIFIERS_PATH } from './decisionClassifiers/paths.js';
 // kinds of drift, because a stale key here would silently un-gate a section
 // with every other assertion still green.
 export const SECTION_FEATURE = new Map([
-  ['Health', 'health'],
-  ['POST', 'post'],
+  [WORKSPACES.health.label, 'health'],
+  [WORKSPACES.brainTraining.label, 'post'],
 ]);
 
 export const PROVIDERS_PAGE_PATH = '/ai/presets';
@@ -217,7 +218,7 @@ const RAW_NAV_COMMANDS = [
   // Keep the workflow aliases for the Schedule Timeline. Bare timeline belongs to Media Gen.
   { id: 'nav.cos.workflow', path: '/cos/schedule/timeline', label: 'Timeline', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'workflow', navGroup: 'Planning', previousPaths: ['/cos/workflow'] },
   { id: 'nav.cos.digest', path: '/cos/briefing/digest', label: 'Digest', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'digest', navGroup: 'Planning', previousPaths: ['/cos/digest'] },
-  { id: 'nav.cos.gsd', path: '/cos/gsd', label: 'GSD', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'gsd', navGroup: 'Planning', feature: 'gsd' },
+  { id: 'nav.cos.gsd', path: '/cos/gsd', label: TABS.cosGsd, section: 'Chief of Staff', tabGroup: 'cos', tabId: 'gsd', navGroup: 'Planning', feature: 'gsd' },
   { id: 'nav.cos.learning', path: '/cos/learning', label: 'Learning', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'learning', navGroup: 'Intelligence' },
   { id: 'nav.cos.memory', path: '/cos/memory', label: 'Memory', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'memory', navGroup: 'Intelligence' },
   { id: 'nav.cos.mind', path: '/cos/mind', label: 'Mind', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'mind', navGroup: 'Intelligence' },
@@ -333,41 +334,41 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.meatspace.lifestyle', path: '/meatspace/lifestyle', label: 'Lifestyle', section: 'Health', tabGroup: 'meatspace', tabId: 'lifestyle', navGroup: 'Habits' },
   { id: 'nav.meatspace.nicotine', path: '/meatspace/nicotine', label: 'Nicotine', section: 'Health', tabGroup: 'meatspace', tabId: 'nicotine', navGroup: 'Habits' },
 
-  { id: 'nav.post.launcher', path: '/post/launcher', label: 'Launcher', section: 'POST', tabGroup: 'post', tabId: 'launcher', navGroup: 'Practice' },
-  { id: 'nav.post.config', path: '/post/config', label: 'Config', section: 'POST', tabGroup: 'post', tabId: 'config', navGroup: 'Tracking' },
-  { id: 'nav.post.explore', path: '/post/explore', label: 'Explore', section: 'POST', tabGroup: 'post', tabId: 'explore', navGroup: 'Practice' },
-  { id: 'nav.post.history', path: '/post/history', label: 'History', section: 'POST', tabGroup: 'post', tabId: 'history', navGroup: 'Tracking' },
-  { id: 'nav.post.memory', path: '/post/memory', label: 'Memory', section: 'POST', tabGroup: 'post', tabId: 'memory', navGroup: 'Trainers' },
-  { id: 'nav.post.memory.elements', path: '/post/memory/elements', label: 'Elements', section: 'POST' },
+  { id: 'nav.post.launcher', path: '/post/launcher', label: 'Launcher', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'launcher', navGroup: 'Practice' },
+  { id: 'nav.post.config', path: '/post/config', label: 'Config', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'config', navGroup: 'Tracking' },
+  { id: 'nav.post.explore', path: '/post/explore', label: 'Explore', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'explore', navGroup: 'Practice' },
+  { id: 'nav.post.history', path: '/post/history', label: 'History', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'history', navGroup: 'Tracking' },
+  { id: 'nav.post.memory', path: '/post/memory', label: 'Memory', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'memory', navGroup: 'Trainers' },
+  { id: 'nav.post.memory.elements', path: '/post/memory/elements', label: 'Elements', section: WORKSPACES.brainTraining.label },
   // Elements practice modes are individually navigable, the way each Morse mode
   // is — so ⌘K and voice can start a drill instead of only opening the page
   // (issue #3249). Per-item memory routes (`/post/memory/:itemId`) stay dynamic
   // and unregistered, like other `:id` detail routes.
-  { id: 'nav.post.memory.elements.study', path: '/post/memory/elements/element-study', label: 'Elements Flash Cards', section: 'POST' },
-  { id: 'nav.post.memory.elements.flash', path: '/post/memory/elements/element-flash', label: 'Element Flash', section: 'POST' },
-  { id: 'nav.post.memory.elements.lyrics', path: '/post/memory/elements/fill-blank', label: 'Elements Fill the Lyrics', section: 'POST' },
-  { id: 'nav.post.memory.elements.learn', path: '/post/memory/elements/learn', label: 'Elements Learn Lyrics', section: 'POST' },
-  { id: 'nav.post.morse', path: '/post/morse', label: 'Morse', section: 'POST', tabGroup: 'post', tabId: 'morse', navGroup: 'Trainers' },
-  { id: 'nav.post.plan', path: '/post/plan', label: 'Practice Plan', section: 'POST', tabGroup: 'post', tabId: 'plan', navGroup: 'Practice' },
-  { id: 'nav.post.morse.copy', path: '/post/morse/copy', label: 'Morse Copy', section: 'POST' },
-  { id: 'nav.post.morse.head-copy', path: '/post/morse/head-copy', label: 'Morse Head Copy', section: 'POST' },
-  { id: 'nav.post.morse.send', path: '/post/morse/send', label: 'Morse Send', section: 'POST' },
-  { id: 'nav.post.morse.tree', path: '/post/morse?ref=tree', label: 'Morse Tree', section: 'POST' },
-  { id: 'nav.post.morse.length', path: '/post/morse?ref=length', label: 'Morse Length', section: 'POST' },
-  { id: 'nav.post.morse.list', path: '/post/morse?ref=list', label: 'Morse List', section: 'POST' },
-  { id: 'nav.post.progress', path: '/post/progress', label: 'Progress', section: 'POST', tabGroup: 'post', tabId: 'progress', navGroup: 'Tracking' },
-  { id: 'nav.post.progress.sessions', path: '/post/progress/sessions', label: 'Progress Sessions', section: 'POST' },
-  { id: 'nav.post.rhetoric', path: '/post/rhetoric', label: 'Rhetoric', section: 'POST', tabGroup: 'post', tabId: 'rhetoric', navGroup: 'Trainers' },
-  { id: 'nav.post.rhetoric.meter', path: '/post/rhetoric/meter', label: 'Rhetoric Iambic Pentameter', section: 'POST' },
-  { id: 'nav.post.rhetoric.diacope', path: '/post/rhetoric/diacope', label: 'Rhetoric Diacope', section: 'POST' },
-  { id: 'nav.post.rhetoric.chiasmus', path: '/post/rhetoric/chiasmus', label: 'Rhetoric Chiasmus', section: 'POST' },
-  { id: 'nav.post.rhetoric.progressia', path: '/post/rhetoric/progressia', label: 'Rhetoric Progressia', section: 'POST' },
-  { id: 'nav.post.rhetoric.brainstorm', path: '/post/rhetoric/brainstorm', label: 'Rhetorical Brainstorm', section: 'POST' },
-  { id: 'nav.post.wordplay', path: '/post/wordplay', label: 'Wordplay', section: 'POST', tabGroup: 'post', tabId: 'wordplay', navGroup: 'Trainers' },
-  { id: 'nav.post.wordplay.compound-chain', path: '/post/wordplay/compound-chain', label: 'Compound Chain', section: 'POST' },
-  { id: 'nav.post.wordplay.bridge-word', path: '/post/wordplay/bridge-word', label: 'Bridge Word', section: 'POST' },
-  { id: 'nav.post.wordplay.double-meaning', path: '/post/wordplay/double-meaning', label: 'Double Meaning', section: 'POST' },
-  { id: 'nav.post.wordplay.idiom-twist', path: '/post/wordplay/idiom-twist', label: 'Idiom Twist', section: 'POST' },
+  { id: 'nav.post.memory.elements.study', path: '/post/memory/elements/element-study', label: 'Elements Flash Cards', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.memory.elements.flash', path: '/post/memory/elements/element-flash', label: 'Element Flash', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.memory.elements.lyrics', path: '/post/memory/elements/fill-blank', label: 'Elements Fill the Lyrics', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.memory.elements.learn', path: '/post/memory/elements/learn', label: 'Elements Learn Lyrics', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.morse', path: '/post/morse', label: 'Morse', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'morse', navGroup: 'Trainers' },
+  { id: 'nav.post.plan', path: '/post/plan', label: 'Practice Plan', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'plan', navGroup: 'Practice' },
+  { id: 'nav.post.morse.copy', path: '/post/morse/copy', label: 'Morse Copy', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.morse.head-copy', path: '/post/morse/head-copy', label: 'Morse Head Copy', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.morse.send', path: '/post/morse/send', label: 'Morse Send', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.morse.tree', path: '/post/morse?ref=tree', label: 'Morse Tree', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.morse.length', path: '/post/morse?ref=length', label: 'Morse Length', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.morse.list', path: '/post/morse?ref=list', label: 'Morse List', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.progress', path: '/post/progress', label: 'Progress', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'progress', navGroup: 'Tracking' },
+  { id: 'nav.post.progress.sessions', path: '/post/progress/sessions', label: 'Progress Sessions', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.rhetoric', path: '/post/rhetoric', label: 'Rhetoric', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'rhetoric', navGroup: 'Trainers' },
+  { id: 'nav.post.rhetoric.meter', path: '/post/rhetoric/meter', label: 'Rhetoric Iambic Pentameter', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.rhetoric.diacope', path: '/post/rhetoric/diacope', label: 'Rhetoric Diacope', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.rhetoric.chiasmus', path: '/post/rhetoric/chiasmus', label: 'Rhetoric Chiasmus', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.rhetoric.progressia', path: '/post/rhetoric/progressia', label: 'Rhetoric Progressia', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.rhetoric.brainstorm', path: '/post/rhetoric/brainstorm', label: 'Rhetorical Brainstorm', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.wordplay', path: '/post/wordplay', label: 'Wordplay', section: WORKSPACES.brainTraining.label, tabGroup: 'post', tabId: 'wordplay', navGroup: 'Trainers' },
+  { id: 'nav.post.wordplay.compound-chain', path: '/post/wordplay/compound-chain', label: 'Compound Chain', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.wordplay.bridge-word', path: '/post/wordplay/bridge-word', label: 'Bridge Word', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.wordplay.double-meaning', path: '/post/wordplay/double-meaning', label: 'Double Meaning', section: WORKSPACES.brainTraining.label },
+  { id: 'nav.post.wordplay.idiom-twist', path: '/post/wordplay/idiom-twist', label: 'Idiom Twist', section: WORKSPACES.brainTraining.label },
 
   { id: 'nav.settings.ai-assignments', path: '/settings/ai-assignments', label: 'AI Assignments', section: 'Settings', tabId: 'ai-assignments', navGroup: 'Agents' },
   { id: 'nav.settings.api-access', path: '/settings/api-access', label: 'API Access', section: 'Settings', tabId: 'api-access', navGroup: 'Access' },
@@ -399,14 +400,14 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.settings.embeddings', path: '/models/embeddings', label: 'Embeddings', section: 'Models', tabId: 'embeddings', navGroup: 'Library', previousPaths: ['/settings/embeddings'] },
   { id: 'nav.settings.local-llm', path: '/models/llms', label: 'Model Library', section: 'Models', tabId: 'llms', navGroup: 'Library', previousPaths: ['/settings/local-llm'] },
   { id: 'nav.models.llms.abuse', path: ABUSE_GUARD_PAGE_PATH, label: 'Abuse Guard', section: 'Models', tabId: 'abuse', navGroup: 'Policies' },
-  { id: 'nav.models.llms.jev', path: '/models/decision-classifiers/jev', label: 'Jev', section: 'Models', parentPath: '/models/decision-classifiers', previousPaths: ['/models/llms/jev'] },
-  { id: 'nav.models.laya-mlx', path: '/models/decision-classifiers/laya-mlx', label: 'Laya-MLX', section: 'Models', parentPath: '/models/decision-classifiers' },
-  { id: 'nav.models.embedding-head', path: '/models/decision-classifiers/embedding-head', label: 'Embedding head', section: 'Models', parentPath: '/models/decision-classifiers' },
-  { id: 'nav.models.jev.try', path: '/models/decision-classifiers/jev/try', label: 'Jev Try a decision', section: 'Models' },
-  { id: 'nav.models.jev.integrations', path: '/models/decision-classifiers/jev/integrations', label: 'Jev Integrations', section: 'Models' },
-  { id: 'nav.models.jev.results', path: '/models/decision-classifiers/jev/results', label: 'Jev Results', section: 'Models' },
-  { id: 'nav.models.jev.training', path: '/models/decision-classifiers/jev/training', label: 'Jev Training', section: 'Models' },
-  { id: 'nav.models.jev.setup', path: '/models/decision-classifiers/jev/setup', label: 'Jev Setup', section: 'Models' },
+  { id: 'nav.models.llms.jev', path: '/models/decision-classifiers/jev', label: LOCAL_MODEL_ENGINES.jev.name, section: 'Models', parentPath: '/models/decision-classifiers', previousPaths: ['/models/llms/jev'] },
+  { id: 'nav.models.laya-mlx', path: '/models/decision-classifiers/laya-mlx', label: LOCAL_MODEL_ENGINES['laya-mlx'].name, section: 'Models', parentPath: '/models/decision-classifiers' },
+  { id: 'nav.models.embedding-head', path: '/models/decision-classifiers/embedding-head', label: LOCAL_MODEL_ENGINES['embedding-head'].name, section: 'Models', parentPath: '/models/decision-classifiers' },
+  { id: 'nav.models.jev.try', path: '/models/decision-classifiers/jev/try', label: `${LOCAL_MODEL_ENGINES.jev.name} Try a decision`, section: 'Models' },
+  { id: 'nav.models.jev.integrations', path: '/models/decision-classifiers/jev/integrations', label: `${LOCAL_MODEL_ENGINES.jev.name} Integrations`, section: 'Models' },
+  { id: 'nav.models.jev.results', path: '/models/decision-classifiers/jev/results', label: `${LOCAL_MODEL_ENGINES.jev.name} Results`, section: 'Models' },
+  { id: 'nav.models.jev.training', path: '/models/decision-classifiers/jev/training', label: `${LOCAL_MODEL_ENGINES.jev.name} Training`, section: 'Models' },
+  { id: 'nav.models.jev.setup', path: '/models/decision-classifiers/jev/setup', label: `${LOCAL_MODEL_ENGINES.jev.name} Setup`, section: 'Models' },
   // Split out of the LLMs page (#7414): managing the SERVERS that run models is
   // a different job from browsing the weights they serve, and it was the LLMs
   // default view, not a drill-down — so it gets a sibling tab rather than a
@@ -444,7 +445,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.data', path: '/data', label: 'Data', section: 'Dev Tools' },
   { id: 'nav.instances', path: '/instances', label: 'Instances', section: 'Dev Tools' },
   { id: 'nav.loops', path: '/loops', label: 'Loops', section: 'Dev Tools' },
-  { id: 'nav.devtools.processes', path: '/devtools/processes', label: 'Processes', section: 'Dev Tools', tabGroup: 'processes', tabId: 'pm2', tabLabel: 'PM2' },
+  { id: 'nav.devtools.processes', path: '/devtools/processes', label: 'Processes', section: 'Dev Tools', tabGroup: 'processes', tabId: 'pm2', tabLabel: TABS.processesPm2 },
   { id: 'nav.devtools.agents', path: '/devtools/processes/agents', parentPath: '/devtools/processes', label: 'AI Agents', section: 'Dev Tools', tabGroup: 'processes', tabId: 'agents', previousPaths: ['/devtools/agents'] },
   { id: 'nav.security', path: '/security', label: 'Security Camera', section: 'Dev Tools' },
   { id: 'nav.system-health', path: '/system-resources/overview', label: 'System Resources', section: 'Dev Tools', tabGroup: 'system-resources', tabId: 'overview', tabLabel: 'Overview', previousPaths: ['/system-health', '/system-resources', '/cos/health'] },

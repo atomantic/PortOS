@@ -10,6 +10,7 @@ import { filterNavByFeatures } from '../lib/navFeatures.js';
 import { LOCAL_SECTION_ROWS, NAV_PRESENTATION, localRowHref } from '../lib/navPresentation.js';
 import { getSystemHealth } from '../services/apiSystem.js';
 import { NAV_COMMANDS } from '../../../server/lib/navManifest.js';
+import { PROCESS_COPY } from '../../../server/lib/ui/copyGlossary.js';
 
 export const DEV_TOOLS_DASHBOARD_PATH = '/devtools/dashboard';
 
@@ -30,7 +31,7 @@ export const DEV_TOOL_BLURBS = {
   '/devtools/jira': 'Your JIRA tickets',
   '/devtools/jira/reports': 'Sprint and status reports',
   '/loops': 'Recurring AI prompts on an interval',
-  '/devtools/processes': 'PM2 processes and running AI agents',
+  '/devtools/processes': PROCESS_COPY.devToolsBlurb,
   '/security': 'Remote camera and mic feed',
   '/shell': 'Browser terminal on this host',
   '/system-resources/overview': 'CPU, memory, disk and queues',

@@ -190,11 +190,11 @@ describe('ChiefOfStaff grouped tab navigation', () => {
     await renderSettledAt(page);
 
     const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
-    expect(await within(nav).findByRole('link', { name: 'GSD' })).toBeInTheDocument();
+    expect(await within(nav).findByRole('link', { name: 'Projects' })).toBeInTheDocument();
     expect(within(nav).getAllByRole('link').map(link => link.textContent)).toEqual([
       'Dashboard', 'Briefing', 'Tasks', 'Agents', 'System Tasks',
       'Runs', 'Run Events', 'Config',
-      'Schedule', 'Timeline', 'Digest', 'GSD',
+      'Schedule', 'Timeline', 'Digest', 'Projects',
       'Learning', 'Memory', 'Mind',
     ]);
   });
@@ -281,9 +281,9 @@ describe('ChiefOfStaff grouped tab navigation', () => {
   it('keeps GSD out of navigation when its feature is disabled', async () => {
     await renderSettledAt('tasks');
     const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
-    expect(await within(nav).findByRole('link', { name: 'GSD' })).toBeInTheDocument();
+    expect(await within(nav).findByRole('link', { name: 'Projects' })).toBeInTheDocument();
     act(() => publishInstanceFeatures([{ id: 'gsd', enabled: false }]));
-    expect(within(nav).queryByRole('link', { name: 'GSD' })).toBeNull();
+    expect(within(nav).queryByRole('link', { name: 'Projects' })).toBeNull();
     expect(within(nav).getByRole('link', { name: 'System Tasks' })).toBeInTheDocument();
     act(() => publishInstanceFeatures([]));
   });
@@ -390,13 +390,13 @@ describe('ChiefOfStaff config mount readiness (#11548)', () => {
 
     await renderSettledConfigTab();
     const error = screen.getByRole('alert');
-    expect(error).toHaveTextContent('Could not load CoS status.');
+    expect(error).toHaveTextContent('Could not load Chief of Staff status.');
     expect(screen.queryByRole('heading', { name: 'Chief of Staff settings' })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: /^Media publication/ })).not.toBeInTheDocument();
     expect(api.updateCosConfig).not.toHaveBeenCalled();
 
     await act(async () => {
-      fireEvent.click(within(error).getByRole('button', { name: 'Retry CoS status' }));
+      fireEvent.click(within(error).getByRole('button', { name: 'Retry Chief of Staff status' }));
     });
 
     const expectConfirmedValues = () => {
@@ -415,7 +415,7 @@ describe('ChiefOfStaff config mount readiness (#11548)', () => {
 
     api.getCosStatus.mockRejectedValueOnce(new Error('Unavailable'));
     await act(async () => { socketStub.receive('cos:config:changed'); });
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load CoS status.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load Chief of Staff status.');
     expectConfirmedValues();
     expect(api.updateCosConfig).not.toHaveBeenCalled();
   });
@@ -559,16 +559,16 @@ it('preserves focus after a keyboard toggle and saves the persona collapse prefe
   const user = userEvent.setup();
   localStorage.setItem('cos-panel-collapsed', 'true');
   await renderSettledAt('tasks');
-  const expand = screen.getByRole('button', { name: 'Expand CoS panel' });
+  const expand = screen.getByRole('button', { name: 'Expand Chief of Staff panel' });
   expect(expand).not.toHaveFocus();
   expand.focus();
   await user.keyboard('{Enter}');
   expect(localStorage.getItem('cos-panel-collapsed')).toBe('false');
-  const collapse = screen.getByRole('button', { name: 'Collapse CoS panel' });
+  const collapse = screen.getByRole('button', { name: 'Collapse Chief of Staff panel' });
   expect(collapse).toHaveFocus();
   await user.keyboard('{Enter}');
   expect(localStorage.getItem('cos-panel-collapsed')).toBe('true');
-  expect(screen.getByRole('button', { name: 'Expand CoS panel' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Expand Chief of Staff panel' })).toHaveFocus();
   localStorage.removeItem('cos-panel-collapsed');
 });
 
@@ -964,13 +964,13 @@ describe('ChiefOfStaff dashboard decisions', () => {
   it('puts the call rail where the avatar panel sits, which every other tab keeps', async () => {
     const { unmount } = await renderSettledAt('dashboard');
     expect(await screen.findByRole('complementary', { name: /^Call/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Collapse CoS panel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Collapse Chief of Staff panel' })).not.toBeInTheDocument();
     expect(await screen.findByRole('region', { name: 'Chief of Staff status' })).toBeInTheDocument();
     unmount();
 
     await renderSettledAt('schedule');
     expect(screen.queryByRole('complementary', { name: /^Call/ })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Collapse CoS panel' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Collapse Chief of Staff panel' }).length).toBeGreaterThan(0);
   });
 
   it('reports a failed insights read as a failure and recovers on retry', async () => {
