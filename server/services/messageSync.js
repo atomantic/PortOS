@@ -842,7 +842,7 @@ export async function recordMessageActivity(account, messages = []) {
     candidates = messageActivityCandidates(account, messages);
   }
   if (candidates.length === 0) return { recorded: 0, skipped: 0 };
-  return recordEvents(candidates);
+  return recordEvents(candidates, { fromSync: true });
 }
 
 // One-shot repair of activity rows recorded BEFORE this account's send-as aliases

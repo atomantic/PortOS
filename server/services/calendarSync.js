@@ -464,5 +464,5 @@ async function recordCalendarActivity(account, events) {
   const timezone = await getUserTimezone();
   const candidates = calendarActivityCandidates(account, events, Date.now(), timezone);
   if (candidates.length === 0) return { recorded: 0, skipped: 0 };
-  return recordEvents(candidates);
+  return recordEvents(candidates, { fromSync: true });
 }

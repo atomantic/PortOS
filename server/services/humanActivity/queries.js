@@ -266,7 +266,9 @@ export async function deleteEvents({ ids, source, chatGuid, conversationId, thre
  * User-driven erasure of one source's events (#12987), optionally limited to a
  * `kind` and a `from` (inclusive) / `to` (exclusive) range. `source` is
  * required so a single call can never wipe the whole table. Importers are
- * idempotent, so re-importing the same export restores erased rows.
+ * idempotent, so re-importing the same export restores erased rows. Erasing
+ * without `kind` or `from` also moves the source's sync floor, so background
+ * syncs do not (#25713).
  */
 export async function eraseEvents({ source, kind, from, to } = {}) {
   if (!source) return { deleted: 0 };
@@ -276,6 +278,14 @@ export async function eraseEvents({ source, kind, from, to } = {}) {
   if (kind) { params.push(String(kind)); clauses.push(`kind = $${params.length}`); }
   if (from) { params.push(new Date(from).toISOString()); clauses.push(`happened_at >= $${params.length}`); }
   if (to) { params.push(new Date(to).toISOString()); clauses.push(`happened_at < $${params.length}`); }
+  if (!kind && !from) {
+    // Committed before the delete: a sync that runs during a long one must already see it.
+    await query(
+      `INSERT INTO human_activity_sync_floors (source, floor) VALUES ($1, LEAST($2::timestamptz, NOW()))
+       ON CONFLICT (source) DO UPDATE SET floor = GREATEST(human_activity_sync_floors.floor, EXCLUDED.floor)`,
+      [String(source), to ? new Date(to).toISOString() : null],
+    );
+  }
   const result = await query(
     `DELETE FROM human_activity_events WHERE ${clauses.join(' AND ')}`,
     params,

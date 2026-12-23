@@ -358,6 +358,11 @@ CREATE INDEX IF NOT EXISTS idx_human_activity_participants ON human_activity_eve
 
 CREATE INDEX IF NOT EXISTS idx_human_activity_account_happened ON human_activity_events (account_id, happened_at DESC) WHERE account_id IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS human_activity_sync_floors (
+      source TEXT PRIMARY KEY,
+      floor TIMESTAMPTZ NOT NULL
+    );
+
 CREATE TABLE IF NOT EXISTS post_runs (
     id TEXT PRIMARY KEY,
     mode TEXT NOT NULL CHECK (mode IN ('benchmark', 'test', 'training')),
