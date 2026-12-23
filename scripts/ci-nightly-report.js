@@ -219,7 +219,7 @@ export function buildMainRedIssueBody({ failedJobs, base, head, runUrl, compareB
 export const mainHealthRecoveryLine = (head, runUrl) => `Green again at \`${head.slice(0, 9)}\`: ${runUrl}`;
 
 /** The open "main is red" issue record, `null` when none, `undefined` when the listing failed. */
-async function findOpenMainRedIssue(target, fetchImpl, logger) {
+export async function findOpenMainRedIssue(target, fetchImpl, logger) {
   for (let page = 1; page <= MAX_ISSUE_PAGES; page += 1) {
     const issues = await githubJson(
       fetchImpl,

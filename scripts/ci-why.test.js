@@ -101,6 +101,33 @@ describe('ci:why', () => {
     expect(text).not.toContain('CI Gate');
   });
 
+  it('compares a Windows failure with Linux jobs, and the reverse', async () => {
+    for (const [targetName, otherName] of [['Windows native contracts', 'Server tests (1/4)'], ['Server tests (1/4)', 'Windows native contracts']]) {
+      const printed = (name) => (name.startsWith('Windows') ? 'D:/a/widgets/widgets/server/services/widget.test.js' : 'services/widget.test.js');
+      const { text } = await explain({
+        runs: [ciRun(101, 'feat/a'), ciRun(102, 'feat/b')],
+        jobs: { 101: [job(5, targetName, 'Run tests')], 102: [job(6, otherName, 'Run tests')] },
+        logs: { 5: testLog(printed(targetName)), 6: testLog(printed(otherName)) },
+      });
+      expect(text).toContain('also failing on 1 other branch: runs 102');
+    }
+  });
+
+  it('reports a gate-only failure, and not the jobs a superseded run cancelled', async () => {
+    const gate = await explain({
+      runs: [ciRun(101, 'feat/a')],
+      jobs: { 101: [job(6, 'CI Gate', 'Require every selected job to pass')] },
+      logs: { 6: lintLog },
+    });
+    expect(gate.text).toContain('CI Gate > Require every selected job to pass');
+    const superseded = await explain({
+      runs: [{ ...ciRun(101, 'feat/a'), conclusion: 'cancelled' }],
+      jobs: { 101: [{ id: 7, name: 'Lint client', conclusion: 'cancelled', runner_id: 1, steps: [{ name: 'Lint client', conclusion: 'cancelled' }] }] },
+      logs: {},
+    });
+    expect(superseded.text).toContain('No failed job in this run.');
+  });
+
   it('never reports a failed read as an absence', async () => {
     await expect(explain({ ...shared(), broken: (path) => path === '/actions/runs/101' }))
       .rejects.toThrow('Could not fetch CI run 101');
@@ -135,6 +162,7 @@ describe('ci:why', () => {
     expect(localCommand('client/src/a.test.jsx', 'Client tests (1/2)')).toBe('npm test --prefix client -- src/a.test.jsx');
     expect(localCommand('scripts/a.test.js', 'Server tests (1/4)')).toBe('npm test --prefix server -- ../scripts/a.test.js');
     expect(localCommand('server/a.db.test.js', 'DB tests')).toBe('npm run test:db --prefix server -- a.db.test.js');
+    expect(localCommand('server/a.restore.live.test.js', 'DB tests')).toBe('npm test --prefix server -- a.restore.live.test.js');
   });
 
   it('exits non-zero with one line, without the token, when GitHub is unreachable', async () => {
