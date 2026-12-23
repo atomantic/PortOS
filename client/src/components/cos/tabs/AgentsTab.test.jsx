@@ -33,35 +33,41 @@ vi.mock('../../../services/apiAgents.js', () => ({
 
 vi.mock('../../ui/Toast');
 
-vi.mock('./AgentCard', () => ({
-  default: ({ agent, durations, liveOutput, onFeedbackChange, onResume, onRelaunch, onDelete }) => (
-    <div data-testid={`agent-${agent.id}`}>
-      <span>{agent.metadata?.taskDescription}</span>
-      {liveOutput?.map(({ line }) => <p key={line}>{line}</p>)}
-      <output data-testid={`durations-${agent.id}`}>{JSON.stringify(durations)}</output>
-      {onDelete && <button type="button" onClick={() => onDelete(agent.id)}>Delete {agent.id}</button>}
-      <input aria-label={`Card draft ${agent.id}`} defaultValue="" />
-      {onResume && (
-        <button type="button" onClick={() => onResume(agent)}>Resume {agent.id}</button>
-      )}
-      {onRelaunch && (
-        <button type="button" onClick={() => onRelaunch(agent)}>Relaunch {agent.id}</button>
-      )}
-      {agent.feedback?.rating && <span>Feedback: {agent.feedback.rating}</span>}
-      {!agent.feedback?.rating && (
-        <button
-          type="button"
-          onClick={() => onFeedbackChange?.({
-            ...agent,
-            feedback: { rating: 'positive', submittedAt: '2026-07-13T12:00:00.000Z' },
-          }, agent)}
-        >
-          Rate {agent.metadata?.taskDescription}
-        </button>
-      )}
-    </div>
-  ),
-}));
+vi.mock('./AgentCard', async () => {
+  const { useAgentLiveOutput } = await import('../cosLiveStore');
+  return {
+    default: ({ agent, durations, liveOutput: liveOutputProp, onFeedbackChange, onResume, onRelaunch, onDelete }) => {
+      const liveOutput = useAgentLiveOutput(agent.id, liveOutputProp);
+      return (
+        <div data-testid={`agent-${agent.id}`}>
+          <span>{agent.metadata?.taskDescription}</span>
+          {liveOutput?.map(({ line }) => <p key={line}>{line}</p>)}
+          <output data-testid={`durations-${agent.id}`}>{JSON.stringify(durations)}</output>
+          {onDelete && <button type="button" onClick={() => onDelete(agent.id)}>Delete {agent.id}</button>}
+          <input aria-label={`Card draft ${agent.id}`} defaultValue="" />
+          {onResume && (
+            <button type="button" onClick={() => onResume(agent)}>Resume {agent.id}</button>
+          )}
+          {onRelaunch && (
+            <button type="button" onClick={() => onRelaunch(agent)}>Relaunch {agent.id}</button>
+          )}
+          {agent.feedback?.rating && <span>Feedback: {agent.feedback.rating}</span>}
+          {!agent.feedback?.rating && (
+            <button
+              type="button"
+              onClick={() => onFeedbackChange?.({
+                ...agent,
+                feedback: { rating: 'positive', submittedAt: '2026-07-13T12:00:00.000Z' },
+              }, agent)}
+            >
+              Rate {agent.metadata?.taskDescription}
+            </button>
+          )}
+        </div>
+      );
+    },
+  };
+});
 
 // Stands in for the real dialog's submit: the payload shape it hands back is
 // what AgentsTab has to route to the right endpoint.
@@ -151,6 +157,7 @@ beforeEach(() => {
 });
 
 it('reuses completed history sorting and feedback counts on live output updates', async () => {
+  const { CosLiveStoreProvider, createCosLiveStore } = await import('../cosLiveStore');
   const recent = completedAgent('recent', 'Recent completed job');
   const archived = completedAgent('archived', 'Earlier completed job', { completedAt: '2026-07-12T10:00:00.000Z' });
   Object.defineProperties(recent, {
@@ -167,10 +174,12 @@ it('reuses completed history sorting and feedback counts on live output updates'
   const running = { id: 'running', status: 'running' };
   const agents = [recent, archived, running];
   const onRefresh = vi.fn();
-  const view = liveOutputs => (
-    <MemoryRouter><AgentsTab agents={agents} liveOutputs={liveOutputs} onRefresh={onRefresh} providers={[]} apps={[]} /></MemoryRouter>
+  const store = createCosLiveStore();
+  render(
+    <CosLiveStoreProvider store={store}>
+      <MemoryRouter><AgentsTab agents={agents} onRefresh={onRefresh} providers={[]} apps={[]} /></MemoryRouter>
+    </CosLiveStoreProvider>
   );
-  const { rerender } = render(view({}));
   expect(await screen.findByTestId('agent-recent')).toBeInTheDocument();
   expect(screen.getByTestId('agent-archived')).toBeInTheDocument();
   for (const read of reads) {
@@ -178,11 +187,20 @@ it('reuses completed history sorting and feedback counts on live output updates'
     read.mockClear();
   }
 
-  rerender(view({ running: [{ line: 'New terminal output' }] }));
+  vi.useFakeTimers();
+  try {
+    act(() => {
+      store.queueAgentOutput('running', 'New terminal output');
+      vi.advanceTimersByTime(100);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 
   expect(screen.getByText('New terminal output')).toBeInTheDocument();
   expect(screen.getByTestId('agent-recent')).toBeInTheDocument();
   for (const read of reads) expect(read).not.toHaveBeenCalled();
+  store.destroy();
 });
 
 it('debounces server search, discards superseded responses and pages matching older agents', async () => {

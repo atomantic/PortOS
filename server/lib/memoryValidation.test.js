@@ -7,9 +7,46 @@ import {
   memoryUpdateSchema,
   memorySearchSchema,
   memoryListSchema,
+  memoryGraphQuerySchema,
 } from './memoryValidation.js';
 
 describe('memoryValidation.js', () => {
+  describe('memoryGraphQuerySchema', () => {
+    it('defaults limit to 300 when omitted or empty', () => {
+      expect(memoryGraphQuerySchema.parse({})).toEqual({
+        limit: 300,
+        types: undefined,
+        categories: undefined
+      });
+      expect(memoryGraphQuerySchema.parse({ limit: '', types: '', categories: '' })).toEqual({
+        limit: 300,
+        types: undefined,
+        categories: undefined
+      });
+    });
+
+    it('accepts valid limit up to 1000 and CSV types/categories', () => {
+      expect(memoryGraphQuerySchema.parse({
+        limit: '1000',
+        types: 'fact, learning',
+        categories: 'science, eng'
+      })).toEqual({
+        limit: 1000,
+        types: ['fact', 'learning'],
+        categories: ['science', 'eng']
+      });
+    });
+
+    it('rejects invalid limit values and unknown types', () => {
+      expect(memoryGraphQuerySchema.safeParse({ limit: '0' }).success).toBe(false);
+      expect(memoryGraphQuerySchema.safeParse({ limit: '-5' }).success).toBe(false);
+      expect(memoryGraphQuerySchema.safeParse({ limit: '1001' }).success).toBe(false);
+      expect(memoryGraphQuerySchema.safeParse({ limit: 'abc' }).success).toBe(false);
+      expect(memoryGraphQuerySchema.safeParse({ limit: '12.5' }).success).toBe(false);
+      expect(memoryGraphQuerySchema.safeParse({ types: 'fact,unknown' }).success).toBe(false);
+    });
+  });
+
   describe('memoryTypeEnum', () => {
     it('should accept valid memory types', () => {
       expect(memoryTypeEnum.safeParse('fact').success).toBe(true);

@@ -254,7 +254,7 @@ function WardrobeRow({ wardrobe, editable, onCommit, onRemove }) {
           type="button"
           onClick={onRemove}
           title={`Remove ${wardrobe.name || 'this outfit'}`} aria-label={`Remove ${wardrobe.name || 'this outfit'}`}
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 text-gray-500 hover:text-port-error"
+          className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 text-gray-500 hover:text-port-error"
         >
           <Trash2 size={12} />
         </button>
@@ -671,7 +671,7 @@ export default function CanonCard({
                   onClick={() => onPreview?.(ref)}
                   aria-label={`Preview ${entry.name} reference`}
                   title={ref}
-                  className={`w-full h-full pointer-coarse:min-h-11 pointer-coarse:min-w-11 bg-port-bg rounded overflow-hidden border ${
+                  className={`port-hit-target-24 w-full h-full pointer-coarse:min-h-11 pointer-coarse:min-w-11 bg-port-bg rounded overflow-hidden border ${
                     isPrimary ? 'border-port-accent' : 'border-port-border hover:border-port-accent/50'
                   } cursor-zoom-in p-0`}
                 >
@@ -695,7 +695,7 @@ export default function CanonCard({
                       : `Pin ${ref} as ${entry.name}'s primary reference`} aria-label={isPrimary
                       ? `Unpin ${ref} as primary reference`
                       : `Pin ${ref} as ${entry.name}'s primary reference`}
-                    className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute top-0.5 right-0.5 p-0.5 rounded ${
+                    className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute top-0.5 right-0.5 p-0.5 rounded ${
                       isPrimary
                         ? 'bg-port-accent text-port-on-accent'
                         : 'bg-port-bg/80 text-gray-400 hover:text-port-accent'

@@ -98,6 +98,27 @@ function preserveChild(child) {
   git(child, 'commit', '-m', 'preserve staged child work'); git(child, 'add', '.');
   git(child, 'commit', '-m', 'preserve unstaged child work'); return publish(child);
 }
+/**
+ * Leave `dir` on a local merge whose twin the forge already published. `edit` changes only the local merge;
+ * `unpublished` keeps its feature commit off origin.
+ */
+function localMerge(dir, { edit, octopus = false, unpublished = false } = {}) {
+  const lines = (first, last) => writeFileSync(join(dir, 'shared.txt'), [first, ...Array(8).fill('same'), last, ''].join('\n'));
+  lines('base', 'base'); git(dir, 'add', '.'); git(dir, 'commit', '-m', 'shared base');
+  const base = git(dir, 'rev-parse', 'HEAD');
+  git(dir, 'checkout', '-b', 'feature'); lines('base', 'feature'); git(dir, 'commit', '-am', 'feature work');
+  git(dir, 'checkout', 'main'); lines('main', 'base'); git(dir, 'commit', '-am', 'main work');
+  git(dir, 'push', 'origin', 'main');
+  if (!unpublished) {
+    git(dir, 'checkout', '--detach'); git(dir, 'merge', '--no-ff', '-m', 'forge merge', 'feature');
+    git(dir, 'push', 'origin', 'HEAD:main'); git(dir, 'checkout', 'main');
+  }
+  git(dir, 'merge', '--no-ff', '-m', 'local merge', 'feature');
+  if (edit) { lines('main', edit); git(dir, 'commit', '-a', '--amend', '--no-edit'); }
+  if (octopus) git(dir, 'reset', '--hard', git(dir, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD^1', '-p', 'HEAD^2', '-p', base, '-m', 'local octopus'));
+  return { base, head: git(dir, 'rev-parse', 'HEAD') };
+}
+const dropObject = (dir, id) => rmSync(join(dir, '.git', 'objects', id.slice(0, 2), id.slice(2)));
 const evaluate = (task = facts.task) => evaluateSuccessCriteria({ task, agentId: 'agent-repair', success: true,
   workspacePath: facts.repo, startedAt: Date.now() });
 
@@ -141,6 +162,44 @@ describe('checkout repair public completion boundary', () => {
     facts.forge = true; facts.pr.state = 'closed'; expect(await evaluate()).toBe(false);
     facts.pr.state = 'open'; expect(await evaluate()).toBe(true);
     facts.pr.headSha = 'a'.repeat(40); expect(await evaluate()).toBe(false);
+  });
+
+  it('accepts a captured local merge that a rebase onto its published parents flattened', async () => {
+    repo(); const { head } = localMerge(facts.repo); await dispatch();
+    git(facts.repo, 'rebase', 'origin/main');
+    expect(facts.task.metadata.repoRepairContract.head).toBe(head);
+    expect(git(facts.repo, 'rev-list', 'origin/main').split('\n')).not.toContain(head);
+    expect(await evaluate()).toBe(true);
+  });
+
+  for (const [kind, options] of [
+    ['hand-edited resolution', { edit: 'unpublished resolution' }], ['octopus', { octopus: true }],
+    ['unpublished parent', { unpublished: true }], ['unreadable commit', {}], ['unreadable base', {}],
+  ]) it(`refuses a flattened merge with ${kind}`, async () => {
+    repo(); const { base, head } = localMerge(facts.repo, options); await dispatch();
+    git(facts.repo, 'reset', '--hard', 'origin/main');
+    if (kind === 'unreadable commit') dropObject(facts.repo, head);
+    if (kind === 'unreadable base') dropObject(facts.repo, git(facts.repo, 'rev-parse', `${base}:shared.txt`));
+    expect(await checkUpdateRepoReadiness({ repoPath: facts.repo, excludeAgentId: 'agent-repair' })).toMatchObject({ ready: true });
+    expect(await evaluate()).toBe(false);
+  });
+
+  it('still requires staged and unstaged work captured beside a flattened merge', async () => {
+    repo(); localMerge(facts.repo);
+    writeFileSync(join(facts.repo, 'README.md'), 'staged work\n'); git(facts.repo, 'add', '.');
+    writeFileSync(join(facts.repo, 'README.md'), 'unstaged work\n'); await dispatch();
+    git(facts.repo, 'reset', '--hard', 'origin/main'); expect(await evaluate()).toBe(false);
+    writeFileSync(join(facts.repo, 'README.md'), 'staged work\n'); git(facts.repo, 'commit', '-am', 'preserve staged');
+    git(facts.repo, 'push', 'origin', 'main'); expect(await evaluate()).toBe(false);
+    writeFileSync(join(facts.repo, 'README.md'), 'unstaged work\n'); git(facts.repo, 'commit', '-am', 'preserve unstaged');
+    git(facts.repo, 'push', 'origin', 'main'); expect(await evaluate()).toBe(true);
+  });
+
+  for (const [verdict, edit] of [['accepts', undefined], ['refuses edits in', 'unpublished resolution']]) it(`${verdict} a flattened submodule merge`, async () => {
+    repo(); const child = submodule(facts.repo, 'deps/child'); const { head } = localMerge(child, { edit }); await dispatch();
+    expect(facts.task.metadata.repoRepairContract.submodules[0].repository.head).toBe(head);
+    git(child, 'checkout', '--detach', git(facts.repo, 'rev-parse', 'HEAD:deps/child'));
+    expect(await evaluate()).toBe(!edit);
   });
 
   for (const kind of ['dirty', 'conflicted', 'detached', 'wrong-branch', 'interrupted', 'unpublished', 'other-owner', 'paused-owner', 'unreadable-owners', 'task', 'dispatch', 'repository', 'instance', 'origin', 'unreadable-fetch', 'missing-binding']) it(`refuses ${kind} without changing Git or ownership`, async () => {

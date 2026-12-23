@@ -1036,7 +1036,7 @@ describe.skipIf(!runDb)('memoryDB bounded graph snapshot (#9526)', () => {
   beforeEach(resetMemories);
 
   it('returns an empty graph, and retains null-vector nodes without similarity edges', async () => {
-    expect(await memoryDB.getGraphData()).toEqual({ nodes: [], edges: [] });
+    expect(await memoryDB.getGraphData()).toEqual({ nodes: [], edges: [], totalActive: 0 });
     const note = await memoryDB.createMemory({ type: 'fact', content: 'No embedding.' });
     const graph = await memoryDB.getGraphData();
     expect(graph.nodes.map(n => n.id)).toEqual([note.id]);
@@ -1287,8 +1287,8 @@ describe.skipIf(!runDb)('memoryDB scoped graph sources (#10953)', () => {
     // Empty scope never reaches the database; absent scope is the full graph.
     const probe = observeGraph();
     try {
-      expect(await memoryDB.getGraphData({ sourceIds: [] })).toEqual({ nodes: [], edges: [] });
-      expect(await memoryDB.getGraphData({ sourceIds: ['not-a-uuid'] })).toEqual({ nodes: [], edges: [] });
+      expect(await memoryDB.getGraphData({ sourceIds: [] })).toEqual({ nodes: [], edges: [], totalActive: 0 });
+      expect(await memoryDB.getGraphData({ sourceIds: ['not-a-uuid'] })).toEqual({ nodes: [], edges: [], totalActive: 0 });
       expect(probe.observation.statements).toEqual([]);
     } finally {
       probe.restore();

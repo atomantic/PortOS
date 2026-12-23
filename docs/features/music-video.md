@@ -73,8 +73,8 @@ delegates checkpoints to the selected model and records its decisions and issues
 with the run, within configured revision and spend limits.
 
 **Project settings > Spend** lists each paid lane's renders, estimated from list
-prices. Higgsfield and Google bill every submit and cannot always cancel it, so a
-render that fails or is canceled after the provider accepted it is still charged.
+prices. Higgsfield, Google and Vivix bill every submit and cannot always cancel
+it (Vivix has no cancel at all), so a render that fails or is canceled after the provider accepted it is still charged.
 Those are totalled apart from completed spend ("$4.20 spent · 3 failed renders
 billed ($1.05)") at the job's stored estimate. A render that failed before
 submit, or a busy-provider attempt that was requeued, is not counted. Past jobs
@@ -367,6 +367,14 @@ actual transition in a continuous proof, first muted and then with the song.
 Follow each moving part against a fixed landmark. After trimming, verify
 that the cause is still visible before the reaction. Recheck neighboring
 cuts and distant returns whenever you replace a take.
+
+## Vivix clips
+
+**Vivix video** is one of the paid clip backends. Cutaway shots render on a
+Vivix W1.2 speed, which the project's render settings or the shot picks, and
+spend W credits. Performance shots lip-sync to the song on the A1 avatar, which
+spends A credits. See [Vivix model options](../VIVIX_MODELS.md) for the two
+balances, limits and setup.
 
 ## Render shots as one take with Grok
 

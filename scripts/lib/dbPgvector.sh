@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by setup-native for the PostgreSQL 17 Homebrew keg.
 
 # Map supported Homebrew pgvector releases to pinned upstream commit SHAs so

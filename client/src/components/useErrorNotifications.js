@@ -7,6 +7,7 @@
 import { useEffect, useCallback } from 'react';
 import toast from './ui/Toast';
 import socket from '../services/socket';
+import { reportDatabaseUnavailable } from '../services/databaseStatus.js';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 
@@ -53,6 +54,14 @@ export function useErrorNotifications() {
       // primary model balked. Handled before the warning-drop below.
       if (error.code === 'AI_PROVIDER_CONTENT_REFUSED') {
         toast(error.message, { duration: 7000, icon: '🛟' });
+        console.warn(`[${error.code}] ${error.message}${formatContext(error.context)}`);
+        return;
+      }
+
+      // Route database outages into the single inline DatabaseStatusBanner
+      // instead of stacking duplicate red error toasts on every failed widget.
+      if (error.code === 'DATABASE_UNAVAILABLE') {
+        reportDatabaseUnavailable(error.message);
         console.warn(`[${error.code}] ${error.message}${formatContext(error.context)}`);
         return;
       }

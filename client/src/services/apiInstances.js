@@ -10,6 +10,8 @@ export const getInstances = (options) => request('/instances', options);
 export const getAssignableInstances = (options) => request('/instances/assignable', options);
 export const updateSelfInstance = (data, options = {}) => request('/instances/self', { method: 'PUT', body: JSON.stringify(data), ...options });
 export const addPeer = (data, options = {}) => request('/instances/peers', { method: 'POST', body: JSON.stringify(data), ...options });
+export const approvePendingDiscovery = (id, options = {}) => request(`/instances/peers/discoveries/${encodeURIComponent(id)}/approve`, { method: 'POST', ...options });
+export const dismissPendingDiscovery = (id, options = {}) => request(`/instances/peers/discoveries/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 export const addTailcatPeer = (data, options = {}) => request('/instances/peers/tailcat', { method: 'POST', body: JSON.stringify(data), ...options });
 // Saved tailcat forwards. Rows never carry the tc address — only its redacted
 // form — so a failed forward can be retried without re-pasting the capability.

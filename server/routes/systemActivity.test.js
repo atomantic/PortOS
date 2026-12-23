@@ -3,14 +3,14 @@ import express from '../lib/http/index.js';
 import { activeRenderSummarySchema } from '../lib/systemHealthValidation.js';
 import { request } from '../lib/testHelper.js';
 
-const deps = vi.hoisted(() => ({ loaded: vi.fn(), loadedError: vi.fn(), runs: vi.fn(), count: vi.fn() }));
+const deps = vi.hoisted(() => ({ loaded: vi.fn(), loadedError: vi.fn(), runs: vi.fn(), count: vi.fn(), runnerAgents: vi.fn() }));
 // Activity collects 3D model jobs from the database; answer that there are none.
 vi.mock('../lib/db.js', async (load) => (await import('../lib/mockPathsDataRoot.js')).mockEmptyDatabase(await load()));
 vi.mock('../lib/cudaCapability.js', () => ({ getCudaCapability: async () => ({ status: 'absent', gpus: [] }) }));
 vi.mock('../services/mediaJobQueue/index.js', () => ({ listJobs: () => [], getRunningJob: () => null, getQueueCapacity: () => ({ byKind: {} }) }));
 vi.mock('../services/imageTo3d/models.js', () => ({ listGeneratingModelSummaries: async () => [], getActiveModelOperationCount: () => 0 }));
 vi.mock('../services/persistent/persistentMindSupervisor.js', () => ({ isPersistentMindTurnRunning: () => false }));
-vi.mock('../services/cos/cosRunnerClient.js', () => ({ getActiveAgentsFromRunner: async () => [] }));
+vi.mock('../services/cos/cosRunnerClient.js', () => ({ getActiveAgentsFromRunner: deps.runnerAgents }));
 vi.mock('../services/ollamaManager.js', () => ({ getLoadedModels: deps.loaded, getLastLoadedModelsError: deps.loadedError }));
 vi.mock('../services/cos/cosStatusRead.js', () => ({}));
 vi.mock('../services/cos/cosTaskStore.js', () => ({ getPendingTaskIds: async () => [] }));
@@ -22,15 +22,19 @@ vi.mock('../services/runner.js', () => ({ getActiveRunCount: deps.count, getActi
 vi.mock('../services/backup.js', () => ({ isBackupInProgress: () => false }));
 
 let app;
+let authContext;
 describe('system activity routes', () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.resetAllMocks();
+    authContext = { enabled: false };
     deps.count.mockResolvedValue(1);
     deps.runs.mockResolvedValue([{ runId: 'run-1', providerId: 'ollama', model: 'example:7b', source: 'music-video-document', startedAt: '2026-01-01T00:00:00Z' }]);
     deps.loaded.mockResolvedValue([{ id: 'example:7b', name: 'example:7b', size: 1000, sizeVram: 1000, expiresAt: null }]);
     deps.loadedError.mockReturnValue(null);
+    deps.runnerAgents.mockResolvedValue([]);
     app = express();
+    app.use((req, _res, next) => { req.portosAuthContext = authContext; next(); });
     const { default: routes } = await import('./systemActivity.js');
     app.use('/api/system', routes);
   });
@@ -101,5 +105,15 @@ describe('system activity routes', () => {
     const response = await request(app).get('/api/system/gpu-telemetry');
     expect(response.status).toBe(200);
     expect(response.body.ollama).toEqual({ trusted: false, models: [] });
+  });
+
+  it('omits update ownership and skips the credentialed runner probe without host control', async () => {
+    authContext = { enabled: true, authenticated: false };
+    const response = await request(app).get('/api/system/activity');
+    expect(response.status).toBe(200);
+    expect(response.body.activity.idle).toBe(false);
+    expect(response.body).not.toHaveProperty('observedWork');
+    expect(response.body.update).not.toHaveProperty('handoffTracking');
+    expect(deps.runnerAgents).not.toHaveBeenCalled();
   });
 });

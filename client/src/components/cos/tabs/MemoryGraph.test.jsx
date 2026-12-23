@@ -258,6 +258,7 @@ describe('selection detail identity', () => {
     expect(close).toHaveClass('min-h-[44px]', 'min-w-[44px]');
     expect(sceneElement.props.selectedId).toBe('n1');
 
+    await user.tab(); // Max memory nodes
     await user.tab(); // Re-layout
     await user.tab(); // Legend
     await user.tab(); // Close details
@@ -297,8 +298,32 @@ describe('selection detail identity', () => {
   });
 });
 
+describe('node limit and capped active count', () => {
+  it('displays visible versus totalActive count when capped and refetches when limit changes', async () => {
+    const user = userEvent.setup();
+    getMemoryGraph.mockResolvedValue({ ...GRAPH, totalActive: 1240 });
+    await renderGraph();
+
+    expect(getMemoryGraph).toHaveBeenCalledWith(expect.objectContaining({ limit: 300, silent: true }));
+    expect(screen.getByText(/2 of 1,240 active nodes · 1 connection/)).toBeInTheDocument();
+
+    const limitSelect = screen.getByRole('combobox', { name: 'Max memory nodes' });
+    expect(limitSelect).toHaveValue('300');
+
+    getMemoryGraph.mockResolvedValue({ ...GRAPH, totalActive: 1240 });
+    await user.selectOptions(limitSelect, '1000');
+
+    expect(getMemoryGraph).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 1000, silent: true }));
+  });
+});
+
 describe('live graph reconciliation', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('coalesces mutation bursts without replacing the canvas and clears retired selections', async () => {
+    vi.useFakeTimers();
     getMemory.mockResolvedValue({ content: 'Original detail' });
     await renderGraph();
     await act(async () => { sceneElement.props.onSelect(GRAPH.nodes[0]); });
@@ -306,12 +331,22 @@ describe('live graph reconciliation', () => {
     const canvas = screen.getByTestId('graph-canvas');
     let resolveGraph;
     getMemoryGraph.mockImplementationOnce(() => new Promise(resolve => { resolveGraph = resolve; }))
-      .mockResolvedValue({ nodes: [GRAPH.nodes[1]], edges: [] });
+      .mockResolvedValue({ nodes: [GRAPH.nodes[1]], edges: [], totalActive: 1 });
     getMemory.mockResolvedValue({ content: 'Remote detail' });
     await dispatch('cos:memory:updated', { id: 'n1' });
     expect(screen.getByText('Remote detail')).toBeInTheDocument();
+    // Rapid burst across multiple memory socket events coalesces into a single fetch after 1,000 ms.
+    expect(getMemoryGraph).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(getMemoryGraph).toHaveBeenCalledTimes(2);
     await act(async () => {
       for (let i = 0; i < 20; i++) for (const handler of handlers.get('cos:memory:deleted')) handler({ id: 'n1' });
+    });
+    expect(getMemoryGraph).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
     });
     expect(getMemoryGraph).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('graph-canvas')).toBe(canvas);
@@ -323,11 +358,35 @@ describe('live graph reconciliation', () => {
     expect(screen.getByTestId('graph-canvas')).toBe(canvas);
     getMemoryGraph.mockResolvedValue({});
     await dispatch('cos:memory:updated', { id: 'n2' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
     expect(screen.getByText(/Unable to refresh memory graph/)).toBeInTheDocument();
     expect(screen.getByTestId('graph-canvas')).toBe(canvas);
   });
 
+  it('coalesces a rapid multi-event burst into one network fetch', async () => {
+    vi.useFakeTimers();
+    await renderGraph();
+    expect(getMemoryGraph).toHaveBeenCalledTimes(1);
+
+    await dispatch('cos:memory:created', { id: 'n3' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    await dispatch('cos:memory:updated', { id: 'n3' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    await dispatch('cos:memory:extracted', { id: 'n4' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    await dispatch('cos:memory:deleted', { id: 'n1' });
+
+    // Still within the trailing coalesce window — no extra fetch yet.
+    expect(getMemoryGraph).toHaveBeenCalledTimes(1);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(getMemoryGraph).toHaveBeenCalledTimes(2);
+  });
+
   it('reconciles on reconnect and tab-show and disposes a pending graph read', async () => {
+    vi.useFakeTimers();
     const view = render(<MemoryGraph />);
     await act(async () => {});
     getMemoryGraph.mockResolvedValue({ nodes: [GRAPH.nodes[0]], edges: [] });
@@ -337,6 +396,7 @@ describe('live graph reconciliation', () => {
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     const calls = getMemoryGraph.mock.calls.length;
     await dispatch('cos:memory:created', { id: 'n3' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(getMemoryGraph).toHaveBeenCalledTimes(calls);
     visibility.mockReturnValue('visible');
     getMemoryGraph.mockResolvedValue(GRAPH);
@@ -350,6 +410,7 @@ describe('live graph reconciliation', () => {
       return new Promise(resolve => { resolveLate = resolve; });
     });
     await dispatch('cos:memory:updated', { id: 'n1' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     view.unmount();
     expect(signal.aborted).toBe(true);
     await act(async () => { resolveLate(GRAPH); });

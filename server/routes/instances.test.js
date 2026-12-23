@@ -13,6 +13,7 @@ vi.mock('../services/auth.js', () => {
   };
 });
 import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peer/peerHttpClient.js';
+import { ANNOUNCE_PER_IP_LIMIT, __resetAnnounceRateLimitForTests } from '../lib/peer/announceRateLimit.js';
 import { loadData, withData } from '../services/instanceIdentity.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -33,6 +34,11 @@ vi.mock('../services/instances.js', async (importOriginal) => ({
   addPeer: vi.fn(),
   enqueueReciprocalSync: vi.fn(),
   sanitizePeerForClient: vi.fn((peer) => peer),
+  redactPeerForWire: vi.fn((peer) => peer),
+  handleAnnounce: vi.fn(),
+  listPendingDiscoveries: vi.fn(() => []),
+  approvePendingDiscovery: vi.fn(),
+  dismissPendingDiscovery: vi.fn(),
   getAssignableInstances: vi.fn(),
   getPeers: vi.fn(),
   probePeer: vi.fn(),
@@ -804,3 +810,122 @@ describe('Tailcat device management routes', () => {
     expect(getTailcatDevices).not.toHaveBeenCalled();
   });
 });
+
+describe('POST /api/instances/peers/announce rate limiting and identity binding', () => {
+  const peerInstanceId = '11111111-1111-4111-8111-111111111111';
+  const otherInstanceId = '22222222-2222-4222-8222-222222222222';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    __resetAnnounceRateLimitForTests();
+    instances.getPeers.mockResolvedValue([]);
+    instances.handleAnnounce.mockResolvedValue({
+      created: false,
+      pending: true,
+      queued: true,
+      peer: null,
+      discovery: { id: 'disc-1', address: '127.0.0.1', port: 5555, instanceId: peerInstanceId },
+    });
+  });
+
+  it('returns HTTP 202 pending for unapproved announcements and HTTP 429 once the per-IP rate limit is exceeded', async () => {
+    const app = buildApp({ enabled: false, authenticated: false, method: null });
+
+    for (let i = 0; i < ANNOUNCE_PER_IP_LIMIT; i += 1) {
+      const res = await request(app).post('/api/instances/peers/announce')
+        .send({ instanceId: peerInstanceId, port: 5555 + i, name: `peer-${i}` });
+      expect(res.status).toBe(202);
+      expect(res.body).toMatchObject({ pending: true, queued: true, peer: null });
+    }
+    expect(instances.handleAnnounce).toHaveBeenCalledTimes(ANNOUNCE_PER_IP_LIMIT);
+
+    instances.handleAnnounce.mockClear();
+    const throttled = await request(app).post('/api/instances/peers/announce')
+      .send({ instanceId: otherInstanceId, port: 5999, name: 'burst' });
+    expect(throttled.status).toBe(429);
+    expect(throttled.body.code).toBe('ANNOUNCE_RATE_LIMITED');
+    expect(throttled.headers['retry-after']).toBeDefined();
+    expect(instances.handleAnnounce).not.toHaveBeenCalled();
+  });
+
+  it('rejects a paired peer announcing a different instanceId with HTTP 403', async () => {
+    instances.getPeers.mockResolvedValue([
+      { id: 'peer-a', instanceId: peerInstanceId, syncSecret: 'synthetic-pair-secret-32-characters-long' },
+    ]);
+    const app = buildApp({ enabled: true, authenticated: true, method: 'peer', peerId: 'peer-a' });
+
+    const forbidden = await request(remoteRequestHandler(app))
+      .post('/api/instances/peers/announce')
+      .set(PEER_INSTANCE_HEADER, peerInstanceId)
+      .send({ instanceId: otherInstanceId, port: 5555, name: 'spoofed' });
+
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body.code).toBe('PEER_IDENTITY_MISMATCH');
+    expect(instances.handleAnnounce).not.toHaveBeenCalled();
+
+    instances.handleAnnounce.mockResolvedValueOnce({
+      created: false,
+      peer: { instanceId: peerInstanceId },
+    });
+    const allowed = await request(remoteRequestHandler(app))
+      .post('/api/instances/peers/announce')
+      .set(PEER_INSTANCE_HEADER, peerInstanceId)
+      .send({ instanceId: peerInstanceId, port: 5555, name: 'self' });
+    expect(allowed.status).toBe(200);
+    expect(instances.handleAnnounce).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Pending discovery operator routes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(verifySession).mockResolvedValue(true);
+  });
+
+  it('lists, approves, and dismisses pending discoveries for an operator', async () => {
+    const discovery = { id: 'disc-1', address: '192.0.2.10', port: 5555, name: 'New Peer', host: null };
+    const promoted = { id: 'peer-new', address: '192.0.2.10', port: 5555, name: 'New Peer', host: null };
+    instances.listPendingDiscoveries.mockReturnValue([discovery]);
+    instances.approvePendingDiscovery.mockResolvedValue(promoted);
+    instances.dismissPendingDiscovery.mockReturnValue(discovery);
+
+    const app = buildApp({ enabled: false, authenticated: false, method: null });
+    const listRes = await request(app).get('/api/instances/peers/discoveries');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body).toEqual({ discoveries: [discovery] });
+
+    const approveRes = await request(app).post('/api/instances/peers/discoveries/disc-1/approve');
+    expect(approveRes.status).toBe(201);
+    expect(approveRes.body).toEqual(promoted);
+    expect(instances.approvePendingDiscovery).toHaveBeenCalledWith('disc-1');
+
+    const dismissRes = await request(app).delete('/api/instances/peers/discoveries/disc-1');
+    expect(dismissRes.status).toBe(200);
+    expect(dismissRes.body).toEqual({ success: true });
+    expect(instances.dismissPendingDiscovery).toHaveBeenCalledWith('disc-1');
+  });
+
+  it('returns 404 when approving or dismissing an unknown discovery', async () => {
+    instances.approvePendingDiscovery.mockResolvedValue(null);
+    instances.dismissPendingDiscovery.mockReturnValue(null);
+
+    const app = buildApp({ enabled: false, authenticated: false, method: null });
+    expect((await request(app).post('/api/instances/peers/discoveries/missing/approve')).status).toBe(404);
+    expect((await request(app).delete('/api/instances/peers/discoveries/missing')).status).toBe(404);
+  });
+
+  it('refuses anonymous remote and scoped peer callers on pending discovery routes', async () => {
+    vi.mocked(verifySession).mockResolvedValue(false);
+    const remoteAnon = remoteRequestHandler(buildApp({ enabled: false, authenticated: false, method: null }));
+    const scopedPeer = remoteRequestHandler(buildApp({ enabled: true, authenticated: true, method: 'peer', peerId: 'peer-a' }));
+
+    for (const app of [remoteAnon, scopedPeer]) {
+      expect((await request(app).get('/api/instances/peers/discoveries')).status).toBe(403);
+      expect((await request(app).post('/api/instances/peers/discoveries/disc-1/approve')).status).toBe(403);
+      expect((await request(app).delete('/api/instances/peers/discoveries/disc-1')).status).toBe(403);
+    }
+    expect(instances.approvePendingDiscovery).not.toHaveBeenCalled();
+    expect(instances.dismissPendingDiscovery).not.toHaveBeenCalled();
+  });
+});
+

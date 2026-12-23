@@ -6,7 +6,7 @@ import { getAlwaysRunTests } from './ciPlanRules.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import {
   hygieneAffected, planPregateStages, resolvePlanStages, describeBrowserSelection, describeStageCommand, suiteSelected,
-  uncoveredSuites, workflowLintSelected, UNCOVERED_SUITES, SHARED_SLOT_GUARD_RUNNERS,
+  uncoveredSuites, workflowLintSelected, shellLintSelected, UNCOVERED_SUITES, SHARED_SLOT_GUARD_RUNNERS,
 } from './pregateStages.js';
 import { downgradeFullPlan } from './pregateFocusedPlan.js';
 import { stageSpawnEnv } from './pregateProcessGroup.js';
@@ -184,7 +184,7 @@ describe('resolvePlanStages', () => {
       : [`${scope} tests`];
     expect(stages.map(stage => stage.name)).toEqual([
       'hidden-content scan', 'repository hygiene', 'server structural guards', 'client structural guards',
-      'client/server lint', 'workflow lint (actionlint)', ...unit('server'), ...unit('client'), 'client build',
+      'client/server lint', 'workflow lint (actionlint)', 'shell lint (shellcheck)', ...unit('server'), ...unit('client'), 'client build',
       'boot smoke', 'browser suites', 'DB provision (portos_test)', 'DB suite (portos_test)',
     ]);
     for (const scope of ['server', 'client']) {
@@ -211,16 +211,20 @@ describe('UNCOVERED_SUITES', () => {
         expect(Array.isArray(plan.browserFiles)).toBe(true);
         return;
       }
-      // actionlint is a tool probe over the lint selection, not a plan flag.
+      // actionlint and shellcheck are tool probes over the lint selection, not plan flags.
       if (key === 'actionlint') {
         expect(typeof workflowLintSelected(plan)).toBe('boolean');
+        return;
+      }
+      if (key === 'shellcheck') {
+        expect(typeof shellLintSelected(plan)).toBe('boolean');
         return;
       }
       expect(plan, `plan has no '${key}' field`).toHaveProperty(key);
       expect(typeof plan[key]).toBe('boolean');
     });
     const normalized = { ...plan, browser: { files: plan.browserFiles } };
-    expect(Object.keys(UNCOVERED_SUITES).filter((key) => key !== 'actionlint').every((key) => suiteSelected(normalized, key))).toBe(true);
+    expect(Object.keys(UNCOVERED_SUITES).filter((key) => key !== 'actionlint' && key !== 'shellcheck').every((key) => suiteSelected(normalized, key))).toBe(true);
   });
 
   /** A bare `npx vitest` can fetch an unpinned release when node_modules is missing; every emitted one must fail closed. */
@@ -299,7 +303,7 @@ describe('resource suite stages', () => {
   it('orders every selected stage the way CI depends on them, DB suite last', () => {
     const stages = resolvePlanStages(fullPlan, { baseSha: 'base', databaseEnv });
     expect(stages.map((stage) => stage.name)).toEqual([
-      'hidden-content scan', 'repository hygiene', 'client/server lint', 'workflow lint (actionlint)', 'server tests', 'client tests',
+      'hidden-content scan', 'repository hygiene', 'client/server lint', 'workflow lint (actionlint)', 'shell lint (shellcheck)', 'server tests', 'client tests',
       'client build', 'boot smoke', 'browser suites',
       'DB provision (portos_test)', 'DB suite (portos_test)',
     ]);
@@ -308,6 +312,7 @@ describe('resource suite stages', () => {
       'node scripts/repo-health-audit.js --section hygiene --fail-on unreferenced',
       'node scripts/run-ci-lint.js',
       'node scripts/run-actionlint.js',
+      'node scripts/run-shellcheck.js',
       'node scripts/run-ci-tests.js server',
       'node scripts/run-ci-tests.js client',
       'npm run build --prefix client',
@@ -346,8 +351,8 @@ describe('resource suite stages', () => {
     expect(names({ browser: true })).not.toContain('browser');
     expect(names({ build: true })).not.toContain('build');
     expect(names({ smoke: true })).not.toContain('smoke');
-    expect(names({ db: true, browser: true, build: true, smoke: true })).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'server', 'client']);
-    expect(names({})).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'server', 'client', 'build', 'smoke', 'browser', 'db', 'db']);
+    expect(names({ db: true, browser: true, build: true, smoke: true })).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'shellcheck', 'server', 'client']);
+    expect(names({})).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'shellcheck', 'server', 'client', 'build', 'smoke', 'browser', 'db', 'db']);
   });
 
   it('plans no resource stage the planner did not select', () => {
@@ -458,5 +463,45 @@ describe('workflow lint (actionlint) stage', () => {
     expect(uncoveredSuites(workflowPlan, { options: { skipLint: true }, prerequisites: missing })).toEqual([]);
     expect(resolvePlanStages(workflowPlan, { skipLint: true }).map((stage) => stage.suite)).not.toContain('actionlint');
     expect(uncoveredSuites(workflowPlan, { prerequisites: available })).toEqual([]);
+  });
+});
+
+describe('shell lint (shellcheck) stage', () => {
+  const shellPlan = planWith({ lint: { mode: 'files', files: ['scripts/db.sh'] } });
+  const available = { shellcheck: { ok: true, bin: 'shellcheck', version: '0.9.0' } };
+  const missing = { shellcheck: { ok: false, bin: 'shellcheck', reason: 'no shellcheck at PATH' } };
+
+  it('selects the stage only when the plan lints an eligible shell script', () => {
+    expect(shellLintSelected(shellPlan)).toBe(true);
+    expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['shell/ghostty.sh'] } }))).toBe(false);
+    expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }))).toBe(false);
+    expect(shellLintSelected(planWith({ lint: { mode: 'full', files: [] } }))).toBe(true);
+  });
+
+  it('runs shellcheck with the same CI lint env as the client/server lint stage', () => {
+    const stage = resolvePlanStages(shellPlan, { skip: {} }).find((item) => item.suite === 'shellcheck');
+    expect(stage).toEqual({
+      name: 'shell lint (shellcheck)', suite: 'shellcheck', script: 'run-shellcheck.js', args: [],
+      env: { CI_LINT_MODE: 'files', CI_LINT_FILES: '["scripts/db.sh"]' },
+    });
+  });
+
+  it('is reported as not covered, with no stage, when shellcheck is unavailable', () => {
+    const uncovered = uncoveredSuites(shellPlan, { prerequisites: missing });
+    expect(uncovered).toEqual([{
+      suite: 'shellcheck', reason: 'prerequisite missing: no shellcheck at PATH', remedy: UNCOVERED_SUITES.shellcheck,
+    }]);
+    const stages = resolvePlanStages(shellPlan, { skip: { shellcheck: true } });
+    expect(stages.map((stage) => stage.suite)).not.toContain('shellcheck');
+  });
+
+  it('passes PORTOS_PREGATE_SHELLCHECK_BIN when available and stays out of JS-only plans or --skip-lint', () => {
+    const planned = planPregateStages(shellPlan, { options: DEFAULT_OPTIONS, downgraded: false }, available);
+    expect(planned.stages.find((stage) => stage.suite === 'shellcheck')?.env.PORTOS_PREGATE_SHELLCHECK_BIN).toBe('shellcheck');
+    const jsPlan = planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } });
+    expect(uncoveredSuites(jsPlan, { prerequisites: missing })).toEqual([]);
+    expect(uncoveredSuites(shellPlan, { options: { skipLint: true }, prerequisites: missing })).toEqual([]);
+    expect(resolvePlanStages(shellPlan, { skipLint: true }).map((stage) => stage.suite)).not.toContain('shellcheck');
+    expect(uncoveredSuites(shellPlan, { prerequisites: available })).toEqual([]);
   });
 });

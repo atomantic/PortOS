@@ -1,4 +1,5 @@
 import { formatTimeOfDaySeconds } from '../../lib/formatters';
+import { useCosEventLogs } from './cosLiveStore';
 
 const levelColors = {
   info: 'text-port-accent',
@@ -16,7 +17,8 @@ const levelIcons = {
   debug: '?'
 };
 
-export default function EventLog({ logs }) {
+export default function EventLog({ logs: logsProp }) {
+  const logs = useCosEventLogs(logsProp);
   if (!logs || logs.length === 0) return null;
 
   return (

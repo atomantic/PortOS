@@ -27,7 +27,6 @@ export default function EditorShotInspectorPanel({
 }) {
   const [group, setGroup] = useState('all');
   const [auditionKey, setAuditionKey] = useState(null);
-  const [scrubStartSec, setScrubStartSec] = useState(null);
   const scenes = project?.scenes || [];
   const clipPlayback = useSceneClipPlayback(scene || { sceneId: '' }, scenes);
 
@@ -72,7 +71,6 @@ export default function EditorShotInspectorPanel({
   const hasSpan = typeof scene.startSec === 'number' && typeof scene.endSec === 'number';
   const shotSec = hasSpan ? Math.max(0, scene.endSec - scene.startSec) : 0;
   const offsetFrames = Number.isInteger(scene.offsetFrames) ? scene.offsetFrames : 0;
-  const activeStartSec = scrubStartSec ?? Math.max(0, offsetFrames / CLIP_TIMING_FPS);
   const ratio = aspectRatio(musicVideoAspect(project));
   const auditioningAlternate = Boolean(auditionItem && !auditionItem.active);
 
@@ -159,16 +157,17 @@ export default function EditorShotInspectorPanel({
           idPrefix={`mv-inspector-${scene.sceneId}`}
           clipSec={clipPlayback.clipSec}
           shotSec={shotSec}
-          startSec={activeStartSec}
+          startSec={offsetFrames / CLIP_TIMING_FPS}
+          minStartSec={CLIP_OFFSET_FRAMES_RANGE.min / CLIP_TIMING_FPS}
+          inSec={clipPlayback.edit?.inSec ?? 0}
+          offsetFromEnd={clipReversed(scene)}
           speedFps={Number.isInteger(scene.speedFps) ? scene.speedFps : 0}
           reverse={clipReversed(scene)}
           mirror={clipMirrored(scene)}
           holdLastFrame={scene.holdLastFrame === true}
           disabled={locked}
-          onPreviewStartSec={setScrubStartSec}
           onChangeStartSec={(nextSec) => {
-            setScrubStartSec(null);
-            const nextFrames = Math.min(CLIP_OFFSET_FRAMES_RANGE.max, Math.max(0, Math.round(nextSec * CLIP_TIMING_FPS)));
+            const nextFrames = Math.min(CLIP_OFFSET_FRAMES_RANGE.max, Math.max(CLIP_OFFSET_FRAMES_RANGE.min, Math.round(nextSec * CLIP_TIMING_FPS)));
             if (nextFrames !== offsetFrames) onEditShot(scene.sceneId, { offsetFrames: nextFrames || null });
           }}
           onChangeSpeedFps={(speedFps) => onEditShot(scene.sceneId, { speedFps: speedFps || null })}

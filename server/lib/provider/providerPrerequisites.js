@@ -32,13 +32,16 @@ export { isPrivateNetworkEndpoint };
 /**
  * The key a CLI/TUI provider's runtime is published under in the runtimes map from `services/provider/providerRuntimeInstaller.js`, or `null` when that map has nothing to say.
  * `null` for an API provider and, unlike the client's same-named helper (which offers an INSTALL button), for a command with an explicit path: the table only answers "does the bare binary resolve
- * on PortOS's PATH?", and a configured `/opt/tools/codex` is spawned against the provider's own env (`buildCliChildEnv`), so basename-matching would drop a working CLI. No key means NOT PROBED.
+ * on PortOS's PATH?", whereas direct spawn (`services/runner.js`) resolves an explicit `/opt/tools/codex` or provider `PATH` override via `buildCliChildEnv`. Note that the CoS Agent Runner
+ * (`portos-cos`) enforces a stricter boundary: it requires bare allowlisted commands (or an explicit `PORTOS_COS_TRUSTED_BIN_DIRS` allowlist) and strips caller `PATH` overrides, surfaced separately
+ * via `runnerCommandAllowed` and the AI Providers editor's migration banner. No key means NOT PROBED.
  */
 export const providerRuntimeKey = (provider) => {
   if (!isProcessProvider(provider)) return null;
   const command = typeof provider?.command === 'string' ? provider.command.trim() : '';
   if (command === '' || /[\\/]/.test(command)) return null;
-  // Same reasoning as the explicit path: a provider overriding `PATH` in its env is resolved against THAT at spawn (`buildCliChildEnv`).
+  // Same reasoning as the explicit path: direct spawn (`services/runner.js`) resolves against a provider's own `PATH` override in `buildCliChildEnv`,
+  // while `portos-cos` strips `PATH` and resolves bare commands against its own trusted `PATH`.
   if (Object.keys(provider?.envVars || {}).some((key) => key.toUpperCase() === 'PATH')) return null;
   return commandBasename(command) || null;
 };

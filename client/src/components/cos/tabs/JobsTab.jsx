@@ -143,7 +143,7 @@ export default function JobsTab() {
           <button
             onClick={fetchJobs}
             aria-label="Refresh jobs"
-            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-white transition-colors"
+            className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-white transition-colors"
           >
             <RefreshCw size={16} />
           </button>

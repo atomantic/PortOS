@@ -30,7 +30,7 @@ import {
 import {
   guardCandidateDir, guardCandidateMarkerPath, guardCandidateModelDir, guardCandidatePython, guardCandidateVenvDir,
 } from '../lib/modelAbuseGuardCandidatePaths.js';
-import { buildOfflinePythonEnv } from '../lib/offlinePythonRuntime.js';
+import { buildOfflinePythonEnv } from '../lib/setupScript/offlinePythonRuntime.js';
 import { safeChildProcessOptions } from '../lib/processEnv.js';
 import { diagnosePythonRuntimeText } from '../lib/pythonRuntimeDiagnosis.js';
 import { createVenv, detectVenvBasePythonSync, installLockedRuntime, isBasePythonSupported } from '../lib/pythonSetup.js';

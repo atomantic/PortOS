@@ -14,6 +14,7 @@ import { openCmdKSearch } from '../hooks/useCmdKSearch.js';
 import { useFocusTrapPortalRef } from '../hooks/useFocusTrap.js';
 import ActionActivityBar from './ui/ActionActivityBar';
 import CmdKSearchGate from './CmdKSearchGate';
+import DatabaseStatusBanner from './DatabaseStatusBanner.jsx';
 import DocumentTitleContext from './DocumentTitleContext.js';
 import KeyboardHelpGate from './KeyboardHelpGate';
 import Logo from './Logo';
@@ -218,6 +219,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
                   push the page instead of covering a bottom-anchored composer (#3786) */}
               <UpdateBanners />
               <SetupBanner />
+              <DatabaseStatusBanner />
               <PasswordRiskWarning>
                 <MaintenanceBanner />
 

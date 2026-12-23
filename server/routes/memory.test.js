@@ -67,7 +67,7 @@ vi.mock('../services/settings.js', async () => ({
 }));
 
 import { PEER_INSTANCE_ID_HEADER } from '../services/sharing/peerPullAuthorization.js';
-import { ensureBackend, getMemories, archiveMemory, purgeMemory, searchMemories, hybridSearchMemories, approveMemory, rejectMemory } from '../services/memory/memoryBackend.js';
+import { ensureBackend, getMemories, getGraphData, archiveMemory, purgeMemory, searchMemories, hybridSearchMemories, approveMemory, rejectMemory } from '../services/memory/memoryBackend.js';
 import { checkHealth } from '../lib/db.js';
 import * as memorySync from '../services/memory/memorySync.js';
 import { findRecentRunsUsingMemory } from '../services/memory/memoryRunUsage.js';
@@ -141,6 +141,51 @@ describe('Memory Routes', () => {
     vi.clearAllMocks();
     settings = {};
     peers.length = 0;
+  });
+
+  describe('GET /graph', () => {
+    it('defaults limit to 300 and returns nodes, edges, and totalActive', async () => {
+      const payload = { nodes: [{ id: 'm1', type: 'fact' }], edges: [], totalActive: 420 };
+      getGraphData.mockResolvedValue(payload);
+
+      const response = await request(app).get('/api/memory/graph');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual(payload);
+      expect(getGraphData).toHaveBeenCalledExactlyOnceWith({
+        limit: 300,
+        types: undefined,
+        categories: undefined
+      });
+    });
+
+    it('forwards validated limit, types, and categories filters', async () => {
+      getGraphData.mockResolvedValue({ nodes: [], edges: [], totalActive: 0 });
+
+      const response = await request(app).get('/api/memory/graph?limit=500&types=fact,decision&categories=eng');
+
+      expect(response.status).toBe(200);
+      expect(getGraphData).toHaveBeenCalledExactlyOnceWith({
+        limit: 500,
+        types: ['fact', 'decision'],
+        categories: ['eng']
+      });
+    });
+
+    it.each([
+      'limit=0',
+      'limit=-10',
+      'limit=1001',
+      'limit=abc',
+      'limit=10.5',
+      'types=fact,bogus'
+    ])('rejects invalid graph query %s with 400', async (qs) => {
+      const response = await request(app).get(`/api/memory/graph?${qs}`);
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toMatch(/Validation failed/);
+      expect(getGraphData).not.toHaveBeenCalled();
+    });
   });
 
   describe('POST /search', () => {
