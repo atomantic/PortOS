@@ -127,6 +127,18 @@ const assertRouteClosures = (outDir, preloads) => {
   expect(files.some(file => file.startsWith('vendor-charts-'))).toBe(false);
   expect(reachCount('vendor-three-')).toBeLessThanOrEqual(30);
   expect(reachCount('vendor-term-')).toBeLessThanOrEqual(3);
+  // The Film library loads neither the editor nor the 3D engine, and the
+  // editor gets the engine only when 3D is turned on (#25545).
+  const lazyChunk = (prefix) => {
+    const file = files.find((name) => name.startsWith(prefix) && lazy.has(name));
+    expect(file, prefix).toBeDefined();
+    return file;
+  };
+  const library = closure(lazyChunk('Film-'));
+  expect(reaches(library, 'FilmWorkspace-'), 'Film reaches the editor').toBe(false);
+  expect(reaches(library, 'vendor-three-'), 'Film reaches three').toBe(false);
+  expect(reaches(closure(lazyChunk('FilmWorkspace-')), 'vendor-three-'), 'Film editor reaches three').toBe(false);
+  expect(reaches(closure(lazyChunk('PrevizCanvas-')), 'vendor-three-'), '3D view').toBe(true);
   for (const route of ['Dashboard-', 'Settings-', 'NotFound-']) {
     const entry = files.find((file) => file.startsWith(route) && lazy.has(file));
     expect(entry, route).toBeDefined();
