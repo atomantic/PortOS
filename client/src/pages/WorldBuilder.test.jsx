@@ -523,7 +523,7 @@ describe('World Project workspace', () => {
       api.listWorldProjects.mockResolvedValue([project({ id: 'world-2', name: 'Workshop' })]);
       await userEvent.click(screen.getByRole('link', { name: 'All projects' }));
       const leave = await screen.findByRole('group', { name: 'Discard unsaved changes to Reading room' });
-      expect(within(leave).getByText(/unsaved shots and lights/)).toBeInTheDocument();
+      expect(within(leave).getByText(/unsaved shots and lights, agent briefs\?/)).toBeInTheDocument();
       expect(location()).toBe(`/world-builder/${ID}/concepts`);
       await userEvent.click(within(leave).getByRole('button', { name: 'Discard' }));
       await userEvent.click(await screen.findByRole('link', { name: /Workshop/ }));
@@ -657,6 +657,19 @@ describe('World Project workspace', () => {
     expect(api.refreshWorldSceneStarter).toHaveBeenCalledWith(ID, { silent: true });
     await waitFor(() => expect(screen.queryByText(/own code was edited/)).toBeNull());
     expect(screen.getByRole('button', { name: 'Assemble' })).toBeEnabled();
+  });
+
+  it('asks before leaving with a brief no run was started with, and not once it was sent', async () => {
+    api.startWorldRun.mockResolvedValue(project({ runs: [{ id: 'run-c', kind: 'concept', status: 'running', brief: 'A porter.' }] }));
+    renderAt(`/world-builder/${ID}/concepts`);
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Brief' }), 'A porter.');
+    await userEvent.click(screen.getByRole('link', { name: 'All projects' }));
+    const leave = await screen.findByRole('group', { name: 'Discard unsaved changes to Reading room' });
+    await userEvent.click(within(leave).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByRole('textbox', { name: 'Brief' })).toHaveValue('A porter.');
+    await userEvent.click(screen.getByRole('button', { name: 'Design' }));
+    await userEvent.click(screen.getByRole('link', { name: 'All projects' }));
+    await waitFor(() => expect(location()).toBe('/world-builder'));
   });
 
   it('holds Assemble, Animate and Direct while Blender is not ready, and says so', async () => {

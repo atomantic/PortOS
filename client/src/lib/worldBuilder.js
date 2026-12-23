@@ -1,4 +1,4 @@
-/** World Builder's page helpers: its tabs and paths, when a scene run can start, and which Overview fields are edited. */
+/** World Builder's page helpers: its tabs and paths, when a scene run can start, and what is typed but not saved or sent. */
 import { boardChoiceFromRecord } from './styleSourceChoice.js';
 
 export const WORLD_PROJECT_EVENTS = ['world-project:changed'];
@@ -25,6 +25,10 @@ export const sceneRunBlocker = (project, scene) => {
 };
 
 export const worldProjectPath = (id, tab) => `/world-builder/${encodeURIComponent(id)}${tab ? `/${tab}` : ''}`;
+
+/** Whether `briefs` (run kind → typed text) holds one no run of its kind was started with. */
+export const hasUnsentBrief = (project, briefs) => Object.entries(briefs).some(([kind, text]) => text.trim()
+  && !(project.runs || []).some((run) => run.kind === kind && run.brief === text.trim()));
 
 /** The Overview tab's fields as saved. */
 export const savedOverview = ({ name, description, style }) => ({
