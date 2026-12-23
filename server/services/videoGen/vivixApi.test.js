@@ -4,7 +4,7 @@ vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn() }));
 vi.mock('../../lib/maintenanceAdmission.js', () => ({ maintenance: { markCurrentUnsettled: vi.fn() } }));
 const { fetchWithTimeout } = await import('../../lib/fetchWithTimeout.js');
 const { maintenance } = await import('../../lib/maintenanceAdmission.js');
-const { resolveVivixApiKey, submitVivixAvatarJob, submitVivixVideoJob, uploadVivixAudio, uploadVivixFile, vivixGet } = await import('./vivixApi.js');
+const { awaitVivixVideoJob, createVivixJobEntry, resolveVivixApiKey, submitVivixAvatarJob, submitVivixVideoJob, uploadVivixAudio, uploadVivixFile, vivixGet } = await import('./vivixApi.js');
 
 const json = (status, payload) => ({ ok: status >= 200 && status < 300, status, json: async () => payload });
 
@@ -29,6 +29,23 @@ describe('vivixGet', () => {
     expect(fetchWithTimeout.mock.calls[0][1].headers.Authorization).toBe('Bearer k');
     fetchWithTimeout.mockResolvedValueOnce(json(402, { code: 10005, message: 'Insufficient credits', data: null }));
     await expect(vivixGet({ apiKey: 'k', path: '/v1/balance' })).rejects.toThrow(/code 10005: not enough credits on this ledger/);
+  });
+});
+
+describe('awaitVivixVideoJob', () => {
+  const poll = () => awaitVivixVideoJob({
+    entry: createVivixJobEntry('k'), apiKey: 'k', jobId: 'j1', deadline: Date.now() + 10_000, timeoutMs: 10_000, pollIntervalMs: 1,
+  });
+
+  it('waits out an outage but gives up on a job Vivix refuses to show', async () => {
+    const unreadable = { ok: true, status: 200, json: async () => { throw new TypeError('terminated'); } };
+    fetchWithTimeout
+      .mockRejectedValueOnce(new TypeError('fetch failed')).mockResolvedValueOnce(json(502, null)).mockResolvedValueOnce(unreadable)
+      .mockResolvedValueOnce(json(200, { code: 0, data: { status: 'succeeded', video_url: 'https://cdn.example/v.mp4' } }));
+    await expect(poll()).resolves.toEqual({ outcome: 'completed', outputUrl: 'https://cdn.example/v.mp4' });
+    fetchWithTimeout.mockReset().mockResolvedValue(json(404, { code: 10011, message: 'job not found' }));
+    await expect(poll()).resolves.toEqual({ outcome: 'failed', reason: expect.stringContaining('HTTP 404') });
+    expect(fetchWithTimeout).toHaveBeenCalledTimes(3);
   });
 });
 

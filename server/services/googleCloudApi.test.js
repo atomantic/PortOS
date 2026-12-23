@@ -104,6 +104,15 @@ describe('Veo operations', () => {
     expect(maintenance.markCurrentUnsettled).not.toHaveBeenCalled();
   });
 
+  it('gives up on an operation read Google refuses for good', async () => {
+    fetchWithTimeout.mockResolvedValue(json(404, { error: { message: 'operation not found' } }));
+    const entry = createGoogleOperationEntry();
+    entry.operationName = 'op';
+    const out = await awaitGoogleOperation({ entry, config, modelId: 'veo-3.1-generate-001', deadline: Date.now() + 10_000, timeoutMs: 10_000, pollIntervalMs: 1 });
+    expect(out).toEqual({ outcome: 'failed', reason: expect.stringContaining('HTTP 404 — operation not found') });
+    expect(fetchWithTimeout).toHaveBeenCalledTimes(3);
+  });
+
   it('marks an abandoned operation unsettled because Veo has no cancel', async () => {
     const entry = createGoogleOperationEntry();
     entry.operationName = 'op';

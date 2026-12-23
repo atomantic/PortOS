@@ -552,7 +552,7 @@ describe('videoGen/fal — cancel abandoned renders (#8340)', () => {
     expect(fetchMock.mock.calls.some(([url]) => url === cancelUrl)).toBe(false);
   });
 
-  it('cancels the remote render once status retries are exhausted', async () => {
+  it('cancels the remote render once fal.ai keeps refusing the status check', async () => {
     vi.useFakeTimers();
     const requestId = 'req-exhausted';
     const statusUrl = `https://queue.fal.run/fal-ai/x/requests/${requestId}/status`;
@@ -567,7 +567,7 @@ describe('videoGen/fal — cancel abandoned renders (#8340)', () => {
       }
       if (url === statusUrl) {
         statusCalls += 1;
-        return { ok: false, status: 502, json: async () => null };
+        return { ok: false, status: 401, json: async () => null };
       }
       if (url === cancelUrl) {
         cancelCalls += 1;

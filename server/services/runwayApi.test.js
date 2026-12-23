@@ -7,7 +7,7 @@ import { findFfmpeg } from '../lib/ffmpeg.js';
 
 vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn() }));
 const { fetchWithTimeout } = await import('../lib/fetchWithTimeout.js');
-const { submitRunwayTask, uploadRunwayVideo } = await import('./runwayApi.js');
+const { awaitRunwayTask, createRunwayTaskEntry, submitRunwayTask, uploadRunwayVideo } = await import('./runwayApi.js');
 
 const ffmpeg = await findFfmpeg();
 let dir;
@@ -20,6 +20,21 @@ describe('submitRunwayTask', () => {
     controller.abort();
     await expect(submitRunwayTask({ apiKey: 'k', endpoint: 'text_to_image', body: { model: 'gpt_image_2' }, signal: controller.signal })).rejects.toThrow();
     expect(fetchWithTimeout).not.toHaveBeenCalled();
+  });
+});
+
+describe('awaitRunwayTask', () => {
+  it('gives up on a task Runway refuses to show, and cancels it once', async () => {
+    const calls = [];
+    fetchWithTimeout.mockReset().mockImplementation(async (_url, init) => {
+      calls.push(init.method || 'GET');
+      return { ok: init.method === 'DELETE', status: init.method === 'DELETE' ? 204 : 401, body: { cancel: async () => {} } };
+    });
+    const entry = createRunwayTaskEntry('k');
+    entry.taskId = 'task-1';
+    await expect(awaitRunwayTask({ entry, apiKey: 'k', deadline: Date.now() + 10_000, timeoutMs: 10_000, pollIntervalMs: 1 }))
+      .resolves.toEqual({ outcome: 'failed', reason: expect.stringContaining('HTTP 401') });
+    expect(calls).toEqual(['GET', 'GET', 'GET', 'DELETE']);
   });
 });
 

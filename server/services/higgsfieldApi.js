@@ -10,8 +10,8 @@
  * public URLs: local files go up through `/files/generate-upload-url` first.
  *
  * Same submit/poll/cancel rules as `falQueue.js` and `runwayApi.js`: a lost
- * submit response marks the run unsettled (it may still bill), a transient
- * status failure is retried on the poll cadence without resubmitting, and every
+ * submit response marks the run unsettled (it may still bill), an outage while
+ * polling is waited out until the render deadline without resubmitting, and every
  * abandonment path sends the remote cancel once. Higgsfield only cancels a
  * request that is still queued; once it started the render runs to the end.
  */
@@ -165,8 +165,8 @@ export async function submitHiggsfieldRequest({ apiKey, endpoint, body, signal }
 async function getHiggsfieldStatus({ apiKey, statusUrl }) {
   const res = await fetchWithTimeout(statusUrl, { headers: headers(apiKey) }, HIGGSFIELD_POLL_TIMEOUT_MS);
   if (!res.ok) {
-    await res.body?.cancel?.();
-    throw new ServerError(`Higgsfield status check failed: HTTP ${res.status}`, { status: 502, code: 'HIGGSFIELD_STATUS_FAILED' });
+    await res.body?.cancel?.().catch(() => {});
+    throw Object.assign(new ServerError(`Higgsfield status check failed: HTTP ${res.status}`, { status: 502, code: 'HIGGSFIELD_STATUS_FAILED' }), { upstreamStatus: res.status });
   }
   return res.json();
 }
