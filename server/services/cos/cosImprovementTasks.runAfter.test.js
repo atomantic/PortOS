@@ -471,3 +471,109 @@ describe('"Run after" outside the queue pass', () => {
     expect(await claim(() => false)).toBe(true);
   });
 });
+
+// #25599: a queued or running dependency holds its dependents whatever its cadence.
+describe('"Run after" an on-demand dependency', () => {
+  const manual = { type: 'on-demand', enabled: true, runAfter: [] };
+  const drain = { ...manual, perpetual: true };
+  const run = (status = 'in_progress') => f.tasks.push({ id: 'replan', status, metadata: { app: APP, analysisType: 'do-replan' } });
+
+  it('waits at the clock slot and starts when the run finishes', async () => {
+    install({ 'do-replan': manual, 'feature-ideas': { ...daily(8), runAfter: ['do-replan'] } });
+    run('pending');
+    await tick('01T08:00');
+    expect(active()).toEqual(['do-replan']);
+    await finish('do-replan', '01T09:20');
+    expect(active()).toEqual(['feature-ideas']);
+  });
+
+  it('holds the maintainer\'s drain gate while the run is active, then releases it', async () => {
+    install({ 'do-replan': manual, 'claim-issue': { ...drain, runAfter: ['do-replan'] } });
+    run();
+    at('01T08:00');
+    const gate = async () => taskSchedule.shouldContinuePerpetualDrain('claim-issue', APP,
+      { hasActiveTask: await taskSchedule.loadActiveTypeCheck() });
+    expect(await gate()).toMatchObject({ reason: 'waiting-on-dependencies', pendingDeps: ['do-replan'] });
+    f.tasks[0].status = 'completed';
+    expect(await gate()).toMatchObject({ shouldRun: true, reason: 'perpetual-drain' });
+  });
+
+  it.each([
+    ['blocked', manual, () => run('blocked')],
+    ['cancelled', manual, () => run('cancelled')],
+    ['deleted', manual, () => {}],
+    ['disabled', { ...manual, enabled: false }, () => run()],
+    ['renamed or removed', undefined, () => run()],
+    ['disabled for the app', manual, async () => {
+      run();
+      await updateAppTaskTypeOverride(APP, 'do-replan', { enabled: false });
+    }],
+  ])('does not wait for a dependency that is %s', async (name, config, arrange) => {
+    install({ ...(config && { 'do-replan': config }), 'feature-ideas': { ...daily(8), runAfter: ['do-replan'] } },
+      {}, ['do-replan', 'feature-ideas']);
+    if (name === 'renamed or removed') {
+      const stored = JSON.parse(readFileSync(schedulePath(), 'utf8'));
+      stored.tasks['feature-ideas'].runAfter = ['no-such-task'];
+      writeFileSync(schedulePath(), JSON.stringify(stored));
+    }
+    await arrange();
+    await tick('01T08:00');
+    expect(active()).toContain('feature-ideas');
+  });
+
+  it('resumes an automatic drain as soon as the run finishes', async () => {
+    install({ 'do-replan': manual, 'feature-ideas': { ...drain, runAfter: ['do-replan'] } });
+    run();
+    await tick('01T08:00');
+    expect(active()).toEqual(['do-replan']);
+    await finish('do-replan', '01T08:20');
+    expect(active()).toEqual(['feature-ideas']);
+  });
+
+  it('resumes a clock drain that was refused between two hops, without waiting for the next slot', async () => {
+    install({ 'do-replan': manual, 'feature-ideas': { ...daily(8), perpetual: true, runAfter: ['do-replan'] } });
+    await tick('01T08:00');
+    const [first] = f.tasks;
+    first.status = 'in_progress';
+    run();
+    at('01T08:20');
+    await queueEligibleImprovementTasks(f.state, { tasks: structuredClone(f.tasks) },
+      { ignoreTaskId: first.id, perpetualContinuation: { taskType: 'feature-ideas', appId: APP } });
+    first.status = 'completed';
+    await queueDependentsOfFinishedTask(first);
+    expect(active()).toEqual(['do-replan']);
+    expect(record('feature-ideas').heldSlotAt).toBe('2026-06-01T08:00:00.000Z');
+
+    await finish('do-replan', '01T09:00');
+    expect(active()).toEqual(['feature-ideas']);
+    expect(record('feature-ideas').heldSlotAt).toBeUndefined();
+  });
+
+  it('shows a waiting drain on the card, the drawer and Upcoming', async () => {
+    install({ 'do-replan': manual, 'feature-ideas': { ...drain, runAfter: ['do-replan'] } });
+    run();
+    at('01T08:00');
+    const waiting = { shouldRun: false, reason: 'waiting-on-dependencies', pendingDeps: ['do-replan'] };
+
+    const { tasks } = await taskSchedule.getScheduleStatus();
+    expect(tasks['feature-ideas'].status).toMatchObject(waiting);
+    const hasActiveTask = await taskSchedule.loadActiveTypeCheck();
+    const verdict = await taskSchedule.shouldRunTask('feature-ideas', null, { hasActiveTask });
+    expect(await taskSchedule.viewedScheduleStatus('feature-ideas', tasks['feature-ideas'], verdict, { hasActiveTask }))
+      .toMatchObject(waiting);
+    // Nothing gives a waiting drain a time, so Upcoming promises none.
+    expect((await taskSchedule.getUpcomingTasks()).map(entry => entry.taskType)).not.toContain('feature-ideas');
+  });
+
+  // The global check reads the dependency's global cadence; only the app's own has the slot.
+  it('shows a drain as waiting when only its app is held', async () => {
+    install({ 'do-replan': manual, 'feature-ideas': { ...drain, runAfter: ['do-replan'] } }, {}, ['do-replan', 'feature-ideas']);
+    await updateAppTaskTypeOverride(APP, 'do-replan', { interval: '0 8 * * *' });
+    at('01T08:00');
+
+    const { tasks } = await taskSchedule.getScheduleStatus();
+
+    expect(tasks['feature-ideas'].status)
+      .toMatchObject({ shouldRun: false, reason: 'waiting-on-dependencies', pendingDeps: ['do-replan'] });
+  });
+});

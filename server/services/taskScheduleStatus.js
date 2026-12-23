@@ -117,7 +117,8 @@ async function predictRun(scopes, checkScope, now) {
   return {
     ready: checks.some(check => check.shouldRun),
     nextAt: later.length ? Math.min(...later.map(candidate => candidate.at)) : null,
-    waitsOutsidePark: later.some(candidate => candidate.reason !== TASK_READINESS_REASON.PERPETUAL_PARKED)
+    waitsOutsidePark: later.some(candidate => candidate.reason !== TASK_READINESS_REASON.PERPETUAL_PARKED),
+    pendingDeps: [...new Set(checks.flatMap(check => check.pendingDeps ?? []))]
   };
 }
 
@@ -134,8 +135,16 @@ async function predictRun(scopes, checkScope, now) {
 async function statusForScopes(taskType, interval, scopes, check, { checkScope, hasActiveTask, now }) {
   if (!interval.enabled) return check;
   if (scopes.length === 0) return { shouldRun: false, reason: TASK_READINESS_REASON.ON_DEMAND_ONLY };
-  const { ready, nextAt, waitsOutsidePark } = await predictRun(scopes, checkScope, now);
+  const { ready, nextAt, waitsOutsidePark, pendingDeps } = await predictRun(scopes, checkScope, now);
   const { nextRunAt: _globalNextRunAt, ...verdict } = check;
+  // The global check reads only the task's global cadence, so it can call a task
+  // due while every scope that is not parked or cooling down is held.
+  if (!ready && check.shouldRun && pendingDeps.length) {
+    return {
+      shouldRun: false, reason: TASK_READINESS_REASON.WAITING_ON_DEPENDENCIES, pendingDeps,
+      ...(nextAt !== null && { nextRunAt: new Date(nextAt).toISOString() })
+    };
+  }
   if (ready) return interval.perpetual ? verdict : { ...verdict, nextRunAt: new Date(now).toISOString() };
   if (nextAt === null) return verdict;
   const nextRunAt = new Date(nextAt).toISOString();

@@ -4,10 +4,11 @@
  * A cron slot is due only during its own minute and a missed one is never
  * replayed. The one exception is a slot refused because a dependency had not
  * finished: `heldSlotAt` on that scope's execution record keeps it due until the
- * dependencies finish or the task's next slot replaces it.
+ * dependencies finish or the task's next slot replaces it. A clock drain whose
+ * next hop is refused holds the slot that started it the same way.
  */
 
-import { shouldRunTask } from '../taskScheduleEvaluator.js';
+import { shouldContinuePerpetualDrain, shouldRunTask } from '../taskScheduleEvaluator.js';
 import { ensureExecutionRecord, resolveExecutionRecord, updateSchedule } from '../taskScheduleStore.js';
 
 /**
@@ -18,8 +19,9 @@ import { ensureExecutionRecord, resolveExecutionRecord, updateSchedule } from '.
 export async function holdBlockedSlots(scopes, { now, hasActiveTask }) {
   return updateSchedule(async (schedule) => {
     let changed = false;
-    for (const { taskType, appId } of scopes) {
-      const { blockedSlotAt } = await shouldRunTask(taskType, appId, { schedule, now, hasActiveTask });
+    for (const { taskType, appId, continuing } of scopes) {
+      const evaluate = continuing ? shouldContinuePerpetualDrain : shouldRunTask;
+      const { blockedSlotAt } = await evaluate(taskType, appId, { schedule, now, hasActiveTask });
       if (!blockedSlotAt) continue;
       ensureExecutionRecord(schedule, taskType, appId).heldSlotAt = blockedSlotAt;
       changed = true;

@@ -86,26 +86,27 @@ const failureCooldownEndsAt = (record) => {
  * `appId` is null) still has a turn to take. `dependentAppId` picks the runs that
  * count as in flight, so another app's run never blocks an app's dependent.
  *
- * It does while a run of it is queued or in flight, while its clock slot is due
- * this minute and not yet spent (run, or nothing to run), or while it holds that
- * slot for its own dependencies. Otherwise its turn is over: a missed slot is
- * never replayed, so waiting for one would block the dependent until the
- * dependency's next slot, or for ever if it keeps being refused.
+ * It does while a run of it is queued or in flight, whatever its cadence; while
+ * its clock slot is due this minute and not yet spent (run, or nothing to run);
+ * or while it holds that slot for its own dependencies. Otherwise its turn is
+ * over: a missed slot is never replayed, so waiting for one would block the
+ * dependent until the dependency's next slot, or for ever if it keeps being
+ * refused.
  *
- * A scope that will not be dispatched does not block: disabled for the app,
- * on-demand, failure-parked, in failure cooldown, a parked drain or unchanged
- * inputs.
+ * A scope disabled for the app never blocks. With nothing queued or running,
+ * neither does one that will not be dispatched: on-demand, failure-parked, in
+ * failure cooldown, a parked drain or unchanged inputs.
  */
 async function isPendingInScope(schedule, dep, appId, { dependentAppId, hasActiveTask, timezone, now }) {
   const depConfig = schedule.tasks[dep];
   if (appId && !(await isTaskTypeEnabledForApp(appId, dep))) return false;
+  if (hasActiveTask(dep, dependentAppId)) return true;
+
   // Same resolver the readiness check uses, so a dependency an app pins to
   // its own cadence is judged on THAT cadence — an app-level cron on a
-  // globally on-demand dep is a real gate, not a skippable manual task.
+  // globally on-demand dep has a slot to wait for.
   const { type, cronExpression } = await resolveEffectiveCadence(dep, appId, depConfig);
   if (type !== INTERVAL_TYPES.CRON || !isCronExpression(cronExpression)) return false;
-
-  if (hasActiveTask(dep, dependentAppId)) return true;
 
   if (depConfig.weekdaysOnly && isWeekend(now, timezone)) return false;
   const record = resolveExecutionRecord(schedule, dep, appId);
@@ -367,6 +368,11 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   if (result.shouldRun && interval.runAfter?.length > 0) {
     const pendingDeps = await pendingRunAfterDeps(schedule, interval.runAfter, appId, { featureEnabled, hasActiveTask, timezone, now });
     if (pendingDeps.length > 0) {
+      // A refused hop of a clock drain holds the slot that started it; without
+      // that, the rest of the drain would wait for the next slot.
+      if (!dueSlotAt && continuingPerpetualDrain && isPerpetual && hasCron) {
+        dueSlotAt = parseCronToPrevRun(effectiveCron, new Date(now), timezone)?.toISOString() ?? null;
+      }
       return {
         shouldRun: false, reason: TASK_READINESS_REASON.WAITING_ON_DEPENDENCIES, pendingDeps,
         // Report the next slot too, so the improvement check still wakes for it.
@@ -400,8 +406,8 @@ export async function shouldRunTask(taskType, appId = null, { featureEnabled = c
  * Check whether an already-started perpetual drain should take another hop.
  * If asked to continue a non-perpetual type, its normal cadence remains in force.
  */
-export async function shouldContinuePerpetualDrain(taskType, appId = null, { featureEnabled = createFeatureGate(), hasActiveTask, now = Date.now() } = {}) {
-  return evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain: true, hasActiveTask, now });
+export async function shouldContinuePerpetualDrain(taskType, appId = null, { featureEnabled = createFeatureGate(), hasActiveTask, schedule = null, now = Date.now() } = {}) {
+  return evaluateTaskReadiness(taskType, appId, { featureEnabled, continuingPerpetualDrain: true, hasActiveTask, schedule, now });
 }
 
 /**
@@ -423,7 +429,7 @@ export async function getDueTasks(appId = null, { continuingTaskType = null, has
     if (check.shouldRun) {
       due.push({ taskType, reason: check.reason, interval, ...(check.heldSlotAt && { heldSlotAt: check.heldSlotAt }) });
     } else if (check.blockedSlotAt) {
-      onBlockedSlot?.({ taskType, appId, heldSlotAt: check.heldSlotAt });
+      onBlockedSlot?.({ taskType, appId, heldSlotAt: check.heldSlotAt, ...(taskType === continuingTaskType && { continuing: true }) });
     }
   }
 
