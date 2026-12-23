@@ -206,7 +206,13 @@ describe('resolveDrillConfig — adaptive integration for serial-subtraction/pow
       }
       if (p.includes('post-config')) return Promise.resolve({
         adaptive: { enabled: true },
-        mentalMath: { drillTypes: { powers: { progressive: false } } },
+        mentalMath: {
+          drillTypes: {
+            powers: { progressive: false },
+            'serial-subtraction': { progressive: false },
+            estimation: { progressive: false },
+          },
+        },
       });
       return Promise.resolve(defaultValue);
     });
@@ -303,7 +309,12 @@ describe('getAdaptivePreview', () => {
           // progressive:false exercises the generic Adaptive nudge path — with the
           // ladder on (default), the preview shows the ladder rung instead (see the
           // parity describe below, issue #2099).
-          mentalMath: { drillTypes: { multiplication: { maxDigits: 2, progressive: false } } },
+          mentalMath: {
+            drillTypes: {
+              multiplication: { maxDigits: 2, progressive: false },
+              'doubling-chain': { progressive: false },
+            },
+          },
         });
       }
       return Promise.resolve(defaultValue);

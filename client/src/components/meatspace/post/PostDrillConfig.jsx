@@ -44,6 +44,9 @@ const ADAPTIVE_FIELD_LABELS = {
 // so the effective difficulty is never a black box.
 function describeAdaptive(info) {
   if (!info) return null;
+  if (info.ladder) {
+    return info.label ? { text: `Progressive: ${info.label}`, tone: 'hold' } : null;
+  }
   const field = ADAPTIVE_FIELD_LABELS[info.field] || info.field;
   const pct = info.score != null ? ` · ${info.score}% recent` : '';
   if (info.applied) {
