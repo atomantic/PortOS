@@ -7,7 +7,7 @@
  * on release, so each gesture is one undo step.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { Code2, Trash2, X } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { studioColor } from '../studio/studioCode';
@@ -22,12 +22,13 @@ const DRAG_SLOP_PX = 3;
 const LOOP_BARS = 4;
 // Bar lines are stored rounded to a sample, so a range that sits on one can read a hair past it.
 const BAR_SLOP = 1e-3;
+const barCount = (seconds, bar) => Math.max(1, Math.ceil(seconds / bar - BAR_SLOP));
 
 /** The loop range by bar number, for anyone who does not drag the ruler. Changing one end leaves the other where it is. */
 function LoopControls({ session, seconds, engine, onEdit }) {
   const range = session.loopRange;
   const bar = barSeconds(session);
-  const bars = Math.max(1, Math.ceil(seconds / bar - BAR_SLOP));
+  const bars = barCount(seconds, bar);
   const first = range ? Math.floor(range.startSec / bar + BAR_SLOP) + 1 : null;
   const last = range ? Math.max(first, Math.ceil(range.endSec / bar - BAR_SLOP)) : null;
   const barLine = (index) => snapSeconds(index * bar, session, 'bar');
@@ -60,10 +61,14 @@ function LoopControls({ session, seconds, engine, onEdit }) {
   );
 }
 
-function Ruler({ session, seconds, pxPerSec, snap, position, onSeek, onLoop }) {
+function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop }) {
   const [drag, setDrag] = useState(null); // { from, to, moved }
+  // The song moves without re-rendering, so the value is read again when the ruler takes focus.
+  const [, refresh] = useReducer((count) => count + 1, 0);
   const bar = barSeconds(session);
-  const bars = Math.ceil(seconds / bar);
+  const bars = barCount(seconds, bar);
+  const position = engine?.position() ?? 0;
+  const barAt = (at) => Math.min(bars - 1, Math.floor(at / bar + 1e-9));
   const labelEvery = [1, 2, 4, 8, 16, 32, 64].find((step) => step * bar * pxPerSec >= 36) ?? 128;
   const timeAt = (event) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -73,8 +78,8 @@ function Ruler({ session, seconds, pxPerSec, snap, position, onSeek, onLoop }) {
   return (
     <div
       role="slider" tabIndex={0} aria-label="Timeline ruler" aria-valuemin={0} aria-valuemax={Math.round(seconds)}
-      aria-valuenow={Math.round(position)} aria-valuetext={`Bar ${Math.floor(position / bar) + 1}`}
-      className="relative h-7 cursor-pointer touch-none border-b border-port-border bg-port-bg"
+      aria-valuenow={Math.round(position)} aria-valuetext={`Bar ${barAt(position) + 1}`}
+      className="relative min-h-7 cursor-pointer touch-none border-b border-port-border bg-port-bg"
       style={{ width: seconds * pxPerSec }}
       onPointerDown={(event) => {
         if (event.button > 0) return;
@@ -99,15 +104,13 @@ function Ruler({ session, seconds, pxPerSec, snap, position, onSeek, onLoop }) {
         if (endSec > startSec) onLoop({ startSec, endSec });
       }}
       onPointerCancel={() => setDrag(null)}
+      onFocus={refresh}
       onKeyDown={(event) => {
-        if (event.key === 'Home') {
-          event.preventDefault();
-          onSeek(0);
-        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-          event.preventDefault();
-          const step = event.key === 'ArrowRight' ? 1 : -1;
-          onSeek(Math.min(seconds, Math.max(0, (Math.floor(position / bar + 1e-9) + step) * bar)));
-        }
+        const at = barAt(engine?.position() ?? 0);
+        const target = { Home: 0, End: bars - 1, ArrowLeft: at - 1, ArrowRight: at + 1 }[event.key];
+        if (target === undefined) return;
+        event.preventDefault();
+        onSeek(Math.min(bars - 1, Math.max(0, target)) * bar);
       }}
     >
       {loop && (
@@ -227,7 +230,7 @@ export default function DawTimeline({
             <span className="text-[10px] uppercase tracking-wider text-gray-500">Bars</span>
             <LoopControls session={session} seconds={seconds} engine={engine} onEdit={onEdit} />
           </div>
-          <Ruler session={session} seconds={seconds} pxPerSec={pxPerSec} snap={snap} position={engine?.position() ?? 0} onSeek={onSeek}
+          <Ruler session={session} seconds={seconds} pxPerSec={pxPerSec} snap={snap} engine={engine} onSeek={onSeek}
             onLoop={(loopRange) => onEdit((current) => ({ ...current, loopRange }))} />
         </div>
         {session.lanes.length === 0 ? (

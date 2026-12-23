@@ -460,6 +460,37 @@ describe('<DawStudio>', () => {
     expect(patchDawSession).not.toHaveBeenCalled();
   });
 
+  it('leaves the arrow keys to a focused dock tab or splitter and seeks from anywhere else', async () => {
+    getDawSession.mockResolvedValue(session());
+    renderAt(`/music/daw/${SESSION_ID}`);
+    await screen.findByLabelText('Timeline ruler');
+    const press = (key) => fireEvent.keyDown(document.activeElement, { key });
+
+    act(() => screen.getByRole('tab', { name: 'Inspector' }).focus());
+    press('ArrowRight');
+    expect(screen.getByRole('tab', { name: 'Code' })).toHaveAttribute('aria-selected', 'true');
+    press('End');
+    await act(async () => {}); // the Track panel mounts and reads its lists
+    expect(screen.getByRole('tab', { name: 'Track' })).toHaveFocus();
+    press('Home');
+    expect(screen.getByRole('tab', { name: 'Inspector' })).toHaveFocus();
+
+    const splitter = screen.getAllByRole('separator', { name: 'Resize adjacent columns' })[0];
+    const before = splitter.getAttribute('aria-valuenow');
+    act(() => splitter.focus());
+    press('ArrowRight');
+    expect(splitter).not.toHaveAttribute('aria-valuenow', before);
+    expect(engine.current.seek).not.toHaveBeenCalled();
+
+    // Position 3 s is in bar two: the ruler and an ordinary button each move one bar, once.
+    act(() => screen.getByRole('slider', { name: 'Timeline ruler' }).focus());
+    press('ArrowRight');
+    expect(engine.current.seek.mock.calls).toEqual([[4]]);
+    act(() => screen.getByRole('button', { name: 'Bounce' }).focus());
+    press('ArrowRight');
+    expect(engine.current.seek).toHaveBeenCalledTimes(2);
+  });
+
   it('splits and duplicates the selected clip from the keyboard', async () => {
     getDawSession.mockResolvedValue(session());
     renderAt(`/music/daw/${SESSION_ID}`);

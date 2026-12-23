@@ -174,9 +174,25 @@ export function isApplicationTarget(el) {
   return typeof el?.closest === 'function' && el.closest('[role="application"]') != null;
 }
 
+const NAVIGATION_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+const NAVIGATION_WIDGETS = [
+  '[role="separator"][tabindex]',
+  ...['tab', 'slider', 'radio', 'option', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'treeitem', 'gridcell'].map((role) => `[role="${role}"]`),
+].join(', ');
+
+/**
+ * True for an arrow, Home, End or Page key pressed inside a control that moves by those keys itself (a tab strip, splitter, slider, menu, list, tree or grid).
+ * @param {KeyboardEvent} event
+ * @returns {boolean}
+ */
+function isWidgetNavigation(event) {
+  return NAVIGATION_KEYS.has(event.key) && typeof event.target?.closest === 'function' && event.target.closest(NAVIGATION_WIDGETS) != null;
+}
+
 /**
  * The one predicate every app-global key handler (`useKeyboardShortcuts`, `useKeyCapture`) consults before acting on a window keystroke. Add new guards here, never at one caller (#4748).
- * Always ignored: editable targets, native button activation (`isButtonActivation`), and `role="application"` widgets (`isApplicationTarget`).
+ * Always ignored: editable targets, native button activation (`isButtonActivation`), `role="application"` widgets (`isApplicationTarget`), and the
+ * arrow, Home, End and Page keys of a control that moves by them (`isWidgetNavigation`).
  * Ignored by default, opt out per handler:
  * - ⌘/Ctrl/Alt chords (`allowChords`); a raw physical-key handler (keyer, game) passes `true` because dropping a chorded keydown strands it with no keyup.
  * - OS auto-repeat (`ignoreRepeat`); a handler tracking press/release itself passes `false`.
@@ -195,6 +211,7 @@ export function shouldIgnoreGlobalKey(event, { enabledInDialog = false, ignoreRe
   if (isEditableTarget(event.target)) return true;
   if (isButtonActivation(event)) return true;
   if (isApplicationTarget(event.target)) return true;
+  if (isWidgetNavigation(event)) return true;
   if (!enabledInDialog && document.querySelector('[aria-modal="true"]')) return true;
   return false;
 }

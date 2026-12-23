@@ -419,6 +419,9 @@ export default function StudioDeck({
     if (event.key === 'Home') {
       event.preventDefault();
       seekTo(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      seekTo(timeAt(preview.barCount - 1));
     } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault();
       seekOneBar(event.key === 'ArrowRight' ? 1 : -1);
