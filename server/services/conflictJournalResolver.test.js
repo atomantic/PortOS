@@ -771,6 +771,13 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     expect(restored).toMatchObject({ name: 'My name', ...running, ...replica });
   });
 
+  it('keeps the status of a Music Video rendering now over an archived idle one', async () => {
+    const { id, entryId } = await overwrittenFilm({ filmLook: { grain: 0.4 }, status: 'ready' }, { filmLook: { grain: 0.9 } });
+    await videoSvc.mutateProjectRecord(id, (current) => ({ project: { ...current, status: 'rendering' } }));
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    expect(await videoSvc.getProject(id)).toMatchObject({ status: 'rendering', filmLook: { grain: 0.4 } });
+  });
+
   it('drops the Video cuts made from the treatment it replaces', async () => {
     const { id, entryId } = await overwrittenDirector({ treatment: treatment('accepted', 'mine') }, { treatment: treatment('accepted', 'theirs') });
     await setDirectorState(id, { workspace: 'video', status: 'complete', videoRoughCut: { jobId: 'job-1' } });
