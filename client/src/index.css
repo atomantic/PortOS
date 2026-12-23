@@ -378,7 +378,7 @@ a:focus-visible,
 /* A box that clips its content also cuts the ring of a control that fills it
    (media tiles, button groups, tab strips), so draw the ring inside there (#25847).
    Unlayered for the same reason as the rules above. */
-:where(.overflow-hidden, .overflow-auto, .overflow-x-auto, .overflow-y-auto, .port-dock-tabs)
+:where(.overflow-hidden, .overflow-auto, .overflow-x-auto, .overflow-y-auto, .port-dock-tabs, .port-dock-rail)
   > :is(a, button, summary, [role="button"], [role="tab"]):focus-visible {
   outline-offset: -2px;
 }

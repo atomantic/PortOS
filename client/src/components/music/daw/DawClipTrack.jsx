@@ -159,7 +159,6 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
                   aria-pressed={selected}
                   aria-describedby={source?.status === 'loading' || source?.status === 'error' ? `${statusId}-${clip.id}` : undefined}
                   className="absolute inset-0 cursor-grab touch-pan-y text-left active:cursor-grabbing"
-                  style={{ outlineOffset: -2 }}
                   onPointerDown={begin(stored, 'move')}
                   // Enter, Space and assistive technology send detail 0; a pointer press is already handled above.
                   onClick={(event) => { if (event.detail === 0) onSelect(clip.id); }}

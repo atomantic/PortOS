@@ -20,7 +20,7 @@ export const HEADER_WIDTH_REM = 14;
 const DRAG_SLOP_PX = 3;
 const LOOP_BARS = 4;
 // The timeline clips a focus ring drawn outside its own edges.
-const INSET_RING = { outlineOffset: -2 };
+const INSET_RING = 'focus-visible:-outline-offset-2!';
 // Bar lines are stored rounded to a sample, so a range that sits on one can read a hair past it.
 const BAR_SLOP = 1e-3;
 const barCount = (seconds, bar) => Math.max(1, Math.ceil(seconds / bar - BAR_SLOP));
@@ -80,8 +80,8 @@ function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop }) {
     <div
       role="slider" tabIndex={0} aria-label="Timeline ruler" aria-valuemin={0} aria-valuemax={Math.round(seconds)}
       aria-valuenow={Math.round(position)} aria-valuetext={`Bar ${barAt(position) + 1}`}
-      className="relative min-h-7 cursor-pointer touch-none border-b border-port-border bg-port-bg"
-      style={{ width: seconds * pxPerSec, ...INSET_RING }}
+      className={`relative min-h-7 cursor-pointer touch-none border-b border-port-border bg-port-bg ${INSET_RING}`}
+      style={{ width: seconds * pxPerSec }}
       onPointerDown={(event) => {
         if (event.button > 0) return;
         event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -228,7 +228,7 @@ export default function DawTimeline({
             const synthSource = sources[synthBufferKey(lane.id)];
             const allTrackNames = synthScore.tracks.map((track) => track.name);
             return (
-              <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane style={INSET_RING}>
+              <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane className={INSET_RING}>
                 <SynthGroupHeader
                   lane={lane}
                   score={synthScore}
@@ -264,7 +264,7 @@ export default function DawTimeline({
             );
           }
           return (
-            <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane className="flex border-b border-port-border last:border-b-0" style={INSET_RING}>
+            <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane className={`flex border-b border-port-border last:border-b-0 ${INSET_RING}`}>
               <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
                 <DawLaneHeader lane={lane} color={lane.color || studioColor(index)} engine={engine} playing={playing} groups={session.groups}
                   selected={selection?.laneId === lane.id} onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })} onEdit={onEdit} />
