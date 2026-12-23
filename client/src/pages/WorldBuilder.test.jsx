@@ -16,8 +16,11 @@ vi.mock('../services/apiWorldBuilder.js', () => ({
   addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
   setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(), buildAllWorldConcepts: vi.fn(),
   saveWorldProposal: vi.fn(), getWorldScene: vi.fn(), createWorldScene: vi.fn(), refreshWorldSceneStarter: vi.fn(), addNewWorldSceneModels: vi.fn(), updateWorldSceneModel: vi.fn(),
-  saveWorldDirection: vi.fn(),
+  saveWorldDirection: vi.fn(), setWorldConceptModel: vi.fn(),
 }));
+vi.mock('../services/apiBlenderModels.js', () => ({ listBlenderModelSummaries: vi.fn(async () => ({ models: [
+  { id: 'bmodel-lamp', name: 'Brass lamp', status: 'published' }, { id: 'bmodel-draft', name: 'Draft chair', status: 'draft' },
+] })) }));
 vi.mock('../components/worldBuilder/WorldAgentPicker', () => ({ default: ({ label, value, onChange }) => (
   <button type="button" onClick={() => onChange({ providerId: 'example-cli', model: '', effort: 'high' })}>
     {label}: {value?.providerId || 'none'}
@@ -203,6 +206,15 @@ describe('World Project workspace', () => {
     await userEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]);
     expect(api.updateWorldConcept).toHaveBeenCalledWith(ID, 'picked-object', { approved: true }, { silent: true });
     expect(await screen.findByRole('button', { name: 'Approved' })).toHaveAttribute('aria-pressed', 'true');
+
+    // A published Blender model made elsewhere can be the concept's model; a draft is not offered.
+    const picker = screen.getByRole('combobox', { name: 'Use an existing 3D model for Desk lamp' });
+    expect(within(picker).queryByRole('option', { name: 'Draft chair' })).toBeNull();
+    const used = { ...lamp, approved: true, blenderModelId: 'bmodel-lamp' };
+    api.setWorldConceptModel.mockResolvedValue(project({ concepts: [used], conceptItems: [{ ...used, item: item('picked-object', 'Desk lamp', { models: 1 }) }] }));
+    await userEvent.selectOptions(picker, 'Brass lamp');
+    expect(api.setWorldConceptModel).toHaveBeenCalledWith(ID, 'picked-object', 'bmodel-lamp', { silent: true });
+    expect(await screen.findByRole('link', { name: 'Open its Blender model' })).toHaveAttribute('href', '/3d/blender/bmodel-lamp');
 
     api.removeWorldConcept.mockResolvedValue(project({ concepts: [], conceptItems: [] }));
     await userEvent.click(screen.getByRole('button', { name: 'Remove Desk lamp from this world' }));

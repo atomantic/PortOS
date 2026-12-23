@@ -287,10 +287,13 @@ export async function buildAllWorldConcepts(projectId, { agent } = {}) {
   return { project: await requireProject(projectId), started, skipped };
 }
 
+/** Whether a build or rig of this concept is running or queued: it will set the concept's model when it ends. */
+export const conceptBuilding = (project, catalogId) => settleOrphanedRuns(project.runs)
+  .some((run) => BLENDER_RUN_KINDS.has(run.kind) && (run.status === 'running' || run.status === 'queued') && run.target?.catalogId === catalogId);
+
 /** A build or rig needs Trusted local Blender and no other build or rig of the same concept running or queued. */
 async function refuseBuild(project, target) {
-  const running = settleOrphanedRuns(project.runs).some((run) => BLENDER_RUN_KINDS.has(run.kind) && (run.status === 'running' || run.status === 'queued') && run.target?.catalogId === target?.catalogId);
-  if (running) throw new ServerError('This concept is already building. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
+  if (conceptBuilding(project, target?.catalogId)) throw new ServerError('This concept is already building. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
   const { requireBlenderModelTool } = await import('../blenderModels/driver.js');
   await requireBlenderModelTool();
 }

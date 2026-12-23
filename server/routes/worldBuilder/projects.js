@@ -7,7 +7,7 @@ import { Router } from '../../lib/http/index.js';
 import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
-  addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema,
+  addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema, setWorldConceptModelSchema,
   putWorldDirectionSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
@@ -49,6 +49,16 @@ router.post('/projects/:id/concepts', asyncHandler(async (req, res) => {
 router.patch('/projects/:id/concepts/:catalogId', asyncHandler(async (req, res) => {
   const input = validateRequest(patchWorldConceptSchema, req.body ?? {});
   await answer(res, await (await concepts()).updateWorldConcept(req.params.id, req.params.catalogId, input));
+}));
+
+router.put('/projects/:id/concepts/:catalogId/model', asyncHandler(async (req, res) => {
+  const input = validateRequest(setWorldConceptModelSchema, req.body ?? {});
+  await answer(res, await (await concepts()).setWorldConceptModel(req.params.id, req.params.catalogId, input));
+}));
+
+// Which worlds use each Blender model, for Create > 3D (#25624).
+router.get('/model-uses', asyncHandler(async (_req, res) => {
+  res.json(await (await concepts()).worldModelUses());
 }));
 
 router.delete('/projects/:id/concepts/:catalogId', asyncHandler(async (req, res) => {

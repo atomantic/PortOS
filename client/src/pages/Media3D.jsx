@@ -6,6 +6,7 @@ import BrailleSpinner from '../components/BrailleSpinner';
 import { cancelImageTo3dModel, createImageTo3dModel, getImageTo3dModel, listImageTo3dModelSummaries } from '../services/apiImageTo3d.js';
 import useLiveModelList from '../hooks/useLiveModelList';
 import { listBlenderModelSummaries } from '../services/apiBlenderModels.js';
+import { getWorldModelUses } from '../services/apiWorldBuilder.js';
 import { blenderModelStatusMeta } from '../lib/blenderModels.js';
 import NewBlenderModelForm from '../components/blenderModels/NewBlenderModelForm.jsx';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -31,6 +32,7 @@ import { isTargetReady, unavailableReasonLabel } from '../lib/imageTo3dReasons';
 import { getNavPageForPath } from '../../../server/lib/navManifest.js';
 
 const BLENDER_EVENTS = ['blender-model:changed'];
+const WORLD_EVENTS = ['world-project:changed'];
 const fetchImageTo3dRecords = async () => {
   const data = await listImageTo3dModelSummaries({ silent: true });
   if (!Array.isArray(data)) throw new Error('Invalid model list');
@@ -48,6 +50,8 @@ export default function Media3D() {
   // Blender models share the library. `?new=blender` opens the create form.
   const creatingBlender = searchParams.get('new') === 'blender';
   const blender = useSocketResource(({ signal }) => listBlenderModelSummaries({ silent: true, signal }), { events: BLENDER_EVENTS });
+  // Which World Builder worlds use each Blender model (#25624), shown under its tile.
+  const worldUses = useSocketResource(({ signal }) => getWorldModelUses({ silent: true, signal }), { events: WORLD_EVENTS });
   const openBlenderForm = () => updateParams({ new: 'blender' });
 
   const { targets, loading, error, reload: reloadTargets } = useImageTo3dTargets();
@@ -203,8 +207,9 @@ export default function Media3D() {
     ...(blender.data?.models || []).map((model) => ({
       key: model.id, to: `/3d/blender/${model.id}`, name: model.name, updatedAt: model.updatedAt, status: blenderModelStatusMeta(model.status),
       image: null, ready: model.status === 'published', blender: true,
+      worlds: [...new Map((worldUses.data?.[model.id] || []).map((world) => [world.id, world])).values()],
     })),
-  ].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))), [records, blender.data]);
+  ].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))), [records, blender.data, worldUses.data]);
 
   const gatedHfModels = selectedTarget?.available ? selectedTarget.gatedRepos : null;
 
@@ -421,6 +426,13 @@ export default function Media3D() {
                         </div>
                       </div>
                     </Link>
+                    {item.worlds?.length > 0 && (
+                      <p className="mt-1 truncate text-[11px] text-gray-500">
+                        In {item.worlds.map((world, index) => (
+                          <span key={world.id}>{index > 0 && ', '}<Link to={`/world-builder/${encodeURIComponent(world.id)}`} className="text-port-accent hover:underline">{world.name}</Link></span>
+                        ))}
+                      </p>
+                    )}
                     {item.generating && (
                       <StopRunButton
                         onStop={() => cancelImageTo3dModel(item.key, { silent: true })}

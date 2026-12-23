@@ -119,6 +119,7 @@ export const worldProjectSchema = z.looseObject({
 
 export const addWorldConceptSchema = z.object({ catalogId: id }).strict();
 export const patchWorldConceptSchema = z.object({ approved: z.boolean() }).strict();
+export const setWorldConceptModelSchema = z.object({ blenderModelId: id }).strict();
 
 /**
  * Bring a stored record up to the current shape. v1 (#25617) kept concept
