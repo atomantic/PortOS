@@ -88,15 +88,98 @@ export const isRunnerAllowedCommand = (command, allowedCommands) => {
 };
 
 /**
+ * Environment variable keys stripped case-insensitively by the CoS Agent Runner
+ * (`server/cos-runner/sanitizeEnvVars.js`) before resolving executables or
+ * spawning child processes. Pinned by `allowedCommands.parity.test.js`.
+ */
+export const RUNNER_BLOCKED_ENV_KEYS = Object.freeze([
+  'PATH',
+  'PATHEXT',
+  'LD_PRELOAD',
+  'DYLD_INSERT_LIBRARIES',
+  'NODE_OPTIONS',
+]);
+
+const RUNNER_BLOCKED_ENV_KEY_SET = new Set(RUNNER_BLOCKED_ENV_KEYS);
+
+/**
+ * Return the keys in `envVars` that the CoS Agent Runner strips at spawn time.
+ * Preserves the original key casing so UI repair actions can remove them cleanly.
+ * @param {Record<string, string>|null|undefined} envVars
+ * @returns {string[]}
+ */
+export const runnerBlockedEnvVarKeys = (envVars) => {
+  if (!envVars || typeof envVars !== 'object') return [];
+  return Object.keys(envVars).filter((key) => RUNNER_BLOCKED_ENV_KEY_SET.has(String(key).toUpperCase()));
+};
+
+/**
+ * Whether a persisted provider's command is accepted by the CoS Agent Runner.
+ * Honors the server's per-provider `runnerCommandAllowed` verdict (which knows
+ * about `PORTOS_COS_TRUSTED_BIN_DIRS` for absolute paths) before falling back
+ * to the bare-name client check.
+ */
+export const isProviderRunnerCommandAllowed = (provider, allowedCommands) => {
+  if (provider?.runnerCommandAllowed === true) return true;
+  return isRunnerAllowedCommand(provider?.command, allowedCommands);
+};
+
+const extractAbsoluteParentDir = (command) => {
+  if (typeof command !== 'string') return null;
+  const trimmed = command.trim();
+  const isPosixAbs = trimmed.startsWith('/');
+  const isWinAbs = /^[a-zA-Z]:[\\/]/.test(trimmed);
+  if (!isPosixAbs && !isWinAbs) return null;
+  const lastSep = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+  if (lastSep < 0) return null;
+  if (isPosixAbs && lastSep === 0) return '/';
+  if (isWinAbs && lastSep === 2) return trimmed.slice(0, 3);
+  return trimmed.slice(0, lastSep);
+};
+
+/**
+ * Classify a CLI/TUI command for the AI Providers editor's runner-compatibility
+ * and legacy-migration banner.
+ *
+ * @param {string} command
+ * @param {string[]|null|undefined} allowedCommands
+ * @param {{ serverAllowed?: boolean|null, runtimes?: Record<string, { installed?: boolean, path?: string }>|null }} [options]
+ */
+export const runnerCommandRepairPlan = (command, allowedCommands, { serverAllowed = null, runtimes = null } = {}) => {
+  if (serverAllowed === true) return { status: 'allowed' };
+  const allowed = isRunnerAllowedCommand(command, allowedCommands);
+  if (allowed === true) return { status: 'allowed' };
+  if (allowed === null) return { status: 'unknown' };
+
+  if (typeof command === 'string' && /[/\\]|^[a-zA-Z]:/.test(command) && !/[/\\]$/.test(command)) {
+    const bareCommand = runnerCommandBaseName(command);
+    if (Array.isArray(allowedCommands) && allowedCommands.includes(bareCommand)) {
+      const runtime = runtimes && typeof runtimes === 'object' ? runtimes[bareCommand] || null : null;
+      return {
+        status: 'rejected',
+        reason: 'path-prefixed-allowlisted',
+        bareCommand,
+        installDir: extractAbsoluteParentDir(command),
+        bareRuntimeInstalled: runtime?.installed === true,
+        bareRuntimePath: runtime?.path || null,
+      };
+    }
+  }
+  return { status: 'rejected', reason: 'not-allowlisted' };
+};
+
+/**
  * Does this provider resolve its binary somewhere PortOS's runtime probe never
  * looked — an explicit path in `command`, or a `PATH` of its own in
  * `envVars`?
  *
  * The runtime row answers one question, "does the bare binary resolve on
- * PortOS's PATH?", and neither of these is that question: the runner spawns
- * such a provider against its own resolution. MIRROR of the same two guards in
- * `providerRuntimeKey` in server/lib/provider/providerPrerequisites.js, which is what
- * keeps the card's badge and the server's routing decision agreeing.
+ * PortOS's PATH?", whereas direct spawn (`server/services/runner.js`) honors
+ * explicit paths and provider `PATH` overrides. The CoS Agent Runner
+ * (`portos-cos`) enforces the stricter allowlist and strips `PATH` overrides
+ * (surfaced via `isProviderRunnerCommandAllowed` and `runnerCommandRepairPlan`).
+ * MIRROR of the same two guards in `providerRuntimeKey` in
+ * `server/lib/provider/providerPrerequisites.js`.
  * @param {{type?:string,command?:string,envVars?:Record<string,string>}} provider
  */
 export const resolvesOutsidePortosPath = (provider) => {

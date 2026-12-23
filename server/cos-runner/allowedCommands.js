@@ -85,3 +85,19 @@ export function isAllowedCommand(command, options = {}) {
   if (!ALLOWED_COMMANDS.has(baseName)) return false;
   return isInTrustedBinDir(command, trustedDirs);
 }
+
+/**
+ * Format the 400 error returned when `/spawn` or `/spawn-tui` rejects a command.
+ * Keeps the standard prefix while giving operators a direct migration hint when
+ * an allowlisted binary name was supplied with a path prefix.
+ */
+export function formatDisallowedCommandError(command, allowedCommands = ALLOWED_COMMANDS) {
+  const base = `Command not allowed: ${command}. Permitted commands: ${[...allowedCommands].join(', ')}`;
+  if (typeof command === 'string' && HAS_PATH_OR_DRIVE_RE.test(command) && !/[/\\]$/.test(command)) {
+    const baseName = stripExeSuffix(basename(command));
+    if (allowedCommands.has(baseName)) {
+      return `${base}. Path-prefixed commands require ${TRUSTED_BIN_DIRS_ENV} or the bare command "${baseName}".`;
+    }
+  }
+  return base;
+}

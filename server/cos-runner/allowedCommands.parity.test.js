@@ -10,7 +10,14 @@
 
 import { describe, it, expect } from 'vitest';
 import { ALLOWED_COMMANDS, isAllowedCommand } from './allowedCommands.js';
-import { isRunnerAllowedCommand } from '../../client/src/lib/providers/providerReadiness.js';
+import { sanitizeRunnerEnvVars } from './sanitizeEnvVars.js';
+import {
+  isProviderRunnerCommandAllowed,
+  isRunnerAllowedCommand,
+  RUNNER_BLOCKED_ENV_KEYS,
+  runnerBlockedEnvVarKeys,
+  runnerCommandRepairPlan,
+} from '../../client/src/lib/providers/providerReadiness.js';
 
 const allowlist = [...ALLOWED_COMMANDS].sort();
 const sampleAllowed = allowlist[0];
@@ -65,5 +72,47 @@ describe('runner allowlist client mirror', () => {
   it('rejects Windows path-prefixed commands just like the runner', () => {
     expect(isRunnerAllowedCommand(`C:\\bin\\${sampleAllowed}.exe`, allowlist)).toBe(false);
     expect(isAllowedCommand(`C:\\bin\\${sampleAllowed}.exe`)).toBe(false);
+  });
+
+  it('pins runnerBlockedEnvVarKeys to the exact keys stripped by sanitizeRunnerEnvVars', () => {
+    const sampleEnv = {
+      PATH: '/opt/tools/bin',
+      Path: 'C:\\tools',
+      PATHEXT: '.EXE',
+      LD_PRELOAD: '/tmp/a.so',
+      DYLD_INSERT_LIBRARIES: '/tmp/a.dylib',
+      NODE_OPTIONS: '--require=/tmp/a.js',
+      ANTHROPIC_BASE_URL: 'http://localhost:11434',
+    };
+    const sanitized = sanitizeRunnerEnvVars(sampleEnv);
+    const strippedByServer = Object.keys(sampleEnv).filter((key) => !(key in sanitized));
+    expect(runnerBlockedEnvVarKeys(sampleEnv)).toEqual(strippedByServer);
+    for (const key of RUNNER_BLOCKED_ENV_KEYS) {
+      expect(sanitizeRunnerEnvVars({ [key]: 'x', KEEP: '1' })).toEqual({ KEEP: '1' });
+    }
+  });
+
+  it('honors server runnerCommandAllowed for trusted absolute paths and builds repair plans', () => {
+    expect(isProviderRunnerCommandAllowed(
+      { command: `/opt/tools/${sampleAllowed}`, runnerCommandAllowed: true },
+      allowlist,
+    )).toBe(true);
+    expect(isProviderRunnerCommandAllowed(
+      { command: `/opt/tools/${sampleAllowed}`, runnerCommandAllowed: false },
+      allowlist,
+    )).toBe(false);
+
+    expect(runnerCommandRepairPlan(`/opt/tools/${sampleAllowed}`, allowlist, {
+      runtimes: { [sampleAllowed]: { installed: true, path: `/usr/local/bin/${sampleAllowed}` } },
+    })).toEqual({
+      status: 'rejected',
+      reason: 'path-prefixed-allowlisted',
+      bareCommand: sampleAllowed,
+      installDir: '/opt/tools',
+      bareRuntimeInstalled: true,
+      bareRuntimePath: `/usr/local/bin/${sampleAllowed}`,
+    });
+    expect(runnerCommandRepairPlan(`/opt/tools/${sampleAllowed}`, allowlist, { serverAllowed: true }))
+      .toEqual({ status: 'allowed' });
   });
 });

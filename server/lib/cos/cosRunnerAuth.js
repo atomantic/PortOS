@@ -10,7 +10,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, linkSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
-import { resolveInstallRoot } from '../dataRoot.js';
+import { DATA_ROOT_ENV, resolveInstallRoot } from '../dataRoot.js';
 import { PATHS } from '../paths.js';
 import { isVitestRunner } from '../runtimeEnv.js';
 
@@ -34,11 +34,13 @@ export function resolveCosRunnerTokenPath({ dataDir, env = process.env } = {}) {
   if (typeof dataDir === 'string' && dataDir.trim()) {
     return join(resolve(dataDir.trim()), COS_RUNNER_TOKEN_RELATIVE_PATH);
   }
-  if (env !== process.env && typeof env?.PORTOS_DATA_ROOT === 'string' && env.PORTOS_DATA_ROOT.trim()) {
-    return join(resolve(env.PORTOS_DATA_ROOT.trim()), 'data', COS_RUNNER_TOKEN_RELATIVE_PATH);
+  const explicitRoot = env !== process.env ? env?.[DATA_ROOT_ENV] : null;
+  if (typeof explicitRoot === 'string' && explicitRoot.trim()) {
+    return join(resolve(explicitRoot.trim()), 'data', COS_RUNNER_TOKEN_RELATIVE_PATH);
   }
-  if (typeof process.env.PORTOS_DATA_ROOT === 'string' && process.env.PORTOS_DATA_ROOT.trim()) {
-    return join(resolveInstallRoot(PATHS.root), 'data', COS_RUNNER_TOKEN_RELATIVE_PATH);
+  const installRoot = resolveInstallRoot(PATHS.root);
+  if (installRoot !== PATHS.root) {
+    return join(installRoot, 'data', COS_RUNNER_TOKEN_RELATIVE_PATH);
   }
   return join(PATHS.data, COS_RUNNER_TOKEN_RELATIVE_PATH);
 }

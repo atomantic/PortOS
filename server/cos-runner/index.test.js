@@ -821,6 +821,78 @@ describe('cos-runner /spawn-tui — 400/409/422 preflight matrix and durable TUI
     }));
   });
 
+  it('guides and supports migrating a legacy explicit-path + PATH-override provider without relaxing the boundary', async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const trustedDir = mkdtempSync(join(tmpdir(), 'portos-legacy-trusted-'));
+    const untrustedDir = mkdtempSync(join(tmpdir(), 'portos-legacy-untrusted-'));
+    const legacyCodex = join(trustedDir, 'codex');
+    const untrustedCodex = join(untrustedDir, 'codex');
+    writeFileSync(legacyCodex, '#!/bin/sh\n', { mode: 0o755 });
+    writeFileSync(untrustedCodex, '#!/bin/sh\n', { mode: 0o755 });
+
+    try {
+      // 1. Before migration: explicit path is rejected with an actionable migration hint.
+      vi.stubEnv('PORTOS_COS_TRUSTED_BIN_DIRS', '');
+      const { post: strictPost, deps: strictDeps } = await bootTestRunner();
+      const rejected = await strictPost('/spawn', {
+        agentId: 'a-legacy-strict',
+        taskId: 't-legacy-strict',
+        prompt: 'hello',
+        cliCommand: legacyCodex,
+        envVars: { PATH: untrustedDir, CUSTOM_FLAG: '1' },
+      });
+      expect(rejected.status).toBe(400);
+      expect(rejected.body.error).toContain(`Command not allowed: ${legacyCodex}`);
+      expect(rejected.body.error).toContain('PORTOS_COS_TRUSTED_BIN_DIRS');
+      expect(rejected.body.error).toContain('"codex"');
+      expect(strictDeps.spawn).not.toHaveBeenCalled();
+
+      // 2. Migration path A: bare allowlisted command + stripped PATH spawns cleanly under default strict mode.
+      const bareMigrated = await strictPost('/spawn', {
+        agentId: 'a-legacy-bare',
+        taskId: 't-legacy-bare',
+        prompt: 'hello',
+        cliCommand: 'codex',
+        envVars: { CUSTOM_FLAG: '1' },
+      });
+      expect(bareMigrated.status).toBe(200);
+      expect(strictDeps.buildCliChildEnv).toHaveBeenCalledWith(expect.objectContaining({
+        before: { CUSTOM_FLAG: '1' },
+      }));
+
+      // 3. Migration path B: configuring PORTOS_COS_TRUSTED_BIN_DIRS allows the trusted absolute path
+      //    while still stripping caller PATH overrides and rejecting paths outside the trusted dir.
+      vi.stubEnv('PORTOS_COS_TRUSTED_BIN_DIRS', trustedDir);
+      const { post: trustedPost, deps: trustedDeps } = await bootTestRunner();
+      const allowedTrusted = await trustedPost('/spawn', {
+        agentId: 'a-legacy-trusted',
+        taskId: 't-legacy-trusted',
+        prompt: 'hello',
+        cliCommand: legacyCodex,
+        envVars: { PATH: untrustedDir, CUSTOM_FLAG: '1' },
+      });
+      expect(allowedTrusted.status).toBe(200);
+      expect(trustedDeps.buildCliChildEnv).toHaveBeenCalledWith(expect.objectContaining({
+        before: { CUSTOM_FLAG: '1' },
+      }));
+
+      const stillRejectedOutside = await trustedPost('/spawn', {
+        agentId: 'a-legacy-outside',
+        taskId: 't-legacy-outside',
+        prompt: 'hello',
+        cliCommand: untrustedCodex,
+        envVars: { PATH: untrustedDir },
+      });
+      expect(stillRejectedOutside.status).toBe(400);
+      expect(stillRejectedOutside.body.error).toContain(`Command not allowed: ${untrustedCodex}`);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(trustedDir, { recursive: true, force: true });
+      rmSync(untrustedDir, { recursive: true, force: true });
+    }
+  });
+
   it('returns 409 when the agentId is already active', async () => {
     const { post, runner, deps } = await bootTestRunner();
     runner.activeAgents.set('agent-dup', { kind: 'tui', pid: 99 });
