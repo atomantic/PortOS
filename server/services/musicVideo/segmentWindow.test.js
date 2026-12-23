@@ -37,7 +37,7 @@ const { applyFrameHold } = await import('./frameHold.js');
 
 afterAll(cleanupTempDataRoots);
 
-// Runs against the installed ffmpeg; skipped where none is on PATH (Linux CI).
+// Runs against the installed ffmpeg; skipped where none is on PATH.
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); execFileSync('ffprobe', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const run = (args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...args]);
 const probe = (path, entries) => execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', entries, '-of', 'default=nw=1:nk=1', path]).toString().trim().split(/\r?\n/);
@@ -46,9 +46,9 @@ const level = (path, start, duration) => {
   return Number(/mean_volume: (-?[0-9.]+) dB/.exec(report.stderr)?.[1] ?? -200);
 };
 
-// Each frame's mean luma, in order.
+// Each frame's mean luma, in order. ffprobe 6 leaves a trailing comma on a frame that carries side data.
 const lumas = (path) => execFileSync('ffprobe', ['-v', 'error', '-f', 'lavfi', '-i', `movie=${path},signalstats`,
-  '-show_entries', 'frame_tags=lavfi.signalstats.YAVG', '-of', 'csv=p=0']).toString().trim().split(/\r?\n/).map(Number);
+  '-show_entries', 'frame_tags=lavfi.signalstats.YAVG', '-of', 'csv=p=0']).toString().trim().split(/\r?\n/).map(line => Number.parseFloat(line));
 
 const footage = (sceneId, path) => ({
   sceneId, videoPath: path, width: 320, height: 180, fps: 24, duration: 1, sourceSec: 2, inSec: 0, outSec: 1, loop: false, frameFit: 'fill',

@@ -130,7 +130,8 @@ describe.skipIf(!ffmpeg)('music-video vocal stem routes', () => {
   });
 });
 
-describe.skipIf(!ffmpeg)('music-video vocal separation', () => {
+// Demucs has no hash-locked runtime on some hosts (Linux arm64, Intel macOS), where separation refuses up front.
+describe.skipIf(!ffmpeg || _demucsRuntimePlan().unsupported)('music-video vocal separation', () => {
   const VENV = () => join(ROOT(), 'venvs', 'demucs');
   const PYTHON = () => join(VENV(), process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 
