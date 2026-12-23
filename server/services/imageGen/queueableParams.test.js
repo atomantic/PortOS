@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { imageJob, localPinModelId, NO_LOCAL_IMAGE_MODEL, queueableImageParams, resolveQueueableImage } from './queueableParams.js';
+
+// The shipped catalog, on a machine that can run every model: CI's Linux host can run none of the MLX ones.
+vi.mock('../../lib/mediaModels.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, getImageModels: () => real.getImageModels().map((model) => ({ ...model, hardwareCompatibility: { state: 'available' } })) };
+});
 
 const PYTHON = '/opt/example/bin/python3';
 const local = { imageGen: { mode: 'local', local: { pythonPath: PYTHON, modelId: 'schnell' } } };

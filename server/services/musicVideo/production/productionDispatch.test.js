@@ -24,6 +24,11 @@ const enqueueJob = vi.fn(async () => ({ jobId: 'job-image' }));
 const submitVideoGenJob = vi.fn(async () => ({ jobId: 'job-video' }));
 vi.mock('../../mediaJobQueue/index.js', () => ({ enqueueJob: (...a) => enqueueJob(...a) }));
 vi.mock('../../videoGen/submitJob.js', () => ({ submitVideoGenJob: (...a) => submitVideoGenJob(...a) }));
+// The shipped catalog, on a machine that can run every model: CI's Linux host can run none of the MLX ones.
+vi.mock('../../../lib/mediaModels.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, getImageModels: () => real.getImageModels().map((model) => ({ ...model, hardwareCompatibility: { state: 'available' } })) };
+});
 // Which local model a route renders on: an LTX-2.5 pin, else the install default.
 vi.mock('../../videoGen/modelSelection.js', () => ({
   resolveVideoModelSelection: async (modelId) => (modelId === 'ltx25_example'
