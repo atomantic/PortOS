@@ -666,7 +666,7 @@ function SyncStatus({ account }) {
   return (
     <span className="mt-1 block text-xs">
       <span className="block text-port-text-muted">Last sync: {account.lastSyncAt ? formatDateTime(account.lastSyncAt) : 'never'}</span>
-      {account.lastError && <span className="block break-words text-port-error">Sync failed{account.lastErrorAt ? ` ${formatDateTime(account.lastErrorAt)}` : ''}: {account.lastError}</span>}
+      {account.lastError && <span role="status" className="block break-words text-port-error">Sync failed{account.lastErrorAt ? ` ${formatDateTime(account.lastErrorAt)}` : ''}: {account.lastError}</span>}
     </span>
   );
 }
