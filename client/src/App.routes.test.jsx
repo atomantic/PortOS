@@ -35,6 +35,7 @@ vi.mock('./components/Layout', () => ({ default: () => <Outlet /> }));
 vi.mock('./services/apiAppShell.js', () => ({ getSettings: vi.fn(() => Promise.resolve({ timezone: 'UTC' })), updateSettings: vi.fn(), getSelfInstance: vi.fn(() => Promise.resolve({})) }));
 
 import App from './App.jsx';
+import { getSelfInstance, getSettings } from './services/apiAppShell.js';
 
 const sample = (pattern, value) => pattern.split('/').map((segment) => (segment.startsWith(':') || segment === '*' ? value : segment)).join('/') || '/';
 
@@ -79,6 +80,17 @@ it.each([
   ['/cos?x=1#y', '/cos/dashboard?x=1#y'],
 ])('preserves the URL suffix on %s', async (from, to) => {
   expect((await renderAt(from)).textContent).toBe(to);
+});
+
+// A password-gated install must not redirect a QR audience device to login before
+// the fragment token reaches FableLoomHostedJoin (#5499).
+it('keeps hosted audience joins free of authenticated app bootstraps', async () => {
+  const bootstraps = [vi.mocked(getSettings), vi.mocked(getSelfInstance)];
+  await renderAt('/settings');
+  for (const read of bootstraps) expect(read).toHaveBeenCalled();
+  for (const read of bootstraps) read.mockClear();
+  await renderAt('/fableloom/join');
+  for (const read of bootstraps) expect(read).not.toHaveBeenCalled();
 });
 
 describe('previous-path redirects', () => {

@@ -2,6 +2,8 @@ import { MORSE_MODE_IDS } from './morseModes.js';
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { parse } from '@babel/parser';
+import { walkBabelAst } from '../../scripts/lib/guardCorpus.js';
 import {
   NAV_COMMANDS,
   NAV_FEATURE_IDS,
@@ -713,13 +715,7 @@ const NAV_COVERAGE_OPT_OUT = new Map([
 // Element wrappers that forward to another route rather than render a page. A
 // NEW redirect wrapper must be added here, or the scanner will treat it as a
 // real page and (loudly, not silently) demand a nav entry for its route.
-const REDIRECT_ELEMENT = /element=\{<\s*(Navigate|RedirectWithSearch|PrefixRedirect|CanonRedirect|UniverseRouteRedirect)\b/;
-
-// Of those, the ones that REBASE a prefix and carry the trailing path (ids, tabs)
-// onto the new one. The others forward to a fixed destination and discard
-// whatever followed — correct for a static route, silently lossy for a param'd
-// one, which is how a bookmark into a specific record turns into a landing on
-// the index.
+const REDIRECT_ELEMENTS = new Set(['Navigate', 'RedirectWithSearch', 'PrefixRedirect', 'CanonRedirect', 'UniverseRouteRedirect']);
 
 // Flatten a stack of (possibly multi-segment, possibly "/") route path pieces
 // into a single absolute path: ['/', 'media', 'image'] → '/media/image'.
@@ -727,85 +723,118 @@ function joinRoutePath(segments) {
   return `/${segments.flatMap((s) => s.split('/')).filter(Boolean).join('/')}`;
 }
 
-// Walk App.jsx line-by-line, tracking the stack of currently-open <Route>
-// containers. Returns:
+const jsxName = (node) => (node?.type === 'JSXElement' ? node.openingElement.name.name : undefined);
+
+const findAttribute = (node, name) => node.openingElement.attributes.find((a) => a.name?.name === name);
+
+// The string of `name="x"` or `name={'x'}`; undefined for anything computed.
+function literalAttribute(node, name) {
+  const value = findAttribute(node, name)?.value;
+  const literal = value?.type === 'JSXExpressionContainer' ? value.expression : value;
+  return literal?.type === 'StringLiteral' ? literal.value : undefined;
+}
+
+function containsRoute(node) {
+  let found = false;
+  walkBabelAst(node, (child) => { found ||= jsxName(child) === 'Route'; return !found; });
+  return found;
+}
+
+// A child of <Routes>/<Route> whose routes the walk below can see. Anything else
+// (`{extraRoutes}`, `<MoreRoutes />`) could declare pages out of sight.
+function isReadableChild(child) {
+  if (child.type === 'JSXText' || jsxName(child) === 'Route') return true;
+  if (child.type === 'JSXFragment') return child.children.every(isReadableChild);
+  return child.type === 'JSXExpressionContainer'
+    && (child.expression.type === 'JSXEmptyExpression' || containsRoute(child.expression));
+}
+
+// Walk the <Route> elements of a route module's syntax tree. Returns:
 //  - required: absolute paths of every concrete, non-redirect, non-param leaf
 //    route — the set that must each have a NAV_COMMANDS entry (or an opt-out)
 //  - topLevel: absolute paths of concrete leaves directly under <Routes>, rather
 //    than inside a layout/container route
-//  - malformed: <Route>-opening lines whose tag doesn't close on the same line
-//  - stackDepth: open containers left unclosed at EOF
-// The scanner assumes each <Route> is a single line (true in App.jsx today). A
-// multi-line route would otherwise slip through silently — a multi-line *leaf*
-// reads as a pathless index route (resolves to an already-covered parent, never
-// flagged) and a multi-line *container* never gets pushed yet still pops on its
-// </Route>, corrupting the stack. `malformed`/`stackDepth` make that assumption
-// self-enforcing so it fails loudly instead. Returned (not thrown) so a bad
-// App.jsx surfaces as a focused test failure rather than aborting collection.
-function scanRoutes(appSrc, base = []) {
-  const stack = [...base]; // parent path segments of currently-open <Route> containers
+//  - unreadable: routes (or route children) that can't be resolved statically,
+//    returned rather than skipped so the guard fails instead of losing coverage
+function scanRoutes(source, base = []) {
   const required = [];
   const topLevel = [];
   const redirects = []; // { from, to } for every forwarding leaf route
-  const malformed = [];
+  const unreadable = [];
   const all = []; // every hand-written leaf path, param routes included
   const mounts = []; // lazy domain route modules mounted under a `<prefix>/*` route
   let generatesPreviousPaths = false;
-  for (const rawLine of appSrc.split('\n')) {
-    const line = rawLine.trim();
-    if (line === '</Route>') { stack.pop(); continue; }
-    if (!/^<Route\b/.test(line)) continue; // skips <Routes>, comments, JSX text
+
+  const flag = (node, reason) => unreadable.push(`${base[0] ?? 'App'} line ${node.loc.start.line}: ${reason}`);
+
+  // Records one <Route>; `stack` holds the path pieces of its enclosing routes.
+  function readRoute(node, stack) {
+    const routePath = literalAttribute(node, 'path');
+    const elementValue = findAttribute(node, 'element')?.value;
+    const element = elementValue?.type === 'JSXExpressionContainer' ? elementValue.expression : undefined;
+    const elementName = jsxName(element);
+    const isLeaf = !node.children.some(containsRoute);
+
     // A domain module's own unmatched-URL fallback, not a destination.
-    if (base.length > 0 && /\bpath="\*"/.test(line)) continue;
+    if (base.length > 0 && routePath === '*') return;
     // `<Route path="x/*" element={<XRoutes />} />` mounts a lazy domain module; its
     // routes are scanned from the module file (scanAppRoutes), not as a leaf here.
-    const mount = line.match(/\bpath="([^"]+)\/\*" element=\{<(\w+Routes)\s*\/>\}/);
-    if (mount) { mounts.push({ prefix: mount[1], component: mount[2] }); continue; }
-    // The one generated route: a redirect per NAV_COMMANDS[].previousPaths entry.
-    if (/element=\{<PreviousPathRedirect\b/.test(line)) { generatesPreviousPaths = true; continue; }
-
-    // A single-line <Route> always closes its tag with `>` (container) or `/>`
-    // (leaf). Anything else is a multi-line opener the scanner can't handle.
-    if (!line.endsWith('>')) { malformed.push(line); continue; }
-
-    // A `path=` attribute that didn't parse (e.g. single-quoted) must not be
-    // silently mistaken for a pathless index route — flag it loudly instead.
-    const pathMatch = line.match(/\bpath="([^"]*)"/);
-    if (!pathMatch && /\bpath=/.test(line)) { malformed.push(line); continue; }
-    const routePath = pathMatch ? pathMatch[1] : null; // null = index route
-
-    // A container is a layout wrapper: push its segment so children resolve to
-    // absolute paths, but don't require a manifest entry for the wrapper itself.
-    if (!line.endsWith('/>')) {
-      stack.push(routePath ?? '');
-      continue;
+    if (isLeaf && routePath?.endsWith('/*') && /\wRoutes$/.test(elementName)) {
+      mounts.push({ prefix: routePath.slice(0, -2), component: elementName });
+      return;
     }
+    // The one generated route: a redirect per NAV_COMMANDS[].previousPaths entry.
+    if (elementName === 'PreviousPathRedirect') { generatesPreviousPaths = true; return; }
+
+    if (node.openingElement.attributes.some((a) => a.type === 'JSXSpreadAttribute')) return flag(node, 'spread attributes');
+    if (routePath === undefined && findAttribute(node, 'path')) return flag(node, 'non-literal path');
+    // A container is a layout wrapper: its children resolve against its path, but
+    // the wrapper itself needs no manifest entry.
+    if (!isLeaf) return;
+    if (routePath === undefined && !findAttribute(node, 'index')) return flag(node, 'leaf with neither path nor index');
+
     // An index route resolves to its parent's path (e.g. the `/` index = Dashboard).
-    const absolute = routePath === null
-      ? joinRoutePath(stack)
-      : joinRoutePath([...stack, routePath]);
+    const absolute = joinRoutePath(routePath === undefined ? stack : [...stack, routePath]);
     if (stack.length === base.length) topLevel.push(absolute);
     all.push(absolute);
 
     // Redirects are recorded rather than dropped: a moved page's old path has to
     // keep landing somewhere, and that is only assertable if the scanner reports
-    // where each forwarding route points. `to` is read off the same line — as a
-    // plain string, or as a template literal whose only interpolation is the
-    // PortOS app id (`/apps/${PORTOS_APP_ID}/submodules`). A `from`-only wrapper
-    // (CanonRedirect) records nothing rather than a bogus target.
-    const redirectElement = line.match(REDIRECT_ELEMENT);
-    if (redirectElement) {
-      const quoted = line.match(/\bto="([^"]*)"/);
-      const templated = line.match(/\bto=\{`([^`]*)`\}/);
-      const to = quoted?.[1] ?? templated?.[1]?.replace('${PORTOS_APP_ID}', PORTOS_APP_ID);
-      if (to) redirects.push({ from: absolute, to, element: redirectElement[1] });
-      continue;
+    // where each forwarding route points. `to` is a plain string, or a template
+    // literal whose only interpolation is the PortOS app id
+    // (`/apps/${PORTOS_APP_ID}/submodules`). A `from`-only wrapper (CanonRedirect)
+    // records nothing rather than a bogus target.
+    if (REDIRECT_ELEMENTS.has(elementName)) {
+      const toValue = findAttribute(element, 'to')?.value;
+      const template = toValue?.expression?.type === 'TemplateLiteral' ? toValue.expression : undefined;
+      const to = template
+        ? source.slice(template.start + 1, template.end - 1).replace('${PORTOS_APP_ID}', PORTOS_APP_ID)
+        : literalAttribute(element, 'to');
+      if (to) redirects.push({ from: absolute, to, element: elementName });
+      return;
     }
 
-    if (absolute.split('/').some((s) => s.startsWith(':'))) continue; // param route
+    if (absolute.split('/').some((s) => s.startsWith(':'))) return; // param route
     required.push(absolute);
   }
-  return { required: [...new Set(required)], topLevel: [...new Set(topLevel)], all: [...new Set(all)], redirects, malformed, generatesPreviousPaths, mounts, stackDepth: stack.length - base.length };
+
+  function visit(tree, stack) {
+    walkBabelAst(tree, (node) => {
+      const name = jsxName(node);
+      if (name !== 'Route' && name !== 'Routes') return true;
+      for (const child of node.children) {
+        if (!isReadableChild(child)) flag(child, `unreadable child of <${name}>`);
+      }
+      if (name === 'Routes') return true;
+      readRoute(node, stack);
+      const inner = [...stack, literalAttribute(node, 'path') ?? ''];
+      for (const child of node.children) visit(child, inner);
+      return false;
+    });
+  }
+  visit(parse(source, { sourceType: 'module', plugins: ['jsx'] }), [...base]);
+
+  return { required: [...new Set(required)], topLevel: [...new Set(topLevel)], all: [...new Set(all)], redirects, unreadable, generatesPreviousPaths, mounts };
 }
 
 // App.jsx plus the lazy domain route modules (client/src/routes/*Routes.jsx) it
@@ -815,8 +844,7 @@ function scanAppRoutes() {
   for (const { prefix, component } of app.mounts) {
     const source = fs.readFileSync(path.join(REPO_ROOT, 'client/src/routes', `${component}.jsx`), 'utf8');
     const mod = scanRoutes(source, [prefix]);
-    for (const key of ['required', 'topLevel', 'all', 'redirects', 'malformed']) app[key].push(...mod[key]);
-    app.stackDepth += mod.stackDepth;
+    for (const key of ['required', 'topLevel', 'all', 'redirects', 'unreadable']) app[key].push(...mod[key]);
   }
   app.required = [...new Set(app.required)];
   app.all = [...new Set(app.all)];
@@ -830,12 +858,36 @@ describe('nav coverage — every navigable App.jsx route has a manifest entry', 
   const scan = scanAppRoutes();
   const routePaths = new Set(scan.required);
 
-  it('the line scanner saw every <Route> (single-line assumption holds)', () => {
-    // A non-empty malformed list or unbalanced stack means a multi-line route
-    // exists and would slip past the coverage check below — re-fold it to one
-    // line, or upgrade the scanner before trusting the guard.
-    expect(scan.malformed).toEqual([]);
-    expect(scan.stackDepth).toBe(0);
+  it('could read every <Route>', () => {
+    expect(scan.unreadable).toEqual([]);
+  });
+
+  it('reads routes however the source is laid out, and reports ones it cannot', () => {
+    const source = `
+      const routes = (
+        <Routes>
+          <Route
+            path="/"
+            element={<Layout />}
+          >
+            <Route index element={<Home />} />
+            {/* a comment */}
+            <Route
+              path="new-page"
+              element={<NewPage />}
+            /><Route path="old" element={<Navigate to={\`/apps/\${PORTOS_APP_ID}\`} />} />
+            <Route path={dynamic} element={<Page />} />
+            {hidden}
+          </Route>
+        </Routes>
+      );`;
+    const fixture = scanRoutes(source);
+    expect(fixture.required).toEqual(['/', '/new-page']);
+    expect(fixture.redirects).toEqual([{ from: '/old', to: `/apps/${PORTOS_APP_ID}`, element: 'Navigate' }]);
+    expect(fixture.unreadable).toEqual([
+      'App line 15: unreadable child of <Route>',
+      'App line 14: non-literal path',
+    ]);
   });
 
   it('follows each lazy domain route module mounted from App.jsx', () => {
@@ -865,16 +917,13 @@ describe('nav coverage — every navigable App.jsx route has a manifest entry', 
 
   it('keeps hosted audience joins free of authenticated app bootstraps', () => {
     // A password-gated install must not redirect a QR audience device before
-    // the fragment token reaches FableLoomHostedJoin (#5499).
-    const appSrc = fs.readFileSync(APP_JSX, 'utf8');
+    // the fragment token reaches FableLoomHostedJoin (#5499). App.jsx's half is
+    // rendered in client/src/App.routes.test.jsx.
     const mainSrc = fs.readFileSync(MAIN_JSX, 'utf8');
     const socketSrc = fs.readFileSync(SOCKET_JS, 'utf8');
-    expect(appSrc).toMatch(/useShellSettingsBootstrap\(!isHostedAudienceRoute\)/);
-    expect(appSrc).toMatch(/useDocumentTitle\(\{\s*includeInstanceName:\s*!isHostedAudienceRoute\s*\}\)/);
     expect(mainSrc).toContain('const isHostedAudienceRoute = isPublicGuestRoute(pathname)');
     expect(mainSrc).toMatch(/if\s*\(!isHostedAudienceRoute && !isChromeless\) startShellBootstrap\(/);
     expect(mainSrc).toMatch(/const app = isHostedAudienceRoute\s*\?\s*<RouterProvider/);
-    expect(appSrc).toContain('isPublicGuestRoute(pathname)');
     expect(socketSrc).toContain('isPublicGuestRoute(window.location.pathname)');
     expect(socketSrc).toMatch(/autoConnect: !isHostedAudienceRoute/);
   });
