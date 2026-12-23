@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import migration from './511-register-aesthetics-document.js';
@@ -23,12 +23,15 @@ const readMeta = () => readFile(twin('meta.json'), 'utf-8');
 describe('511-register-aesthetics-document', () => {
   it('lists the file once and writes nothing on a second run', async () => {
     await setup({ meta: { documents: [{ id: 'a', filename: 'SOUL.md' }], settings: { keep: true } } });
+    // Peer sync compares this stamp, so an old file must not look newly written.
+    const written = new Date('2026-01-02T03:04:05.000Z');
+    await utimes(twin('AESTHETICS.md'), written, written);
     expect(await migration.up({ rootDir })).toEqual({ registered: true });
     const first = await readMeta();
     const meta = JSON.parse(first);
     expect(meta.settings).toEqual({ keep: true });
     expect(meta.documents.filter((d) => d.filename === 'AESTHETICS.md')).toEqual([expect.objectContaining({
-      title: 'Aesthetic Preferences', category: 'creative', enabled: true, priority: 30,
+      title: 'Aesthetic Preferences', category: 'creative', enabled: true, priority: 30, createdAt: written.toISOString(),
     })]);
     expect(await migration.up({ rootDir })).toEqual({ registered: false });
     expect(await readMeta()).toBe(first);
