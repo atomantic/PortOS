@@ -289,7 +289,7 @@ export async function updateIngredient(id, patch = {}, { client, source = 'user'
   }
   if (fields.length === 0) return getIngredient(id, { client });
   params.push(id);
-  // Mirrors updateScrap: PATCH on a soft-deleted row returns zero rows so the
+  // PATCH on a soft-deleted row returns zero rows so the
   // route 404s. Revival of soft-deleted rows is intentionally separate via
   // `reviveDeletedIngredient`, so this filter doesn't conflict with that path.
   const result = await exec(

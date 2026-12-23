@@ -309,13 +309,10 @@ const TASK_INTERVAL_DEFAULTS = {
   // — there is no template to render and no DEFAULT_TASK_PROMPTS entry), and no
   // agent posture keys, because no agent, worktree, or PR is ever involved.
   //
-  // `taskMetadata` here is the handler's PARAMS bag, mirroring the catalog row
-  // Quota Burn renders its job form from (`QUOTA_BURN_JOB_CATALOG` in
-  // lib/quotaBurnConfig.js) so the two doors advertise the same defaults —
-  // taskScheduleRegistry.programmatic.test.js fails when they drift. A param
-  // whose catalog default is null is OMITTED rather than stored as null:
-  // "unset" means the handler resolves it (the image job falls through to the
-  // universe-bible render-target ladder), which is not the same as a value.
+  // `taskMetadata` here is the handler's PARAMS bag. A param with no shipped
+  // default is OMITTED rather than stored as null: "unset" means the handler
+  // resolves it (the image job falls through to the universe-bible
+  // render-target ladder), which is not the same as a value.
   //
   // ON_DEMAND with NO interval and NO cron: enabled so the user can press Run
   // Now, never clock-due, so a fresh install spends nothing until they do.

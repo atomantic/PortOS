@@ -1,14 +1,13 @@
 /**
  * Utilities for PLAN.md `[slug]` IDs.
  *
- * Plan-item IDs — utilities for giving every `- [ ]` checkbox in PLAN.md a
- * stable slug ID so concurrent agents can claim distinct items by encoding
+ * Plan-item IDs — utilities for reading the stable slug ID on a PLAN.md
+ * `- [ ]` checkbox so concurrent agents can claim distinct items by encoding
  * the ID in their worktree branch name (`cos/<task.id>/<planId>/<agentId>`).
  *
  * Public API:
  *   - slugify(title, takenIds)            → string  (deterministic, unique within `takenIds`)
  *   - parsePlanItems(markdown)            → PlanItem[]
- *   - assignMissingIds(markdown, extraIds)→ { content, assigned[] }
  *   - extractAllIds(markdown)             → string[]   (every `[slug]` in PLAN.md)
  *   - findInProgressIds(repoPath, ids)    → Set<string> (subset present in branch/PR names)
  *   - resetInProgressScanCache(repoPath?) → void     (evict the TTL-cached ref scan)
@@ -107,34 +106,6 @@ export function extractAllIds(markdown) {
     ids.add(m[1]);
   }
   return [...ids];
-}
-
-/**
- * Assign a slug ID to every `- [ ]` / `- [x]` line that doesn't already have one.
- * Idempotent: existing IDs are preserved verbatim. `extraIds` lets the caller
- * pass IDs from sibling sources (e.g. an in-flight branch scan) into the
- * uniqueness check.
- *
- * @param {string} markdown
- * @param {string[]|Set<string>} extraIds
- * @returns {{ content: string, assigned: Array<{ id: string, title: string, lineNumber: number }> }}
- */
-export function assignMissingIds(markdown, extraIds = []) {
-  if (!markdown) return { content: markdown || '', assigned: [] };
-  const taken = new Set([...extractAllIds(markdown), ...extraIds]);
-  const lines = markdown.split('\n');
-  const assigned = [];
-  for (let i = 0; i < lines.length; i++) {
-    const m = CHECKBOX_RE.exec(lines[i]);
-    if (!m) continue;
-    if (m.groups.id) continue;
-    const rest = m.groups.rest || '';
-    const id = slugify(rest, taken);
-    taken.add(id);
-    lines[i] = `${m.groups.indent || ''}- [${m.groups.box}] [${id}] ${rest}`;
-    assigned.push({ id, title: rest, lineNumber: i + 1 });
-  }
-  return { content: lines.join('\n'), assigned };
 }
 
 /**

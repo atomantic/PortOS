@@ -1,12 +1,11 @@
 /**
- * Orchestration profiles for CoS agent runs (#5992): architect/implementer/reviewer roles, modes, spec directives and per-step reasoning effort.
+ * Orchestration profiles for CoS agent runs (#5992): architect/implementer/reviewer roles, modes, spec parts and per-role reasoning effort.
  *
  * Orchestrated CoS execution (#5992): `ORCHESTRATION_MODES` / `ORCHESTRATION_ROLES` (architect, implementer, reviewer), `normalizeOrchestrationProfile` / `normalizeOrchestrationMode`,
- * `isOrchestratedTask` / `roleAssignment` (both inert on a `direct` task, so a stored profile stays opt-in), the six-part `SPEC_PARTS` contract a delegated context-free lane needs, plus
- * `parseReasoningDirective` / `resolveStepEffort` (spec rung → role default → run effort; an unsupported rung is an error, never a silent downgrade).
+ * `isOrchestratedTask` / `roleAssignment` (both inert on a `direct` task, so a stored profile stays opt-in), plus the six-part `SPEC_PARTS` contract a delegated context-free lane needs.
  *
  * A task normally resolves ONE provider and model for the whole run, so strong planning reasoning also pays that rate for mechanical editing. A profile splits the run into three ROLES (architect plans and writes specs,
- * implementer executes one spec at a time, reviewer checks), each with its own provider/model, plus a per-step reasoning rung the architect names in the spec. Pure vocabulary + normalizer + directive grammar; the Zod surface is
+ * implementer executes one spec at a time, reviewer checks), each with its own provider/model, plus a per-step reasoning rung the architect names in the spec. Pure vocabulary + normalizer; the Zod surface is
  * `cosValidation.js`, model selection `services/agent/agentModelSelection.js`, doctrine `services/promptSections/orchestrationDoctrine.js`, all reading the definitions HERE. Opt-in: `direct` is the default and every accessor returns null for a profile-less task.
  */
 
@@ -62,9 +61,6 @@ export const SPEC_PARTS = Object.freeze([
   Object.freeze({ key: 'reasoning', label: 'REASONING', description: `the effort rung for this step — one of ${EFFORT_LEVELS.join(', ')}` }),
 ]);
 
-/** Directive line the architect writes to pin one step's reasoning effort. */
-export const REASONING_DIRECTIVE_LABEL = 'REASONING';
-
 const trimmedString = (value, maxLength) => {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
@@ -113,44 +109,4 @@ export function roleAssignment(task, role) {
   if (!ORCHESTRATION_ROLES.includes(role)) return null;
   if (!isOrchestratedTask(task)) return null;
   return normalizeOrchestrationProfile(task?.metadata?.orchestrationProfile)?.[role] ?? null;
-}
-
-/**
- * Parse a `REASONING: <rung>` directive out of spec text. NEVER rounds: an unsupported rung is an error, not a downgrade (the architect chose it deliberately; substituting the nearest level would run the step at
- * an unrequested effort while reporting success). Callers decide whether to reject the spec or surface the error; this only refuses to guess.
- *
- * @param {string} text - spec text (a full spec or a single directive line)
- * @returns {{ rung: string }|{ error: string }|null} null when no directive is present
- */
-export function parseReasoningDirective(text) {
-  if (typeof text !== 'string') return null;
-  const match = text.match(new RegExp(`^\\s*${REASONING_DIRECTIVE_LABEL}\\s*:\\s*(\\S+)\\s*$`, 'mi'));
-  if (!match) return null;
-  const rung = match[1];
-  if (!EFFORT_LEVELS.includes(rung)) {
-    return { error: `Unsupported reasoning rung "${rung}" — expected one of ${EFFORT_LEVELS.join(', ')}` };
-  }
-  return { rung };
-}
-
-/**
- * Resolve the reasoning effort for ONE DELEGATED STEP of an orchestrated run (#5992). Precedence: the `REASONING: <rung>` directive in this step's spec → the role's default from the profile → the run-level effort.
- * NEVER rounds: an unsupported rung returns `{ error }` so the caller can refuse the spec (silent substitution would run at an unchosen effort while reporting success).
- *
- * @param {object} options
- * @param {string} [options.spec] - the delegated step's spec text
- * @param {object} [options.task] - the task carrying the orchestration profile
- * @param {string} [options.role] - the role executing this step
- * @param {string|null} [options.runEffort] - the run-level effort already resolved
- * @returns {{ effort: string|null, source: string }|{ error: string }}
- */
-export function resolveStepEffort({ spec = '', task = null, role = PRIMARY_ORCHESTRATION_ROLE, runEffort = null } = {}) {
-  const directive = parseReasoningDirective(spec);
-  if (directive?.error) return { error: directive.error };
-  if (directive?.rung) return { effort: directive.rung, source: 'spec' };
-
-  const roleDefault = roleAssignment(task, role)?.effort;
-  if (roleDefault) return { effort: roleDefault, source: 'role' };
-
-  return { effort: runEffort || null, source: runEffort ? 'run' : 'default' };
 }

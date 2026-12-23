@@ -9,7 +9,6 @@ import {
   computeVoiceDrift,
   describeDrift,
   describeSeriesDrift,
-  renderFingerprintTable,
   metricLabel,
 } from './voiceFingerprint.js';
 import { getCheck } from './checkRegistry.js';
@@ -455,7 +454,7 @@ describe('computeVoiceDrift series-level findings (#2248)', () => {
   });
 });
 
-describe('describeDrift + renderFingerprintTable', () => {
+describe('describeDrift + metricLabel', () => {
   it('describeDrift names the issue, values, σ, and direction', () => {
     const o = {
       issue: 7, metricKey: 'sentenceLenCV', label: 'sentence-length variation (CV)',
@@ -480,16 +479,6 @@ describe('describeDrift + renderFingerprintTable', () => {
     expect(text).toContain("the style guide's chosen voice");
     expect(text).toContain('5 words'); // the center, not the drafted mean of 15
     expect(text).not.toContain('the series mean of');
-  });
-
-  it('renderFingerprintTable renders rows, mean/σ, and marks outliers with *', () => {
-    const ms = manuscriptOf([issueBlock(3, 5), issueBlock(3, 5), issueBlock(3, 5), issueBlock(3, 20)]);
-    const drift = computeVoiceDrift(ms);
-    const table = renderFingerprintTable(drift);
-    expect(table).toContain('#4');
-    expect(table).toContain('mean');
-    expect(table).toContain('σ');
-    expect(table).toContain('*'); // issue 4's outlier cell is starred
   });
 
   it('metricLabel resolves static metrics and wells', () => {

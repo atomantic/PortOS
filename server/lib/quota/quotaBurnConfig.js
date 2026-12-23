@@ -15,7 +15,6 @@ import {
   normalizeQuotaBurnParams,
   normalizeQuotaBurnTaskRef,
 } from './quotaBurnTaskRef.js';
-import { BIBLE_DESCRIBE_DEPTHS, BIBLE_DESCRIBE_SCOPES } from '../universe/universeBibleCompleteness.js';
 import { trimTo } from '../textUtils.js';
 
 /** Provider quota families a burn plan may target. Mirrors `providerUsage.js`'s card ids. */
@@ -43,8 +42,8 @@ export { QUOTA_BURN_UNLIMITED_DISPATCHES, isUnlimitedDispatchCap } from './quota
 import { QUOTA_BURN_UNLIMITED_DISPATCHES, } from './quotaBurnDispatchCap.js';
 
 /**
- * Every numeric/length bound in the plan, in ONE place. The normalizer (CLAMPS), `quotaBurnValidation.js` (REJECTS with 400) and the job catalog's param descriptors
- * (client `min`/`max`) must agree, or a PUT 400s on a plan the normalizer would accept.
+ * Every numeric/length bound in the plan, in ONE place. The normalizer (CLAMPS) and `quotaBurnValidation.js` (REJECTS with 400)
+ * must agree, or a PUT 400s on a plan the normalizer would accept.
  */
 export const QUOTA_BURN_BOUNDS = Object.freeze({
   checkIntervalMinutes: { min: 5, max: 720, default: 30 },
@@ -63,7 +62,7 @@ export const QUOTA_BURN_BOUNDS = Object.freeze({
 const BOUNDS = QUOTA_BURN_BOUNDS;
 
 /**
- * LEGACY burn job types: a frozen COMPATIBILITY INPUT. A step's work is now a scheduled-task reference (`quotaBurnTaskRef.js`); this enum, the catalog below and
+ * LEGACY burn job types: a frozen COMPATIBILITY INPUT. A step's work is now a scheduled-task reference (`quotaBurnTaskRef.js`); this enum and
  * `quotaBurnPresets.js` stay readable so an old plan loads and migration 359 (`lib/quota/quotaBurnLegacyConversion.js`) can convert it. Nothing new belongs in them;
  * a new burn action ships as an on-demand SCHEDULED task and is referenced. `agent-prompt` spawned a CoS agent in a managed app; the other two were PROGRAMMATIC jobs.
  */
@@ -73,55 +72,6 @@ export const QUOTA_BURN_JOB_TYPE = Object.freeze({
   UNIVERSE_BIBLE_IMAGES: 'universe-bible-images',
 });
 export const QUOTA_BURN_JOB_TYPES = Object.freeze(Object.values(QUOTA_BURN_JOB_TYPE));
-
-/** LEGACY catalog, frozen with `QUOTA_BURN_JOB_TYPE`: lets the config page describe each type; `params` is the field list the client builds its form from. */
-export const QUOTA_BURN_JOB_CATALOG = Object.freeze([
-  {
-    id: QUOTA_BURN_JOB_TYPE.AGENT_PROMPT,
-    label: 'Agent prompt',
-    description: 'Queue a CoS agent in a managed app with a custom prompt. Burns the family\'s agent quota.',
-    programmatic: false,
-    params: Object.freeze([
-      { key: 'appId', kind: 'app', label: 'Managed app', required: true },
-      { key: 'prompt', kind: 'text', label: 'Work prompt', required: true },
-      { key: 'useWorktree', kind: 'boolean', label: 'Run in a worktree', default: true },
-      { key: 'openPR', kind: 'boolean', label: 'Open a PR', default: true },
-      { key: 'simplify', kind: 'boolean', label: 'Run /simplify', default: true },
-      // Two distinct "does not land code" postures. `noCodeOutput`: the deliverable is something the agent DOES (files an issue, calls an endpoint); no branch or isolation, runs in the app's
-      // checkout, prompt drops commit/push/PR steps. `discardWorktree`: wants a scratch checkout (builds, tests) but nothing may land; without it, worktree + no PR means AUTO-MERGE
-      // (agentWorktreeCleanup.js). Either forces `openPR`/`simplify` off.
-      { key: 'noCodeOutput', kind: 'boolean', label: 'No code output (files issues / calls an API)', default: false },
-      { key: 'discardWorktree', kind: 'boolean', label: 'Discard the worktree (nothing lands)', default: false },
-    ]),
-  },
-  {
-    id: QUOTA_BURN_JOB_TYPE.UNIVERSE_BIBLE_DESCRIBE,
-    label: 'Universe bible descriptions',
-    description: 'Fill in blank fields on universe bible entries — the full character sheet for cast, description + world detail for places and objects. No agent; PortOS sends one expand prompt per entry. Order this BEFORE the image job so renders have something to work from.',
-    programmatic: true,
-    params: Object.freeze([
-      { key: 'universeId', kind: 'universe', label: 'Universe', default: 'all', emptyLabel: 'All universes', emptyValue: 'all' },
-      { key: 'scope', kind: 'enum', label: 'Entries', options: BIBLE_DESCRIBE_SCOPES, default: 'all' },
-      // `full` is the default: a cast member with only a description still renders inconsistently across panels.
-      { key: 'depth', kind: 'enum', label: 'Depth', options: BIBLE_DESCRIBE_DEPTHS, default: 'full' },
-      { key: 'maxEntries', kind: 'number', label: 'Max entries per run', min: BOUNDS.maxEntries.min, max: BOUNDS.maxEntries.max, default: BOUNDS.maxEntries.default },
-    ]),
-  },
-  {
-    id: QUOTA_BURN_JOB_TYPE.UNIVERSE_BIBLE_IMAGES,
-    label: 'Universe bible images',
-    description: 'Render images for universe bible entries that have none yet. No agent — PortOS enqueues the renders itself.',
-    programmatic: true,
-    params: Object.freeze([
-      { key: 'universeId', kind: 'universe', label: 'Universe', default: 'all', emptyLabel: 'All universes', emptyValue: 'all' },
-      { key: 'scope', kind: 'enum', label: 'Entries', options: ['all', 'variations', 'canon', 'sheets'], default: 'all' },
-      { key: 'maxEntries', kind: 'number', label: 'Max entries per run', min: BOUNDS.maxEntries.min, max: BOUNDS.maxEntries.max, default: BOUNDS.maxEntries.default },
-      { key: 'mode', kind: 'imageMode', label: 'Render backend', default: null, emptyLabel: 'Match the burning provider', emptyValue: '' },
-      // Opt-IN (default false) so existing plans keep their backlog; on, canon entries still blank wait for a description instead of spending image quota on a generic render.
-      { key: 'requireDescribed', kind: 'boolean', label: 'Skip canon entries that have no description yet', default: false },
-    ]),
-  },
-]);
 
 // Clamp against one QUOTA_BURN_BOUNDS entry, falling back to its documented
 // default when the value is missing or non-numeric.
