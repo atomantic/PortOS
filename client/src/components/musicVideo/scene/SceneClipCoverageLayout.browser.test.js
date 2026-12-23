@@ -153,7 +153,8 @@ describe.skipIf(!chrome)('shot card body stays laid out under a short-clip notic
     };
 
     try {
-      const runs = 20;
+      // A first load and a reload; the clip gate forces the failing order on each.
+      const runs = 2;
       for (let run = 1; run <= runs; run += 1) {
         gate = deferred();
         await page.goto(`${fixture.origin}coverage-layout-test?run=${run}`);
