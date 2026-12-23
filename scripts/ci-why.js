@@ -8,7 +8,7 @@
 import { execFile } from 'node:child_process';
 import { stripVTControlCharacters, promisify } from 'node:util';
 
-import { MAIN_RED_TITLE } from './ci-nightly-report.js';
+import { findOpenMainRedIssue } from './ci-nightly-report.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { extractFailingTests, sanitizeLogText, workspaceForJob } from './lib/flakyTestRecorder.js';
 import { classifyRunJobs, githubJson, githubText, resolveApiBase } from './lib/githubActionsApi.js';
@@ -42,14 +42,15 @@ export function parseTarget(argument) {
 export function parseRemote(remoteUrl) {
   const match = /^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/(?:[^@/]+@)?|[^@/:]+@)([^/:]+)(?::\d+)?[/:]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/
     .exec(String(remoteUrl || '').trim());
-  return match ? { host: match[1], owner: match[2], repo: match[3] } : null;
+  return match ? { host: match[1].toLowerCase(), owner: match[2], repo: match[3] } : null;
 }
 
 /** The command that reruns one repo-relative test file, from the workspace whose Vitest collects it. */
 export function localCommand(file, jobName) {
   const workspace = file.startsWith('client/') ? 'client' : 'server';
   const selector = file.startsWith(`${workspace}/`) ? file.slice(workspace.length + 1) : `../${file}`;
-  return jobName === 'DB tests'
+  // The DB job also runs one live restore test that the DB config does not collect.
+  return jobName === 'DB tests' && /(?:^|[./])db\.test\.js$/.test(file)
     ? `npm run test:db --prefix server -- ${selector}`
     : `npm test --prefix ${workspace} -- ${selector}`;
 }
@@ -97,14 +98,19 @@ function createReader({ fetchImpl, token, repoPath }) {
     json,
     log: (job) => githubText(fetchImpl, `${repoPath}/actions/jobs/${job.id}/logs`, token, { timeoutMs: TIMEOUT_MS }),
     /** Failing non-gate jobs of a run's latest attempt, or null when unreadable. */
-    async failedJobs(runId) {
+    async failedJobs(runId, { cancelledRun = false } = {}) {
       const body = await json(`/actions/runs/${runId}/jobs?per_page=${PAGE_SIZE}`);
       if (!classifyRunJobs(body)) return null;
-      return body.jobs.flatMap((job) => {
-        const { failed, neverStarted } = classifyRunJobs({ jobs: [job] }, { excludeGates: true });
+      const classify = (excludeGates) => body.jobs.flatMap((job) => {
+        const { failed, neverStarted } = classifyRunJobs({ jobs: [job] }, { excludeGates });
+        // A superseded run cancels jobs in flight; only a failed step or conclusion is a failure there.
+        if (cancelledRun && job.conclusion === 'cancelled' && !failed[0]?.steps.length) return [];
         if (neverStarted.length) return [{ ...job, name: neverStarted[0], neverStarted: true }];
         return failed.length ? [{ ...job, ...failed[0] }] : [];
       });
+      // The gate only repeats its inputs, unless it is the one thing that failed.
+      const jobs = classify(true);
+      return jobs.length ? jobs : classify(false);
     },
   };
 }
@@ -155,7 +161,10 @@ async function compareRuns(reader, { run, files, workspaces, now }) {
     if (!jobs) return null;
     const names = new Set();
     let complete = true;
-    for (const job of jobs.filter((entry) => !entry.neverStarted && workspaces.has(workspaceForJob(entry.name)))) {
+    // The Windows job runs both workspaces, so it has no single one.
+    const comparable = (job) => !job.neverStarted
+      && (job.name === 'Windows native contracts' || workspaces.has(workspaceForJob(job.name)));
+    for (const job of jobs.filter(comparable)) {
       const log = await reader.log(job);
       if (log === null) complete = false;
       else for (const file of extractFailingTests(log, job.name).files.keys()) names.add(file);
@@ -167,13 +176,6 @@ async function compareRuns(reader, { run, files, workspaces, now }) {
     for (const file of result?.names ?? []) seen.get(file)?.push(compared[index]);
   });
   return { seen, unreadable, compared: compared.length, omitted: others.length - compared.length, truncated: recent.truncated };
-}
-
-/** `undefined`: the listing could not be read; `null`: no open issue. */
-async function findMainRedIssue(reader) {
-  const issues = await reader.json(`/issues?state=open&labels=${encodeURIComponent('area:ci')}&per_page=${PAGE_SIZE}`);
-  if (!Array.isArray(issues)) return undefined;
-  return issues.find((issue) => !issue.pull_request && issue.title === MAIN_RED_TITLE) ?? null;
 }
 
 const namedRuns = (runs, label) => {
@@ -215,7 +217,7 @@ function assemble(header, blocks, footer) {
 export async function explainRun({ target, token, repoPath, fetchImpl = globalThis.fetch, now = Date.now() }) {
   const reader = createReader({ fetchImpl, token, repoPath });
   const run = await resolveRun(reader, target);
-  const jobs = await reader.failedJobs(run.id);
+  const jobs = await reader.failedJobs(run.id, { cancelledRun: run.conclusion === 'cancelled' });
   if (!jobs) throw new CiWhyError(`Could not fetch the jobs of CI run ${run.id} from GitHub.`);
   const header = [`CI run ${run.id} (${run.event}, ${sanitizeLogText(run.head_branch, 80)} @ ${String(run.head_sha).slice(0, 9)}): ${run.conclusion || run.status}`];
 
@@ -234,7 +236,7 @@ export async function explainRun({ target, token, repoPath, fetchImpl = globalTh
     }
     const extracted = extractFailingTests(log, job.name);
     for (const [file, tests] of extracted.files) {
-      workspaces.add(workspaceForJob(job.name));
+      workspaces.add(file.startsWith('client/') ? 'client' : 'server');
       const entry = files.get(file) ?? { job: job.name, tests: [] };
       for (const test of tests) if (!entry.tests.some((known) => known.name === test.name)) entry.tests.push(test);
       files.set(file, entry);
@@ -260,7 +262,7 @@ export async function explainRun({ target, token, repoPath, fetchImpl = globalTh
     `  run: ${localCommand(file, job)}`,
   ]);
 
-  const issue = await findMainRedIssue(reader);
+  const issue = await findOpenMainRedIssue({ repoPath, token }, fetchImpl, {});
   if (issue === undefined) {
     ok = false;
     footer.push('main is red: could not check the open issues.');
