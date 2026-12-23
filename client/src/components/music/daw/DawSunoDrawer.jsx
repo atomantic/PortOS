@@ -17,12 +17,13 @@ import { Copy, Disc3, Download, ExternalLink, Loader2, Send, Split, Trash2 } fro
 import Drawer from '../../Drawer';
 import LimitedTextarea from '../../ui/LimitedTextarea';
 import { copyToClipboard } from '../../../lib/clipboard';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatDateTime, formatTimecode } from '../../../lib/formatters';
 import { uuidv4 } from '../../../lib/uuid.js';
 import { bounceDawSession, dawBounceEventsUrl } from '../../../services/apiDaw.js';
 import { listDawSunoSources, prepareDawIngredient, submitDawSuno } from '../../../services/apiDawSuno.js';
 import {
-  analyzeTrack, importTrackFromSuno, separateTrackStems, trackAudioUrl, trackImportEventsUrl, trackStemEventsUrl,
+  analyzeTrack, cancelTrackImport, importTrackFromSuno, separateTrackStems, trackAudioUrl, trackImportEventsUrl, trackStemEventsUrl,
 } from '../../../services/apiTracks.js';
 import {
   DAW_SUNO_INGREDIENT_MAX_SEC, DAW_SUNO_INGREDIENT_MIN_SEC, DAW_SUNO_STYLE_MAX, composeDawSunoStyle, dawSunoChips,
@@ -85,8 +86,10 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   const [matchTempo, setMatchTempo] = useState(true);
   const [imported, setImported] = useState(null); // { trackId, title }
   const [busy, setBusy] = useState(null);
+  const [lastAction, setLastAction] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [importJobId, setImportJobId] = useState(null);
   // Reuse a submission key only when the same request is sent again after a failure.
   const retry = useRef(null);
   const { waitFor, progress } = useJobTerminalFrame();
@@ -111,6 +114,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   async function act(name, task) {
     if (busy) return;
     setBusy(name);
+    setLastAction(name);
     setError('');
     setNotice('');
     try { await task(); }
@@ -150,7 +154,9 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
 
   const importSong = (url) => act('import', async () => {
     const { jobId } = await importTrackFromSuno(url, { silent: true });
-    const frame = await waitFor(trackImportEventsUrl(jobId));
+    setImportJobId(jobId);
+    const frame = await waitFor(trackImportEventsUrl(jobId)).finally(() => setImportJobId(null));
+    if (frame.type === 'canceled') { setNotice('Import cancelled.'); return; }
     if (frame.type !== 'complete') throw failure(frame, 'The Suno import did not finish');
     const next = await onImportTake({ trackId: frame.trackId });
     const lane = next.lanes.at(-1);
@@ -189,17 +195,28 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   const progressLabel = typeof progress?.progress === 'number' ? ` ${Math.round(progress.progress * 100)}%`
     : typeof progress?.percent === 'number' ? ` ${Math.round(progress.percent)}%` : '';
   const spinner = (name) => busy === name && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />;
+  const status = (
+    <>
+      {error && <p role="alert" className="break-words text-port-error">{error}</p>}
+      {!error && (notice || busy) && (
+        <p role="status" className="flex items-start gap-2">
+          {importJobId && <Loader2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />}
+          {notice || (progress?.message ? `${progress.message}…` : `Working…${progressLabel}`)}
+        </p>
+      )}
+      {importJobId && <button type="button" className={SMALL_BTN} onClick={() => cancelTrackImport(importJobId).catch(() => {})}>Cancel import</button>}
+    </>
+  );
 
   return (
     <Drawer open={open} onClose={busy ? () => {} : onClose} title="Suno" subtitle={session.title} size="md">
       <div className="space-y-5 text-sm text-gray-300">
-        {error && <p role="alert" className="text-port-error">{error}</p>}
-        {!error && (notice || busy) && <p role="status">{notice || `Working…${progressLabel}`}</p>}
+        {lastAction !== 'import' && status}
 
         <section aria-labelledby="daw-suno-ingredient" className="space-y-2">
           <h3 id="daw-suno-ingredient" className="text-xs font-semibold uppercase tracking-wider text-gray-400">1 · Audio ingredient</h3>
           <p>
-            Loop range: {loop ? `${formatTimecode(loop.startSec)}–${formatTimecode(loop.endSec)} (${loopSeconds.toFixed(1)} s)` : 'none — drag the ruler to set one'}.
+            Loop range: {loop ? `${formatTimecode(loop.startSec)}–${formatTimecode(loop.endSec)} (${loopSeconds.toFixed(1)} s)` : 'none — set one in the timeline'}.
             {loop && !loopFits && ` Suno takes ${DAW_SUNO_INGREDIENT_MIN_SEC} to ${DAW_SUNO_INGREDIENT_MAX_SEC} s.`}
           </p>
           <fieldset className="flex flex-wrap gap-x-4 gap-y-1">
@@ -224,19 +241,25 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
           </div>
           {session.ingredients.length > 0 && (
             <ul className="space-y-1">
-              {session.ingredients.map((item) => (
+              {session.ingredients.map((item) => {
+                const range = `${formatTimecode(item.range.startSec)}–${formatTimecode(item.range.endSec)}`;
+                return (
                 <li key={item.id} className="flex flex-wrap items-center gap-2 rounded border border-port-border p-2">
                   <label className="flex min-h-9 flex-1 items-center gap-2">
                     <input type="radio" name="daw-suno-ingredient" checked={item.id === ingredient?.id} onChange={() => setIngredientId(item.id)} />
-                    {formatTimecode(item.range.startSec)}–{formatTimecode(item.range.endSec)} · {item.laneIds.length} lane{item.laneIds.length === 1 ? '' : 's'} · {formatDateTime(item.createdAt)}
+                    {range} · {item.laneIds.length} lane{item.laneIds.length === 1 ? '' : 's'} · {formatDateTime(item.createdAt)}
                   </label>
-                  <a className={SMALL_BTN} href={trackAudioUrl(item.audioFilename)} download><Download className="h-3 w-3" /> Download</a>
-                  <button type="button" className={`${SMALL_BTN} pointer-coarse:min-w-11`} aria-label="Remove ingredient" disabled={!!busy}
-                    onClick={() => onEdit((current) => ({ ...current, ingredients: current.ingredients.filter((other) => other.id !== item.id) }))}>
+                  <a className={SMALL_BTN} href={trackAudioUrl(item.audioFilename)} download aria-label={`Download ingredient ${range}`}><Download className="h-3 w-3" /> Download</a>
+                  <button type="button" className={`${SMALL_BTN} pointer-coarse:min-w-11`} aria-label={`Remove ingredient ${range}`} disabled={!!busy}
+                    onClick={(event) => {
+                      focusGroup(event.currentTarget.closest('section'));
+                      onEdit((current) => ({ ...current, ingredients: current.ingredients.filter((other) => other.id !== item.id) }));
+                    }}>
                     <Trash2 className="h-3 w-3" />
                   </button>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </section>
@@ -326,7 +349,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
               {songs.map((song) => (
                 <li key={song.id} className="flex flex-wrap items-center gap-2">
                   <a href={song.songUrl} target="_blank" rel="noreferrer" className="flex-1 truncate text-port-accent hover:underline">{song.songUrl}</a>
-                  <button type="button" className={SMALL_BTN} disabled={!!busy} onClick={() => importSong(song.songUrl)}>Import to lane</button>
+                  <button type="button" className={SMALL_BTN} aria-label={`Import to lane, ${song.songUrl}`} disabled={!!busy} onClick={() => importSong(song.songUrl)}>Import to lane</button>
                 </li>
               ))}
             </ul>
@@ -337,9 +360,10 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
               <input id="daw-suno-paste" className={FIELD_CLASS} value={paste} onChange={(event) => setPaste(event.target.value)} placeholder="https://suno.com/song/…" />
             </div>
             <button type="button" className={GHOST_BTN} disabled={!!busy || !isSunoSongUrl(paste)} onClick={() => importSong(paste.trim())}>
-              {spinner('import')} Import to lane
+              Import to lane
             </button>
           </div>
+          {lastAction === 'import' && status}
           <label className="flex min-h-9 items-center gap-2">
             <input type="checkbox" checked={matchTempo} onChange={(event) => setMatchTempo(event.target.checked)} />
             Match the session tempo ({session.bpm} BPM) when the song is within 15%

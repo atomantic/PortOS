@@ -10,7 +10,6 @@ import { z } from './schema/index.js';
 import { ServerError } from './errorHandler.js';
 
 const scalar = z.string().optional();
-export const gettingStartedQuerySchema = z.object({ dashboard: z.literal('1').optional() }).strict();
 export const emptyQuerySchema = z.strictObject({});
 
 /** `?limit=&offset=` as read by `parsePagination` / `isPaginationRequested` / `paginateArray`. */

@@ -25,7 +25,6 @@ export const NOTIFICATION_CATALOG = {
   GITHUB_AUDIT: { key: 'github_audit', label: 'GitHub Audit Reports' },
   MIND_RENDER_PROPOSAL: { key: 'mind_render_proposal', label: 'Mind Render Proposals' },
   MIND_MOOD_BOARD_IMPORT: { key: 'mind_mood_board_import', label: 'Mind Mood Board Imports' },
-  MIND_RESEARCH_READY: { key: 'mind_research_ready', label: 'Mind Research Renders' },
   MEDIA_DELETE_FAILED: { key: 'media_delete_failed', label: 'Media Delete Outcomes' }
 };
 
@@ -105,18 +104,6 @@ export const NOTIFICATION_ACTION_POLICY = Object.freeze({
     referenceFields: ['proposalId'],
     drillLabel: 'Review render prompt',
     operations: [{ id: 'complete', label: 'Mark reviewed', available: true }],
-  },
-  [NOTIFICATION_TYPES.MIND_RESEARCH_READY]: {
-    label: 'Mind research render',
-    category: 'mind-research-ready',
-    actionSource: 'media',
-    actionKind: 'media.research-ready',
-    required: true,
-    referenceFields: ['renderId'],
-    operations: [
-      { id: 'rate', label: 'Rate draft', available: true, input: { type: 'rating', required: true, options: ['positive', 'negative'] } },
-      { id: 'complete', label: 'Mark reviewed without rating', available: true },
-    ],
   },
   [NOTIFICATION_TYPES.MUSIC_VIDEO_ATTENTION]: {
     label: 'Music video needs attention',

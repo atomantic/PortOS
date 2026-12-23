@@ -8,6 +8,7 @@ import { createElement, useEffect } from 'react';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navShell.js';
 import MaintenanceRunStatus, { maintenanceRoutineReason, maintenanceRunProgress, maintenanceStatusName } from './cos/tabs/schedule/MaintenanceRunStatus';
 import toast from './ui/Toast';
+import { Wrench } from './icons';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { timeUntil } from '../lib/formatters';
@@ -102,7 +103,7 @@ export function useOnDemandTaskToast() {
       state.toastId = toastId;
       const onDismiss = () => toast.dismiss(toastId);
       toast(() => createElement(MaintenanceRunStatus, { run, onDismiss }), {
-        id: toastId, label, duration: attention ? Infinity : run.status === 'running' ? 5000 : 8000,
+        id: toastId, label, icon: createElement(Wrench, { size: 14, 'aria-hidden': 'true' }), duration: attention ? Infinity : run.status === 'running' ? 5000 : 8000,
       });
     };
     const stopMaintenanceUpdated = subscribeSocketEvent('cos:maintenance:updated', handleMaintenance);

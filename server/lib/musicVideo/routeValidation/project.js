@@ -6,6 +6,7 @@ import { recordRenderPinFields } from '../../sharedSchemas.js';
 import { filmLookSchema } from '../../film/filmLookValidation.js';
 import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../../greybox/greyboxVocabulary.js';
 import { MUSCRIPTOR_MODELS } from '../../muscriptorModels.js';
+import { takeReasonsSchema } from '../../productionRules/productionRulesValidation.js';
 import { EFFORT_LEVELS } from '../../provider/providerModels.js';
 import { STORYBOARD_ID_PATTERN } from '../../storyboard/storyboardVocabulary.js';
 import { MUSIC_VIDEO_LIBRARY_SORTS } from '../musicVideoSummary.js';
@@ -283,7 +284,9 @@ export const musicVideoPoolMarkSchema = z.object({
   mark: z.enum(['ingredient', 'bad']).nullable(),
   keepInUse: z.boolean().optional(),
   expectedMark: z.enum(['ingredient', 'bad']).nullable().optional(),
-}).strict();
+  // Why the file is bad, kept on every take that holds it.
+  reasons: takeReasonsSchema.optional(),
+}).strict().refine((r) => r.reasons === undefined || r.mark === 'bad', { path: ['reasons'], message: 'reasons need the bad mark' });
 
 /** Delete unused stills and clips from the media library (the asset manager's "Delete bad"). */
 export const musicVideoPoolDeleteSchema = z.object({
@@ -432,13 +435,15 @@ export const musicVideoTreatmentUpdateSchema = z.object({
 export const musicVideoTreatmentCompileSchema = z.object({
   baseRevision: z.number().int().min(0),
   useAi: z.boolean().optional(),
-  providerId: z.string().max(64).optional(),
+  providerId: z.string().max(200).optional(),
   model: z.string().max(200).optional(),
 }).strict();
 
 // #14241: the planned run to render as one timed request, named by its scenes in timeline order.
 export const musicVideoSequenceRenderSchema = z.object({
   sceneIds: z.array(z.string().min(1).max(200)).min(2).max(30),
+  houseRules: z.boolean().optional(),
+  dryRun: z.boolean().optional(),
 });
 
 // #16128: one hosted take across 2-6 consecutive board shots. `prompt` replaces
@@ -448,6 +453,7 @@ export const musicVideoSequenceTakeSchema = z.object({
   modelId: z.string().trim().min(1).max(200).optional(),
   resolution: z.string().trim().min(1).max(20).optional(),
   prompt: z.string().max(20000).optional(),
+  houseRules: z.boolean().optional(),
   dryRun: z.boolean().optional(),
 }).strict();
 
@@ -756,7 +762,7 @@ export const musicVideoPacingRecutSchema = z.object({ revision: z.string().regex
 // builder) so a caller can pin a specific provider instead of the active one.
 export const musicVideoPlanRequestSchema = z.object({
   seedPrompts: z.boolean().optional(),
-  providerId: z.string().max(64).optional(),
+  providerId: z.string().max(200).optional(),
   model: z.string().max(200).optional(),
   effort: z.enum(EFFORT_LEVELS).optional(),
   // Required once the board has scenes (409 PLAN_MODE_REQUIRED otherwise).

@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { useHouseRulesRevision } from './useHouseRulesRevision';
 
 const PREVIEW_DELAY_MS = 500;
 
@@ -16,11 +17,13 @@ const PREVIEW_DELAY_MS = 500;
  * (uploads named by count); `fetchPreview(body, { silent })` is the route
  * wrapper. A superseded response is dropped, and a refusal comes back as
  * `error` so the form can show why the render would be refused. `revision`
- * invalidates previews when saved context changes outside the request body.
+ * invalidates previews when saved context changes outside the request body, as
+ * a changed house rule does.
  * `retainOnContextChange` keeps a successful preview visible as `refreshing`
  * while that context is checked again, never across request-body changes.
  */
-export function useModelInputPreview(fetchPreview, body, { enabled = true, revision, retainOnContextChange = false } = {}) {
+export function useModelInputPreview(fetchPreview, body, { enabled = true, revision: context, retainOnContextChange = false } = {}) {
+  const revision = `${useHouseRulesRevision()}:${context}`;
   const [state, setState] = useState({ preview: null, error: null });
   const generation = useRef(0);
   const key = enabled ? JSON.stringify(body) : null;

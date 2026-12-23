@@ -27,13 +27,17 @@ export default function PostFunnel({ funnel }) {
           </tr>
         </thead>
         <tbody>
-          {Object.entries(funnel.surfaces).map(([surface, { last7, last30 }]) => (
+          {Object.entries(funnel.surfaces).map(([surface, data]) => (
             <tr key={surface} className="border-t border-port-border align-top">
               <th scope="row" className="px-2 py-1 text-left font-normal text-port-text">{SURFACE_LABELS[surface] || surface}</th>
-              {STEPS.map(([step]) => (
+              {data?.status === 'disabled' || data?.status === 'unavailable' ? (
+                <td colSpan={STEPS.length} className="px-1 py-1 text-right text-xs text-port-text-muted">
+                  {data.status === 'disabled' ? 'Disabled' : 'Unavailable'}
+                </td>
+              ) : STEPS.map(([step]) => (
                 <td key={step} className="px-1 py-1 text-right text-port-text">
-                  <div className="whitespace-nowrap">{last7[step]} / {last30[step]}</div>
-                  {step !== 'shown' && <div className="text-xs text-port-text-muted">{pct(last30.conversionPct[step])}</div>}
+                  <div className="whitespace-nowrap">{data.last7[step]} / {data.last30[step]}</div>
+                  {step !== 'shown' && <div className="text-xs text-port-text-muted">{pct(data.last30.conversionPct[step])}</div>}
                 </td>
               ))}
             </tr>

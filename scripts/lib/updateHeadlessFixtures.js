@@ -492,7 +492,7 @@ export function updateOutcome({ status, signal, stdout }) {
   return `updater exited with status ${status}${signal ? ` (signal ${signal})` : ''}; output (stdout and stderr):\n${stdout}`;
 }
 
-export function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2Privacy = false, signal, localHead, releaseTag } = {}) {
+export function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2Privacy = false, signal, localHead, releaseTag, targetCommit } = {}) {
   if (signal?.aborted) return Promise.reject(abortError('Updater run aborted before start'));
   return new Promise((resolve, reject) => {
     let hostPath = (process.env.PATH || process.env.Path || '').split(delimiter);
@@ -506,6 +506,8 @@ export function runUpdate(sandbox, { onStart, automatic = false, operationId, ap
     if (localHead) env.PORTOS_UPDATE_LOCAL_HEAD = localHead;
     delete env.PORTOS_UPDATE_RELEASE_TAG;
     if (releaseTag) env.PORTOS_UPDATE_RELEASE_TAG = releaseTag;
+    delete env.PORTOS_UPDATE_TARGET_COMMIT;
+    if (targetCommit !== undefined) env.PORTOS_UPDATE_TARGET_COMMIT = targetCommit;
     delete env.PORTOS_UPDATE_APPLY_PM2_PRIVACY;
     if (applyPm2Privacy) {
       env.PORTOS_UPDATE_APPLY_PM2_PRIVACY = '1';

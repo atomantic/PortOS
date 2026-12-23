@@ -26,6 +26,7 @@
 import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
 import { createSign } from 'crypto';
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { markUnbilledSubmitRejection } from '../lib/provider/providerFailureEvidence.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
@@ -132,7 +133,7 @@ async function getGoogleAccessToken(credential, { now = Date.now } = {}) {
   const payload = await res.json().catch(() => null);
   if (!res.ok || typeof payload?.access_token !== 'string') {
     const reason = typeof payload?.error_description === 'string' ? ` — ${payload.error_description.slice(0, 200)}` : '';
-    throw new ServerError(`Google refused the Google service account: HTTP ${res.status}${reason}`, { status: 502, code: 'GOOGLE_AUTH_FAILED' });
+    throw Object.assign(new ServerError(`Google refused the Google service account: HTTP ${res.status}${reason}`, { status: 502, code: 'GOOGLE_AUTH_FAILED' }), { upstreamStatus: res.status });
   }
   const expiresIn = Number(payload.expires_in) > 0 ? Number(payload.expires_in) : 3600;
   tokenCache.set(credential.clientEmail, { token: payload.access_token, privateKey: credential.privateKey, expiresAt: now() + expiresIn * 1000 });
@@ -170,20 +171,27 @@ function googleErrorDetail(payload) {
 
 /**
  * POST one JSON request. A lost response to a billed call marks the run
- * unsettled; a 4xx refusal does not.
+ * unsettled; a 4xx refusal does not. A refusal carries Google's `upstreamStatus`.
+ * Only a billed call's 429 is also marked `notRendered`, which lets the media queue
+ * send it again: a 429 on a status read says nothing about the render already submitted.
+ * `onAccepted()` runs once Google has taken the request on: it answered with success,
+ * or a cancel or timeout ended the wait for an answer (Google cannot be told to stop).
  */
-export async function googlePost(config, url, body, { signal, timeoutMs = GOOGLE_REQUEST_TIMEOUT_MS, billed = true } = {}) {
-  signal?.throwIfAborted();
+export async function googlePost(config, url, body, { signal, timeoutMs = GOOGLE_REQUEST_TIMEOUT_MS, billed = true, onAccepted } = {}) {
   const headers = { ...(await authHeaders(config)), 'Content-Type': 'application/json' };
+  signal?.throwIfAborted();
   const res = await fetchWithTimeout(url, { method: 'POST', headers, body: JSON.stringify(body), signal }, timeoutMs).catch((err) => {
     if (billed) maintenance.markCurrentUnsettled();
+    if (signal?.aborted || err?.name === 'TimeoutError') onAccepted?.();
     throw err;
   });
+  if (res.ok) onAccepted?.();
   const payload = await res.json().catch(() => null);
   if (!res.ok) {
     if (billed && res.status >= 500) maintenance.markCurrentUnsettled();
     const detail = googleErrorDetail(payload);
-    throw new ServerError(`Google rejected the request: HTTP ${res.status}${detail ? ` — ${detail}` : ''}`, { status: 502, code: 'GOOGLE_REQUEST_FAILED' });
+    const error = new ServerError(`Google rejected the request: HTTP ${res.status}${detail ? ` — ${detail}` : ''}`, { status: 502, code: 'GOOGLE_REQUEST_FAILED' });
+    throw billed ? markUnbilledSubmitRejection(error, res.status) : Object.assign(error, { upstreamStatus: res.status });
   }
   if (!payload) {
     if (billed) maintenance.markCurrentUnsettled();
@@ -219,9 +227,9 @@ export function abandonGoogleOperation(entry) {
   if (entry?.operationName) return cancelRemoteJobOnce(entry);
 }
 
-/** Submit a long-running prediction; resolves to the operation name. */
-export async function submitGoogleOperation(config, modelId, body, { signal } = {}) {
-  const payload = await googlePost(config, googleModelUrl(config, modelId, 'predictLongRunning'), body, { signal, timeoutMs: GOOGLE_REQUEST_TIMEOUT_MS });
+/** Submit a long-running prediction; resolves to the operation name. `onAccepted` as in `googlePost`. */
+export async function submitGoogleOperation(config, modelId, body, { signal, onAccepted } = {}) {
+  const payload = await googlePost(config, googleModelUrl(config, modelId, 'predictLongRunning'), body, { signal, onAccepted });
   if (typeof payload.name !== 'string' || !payload.name) {
     maintenance.markCurrentUnsettled();
     throw new ServerError('Google accepted the request but returned no operation name', { status: 502, code: 'GOOGLE_REQUEST_FAILED' });
@@ -240,8 +248,9 @@ export async function awaitGoogleOperation({
   const url = googleModelUrl(config, modelId, 'fetchPredictOperation');
   return pollRemoteJob({
     entry, deadline, timeoutMs, pollIntervalMs, providerName: 'Google',
-    maxStatusRetries: GOOGLE_MAX_STATUS_RETRIES,
-    fetchStatus: () => googlePost(config, url, { operationName: entry.operationName }, { timeoutMs: GOOGLE_POLL_TIMEOUT_MS, billed: false }),
+    readTimeoutMs: GOOGLE_REQUEST_TIMEOUT_MS, maxStatusRetries: GOOGLE_MAX_STATUS_RETRIES,
+    // The finished operation carries the whole MP4 inline, so every read gets a download's budget and stops on a cancel.
+    fetchStatus: () => googlePost(config, url, { operationName: entry.operationName }, { signal: entry.controller.signal, billed: false }),
     interpretStatus: op => {
       if (op?.done !== true) return;
       if (op.error) {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { withAccountHint } from '../provider/remoteMediaJobPoll.js';
 import { createVideoDiagnosticTail, normalizeHostedFailure, normalizeVideoFailure } from './videoFailure.js';
 
 describe('local video diagnostic privacy boundary', () => {
@@ -71,6 +72,11 @@ describe('hosted provider failure signatures', () => {
     '',
   ])('never counts %j toward a hold', (error) => {
     expect(normalizeHostedFailure(error)).toBeNull();
+  });
+
+  it('matches one fault when each failure names its own billed render', () => {
+    const signature = (requestId) => normalizeHostedFailure(withAccountHint('Example download failed: HTTP 404', { requestId }, 'Example')).signature;
+    expect(signature('render-Ab12')).toBe(signature('render-429-xyz'));
   });
 
   it('matches one fault across ids, numbers, paths and prompt text but separates different faults', () => {

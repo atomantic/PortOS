@@ -17,7 +17,7 @@ vi.mock('../../lib/paths.js', async original => makeProxy(await original()));
 const store = vi.hoisted(() => ({ works: [] }));
 vi.mock('./store.js', () => ({ writersRoomStore: () => ({ listWorks: async () => store.works }) }));
 const { PATHS } = await import('../../lib/fileUtils.js');
-const { listFilmTakeUsageRows } = await import('./filmTakeUsage.js');
+const { listFilmTakeOutcomes, listFilmTakeUsageRows } = await import('./filmTakeUsage.js');
 afterAll(cleanup);
 
 const workId = 'wr-work-00000000-0000-4000-8000-000000000001';
@@ -124,4 +124,17 @@ describe('listFilmTakeUsageRows', () => {
       { shotId: 's1', file: 'work-15-b.png', earlier: false },
     ]);
   });
+});
+
+it('says which takes the active version uses and why the others were rejected', async () => {
+  await seed({
+    [active]: script('[[TAKE dud.png | miss #extra-people | rejected]]', '[[TAKE still-a.png | first]]', '[[TAKE still-b.png]]', '[[TAKE clip-a.mp4 | clip | approved]]'),
+    [older]: script('[[TAKE old.png | old #talking-mouth | rejected]]'),
+  });
+  expect(await listFilmTakeOutcomes()).toEqual([{ id: workId, name: 'Example Film', takes: [
+    { sceneId: 's1', kind: 'image', assetId: 'dud.png', status: 'rejected', reasons: ['extra-people'], selected: false },
+    { sceneId: 's1', kind: 'image', assetId: 'still-a.png', status: 'candidate', reasons: [], selected: true },
+    { sceneId: 's1', kind: 'image', assetId: 'still-b.png', status: 'candidate', reasons: [], selected: false },
+    { sceneId: 's1', kind: 'video', assetId: 'clip-a', status: 'candidate', reasons: [], selected: true },
+  ] }]);
 });

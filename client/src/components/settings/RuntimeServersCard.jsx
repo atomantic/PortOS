@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Cpu, Box, Play, Square, Download, ArrowUpCircle, Power, PowerOff, RefreshCw, Save, Settings2, ExternalLink, Server, Trash2 } from '../icons';
+import useBaselineDraft from '../../hooks/useBaselineDraft.js';
 import BrailleSpinner from '../BrailleSpinner';
 import ContextWindowSelect from '../ui/ContextWindowSelect.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
@@ -143,17 +143,16 @@ function fleetHostRow({ status, onStop }) {
  * PATCH, and a three-digit window would otherwise write three times.
  */
 function IdleWindowField({ id, value, onSave, busy, note }) {
-  const [draft, setDraft] = useState(String(value ?? 0));
-  // Re-sync when the saved value changes underneath (a refresh, another tab) —
-  // but never while the field is being edited, which would fight the typist.
-  useEffect(() => { setDraft(String(value ?? 0)); }, [value]);
+  const minutes = value ?? 0;
+  const { draft, setDraft, save } = useBaselineDraft({ minutes });
 
   const commit = () => {
-    const next = Number(draft);
-    if (!Number.isFinite(next) || next < 0) { setDraft(String(value ?? 0)); return; }
-    const clamped = Math.min(1440, Math.floor(next));
-    setDraft(String(clamped));
-    if (clamped !== (value ?? 0)) onSave(clamped);
+    const next = Number(draft.minutes);
+    if (!Number.isFinite(next) || next < 0) { setDraft({ minutes }); return; }
+    const clamped = { minutes: Math.min(1440, Math.floor(next)) };
+    setDraft(clamped);
+    // Holds the entry during the save, then shows whatever the server kept.
+    if (clamped.minutes !== minutes) save(async () => { await onSave(clamped.minutes); return clamped; });
   };
 
   const fieldId = `idle-window-${id}`;
@@ -167,16 +166,16 @@ function IdleWindowField({ id, value, onSave, busy, note }) {
         type="number"
         min="0"
         max="1440"
-        value={draft}
+        value={draft.minutes}
         disabled={busy}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => setDraft({ minutes: e.target.value })}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
         className="w-16 px-1.5 py-1 text-xs bg-port-bg border border-port-border rounded text-white disabled:opacity-50"
         title={note}
       />
       <span className="text-xs text-gray-500 whitespace-nowrap" title={note}>
-        min {Number(draft) === 0 ? '(never)' : ''}
+        min {Number(draft.minutes) === 0 ? '(never)' : ''}
       </span>
     </div>
   );

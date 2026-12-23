@@ -48,9 +48,6 @@ export function invalidateCache() {
   loadAllPromise = null;
 }
 
-/** Hold tool mutations through live backup transfer and cache reconciliation. */
-export const withLiveRestore = (restore) => queueToolWrite(() => restore(invalidateCache));
-
 export async function getTools() {
   if (loadAllPromise) return loadAllPromise;
   const generation = cacheGeneration;
@@ -82,7 +79,7 @@ export async function getEnabledTools() {
 export async function registerTool(config) {
   const id = config.id || randomUUID();
   const path = toolPath(id);
-  // Single queue serializes case variants on macOS/Windows and live restores.
+  // Single queue serializes case variants on macOS/Windows.
   return queueToolWrite(async () => {
     await ensureDir(PATHS.tools);
     const now = new Date().toISOString();

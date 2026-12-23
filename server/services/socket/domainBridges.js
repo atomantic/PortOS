@@ -111,15 +111,7 @@ function setupBrainBridge() {
     brainEvents.on(`${type}:deleted`, ({ id }) => changed(type, id));
   }
   brainEvents.on('record:changed', ({ type, id }) => changed(type, id));
-  brainEvents.on('meta:changed', (meta) => emitToOperators('brain:changed', {
-    type: 'meta',
-    scheduleStatus: {
-      lastDailyDigest: meta.lastDailyDigest ?? null,
-      lastWeeklyReview: meta.lastWeeklyReview ?? null,
-      lastDailyDigestError: meta.lastDailyDigestError ?? null,
-      lastWeeklyReviewError: meta.lastWeeklyReviewError ?? null,
-    },
-  }));
+  brainEvents.on('meta:changed', () => emitToOperators('brain:changed', { type: 'meta' }));
   sourceWatchEvents.on('changed', ({ sourceType, sourceId, alertsChanged }) => {
     emitToOperators('brain:watches:changed', { sourceType, sourceId });
     if (alertsChanged) reviewEvents.emit('queue:changed');
@@ -178,6 +170,9 @@ export function setupDomainBridges(subscribers, { invalidateMindVisibility }) {
   // Forward only invalidations, never private traits, interview text or settings.
   for (const event of DIGITAL_TWIN_INVALIDATION_EVENTS) {
     digitalTwinEvents.on(event, () => emitToOperators('digital-twin:changed', {}));
+  }
+  for (const event of ['production-rules:changed', 'production-rules:reasons']) {
+    digitalTwinEvents.on(event, () => emitToOperators(event, {}));
   }
 
   setupBrainBridge();

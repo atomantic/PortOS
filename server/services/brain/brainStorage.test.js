@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, statSync, chmodSync } from 'fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, statSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
@@ -52,7 +52,6 @@ const removeDecisionExample = vi.hoisted(() => vi.fn(async () => ({ deleted: 0 }
 vi.mock('../decisionExamples.js', () => ({ removeDecisionExample }));
 
 import * as brainStorage from './brainStorage.js';
-import { getBrainProjections } from './brainSearchIndex.js';
 import * as brainSyncLog from './brainSyncLog.js';
 import { applyRemoteChanges } from './brainSync.js';
 import { applyBrainSnapshot, relayUnloggedRecords } from './brainReconcile.js';
@@ -68,90 +67,13 @@ beforeEach(() => {
 
 const ISO = (s) => new Date(s).toISOString();
 
-it.skipIf(process.platform === 'win32')('writes private Brain logs and settings and restricts existing logs on append', async () => {
+it.skipIf(process.platform === 'win32')('writes the Brain settings privately', async () => {
   const brainDir = join(getTempRoot(), 'brain');
-  const digestPath = join(brainDir, 'digests.jsonl');
-  const reviewPath = join(brainDir, 'reviews.jsonl');
   const metaPath = join(brainDir, 'meta.json');
-  const firstDigest = await brainStorage.createDigest({ summary: 'First digest' });
-  const review = await brainStorage.createReview({ summary: 'Weekly review' });
-
+  await brainStorage.updateMeta({ defaultModel: 'example-model' });
   expect(statSync(brainDir).mode & 0o777).toBe(0o700);
-  for (const path of [digestPath, reviewPath, metaPath]) {
-    expect(statSync(path).mode & 0o777).toBe(0o600);
-  }
-  expect((await brainStorage.getReviews()).map(({ id }) => id)).toContain(review.id);
-
-  chmodSync(digestPath, 0o644);
-  const nextDigest = await brainStorage.createDigest({ summary: 'Next digest' });
-  expect(statSync(digestPath).mode & 0o777).toBe(0o600);
-  expect((await brainStorage.getDigests()).map(({ id }) => id)).toEqual(
-    expect.arrayContaining([firstDigest.id, nextDigest.id]),
-  );
-
-  // Later cases exercise logs in the same scratch root.
-  for (const path of [digestPath, reviewPath, metaPath]) rmSync(path);
-});
-
-it('persists independent schedule errors and clears each in the settings event after a successful run', async () => {
-  const error = { at: '2026-01-01T00:00:00Z', code: 'RUN_FAILED', message: 'Provider down' };
-  const { brainEvents } = brainStorage;
-  const metaChanged = vi.fn();
-  brainEvents.on('meta:changed', metaChanged);
-  try {
-    await Promise.all([
-      brainStorage.updateMeta({ lastDailyDigestError: error }),
-      brainStorage.updateMeta({ lastWeeklyReviewError: error }),
-    ]);
-    brainStorage.invalidateAllCaches();
-    expect(await brainStorage.loadMeta()).toMatchObject({
-      lastDailyDigestError: error, lastWeeklyReviewError: error,
-    });
-    expect(metaChanged).toHaveBeenLastCalledWith(expect.objectContaining({
-      lastDailyDigestError: error, lastWeeklyReviewError: error,
-    }));
-
-    const digest = await brainStorage.createDigest({ digestText: 'Digest' });
-    expect(metaChanged).toHaveBeenLastCalledWith(expect.objectContaining({
-      lastDailyDigest: digest.generatedAt, lastDailyDigestError: null, lastWeeklyReviewError: error,
-    }));
-    const review = await brainStorage.createReview({ reviewText: 'Review' });
-    expect(metaChanged).toHaveBeenLastCalledWith(expect.objectContaining({
-      lastWeeklyReview: review.generatedAt, lastWeeklyReviewError: null,
-    }));
-    brainStorage.invalidateAllCaches();
-    expect(await brainStorage.loadMeta()).toMatchObject({
-      lastDailyDigestError: null, lastWeeklyReviewError: null,
-    });
-  } finally {
-    brainEvents.off('meta:changed', metaChanged);
-  }
-});
-
-it('refreshes projections, settings and digest logs after a live file restore', async () => {
-  const journalId = 'restore-journal';
-  const personId = 'restore-person';
-  await brainStorage.upsertWithId('journals', journalId, { content: 'Before restore' });
-  await brainStorage.upsertWithId('people', personId, { name: 'Before restore' });
-  expect((await getBrainProjections('journals')).find(row => row.id === journalId)?.summary).toBe('Before restore');
-  expect((await getBrainProjections('people')).find(row => row.id === personId)?.name).toBe('Before restore');
-
-  const digest = await brainStorage.createDigest({ summary: 'Before restore' });
-  expect(await brainStorage.getLatestDigest()).toEqual(digest);
-  expect((await brainStorage.loadMeta()).lastDailyDigest).toBe(digest.generatedAt);
-
-  // Backup restores replace files directly, without per-record write events.
-  writeFileSync(join(getTempRoot(), 'brain', 'journals', journalId, 'index.json'), JSON.stringify({ id: journalId, content: 'Restored journal' }));
-  writeFileSync(join(getTempRoot(), 'brain', 'people', personId, 'index.json'), JSON.stringify({ id: personId, name: 'Restored person' }));
-  const restoredDigest = { ...digest, summary: 'Restored digest', generatedAt: '2020-01-01T00:00:00.000Z' };
-  writeFileSync(join(getTempRoot(), 'brain', 'digests.jsonl'), JSON.stringify(restoredDigest) + '\n');
-  writeFileSync(join(getTempRoot(), 'brain', 'meta.json'), JSON.stringify({ lastDailyDigest: restoredDigest.generatedAt }));
-  brainStorage.invalidateAllCaches();
-
-  expect(await brainStorage.getLatestDigest()).toEqual(restoredDigest);
-  expect((await brainStorage.getSummary()).lastDailyDigest).toBe(restoredDigest.generatedAt);
-  expect((await getBrainProjections('journals')).find(row => row.id === journalId)?.summary).toBe('Restored journal');
-  expect((await getBrainProjections('people')).find(row => row.id === personId)?.name).toBe('Restored person');
+  expect(statSync(metaPath).mode & 0o777).toBe(0o600);
+  rmSync(metaPath);
 });
 
 describe('brainStorage tombstones', () => {
@@ -870,6 +792,22 @@ describe('listLiveIds (embedding-coverage id index, issue #3508)', () => {
   });
 });
 
+describe('idea status filtering', () => {
+  it('reads an idea with no stored status as active in both list paths', async () => {
+    const bare = await brainStorage.createIdea({ title: 'Lantern kite', oneLiner: 'unfiled' });
+    const done = await brainStorage.createIdea({ title: 'Lantern raft', oneLiner: 'closed', status: 'done' });
+    const ids = (records) => records.map(record => record.id);
+
+    const active = ids(await brainStorage.getIdeas({ status: 'active' }));
+    expect(active).toContain(bare.id);
+    expect(active).not.toContain(done.id);
+    expect(ids(await brainStorage.getIdeas({ status: 'done' }))).not.toContain(bare.id);
+
+    const page = await brainStorage.getEntityPage('ideas', { status: 'active', search: 'Lantern' });
+    expect(ids(page.items)).toEqual([bare.id]);
+  });
+});
+
 describe('Brain summary projection index (issue #5438)', () => {
   const recordBodyReads = () => readJSONFile.mock.calls.filter(([path]) =>
     /[/\\]brain[/\\][^/\\]+[/\\][^/\\]+[/\\]index\.json$/.test(path)
@@ -917,11 +855,7 @@ describe('Brain summary projection index (issue #5438)', () => {
     expect(summary.activeIdeas).toBe(before.activeIdeas + 1);
     expect(summary.openAdmin).toBe(before.openAdmin + 1);
     expect(summary.repos).toBe(before.repos + 2);
-    expect(summary).toEqual(expect.objectContaining({
-      needsReview: summary.counts.inbox.needs_review,
-      lastDailyDigest: before.lastDailyDigest,
-      lastWeeklyReview: before.lastWeeklyReview,
-    }));
+    expect(summary.needsReview).toBe(summary.counts.inbox.needs_review);
   });
 
   it('leaves archived records out of the header counts', async () => {
@@ -1317,8 +1251,7 @@ async function rawRecord(type, id) {
  * `updateMeta` is `loadMeta → spread updates → saveMeta`. While the loader
  * swallowed unreadable files, a corrupt meta.json read as DEFAULT_META, so the
  * next settings update atomicWrote the shipped defaults over the user's
- * configured provider, model, digest times and review schedule. The result was
- * also cached for CACHE_TTL_MS, so the fabricated default outlived the read
+ * configured provider and model. The result was also cached for CACHE_TTL_MS, so the fabricated default outlived the read
  * that produced it.
  *
  * Corrupt JSON is the portable way to produce "present but unreadable" — it
@@ -1383,19 +1316,6 @@ it('serializes concurrent meta patches so disjoint settings both persist', async
     firstConcurrentSetting: 'first',
     secondConcurrentSetting: 'second',
   });
-});
-
-it('keeps latest-ten defaults while allowing complete JSONL catch-up', async () => {
-  const records = Array.from({ length: 1001 }, (_, i) => ({ id: 'digest-' + i, generatedAt: new Date(Date.UTC(2020, 0, i + 1)).toISOString() }));
-  const dir = join(getTempRoot(), 'brain');
-  mkdirSync(dir, { recursive: true });
-  for (const type of ['digests', 'reviews']) {
-    writeFileSync(join(dir, type + '.jsonl'), records.map(record => JSON.stringify(record)).join('\n') + '\n');
-  }
-  brainStorage.invalidateAllCaches();
-  expect(await brainStorage.getDigests()).toHaveLength(10);
-  expect((await brainStorage.getDigests(Infinity)).at(-1).id).toBe('digest-0');
-  expect((await brainStorage.getReviews(Infinity)).at(-1).id).toBe('digest-0');
 });
 
 describe('machine-local link fields (peer records)', () => {

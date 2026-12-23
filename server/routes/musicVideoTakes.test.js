@@ -19,6 +19,7 @@ import { join } from 'path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { applyMusicVideoEdit } from '../lib/musicVideo/musicVideoEditResult.js';
+import { PNG } from '../services/sharing/integration.testFixtures.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 
 const race = vi.hoisted(() => ({ beforeDelete: null, beforeSave: null, onRequest: null, ownerAnswer: null }));
@@ -103,7 +104,7 @@ app.use(errorMiddleware);
 
 function seedImage(name) {
   mkdirSync(join(ROOT(), 'images'), { recursive: true });
-  writeFileSync(join(ROOT(), 'images', name), 'png-bytes');
+  writeFileSync(join(ROOT(), 'images', name), PNG);
 }
 function seedVideoHistory(rows) {
   writeFileSync(join(ROOT(), 'video-history.json'), JSON.stringify(rows));
@@ -156,6 +157,28 @@ describe('scene takes routes', () => {
       ['take-1.png', 'rejected', 'wrong wardrobe'],
       ['take-2.png', 'candidate', null],
     ]);
+  });
+
+  it('keeps why a take was rejected or marked bad, on every take holding the file, until it is restored', async () => {
+    seedImage('crowd.png');
+    const first = await addTake(sceneA.sceneId, { kind: 'image', assetId: 'crowd.png', source: 'generated' });
+    await addTake(sceneB.sceneId, { kind: 'image', assetId: 'crowd.png', source: 'generated' });
+    const review = (body) => request(app).patch(`${base()}/scenes/${sceneA.sceneId}/takes/${first.body.take.takeId}`).send(body);
+    const mark = (body) => request(app).patch(`${base()}/media-pool/marks`).send({ items: [{ kind: 'image', assetId: 'crowd.png' }], ...body });
+    const reasons = async () => (await reload()).scenes.map((scene) => scene.takes[0].reasons);
+
+    expect((await review({ status: 'rejected' })).status).toBe(200);
+    expect((await review({ reasons: ['talking-mouth', 'extra-people', 'extra-people'] })).status).toBe(200);
+    expect(await reasons()).toEqual([['extra-people', 'talking-mouth'], undefined]);
+    expect((await review({ reasons: ['too long'] })).status).toBe(400);
+    expect((await review({ status: 'candidate' })).status).toBe(200);
+    expect(await reasons()).toEqual([[], undefined]);
+
+    expect((await mark({ mark: 'bad', reasons: ['wrong-era-or-look'], keepInUse: true })).body.scenes).toHaveLength(2);
+    expect(await reasons()).toEqual([['wrong-era-or-look'], ['wrong-era-or-look']]);
+    const pool = await request(app).get(`${base()}/media-pool`);
+    expect(pool.body.items.find((item) => item.assetId === 'crowd.png').reasons).toEqual(['wrong-era-or-look']);
+    expect((await mark({ mark: 'ingredient', reasons: ['extra-people'] })).status).toBe(400);
   });
 
   it('records server-derived acknowledgement only for the current image and visible rendering defect', async () => {

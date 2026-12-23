@@ -16,7 +16,7 @@ export const CREATIVE_SOCKET_CONTRACTS = {
   },
   'writers-room:work-changed': {
     direction: 'server-to-client',
-    summary: "A work's saved state changed from any client: part is body (draft text, a new version or the active version), soundtrack, finishing, previz, audioCue (one draft's Film slot) or meta (title, status, folder, kind, style); all means a peer sync replaced the work (re-read everything) and deleted means a peer sync removed it; refetch or merge that part. spend means a Film render's cost was recorded (re-read the film's spend). repair-pins means a shot's take repair pin changed (re-read the film's pins). take-skipped means a finished Film render could not be filed (reason inactive or shot-gone, with its shotId) and stayed in Media History.",
+    summary: "A work's saved state changed from any client: part is body (draft text, a new version or the active version), soundtrack, finishing, previz, audioCue (one draft's Film slot) or meta (title, status, folder, kind, style); all means a peer sync replaced the work (re-read everything) and deleted means a peer sync removed it; refetch or merge that part. spend means a Film render's cost was recorded (re-read the film's spend). repair-pins means a shot's take repair pin changed (re-read the film's pins). take-skipped means a finished Film render could not be filed (with its shotId) and stayed in Media History: reason inactive or shot-gone, or text-pending while the script's latest text has not arrived from another machine (the take is filed when it does).",
     payloadSchema: {
       type: 'object', required: ['workId', 'draftId', 'part'], additionalProperties: false,
       properties: {
@@ -24,7 +24,7 @@ export const CREATIVE_SOCKET_CONTRACTS = {
         draftId: { type: ['string', 'null'] },
         part: { type: 'string', enum: ['body', 'soundtrack', 'finishing', 'previz', 'audioCue', 'meta', 'all', 'deleted', 'take-skipped', 'spend', 'repair-pins'] },
         shotId: { type: 'string' },
-        reason: { type: 'string', enum: ['inactive', 'shot-gone'] },
+        reason: { type: 'string', enum: ['inactive', 'shot-gone', 'text-pending'] },
       },
     },
   },
@@ -43,6 +43,11 @@ export const CREATIVE_SOCKET_CONTRACTS = {
     direction: 'server-to-client',
     summary: 'A tabletop game record was created, saved or deleted (including a render filed onto a component from any client); refetch it.',
     payloadSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+  },
+  'creative-sketch:changed': {
+    direction: 'server-to-client',
+    summary: 'Creative sketches were created, finished, rated or decided; refetch the list, or the open sketch when `ids` names it.',
+    payloadSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } }, required: ['ids'], additionalProperties: false },
   },
   'mood-board:analyze': {
     direction: 'server-to-client',

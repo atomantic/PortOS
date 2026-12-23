@@ -178,11 +178,9 @@ export async function enqueueFirstPassPortraits(members = [], project = null) {
  * missing a prompt is recorded in `skipped`, never thrown, since this runs as a side effect of
  * writing the treatment and must not fail that write.
  *
- * Fire-and-forget: the orchestrator can advance to rendering the first pending scene
- * (`completionHook.js`) before its seed job finishes, in which case that scene falls back to
- * text-to-video for its first attempt and the frame lands afterward for retries / manual
- * reference (race window tracked in #1929; fixing it would touch completionHook.js's
- * pause/resume/orphan-detection state machine).
+ * Fire-and-forget: the orchestrator can reach the first pending scene before its seed job
+ * finishes, so `completionHook.js` defers that render until the job settles. A failed or
+ * canceled seed job leaves the scene to render as text-to-video.
  *
  * Renders at the project's `aspectRatio` (via `ASPECT_PRESETS`) so the frame matches what
  * sceneRunner.js force-crops the source to; an unscaled square would lose its edges.

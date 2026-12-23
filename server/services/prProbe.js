@@ -1,10 +1,5 @@
 /**
  * Forge-agnostic "what change request exists for this branch" lookup.
- *
- * Extracted out of `agentRepoStateVerification.js`'s `probePr` (#5876) so a
- * second caller — the merge-gate contract check in `agentTuiSpawning.js`,
- * which asks the same question BEFORE that module's post-teardown audit runs
- * — shares one definition instead of re-deriving the tri-state contract.
  */
 
 import { resolveForgeForRepo } from './forgeAuth.js';

@@ -47,7 +47,7 @@ vi.mock('./videoTimeline/local.js', () => ({ listProjects: local.timelines }));
 vi.mock('./blenderModels/store.js', () => ({ listModels: local.blenders }));
 vi.mock('./worldBuilder/store.js', () => ({ listWorldProjects: local.worlds }));
 vi.mock('./idealoomLists.js', () => ({ listLists: local.lists }));
-vi.mock('./brain/ideaWorkbenchStore.js', () => ({ listDrafts: local.drafts }));
+vi.mock('./creativeSketches/store.js', () => ({ listSketches: local.drafts }));
 vi.mock('./storyboards/index.js', () => ({ listStoryboards: local.storyboards }));
 vi.mock('./decks.js', () => ({ listDeckNames: local.decks }));
 vi.mock('./sprites/records.js', () => ({ listRecords: local.sprites }));
@@ -202,7 +202,7 @@ describe('search service', () => {
           ['/brain/ideas?view=lists&list=li-1', 'Ember lantern'],
           ['/brain/ideas?view=lists&list=li-2', 'Ember list'],
         ]],
-        ['ideaWorkbench', 'Lightbulb', [['/brain/ideas?view=workbench&draft=d+%231', 'Ember draft']]],
+        ['ideaWorkbench', 'Lightbulb', [['/brain/ideas?view=workbench&sketch=d+%231', 'Ember draft']]],
       ]);
     });
 

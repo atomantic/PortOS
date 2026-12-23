@@ -4,39 +4,36 @@
 
 import { Router } from '../lib/http/index.js';
 import * as taskLearning from '../services/taskLearning.js';
-import { loadLearningData, loadDismissedRecommendations } from '../services/taskLearning/store.js';
-import { summarizeLearningInsights, listDismissedRecommendations } from '../services/taskLearning/insights.js';
-import { summarizeTaskDurations } from '../services/taskLearning/durations.js';
-import { findLowSuccessTaskTypes, summarizeConfidenceLevels, summarizePerformance, summarizeRoutingAccuracy } from '../services/taskLearning/routing.js';
+import { loadLearningData } from '../services/taskLearning/store.js';
+import { summarizeTaskTypes } from '../services/taskLearning/performance.js';
 import { getFeedbackStats } from '../services/cos/cosAgentFeedback.js';
 import { getReviewerVerdictStats } from '../services/reviewerVerdicts.js';
 import * as weeklyDigest from '../services/weeklyDigest.js';
-import { loadState } from '../services/cos/cosState.js';
 import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
-import { recordLearningInsightSchema, dismissRecommendationSchema, restoreRecommendationSchema, generateWeeklyDigestSchema } from '../lib/cos/cosValidation.js';
-import { validateRequest } from '../lib/validateRequest.js';
-import { limitQuerySchema, parsePagination } from '../lib/queryValidation.js';
+import { generateWeeklyDigestSchema } from '../lib/cos/cosValidation.js';
 
 const router = Router();
 
 // GET /api/cos/learning/dashboard - Read a single snapshot for the Learning tab
 router.get('/learning/dashboard', asyncHandler(async (req, res) => {
-  const [data, dismissed, [state, feedback, reviewerVerdicts]] = await Promise.all([
+  const [data, [feedback, reviewerVerdicts]] = await Promise.all([
     loadLearningData(),
-    loadDismissedRecommendations(),
-    Promise.allSettled([loadState(), getFeedbackStats(), getReviewerVerdictStats()]),
+    Promise.allSettled([getFeedbackStats(), getReviewerVerdictStats()]),
   ]);
+  const { completed, succeeded, failed, avgDurationMs } = data.totals;
 
   // A failed auxiliary read is distinct from a successful empty section.
   res.json({
-    learning: summarizeLearningInsights(data, dismissed),
-    performance: summarizePerformance(data),
-    skipped: lowSuccessResponse(findLowSuccessTaskTypes(data)),
-    durations: summarizeTaskDurations(data),
-    routing: summarizeRoutingAccuracy(data),
-    confidence: state.status === 'fulfilled' ? summarizeConfidenceLevels(data, state.value.config?.confidenceAutoApproval) : null,
+    lastUpdated: data.lastUpdated,
+    totals: {
+      completed,
+      succeeded,
+      failed,
+      successRate: completed > 0 ? Math.round((succeeded / completed) * 100) : 0,
+      avgDurationMin: Math.round(avgDurationMs / 60000),
+    },
+    tasks: summarizeTaskTypes(data),
     feedback: feedback.status === 'fulfilled' ? feedback.value : null,
-    dismissed: listDismissedRecommendations(dismissed),
     reviewerVerdicts: reviewerVerdicts.status === 'fulfilled' ? reviewerVerdicts.value : null,
   });
 }));
@@ -52,18 +49,6 @@ router.post('/learning/backfill', asyncHandler(async (req, res) => {
   const count = await taskLearning.backfillFromHistory();
   res.json({ success: true, backfilledCount: count });
 }));
-
-function lowSuccessResponse(skipped) {
-  return {
-    advisoryOnly: true,
-    lowSuccessCount: skipped.length,
-    skippedCount: skipped.length, // Legacy field; not scheduler state.
-    skippedTypes: skipped,
-    message: skipped.length > 0
-      ? 'These task types have low historical success rates; this recommendation does not pause scheduling'
-      : 'No task types currently have low-success recommendations'
-  };
-}
 
 // POST /api/cos/learning/reset/:taskType - Reset learning data for a specific task type
 router.post('/learning/reset/:taskType', asyncHandler(async (req, res) => {
@@ -83,54 +68,6 @@ router.post('/learning/reset/:taskType', asyncHandler(async (req, res) => {
 router.get('/learning/summary', asyncHandler(async (req, res) => {
   const summary = await taskLearning.getLearningSummary();
   res.json(summary);
-}));
-
-// GET /api/cos/learning/insights - Get recent learning insights
-router.get('/learning/insights', asyncHandler(async (req, res) => {
-  const { limit } = parsePagination(validateRequest(limitQuerySchema, req.query), { defaultLimit: 10, maxLimit: 500 });
-  const insights = await taskLearning.getRecentInsights(limit);
-  res.json({
-    count: insights.length,
-    insights
-  });
-}));
-
-// POST /api/cos/learning/insights - Record a learning insight
-router.post('/learning/insights', asyncHandler(async (req, res) => {
-  const parsedInsight = recordLearningInsightSchema.safeParse(req.body);
-  if (!parsedInsight.success) failValidation(parsedInsight);
-  const { type, message, taskType, context } = parsedInsight.data;
-  const insight = await taskLearning.recordLearningInsight({
-    type: type || 'observation',
-    message,
-    taskType,
-    context
-  });
-  res.json({ success: true, insight });
-}));
-
-// POST /api/cos/learning/recommendations/dismiss - Dismiss an AI recommendation
-router.post('/learning/recommendations/dismiss', asyncHandler(async (req, res) => {
-  const parsedDismiss = dismissRecommendationSchema.safeParse(req.body || {});
-  if (!parsedDismiss.success) failValidation(parsedDismiss);
-  const { id, snapshot } = parsedDismiss.data;
-  const result = await taskLearning.dismissRecommendation(id, snapshot ?? null);
-  res.json(result);
-}));
-
-// POST /api/cos/learning/recommendations/restore - Restore a dismissed recommendation
-router.post('/learning/recommendations/restore', asyncHandler(async (req, res) => {
-  const parsedRestore = restoreRecommendationSchema.safeParse(req.body || {});
-  if (!parsedRestore.success) failValidation(parsedRestore);
-  const { id } = parsedRestore.data;
-  const result = await taskLearning.restoreRecommendation(id);
-  res.json(result);
-}));
-
-// POST /api/cos/learning/recommendations/clear-dismissed - Clear all dismissals
-router.post('/learning/recommendations/clear-dismissed', asyncHandler(async (req, res) => {
-  const result = await taskLearning.clearDismissedRecommendations();
-  res.json(result);
 }));
 
 // ============================================================

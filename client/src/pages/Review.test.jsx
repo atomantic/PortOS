@@ -103,7 +103,7 @@ import {
 import { addCosTask, getCosAgent, getCosLatestBriefing, submitCosAgentFeedback } from '../services/apiAgents.js';
 import { createThread, getThread, updateThread } from '../services/apiBrainThreads.js';
 import socket from '../services/socket';
-import toast from '../components/ui/Toast';
+import toast, { Toaster } from '../components/ui/Toast';
 import { __resetActionQueue } from '../hooks/useActionQueue';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -1219,5 +1219,36 @@ describe('Stored items in Actions', () => {
     expect(screen.getByText('Dismissed alert')).toBeInTheDocument();
     expect(getReviewQueue).toHaveBeenCalledWith({ view: 'history', silent: true });
     expect(screen.queryByText(/pending$/)).not.toBeInTheDocument();
+  });
+});
+
+describe('the Brain’s daily question', () => {
+  const QUESTION = {
+    id: 'brain-question:idea:brain.idea:i1', source: 'brain-question', sourceLabel: 'Brain question', required: false, isRecommendation: true,
+    title: 'Make something from “Paper boats”?', summary: 'Boats of folded letters', drillTo: '/brain/ideas/ideas/i1', drillLabel: 'Open it',
+    operations: [{ id: 'drop', label: 'Drop', available: true }],
+    triageOperations: [{ id: 'snooze', label: 'Snooze', available: true }, { id: 'dismiss', label: 'Dismiss', available: true }],
+  };
+  const ORDER = ['Develop as…', 'Not now', 'Open it', 'Drop'];
+  const orderIn = (container) => [...container.querySelectorAll('button')].map((button) => button.textContent).filter((label) => ORDER.includes(label));
+  const queue = (items) => ({ items, sources: { 'brain-question': { label: 'Brain question', total: items.length } }, partial: false });
+
+  it('has its own buttons in its own order in the list and in the opened action', async () => {
+    routerState.actionId = QUESTION.id;
+    getReviewQueue.mockResolvedValue(queue([QUESTION]));
+    render(<Review />);
+    const drawer = await screen.findByRole('dialog', { name: QUESTION.title });
+    expect(orderIn(drawer)).toEqual(ORDER);
+    expect(orderIn(document.body)).toEqual([...ORDER, ...ORDER]);
+    expect(screen.queryByRole('combobox', { name: `Snooze ${QUESTION.title}` })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dismiss this recommendation' })).toBeNull();
+  });
+
+  it('offers Undo after Drop, which brings the question back', async () => {
+    getReviewQueue.mockResolvedValueOnce(queue([QUESTION])).mockResolvedValueOnce(queue([])).mockResolvedValue(queue([QUESTION]));
+    render(<><Review /><Toaster /></>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Drop' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(resolveReviewQueueItem.mock.calls).toEqual([[QUESTION.id, { operation: 'drop' }], [QUESTION.id, { operation: 'undo-drop' }]]));
   });
 });

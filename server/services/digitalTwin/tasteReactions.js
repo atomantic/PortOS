@@ -7,14 +7,17 @@
  *
  * Strength says how much a row proves:
  *   3  an explicit like or dislike, a written note, how a release was received
- *   2  a star, a composed board, a pin of the user's own render, an `ingredient` mark, a kept sketch
+ *   2  a star, a composed board, a pin of the user's own render, an `ingredient` mark, a kept sketch,
+ *      a take rejected for its era or look
  *   1  a take chosen over others in a finished video, a `bad` mark, a note on a take, a pinned import
  * A `bad` mark is weak because it often means a broken render, and agents set
  * marks too. A take note is weak for the same reason: most of them record which
  * draft replaced the take. The only take of a shot is no choice at all: PortOS
- * puts the first one in the shot by itself.
+ * puts the first one in the shot by itself. A take rejected only for faults of the
+ * render (extra people, a talking mouth) says nothing about taste and gives no row.
  */
 import { musicVideoCompletionOverride } from '../../lib/musicVideo/musicVideoCompletion.js';
+import { takeReason } from '../../lib/productionRules/takeReasons.js';
 import { trimTo } from '../../lib/textUtils.js';
 
 const SUBJECT_MAX = 600;
@@ -36,8 +39,11 @@ const mediaRow = (key, row) => ({
 const COMMISSION_DOMAIN = { image: 'image', music: 'music', video: 'video', 'music-video': 'video' };
 
 async function commissionRows() {
-  const { listCommissions } = await import('../creativeCommissions/store.js');
-  return (await listCommissions({ strict: true })).flatMap((commission) => commission.feedback.map((entry) => {
+  const [{ listCommissions }, { isSketchReaction }] = await Promise.all([
+    import('../creativeCommissions/store.js'), import('../creativeCommissions/feedbackLogic.js'),
+  ]);
+  // The sketch source reads the reaction to a sketch, with what the sketch was.
+  return (await listCommissions({ strict: true })).flatMap((commission) => commission.feedback.filter((entry) => !isSketchReaction(entry)).map((entry) => {
     const liked = entry.rating === 'up' || entry.rating > 0;
     return {
       key: `commission:${entry.runId || entry.id}`,
@@ -92,22 +98,41 @@ async function boardRows() {
 const takeKey = ({ kind, assetId }) => `${kind === 'video' ? 'video' : 'image'}:${assetId}`;
 const projectGroup = (project) => ({ group: `project:${project.id}`, context: project.name });
 
+/** One row for each take rejected for a reason that is about taste, such as a wrong era. */
+const reasonRows = (takes, shared) => takes.flatMap((take) => {
+  const about = (take.reasons || []).map(takeReason).filter((reason) => reason?.taste);
+  return about.length ? [mediaRow(takeKey(take), {
+    ...shared, at: take.createdAt, verdict: 'dislike', strength: 2,
+    note: joined([`Rejected for: ${about.map(({ label }) => label.toLowerCase()).join(', ')}`, take.note]),
+  })] : [];
+});
+
 function markRows(projects) {
   return projects.flatMap((project) => {
     const shared = projectGroup(project);
+    const judged = project.takes.filter((take) => take.status === 'rejected' || project.assetMarks?.[takeKey(take)] === 'bad');
+    const faulty = new Set(judged.filter(({ reasons }) => reasons?.length && !reasons.some((id) => takeReason(id)?.taste)).map(takeKey));
     // A mark has no date of its own; the take it judges does.
     const madeAt = new Map(project.takes.map((take) => [takeKey(take), take.createdAt]));
     return [
-      ...Object.entries(project.assetMarks || {}).map(([key, mark]) => mediaRow(key, {
+      ...reasonRows(judged, shared),
+      ...Object.entries(project.assetMarks || {}).filter(([key, mark]) => mark !== 'bad' || !faulty.has(key)).map(([key, mark]) => mediaRow(key, {
         ...shared, at: madeAt.get(key),
         ...(mark === 'bad' ? { verdict: 'dislike', strength: 1 } : { verdict: 'like', strength: 2 }),
       })),
-      ...project.takes.filter((take) => text(take.note)).map((take) => mediaRow(takeKey(take), {
+      ...project.takes.filter((take) => text(take.note) && !(take.status === 'rejected' && faulty.has(takeKey(take)))).map((take) => mediaRow(takeKey(take), {
         ...shared, at: take.createdAt, note: take.note, strength: 1,
         verdict: take.status === 'rejected' ? 'dislike' : 'picked',
       })),
     ];
   });
+}
+
+async function filmRows() {
+  const { listFilmTakeOutcomes } = await import('../writersRoom/filmTakeUsage.js');
+  return (await listFilmTakeOutcomes()).flatMap(({ id, name, takes }) => reasonRows(
+    takes.filter(({ status }) => status === 'rejected'), { group: `film:${id}`, context: name },
+  ));
 }
 
 /** The takes that were picked where the shot had another one of that kind. */
@@ -143,13 +168,9 @@ function releaseRows(projects) {
     })));
 }
 
-// The sketches store (#25734) is not part of this version, so the source is left out. Connect it with:
-//   const listSketches = async () => (await import('../creativeSketches/store.js')).listSketches({ limit: 500 });
-const listSketches = async () => null;
-
 const SKETCH_DOMAIN = { image: 'image', visual: 'image', clip: 'video', synth: 'music' };
 
-/** One `creative_sketches` row as taste evidence, or null while the user has not judged it. */
+/** One row of `listSketches` as taste evidence, or null while the user has not judged it. */
 export function sketchReaction(sketch) {
   const note = text(sketch.note);
   if (!sketch.rating && !note && !['kept', 'parked'].includes(sketch.status)) return null;
@@ -163,12 +184,15 @@ export function sketchReaction(sketch) {
     // Parking says "not now" more than "never".
     strength: sketch.rating || note ? 3 : sketch.status === 'kept' ? 2 : 1,
     at: sketch.rated_at || sketch.updated_at, note,
-    subject: joined([sketch.title, sketch.request?.premise || sketch.output || sketch.request?.prompt]),
+    subject: joined([sketch.title, sketch.premise || sketch.excerpt]),
     link: `/creative-commission?sketch=${encodeURIComponent(sketch.id)}`,
   };
 }
 
-const sketchRows = async () => (await listSketches())?.map(sketchReaction).filter(Boolean) ?? null;
+async function sketchRows() {
+  const { listSketches } = await import('../creativeSketches/store.js');
+  return (await listSketches({ limit: 500 })).map(sketchReaction).filter(Boolean);
+}
 
 // What a whole board looks like says more than its newest pin.
 const stronger = (a, b) => b.strength - a.strength || Boolean(b.whole) - Boolean(a.whole) || String(b.at || '').localeCompare(String(a.at || ''));
@@ -215,23 +239,24 @@ export async function readTasteReactions({ since = null, limit = 60 } = {}) {
     annotation: annotationRows(),
     board: boardRows(),
     mark: projects.then(markRows),
+    film: filmRows(),
     pick: projects.then(pickRows),
     release: projects.then(releaseRows),
     sketch: sketchRows(),
   };
-  const read = (await Promise.all(Object.entries(readers).map(async ([source, rows]) => {
+  const read = await Promise.all(Object.entries(readers).map(async ([source, rows]) => {
     try {
       return { source, rows: await rows };
     } catch (err) {
       console.log(`🎨 Taste evidence: ${source} could not be read: ${err.message}`);
-      return { source, failed: true };
+      return { source, rows: null };
     }
-  }))).filter(({ rows, failed }) => rows || failed);
+  }));
 
   const after = isoTime(since);
   const inWindow = (row) => !after || (row.at ? row.at > after : false);
   const timed = read.map(({ source, rows }) => ({
-    source, rows: rows?.map((row) => ({ ...row, source, at: isoTime(row.at) })) ?? null,
+    source, rows: rows && rows.map((row) => ({ ...row, source, at: isoTime(row.at) })),
   }));
   // A row without a date of its own gets one from the media index, so it waits for the lookup.
   const wanted = timed.flatMap(({ rows }) => rows || []).filter((row) => row.mediaKey && (!row.at || inWindow(row)))

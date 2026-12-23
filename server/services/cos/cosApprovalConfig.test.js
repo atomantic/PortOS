@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const stored = {
+  // Left on disk by a release that had the confidence gate, switched on.
   confidenceAutoApproval: { enabled: true, highThreshold: 80, lowThreshold: 50, minSamples: 5 },
   safetyKindApproval: { enabled: true, alwaysApproveKinds: ['content', 'outbound-message', 'publish', 'federation'] },
 };
@@ -31,38 +32,14 @@ vi.mock('./cosEvents.js', () => ({
   cosEvents: { emit: vi.fn(), on: vi.fn() },
   emitLog: vi.fn(),
 }));
-// A type with a poor record: the confidence gate would hold it if it were on.
-vi.mock('../taskLearning.js', async (importOriginal) => ({
-  ...await importOriginal(),
-  getTaskTypeConfidence: vi.fn(async () => ({ autoApprove: false, tier: 'low', reason: '20% success after 10 runs — requires approval' })),
-}));
-
 const { updateConfig } = await import('./cos.js');
 const { saveConfig, loadConfig, DEFAULT_CONFIG } = await import('./cosState.js');
-const { resolveConfidenceApproval, applyOnDemandConsent } = await import('./cosImprovementPolicy.js');
-const { getTaskTypeConfidence } = await import('../taskLearning.js');
+const { resolveTaskApproval, applyOnDemandConsent } = await import('./cosImprovementPolicy.js');
 
 describe('updateConfig approval gates', () => {
   beforeEach(() => {
     loadConfig.mockResolvedValue(structuredClone(stored));
     saveConfig.mockImplementation(async (config) => config);
-  });
-
-  it('field-merges a partial confidence patch and keeps sibling fields', async () => {
-    const next = await updateConfig({ confidenceAutoApproval: { lowThreshold: 40 } });
-    expect(next.confidenceAutoApproval).toEqual({
-      enabled: true,
-      highThreshold: 80,
-      lowThreshold: 40,
-      minSamples: 5,
-    });
-    expect(next.safetyKindApproval).toEqual(stored.safetyKindApproval);
-  });
-
-  it('rejects a threshold that crosses the stored sibling', async () => {
-    await expect(updateConfig({ confidenceAutoApproval: { highThreshold: 40 } }))
-      .rejects.toMatchObject({ status: 400 });
-    expect(saveConfig).not.toHaveBeenCalled();
   });
 
   it('refuses a setup write if a Mind route was saved before it acquired the config lock', async () => {
@@ -97,7 +74,12 @@ describe('updateConfig approval gates', () => {
   it('field-merges a safety-kind list without clearing the enabled flag', async () => {
     const next = await updateConfig({ safetyKindApproval: { alwaysApproveKinds: ['content'] } });
     expect(next.safetyKindApproval).toEqual({ enabled: true, alwaysApproveKinds: ['content'] });
-    expect(next.confidenceAutoApproval).toEqual(stored.confidenceAutoApproval);
+  });
+
+  it('saves a stored config that still carries the removed confidence gate', async () => {
+    const next = await updateConfig({ maxConcurrentAgents: 2 });
+    expect(next.maxConcurrentAgents).toBe(2);
+    expect(next.safetyKindApproval).toEqual(stored.safetyKindApproval);
   });
 });
 
@@ -105,16 +87,13 @@ describe('updateConfig approval gates', () => {
 // as the user, and nothing else.
 describe('approval decision on a fresh default config', () => {
   const freshState = () => ({ config: structuredClone(DEFAULT_CONFIG) });
-  const decide = (taskTypeKey, metadata = {}, state = freshState()) => resolveConfidenceApproval(state, taskTypeKey, 'Task', metadata);
+  const decide = (taskTypeKey, metadata = {}, state = freshState()) => resolveTaskApproval(state, taskTypeKey, 'Task', metadata);
   const AUTO = { autoApproved: true, approvalRequired: false };
 
-  beforeEach(() => getTaskTypeConfidence.mockClear());
-
-  it('auto-approves a self-improvement task whatever its track record, without consulting it', async () => {
+  it('auto-approves a self-improvement task', async () => {
     const decision = await decide('self-improve:code-review', { analysisType: 'code-review' });
     expect(decision).toMatchObject({ ...AUTO, safetyKind: 'reversible' });
     expect(decision).not.toHaveProperty('approvalReason');
-    expect(getTaskTypeConfidence).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -166,23 +145,17 @@ describe('approval decision on a fresh default config', () => {
     expect(task.metadata).not.toHaveProperty('approvalReason');
   });
 
-  it('holds federation and low-success types only once the operator opts in', async () => {
+  it('holds federation only once the operator opts in', async () => {
     const state = freshState();
     state.config.safetyKindApproval.alwaysApproveKinds = [...state.config.safetyKindApproval.alwaysApproveKinds, 'federation'];
     expect(await decide('app-improve:sync', { federatesRecords: true }, state))
       .toMatchObject({ approvalRequired: true, approvalReason: 'safety-kind:federation' });
-
-    state.config.confidenceAutoApproval.enabled = true;
-    expect(await decide('self-improve:code-review', {}, state))
-      .toMatchObject({ autoApproved: false, approvalRequired: true, approvalReason: 'confidence:low' });
-    expect(getTaskTypeConfidence).toHaveBeenCalledWith('self-improve:code-review', state.config.confidenceAutoApproval);
   });
 
-  it('leaves the confidence gate off for a missing or partial stored object', async () => {
-    for (const confidenceAutoApproval of [undefined, {}, { lowThreshold: 70 }]) {
-      const state = { config: { confidenceAutoApproval } };
-      expect(await decide('self-improve:code-review', {}, state)).toMatchObject(AUTO);
-    }
-    expect(getTaskTypeConfidence).not.toHaveBeenCalled();
+  it('no longer holds on a stored confidence gate, while public action still waits', async () => {
+    const state = { config: structuredClone(stored) };
+    expect(await decide('self-improve:code-review', {}, state)).toMatchObject(AUTO);
+    expect(await decide('app-improve:social-media-post', {}, state))
+      .toMatchObject({ autoApproved: false, approvalRequired: true, approvalReason: 'safety-kind:content' });
   });
 });

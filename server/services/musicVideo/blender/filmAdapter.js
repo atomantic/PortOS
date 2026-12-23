@@ -15,8 +15,3 @@ export async function removeBlenderFilmCopy(id) {
   const film = await import('../../film/fork.js');
   return film.removeBlenderFilmCopy(musicVideoFilmOwner(id));
 }
-
-export async function resumePendingBlenderRenders(ids, maxAttempts) {
-  const film = await import('../../film/queue.js');
-  return film.resumePendingBlenderRenders(ids.map(musicVideoFilmOwner), maxAttempts);
-}

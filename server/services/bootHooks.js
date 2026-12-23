@@ -16,7 +16,7 @@
 import { warmModuleLoads } from '../lib/moduleWarmup.js';
 import {
   registerCosOrphanRecoveryHandlers, registerMediaJobTerminalHooks, registerMediaRuntimeModules,
-  registerManagedVisitorCredentialRestore, registerMergedBranchCleanup, registerMusicVideoRecovery,
+  registerMergedBranchCleanup, registerMusicVideoRecovery,
   registerAutonomousJobIncidentCleanup,
 } from './bootHookRegistry.js';
 import { parseComicPagesOwner, parseSeasonCoverOwner, parseStoryboardsShotOwner } from './pipeline/owners.js';
@@ -113,6 +113,7 @@ const mediaTerminalHooks = [
   [tag('musicStudio'), () => import('./musicStudioHook.js'), m => m.initMusicStudioHook()],
   [tag('spriteRef'), () => import('./spriteReferenceImageHook.js'), m => m.initSpriteReferenceImageHook()],
   [tag('moodBoardRender'), () => import('./moodBoardItemRenderHook.js'), m => m.initMoodBoardItemRenderHook()],
+  [tag('creativeSketch'), () => import('./creativeSketchRenderHook.js'), m => m.initCreativeSketchRenderHook()],
   [tag('storyboardPanelRender'), () => import('./storyboardPanelImageHook.js'), m => m.initStoryboardPanelImageHook()],
   [tag('deckCard'), () => import('./deckRenderHook.js'), m => m.initDeckRenderHook()],
   [tag('conceptExplore'), () => import('./conceptExplorer/conceptExplorerImageHook.js'), m => m.initConceptExplorerImageHook()],
@@ -168,10 +169,6 @@ export const warmOtherBootHooks = (options) => warmModuleLoads([
 
 export function registerBootHooks() {
   registerAutoReviewCompletionListeners();
-  registerManagedVisitorCredentialRestore(async operation => {
-    const { getManagedVisitorBroker } = await managedVisitors();
-    return getManagedVisitorBroker().withLiveCredentialRestore(operation);
-  });
   registerCosOrphanRecoveryHandlers({
     cleanupOrphanedAgents: async (...args) => (await agentManagement()).cleanupOrphanedAgents(...args),
     handleOrphanedTask: async (...args) => (await agentManagement()).handleOrphanedTask(...args),

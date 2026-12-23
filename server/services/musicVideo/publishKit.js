@@ -21,7 +21,7 @@ import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js
 import { holdsBackupAssetPublication, withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
-import { safeUnder, edgeFadeFilter, findFfmpeg, runFfmpegProcess, probeVideoDuration, probeVideoStreamInfo, probeVideoAudioSampleCount, planLoudnessMaster, reportMasteredLoudness, installEncodedVideo, MASTER_LOUDNESS, AAC_ENCODE_ARGS } from '../../lib/ffmpeg.js';
+import { safeUnder, edgeFadeFilter, findFfmpeg, runFfmpegProcess, probeVideoDuration, probeVideoStreamInfo, probeVideoAudioSampleCount, planLoudnessMaster, reportMasteredLoudness, installEncodedVideo, MASTER_LOUDNESS, AAC_ENCODE_ARGS, STRIP_METADATA_ARGS } from '../../lib/ffmpeg.js';
 import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects/projects.js';
 import { createProjectJobRunner } from './projects/projectJobRunner.js';
 import { requireProject } from './requireProject.js';
@@ -44,7 +44,7 @@ import { getHistoryItem } from '../videoGen/history.js';
 const projectBuilds = admittedRenderMap('music-video-publish-kit', { noun: 'publishing kit build', link: (projectId) => `/music-video/${encodeURIComponent(projectId)}` });
 // 9:16 canvas: the full frame fitted to width over a blurred, cover-scaled copy of itself, so edge text is never cropped.
 export const VERTICAL_FIT_FILTER = 'split[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:4[b];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[f];[b][f]overlay=(W-w)/2:(H-h)/2,setsar=1';
-const AUDIO_ARGS = [...AAC_ENCODE_ARGS, '-movflags', '+faststart'];
+const AUDIO_ARGS = [...AAC_ENCODE_ARGS, ...STRIP_METADATA_ARGS, '-movflags', '+faststart'];
 
 export const projectPublishKit = (project) => (project?.publishKit && typeof project.publishKit === 'object' ? project.publishKit : {});
 

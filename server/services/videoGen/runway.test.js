@@ -299,7 +299,23 @@ describe('videoGen/runway — generateVideo', () => {
       throw new Error(`unexpected fetch: ${url} ${opts.method}`);
     }));
     const job = await runway.generateVideo({ apiKey: 'key_test', prompt: 'a fox', sourceImagePath: framePath });
-    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: expect.stringMatching(/Content moderation \(SAFETY\.INPUT\.IMAGE\)/) });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: expect.stringMatching(/Content moderation \(SAFETY\.INPUT\.IMAGE\)/), remoteSubmittedAt: expect.any(String) });
+  });
+
+  it('deletes Runway\'s copy of a published clip when the user chose to', async () => {
+    getSettingsMock.mockResolvedValue({ imageGen: { runway: { deleteAfterDownload: true } } });
+    const deletes = [];
+    vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
+      if (opts.method === 'POST') return jsonResponse({ id: 'task-1' });
+      if (opts.method === 'DELETE') { deletes.push(url); return jsonResponse({}, true, 204); }
+      if (url === TASKS) return jsonResponse({ id: 'task-1', status: 'SUCCEEDED', output: ['https://cdn.example.com/out.mp4'] });
+      if (url === 'https://cdn.example.com/out.mp4') return { ok: true, status: 200, arrayBuffer: async () => Uint8Array.from([1, 2, 3]).buffer };
+      throw new Error(`unexpected fetch: ${url}`);
+    }));
+    const job = await runway.generateVideo({ apiKey: 'key_test', prompt: 'a fox', sourceImagePath: framePath });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
+    await vi.waitFor(async () => expect((await loadHistory())[0]).toMatchObject({ runwayTaskId: 'task-1', runwayDeletedAt: expect.any(String) }));
+    expect(deletes).toEqual([TASKS]);
   });
 
   it.each([

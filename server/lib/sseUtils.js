@@ -147,7 +147,7 @@ export const createJobFailureFinalizer = ({
     if (slotOwner == null || activeSlots.get(jobId) === slotOwner) activeSlots.delete(jobId);
     activeJobs.delete(jobId);
   };
-  // `evidence` (providerFailureEvidence) rides only on the queue-facing event.
+  // `evidence` (providerFailureEvidence) and the hosted runner's `job.remoteSubmittedAt` ride only on the queue-facing event.
   const finalize = (job, jobId, slotOwner, reason, { force = false, code, evidence } = {}) => {
     // Idempotent except under `force` — spawn failures fire 'error' AND a
     // follow-up 'close', so both paths reach this finalizer, and a caller
@@ -160,12 +160,14 @@ export const createJobFailureFinalizer = ({
     dispatchTerminalEvent(
       jobId,
       () => broadcastSse(job, { type: 'error', error: reason, ...details }),
-      () => events.emit('failed', { ...failedPayload(jobId, reason, slotOwner), ...evidence, ...details }),
+      () => events.emit('failed', {
+        ...failedPayload(jobId, reason, slotOwner), ...(job.remoteSubmittedAt ? { remoteSubmittedAt: job.remoteSubmittedAt } : {}), ...evidence, ...details,
+      }),
     );
     closeJobAfterDelay(jobs, jobId);
   };
-  finalize.canceled = (job, jobId, slotOwner = null, evidence) => {
-    if (!emitCanceledFrame) return finalize(job, jobId, slotOwner, 'Canceled', { force: true, evidence });
+  finalize.canceled = (job, jobId, slotOwner = null) => {
+    if (!emitCanceledFrame) return finalize(job, jobId, slotOwner, 'Canceled', { force: true });
     if (job.status === 'canceled') return;
     clearActive(jobId, slotOwner);
     dispatchCanceledJob(job, jobId, label, () => events.emit('failed', failedPayload(jobId, 'Canceled', slotOwner)));

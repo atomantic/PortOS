@@ -25,7 +25,7 @@ export const lazyAppSockets = createLazySocketRegistrar({
   name: 'apps',
   load: () => import('../../sockets/apps.js'),
   register: 'registerAppHandlers',
-  events: ['detect:start', 'standardize:start', 'app:update', 'app:standardize', 'app:deploy:cancel', 'app:deploy'],
+  events: ['detect:start', 'standardize:start', 'app:update', 'app:standardize', 'app:operations:list', 'app:deploy:cancel', 'app:deploy'],
 });
 
 export const lazyShellSockets = createLazySocketRegistrar({

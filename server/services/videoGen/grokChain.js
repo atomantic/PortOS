@@ -8,12 +8,16 @@
 
 import { randomUUID } from 'crypto';
 import { resolveGalleryImage, unlinkGuarded } from '../../lib/fileUtils.js';
+import { carriedPromptAdditions, promptAddition } from '../../lib/modelInput.js';
 import { videoGenEvents } from './events.js';
 import { extractLastFrame } from './frameExtraction.js';
 import { CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
 import { stitchVideos } from './stitchVideos.js';
 
-const CONTINUE = 'Continue from the starting frame, which is the previous clip\'s last frame. Do not reset the scene.';
+const CONTINUE = promptAddition(
+  'continue-clip', 'Continue from the previous clip',
+  'Continue from the starting frame, which is the previous clip\'s last frame. Do not reset the scene.',
+);
 
 function waitForClip(jobId) {
   let settled = false;
@@ -86,6 +90,26 @@ const FIRST_CLIP_ONLY_KEYS = ['guidanceImagePath', 'referenceImagePaths', 'start
 
 const omit = (source, keys) => Object.fromEntries(Object.entries(source).filter(([key]) => !keys.includes(key)));
 
+/** What PortOS adds to the prompt of every clip after the first. A job without a prompt gets none. */
+export const laterClipAdditions = (params) => (params.prompt ? [CONTINUE] : []);
+
+/**
+ * What clip `index` of a chain renders. The preview uses it too, so it shows the text each clip sends.
+ * @param {object} params parent Grok job, including chainDurations
+ * @param {number} index
+ * @param {string|null} sourceImagePath the job's own start frame, then the previous clip's last frame
+ */
+export function grokChainClip(params, index, sourceImagePath) {
+  const clip = { ...omit(params, CHAIN_INPUT_KEYS), duration: params.chainDurations[index], sourceImagePath };
+  if (index === 0) return clip;
+  const added = laterClipAdditions(params);
+  return {
+    ...omit(clip, FIRST_CLIP_ONLY_KEYS),
+    prompt: added.length ? [params.prompt, ...added.map(({ text }) => text)].join('\n\n') : params.prompt,
+    promptAdditions: [...carriedPromptAdditions(params), ...added],
+  };
+}
+
 /**
  * @param {object} params parent Grok job, including chainDurations and jobId
  * @param {(clip: object) => Promise<unknown>} renderClip one clip, with no chain
@@ -121,7 +145,6 @@ export async function runGrokDurationChain(params, renderClip, {
     if (state.canceled) throw new Error('Render canceled');
   };
   try {
-    const rest = omit(params, CHAIN_INPUT_KEYS);
     for (let index = 0; index < chain.length; index += 1) {
       assertLive();
       const jobId = randomUUID();
@@ -131,14 +154,7 @@ export async function runGrokDurationChain(params, renderClip, {
       status(clipLabel(index), CLOUD_RENDER_PHASE.SUBMIT);
       const pending = waitForClip(jobId);
       try {
-        await renderClip({
-          ...(index === 0 ? rest : omit(rest, FIRST_CLIP_ONLY_KEYS)),
-          jobId,
-          duration: chain[index],
-          sourceImagePath,
-          hidden: true,
-          prompt: index === 0 || !params.prompt ? params.prompt : `${params.prompt}\n\n${CONTINUE}`,
-        });
+        await renderClip({ ...grokChainClip(params, index, sourceImagePath), jobId, hidden: true });
         await pending;
       } catch (err) {
         pending.cancel();
@@ -161,6 +177,7 @@ export async function runGrokDurationChain(params, renderClip, {
       promptOverride: params.prompt || null,
       filenamePrefix: 'grok',
       historyKey: 'chainedFrom',
+      laterClipAdditions: laterClipAdditions(params),
     });
     videoGenEvents.emit('completed', {
       generationId: parentId,

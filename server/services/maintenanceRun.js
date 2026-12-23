@@ -109,7 +109,6 @@ const stepBurnFamily = (step, run) => manualBurnFamily(inherited(step, 'familyId
   step.drain ? inherited(run, 'claimFamilyId', run.familyId) : run.familyId));
 
 const writeQueue = createFileWriteQueue();
-export const withLiveRestore = (restore) => writeQueue(() => restore());
 // One operation at a time PER RUN — evaluations, the completion ledger, stop
 // and resume all queue here. A completion and the interval can land together,
 // and two concurrent walks of one ladder would dispatch its next step twice; a

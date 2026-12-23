@@ -1,3 +1,4 @@
+import { Link } from '../../lib/router/index.js';
 import { Wrench } from '../icons';
 import FeatureProviderPicker from '../FeatureProviderPicker';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
@@ -88,7 +89,7 @@ export function AutofixerTab() {
               value={verifyCommand} maxLength={500} disabled={!ready || saving}
               onChange={event => set('verifyCommand', event.target.value)} placeholder="npm test" />
           </label>
-          <p className="text-xs text-gray-400">Optional command run in the isolated checkout before staging or automatic application. Verification requires Linux bubblewrap to contain files, network access, and child processes. On macOS and other unsupported systems, a configured check is refused and the fix is not applied.</p>
+          <p className="text-xs text-gray-400">Optional command run in the isolated checkout before staging or automatic application. The check runs in bubblewrap on Linux, or in Docker when <Link className="text-port-accent hover:underline" to="/settings/features">Docker containment</Link> is on. Without either one the check is refused and the fix is not applied.</p>
           <button type="button" className="port-btn port-btn-primary" disabled={!ready || saving || !isDirty} onClick={() => save()}>
             {saving ? 'Saving…' : 'Save Autofixer settings'}
           </button>

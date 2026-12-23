@@ -960,6 +960,15 @@ describe('Runway Creative workspace credits', () => {
     expect((await app().get('/api/video-gen/runway-creative/status')).body).toEqual({ connected: true, credits: null });
   });
 
+  it('names the task of a page generation so any browser can retrieve it, but not of a film take', async () => {
+    await workspace();
+    await post('generate', video);
+    await submitRunwayCreative(video, { owner: 'film:test-work' });
+    const [film, page] = (await usage()).recent;
+    expect(page).toMatchObject({ kind: 'video', model: video.model, status: 'submitted', taskId: task.id });
+    expect(film).not.toHaveProperty('taskId');
+  });
+
   it('keeps a submission Runway did not quote as unpriced rather than free', async () => {
     await workspace({ quote: null });
     await post('generate', video);

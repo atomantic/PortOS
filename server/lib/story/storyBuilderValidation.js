@@ -36,7 +36,7 @@ export const storySessionCreateSchema = z.object({
   // Picker choice that drives every Story Builder operation; nullable so the
   // UI can send "use the stage default" explicitly.
   llm: z.object({
-    provider: z.string().trim().max(80).nullable().optional(),
+    provider: z.string().trim().max(200).nullable().optional(),
     model: z.string().trim().max(200).nullable().optional(),
   }).optional(),
 }).strict();
@@ -49,7 +49,7 @@ export const storySessionUpdateSchema = z.object({
   // step with no error.
   currentStep: z.enum(STORY_STEP_IDS).optional(),
   llm: z.object({
-    provider: z.string().trim().max(80).nullable().optional(),
+    provider: z.string().trim().max(200).nullable().optional(),
     model: z.string().trim().max(200).nullable().optional(),
   }).optional(),
 }).strict();

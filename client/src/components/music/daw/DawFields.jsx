@@ -86,3 +86,12 @@ export function CommitSlider({ label, value, min, max, step, onPreview, onCommit
     </label>
   );
 }
+
+/** Applies an edited code draft. Always shown, dimmed when there is nothing to apply: leaving the editor applies too, and a button that vanished then would take focus with it. */
+export function ApplyCodeButton({ dirty, onApply }) {
+  return (
+    <button type="button" aria-disabled={!dirty} title="Leaving the editor applies the code too" className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={onApply}>
+      Apply (⌘↵)
+    </button>
+  );
+}

@@ -243,9 +243,6 @@ export const deleteOrchestrationProfile = (id, options = {}) => request(`/settin
 export const getCosHealth = (options = {}) => request('/cos/health', options);
 export const forceHealthCheck = (options = {}) => request('/cos/health/check', { method: 'POST', ...options });
 export const getCosAgents = ({ active = false, ...options } = {}) => request(`/cos/agents${active ? '?active=1' : ''}`, options);
-export const recheckCosAgentCleanup = (agentId, taskId, options = {}) => request(`/cos/agents/${encodeURIComponent(agentId)}/recheck-cleanup`, {
-  method: 'POST', body: JSON.stringify({ taskId }), ...options,
-});
 export const getCosCompletedAgents = ({ cursor, limit = 25, feedback = false, q, ...options } = {}) =>
   request(`/cos/agents/${feedback ? 'feedback/pending' : 'completed'}${runEventQuery({ limit, cursor, q })}`, options);
 export const getCosPendingAgentFeedback = ({ countOnly, ...options } = {}) => request(`/cos/agents/feedback/pending${countOnly ? '?countOnly=1' : ''}`, options);
@@ -322,15 +319,6 @@ export const getCosLearningDurations = (options = {}) => request('/cos/learning/
 export const getCosLearningSummary = (options) => request('/cos/learning/summary', options);
 export const backfillCosLearning = () => request('/cos/learning/backfill', { method: 'POST' });
 export const resetCosTaskTypeLearning = (taskType, options = {}) => request(`/cos/learning/reset/${encodeURIComponent(taskType)}`, { method: 'POST', ...options });
-export const dismissCosRecommendation = (id, snapshot) => request('/cos/learning/recommendations/dismiss', {
-  method: 'POST',
-  body: JSON.stringify({ id, snapshot })
-});
-export const restoreCosRecommendation = (id) => request('/cos/learning/recommendations/restore', {
-  method: 'POST',
-  body: JSON.stringify({ id })
-});
-export const clearDismissedCosRecommendations = () => request('/cos/learning/recommendations/clear-dismissed', { method: 'POST' });
 export const getCosPopularTemplates = (limit = 5, options) => request(`/cos/templates/popular?${new URLSearchParams({ limit })}`, options);
 export const createCosTaskTemplate = (data, options = {}) => request('/cos/templates', {
   method: 'POST',

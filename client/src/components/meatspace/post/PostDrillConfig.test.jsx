@@ -732,4 +732,28 @@ describe('PostDrillConfig cognitive pair constraints (#9460)', () => {
       expect(onBack).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('keeps executive-control drills opt-in by default and toggles the pack together', async () => {
+    await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    const packToggle = screen.getByRole('switch', { name: 'Executive-control pack' });
+    expect(packToggle.getAttribute('aria-checked')).toBe('false');
+
+    fireEvent.click(packToggle);
+    expect(packToggle.getAttribute('aria-checked')).toBe('true');
+    await saveConfig();
+
+    const saved = updatePostConfig.mock.calls[0][0].cognitive.drillTypes;
+    expect(saved['task-switching'].enabled).toBe(true);
+    expect(saved['go-no-go'].enabled).toBe(true);
+    expect(saved.flanker.enabled).toBe(true);
+
+    fireEvent.click(packToggle);
+    expect(packToggle.getAttribute('aria-checked')).toBe('false');
+    await saveConfig();
+
+    const savedOff = updatePostConfig.mock.calls[1][0].cognitive.drillTypes;
+    expect(savedOff['task-switching'].enabled).toBe(false);
+    expect(savedOff['go-no-go'].enabled).toBe(false);
+    expect(savedOff.flanker.enabled).toBe(false);
+  });
 });

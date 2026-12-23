@@ -18,6 +18,7 @@ vi.mock('./evaluator.js', () => ({ runProsePass: vi.fn() }));
 const { runProsePass } = await import('./evaluator.js');
 const polish = await import('./polish.js');
 const local = await import('./local.js');
+const { mergeWorksFromSync } = await import('./sync.js');
 const { wrDraftPath } = await import('./_shared.js');
 const getDraftBody = (workId, draftId) => readFileSync(wrDraftPath(workId, draftId), 'utf-8');
 
@@ -299,6 +300,13 @@ describe('startPolish runner', () => {
     const { body } = await revertToSnapshot(work.id, preCycle.id);
     expect(body).toBe(original);
     expect((await local.getWorkWithBody(work.id)).body).toBe(original);
+
+    // #25940: a newer text is still arriving from another machine, so the snapshot must not replace it.
+    const { manifest } = await local.getWorkWithBody(work.id);
+    const newer = 'The knight walked away.';
+    await mergeWorksFromSync([{ ...manifest, updatedAt: new Date(Date.parse(manifest.updatedAt) + 1).toISOString(), drafts: manifest.drafts.map((d) => ({ ...d, contentHash: local.contentHash(newer) })) }]);
+    await expect(revertToSnapshot(work.id, preCycle.id)).rejects.toMatchObject({ status: 409, code: 'DRAFT_TEXT_PENDING' });
+    expect((await local.getWork(work.id)).drafts[0].contentHash).toBe(local.contentHash(newer));
   });
 
   it('pins kept revision writes to the starting draft when the author switches drafts mid-run', async () => {

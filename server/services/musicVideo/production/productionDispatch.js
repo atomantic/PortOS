@@ -36,6 +36,7 @@ import { authoredShotPrompt, musicVideoFrameModelInput } from '../../../lib/musi
 import { slotTakeNote } from '../../../lib/musicVideo/musicVideoTakeNote.js';
 import { sceneActiveEndImageId, sceneEndFrameRequestFields } from '../../../lib/musicVideo/musicVideoEndFrame.js';
 import { shotWantsClipSound } from '../../../lib/musicVideo/musicVideoClipSound.js';
+import { withMusicVideoHouseRules } from '../../productionRules/houseRules.js';
 import { conditioningReferences, falRouteVideoSettings, runwayRouteVideoSettings } from './productionPool.js';
 import { loadSceneCastMedia } from '../cast/castGuideMedia.js';
 import { castInputsFromReferences } from '../../../lib/musicVideo/musicVideoCastLook.js';
@@ -141,7 +142,8 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
   if (additionalPaths.some(path => !path)) {
     throw new ServerError('A continuity reference still is missing from the image gallery', { status: 409, code: 'PRODUCTION_FRAME_REFERENCE_MISSING' });
   }
-  const input = applyContinuityText(styled, continuity?.chips, continuityFiles);
+  const ruled = await withMusicVideoHouseRules(styled, { kind: 'still', projectId: project.id, scene });
+  const input = applyContinuityText(ruled, continuity?.chips, continuityFiles);
   if (additionalPaths.length) {
     input.referenceImagePaths = [...styledReferences, ...additionalPaths];
     input.referenceImageStrengths = [...(styled.referenceImageStrengths ?? names.map(() => 1)), ...additionalPaths.map(() => 1)];

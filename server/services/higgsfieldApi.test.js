@@ -27,13 +27,18 @@ describe('submitHiggsfieldRequest', () => {
     expect(out).toEqual({ requestId: 'r1', statusUrl: 'https://api.higgsfield.ai/requests/r1/status', cancelUrl: 'https://api.higgsfield.ai/requests/r1/cancel' });
   });
 
-  it('marks the run unsettled when the POST response is lost, but not on a 4xx refusal', async () => {
-    fetchWithTimeout.mockRejectedValueOnce(new Error('socket hang up'));
-    await expect(submitHiggsfieldRequest({ apiKey: 'k', endpoint: 'e', body: {} })).rejects.toThrow('socket hang up');
-    expect(maintenance.markCurrentUnsettled).toHaveBeenCalledTimes(1);
-    fetchWithTimeout.mockResolvedValueOnce(json(422, { detail: [{ loc: ['body', 'duration'], msg: 'too long' }] }));
-    await expect(submitHiggsfieldRequest({ apiKey: 'k', endpoint: 'e', body: {} })).rejects.toThrow('HTTP 422 — duration: too long');
-    expect(maintenance.markCurrentUnsettled).toHaveBeenCalledTimes(1);
+  it.each([
+    ['a lost response', () => { throw new Error('socket hang up'); }, 'socket hang up', { unsettled: true }],
+    ['an HTTP 503', () => json(503, {}), 'HTTP 503', { unsettled: true }],
+    ['a success without a request id', () => json(200, {}), 'HTTP 200', { unsettled: true }],
+    ['an HTTP 429', () => json(429, {}), 'HTTP 429', { notRendered: true }],
+    ['an HTTP 422', () => json(422, { detail: [{ loc: ['body', 'duration'], msg: 'too long' }] }), 'HTTP 422 — duration: too long', {}],
+  ])('reports what %s says about the paid request', async (_answer, answer, message, { unsettled = false, notRendered }) => {
+    fetchWithTimeout.mockImplementationOnce(async () => answer());
+    const error = await submitHiggsfieldRequest({ apiKey: 'k', endpoint: 'e', body: {} }).catch((err) => err);
+    expect(error.message).toContain(message);
+    expect(error.notRendered).toBe(notRendered);
+    expect(maintenance.markCurrentUnsettled).toHaveBeenCalledTimes(unsettled ? 1 : 0);
   });
 });
 
@@ -47,6 +52,26 @@ describe('uploadHiggsfieldFile', () => {
     const [, put] = fetchWithTimeout.mock.calls[1];
     expect(put.method).toBe('PUT');
     expect(put.headers).toEqual({ 'Content-Type': 'image/png', 'x-amz-acl': 'public-read' });
+  });
+
+  const target = { public_url: 'https://cdn.example.com/a.png', upload_url: 'https://upload.example.com/a' };
+  it.each([
+    ['is refused', json(429, target), 'HTTP 429'],
+    ['has no upload URL', json(200, { public_url: target.public_url }), 'HTTP 200'],
+    ['has no public URL', json(200, { upload_url: target.upload_url }), 'HTTP 200'],
+  ])('sends no picture when the upload request %s', async (_answer, answer, status) => {
+    fetchWithTimeout.mockResolvedValueOnce(answer).mockResolvedValueOnce(json(200, {}));
+    await expect(uploadHiggsfieldFile({ apiKey: 'k', bytes: Buffer.from('x'), contentType: 'image/png' })).rejects.toMatchObject({
+      message: `Higgsfield upload could not start: ${status}`, code: 'HIGGSFIELD_UPLOAD_FAILED',
+    });
+    expect(fetchWithTimeout).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a picture the storage refuses with its HTTP status', async () => {
+    fetchWithTimeout.mockResolvedValueOnce(json(200, target)).mockResolvedValueOnce(json(403, {}));
+    await expect(uploadHiggsfieldFile({ apiKey: 'k', bytes: Buffer.from('x'), contentType: 'image/png' })).rejects.toMatchObject({
+      message: 'Higgsfield upload failed: HTTP 403', code: 'HIGGSFIELD_UPLOAD_FAILED',
+    });
   });
 });
 
@@ -84,6 +109,13 @@ describe('awaitHiggsfieldRequest', () => {
     const out = await poll(createHiggsfieldRequestEntry('k'), { onStatus });
     expect(out).toEqual({ outcome: 'completed', outputUrl: 'https://cdn.example.com/v.mp4' });
     expect(onStatus).toHaveBeenCalledWith('in_progress');
+  });
+
+  it('gives up on a status check Higgsfield refuses for good', async () => {
+    fetchWithTimeout.mockResolvedValue(json(401, {}));
+    expect(await poll(createHiggsfieldRequestEntry('k'))).toEqual({
+      outcome: 'failed', reason: expect.stringMatching(/^Higgsfield status checks failed 3 times in a row: Higgsfield status check failed: HTTP 401\./),
+    });
   });
 
   it('reports moderation and failure reasons', async () => {

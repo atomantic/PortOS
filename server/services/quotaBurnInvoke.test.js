@@ -21,6 +21,7 @@ const state = {
   features: {},
   jobs: [],
   providers: [],
+  combinations: [],
   onDemandRequests: [],
   inFlightJobIds: [],
   agents: {},
@@ -72,7 +73,8 @@ vi.mock('./autonomousJobs.js', () => ({
 }));
 
 vi.mock('./provider/providers.js', () => ({
-  getAllProviders: vi.fn(async () => state.providers),
+  getAllProviders: vi.fn(async () => ({ providers: state.providers })),
+  getProviderById: vi.fn(async (id) => state.providers.concat(state.combinations).find((provider) => provider.id === id) || null),
 }));
 
 vi.mock('./cos/cosState.js', () => ({
@@ -148,6 +150,7 @@ beforeEach(() => {
     { id: 'grok-tui', command: '/usr/local/bin/grok', type: 'tui', enabled: true },
     { id: 'codex-tui', command: '/usr/local/bin/codex', type: 'tui', enabled: true },
   ];
+  state.combinations = [];
   state.onDemandRequests = [];
   state.inFlightJobIds = [];
   state.agents = {};
@@ -290,6 +293,21 @@ describe('refusal paths', () => {
     });
     expect(result.reason).toContain('does not belong to the grok family');
     dispatchedNothing();
+  });
+
+  // A custom combination is never in the saved list, only resolvable by id. Its
+  // harness decides the family: a service can be named after another vendor.
+  it('spends a pinned combination of its own family and refuses one of another', async () => {
+    state.combinations = [
+      { id: 'grok.cli@example-service', command: 'grok', type: 'cli', enabled: true },
+      { id: 'opencode.cli@grok-example', command: 'opencode', type: 'cli', enabled: true },
+    ];
+    const taskRef = { kind: 'builtin', taskType: 'design-usability', appId: 'app-1' };
+    const refused = await refuse({ taskRef, overrides: { providerId: 'opencode.cli@grok-example' } });
+    expect(refused.reason).toContain('does not belong to the grok family');
+    dispatchedNothing();
+    const spent = await countQuotaBurnStepPending({ step: step({ taskRef, overrides: { providerId: 'grok.cli@example-service' } }), family: grok });
+    expect(spent).toMatchObject({ count: 1, detail: expect.stringContaining('via grok.cli@example-service') });
   });
 
   it('refuses when the burning family has no enabled CLI/TUI provider', async () => {

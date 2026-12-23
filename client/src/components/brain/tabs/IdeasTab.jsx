@@ -1,4 +1,4 @@
-// Brain Ideas, local IdeaLoom lists and versioned Workbench drafts remain
+// Brain Ideas, local IdeaLoom lists and the Workbench (the Ideas feed of Brain drafts) are
 // separate views, addressed by the view and selected-record query parameters.
 import { Lightbulb, ListOrdered } from '../../icons';
 import useUrlParams from '../../../hooks/useUrlParams';
@@ -24,7 +24,7 @@ export default function IdeasTab({ onRefresh }) {
   // Flipping a view replaces rather than pushes — Back should leave the page,
   // not walk the user back through every pill they clicked.
   const changeView = (next) => updateParams(
-    { view: next === 'ideas' ? null : next, list: null, draft: null },
+    { view: next === 'ideas' ? null : next, list: null, sketch: null, draft: null, kind: null, show: null },
     { replace: true },
   );
 

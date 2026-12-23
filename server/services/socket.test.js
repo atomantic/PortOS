@@ -98,6 +98,7 @@ vi.mock('./eidoverse/eidoverseResidentOwnerGrant.js', () => ({
 vi.mock('./appDeployer.js', () => ({ hasDeployScript: vi.fn(), deployApp: vi.fn(), runDeployFlow: vi.fn(), cancelDeploy: vi.fn() }));
 vi.mock('../sockets/voice.js', () => ({ registerVoiceHandlers: vi.fn() }));
 
+import { COS_SOCKET_CONTRACTS } from '../lib/socketContracts/cos.js';
 import { broadcastToCommandSubscribers, initSocket } from './socket.js';
 import { lazySocketRegistrars } from './socket/lazySocketRegistrars.js';
 import { spawnPm2 } from './pm2.js';
@@ -435,6 +436,9 @@ describe('socket.js — initSocket', () => {
     expect(other.emitted.some(([event]) => event === 'cos:day:changed')).toBe(false);
     queueListeners.cos.find(([event]) => event === 'scheduler:ran')[1]({ id: 'cos-pending-merge-sweep', privateContent: 'Example private record' });
     expect(subscriber.emitted).toContainEqual(['cos:scheduler:changed', { id: 'cos-pending-merge-sweep' }]);
+    const declared = Object.keys(COS_SOCKET_CONTRACTS['cos:scheduler:changed'].payloadSchema.properties);
+    const frame = subscriber.emitted.findLast(([event]) => event === 'cos:scheduler:changed')[1];
+    expect(declared).toEqual(expect.arrayContaining(Object.keys(frame)));
     dashboardEvents.emit('cos:decisions:changed');
     expect(subscriber.emitted).toContainEqual(['cos:decisions:changed', {}]);
     expect(other.emitted.some(([event]) => event === 'cos:decisions:changed')).toBe(false);
@@ -541,13 +545,9 @@ describe('socket.js — initSocket', () => {
     ]);
     io.emitted.length = 0;
     dispatch('record:changed', { type: 'links', id: 'remote-link' });
-    const lastDailyDigestError = { at: '2026-01-01T00:00:00Z', code: 'RUN_FAILED', message: 'Unavailable' };
-    dispatch('meta:changed', { defaultProvider: 'example', lastDailyDigestError });
+    dispatch('meta:changed', { defaultProvider: 'example' });
     expect(io.emitted).toContainEqual(['brain:links:changed', { id: 'remote-link' }]);
-    expect(io.emitted).toContainEqual(['brain:changed', {
-      type: 'meta',
-      scheduleStatus: { lastDailyDigest: null, lastWeeklyReview: null, lastDailyDigestError, lastWeeklyReviewError: null },
-    }]);
+    expect(io.emitted).toContainEqual(['brain:changed', { type: 'meta' }]);
   });
 
   it('keeps Brain thread, classification and Review Hub bodies behind their HTTP reads (#23736)', () => {

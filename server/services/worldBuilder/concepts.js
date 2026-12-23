@@ -8,7 +8,7 @@
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import {
-  SURFACE_MAP_TYPES, VIEW_SLOTS, isModelStale, mapCandidates, modelMedia, normalizeDimensions, viewImages,
+  REFERENCE_SLOTS, SURFACE_MAP_TYPES, isModelStale, mapCandidates, modelMedia, normalizeDimensions, viewImages,
 } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { WORLD_CONCEPT_TYPES } from '../../lib/worldBuilder/worldBuilderValidation.js';
 import { getIngredient, getIngredientIdentityIds } from '../catalogDB/ingredients.js';
@@ -27,7 +27,7 @@ export async function describeConcept(ref) {
   if (!item) return { ...ref, item: null };
   const media = await listMediaForIngredient(item.id);
   const views = viewImages(media);
-  const filled = VIEW_SLOTS.filter((slot) => views[slot]);
+  const filled = REFERENCE_SLOTS.filter((slot) => views[slot]);
   const maps = Object.fromEntries(SURFACE_MAP_TYPES.map((type) => [type, filled.filter((slot) =>
     mapCandidates(media, views[slot].mediaKey, type).some((m) => m.library?.map?.check?.ok === true)).length]));
   const models = modelMedia(media);

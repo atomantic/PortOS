@@ -6,11 +6,12 @@ import {
   buildPortosMetricsReport,
   summarizeDomainTrends,
   summarizeMemory,
+  summarizeSkillRetention,
 } from './report.js';
 
 const today = '2026-08-30';
 const okPost = { status: 'ok', today, completedToday: true, activeDaysLast30: 2, adherenceLast30Percent: 100 };
-const creative = { status: 'ok', unreviewedRenders: 1, pendingReviews: [{ commissionName: 'Private brief' }] };
+const creative = { status: 'ok', unreviewedRenders: 1 };
 
 describe('summarizeDomainTrends', () => {
   it('compares the last two weeks with the two before and keeps idle domains visible', () => {
@@ -37,7 +38,20 @@ describe('summarizeMemory', () => {
       { id: 'a', title: 'Private poem', overallPct: 40, dueCount: 1 },
       { id: 'b', title: 'Another', overallPct: 80, dueCount: 0 },
     ]);
-    expect(memory).toEqual({ items: 2, due: 1, averageMasteryPct: 60 });
+    expect(memory).toEqual({ status: 'ok', items: 2, due: 1, averageMasteryPct: 60 });
+  });
+
+  it('distinguishes unavailable memory data from an empty memory list', () => {
+    expect(summarizeMemory(null)).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
+    expect(summarizeMemory([])).toEqual({ status: 'ok', items: 0, due: 0, averageMasteryPct: null });
+  });
+});
+
+describe('summarizeSkillRetention', () => {
+  it('distinguishes unavailable review data from a valid empty review report', () => {
+    expect(summarizeSkillRetention(null)).toEqual({ status: 'unavailable', reason: 'review-schedule-read-failed' });
+    expect(summarizeSkillRetention({ retentionPct: null })).toEqual({ status: 'ok', retentionPct: null });
+    expect(summarizeSkillRetention({ retentionPct: 82 })).toEqual({ status: 'ok', retentionPct: 82 });
   });
 });
 
@@ -69,12 +83,51 @@ describe('buildPortosMetricsReport', () => {
       schema: PORTOS_METRICS_SCHEMA,
       version: PORTOS_METRICS_VERSION,
       today,
-      post: { status: 'ok', adherenceLast30Percent: 100, learning: { status: 'ok', minutesLast30: 42, skillRetentionPct: 75 } },
+      post: {
+        status: 'ok',
+        adherenceLast30Percent: 100,
+        learning: {
+          status: 'ok',
+          minutesLast30: 42,
+          memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+          skillRetention: { status: 'ok', retentionPct: 75 },
+          skillRetentionPct: 75,
+        },
+      },
     });
     expect(report.daily).toHaveLength(30);
     const outputs = { mediaGen: { status: 'unavailable', reason: 'mediaGen-read-failed' } };
     expect(buildPortosMetricsReport({ engagement: { today, post: okPost }, progress, outputs }).outputs).toBe(outputs);
     expect(JSON.stringify(report)).not.toContain('Private brief');
+  });
+
+  it('degrades only memory or skill retention when those sub-stores are null', () => {
+    const memoryFailed = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: { memoryItems: null, delayedRecall: null, reviews: { retentionPct: 75 }, newMaterial: { windowDays: 30, cardsAdded: 2, reviews: 4, recallPct: 75, cardsCheckedAt7Days: 2, cardsRetainedAt7Days: 1 } },
+      },
+    });
+    expect(memoryFailed.post.learning.status).toBe('ok');
+    expect(memoryFailed.post.learning.minutesLast30).toBe(42);
+    expect(memoryFailed.post.learning.memory).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
+    expect(memoryFailed.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: 75 });
+    expect(memoryFailed.post.learning.skillRetentionPct).toBe(75);
+    expect(memoryFailed.daily).toHaveLength(30);
+
+    const reviewsFailed = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: { memoryItems: [], delayedRecall: { reviews: 0, recallPct: null }, reviews: null },
+      },
+    });
+    expect(reviewsFailed.post.learning.status).toBe('ok');
+    expect(reviewsFailed.post.learning.skillRetention).toEqual({ status: 'unavailable', reason: 'review-schedule-read-failed' });
+    expect(reviewsFailed.post.learning.skillRetentionPct).toBeNull();
+    expect(reviewsFailed.post.learning.memory).toMatchObject({ status: 'ok', items: 0, due: 0 });
+    expect(reviewsFailed.daily).toHaveLength(30);
   });
 
   it('keeps disabled and failed reads distinct from empty history', () => {

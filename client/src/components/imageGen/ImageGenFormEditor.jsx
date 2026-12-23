@@ -49,7 +49,7 @@ export default function ImageGenFormEditor({ form, backend, generation, styleCom
           placeholder="Describe the image you want to generate..."
         />
       </FormField>
-      <ModelInputPreview preview={generation.modelInputPreview} prompt={fields.prompt} />
+      <ModelInputPreview preview={generation.modelInputPreview} prompt={fields.prompt} houseRules={generation.houseRules} />
 
       <ImageGenActionBar form={form} generation={generation} styleComparison={styleComparison} />
 

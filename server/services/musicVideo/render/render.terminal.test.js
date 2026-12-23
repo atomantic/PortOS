@@ -53,6 +53,7 @@ vi.mock('../../../lib/sseUtils.js', () => ({
 vi.mock('../../../lib/ffmpeg.js', () => ({
   findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
   safeUnder: (root, name) => (name ? `${root}/${name}` : null),
+  STRIP_METADATA_ARGS: ['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1'],
   generateThumbnail: vi.fn(async () => 'thumb.jpg'),
   probeVideoDuration: vi.fn(async () => 30),
 }));
@@ -483,7 +484,7 @@ describe('recoverStuckMusicVideoRenders (#8430)', () => {
     logSpy.mockRestore();
   });
 
-  it('starts an interrupted shot-by-shot render again from its cached shots, a bounded number of times', async () => {
+  it('starts an interrupted shot-by-shot render again once maintenance is over, a bounded number of times', async () => {
     const { recoverStuckMusicVideoRenders } = await import('./render.js');
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.useFakeTimers({ toFake: ['setTimeout'] });
@@ -502,12 +503,15 @@ describe('recoverStuckMusicVideoRenders (#8430)', () => {
     await recoverStuckMusicVideoRenders();
     expect(statusOf(store)).toEqual({ 'resume-1': 'ready', 'spent-1': 'ready', 'plain-2': 'ready' });
     expect(store.get('resume-1').renderResume).toBeNull();
-    expect(seg.plans).toHaveLength(0);
+    const { hold } = maintenance.begin({ reason: 'Update', owner: 'Operator' });
 
     await vi.runOnlyPendingTimersAsync();
     vi.useRealTimers();
     await tick();
-    expect(seg.plans.map((plan) => plan.project.id)).toEqual(['resume-1']);
+    expect(seg.plans).toHaveLength(0);
+
+    maintenance.resume({ id: hold.id, revision: hold.revision });
+    await expect.poll(() => seg.plans.map((plan) => plan.project.id)).toEqual(['resume-1']);
     expect(updateProject).toHaveBeenCalledWith('resume-1', expect.objectContaining({ status: 'rendering', renderResume: { attempt: 1 } }));
     logSpy.mockRestore();
     await finishFakeSegments();
@@ -699,7 +703,9 @@ describe('composed render lifecycle (#8984)', () => {
     const leadSec = 25 / 24;
     seg.stitch.mockResolvedValueOnce({ durationSec: 3 + leadSec, songSec: 2, leadSec });
     await finishFakeSegments();
-    await expect.poll(() => getRenderJobStatus(jobId).status).toBe('complete');
+    // The status reads complete before the history is written; the slot is freed after it.
+    await expect.poll(() => getActiveRenderJobId(project.id), { timeout: 5000 }).toBeNull();
+    expect(getRenderJobStatus(jobId).status).toBe('complete');
     expect(applyTitleCardFinish).toHaveBeenCalledWith(expect.objectContaining({ project, jobId, leadSec, songSec: 2, fps: 24 }));
     await expect(mutateVideoHistory.mock.results.at(-1).value).resolves.toContainEqual(
       expect.objectContaining({ id: jobId, songStartSec: leadSec, songDurationSec: 2 }),

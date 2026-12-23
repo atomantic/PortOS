@@ -103,8 +103,9 @@ function subscribe(listener) {
  * Save a pick. By default it applies to this browser only. With `system`, the
  * provider becomes the active one and a model or effort that differs from the
  * provider's `stored` defaults becomes its new default; an empty model or
- * effort keeps what the provider has. This browser then follows the system
- * default again.
+ * effort keeps what the provider has. A Speed choice reads its defaults from
+ * its source provider, so they are saved there. This browser then follows the
+ * system default again.
  */
 export async function saveDefaultModel(pick, { system = false, stored = null } = {}) {
   const next = { providerId: text(pick.providerId), providerName: text(pick.providerName) || text(pick.providerId), model: text(pick.model), effort: text(pick.effort) };
@@ -119,7 +120,7 @@ export async function saveDefaultModel(pick, { system = false, stored = null } =
   if (next.effort && next.effort !== text(stored?.effort)) updates.effort = next.effort;
   // Defaults first: a refused default must not leave the provider active on
   // its old defaults while the dialog reports the save failed.
-  if (Object.keys(updates).length > 0) await updateProvider(next.providerId, updates, { silent: true });
+  if (Object.keys(updates).length > 0) await updateProvider(stored?.executionSourceProviderId || next.providerId, updates, { silent: true });
   if (next.providerId !== state.system.providerId) await setActiveProvider(next.providerId);
   safeRemoveStorage(BROWSER_PICK_KEY);
   generation += 1;

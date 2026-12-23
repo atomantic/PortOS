@@ -12,6 +12,7 @@ import {
   AUDIT_RUN_GUIDANCE,
   AUDIT_SUGGESTED_AFTER
 } from '../lib/auditCatalog.js';
+import { TRACKER_FILING_TASK_TYPES } from '../lib/workTracker.js';
 import { DEFAULT_TASK_PROMPTS } from './taskPromptDefaults.js';
 import { INTERVAL_TYPES, isCronExpression, resolveAppOverrideCadence } from './taskScheduleConstants.js';
 import {
@@ -454,6 +455,10 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
     if (MANAGED_AGENT_OPTIONS[taskType]) {
       taskStatus.managedAgentOptions = MANAGED_AGENT_OPTIONS[taskType];
     }
+
+    // These file to the app's tracker. With an issue tracker they commit nothing,
+    // whatever worktree and PR say.
+    if (!isAuditTaskType(taskType) && TRACKER_FILING_TASK_TYPES.has(taskType)) taskStatus.filesToTracker = true;
 
     if (isAuditTaskType(taskType)) {
       taskStatus.fileIssuesCapable = true;

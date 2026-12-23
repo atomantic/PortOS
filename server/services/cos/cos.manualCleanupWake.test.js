@@ -11,7 +11,7 @@ const { init } = await import('./cos.js');
 const { cosEvents } = await import('./cosEvents.js');
 const drain = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
 
-it('does not wake investigation retries for cleanup-only settlement, but still wakes ordinary completion', async () => {
+it('does not wake investigation retries for a settlement that asked for none, but still wakes ordinary completion', async () => {
   await init().catch(() => {});
   const held = { id: 'cleanup-only', status: 'completed', metadata: { isInvestigation: true } };
   const normal = { id: 'ordinary', status: 'completed', metadata: { isInvestigation: true } };

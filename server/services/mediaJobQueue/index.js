@@ -40,6 +40,7 @@ import {
 import { ensureSseEntry, broadcastTerminalSse, recomputeQueuePositions, resetSseForTests } from './sse.js';
 import { assertMusicVideoJobPolicy, getGenModuleForJob, installVideoExecutionRecorder } from './execution.js';
 import { prepareQueuedVideos, quiesceMediaJobQueue, runJobNow as runScheduledJobNow, settleQueuedJob, startWorker, wakeWorker } from './scheduler.js';
+import { placeInLine } from './queueOrder.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
 import { setTransientRetryDelaysForTests, transientRetryHoldUntil } from './transientRetry.js';
 
@@ -416,7 +417,7 @@ async function enqueueJobLocked({ kind, params, owner = null }, jobId) {
   assertRetiredDataAvailable();
   if (jobId && findJob(id)) throw new Error('enqueueJob: job ID already exists');
   job.admitting = true;
-  queue.push(job);
+  placeInLine(job);
   try {
     await persist();
   } catch (err) {
