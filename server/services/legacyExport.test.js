@@ -1,5 +1,7 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { afterAll, describe, it, expect, vi } from 'vitest';
+import { rm } from 'fs/promises';
+import { join } from 'path';
 import { Readable, Writable } from 'stream';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { PERSISTENT_MIND_ID } from '../lib/persistent/persistentMindTrajectory.js';
@@ -396,6 +398,19 @@ describe('buildLegacyPdf — rendered parity', () => {
   });
 });
 
+describe('buildLegacyPdf with a large bundle', () => {
+  it('lets other work run while it is made', async () => {
+    const paragraph = 'The lamplighter counted steps along the harbor wall while the tide answered twice. '.repeat(5);
+    const data = Buffer.from(Array.from({ length: 3000 }, () => paragraph).join('\n\n'));
+    let turns = 0;
+    let timer = setImmediate(function tick() { turns += 1; timer = setImmediate(tick); });
+    const { pageCount } = await buildLegacyPdf([{ name: 'brain/memories.md', data }]);
+    clearImmediate(timer);
+    expect(pageCount).toBeGreaterThan(200);
+    expect(turns).toBeGreaterThan(3);
+  });
+});
+
 describe('buildLegacyZip includePdf', () => {
   it('adds a non-empty legacy-portrait.pdf and reflects it in the manifest', async () => {
     const { buffer, manifest } = await buildLegacyZip({ includePdf: true });
@@ -462,6 +477,31 @@ describe('gatherLegacyData memories', () => {
     const markdown = files.find((f) => f.name === 'brain/memories.md').data.toString();
     expect(markdown).toContain('- A note with a first line.\n\n  And a second paragraph.');
     expect(markdown).toContain('Paragraph 400 of an invented story');
+  });
+
+  it('says in the bundle when the full text of a conversation is not on this machine', async () => {
+    const { importConversations, parseExport } = await import('./chatgptImport.js');
+    const { PATHS } = await import('../lib/paths.js');
+    const { results: [{ memoryId, archiveName }] } = await importConversations(parseExport([{
+      id: 'gone', title: 'Gone', create_time: 1, update_time: 2, current_node: 'a',
+      mapping: { a: { id: 'a', parent: null, children: [], message: { id: 'a', author: { role: 'user' }, content: { parts: ['A long tale. '.repeat(1000)] } } } },
+    }]));
+    await rm(join(PATHS.brain, 'imports', 'chatgpt', archiveName));
+    memoryMock.getBrainMemoryLinks.mockResolvedValueOnce({ [`memories:${memoryId}`]: 'm1' });
+    memoryMock.getMemories.mockResolvedValueOnce({ total: 1, memories: [{ id: 'm1', summary: 'A long tale…', tags: [] }] });
+    memoryMock.peekMemories.mockResolvedValueOnce([{ id: 'm1', content: 'A long tale…' }]);
+
+    const entries = await unzip((await buildLegacyZip({})).buffer);
+    expect(entries['README.md'].toString()).toMatch(/Not complete:\*\* 1 long imported conversation is missing a part/);
+    expect(JSON.parse(entries['data/brain.json'].toString()).memories[0]).toMatchObject({ id: 'm1', incomplete: true });
+  });
+
+  it('counts the sections without reading a single full text', async () => {
+    memoryMock.peekMemories.mockClear();
+    memoryMock.getMemories.mockResolvedValueOnce({ total: 1, memories: [{ id: 'm1', summary: 'A note…', tags: [] }] });
+    const { legacyExportSections } = await import('./legacyExport.js');
+    expect((await legacyExportSections()).brain).toMatchObject({ present: true, memories: 1 });
+    expect(memoryMock.peekMemories).not.toHaveBeenCalled();
   });
 
   it('reads via memoryBackend and excludes Persistent Mind private memories', async () => {
