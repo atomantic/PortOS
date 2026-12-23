@@ -6,7 +6,7 @@ import { Link } from '../lib/router/index.js';
  * Three concerns share this page:
  *  1. Model catalog (registry): the image/video base models that can be picked
  *     in the gen forms. Built-in entries are read-only; user-added entries
- *     (installed from HuggingFace) are editable/removable. Adding a model here
+ *     (installed from Hugging Face) are editable/removable. Adding a model here
  *     appends a `data/media-models.json` entry and hot-reloads the registry —
  *     no server restart (issue #2124).
  *  2. MiniMax H3 text encoders: selectable prompt conditioners are separately
@@ -599,7 +599,7 @@ export default function MediaModels() {
         )}
         {registryState.loading && !registryState.error && <BrailleSpinner text="Loading the model catalog" />}
         {!registryState.loading && !registryState.error && registry.video.length === 0 && registry.image.length === 0 && (
-          <p className="text-xs text-gray-500">No models in the catalog yet — add one from HuggingFace below.</p>
+          <p className="text-xs text-gray-500">No models in the catalog yet — add one from Hugging Face below.</p>
         )}
       </div>
 
@@ -617,11 +617,11 @@ export default function MediaModels() {
 
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
         <h2 className="text-sm font-medium text-gray-300 flex items-center gap-2">
-          <Plus className="w-4 h-4" /> Add a base model from HuggingFace
+          <Plus className="w-4 h-4" /> Add a base model from Hugging Face
         </h2>
         <form onSubmit={handleAddFromHf} className="space-y-2">
           <label htmlFor="hf-model-url" className="block text-xs text-gray-400">
-            HuggingFace repo (URL or <code>org/name</code>) — safetensors/MLX models only
+            Hugging Face repo (URL or <code>org/name</code>) — safetensors/MLX models only
           </label>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
@@ -651,22 +651,24 @@ export default function MediaModels() {
         </form>
       </div>
 
-      <form onSubmit={requestSupport} className="bg-port-card border border-port-border rounded-xl p-5 space-y-3">
-        <h2 className="text-sm font-medium text-gray-300">Request new model or method support</h2>
-        <p className="text-xs text-gray-400">Ask a CoS agent to research compatibility, implement support, and open a PortOS PR with a shipped catalog option. This queues AI-backed work using your configured CoS provider; progress appears in CoS tasks.</p>
-        <label htmlFor="support-kind" className="block text-xs text-gray-400">Generation type</label>
-        <select id="support-kind" value={supportKind} disabled={requestingSupport} onChange={e => setSupportKind(e.target.value)} className="bg-port-bg border border-port-border rounded p-2 text-port-text pointer-coarse:min-h-11">
-          <option value="image">Image</option><option value="video">Video</option>
-        </select>
-        <label htmlFor="model-support-request" className="block text-xs text-gray-400">Model or method, source links, and desired capabilities</label>
-        <LimitedTextarea id="model-support-request" value={supportRequest} disabled={requestingSupport} onChange={e => setSupportRequest(e.target.value)} limit={REQUEST_LIMIT} rows={3} className="w-full bg-port-bg border border-port-border rounded p-2 text-white" />
-        <button type="submit" disabled={requestingSupport || supportRequest.trim().length < 3 || isTextOverLimit(supportRequest, REQUEST_LIMIT)} className="px-4 py-2 pointer-coarse:min-h-11 text-sm bg-port-accent/20 text-port-accent rounded disabled:opacity-50">{requestingSupport ? 'Queuing…' : 'Investigate and open PR'}</button>
-        {supportTask && <p role="status" className="text-sm text-port-success">{supportTask.duplicate ? 'Existing request found' : 'Request queued'}: {supportTask.id}. <Link to="/cos/tasks" className="underline">View CoS tasks</Link></p>}
-      </form>
+      <details className="bg-port-card border border-port-border rounded-xl p-5">
+        <summary className="cursor-pointer text-sm font-medium text-gray-300 pointer-coarse:min-h-11 pointer-coarse:content-center">Request new model or method support</summary>
+        <form onSubmit={requestSupport} className="mt-3 space-y-3">
+          <p className="text-xs text-gray-400">Ask a CoS agent to research compatibility, implement support, and open a PortOS PR with a shipped catalog option. This queues AI-backed work using your configured CoS provider; progress appears in CoS tasks.</p>
+          <label htmlFor="support-kind" className="block text-xs text-gray-400">Generation type</label>
+          <select id="support-kind" value={supportKind} disabled={requestingSupport} onChange={e => setSupportKind(e.target.value)} className="bg-port-bg border border-port-border rounded p-2 text-port-text pointer-coarse:min-h-11">
+            <option value="image">Image</option><option value="video">Video</option>
+          </select>
+          <label htmlFor="model-support-request" className="block text-xs text-gray-400">Model or method, source links, and desired capabilities</label>
+          <LimitedTextarea id="model-support-request" value={supportRequest} disabled={requestingSupport} onChange={e => setSupportRequest(e.target.value)} limit={REQUEST_LIMIT} rows={3} className="w-full bg-port-bg border border-port-border rounded p-2 text-white" />
+          <button type="submit" disabled={requestingSupport || supportRequest.trim().length < 3 || isTextOverLimit(supportRequest, REQUEST_LIMIT)} className="px-4 py-2 pointer-coarse:min-h-11 text-sm bg-port-accent/20 text-port-accent rounded disabled:opacity-50">{requestingSupport ? 'Queuing…' : 'Investigate and open PR'}</button>
+          {supportTask && <p role="status" className="text-sm text-port-success">{supportTask.duplicate ? 'Existing request found' : 'Request queued'}: {supportTask.id}. <Link to="/cos/tasks" className="underline">View CoS tasks</Link></p>}
+        </form>
+      </details>
 
       {data?.hubDir && (
         <p className="text-xs text-gray-500">
-          HuggingFace cache: <code className="text-gray-400">{data.hubDir}</code>
+          Hugging Face cache: <code className="text-gray-400">{data.hubDir}</code>
         </p>
       )}
 

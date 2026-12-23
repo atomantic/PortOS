@@ -139,43 +139,48 @@ export default function ModelAbuseGuardPanel() {
         </div>
       </details>
       <div className="space-y-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold text-white">Installation</h3>
-          <span className="text-xs text-gray-400">{stages.filter(stage => stage.ready).length} of {stages.length} checks ready</span>
-        </div>
-        <details open={!overallReady || tokenPresent !== true} className="text-sm">
-          <summary className="cursor-pointer text-port-accent mb-2">Hugging Face access &amp; token</summary>
-          <PromptGuardHfAccessNotice
-            tokenPresent={tokenPresent}
-            tokenSource={tokenSource}
-            tokenError={tokenError}
-            onRetry={refreshToken}
-            model={guardStatus}
-            onSaved={() => { refreshToken(); loadGuardStatus(); }}
-          />
+        <details open={(guardStatus && !overallReady) || tokenPresent === false || Boolean(tokenError)}>
+          <summary className="cursor-pointer text-sm font-semibold text-white pointer-coarse:min-h-11 pointer-coarse:content-center">
+            Installation {guardStatus && <span className="ml-2 text-xs font-normal text-gray-400">{stages.filter(stage => stage.ready).length} of {stages.length} checks ready</span>}
+          </summary>
+          <div className="mt-3 space-y-3">
+            <details open={!overallReady || tokenPresent !== true} className="text-sm">
+              <summary className="cursor-pointer text-port-accent mb-2">Hugging Face access &amp; token</summary>
+              <PromptGuardHfAccessNotice
+                tokenPresent={tokenPresent}
+                tokenSource={tokenSource}
+                tokenError={tokenError}
+                onRetry={refreshToken}
+                model={guardStatus}
+                onSaved={() => { refreshToken(); loadGuardStatus(); }}
+              />
+            </details>
+            {guardStatus && <InstallStageList
+              stages={stages}
+              installing={installing}
+              installingStage={installingStage}
+              progressMsg={progressMsg}
+              testIdPrefix="abuse-guard-stage"
+              gridClass="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+              ariaLabel="Abuse guard setup stages"
+            />}
+            <div className="flex items-center gap-2 flex-wrap text-[11px] text-gray-500">
+              <span>{guardStatus?.name || 'Llama Prompt Guard 2 86M'}</span>
+              <span>·</span>
+              <span>86M · offline · no tools</span>
+              <a
+                href={guardStatus?.sourceUrl || 'https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-port-accent hover:underline inline-flex items-center gap-1"
+              >
+                Model card <ExternalLink size={11} />
+              </a>
+            </div>
+            {guardStatus?.expectedPackages && <details className="text-xs text-gray-400 break-words"><summary>Expected classifier packages</summary><p>{guardStatus.expectedPackages.join(', ')}</p></details>}
+          </div>
         </details>
-        <InstallStageList
-          stages={stages}
-          installing={installing}
-          installingStage={installingStage}
-          progressMsg={progressMsg}
-          testIdPrefix="abuse-guard-stage"
-          gridClass="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-          ariaLabel="Abuse guard setup stages"
-        />
-        <div className="flex items-center gap-2 flex-wrap text-[11px] text-gray-500">
-          <span>{guardStatus?.name || 'Llama Prompt Guard 2 86M'}</span>
-          <span>·</span>
-          <span>86M · offline · no tools</span>
-          <a
-            href={guardStatus?.sourceUrl || 'https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M'}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-port-accent hover:underline inline-flex items-center gap-1"
-          >
-            Model card <ExternalLink size={11} />
-          </a>
-        </div>
+        {statusError && <p role="alert" className="text-xs text-port-warning">Could not read the guard status.{guardStatus ? ' This page shows the last reading.' : ''}</p>}
         <div className="flex items-center gap-2 flex-wrap">
           <button type="button" onClick={loadGuardStatus} disabled={installing} className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs border border-port-border text-gray-300 rounded flex items-center gap-1 disabled:opacity-50">
             <RefreshCw size={12} /> Refresh status
@@ -193,11 +198,11 @@ export default function ModelAbuseGuardPanel() {
                 Cancel
               </button>
             </>
-          ) : (
+          ) : guardStatus && (
             <button
               type="button"
               onClick={install}
-              disabled={!guardStatus || tokenPresent !== true || guardStatus.pythonAvailable !== true}
+              disabled={tokenPresent !== true || guardStatus.pythonAvailable !== true}
               className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
             >
               <Download size={12} /> {incomplete ? 'Repair model-abuse guard' : 'Install model-abuse guard'}
@@ -214,9 +219,8 @@ export default function ModelAbuseGuardPanel() {
           </div>
         )}
         {guardStatus?.runtimeIssue && <p className="text-xs text-port-warning">{guardStatus.runtimeIssue.message} {guardStatus.runtimeIssue.action}</p>}
-        {guardStatus?.expectedPackages && <details className="text-xs text-gray-400 break-words"><summary>Expected classifier packages</summary><p>{guardStatus.expectedPackages.join(', ')}</p></details>}
         {incomplete && <p role="status" className="text-xs text-port-warning">A partial or failed installation blocks screening, including sources with an optional classifier. Repair the setup before retrying those tasks.</p>}
-        {!overallReady && <p className="text-xs text-port-text-muted">Install downloads Python packages and model weights. Accept the model terms and add a read token first.</p>}
+        {guardStatus && !overallReady && <p className="text-xs text-port-text-muted">Install downloads Python packages and model weights. Accept the model terms and add a read token first.</p>}
       </div>
       <form onSubmit={scanContent} className="space-y-2 border border-port-border rounded-lg p-3">
         <h3 className="text-sm font-semibold text-white">Check content</h3>

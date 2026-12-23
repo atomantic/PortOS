@@ -187,7 +187,7 @@ describe('SubscriptionsTab', () => {
   it('states that it never touches provider billing', async () => {
     renderTab();
     await screen.findByText('Claude Code');
-    expect(screen.getByText(/does not change, pause or cancel anything with the provider/i)).toBeInTheDocument();
+    expect(screen.getByText(/only stops this install from sending work to it/i)).toBeInTheDocument();
   });
 
   it('toggles a subscription through the family endpoint and re-reads the rows', async () => {

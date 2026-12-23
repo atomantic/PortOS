@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CreditCard, RefreshCw, Save } from '../icons';
+import { RefreshCw, Save } from '../icons';
 import {
   getSubscriptions,
   getUsage,
@@ -366,14 +366,9 @@ export default function SubscriptionsTab() {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
-            <CreditCard size={20} className="text-port-accent" /> Subscriptions
-          </h2>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Which AI plans this install pays for, whether each is switched on, and what each costs against what it did.
-          </p>
-        </div>
+        <p className="text-sm text-port-text-muted">
+          Which AI plans this install pays for, whether each is switched on, and what each costs against what it did.
+        </p>
         <button
           type="button"
           onClick={refreshQuotas}
@@ -393,8 +388,8 @@ export default function SubscriptionsTab() {
       )}
 
       <Banner tone="info">
-        PortOS tracking only. Switching a subscription off here stops this install dispatching work to that plan — it
-        does not change, pause or cancel anything with the provider. Manage real billing on the provider&rsquo;s own site.
+        Switching a plan off here only stops this install from sending work to it. Change or cancel the plan itself on
+        the provider&rsquo;s own site.
       </Banner>
 
       <div className="flex flex-wrap gap-2">
