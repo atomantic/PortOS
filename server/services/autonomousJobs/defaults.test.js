@@ -60,7 +60,11 @@ describe('Daily Briefing shipped default', () => {
   const shipped = DEFAULT_JOBS.find(j => j.id === 'job-daily-briefing')
   const SAVE_PARAGRAPH = shipped.promptTemplate.slice(shipped.promptTemplate.indexOf('Write the briefing as markdown'))
   const OLD_ENDING = 'Write the briefing in a concise, actionable format. Save it as a CoS report. Note which tasks were created.'
-  const withOldSaveLine = (body) => body.replace(SAVE_PARAGRAPH, OLD_ENDING)
+  // Retired bodies also read the Brain digest and, before that, the learning insights route. Neither exists now.
+  const withDigestStep = (body) => body.replace('Check the latest Brain captures (GET /api/brain/inbox?limit=20)', 'Check brain digest (GET /api/brain/digest/latest)')
+  const withInsightsStep = (body) => withDigestStep(body)
+    .replace('Review CoS learning health (GET /api/cos/learning/summary)', 'Review CoS learning insights (GET /api/cos/learning/insights)')
+  const withOldSaveLine = (body) => withInsightsStep(body).replace(SAVE_PARAGRAPH, OLD_ENDING)
 
   it('names the authenticated route that saves the briefing and the date to use', () => {
     expect(shipped.promptTemplate).toContain('-X PUT {portosApiUrl}/api/cos/briefings/<date>')
@@ -68,8 +72,12 @@ describe('Daily Briefing shipped default', () => {
     expect(shipped.promptTemplate).not.toContain('CoS report')
   })
 
-  it('upgrades an untouched copy of the prompt that never said how to save', () => {
-    const retired = withOldSaveLine(shipped.promptTemplate)
+  it.each([
+    ['never said how to save', withOldSaveLine],
+    ['read the removed learning insights', withInsightsStep],
+    ['read the removed Brain digest', withDigestStep],
+  ])('upgrades an untouched copy of the prompt that %s', (_name, retire) => {
+    const retired = retire(shipped.promptTemplate)
     expect(retired).not.toBe(shipped.promptTemplate)
     const merged = (promptTemplate) => mergeWithDefaults({ version: 1, jobs: [{ ...shipped, promptTemplate }] })
       .data.jobs.find(j => j.id === shipped.id).promptTemplate
@@ -82,8 +90,8 @@ describe('Daily Briefing shipped default', () => {
     expect(endpoints).toEqual([
       '/api/cos/tasks/user',
       '/api/cos/tasks/internal',
-      '/api/brain/digest/latest',
-      '/api/cos/learning/insights',
+      '/api/brain/inbox',
+      '/api/cos/learning/summary',
       '/api/cos/activity/today',
       '/api/cos/claude-changelog',
     ])

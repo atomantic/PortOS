@@ -19,6 +19,25 @@ Ask Yourself uses your active persona and enabled Soul documents. Writers Room c
 
 Manage this context in **Personas** and **Documents**. These workflows send the briefing to the provider selected for the task. Privacy Center records are excluded. A Chief of Staff task gets this context only when its form ticks **Include Digital Twin**.
 
+## See what your choices say
+
+**Digital Twin → Taste → What your choices say** lists what you liked, disliked and picked, newest first, with a link to each: commission reactions, stars, ratings and notes on media, mood board looks and pins, music video marks and take notes, takes you chose over others in finished videos and how a release was received. It calls no model. One project or board adds at most 20 rows, and an item without a prompt or a note is counted but not listed. The same list is at `GET /api/digital-twin/taste/reactions`.
+
+## Teach PortOS what you like and avoid
+
+**Digital Twin → Taste → What you like and avoid** is a short memory of your aesthetics: likes, things to avoid and open questions, each for images, video, music, writing or everything. PortOS writes its likes and dislikes at the top of your Aesthetic Preferences document (`AESTHETICS.md`), so every workflow that reads the briefing gets them.
+
+- **Learn now** sends one model your recent choices with their prompts and notes, and what you listened to and watched most. The model may add, change or remove entries, and each change must cite the choices behind it or it is dropped. With fewer than five new choices no model is called.
+- **Schedule and model** repeats that weekly, or as often as you set. It is off until you turn it on. Learning runs on your default model unless you choose another one that works without tools.
+- Open an entry to change it, see the choices it came from, pin it or delete it. A run never changes an entry that you wrote, changed or pinned, and never adds back one that you deleted. If new choices disagree with it, PortOS asks you instead: keep it, change it or remove it.
+- An entry marked **guess** rests on weak evidence: one star, one take, or one mood board. Prompts say so. A note in your own words, or the same thing in two places, makes an entry surer.
+- When a store of your choices cannot be read, the run stops and changes nothing.
+- **What the last run sent** shows the exact prompt. That record stays on this machine. The memory itself syncs to your other machines.
+
+Edit likes and dislikes here and not in `AESTHETICS.md`: PortOS writes its lines in that document again after each change. Everything you write there yourself stays, also a line you add to one of its lists.
+
+The cross-domain narrative on **Insights** reads the same likes and dislikes. A taste profile that an earlier version wrote from your answers stays visible until the memory has its first entry.
+
 ## Use taste in a Music Creative Commission
 
 In the commission editor, opt into the Digital Twin source, set the observation window, anchor count and exploration level, and choose an installed renderer. The scheduled job uses bounded anchors and records the renderer and recipe in run history. If the source has no usable anchors or the renderer is unavailable, the job records a skip. Raw listening history and detailed recipe provenance stay local. Use **more familiar**, **more experimental**, **keep anchors** or **change anchors** feedback to steer later runs.

@@ -263,7 +263,7 @@ export async function importRunwayCreativeTask({
   if (kind === 'audio') {
     const { saveCreativeAudio } = await import('./audioImport.js');
     const title = result.outputs.length === 1
-      ? audioTitle(audioTool, referenceTaskId || uploadedReference)
+      ? prompt ? audioTitle(audioTool, referenceTaskId || uploadedReference) : 'Runway audio'
       : `Runway · ${output.label}`;
     const track = await saveCreativeAudio(file.buffer, { title, model, prompt, referenceTaskId, ...(uploadedReference ? { uploadedReference } : {}) });
     await linkRunwayCreativeAssets(id, [track.filename]);

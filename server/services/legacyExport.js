@@ -18,6 +18,7 @@
 
 import { emitToOperatorsOn } from './socketIo.js';
 import { createHash } from 'crypto';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { createZipAsync } from '../lib/zipWriter.js';
 import { wrapToWidth } from '../lib/pdfTextWrap.js';
 import { getCurrentVersion } from './updateChecker.js';
@@ -29,7 +30,9 @@ import { getChronotype, getLongevity } from './identity.js';
 import { getTraits } from './digitalTwin/digital-twin-analysis.js';
 import { autobiographyMd, longevityMd, tasteMd, traitCount, traitsMd } from '../lib/digitalTwin/identityPortraitMarkdown.js';
 import { getAll as getBrainAll } from './brain/brainStorage.js';
-import { getMemories } from './memory/memoryBackend.js';
+import { getBrainMemoryLinks, getMemories, peekMemories } from './memory/memoryBackend.js';
+import { bridgeKey, brainRecordToMemory } from './brain/brainMemoryBridge.js';
+import { importedConversationText } from './chatgptImport.js';
 import { PERSISTENT_MIND_MEMORY_PROTECTION_TAGS } from '../lib/persistent/persistentMindMemory.js';
 import { PERSISTENT_MIND_ID } from '../lib/persistent/persistentMindTrajectory.js';
 import { PERSISTENT_MIND_CHOSEN_NAME_TAG } from '../lib/persistent/persistentMindChosenName.js';
@@ -103,11 +106,32 @@ export function redactSecrets(text) {
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
+const listMemories = async () => (await getMemories({ limit: 100000 })).memories.filter((m) => !isMindPrivateMemory(m));
+
+// The memory list carries only short summaries, and the memory of a long imported conversation
+// holds a shortened preview. The bundle outlives PortOS, so both get their whole text here.
+// `incomplete` marks a conversation whose full text is not on this machine.
+async function getWholeMemories() {
+  const kept = await listMemories();
+  const content = new Map((await peekMemories(kept.map((m) => m.id))).map((m) => [m.id, m.content]));
+  const links = await getBrainMemoryLinks({}, { readOnly: true });
+  const incomplete = new Set();
+  for (const record of await getBrainAll('memories')) {
+    const memoryId = links[bridgeKey('memories', record.id)];
+    if (record.source !== 'chatgpt-import' || !record.sourceRef || !content.has(memoryId)) continue;
+    const { text, cut } = await importedConversationText(record);
+    content.set(memoryId, brainRecordToMemory('memories', { ...record, content: text }).content);
+    if (cut) incomplete.add(memoryId);
+  }
+  return kept.map((m) => ({ ...m, content: content.get(m.id) ?? m.summary, ...(incomplete.has(m.id) ? { incomplete: true } : {}) }));
+}
+
 /**
  * Gather identity data across every domain. Each source is independently
  * `.catch`-guarded so a single unavailable backend (e.g. Postgres-backed brain
  * when running file-only) degrades to an empty section instead of failing the
- * whole export.
+ * whole export. `wholeMemories: false` leaves the memories at their list summaries,
+ * for a caller that only counts them.
  */
 // The resident mind's memories are machine-local, never part of the human's
 // portable export (ETHOS; mirrors memorySync's outbound filter).
@@ -118,7 +142,7 @@ const MIND_PRIVATE_TAGS = new Set([
 const isMindPrivateMemory = (mem) => mem?.sourceAgentId === PERSISTENT_MIND_ID
   || (Array.isArray(mem?.tags) && mem.tags.some((t) => MIND_PRIVATE_TAGS.has(t)));
 
-export async function gatherLegacyData() {
+export async function gatherLegacyData({ wholeMemories = true } = {}) {
   const brainEntries = {};
   await Promise.all(BRAIN_LEGACY_TYPES.map(async (type) => {
     brainEntries[type] = await getBrainAll(type).catch(() => []);
@@ -126,7 +150,7 @@ export async function gatherLegacyData() {
 
   const [
     twinPrompt, claudeMd, stories, genome, taste, chronotype, longevity, traits,
-    memoriesResult, goalsTree, healthValues,
+    memories, goalsTree, healthValues,
   ] = await Promise.all([
     exportDigitalTwin('system_prompt').then(r => r?.content || '').catch(() => ''),
     exportDigitalTwin('claude_md').then(r => r?.content || '').catch(() => ''),
@@ -136,7 +160,7 @@ export async function gatherLegacyData() {
     getChronotype().catch(() => null),
     getLongevity().catch(() => null),
     getTraits().catch(() => null),
-    getMemories({ limit: 100000 }).catch(() => ({ total: 0, memories: [] })),
+    (wholeMemories ? getWholeMemories() : listMemories()).catch(() => []),
     getGoalsTree().catch(() => ({ roots: [], flat: [] })),
     getLatestMetricValues(HEALTH_METRICS.map(m => m[0])).catch(() => ({})),
   ]);
@@ -151,9 +175,7 @@ export async function gatherLegacyData() {
     longevity: longevity || null,
     traits: traits || null,
     brain: brainEntries,
-    memories: Array.isArray(memoriesResult?.memories)
-      ? memoriesResult.memories.filter((m) => !isMindPrivateMemory(m))
-      : [],
+    memories,
     goals: Array.isArray(goalsTree?.flat) ? goalsTree.flat : [],
     health: healthValues || {},
   };
@@ -339,8 +361,9 @@ function buildMemoriesMd(memories) {
   for (const [cat, items] of Object.entries(byCategory)) {
     out.push(`## ${titleize(cat)}\n`);
     for (const m of items) {
-      const text = m.summary || m.content || '';
-      if (text) out.push(`- ${redactSecrets(String(text))}`);
+      // Indented, the later paragraphs stay part of their list item.
+      const text = m.content || m.summary || '';
+      if (text) out.push(`- ${redactSecrets(String(text)).replace(/\n(?=[^\n])/g, '\n  ')}`);
     }
   }
   return out.join('\n\n');
@@ -477,8 +500,25 @@ const README_PRIVACY_BANNER =
   'PortOS running. Open any `.md` file for the human-readable record; the `data/` folder mirrors each ' +
   'section as machine-readable JSON, and `manifest.json` indexes every file with a SHA-256 checksum.\n';
 
+const incompleteNote = (count) =>
+  `\n> ⚠️ **Not complete:** ${count} long imported ${count === 1 ? 'conversation is' : 'conversations are'} missing a part, ` +
+  'because the full text was not on this machine. Look for `"incomplete": true` in `data/brain.json`. Make the bundle on the machine that imported them, or import the same ChatGPT export here first.\n';
+
 function sha256(buf) {
   return createHash('sha256').update(buf).digest('hex');
+}
+
+function describeSections(data, wanted) {
+  return Object.fromEntries(SECTIONS.map((section) => {
+    const present = section.present(data);
+    return [section.key, {
+      label: section.label,
+      present,
+      included: present && wanted.includes(section),
+      ...(present ? section.counts(data) : {}),
+      ...(section.source ? { source: section.source } : {}),
+    }];
+  }));
 }
 
 /**
@@ -493,19 +533,10 @@ export function buildBundleFiles(data, { sections: selected = null } = {}) {
     : SECTIONS;
 
   const files = [];
-  const sectionMeta = {};
+  const sectionMeta = describeSections(data, wanted);
 
   for (const section of SECTIONS) {
-    const present = section.present(data);
-    const included = wanted.includes(section);
-    sectionMeta[section.key] = {
-      label: section.label,
-      present,
-      included: included && present,
-      ...(present ? section.counts(data) : {}),
-      ...(section.source ? { source: section.source } : {}),
-    };
-    if (included && present) {
+    if (sectionMeta[section.key].included) {
       for (const f of section.files(data)) {
         files.push({ name: f.name, data: Buffer.isBuffer(f.data) ? f.data : Buffer.from(String(f.data), 'utf-8') });
       }
@@ -611,12 +642,18 @@ export async function buildLegacyPdf(contentFiles, { portosVersion = '0.0.0', ge
   if (generatedAt) draw(`Generated: ${generatedAt.slice(0, 19).replace('T', ' ')} UTC`, { size: 10, color: rgb(0.45, 0.45, 0.45) });
   draw(`PortOS ${portosVersion}`, { size: 10, color: rgb(0.45, 0.45, 0.45) });
 
+  // A bundle with years of conversations fills thousands of pages: let other requests run in between.
+  let turnStart = performance.now();
   const markdownFiles = contentFiles.filter(f => f.name.endsWith('.md'));
   for (const file of markdownFiles) {
     page = pdf.addPage([PDF_PAGE.width, PDF_PAGE.height]);
     cursor = PDF_PAGE.height - PDF_MARGIN;
     const lines = file.data.toString('utf-8').split('\n');
     for (const rawLine of lines) {
+      if (performance.now() - turnStart > 20) {
+        await yieldToEventLoop();
+        turnStart = performance.now();
+      }
       const line = rawLine.replace(/\s+$/, '');
       const heading = line.match(/^(#{1,6})\s+(.*)$/);
       if (heading) {
@@ -663,7 +700,8 @@ export async function buildLegacyZip({ sections = null, io = null, includePdf = 
   // those same Markdown files (so it carries no data the bundle doesn't already
   // expose) and joins the hashed file set. The manifest hashes every content
   // file — build it before adding manifest.json so it doesn't hash itself.
-  const readme = { name: 'README.md', data: Buffer.from(README_PRIVACY_BANNER, 'utf-8') };
+  const incomplete = sectionMeta.brain.included ? data.memories.filter((m) => m.incomplete).length : 0;
+  const readme = { name: 'README.md', data: Buffer.from(README_PRIVACY_BANNER + (incomplete ? incompleteNote(incomplete) : ''), 'utf-8') };
   const contentFiles = [readme, ...files];
 
   let textSubstitutions = { total: 0, characters: [] };
@@ -687,8 +725,13 @@ export async function buildLegacyZip({ sections = null, io = null, includePdf = 
   return { buffer, manifest, textSubstitutions };
 }
 
+/** Which sections hold data, with their counts. Reads no conversation archive and builds no file. */
+export async function legacyExportSections() {
+  return describeSections(await gatherLegacyData({ wholeMemories: false }), SECTIONS);
+}
+
 /**
- * Lightweight preview — section presence + counts + an estimated byte size,
+ * Preview — section presence + counts + an estimated byte size,
  * WITHOUT building the zip. Used by `GET /api/legacy-export/preview`.
  */
 export async function previewLegacyExport() {

@@ -11,7 +11,7 @@
  */
 
 import { presentProjectRecord, readPresentationInputs } from './projects/projectPresentation.js';
-import { withoutReviewHistory } from './projects/withoutReviewHistory.js';
+import { openProjectView } from './projects/openProjectView.js';
 
 // Reference equality first: avoid serializing large fields (review history).
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -31,5 +31,5 @@ function diffPresentedProjects(before, after) {
 export async function presentEditResult({ before, after, beforeBoardUndo }) {
   const inputs = await readPresentationInputs(after);
   const beforeInputs = beforeBoardUndo === undefined ? inputs : { ...inputs, boardUndo: beforeBoardUndo };
-  return diffPresentedProjects(withoutReviewHistory(presentProjectRecord(before, beforeInputs)), withoutReviewHistory(presentProjectRecord(after, inputs)));
+  return diffPresentedProjects(openProjectView(presentProjectRecord(before, beforeInputs)), openProjectView(presentProjectRecord(after, inputs)));
 }

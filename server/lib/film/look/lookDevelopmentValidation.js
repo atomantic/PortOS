@@ -47,7 +47,7 @@ export const lookDevelopmentPreviewSchema = z.object({
   locked: z.array(z.enum(FILM_LOOK_CONTROLS.map((control) => control.id))).max(FILM_LOOK_CONTROLS.length).default([]),
   overriddenShots: z.array(id).max(500).default([]),
   carry: z.object({ framing: z.boolean().optional(), props: z.boolean().optional(), subjects: z.boolean().optional() }).strict().default({}),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 }).strict()
   .refine((body) => body.mode !== 'vision' || body.reference, { message: 'Vision mode needs a reference frame', path: ['reference'] })

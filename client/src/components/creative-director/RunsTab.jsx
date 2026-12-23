@@ -37,6 +37,7 @@ export default function RunsTab({ project }) {
               Agent: <Link to={`/cos/agents?id=${encodeURIComponent(r.agentId)}`} className="text-port-accent font-mono">{r.agentId.slice(0, 8)}…</Link>
             </div>
           )}
+          {r.providerNote && <div className="text-xs text-port-warning mt-1">{r.providerNote}</div>}
           {r.error && <div role="status" className="text-xs text-port-error mt-1">{r.error}</div>}
           {/* failureReason is what recovery + orphan-settle write (e.g. "interrupted
               by restart", "agent process terminated unexpectedly (orphaned)") — a

@@ -8,14 +8,14 @@ import { assertSafeRef } from '../../lib/gitArgs.js';
 import { branchUpdateSkipReason } from '../../lib/gitOutputParsers.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withCheckoutMutation, SEQUENCER_STATE, SHARED_REBASE_RECOVERY, gitResultOutput, gitResultError, rebaseInProgress } from './checkoutMutation.js';
-import { execGitMutation, throwMergeRefusal } from './mutationRefusal.js';
+import { execGitMutation, pushDiagnostic, throwMergeRefusal } from './mutationRefusal.js';
+import { GIT_PUSH_OPTIONS } from '../worktree/gitErrors.js';
 import { getStatus, getBranch, getBranches, getDefaultBranch, getRemote } from './status.js';
+import { updatePinnedSubmodules } from './pinnedSubmodules.js';
 import { prepareSharedCheckoutDirt, reportSharedCheckoutMergeFailure } from './sharedCheckoutDirt.js';
 import { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches } from './fetch.js';
 
 export { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches };
-
-const SUBMODULE_UPDATE_TIMEOUT_MS = 60000;
 
 /**
  * Update all local branches that have remote tracking branches.
@@ -55,17 +55,15 @@ async function updateBranchesAdmitted(dir) {
   return results;
 }
 
-/**
- * Push to origin
- */
-export async function push(dir, branch = null) {
-  return withCheckoutMutation(dir, () => pushAdmitted(dir, branch));
+/** Push to origin. `skipHook` is for a caller that has already run the repository's gate on this commit. */
+export async function push(dir, branch = null, { skipHook = false } = {}) {
+  return withCheckoutMutation(dir, () => pushAdmitted(dir, branch, skipHook));
 }
 
-async function pushAdmitted(dir, branch = null) {
+async function pushAdmitted(dir, branch, skipHook) {
   if (branch) assertSafeRef(branch);
-  const args = branch ? ['push', 'origin', branch] : ['push'];
-  const result = await execGitMutation(args, dir, 'GIT_PUSH_FAILED');
+  const args = ['push', ...(skipHook ? ['--no-verify'] : []), ...(branch ? ['origin', branch] : [])];
+  const result = await execGitMutation(args, dir, 'GIT_PUSH_FAILED', GIT_PUSH_OPTIONS);
   return { success: true, output: result.stdout + result.stderr };
 }
 
@@ -92,7 +90,7 @@ async function pushAllAdmitted(dir) {
   let failed = 0;
 
   for (const [index, branch] of pushable.entries()) {
-    const r = await execGit(['push', 'origin', branch.name], dir, { ignoreExitCode: true })
+    const r = await execGit(['push', 'origin', branch.name], dir, { ...GIT_PUSH_OPTIONS, ignoreExitCode: true })
       .catch((err) => { if (err.code !== 'GIT_TIMEOUT' || index === 0) throw err; return { timeout: err }; });
     if (r.timeout) { // every further branch would wait out the same stalled origin
       results[branch.name] = { success: false, timedOut: true, output: r.timeout.message };
@@ -173,46 +171,6 @@ async function checkoutRemoteBranchAdmitted(dir, branchName) {
   assertSafeRef(branchName);
   await execGitMutation(['checkout', '-b', branchName, `origin/${branchName}`], dir, 'GIT_CHECKOUT_FAILED');
   return { success: true, branch: branchName };
-}
-
-/**
- * Run a pinned-submodule command, retrying once when Git names an abandoned
- * lock. `git submodule update` is safe to retry after that specific rescue:
- * unlike a pull/rebase, it has no partially-applied history operation to stack
- * on top of.
- */
-async function runPinnedSubmoduleCommand(args, dir) {
-  let result = await execGitSafe(args, dir, { timeout: SUBMODULE_UPDATE_TIMEOUT_MS });
-  if (result.exitCode === 0 || !clearStaleGitLock(result.stderr)) return result;
-  result = await execGitSafe(args, dir, { timeout: SUBMODULE_UPDATE_TIMEOUT_MS });
-  return result;
-}
-
-/**
- * Synchronize submodule URLs and check out the commits pinned by the parent.
- * The parent gitlink is the version contract; `--remote` is intentionally not
- * used because a managed-app update must not consume an unreviewed submodule
- * head. Kept private because callers need the parent update transaction, not
- * an independently exposed submodule workflow.
- */
-async function updatePinnedSubmodules(dir) {
-  const sync = await runPinnedSubmoduleCommand(['submodule', 'sync', '--recursive'], dir);
-  if (sync.exitCode !== 0) {
-    return {
-      success: false,
-      output: gitResultOutput(sync),
-      error: gitResultError(sync, 'could not synchronize submodule metadata')
-    };
-  }
-
-  const update = await runPinnedSubmoduleCommand(['submodule', 'update', '--init', '--recursive'], dir);
-  return {
-    success: update.exitCode === 0,
-    output: gitResultOutput(update),
-    ...(update.exitCode === 0
-      ? {}
-      : { error: gitResultError(update, 'could not update pinned submodules') })
-  };
 }
 
 /**
@@ -424,14 +382,14 @@ async function rebaseAndPushDefaultBranchAdmitted(dir) {
   if (await getBranch(dir) !== branch) return refused('The checked-out branch changed; nothing was pushed.');
   const verifiedHead = (await execGit(['rev-parse', '--verify', `refs/heads/${branch}^{commit}`], dir)).stdout.trim();
   if (!/^[a-f0-9]{40,64}$/.test(verifiedHead)) return refused('Could not verify the default-branch commit; nothing was pushed.');
-  const pushed = await execGit(['push', 'origin', `${verifiedHead}:refs/heads/${branch}`], dir, { ignoreExitCode: true });
+  const pushed = await execGit(['push', 'origin', `${verifiedHead}:refs/heads/${branch}`], dir, { ...GIT_PUSH_OPTIONS, ignoreExitCode: true });
   return {
     success: pushed.exitCode === 0,
     branch,
     pulled: true,
     pushed: pushed.exitCode === 0,
     output: gitResultOutput(rebased) + gitResultOutput(pushed),
-    error: pushed.exitCode === 0 ? null : gitResultError(pushed, 'Push failed; rebased commits remain local.'),
+    error: pushed.exitCode === 0 ? null : pushDiagnostic(pushed) || 'Push failed; rebased commits remain local.',
   };
 }
 
@@ -478,14 +436,14 @@ async function syncBranchAdmitted(dir, branch = null) {
     return refused(`Re-applying autostashed local changes conflicted in: ${unmerged.stdout.trim()}. Resolve the conflicts before syncing again; nothing was pushed.`);
   }
 
-  const pushResult = await execGit(['push', 'origin', currentBranch], dir, { ignoreExitCode: true });
+  const pushResult = await execGit(['push', 'origin', currentBranch], dir, { ...GIT_PUSH_OPTIONS, ignoreExitCode: true });
   const pushSuccess = pushResult.exitCode === 0 && !pushResult.terminated;
   return {
     success: pushSuccess,
     pulled: true,
     pushed: pushSuccess,
     output: gitResultOutput(pullResult) + gitResultOutput(pushResult),
-    error: pushSuccess ? null : gitResultError(pushResult, 'Push failed; local commits remain in the checkout.')
+    error: pushSuccess ? null : pushDiagnostic(pushResult) || 'Push failed; local commits remain in the checkout.'
   };
 }
 
@@ -584,11 +542,27 @@ async function ensureLatestUnserialized(dir) {
     return { success: true, branch: currentBranch, conflict: false, error: null, upToDate: true };
   }
 
-  const dirty = await prepareSharedCheckoutDirt(dir, currentBranch, localHead, remoteHead);
+  // The PortOS checkout is the running install: agent work moves it no further
+  // than an automatic update would.
+  let target = `origin/${currentBranch}`;
+  let targetHead = remoteHead;
+  if (await isPortosCheckout(dir)) {
+    const { breakingChangeUpTo, ciPassedTarget } = await import('../ciPassedCommit.js'); // deferred: boot closure is capped
+    const ci = await ciPassedTarget(currentBranch);
+    if (ci.waiting || ci.unknown) {
+      return { success: true, branch: currentBranch, conflict: false, error: null, skipped: ci.waiting ? 'waiting-for-ci' : `ci-check-unavailable: ${ci.unknown}` };
+    }
+    if (ci.commit) target = targetHead = ci.commit;
+    // Once on disk, a breaking change looks like an install to repair, and the next idle update would apply it unannounced.
+    const breaking = await breakingChangeUpTo(target);
+    if (breaking) return { success: true, branch: currentBranch, conflict: false, error: null, skipped: `${breaking.reason}: ${breaking.detail}` };
+  }
+
+  const dirty = await prepareSharedCheckoutDirt(dir, currentBranch, localHead, targetHead);
   if (dirty.skip) return dirty.skip;
 
   // Try fast-forward merge first (safest — no rewrite)
-  const mergeResult = await execGit(['merge', '--ff-only', dirty.recovered ? remoteHead : `origin/${currentBranch}`], dir, { ignoreExitCode: true });
+  const mergeResult = await execGit(['merge', '--ff-only', dirty.recovered ? targetHead : target], dir, { ignoreExitCode: true });
   if (await rebaseInProgress(dir) || mergeResult.terminated) {
     return { success: false, branch: currentBranch, conflict: true, error: `${summarizeRebaseConflict(mergeResult)} ${SHARED_REBASE_RECOVERY}` };
   }
@@ -615,7 +589,7 @@ async function ensureLatestUnserialized(dir) {
   if (dirty.recovered) return reportSharedCheckoutMergeFailure(dir, currentBranch, dirty.behind, mergeResult);
 
   // Fast-forward failed — local branch has diverged. Try rebase.
-  const rebaseResult = await execGit(['rebase', `origin/${currentBranch}`], dir, { ignoreExitCode: true });
+  const rebaseResult = await execGit(['rebase', target], dir, { ignoreExitCode: true });
   const activeRebase = await rebaseInProgress(dir);
   if (rebaseResult.exitCode !== 0 || rebaseResult.terminated || activeRebase) {
     const rebaseLock = Number.isInteger(rebaseResult.exitCode) && !rebaseResult.terminated && !activeRebase
@@ -634,11 +608,14 @@ async function ensureLatestUnserialized(dir) {
   return { success: true, branch: currentBranch, conflict: false, error: null };
 }
 
+const isPortosCheckout = async (dir) =>
+  await realpath(dir).catch(() => resolve(dir)) === await realpath(PATHS.root).catch(() => resolve(PATHS.root));
+
 // Advancing the PortOS source checkout never reinstalls, so a range that changes
 // a workspace lockfile leaves node_modules stale for every linked claim. Record
 // it for the idle updater (#17511); managed apps' checkouts are not ours to reconcile.
 async function noteLockfileChanges(dir, before) {
-  if (await realpath(dir).catch(() => resolve(dir)) !== await realpath(PATHS.root).catch(() => resolve(PATHS.root))) return;
+  if (!await isPortosCheckout(dir)) return;
   // Deferred: the boot import closure is capped (lib/importScoping.test.js).
   const { changedDependencyLockfiles, markDependencyReconcilePending } = await import('../../../scripts/lib/dependencyReconcile.js');
   const diff = await execGit(['diff', '--name-only', before, 'HEAD'], dir, { ignoreExitCode: true });

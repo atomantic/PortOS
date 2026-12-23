@@ -30,11 +30,27 @@ The last line of each update gives the length of the stopped window: the time un
 | Update | Commit |
 |--------|--------|
 | **Update Now**, and automatic updates on the release channel | The commit the release tag names on origin |
-| Automatic updates on the main channel, **Update app**, **Reconcile Now**, runtime refreshes and the terminal entry points | `origin/main` |
+| Automatic updates on the main channel | The newest commit on `origin/main` that CI passed |
+| **Update app**, **Reconcile Now**, runtime refreshes and the terminal entry points | `origin/main` |
 
 A release update replays local commits onto the tagged commit. If the checkout already contains that commit, it stays where it is and the update only rebuilds and restarts.
 
 A release update follows `origin/main` when origin does not carry the tag, or when the checkout has commits published on `origin/main` that the release lacks. Both happen on forks: **Sync Fork & Update** copies the branch but not its tags. The update log and the **Pulling latest changes** step say so. In that case the update can include commits merged after the release, breaking ones included. To install the release itself, push its tag to the fork first. If origin cannot be reached to look up the tag, the update stops without moving the checkout.
+
+### Automatic updates on the main channel
+
+The scheduler asks GitHub for the newest successful push run of `ci.yml` on origin's default branch and installs that commit, not the branch tip. It reads with `gh`. When `gh` cannot answer (missing, signed out, blocked by a firewall, no right to read Actions), it reads from `api.github.com` without a token, which is enough for a public repository.
+
+| Answer | What happens |
+|--------|--------------|
+| A commit on `origin/main` that the checkout lacks | Update to exactly that commit. Local commits are replayed onto it |
+| A commit the checkout already contains | No update. The Update tab says how many newer commits wait for CI, and names the commit when CI failed. A pending repair of the installed code still runs, without pulling |
+| No successful push run, no such workflow in a repository that can be read, or an origin that is not on GitHub (a fork without Actions) | Follow `origin/main`, because there is nothing to wait for |
+| The call failed, the repository is not visible, or the commit is not on `origin/main` | No update. The Update tab says why and what to do. The scheduler tries again on its next check |
+
+An agent task that runs in the PortOS checkout instead of its own worktree follows the same table when it pulls before it starts. It also stops at a major version or a commit that marks a breaking change, so such an upgrade is always one you start.
+
+**Update app**, **Reconcile Now** and the terminal entry points are the way to take a fix before CI has finished. A fork that ran CI once and then turned Actions off keeps waiting on that last run; use them to update it, or delete the old `ci.yml` runs. A PortOS app record with its own update command cannot be held to one commit, so automatic main-channel updates refuse it while CI results exist.
 
 ## Releases, origin and forks
 
@@ -67,7 +83,7 @@ The updater verifies `/api/system/health` after starting the production PM2 apps
 
 ## Automatic updates (unattended, idle-gated)
 
-The opt-in Update tab setting selects release or main. The scheduler uses the corresponding manual implementation and dispatches only when cooldown, update availability, checkout readiness and system idleness all pass. It never installs a breaking upgrade: on the release channel it stops at a newer major version, and on the main channel at an incoming major version or any incoming commit marked `!:` or `BREAKING CHANGE:` ([versioning](VERSIONING.md#what-counts-as-breaking)). Such an upgrade can retire a feature and delete its data, so the panel reports it and waits for the user to read the release notes and update by hand. An unreadable version or commit range stops it too. The default cooldown is six hours. On the main channel, if the checkout already advanced while PortOS was running, the scheduler can reconcile that exact local revision during cooldown. It still waits for a clean, idle installation and runs dependency checks, migrations, the client build, and health verification without pulling another commit. It records launch before restart and persists the latest skip reason for the panel.
+The opt-in Update tab setting selects release or main. The scheduler uses the corresponding manual implementation and dispatches only when cooldown, update availability, checkout readiness and system idleness all pass. It never installs a breaking upgrade: on the release channel it stops at a newer major version, and on the main channel at a major version or a commit marked `!:` or `BREAKING CHANGE:` among those up to the commit it would install ([versioning](VERSIONING.md#what-counts-as-breaking)). Such an upgrade can retire a feature and delete its data, so the panel reports it and waits for the user to read the release notes and update by hand. An unreadable version or commit range stops it too. The default cooldown is six hours. On the main channel, if the checkout already advanced while PortOS was running, the scheduler can reconcile that exact local revision during cooldown. It still waits for a clean, idle installation and runs dependency checks, migrations, the client build, and health verification without pulling another commit. It records launch before restart and persists the latest skip reason for the panel.
 
 Renders and jobs, running or queued CoS work, Persistent Mind turns/messages, app operations and unresolved ownership can block the idle gate. Unreadable activity is not proof of idleness. Readiness can switch a clean branch back to the default, restore approved generated lockfile drift, or repair a clean stale submodule ancestor to the pinned revision. Local commits, staged gitlinks, conflicts and untrusted state remain protected. The optional agent escalation is deduplicated and off when the operator disables it.
 

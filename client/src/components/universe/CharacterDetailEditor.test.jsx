@@ -587,3 +587,22 @@ it('keeps parent-owned text, row promotion and voice punctuation editable throug
   fireEvent.click(screen.getByRole('tab', { name: 'Story' }));
   expect(screen.getByLabelText('Background')).toHaveValue('Unblurred story draft');
 });
+
+describe('CharacterDetailEditor — portrait first', () => {
+  const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it('leads with the portrait, then the image generator, then the fields', () => {
+    render(<CharacterDetailEditor entry={ARIA} universeId="uni-1" portrait={<img alt="Aria cover" />}
+      portraitActions={<button type="button">Generate</button>} />);
+    const portrait = screen.getByAltText('Aria cover');
+    const generate = screen.getByRole('button', { name: 'Generate' });
+    expect(follows(portrait, generate)).toBe(true);
+    expect(follows(generate, screen.getByRole('link', { name: /Voice Studio/ }))).toBe(true);
+    expect(follows(portrait, screen.getAllByRole('textbox')[0])).toBe(true);
+  });
+
+  it('puts the image generator in the portrait place when there is no portrait', () => {
+    render(<CharacterDetailEditor entry={ARIA} universeId="uni-1" portraitActions={<button type="button">Generate</button>} />);
+    expect(follows(screen.getByRole('button', { name: 'Generate' }), screen.getByRole('link', { name: /Voice Studio/ }))).toBe(true);
+  });
+});

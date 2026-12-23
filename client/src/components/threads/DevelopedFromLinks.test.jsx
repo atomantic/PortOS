@@ -25,6 +25,20 @@ describe('DevelopedFromLinks', () => {
     expect(listThreads).toHaveBeenCalledWith({ refKind: 'music-video', refId: 'm1', resolve: 'links' }, { silent: true });
   });
 
+  it('links the conversation a work was opened from, and does not call it the source of a Music Video', async () => {
+    listThreads.mockResolvedValue({ threads: [{ id: 't', refs: [
+      { kind: 'brain.memory', id: 'mem-1', label: 'Story: The Salt Clock' },
+      { kind: 'work', id: 'w1', label: 'The Salt Clock' },
+      { kind: 'brain.idea', id: 'idea-1', label: 'Clock idea' },
+    ] }] });
+    const { unmount } = wrap(<DevelopedFromLinks kind="work" id="w1" />);
+    expect(await screen.findByRole('link', { name: 'Story: The Salt Clock' })).toHaveAttribute('href', '/brain/memory/memories/mem-1');
+    unmount();
+    wrap(<DevelopedFromLinks kind="music-video" id="m1" />);
+    expect(await screen.findByRole('link', { name: 'Clock idea' })).toBeTruthy();
+    expect(screen.queryByText('Story: The Salt Clock')).toBeNull();
+  });
+
   it('links the Catalog idea a project was developed from', async () => {
     listThreads.mockResolvedValue({ threads: [{ id: 't', refs: [
       { kind: 'work', id: 'w1', label: 'Film' },

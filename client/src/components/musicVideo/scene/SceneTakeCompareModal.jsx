@@ -22,10 +22,12 @@ function newestFirst(a, b) {
 }
 
 // What a clip take recorded about its own request (#25126). A field it never recorded stays null (unknown).
+// The open project leaves out some prompts (`promptOmitted`, #25799); the server then pins the one stored on the take.
 function takeRequest(take) {
   const sheets = take.castInputs?.sheets;
   return {
     prompt: typeof take.prompt === 'string' ? take.prompt : null,
+    ...(take.promptOmitted ? { promptOmitted: true } : {}),
     model: take.modelId ?? null,
     references: Array.isArray(sheets) ? sheets.map((sheet) => ({ id: sheet.imageId, role: 'character' })) : null,
   };

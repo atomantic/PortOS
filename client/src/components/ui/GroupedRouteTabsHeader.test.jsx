@@ -30,7 +30,7 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
         <GroupedRouteTabsHeader
           ariaLabel="Hub sections"
           groups={groups}
-          activeId="overview"
+          activeTab="overview"
           className="print:hidden"
         />
       </MemoryRouter>,
@@ -42,6 +42,11 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
     expect(groupEls).toHaveLength(2);
     expect(groupEls[0]).toHaveAccessibleName('Core');
     expect(groupEls[1]).toHaveAccessibleName('Ops');
+    expect(groupEls[0]).toHaveAttribute('title', 'Core');
+    expect(groupEls[1]).toHaveAttribute('title', 'Ops');
+    expect(within(groupEls[1]).getByText('Ops')).toHaveClass('sr-only');
+    expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Logs' })).not.toHaveAttribute('aria-current');
     expect(within(nav).queryByRole('link', { name: 'Secret' })).toBeNull();
     const select = screen.getByRole('combobox', { name: 'Hub sections' });
     expect(select).toHaveClass('min-h-[44px]');
@@ -49,7 +54,7 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
 
     rerender(
       <MemoryRouter initialEntries={['/hub/overview']}>
-        <GroupedRouteTabsHeader ariaLabel="Hub sections" groups={[]} activeId="overview" />
+        <GroupedRouteTabsHeader ariaLabel="Hub sections" groups={[]} activeTab="overview" />
       </MemoryRouter>,
     );
     expect(screen.queryByRole('navigation', { name: 'Hub sections' })).toBeNull();

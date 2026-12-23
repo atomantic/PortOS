@@ -413,7 +413,7 @@ async function doRunSync({ state, saveResult }) {
   // past unpersisted messages loses them permanently (the cursor never revisits
   // a ROWID). Track failure and hold the cursor so the batch gets retried.
   let persistFailed = false;
-  const activityResult = await recordEvents(activityFiltered.kept).catch((err) => {
+  const activityResult = await recordEvents(activityFiltered.kept, { fromSync: true }).catch((err) => {
     console.error(`❌ iMessage activity record failed: ${scrubHomePath(err?.message || err)}`);
     persistFailed = true;
     return { recorded: 0, skipped: activityFiltered.kept.length };

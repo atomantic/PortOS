@@ -148,7 +148,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
       tags: [...(goal.tags || [])],
       targetDate: goal.targetDate || '',
       timeBlockConfig: goal.timeBlockConfig || null,
-      // Per-goal Daily Driver feature-area override (issue #2679). An empty
+      // Per-goal related-pages override (issue #2679). An empty
       // array = "no override" — getGoalFeatureAreas falls back to the category
       // default, so we don't need a separate null sentinel here.
       featureAreas: [...(goal.featureAreas || [])]
@@ -491,7 +491,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     setForm({ ...form, tags: form.tags.filter(t => t !== tag) });
   };
 
-  // Toggle a Daily Driver feature-area id in the per-goal override (issue #2679).
+  // Toggle a related-pages area id in the per-goal override (issue #2679).
   // Mirrors addTag/removeTag: the form owns the list, the hook owns the mutation.
   const toggleFeatureArea = (areaId) => {
     setForm(prev => {

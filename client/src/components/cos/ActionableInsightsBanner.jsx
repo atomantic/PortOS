@@ -29,8 +29,8 @@ export const formatBranchSummary = ({ leftoverCount, states }) => [
     .map(([state, count]) => `${count} ${state}`),
 ].join(' · ');
 
-// The chip answers "why am I seeing this?" the same way the taste-identity and
-// health surfaces do — but the honesty distinction the feature exists to enforce
+// The chip answers "why am I seeing this?" the same way the health
+// surfaces do — but the honesty distinction the feature exists to enforce
 // means the level must match how each insight was actually derived. Most insight
 // types are direct counts read off records (N tasks awaiting approval, N blocked,
 // N health issues) → data-backed. Only auto-skipped task types lean on

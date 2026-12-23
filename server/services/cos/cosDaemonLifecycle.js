@@ -144,8 +144,6 @@ async function bootDaemon(state) {
     handler: async () => {
       if (!isDaemonRunning()) return;
       await runHealthCheck();
-      const { runDevelopmentWatchdog } = await import('../developmentWatchdog.js');
-      await runDevelopmentWatchdog().catch(err => console.error(`❌ Development watchdog failed: ${err.message}`));
       const cleaned = await cleanupOrphanedAgents();
       if (cleaned > 0) {
         emitLog('info', `🧹 Periodic cleanup: ${cleaned} orphaned agent(s)`);

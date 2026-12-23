@@ -17,12 +17,11 @@ it('keeps same-named image and video references distinct across the board, marks
 
 it('refuses unsupported modes, live jobs and ambiguous untyped asset references', () => {
   expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'document' } }, null, [])).not.toThrow();
-  expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'eidoverse' } }, null, [])).toThrow(/Eidoverse.*external dependency/);
-  expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'blender' } }, null, [])).toThrow(/Blender workspaces/);
+  expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'eidoverse' } }, null, [])).toThrow(/Eidoverse scene/);
+  expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'blender' } }, null, [])).toThrow(/Blender film/);
   expect(() => collectMusicVideoReferences({ ...sample(), composition: 'code' }, null, [])).toThrow(/Invalid/);
-  expect(() => collectMusicVideoReferences({ ...sample(), concept: { universeId: 'external' } }, null, [])).toThrow(/external/);
   expect(() => collectMusicVideoReferences({ ...sample(), createdAt: {} }, null, [])).toThrow(/Invalid/);
-  expect(() => collectMusicVideoReferences({ ...sample(), renderResume: { attempt: 1 } }, null, [])).toThrow(/active/);
+  expect(() => collectMusicVideoReferences({ ...sample(), renderResume: { attempt: 1 } }, null, [])).toThrow(/render is in progress/);
   expect(() => collectMusicVideoReferences({ ...sample(), other: { assetId: 'same.png' } }, null, [])).toThrow(/untyped/);
 });
 

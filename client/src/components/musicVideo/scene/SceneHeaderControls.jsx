@@ -5,6 +5,7 @@ import { SCENE_ATTENTION_LABELS } from '../../../lib/musicVideoSceneAttention.js
 import { sceneShotName } from '../../../lib/musicVideoStages.js';
 import ScenePoster from './ScenePoster.jsx';
 import SceneRenderProgress from './SceneRenderProgress.jsx';
+import RenderPracticeOffer from '../../meatspace/post/RenderPracticeOffer.jsx';
 import { frameSpan } from './sceneCardProps.js';
 import useRunMediaJobNext from '../../../hooks/useRunMediaJobNext.js';
 import { cancelMediaJob } from '../../../services/apiMediaJobs.js';
@@ -116,6 +117,8 @@ export default function SceneHeaderControls({
               onCancel={job.jobId ? () => cancelClip(job.jobId) : null} canceling={canceling.has(job.jobId)}
               onRunNext={job.jobId && !job.running ? () => runNext(job.jobId) : null} movingNext={movingNext.has(job.jobId)} />
           ))}
+          {/* Clips take minutes. A frame is done too soon to offer anything. */}
+          {clipJobs.length > 0 && <RenderPracticeOffer />}
         </span>
       )}
     </header>

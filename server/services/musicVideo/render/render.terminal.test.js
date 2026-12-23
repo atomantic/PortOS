@@ -53,6 +53,7 @@ vi.mock('../../../lib/sseUtils.js', () => ({
 vi.mock('../../../lib/ffmpeg.js', () => ({
   findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
   safeUnder: (root, name) => (name ? `${root}/${name}` : null),
+  STRIP_METADATA_ARGS: ['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1'],
   generateThumbnail: vi.fn(async () => 'thumb.jpg'),
   probeVideoDuration: vi.fn(async () => 30),
 }));
@@ -699,7 +700,9 @@ describe('composed render lifecycle (#8984)', () => {
     const leadSec = 25 / 24;
     seg.stitch.mockResolvedValueOnce({ durationSec: 3 + leadSec, songSec: 2, leadSec });
     await finishFakeSegments();
-    await expect.poll(() => getRenderJobStatus(jobId).status).toBe('complete');
+    // The status reads complete before the history is written; the slot is freed after it.
+    await expect.poll(() => getActiveRenderJobId(project.id), { timeout: 5000 }).toBeNull();
+    expect(getRenderJobStatus(jobId).status).toBe('complete');
     expect(applyTitleCardFinish).toHaveBeenCalledWith(expect.objectContaining({ project, jobId, leadSec, songSec: 2, fps: 24 }));
     await expect(mutateVideoHistory.mock.results.at(-1).value).resolves.toContainEqual(
       expect.objectContaining({ id: jobId, songStartSec: leadSec, songDurationSec: 2 }),

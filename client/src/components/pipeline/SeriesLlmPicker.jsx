@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { getProviders } from '../../services/apiProviders.js';
 import { updatePipelineSeries } from '../../services/apiPipeline.js';
 import ProviderModelSelector from '../ProviderModelSelector';
+import { isCompositeProviderId } from '../../lib/providers/providerRef.js';
 import toast from '../ui/Toast';
 
 /**
@@ -53,7 +54,7 @@ export default function SeriesLlmPicker({ series, onSeriesUpdate, disabled = fal
       onModelChange={(model) => saveLlm({ ...(series.llm || {}), model: model || null })}
       label="AI provider"
       disabled={disabled}
-      modelDisabled={providerModels.length === 0}
+      modelDisabled={providerModels.length === 0 && !isCompositeProviderId(series.llm?.provider)}
       compact
       alwaysShowModel
       emptyProviderOption={`Active provider (${providerLabel(activeProviderId)})`}

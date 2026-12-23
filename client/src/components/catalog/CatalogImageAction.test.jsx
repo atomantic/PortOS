@@ -66,6 +66,8 @@ describe('catalog card image actions', () => {
     const imagesAddition = { id: 'family-images', label: 'Family reference images', text: 'The attached images of Nora show family.' };
     getCatalogFamilyContext.mockResolvedValue({ additions: [mother], imagesAddition,
       images: [{ filename: 'nora.png', source: 'Mother of Nora · Portrait', relative: { name: 'Nora', term: 'mother', blood: true } }] });
+    // A reference never becomes the cover, so the card keeps its generate controls.
+    attachCatalogIngredientGeneratedImage.mockResolvedValueOnce({ kind: 'reference', attached: true });
     showCard();
     fireEvent.click(screen.getByRole('button', { name: 'Edit image prompt for Example subject' }));
     const dialog = screen.getByRole('dialog');

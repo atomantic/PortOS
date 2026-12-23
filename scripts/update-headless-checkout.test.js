@@ -108,6 +108,34 @@ const releaseCases = {
   },
 };
 
+// An automatic main-channel update: origin/main is three commits ahead and CI passed only the first.
+const redTail = (box) => {
+  // Refuses every runtime, so the update succeeds only if the preflight read the passed commit.
+  box.redSha = commitOn(box, [box.aheadSha], BREAKING, { 'red.txt': 'red\n', 'scripts/checkNodeVersion.js': 'process.exit(1);\n' });
+  box.tipSha = commitOn(box, [box.redSha], 'untested', { 'tip.txt': 'tip\n' });
+  git(box, 'push', '-q', 'origin', `${box.tipSha}:main`);
+};
+const pinnedCases = {
+  ciPassed: box => {
+    redTail(box);
+    git(box, 'reset', '-q', '--hard', commitOn(box, [box.headSha], 'local work', { 'local.txt': 'local\n' }));
+    return box.aheadSha;
+  },
+  ciPassedUnpublished: box => {
+    redTail(box);
+    return commitOn(box, [box.tipSha], 'never pushed', { 'unpushed.txt': 'unpushed\n' });
+  },
+  repairLocalWork: box => {
+    const local = commitOn(box, [box.headSha], 'local work', { 'local.txt': 'local\n' });
+    git(box, 'reset', '-q', '--hard', local);
+    return local;
+  },
+  ciPassedMalformed: box => {
+    redTail(box);
+    return box.aheadSha.slice(0, 12);
+  },
+};
+
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependencies', () => {
   let priorReceipts;
   const { sandboxes, results } = registerUpdateFixtures({
@@ -139,6 +167,10 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     ...Object.fromEntries(Object.entries(releaseCases).map(([name, { options, arrange, ...run }]) => [name, {
       originAhead: true, automatic: true, ...(options ?? { endAfterPull: true }),
       prepare: box => { arrange(box); return { releaseTag: RELEASE, ...run }; },
+    }])),
+    ...Object.fromEntries(Object.entries(pinnedCases).map(([name, arrange]) => [name, {
+      originAhead: true, automatic: true, failAfterDelete: false, verified: true,
+      prepare: box => ({ targetCommit: arrange(box) }),
     }])),
     moved: {
       verified: true, originAhead: true, automatic: true,
@@ -391,6 +423,38 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     const box = sandboxes.releaseUnreachable;
     expect(results.releaseUnreachable.status).not.toBe(0);
     expect(results.releaseUnreachable.stdout).toContain(`STEP:git-pull:failed:Could not read ${RELEASE} from origin`);
+    expect(git(box, 'rev-parse', 'HEAD')).toBe(box.headSha);
+    expect(pm2Calls(box)).toEqual([]);
+  });
+
+  it('installs the commit CI passed, keeps local work on top and leaves the unproven tip', () => {
+    const box = sandboxes.ciPassed;
+    const result = results.ciPassed;
+    expect(result.status, updateOutcome(result)).toBe(0);
+    expect(result.stdout).toContain(`STEP:git-pull:done:Installed ${box.aheadSha.slice(0, 10)}, the newest commit CI passed`);
+    expect(git(box, 'rev-parse', 'HEAD^')).toBe(box.aheadSha);
+    expect(git(box, 'log', '-1', '--format=%s')).toBe('local work');
+    expect(existsSync(join(box.repo, 'red.txt'))).toBe(false);
+    expect(existsSync(join(box.repo, 'tip.txt'))).toBe(false);
+  });
+
+  it('repairs an install that sits on local work origin never saw', () => {
+    const box = sandboxes.repairLocalWork;
+    const result = results.repairLocalWork;
+    expect(result.status, updateOutcome(result)).toBe(0);
+    expect(result.stdout).toContain('STEP:git-pull:done:Checkout already includes');
+    expect(git(box, 'log', '-1', '--format=%s')).toBe('local work');
+    expect(existsSync(join(box.repo, 'ahead.txt'))).toBe(false);
+  });
+
+  it.each([
+    ['ciPassedUnpublished', 'Could not confirm'],
+    ['ciPassedMalformed', 'Invalid update commit'],
+  ])('leaves the checkout where it is instead of following the tip (%s)', (name, message) => {
+    const box = sandboxes[name];
+    const result = results[name];
+    expect(result.status, updateOutcome(result)).not.toBe(0);
+    expect(result.stdout).toContain(`STEP:git-pull:failed:${message}`);
     expect(git(box, 'rev-parse', 'HEAD')).toBe(box.headSha);
     expect(pm2Calls(box)).toEqual([]);
   });

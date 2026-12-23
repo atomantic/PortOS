@@ -533,10 +533,10 @@ describe('runLocalRuntimeSetup', () => {
     restore();
 
     expect(result).toMatchObject({ success: false, error: expect.stringContaining('Port is already in use') });
-    expect(manifestAtStart).toHaveBeenCalledWith({
+    expect(manifestAtStart).toHaveBeenCalledWith(expect.objectContaining({
       reconciledAt: null,
       models: [expect.objectContaining({ id: 'mtplx:Example--Downloaded', source: 'download' })],
-    });
+    }));
     expect((await getModelManifest()).models).toHaveLength(1);
   });
 

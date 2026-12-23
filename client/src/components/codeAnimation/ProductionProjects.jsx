@@ -16,10 +16,11 @@ import {
 } from '../../services/apiCodeAnimation';
 import { downloadBlob } from '../../lib/downloadBlob';
 import { formatCount, formatBytes, timeAgo } from '../../lib/formatters';
-import { ArrowLeft, Upload } from '../icons';
+import { ArrowLeft, Trash2, Upload } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
 import Pill from '../ui/Pill';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
+import DeleteProductionConfirm from './DeleteProductionConfirm.jsx';
 import ProductionHome from './ProductionHome';
 import ProductionProjectForm from './ProductionProjectForm';
 import ProductionPreflight from './ProductionPreflight';
@@ -45,6 +46,7 @@ function PackageProject() {
   const { projectId = '' } = useParams();
   const navigate = useNavigate();
   const [dirty, setDirty] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const resource = useSocketResource(({ signal }) => getCodeAnimationProject(projectId, { signal, silent: true }), {
     namespace: 'code-animation', events: EVENTS, resourceKey: projectId, enabled: !!projectId,
     matchesEvent: payload => payload?.id === projectId,
@@ -96,7 +98,11 @@ function PackageProject() {
         <h2 className="min-w-0 truncate text-lg font-semibold">{projectId ? project?.title || 'Untitled package' : 'New package project'}</h2>
         <Pill size="sm" tone="muted">Package</Pill>
         {project && <span className="text-xs text-port-text-muted">{project.acceptedRevisionId ? 'Accepted source' : 'No accepted source yet'}</span>}
+        {project && <button type="button" className="port-btn port-btn-danger ml-auto min-h-[44px]" disabled={busy || deleting} onClick={() => setDeleting(true)}>
+          <Trash2 size={14} aria-hidden="true" /> Delete production
+        </button>}
       </div>
+      {project && deleting && <DeleteProductionConfirm id={projectId} title={project.title || 'Untitled package'} onCancel={() => setDeleting(false)} />}
       {!projectId && <p className="text-sm text-port-text-muted">A portable short, up to 180 seconds, rendered in the browser or Blender with contained execution.</p>}
     </div>
 

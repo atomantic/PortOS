@@ -98,6 +98,9 @@ export function normalizeLocalMusicOptions(raw) {
 // A run in one of these states can still be resumed / approved.
 export const AUTONOMOUS_LIVE_STATUSES = Object.freeze(['running', 'awaiting-approval', 'needs-human', 'stopped']);
 
+/** Does a run in this state keep the idea it started from? One that failed, was stopped or was canceled made nothing, so its idea is open again. */
+export const autonomousRunHoldsIdea = (status) => status === 'completed' || (status !== 'stopped' && AUTONOMOUS_LIVE_STATUSES.includes(status));
+
 /**
  * Presentation only: a current finished video supersedes its old stills-only
  * checkpoint. Keep the run and its child unchanged as historical evidence;

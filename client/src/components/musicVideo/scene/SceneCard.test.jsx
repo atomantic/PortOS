@@ -366,6 +366,7 @@ describe('clip renders in flight', () => {
     ] }}/>);
     const placeholders = screen.getAllByTestId('pending-take').map((tile) => tile.textContent);
     expect(placeholders).toEqual(['Rendering local…25%', 'Rendering grok…Queued']);
+    expect(screen.getByTestId('practice-offer').parentElement).toContainElement(screen.getAllByTestId('scene-render-progress')[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Render again' }));
     expect(onGenerateVideo).toHaveBeenCalledTimes(1);
     rerender(<SceneCard {...props} media={{ ...props.media, videoJobs: [{ key: 'r3', jobId: null, label: 'grok', running: false, progress: null }] }}/>);

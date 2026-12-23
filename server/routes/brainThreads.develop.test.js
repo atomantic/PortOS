@@ -15,6 +15,7 @@ vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
     state.threads.push(thread);
     return thread;
   }),
+  remove: vi.fn(async (_type, id) => { state.threads = state.threads.filter((t) => t.id !== id); }),
   updateWith: vi.fn(async (_type, id, fn) => {
     const fresh = state.threads.find((t) => t.id === id);
     if (!fresh) return null;
@@ -27,13 +28,15 @@ vi.mock('../services/writersRoom/local.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createWork: vi.fn(async ({ title, kind }) => ({ id: 'wr-work-1', title, kind })),
   saveDraftBody: vi.fn(async () => ({})),
+  getWork: vi.fn(async () => ({ status: 'drafting' })),
 }));
 vi.mock('../services/musicVideo/projects/projects.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createProject: vi.fn(async (input) => ({ id: 'mv-1', ...input })),
+  getProjectSummariesByIds: vi.fn(),
 }));
 
-vi.mock('../services/catalogDB/refs.js', async (importOriginal) => ({ ...(await importOriginal()), linkIngredientToRef: vi.fn(async () => {}) }));
+vi.mock('../services/catalogDB/refs.js', async (importOriginal) => ({ ...(await importOriginal()), linkIngredientToRef: vi.fn(async () => {}), unlinkIngredientFromRef: vi.fn(async () => {}) }));
 vi.mock('../services/storyboards/index.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createStoryboard: vi.fn(async (input) => ({ id: 'sb-1', ...input })),
@@ -42,24 +45,25 @@ vi.mock('../services/storyBuilder/crud.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createStorySession: vi.fn(async (input) => ({ id: 'story-1', ...input })),
 }));
-const EXISTING_FILMS = vi.hoisted(() => ({ 'film-1': 'In Progress Film' }));
+const EXISTING_FILMS = vi.hoisted(() => ({ 'film-1': 'In Progress Film', 'mv-made': 'Made Video' }));
 vi.mock('../services/threadRefs.js', async (importOriginal) => ({
   ...(await importOriginal()),
   resolveThreadRefs: vi.fn(async ([ref]) => [EXISTING_FILMS[ref.id]
     ? { kind: ref.kind, id: ref.id, label: EXISTING_FILMS[ref.id], url: `/film/${ref.id}`, resolved: true, state: 'live' }
     : { kind: ref.kind, id: ref.id, label: ref.kind, url: null, resolved: false, reason: 'missing-target' }]),
 }));
-vi.mock('../services/brain/ideaWorkbenchStore.js', async (importOriginal) => ({ ...(await importOriginal()), readDraft: vi.fn() }));
+vi.mock('../services/creativeSketches/store.js', async (importOriginal) => ({ ...(await importOriginal()), readSketch: vi.fn() }));
 vi.mock('../services/auth.js', async (importOriginal) => ({ ...(await importOriginal()), verifyRequestSessionIdentity: vi.fn() }));
 
 import * as brainStorage from '../services/brain/brainStorage.js';
-import { readDraft } from '../services/brain/ideaWorkbenchStore.js';
+import { readSketch } from '../services/creativeSketches/store.js';
 import { verifyRequestSessionIdentity } from '../services/auth.js';
 import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { createWork, saveDraftBody } from '../services/writersRoom/local.js';
-import { linkIngredientToRef } from '../services/catalogDB/refs.js';
+import { linkIngredientToRef, unlinkIngredientFromRef } from '../services/catalogDB/refs.js';
+import { dropLinksTo } from '../services/brain/threadLinks.js';
 import { createStoryboard } from '../services/storyboards/index.js';
-import { createProject } from '../services/musicVideo/projects/projects.js';
+import { createProject, getProjectSummariesByIds } from '../services/musicVideo/projects/projects.js';
 import { createStorySession } from '../services/storyBuilder/crud.js';
 import developRoutes from './brain.js';
 
@@ -75,7 +79,7 @@ const EXACT = `${IDEA.oneLiner}\n\n${IDEA.notes}`;
 beforeEach(() => {
   state.threads.length = 0;
   vi.clearAllMocks();
-  brainStorage.getById.mockImplementation(async (type, id) => (type === 'ideas' && id === IDEA.id ? IDEA : null));
+  brainStorage.getById.mockImplementation(async (type, id) => (type === 'threads' ? state.threads.find((t) => t.id === id) : type === 'ideas' && id === IDEA.id ? IDEA : null));
   getIngredient.mockImplementation(async (id) => (id === INGREDIENT.id ? INGREDIENT : null));
 });
 
@@ -172,6 +176,17 @@ describe('POST /api/brain/develop', () => {
       expect(linkIngredientToRef).toHaveBeenLastCalledWith(INGREDIENT.id, 'work', 'film-1', expect.anything());
     });
 
+    it.each([
+      ['a finished video', { status: 'complete', renderHistoryId: 'r1' }, ''],
+      ['a video its autonomous run is making', { status: 'draft', autonomousRun: { status: 'running' } }, ''],
+      ['a video without a song', { status: 'draft' }, 'Choose the song'],
+      ['a video with a song', { status: 'draft', trackId: 't1' }, 'Plan the scenes'],
+    ])('links %s with a thread that asks only for work still to do', async (_label, project, nextAction) => {
+      getProjectSummariesByIds.mockResolvedValue([{ id: 'mv-made', ...project }]);
+      const res = await request(app).post('/api/brain/develop').send({ source: { kind: 'brain.idea', id: IDEA.id }, target: 'music-video', targetId: 'mv-made' });
+      expect(res.body.thread).toMatchObject({ nextAction, status: nextAction ? 'open' : 'done', closedAt: nextAction ? null : expect.any(String) });
+    });
+
     it('returns 404 and changes nothing when the project does not exist', async () => {
       const res = await request(app).post('/api/brain/develop').send({ source: { kind: 'brain.idea', id: IDEA.id }, target: 'screenplay', targetId: 'gone' });
       expect(res.status).toBe(404);
@@ -216,7 +231,7 @@ describe('POST /api/brain/develop', () => {
   describe('a Workbench draft source', () => {
     const source = { kind: 'brain.workbench-draft', id: DRAFT_ID };
     beforeEach(() => {
-      readDraft.mockImplementation(async (id) => {
+      readSketch.mockImplementation(async (id) => {
         if (id !== DRAFT_ID) throw Object.assign(new Error('Idea draft not found.'), { status: 404, code: 'NOT_FOUND' });
         return { ...DRAFT };
       });
@@ -248,7 +263,7 @@ describe('POST /api/brain/develop', () => {
     });
 
     it('seeds a screenplay from a ready draft and shares the idea thread with the idea-level action', async () => {
-      readDraft.mockResolvedValueOnce({ ...DRAFT, status: 'ready' });
+      readSketch.mockResolvedValueOnce({ ...DRAFT, status: 'ready' });
       await develop(source, 'screenplay');
       expect(saveDraftBody).toHaveBeenCalledWith('wr-work-1', DRAFT.output);
       const second = await develop({ kind: 'brain.idea', id: IDEA.id }, 'music-video');
@@ -258,7 +273,7 @@ describe('POST /api/brain/develop', () => {
     });
 
     it('cuts a draft longer than the Music Video concept limit and reports the count', async () => {
-      readDraft.mockResolvedValueOnce({ ...DRAFT, output: 'x'.repeat(8500) });
+      readSketch.mockResolvedValueOnce({ ...DRAFT, output: 'x'.repeat(8500) });
       const res = await develop(source, 'music-video');
       expect(createProject.mock.calls[0][0].concept.prompt).toHaveLength(8000);
       expect(res.body.truncated).toEqual({ field: 'concept.prompt', limit: 8000, length: 8500 });
@@ -266,7 +281,7 @@ describe('POST /api/brain/develop', () => {
 
     it('keeps the whole draft for a screenplay, which has no length limit', async () => {
       const output = 'y'.repeat(8500);
-      readDraft.mockResolvedValueOnce({ ...DRAFT, output });
+      readSketch.mockResolvedValueOnce({ ...DRAFT, output });
       const res = await develop(source, 'screenplay');
       expect(saveDraftBody).toHaveBeenCalledWith('wr-work-1', output);
       expect(res.body.truncated).toBeNull();
@@ -274,7 +289,7 @@ describe('POST /api/brain/develop', () => {
 
     it('refuses a draft that is not ready or kept, or has no text, and creates nothing', async () => {
       for (const patch of [{ status: 'queued' }, { status: 'running' }, { status: 'failed' }, { status: 'parked' }, { output: '  ' }]) {
-        readDraft.mockResolvedValueOnce({ ...DRAFT, ...patch });
+        readSketch.mockResolvedValueOnce({ ...DRAFT, ...patch });
         const res = await develop(source, 'music-video');
         expect(res.status).toBe(409);
         expect(res.body.code).toBe('IDEA_DRAFT_NOT_READY');
@@ -303,5 +318,46 @@ describe('POST /api/brain/develop', () => {
       const allowed = await request(gated).post('/api/brain/develop').send({ source, target: 'screenplay' });
       expect(allowed.status).toBe(201);
     });
+  });
+});
+
+describe('taking a link back', () => {
+  const source = { kind: 'brain.idea', id: IDEA.id };
+  const undo = (ref, from = source) => request(app).post('/api/brain/develop/undo').send({ source: from, ref });
+
+  it('removes a thread that only recorded the link, and the Catalog usage link with it', async () => {
+    await develop(source, 'screenplay');
+    expect((await undo({ kind: 'work', id: 'wr-work-1' })).body).toEqual({ unlinked: true });
+    expect(state.threads).toEqual([]);
+    const note = { kind: 'catalog.ingredient', id: INGREDIENT.id };
+    await develop(note, 'music-video');
+    await undo({ kind: 'music-video', id: 'mv-1' }, note);
+    expect(state.threads).toEqual([]);
+    const linked = linkIngredientToRef.mock.lastCall;
+    expect(unlinkIngredientFromRef).toHaveBeenCalledExactlyOnceWith(...linked);
+    expect((await undo({ kind: 'work', id: 'wr-work-1' })).body).toEqual({ unlinked: false });
+  });
+
+  it.each([
+    ['a note', { notes: 'Ask Sam' }],
+    ['a next step', { nextAction: 'Call the harbor' }],
+    ['a title', { title: 'Autumn project' }],
+  ])('keeps a thread the user gave %s, without the project', async (_label, edit) => {
+    await develop(source, 'screenplay');
+    Object.assign(state.threads[0], edit);
+    await undo({ kind: 'work', id: 'wr-work-1' });
+    expect(state.threads[0]).toMatchObject({ ...edit, refs: [{ kind: 'brain.idea', id: IDEA.id }] });
+  });
+
+  it('leaves no to-do behind for a deleted project, and nothing else changed', async () => {
+    await develop(source, 'screenplay');
+    await dropLinksTo({ kind: 'work', id: 'another' });
+    expect(state.threads).toHaveLength(1);
+    await dropLinksTo({ kind: 'work', id: 'wr-work-1' });
+    expect(state.threads).toEqual([]);
+  });
+
+  it('rejects a ref that no idea can be developed as', async () => {
+    expect((await undo({ kind: 'goal', id: 'g1' })).status).toBe(400);
   });
 });

@@ -275,6 +275,29 @@ const settingsHandlers = [
       await updateSettings({ memoryClassifier: assignment });
     },
   },
+  {
+    id: 'settings.tasteMemory',
+    collect: ({ settings, providers }, id) => ({
+      area: 'Memory & Catalog',
+      label: 'Aesthetic memory learning',
+      source: id,
+      providerId: settings.tasteMemory?.providerId,
+      model: settings.tasteMemory?.model,
+      providerOptions: providers.filter(isToolFreeOneShotProvider).map(p => ({ id: p.id, name: p.name, enabled: p.enabled !== false })),
+      providerPlaceholder: 'Default model',
+      providerTypes: ['api', 'cli'],
+      notes: 'Learns what you like and avoid from your ratings, boards and picks. It runs only when you press Learn now or turn on its schedule.',
+      link: '/digital-twin/taste',
+    }),
+    update: async ({ providerId, model }) => {
+      if (providerId && !isToolFreeOneShotProvider(await getProviderById(providerId))) {
+        throw validationError('Choose a provider that can run without tools');
+      }
+      await updateSettingsWith(current => ({
+        ...current, tasteMemory: { ...current.tasteMemory, providerId: providerId || null, model: (providerId && model) || null },
+      }));
+    },
+  },
   ...automationSettingsHandlers,
   ...creativeDirectorHandlers,
   {

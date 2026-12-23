@@ -38,7 +38,7 @@ vi.mock('../taskPromptService.js', async (actual) => ({ ...await actual(), getTa
 
 import { generateIdleReviewTask } from './cosImprovementTasks.js';
 
-const state = { config: { improvementEnabled: true, idleReviewPriority: 'MEDIUM', requireApproval: true, confidenceAutoApproval: { enabled: false } }, stats: {} };
+const state = { config: { improvementEnabled: true, idleReviewPriority: 'MEDIUM', requireApproval: true }, stats: {} };
 describe('idle-review execution ownership (#12570)', () => {
   beforeEach(() => { vi.clearAllMocks(); mocks.applicable = false; });
   it.each(['mobile-responsive', 'pr-watcher'])('records %s skip once without announcing generation', async (type) => {
