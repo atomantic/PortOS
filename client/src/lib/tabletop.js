@@ -8,7 +8,7 @@ export {
   TABLETOP_FORMAT, TABLETOP_FORMATS, TABLETOP_FORMAT_LABELS,
   TABLETOP_ITEM_STATUS, TABLETOP_ITEM_STATUSES, TABLETOP_LIMITS, TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN,
   composeTabletopRenderPrompt, isTabletopCardBack, tabletopAspectStyle, tabletopCardBackFor, tabletopCompletion,
-  tabletopComponentInFlightJobId, tabletopComponentSizeMm, tabletopKindLabel, tabletopRenderSize,
+  tabletopComponentInFlightJobId, tabletopComponentSizeMm, tabletopKindLabel, tabletopKindPluralLabel, tabletopRenderSize,
 } from '../../../server/lib/tabletop/tabletopTemplates.js';
 // The rules spec, engine, bots and simulator are pure leaves too: the Play and
 // Simulate tabs run them in the browser on the same code the server tests.

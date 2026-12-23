@@ -30,7 +30,7 @@ import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 import {
   TABLETOP_COMPONENT_KIND, TABLETOP_COMPONENT_KINDS, TABLETOP_ITEM_STATUS, TABLETOP_LIMITS,
   TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN, composeTabletopRenderPrompt, tabletopComponentInFlightJobId,
-  tabletopComponentSizeMm, tabletopKindLabel,
+  tabletopComponentSizeMm, tabletopKindLabel, tabletopKindPluralLabel,
 } from '../../lib/tabletop.js';
 import {
   addTabletopComponents, deleteTabletopComponent, renderTabletopComponents, updateTabletopComponent,
@@ -219,7 +219,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
                 onClick={() => updateParams({ kind: kind === 'all' ? null : kind })}
                 className={`inline-flex min-h-[44px] items-center rounded-lg border px-3 text-sm ${filter === kind ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-gray-300 hover:text-white'}`}
               >
-                {kind === 'all' ? 'All' : `${tabletopKindLabel(kind, game.format)}s`} <span className="ml-1.5 text-xs text-gray-500">{count}</span>
+                {kind === 'all' ? 'All' : tabletopKindPluralLabel(kind, game.format)} <span className="ml-1.5 text-xs text-gray-500">{count}</span>
               </button>
             );
           })}

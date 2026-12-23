@@ -19,7 +19,7 @@ import { Sparkles } from '../icons';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
-import { TABLETOP_LIMITS, tabletopKindLabel } from '../../lib/tabletop.js';
+import { TABLETOP_LIMITS, tabletopKindLabel, tabletopKindPluralLabel } from '../../lib/tabletop.js';
 import { previewTabletopWriter, runTabletopWriter } from '../../services/apiTabletop.js';
 
 const silent = { silent: true };
@@ -86,7 +86,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
     <section className="space-y-3 rounded-xl border border-port-border bg-port-card p-4" aria-label="AI writer">
       <form onSubmit={draft} className="space-y-2">
         <label htmlFor={inputId} className="block text-sm font-medium text-white">
-          Draft with AI{kind ? ` — ${tabletopKindLabel(kind, game.format).toLowerCase()}s` : ''}
+          Draft with AI{kind ? ` — ${tabletopKindPluralLabel(kind, game.format).toLowerCase()}` : ''}
         </label>
         <LimitedTextarea
           id={inputId}
