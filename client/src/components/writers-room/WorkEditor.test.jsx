@@ -21,6 +21,12 @@ vi.mock('./StoryboardPanel', () => ({
   STORYBOARD_TAB_VALUES: ['characters', 'world', 'objects', 'scenes', 'boards', 'config'],
 }));
 
+// The storyboard panel's record strip reads the open Brain threads; this suite has no thread records.
+vi.mock('../../services/apiBrainThreads.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  listThreads: vi.fn(async () => ({ threads: [] })),
+}));
+
 // Socket.IO auto-connects on import (useImageGenQueue / LiveRenderPanel).
 vi.mock('../../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: false },
