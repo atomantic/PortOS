@@ -333,6 +333,28 @@ describe('auto-discovery', () => {
     }
   });
 
+  it.each([
+    ['debounce', 'client/src/hooks/useCancelableDebounce.js', 1],
+    ['format bytes', 'server/lib/fileCore.js', 1],
+    ['atomic write', 'server/lib/fileCore.js', 1],
+    ['parse duration', 'server/lib/fileCore.js', 1],
+    ['deep merge', 'server/lib/objects.js', 1],
+    ['abort timeout', 'server/lib/abortTimeout.js', 1],
+    ['retry fetch', 'server/lib/retryWithBackoff.js', 3],
+    ['spawn with timeout', 'server/lib/bufferedSpawn.js', 3],
+    ['relative time', 'client/src/lib/formatters.js', 3],
+    ['slugify', 'server/lib/textUtils.js', 3],
+  ])('ranks the helper for "%s" (%s) within the first %i', (query, path, within) => {
+    const paths = searchCatalog([query], { includePartial: true, cache: repoCache }).slice(0, within).map((entry) => entry.path);
+    expect(paths).toContain(path);
+  });
+
+  it('appends labelled partial matches when few modules match every word', async () => {
+    const result = await execCli('abortTimeout', 'libCatalogNoSuchWord');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/^partial matches \(not every word\):\nserver\/lib\/abortTimeout\.js — /);
+  });
+
   it('finds modules in root lib, nested dirs, and scripts/lib from the CLI', async () => {
     const shared = await execCli('sidecarAuthGate');
     expect(shared.status, shared.stderr).toBe(0);

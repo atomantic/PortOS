@@ -1,4 +1,4 @@
-/** Retry an async operation with capped exponential backoff, predicate filtering, and AbortSignal support. */
+/** Retry a fetch or other async operation with capped exponential backoff, predicate filtering, and AbortSignal support. */
 
 function createAbortError(signal) {
   if (signal?.reason !== undefined) return signal.reason;
