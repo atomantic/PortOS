@@ -16,7 +16,7 @@ vi.mock('../../lib/execGit.js', () => ({ execGit: async (args, cwd) => ({ stdout
 vi.mock('../github/github.js', () => ({ execGh: async () => { f.duringForge?.(); return JSON.stringify(f.pr); } }));
 vi.mock('../forgeExecOptions.js', () => ({ resolveForgeExecOptions: async cwd => ({ cwd, env: {} }) }));
 vi.mock('../apps.js', () => ({ getAppById: async () => ({ id: 'app', repoPath: '/repo' }), getActiveApps: async () => [{ id: 'app', repoPath: '/repo' }] }));
-vi.mock('../prWatcher.js', () => ({ readPendingMergePrs: () => f.pending }));
+vi.mock('../mergeQueue.js', () => ({ readPendingMergePrs: () => f.pending }));
 vi.mock('../codeReview.js', () => ({ resolveReviewLoopOptions: async () => f.roster }));
 import { inspectCompletedOwnerReview, validateCleanupReviewTarget } from './cosMergeHandoff.js';
 const head = 'a'.repeat(40);

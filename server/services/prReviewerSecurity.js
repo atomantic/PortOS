@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { execGh, ensureForgeReachable } from './github/github.js';
-import { getSelfLogin } from './prWatcher/discovery.js';
+import { getSelfLogin } from './github/ghSelfLogin.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
 import { getOriginInfo } from '../lib/gitRemote.js';

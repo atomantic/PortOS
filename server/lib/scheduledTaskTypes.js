@@ -21,7 +21,7 @@ export const SELF_IMPROVEMENT_TASK_TYPES = [
   'branch-reconcile', 'issue-reconcile', 'dependency-updates', 'feature-ideas',
   'plan-task', 'claim-issue', 'claim-work', 'do-release', 'pr-reviewer',
   'code-reviewer-a', 'code-reviewer-b', 'jira-sprint-manager', 'jira-status-report',
-  'do-replan', 'pr-watcher', 'issue-watcher', 'reference-watch',
+  'do-replan', 'reference-watch',
   // On-demand only; non-committing coordinator posture. See DEFAULT_TASK_PROMPTS['stash-cleanup'].
   'stash-cleanup',
   // Install-wide git hygiene. services/repoSync.js does the provable work with no LLM call and

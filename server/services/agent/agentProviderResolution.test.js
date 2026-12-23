@@ -53,7 +53,7 @@ beforeEach(() => {
 describe('resolveAgentProviderAndModel', () => {
   it('blocks pre-upgrade issue-watcher prompts before selecting any agent provider', async () => {
     expect(await resolveAgentProviderAndModel({ id: 'legacy', metadata: { analysisType: 'issue-watcher', provider: 'cli' } }))
-      .toMatchObject({ ok: false, permanent: true, error: expect.stringContaining('tool-free') });
+      .toMatchObject({ ok: false, permanent: true, error: expect.stringContaining('retired') });
     expect(getActiveProvider).not.toHaveBeenCalled();
     expect(getProviderById).not.toHaveBeenCalled();
   });

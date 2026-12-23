@@ -1026,7 +1026,7 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     expect((await listAuditChanges()).filter((change) => change.accountId === account.id).every((change) => change.undone)).toBe(true);
   });
 
-  it('hands outside review requests and issues in a managed app to their lanes once, and nothing outside it', async () => {
+  it('hands an outside review request in a managed app to the reviewer once, and leaves outside issues in the inbox', async () => {
     await updateAccount(account.id, { mode: 'autopilot' });
     vi.mocked(getAllApps).mockResolvedValue([{ id: 'app-acme', name: 'Acme App', repoPath: '/example/acme-app' }]);
     vi.mocked(listExternalOpenPullRequests).mockResolvedValue({ ok: true, prs: [{ number: 1101, headRefOid: 'a'.repeat(40) }] });
@@ -1050,15 +1050,16 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
       'users/someone': '2019-01-01T00:00:00Z',
     });
 
-    expect((await syncAccountNotifications(account.id)).assist).toMatchObject({ handedOff: 2 });
-    // Each hand-off goes through its lane's own on-demand entry, as an automated origin.
-    const calls = [...vi.mocked(triggerOnDemandTask).mock.calls].sort((a, b) => a[0].localeCompare(b[0]));
+    expect((await syncAccountNotifications(account.id)).assist).toMatchObject({ handedOff: 1 });
+    // The hand-off goes through its lane's own on-demand entry, as an automated origin.
+    const calls = vi.mocked(triggerOnDemandTask).mock.calls;
     expect(calls).toEqual([
-      ['issue-watcher', 'app-acme', { origin: 'github-notification' }],
       ['pr-reviewer', 'app-acme', expect.objectContaining({ targetPullRequest: 1101, origin: 'github-notification' })],
     ]);
     expect((await getNotification(account.id, '1101')).evidence.handoff).toMatchObject({ lane: 'pr-reviewer', appId: 'app-acme', pullNumber: 1101, requestId: 'demand-pr-reviewer' });
-    expect(await getNotification(account.id, '1102')).toMatchObject({ decision: 'handed-off' });
+    const outsideIssue = await getNotification(account.id, '1102');
+    expect(outsideIssue).toMatchObject({ state: 'open', decision: 'needs-you' });
+    expect(outsideIssue.evidence.handoff).toBeUndefined();
     const elsewhere = await getNotification(account.id, '1103');
     expect(elsewhere.decision).toBe('needs-you');
     expect(elsewhere.evidence.handoff).toBeUndefined();
@@ -1068,9 +1069,9 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     expect(screened.filter((title) => !/^Thread 11[56]\d$/.test(title))).toEqual([]);
     expect(actions).toEqual([]);
     await syncAccountNotifications(account.id);
-    expect(triggerOnDemandTask).toHaveBeenCalledTimes(2);
+    expect(triggerOnDemandTask).toHaveBeenCalledTimes(1);
     const activity = (await listAutomationActivity()).filter((entry) => entry.accountId === account.id);
-    expect(activity.map((entry) => [entry.threadId, entry.action, entry.undoable]).sort()).toEqual([['1101', 'handed-off', false], ['1102', 'handed-off', false]]);
+    expect(activity.map((entry) => [entry.threadId, entry.action, entry.undoable])).toEqual([['1101', 'handed-off', false]]);
     vi.mocked(getAllApps).mockResolvedValue([]);
   });
 
@@ -1139,25 +1140,28 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     vi.mocked(getAllApps).mockResolvedValue([{ id: 'app-acme', name: 'Acme App', repoPath: '/example/acme-app' }]);
     vi.mocked(triggerOnDemandTask).mockReset().mockImplementation(async (taskType) => ({ id: `demand-${taskType}` }));
     mockGh(() => listing([
-      thread('1301', { owner: 'acme', repo: 'app', reason: 'subscribed', type: 'Issue', url: 'https://api.github.com/repos/acme/app/issues/1301' }),
+      thread('1301', { owner: 'acme', repo: 'app', reason: 'security_alert', type: 'RepositoryVulnerabilityAlert', url: null }),
       thread('1302', { owner: 'someone', repo: 'other', reason: 'security_alert', type: 'RepositoryVulnerabilityAlert', url: null }),
+      thread('1303', { owner: 'acme', repo: 'app', reason: 'subscribed', type: 'Issue', url: 'https://api.github.com/repos/acme/app/issues/1303' }),
     ]), {
-      'repos/acme/app/issues/1301': { author: 'visitor', association: 'NONE', state: 'open', merged: false },
+      'repos/acme/app/issues/1303': { author: 'visitor', association: 'NONE', state: 'open', merged: false },
       'repos/acme/app/collaborators/visitor/permission': { user: { login: 'visitor' }, permission: 'read' },
     });
     await syncAccountNotifications(account.id);
     const listed = (await listNotifications({ accountId: account.id, view: 'needs-you' })).notifications;
     expect(Object.fromEntries(listed.map((row) => [row.threadId, row.agent]))).toEqual({
-      1301: { lane: 'issue-watcher', refused: null, pin: null },
+      1301: { lane: 'dependency-updates', refused: null, pin: null },
       1302: { lane: 'dependency-updates', refused: 'no-managed-app', pin: null },
+      1303: { lane: 'notification-resolve', refused: 'outside-content', pin: null },
     });
     expect(triggerOnDemandTask).not.toHaveBeenCalled();
 
     // Handed off: the generic lane does not offer a second agent on top of it.
     expect(await resolveWithAgent(account.id, '1301')).toMatchObject({ decision: 'handed-off', agent: { lane: 'notification-resolve', refused: 'handed-off', pin: null } });
-    expect(triggerOnDemandTask).toHaveBeenCalledWith('issue-watcher', 'app-acme', { origin: 'user' });
+    expect(triggerOnDemandTask).toHaveBeenCalledWith('dependency-updates', 'app-acme', { origin: 'user' });
     expect((await getNotification(account.id, '1301')).events.find((event) => event.kind === 'handed-off')).toMatchObject({ actor: 'operator' });
     await expect(resolveWithAgent(account.id, '1302')).rejects.toMatchObject({ status: 409 });
+    await expect(resolveWithAgent(account.id, '1303')).rejects.toMatchObject({ status: 409 });
     expect(triggerOnDemandTask).toHaveBeenCalledTimes(1);
     vi.mocked(getAllApps).mockResolvedValue([]);
   });
@@ -1572,19 +1576,19 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     });
 
     await syncAccountNotifications(account.id);
-    expect(triggerOnDemandTask).toHaveBeenCalledTimes(1);
-    expect(triggerOnDemandTask).toHaveBeenCalledWith('issue-watcher', 'app-acme', { origin: 'github-notification' });
-    expect(await getNotification(account.id, '1602')).toMatchObject({ decision: 'handed-off' });
+    expect(triggerOnDemandTask).not.toHaveBeenCalled();
+    expect(await getNotification(account.id, '1602')).toMatchObject({
+      decision: 'needs-you',
+      agent: { lane: 'notification-resolve', refused: 'outside-content' },
+    });
 
-    // The candidate prefilter agrees with autopilotHandoff: selects 1602 (outside commenter), excludes 1601 (vouched)
-    await query(`UPDATE github_notifications SET decision = 'needs-you' WHERE thread_id = '1602' AND account_id = $1`, [account.id]);
+    // The candidate prefilter agrees with autopilotHandoff: no lane takes issue activity.
     const filter = candidateFilter([], 3);
     const { rows: candidateRows } = await query(
       `SELECT thread_id FROM github_notifications WHERE account_id = $1 AND thread_id = ANY($2::text[]) AND ${filter.sql}`,
       [account.id, ['1601', '1602'], ...filter.params],
     );
-    expect(candidateRows.map((r) => r.thread_id)).toEqual(['1602']);
-    await query(`UPDATE github_notifications SET decision = 'handed-off' WHERE thread_id = '1602' AND account_id = $1`, [account.id]);
+    expect(candidateRows).toEqual([]);
 
     const n1601 = await getNotification(account.id, '1601');
     expect(n1601).toMatchObject({

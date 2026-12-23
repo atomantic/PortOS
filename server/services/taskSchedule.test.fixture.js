@@ -63,8 +63,6 @@ vi.mock('./apps.js', () => ({
   getActiveApps: vi.fn().mockResolvedValue([]),
   getAppById: vi.fn().mockResolvedValue(null),
   getAppTaskTypeOverrides: vi.fn().mockResolvedValue({}),
-  clearAllPrWatcherState: vi.fn().mockResolvedValue({ changed: false }),
-  clearAllIssueWatcherState: vi.fn().mockResolvedValue({ changed: false })
 }))
 
 vi.mock('./taskInputGate.js', () => ({ inputsUnchangedSince: vi.fn().mockResolvedValue(false), readHead: vi.fn() }))

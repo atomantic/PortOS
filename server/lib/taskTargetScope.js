@@ -21,7 +21,7 @@ export const isQueuedWithoutApp = (taskType) =>
   INSTALL_WIDE_TASK_TYPES.has(taskType) || GLOBAL_CRON_HANDLER_TASK_TYPES.has(taskType);
 
 // Task types that only make sense pointed at a managed app; beside the install-wide registry so the on-demand request gate and global generator share one target-scope contract rather than inferring from a task name or generator.
-export const MANAGED_APP_TARGET_TASK_TYPES = new Set(['private-security-assessment', 'pr-reviewer', 'issue-watcher', 'pr-watcher', 'issue-reconcile', 'branch-reconcile', 'repo-maintenance']);
+export const MANAGED_APP_TARGET_TASK_TYPES = new Set(['private-security-assessment', 'pr-reviewer', 'issue-reconcile', 'branch-reconcile', 'repo-maintenance']);
 
 export function requiresManagedAppTarget(taskType) {
   return MANAGED_APP_TARGET_TASK_TYPES.has(taskType);

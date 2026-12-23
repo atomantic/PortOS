@@ -32,7 +32,7 @@ vi.mock('../services/taskScheduleStore.js', () => ({
   loadSchedule: async () => ({
     tasks: {
       'pr-reviewer': { type: 'on-demand', enabled: true },
-      'issue-watcher': { type: 'cron', cronExpression: '0 3 * * *', enabled: true },
+      'reference-watch': { type: 'cron', cronExpression: '0 3 * * *', enabled: true },
       'feature-ideas': { type: 'on-demand', enabled: true },
       'issue-reconcile': { type: 'on-demand', perpetual: true, enabled: true },
       'branch-reconcile': { type: 'on-demand', perpetual: true, autoStart: false, enabled: true },
@@ -97,7 +97,7 @@ describe('automation optimizer routes', () => {
     if (setup === 'fresh install') await rm(optimizerStoreFixture);
     else await writeFile(optimizerStoreFixture, JSON.stringify({ settings: { portosMaintainer: null }, runs: [] }));
 
-    fixture.overrides['portos-default'] = { 'issue-watcher': { enabled: true, interval: '0 3 * * *' } };
+    fixture.overrides['portos-default'] = { 'reference-watch': { enabled: true, interval: '0 3 * * *' } };
     let state = (await request(app).get('/api/cos/automation-optimizer')).body;
     expect(state.defaults.portosMaintainer).toBe(false);
     expect(state.settings.portosMaintainer).toBe(false);
@@ -106,10 +106,10 @@ describe('automation optimizer routes', () => {
     expect(state.apps.find(entry => entry.id === 'app-busy').included).toBe(true);
 
     const { run } = (await request(app).post('/api/cos/automation-optimizer/plan').send(plan([
-      { appId: 'portos-default', taskType: 'issue-watcher', enabled: false, reason: 'Try to disable the watcher' },
+      { appId: 'portos-default', taskType: 'reference-watch', enabled: false, reason: 'Try to disable the watcher' },
     ]))).body;
     expect(run.changes[0]).toMatchObject({ status: 'rejected', rejection: expect.stringMatching(/PortOS maintainer/) });
-    expect(fixture.overrides['portos-default']['issue-watcher']).toEqual({ enabled: true, interval: '0 3 * * *' });
+    expect(fixture.overrides['portos-default']['reference-watch']).toEqual({ enabled: true, interval: '0 3 * * *' });
 
     // Explicit true survives a read and unrelated settings changes, even without automations.
     fixture.overrides['portos-default'] = {};
@@ -157,7 +157,7 @@ describe('automation optimizer routes', () => {
     const response = await request(app).post('/api/cos/automation-optimizer/plan').send(plan([
       { appId: 'app-quiet', taskType: 'pr-reviewer', interval: '0 10 * * 1', reason: 'No PRs in 30 days' },
       { appId: 'app-busy', taskType: 'pr-reviewer', interval: '30 2 * * *', reason: 'Night review' },
-      { appId: 'portos-default', taskType: 'issue-watcher', enabled: true, reason: 'Maintainer lane' },
+      { appId: 'portos-default', taskType: 'reference-watch', enabled: true, reason: 'Maintainer lane' },
       { appId: 'app-busy', taskType: 'not-a-task', enabled: false, reason: 'Typo' },
     ]));
     expect(response.status).toBe(200);

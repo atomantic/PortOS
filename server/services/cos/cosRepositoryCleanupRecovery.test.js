@@ -33,7 +33,7 @@ vi.mock('./cosTaskStore.js', () => ({
   getAllTasks: vi.fn(async () => ({ user: { tasks: [] }, cos: { tasks: [] } })),
   getTaskById: async id => f.tasks[id] ?? null,
 }));
-vi.mock('../prWatcher.js', () => ({ readPendingMergePrs: () => [] }));
+vi.mock('../mergeQueue.js', () => ({ readPendingMergePrs: () => [] }));
 vi.mock('../worktreeManager.js', () => ({ listWorktrees: async () => [] }));
 vi.mock('../branchReconcile.js', () => ({
   listRemoteHeads: async () => new Map([[BRANCH, 'abc']]),

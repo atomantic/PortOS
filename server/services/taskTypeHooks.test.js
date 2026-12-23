@@ -9,11 +9,6 @@ describe('taskTypeHooks registry', () => {
     expect(typeof output).toBe('function');
   });
 
-  it('resolves both hooks for issue-watcher to callables', async () => {
-    expect(typeof await getTaskInputHook('issue-watcher')).toBe('function');
-    expect(typeof await getTaskOutputHook('issue-watcher')).toBe('function');
-  });
-
   it('keeps pr-reviewer input owned by its screened preflight while sharing only the action hook', async () => {
     expect(await getTaskInputHook('pr-reviewer')).toBeNull();
     expect(typeof await getTaskOutputHook('pr-reviewer')).toBe('function');
@@ -38,7 +33,6 @@ describe('taskTypeHooks registry', () => {
 describe('isProgrammaticIoTaskType (#2700)', () => {
   it('recognizes a registered programmatic-I/O task type', () => {
     expect(isProgrammaticIoTaskType('layered-intelligence')).toBe(true);
-    expect(isProgrammaticIoTaskType('issue-watcher')).toBe(true);
     expect(isProgrammaticIoTaskType('pr-reviewer')).toBe(true);
   });
 
@@ -55,10 +49,10 @@ describe('isProgrammaticIoTaskType (#2700)', () => {
 
 describe('resolveTaskHookType', () => {
   it('prefers the live scheduled type and supports archived task projections', () => {
-    expect(resolveTaskHookType({ taskType: 'internal', metadata: { analysisType: 'issue-watcher', taskAnalysisType: 'layered-intelligence' } }))
-      .toBe('issue-watcher');
-    expect(resolveTaskHookType({ taskType: 'internal', metadata: { taskAnalysisType: 'issue-watcher' } }))
-      .toBe('issue-watcher');
+    expect(resolveTaskHookType({ taskType: 'internal', metadata: { analysisType: 'user-action-review', taskAnalysisType: 'layered-intelligence' } }))
+      .toBe('user-action-review');
+    expect(resolveTaskHookType({ taskType: 'internal', metadata: { taskAnalysisType: 'user-action-review' } }))
+      .toBe('user-action-review');
     expect(resolveTaskHookType({ taskType: 'layered-intelligence', metadata: {} })).toBe('layered-intelligence');
   });
 });

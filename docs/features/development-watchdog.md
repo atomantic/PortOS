@@ -35,7 +35,7 @@ with a disposition. Pull request rows carry the head SHA, the first observed
 time and an evidence fingerprint. A trusted pull request quiet for two hours is
 `idle`, so the maintainer can surface it. The watchdog never adopts, resolves,
 reviews or merges a pull request: its review loop belongs to the agent that
-opened it and to the operator's PR automations (`pr-watcher`, `pr-reviewer`).
+opened it and to the operator's PR automations (`pr-reviewer`, merge on green).
 
 A saving scan with the `createTasks` grant also completes review follow-up
 tasks whose pull request is already merged or closed.

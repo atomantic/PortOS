@@ -148,7 +148,10 @@ describe('Wiki Maintenance shipped default', () => {
 
 describe('Automation Schedule Optimizer shipped default', () => {
   const shipped = DEFAULT_JOBS.find(j => j.id === 'job-automation-optimizer')
-  const beforeSelfStarting = shipped.promptTemplate
+  const namingWatchers = shipped.promptTemplate
+    .replace('The PR lane (pr-reviewer) runs', 'PR lanes (pr-reviewer, pr-watcher) run')
+    .replace('Issue lanes (claim-issue,', 'Issue lanes (issue-watcher, claim-issue,')
+  const beforeSelfStarting = namingWatchers
     .replace(' A catalog task marked `selfStarting` starts itself at any hour when an app inherits its cadence, so while either preference is set, never enable it that way: send a cron `interval` that fits with the change.', '')
   const retired = beforeSelfStarting
     .replace(' Verify the configured path is a Git worktree first; if not, leave that app unchanged, note it as skipped, and continue. Do not substitute zero activity for missing evidence.', '')
@@ -163,6 +166,11 @@ describe('Automation Schedule Optimizer shipped default', () => {
     const job = mergedOptimizer(retired)
     expect(job).toMatchObject({ enabled: true, scheduledTime: '06:30', promptTemplate: shipped.promptTemplate })
     expect(job._shippedDefaults.promptTemplate).toBe(shipped.promptTemplate)
+  })
+
+  it('upgrades the unchanged prompt that named the retired watcher lanes', () => {
+    expect(namingWatchers).not.toBe(shipped.promptTemplate)
+    expect(mergedOptimizer(namingWatchers).promptTemplate).toBe(shipped.promptTemplate)
   })
 
   it('upgrades the unchanged prompt that did not mention self-starting tasks', () => {

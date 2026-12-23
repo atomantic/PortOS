@@ -17,7 +17,6 @@ export function developmentWorkIdentity(task) {
   if (isTruthyMeta(m.claimFlow) || ['claim-work', 'claim-issue', 'claim-issue-gitlab'].includes(m.taskAnalysisType)) {
     return { app, kind: 'issue', key: m.claimTarget ? `issue/${m.claimTarget}` : '*' };
   }
-  if ((m.analysisType || m.taskAnalysisType) === 'pr-watcher') return { app, kind: 'pr', key: '*' };
   return null;
 }
 

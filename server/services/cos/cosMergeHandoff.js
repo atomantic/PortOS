@@ -4,7 +4,7 @@
  * A registered run that has pushed its head and satisfied its configured
  * reviews may stop waiting for CI. The server — never the request — binds the
  * repository, PR, exact head, completion policy and review evidence, persists
- * that binding on the app's pending-merge queue, and prWatcher merges only that
+ * that binding on the app's pending-merge queue, and the merge queue merges only that
  * head under its own repository admission once required checks are green.
  * GitHub auto-merge is never enabled: it cannot take the local admission lease
  * at the deferred merge instant, and it can merge before unenforced checks run.
@@ -246,7 +246,7 @@ export async function inspectCompletedOwnerReview({ agentId = null, repoPath, br
     }
     return held('review-successor-exists');
   }
-  const { readPendingMergePrs } = await import('../prWatcher.js');
+  const { readPendingMergePrs } = await import('../mergeQueue.js');
   const handoff = readPendingMergePrs(app).find(entry => prIdentity(entry.prUrl) === prIdentity(prUrl) && entry.prBranch === branch
     && entry.handoff?.headSha === headSha && entry.handoff?.agentId === agent.id && entry.handoff?.taskId === task.id
     && entry.handoff?.startedAt === agent.startedAt && entry.handoff?.repository === repository && entry.handoff?.receiptId);
@@ -330,7 +330,7 @@ export async function handoffPendingMerge({ agentId, prUrl, headSha, worktreePat
   if (view.mergeable !== 'MERGEABLE' || !['', 'APPROVED'].includes(view.reviewDecision ?? '')
     || !Array.isArray(checks) || !checks.length || !checks.every(healthy)
     || !checks.some(check => pending.has(check?.status || check?.state))) return refuse('pr-not-waiting-on-healthy-ci');
-  const { mergeHandoffSuccessorBlocked } = await import('../prWatcher.js');
+  const { mergeHandoffSuccessorBlocked } = await import('../mergeQueue.js');
   if (await mergeHandoffSuccessorBlocked()) return refuse('merge-successor-unavailable');
 
   // Read server-side evidence, never a caller's assertion that CI is busy.
@@ -349,7 +349,7 @@ export async function handoffPendingMerge({ agentId, prUrl, headSha, worktreePat
     id: randomUUID(), appId: app.id, prUrl, prNumber: pr.number, headSha: head, repository,
     queuedAt: new Date().toISOString(),
   };
-  const { queuePendingMerge, followUpHandoffReceipt } = await import('../prWatcher.js');
+  const { queuePendingMerge, followUpHandoffReceipt } = await import('../mergeQueue.js');
   const queued = await queuePendingMerge(app.id, {
     prUrl, prNumber: pr.number, prBranch: view.headRefName, sourceAgentId: agentId,
     sourceTask: {
@@ -396,7 +396,7 @@ export async function hasQueuedMergeHandoff({ prUrl, prBranch, headSha }) {
   const head = String(headSha || '').toLowerCase();
   const target = prIdentity(prUrl);
   if (!target || !prBranch || !SHA_PATTERN.test(head)) return false;
-  const [{ getActiveApps }, { readPendingMergePrs }] = await Promise.all([import('../apps.js'), import('../prWatcher.js')]);
+  const [{ getActiveApps }, { readPendingMergePrs }] = await Promise.all([import('../apps.js'), import('../mergeQueue.js')]);
   const apps = await getActiveApps().catch(() => []);
   return apps.some((app) => readPendingMergePrs(app).some((entry) => entry?.prBranch === prBranch
     && prIdentity(entry.prUrl) === target && isPlainObject(entry.handoff) && entry.handoff.headSha === head));

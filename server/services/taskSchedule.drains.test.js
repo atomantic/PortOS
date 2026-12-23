@@ -576,22 +576,22 @@ describe('taskSchedule', () => {
         getActiveApps.mockResolvedValue(appIds.map(id => ({ id, name: `Example ${id}` })));
         const cron = '15 9 * * *';
         const override = { enabled: true, ...(ownCron && { interval: cron }) };
-        getAppTaskTypeOverrides.mockResolvedValue({ 'pr-watcher': override });
+        getAppTaskTypeOverrides.mockResolvedValue({ 'reference-watch': override });
         getAppTaskTypeInterval.mockResolvedValue(override.interval || null);
         const parkedAt = '2026-01-01T12:00:00.000Z';
         mockSchedule({
-          tasks: { 'pr-watcher': { enabled: true, type: ownCron ? 'on-demand' : 'cron', cronExpression: ownCron ? null : cron } },
+          tasks: { 'reference-watch': { enabled: true, type: ownCron ? 'on-demand' : 'cron', cronExpression: ownCron ? null : cron } },
           executions: {
-            'task:pr-watcher': { perApp: { 'app-1': { failureParkedAt: parkedAt, failureParkReason: 'task-blocked', consecutiveFailures: 5 } } },
+            'task:reference-watch': { perApp: { 'app-1': { failureParkedAt: parkedAt, failureParkReason: 'task-blocked', consecutiveFailures: 5 } } },
             'task:repo-sync': { perApp: {}, failureParkedAt: parkedAt, failureParkReason: 'timeout', consecutiveFailures: 6 },
           },
         });
         const { tasks } = await getScheduleStatus();
-        expect(tasks['pr-watcher'].failureParks).toEqual([
+        expect(tasks['reference-watch'].failureParks).toEqual([
           { appId: 'app-1', appName: 'Example app-1', parkedAt, reason: 'task-blocked', consecutiveFailures: 5, fixPending: false },
         ]);
-        expect(tasks['pr-watcher'].appSchedules).toHaveLength(ownCron ? 3 : 0);
-        expect(tasks['pr-watcher'].unparkedAppRun).toEqual({
+        expect(tasks['reference-watch'].appSchedules).toHaveLength(ownCron ? 3 : 0);
+        expect(tasks['reference-watch'].unparkedAppRun).toEqual({
           parkedAppCount: 1, enabledAppCount: 3, nextRunAt: '2026-01-01T17:15:00.000Z',
         });
         expect(tasks['repo-sync'].failureParks).toEqual([
@@ -600,7 +600,7 @@ describe('taskSchedule', () => {
         expect(tasks['do-release'].failureParks).toEqual([]);
         getAppTaskTypeOverrides.mockClear();
         expect(await getScheduleStatus({ failureParksOnly: true })).toEqual({
-          tasks: Object.fromEntries(['pr-watcher', 'repo-sync'].map(taskType => [taskType, {
+          tasks: Object.fromEntries(['reference-watch', 'repo-sync'].map(taskType => [taskType, {
             displayName: tasks[taskType].displayName,
             failureParks: tasks[taskType].failureParks,
           }])),

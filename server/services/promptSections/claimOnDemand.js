@@ -113,9 +113,8 @@ Part of #\${EPIC}"\`. Use \`Part of #\${EPIC}\`, NEVER \`Closes #\${EPIC}\`. ${l
 /** The Phase 1b text a GitHub or GitLab claim prompt carries for one completion policy. */
 export const buildClaimEpicSection = (forge, leaveOpen) => (forge === 'github' ? claimGithubEpic : claimGitlabEpic)(leaveOpen);
 
-// Handing an issue to a human volunteer writes the SAME forge state the
-// issue-watcher's deterministic pass writes when it resolves the same comment
-// first (issueWatcher/handbackAndVolunteers.js#assignVolunteer) — one policy, rendered here as shell.
+// Handing an issue to a human volunteer writes the forge state in
+// formatVolunteerClaimCommands, rendered here as shell.
 // `${CANDIDATE}` is likewise literal shell text set by the agent's own script.
 const VOLUNTEER_CLAIM_GH = formatVolunteerClaimCommands('"${CANDIDATE}"').join('\n   ');
 
@@ -130,7 +129,7 @@ export const buildClaimGithubHandoff = (pinned) => `   If there is a claimant, s
    gh issue edit "\${CANDIDATE}" --add-assignee "$CLAIMANT"
    gh issue view "\${CANDIDATE}" --json assignees -q '.assignees[].login'
    \`\`\`
-   The readback MUST contain the exact \`$CLAIMANT\` login. Once verified, write the volunteer-claim markers — **a volunteer claim IS a claim**, so it leaves exactly what an autonomous claim leaves minus the worktree: \`in-progress\` stamped and the contributor invitations retired, because the issue is taken and must stop advertising itself to the next human. This is the same state PortOS's deterministic issue-watcher writes when it resolves the same comment first, so it cannot matter which path got there:
+   The readback MUST contain the exact \`$CLAIMANT\` login. Once verified, write the volunteer-claim markers — **a volunteer claim IS a claim**, so it leaves exactly what an autonomous claim leaves minus the worktree: \`in-progress\` stamped and the contributor invitations retired, because the issue is taken and must stop advertising itself to the next human:
    \`\`\`bash
    ${VOLUNTEER_CLAIM_GH}
    \`\`\`

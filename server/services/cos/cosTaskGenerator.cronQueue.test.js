@@ -69,10 +69,10 @@ describe('scheduled managed-app queue admission', () => {
   });
 
   it('captures every simultaneous cron, including an app override, during app cooldown', async () => {
-    due = [dueCron('do-release'), { ...dueCron('pr-watcher'), interval: { type: 'on-demand' } }, drain];
+    due = [dueCron('do-release'), { ...dueCron('stash-cleanup'), interval: { type: 'on-demand' } }, drain];
     loadAppActivity.mockResolvedValue({ apps: { 'example-app': { cooldownUntil: new Date(Date.now() + 60_000).toISOString() } } });
     await run();
-    expect(persistTask.mock.calls.map(([task]) => task.metadata.analysisType)).toEqual(['do-release', 'pr-watcher']);
+    expect(persistTask.mock.calls.map(([task]) => task.metadata.analysisType)).toEqual(['do-release', 'stash-cleanup']);
     expect(recordExecution).toHaveBeenCalledTimes(2);
     // A later tick sees the persisted tasks even after their clock window closes.
     due = [drain];
@@ -81,12 +81,12 @@ describe('scheduled managed-app queue admission', () => {
   });
 
   it.each(['pending', 'in_progress', 'blocked'])('keeps same-type %s dedup while allowing a sibling clock slot', async status => {
-    due = [dueCron('do-release'), dueCron('pr-watcher')];
+    due = [dueCron('do-release'), dueCron('stash-cleanup')];
     const task = queuedTask('do-release', status);
     task.metadata.blockedCategory = 'release-remediation-required';
     await run([task]);
-    expect(prepareTask.mock.calls.map(([type]) => type)).toEqual(['pr-watcher']);
-    expect(recordExecution).toHaveBeenCalledExactlyOnceWith('task:pr-watcher', 'example-app');
+    expect(prepareTask.mock.calls.map(([type]) => type)).toEqual(['stash-cleanup']);
+    expect(recordExecution).toHaveBeenCalledExactlyOnceWith('task:stash-cleanup', 'example-app');
     if (status === 'blocked') {
       // A blocked task holding its slot is the dedupe working: info, never warn.
       expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('Skipping do-release for Example App: blocked task'), expect.any(Object));
@@ -231,21 +231,21 @@ describe('scheduled managed-app queue admission', () => {
   });
 
   it('supersedes a failed watcher only when its next run is due', async () => {
-    const task = queuedTask('pr-watcher', 'blocked');
+    const task = queuedTask('stash-cleanup', 'blocked');
     task.metadata.blockedCategory = 'max-retries';
     due = [drain];
     await run([task]);
     expect(updateTask).not.toHaveBeenCalled();
     expect(prepareTask.mock.calls.map(([type]) => type)).toEqual(['security']);
 
-    due = [dueCron('pr-watcher')];
+    due = [dueCron('stash-cleanup')];
     prepareTask.mockClear();
     await run([task]);
     expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { status: 'completed', metadata: {
       taskOutcome: 'superseded', taskOutcomeNote: 'The next scheduled run is due.',
     } }, 'internal', expect.objectContaining({ expectedStatus: 'blocked', expectedTask: { metadata: task.metadata } }));
-    expect(prepareTask.mock.calls.map(([type]) => type)).toEqual(['pr-watcher']);
-    expect(persistTask.mock.calls.filter(([queued]) => queued.metadata.analysisType === 'pr-watcher')).toHaveLength(1);
+    expect(prepareTask.mock.calls.map(([type]) => type)).toEqual(['stash-cleanup']);
+    expect(persistTask.mock.calls.filter(([queued]) => queued.metadata.analysisType === 'stash-cleanup')).toHaveLength(1);
   });
 
   it('lets another background type run past an expired hold without duplicating the blocked type', async () => {
@@ -426,7 +426,7 @@ describe('scheduled managed-app queue admission', () => {
   });
 
   it('does not consume cadence for generator declines or disk-level duplicate races', async () => {
-    due = [dueCron('do-release'), dueCron('pr-watcher')];
+    due = [dueCron('do-release'), dueCron('stash-cleanup')];
     prepareTask.mockResolvedValueOnce({ task: null });
     persistTask.mockResolvedValueOnce({ duplicate: true });
     await run();

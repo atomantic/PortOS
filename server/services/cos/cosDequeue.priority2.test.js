@@ -55,7 +55,7 @@ vi.mock('../appActivity.js', async (importActual) => ({
   ...(await importActual()),
   isAppOnCooldown: async (appId) => appId === mocks.cooldownAppId,
 }));
-vi.mock('../prWatcher.js', async (importActual) => ({
+vi.mock('../mergeQueue.js', async (importActual) => ({
   ...(await importActual()),
   sweepPendingMergePrs: async () => ({ merged: 0, escalated: 0, timedOut: 0 }),
 }));

@@ -1,4 +1,8 @@
-/** Serialize issue-watcher updates and merge per-PR approval changes onto the current app state. */
+/**
+ * Serialize the PR reviewer's per-app state writes and merge per-PR approval
+ * changes onto the current app state. The stored key stays `issueWatcherState`:
+ * pending approvals written before the rename must still be read.
+ */
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { isDeepStrictEqual } from 'node:util';
 import { getAppById, updateApp } from '../apps.js';

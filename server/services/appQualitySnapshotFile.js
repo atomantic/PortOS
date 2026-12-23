@@ -636,7 +636,7 @@ async function queueMergeWhenGreenFallback(app, pr, deps) {
     return true;
   }
   const queuePendingMerge = deps.queuePendingMerge
-    || (await import('./prWatcher.js')).queuePendingMerge;
+    || (await import('./mergeQueue.js')).queuePendingMerge;
   return queuePendingMerge(app.id, {
     prUrl: pr.url,
     prNumber: pr.number,

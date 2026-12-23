@@ -8,7 +8,6 @@
  */
 
 import { dashboardEvents } from './dashboardEvents.js';
-import { reviewEvents } from './reviewEvents.js';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
@@ -377,37 +376,6 @@ export async function updateSchedule(mutate) {
     if (needsSave || changed) await saveScheduleNow(schedule);
     return result;
   });
-}
-
-/**
- * Reset execution history for a task type
- */
-export async function resetExecutionHistory(taskType, appId = null) {
-  const { wasParked, ...result } = await updateSchedule(async (schedule) => {
-    const key = executionKey(taskType);
-    const execution = schedule.executions[key];
-
-    if (!execution) {
-      return { result: { error: 'No execution history found' }, changed: false };
-    }
-
-    const wasParked = appId
-      ? Boolean(execution.perApp?.[appId]?.failureParkedAt)
-      : Boolean(execution.failureParkedAt || Object.values(execution.perApp || {}).some(record => record?.failureParkedAt));
-    if (appId) {
-      if (execution.perApp?.[appId]) delete execution.perApp[appId];
-    } else {
-      delete schedule.executions[key];
-    }
-
-    return { result: { success: true, taskType, appId, wasParked }, changed: true };
-  });
-
-  if (result.error) return result;
-  if (wasParked) reviewEvents.emit('queue:changed');
-  emitLog('info', `Reset execution history for ${taskType}`, { appId }, '📅 TaskSchedule');
-
-  return result;
 }
 
 /**

@@ -33,7 +33,7 @@ const reconcileEidoverseRuntime = vi.hoisted(() => vi.fn(async () => ({ running:
 vi.mock('../services/eidoverse/eidoverseRuntime.js', () => ({ reconcileEidoverseRuntime }));
 
 const clearPendingMergeAssessmentHolds = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('../services/prWatcher.js', () => ({ clearPendingMergeAssessmentHolds }));
+vi.mock('../services/mergeQueue.js', () => ({ clearPendingMergeAssessmentHolds }));
 
 const syncSoftwareAutoMaintenanceSchedule = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('../services/software/softwareAutoMaintenance.js', () => ({ syncSoftwareAutoMaintenanceSchedule }));

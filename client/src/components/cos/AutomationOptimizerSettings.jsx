@@ -29,7 +29,7 @@ export function PortosMaintainerControl({ maintainer, onChange, compact = false 
       <div className="min-w-0">
         <p className="text-sm font-medium text-port-text">PortOS maintainer</p>
         <p className="mt-1 text-xs leading-relaxed text-port-text-muted">
-          Off by default. Turn this on to let the optimizer tune this instance&apos;s PortOS maintenance automations (issue watcher, PR reviewer, claim lanes).
+          Off by default. Turn this on to let the optimizer tune this instance&apos;s PortOS maintenance automations (PR reviewer, claim lanes).
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">

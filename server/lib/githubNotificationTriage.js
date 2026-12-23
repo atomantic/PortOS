@@ -236,18 +236,16 @@ export function selectNotificationProvider({ account, providers = [], policy = {
   return { code: 'github-notification-provider-not-allowed' };
 }
 
-// A thread goes to the lane that already owns its kind of work. Issue
-// activity qualifies while it would otherwise wait for you.
-const HANDOFF_ISSUE_DECISIONS = new Set(['needs-you', 'surface']);
+// A thread goes to the lane that already owns its kind of work.
 const PULL_PATH_RE = /\/pulls\/(\d{1,9})$/;
 
 // The notification kinds an automation rule can name (GITHUB_AGENT_RULE_KINDS
 // in lib/githubValidation.js).
 export const AGENT_RULE_KINDS = Object.freeze(['review-request', 'security-alert', 'issue-activity', 'ci-activity', 'own-pr', 'dependabot-pr', 'pull-request', 'mention', 'release', 'other']);
 // Rule kinds named by GitHub's own notification reason rather than the subject.
-// A subject kind owns a lane (issue watcher, PR actions), so these never move a
-// thread out of it: they take done / mute / leave only, and a matching one wins
-// over the subject kind's rule. `approval_requested`, `invitation` and
+// A subject kind carries its own routing (issue activity, PR actions), so these
+// never move a thread out of it: they take done / mute / leave only, and a
+// matching one wins over the subject kind's rule. `approval_requested`, `invitation` and
 // `security_alert` have no kind: they are never acted on automatically.
 export const REASON_RULE_KIND_REASONS = Object.freeze({
   'reason-comment': ['comment'],
@@ -266,8 +264,8 @@ export const AGENT_RULE_ACTIONS = Object.freeze(['agent', 'done', 'mute', 'leave
 // A security alert is never marked done or muted by a rule.
 const AGENT_ONLY_RULE_KINDS = new Set(['security-alert']);
 // Kinds no specific lane owns: an `agent` rule on one sends it to the generic
-// lane on Autopilot. Review, issue and alert rules keep their meaning from
-// before #13192 (their own lanes), so they never start a generic run.
+// lane on Autopilot. Review and alert rules keep to their own lanes, and issue
+// activity stays in the inbox, so none of them starts a generic run.
 export const GENERIC_RULE_KINDS = Object.freeze(['ci-activity', 'own-pr', 'dependabot-pr', 'pull-request', 'mention', 'release', 'other']);
 const GENERIC_KIND_SET = new Set(GENERIC_RULE_KINDS);
 const RULE_REPO_RE = /^(?:\*|[A-Za-z0-9_.-]{1,100}\/(?:\*|[A-Za-z0-9_.-]{1,100}))$/;
@@ -469,8 +467,8 @@ const rulePin = (rule) => {
  * Lanes: an outside PR's review request in a managed app goes to
  * `pr-reviewer`; a review request for a PR by you or a trusted author goes to
  * a review-only `/do:review` run
- * (`do-review`, opt-in for Autopilot through an agent rule); outside issue
- * activity to `issue-watcher`; a security alert to the app's
+ * (`do-review`, opt-in for Autopilot through an agent rule); a security alert to
+ * the app's
  * `dependency-updates`, or, in a repo of yours with no app or a global
  * advisory, a one-off `security-fix` run in a scratch clone. Any other open
  * thread goes to the generic `notification-resolve` run, refused unless its
@@ -494,9 +492,6 @@ export function agentHandoff({ account, row }) {
     // needs a managed app (`needsApp` below refuses it otherwise).
     if (pullNumber > 0 && REVIEW_TRUST.has(row.trust)) plan = { lane: 'do-review', pullNumber, repo: row.repo_full_name, optIn: true };
     else if (pullNumber > 0 && row.decision === 'suggest-untrusted-review') plan = { lane: 'pr-reviewer', pullNumber };
-  } else if (kind === 'issue-activity' && HANDOFF_ISSUE_DECISIONS.has(row.decision)
-    && (row.trust === 'outside' || (evidence.commenter && !['yours', 'trusted'].includes(evidence.commenterTrust)))) {
-    plan = { lane: 'issue-watcher' };
   } else if (kind === 'security-alert' && row.decision === 'surface-high') {
     // A managed app's own dependency lane reads the repo's Dependabot alerts and
     // PRs, not the thread. A repo of yours with no app, or an advisory that

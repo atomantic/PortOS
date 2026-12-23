@@ -1115,7 +1115,7 @@ describe('reconcile (JIRA tracker)', () => {
 });
 
 // #6112 — `in-progress` had three appliers and only two releasers. A volunteer
-// assigned by the issue-watcher (or by the claim prompt's handoff) who never
+// assigned by the claim prompt's handoff who never
 // opened a PR matched STALLED on every pass, indefinitely.
 describe('abandoned volunteer claims', () => {
   const staleIssue = (overrides = {}) => ({

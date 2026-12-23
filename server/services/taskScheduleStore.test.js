@@ -15,8 +15,7 @@ vi.mock('./apps.js', () => ({
   getAppTaskTypeInterval: vi.fn().mockResolvedValue(null),
   getAppTaskTypeIntervalMs: vi.fn().mockResolvedValue(null),
   getActiveApps: vi.fn().mockResolvedValue([]),
-  getAppTaskTypeOverrides: vi.fn().mockResolvedValue({}),
-  clearAllPrWatcherState: vi.fn().mockResolvedValue({ changed: false })
+  getAppTaskTypeOverrides: vi.fn().mockResolvedValue({})
 }));
 
 vi.mock('../lib/timezone.js', () => ({

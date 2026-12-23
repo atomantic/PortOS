@@ -753,7 +753,7 @@ export function describeStep(step) {
 }
 
 /**
- * Branches the app's pr-watcher queue owns (undefined without an app; null when
+ * Branches the app's merge queue owns (undefined without an app; null when
  * the record is unreadable, which holds every branch in reconcile).
  */
 async function readAppPendingMergeBranches(appId) {

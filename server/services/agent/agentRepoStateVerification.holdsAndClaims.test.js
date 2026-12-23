@@ -142,7 +142,7 @@ describe('verifyAgentRepoState — never fires', () => {
     expect(result.skipReason).toBe(REPO_STATE_SKIPS.FOLLOW_UP_PENDING);
   });
 
-  it('defers while pr-watcher still holds the PR for a deterministic merge', async () => {
+  it('defers while the merge queue still holds the PR for a deterministic merge', async () => {
     // The merge-on-green GitHub path never spawns a follow-up TASK — it queues the
     // PR on the app record for the next watcher tick. Reading only the task queue
     // would call every one of those branches leaked.

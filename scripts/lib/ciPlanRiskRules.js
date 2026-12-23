@@ -168,7 +168,7 @@ export const IRREVERSIBLE_RULES = [
   /^server\/(?:lib|routes|services)\/(?:peer|sharing|dataSync|federat|instances|sync)/,
   /^server\/services\/(?:[^/]+\/)+(?:sync|[^/]*(?:Sync|syncMerge|peerMerge))\.js$/,
   // Posts, messages, approvals and spending in the owner's name.
-  /^server\/(?:lib|routes|services)\/(?:message|imessage|telegram|gmailApi|tribeOutreach|publicClaim|issueWatcher|prReviewer|.*(?:[pP]ublish(?!Kit)|Spend))/,
+  /^server\/(?:lib|routes|services)\/(?:message|imessage|telegram|gmailApi|tribeOutreach|publicClaim|prReviewer|.*(?:[pP]ublish(?!Kit)|Spend))/,
 ];
 
 export const DOCUMENTATION_RULES = [

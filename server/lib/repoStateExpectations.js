@@ -36,7 +36,7 @@ export const REPO_STATE_SKIPS = Object.freeze({
 
 /**
  * Should this run be audited, and under which end-state shape? Returns `staysOpen` (the PR is a human's to land, so its branch survives) and `prExpected`; every check derives from those in `classifyRepoStateIssues`.
- * A failed run is never audited (its branch/worktree are PRESERVED by merge-evidence retention and `resolveResumePointer` so a retry resumes). A pending owner (review-loop follow-up, pr-watcher pending merge) defers the audit:
+ * A failed run is never audited (its branch/worktree are PRESERVED by merge-evidence retention and `resolveResumePointer` so a retry resumes). A pending owner (review-loop follow-up, queued merge) defers the audit:
  * `FOLLOW_UP_PENDING` is tested last because answering costs two file reads.
  *
  * @param {object} params

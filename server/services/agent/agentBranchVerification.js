@@ -46,14 +46,14 @@ const PENDING_OWNER_STATUSES = new Set(['pending', 'in_progress', 'blocked', 'ch
  *
  *   1. a review-loop / merge follow-up TASK, which checks the branch out, drives
  *      the reviewers, and merges; and
- *   2. a pr-watcher PENDING MERGE (`pendingMergePrs` on the app record) — the
- *      model-free path a merge-on-green GitHub PR takes, merged by the next
- *      watcher tick once CI is green.
+ *   2. a PENDING MERGE (`pendingMergePrs` on the app record) — the model-free
+ *      path a merge-on-green GitHub PR takes, merged by the next queue sweep
+ *      once CI is green.
  *
  * In both cases the branch is *supposed* to still exist right now, so auditing it
  * would report the thing about to land it as debris. The follow-up is itself a
- * worktree agent, so its own completion gets audited; a pr-watcher merge is
- * audited by nothing here, deliberately — pr-watcher owns that PR end to end.
+ * worktree agent, so its own completion gets audited; a queued merge is audited
+ * by nothing here, deliberately — the merge queue owns that PR end to end.
  *
  * @param {string} branchName
  * @param {object|null} app - the managed app record (carries `pendingMergePrs`)
@@ -96,7 +96,7 @@ async function branchHasPendingOwner(branchName, sourceWorkspace, app, cleanupOw
   }
 
   if (!app) return false;
-  const { readPendingMergePrs } = await import('../prWatcher.js');
+  const { readPendingMergePrs } = await import('../mergeQueue.js');
   const pending = readPendingMergePrs(app);
   if (!Array.isArray(pending)) return null;
   return pending.some(entry => entry?.prBranch === branchName);

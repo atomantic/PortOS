@@ -47,7 +47,7 @@ vi.mock('../cos/cosTaskStore.js', () => ({
   getTaskById: vi.fn().mockResolvedValue(null),
   updateTask: vi.fn().mockResolvedValue({ status: 'completed' }),
 }));
-vi.mock('../prWatcher.js', () => ({ readPendingMergePrs: vi.fn().mockReturnValue([]) }));
+vi.mock('../mergeQueue.js', () => ({ readPendingMergePrs: vi.fn().mockReturnValue([]) }));
 vi.mock('../worktreeManager.js', () => ({ listWorktrees: vi.fn().mockResolvedValue([]) }));
 vi.mock('../branchReconcile.js', () => ({
   listRemoteHeads: vi.fn().mockResolvedValue(new Map()),
@@ -121,7 +121,7 @@ import { getAppById } from '../apps.js';
 import { resolveRetirementApp } from '../retirementAppScope.js';
 import { addNotification, exists as notificationExists } from '../notifications.js';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
-import { readPendingMergePrs } from '../prWatcher.js';
+import { readPendingMergePrs } from '../mergeQueue.js';
 import { execGit } from '../../lib/execGit.js';
 import { existsSync } from 'fs';
 import { REPO_STATE_ISSUES, REPO_STATE_SKIPS } from '../../lib/repoStateExpectations.js';

@@ -59,7 +59,6 @@ const catalogForTask = {
   'pr-reviewer-eligibility': catalogs.reviews,
   'pr-reviewer-review': catalogs.reviews,
   'reference-watch': catalogs.reference,
-  'pr-watcher': catalogs.reviews,
   'refresh-local-llm-catalog': catalogs.media,
 };
 

@@ -11,7 +11,7 @@ vi.mock('./branchReconcile.js', async (importOriginal) => ({
 vi.mock('./branchReconcileOutcome.js', () => ({ getBranchReconcileOutcome: vi.fn(), recordBranchReconcileOutcome: vi.fn() }));
 vi.mock('./repoCleanupObservation.js', () => ({ readCheckoutPathPresence: vi.fn(), readLocalBranchPresence: vi.fn() }));
 vi.mock('./cos/cosEvents.js', () => ({ emitLog: vi.fn() }));
-vi.mock('./prWatcher.js', () => ({ readPendingMergePrs: vi.fn(() => [{ prBranch: 'claim/queued' }]) }));
+vi.mock('./mergeQueue.js', () => ({ readPendingMergePrs: vi.fn(() => [{ prBranch: 'claim/queued' }]) }));
 import { readCheckoutPathPresence, readLocalBranchPresence } from './repoCleanupObservation.js';
 import { recordCleanupOutcome, recordRepoCleanupRecovery } from './cos/cosAgentLifecycle.js';
 import { getAppById } from './apps.js';

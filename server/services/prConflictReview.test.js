@@ -5,7 +5,7 @@ import { publishConflictReview } from './prConflictReview.js';
 const mocks = vi.hoisted(() => ({ gh: vi.fn(), resolve: vi.fn(), getSelfLogin: vi.fn() }));
 vi.mock('./github/github.js', () => ({ execGh: mocks.gh }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: mocks.resolve }));
-vi.mock('./prWatcher/discovery.js', () => ({ getSelfLogin: mocks.getSelfLogin }));
+vi.mock('./github/ghSelfLogin.js', () => ({ getSelfLogin: mocks.getSelfLogin }));
 
 const head = 'a'.repeat(40);
 const app = { repoPath: '/repo', forgeAccount: 'bound-account' };

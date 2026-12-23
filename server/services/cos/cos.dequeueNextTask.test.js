@@ -109,7 +109,7 @@ vi.mock('./cosLocalEndpointSlots.js', async (importActual) => ({
   localEndpointCapacityError: vi.fn(async () => mocks.localCapacityError),
 }));
 
-vi.mock('../prWatcher.js', async original => ({ ...await original(), sweepPendingMergePrs: mocks.sweep }));
+vi.mock('../mergeQueue.js', async original => ({ ...await original(), sweepPendingMergePrs: mocks.sweep }));
 vi.mock('../investigationRetry.js', async original => ({ ...await original(), retryTasksResolvedByInvestigation: mocks.retryInvestigation }));
 vi.mock('../investigationDependencyWait.js', () => ({
   bindInvestigationDependencyEvents: vi.fn(),

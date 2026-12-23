@@ -46,7 +46,7 @@ const SHADOW_SCHEMA_VERSION = 3;
 const emptyShadow = () => ({ schemaVersion: SHADOW_SCHEMA_VERSION, decisions: {}, updatedAt: null });
 
 /**
- * Serialized read-modify-write over the counters file: the email-triage and issue-watcher
+ * Serialized read-modify-write over the counters file: the email-triage and notification-triage
  * schedules both fold into it, and interleaved load+save would discard increments, the
  * operator's only evidence before flipping a source to `prefer`. Built on first use
  * because `PATHS.data` is re-rooted by suites.

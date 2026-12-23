@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../lib/gitRepositoryIdentity.js', () => ({ readGitCommonDirectory: vi.fn() }));
 vi.mock('../investigationTaskProducer.js', () => ({ readAllTasksFlat: vi.fn() }));
 vi.mock('../apps.js', () => ({ getAppById: vi.fn() }));
-vi.mock('../prWatcher.js', () => ({ readPendingMergePrs: vi.fn() }));
+vi.mock('../mergeQueue.js', () => ({ readPendingMergePrs: vi.fn() }));
 // An unreadable inventory stops an unowned run at the very next gate.
 vi.mock('../worktreeManager.js', () => ({ listWorktrees: vi.fn(async () => { throw new Error('unreadable'); }) }));
 vi.mock('../cos/cosTaskStore.js', () => ({ getTaskById: vi.fn() }));
@@ -17,7 +17,7 @@ import { verifyRunBranches } from './agentBranchVerification.js';
 import { readGitCommonDirectory } from '../../lib/gitRepositoryIdentity.js';
 import { readAllTasksFlat } from '../investigationTaskProducer.js';
 import { getAppById } from '../apps.js';
-import { readPendingMergePrs } from '../prWatcher.js';
+import { readPendingMergePrs } from '../mergeQueue.js';
 
 const BRANCH = 'claim/issue-1';
 const apps = {

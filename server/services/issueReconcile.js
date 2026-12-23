@@ -388,8 +388,7 @@ async function listGithubMergedWindow(ghList, fullName, apiHost) {
 /**
  * Fetch issue/PR facts from GitHub, normalized to the common shape. Returns null
  * on a base list failure (transient: the caller skips). `gh` targets the repo via
- * `--repo <repoSpec>`, the host-qualified `HOST/OWNER/REPO` selector (mirroring
- * prWatcher, so enterprise repos and fork+upstream checkouts resolve
+ * `--repo <repoSpec>`, the host-qualified `HOST/OWNER/REPO` selector (so enterprise repos and fork+upstream checkouts resolve
  * deterministically); `fullName` is plain `OWNER/REPO` for display.
  * @param {string} repoPath - checkout whose account every `gh` call runs as
  * @param {string} repoSpec - host-qualified `HOST/OWNER/REPO` selector for gh

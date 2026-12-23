@@ -33,7 +33,7 @@ vi.mock('../mergedPrEvidence.js', async original => ({ ...await original(), read
 vi.mock('../prProbe.js', async original => ({ ...await original(), probePrForBranch: async (_repo, branch) => fixture.forges ? { readable: true, prState: fixture.forges[branch] ? 'MERGED' : null,
   prUrl: fixture.forges[branch]?.prUrl || null, prNumber: fixture.forges[branch] ? 42 : null, cli: 'gh' } : ({ readable: true,
   prState: fixture.forge ? 'MERGED' : 'OPEN', prUrl: 'https://github.com/example/repo/pull/42', prNumber: 42, cli: 'gh' }) }));
-vi.mock('../prWatcher.js', () => ({ readPendingMergePrs: () => [] }));
+vi.mock('../mergeQueue.js', () => ({ readPendingMergePrs: () => [] }));
 vi.mock('../cos/cosTaskStore.js', () => ({
   getTaskById: async () => JSON.parse(await readFile(join(fixture.root, 'task.json'), 'utf8')),
   getAllTasks: async () => ({ user: { tasks: [fixture.task] }, cos: { tasks: [] } }),
