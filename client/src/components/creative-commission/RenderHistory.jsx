@@ -260,7 +260,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
         {r.projectId && !sketches && onRate && (
           <div className="mt-auto pt-1">
             {onlySketch
-              ? <RunFeedback sketch runId={onlySketch.id} name={onlySketch.title} current={sketchReaction(onlySketch)} onRate={onRateSketch} />
+              ? <RunFeedback sketch runId={onlySketch.id} name={onlySketch.title} current={{ ...sketchReaction(onlySketch), tags: current?.tags }} onRate={onRateSketch} tasteAware={!!r.tasteRecipe} />
               : <RunFeedback runId={r.id} current={current} onRate={onRate} tasteAware={!!r.tasteRecipe} />}
           </div>
         )}

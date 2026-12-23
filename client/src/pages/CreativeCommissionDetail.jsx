@@ -130,17 +130,22 @@ function CommissionDetail({ id }) {
     const byId = new Map([...olderSketches, ...(sketches || [])].map((sketch) => [sketch.id, sketch]));
     return Map.groupBy(byId.values(), (sketch) => sketch.run_id);
   }, [sketches, sketchesError, olderSketches]);
-  const handleRateSketch = useCallback(async (sketchId, rating, note) => {
+  const handleRateSketch = useCallback(async (sketchId, rating, note, tags) => {
     try {
-      const { rating: saved, note: savedNote, rated_at } = await rateSketch(sketchId, { rating: rating && (rating === 'up' ? 'good' : 'bad'), note }, { silent: true });
+      const { rating: saved, note: savedNote, rated_at, run_id: runId } = await rateSketch(sketchId, { rating: rating && (rating === 'up' ? 'good' : 'bad'), note, tags }, { silent: true });
       const apply = (rows) => (rows || []).map((row) => (row.id === sketchId ? { ...row, rating: saved, note: savedNote, rated_at } : row));
       setSketches(apply);
       setOlderSketches(apply);
+      // The steering choices are kept with the run's feedback. Taking the rating back takes them back too.
+      if (tags) {
+        const own = saved ? [{ runId, rating, note, tags }] : [];
+        setCommission((prev) => prev && { ...prev, feedback: [...prev.feedback.filter((entry) => entry.runId !== runId), ...own] });
+      }
       toast.success(saved ? 'Feedback saved. It steers the next run' : 'Saved');
     } catch (e) {
       toast.error(e?.message || 'Failed to save feedback');
     }
-  }, [setSketches]);
+  }, [setCommission, setSketches]);
 
   const patchForm = useCallback((path, value) => setForm((prev) => patchFormState(prev, path, value)), []);
 

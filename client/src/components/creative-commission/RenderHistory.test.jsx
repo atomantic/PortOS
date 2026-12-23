@@ -47,6 +47,35 @@ describe('RenderHistory taste-aware runs', () => {
   });
 });
 
+describe('RenderHistory finished tune', () => {
+  const tune = { id: 's-tune', run_id: 'run-tune', kind: 'music', status: 'ready', title: 'Slow bell', media_key: 'track:track-1', rating: 'good', note: '', rated_at: 'now' };
+  const mount = (run, props) => render(
+    <MemoryRouter>
+      <RenderHistory
+        runs={[{ id: 'run-tune', ranAt: new Date().toISOString(), status: 'completed', projectId: 'cd-tune', ...run }]}
+        feedback={[{ runId: 'run-tune', rating: 'up', note: '', tags: ['keep-anchors'] }]}
+        projectsById={new Map([['cd-tune', { id: 'cd-tune', status: 'complete' }]])} projectsLoading={false}
+        sketchesByRun={new Map([['run-tune', [tune]]])} onRate={vi.fn()} {...props}
+      />
+    </MemoryRouter>,
+  );
+
+  it('keeps the steering buttons of a taste run, shows the saved choice and saves a new one', async () => {
+    const onRateSketch = vi.fn(async () => {});
+    mount({ tasteRecipe: recipe }, { onRateSketch });
+    expect(screen.getByRole('button', { name: 'Keep anchors' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'More experimental' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save feedback for Slow bell' }));
+    await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-tune', 'up', '', ['keep-anchors', 'more-experimental']));
+  });
+
+  it('offers no steering on a run without a taste recipe', () => {
+    mount({});
+    expect(screen.getByRole('button', { name: 'Like Slow bell' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Keep anchors' })).toBeNull();
+  });
+});
+
 describe('RenderHistory render state', () => {
   const now = new Date().toISOString();
   const runs = [
@@ -124,7 +153,7 @@ describe('RenderHistory sketch sets', () => {
     expect(screen.getByRole('button', { name: 'Like Title s-image' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('button', { name: 'Like Title s-late' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dislike Title s-text' }));
-    await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-text', 'down', '', []));
+    await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-text', 'down', '', undefined));
   });
 
   it('plays a tune in place, from the new set and from a run before sets existed', () => {
