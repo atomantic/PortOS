@@ -257,6 +257,7 @@ describe('image-to-3D model orchestration', () => {
       status: 'ready',
       assetPath: '/data/image-to-3d/image3d-example/model.glb',
       generatedAt: '2026-01-01T00:00:00Z',
+      generationOperationId: null,
     });
     expect(current.error).toMatch(/exited 1/);
     expect(current.runs.at(-1)).toMatchObject({ status: 'failed' });
@@ -356,7 +357,7 @@ describe('image-to-3D model orchestration', () => {
 
       expect(killSpy).toHaveBeenCalled();
       expect(claimRelease).toHaveBeenCalled();
-      expect(current).toMatchObject({ status: 'canceled', error: null });
+      expect(current).toMatchObject({ status: 'canceled', error: null, generationOperationId: null });
       expect(current.runs.at(-1)).toMatchObject({ status: 'canceled' });
       expect(errorSpy).not.toHaveBeenCalled();
       expect(drainActivityNotesForTests().map((note) => note.phase)).toEqual(['start', 'cancellation', 'drained']);
@@ -373,7 +374,7 @@ describe('image-to-3D model orchestration', () => {
       await cancelModelGeneration('image3d-example');
       await waitForRenderSettled();
       expect(current).toMatchObject({
-        status: 'ready', assetPath: '/data/image-to-3d/image3d-example/model.glb', error: null,
+        status: 'ready', assetPath: '/data/image-to-3d/image3d-example/model.glb', error: null, generationOperationId: null,
       });
       expect(current.runs.at(-1)).toMatchObject({ status: 'canceled' });
     });
@@ -388,7 +389,7 @@ describe('image-to-3D model orchestration', () => {
       releaseEnsureDir();
       await waitForRenderSettled();
       expect(runTrellis2Generate).not.toHaveBeenCalled();
-      expect(current.status).toBe('canceled');
+      expect(current).toMatchObject({ status: 'canceled', generationOperationId: null });
     });
 
     it('reports nothing to stop for an idle or unknown model', async () => {
