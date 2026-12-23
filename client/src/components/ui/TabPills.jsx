@@ -148,7 +148,7 @@ export default function TabPills({
   useLayoutEffect(() => {
     const tab = tabRefs.current[activeIndex];
     const strip = stripRef.current;
-    if (!scrollCue || !tab || !strip?.clientWidth) return;
+    if (variant === 'filter' || !tab || !strip?.clientWidth) return;
     const behavior = lastRevealOverflow.current === hasOverflow ? scrollBehavior : 'instant';
     lastRevealOverflow.current = hasOverflow;
     const tabBounds = tab.getBoundingClientRect();
@@ -161,7 +161,7 @@ export default function TabPills({
       strip.scrollBy({ left: delta, behavior });
       if (behavior === 'instant') syncPosition();
     }
-  }, [activeTab, activeIndex, variant, scrollCue, scrollBehavior, hasOverflow, syncPosition]);
+  }, [activeTab, activeIndex, variant, scrollBehavior, hasOverflow, syncPosition]);
 
   useEffect(() => {
     const strip = stripRef.current;
