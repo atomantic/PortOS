@@ -12,7 +12,10 @@ export const MUSIC_VIDEO_API_CONTRACTS = {
     post: summarized('Create a music video project', 'The created project', { status: 201, errors: validationFailure('Invalid project') }),
   },
   '/api/music-video/:id': {
-    get: summarized('Read a music video project', 'The project with any active publish-kit, DCP or MIDI job', { errors: projectNotFound }),
+    get: summarized('Read a music video project',
+      'The project with any active publish-kit, DCP or MIDI job. A take its shot does not use has promptOmitted instead of its prompt; view=full returns every prompt', {
+        errors: { ...validationFailure('Invalid view'), ...projectNotFound },
+      }),
     patch: summarized('Update a music video project', 'The saved project, or the edit result with edit=1', {
       errors: {
         ...validationFailure('Invalid update'),

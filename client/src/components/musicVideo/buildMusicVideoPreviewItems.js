@@ -2,7 +2,7 @@ import { musicVideoBlenderMediaUrl } from '../../services/apiMusicVideo.js';
 import { normalizeImage, normalizeVideo } from '../media/normalize.js';
 import { castAndSetsPreviewItems } from './cast/CastAndSetsReferenceProgress.jsx';
 import { videoPosterForJob } from '../../lib/creativeDirectorPreview.js';
-import { sceneTakeList } from '../../lib/musicVideoTakes.js';
+import { sceneTakeList, sceneUsesTake } from '../../lib/musicVideoTakes.js';
 import { blenderStillPreviewItems } from '../../lib/musicVideoBlender.js';
 
 // Shared lightbox: final render first (it sits above the board), then each
@@ -26,6 +26,13 @@ export default function buildMusicVideoPreviewItems(selected, finalVideoSrc, ble
     ...normalizeVideo({ id, filename, prompt }),
     previewUrl: videoPosterForJob(id),
   });
+  // The shot's present prompt labels only a take the shot uses. A take whose prompt the open project left out
+  // (#25799) says so, and `useMusicVideoPreview` reads it on open.
+  const takeItem = (scene, take, shotPrompt) => {
+    const prompt = take.prompt || (sceneUsesTake(scene, take) && shotPrompt) || '';
+    const item = take.kind === 'video' ? videoItem(take.assetId, `${take.assetId}.mp4`, prompt) : normalizeImage({ filename: take.assetId, prompt });
+    return take.promptOmitted ? { ...item, compact: true, prompt: undefined, promptOmittedFrom: { sceneId: scene.sceneId, take } } : item;
+  };
   if (selected.renderHistoryId && finalVideoSrc) {
     items.push(videoItem(
       selected.renderHistoryId,
@@ -38,19 +45,13 @@ export default function buildMusicVideoPreviewItems(selected, finalVideoSrc, ble
   for (const scene of selected.scenes || []) {
     const frames = sceneTakeList(scene, 'image')
       .sort((a, b) => (b.assetId === scene.referenceImageId) - (a.assetId === scene.referenceImageId));
-    for (const take of frames) {
-      items.push(normalizeImage({ filename: take.assetId, prompt: take.prompt || scene.framePrompt || scene.prompt || '' }));
-    }
+    for (const take of frames) items.push(takeItem(scene, take, scene.framePrompt || scene.prompt));
     const endFrames = sceneTakeList(scene, 'endImage')
       .sort((a, b) => (b.assetId === scene.endImageId) - (a.assetId === scene.endImageId));
-    for (const take of endFrames) {
-      items.push(normalizeImage({ filename: take.assetId, prompt: take.prompt || scene.endFramePrompt || scene.prompt || '' }));
-    }
+    for (const take of endFrames) items.push(takeItem(scene, take, scene.endFramePrompt || scene.prompt));
     const clips = sceneTakeList(scene, 'video')
       .sort((a, b) => (b.assetId === scene.videoHistoryId) - (a.assetId === scene.videoHistoryId));
-    for (const take of clips) {
-      items.push(videoItem(take.assetId, `${take.assetId}.mp4`, take.prompt || scene.prompt || ''));
-    }
+    for (const take of clips) items.push(takeItem(scene, take, scene.prompt));
   }
   // Cast & sets references and their inputs open here too, never as a raw file.
   items.push(...castAndSetsPreviewItems(selected.castAndSets));

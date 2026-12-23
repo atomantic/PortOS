@@ -259,6 +259,11 @@ const musicVideoPoolAssetSchema = z.object({
   if (!parsed.success) ctx.addIssue({ code: 'custom', path: ['assetId'], message: parsed.error.issues[0].message });
 });
 
+/** `?view=full` on a project read: every take's prompt too, which the open project leaves out for takes no shot uses. */
+export const musicVideoProjectReadQuerySchema = z.object({
+  view: z.literal('full').optional(),
+}).strict();
+
 /** `?edit=1` on a project PATCH: the tab asks for the board edit result instead of the project. */
 export const musicVideoProjectPatchQuerySchema = z.object({
   edit: z.literal('1').optional(),
