@@ -15,7 +15,7 @@
 import { basename } from 'path';
 import { emitToOperators } from './socketIo.js';
 import { mediaJobEvents } from './mediaJobQueue/index.js';
-import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
+import { withSerializedBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
 import { storyboardFirstFrameFile } from '../lib/storyboard/storyboardGuidance.js';
 
@@ -62,12 +62,12 @@ export function initMusicVideoCollectionHook() {
   completedHandler = (job) => {
     const target = musicVideoCollectionTarget(job);
     if (!target) return;
-    const handled = withBackupAssetPublication(() => serialize(target.projectId, async () => {
+    const handled = withSerializedBackupAssetPublication(serialize, target.projectId, async () => {
       if (await fileIntoMusicVideoCollection(target.projectId, target.assets)) {
         // Generation can finish before the new asset belongs to the pool.
         emitToOperators('music-video:media-pool:changed', { projectId: target.projectId });
       }
-    }))
+    })
       .catch((err) => console.error(`❌ music-video collection hook failed for ${target.projectId}: ${err?.message || err}`));
     inFlight.add(handled);
     handled.finally(() => inFlight.delete(handled));

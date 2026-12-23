@@ -119,6 +119,22 @@ export async function withBackupAssetPublication(work, { timeoutMs = DEFAULT_DRA
   }
 }
 
+/** Register the lease and FIFO position in the caller's turn, before async
+ * admission can reorder same-key work or detach a synchronous event child. */
+export function withSerializedBackupAssetPublication(serialize, key, work) {
+  const turn = Promise.withResolvers();
+  const publication = withBackupAssetPublication(async () => {
+    await turn.promise;
+    return work();
+  }).then(value => ({ value }), error => ({ error, failed: true }));
+  return serialize(key, async () => {
+    turn.resolve();
+    const result = await publication;
+    if (result.failed) throw result.error;
+    return result.value;
+  });
+}
+
 function buildPublicationTimeoutError(owner) {
   return Object.assign(busyError(`Timed out waiting for backup publication admission${owner?.path ? ` at ${owner.path}` : ''}. No publication writes started. Reconcile the interrupted backup or restore before retiring its exact ownership record; do not remove it by age or PID.`), {
     owner, ...(owner?.path ? { recoveryPath: owner.path } : {}),

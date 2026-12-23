@@ -36,7 +36,7 @@
  */
 
 import { mediaJobEvents } from './mediaJobQueue/index.js';
-import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
+import { withSerializedBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
 import { createNewestWinsGuard } from '../lib/createNewestWinsGuard.js';
 
@@ -108,33 +108,25 @@ export function createMediaJobImageHook(config) {
     if (completedHandler) return;
 
     completedHandler = (job) => {
-      // Admitted synchronously (before any await) so the attach — a durable
-      // row write that points at the render's file — is never split by a backup cut.
-      const work = withBackupAssetPublication(async () => {
+      const logCrash = (err) => console.log(`⚠️ ${label} hook crashed: ${err?.message || err}`);
+      const work = (async () => {
         const ctx = decode(job);
         if (!ctx) return;
         const sKey = sceneKey ? sceneKey(ctx) : null;
-
-        const result = await serialize(serializeKey(ctx), async () => {
-          // Newest-render-wins: drop an out-of-order older render (null, same as a declined
-          // attach); checked and recorded inside the serialize section so it never races.
-          if (sKey && guard.isStale(sKey, ctx.queuedAt)) return null;
-          const r = await attach(ctx);
-          // Record the slot's newest queuedAt only once the attach applied: a failed attach must not advance the guard.
-          if (sKey && r != null) guard.mark(sKey, ctx.queuedAt);
-          return r;
-        }).catch((err) => {
-          const where = describe ? ` → ${describe(ctx)}` : '';
-          // The video lane has no filename (it attaches a history id); fall back to `describe`.
-          console.log(`⚠️ ${label} hook failed for ${ctx.filename || 'render'}${where}: ${err?.message || String(err)}`);
-          return null;
+        return withSerializedBackupAssetPublication(serialize, serializeKey(ctx), async () => {
+          if (sKey && guard.isStale(sKey, ctx.queuedAt)) return;
+          let result;
+          try {
+            result = await attach(ctx);
+            if (sKey && result != null) guard.mark(sKey, ctx.queuedAt);
+          } catch (err) {
+            const where = describe ? ` → ${describe(ctx)}` : '';
+            console.log(`⚠️ ${label} hook failed for ${ctx.filename || 'render'}${where}: ${err?.message || String(err)}`);
+            return;
+          }
+          if (result != null) onAttached(ctx, result);
         });
-
-        if (result != null) onAttached(ctx, result);
-      }).catch((err) => {
-        // Last-resort net for synchronous throws (unexpected job shape, etc).
-        console.log(`⚠️ ${label} hook crashed: ${err?.message || err}`);
-      });
+      })().catch(logCrash);
       inFlight.add(work);
       work.finally(() => inFlight.delete(work));
     };
