@@ -9,8 +9,12 @@
  * records which model made it and whether it passed its alignment check. The
  * modeling stage sees every candidate and picks the best.
  *
- * Staleness is derived, never stored: a map whose source image is no longer the
- * image in that view slot is out of date. Pure: no I/O.
+ * The record's measured size lives in its payload as `dimensions` (meters), and
+ * a finished 3D model is `kind: 'model'` media whose `library.builtFrom` names
+ * the view images it was built from.
+ *
+ * Staleness is derived, never stored: a map or model whose source image is no
+ * longer the image in that view slot is out of date. Pure: no I/O.
  */
 
 export const VIEW_SLOTS = Object.freeze(['front', 'side', 'back']);
@@ -41,6 +45,33 @@ export function normalizeView(value) {
   const fovDeg = inRange(value.fovDeg, ...VIEW_CAMERA_LIMITS.fovDeg);
   if (fovDeg !== undefined) out.fovDeg = fovDeg;
   return out;
+}
+
+// Payload `dimensions`: the subject's measured bounding box in meters.
+export const DIMENSION_KEYS = Object.freeze(['heightM', 'widthM', 'depthM']);
+export const DIMENSION_LABELS = Object.freeze({ heightM: 'Height', widthM: 'Width', depthM: 'Depth' });
+export const DIMENSION_MAX_M = 100000;
+
+/** `{ heightM?, widthM?, depthM? }` with positive meters, or undefined when none is set. */
+export function normalizeDimensions(value) {
+  if (!isObj(value)) return undefined;
+  const out = {};
+  for (const key of DIMENSION_KEYS) {
+    const n = value[key];
+    if (typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= DIMENSION_MAX_M) out[key] = n;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** `library.builtFrom` on a model: the view image per slot it was built from, or undefined. */
+export function normalizeBuiltFrom(value) {
+  if (!isObj(value)) return undefined;
+  const out = {};
+  for (const slot of VIEW_SLOTS) {
+    const key = cleanStr(value[slot], 300);
+    if (key) out[slot] = key;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 const MAX_CHECK_REASONS = 6;
@@ -87,6 +118,16 @@ export function mapCandidates(media, sourceKey, type) {
 export function staleMaps(media) {
   const current = new Set(Object.values(viewImages(media)).filter(Boolean).map((m) => m.mediaKey));
   return live(media).filter((m) => isMapRole(m.role) && !current.has(m.library?.derivedFrom?.mediaKey));
+}
+
+/** The record's finished 3D models (`kind: 'model'`), newest first as listed. */
+export const modelMedia = (media) => live(media).filter((m) => m.kind === 'model');
+
+/** A model built from view images that are no longer in their slots. A model with no `builtFrom` is never flagged. */
+export function isModelStale(model, views) {
+  const built = model?.library?.builtFrom;
+  if (!isObj(built)) return false;
+  return Object.entries(built).some(([slot, key]) => views?.[slot]?.mediaKey !== key);
 }
 
 // The instruction sent with the source image. Shown to the person as a prompt

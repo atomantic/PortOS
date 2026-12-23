@@ -20,6 +20,7 @@ import { cleanStringArray, sanitizeListWith } from './storyBibleFields.js';
 import { sanitizeIdentityPack } from './storyBibleIdentityPack.js';
 import { ensureRevealIssue } from './storyBibleReveal.js';
 import { nowIso } from '../primitives/nowIso.js';
+import { normalizeDimensions } from '../catalog/catalogSurfaceMaps.js';
 
 // Portable production posture only. Performer identity, contracts, source
 // recordings, provider ids, and local artifact paths must never enter a
@@ -632,6 +633,7 @@ export function sanitizeCharacter(raw, { idPrefix = DEFAULT_ID_PREFIX.character,
     speechPattern: trimTo(raw.speechPattern, BIBLE_LIMITS.SPEECH_PATTERN_MAX),
     visualNotes: trimTo(raw.visualNotes, BIBLE_LIMITS.VISUAL_NOTES_MAX),
     physicalDescription,
+    ...measuredDimensions(raw),
     personality: trimTo(raw.personality, BIBLE_LIMITS.PERSONALITY_MAX),
     background: trimTo(raw.background, BIBLE_LIMITS.BACKGROUND_MAX),
     // Visual identity (graphic-novelist-grade). These feed the
@@ -747,7 +749,13 @@ export function sanitizeCharacter(raw, { idPrefix = DEFAULT_ID_PREFIX.character,
 // Absent stays absent so entries without a size keep their shape.
 function realWorldSize(raw) {
   const size = trimTo(raw.size, BIBLE_LIMITS.SIZE_MAX);
-  return size ? { size } : {};
+  return { ...(size ? { size } : {}), ...measuredDimensions(raw) };
+}
+
+// The measured bounding box in meters the 3D stages scale to (#25639), beside the prose `size`.
+function measuredDimensions(raw) {
+  const dimensions = normalizeDimensions(raw.dimensions);
+  return dimensions ? { dimensions } : {};
 }
 
 export function sanitizePlace(raw, { idPrefix = DEFAULT_ID_PREFIX.place, preserveTimestamps = true } = {}) {

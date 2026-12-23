@@ -9,6 +9,7 @@ vi.mock('../../hooks/useImageRenderSettings', () => {
     backends: [{ id: 'codex', label: 'Codex', icon: Icon }, { id: 'gemini', label: 'Gemini', icon: Icon }], imageCfg: { mode: 'codex' },
   }) };
 });
+vi.mock('../media/GlbViewer', () => ({ default: ({ src }) => <div data-testid="glb">{src}</div> }));
 vi.mock('../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 import Catalog3dPanel from './Catalog3dPanel';
 import { generateCatalogSurfaceMap, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
@@ -22,11 +23,15 @@ const media = [
   depth('good-depth.png', 'front.png', { ok: true, reasons: [] }),
   depth('bad-depth.png', 'front.png', { ok: false, reasons: ['The depth map is nearly flat.'] }),
   depth('old-depth.png', 'replaced.png', { ok: true, reasons: [] }),
+  { mediaKey: 'built.glb', kind: 'model', library: { builtFrom: { front: 'front.png' } } },
+  { mediaKey: 'older.glb', kind: 'model', library: { builtFrom: { front: 'replaced.png' } } },
 ];
 const mount = (props = {}) => render(<MemoryRouter>
   <Catalog3dPanel record={{ id: 'prop', type: 'object', payload: { size: 'about 2 m tall' } }} media={media} missingMedia={new Set()}
     onChanged={vi.fn()} onDetach={vi.fn()} {...props} />
 </MemoryRouter>);
+// The model viewer loads lazily; wait for it so no update lands after the test.
+const mountReady = async (props) => { const view = mount(props); await screen.findAllByTestId('glb'); return view; };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -35,8 +40,8 @@ beforeEach(() => {
 });
 
 describe('Catalog3dPanel', () => {
-  it('shows the size, each view, every candidate with its check, and out-of-date maps', () => {
-    mount();
+  it('shows the size, each view, every candidate with its check, and out-of-date maps', async () => {
+    await mountReady();
     expect(screen.getByText('about 2 m tall')).toBeTruthy();
     expect(screen.getByText('No side view yet.')).toBeTruthy();
     expect(screen.getByText('Depth map · 2')).toBeTruthy();
@@ -47,7 +52,7 @@ describe('Catalog3dPanel', () => {
 
   it('puts an image in a view slot', async () => {
     const onChanged = vi.fn();
-    mount({ onChanged });
+    await mountReady({ onChanged });
     fireEvent.click(screen.getAllByRole('button', { name: 'Choose image' })[0]);
     const picker = screen.getByRole('list', { name: 'Images for the side view' });
     fireEvent.click(picker.querySelectorAll('button')[1]);
@@ -56,7 +61,7 @@ describe('Catalog3dPanel', () => {
   });
 
   it('composes a map with the chosen model before sending it, and runs local depth straight away', async () => {
-    mount();
+    await mountReady();
     fireEvent.click(screen.getByRole('button', { name: 'Gemini' }));
     fireEvent.click(screen.getAllByRole('button', { name: 'Make' })[1]);
     expect(generateCatalogSurfaceMap).not.toHaveBeenCalled();
@@ -66,9 +71,20 @@ describe('Catalog3dPanel', () => {
     await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenLastCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'depth', mode: 'local-depth' }));
   });
 
+  it('shows the measured size and each saved model, flagging one built from a replaced view, and uploads a GLB', async () => {
+    const onUpload = vi.fn(async () => true);
+    await mountReady({ onUpload, record: { id: 'prop', type: 'object', payload: { size: 'tall', dimensions: { heightM: 2, depthM: 0.5 } } } });
+    expect(screen.getByText('Height 2 m · Depth 0.5 m')).toBeTruthy();
+    expect((await screen.findAllByTestId('glb')).map((el) => el.textContent)).toEqual(['/data/models/built.glb', '/data/models/older.glb']);
+    expect(screen.getAllByText(/Out of date: a view image changed/)).toHaveLength(1);
+    const file = new File(['glTF'], 'model.glb');
+    fireEvent.change(screen.getByLabelText('Upload GLB'), { target: { files: [file] } });
+    await waitFor(() => expect(onUpload).toHaveBeenCalledWith(file));
+  });
+
   it('asks for camera height and field of view on an environment view', async () => {
-    mount({ record: { id: 'place', type: 'place', payload: {} } });
-    expect(screen.getByText('No real-world size yet. Add one on the Profile tab.')).toBeTruthy();
+    await mountReady({ record: { id: 'place', type: 'place', payload: {} } });
+    expect(screen.getByText('No real-world size yet. Add its measured size on the Profile tab.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Camera height (m)'), { target: { value: '1.7' } });
     fireEvent.blur(screen.getByLabelText('Camera height (m)'));
     await waitFor(() => expect(updateCatalogIngredientMediaLibrary).toHaveBeenCalledWith('place', { mediaKey: 'front.png', kind: 'reference', view: { slot: 'front', cameraHeightM: 1.7 } }));

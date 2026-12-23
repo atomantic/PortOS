@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 import { Box, Check, Cpu, Loader2, X } from '../icons';
 import CatalogMediaTile from './CatalogMediaTile';
+import FilePickerButton from '../ui/FilePickerButton';
 import BackendChipStrip from '../media/BackendChipStrip';
 import ModelInputPreview from '../media/ModelInputPreview';
 import toast from '../ui/Toast';
@@ -11,15 +13,19 @@ import { generateCatalogSurfaceMap, updateCatalogIngredientMediaLibrary } from '
 import { RENDER_TARGET } from '../../lib/imageGenModes';
 import { UNRESOLVED_RENDER_CFG } from '../../lib/pipelineImageDefaults';
 import {
-  LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES, VIEW_SLOTS, isMapRole, mapCandidates, staleMaps, viewImages,
+  DIMENSION_KEYS, DIMENSION_LABELS, LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES, VIEW_SLOTS,
+  isMapRole, isModelStale, mapCandidates, modelMedia, normalizeDimensions, staleMaps, viewImages,
 } from '../../../../server/lib/catalog/catalogSurfaceMaps.js';
 
+const GlbViewer = lazyWithReload(() => import('../media/GlbViewer'));
 const SLOT_LABELS = { front: 'Front', side: 'Side', back: 'Back' };
 const isViewCandidate = (m) => !m.deleted && (m.kind === 'portrait' || m.kind === 'reference') && !isMapRole(m.role);
 
-// A record's stated real-world size: a character's Height stat, else an object's or place's size.
+// The measured size the 3D stages scale to, else the prose size (a character's Height stat).
 function sizeText(record) {
   const payload = record?.payload || {};
+  const dims = normalizeDimensions(payload.dimensions);
+  if (dims) return DIMENSION_KEYS.filter((key) => dims[key]).map((key) => `${DIMENSION_LABELS[key]} ${dims[key]} m`).join(' · ');
   if (record?.type === 'character') {
     const stat = (Array.isArray(payload.stats) ? payload.stats : []).find((s) => /^\s*height\s*$/i.test(String(s?.label || '')));
     return String(stat?.value || '').trim();
@@ -77,7 +83,7 @@ function CameraFields({ view, disabled, onSave }) {
  * model (or depth on this machine). Every candidate is kept with its check
  * result; the modeling stage chooses among them.
  */
-export default function Catalog3dPanel({ record, media, missingMedia, readOnly, onChanged, onDetach }) {
+export default function Catalog3dPanel({ record, media, missingMedia, readOnly, onChanged, onDetach, onUpload }) {
   const { backends, imageCfg } = useImageRenderSettings({ target: RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, needsInputImages: true });
   const [mode, setMode] = useState(null);
   // Settings not loaded yet reads as UNRESOLVED_RENDER_CFG, not as "no backends".
@@ -92,6 +98,14 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
   const list = Array.isArray(media) ? media : [];
   const views = useMemo(() => viewImages(list), [list]);
   const stale = useMemo(() => staleMaps(list), [list]);
+  const models = useMemo(() => modelMedia(list), [list]);
+  const [uploading, setUploading] = useState(false);
+  const uploadModel = async (file) => {
+    if (!file || !onUpload) return;
+    setUploading(true);
+    await onUpload(file);
+    setUploading(false);
+  };
   const candidates = list.filter(isViewCandidate);
   const size = sizeText(record);
   const isPlace = record?.type === 'place';
@@ -125,7 +139,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
         <div>
           <h2 className="text-sm font-semibold text-port-text flex items-center gap-1.5"><Box size={14} aria-hidden="true" /> 3D references</h2>
           <p className="text-xs text-port-text-muted mt-1">
-            {size ? <>Real-world size: <span className="text-port-text">{size}</span></> : 'No real-world size yet. Add one on the Profile tab.'}
+            {size ? <>Real-world size: <span className="text-port-text">{size}</span></> : 'No real-world size yet. Add its measured size on the Profile tab.'}
           </p>
         </div>
         {!readOnly && backends.length > 0 && (
@@ -215,6 +229,30 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
             </div>
           );
         })}
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">3D model</h3>
+          {!readOnly && onUpload && (
+              <FilePickerButton accept=".glb,model/gltf-binary" disabled={uploading} onChange={(e) => uploadModel(e.target.files?.[0])}
+                className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-2 inline-flex items-center gap-1">
+                {uploading && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}Upload GLB
+              </FilePickerButton>
+          )}
+        </div>
+        {models.length === 0 ? <p className="text-xs text-port-text-muted">No 3D model yet. World Builder saves the one it builds here; you can also upload a GLB.</p> : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {models.map((m) => (
+              <div key={m.mediaKey} className="rounded border border-port-border p-2 space-y-1">
+                {isModelStale(m, views) && <p className="text-xs text-port-warning">Out of date: a view image changed since this model was built.</p>}
+                <Suspense fallback={<div className="aspect-square bg-port-bg" />}>
+                  <GlbViewer src={`/data/models/${encodeURIComponent(m.mediaKey)}`} downloadHref={`/data/models/${encodeURIComponent(m.mediaKey)}`} className="w-full aspect-square" />
+                </Suspense>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {stale.length > 0 && (

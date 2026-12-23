@@ -55,6 +55,7 @@ const CHARACTER_SECTIONS = [
       ['pronouns',      'Pronouns',          'text'],
       ['age',           'Age',               'text'],
       ['coreTheme',     'Core Theme',        'text'],
+      ['dimensions',    'Measured size (meters)', 'dimensions'],
     ],
   },
   {
@@ -108,6 +109,7 @@ const PLACE_SECTIONS = [
       ['slugline', 'Slugline', 'text'],
       ['era',      'Era',      'text'],
       ['size',     'Real-world size', 'size'],
+      ['dimensions', 'Measured size (meters)', 'dimensions'],
       ['intExt',   'Interior / exterior', 'intExt'],
       ['timeOfDay', 'Time of day', 'timeOfDay'],
       ['weather',  'Weather',  'text'],
@@ -135,6 +137,7 @@ const OBJECT_SECTIONS = [
     fields: [
       ['description',  'Description',  'textarea'],
       ['size',         'Real-world size', 'size'],
+      ['dimensions',   'Measured size (meters)', 'dimensions'],
     ],
   },
   {

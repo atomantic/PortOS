@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mapCandidates, mapTypeOfRole, normalizeMapInfo, normalizeView, staleMaps, viewImages } from './catalogSurfaceMaps.js';
+import { isModelStale, mapCandidates, mapTypeOfRole, modelMedia, normalizeDimensions, normalizeMapInfo, normalizeView, staleMaps, viewImages } from './catalogSurfaceMaps.js';
+import { sanitizeCharacter, sanitizeObject, sanitizePlace } from '../story/storyBibleSanitizers.js';
 import { normalizeLibrary } from './catalogMediaLibrary.js';
 
 const view = (mediaKey, slot, extra = {}) => ({ mediaKey, kind: 'reference', library: { view: { slot } }, ...extra });
@@ -28,5 +29,23 @@ describe('catalog surface maps', () => {
       map('c.png', 'depth', 'front.png'), map('n.png', 'normals', 'front.png', true), map('old.png', 'depth', 'replaced.png', true)];
     expect(mapCandidates(media, 'front.png', 'depth').map((m) => m.mediaKey)).toEqual(['b.png', 'a.png', 'c.png']);
     expect(staleMaps(media).map((m) => m.mediaKey)).toEqual(['old.png']);
+  });
+
+  it('keeps a measured size in meters on every 3D type, dropping bad numbers', () => {
+    expect(normalizeDimensions({ heightM: 1.8, widthM: 0, depthM: '2' })).toEqual({ heightM: 1.8 });
+    expect(normalizeDimensions({ heightM: -1 })).toBeUndefined();
+    const dimensions = { heightM: 2, widthM: 1, depthM: 0.5 };
+    expect(sanitizeCharacter({ name: 'Example', dimensions }).dimensions).toEqual(dimensions);
+    expect(sanitizeObject({ name: 'Example', size: 'tall', dimensions }).dimensions).toEqual(dimensions);
+    expect(sanitizePlace({ name: 'Example', dimensions }).dimensions).toEqual(dimensions);
+    expect('dimensions' in sanitizeObject({ name: 'Example', dimensions: { heightM: 'x' } })).toBe(false);
+  });
+
+  it('lists models and flags one whose view images were replaced', () => {
+    const media = [view('front.png', 'front'), { mediaKey: 'a.glb', kind: 'model', library: normalizeLibrary({ builtFrom: { front: 'front.png', top: 'x' } }) },
+      { mediaKey: 'b.glb', kind: 'model', library: { builtFrom: { front: 'old.png' } } }, { mediaKey: 'c.glb', kind: 'model', library: {} }];
+    const views = viewImages(media);
+    expect(media[1].library.builtFrom).toEqual({ front: 'front.png' });
+    expect(modelMedia(media).map((m) => [m.mediaKey, isModelStale(m, views)])).toEqual([['a.glb', false], ['b.glb', true], ['c.glb', false]]);
   });
 });

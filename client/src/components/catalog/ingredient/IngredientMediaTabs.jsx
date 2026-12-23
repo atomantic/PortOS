@@ -123,6 +123,7 @@ export default function IngredientMediaTabs({ record, draft, activeTab, hasTabs,
           readOnly={readOnly}
           onChanged={refreshMedia}
           onDetach={readOnly ? undefined : actions.detach}
+          onUpload={readOnly ? undefined : actions.upload}
         />
       )}
 
