@@ -7,6 +7,7 @@ import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import OverflowMenu from '../ui/OverflowMenu';
 import MediaImage from '../MediaImage';
 import MoodBoardPinPrompt from './MoodBoardPinPrompt';
+import usePinDraft from './usePinDraft';
 import { moodBoardItemSrc, moodBoardItemVideoSrc, moodBoardItemAnalysisSource } from '../../lib/moodBoardItemSrc';
 import { isMoodBoardItemAnalyzed, moodBoardItemPrompt, moodBoardItemSendLinks } from '../../lib/moodBoardAnalysis';
 import { isMoodBoardPromptCaption } from '../../../../server/lib/moodBoardStyleContext.js';
@@ -19,11 +20,11 @@ const THUMBNAIL_REACH = 576;
 
 const focusWithoutScroll = (element) => element?.focus({ preventScroll: true });
 
-function PinCaptionField({ caption, onSave, onClose, returnFocusRef }) {
+function PinCaptionField({ caption, onSave, onDraftChange, onClose, returnFocusRef }) {
   const fieldRef = useRef(null);
   const discardRef = useRef(false);
-  const [draft, setDraft] = useState(caption);
-  useEffect(() => { fieldRef.current?.focus({ preventScroll: true }); }, []);
+  const { draft, setDraft, saving, leave } = usePinDraft({ text: caption, onSave, onClose, onDraftChange });
+  useEffect(() => { focusWithoutScroll(fieldRef.current); }, []);
   return (
     <LimitedTextarea
       autoSize
@@ -33,20 +34,16 @@ function PinCaptionField({ caption, onSave, onClose, returnFocusRef }) {
       placeholder="Add a caption…"
       limit={CAPTION_LIMIT}
       rows={1}
+      readOnly={saving}
       onChange={(event) => setDraft(event.target.value)}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.stopPropagation();
         discardRef.current = true;
-        returnFocusRef.current?.focus({ preventScroll: true });
+        focusWithoutScroll(returnFocusRef.current);
         onClose();
       }}
-      onBlur={async (event) => {
-        if (discardRef.current) return;
-        const next = event.target.value.trim();
-        // A failed save keeps the field and its draft.
-        if (next === caption || await onSave(next)) onClose();
-      }}
+      onBlur={() => { if (!discardRef.current) leave(); }}
       className="mt-1 block w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-port-text outline-none focus:border-port-accent"
     />
   );
@@ -78,7 +75,7 @@ function PinStatus({ children }) {
 }
 
 function MoodBoardItemCard({
-  item, position, width, height, markAnalyzed, playing, extracting, rendering, onShape,
+  item, position, width, height, markAnalyzed, playing, extracting, rendering, leaveGuard, onShape, onDraftChange,
   onPlay, onPreview, onUpdateText, onRemove, onExtractFrames, onPickFrames, onRender, onAnalyze,
 }) {
   const [editing, setEditing] = useState(null); // 'caption' | 'prompt' | 'remove'
@@ -206,7 +203,7 @@ function MoodBoardItemCard({
       </div>
 
       {editing === 'caption' ? (
-        <PinCaptionField caption={caption} onSave={(text) => onUpdateText(item, 'caption', text)} onClose={close} returnFocusRef={menuRef} />
+        <PinCaptionField caption={caption} onSave={(text) => onUpdateText(item, 'caption', text)} onDraftChange={onDraftChange} onClose={close} returnFocusRef={menuRef} />
       ) : caption ? (
         // The menu's "Edit caption" is the keyboard path, so the wall keeps two tab stops per pin.
         <button type="button" tabIndex={-1} title={caption} onClick={() => setEditing('caption')} className="mt-1 block w-full px-0.5 text-left text-xs leading-4 text-port-text-muted hover:text-port-text">
@@ -222,9 +219,10 @@ function MoodBoardItemCard({
       {editing === 'prompt' ? (
         <MoodBoardPinPrompt
           prompt={prompt}
-          label={analyzed ? 'Analyzed prompt' : 'Item prompt'}
-          limit={analyzed ? 8000 : 16000}
+          analyzed={analyzed}
+          leaveGuard={leaveGuard}
           onSave={(text) => onUpdateText(item, 'prompt', text)}
+          onDraftChange={onDraftChange}
           onClose={close}
         />
       ) : null}

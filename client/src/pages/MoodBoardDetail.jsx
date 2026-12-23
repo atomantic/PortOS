@@ -128,7 +128,9 @@ function MoodBoardEditor({ id }) {
   } = useMoodBoardData(id);
   useRecordTitle(board?.name);
   const [styleDirty, setStyleDirty] = useState(false);
-  const guard = useUnsavedChangesGuard(metaDirty || styleDirty);
+  const [pinDrafts, setPinDrafts] = useState(0);
+  const countPinDrafts = (change) => setPinDrafts((count) => count + change);
+  const guard = useUnsavedChangesGuard(metaDirty || styleDirty || pinDrafts > 0);
 
   const [replacePrompt, setReplacePrompt] = useState(false);
   const [editingName, setEditingName] = useState(false);
@@ -399,6 +401,8 @@ function MoodBoardEditor({ id }) {
               playingItemId={playingItemId}
               extractingItemId={extractingItemId}
               renderingItemId={renderingItemId}
+              leaveGuard={guard}
+              onDraftChange={countPinDrafts}
               onPlay={setPlayingItemId}
               onPreview={openPreview}
               onUpdateText={handleUpdateItemText}

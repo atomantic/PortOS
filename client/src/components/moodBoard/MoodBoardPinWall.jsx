@@ -22,7 +22,7 @@ function pinShape(item) {
 export const someUnanalyzed = (items) => items.some((item) => item.type !== 'text' && !isMoodBoardItemAnalyzed(item));
 
 /** The board's pins as a wall of whole pictures. */
-export default function MoodBoardPinWall({ items, playingItemId, extractingItemId, renderingItemId, ...actions }) {
+export default function MoodBoardPinWall({ items, playingItemId, extractingItemId, renderingItemId, leaveGuard, ...actions }) {
   const [listRef, width] = useContainerWidth();
   const [, setLearned] = useState(0);
   const learnShape = useCallback((src, shape) => {
@@ -54,6 +54,7 @@ export default function MoodBoardPinWall({ items, playingItemId, extractingItemI
           playing={playingItemId === item.id}
           extracting={extractingItemId === item.id}
           rendering={renderingItemId === item.id}
+          leaveGuard={leaveGuard}
           {...stableActions}
         />
       ))}

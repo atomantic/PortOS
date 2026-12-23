@@ -978,6 +978,77 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
     expect(mockUpdateMoodBoardItem).toHaveBeenCalledOnce();
   });
 
+  it.each(['caption', 'prompt'])('keeps a %s draft through an edit on another machine and never writes back an unchanged one', async (editor) => {
+    const { action, leave } = savesFrom[editor];
+    const item = { id: 'pin', type: 'image', prompt: 'Original', caption: 'Words' };
+    const editedElsewhere = async (words) => {
+      mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [{ ...item, [editor]: words }] });
+      await act(async () => socketHandlers.get('mood-board:changed')({ id: 'a' }));
+    };
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [item] });
+    renderPage();
+    await pinAction('image 1', action);
+    await editedElsewhere('From the other machine');
+    leave(screen.getByRole('textbox', { name: `Item ${editor}` }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: `Item ${editor}` })).toBeNull());
+    expect(mockUpdateMoodBoardItem).not.toHaveBeenCalled();
+
+    await pinAction('image 1', action);
+    const field = screen.getByRole('textbox', { name: `Item ${editor}` });
+    fireEvent.change(field, { target: { value: 'My draft' } });
+    await editedElsewhere('Changed again');
+    expect(field).toHaveValue('My draft');
+    const save = deferred();
+    mockUpdateMoodBoardItem.mockReturnValueOnce(save.promise);
+    leave(field);
+    fireEvent.blur(field); // Leaving again while it saves.
+    await act(async () => save.resolve({ ...item, [editor]: 'My draft' }));
+    await waitFor(() => expect(field).not.toBeInTheDocument());
+    expect(mockUpdateMoodBoardItem).toHaveBeenCalledExactlyOnceWith('a', 'pin', { [editor]: 'My draft' }, { silent: true });
+  });
+
+  it('saves a caption that is being typed when Back is pressed, and warns before a reload', async () => {
+    const item = { id: 'pin', type: 'image', caption: 'Words' };
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [item] });
+    mockUpdateMoodBoardItem.mockResolvedValueOnce({ ...item, caption: 'New words' });
+    renderGuardedBoard();
+    await pinAction('image 1', 'Edit caption');
+    expect(beforeUnload()).toBe(false);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Item caption' }), { target: { value: 'New words' } });
+    expect(beforeUnload()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'History back' }));
+    expect(await screen.findByRole('heading', { name: 'Boards index' })).toBeInTheDocument();
+    expect(mockUpdateMoodBoardItem).toHaveBeenCalledExactlyOnceWith('a', 'pin', { caption: 'New words' }, { silent: true });
+  });
+
+  it('asks inside the prompt editor before Back drops an unsaved prompt', async () => {
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [{ id: 'pin', type: 'image', prompt: 'Original' }] });
+    renderGuardedBoard();
+    await pinAction('image 1', 'Prompt text');
+    const field = screen.getByRole('textbox', { name: 'Item prompt' });
+    fireEvent.change(field, { target: { value: 'Unsaved words' } });
+    expect(beforeUnload()).toBe(true);
+    fireEvent.click(screen.getByText('History back'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Keep editing' }));
+    expect(field).toHaveValue('Unsaved words');
+    fireEvent.click(screen.getByText('History back'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByRole('heading', { name: 'Boards index' })).toBeInTheDocument();
+    expect(mockUpdateMoodBoardItem).not.toHaveBeenCalled();
+  });
+
+  it('drops a caption that only repeated the old prompt when the prompt changes', async () => {
+    const item = { id: 'pin', type: 'image', imageUrl: '/data/images/pin.jpg', prompt: 'Old prompt', caption: 'Old prompt' };
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [item] });
+    mockUpdateMoodBoardItem.mockImplementationOnce(async (_board, _pin, patch) => ({ ...item, ...patch }));
+    renderPage();
+    await pinAction('image 1', 'Prompt text');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Item prompt' }), { target: { value: 'New prompt' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(await screen.findByRole('button', { name: 'Preview image 1 (New prompt)' })).toBeInTheDocument();
+    expect(screen.queryByText('Old prompt')).toBeNull();
+  });
+
   it('opens a caption by clicking it and drops the draft on Escape', async () => {
     mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [{ id: 'pin', type: 'image', imageUrl: '/data/images/pin.jpg', caption: 'Blue hour' }] });
     renderPage();
