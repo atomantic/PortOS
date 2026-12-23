@@ -8,7 +8,7 @@ import express from '../../lib/http/index.js';
 import { errorMiddleware, ServerError } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 
-const world = vi.hoisted(() => ({ rows: new Map(), universes: {}, boards: {}, execution: null, items: {}, media: {} }));
+const world = vi.hoisted(() => ({ rows: new Map(), universes: {}, boards: {}, execution: null, items: {}, media: {}, models: {}, saved: [] }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -27,8 +27,8 @@ vi.mock('../../services/modelStore.js', async () => {
       };
       return {
         mutateModel,
-        listModels: async () => [...world.rows.keys()].map(live).filter(Boolean)
-          .map((row) => Object.fromEntries(['id', 'name', 'status', ...summary.keys].map((key) => [key, row[key]]))),
+        listModels: async ({ summary: rows = false } = {}) => [...world.rows.keys()].map(live).filter(Boolean)
+          .map((row) => (rows ? Object.fromEntries(['id', 'name', 'status', ...summary.keys].map((key) => [key, row[key]])) : row)),
         getModel: async (id) => live(id),
         insertRecord: async (record) => { world.rows.set(record.id, structuredClone(record)); return record; },
         deleteModel: async (id) => { await mutateModel(id, (current) => ({ ...current, deleted: true })); return { ok: true }; },
@@ -45,6 +45,19 @@ vi.mock('../../services/universeBuilder/crud.js', () => ({
 vi.mock('../../services/moodBoard/db.js', () => ({ getBoard: vi.fn(async (id) => world.boards[id] ?? null) }));
 vi.mock('../../services/catalogDB/ingredients.js', () => ({ getIngredient: vi.fn(async (id) => world.items[id] ?? null) }));
 vi.mock('../../services/catalogDB/media.js', () => ({ listMediaForIngredient: vi.fn(async (id) => world.media[id] ?? []) }));
+vi.mock('../../services/blenderModels/models.js', async () => {
+  const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
+  return {
+    requireBlenderModel: vi.fn(async (id) => {
+      if (!world.models[id]) throw new Refusal('Blender model not found', { status: 404, code: 'NOT_FOUND' });
+      return world.models[id];
+    }),
+  };
+});
+// Saving a model's GLB on the catalog item: what was saved is recorded, the file copy itself is assetBuilder's own test.
+vi.mock('../../services/worldBuilder/assetBuilder.js', () => ({
+  saveModelToCatalog: vi.fn(async (item, views, modelId, buildId) => { world.saved.push({ itemId: item.id, views, modelId, buildId }); return `${modelId}.glb`; }),
+}));
 vi.mock('../../services/codeAnimation/execution.js', () => ({ getCodeAnimationExecution: vi.fn(async () => world.execution) }));
 
 const { default: routes } = await import('./projects.js');
@@ -61,6 +74,11 @@ const patch = (id, body) => request(app).patch(`${BASE}/${id}`).send(body);
 
 beforeEach(() => {
   world.rows.clear();
+  world.saved = [];
+  world.models = {
+    'bmodel-lamp': { id: 'bmodel-lamp', name: 'Brass lamp', publishedBuildId: 'build-1' },
+    'bmodel-draft': { id: 'bmodel-draft', name: 'Draft lamp', publishedBuildId: null },
+  };
   world.universes = {
     u1: { id: 'u1', name: 'Paper City', influences: { embrace: ['cut paper'], avoid: ['chrome'] }, styleNotes: 'Quiet streets.', moodBoardId: 'b1' },
   };
@@ -159,6 +177,34 @@ describe('World Projects', () => {
     world.execution.executionMode = 'contained';
     expect(await tool()).toMatchObject({ ready: false, reason: expect.stringContaining('Trusted local') });
     expect(world.rows.get(id)).not.toHaveProperty('tool');
+  });
+
+  it('reuses the model another world built for an item, uses a published Blender model, and says which worlds use each model', async () => {
+    const first = (await create({ name: 'Reading room' })).id;
+    const second = (await create({ name: 'Study' })).id;
+    const concepts = (id) => `${BASE}/${id}/concepts`;
+    await request(app).post(concepts(first)).send({ catalogId: 'lamp' });
+
+    // A published Blender model someone made in Create > 3D becomes the concept's model, saved on the item too.
+    expect((await request(app).put(`${concepts(first)}/lamp/model`).send({ blenderModelId: 'bmodel-draft' })).body.code).toBe('WORLD_MODEL_UNPUBLISHED');
+    expect((await request(app).put(`${concepts(first)}/lamp/model`).send({ blenderModelId: 'bmodel-gone' })).body.code).toBe('WORLD_MODEL_UNPUBLISHED');
+    expect((await request(app).put(`${concepts(first)}/other/model`).send({ blenderModelId: 'bmodel-lamp' })).status).toBe(404);
+    expect(world.saved).toEqual([]);
+    const used = await request(app).put(`${concepts(first)}/lamp/model`).send({ blenderModelId: 'bmodel-lamp' });
+    expect(used.status).toBe(200);
+    expect(used.body.concepts[0]).toMatchObject({ catalogId: 'lamp', blenderModelId: 'bmodel-lamp', modelShared: true, modelBuildId: null });
+    // Not built from the item's views, so it never reads as out of date with them.
+    expect(world.saved).toEqual([{ itemId: 'lamp', views: {}, modelId: 'bmodel-lamp', buildId: 'build-1' }]);
+
+    // Another world that links the same item gets that model at once, without building it again.
+    const linked = await request(app).post(concepts(second)).send({ catalogId: 'lamp' });
+    expect(linked.body.concepts).toEqual([{ catalogId: 'lamp', type: 'object', approved: false, modelBuildId: null, blenderModelId: 'bmodel-lamp', modelShared: true }]);
+
+    const uses = await request(app).get('/api/world-builder/model-uses');
+    expect(uses.body).toEqual({ 'bmodel-lamp': expect.arrayContaining([
+      { id: first, name: 'Reading room', catalogId: 'lamp' }, { id: second, name: 'Study', catalogId: 'lamp' },
+    ]) });
+    expect(uses.body['bmodel-lamp']).toHaveLength(2);
   });
 
   it('links catalog items as concepts, reports what each holds, approves and unlinks them', async () => {

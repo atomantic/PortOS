@@ -16,14 +16,23 @@ vi.mock('../services/apiWorldBuilder.js', () => ({
   addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
   setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(), buildAllWorldConcepts: vi.fn(),
   saveWorldProposal: vi.fn(), getWorldScene: vi.fn(), createWorldScene: vi.fn(), refreshWorldSceneStarter: vi.fn(), addNewWorldSceneModels: vi.fn(), updateWorldSceneModel: vi.fn(),
-  saveWorldDirection: vi.fn(),
+  saveWorldDirection: vi.fn(), setWorldConceptModel: vi.fn(),
 }));
+vi.mock('../services/apiBlenderModels.js', () => ({ listBlenderModelSummaries: vi.fn(async () => ({ models: [
+  { id: 'bmodel-lamp', name: 'Brass lamp', status: 'published' }, { id: 'bmodel-draft', name: 'Draft chair', status: 'draft' },
+] })) }));
 vi.mock('../components/worldBuilder/WorldAgentPicker', () => ({ default: ({ label, value, onChange }) => (
   <button type="button" onClick={() => onChange({ providerId: 'example-cli', model: '', effort: 'high' })}>
     {label}: {value?.providerId || 'none'}
   </button>
 ) }));
 vi.mock('../services/apiCatalog', () => ({ createCatalogIngredient: vi.fn() }));
+vi.mock('../services/apiTracks.js', () => ({ listTrackSummaries: vi.fn(async () => [
+  { id: 'track-1', title: 'Night drive', audioFilename: 'night.mp3' }, { id: 'track-2', title: 'No audio yet', audioFilename: null },
+]) }));
+vi.mock('../components/music/AlbumTrackPicker', () => ({ default: ({ open, tracks, onAdd }) => (open
+  ? <div>{tracks.map((track) => <button key={track.id} type="button" onClick={() => onAdd([track])}>song {track.title}</button>)}</div> : null) }));
+vi.mock('../services/apiCodeAnimation.js', async (original) => ({ ...await original(), promoteFilm: vi.fn() }));
 vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({
   backends: [{ id: 'codex', label: 'Codex' }, { id: 'gemini', label: 'Gemini' }], imageCfg: { mode: 'codex' },
 }) }));
@@ -35,6 +44,7 @@ vi.mock('../services/apiUniverseBuilder.js', () => ({
 vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => [{ id: 'b1', name: 'Dusk' }]) }));
 import * as api from '../services/apiWorldBuilder.js';
 import { createCatalogIngredient } from '../services/apiCatalog';
+import { promoteFilm } from '../services/apiCodeAnimation.js';
 import WorldBuilderRoutes from '../routes/WorldBuilderRoutes';
 
 const ID = 'world-1';
@@ -204,6 +214,15 @@ describe('World Project workspace', () => {
     expect(api.updateWorldConcept).toHaveBeenCalledWith(ID, 'picked-object', { approved: true }, { silent: true });
     expect(await screen.findByRole('button', { name: 'Approved' })).toHaveAttribute('aria-pressed', 'true');
 
+    // A published Blender model made elsewhere can be the concept's model; a draft is not offered.
+    const picker = screen.getByRole('combobox', { name: 'Use an existing 3D model for Desk lamp' });
+    expect(within(picker).queryByRole('option', { name: 'Draft chair' })).toBeNull();
+    const used = { ...lamp, approved: true, blenderModelId: 'bmodel-lamp' };
+    api.setWorldConceptModel.mockResolvedValue(project({ concepts: [used], conceptItems: [{ ...used, item: item('picked-object', 'Desk lamp', { models: 1 }) }] }));
+    await userEvent.selectOptions(picker, 'Brass lamp');
+    expect(api.setWorldConceptModel).toHaveBeenCalledWith(ID, 'picked-object', 'bmodel-lamp', { silent: true });
+    expect(await screen.findByRole('link', { name: 'Open its Blender model' })).toHaveAttribute('href', '/3d/blender/bmodel-lamp');
+
     api.removeWorldConcept.mockResolvedValue(project({ concepts: [], conceptItems: [] }));
     await userEvent.click(screen.getByRole('button', { name: 'Remove Desk lamp from this world' }));
     await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
@@ -312,6 +331,16 @@ describe('World Project workspace', () => {
     api.addNewWorldSceneModels.mockResolvedValue(scene);
     await userEvent.click(screen.getByRole('button', { name: 'Add new models' }));
     expect(api.addNewWorldSceneModels).toHaveBeenCalledWith(ID, { silent: true });
+
+    // Share and export: the asset pack and film bundle download, and a song sends the scene film to Music Video.
+    expect(screen.getByRole('link', { name: 'Asset pack' })).toHaveAttribute('href', `/api/world-builder/projects/${ID}/scene/asset-pack`);
+    expect(screen.getByRole('link', { name: 'Film bundle' })).toHaveAttribute('href', '/api/code-animation/films/film-9/bundle-stream');
+    promoteFilm.mockResolvedValue({ project: { id: 'mv-1', name: 'Reading room' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Send to Music Video' }));
+    expect(screen.queryByRole('button', { name: 'song No audio yet' })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'song Night drive' }));
+    expect(promoteFilm).toHaveBeenCalledWith('film-9', { trackId: 'track-1' }, { silent: true });
+    expect(await screen.findByRole('link', { name: 'Open Reading room in Music Video' })).toHaveAttribute('href', '/music-video/mv-1');
   });
 
   it('assembles the scene, shows its renders and reports the run on the Runs tab', async () => {

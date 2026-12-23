@@ -62,6 +62,9 @@ export async function rigContext(project, catalogId) {
     images: base.images.filter((image) => !image.type),
     type: concept.type,
     blenderModelId: model.id,
+    // Made elsewhere (#25624): the rig goes into a model of this concept's own, never this one.
+    modelShared: concept.modelShared === true,
+    ownModelId: concept.ownModelId ?? null,
     publishedBuildId: published.id,
     modelPy,
     size: report?.describe?.sizeMeters ?? null,

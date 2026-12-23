@@ -174,14 +174,22 @@ export function buildModelReviewPrompt(context, renders) {
   ].join('\n');
 }
 
-async function ensureBlenderModel(concept, item) {
+/**
+ * The Blender model a build or rig writes. A concept's own model is reused, so a rebuild continues
+ * there. A shared one (made by another world or in Create > 3D, #25624) is never written: the run
+ * works in a model of the concept's own (`ownModelId`, kept from an earlier try), starting from
+ * `seedModelPy` when given (a rig starts from the shared model's published source). The concept
+ * keeps using the shared model until that run publishes.
+ */
+async function ensureBlenderModel(concept, item, seedModelPy = null) {
   const models = await import('../blenderModels/models.js');
-  if (concept.blenderModelId) {
-    const existing = await models.requireBlenderModel(concept.blenderModelId).catch(() => null);
-    if (existing) return existing.id;
-  }
-  const created = await models.createBlenderModel({ name: item.name.slice(0, 120), description: `World Builder model of the catalog item ${item.name}`.slice(0, 300) });
-  return created.id;
+  const own = concept.modelShared ? concept.ownModelId : concept.blenderModelId;
+  const existing = own ? await models.requireBlenderModel(own).catch(() => null) : null;
+  const modelId = existing?.id || (await models.createBlenderModel({
+    name: item.name.slice(0, 120), description: `World Builder model of the catalog item ${item.name}`.slice(0, 300),
+  })).id;
+  if (seedModelPy !== null) await models.writeBlenderModelFile(modelId, 'model.py', seedModelPy);
+  return modelId;
 }
 
 /** The errors (and a few warnings) of a finished build, for the next attempt and the run record. */
@@ -234,10 +242,11 @@ export async function runAssetBuild({
   catalogLibrary = async () => ({}),
   noun = 'model',
   restoreSource = false,
+  seedModelPy = null,
 }) {
   const { startBlenderModelBuild, cancelBlenderModelBuild } = await import('../blenderModels/build.js');
   const { publishBlenderModelBuild, readBlenderModelFile, writeBlenderModelFile } = await import('../blenderModels/models.js');
-  const modelId = await ensureBlenderModel(concept, context.item);
+  const modelId = await ensureBlenderModel(concept, context.item, seedModelPy);
   await onModel(modelId);
   // A rig starts from the published source; one that publishes nothing puts it back, so the
   // workspace stays the published model's source. A person's edit since the last write is kept.

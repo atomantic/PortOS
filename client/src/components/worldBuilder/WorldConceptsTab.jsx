@@ -6,14 +6,18 @@ import WorldConceptDesign from './WorldConceptDesign';
 import FormField from '../ui/FormField';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import useAsyncAction from '../../hooks/useAsyncAction';
+import { useSocketResource } from '../../hooks/useSocketResource';
 import { detailTabPath, libraryForType } from '../../lib/creativeLibraries';
 import { createCatalogIngredient } from '../../services/apiCatalog';
-import { addWorldConcept, buildAllWorldConcepts, removeWorldConcept, startWorldRun, updateWorldConcept } from '../../services/apiWorldBuilder.js';
+import { listBlenderModelSummaries } from '../../services/apiBlenderModels.js';
+import { addWorldConcept, buildAllWorldConcepts, removeWorldConcept, setWorldConceptModel, startWorldRun, updateWorldConcept } from '../../services/apiWorldBuilder.js';
 
 const TYPES = ['character', 'object', 'place'];
 const MAP_LABELS = { depth: 'depth', normals: 'normals', mask: 'mask' };
 
 // What the item's 3D tab holds so far, in a few words.
+const BLENDER_EVENTS = ['blender-model:changed'];
+
 function readiness(item) {
   const parts = [item.views.length ? `${item.views.join(', ')} view${item.views.length > 1 ? 's' : ''}` : 'no views yet'];
   const maps = Object.entries(item.passingMaps).filter(([, n]) => n > 0).map(([type, n]) => `${n} ${MAP_LABELS[type]}`);
@@ -23,7 +27,7 @@ function readiness(item) {
   return parts.join(' · ');
 }
 
-function ConceptRow({ concept, busy, building, buildBlocker, onApprove, onBuild, onRig, onRemove }) {
+function ConceptRow({ concept, busy, building, buildBlocker, published, onApprove, onBuild, onRig, onUseModel, onRemove }) {
   // `building` is null or the build or rig run on it: `{ kind, status }`, status 'queued' or 'running'.
   const [confirming, setConfirming] = useState(false);
   const { item } = concept;
@@ -46,6 +50,14 @@ function ConceptRow({ concept, busy, building, buildBlocker, onApprove, onBuild,
         <p className="text-xs text-port-text-muted">{library?.singular} · {readiness(item)}{concept.rigActions?.length ? ` · rigged: ${concept.rigActions.join(', ')}` : ''}</p>
         {concept.blenderModelId && (
           <Link to={`/3d/blender/${encodeURIComponent(concept.blenderModelId)}`} className="text-xs text-port-accent hover:underline">Open its Blender model</Link>
+        )}
+        {published.length > 0 && (
+          <select value="" disabled={busy || Boolean(building)} aria-label={`Use an existing 3D model for ${item.name}`}
+            className="mt-1 block max-w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text"
+            onChange={(event) => { if (event.target.value) onUseModel(event.target.value); }}>
+            <option value="">Use an existing 3D model…</option>
+            {published.filter((model) => model.id !== concept.blenderModelId).map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
+          </select>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-1">
@@ -91,6 +103,9 @@ export default function WorldConceptsTab({ project, onSaved }) {
   const [buildAllResult, setBuildAllResult] = useState(null);
   const buildBlocker = project.tool?.ready ? null : 'Building needs Blender in Trusted local mode';
   const library = libraryForType(type);
+  // Published Blender models (Create > 3D, other worlds) a concept can use instead of building one.
+  const blenderModels = useSocketResource(({ signal }) => listBlenderModelSummaries({ silent: true, signal }), { events: BLENDER_EVENTS });
+  const published = (blenderModels.data?.models || []).filter((model) => model.status === 'published');
 
   const [run, busy] = useAsyncAction(async (call) => onSaved(await call()), { errorMessage: 'Could not change the concepts' });
   const link = (catalogId) => run(() => addWorldConcept(project.id, catalogId, { silent: true }));
@@ -156,6 +171,8 @@ export default function WorldConceptsTab({ project, onSaved }) {
                 onApprove={(approved) => run(() => updateWorldConcept(project.id, concept.catalogId, { approved }, { silent: true }))}
                 onBuild={() => run(() => startWorldRun(project.id, { kind: 'build', target: { type: 'concept', catalogId: concept.catalogId } }, { silent: true }))}
                 onRig={() => run(() => startWorldRun(project.id, { kind: 'rig', target: { type: 'concept', catalogId: concept.catalogId } }, { silent: true }))}
+                published={published}
+                onUseModel={(blenderModelId) => run(() => setWorldConceptModel(project.id, concept.catalogId, blenderModelId, { silent: true }))}
                 onRemove={() => run(() => removeWorldConcept(project.id, concept.catalogId, { silent: true }))} />
             ))}
           </ul>

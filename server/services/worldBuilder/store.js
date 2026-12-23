@@ -33,6 +33,9 @@ export const getWorldProject = async (id) => upgradeWorldProject(await store.get
 /** Live projects as list rows, newest change first. */
 export const listWorldProjects = () => store.listModels({ summary: true });
 
+/** Every live project in full and in the current shape, for questions across worlds (which uses a model). */
+export const listWorldProjectRecords = async () => (await store.listModels()).map(upgradeWorldProject);
+
 // Checked, not parsed: the record is stored as built, so a field this version does not know survives.
 function checked(project) {
   worldProjectSchema.parse(project);

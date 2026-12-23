@@ -7,7 +7,7 @@ import { Router } from '../../lib/http/index.js';
 import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
-  addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema,
+  addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema, setWorldConceptModelSchema,
   putWorldDirectionSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
@@ -49,6 +49,16 @@ router.post('/projects/:id/concepts', asyncHandler(async (req, res) => {
 router.patch('/projects/:id/concepts/:catalogId', asyncHandler(async (req, res) => {
   const input = validateRequest(patchWorldConceptSchema, req.body ?? {});
   await answer(res, await (await concepts()).updateWorldConcept(req.params.id, req.params.catalogId, input));
+}));
+
+router.put('/projects/:id/concepts/:catalogId/model', asyncHandler(async (req, res) => {
+  const input = validateRequest(setWorldConceptModelSchema, req.body ?? {});
+  await answer(res, await (await concepts()).setWorldConceptModel(req.params.id, req.params.catalogId, input));
+}));
+
+// Which worlds use each Blender model, for Create > 3D (#25624).
+router.get('/model-uses', asyncHandler(async (_req, res) => {
+  res.json(await (await concepts()).worldModelUses());
 }));
 
 router.delete('/projects/:id/concepts/:catalogId', asyncHandler(async (req, res) => {
@@ -127,6 +137,15 @@ router.put('/projects/:id/scene/direction', asyncHandler(async (req, res) => {
 }));
 
 // Replaces the scene film's starter files with the current starter, edited ones included: the person's explicit refresh.
+// The scene as a game / asset pack ZIP (#25624): world-manifest.json and the models it places.
+router.get('/projects/:id/scene/asset-pack', asyncHandler(async (req, res) => {
+  const abort = new AbortController();
+  const onClose = () => { if (!res.writableFinished) abort.abort(); };
+  res.once('close', onClose);
+  try { await (await import('../../services/worldBuilder/assetPack.js')).streamWorldAssetPack(req.params.id, res, { signal: abort.signal }); }
+  finally { res.off('close', onClose); }
+}));
+
 router.post('/projects/:id/scene/starter', asyncHandler(async (req, res) => {
   validateRequest(worldSceneActionSchema, req.body ?? {});
   res.json(await (await scene()).refreshWorldSceneStarter(req.params.id));

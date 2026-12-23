@@ -29,6 +29,13 @@ export const addWorldConcept = (id, catalogId, options) => request(conceptPath(i
 
 export const updateWorldConcept = (id, catalogId, patch, options) => request(conceptPath(id, catalogId), { ...json('PATCH', patch), ...options });
 
+// Use a published Blender model someone already made as the concept's model (#25624).
+export const setWorldConceptModel = (id, catalogId, blenderModelId, options) =>
+  request(`/world-builder/projects/${encodeURIComponent(id)}/concepts/${encodeURIComponent(catalogId)}/model`, { ...json('PUT', { blenderModelId }), ...options });
+
+// `{ [blenderModelId]: [{ id, name, catalogId }] }`: which worlds use each Blender model, for Create > 3D.
+export const getWorldModelUses = (options) => request('/world-builder/model-uses', options);
+
 export const removeWorldConcept = (id, catalogId, options) => request(conceptPath(id, catalogId), { method: 'DELETE', ...options });
 
 // Roles and runs (#25618). `roles` maps a role to `{ providerId, model, effort }`, or null to clear it.

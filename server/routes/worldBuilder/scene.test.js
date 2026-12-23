@@ -5,6 +5,7 @@
  * and the Blender model library.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -516,6 +517,79 @@ describe('World Builder scene', () => {
     const data = await worldJson();
     await writeFile(join(world.root, 'film-1', 'src', 'world.json'), JSON.stringify({ ...data, placements: data.placements.filter((p) => p.slug !== 'desk-lamp') }));
     expect((await request(app).get(`${BASE}/scene`)).body.findings.map((f) => f.code)).toContain('DIRECTION_UNKNOWN_ASSET');
+  });
+
+  it('relinks an asset whose item now uses another model only on Update, and keeps two items on one model apart', async () => {
+    await request(app).post(`${BASE}/scene`).send({});
+    const sidecar = async (slug) => JSON.parse(await readFile(join(world.root, 'film-1', 'src', 'models', `${slug}.json`), 'utf8'));
+    const before = await worldJson();
+    const lampSlug = before.assets.find((a) => a.catalogId === 'lamp').slug;
+    const deskSlug = before.assets.find((a) => a.catalogId === 'desk').slug;
+
+    // The lamp's item now uses another published model (chosen in the picker): the scene says so and waits.
+    await addModel('bmodel-brass', 'Brass lamp', 'brass-v1', { x: 0.3, y: 0.3, z: 0.6 });
+    world.rows.get('world-1').concepts.find((c) => c.catalogId === 'lamp').blenderModelId = 'bmodel-brass';
+    await request(app).post(`${BASE}/scene/models`).send({});
+    expect((await sidecar(lampSlug)).sourceId).toBe('bmodel-lamp');
+    expect((await worldJson()).assets.find((a) => a.slug === lampSlug).sizeMeters).toEqual(before.assets.find((a) => a.slug === lampSlug).sizeMeters);
+    expect((await request(app).get(`${BASE}/scene`)).body.assets.find((a) => a.slug === lampSlug).updateAvailable).toBe(true);
+
+    // Update model copies the new model under the same slug, so its placement stays.
+    const updated = await request(app).post(`${BASE}/scene/models/${lampSlug}/update`).send({});
+    expect(updated.status).toBe(200);
+    expect((await sidecar(lampSlug)).sourceId).toBe('bmodel-brass');
+    expect(await readFile(join(world.root, 'film-1', 'src', 'models', `${lampSlug}.glb`), 'utf8')).toBe('brass-v1');
+    const after = await worldJson();
+    expect(after.assets.find((a) => a.slug === lampSlug)).toMatchObject({ catalogId: 'lamp', sizeMeters: { x: 0.3, y: 0.3, z: 0.6 } });
+    expect(after.placements.find((p) => p.slug === lampSlug)).toEqual(before.placements.find((p) => p.slug === lampSlug));
+    expect(updated.body.assets.find((a) => a.slug === lampSlug).updateAvailable).toBe(false);
+
+    // The desk's item takes the same model: it keeps its own slug and copy, the lamp keeps its own.
+    world.rows.get('world-1').concepts.find((c) => c.catalogId === 'desk').blenderModelId = 'bmodel-brass';
+    await request(app).post(`${BASE}/scene/models/${deskSlug}/update`).send({});
+    const both = await worldJson();
+    expect(both.assets.map((a) => [a.catalogId, a.slug]).filter(([id]) => id !== 'study'))
+      .toEqual(expect.arrayContaining([['desk', deskSlug], ['lamp', lampSlug]]));
+    expect(new Set(both.placements.map((p) => p.slug)).size).toBe(both.placements.length);
+    expect((await sidecar(deskSlug)).sourceId).toBe('bmodel-brass');
+    expect((await sidecar(lampSlug)).sourceId).toBe('bmodel-brass');
+  });
+
+  it('exports the scene as an asset pack: world-manifest.json and the scene film\'s copy of each model', async () => {
+    const { startLoopbackServer, closeLoopbackServer } = await import('../../lib/testHelper.js');
+    const { withTemporaryStoredZip64 } = await import('../../lib/projectBundles/seekableStoredZip64.js');
+    expect((await request(app).get(`${BASE}/scene/asset-pack`)).body.code).toBe('WORLD_SCENE_MISSING');
+    await request(app).post(`${BASE}/scene`).send({});
+    const direction = { lighting: { preset: 'dusk' } };
+    await request(app).put(`${BASE}/scene/direction`).send({ direction });
+    const server = await startLoopbackServer(app);
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${BASE}/scene/asset-pack`).finally(() => closeLoopbackServer(server));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-disposition')).toBe('attachment; filename="reading-room-asset-pack.zip"');
+    const zip = join(world.root, 'pack.zip');
+    await writeFile(zip, Buffer.from(await response.arrayBuffer()));
+    const data = await worldJson();
+    await withTemporaryStoredZip64(zip, async (pack) => {
+      expect(pack.entries.map((entry) => entry.name)).toEqual(['world-manifest.json', ...data.assets.map((asset) => `models/${asset.slug}.glb`)]);
+      const manifest = JSON.parse((await pack.readSmall('world-manifest.json', 1024 * 1024)).toString());
+      expect(manifest).toMatchObject({
+        format: 'portos.world-manifest', version: 1, name: 'Reading room', coordinates: { units: 'meters', up: '+z' },
+        room: data.room, placements: data.placements, anchors: data.anchors, direction, beats: [],
+      });
+      // Each model is the copy the scene renders, byte for byte.
+      for (const asset of manifest.assets) {
+        const copy = await readFile(join(world.root, 'film-1', 'src', 'models', `${asset.slug}.glb`));
+        expect(asset.file).toEqual({ name: `models/${asset.slug}.glb`, sha256: createHash('sha256').update(copy).digest('hex'), bytes: copy.length });
+        expect(await readFile(await pack.extract(asset.file.name, asset.file.sha256))).toEqual(copy);
+      }
+      expect(manifest.assets.map((asset) => asset.slug)).toEqual(data.assets.map((asset) => asset.slug));
+    });
+
+    // A copy whose file is not the one its record names (replaced mid-update, world.json unchanged) is never packed.
+    await writeFile(join(world.root, 'film-1', 'src', 'models', `${data.assets[0].slug}.glb`), 'swapped');
+    const refused = await request(app).get(`${BASE}/scene/asset-pack`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('WORLD_SCENE_CHANGED');
   });
 
   it('keeps a saved direction through Add new models and Update model', async () => {

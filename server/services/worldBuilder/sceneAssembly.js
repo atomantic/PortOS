@@ -92,16 +92,25 @@ async function roomFor(built, project, shellSlug) {
 async function copyModels(owner, built, existing) {
   const { addFilmModel, listFilmModels } = await filmModels();
   const copies = (await listFilmModels(owner)).models;
-  const bySource = new Map(copies.filter((m) => m.kind === 'blender-model').map((m) => [m.sourceId, m.slug]));
-  const stale = new Set(copies.filter((m) => m.updateAvailable).map((m) => m.slug));
+  const bySlug = new Map(copies.map((m) => [m.slug, m]));
+  // Every slug an asset of the scene stands under: one item never takes another's, even when both use one model.
+  const taken = new Set(existing.map((a) => a.slug));
   const out = [];
   for (const entry of built) {
-    const known = existing.find((a) => a.catalogId === entry.item.id)?.slug || bySource.get(entry.modelId);
+    let known = existing.find((a) => a.catalogId === entry.item.id)?.slug;
+    // A copy no asset claims yet (world.json was replaced) is this item's when it is of its model.
+    known ||= copies.find((m) => m.kind === 'blender-model' && m.sourceId === entry.modelId && !taken.has(m.slug))?.slug;
     const slug = known || (await addFilmModel(owner, { kind: 'blender-model', id: entry.modelId })).model.slug;
-    out.push({ built: entry, slug, current: !known || !stale.has(slug) });
+    taken.add(slug);
+    // A copy of another model than the item's (its model was changed, #25624) waits for Update like a republished one.
+    const copy = bySlug.get(slug);
+    out.push({ built: entry, slug, current: !known || (!copy?.updateAvailable && copy?.sourceId === entry.modelId) });
   }
   return out;
 }
+
+/** Whether a copy is behind its item: its model was published again, or the item now uses another model. */
+const copyBehind = (copy, modelId) => copy?.updateAvailable === true || Boolean(copy && modelId && copy.sourceId !== modelId);
 
 /**
  * The room's shell once the scene's assets change, keeping the room's measured
@@ -246,9 +255,14 @@ export const addNewWorldSceneModels = (projectId) => queueSceneWrite(projectId, 
 export const updateWorldSceneModel = (projectId, slug) => queueSceneWrite(projectId, async () => {
   const project = await requireProject(projectId);
   const owner = await requireScene(project);
-  const { updateFilmModel } = await filmModels();
-  await updateFilmModel(owner, slug);
+  const { addFilmModel, listFilmModels, updateFilmModel } = await filmModels();
   const previous = await readWorldData(owner);
+  // The model the asset's item uses now; when the copy is of another one, the copy is relinked to it.
+  const catalogId = previous?.assets.find((a) => a.slug === slug)?.catalogId;
+  const modelId = project.concepts.find((c) => c.catalogId === catalogId)?.blenderModelId;
+  const copy = (await listFilmModels(owner)).models.find((m) => m.slug === slug);
+  if (copy && modelId && copy.sourceId !== modelId) await addFilmModel(owner, { kind: 'blender-model', id: modelId, slug, replace: true });
+  else await updateFilmModel(owner, slug);
   if (previous) await writeWorldData(owner, await worldData(project, await copyModels(owner, await builtConcepts(project), previous.assets), previous));
   return getWorldScene(projectId);
 });
@@ -430,7 +444,7 @@ async function sceneOf(project, owner) {
       ...asset,
       placement: placed.get(asset.slug) || null,
       copied: copies.has(asset.slug),
-      updateAvailable: copies.get(asset.slug)?.updateAvailable === true,
+      updateAvailable: copyBehind(copies.get(asset.slug), project.concepts.find((c) => c.catalogId === asset.catalogId)?.blenderModelId),
       sourceMissing: copies.get(asset.slug)?.sourceMissing === true,
     })),
     anchors: data.anchors,

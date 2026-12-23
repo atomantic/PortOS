@@ -34,8 +34,13 @@ vi.mock('../services/apiBlenderModels.js', () => ({
   listBlenderModelSummaries: (...a) => listBlenderModelSummaries(...a),
   createBlenderModel: (...a) => createBlenderModel(...a),
 }));
+const getWorldModelUses = vi.fn();
+vi.mock('../services/apiWorldBuilder.js', () => ({ getWorldModelUses: (...a) => getWorldModelUses(...a) }));
 const READY = { ready: true, reason: null, executionMode: 'trusted-local', version: '5.3.0' };
-beforeEach(() => { listBlenderModelSummaries.mockReset().mockResolvedValue({ models: [], tool: READY }); });
+beforeEach(() => {
+  listBlenderModelSummaries.mockReset().mockResolvedValue({ models: [], tool: READY });
+  getWorldModelUses.mockReset().mockResolvedValue({});
+});
 vi.mock('../services/apiImageVideo.js', () => ({
   getHfTokenStatus: (...a) => getHfTokenStatus(...a),
 }));
@@ -467,6 +472,14 @@ describe('Media3D — Blender models', () => {
     listBlenderModelSummaries.mockResolvedValue({ models: [{ id: 'bmodel-1', name: 'Example lamp', status: 'published', updatedAt: '2026-11-02T00:00:00.000Z' }], tool: READY });
     await emitModel('blender-model:changed', { id: 'bmodel-1' });
     expect(screen.getByRole('link', { name: /Example lamp/ })).toHaveTextContent('Published');
+  });
+
+  it('names the World Builder worlds that use a Blender model under its tile', async () => {
+    listBlenderModelSummaries.mockResolvedValue({ models: [{ id: 'bmodel-1', name: 'Example lamp', status: 'published', updatedAt: '2026-11-02T00:00:00.000Z' }], tool: READY });
+    getWorldModelUses.mockResolvedValue({ 'bmodel-1': [{ id: 'world-1', name: 'Reading room', catalogId: 'lamp' }, { id: 'world-2', name: 'Study', catalogId: 'lamp' }] });
+    renderAt();
+    expect(await screen.findByRole('link', { name: 'Reading room' })).toHaveAttribute('href', '/world-builder/world-1');
+    expect(screen.getByRole('link', { name: 'Study' })).toHaveAttribute('href', '/world-builder/world-2');
   });
 
   it('names what is missing on the create form, creates the model and opens it', async () => {
