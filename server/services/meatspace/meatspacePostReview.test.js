@@ -257,6 +257,46 @@ describe('getRetentionReport', () => {
 
   it('is empty with null retention on a fresh install', async () => {
     const report = await getRetentionReport(new Date());
-    expect(report).toMatchObject({ trackedCount: 0, dueCount: 0, retentionPct: null });
+    expect(report).toMatchObject({
+      trackedCount: 0,
+      dueCount: 0,
+      retentionPct: null,
+      states: { fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 },
+    });
+    expect(report.stages).toEqual([
+      { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      { stage: 1, intervalDays: 30, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      { stage: 2, intervalDays: 90, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+    ]);
+  });
+
+  it('buckets skill states and [7, 30, 90]-day stages across review progression', async () => {
+    const now = new Date('2026-07-15T00:00:00.000Z');
+    await applySessionToReviewSchedule({
+      masteredSkills: [
+        skill({ skillId: 's-fresh' }),
+        skill({ skillId: 's-due' }),
+        skill({ skillId: 's-refresh' }),
+        skill({ skillId: 's-perm' }),
+      ],
+      now: new Date('2026-07-12T00:00:00.000Z'),
+    });
+    store.skills['s-due'].nextReviewAt = '2026-07-10T00:00:00.000Z';
+    store.skills['s-due'].reviewStage = 1;
+    store.skills['s-due'].reviewHistory = [{ date: '2026-07-14T00:00:00.000Z', passed: true }];
+    store.skills['s-refresh'].status = 'needs-refresh';
+    store.skills['s-refresh'].reviewStage = 0;
+    store.skills['s-refresh'].reviewHistory = [{ date: '2026-07-14T00:00:00.000Z', passed: false }];
+    store.skills['s-perm'].status = 'permanent';
+    store.skills['s-perm'].reviewStage = 2;
+    store.skills['s-perm'].nextReviewAt = null;
+
+    const report = await getRetentionReport(now);
+    expect(report.states).toEqual({ fresh: 1, due: 1, 'needs-refresh': 1, permanent: 1 });
+    expect(report.stages).toEqual([
+      { stage: 0, intervalDays: 7, tracked: 2, due: 0, reviewsTaken: 1, reviewsPassed: 0, retentionPct: 0 },
+      { stage: 1, intervalDays: 30, tracked: 1, due: 1, reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 },
+      { stage: 2, intervalDays: 90, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+    ]);
   });
 });

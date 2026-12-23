@@ -62,22 +62,30 @@ export async function getAppliedNumeracyProgress(history) {
       buckets[level].completion += completion ?? 1;
     }
   }
-  return {
-    levels: Object.entries(buckets).map(([level, bucket]) => {
-      const samples = bucket.samples;
-      const accuracy = samples ? bucket.accuracy / samples : 0;
-      const completion = samples ? bucket.completion / samples : 0;
-      return {
-        level: Number(level),
-        samples,
-        accuracy,
-        completion,
-        mastered: samples >= APPLIED_NUMERACY_MASTERY.minSamples
-          && accuracy >= APPLIED_NUMERACY_MASTERY.accuracy
-          && completion >= APPLIED_NUMERACY_MASTERY.completion,
-      };
-    }),
-  };
+  const levels = Object.entries(buckets).map(([level, bucket]) => {
+    const samples = bucket.samples;
+    const accuracy = samples ? bucket.accuracy / samples : 0;
+    const completion = samples ? bucket.completion / samples : 0;
+    return {
+      level: Number(level),
+      samples,
+      accuracy,
+      completion,
+      mastered: samples >= APPLIED_NUMERACY_MASTERY.minSamples
+        && accuracy >= APPLIED_NUMERACY_MASTERY.accuracy
+        && completion >= APPLIED_NUMERACY_MASTERY.completion,
+    };
+  });
+  const reachedLevels = levels.filter(rung => rung.samples > 0).map(rung => rung.level);
+  const floorLevel = reachedLevels.length ? Math.max(...reachedLevels) : null;
+  const maxDifficulty = Math.max(...APPLIED_NUMERACY_DIFFICULTIES);
+  let level = floorLevel;
+  if (level != null) {
+    while (level < maxDifficulty && levels.find(rung => rung.level === level)?.mastered) {
+      level += 1;
+    }
+  }
+  return { level, floorLevel, levels };
 }
 
 /**
@@ -396,22 +404,33 @@ export async function getPostProgress({ days = 90, history } = {}) {
   const sessionMs = sessions.reduce((sum, s) => sum + (s.durationMs || 0), 0);
   const trainingMs = training.reduce((sum, e) => sum + (e.totalMs || 0), 0);
 
-  // Mastery block: multiplication + cognitive ladder evidence and per-item
-  // memory mastery/due. Cognitive entries retain every exact-rung measure used
-  // to promote or hold so the Progress UI can explain the decision.
-  const [mulProgress, cognitiveProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
+  // Mastery block: multiplication, powers, applied numeracy, and cognitive ladder
+  // evidence plus per-item memory mastery/due. Sub-stores (memory, review
+  // schedule, Learn decks) degrade to null when unreadable rather than crashing
+  // the rest of the progress snapshot.
+  const [mulProgress, powersProgress, appliedNumeracyProgress, cognitiveProgress, memoryState, reviews, newMaterial] = await Promise.all([
     getMultiplicationProgress(postHistory),
+    getPowersProgress(postHistory),
+    getAppliedNumeracyProgress(postHistory),
     getCognitiveProgress(postHistory),
-    getMemoryItems(),
-    getDueMemoryItems(),
-    getRetentionReport(new Date()),
+    Promise.all([getMemoryItems(), getDueMemoryItems()])
+      .then(([items, due]) => ({ items, due }))
+      .catch((error) => {
+        console.log(`⚠️ POST progress: Memory items unavailable (${error?.message || error})`);
+        return null;
+      }),
+    getRetentionReport(atDate).catch((error) => {
+      console.log(`⚠️ POST progress: Review schedule unavailable (${error?.message || error})`);
+      return null;
+    }),
     // Null, not zeros, when the decks cannot be read; the rest of the page still loads.
     getLearnMetrics(atDate).catch((error) => {
-      console.log(`⚠️ POST progress: Learn cards unavailable (${error.message})`);
+      console.log(`⚠️ POST progress: Learn cards unavailable (${error?.message || error})`);
       return null;
     }),
   ]);
-  const dueIds = new Set(dueItems.map(i => i.id));
+  const memoryItems = memoryState?.items ?? null;
+  const dueIds = new Set((memoryState?.due ?? []).map(i => i.id));
   // Skill re-verification retention state (issue #2096): per-skill fresh / due /
   // needs-refresh + a 90-day retention %. Empty on fresh installs (nothing
   // tracked until the first skill is mastered).
@@ -447,16 +466,29 @@ export async function getPostProgress({ days = 90, history } = {}) {
         description: mulProgress.label,
         floorLevel: mulProgress.floorLevel,
       },
+      powers: {
+        level: powersProgress.level,
+        description: powersProgress.label,
+        floorLevel: powersProgress.floorLevel,
+      },
+      appliedNumeracy: {
+        level: appliedNumeracyProgress.level,
+        floorLevel: appliedNumeracyProgress.floorLevel,
+        levels: appliedNumeracyProgress.levels,
+      },
       cognitive: cognitiveProgress,
-      memoryItems: memoryItems.map(it => ({
-        id: it.id,
-        title: it.title,
-        overallPct: it.mastery?.overallPct ?? 0,
-        // 0/1 per item so the client can sum to a total "due" count.
-        dueCount: dueIds.has(it.id) ? 1 : 0,
-      })),
+      memoryItems: memoryItems
+        ? memoryItems.map(it => ({
+          id: it.id,
+          title: it.title,
+          overallPct: it.mastery?.overallPct ?? 0,
+          // 0/1 per item so the client can sum to a total "due" count.
+          dueCount: dueIds.has(it.id) ? 1 : 0,
+        }))
+        : null,
       reviews,
-      delayedRecall: summarizeDelayedRecall(memoryItems, atDate),
+      delayedRecall: memoryItems ? summarizeDelayedRecall(memoryItems, atDate, 30) : null,
+      delayedRecall90: memoryItems ? summarizeDelayedRecall(memoryItems, atDate, 90) : null,
       newMaterial,
     },
   };

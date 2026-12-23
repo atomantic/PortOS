@@ -328,15 +328,34 @@ export async function getRetentionReport(now = new Date()) {
   const entries = (await getReviewSchedule()).filter(e => e.kind !== 'memory');
   let totalTaken = 0;
   let totalPassed = 0;
+  const states = { fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 };
+  const stageBuckets = REVIEW_INTERVALS_DAYS.map((intervalDays, stage) => ({
+    stage,
+    intervalDays,
+    tracked: 0,
+    due: 0,
+    reviewsTaken: 0,
+    reviewsPassed: 0,
+  }));
   const skills = entries.map(e => {
     const ret = retentionForEntry(e, now);
+    const state = reviewState(e, now);
     totalTaken += ret.reviewsTaken;
     totalPassed += ret.reviewsPassed;
+    if (Object.hasOwn(states, state)) states[state] += 1;
+    const rawStage = Number.isInteger(e.reviewStage) ? e.reviewStage : 0;
+    const stageIdx = Math.max(0, Math.min(REVIEW_INTERVALS_DAYS.length - 1, rawStage));
+    const bucket = stageBuckets[stageIdx];
+    bucket.tracked += 1;
+    if (isReviewDue(e, now)) bucket.due += 1;
+    bucket.reviewsTaken += ret.reviewsTaken;
+    bucket.reviewsPassed += ret.reviewsPassed;
     return {
       skillId: e.skillId,
       kind: e.kind,
       label: e.label,
-      state: reviewState(e, now),
+      state,
+      reviewStage: stageIdx,
       masteredAt: e.masteredAt,
       nextReviewAt: e.nextReviewAt,
       retentionPct: ret.retentionPct,
@@ -346,11 +365,19 @@ export async function getRetentionReport(now = new Date()) {
   // needs-refresh skill still inside its short refresh delay is shown with a
   // needs-refresh badge but is NOT counted as due (it isn't served yet).
   const dueCount = entries.filter(e => isReviewDue(e, now)).length;
+  const stages = stageBuckets.map(({ reviewsTaken, reviewsPassed, ...rest }) => ({
+    ...rest,
+    reviewsTaken,
+    reviewsPassed,
+    retentionPct: reviewsTaken ? Math.round((reviewsPassed / reviewsTaken) * 100) : null,
+  }));
   return {
     skills,
     dueCount,
     trackedCount: skills.length,
     retentionPct: totalTaken ? Math.round((totalPassed / totalTaken) * 100) : null,
     windowDays: RETENTION_WINDOW_DAYS,
+    states,
+    stages,
   };
 }
