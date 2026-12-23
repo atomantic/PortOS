@@ -52,7 +52,8 @@ export function TasteEntryEditor({ entry = { kind: 'like', domain: 'any', text: 
         onChange={(event) => change({ text: event.target.value })}
         placeholder="Soft handheld 16mm, the camera low and close"
         className="w-full rounded border border-port-border bg-port-card px-3 py-2 text-base text-port-text sm:text-sm" />
-      {tooLong && <p className="text-xs text-port-error">{draft.text.trim().length} of {MAX_CHARS} characters. Split it into two entries.</p>}
+      {/* The count changes with every key, so only the advice is announced. */}
+      {tooLong && <p role="status" className="text-xs text-port-error"><span aria-hidden="true">{draft.text.trim().length} of {MAX_CHARS} characters. </span>Too long. Split it into two entries.</p>}
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label="Like or avoid" className="flex overflow-hidden rounded border border-port-border">
           {Object.entries(KINDS).map(([kind, { label, Icon, tone }]) => (
