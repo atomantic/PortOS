@@ -4,6 +4,7 @@ import { Clapperboard, Download, LayoutGrid, Mountain, Plus, RefreshCw, Send } f
 import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import useAsyncAction from '../../hooks/useAsyncAction';
+import { isSceneBusy } from '../../lib/worldBuilder.js';
 import {
   addNewWorldSceneModels, createWorldScene, getWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
 } from '../../services/apiWorldBuilder.js';
@@ -57,8 +58,7 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
   const lastAnimate = (project.runs || []).filter((run) => run.kind === 'animate').at(-1) || null;
   const animating = lastAnimate?.status === 'running' || lastAnimate?.status === 'queued';
   const assembling = lastAssemble?.status === 'running' || lastAssemble?.status === 'queued';
-  // Assemble and Animate both rewrite world.json and render the film, one at a time.
-  const sceneBusy = assembling || animating;
+  const sceneBusy = isSceneBusy(project);
   const runsPath = `/world-builder/${encodeURIComponent(project.id)}/runs`;
   const names = new Map((scene?.assets || []).map((a) => [a.slug, a.name]));
 
@@ -103,6 +103,12 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
             Replace the edited files with the current starter
           </button>
         </div>
+      )}
+      {sceneBusy && !assembling && !animating && (
+        <p role="status" className="text-xs text-port-text-muted">
+          The director is working on the scene now.{' '}
+          <Link to={runsPath} className="text-port-accent hover:underline">See it on the Runs tab</Link>
+        </p>
       )}
       {lastAssemble && (
         <p role="status" className={`text-xs ${lastAssemble.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
