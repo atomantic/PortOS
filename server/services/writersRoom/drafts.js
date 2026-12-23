@@ -65,11 +65,14 @@ function checkActiveDraft(manifest, current, { baseDraft, replacePendingText = f
   if (baseDraft && currentHash !== baseDraft.contentHash) throw conflict();
 }
 
-/** An editor save sends `baseDraft`; `replacePendingText` lets it replace a text that has not arrived yet. */
+/**
+ * An editor save sends `baseDraft`; `replacePendingText` lets it replace a text that has not arrived yet.
+ * A write to the active draft without `baseDraft` passes `replacePendingText: false` to be refused then too.
+ */
 export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expectedContentHash, baseDraft, replacePendingText } = {}) {
   return withBackupAssetPublication(async () => {
     const manifest = await getWork(workId);
-    if (baseDraft) checkActiveDraft(manifest, await readActiveDraftText(manifest), { baseDraft, replacePendingText });
+    if (baseDraft || replacePendingText === false) checkActiveDraft(manifest, await readActiveDraftText(manifest), { baseDraft, replacePendingText });
     const targetId = draftId ?? manifest.activeDraftVersionId;
     if (!targetId) throw badRequest('Work has no active draft');
     const draftIdx = manifest.drafts.findIndex((d) => d.id === targetId);
