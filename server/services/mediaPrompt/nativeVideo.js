@@ -1,10 +1,12 @@
 // Upload one consented MP4 to OpenAI for hosted video analysis and clean up its Files API object.
 import { constants } from 'node:fs';
-import { lstat, open } from 'node:fs/promises';
-import { extname } from 'node:path';
+import { lstat, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
 import { withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
+import { withoutLocationTag } from '../../lib/ffmpeg.js';
 import { assertHeaderSafeKey } from '../../lib/headerSafeKey.js';
 import { readPortosEnvValue } from '../../lib/portosEnv.js';
 import { readBodyCapped } from '../../lib/safeUrlFetch.js';
@@ -44,6 +46,20 @@ async function readClip(videoPath) {
     return new Blob([bytes], { type: 'video/mp4' });
   } finally {
     await handle.close();
+  }
+}
+
+/** The clip to upload, without the place it was filmed. Works on the validated bytes: the gallery file can change after the check. */
+async function readSharedClip(videoPath, signal) {
+  const clip = await readClip(videoPath);
+  const dir = await mkdtemp(join(tmpdir(), 'portos-native-video-'));
+  try {
+    const source = join(dir, 'source.mp4');
+    await writeFile(source, Buffer.from(await clip.arrayBuffer()), { mode: 0o600 });
+    const shared = await withoutLocationTag(source, join(dir, 'clip.mp4'), { signal });
+    return shared === source ? clip : await readClip(shared);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 }
 
@@ -112,7 +128,7 @@ export async function runOpenAiNativeVideo({ videoPath, prompt, signal }) {
   form.append('purpose', 'user_data');
   form.append('expires_after[anchor]', 'created_at');
   form.append('expires_after[seconds]', String(FILE_EXPIRY_SECONDS));
-  form.append('file', await readClip(videoPath), 'clip.mp4');
+  form.append('file', await readSharedClip(videoPath, signal), 'clip.mp4');
   signal?.throwIfAborted();
   const fileId = await uploadClip(form, headers);
 

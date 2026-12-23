@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { safeUnder, generateThumbnail, probeVideoDuration, probeVideoStreamInfo, findFfmpeg, runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { safeUnder, generateThumbnail, probeVideoDuration, probeVideoStreamInfo, findFfmpeg, runFfmpegProcess, STRIP_METADATA_ARGS } from '../../lib/ffmpeg.js';
 import { getHistoryItem, mutateVideoHistory } from './history.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 
@@ -72,7 +72,7 @@ export async function createSharingCopy(id, { signal } = {}) {
       '-i', source, '-i', poster,
       '-filter_complex', "[0:v:0][1:v:0]overlay=enable='eq(n,0)':eof_action=repeat[v]",
       '-map', '[v]', '-map', '0:a?', '-c:v', 'libx264', '-crf', '18',
-      '-fps_mode', 'passthrough', '-c:a', 'copy', '-movflags', '+faststart', '-y', path,
+      '-fps_mode', 'passthrough', '-c:a', 'copy', ...STRIP_METADATA_ARGS, '-movflags', '+faststart', '-y', path,
     ] });
     if (!result.ok) throw new ServerError('Could not prepare sharing download', { status: 422 });
     return { path, filename: `sharing-${item.id}.mp4`, cleanup };

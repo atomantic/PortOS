@@ -15,8 +15,10 @@
  * import via the `assets/{kind}/<filename>` fallback path.
  */
 
-import { join, basename } from 'path';
-import { readFile, stat } from 'fs/promises';
+import { join, basename, extname } from 'path';
+import { randomUUID } from 'crypto';
+import { tmpdir } from 'os';
+import { readFile, stat, unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import { PATHS, ensureDir, atomicWrite, readJSONFile, sha256File, copyFileGuarded } from '../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
@@ -39,6 +41,7 @@ import { listSheetPointers } from '../../lib/story/storyBible.js';
 import { resolveBucketSourceName as resolveSourceName } from './annotationIdentity.js';
 import { isStr } from '../../lib/textUtils.js';
 import { isSafeRecordId } from '../../lib/zodCompat.js';
+import { withoutLocationTag } from '../../lib/ffmpeg.js';
 
 /**
  * Best-effort cap on the bucket's manifest directory after each export.
@@ -121,6 +124,27 @@ async function withAssetHashCache(bucketPath, fn) {
   return result;
 }
 
+/**
+ * Copy a video into the bucket without the place it was filmed: people outside this install read the bucket.
+ * Returns the blob's hash, or null when the location cannot be checked, which leaves the video out.
+ */
+async function copyVideoBlob(sourcePath, bucketPath) {
+  const copyPath = join(tmpdir(), `portos-share-${randomUUID()}${extname(sourcePath)}`);
+  try {
+    const sharedPath = await withoutLocationTag(sourcePath, copyPath).catch((err) => {
+      console.warn(`⚠️ sharing.exporter: video left out, its location tag could not be checked: ${err.code || 'unknown'}`);
+      return null;
+    });
+    if (!sharedPath) return null;
+    const hash = await sha256File(sharedPath);
+    const blobPath = bucketBlobPath(bucketPath, hash);
+    if (!existsSync(blobPath)) await copyFileGuarded(sharedPath, blobPath);
+    return hash;
+  } finally {
+    await unlink(copyPath).catch(() => {});
+  }
+}
+
 async function copyAssetIfPresent(filename, kind, bucketPath, cache) {
   if (!filename || typeof filename !== 'string') return null;
   const base = basename(filename);
@@ -133,20 +157,21 @@ async function copyAssetIfPresent(filename, kind, bucketPath, cache) {
     console.log(`⚠️ sharing.exporter: asset not found locally, skipping: kind=${kind}`);
     return null;
   }
-  const cacheKey = `${sourcePath}:${info.mtimeMs}:${info.size}`;
+  // Blobs written before videos lost their location keep the plain key, so a video is copied again.
+  const cacheKey = `${sourcePath}:${info.mtimeMs}:${info.size}${kind === 'video' ? ':no-location' : ''}`;
   let hash = cache && isHexHash(cache[cacheKey]) ? cache[cacheKey] : null;
   if (!hash || !existsSync(bucketBlobPath(bucketPath, hash))) {
     // For images, prefer the cross-transport sidecar cache (lib/assetHash) —
     // it persists the hash next to the asset so the peer-sync push pipeline
     // (which has no bucket context) can read the same value. The bucket
     // cache is still populated so future exports inside this bucket take
-    // the fast path. For non-image kinds (videos), no sidecar exists yet so
-    // fall through to direct sha256File.
+    // the fast path. Other kinds have no sidecar.
     if (kind === 'image') {
       const sidecarResult = await getOrComputeImageSha256(sourcePath);
       hash = sidecarResult?.hash || (await sha256File(sourcePath));
     } else {
-      hash = await sha256File(sourcePath);
+      hash = kind === 'video' ? await copyVideoBlob(sourcePath, bucketPath) : await sha256File(sourcePath);
+      if (!hash) return null;
     }
     if (cache) cache[cacheKey] = hash;
   }
