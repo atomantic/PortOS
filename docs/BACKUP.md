@@ -86,10 +86,10 @@ with that name at any depth.
 
 Check PostgreSQL connectivity and the reported dump error. The backup needs
 a `pg_dump` client at least as new as the server's major version. PortOS
-can discover clients in Homebrew and Postgres.app. Set
-`PORTOS_PGDUMP=/path/to/pg_dump` in the server environment if you need to
-select one explicitly. After fixing the cause, run another backup and
-confirm it includes the dump.
+can discover clients in Homebrew and Postgres.app. To select one yourself, set
+`PORTOS_PGDUMP=/path/to/pg_dump` as described in
+[Change a Server Setting](TROUBLESHOOTING.md#change-a-server-setting). After
+fixing the cause, run another backup and confirm it includes the dump.
 
 ## Rehearse a restore
 
