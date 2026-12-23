@@ -173,6 +173,7 @@ describe('music-video scene completion hooks → takes', () => {
 
   it('never replaces an explicitly selected take, and a replayed completion adds no duplicate', async () => {
     mediaJobEvents.emit('completed', imageJob(project.id, scene.sceneId, 'first.png'));
+    await waitFor(() => emitted.length === 1);
     mediaJobEvents.emit('completed', imageJob(project.id, scene.sceneId, 'second.png'));
     await waitFor(() => emitted.length === 2);
     const second = (await sceneOf(project.id, scene.sceneId)).takes.find((t) => t.assetId === 'second.png');
@@ -233,6 +234,7 @@ describe('music-video scene completion hooks → takes', () => {
 
   it('keeps a director\'s newer selection when a replacement render completes late', async () => {
     mediaJobEvents.emit('completed', imageJob(project.id, scene.sceneId, 'first.png'));
+    await waitFor(() => emitted.length === 1);
     mediaJobEvents.emit('completed', imageJob(project.id, scene.sceneId, 'second.png'));
     await waitFor(() => emitted.length === 2);
     const second = (await sceneOf(project.id, scene.sceneId)).takes.find((take) => take.assetId === 'second.png');
@@ -264,6 +266,7 @@ describe('music-video scene completion hooks → takes', () => {
 
   it('a completion racing a director selection loses neither (one write tail on the file store)', async () => {
     mediaJobEvents.emit('completed', imageJob(project.id, scene.sceneId, 'one.png'));
+    await waitFor(() => emitted.length === 1);
     mediaJobEvents.emit('completed', imageJob(project.id, scene.sceneId, 'two.png'));
     await waitFor(() => emitted.length === 2);
     const two = (await sceneOf(project.id, scene.sceneId)).takes.find((t) => t.assetId === 'two.png');
@@ -283,6 +286,7 @@ describe('music-video scene completion hooks → takes', () => {
   it('records a clip take with its source frame as a basename, filling only an empty video slot', async () => {
     await projects.updateScene(project.id, scene.sceneId, { referenceImageId: 'frame-a.png' });
     mediaJobEvents.emit('completed', videoJob(project.id, scene.sceneId, 'clip-1'));
+    await waitFor(() => emitted.length === 1);
     mediaJobEvents.emit('completed', videoJob(project.id, scene.sceneId, 'clip-2'));
     await waitFor(() => emitted.length === 2);
     const stored = await sceneOf(project.id, scene.sceneId);

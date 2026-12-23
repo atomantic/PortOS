@@ -99,19 +99,21 @@ export async function withBackupAssetPublication(work, { timeoutMs = DEFAULT_DRA
   };
   const deadline = Date.now() + timeoutMs;
   try {
-    for (;;) {
-      let started = false;
-      const attemptMs = onWait ? Math.max(0, Math.min(waitNoticeMs, deadline - Date.now())) : timeoutMs;
-      try {
-        return await maintenance.continueSettlement(() => withAdmittedBackupAssetPublication(() => {
-          started = true;
-          return work();
-        }, attemptMs, pendingParent, releasePendingChild), { hasStarted: () => started, lazyWhenOwnedBy: AGENT_OWNER_KINDS });
-      } catch (error) {
-        if (!onWait || started || error?.code !== 'BACKUP_SNAPSHOT_BUSY' || Date.now() >= deadline) throw error;
-        onWait(error);
+    let started = false;
+    return await maintenance.continueSettlement(async () => {
+      for (;;) {
+        const attemptMs = onWait ? Math.max(0, Math.min(waitNoticeMs, deadline - Date.now())) : timeoutMs;
+        try {
+          return await withAdmittedBackupAssetPublication(() => {
+            started = true;
+            return work();
+          }, attemptMs, pendingParent, releasePendingChild);
+        } catch (error) {
+          if (!onWait || started || error?.code !== 'BACKUP_SNAPSHOT_BUSY' || Date.now() >= deadline) throw error;
+          onWait(error);
+        }
       }
-    }
+    }, { hasStarted: () => started, lazyWhenOwnedBy: AGENT_OWNER_KINDS });
   } finally {
     releasePendingChild();
   }

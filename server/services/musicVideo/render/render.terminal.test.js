@@ -275,7 +275,7 @@ describe('renderMusicVideo terminal handling (#2386)', () => {
       .toEqual([[expect.objectContaining({ id: jobId }), { type: 'canceled', error: 'Render cancelled' }]]);
     expect(writesOf(pid)).toEqual([expect.objectContaining(settled('complete'))]);
     expect(unlink).toHaveBeenCalledWith(expect.stringMatching(/music-video-.*\.mp4$/));
-    expect(maintenance.status().blockers).not.toContainEqual(expect.objectContaining({ resource: pid }));
+    await expect.poll(() => maintenance.status().blockers).not.toContainEqual(expect.objectContaining({ resource: pid }));
     expect(cancelRender(jobId)).toEqual({ ok: false, code: 'ALREADY_TERMINAL' });
     const again = await renderMusicVideo(pid);
     expect(again.jobId).not.toBe(jobId);
@@ -547,7 +547,7 @@ it('chooses the loudest section midpoint within the rendered duration', async ()
   const { jobId } = await renderMusicVideo('poster-section');
   lastProc().emit('spawn');
   lastProc().emit('close', 0, null);
-  await tick();
+  await expect.poll(() => getActiveRenderJobId('poster-section')).toBeNull();
   expect(generateThumbnail).toHaveBeenCalledWith(expect.any(String), jobId, { atSec: 1.5 });
   expect(getRenderJobStatus(jobId).status).toBe('complete');
 });
@@ -676,9 +676,7 @@ describe('composed render lifecycle (#8984)', () => {
     seg.render.onProgress(0.5);
     expect(broadcastSse).toHaveBeenCalledWith(expect.anything(), { type: 'progress', progress: 0.475 });
     seg.render.resolve(0);
-    await tick();
-    await tick();
-    await tick();
+    await expect.poll(() => getActiveRenderJobId('composed-1')).toBeNull();
     const [plan, outputPath] = seg.stitch.mock.calls[0];
     expect(plan).toBe(seg.plans.at(-1));
     expect(outputPath.replaceAll('\\', '/')).toMatch(/^\/data\/videos\/music-video-composed/);
@@ -806,8 +804,7 @@ describe('film look finishing pass on a footage render', () => {
     look.calls[0].onProgress(0.5);
     expect(broadcastSse).toHaveBeenCalledWith(expect.anything(), { type: 'progress', progress: 0.75 });
     look.resolve(true);
-    await tick();
-    await tick();
+    await expect.poll(() => getActiveRenderJobId(pid)).toBeNull();
     expect(getRenderJobStatus(jobId).status).toBe('complete');
     expectSettled(pid, 'complete', { renderHistoryId: jobId });
     expect(broadcastSse).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: 'complete' }));
@@ -899,8 +896,7 @@ describe('a song change during a footage render (#15154)', () => {
     await tick();
     expect(killWithEscalation).not.toHaveBeenCalled();
     proc.emit('close', 0, null);
-    await tick();
-    await tick();
+    await expect.poll(() => events.length).toBe(1);
     musicVideoEvents.off('render', onRender);
     // The job still completes; the event says the project does not name its film (#15158).
     expect(events).toEqual([{ projectId: pid, jobId, status: 'completed', error: null, abandoned: true }]);
@@ -925,7 +921,8 @@ describe('unsettled finalization recovery', () => {
     const { jobId } = await renderMusicVideo(pid);
     lastProc().emit('spawn');
     lastProc().emit('close', 0, null);
-    await tick();
+    await expect.poll(() => getRenderJobStatus(jobId).status).toBe('error');
+    await expect.poll(() => getActiveRenderJobId(pid)).toBeNull();
 
     expect(getRenderJobStatus(jobId).status).toBe('error');
     expectSettled(pid, 'failed', { renderError: `Finalize failed: ${failure}`.slice(0, 2000) });
@@ -933,8 +930,7 @@ describe('unsettled finalization recovery', () => {
     expect(again.jobId).not.toBe(jobId);
     lastProc().emit('spawn');
     lastProc().emit('close', 1, null);
-    await tick();
-    expect(maintenance.status().blockers).toEqual([expect.objectContaining(retainedBlockers[0])]);
+    await expect.poll(() => maintenance.status().blockers).toEqual([expect.objectContaining(retainedBlockers[0])]);
   });
 });
 
@@ -959,7 +955,8 @@ describe('a final render whose project settlement fails is never reported comple
     const proc = lastProc();
     proc.emit('spawn');
     proc.emit('close', 0, null);
-    await tick();
+    await expect.poll(() => getRenderJobStatus(jobId).status).toBe('error');
+    await expect.poll(() => getActiveRenderJobId(pid)).toBeNull();
 
     // The video exists but the row never settled: never a false 'complete' (#17923).
     expect(getRenderJobStatus(jobId).status).toBe('error');

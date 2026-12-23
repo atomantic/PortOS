@@ -10,6 +10,9 @@ vi.mock('../../lib/fileCore.js', async (original) => ({
   ...await original(),
   atomicWrite: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('../../lib/backupSnapshotBoundary.js', () => ({
+  withBackupAssetPublication: (work) => work(),
+}));
 
 vi.mock('../cos/cosAgentLifecycle.js', () => ({
   appendAgentOutputLines: vi.fn().mockResolvedValue(undefined),
