@@ -491,6 +491,22 @@ describe('<DawStudio>', () => {
     expect(engine.current.seek).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the transport readout, the playhead and the next key press together while the song is stopped', async () => {
+    getDawSession.mockResolvedValue(session());
+    renderAt(`/music/daw/${SESSION_ID}`);
+    const ruler = await screen.findByRole('slider', { name: 'Timeline ruler' });
+    let held = 0;
+    engine.current.position.mockImplementation(() => held);
+    engine.current.seek.mockImplementation((at) => { held = at; });
+
+    fireEvent.keyDown(ruler, { key: 'End' });
+    expect(screen.getByLabelText('Current bar')).toHaveTextContent('Bar 08.1');
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    expect(held).toBe(12);
+    expect(ruler).toHaveAttribute('aria-valuetext', 'Bar 7');
+    expect(document.querySelector('[data-playhead]').style.transform).toBe('translateX(480px)');
+  });
+
   it('splits and duplicates the selected clip from the keyboard', async () => {
     getDawSession.mockResolvedValue(session());
     renderAt(`/music/daw/${SESSION_ID}`);
