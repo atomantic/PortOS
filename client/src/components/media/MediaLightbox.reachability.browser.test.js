@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest';
 import { BROWSER_FIXTURE_STARTUP_MS } from '../../test/browserFixture.js';
-import { startLightboxFixture } from '../../test/lightboxFixture.js';
+import { startLightboxFixture } from '../../test/lightbox.testFixtures.js';
 import { resolveTestChrome } from '../../../../scripts/lib/testChrome.js';
 
 const chrome = resolveTestChrome();

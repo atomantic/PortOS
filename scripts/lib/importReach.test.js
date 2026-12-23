@@ -94,6 +94,18 @@ describe('clientBrowserSuiteReach', () => {
     expect(clientBrowserSuiteReach({ graph: moduleGraph, changedFiles: ['server/services/ignored.js'], read, filter }))
       .toEqual({ selected: 0, suites: [] });
   });
+
+  it('follows the entries a shared fixture helper renders', () => {
+    const files = new Map([
+      ['client/src/Menu.jsx', 'export const Menu = () => null;\n'],
+      ['client/src/test/menu.testFixtures.js', "export const entry = '/src/Menu.jsx';\n"],
+      ['client/src/Menu.browser.test.js', "import { entry } from './test/menu.testFixtures.js';\n"],
+    ]);
+    const moduleGraph = createModuleGraph([...files.keys()], (rel) => files.get(rel) ?? null);
+    const reach = clientBrowserSuiteReach({ graph: moduleGraph, changedFiles: ['client/src/Menu.jsx'], read: (path) => files.get(path) ?? '' });
+
+    expect(reach).toEqual({ selected: 1, suites: ['client/src/Menu.browser.test.js'] });
+  });
 });
 
 describe('importReachReport', () => {
