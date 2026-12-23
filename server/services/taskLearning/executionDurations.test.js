@@ -35,7 +35,6 @@ const emptyData = () => ({
   failureSignatures: {},
   routingAccuracy: {},
   environmentalFailures: {},
-  correlationWindow: [],
   totals: { completed: 0, succeeded: 0, failed: 0, totalDurationMs: 0, avgDurationMs: 0 }
 });
 

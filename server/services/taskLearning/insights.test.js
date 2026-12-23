@@ -18,7 +18,6 @@ const learningData = (overrides = {}) => ({
   byTaskType: {},
   errorPatterns: {},
   byModelTier: {},
-  correlationWindow: [],
   failureSignatures: {},
   recentUnknownErrors: [],
   ...overrides

@@ -92,16 +92,3 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   },
   ...overrides
 });
-
-// A correlation-quality window proving the enriched failure signal predicts
-// outcomes (perfect correlation, >= MIN_CORRELATION_SAMPLES) — so `suggestModelTier`
-// runs the AGGRESSIVE failure-sample bar (3) and the #2329 avoidance mechanics
-// engage. Without this the #2344 gate holds avoidance back to the conservative
-// bar (5) until the signal has earned it. Injected into the #2329 avoidance
-// tests to isolate their intent from the new gate (which has its own tests).
-export const provenCorrelationWindow = () => Array.from({ length: 24 }, (_, i) => ({
-  taskType: 'user-task', tier: 'heavy',
-  predictedRisk: i % 2 === 0,
-  bad: i % 2 === 0,
-  recordedAt: '2026-01-26T00:00:00.000Z'
-}));

@@ -7,7 +7,7 @@
  * installs carry fabricated failures that feed the CoS Learning card, routing, duration estimates and the #2760 scope-awareness classifier.
  *
  * DELETE each bucket rather than repair it (`validationPassed:false` overwrote the real verdict). `removeTaskTypeFromLearningData` unwinds every aggregate the failures touched (totals, byModelTier,
- * routingAccuracy, errorPatterns, failureSignatures, correlationWindow), not just `byTaskType`; environmental failures (rate-limit/auth/network) are PRESERVED, as they never landed in `byTaskType`.
+ * routingAccuracy, errorPatterns, failureSignatures), not just `byTaskType`; environmental failures (rate-limit/auth/network) are PRESERVED, as they never landed in `byTaskType`.
  *
  * Scoped to the two gh/git coordinator types, kept in lockstep with NON_COMMITTING_COORDINATOR_TASK_TYPES in agentLifecycle.js. NOT accessibility: its prompt ends "Test and commit changes", so its commit
  * criterion is real. No-op on installs that never ran these types.

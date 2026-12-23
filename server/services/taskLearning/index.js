@@ -12,7 +12,6 @@
  *                               metrics + routing; owns no cycle)
  *   - routing.js              — heuristic routing, cooldown, skip, confidence
  *   - safetyKind.js           — outward-facing/irreversible safety-kind classifier
- *   - correlationQuality.js   — enriched-signal ↔ outcome correlation window
  *   - durations.js            — duration estimates + queue completion
  *   - insights.js             — insights view, recommendations, dismissals
  *   - lifecycle.js            — init wiring + history backfill
@@ -59,19 +58,9 @@ export {
 } from './reset.js';
 
 export {
-  suggestModelTier,
-  deriveFailureSignalAvoidance,
   getPerformanceSummary,
   getTaskTypeConfidence
 } from './routing.js';
-
-export {
-  computeCorrelationQuality,
-  recordCorrelationSample,
-  isCorrelationProven,
-  CORRELATION_QUALITY_THRESHOLD,
-  MIN_CORRELATION_SAMPLES
-} from './correlationQuality.js';
 
 export {
   getTaskDurationEstimate,

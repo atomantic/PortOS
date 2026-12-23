@@ -20,6 +20,7 @@ function getTempRoot() {
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => getTempRoot() }));
 import { extractTaskType, calculateDurationETA, classifyUntypedTask, isSandboxedTaskType, summarizeFailureSignatures, appendInsight, buildRecurrenceInsight, recurrenceMilestoneReached, RECURRENCE_INSIGHT_MILESTONES, INSIGHT_CAP, EXTERNAL_UNTYPED_TASK_TYPE, appendRecentOutcome, computeWindowedStats, computeEffectiveSuccessRate, isSkipCandidate, EFFECTIVE_RATE_MIN_WINDOW_SAMPLES, RECENT_OUTCOMES_CAP, DEFAULT_WINDOW_MAX_COUNT, loadLearningData, saveLearningData, clearLearningCache, loadDismissedRecommendations, saveDismissedRecommendations, executionDurationKey, executionKeyPrefix, executionKeyPrefixOf, EXECUTION_BUCKET_CAP } from './store.js';
+import { resetTaskTypeLearning } from './reset.js';
 import { EXECUTION_EFFORT_NONE } from '../../lib/executionDurationKey.js';
 
 afterAll(() => { if (tempRoot) rmSync(tempRoot, { recursive: true, force: true }); });
@@ -662,6 +663,18 @@ describe('taskLearning store strict reads (#4115)', () => {
     expect(data.byTaskType, 'ENOENT is the one errno that proves absence').toEqual({});
     clearLearningCache();
     expect(await loadDismissedRecommendations()).toEqual({});
+  });
+
+  it('loads and resets a file carrying the retired correlationWindow, dropping it on the save (#25530)', async () => {
+    writeFileSync(learningFile(), JSON.stringify({
+      byTaskType: { docs: { completed: 3, succeeded: 3, failed: 0 }, ui: { completed: 2, succeeded: 2, failed: 0 } },
+      totals: { completed: 5, succeeded: 5, failed: 0 },
+      correlationWindow: [{ taskType: 'docs', predictedRisk: false, bad: false }]
+    }));
+    await expect(resetTaskTypeLearning('docs')).resolves.toMatchObject({ reset: true });
+    const saved = JSON.parse(readFileSync(learningFile(), 'utf8'));
+    expect(Object.keys(saved.byTaskType)).toEqual(['ui']);
+    expect(saved).not.toHaveProperty('correlationWindow');
   });
 
   it('round-trips a readable file (the strict flag does not break the happy path)', async () => {

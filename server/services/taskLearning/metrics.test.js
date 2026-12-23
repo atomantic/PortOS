@@ -249,8 +249,7 @@ describe('buildTaskTelemetryContext', () => {
   it('does NOT harvest a failure signature for a commit-found run (success:false, validationPassed:true) (#2344)', () => {
     // Runner exit non-zero, but the declared criterion WAS met (commit found).
     // The validation verdict is authoritative — no failure signature is built, so
-    // a fulfilled run can't poison the #2329 failure-signal window that routing
-    // consumes.
+    // a fulfilled run can't poison the #2329 failure telemetry.
     const agent = {
       ...baseAgent,
       result: {

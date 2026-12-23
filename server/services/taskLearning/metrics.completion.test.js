@@ -260,8 +260,6 @@ describe('TaskLearning - environmental failures (#2618)', () => {
       succeeded: baseline.totals.succeeded,
       failed: baseline.totals.failed
     });
-    // Correlation window untouched — an outage grades no routing prediction.
-    expect(savedData.correlationWindow ?? []).toEqual([]);
 
     // ...but the event stays visible in the separate environmental record.
     expect(savedData.environmentalFailures['rate-limit']).toMatchObject({
@@ -593,18 +591,10 @@ describe('TaskLearning - recordTaskCompletion aggregate folds', () => {
     expect(savedData.insights ?? []).toEqual([]);
   });
 
-  it('samples the correlation window only for routable tiers', async () => {
-    for (const modelTier of [undefined, 'minimal']) {
-      clearLearningCache();
-      readFile.mockResolvedValue(JSON.stringify(makeLearningData()));
-      await recordTaskCompletion({ id: `agent-${modelTier}`, metadata: { modelTier }, result: { success: true, duration: 1000 } }, task);
-      expect(savedData.correlationWindow ?? []).toEqual([]);
-    }
-
-    clearLearningCache();
-    readFile.mockResolvedValue(JSON.stringify(makeLearningData()));
+  it('writes no predictor samples when a run is recorded', async () => {
     await recordTaskCompletion({ id: 'agent-heavy', metadata: { modelTier: 'heavy' }, result: { success: true, duration: 1000 } }, task);
-    expect(savedData.correlationWindow).toEqual([expect.objectContaining({ taskType: 'user-task', tier: 'heavy', bad: false })]);
+    expect(savedData.routingAccuracy['user-task'].heavy.succeeded).toBe(1);
+    expect(savedData).not.toHaveProperty('correlationWindow');
   });
 });
 
@@ -641,7 +631,6 @@ describe('TaskLearning - recordTaskCompletion preserves agent.completedAt (#2401
     expect(savedData.recentUnknownErrors.at(-1).recordedAt).toBe(old);
     expect(savedData.failureSignatures.unknown.recent.at(-1).recordedAt).toBe(old);
     expect(savedData.failureSignatures.unknown.lastOccurred).toBe(old);
-    expect(savedData.correlationWindow.at(-1).recordedAt).toBe(old);
   });
 
   it('stamps the environmental-failure bucket with the original time', async () => {

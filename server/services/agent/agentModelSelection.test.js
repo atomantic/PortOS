@@ -1,14 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// The learning store is mocked only to prove selection never consults it: a
-// proven `medium` suggestion used to swap a "default model" task onto the
-// provider's lighter mediumModel with no trace (#8148).
-vi.mock('../taskLearning.js', () => ({
-  suggestModelTier: vi.fn()
-}));
-
 import { selectModelForRole, selectModelForTask } from './agentModelSelection.js';
-import { suggestModelTier } from '../taskLearning.js';
 
 const PROVIDER = {
   defaultModel: 'default-model',
@@ -22,11 +14,9 @@ const benignTask = { description: 'organize the weekly digest', taskType: 'user'
 describe('selectModelForTask — no implicit tier routing (#8149)', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('runs an unpinned task on the provider default even when learning would suggest another tier', async () => {
-    suggestModelTier.mockResolvedValue({ suggested: 'medium', reason: 'proven' });
+  it('runs an unpinned task on the provider default, whatever its history', async () => {
     const result = await selectModelForTask({ ...benignTask, metadata: { analysisType: 'claim-issue' } }, PROVIDER);
     expect(result).toEqual({ model: 'default-model', tier: 'default', reason: 'provider-default' });
-    expect(suggestModelTier).not.toHaveBeenCalled();
   });
 
   it('ignores description, priority and context size — none of them pick a tier', async () => {

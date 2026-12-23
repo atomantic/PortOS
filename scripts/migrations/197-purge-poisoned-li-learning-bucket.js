@@ -10,8 +10,8 @@
  * DELETE the bucket rather than repair it: `validationPassed:false` overwrote the runner's real verdict, so the truth of each run is not on disk. Deleting resets LI to an honest "no runs
  * recorded yet" (`readLiTaskMetrics` returns `{ read: true, metrics: null }` for an absent bucket); inventing a success rate would be the same sin in reverse.
  *
- * Reuses `removeTaskTypeFromLearningData`: the fabricated failures were also folded into `totals`, `byModelTier`, `routingAccuracy`, `errorPatterns`, `failureSignatures` and
- * `correlationWindow`, and a second hand-written unwind would drift from the runtime's as aggregates are added.
+ * Reuses `removeTaskTypeFromLearningData`: the fabricated failures were also folded into `totals`, `byModelTier`, `routingAccuracy`, `errorPatterns` and
+ * `failureSignatures`, and a second hand-written unwind would drift from the runtime's as aggregates are added.
  *
  * Environmental failures are deliberately PRESERVED: `shouldDivertToEnvironmental` routes rate-limit/auth/network events to their own ledger, never `byTaskType`, so they are true
  * regardless of this bug (unlike `resetTaskTypeLearning`, which purges them because a user reset means "forget this type"). Scoped to `self-improve:layered-intelligence`, the ONLY registered
@@ -70,8 +70,8 @@ export default {
     }
 
     // Unwinds the bucket AND its contribution to every other aggregate (totals,
-    // byModelTier, routingAccuracy, errorPatterns, failureSignatures,
-    // correlationWindow). The environmental ledger is intentionally left alone.
+    // byModelTier, routingAccuracy, errorPatterns, failureSignatures).
+    // The environmental ledger is intentionally left alone.
     const previous = removeTaskTypeFromLearningData(data, LI_BUCKET);
     const purged = previous?.completed || 0;
 
