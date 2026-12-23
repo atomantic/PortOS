@@ -27,6 +27,9 @@ const authorSvc = await import('./authors/index.js');
 const artistSvc = await import('./artists/index.js');
 const albumSvc = await import('./albums/index.js');
 const trackSvc = await import('./tracks/index.js');
+const videoSvc = await import('./musicVideo/projects/projects.js');
+const seriesSvc = await import('./pipeline/series.js');
+const directorSvc = await import('./creativeDirector/local.js');
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
@@ -448,5 +451,159 @@ describe('conflictJournalResolver — Writers Room work poster and release link 
     const fresh = await works.getWork(id);
     expect(fresh).not.toHaveProperty('posterFile');
     expect(fresh).not.toHaveProperty('releaseUrl');
+  });
+});
+
+// #25494 — fields the restorable lists omitted were invisible on the Conflicts page
+// and lost for good when a sync overwrote them.
+describe('conflictJournalResolver — Music Video, series and Creative Director fields (#25494)', () => {
+  beforeEach(() => {
+    rmSync(TEST_DATA_ROOT, { recursive: true, force: true });
+    mkdirSync(TEST_DATA_ROOT, { recursive: true });
+    cj.__resetBaseHashCacheForTests();
+  });
+
+  const journal = (kind, local, remote) => cj.journalConflict({ kind, id: local.id, local, remote });
+  const differing = async (entryId) => (await resolver.getConflict(entryId)).diffSummary.map((d) => d.field);
+  const cue = (text) => ({ id: 'cue-1', startSec: 0, endSec: 2, text });
+
+  // `local` is what this machine had, `peer` what the sync left in its place.
+  const overwrittenFilm = async (local, peer) => {
+    const { id } = await videoSvc.createProject({ name: 'Example film' });
+    const mine = await videoSvc.restoreProject(id, local);
+    const theirs = await videoSvc.restoreProject(id, peer);
+    return { id, entryId: await journal('musicVideoProject', mine, theirs) };
+  };
+
+  it('lists a Music Video lyric and film look difference and restores both', async () => {
+    const { id, entryId } = await overwrittenFilm(
+      { lyricCues: [cue('my line')], filmLook: { grain: 0.4 } },
+      { lyricCues: [cue('their line')], filmLook: { grain: 0.9 } },
+    );
+    expect((await differing(entryId)).sort()).toEqual(['filmLook', 'lyricCues']);
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    const restored = await videoSvc.getProject(id);
+    expect(restored.lyricCues).toMatchObject([{ text: 'my line' }]);
+    expect(restored.filmLook).toEqual({ grain: 0.4 });
+  });
+
+  it('restore-all replaces per-sub-field values whole and clears what the local film never set', async () => {
+    const { id, entryId } = await overwrittenFilm(
+      { concept: { logline: 'mine' } },
+      { concept: { logline: 'theirs', style: 'their style' }, finishedOutside: { note: 'their mark' } },
+    );
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    const restored = await videoSvc.getProject(id);
+    expect(restored.concept.logline).toBe('mine');
+    expect(restored.concept.style || '').toBe('');
+    expect(restored.finishedOutside).toBeUndefined();
+  });
+
+  it('merge-fields keeps sub-fields the local film never had', async () => {
+    const { id, entryId } = await overwrittenFilm(
+      { automation: { mine: 1 } },
+      { automation: { theirs: 2 } },
+    );
+    await resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['automation'] });
+    expect((await videoSvc.getProject(id)).automation).toMatchObject({ mine: 1, theirs: 2 });
+  });
+
+  it('brings back the old song with its hand-set song map, keeping the record of posts already made', async () => {
+    const { id, entryId } = await overwrittenFilm(
+      { trackId: 'track-mine', audioAnalysis: { bpm: 120 }, publishKit: { note: 'mine' } },
+      { trackId: 'track-theirs', audioAnalysis: { bpm: 90 }, publishKit: { note: 'theirs', posts: { youtube: { url: 'https://example.com/v' } } } },
+    );
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    const restored = await videoSvc.getProject(id);
+    expect(restored.trackId).toBe('track-mine');
+    expect(restored.audioAnalysis).toMatchObject({ bpm: 120 });
+    expect(restored.publishKit).toMatchObject({ note: 'mine', posts: { youtube: { url: 'https://example.com/v' } } });
+  });
+
+  it('refuses a render pointer and a deleted film, leaving the entry pending', async () => {
+    const { id, entryId } = await overwrittenFilm({ filmLook: { grain: 0.4 } }, { filmLook: { grain: 0.9 } });
+    await expect(resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['renderHistoryId'] }))
+      .rejects.toMatchObject({ code: resolver.ERR_VALIDATION });
+    await videoSvc.deleteProject(id);
+    await expect(resolver.resolveConflict(entryId, { action: 'restore-all' }))
+      .rejects.toMatchObject({ code: resolver.ERR_TARGET_GONE });
+    expect((await resolver.getConflict(entryId)).status).toBe('pending');
+  });
+
+  it('lists and restores series character arcs and fact reference, replacing export settings whole', async () => {
+    const { id } = await seriesSvc.createSeries({ name: 'Example series' });
+    const mine = await seriesSvc.updateSeries(id, {
+      characterArcs: [{ characterName: 'Example Hero', want: 'my want' }],
+      factReference: 'my facts',
+      exportSettings: { dedication: 'mine' },
+    });
+    const theirs = await seriesSvc.updateSeries(id, {
+      characterArcs: [{ characterName: 'Example Hero', want: 'their want' }],
+      factReference: 'their facts',
+      exportSettings: { copyright: 'theirs' },
+      editorialCheckConfig: {}, locked: { arc: true },
+    });
+    const entryId = await journal('series', mine, theirs);
+    expect(await differing(entryId)).toEqual(expect.arrayContaining(['characterArcs', 'factReference']));
+
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    const restored = await seriesSvc.getSeries(id);
+    expect(restored.characterArcs).toMatchObject([{ want: 'my want' }]);
+    expect(restored.factReference).toBe('my facts');
+    expect(restored.exportSettings).toMatchObject({ dedication: 'mine', copyright: '' });
+    expect(restored.locked).toEqual({});
+  });
+
+  it('refuses to merge a series design into a locked arc, while a whole restore returns it', async () => {
+    const { id } = await seriesSvc.createSeries({ name: 'Locked series' });
+    const mine = await seriesSvc.updateSeries(id, { arc: { logline: 'mine', seriesDesign: { mode: 'finite' } } });
+    const theirs = await seriesSvc.updateSeries(id, { arc: { logline: 'theirs', seriesDesign: { mode: 'ongoing' } }, locked: { arc: true } });
+    const entryId = await journal('series', mine, theirs);
+    await expect(resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['arc'] }))
+      .rejects.toMatchObject({ code: resolver.ERR_VALIDATION });
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    expect((await seriesSvc.getSeries(id)).arc.seriesDesign.mode).toBe('finite');
+  });
+
+  const overwrittenDirector = async (local, peer) => {
+    const { id } = await directorSvc.createProject({
+      name: 'Example short', aspectRatio: '16:9', quality: 'draft', modelId: 'example-model', targetDurationSeconds: 30,
+    });
+    const mine = await directorSvc.updateProject(id, local);
+    const theirs = await directorSvc.updateProject(id, peer);
+    return { id, entryId: await journal('creativeDirectorProject', mine, theirs) };
+  };
+  const voiceOver = (text) => [{ id: 'vo-1', text }];
+
+  it('lists and restores Creative Director voice-over', async () => {
+    const { id, entryId } = await overwrittenDirector({ voiceOverLines: voiceOver('my line') }, { voiceOverLines: voiceOver('their line') });
+    expect(await differing(entryId)).toContain('voiceOverLines');
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    expect((await directorSvc.getProject(id)).voiceOverLines).toEqual(voiceOver('my line'));
+  });
+
+  it('clears voice-over the local project did not have', async () => {
+    const { id, entryId } = await overwrittenDirector({ name: 'Example short' }, { voiceOverLines: voiceOver('their line') });
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    expect((await directorSvc.getProject(id)).voiceOverLines || []).toEqual([]);
+  });
+
+  it('restores an archived plan without its in-flight step', async () => {
+    const plan = (status, note) => ({ steps: [{ id: 'step-1', status, note }] });
+    const { id, entryId } = await overwrittenDirector({ plan: plan('running', 'mine') }, { plan: plan('pending', 'theirs') });
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    expect((await directorSvc.getProject(id)).plan).toEqual(plan('pending', 'mine'));
+  });
+
+  it('refuses to change voice-over while Video production runs, then restores once paused', async () => {
+    const { id, entryId } = await overwrittenDirector({ voiceOverLines: voiceOver('my line') }, { voiceOverLines: voiceOver('their line') });
+    const setState = (fields) => directorSvc.mutateVideoProject(id, (project) => ({ project: { ...project, ...fields } }));
+    await setState({ workspace: 'video', status: 'rendering' });
+    await expect(resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['voiceOverLines'] }))
+      .rejects.toMatchObject({ code: 'INVALID_STATE' });
+    expect((await resolver.getConflict(entryId)).status).toBe('pending');
+    await setState({ status: 'paused' });
+    await resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['voiceOverLines'] });
+    expect((await directorSvc.getProject(id)).voiceOverLines).toEqual(voiceOver('my line'));
   });
 });

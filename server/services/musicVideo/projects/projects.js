@@ -370,6 +370,17 @@ export async function updateProject(id, patch) {
 }
 
 /**
+ * Write a conflict-journal snapshot's fields back (projectRestore.js). Unlike `updateProject` it
+ * re-reads no track or style resource, which would overwrite the values being restored.
+ */
+export async function restoreProject(id, patch, options) {
+  const { restoreProjectRecord } = await import('./projectRestore.js');
+  const { project } = await mutateProjectRecord(id, (current) => ({ project: restoreProjectRecord(current, patch, options) }), { includeNewLinks: true });
+  syncCatalogLinks(id);
+  return project;
+}
+
+/**
  * The editing tab's project patch, which projectBoardEdits.updateProject presents as an edit result:
  * resolves to `{ before, after }`, the records around the write and its follow-ups (reference naming).
  */

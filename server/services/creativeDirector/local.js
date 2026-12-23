@@ -31,6 +31,8 @@ import { resolveIngredientsByIds, linkIngredientsToCreativeDirector } from '../c
 import { buildCastFromIngredients } from './catalogSeed.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 
+import { restoreProjectRecord } from './projectsLogic.js';
+
 export { startingImageFilename } from './projectsLogic.js';
 
 // Shared dispatcher (#2899). The boot DB gate in server/index.js fail-fasts when
@@ -225,6 +227,12 @@ export async function updateRun(id, runId, patch) {
   const result = await (await selectBackend()).updateRun(id, runId, patch);
   if (result) emitRecordInvalidated('creativeDirectorProject', id);
   return result;
+}
+
+/** Write a conflict-journal snapshot's fields back (projectsLogic.restoreProjectRecord). */
+export async function restoreProject(id, patch) {
+  const { project } = await mutateVideoProject(id, (current) => ({ project: restoreProjectRecord(current, patch) }));
+  return project;
 }
 
 /** Atomic Video owner/review mutations share the owning backend's write boundary. */
