@@ -62,12 +62,12 @@ export function initMusicVideoCollectionHook() {
   completedHandler = (job) => {
     const target = musicVideoCollectionTarget(job);
     if (!target) return;
-    const handled = withBackupAssetPublication(() => serialize(target.projectId, async () => {
+    const handled = serialize.admitted(target.projectId, withBackupAssetPublication, async () => {
       if (await fileIntoMusicVideoCollection(target.projectId, target.assets)) {
         // Generation can finish before the new asset belongs to the pool.
         emitToOperators('music-video:media-pool:changed', { projectId: target.projectId });
       }
-    }))
+    })
       .catch((err) => console.error(`❌ music-video collection hook failed for ${target.projectId}: ${err?.message || err}`));
     inFlight.add(handled);
     handled.finally(() => inFlight.delete(handled));

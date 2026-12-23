@@ -13,7 +13,7 @@ describe('app operations and deferred update admission', () => {
     const update = maintenance.deferredUpdate.request();
     expect(maintenance.deferredUpdate.acquire(update.id)).toBe(false);
     endAppOperation(io, app.id);
-    expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true);
+    await vi.waitFor(() => expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true));
     expect(() => claimAppOperation(io, app, 'standardize')).toThrowError(expect.objectContaining({ code: 'MAINTENANCE_HELD' }));
     maintenance.deferredUpdate.finish(update.id, false);
     expect(claim.ok).toBe(true);
@@ -33,6 +33,7 @@ describe('app operations and deferred update admission', () => {
     const second = claimAppOperation(io, { id: 'other', name: 'Other' }, 'update');
     expect(isSoleDeferredUpdateAppOperation(snapshot, 12345)).toBe(false);
     endAppOperation(io, 'other');
+    await vi.waitFor(() => expect(maintenance.operations()).toEqual([]));
     expect(second.ok).toBe(true);
   });
 });

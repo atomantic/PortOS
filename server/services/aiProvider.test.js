@@ -554,20 +554,30 @@ describe('HTTP provider body cancellation', () => {
 
   it('reports a deadline hit before response headers as a connect/first-byte stall', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal('fetch', vi.fn((_url, { signal }) => new Promise((_, reject) => {
-      signal.addEventListener('abort', () => reject(new Error('This operation was aborted')), { once: true });
-    })));
+    const fetchStarted = Promise.withResolvers();
+    vi.stubGlobal('fetch', vi.fn((_url, { signal }) => {
+      fetchStarted.resolve();
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('This operation was aborted')), { once: true });
+      });
+    }));
     const pending = callProviderAISimple(provider, 'model', 'prompt', { allowModelRecovery: false });
+    await fetchStarted.promise;
     await vi.advanceTimersByTimeAsync(1000);
     expect(await pending).toMatchObject({ stallPhase: 'no-response', error: expect.stringMatching(/timed out after 1000ms before the provider sent response headers/) });
   });
 
   it('reports a deadline hit after response headers as a body stall', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal('fetch', vi.fn(async (_url, { signal }) => ({ ok: true, text: () => new Promise((_, reject) => {
-      signal.addEventListener('abort', () => reject(new Error('body aborted')), { once: true });
-    }) })));
+    const bodyStarted = Promise.withResolvers();
+    vi.stubGlobal('fetch', vi.fn(async (_url, { signal }) => ({ ok: true, text: () => {
+      bodyStarted.resolve();
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('body aborted')), { once: true });
+      });
+    } })));
     const pending = callProviderAISimple(provider, 'model', 'prompt', { allowModelRecovery: false });
+    await bodyStarted.promise;
     await vi.advanceTimersByTimeAsync(1000);
     expect(await pending).toMatchObject({ stallPhase: 'response-body', error: expect.stringMatching(/timed out after 1000ms after response headers/) });
   });

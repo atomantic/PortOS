@@ -63,12 +63,16 @@ describe.skipIf(IS_WIN32)('deployApp teardown', () => {
     const app = { id: 'example-app', name: 'Example App', repoPath: '/repo/example-app' };
     const child = new EventEmitter();
     Object.assign(child, { pid: 1234, stdout: new EventEmitter(), stderr: new EventEmitter() });
-    mockSpawn.mockReturnValueOnce(child);
+    const spawned = Promise.withResolvers();
+    mockSpawn.mockImplementationOnce(() => {
+      spawned.resolve();
+      return child;
+    });
     const emit = vi.fn();
     const pending = runDeployFlow(app.id, ['--ios'], {
       resolveApp: () => app, checkScript: () => true, onOutput: emit,
     });
-    await Promise.resolve();
+    await spawned.promise;
     expect(mockSpawn).toHaveBeenLastCalledWith(expect.any(String), ['deploy.sh', '--ios'],
       expect.objectContaining({ detached: true }));
     child.stdout.emit('data', `discard${'a'.repeat(MAX_OUTPUT_BYTES)}`);

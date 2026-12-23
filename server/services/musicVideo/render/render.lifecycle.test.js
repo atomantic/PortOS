@@ -101,7 +101,7 @@ import { broadcastSse, closeJobAfterDelay } from '../../../lib/sseUtils.js';
 import { fileOwnedMediaBestEffort } from '../../mediaCollectionRules.js';
 import { cleanupSupersededFinals } from './renderCleanup.js';
 import { maintenance } from '../../../lib/maintenanceAdmission.js';
-import { acquireBackupSnapshotCut } from '../../../lib/backupSnapshotBoundary.js';
+import { acquireBackupSnapshotCut, _backupSnapshotWaitersForTests } from '../../../lib/backupSnapshotBoundary.js';
 
 const lastProc = () => h.procs[h.procs.length - 1];
 const ENCODED = { width: 640, height: 360, fps: 24, durationSec: 2, boundaryTimes: [0] };
@@ -283,6 +283,7 @@ const { planShotSegments } = await import('./shotSegmentPlan.js');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
       pipeline.succeed();
+      await vi.waitFor(() => expect(_backupSnapshotWaitersForTests().publications).toBe(1));
       // The boundary's default wait is two minutes; a backup's file copy and dump run longer.
       await vi.advanceTimersByTimeAsync(20 * 60_000);
       // Still encoded and unpublished: nothing written, announced or removed, and the slot is held.

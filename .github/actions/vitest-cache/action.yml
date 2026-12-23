@@ -22,9 +22,10 @@ runs:
     # restore and stay warm across a lockfile bump. Server hashes both its unit
     # and DB Vitest configs while client hashes only its own existing config so
     # hashFiles never sees a non-existent path; the suffix keeps parallel saves apart.
-    # A PR-saved cache is private to its merge ref and never read again, so PRs only restore.
-    - name: Cache Vitest transform artifacts (restore only on pull requests)
-      if: github.event_name == 'pull_request'
+    # A cache saved on a PR or feature branch is private to its ref and never
+    # reused by other branches, so non-default runs only restore.
+    - name: Cache Vitest transform artifacts (restore only outside default branch)
+      if: github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -36,7 +37,7 @@ runs:
           vitest-${{ inputs.workspace }}-${{ runner.os }}-
 
     - name: Cache Vitest transform artifacts
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |

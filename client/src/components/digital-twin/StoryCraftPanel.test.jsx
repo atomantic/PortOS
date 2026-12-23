@@ -58,4 +58,12 @@ describe('StoryCraftPanel', () => {
 
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('labels a score made before the latest edit only when told it is stale', () => {
+    const { rerender } = render(<StoryCraftPanel evaluation={evaluation} />);
+    expect(screen.queryByText('From an earlier version')).toBeNull();
+
+    rerender(<StoryCraftPanel evaluation={evaluation} stale />);
+    expect(screen.getByText('From an earlier version')).toBeInTheDocument();
+  });
 });

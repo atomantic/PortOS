@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const { mediaJobEvents } = await import('./mediaJobQueue/index.js');
 const { createMediaJobImageHook } = await import('./mediaJobImageHook.js');
+const { backupSharedAdmission } = await import('../lib/backupSharedAdmission.js');
 
 async function waitFor(predicate, { timeoutMs = 1000, intervalMs = 5 } = {}) {
   const deadline = Date.now() + timeoutMs;
@@ -110,27 +111,44 @@ describe('createMediaJobImageHook', () => {
 
   it('serializes same-key attaches (second awaits the first); a different key runs concurrently', async () => {
     const order = [];
-    let releaseFirst;
+    const firstAdmission = Promise.withResolvers();
+    const firstAttach = Promise.withResolvers();
+    const originalAdmission = backupSharedAdmission.tryPublicationAsync.bind(backupSharedAdmission);
+    const admission = vi.spyOn(backupSharedAdmission, 'tryPublicationAsync').mockImplementationOnce(async (opts) => {
+      await firstAdmission.promise;
+      return originalAdmission(opts);
+    });
     h.attach.mockImplementation(async (ctx) => {
       order.push(`start:${ctx.recordId}:${ctx.sceneId}`);
-      if (ctx.recordId === 'r1' && ctx.sceneId === 'a') await new Promise((res) => { releaseFirst = res; });
+      if (ctx.recordId === 'r1' && ctx.sceneId === 'a') await firstAttach.promise;
       order.push(`end:${ctx.recordId}:${ctx.sceneId}`);
       return { ok: true };
     });
 
-    mediaJobEvents.emit('completed', job({ params: { test: tag({ recordId: 'r1', sceneId: 'a' }) }, id: '1' }));
-    mediaJobEvents.emit('completed', job({ params: { test: tag({ recordId: 'r1', sceneId: 'b' }) }, id: '2' }));
-    mediaJobEvents.emit('completed', job({ params: { test: tag({ recordId: 'r2', sceneId: 'c' }) }, id: '3' }));
+    try {
+      mediaJobEvents.emit('completed', job({ params: { test: tag({ recordId: 'r1', sceneId: 'a' }) }, id: '1' }));
+      await waitFor(() => admission.mock.calls.length === 1);
+      mediaJobEvents.emit('completed', job({ params: { test: tag({ recordId: 'r1', sceneId: 'b' }) }, id: '2' }));
+      mediaJobEvents.emit('completed', job({ params: { test: tag({ recordId: 'r2', sceneId: 'c' }) }, id: '3' }));
 
-    // r1's first attach blocks; r1's second must NOT have started, but r2 (a
-    // different serialize key) runs concurrently.
-    await waitFor(() => order.includes('end:r2:c'));
-    expect(order).toContain('start:r1:a');
-    expect(order).not.toContain('start:r1:b');
-    releaseFirst();
-    await waitFor(() => order.includes('end:r1:b'));
-    // Same key ran strictly one-after-another.
-    expect(order.indexOf('end:r1:a')).toBeLessThan(order.indexOf('start:r1:b'));
+      // A later admission may complete before the first, but cannot overtake
+      // the first completion for the same record. A different record can run.
+      await waitFor(() => order.includes('end:r2:c') && admission.mock.calls.length === 3);
+      expect(order).not.toContain('start:r1:b');
+      firstAdmission.resolve();
+      await waitFor(() => order.includes('start:r1:a'));
+      expect(order).not.toContain('start:r1:b');
+
+      firstAttach.resolve();
+      await h.hook.__testing.settled();
+      expect(order).toContain('end:r1:b');
+      expect(order.indexOf('end:r1:a')).toBeLessThan(order.indexOf('start:r1:b'));
+    } finally {
+      firstAdmission.resolve();
+      firstAttach.resolve();
+      await h.hook.__testing.settled();
+      admission.mockRestore();
+    }
   });
 
   it('swallows a thrown attach without an unhandled rejection (best-effort)', async () => {

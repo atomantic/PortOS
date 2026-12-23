@@ -19,6 +19,8 @@ import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js
 import { deepMerge } from '../lib/objects.js';
 import { recordTombstone } from '../lib/tombstones.js';
 import { countWords } from '../lib/textUtils.js';
+import { isLocalDay, todayInTimezone } from '../lib/timezone.js';
+import { getUserTimezone } from './userTimezone.js';
 import { eraseDeletedStoryCopies } from './digitalTwin/autobiographyDeletedCopies.js';
 import {
   buildStoryCraftEvaluationPrompt,
@@ -44,6 +46,12 @@ export const autobiographyConfigEvents = new EventEmitter();
 // a short menu is an invitation, and the user picks whichever memory is
 // actually live for them today.
 export const PROMPT_SUGGESTION_COUNT = 3;
+
+// A prompt among the last RECENT_PROMPT_WINDOW distinct ones shown ranks behind
+// every other unused prompt, so theme balance can't bounce skip between two.
+const RECENT_PROMPT_WINDOW = 20;
+// Cap on the stored show events (machine-local, in config.json).
+const SHOWN_HISTORY_LIMIT = 120;
 
 const DATA_DIR = join(PATHS.digitalTwin, 'autobiography');
 const STORIES_FILE = join(DATA_DIR, 'stories.json');
@@ -190,6 +198,8 @@ const DEFAULT_CONFIG = {
   enabled: true,
   lastPromptAt: null,
   lastPromptId: null,
+  // [{ id, shownAt }], oldest first.
+  shownPrompts: [],
   // Opt-in daily reminder at a chosen local time (default OFF), the same shape
   // and default the POST reminder uses. `enabled` above still governs the
   // interval-based autonomous job; this slice governs the time-of-day cron in
@@ -275,8 +285,11 @@ const ALL_PROMPTS = Object.freeze(PROMPT_THEMES.flatMap(theme =>
 ));
 
 /**
- * Rank every still-unused prompt, least-written theme first, and hand back the
- * top `count`. Shared by getNextPrompt (count 1) and getPromptSuggestions.
+ * Rank every still-unused prompt and hand back the top `count`: prompts outside
+ * the recently-shown window first, by least-written theme and then least
+ * recently shown (never-shown first); recently shown ones rotate oldest first.
+ * `shown` is the history to rank against. Shared by getNextPrompt (count 1),
+ * the story-prompt notification and getPromptSuggestions.
  *
  * The ranking itself is a plain read — `getPromptSuggestions` runs on every
  * Autobiography tab open, and taking the stories write queue for it would
@@ -290,7 +303,7 @@ const ALL_PROMPTS = Object.freeze(PROMPT_THEMES.flatMap(theme =>
  * or with `count` above the theme count) it falls back to the remaining
  * ranking rather than returning short.
  */
-async function pickPrompts(count, excludePromptId) {
+async function pickPrompts(count, shown, excludePromptId) {
   const data = await loadStories();
   const usedPrompts = new Set(data.usedPrompts || []);
 
@@ -322,8 +335,13 @@ async function pickPrompts(count, excludePromptId) {
     themeCounts[story.themeId] = (themeCounts[story.themeId] || 0) + 1;
   }
 
-  // Sort available prompts by theme usage (least written first)
-  available.sort((a, b) => (themeCounts[a.themeId] || 0) - (themeCounts[b.themeId] || 0));
+  // Position of each prompt's latest showing; absent means never shown.
+  const lastShown = new Map(shown.map((entry, index) => [entry.id, index]));
+  const recent = new Set([...lastShown].sort((a, b) => b[1] - a[1]).slice(0, RECENT_PROMPT_WINDOW).map(([id]) => id));
+  const shownAt = (p) => lastShown.get(p.id) ?? -1;
+  available.sort((a, b) => (recent.has(a.id) - recent.has(b.id))
+    || (recent.has(a.id) ? 0 : (themeCounts[a.themeId] || 0) - (themeCounts[b.themeId] || 0))
+    || (shownAt(a) - shownAt(b)));
 
   // One theme's best prompt first, then everything else in the same ranked
   // order — so the menu reads as a genuine choice rather than three variations
@@ -340,13 +358,29 @@ async function pickPrompts(count, excludePromptId) {
   return [...firstPerTheme, ...remainder].slice(0, count);
 }
 
+const shownHistory = (config) => (Array.isArray(config.shownPrompts) ? config.shownPrompts : []);
+
+// Append bank prompts to the history. Callers hold the config write queue.
+function recordShown(config, promptIds) {
+  const shownAt = new Date().toISOString();
+  const entries = promptIds.filter(getPromptById).map(id => ({ id, shownAt }));
+  config.shownPrompts = [...shownHistory(config), ...entries].slice(-SHOWN_HISTORY_LIMIT);
+}
+
 /**
- * Pick the next prompt, cycling through themes and avoiding repeats.
- * @param {string} [excludePromptId] - Prompt ID to exclude (used by skip to avoid returning the same prompt)
+ * Pick the next prompt and record it as shown.
+ * @param {string} [excludePromptId] - the prompt being skipped; recorded too, since
+ *   it may have come from the suggestion menu, which records nothing
  */
 export async function getNextPrompt(excludePromptId) {
-  const [prompt] = await pickPrompts(1, excludePromptId);
-  return prompt;
+  return queueAutobiographyConfigWrite(async () => {
+    const config = await loadConfig();
+    if (excludePromptId) recordShown(config, [excludePromptId]);
+    const [prompt] = await pickPrompts(1, shownHistory(config), excludePromptId);
+    recordShown(config, [prompt.id]);
+    await saveConfig(config);
+    return prompt;
+  });
 }
 
 /**
@@ -354,7 +388,10 @@ export async function getNextPrompt(excludePromptId) {
  * assignment, and what the UI shows when the user opens the tab cold.
  */
 export async function getPromptSuggestions(count = PROMPT_SUGGESTION_COUNT) {
-  return pickPrompts(count);
+  const [config, timezone] = await Promise.all([loadConfig(), getUserTimezone()]);
+  // Ignore today's showings so the menu holds still for the user's local day.
+  const today = todayInTimezone(timezone);
+  return pickPrompts(count, shownHistory(config).filter(e => !isLocalDay(e.shownAt, timezone, today)));
 }
 
 /**
@@ -448,6 +485,8 @@ export async function updateStory(storyId, content) {
     const story = data.stories.find(s => s.id === storyId);
 
     if (!story) return null;
+    // `updatedAt` marks scores and follow-ups as stale, so a no-op save keeps it.
+    if (story.content === content) return story;
 
     story.content = content;
     story.wordCount = countWords(content);
@@ -602,6 +641,8 @@ export function depthGuidanceForChain(depth) {
  * progressively more reflective as the chain deepens (see depthGuidanceForChain).
  */
 export async function generateFollowUps(storyId, providerId, modelId) {
+  // Stamped from before the read, so an edit made mid-run still marks them stale.
+  const generatedAt = new Date().toISOString();
   const data = await loadStories();
   const story = data.stories.find(s => s.id === storyId);
   if (!story) return { error: 'Story not found' };
@@ -674,7 +715,7 @@ Return a JSON array of exactly 3 strings, nothing else. Example:
     if (!currentStory) return null;
 
     currentStory.followUpPrompts = followUps.slice(0, 3);
-    currentStory.followUpsGeneratedAt = new Date().toISOString();
+    currentStory.followUpsGeneratedAt = generatedAt;
     await saveStories(currentData);
     return currentStory.followUpPrompts;
   });
@@ -683,7 +724,7 @@ Return a JSON array of exactly 3 strings, nothing else. Example:
 
   console.log(`📖 Autobiography follow-ups generated for story ${storyId}: ${followUps.length} questions`);
 
-  return { followUps: storedFollowUps };
+  return { followUps: storedFollowUps, followUpsGeneratedAt: generatedAt };
 }
 
 /**
@@ -818,7 +859,11 @@ export async function sendStoryPrompt() {
  * lock, so that task cannot call the queue-acquiring wrapper.
  */
 async function sendStoryPromptUnqueued(loadedConfig) {
-  const suggestions = await getPromptSuggestions();
+  // checkAndPrompt already read the config inside this same queue task, so it
+  // hands it down rather than paying for a second read.
+  const config = loadedConfig || await loadConfig();
+  // The full history, so an unanswered nudge is not repeated by the next one.
+  const suggestions = await pickPrompts(PROMPT_SUGGESTION_COUNT, shownHistory(config));
   const [prompt, ...alternates] = suggestions;
   if (!prompt) {
     return { prompted: false, reason: 'no_prompts_available' };
@@ -841,10 +886,7 @@ async function sendStoryPromptUnqueued(loadedConfig) {
     }
   });
 
-  // checkAndPrompt already read the config inside this same queue task, so it
-  // hands it down rather than paying for a second read of a file nothing else
-  // can have touched in between.
-  const config = loadedConfig || await loadConfig();
+  recordShown(config, suggestions.map(p => p.id));
   config.lastPromptAt = new Date().toISOString();
   config.lastPromptId = prompt.id;
   await saveConfig(config);
@@ -887,6 +929,7 @@ export async function checkAndPrompt() {
  * and nothing schedules it.
  */
 export async function evaluateStory(storyId, providerId, modelId) {
+  const evaluatedAt = new Date().toISOString();
   const data = await loadStories();
   const story = data.stories.find(s => s.id === storyId);
   if (!story) return { error: 'Story not found' };
@@ -926,7 +969,7 @@ export async function evaluateStory(storyId, providerId, modelId) {
   if (!evaluation) {
     return { error: 'Failed to parse the story evaluation from the AI response' };
   }
-  evaluation.evaluatedAt = new Date().toISOString();
+  evaluation.evaluatedAt = evaluatedAt;
 
   // Re-read inside the file queue so a story edit that landed while the
   // provider was running is preserved in the write-back.

@@ -169,7 +169,7 @@ describe('backup snapshot admission for media completion', () => {
       await flush();
       await expect(mediaJobQueue.flushMediaJobQueue()).resolves.toEqual({ ok: true });
       const { maintenance } = await import('../../lib/maintenanceAdmission.js');
-      expect(maintenance.status().blockers).toEqual([]);
+      await vi.waitFor(() => expect(maintenance.status().blockers).toEqual([]));
     } finally {
       finishProvider?.({});
       release?.();
@@ -208,8 +208,8 @@ describe('backup snapshot admission for media completion', () => {
     expect(persistedJobs()[0]).toMatchObject({ status: 'completed', result });
     expect(persistedJobs()[0].durabilityPending).toBeUndefined();
     expect(stubs.generateVideo).not.toHaveBeenCalled();
-    expect(maintenance.status().blockers).toEqual(uncertain
-      ? [expect.objectContaining({ resource: jobId, unsettled: true })] : []);
+    await vi.waitFor(() => expect(maintenance.status().blockers).toEqual(uncertain
+      ? [expect.objectContaining({ resource: jobId, unsettled: true })] : []));
   });
 
   it('waits for boot hook registration before recovering a receipt with admission already open', async () => {

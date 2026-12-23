@@ -513,6 +513,7 @@ describe('Codex lane', () => {
       }
       return write(...args);
     });
+    const realSetTimeout = globalThis.setTimeout;
     vi.useFakeTimers();
     try {
       imageGenEvents.emit('completed', { generationId: jobId, filename: 'synthetic.png' });
@@ -522,6 +523,10 @@ describe('Codex lane', () => {
       if (timeout) {
         await vi.advanceTimersByTimeAsync(mediaJobQueue.MEDIA_QUEUE_FLUSH_TIMEOUT_MS + 1);
         await expect(shutdownFlush).resolves.toMatchObject({ ok: false, timedOut: true });
+      }
+      // Wait for the completed publication's async settlement permit.finish() to land.
+      for (let i = 0; i < 200 && maintenance.status().blockers.some(b => b.kind === 'settlement'); i++) {
+        await new Promise(resolve => realSetTimeout(resolve, 10));
       }
       // The write still belongs to this live lane, even after shutdown's
       // separate deadline. It is pending work, not lost/uncertain ownership.

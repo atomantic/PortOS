@@ -823,10 +823,13 @@ describe('promptRunner — retry-with-fallback', () => {
 
     const { promise: providerRead, resolve: releaseProviderRead } = Promise.withResolvers();
     providers.getAllProviders.mockReturnValue(providerRead);
+    let primaryFailed = 0;
+    const allPrimaryFailed = Promise.withResolvers();
     runner.executeApiRun.mockImplementation(async ({ provider, onComplete }) => {
       onComplete(provider.id === primaryApi.id
         ? { success: false, error: 'Primary failed' }
         : { success: true });
+      if (provider.id === primaryApi.id && ++primaryFailed === 3) allPrimaryFailed.resolve();
     });
     runner.executeCliRun.mockImplementation(async ({ onComplete }) => onComplete({ success: true }));
 
@@ -835,6 +838,7 @@ describe('promptRunner — retry-with-fallback', () => {
     );
     const outcomes = Promise.allSettled(calls);
     // Hold the first lookup open while every primary failure reaches the shared lookup.
+    await allPrimaryFailed.promise;
     await new Promise((resolve) => setTimeout(resolve, 0));
     releaseProviderRead({ activeProvider: null, providers: [primaryApi, primaryCli, fallbackApi] });
 
@@ -867,8 +871,11 @@ describe('promptRunner — retry-with-fallback', () => {
       getAllGate.then(() => ({ activeProvider: null, providers: [primaryCli, primaryApi, fallbackApi] }))
     );
 
+    let primaryFailed = 0;
+    const allPrimaryFailed = Promise.withResolvers();
     runner.executeCliRun.mockImplementation(async ({ onComplete }) => {
       onComplete({ success: false, error: 'storm boom' });
+      if (++primaryFailed === 10) allPrimaryFailed.resolve();
     });
     runner.executeApiRun.mockImplementation(async ({ onData, onComplete }) => {
       onData('fallback content');
@@ -883,6 +890,7 @@ describe('promptRunner — retry-with-fallback', () => {
 
     // Let every call fail its primary run and register on the shared
     // in-flight mark-and-pick, THEN release the gated read.
+    await allPrimaryFailed.promise;
     await new Promise((r) => setTimeout(r, 0));
     releaseGetAll();
 

@@ -20,6 +20,7 @@ import {BookOpen,
   Gauge} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
+import Pill from '../../ui/Pill';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StoryCraftPanel from '../StoryCraftPanel';
@@ -65,6 +66,9 @@ const fetchThemes = () => getAutobiographyThemes({ silent: true });
 const fetchSuggestions = () => getAutobiographySuggestions({ silent: true });
 // A peer sync merges stories and settings; the server announces it with this event.
 const SYNC_EVENT = 'digital-twin:changed';
+// True when the story was edited after a score or follow-ups were made from it.
+// A missing timestamp is unknown, never stale.
+const predatesEdit = (story, madeAt) => Date.parse(story.updatedAt) > Date.parse(madeAt);
 
 export default function AutobiographyTab({ onRefresh }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -281,8 +285,9 @@ export default function AutobiographyTab({ onRefresh }) {
     if (result?.followUps) {
       setFollowUps({ storyId, prompts: result.followUps });
       // Update the story in local state
+      const { followUps: followUpPrompts, followUpsGeneratedAt } = result;
       setStories(prev => prev.map(s =>
-        s.id === storyId ? { ...s, followUpPrompts: result.followUps } : s
+        s.id === storyId ? { ...s, followUpPrompts, followUpsGeneratedAt } : s
       ));
       toast.success('Follow-up questions generated');
     }
@@ -391,6 +396,16 @@ export default function AutobiographyTab({ onRefresh }) {
   };
 
   const wordCount = countWords(storyContent);
+
+  // "Go Deeper" drops questions written for text that has since changed (the story
+  // card still lists them, labelled). Cleared from state, so a theme filter that
+  // hides the story can't bring them back.
+  const followUpStory = stories.find(s => s.id === followUps?.storyId);
+  const followUpsOutdated = !!followUps?.prompts && !!followUpStory
+    && predatesEdit(followUpStory, followUpStory.followUpsGeneratedAt);
+  useEffect(() => {
+    if (followUpsOutdated) setFollowUps(null);
+  }, [followUpsOutdated]);
 
   if (loading) {
     return (
@@ -855,10 +870,26 @@ export default function AutobiographyTab({ onRefresh }) {
                     {/* Follow-up prompts inline */}
                     {story.followUpPrompts?.length > 0 && (
                       <div className="mt-3 space-y-1.5">
-                        <p className="text-xs text-amber-400 flex items-center gap-1">
-                          <Sparkles size={12} />
-                          Follow-up questions
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-xs text-amber-400 flex items-center gap-1">
+                            <Sparkles size={12} />
+                            Follow-up questions
+                          </p>
+                          {predatesEdit(story, story.followUpsGeneratedAt) && (
+                            <>
+                              <Pill tone="warning">From an earlier version</Pill>
+                              <button
+                                type="button"
+                                onClick={() => handleGenerateFollowUps(story.id)}
+                                disabled={generatingFollowUps}
+                                className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-amber-400 hover:text-amber-300 disabled:opacity-50"
+                              >
+                                {generatingFollowUps && <BrailleSpinner />}
+                                Regenerate
+                              </button>
+                            </>
+                          )}
+                        </div>
                         {story.followUpPrompts.map((q, i) => (
                           <button
                             key={i}
@@ -875,7 +906,7 @@ export default function AutobiographyTab({ onRefresh }) {
                     )}
 
                     {/* Storytelling-craft score */}
-                    <StoryCraftPanel evaluation={story.evaluation} />
+                    <StoryCraftPanel evaluation={story.evaluation} stale={predatesEdit(story, story.evaluation?.evaluatedAt)} />
 
                     {/* Woven narrative for this chain */}
                     {narrative?.storyId === story.id && (

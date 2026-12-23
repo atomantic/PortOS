@@ -138,18 +138,19 @@ describe('trusted CI test-memo cache reuse', () => {
   it('publishes a single merged memo per sharded suite via independent per-suite jobs outside CI Gate', () => {
     expect(jobs['publish-merged-memo']).toBeUndefined();
     const coldDispatch = `github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing)`;
+    const defaultBranchGate = "github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
     const suiteJobs = [
       {
         id: 'publish-merged-memo-server',
         suite: 'server',
         shardsOutput: 'server_shards',
-        ifExpr: "github.event_name != 'pull_request' && needs.impact.result == 'success' && needs.server.result == 'success' && fromJSON(needs.impact.outputs.plan).server_mode == 'full'",
+        ifExpr: `${defaultBranchGate} && needs.impact.result == 'success' && needs.server.result == 'success' && fromJSON(needs.impact.outputs.plan).server_mode == 'full'`,
       },
       {
         id: 'publish-merged-memo-client',
         suite: 'client',
         shardsOutput: 'client_shards',
-        ifExpr: "github.event_name != 'pull_request' && needs.impact.result == 'success' && needs.client.result == 'success' && fromJSON(needs.impact.outputs.plan).client_mode == 'full'",
+        ifExpr: `${defaultBranchGate} && needs.impact.result == 'success' && needs.client.result == 'success' && fromJSON(needs.impact.outputs.plan).client_mode == 'full'`,
       },
       {
         id: 'publish-merged-memo-browser',
@@ -157,7 +158,7 @@ describe('trusted CI test-memo cache reuse', () => {
         // The full count, not the pruned `browser_shards`: pruned shards still own memo lineages.
         shardsOutput: 'browser_shard_count',
         shardsInput: 'shard-count',
-        ifExpr: `github.event_name != 'pull_request' && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).browser && !(${coldDispatch})`,
+        ifExpr: `${defaultBranchGate} && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).browser && !(${coldDispatch})`,
       },
     ];
 
@@ -214,8 +215,14 @@ describe('trusted CI test-memo cache reuse', () => {
       expect(expr, `${jobId} should declare a job-level if`).toBeTruthy();
       const fromJSON = (s) => JSON.parse(s);
       const contains = (haystack, needle) => haystack.includes(needle);
-      return Boolean(new Function('github', 'needs', 'inputs', 'fromJSON', 'contains', `return (${expr});`)(
-        ctx.github, ctx.needs, ctx.inputs ?? {}, fromJSON, contains,
+      const format = (template, ...args) => template.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)]));
+      const github = {
+        ref: 'refs/heads/main',
+        event: { repository: { default_branch: 'main' } },
+        ...ctx.github,
+      };
+      return Boolean(new Function('github', 'needs', 'inputs', 'fromJSON', 'contains', 'format', `return (${expr});`)(
+        github, ctx.needs, ctx.inputs ?? {}, fromJSON, contains, format,
       ));
     };
     const makeNeeds = (plan, results) => ({
@@ -257,13 +264,21 @@ describe('trusted CI test-memo cache reuse', () => {
       ]);
     }
 
-    // Ordinary manual dispatches still publish all three.
+    // Ordinary manual dispatches on the default branch still publish all three.
     const ordinaryCtx = {
       github: { event_name: 'workflow_dispatch' },
       inputs: { browser_timing: 'ordinary' },
       needs: makeNeeds(fullPlan, {}),
     };
     expect(publishJobs.filter((id) => evalJobIf(id, ordinaryCtx))).toEqual(publishJobs);
+
+    // Feature-branch dispatches skip all three merged-memo publishers.
+    const featureDispatchCtx = {
+      github: { event_name: 'workflow_dispatch', ref: 'refs/heads/feature-branch' },
+      inputs: { browser_timing: 'ordinary' },
+      needs: makeNeeds(fullPlan, {}),
+    };
+    expect(publishJobs.filter((id) => evalJobIf(id, featureDispatchCtx))).toEqual([]);
   });
 
   it('prunes shard memos against HEAD from a sparse checkout', () => {

@@ -85,7 +85,7 @@ router.put('/schedule/task/:taskType', asyncHandler(async (req, res) => {
   const hasActiveTask = await taskSchedule.loadActiveTypeCheck();
   const verdict = await taskSchedule.shouldRunTask(taskType, null, { hasActiveTask });
   // The same status the schedule read shows, or a save would flip the card back.
-  const status = await taskSchedule.viewedScheduleStatus(taskType, result, verdict);
+  const status = await taskSchedule.viewedScheduleStatus(taskType, result, verdict, { hasActiveTask });
   await logCosScheduleUpdate({
     target: taskType,
     patch: settings,

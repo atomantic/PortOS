@@ -287,7 +287,7 @@ jobs:
       # than skip if no numpy interpreter resolves. Never touches system Python.
       - name: Restore CTC numpy virtualenv
         id: ctc-venv-restore
-        if: steps.ctc-selection.outputs.required == 'true' && github.event_name == 'pull_request'
+        if: steps.ctc-selection.outputs.required == 'true' && (github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ctc-venv
@@ -295,7 +295,7 @@ jobs:
 
       - name: Cache CTC numpy virtualenv
         id: ctc-venv-cache
-        if: steps.ctc-selection.outputs.required == 'true' && github.event_name != 'pull_request'
+        if: steps.ctc-selection.outputs.required == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ctc-venv
@@ -500,9 +500,9 @@ jobs:
       # GitHub silently skips a workflow it rejects, so a bad file never fails a
       # check; actionlint is the only pre-merge proof. The pinned version and
       # archive checksum live only in scripts/lib/actionlint.js.
-      - name: Cache pinned actionlint (restore only on pull requests)
+      - name: Cache pinned actionlint (restore only outside default branch)
         id: actionlint-cache-pr
-        if: fromJSON(needs.impact.outputs.plan).workflow_lint && github.event_name == 'pull_request'
+        if: fromJSON(needs.impact.outputs.plan).workflow_lint && (github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/actionlint-bin
@@ -510,7 +510,7 @@ jobs:
 
       - name: Cache pinned actionlint
         id: actionlint-cache
-        if: fromJSON(needs.impact.outputs.plan).workflow_lint && github.event_name != 'pull_request'
+        if: fromJSON(needs.impact.outputs.plan).workflow_lint && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/actionlint-bin
@@ -936,13 +936,34 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.15.0
-          cache: npm
-          cache-dependency-path: |
-            client/package-lock.json
-            server/package-lock.json
+          package-manager-cache: false
 
       - name: Verify the runtime gate
         run: node scripts/checkNodeVersion.js
+
+      - name: Locate the npm cache
+        id: npm-cache
+        run: |
+          cache_path=$(npm config get cache)
+          printf 'path=%s\n' "${cache_path%$'\r'}" >> "$GITHUB_OUTPUT"
+
+      # Read-only: reuse the npm download caches populated by setup-client and
+      # setup-server on the default branch without writing duplicate entries.
+      - name: Restore client npm downloads
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.npm-cache.outputs.path }}
+          key: npm-cache-client-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('client/package-lock.json') }}
+          restore-keys: npm-cache-client-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Restore server npm downloads
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.npm-cache.outputs.path }}
+          key: npm-cache-server-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/package-lock.json') }}
+          restore-keys: npm-cache-server-${{ runner.os }}-${{ runner.arch }}-
 
       # Resolve every committed npm lockfile on the minimum runtime. The
       # workspace-level contract test below is the fail-closed engine check;
@@ -1305,14 +1326,14 @@ jobs:
         run: node scripts/ci-gate-report.js
 
   publish-merged-memo-server:
-    # Trusted non-PR runs merge each sharded suite's caches once so scoped PR
-    # and browser smoke jobs restore a single merged entry instead of 5-8
-    # sequential shard restores. Outside CI Gate so it never adds merge latency,
-    # and split per suite so server/client do not wait on browser or allocate
-    # runners when skipped (e.g. .quality.json snapshot pushes).
+    # Trusted default-branch non-PR runs merge each sharded suite's caches once
+    # so scoped PR and browser smoke jobs restore a single merged entry instead
+    # of 5-8 sequential shard restores. Outside CI Gate so it never adds merge
+    # latency, and split per suite so server/client do not wait on browser or
+    # allocate runners when skipped (e.g. .quality.json snapshot pushes).
     name: Publish merged test memo (server)
     needs: [impact, server]
-    if: github.event_name != 'pull_request' && needs.impact.result == 'success' && needs.server.result == 'success' && fromJSON(needs.impact.outputs.plan).server_mode == 'full'
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.impact.result == 'success' && needs.server.result == 'success' && fromJSON(needs.impact.outputs.plan).server_mode == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1336,7 +1357,7 @@ jobs:
   publish-merged-memo-client:
     name: Publish merged test memo (client)
     needs: [impact, client]
-    if: github.event_name != 'pull_request' && needs.impact.result == 'success' && needs.client.result == 'success' && fromJSON(needs.impact.outputs.plan).client_mode == 'full'
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.impact.result == 'success' && needs.client.result == 'success' && fromJSON(needs.impact.outputs.plan).client_mode == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1362,7 +1383,7 @@ jobs:
     # PORTOS_TEST_MEMO=off and writes no shard caches to merge.
     name: Publish merged test memo (browser)
     needs: [impact, browser]
-    if: github.event_name != 'pull_request' && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).browser && !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing))
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).browser && !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

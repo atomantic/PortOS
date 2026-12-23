@@ -15,7 +15,8 @@ import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
-import { writeClipboardSilently } from '../../lib/clipboard';
+import useCopied from '../../hooks/useCopied';
+import InlineStatus from '../ui/InlineStatus';
 import { ENRICHMENT_CATEGORIES } from './constants';
 import ScaleInput from './ScaleInput';
 import { modKey } from '../../lib/platform';
@@ -66,7 +67,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   const [providerName, setProviderName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [skippedIndices, setSkippedIndices] = useState([]);
-  const [copied, setCopied] = useState(false);
+  const [copied, copyPrompt] = useCopied();
 
   const [currentGapIdx, setCurrentGapIdx] = useState(0);
 
@@ -278,16 +279,13 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
                   {prompt}
                 </pre>
                 <button
-                  onClick={async () => {
-                    if (!(await writeClipboardSilently(prompt))) return;
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 2000);
-                  }}
+                  onClick={() => copyPrompt(prompt)}
                   className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute top-2 right-2 p-1.5 text-gray-400 hover:text-white bg-port-bg rounded"
                   title="Copy prompt" aria-label="Copy prompt"
                 >
                   {copied ? <Check size={14} className="text-port-success" /> : <Copy size={14} />}
                 </button>
+                <InlineStatus icon={null} className="sr-only">{copied ? 'Copied to clipboard' : ''}</InlineStatus>
               </div>
             )}
             <div className="flex items-center gap-3">
@@ -446,16 +444,13 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
                   {buildContinuationPrompt(activeGap.dimension, activeGap)}
                 </pre>
                 <button
-                  onClick={async () => {
-                    if (!(await writeClipboardSilently(buildContinuationPrompt(activeGap.dimension, activeGap)))) return;
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 2000);
-                  }}
+                  onClick={() => copyPrompt(buildContinuationPrompt(activeGap.dimension, activeGap))}
                   className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute top-2 right-2 p-1.5 text-gray-400 hover:text-white bg-port-bg rounded"
                   title="Copy prompt" aria-label="Copy prompt"
                 >
                   {copied ? <Check size={14} className="text-port-success" /> : <Copy size={14} />}
                 </button>
+                <InlineStatus icon={null} className="sr-only">{copied ? 'Copied to clipboard' : ''}</InlineStatus>
               </div>
               <p className="text-xs text-gray-500 mt-2">
                 Paste the AI's summary back via{' '}

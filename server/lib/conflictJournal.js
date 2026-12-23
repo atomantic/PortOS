@@ -437,6 +437,19 @@ export const RESTORE_COMPANIONS = Object.freeze({
   }),
 });
 
+// How the Conflicts tab names each companion beside the field's checkbox.
+export const RESTORE_COMPANION_LABELS = Object.freeze({
+  plan: 'the plan',
+  trackId: 'the song',
+  uploadedAudioFilename: 'the song',
+  wordCutBoard: 'the word-cut board',
+  lyricTimingMasterFilename: 'the lyric timing details',
+  lyricAlignSource: 'the lyric timing details',
+  lyricAlignSilentWords: 'the lyric timing details',
+  vocalStemMasterFilename: 'the vocal stem details',
+  vocalStemDerived: 'the vocal stem details',
+});
+
 // A Music Video record omits what was never set, so restoring "no value" removes
 // the key (`undefined` is dropped on write). `name`, `status` and `mode` are
 // always present.
@@ -549,8 +562,10 @@ const diffSummary = (kind, local, remote) => {
     if (canonicalStringify(lv) === canonicalStringify(rv)) continue;
     const changed = changedFlag(lv, rv);
     const parts = deepFieldDiff(lv, rv);
-    if (parts) out.push({ field, changed, parts });
-    else out.push({ field, localValue: lv, remoteValue: rv, changed });
+    const companions = RESTORE_COMPANIONS[kind]?.[field];
+    const extra = companions ? { alsoRestores: [...new Set(companions.map((c) => RESTORE_COMPANION_LABELS[c] ?? c))] } : {};
+    if (parts) out.push({ field, changed, parts, ...extra });
+    else out.push({ field, localValue: lv, remoteValue: rv, changed, ...extra });
   }
   return out;
 };

@@ -17,9 +17,10 @@
  *    "no token counts" note. Dropping it would make the table look complete.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { Timer, Copy, Check } from '../icons';
-import { copyToClipboard } from '../../lib/clipboard';
+import useCopied from '../../hooks/useCopied';
+import InlineStatus from '../ui/InlineStatus';
 import { tuningNoticeChip } from '../../lib/assessmentTuningNotice';
 import { formatContextTokens, formatDurationMs, formatRuntime } from '../../lib/formatters';
 
@@ -96,9 +97,7 @@ export function toMarkdown(report) {
 }
 
 export default function ModelThroughputReport({ report, runtimeLabelFor }) {
-  const [copied, setCopied] = useState(false);
-  const copiedTimerRef = useRef(null);
-  useEffect(() => () => clearTimeout(copiedTimerRef.current), []);
+  const [copied, copyMarkdown] = useCopied();
   const contexts = report?.contexts || [];
   const rows = report?.rows || [];
   // Indexed once per report rather than per render: the `copied` toggle alone
@@ -107,17 +106,9 @@ export default function ModelThroughputReport({ report, runtimeLabelFor }) {
 
   if (!rows.length) return null;
 
-  const copy = async () => {
-    // Serialized on the click, not on every report change — nothing else needs
-    // the markdown, and a sweep re-reports after every model it finishes.
-    // The button owns its own "Copied" state, so the success toast would be a
-    // second confirmation of the same thing (client/src/lib/clipboard.js).
-    const ok = await copyToClipboard(toMarkdown(report), null);
-    if (!ok) return;
-    setCopied(true);
-    clearTimeout(copiedTimerRef.current);
-    copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
-  };
+  // Serialized on the click, not on every report change — nothing else needs
+  // the markdown, and a sweep re-reports after every model it finishes.
+  const copy = () => copyMarkdown(toMarkdown(report));
 
   return (
     <div className="space-y-2">
@@ -132,6 +123,7 @@ export default function ModelThroughputReport({ report, runtimeLabelFor }) {
         >
           {copied ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy table</>}
         </button>
+        <InlineStatus icon={null} className="sr-only">{copied ? 'Copied to clipboard' : ''}</InlineStatus>
       </div>
       <details className="text-[11px]">
         <summary className="cursor-pointer text-gray-400">How to read this table</summary>

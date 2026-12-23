@@ -6,7 +6,8 @@ import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
-import { copyToClipboard } from '../../lib/clipboard.js';
+import useCopied from '../../hooks/useCopied';
+import InlineStatus from '../ui/InlineStatus';
 
 const SOURCE_LABELS = {
   imessage: 'iMessage',
@@ -52,7 +53,7 @@ export default function OutreachQueue() {
   // duplicate provider call + duplicate draft.
   const [busyKeys, setBusyKeys] = useState(() => new Set());
   const [drafts, setDrafts] = useState({});
-  const [copiedKey, setCopiedKey] = useState(null);
+  const [copiedKey, copy] = useCopied();
   const [highlightKey, setHighlightKey] = useState(null);
   const rowRefs = useRef({});
   // A proactive alert deep-links here as ?outreach=<conversationKey> — scroll to and
@@ -110,16 +111,6 @@ export default function OutreachQueue() {
     if (result?.draft) {
       setDrafts((prev) => ({ ...prev, [key]: result.draft }));
       toast.success(`Draft saved for ${thread.personName} — review before sending`);
-    }
-  };
-
-  const copyBody = async (key, body) => {
-    // Pass null to suppress the helper's success toast (we show a transient
-    // "Copied" checkmark) and let it own the single failure toast.
-    const ok = await copyToClipboard(body, null);
-    if (ok) {
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
     }
   };
 
@@ -184,12 +175,13 @@ export default function OutreachQueue() {
                     <span className="text-xs font-semibold uppercase tracking-wide text-port-success">Draft saved</span>
                     <button
                       type="button"
-                      onClick={() => copyBody(thread.conversationKey, draft.body)}
+                      onClick={() => copy(draft.body, thread.conversationKey)}
                       className="inline-flex items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-300 hover:text-white"
                     >
                       <Copy size={12} aria-hidden="true" />
                       {copiedKey === thread.conversationKey ? 'Copied' : 'Copy'}
                     </button>
+                    <InlineStatus icon={null} className="sr-only">{copiedKey === thread.conversationKey ? 'Copied to clipboard' : ''}</InlineStatus>
                   </div>
                   {draft.subject && <p className="mt-2 text-xs text-gray-500">Subject: {draft.subject}</p>}
                   <p className="mt-2 whitespace-pre-wrap text-sm text-gray-300">{draft.body}</p>
