@@ -238,6 +238,17 @@ describe('LoomProductionPanel', () => {
     expect(screen.getByText('Start Batch Production')).toBeDisabled();
   });
 
+  it('starts clips on the provider the plan named, whatever the default is by then', async () => {
+    planLoomEpisodeProduction.mockResolvedValue({ ...samplePlan, renderOptions: { videoMode: 'vivix' } });
+    render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />);
+
+    fireEvent.change(await screen.findByLabelText('Production target:'), { target: { value: 'all' } });
+    fireEvent.click(screen.getByText('Start Batch Production'));
+    await waitFor(() => expect(startLoomEpisodeProductionBatch).toHaveBeenCalledWith(
+      'loom-1', 'ep-1', { videoMode: 'vivix' }, { silent: true },
+    ));
+  });
+
   it('explains which portrait assets will be regenerated in the selected format', async () => {
     planLoomEpisodeProduction.mockResolvedValueOnce({
       ...samplePlan,
