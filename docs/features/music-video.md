@@ -74,7 +74,8 @@ with the run, within configured revision and spend limits.
 
 **Project settings > Spend** lists each paid lane's renders, estimated from list
 prices. Higgsfield, Google and Vivix bill every submit and cannot always cancel
-it (Vivix has no cancel at all), so a render that fails or is canceled after the provider accepted it is still charged.
+it (Vivix has no cancel at all), so a render that fails, is canceled or is interrupted by a PortOS restart after the
+provider accepted it is still charged.
 Those are totalled apart from completed spend ("$4.20 spent · 3 failed renders
 billed ($1.05)") at the job's stored estimate. A render that failed before
 submit, or a busy-provider attempt that was requeued, is not counted. Past jobs

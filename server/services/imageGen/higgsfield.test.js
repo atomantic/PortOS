@@ -226,7 +226,8 @@ it.each([
   if (result instanceof Error) awaitHiggsfieldRequest.mockRejectedValueOnce(result);
   else awaitHiggsfieldRequest.mockResolvedValueOnce(result);
   const job = await generateImage({ prompt });
-  expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', mode: 'higgsfield', error });
+  // Higgsfield accepted the request, so the queue's spend record needs the time on every one of these ends.
+  expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', mode: 'higgsfield', error, remoteSubmittedAt: expect.any(String) });
   if (outcome === 'threw') {
     expect(cancelHiggsfieldRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(remoteEntry));
   } else {
@@ -252,6 +253,7 @@ describe('Higgsfield image submission boundaries', () => {
       await pending;
     }
     expect(await waitForTerminal(jobId)).toMatchObject({ type: 'failed', error: 'Canceled' });
+    expect(terminal.get(jobId)).not.toHaveProperty('remoteSubmittedAt');
     expect(uploadHiggsfieldImage).not.toHaveBeenCalled();
     expect(submitHiggsfieldRequest).not.toHaveBeenCalled();
   });

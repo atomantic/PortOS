@@ -216,8 +216,17 @@ describe('Google image generation', () => {
     vi.mocked(getSettings).mockResolvedValue(googleSettings({ projectId: 'example-project' }));
     fetchMock.mockImplementationOnce(async () => Response.json(payload));
     const job = await generateImage({ model, prompt: 'Paint the garden' });
-    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: `Google returned no image: ${reason}` });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({
+      type: 'failed', error: `Google returned no image: ${reason}`, remoteSubmittedAt: expect.any(String),
+    });
     await expect(access(sidecarPath(job.jobId))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('does not count a request Google refused as accepted', async () => {
+    fetchMock.mockImplementationOnce(async () => Response.json({ error: { message: 'Invalid argument' } }, { status: 400 }));
+    const job = await generateImage({ prompt: 'Paint the garden' });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: expect.stringContaining('Invalid argument') });
+    expect(terminal.get(job.jobId)).not.toHaveProperty('remoteSubmittedAt');
   });
 
   it('aborts the in-flight POST, clears its unreferenced heartbeat, and leaves no output', async () => {
@@ -235,7 +244,7 @@ describe('Google image generation', () => {
     const heartbeat = interval.mock.results[interval.mock.calls.findIndex(([, delay]) => delay === 5000)]?.value;
     const heldProcessOpen = heartbeat?.hasRef();
     expect(cancel(job.jobId)).toBe(true);
-    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: 'Canceled' });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: 'Canceled', remoteSubmittedAt: expect.any(String) });
     expect(signal.aborted).toBe(true);
     expect(heldProcessOpen).toBe(false);
     expect(clear).toHaveBeenCalledWith(heartbeat);
