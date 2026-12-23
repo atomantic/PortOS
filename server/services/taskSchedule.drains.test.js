@@ -1682,6 +1682,7 @@ describe('shown times match what the queue path dispatches', () => {
     getLocalParts.mockImplementation(() => ({ dayOfWeek: 3 }))
     getActiveApps.mockResolvedValue([])
     getAppTaskTypeOverrides.mockReset().mockResolvedValue({})
+    getCosTasks.mockResolvedValue({ tasks: [] })
   })
 
   it('lists nothing for an app-scoped drain that no app takes', async () => {
@@ -1864,7 +1865,6 @@ describe('shown times match what the queue path dispatches', () => {
     expect(verdict).toMatchObject({ reason: 'waiting-on-dependencies', nextRunAt: '2026-01-05T04:00:00.000Z' })
     expect(await upcomingOf()).toMatchObject({ eligibleAt: at(verdict.nextRunAt) })
     expect(await statusOf()).toMatchObject({ reason: 'waiting-on-dependencies', nextRunAt: verdict.nextRunAt })
-    getCosTasks.mockResolvedValue({ tasks: [] })
   })
 
   it('counts an app with no record as tracked, as Upcoming does', async () => {
