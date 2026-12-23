@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useNavigate } from '../../lib/router/index.js';
 import { Trash2 } from '../icons';
 import FormField from '../ui/FormField';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
@@ -10,7 +9,8 @@ import useAsyncAction from '../../hooks/useAsyncAction';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import { RENDER_TARGET } from '../../lib/imageGenModes';
 import { formatDateTime } from '../../lib/formatters';
-import { boardChoiceFromRecord, boardIdFromChoice } from '../../lib/styleSourceChoice.js';
+import { boardIdFromChoice } from '../../lib/styleSourceChoice.js';
+import { overviewEdited, savedOverview } from '../../lib/worldBuilder.js';
 import { deleteWorldProject, updateWorldProject } from '../../services/apiWorldBuilder.js';
 
 const DESCRIPTION_LIMIT = 2000;
@@ -41,19 +41,12 @@ function MapSourceField({ project, saving, onSave }) {
  * come from, and deleting it.
  * `draft` holds only edited fields, so a change made elsewhere shows in the rest.
  */
-export default function WorldOverviewTab({ project, draft, setDraft, onSaved }) {
-  const navigate = useNavigate();
+export default function WorldOverviewTab({ project, draft, setDraft, onSaved, onDeleted }) {
   const lists = useStyleSourceLists();
   const [confirming, setConfirming] = useState(false);
   const { styleSnapshot } = project.style;
-  const saved = {
-    name: project.name,
-    description: project.description,
-    universeId: project.style.universeId ?? '',
-    moodBoardChoice: boardChoiceFromRecord(project.style.moodBoardId),
-  };
-  const shown = { ...saved, ...draft };
-  const changed = (keys) => keys.some((key) => shown[key].trim() !== saved[key]);
+  const shown = { ...savedOverview(project), ...draft };
+  const changed = (keys) => overviewEdited(project, draft, keys);
   const detailsDirty = changed(['name', 'description']);
   const detailsValid = shown.name.trim() && !isTextOverLimit(shown.description, DESCRIPTION_LIMIT);
   const styleDirty = changed(['universeId', 'moodBoardChoice']);
@@ -69,7 +62,7 @@ export default function WorldOverviewTab({ project, draft, setDraft, onSaved }) 
   });
   const [remove, removing] = useAsyncAction(async () => {
     await deleteWorldProject(project.id, { silent: true });
-    navigate('/world-builder');
+    onDeleted();
   }, { errorMessage: 'Could not delete the project' });
 
   return (

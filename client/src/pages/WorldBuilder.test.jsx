@@ -169,9 +169,10 @@ describe('World Project workspace', () => {
     expect(screen.getByRole('link', { name: 'Open Blender execution' })).toHaveAttribute('href', '/code-animation/production#blender-execution');
   });
 
-  it('deletes after a confirmation and returns to the list', async () => {
+  it('deletes after a confirmation and returns to the list, with unsaved edits too', async () => {
     api.deleteWorldProject.mockResolvedValue({ ok: true });
     renderAt(`/world-builder/${ID}`);
+    await userEvent.type(await screen.findByLabelText('Name'), ' two');
     await userEvent.click(await screen.findByRole('button', { name: 'Delete project' }));
     expect(api.deleteWorldProject).not.toHaveBeenCalled();
     await userEvent.click(within(screen.getByRole('group', { name: /Confirm deleting/ })).getByRole('button', { name: 'Delete' }));
@@ -501,7 +502,7 @@ describe('World Project workspace', () => {
       expect(shotCount()).toBe(0);
     });
 
-    it('keeps unsaved shots and the three briefs across tab switches, and drops them in another world', async () => {
+    it('keeps unsaved shots and the three briefs across tab switches, and asks before dropping them for another world', async () => {
       const typeBrief = async (tab, box, text) => {
         await userEvent.click(screen.getByRole('tab', { name: tab }));
         await userEvent.type(await screen.findByRole('textbox', { name: box }), text);
@@ -521,6 +522,10 @@ describe('World Project workspace', () => {
 
       api.listWorldProjects.mockResolvedValue([project({ id: 'world-2', name: 'Workshop' })]);
       await userEvent.click(screen.getByRole('link', { name: 'All projects' }));
+      const leave = await screen.findByRole('group', { name: 'Discard unsaved changes to Reading room' });
+      expect(within(leave).getByText(/unsaved shots and lights/)).toBeInTheDocument();
+      expect(location()).toBe(`/world-builder/${ID}/concepts`);
+      await userEvent.click(within(leave).getByRole('button', { name: 'Discard' }));
       await userEvent.click(await screen.findByRole('link', { name: /Workshop/ }));
       await userEvent.click(await screen.findByRole('tab', { name: 'Direct' }));
       await screen.findByRole('button', { name: 'Add a shot' });
