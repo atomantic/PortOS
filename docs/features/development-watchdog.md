@@ -13,7 +13,11 @@ explicit blocker. Enabling the role does not enable inference or widen grants.
 
 - When the Mind builds its maintenance context, on a wake or through the
   `maintenance.refresh` tool, and the saved result is older than the role's
-  check interval (60 minutes by default) or the role or grants changed.
+  check interval (60 minutes by default) or the role or grants changed. A scan
+  of many repositories takes about a minute, so a wake does not wait for it: it
+  uses the saved result with its age in minutes, and the new scan runs in the
+  background for the next wake. Only the very first scan is waited for.
+  `maintenance.refresh` waits for the new scan.
 - When someone presses **Rehearse maintenance**. A rehearsal always reads
   again, works with the role off and saves nothing.
 
