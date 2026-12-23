@@ -344,6 +344,24 @@ describe('memory items made from a track', () => {
     expect(Date.parse(changed.schedule.nextReview)).toBeLessThanOrEqual(Date.now());
   });
 
+  it('keeps each section and its own progress when a client sends back the lines it was given', async () => {
+    const { body: item } = await create([...verse, 'Lamps go out', '', ...hook, '', 'Snow on the slate', '', ...hook]);
+    const practice = (index, correct) => request(app).post(`${items}/${item.id}/practice`)
+      .send({ mode: 'sequence', chunkId: item.content.chunks[index].id, results: [{ correct }] });
+    await practice(0, true);
+    await practice(1, true);
+    const before = (await practice(3, false)).body;
+    const update = async (lines) => (await request(app).put(`${items}/${item.id}`).send({ lines })).body;
+
+    const same = await update(item.content.lines);
+    expect(same.content).toEqual(item.content);
+    expect(same.mastery).toEqual(before.mastery);
+
+    const edited = await update(['A new first line', ...item.content.lines.map(({ text }) => text.replace('Snow', 'Frost'))]);
+    expect(chunks(edited)).toEqual([['A new first line', ...verse, 'Lamps go out'], hook, ['Frost on the slate'], hook]);
+    expect(Object.values(edited.mastery.chunks).map(({ correct, attempts }) => [correct, attempts])).toEqual([[1, 1], [0, 1]]);
+  });
+
   it('asks only what has one right answer', async () => {
     const { body: item } = await create([...hook, ...verse, ...hook, 'Go — home now', 'Go', 'Go']);
     // "Hold the light" and "Go" are followed by different lines in different places.

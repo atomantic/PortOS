@@ -8,6 +8,7 @@ import { randomUUID } from 'crypto';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { defaultSchedule } from '../../../lib/spacedRepetition.js';
+import { alignSheetToCues } from '../../../lib/lyricMarkers.js';
 import { memoryLineText, normalizeRecall } from '../../../lib/post/postMemoryText.js';
 import { ELEMENTS_SONG } from './elementsSongSeed.js';
 import { autoChunk, remapChunksAfterFilter } from './chunking.js';
@@ -79,13 +80,44 @@ export function createMemoryItem(data) {
   return queueMemoryWrite(() => createMemoryItemLocked(data));
 }
 
-/** Practice lines and their chunks from raw lines, in which a blank line ends a chunk. */
-function buildContent(lines, chunks) {
+const lineKeys = (lines) => lines.map(line => normalizeRecall(memoryLineText(line)));
+
+/**
+ * The sections of `content` carried over to edited `lines` that hold no break of
+ * their own, as when a client sends back the lines it was given. A line stays in
+ * the section of the line it was or replaces; an added line joins the one before
+ * it. Null when the text is new.
+ */
+function carryChunks({ lines: before = [], chunks = [] }, lines) {
+  const { toCue, anchors } = alignSheetToCues(lineKeys(lines), lineKeys(before));
+  if (anchors === 0) return null;
+  const owners = [];
+  for (const at of toCue) {
+    // Undefined is a line added at the very start, null a line no section covered.
+    owners.push(at < 0 ? owners.at(-1) : chunks.find(({ lineRange: [start, end] }) => at >= start && at <= end) ?? null);
+  }
+  const first = owners.find(owner => owner !== undefined);
+  const carried = chunks.flatMap((chunk) => {
+    const own = owners.flatMap((owner, index) => ((owner === undefined ? first : owner) === chunk ? [index] : []));
+    return own.length ? [{ ...chunk, lineRange: [own[0], own.at(-1)] }] : [];
+  });
+  return carried.length ? carried : null;
+}
+
+/**
+ * Practice lines and their chunks from raw lines, in which a blank line ends a chunk.
+ * `previous` is the content being replaced.
+ */
+function buildContent(lines, chunks, previous) {
   const rawLines = lines.map(line => ({
     text: memoryLineText(line),
     ...(line.elements ? { elements: line.elements } : {})
   }));
   const contentLines = rawLines.filter(line => line.text.trim().length > 0);
+  if (!chunks && previous && !/\S\n\n+\S/.test(rawLines.map(line => line.text.trim()).join('\n'))) {
+    const carried = carryChunks(previous, contentLines);
+    if (carried) return { lines: contentLines, chunks: carried };
+  }
   return {
     lines: contentLines,
     chunks: remapChunksAfterFilter(rawLines, contentLines, chunks || autoChunk(rawLines)),
@@ -137,17 +169,20 @@ const chunkText = ({ lines }, { lineRange: [start, end] }) => normalizeRecall(
  * mastery that no longer covers the whole text.
  */
 function replaceContent(item, content, now) {
+  // A repeated chorus is several sections with one text, each with its own progress.
   const earned = new Map();
   for (const chunk of item.content.chunks || []) {
     const text = chunkText(item.content, chunk);
-    // A repeated chorus is several chunks; any practiced one counts.
-    earned.set(text, item.mastery.chunks[chunk.id] ?? earned.get(text));
+    earned.set(text, [...(earned.get(text) || []), item.mastery.chunks[chunk.id]]);
   }
   item.content = { ...item.content, ...content };
   const texts = content.chunks.map(chunk => chunkText(content, chunk));
-  item.mastery.chunks = Object.fromEntries(
-    content.chunks.map((chunk, index) => [chunk.id, earned.get(texts[index])]).filter(([, stat]) => stat)
-  );
+  item.mastery.chunks = Object.fromEntries(content.chunks.map((chunk, index) => {
+    const stats = earned.get(texts[index]) || [];
+    const nth = texts.slice(0, index).filter(text => text === texts[index]).length;
+    // One more repeat of a known section starts from what was earned on it.
+    return [chunk.id, nth < stats.length ? stats[nth] : structuredClone(stats.find(Boolean))];
+  }).filter(([, stat]) => stat));
   item.mastery.overallPct = computeOverallMastery(item);
   if (texts.every(text => earned.has(text))) return;
   item.mastery.retention = { status: 'learning' };
@@ -176,7 +211,7 @@ async function updateMemoryItemLocked(id, updates) {
 
   const item = items[idx];
   const now = new Date().toISOString();
-  if (updates.lines) replaceContent(item, buildContent(updates.lines, updates.chunks), now);
+  if (updates.lines) replaceContent(item, buildContent(updates.lines, updates.chunks, item.content), now);
   else if (updates.chunks) item.content.chunks = updates.chunks;
   if (updates.title) item.title = updates.title;
   if (updates.type) item.type = updates.type;
