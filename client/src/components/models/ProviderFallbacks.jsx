@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ListOrdered, Plus, Save, Trash2 } from '../icons';
 import toast from '../ui/Toast';
+import { Link } from '../../lib/router/index.js';
 import { getProviders, getProviderFallbacks, saveProviderFallbacks } from '../../services/apiProviders.js';
 import ListLoadError from '../ui/ListLoadError';
 import PageSkeleton from '../ui/PageSkeleton';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import ProviderModelSelector from '../ProviderModelSelector';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { uuidv4 } from '../../lib/uuid.js';
 
 /**
@@ -16,14 +19,19 @@ import { uuidv4 } from '../../lib/uuid.js';
  * legacy per-preset fallback behavior.
  */
 
+const withRowIds = (chain) => (chain.entries || []).map((entry) => ({ ...entry, rowId: uuidv4() }));
+
 export default function ProviderFallbacks() {
   const [providers, setProviders] = useState([]);
   const [allProviders, setAllProviders] = useState([]);
   const [entries, setEntries] = useState(null);
+  const latestEntries = useRef(null);
+  latestEntries.current = entries;
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const leaveGuard = useUnsavedChangesGuard(dirty);
 
   // A failed read stays an error with Retry: rendering it as an empty list
   // would read as "no fallback list" over a configured chain.
@@ -36,7 +44,7 @@ export default function ProviderFallbacks() {
         const all = provs.providers || [];
         setAllProviders(all);
         setProviders(all.filter((p) => p.enabled !== false));
-        setEntries((chain.entries || []).map((entry) => ({ ...entry, rowId: uuidv4() })));
+        setEntries(withRowIds(chain));
       })
       .catch((err) => { if (active) setLoadError(err); });
     return () => { active = false; };
@@ -62,9 +70,11 @@ export default function ProviderFallbacks() {
     const result = await saveProviderFallbacks(entries.map(({ rowId, ...entry }) => entry)).catch(() => null);
     setSaving(false);
     if (!result) return;
-    setEntries((result.entries || []).map((entry) => ({ ...entry, rowId: uuidv4() })));
-    setDirty(false);
     toast.success('Fallback list saved');
+    // A step changed while the save ran is not in it, so the list stays unsaved.
+    if (latestEntries.current !== entries) return;
+    setEntries(withRowIds(result));
+    setDirty(false);
   };
 
   if (loadError) {
@@ -84,6 +94,14 @@ export default function ProviderFallbacks() {
         models. With an empty list, each preset&apos;s own fallback setting applies.
       </p>
 
+      <UnsavedChangesConfirm
+        guard={leaveGuard}
+        when={!saving}
+        question="Leave without saving the fallback list?"
+        label="Discard unsaved changes to the fallback list"
+        onDiscard={leaveGuard.proceed}
+      />
+
       {entries.length === 0 && (
         <div className="rounded border border-dashed border-port-border p-6 text-center text-sm text-gray-400">
           <ListOrdered size={20} aria-hidden="true" className="mx-auto mb-2" />
@@ -96,8 +114,8 @@ export default function ProviderFallbacks() {
           const provider = byId[entry.providerId];
           return (
             <li key={entry.rowId} className="flex flex-wrap items-end gap-2 rounded border border-port-border bg-port-card p-3">
-              <span className="w-6 pb-2 text-sm text-gray-400">{i + 1}.</span>
-              <div className="min-w-0 flex-1">
+              <span className="w-6 self-start text-sm text-port-text-muted">{i + 1}.</span>
+              <div className="min-w-0 flex-1 basis-56">
                 <ProviderModelSelector
                   providers={providers}
                   knownProviders={allProviders}
@@ -113,18 +131,24 @@ export default function ProviderFallbacks() {
                   label="Preset"
                 />
               </div>
-              <div className="flex gap-1">
+              <div className="ml-auto flex gap-1">
                 <button type="button" aria-label={`Move step ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-gray-300 hover:text-white disabled:opacity-30"><ArrowUp size={14} aria-hidden="true" /></button>
+                  className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-gray-300 hover:text-white disabled:opacity-30"><ArrowUp size={14} aria-hidden="true" /></button>
                 <button type="button" aria-label={`Move step ${i + 1} down`} disabled={i === entries.length - 1} onClick={() => move(i, 1)}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-gray-300 hover:text-white disabled:opacity-30"><ArrowDown size={14} aria-hidden="true" /></button>
+                  className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-gray-300 hover:text-white disabled:opacity-30"><ArrowDown size={14} aria-hidden="true" /></button>
                 <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => update(entries.filter((_, at) => at !== i))}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-port-error hover:bg-port-error/10"><Trash2 size={14} aria-hidden="true" /></button>
+                  className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border p-2 text-port-error hover:bg-port-error/10"><Trash2 size={14} aria-hidden="true" /></button>
               </div>
             </li>
           );
         })}
       </ol>
+
+      {!providers.length && (
+        <p className="text-sm text-port-text-muted">
+          A step needs an enabled provider. <Link to="/ai" className="text-port-accent hover:underline">Open Providers</Link>
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={add} disabled={!providers.length}

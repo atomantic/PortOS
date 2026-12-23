@@ -38,9 +38,13 @@ const peerName = (peer) => peer?.displayName || peer?.title || (peer?.username ?
 export const telegramThreadId = (chatId) => `telegram:${chatId}`;
 export const telegramExternalId = (chatId, messageId) => `telegram:${chatId}:${messageId}`;
 
-/** A Telegram message as a Messages cache row, or `null` for service messages and empty bodies. */
+// A chat auto-delete timer or self-destructing media. The sender asked for it to disappear, so
+// PortOS keeps no copy. `raw` covers media kinds mtcute exposes no `ttlSeconds` getter for.
+const isExpiring = message => Boolean(message?.ttlPeriod || message?.media?.ttlSeconds || message?.raw?.media?.ttlSeconds);
+
+/** A Telegram message as a Messages cache row, or `null` for service, disappearing and empty messages. */
 export function telegramMessageRow(message, now = new Date()) {
-  if (!message || message.isService) return null;
+  if (!message || message.isService || isExpiring(message)) return null;
   const chat = message.chat;
   if (!chat || chat.id == null || message.id == null) return null;
   const caption = message.text || '';
@@ -74,16 +78,20 @@ export function telegramMessageRow(message, now = new Date()) {
   });
 }
 
-/** Split normalized rows into inbox rows and the user's own sent rows. */
+/** Split normalized rows into inbox rows, the user's own sent rows and the ids of disappearing messages. */
 export function splitTelegramRows(messages, now = new Date()) {
   const inbox = [];
   const sent = [];
+  const expiredExternalIds = [];
   for (const message of messages) {
+    if (isExpiring(message) && message.chat?.id != null && message.id != null) {
+      expiredExternalIds.push(telegramExternalId(String(message.chat.id), message.id));
+    }
     const row = telegramMessageRow(message, now);
     if (!row) continue;
     (row.labels.includes('SENT') ? sent : inbox).push(row);
   }
-  return { inbox, sent };
+  return { inbox, sent, expiredExternalIds };
 }
 
 // Telegram RPC error codes the pairing panel can act on. Anything else is reported generically,

@@ -54,6 +54,22 @@ const BACKEND_PREFIX = {
 };
 
 /**
+ * The backends whose downloaded models a scan could not list, from its `sourceErrors`.
+ *
+ * Only a failed LISTING counts. A stopped Ollama or a failed residency probe leaves the models
+ * on disk readable, so those errors do not make the inventory incomplete.
+ *
+ * @param {Object} [options]
+ * @param {Array<string>} [options.sourceErrors]
+ * @param {Array<string>} [options.disabledSources] Backends the user turned off
+ * @returns {Array<string>} Entries of MODEL_INVENTORY_BACKENDS
+ */
+export const unlistedInventoryBackends = ({ sourceErrors = [], disabledSources = [] } = {}) => MODEL_INVENTORY_BACKENDS.filter((backend) => (
+  !disabledSources.includes(backend)
+  && sourceErrors.includes({ lora: 'loras', ollama: 'ollama-inventory', lmstudio: 'lmstudio-inventory' }[backend] || backend)
+));
+
+/**
  * The inventory id for a model, or null when the backend or key is not usable.
  *
  * Returning null rather than throwing is deliberate: the callers are recording a
@@ -234,15 +250,21 @@ export const modelStoreInventoryRow = ({ backend, key, name, detail, sizeBytes, 
  * whether they are resident right now. Local backends therefore present as
  * "residency unknown", which the Status panel overrides the moment its residency
  * probe reports, and which keeps a one-click delete off a row nobody has verified
- * is unloaded. Deriving it here rather than storing it means changing the rule
+ * is unloaded. Their delete action is live too: a scan leaves it out while the
+ * backend is stopped, and the row has to offer it again once the backend runs.
+ * Deriving it here rather than storing it means changing the rule
  * fixes every existing row, not just newly written ones.
  *
  * @param {Object} entry A stored manifest entry
  * @returns {Object} The entry as the inventory renders it
  */
-export const presentInventoryRow = (entry) => ({
-  ...entry,
-  loaded: false,
-  residencyUnknown: entry.backend === 'ollama' || entry.backend === 'lmstudio',
-  inventoryUnknown: false,
-});
+export const presentInventoryRow = (entry) => {
+  const local = entry.backend === 'ollama' || entry.backend === 'lmstudio';
+  return {
+    ...entry,
+    ...(local ? { action: { type: 'local-model', backend: entry.backend, modelId: entry.id.slice(BACKEND_PREFIX[entry.backend].length + 1) } } : {}),
+    loaded: false,
+    residencyUnknown: local,
+    inventoryUnknown: false,
+  };
+};

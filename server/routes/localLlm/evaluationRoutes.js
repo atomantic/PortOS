@@ -15,7 +15,7 @@ import {
 } from '../../lib/mediaValidation.js'
 import { getAssessmentReport, runAssessment, deleteAssessment } from '../../services/localModelAssessments.js'
 import { startSweep, getSweepStatus, cancelSweep } from '../../services/localModelAssessmentSweep.js'
-import { cancelOpenCodeAgentBenchmark, runOpenCodeAgentBenchmark } from '../../services/localModelAgentBenchmark.js'
+import { cancelOpenCodeAgentBenchmark, getOpenCodeAgentBenchmarkStatus, runOpenCodeAgentBenchmark } from '../../services/localModelAgentBenchmark.js'
 import { getCapabilityTestReport, getCapabilityTestResult, runCapabilityTest } from '../../services/modelCapabilityTests.js'
 import { deleteResult as deleteCapabilityTestResult } from '../../services/modelCapabilityTestStore.js'
 import { abortSignalFromResponse } from '../../lib/requestAbort.js'
@@ -61,7 +61,17 @@ router.post('/assessments/run', asyncHandler(async (req, res) => {
 // decoder speed, and never runs from a read/poll/bootstrap path.
 router.post('/assessments/agent-benchmark', asyncHandler(async (req, res) => {
   const { backend, modelId, timeoutMs } = validateRequest(localLlmAgentBenchmarkSchema, req.body)
-  res.json(await runOpenCodeAgentBenchmark({ backend, modelId, timeoutMs }))
+  const io = req.app.get('io')
+  res.json(await runOpenCodeAgentBenchmark({
+    backend, modelId, timeoutMs,
+    onChange: (status) => emitToOperatorsOn(io, 'localLlm:agent-benchmark:changed', status),
+  }))
+}))
+
+// GET /api/local-llm/assessments/agent-benchmark — the running check and the last result. Module
+// state only; mount, reconnect and tab re-show reconcile missed events here.
+router.get('/assessments/agent-benchmark', asyncHandler(async (_req, res) => {
+  res.json(getOpenCodeAgentBenchmarkStatus())
 }))
 
 router.post('/assessments/agent-benchmark/cancel', asyncHandler(async (_req, res) => {

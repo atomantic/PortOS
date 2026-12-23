@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { findFfmpeg, findFfprobe, stripMediaContainerMetadata } from './ffmpeg.js';
+import { BT709_CONTAINER_ARGS, findFfmpeg, findFfprobe, STRIP_METADATA_ARGS, stripMediaContainerMetadata } from './ffmpeg.js';
 
 const ffmpeg = await findFfmpeg();
 const ffprobe = await findFfprobe();
@@ -100,6 +100,53 @@ describe.skipIf(!ffmpeg || !ffprobe)('stripMediaContainerMetadata', () => {
       expect((await stat(dst)).mode & 0o777).toBe(0o600);
     }
     expect(await readFile(src)).toEqual(originalBytes);
+  });
+
+  it('a re-encode carrying STRIP_METADATA_ARGS drops location and title tags and matches the unstripped encode otherwise', async () => {
+    const plain = join(dir, 'encode-plain.mp4');
+    const src = join(dir, 'encode-tagged.mp4');
+    execFileSync(ffmpeg, [
+      '-v', 'error',
+      '-f', 'lavfi', '-i', 'color=c=red:s=64x64:d=0.5:r=10',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+      '-metadata', 'location=+37.7749-122.4194/',
+      '-metadata', 'title=Secret Title',
+      '-y', plain,
+    ]);
+    // Rotation is an input option here, so it is applied by a stream copy into the tagged source.
+    execFileSync(ffmpeg, ['-v', 'error', '-display_rotation', '90', '-i', plain, '-c', 'copy', '-y', src]);
+    const encodeWith = (out, extra) => execFileSync(ffmpeg, [
+      '-v', 'error', '-i', src,
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', ...BT709_CONTAINER_ARGS, ...extra,
+      '-y', out,
+    ]);
+    const stripped = join(dir, 'encode-stripped.mp4');
+    const unstripped = join(dir, 'encode-unstripped.mp4');
+    encodeWith(stripped, STRIP_METADATA_ARGS);
+    encodeWith(unstripped, []);
+
+    const bytes = await readFile(stripped);
+    expect(bytes.includes(Buffer.from('Secret Title'))).toBe(false);
+    expect(bytes.includes(Buffer.from('37.7749'))).toBe(false);
+    expect((await readFile(unstripped)).includes(Buffer.from('Secret Title'))).toBe(true);
+
+    const summary = (file) => {
+      const probed = JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file], { encoding: 'utf8' }));
+      const video = probed.streams.find((st) => st.codec_type === 'video');
+      return {
+        tags: probed.format.tags?.title ?? probed.format.tags?.location ?? null,
+        color: [video.color_primaries, video.color_transfer, video.color_space],
+        rotation: video.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? null,
+        size: [video.width, video.height],
+        duration: Number(probed.format.duration),
+      };
+    };
+    const kept = summary(stripped);
+    const reference = summary(unstripped);
+    expect(kept.tags).toBeNull();
+    expect(reference.tags).not.toBeNull();
+    expect(kept).toEqual({ ...reference, tags: null });
+    expect(kept.color[2]).toBe('bt709');
   });
 
   it('fails closed with ServerError on corrupt/unremuxable input and leaves no output file', async () => {

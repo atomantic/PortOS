@@ -14,9 +14,10 @@
  */
 
 import { createDailyReminderScheduler } from '../dailyReminderScheduler.js';
-import { isLocalDay } from '../../lib/timezone.js';
+import { recordDayKey } from '../../lib/post/postStreak.js';
 import { getPostConfig, postConfigEvents } from './postConfig.js';
 import { getPostSessions } from './postSessionHistory.js';
+import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { claimQueueDelivery } from '../reviewQueueDelivery.js';
 import { recordPostFunnelStep } from './meatspacePostFunnel.js';
@@ -30,14 +31,17 @@ const scheduler = createDailyReminderScheduler({
   featureId: 'post',
   notificationType: NOTIFICATION_TYPES.DAILY_POST_REMINDER,
   readReminderSlice: async () => (await getPostConfig()).reminder,
-  // Sessions are day-bucketed server-side via `session.date`, stamped from the
-  // raw UTC date — a bucket that does NOT line up with local calendar days in
-  // any non-UTC zone. So the local day is derived from each session's precise
-  // `startedAt` instead, which is correct whatever time of day, relative to
-  // either boundary, a session actually completed.
+  // Derive each record's local calendar day via `recordDayKey` (preferring
+  // precise `startedAt` / `completedAt` / `timestamp` instants over any stored
+  // `date` bucket, with legacy date-only fallback), matching
+  // `summarizePostEngagement`.
   alreadyHandledToday: async ({ timezone, todayStr }) => {
-    const sessions = await getPostSessions();
-    return sessions.some(s => isLocalDay(s?.startedAt, timezone, todayStr));
+    const [sessions, trainingEntries] = await Promise.all([
+      getPostSessions(),
+      getAllTrainingEntries(),
+    ]);
+    return sessions.some(s => recordDayKey(s, timezone) === todayStr)
+      || trainingEntries.some(e => recordDayKey(e, timezone) === todayStr);
   },
   notify: async ({ todayStr }) => {
     const delivery = await claimQueueDelivery('product:daily-post', 'scheduled', todayStr);
@@ -47,7 +51,7 @@ const scheduler = createDailyReminderScheduler({
       title: "Today's POST is still open",
       description: "You haven't completed a Power On Self Test session today — a quick one keeps your streak alive.",
       priority: PRIORITY_LEVELS.LOW,
-      link: '/post/launcher?from=reminder',
+      link: '/post/launcher?start=one&from=reminder',
       metadata: { actionId: 'product:daily-post', occurrence: todayStr },
     });
     await recordPostFunnelStep('shown', 'reminder');

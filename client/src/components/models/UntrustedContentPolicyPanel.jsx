@@ -8,6 +8,8 @@ import ProviderModelSelector from '../ProviderModelSelector';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import DraftNumber from '../ui/DraftNumber';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import ActorPresetsEditor, { actorPresetsValid } from './ActorPresetsEditor.jsx';
 import { isUntrustedContentProvider, selectUntrustedContentProvider } from '../../../../server/lib/untrustedContentSelection.js';
 import {
@@ -29,12 +31,14 @@ const windowOf = ({ untrustedContentWindows }, model) => {
   const byModel = untrustedContentWindows?.byModel;
   return byModel && Object.hasOwn(byModel, model) ? byModel[model] : untrustedContentWindows?.defaultWindow;
 };
-const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white';
+const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-port-text pointer-coarse:min-h-11';
 
 /**
  * `onActorPresetsSaved(ids)` reports the stored actor preset ids after each successful save, so a sibling that
  * offers them (managed app credentials) applies the change without a refetch.
  */
+const JEV_MODE_LABELS = { off: 'Shadow', disabled: 'Disabled', prefer: 'Prefer', only: 'Only' };
+
 export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}) {
   const [config, setConfig] = useState(null);
   const [saved, setSaved] = useState(null);
@@ -78,6 +82,8 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
       ? { ...current, defaults: rest }
       : { ...current, sources: { ...current.sources, [source]: rest } });
   };
+  const dirty = Boolean(config) && JSON.stringify(config) !== saved;
+  const leaveGuard = useUnsavedChangesGuard(dirty);
   // A preset exists for a managed app only once it is stored: adding one edits this form.
   const presetsUnsaved = Boolean(config) && JSON.stringify(config.actorPresets || []) !== JSON.stringify(JSON.parse(saved).actorPresets || []);
   const save = () => {
@@ -97,7 +103,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
         <summary className="cursor-pointer text-port-accent">How sources inherit settings</summary>
         <p className="mt-2 leading-relaxed">Shared defaults apply to every source. Messages adds defaults for email, iMessage, and Signal; each channel can override them. Social messages and replies come from managed apps and may use a cloud text API when you pin one. Private analysis stays on this machine. Screening never gives external text authority or the analysis model tools. GitHub review schedules are configured separately.</p>
       </details>
-      {error && <p role="alert" className="text-xs text-port-warning">{error} <button type="button" onClick={load} className="underline">Retry</button></p>}
+      {error && <p role="alert" className="text-xs text-port-warning">{error} <button type="button" onClick={load} className="underline pointer-coarse:min-h-11 pointer-coarse:px-2">Retry</button></p>}
       {!config ? !error && <p className="text-xs text-gray-500">Loading policies…</p> : (
         <form onSubmit={event => { event.preventDefault(); save(); }} className="space-y-3">
           <fieldset disabled={saving} className="space-y-4 min-w-0 max-w-3xl">
@@ -115,7 +121,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
                   if (value) patch({ classifierMode: value });
                   else clearField('classifierMode');
                 }} className={INPUT_CLASS}>
-                  <option value="">{source === 'defaults' ? 'Required (shipped default)' : `Inherit ${inheritanceName} (${defaults.classifierMode || 'required'})`}</option>
+                  <option value="">{source === 'defaults' ? 'Required (shipped default)' : `Inherit ${inheritanceName} (${defaults.classifierMode === 'optional' ? 'Optional' : 'Required'})`}</option>
                   <option value="required">Required</option>
                   <option value="optional">Optional only when never installed</option>
                 </select>
@@ -124,7 +130,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
             {(policy.classifierMode || defaults.classifierMode) === 'optional' && <p className="text-xs text-port-warning">Optional allows deterministic screening alone on machines without the classifier. Those checks miss attacks the classifier could catch. Failed or partial installations still block.</p>}
             <div className="border-t border-port-border pt-4 space-y-3">
               <h4 className="text-sm font-medium text-white">Local decision scorer</h4>
-              <p className="text-xs text-gray-400 max-w-2xl">Closed-set questions for this source (reply or not, triage action, priority) can be answered by the local jev entailment model instead of a chat provider. It abstains rather than guessing, and an abstention falls back to the provider above.</p>
+              <p className="text-xs text-gray-400 max-w-2xl">Closed-set questions for this source (reply or not, triage action, priority) can be answered by the local jev entailment model instead of a chat provider. It abstains rather than guessing, and an abstention falls back to the analysis provider.</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="abuse-policy-jev-mode" className="block text-xs text-gray-400 mb-1">Local scorer</label>
@@ -133,11 +139,11 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
                     if (value) patch({ jevMode: value });
                     else clearField('jevMode');
                   }} className={INPUT_CLASS}>
-                    <option value="">{source === 'defaults' ? 'Shadow (shipped default)' : `Inherit ${inheritanceName} (${defaults.jevMode || 'off'})`}</option>
-                    <option value="off">Shadow — compare with the provider</option>
-                    <option value="disabled">Disabled — do not run Jev</option>
-                    <option value="prefer">Prefer — local first, provider on abstain</option>
-                    <option value="only">Only — local first, skip the item on abstain</option>
+                    <option value="">{source === 'defaults' ? `${JEV_MODE_LABELS.off} (shipped default)` : `Inherit ${inheritanceName} (${JEV_MODE_LABELS[defaults.jevMode || 'off']})`}</option>
+                    <option value="off">{JEV_MODE_LABELS.off} — compare with the provider</option>
+                    <option value="disabled">{JEV_MODE_LABELS.disabled} — do not run Jev</option>
+                    <option value="prefer">{JEV_MODE_LABELS.prefer} — local first, provider on abstain</option>
+                    <option value="only">{JEV_MODE_LABELS.only} — local first, skip the item on abstain</option>
                   </select>
                 </div>
                 <div>
@@ -200,13 +206,21 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
               </div>
             </details>
           </fieldset>
-          <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={saving || JSON.stringify(config) === saved || !actorPresetsValid(config.actorPresets)} className="port-studio-btn port-studio-btn-primary">{saving ? 'Saving…' : 'Save content policies'}</button>
+          <UnsavedChangesConfirm
+            guard={leaveGuard}
+            when={!saving}
+            question="Leave without saving the content policies?"
+            label="Discard unsaved content policies"
+            onDiscard={leaveGuard.proceed}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="submit" disabled={saving || !dirty || !actorPresetsValid(config.actorPresets)} className="port-studio-btn port-studio-btn-primary">{saving ? 'Saving…' : 'Save content policies'}</button>
+            {dirty && !saving && <span className="text-xs text-port-warning">Not saved yet</span>}
             {source !== 'defaults' && <button type="button" disabled={saving || !config.sources?.[source]} onClick={() => setConfig(current => {
               const sources = { ...current.sources };
               delete sources[source];
               return { ...current, sources };
-            })} className="px-3 py-2 text-xs rounded border border-port-border text-gray-300 disabled:opacity-50">Use {inheritanceName} for this source</button>}
+            })} className="px-3 py-2 text-xs pointer-coarse:min-h-11 rounded border border-port-border text-gray-300 disabled:opacity-50">Use {inheritanceName} for this source</button>}
           </div>
         </form>
       )}

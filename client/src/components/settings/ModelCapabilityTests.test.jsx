@@ -145,19 +145,36 @@ describe('the matrix', () => {
     expect(screen.getByText(/no local models are installed/i)).toBeInTheDocument();
   });
 
-  it('uses an explicit task specialization to break a tied evidence score', () => {
-    const passingSandbox = { verdict: 'passed', summary: 'fixed in 5 tool calls' };
-    renderPanel({
-      report: report({
-        models: [
-          model({ modelId: 'generic-model:30b', tests: [slot('sandbox-repair', { result: passingSandbox }), slot('image-analysis'), slot('story-outline')] }),
-          model({ modelId: 'qwen3-coder:30b', tests: [slot('sandbox-repair', { result: passingSandbox }), slot('image-analysis'), slot('story-outline')] }),
-        ],
-      }),
-    });
+  const coded = (modelId, result) => model({ modelId, tests: [slot('sandbox-repair', { result }), slot('image-analysis'), slot('story-outline')] });
+  const passed = (toolCalls, elapsedMs) => ({ verdict: 'passed', summary: `fixed in ${toolCalls} tool calls`, elapsedMs, detail: { toolCalls } });
+  const codingPicks = (...models) => {
+    renderPanel({ report: report({ models }) });
+    return within(screen.getByText('Best coding evidence').parentElement);
+  };
 
-    const card = screen.getByText('Best coding evidence').parentElement;
-    expect(within(card).getByText('qwen3-coder:30b')).toBeInTheDocument();
+  it('lists every model that passed the same test, the one that needed the least work first', () => {
+    const card = codingPicks(
+      coded('a-model:20b', passed(19, 30000)),
+      coded('b-coder:30b', passed(10, 90000)),
+      coded('c-model:12b', passed(10, 60000)),
+      coded('d-model:8b', passed(31, 9000)),
+      coded('e-model:4b', { verdict: 'partial', summary: 'changed a test file', detail: { toolCalls: 2 } }),
+    );
+    expect(card.getByText('4 models passed')).toBeInTheDocument();
+    expect(card.getAllByText(/^[a-e]-/).map((name) => name.textContent)).toEqual(['c-model:12b', 'b-coder:30b', 'a-model:20b']);
+    expect(card.getByText('and 1 more in the table')).toBeInTheDocument();
+  });
+
+  it('names one model alone when no other reached its result', () => {
+    const card = codingPicks(coded('a-model:20b', { verdict: 'partial', summary: 'changed a test file' }), coded('b-model:30b', passed(12, 1000)));
+    expect(card.getByText('b-model:30b')).toBeInTheDocument();
+    expect(card.queryByText('a-model:20b')).not.toBeInTheDocument();
+    expect(card.queryByText(/models passed/)).not.toBeInTheDocument();
+  });
+
+  it('picks nothing when every checked model failed', () => {
+    const card = codingPicks(coded('a-model:20b', { verdict: 'failed', summary: 'tests still fail' }));
+    expect(card.getByText('No model has passed yet')).toBeInTheDocument();
   });
 
   it('shows four recommendation cards in an even grid and keeps each test description in its drawer', async () => {
