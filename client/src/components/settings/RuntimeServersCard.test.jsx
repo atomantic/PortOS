@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { LOCAL_RUNTIME_DESCRIPTORS } from './localRuntimeDescriptors.js';
 import RuntimeServersCard from './RuntimeServersCard.jsx';
@@ -336,23 +336,38 @@ describe('RuntimeServersCard', () => {
       expect(idleField('MTPLX')).toHaveValue(15);
     });
 
-    it('saves the window on blur, per runtime', () => {
+    it('saves the window on blur, per runtime', async () => {
       const handlers = renderCard({ llamaStatus: { installed: true, running: true, idleMinutes: 0 } });
       const field = idleField('llama.cpp');
       fireEvent.change(field, { target: { value: '45' } });
-      fireEvent.blur(field);
+      await act(async () => { fireEvent.blur(field); });
       expect(handlers.onSaveIdleWindow).toHaveBeenCalledWith('llama', 45);
+    });
+
+    it('holds the typed window while it saves, then shows what was kept', async () => {
+      let settle;
+      renderCard({
+        llamaStatus: { installed: true, running: true, idleMinutes: 30 },
+        onSaveIdleWindow: () => new Promise((resolve) => { settle = resolve; }),
+      });
+      const field = idleField('llama.cpp');
+      fireEvent.change(field, { target: { value: '45' } });
+      await act(async () => { fireEvent.blur(field); });
+      expect(field).toHaveValue(45);
+      await act(async () => { settle(); }); // the save failed: the saved window is still 30
+      expect(field).toHaveValue(30);
     });
 
     // 0 is a real choice, not a cleared field — it reproduces the always-on
     // behaviour every install had before this setting existed.
-    it('saves an explicit 0 and labels it "never"', () => {
+    it('saves an explicit 0 and labels it "never"', async () => {
       const handlers = renderCard({ llamaStatus: { installed: true, running: true, idleMinutes: 30 } });
       const field = idleField('llama.cpp');
       fireEvent.change(field, { target: { value: '0' } });
       fireEvent.blur(field);
       expect(handlers.onSaveIdleWindow).toHaveBeenCalledWith('llama', 0);
       expect(within(row('llama.cpp')).getByText(/never/)).toBeInTheDocument();
+      await act(async () => {}); // the save settles
     });
 
     it('does not re-save a value that did not change', () => {
@@ -372,11 +387,11 @@ describe('RuntimeServersCard', () => {
 
     // A window longer than a day is indistinguishable from "never" and is far
     // likelier a units mix-up (seconds typed into a minutes field).
-    it('clamps a window longer than a day', () => {
+    it('clamps a window longer than a day', async () => {
       const handlers = renderCard({ llamaStatus: { installed: true, running: true, idleMinutes: 0 } });
       const field = idleField('llama.cpp');
       fireEvent.change(field, { target: { value: '99999' } });
-      fireEvent.blur(field);
+      await act(async () => { fireEvent.blur(field); });
       expect(handlers.onSaveIdleWindow).toHaveBeenCalledWith('llama', 1440);
     });
 

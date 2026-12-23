@@ -19,7 +19,7 @@ import { mkdtemp, readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { ServerError } from '../lib/errorHandler.js';
-import { isClaudeCommand, isOpencodeCommand, localRuntimeNamespace, parseOpencodeConfigContent } from '../lib/provider/providerModels.js';
+import { isOpencodeCommand, localRuntimeNamespace, parseOpencodeConfigContent } from '../lib/provider/providerModels.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from '../lib/localAgentBenchmarkTargets.js';
 import { buildOpencodeConfig } from '../lib/opencodeConfig.js';
@@ -28,6 +28,7 @@ import { buildOpencodeConfig } from '../lib/opencodeConfig.js';
 // different tool-call counts for the same run.
 import { summarizeOpenCodeEvents } from '../lib/opencodeStream.js';
 import { claimHeavyLocalJob } from '../lib/heavyJobClaim.js';
+import { resolveCodingTrialCandidates } from './codingTrialCandidates.js';
 import { getProviderById } from './provider/providers.js';
 import { ensureProviderReadyForExecution } from './provider/providerExecutionReadiness.js';
 import { executeTuiRun } from './tuiPromptRunner.js';
@@ -44,42 +45,49 @@ export const buildOpenCodeAgentBenchmarkPrompt = (benchmarkFilePath = 'PORTOS_AG
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 let activeBenchmark = null;
+let lastResult = null;
+
+/**
+ * The check in progress and how the last one ended. A check outlives the page that started it, so
+ * this is how a reopened page finds both.
+ */
+export function getOpenCodeAgentBenchmarkStatus() {
+  const { controller, ...target } = activeBenchmark ?? {};
+  return { active: controller ? { ...target, cancelling: controller.signal.aborted } : null, lastResult };
+}
 
 export function cancelOpenCodeAgentBenchmark() {
   if (!activeBenchmark) return { cancelled: false };
-  activeBenchmark.abort();
+  activeBenchmark.controller.abort();
   return { cancelled: true };
 }
 
-const targetFor = (backend, modelId) => {
-  const target = Object.hasOwn(LOCAL_TUI_AGENT_BENCHMARK_TARGETS, backend) && LOCAL_TUI_AGENT_BENCHMARK_TARGETS[backend];
-  if (!target || typeof modelId !== 'string' || !modelId.trim()
-    || (backend !== 'mtplx' && modelId !== target.modelId && !target.aliases.includes(modelId))) {
-    throw new ServerError(
-      `Local TUI agent benchmark supports only the configured ${backend || 'local'} target`,
-      { status: 400, code: 'LOCAL_AGENT_BENCHMARK_TARGET_INVALID' },
-    );
+/**
+ * The preset a check runs through. It is one of the coding-trial candidates, so both panels offer
+ * the same presets and models. A cached MTPLX checkpoint is no candidate: it runs through the MTPLX
+ * preset after the daemon switches to it.
+ */
+async function resolveTarget(backend, modelId) {
+  const [candidate] = await resolveCodingTrialCandidates([backend]);
+  if (candidate?.model === modelId) return { provider: candidate.provider, checkpoint: false };
+  if (backend !== 'mtplx') {
+    throw new ServerError('That model is not one of the enabled local coding presets. Reload Agent checks and choose one listed there.', { status: 400, code: 'LOCAL_AGENT_BENCHMARK_TARGET_INVALID' });
   }
-  return target;
-};
+  const { providerId } = LOCAL_TUI_AGENT_BENCHMARK_TARGETS.mtplx;
+  const provider = await getProviderById(providerId);
+  if (!provider) {
+    throw new ServerError(`Provider "${providerId}" is not configured`, { status: 503, code: 'LOCAL_AGENT_BENCHMARK_PROVIDER_MISSING' });
+  }
+  if (provider.type !== 'tui' || !isOpencodeCommand(provider.command) || localRuntimeNamespace(provider) !== 'mtplx'
+    || localRuntimeForProvider(provider)?.kind !== 'mtplx') {
+    throw new ServerError(`Provider "${providerId}" must be a local OpenCode MTPLX provider`, { status: 503, code: 'LOCAL_AGENT_BENCHMARK_PROVIDER_INVALID' });
+  }
+  return { provider, checkpoint: true };
+}
 
 // Re-exported so this module's own callers and suite keep one import site while
 // the envelope itself lives in `lib/opencodeStream.js`.
 export { summarizeOpenCodeEvents };
-
-const validateProvider = (provider, target, backend) => {
-  if (!provider) {
-    throw new ServerError(`Provider "${target.providerId}" is not configured`, { status: 503, code: 'LOCAL_AGENT_BENCHMARK_PROVIDER_MISSING' });
-  }
-  const commandMatches = target.command === 'claude'
-    ? isClaudeCommand(provider.command)
-    : isOpencodeCommand(provider.command);
-  const runtime = target.runtime ?? backend;
-  if (provider.type !== 'tui' || !commandMatches || localRuntimeNamespace(provider) !== runtime
-    || localRuntimeForProvider(provider)?.kind !== runtime) {
-    throw new ServerError(`Provider "${target.providerId}" must be a local ${target.label} provider`, { status: 503, code: 'LOCAL_AGENT_BENCHMARK_PROVIDER_INVALID' });
-  }
-};
 
 /**
  * Run one explicit local-TUI PTY task benchmark.
@@ -88,31 +96,41 @@ const validateProvider = (provider, target, backend) => {
  * takes: a 10-minute run on the same runtime would otherwise contend with them
  * and corrupt both sets of timings. Refuses with 409 instead of waiting.
  *
- * @param {{backend:keyof typeof LOCAL_TUI_AGENT_BENCHMARK_TARGETS, modelId:string, timeoutMs?:number}} options
+ * @param {{backend:keyof typeof LOCAL_TUI_AGENT_BENCHMARK_TARGETS, modelId:string, timeoutMs?:number, onChange?:(status:object)=>void}} options
+ *   `onChange` gets the status when the check starts and when it ends; a refused check calls neither.
  */
-export async function runOpenCodeAgentBenchmark({ backend, modelId, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-  const target = targetFor(backend, modelId);
+export async function runOpenCodeAgentBenchmark({ backend, modelId, timeoutMs = DEFAULT_TIMEOUT_MS, onChange } = {}) {
   if (activeBenchmark) {
     throw new ServerError('A local TUI agent benchmark is already running', { status: 409, code: 'HEAVY_LOCAL_JOB_BUSY' });
   }
   const controller = new AbortController();
-  activeBenchmark = controller;
+  activeBenchmark = { controller, backend, modelId };
   const { signal } = controller;
+  let started = false;
+  const finish = ({ completed, elapsedMs = null, toolCalls = null, error }) => {
+    if (started) lastResult = { backend, modelId, completed, elapsedMs, toolCalls, error, measuredAt: Date.now() };
+  };
   try {
-    const result = await runBenchmark({ backend, modelId, timeoutMs, target, signal });
-    return signal.aborted ? { completed: false, cancelled: true } : result;
+    const result = await runBenchmark({
+      backend, modelId, timeoutMs, signal,
+      onStart: () => { started = true; onChange?.(getOpenCodeAgentBenchmarkStatus()); },
+    });
+    if (signal.aborted) return { completed: false, cancelled: true };
+    finish(result);
+    return result;
   } catch (error) {
-    if (!signal.aborted) throw error;
-    return { completed: false, cancelled: true };
+    if (signal.aborted) return { completed: false, cancelled: true };
+    finish({ completed: false, error: error.message });
+    throw error;
   } finally {
     activeBenchmark = null;
+    if (started) onChange?.(getOpenCodeAgentBenchmarkStatus());
   }
 }
 
-async function runBenchmark({ backend, modelId, timeoutMs, target, signal }) {
-  const provider = await getProviderById(target.providerId);
+async function runBenchmark({ backend, modelId, timeoutMs, signal, onStart }) {
+  const { provider, checkpoint } = await resolveTarget(backend, modelId);
   signal.throwIfAborted();
-  validateProvider(provider, target, backend);
 
   const claim = await claimHeavyLocalJob({ kind: 'local-model agent benchmark', id: `${backend}/${modelId}`, signal });
   if (!claim.ok) {
@@ -122,9 +140,8 @@ async function runBenchmark({ backend, modelId, timeoutMs, target, signal }) {
   try {
     signal.throwIfAborted();
     const startedAt = Date.now();
-    // Keep the shipped served-id target callable for existing installs. Other
-    // MTPLX targets are cache repo IDs and can require changing the checkpoint.
-    if (backend === 'mtplx' && modelId !== target.modelId) {
+    onStart();
+    if (checkpoint) {
       return await runOnMtplxCheckpoint(modelId, (servedModelId, endpoint) => {
         if (!servedModelId) {
           throw new ServerError('MTPLX did not report a served model ID', { status: 503, code: 'LOCAL_AGENT_BENCHMARK_MODEL_UNAVAILABLE' });
@@ -136,18 +153,18 @@ async function runBenchmark({ backend, modelId, timeoutMs, target, signal }) {
         const envVars = { ...provider.envVars };
         envVars.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
         return executeBenchmark({
-          backend, modelId, timeoutMs, target, servedModelId, startedAt, signal,
+          backend, modelId, timeoutMs, servedModelId, startedAt, signal,
           provider: { ...provider, endpoint, envVars },
         });
       }, { requireCached: true, signal });
     }
-    return await executeBenchmark({ backend, modelId, timeoutMs, target, provider, startedAt, signal });
+    return await executeBenchmark({ backend, modelId, timeoutMs, provider, startedAt, signal });
   } finally {
     await claim.release();
   }
 }
 
-async function executeBenchmark({ backend, modelId, timeoutMs, target, provider, startedAt, signal, servedModelId = modelId }) {
+async function executeBenchmark({ backend, modelId, timeoutMs, provider, startedAt, signal, servedModelId = modelId }) {
   const scratchDir = await mkdtemp(join(tmpdir(), 'portos-opencode-agent-benchmark-'));
   const runId = `portos-opencode-agent-benchmark-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const benchmarkFilePath = join(scratchDir, 'PORTOS_AGENT_BENCHMARK.txt');
@@ -167,8 +184,8 @@ async function executeBenchmark({ backend, modelId, timeoutMs, target, provider,
       return {
         backend,
         modelId,
-        providerId: target.providerId,
-        providerLabel: target.label,
+        providerId: provider.id,
+        providerLabel: provider.name,
         measurementMode: 'pty-tui',
         completed: false,
         elapsedMs: Math.max(0, Date.now() - startedAt),
@@ -179,7 +196,7 @@ async function executeBenchmark({ backend, modelId, timeoutMs, target, provider,
         taskTokensPerSecond: null,
         exitCode: null,
         timedOut: false,
-        error: ready.error || `${target.label} is not ready`,
+        error: ready.error || `${provider.name} is not ready`,
       };
     }
 
@@ -221,8 +238,8 @@ async function executeBenchmark({ backend, modelId, timeoutMs, target, provider,
     return {
       backend,
       modelId,
-      providerId: target.providerId,
-      providerLabel: target.label,
+      providerId: provider.id,
+      providerLabel: provider.name,
       measurementMode: 'pty-tui',
       completed,
       elapsedMs,
@@ -239,8 +256,8 @@ async function executeBenchmark({ backend, modelId, timeoutMs, target, provider,
       error: completed
         ? null
         : (completion.exitCode === 124
-          ? `OpenCode task timed out after ${Math.round(timeoutMs / 1000)}s`
-        : (completion.success ? `${target.label} finished without the benchmark sentinel` : (completion.error || `${target.label} exited with code ${completion.exitCode ?? 'unknown'}`))),
+          ? `The agent did not finish within ${Math.round(timeoutMs / 1000)}s`
+        : (completion.success ? `${provider.name} finished without the expected file` : (completion.error || `${provider.name} exited with code ${completion.exitCode ?? 'unknown'}`))),
       // Deliberately no stdout/stderr or scratch path in the API response: a
       // local model may echo environment details, and the page needs rates, not
       // a transcript that could contain user data.

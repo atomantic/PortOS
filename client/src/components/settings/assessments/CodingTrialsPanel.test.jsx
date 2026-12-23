@@ -52,11 +52,11 @@ it('starts two presets in selection order, shows live grading, and cancels the e
   expect(screen.getByRole('status')).toHaveTextContent('Cancelling');
 });
 
-it('shows persisted pass scores, effective harness and unobserved warm or cold state', async () => {
+it('shows persisted pass scores and the effective harness', async () => {
   const finished = {
     ...active, status: 'complete', current: null,
     candidates: [
-      { ...active.candidates[0], passed: 1, elapsedMs: 1200, fixtures: [{ ...fixtures[0], verdict: 'pass', elapsedMs: 1200, warmStatus: 'not observed' }] },
+      { ...active.candidates[0], passed: 1, elapsedMs: 1200, fixtures: [{ ...fixtures[0], verdict: 'pass', elapsedMs: 1200 }] },
       active.candidates[1],
     ],
   };
@@ -64,7 +64,6 @@ it('shows persisted pass scores, effective harness and unobserved warm or cold s
   render(<MemoryRouter><CodingTrialsPanel /></MemoryRouter>);
   expect(await screen.findByText(/1 \/ 2 passed/)).toBeInTheDocument();
   expect(screen.getAllByText(/OpenCode · low effort/)).toHaveLength(2);
-  expect(screen.getByText(/Warm\/cold not observed/)).toBeInTheDocument();
 });
 
 it('retains a terminal save error when history reloads without that run', async () => {
@@ -89,12 +88,12 @@ it('runs the picked number of passes and reports each fixture as a pass rate', a
       candidates: [{
         ...active.candidates[0], passed: 4, total: 6, elapsedMs: 9000,
         fixtures: [
-          { ...fixtures[0], pass: 1, verdict: 'pass', elapsedMs: 1000, warmStatus: 'not observed' },
-          { ...fixtures[1], pass: 1, verdict: 'wrong_patch', elapsedMs: 2000, warmStatus: 'not observed' },
-          { ...fixtures[0], pass: 2, verdict: 'pass', elapsedMs: 3000, warmStatus: 'not observed' },
-          { ...fixtures[1], pass: 2, verdict: 'pass', elapsedMs: 1000, warmStatus: 'not observed' },
-          { ...fixtures[0], pass: 3, verdict: 'pass', elapsedMs: 1000, warmStatus: 'not observed' },
-          { ...fixtures[1], pass: 3, verdict: 'timeout', elapsedMs: 1000, warmStatus: 'not observed' },
+          { ...fixtures[0], pass: 1, verdict: 'pass', elapsedMs: 1000 },
+          { ...fixtures[1], pass: 1, verdict: 'wrong_patch', elapsedMs: 2000 },
+          { ...fixtures[0], pass: 2, verdict: 'pass', elapsedMs: 3000 },
+          { ...fixtures[1], pass: 2, verdict: 'pass', elapsedMs: 1000 },
+          { ...fixtures[0], pass: 3, verdict: 'pass', elapsedMs: 1000 },
+          { ...fixtures[1], pass: 3, verdict: 'timeout', elapsedMs: 1000 },
         ],
       }, active.candidates[1]],
     }],

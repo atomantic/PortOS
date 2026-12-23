@@ -10,6 +10,7 @@ import { Loader2, Settings2 } from '../../icons';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import ProgressBar from '../../ui/ProgressBar';
 import { formatDateTime } from '../../../lib/formatters';
+import useFieldDraft from '../../../hooks/useFieldDraft';
 import { isTerminalSseFrame, useSseProgress } from '../../../hooks/useSseProgress';
 import {
   cancelSuperColliderRender, getSuperColliderStatus, renderSuperCollider, setupSuperCollider, superColliderRenderEventsUrl,
@@ -120,21 +121,16 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
   const [setupLog, setSetupLog] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const source = lane.scSource ?? '';
-  const [draft, setDraft] = useState(source);
+  const { value: draft, onChange: editDraft, onBlur: commitDraft, isDirty: dirty } = useFieldDraft(source, (scSource) => onChange({ scSource }));
   const editorRef = useRef(null);
   const handledRef = useRef(null);
   // Bumped by each new render and on unmount, so a finished save that a newer
   // render (or leaving the lane) superseded writes no state.
   const generationRef = useRef(0);
   useEffect(() => () => { generationRef.current += 1; }, []);
-  useEffect(() => { setDraft(source); }, [source]);
   const durationSec = Number(seconds);
   const validLength = Number.isInteger(durationSec) && durationSec >= SC_SECONDS.min && durationSec <= SC_SECONDS.max;
   const { latest, closed } = useSseProgress(job ? superColliderRenderEventsUrl(job.jobId) : null, { enabled: phase === 'rendering' });
-
-  const commitDraft = () => {
-    if (draft !== source) onChange({ scSource: draft });
-  };
 
   useEffect(() => {
     if (!latest || !job || handledRef.current === latest) return;
@@ -211,13 +207,13 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
       <div>
         <div className="mb-1 flex items-center justify-between gap-2">
           <label htmlFor={`daw-lane-${lane.id}-sc`} className={LABEL_CLASS}>SuperCollider code</label>
-          <ApplyCodeButton dirty={draft !== source} onApply={commitDraft} />
+          <ApplyCodeButton dirty={dirty} onApply={commitDraft} />
         </div>
         <StudioEditor
           editorRef={editorRef}
           id={`daw-lane-${lane.id}-sc`}
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={editDraft}
           onBlur={commitDraft}
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {

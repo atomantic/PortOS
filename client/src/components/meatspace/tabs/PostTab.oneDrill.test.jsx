@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from
 // session hook and drill runner. Only the HTTP wrappers are stubbed.
 
 const api = vi.hoisted(() => ({
-  config: null, sessions: [], reps: [], recommendations: [],
+  config: null, sessions: [], reps: [], recommendations: [], recentPractice: null,
   generatePostDrill: vi.fn(), submitPostSession: vi.fn(), reportPostFunnelStep: vi.fn(),
 }));
 vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: api.reportPostFunnelStep }));
@@ -17,7 +17,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostSessions: async () => api.sessions,
   getPostStats: async () => ({ currentStreak: 0 }),
   getPostReviewReps: async () => ({ reps: api.reps }),
-  getPostRecommendations: async () => ({ recommendations: api.recommendations }),
+  getPostRecommendations: async () => ({ recommendations: api.recommendations, recentPractice: api.recentPractice }),
   getMemoryItems: async () => [],
   getLearnDecks: async () => [],
   getPostCognitiveProgress: async () => ({}),
@@ -82,6 +82,7 @@ beforeEach(() => {
   api.sessions = [];
   api.reps = [];
   api.recommendations = [];
+  api.recentPractice = null;
   api.generatePostDrill.mockImplementation(async (type, config) => ({ type, config, questions: [{ prompt: '7 × 8', expected: 56 }], trials: [] }));
   api.submitPostSession.mockImplementation(async (body) => ({ ...body, id: 'saved-run', score: 100 }));
 });
@@ -98,7 +99,7 @@ describe('PostTab one-tap drill', () => {
     expect(api.submitPostSession.mock.calls[0][0].tasks).toHaveLength(1);
     expect(loc()).toBe(`/post/session/saved-run?${new URLSearchParams({ returnTo: RENDER_PAGE })}`);
     expect(screen.getByRole('link', { name: 'Back to Music Video' })).toHaveAttribute('href', RENDER_PAGE);
-    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render'], ['started']]);
+    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render'], ['started', 'render']]);
 
     fireEvent.click(screen.getByRole('button', { name: 'browser back' }));
     await settle();
@@ -106,6 +107,7 @@ describe('PostTab one-tap drill', () => {
   });
 
   it('opens a drill practiced before without its how-to card, on a browser that never showed it', async () => {
+    api.config = { ...api.config, mentalMath: { enabled: false } };
     api.sessions = [daysAgo(3, 'stroop')];
     await open();
     expect(api.generatePostDrill.mock.calls[0][0]).toBe('stroop');
@@ -161,9 +163,9 @@ describe('PostTab one-tap drill', () => {
       api.sessions = [daysAgo(1, 'stroop')];
       api.reps = [{ skillId: 'powers:2', label: 'Powers of 2', type: 'powers', config: { count: 5, review: true, reviewSkillId: 'powers:2' } }];
     }, 'powers'],
-    ['the drill done most in the last 90 days', () => {
-      api.sessions = [...Array(4)].map(() => daysAgo(120, 'multiplication'))
-        .concat(daysAgo(20, 'stroop', 'powers'), daysAgo(10, 'stroop'), ...[...Array(5)].map(() => daysAgo(2, 'compound-chain')));
+    ['the drill not practiced lately, however often the others were', () => {
+      api.sessions = [daysAgo(20, 'stroop'), ...[...Array(5)].map(() => daysAgo(1, 'multiplication', 'powers'))];
+      api.recentPractice = { dayKey: '2026-05-06', drillTypes: ['multiplication', 'powers'], memoryItemIds: [] };
     }, 'stroop'],
     ['the first recommended drill without history', () => {
       api.recommendations = [{ id: 'a', drillType: 'compound-chain' }, { id: 'b', drillType: 'powers' }, { id: 'default:full-post' }];

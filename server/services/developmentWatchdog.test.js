@@ -70,7 +70,7 @@ describe('development watchdog scan', () => {
     answer({ metadata: {} });
     const refreshed = await readPersistentMindMaintenanceContext();
     expect(refreshed.sources.watchdog.ageMinutes).toBe(0);
-    expect(refreshed.sources.watchdog.apps[0].issues).toEqual({});
+    expect(refreshed.sources.watchdog).toMatchObject({ apps: [], quietApps: ['app'] });
     expect(m.userCalls).toBe(2);
   });
   it('scans again only after the role interval or a change of scope', async () => {

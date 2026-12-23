@@ -655,7 +655,7 @@ export default function CatalogIngest() {
       <div className="max-w-4xl mx-auto space-y-5">
 
         <Modal open={confirmReset} onClose={() => setConfirmReset(false)} size="sm"
-          ariaLabelledBy="catalog-reset-title">
+          ariaLabelledBy="catalog-reset-title" panelClassName="bg-port-card border border-port-border rounded-xl shadow-2xl">
           <div className="p-5 space-y-4">
             <h2 id="catalog-reset-title" className="text-lg font-semibold text-white">Start over?</h2>
             <p className="text-sm text-gray-300">

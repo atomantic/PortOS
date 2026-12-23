@@ -16,6 +16,8 @@ vi.mock('../services/settings.js', async () => {
   return { getSettings: vi.fn(async () => ({})), settingsEvents: new EventEmitter() };
 });
 const h = vi.hoisted(() => ({ variant: null, pages: [] }));
+// The render is a stub: stand in for one that carries a filming location, so a copy goes up instead of it.
+vi.mock('../lib/ffmpeg.js', async actual => ({ ...await actual(), withoutLocationTag: async (_path, outPath) => outPath }));
 vi.mock('../services/musicVideo/render/render.js', () => ({
   renderMusicVideoVariant: vi.fn(async (_projectId, variant) => { h.variant = variant; return { jobId: 'job-variant-1' }; }),
 }));
@@ -91,7 +93,7 @@ describe('festival variant routes', () => {
     await writeFile(join(PATHS.videos, 'variant.mp4'), 'video');
     listed = await call('post', '/:id/festival-variants/:variantId/publish/:destination', { ...params, destination: 'youtube-unlisted' });
     expect(youtubeAdapter.prepare).toHaveBeenCalledWith(h.pages[0], expect.objectContaining({
-      visibility: 'unlisted', youtubeAiDisclosure: 'yes', title: 'Example Song (Example AI Film Festival)', video: { path: join(PATHS.videos, 'variant.mp4') },
+      visibility: 'unlisted', youtubeAiDisclosure: 'yes', title: 'Example Song (Example AI Film Festival)', video: { path: expect.stringMatching(/portos-share-.*variant\.mp4$/) },
     }));
     expect(listed.variants[0].publications['youtube-unlisted']).toMatchObject({ state: 'current', url: 'https://youtu.be/example01', historyId: 'job-variant-1' });
     await expect(call('post', '/:id/festival-variants/:variantId/publish/:destination', { ...params, destination: 'youtube-unlisted' })).rejects.toThrow(/Publish again/);

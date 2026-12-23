@@ -44,7 +44,7 @@ function ReminderToast({ t, action }) {
       <p className="text-xs text-port-text-muted">{action.reason || action.summary}</p>
       <div className="flex items-center gap-2 pt-1 border-t border-port-border/30">
         <Link
-          to={actionSelectionLink(action.id)}
+          to={action.id === 'product:daily-post' ? '/post/launcher?start=one&from=reminder' : actionSelectionLink(action.id)}
           onClick={() => toast.dismiss(t.id)}
           className="inline-flex items-center justify-center min-h-[44px] px-3 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 text-xs font-medium"
         >
