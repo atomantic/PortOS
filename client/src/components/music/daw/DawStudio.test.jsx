@@ -151,6 +151,8 @@ describe('<DawStudio>', () => {
     createDawSession.mockResolvedValue({ ...session(), id: 'daw-99999999-2222-4333-8444-555555555555' });
     getDawSession.mockResolvedValue(session());
     renderAt('/music/daw');
+    // Wait for the real lazy workspace import, not Testing Library's polling deadline.
+    await act(() => vi.dynamicImportSettled());
 
     // Full-screen DAW dock renders immediately with the project browser inside Arrangement.
     expect(await screen.findByText('Night drive')).toBeInTheDocument();

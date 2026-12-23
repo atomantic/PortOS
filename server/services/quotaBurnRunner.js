@@ -211,7 +211,10 @@ async function evaluate({ trigger = 'scheduled', familyId = null, jobId = null, 
     console.log(entry.dispatched
       ? `🔥 Quota-burn ${trigger}: dispatched ${entry.familyId}/${entry.jobId} — ${entry.summary}`
       : `💤 Quota-burn ${trigger}: nothing dispatched — ${entry.reason}`);
-    await recordQuotaBurnRun({ trigger, ...entry });
+    // An idle scheduled tick with every family off is not history: a row per interval would
+    // push every real burn out of the capped log.
+    const idle = trigger === 'scheduled' && config && !Object.values(config.families).some((family) => family.enabled);
+    if (!idle) await recordQuotaBurnRun({ trigger, ...entry });
     return entry;
   };
 
@@ -470,7 +473,8 @@ async function lastScheduledRunAt() {
   if (lastRunAt) return lastRunAt;
   const runs = await getQuotaBurnRuns().catch(() => []);
   const previous = runs.find((entry) => entry?.trigger === 'scheduled' && entry.at);
-  const parsed = previous ? Date.parse(previous.at) : NaN;
+  // A collapsed row's `at` is its first occurrence; `lastAt` is the latest cycle.
+  const parsed = previous ? Date.parse(previous.lastAt || previous.at) : NaN;
   // Cache so a restart pays the log read once; an absent log leaves it null and the next tick runs.
   if (Number.isFinite(parsed)) lastRunAt = parsed;
   return lastRunAt;

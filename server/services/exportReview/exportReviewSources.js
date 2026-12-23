@@ -3,7 +3,7 @@
  *
  * Film: a Video Timeline render whose project came from Writers Room (`source.kind: 'film'`); each
  * shot's direction is an action and its dialogue, narration and sound notes are cues, anchored on the
- * shot's default take from its Start clip at for the shot's length. Music Video: a final render; each
+ * shot's default take from its Start clip at for the source seconds the shot's speed plays. Music Video: a final render; each
  * shot's action contract events are anchored on its selected clip (offset by the performance edit
  * in-point the clip was generated against) and voice-over lines on the song clock. Any other Video
  * Timeline render gets the edit's own checks only. The anchors are intent: where the export actually
@@ -13,6 +13,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
+import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { selectedPerformanceInstruction } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { takePreviewLink } from '../../lib/video/exportReviewItems.js';
@@ -45,8 +46,10 @@ async function filmIntents(project) {
     if (!take) continue;
     const takeFile = take.src.split('/').at(-1);
     const takeHistoryId = take.video ? byFile.get(takeFile)?.id ?? null : null;
-    const startSec = take.video ? cleanShotFinishing(active?.finishing?.shots?.[shot.sceneId])?.clipStartSec ?? 0 : 0;
-    const source = { takeFile, startSec: round3(startSec), endSec: round3(startSec + shot.endSec - shot.startSec) };
+    const finishing = take.video ? cleanShotFinishing(active?.finishing?.shots?.[shot.sceneId]) : null;
+    const startSec = finishing?.clipStartSec ?? 0;
+    // A sped-up or slowed shot plays that many source seconds per shot second (filmChapterCut.js).
+    const source = { takeFile, startSec: round3(startSec), endSec: round3(startSec + (shot.endSec - shot.startSec) * clipSpeedRate(finishing)) };
     const base = {
       shotId: shot.sceneId, takeFile, takeHistoryId, source,
       links: { shot: `/film/${encodeURIComponent(project.source.workId)}/shot/${encodeURIComponent(shot.sceneId)}`, take: takePreviewLink(takeHistoryId), edit: `/media/timeline/${encodeURIComponent(project.id)}` },

@@ -5,6 +5,7 @@ import PageSkeleton from '../ui/PageSkeleton';
 import ToggleSwitch from '../ToggleSwitch';
 import RiggingRuntimeCard from './RiggingRuntimeCard';
 import DockerContainmentCard from './DockerContainmentCard';
+import StitchReportingCard from '../insights/StitchReportingCard';
 import EidoverseSetupDrawer from './EidoverseSetupDrawer';
 import { useInstanceFeatures, publishInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import { isGitHubRepoUrl, parseGitHubUrl } from '../../lib/repoUrl.js';
@@ -224,6 +225,7 @@ export function InstanceFeaturesTab() {
               an integration this feature does not have. */}
           {isRigging && <RiggingRuntimeCard />}
           {feature.id === 'docker-containment' && feature.enabled && <DockerContainmentCard />}
+          {feature.id === 'stitch-loop' && feature.enabled && <StitchReportingCard />}
           {setup?.installed && (
             <div className="flex flex-wrap items-center gap-3 mt-3 text-xs">
               {worldsBrowseUrl && (

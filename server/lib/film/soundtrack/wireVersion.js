@@ -4,8 +4,14 @@
 const TAKE_ERA_FIELDS = ['takes', 'fullEndSec', 'origin', 'durationSec', 'generation'];
 const CUE_ERA_FIELDS = ['id', 'anchorShotId', 'anchorAtSec', 'endSec'];
 const holds = (track, fields) => fields.some((field) => track[field] !== undefined);
+const RETIMED_PICTURE_FIELDS = ['speedFps', 'reverse'];
+// A cue's recorded picture, on the track or on any of its takes.
+const holdsRetimedPicture = (track) => [track, ...(Array.isArray(track.takes) ? track.takes : [])].some((item) => (
+  Array.isArray(item?.runwayCue?.picture) && item.runwayCue.picture.some((shot) => shot && holds(shot, RETIMED_PICTURE_FIELDS))
+));
 
 function trackWireVersion(track) {
+  if (holdsRetimedPicture(track)) return 7;
   if (holds(track, TAKE_ERA_FIELDS)) return 6;
   if (track.runwayCue !== undefined) return 5;
   if (track.role === 'voiceover') return 4;

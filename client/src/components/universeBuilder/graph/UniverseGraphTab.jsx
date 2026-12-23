@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { Loader2, Network } from '../../icons';
+import { Network } from '../../icons';
 import { getUniverseGraph } from '../../../services/apiUniverseBuilder.js';
 import { pluralize } from '../../../lib/textUtils';
 import {
@@ -20,6 +20,7 @@ import GraphInspector from './GraphInspector';
 import GraphTimeline from './GraphTimeline';
 import GraphToolbar from './GraphToolbar';
 import PosterBuilderModal from './PosterBuilderModal';
+import InlineStatus from '../../ui/InlineStatus';
 
 const EMPTY_GRAPH = { nodes: [], edges: [], issues: [], series: [], totalIssues: 0, appear: {}, name: '' };
 
@@ -165,9 +166,7 @@ export default function UniverseGraphTab({ universeId, universeName }) {
 
   if (loading && !graph) {
     return (
-      <div className="bg-port-card border border-port-border rounded-lg p-6 text-sm text-gray-400 flex items-center gap-2">
-        <Loader2 size={16} className="animate-spin" /> Building graph…
-      </div>
+      <InlineStatus as="div" iconSize={16} className="bg-port-card border border-port-border rounded-lg p-6 text-sm text-gray-400 flex items-center gap-2">Building graph…</InlineStatus>
     );
   }
 

@@ -17,6 +17,7 @@ import { fableLoomStoryReadiness } from '../../lib/fableLoomReadiness';
 import { asFableLoomRenderPreferences, asFableLoomRenderSettings } from '../../../../server/lib/fableLoom/fableLoomProduction.js';
 import LoomRenderFormatControls from './LoomRenderFormatControls';
 import { LoomAssetProgressList, LoomAssetProvenanceList } from './LoomAssetProgressList';
+import InlineStatus from '../ui/InlineStatus';
 
 /**
  * FableLoom render orchestration panel.
@@ -264,10 +265,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
         </div>
 
         {planning && !plan && (
-          <div className="flex items-center gap-2 text-xs text-port-text-muted py-2">
-            <Loader2 size={12} className="animate-spin" />
-            Enumerating planned assets and DAG dependencies…
-          </div>
+          <InlineStatus as="div" iconSize={12} className="flex items-center gap-2 text-xs text-port-text-muted py-2">Enumerating planned assets and DAG dependencies…</InlineStatus>
         )}
 
         {plan && (
@@ -435,9 +433,9 @@ function ProductionPlanIssues({ plan, renderFormat, readinessBlockers, onSelectN
 
       {/* Exact Input Issues */}
       {plan.exactInputIssues?.length > 0 && (
-        <div className="p-2.5 rounded bg-port-error/10 border border-port-error/30 text-xs text-port-error space-y-1">
+        <div role="alert" className="p-2.5 rounded bg-port-error/10 border border-port-error/30 text-xs text-port-error space-y-1">
           <div className="font-semibold flex items-center gap-1">
-            <CircleAlert size={12} />
+            <CircleAlert size={12} aria-hidden="true" />
             Exact-input reproduction refused ({plan.exactInputIssues.length} issue(s))
           </div>
           {plan.exactInputIssues.map((issue, idx) => (

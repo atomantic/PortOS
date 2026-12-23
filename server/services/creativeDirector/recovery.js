@@ -14,6 +14,7 @@ import { listProjects, updateScene, updatePlanStep, updateProject } from './loca
 import { listJobs, cancelJob } from '../mediaJobQueue/index.js';
 import { inflightRuns, ownedLiveJobs, retireRuns } from './stopProject.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
+import { PROJECT_RUNNING_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
 
 // cos.start() awaits this before resetOrphanedTasks(), which would otherwise respawn
 // stale CD tasks before recoverInFlightProjects() retires them (two agents, one project).
@@ -23,7 +24,7 @@ export const cdRecoveryDone = new Promise((resolve) => {
 });
 
 // Auto-advanced on boot: the user expects them to keep running.
-const RECOVERABLE_STATUSES = new Set(['planning', 'rendering', 'stitching']);
+const RECOVERABLE_STATUSES = PROJECT_RUNNING_STATUSES;
 // Stale state is cleaned but not auto-advanced: `paused` means the user pressed Pause.
 const CLEANUP_ONLY_STATUSES = new Set(['paused']);
 const STUCK_SCENE_STATUSES = new Set(['rendering', 'evaluating']);

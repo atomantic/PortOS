@@ -1,5 +1,6 @@
 /**
- * Tree-wide guard: every top-level, ML, operator, fixture, experiment, library, and performance script must be
+ * Tree-wide guard: every top-level, ML, operator, fixture, experiment, library, performance and server script
+ * (`server/scripts/`, except `db-migrations/`, which the runner loads by directory) must be
  * referenced by something live in the repo (code, a workflow, package.json or a doc),
  * so a script no one can find or run is either documented in docs/SCRIPTS.md or
  * deleted (#16089, #16909).
@@ -16,7 +17,7 @@ import { basename, dirname } from 'path';
 import { describe, expect, it } from 'vitest';
 import { guardCorpus, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
-export const CANDIDATE_SCRIPT = /^scripts\/(?:[^/]+|(?:ml|ops|fixtures|experiments|lib|perf)\/.+)$/;
+export const CANDIDATE_SCRIPT = /^(?:scripts\/(?:[^/]+|(?:ml|ops|fixtures|experiments|lib|perf)\/.+)|server\/scripts\/(?!db-migrations\/).+)$/;
 export const VITEST_COLLECTED = /\.test\.js$/;
 export const HISTORICAL = /^(?:\.changelog|docs\/decisions|scripts\/migrations)\//;
 const LIKELY_POINTER = /^(?:\.github\/|docs\/|scripts\/|server\/(?:AGENTS\.md$|lib\/|routes\/|services\/)|package\.json$)/;
@@ -29,6 +30,7 @@ export function isSiblingTest(candidate, file) {
   const candStem = candBase.replace(/\.[^.]+$/, '');
   return (
     fileBase === `${candStem}.test.js` ||
+    fileBase === `${candStem}.db.test.js` ||
     fileBase === `${candBase}.test.js` ||
     fileBase === `${candStem}_test.py` ||
     fileBase === `${candBase}_test.py`
@@ -135,6 +137,9 @@ describe('scripts/ reference guard (#16089, #16909)', () => {
     expect(CANDIDATE_SCRIPT.test('scripts/ops/backfill-codex-image-usage.js')).toBe(true);
     expect(CANDIDATE_SCRIPT.test('scripts/lib/directInvocation.js')).toBe(true);
     expect(CANDIDATE_SCRIPT.test('scripts/perf/audit.js')).toBe(true);
+    expect(CANDIDATE_SCRIPT.test('server/scripts/orphan.js')).toBe(true);
+    expect(CANDIDATE_SCRIPT.test('server/scripts/db-migrations/001-schema.sql')).toBe(false);
+    expect(isSiblingTest('server/scripts/orphan.js', 'server/scripts/orphan.db.test.js')).toBe(true);
   });
 
   it('files Python sidecars and requirements under scripts/ml', () => {

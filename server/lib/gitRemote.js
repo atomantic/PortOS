@@ -3,7 +3,7 @@
  * `readRemoteUrl`, `isUpstreamOwner`, `isUpstreamFullName`, `UPSTREAM_OWNER`/`UPSTREAM_REPO`
  *
  * Used by self-update and managed integrations to detect forks. Git services report origin
- * failures through `redactRemoteUrlCredentials` and `rethrowOriginError`.
+ * failures through `redactRemoteUrlCredentials`.
  */
 
 import { execGit } from './execGit.js';
@@ -33,15 +33,6 @@ export function isUpstreamFullName(fullName) {
 export function redactRemoteUrlCredentials(url) {
   if (typeof url !== 'string') return url;
   return url.replace(/:\/\/[^@/\s]+@/g, '://***@');
-}
-
-/**
- * Rethrow the error from a git command that talks to origin, as the same object.
- * A timeout answers 504: a stalled remote is not a PortOS fault.
- */
-export function rethrowOriginError(err) {
-  if (err.code === 'GIT_TIMEOUT') err.status = 504;
-  throw err;
 }
 
 /**

@@ -25,7 +25,7 @@ it('marks the active section link when falling back to Overview and when switchi
     );
   });
 
-  const nav = screen.getByRole('navigation', { name: 'MeatSpace sections' });
+  const nav = screen.getByRole('navigation', { name: 'Health sections' });
   const overview = within(nav).getByRole('link', { name: 'Overview', current: 'page' });
   expect(overview).toHaveAttribute('href', '/meatspace/overview');
   expect(await screen.findByText('Overview content')).toBeVisible();
@@ -52,7 +52,7 @@ it('renders grouped desktop links, a grouped phone select, and keeps print class
     ));
   });
 
-  const nav = screen.getByRole('navigation', { name: 'MeatSpace sections' });
+  const nav = screen.getByRole('navigation', { name: 'Health sections' });
   expect(nav).toHaveClass('print:hidden');
   expect(within(nav).queryByRole('tablist')).toBeNull();
   const groups = [...nav.querySelectorAll('[role="group"]')];
@@ -61,7 +61,7 @@ it('renders grouped desktop links, a grouped phone select, and keeps print class
   expect(groups[1]).toHaveAccessibleName('Habits');
   expect(groups[2]).toHaveAccessibleName('Biomarkers');
   expect(groups[3]).toHaveAccessibleName('Data');
-  const select = screen.getByRole('combobox', { name: 'MeatSpace sections' });
+  const select = screen.getByRole('combobox', { name: 'Health sections' });
   expect(select).toHaveClass('min-h-[44px]');
   expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
     'Vitals', 'Habits', 'Biomarkers', 'Data',

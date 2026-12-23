@@ -21,8 +21,11 @@ describe('summarizePostEngagement', () => {
     expect(result).toMatchObject({
       status: 'ok',
       completedToday: false,
+      firstActiveDate: '2026-08-22',
       lastActiveDate: '2026-08-23',
       daysSinceActivity: 1,
+      // Two active days out of the three since POST was first used.
+      adherenceLast30Percent: 67,
       currentStreak: 2,
       activeDaysLast7: 2,
       scoredSessionsLast7: 1,

@@ -219,7 +219,7 @@ export async function createBoard(input) {
   const id = `mb-${randomUUID()}`;
   const board = buildBoardRecord(input, { id });
   await persist(query, board);
-  console.log(`🎨 Created mood board: ${id} (${input.name})`);
+  console.log(`🎨 Created mood board: ${id}`);
   return board;
 }
 

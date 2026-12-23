@@ -18,6 +18,7 @@ import {
   findingIsRepairable,
   humanizeIntegrityField,
 } from '../../lib/characterIntegrity';
+import InlineStatus from '../ui/InlineStatus';
 
 // Phase 4 synchronized review: prose ↔ script ↔ media ↔ cast in sync'd panes.
 // Selecting any item highlights — and scrolls to — what it maps to in the
@@ -250,9 +251,7 @@ export default function SyncedReview({ work }) {
 
   if (loading && !data) {
     return (
-      <div className="w-full h-full flex items-center justify-center text-gray-500 text-sm gap-2">
-        <Loader2 size={16} className="animate-spin" /> Loading synced review…
-      </div>
+      <InlineStatus as="div" iconSize={16} className="w-full h-full flex items-center justify-center text-gray-500 text-sm gap-2">Loading synced review…</InlineStatus>
     );
   }
 

@@ -44,6 +44,7 @@ import {
   getPipelineManuscriptReview,
 } from '../services/apiPipeline.js';
 import { getUniverse } from '../services/apiUniverseBuilder.js';
+import InlineStatus from '../components/ui/InlineStatus';
 
 export default function PipelineEditorialChecks() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -688,9 +689,7 @@ export default function PipelineEditorialChecks() {
         <div className="mx-auto max-w-6xl space-y-4">
         <DefaultModelRunsOn label="AI pass" />
         {runActive ? (
-          <p className="flex items-center gap-2 text-xs text-port-accent">
-            <Loader2 size={13} className="animate-spin" /> {runStageLabel || 'Running editorial checks…'}
-          </p>
+          <InlineStatus as="p" iconSize={13} className="flex items-center gap-2 text-xs text-port-accent">{runStageLabel || 'Running editorial checks…'}</InlineStatus>
         ) : null}
         {!seriesId ? (
           <p className="text-xs text-gray-500">Pick a series to run checks and triage findings. The catalog below applies to every series.</p>
@@ -706,7 +705,7 @@ export default function PipelineEditorialChecks() {
       ) : null}
 
       {loadingCatalog ? (
-        <p className="flex items-center gap-2 text-sm text-gray-400"><Loader2 size={16} className="animate-spin" /> Loading checks…</p>
+        <InlineStatus as="p" iconSize={16} className="flex items-center gap-2 text-sm text-gray-400">Loading checks…</InlineStatus>
       ) : catalogError ? (
         <ListLoadError what="the editorial check catalog" error={catalogError} onRetry={() => setCatalogAttempt((n) => n + 1)} />
       ) : (
@@ -809,7 +808,7 @@ export default function PipelineEditorialChecks() {
               <>
                 <EditorialHealthPanel seriesId={seriesId} refreshKey={healthRefresh} checksById={checksById} filterableCheckIds={triageFilterableCheckIds} filterableCategories={triageFilterableCategories} />
                 {loadingFindings ? (
-                  <p className="flex items-center gap-2 text-sm text-gray-400"><Loader2 size={16} className="animate-spin" /> Loading findings…</p>
+                  <InlineStatus as="p" iconSize={16} className="flex items-center gap-2 text-sm text-gray-400">Loading findings…</InlineStatus>
                 ) : findingsState === 'error' ? (
                   <ListLoadError what="the findings for this series" error={findingsError} onRetry={loadFindings} />
                 ) : (

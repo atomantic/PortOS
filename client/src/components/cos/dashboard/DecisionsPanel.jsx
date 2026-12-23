@@ -34,7 +34,6 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
   return (
     <DashboardPanel
       id="decisions"
-      code="D4"
       title="Decisions"
       icon={Scale}
       meta={decisions ? `${decisions.length} open` : undefined}

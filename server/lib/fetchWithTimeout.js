@@ -85,7 +85,10 @@ function waitForRetry(delayMs, signal) {
 async function fetchOnce(url, options = {}, timeoutMs = 15000) {
   const controller = new AbortController();
   const hasTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
-  const timeoutId = hasTimeout ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  // A `TimeoutError` reason, so errorHandler answers 504; a caller's own cancel stays an `AbortError`.
+  const timeoutId = hasTimeout
+    ? setTimeout(() => controller.abort(new DOMException(`Request timed out after ${timeoutMs} ms`, 'TimeoutError')), timeoutMs)
+    : null;
 
   let signal = controller.signal;
   let abortHandler;

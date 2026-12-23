@@ -88,6 +88,12 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
     })
     .catch(logEidoverseStartupDeferred);
 
+  // Stitch Loop reporting: a daily timer exists only while the off-by-default
+  // `stitch-loop` feature is on; toggles reconcile through settings events.
+  import('../portosMetrics/stitchReporting.js')
+    .then(({ startStitchReportingSchedule }) => startStitchReportingSchedule())
+    .catch(err => logBootstrapFailure('⚠️ Stitch Loop reporting schedule deferred', err));
+
   // Docker containment (#12844): sweep containers/volumes a crash or restart
   // left behind — only when the user turned the feature on, so a fresh install
   // makes no Docker call at boot.

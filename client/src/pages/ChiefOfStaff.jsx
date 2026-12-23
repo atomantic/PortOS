@@ -8,7 +8,8 @@ import { useValidTab } from '../hooks/useValidTab';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { buildPageNavGroups } from '../lib/pageNavTabs.js';
 import { useAvatarCapabilities } from '../hooks/useAvatarCapabilities';
-import { Brain, PanelLeftOpen } from '../components/icons';
+import { Crown, PanelLeftOpen } from '../components/icons';
+import { TABS as GLOSSARY_TABS, WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import SectionErrorBoundary from '../components/SectionErrorBoundary';
@@ -145,7 +146,7 @@ export default function ChiefOfStaff() {
     // localStorage, so the skeleton already knows which rail width to hold.
     return (
       <PageLayout className="@container/cos" bodyClassName="overflow-hidden"
-        header={<PageHeader icon={Brain} title="Chief of Staff" />}
+        header={<PageHeader icon={Crown} title={WORKSPACES.chiefOfStaff.label} />}
         navigation={navigation}
       >
         <PageSkeleton
@@ -177,7 +178,7 @@ export default function ChiefOfStaff() {
   return (
     <CosLiveStoreProvider store={liveStore}>
     <PageLayout className="@container/cos" bodyClassName="overflow-hidden"
-      header={<PageHeader icon={Brain} title="Chief of Staff" />}
+      header={<PageHeader icon={Crown} title={WORKSPACES.chiefOfStaff.label} />}
       navigation={navigation}
     >
     <div className={`relative flex flex-col cos-wide:grid ${railCols} h-full overflow-hidden transition-[grid-template-columns] duration-200`}>
@@ -202,9 +203,9 @@ export default function ChiefOfStaff() {
       <div className="flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden">
         {desktopPanelCollapsed && !dashboard && (
           <div className="hidden cos-wide:flex shrink-0 bg-port-bg items-center flex-wrap gap-3 px-3 lg:px-4 border-b border-port-border">
-            <button ref={desktopPanelToggleRef} type="button" onClick={toggleDesktopPanel} aria-label="Expand CoS panel"
+            <button ref={desktopPanelToggleRef} type="button" onClick={toggleDesktopPanel} aria-label="Expand Chief of Staff panel"
               className="min-h-[44px] flex items-center gap-2 px-2 text-sm text-port-text">
-              <PanelLeftOpen size={16} aria-hidden="true" /> CoS
+              <PanelLeftOpen size={16} aria-hidden="true" /> {WORKSPACES.chiefOfStaff.label}
             </button>
             {statusKnown ? <>
               <StatusIndicator running={status.running} paused={status.paused} />
@@ -286,7 +287,7 @@ export default function ChiefOfStaff() {
             </Suspense>
           )}
           {activeTab === 'gsd' && (
-            <Suspense fallback={<TabLoadFallback label="GSD" />}>
+            <Suspense fallback={<TabLoadFallback label={GLOSSARY_TABS.cosGsd.toLowerCase()} />}>
               <GsdTab />
             </Suspense>
           )}

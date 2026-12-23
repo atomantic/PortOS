@@ -14,6 +14,8 @@ import { existsSync } from 'fs';
 import { access, mkdtemp, readdir, rename, rm } from 'fs/promises';
 import { dirname, join, resolve } from 'path';
 import { ensureDir, PATHS } from '../lib/fileUtils.js';
+import { redactRemoteUrlCredentials } from '../lib/gitRemote.js';
+import { ServerError } from '../lib/http/serverError.js';
 import { MAX_REPO_PATH_DEPTH, REPO_HOSTS, parseRepoUrl, repoCloneUrl } from '../lib/repoUrl.js';
 
 // Default directory for cloned repos (can be configured in settings)
@@ -210,7 +212,7 @@ export async function reapStaleCloneStaging({ cloneDir = DEFAULT_CLONE_DIR, now 
  */
 export async function pullRepo(localPath) {
   if (!existsSync(join(localPath, '.git'))) {
-    throw new Error('Not a git repository');
+    throw new ServerError('Not a git repository', { status: 409, code: 'NOT_CLONED' });
   }
 
   console.log(`🔄 Pulling latest for ${localPath}...`);
@@ -218,11 +220,13 @@ export async function pullRepo(localPath) {
   const { success, code, stdout, stderr, timedOut, error } = await bufferedSpawn('git', ['pull', '--ff-only'], {
     cwd: localPath, shell: false, timeoutMs: 120_000, processGroup: true,
   });
-  if (timedOut) throw new Error('Pull timed out after 2 minutes');
+  if (timedOut) throw new ServerError('Pull timed out after 2 minutes', { status: 504, code: 'GIT_TIMEOUT' });
   if (error) throw error;
   if (!success) {
-    console.error(`❌ Failed to pull ${localPath}: ${stderr}`);
-    throw new Error(`Git pull failed: ${stderr || `exit code ${code}`}`);
+    // Git's refusal (diverged branch, local changes) is an answer, not a fault.
+    const reason = redactRemoteUrlCredentials(stderr.trim()) || `exit code ${code}`;
+    console.log(`⚠️ Git refused the pull in ${localPath}: ${reason.replace(/\s+/g, ' ')}`);
+    throw new ServerError(`Git pull failed: ${reason}`, { status: 409, code: 'GIT_PULL_FAILED' });
   }
   console.log(`✅ Pulled latest for ${localPath}`);
   return { stdout, stderr, success: true };

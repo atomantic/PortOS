@@ -13,6 +13,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../hooks/useConfirmDelete';
+import { PROCESS_COPY, WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 
 const AGENT_EVENTS = [];
 
@@ -163,7 +164,7 @@ export function AgentsPage() {
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                   <span className="font-mono text-white text-sm truncate">{agent.agentName.toLowerCase()}</span>
                   {agent.source === 'cos' && (
-                    <span className="px-1.5 py-0.5 text-[10px] bg-port-accent-2/20 text-port-accent-2 rounded shrink-0">CoS</span>
+                    <span className="px-1.5 py-0.5 text-[10px] bg-port-accent-2/20 text-port-accent-2 rounded shrink-0">{WORKSPACES.chiefOfStaff.label}</span>
                   )}
                   <span className="text-gray-500 text-xs shrink-0">#{agent.pid}</span>
                   <span className="font-mono text-port-accent text-xs shrink-0 whitespace-nowrap">{agent.runtimeFormatted}</span>
@@ -198,7 +199,7 @@ export function AgentsPage() {
                       <div className="text-port-accent-2">{agent.agentName}</div>
                     </div>
                     <div>
-                      <div className="text-gray-500 uppercase tracking-wide mb-0.5">Parent PID</div>
+                      <div className="text-gray-500 uppercase tracking-wide mb-0.5">{PROCESS_COPY.parentProcess}</div>
                       <div className="text-gray-300 font-mono">{agent.ppid}</div>
                     </div>
                     {agent.model && (
@@ -241,7 +242,7 @@ export function AgentsPage() {
               <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-gray-400 w-8">
                 <span className="sr-only">Details</span>
               </th>
-              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-gray-400">PID</th>
+              <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-gray-400">{PROCESS_COPY.processId}</th>
               <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-gray-400">Runtime</th>
               <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-gray-400">CPU %</th>
               <th scope="col" className="px-4 py-4 text-left text-sm font-semibold text-gray-400">Memory %</th>
@@ -270,7 +271,7 @@ export function AgentsPage() {
                   <td className="px-4 py-4 font-mono text-gray-300">
                     {agent.agentName.toLowerCase()}
                     {agent.source === 'cos' && (
-                      <span className="ml-2 px-1.5 py-0.5 text-[10px] bg-port-accent-2/20 text-port-accent-2 rounded">CoS</span>
+                      <span className="ml-2 px-1.5 py-0.5 text-[10px] bg-port-accent-2/20 text-port-accent-2 rounded">{WORKSPACES.chiefOfStaff.label}</span>
                     )}
                   </td>
                   <td className="px-4 py-4 text-center">
@@ -288,11 +289,11 @@ export function AgentsPage() {
                               <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Agent Type</div>
                               <div className="text-sm text-port-accent-2 font-medium">
                                 {agent.agentName}
-                                {agent.source === 'cos' && <span className="ml-1 text-xs text-port-accent-2/80">(CoS)</span>}
+                                {agent.source === 'cos' && <span className="ml-1 text-xs text-port-accent-2/80">({WORKSPACES.chiefOfStaff.label})</span>}
                               </div>
                             </div>
                             <div>
-                              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Parent PID</div>
+                              <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">{PROCESS_COPY.parentProcess}</div>
                               <div className="text-sm text-gray-300 font-mono">{agent.ppid}</div>
                             </div>
                             <div>
@@ -312,8 +313,8 @@ export function AgentsPage() {
                             {/* A CoS-started process links to its run instead of repeating the run's IDs and prompt. */}
                             {agent.agentId && (
                               <div>
-                                <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">CoS run</div>
-                                <Link to={agentPath(agent.agentId)} className="text-sm text-port-accent underline">Open CoS run</Link>
+                                <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">{WORKSPACES.chiefOfStaff.label} run</div>
+                                <Link to={agentPath(agent.agentId)} className="text-sm text-port-accent underline">Open {WORKSPACES.chiefOfStaff.label} run</Link>
                               </div>
                             )}
                             {!agent.agentId && agent.taskId && (

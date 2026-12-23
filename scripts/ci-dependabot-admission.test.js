@@ -105,6 +105,7 @@ describe('Dependabot admission helpers', () => {
       'server',
       'server/runtimes/remote-desktop',
       'server/runtimes/signal-snapshot',
+      'server/runtimes/stitch',
       'server/runtimes/telegram',
       'server/runtimes/vivix-live',
       'server/runtimes/whatsapp',
@@ -475,7 +476,8 @@ describe('Dependabot maintainer release and auto-admission integration', () => {
     for (const name of ['server', 'client', 'lint', 'database', 'browser', 'windows-server', 'node-minimum', 'linux-containment', 'docker-containment-live', 'macos-native', 'supercollider-live']) {
       expect(ci[name]).toContain('needs: impact');
     }
-    expect(ci.gate).toContain('if: always()');
+    // Still runs after a failed or skipped input, but not once the run is cancelled.
+    expect(ci.gate).toContain('if: ${{ !cancelled() }}');
     expect(ci.gate).toContain('CI_GATE_RESULT_IMPACT: ${{ needs.impact.result }}');
     expect(summarizeGateResults([{ job: 'impact', result: 'failure' }, { job: 'client', result: 'skipped' }]).verdict).toBe('failure');
     // The live jobs install and execute dependencies only after their

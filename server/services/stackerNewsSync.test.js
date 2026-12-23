@@ -29,6 +29,10 @@ const executeStackerNewsBrowserRead = vi.fn(browserRead);
 vi.mock('../lib/db.js', () => ({ query, withTransaction: vi.fn() }));
 vi.mock('../lib/vaultCrypto.js', () => ({ decryptValue: () => 'api-key', encryptValue: vi.fn(), ensureVaultKey: vi.fn() }));
 vi.mock('../integrations/stackerNews/index.js', () => ({ executeStackerNewsOperation, executeStackerNewsBrowserRead, stackerNewsCapabilities: {} }));
+// Screening is the one step analysis cannot continue without; a block ends it
+// with a deterministic policy verdict, so no test here reaches a model.
+const screenUntrustedContent = vi.fn(async () => ({ ok: false, code: 'untrusted-content-blocked' }));
+vi.mock('./untrustedContent.js', () => ({ screenUntrustedContent, jevBatchGate: vi.fn(), runUntrustedContentAnalysis: vi.fn() }));
 const { listItems, syncAccount, verifyConnection } = await import('./stackerNews.js');
 
 const baseAccount = { id: accountId, label: 'Example', username: 'example_user', enabled: true, monitoring_enabled: false, monitoring_interval_minutes: 30, analysis_enabled: false, text_model: '', vision_model: '', rules: {}, policy_version: 'v1' };
@@ -227,7 +231,8 @@ describe('Stacker News sync', () => {
       if (sql.startsWith('SELECT * FROM stacker_news_accounts')) return { rows: [accountRow] };
       if (sql.startsWith('SELECT api_key_enc')) return { rows: credentialRows };
       if (sql.startsWith('SELECT * FROM stacker_news_territories')) return { rows: [{ id: territoryId, account_id: accountId, slug: 'art', label: 'Art', is_owned: true, monitoring_enabled: true, inherit_account_rules: true, rules: {}, remote_settings: {} }] };
-      if (sql.startsWith('SELECT content_hash')) return { rows: [{ content_hash: legacyHash }] };
+      // A row stored before this upgrade: no analysis, and nothing marked pending.
+      if (sql.startsWith('SELECT content_hash')) return { rows: [{ content_hash: legacyHash, analysis_pending: false }] };
       if (sql.includes('INSERT INTO stacker_news_items')) return { rows: [{ id: '00000000-0000-4000-8000-000000000003', account_id: accountId, territory_id: territoryId, remote_id: '42', kind: 'post', author_name: 'artist', title: 'Example work', body: 'A post', source_url: 'https://stacker.news/items/42', image_urls: [], content_hash: 'hash', received_at: new Date() }] };
       return { rows: [], rowCount: 1 };
     });
@@ -238,7 +243,114 @@ describe('Stacker News sync', () => {
     // re-stamped even though analysis was skipped.
     const upsert = query.mock.calls.find(([sql]) => sql.includes('INSERT INTO stacker_news_items'));
     expect(upsert[0]).toContain('stacker_news_items.content_hash IN (EXCLUDED.content_hash, $14)');
-    expect(upsert[1]).toHaveLength(14);
+    expect(upsert[1]).toHaveLength(15);
     expect(upsert[1][13]).toBe(legacyHash);
+    expect(upsert[1][14]).toBe(false);
+  });
+});
+
+// The failures a scheduled run must leave visible on the account (#25521).
+describe('Stacker News sync failures', () => {
+  const slugs = ['art', 'music', 'film'];
+  const territoryRows = slugs.map((slug, index) => ({
+    id: `00000000-0000-4000-8000-00000000001${index}`, account_id: accountId, slug, label: slug, is_owned: false,
+    monitoring_enabled: true, inherit_account_rules: true, rules: {}, remote_settings: {},
+  }));
+  let items;
+  let territories;
+  let accountWrites;
+
+  // Just enough of the item table to carry content and the pending flag from one
+  // sync to the next.
+  const storage = async (sql, params = []) => {
+    if (sql.startsWith('SELECT * FROM stacker_news_accounts')) return { rows: [accountRow] };
+    if (sql.startsWith('SELECT * FROM stacker_news_territories')) return { rows: territories };
+    if (sql.startsWith('SELECT content_hash,analysis_pending')) return { rows: items.has(params[1]) ? [items.get(params[1])] : [] };
+    if (sql.includes('INSERT INTO stacker_news_items')) {
+      const previous = items.get(params[3]);
+      const row = {
+        id: previous?.id ?? params[0], account_id: params[1], territory_id: params[2], remote_id: params[3], title: params[6], body: params[7],
+        image_urls: params[9], content_hash: params[10], analysis_pending: Boolean(previous?.analysis_pending || params[14]),
+      };
+      items.set(row.remote_id, row);
+      return { rows: [row] };
+    }
+    const byId = [...items.values()].find((row) => row.id === params[0]);
+    if (sql.startsWith('SELECT * FROM stacker_news_items') || sql.startsWith('SELECT content_hash FROM')) return { rows: byId ? [byId] : [] };
+    if (sql.startsWith('UPDATE stacker_news_items SET analysis_pending=FALSE') && byId?.content_hash === params[1]) byId.analysis_pending = false;
+    if (sql.startsWith('UPDATE stacker_news_accounts')) accountWrites.push({ sql, params });
+    return { rows: [], rowCount: 1 };
+  };
+  const readCommunities = (failing = {}) => async (name, input = {}) => {
+    if (name === 'me') return { me: { id: 'owner-1', name: 'example_user' } };
+    if (failing[input.name ?? input.sub]) throw new Error(failing[input.name ?? input.sub]);
+    if (name === 'sub') return { sub: { name: input.name, userId: 'owner-1' } };
+    return { items: { cursor: null, items: [{ id: `${input.sub}-1`, title: `Example ${input.sub}`, text: 'A post', user: { name: 'artist' } }] } };
+  };
+
+  beforeEach(() => {
+    items = new Map();
+    territories = territoryRows;
+    accountWrites = [];
+    accountRow = { ...baseAccount };
+    query.mockReset().mockImplementation(storage);
+    executeStackerNewsBrowserRead.mockReset().mockImplementation(readCommunities());
+    screenUntrustedContent.mockClear();
+  });
+
+  it('ingests the communities after a failed one and names the failed one', async () => {
+    executeStackerNewsBrowserRead.mockImplementation(readCommunities({ music: 'The page did not load' }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = await syncAccount(accountId);
+
+    expect(result).toMatchObject({ skipped: false, ingested: 2, failedCommunities: ['music'] });
+    expect(result.error).toBe('1 of 3 communities failed: ~music (The page did not load)');
+    expect([...items.keys()]).toEqual(['art-1', 'film-1']);
+    expect(accountWrites).toHaveLength(1);
+    expect(accountWrites[0].sql).toContain('last_sync_at=NOW()');
+    expect(accountWrites[0].params).toEqual([accountId, result.error, true]);
+    // One line, with no remote error text in it.
+    expect(warn).toHaveBeenCalledExactlyOnceWith(`⚠️ Stacker News sync for account ${accountId}: 1/3 communities failed ~music, 0 analysis failure(s)`);
+    warn.mockRestore();
+  });
+
+  it('clears the recorded error after a clean run', async () => {
+    await expect(syncAccount(accountId)).resolves.toMatchObject({ error: '', failedCommunities: [] });
+    expect(accountWrites[0].params).toEqual([accountId, '', false]);
+  });
+
+  it.each([
+    ['every community fails', readCommunities({ art: 'Offline', music: 'Offline', film: 'Offline' }), '3 of 3 communities failed'],
+    ['the browser is signed out', async () => ({ me: null }), 'does not match configured account'],
+  ])('rejects and records the failure time, not a completed sync, when %s', async (_case, read, message) => {
+    executeStackerNewsBrowserRead.mockImplementation(read);
+    await expect(syncAccount(accountId)).rejects.toThrow(message);
+    expect(accountWrites).toHaveLength(1);
+    expect(accountWrites[0].sql).toContain('last_error_at=NOW()');
+    expect(accountWrites[0].sql).not.toContain('last_sync_at');
+    expect(accountWrites[0].params[1]).toContain(message);
+  });
+
+  it('retries an item whose analysis threw, and leaves an analyzed unchanged item alone', async () => {
+    accountRow = { ...baseAccount, analysis_enabled: true };
+    territories = territoryRows.slice(0, 2);
+    screenUntrustedContent.mockRejectedValueOnce(new Error('Screening crashed'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    // The first item throws; the second community is still read and analyzed.
+    const first = await syncAccount(accountId);
+    expect(first).toMatchObject({ ingested: 2, analyzed: 1, failedCommunities: [] });
+    expect(first.error).toContain('Analysis failed for 1 item(s)');
+    expect(accountWrites.at(-1).params).toEqual([accountId, first.error, true]);
+
+    screenUntrustedContent.mockClear();
+    await expect(syncAccount(accountId)).resolves.toMatchObject({ ingested: 2, analyzed: 1, error: '' });
+    expect(screenUntrustedContent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ content: 'Example art\nA post' }));
+
+    screenUntrustedContent.mockClear();
+    await expect(syncAccount(accountId)).resolves.toMatchObject({ analyzed: 0 });
+    expect(screenUntrustedContent).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

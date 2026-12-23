@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { AlertTriangle, Loader2, Sparkles } from '../../icons';
+import { AlertTriangle, Sparkles } from '../../icons';
 import { formatBytes, formatCount } from '../../../lib/formatters';
+import InlineStatus from '../../ui/InlineStatus';
 import ListLoadError from '../../ui/ListLoadError';
 import MarkdownOutput from '../MarkdownOutput';
 import OutputBlocks from '../OutputBlocks';
@@ -121,10 +122,9 @@ function TranscriptOutput({ transcript, inactive, linkifyIssues }) {
     const stageOut = stageOutputs[activeStage.agentId];
     if (loadingStageIds.has(activeStage.agentId)) {
       return (
-        <div className="flex items-center gap-2 text-gray-500 text-sm">
-          <Loader2 size={14} aria-hidden="true" className="animate-spin" />
+        <InlineStatus as="div" className="flex text-gray-500 text-sm">
           Loading stage output...
-        </div>
+        </InlineStatus>
       );
     }
     if (stageErrors[activeStage.agentId]) {
@@ -156,10 +156,9 @@ function TranscriptOutput({ transcript, inactive, linkifyIssues }) {
   // Current stage or non-pipeline agent: existing behavior
   if (loadingOutput) {
     return (
-      <div className="flex items-center gap-2 text-gray-500 text-sm">
-        <Loader2 size={14} aria-hidden="true" className="animate-spin" />
+      <InlineStatus as="div" className="flex text-gray-500 text-sm">
         Loading full output...
-      </div>
+      </InlineStatus>
     );
   }
   if (inactive && outputError) {

@@ -222,6 +222,25 @@ describe('GitTab clean-on-origin action gating', () => {
     expect(screen.getByRole('button', { name: 'Reset to origin' })).toBeEnabled();
   });
 
+  it('names the pushed, timed out and not attempted branches when Push stops early', async () => {
+    getGitInfo.mockResolvedValue({ ...cleanSyncedDefault, originComparison: { ahead: 2, behind: 0 } });
+    getBranches.mockResolvedValue({
+      branches: [
+        { name: 'main', current: true, tracking: 'origin/main', ahead: 2, behind: 0, isDefault: true, worktree: false },
+      ],
+    });
+    pushAllBranches.mockResolvedValue({
+      success: false,
+      results: { a: { success: true }, b: { success: false, timedOut: true }, c: { success: false, notAttempted: true } },
+    });
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/repo" />);
+
+    await screen.findByText('No changes');
+    fireEvent.click(screen.getByRole('button', { name: 'Push' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Push timed out for: b. Not attempted: c. Pushed: a'));
+  });
+
   it('enables Open PR with agent and Reset to origin when tracked changes exist on a synced default branch', async () => {
     getGitInfo.mockResolvedValue({
       ...cleanSyncedDefault,

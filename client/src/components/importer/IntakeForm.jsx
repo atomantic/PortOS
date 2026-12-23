@@ -165,8 +165,8 @@ export default function IntakeForm({
           className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm font-mono focus:outline-none focus:border-port-accent min-h-[280px]"
         />
         {sourceOver && (
-          <p className="text-xs text-port-error mt-1 flex items-center gap-1">
-            <AlertTriangle className="w-3 h-3" />
+          <p role="alert" className="text-xs text-port-error mt-1 flex items-center gap-1">
+            <AlertTriangle aria-hidden="true" className="w-3 h-3" />
             Source exceeds the {formatCount(sourceCharLimit)}-char ceiling. Trim it or wait for chunked-extraction support.
           </p>
         )}

@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, ExternalLink, Loader2 } from '../icons';
+import { AlertTriangle, CheckCircle2, Download, ExternalLink } from '../icons';
 import { useHfTokenStatus } from '../../hooks/useHfTokenStatus';
 import { useImageTo3dTargets } from '../../hooks/useImageTo3dTargets';
 import { isTargetReady, unavailableReasonLabel } from '../../lib/imageTo3dReasons';
 import Banner from '../ui/Banner.jsx';
 import RuntimeInstallModal from '../install/RuntimeInstallModal';
 import Image3dHfAccessNotice from '../media/Image3dHfAccessNotice';
+import InlineStatus from '../ui/InlineStatus';
 
 /**
  * Models → 3D: install, repair, and inspect the image-to-3D runtimes.
@@ -170,9 +171,7 @@ export default function Image3dRuntimes() {
       )}
 
       {loading && (
-        <div className="flex items-center gap-2 text-sm text-gray-400">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading models…
-        </div>
+        <InlineStatus as="div" iconClassName="h-4 w-4" className="flex items-center gap-2 text-sm text-gray-400">Loading models…</InlineStatus>
       )}
 
       {error && !loading && (

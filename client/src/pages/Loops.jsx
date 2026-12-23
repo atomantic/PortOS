@@ -3,10 +3,7 @@ import useConfirmDelete from '../hooks/useConfirmDelete';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import { useState, useEffect, useRef, useCallback, useId } from 'react';
-import {
-  RefreshCw, Play, Square, Trash2, Plus, Clock, Zap, ChevronDown, ChevronRight, Pencil,
-  Bot, AlertCircle, CheckCircle, Loader2
-} from '../components/icons';
+import { RefreshCw, Play, Square, Trash2, Plus, Clock, Zap, ChevronDown, ChevronRight, Pencil, Bot, AlertCircle, CheckCircle } from '../components/icons';
 import {
   createLoop,
   updateLoop,
@@ -27,6 +24,7 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import EmptyState from '../components/EmptyState';
 import ListLoadError from '../components/ui/ListLoadError';
 import ProviderModelSelector from '../components/ProviderModelSelector';
+import InlineStatus from '../components/ui/InlineStatus';
 
 function formatLoopInterval(ms) {
   const formatted = formatDurationMs(ms);
@@ -503,9 +501,7 @@ function LoopsContent() {
       {data !== null && <LoopForm providers={providers} onCreated={fetchLoops} promptRef={promptRef} />}
 
       {loading ? (
-        <div className="flex items-center justify-center py-12 text-gray-500">
-          <Loader2 size={20} className="animate-spin mr-2" /> Loading loops...
-        </div>
+        <InlineStatus as="div" iconSize={20} className="flex items-center justify-center py-12 text-gray-500">Loading loops...</InlineStatus>
       ) : error && data === null ? (
         <ListLoadError what="loops" error={error} onRetry={fetchLoops} />
       ) : (

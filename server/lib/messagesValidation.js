@@ -2,7 +2,7 @@
 
 import { z } from './schema/index.js';
 import { isValidComposePattern, MESSAGE_COMPOSE_PATTERN_DEFAULTS } from './messageSelectorDefaults.js';
-import { MESSAGE_ACCOUNT_TYPES, SLACK_APP_TOKEN_PATTERN, SLACK_CHANNEL_ID_PATTERN, SLACK_CHANNEL_SELECTION_LIMIT } from './messageTransport.js';
+import { MESSAGE_ACCOUNT_TYPES, MESSAGE_TRIAGE_FILTERS, SLACK_APP_TOKEN_PATTERN, SLACK_CHANNEL_ID_PATTERN, SLACK_CHANNEL_SELECTION_LIMIT } from './messageTransport.js';
 
 // Express turns a repeated `?k=a&k=b` into an array; every field must be scalar
 // before any cache read (#13150). Value leniency (bad/absent limit) stays in parsePagination.
@@ -10,6 +10,7 @@ export const messageInboxQuerySchema = z.object({
   accountId: z.string().optional(),
   search: z.string().optional(),
   summary: z.string().optional(),
+  triage: z.enum(MESSAGE_TRIAGE_FILTERS).optional(),
   limit: z.string().optional(),
   offset: z.string().optional()
 });

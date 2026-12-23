@@ -177,12 +177,24 @@ describe('ci.yml required checks', () => {
     expect(jobs['full-gate']).toMatch(/name: Full CI Gate/);
   });
 
+  it('lets a cancelled run release its concurrency group without waiting for a gate runner (#25502)', () => {
+    // An `always()` job survives cancellation and holds the group until a
+    // runner picks it up, so the superseding push queues twice. A status
+    // function is still needed: the default `success()` would skip the gate
+    // after a failed job, and a skipped required check passes.
+    expect(jobs.gate).toMatch(/^ {4}if: \$\{\{ !cancelled\(\) \}\}$/m);
+    expect(jobs['full-gate']).toMatch(/^ {4}if: \$\{\{ !cancelled\(\) && /m);
+    for (const id of ['gate', 'full-gate']) {
+      expect(jobs[id]).not.toMatch(/^ {4}if:.*always\(\)/m);
+    }
+  });
+
   it('requires full primary coverage and the supported Windows native contract set for the full gate', () => {
     // Release reuse needs both full primary suites and the native Windows
     // job; primary-only full plans skip the Windows job.
     // The impact result comes first: fromJSON of a failed or skipped impact
     // job's empty output is an expression error, not a skip.
-    expect(jobs['full-gate']).toMatch(/if: always\(\) && needs\.impact\.result == 'success' && /);
+    expect(jobs['full-gate']).toMatch(/if: \$\{\{ !cancelled\(\) && needs\.impact\.result == 'success' && /);
     expect(jobs['full-gate']).toMatch(/fromJSON\(needs\.impact\.outputs\.plan\)\.full && /);
     expect(jobs['full-gate']).toMatch(/fromJSON\(needs\.impact\.outputs\.plan\)\.windows && /);
     // A push whose native jobs were gated on its diff ran a partial native set,

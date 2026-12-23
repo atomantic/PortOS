@@ -27,9 +27,9 @@ describe('POST header', () => {
 
     const [title] = screen.getAllByRole('heading');
     expect(screen.getAllByRole('heading')).toHaveLength(1);
-    expect(title).toHaveTextContent('Power On Self Test');
+    expect(title).toHaveTextContent('Brain Training');
     expect(title.tagName).toBe('H1');
-    const nav = screen.getByRole('navigation', { name: 'POST sections' });
+    const nav = screen.getByRole('navigation', { name: 'Brain Training sections' });
     const navQueries = within(nav);
     expect(navQueries.queryByRole('tablist')).toBeNull();
     const groups = [...nav.querySelectorAll('[role="group"]')];
@@ -40,7 +40,7 @@ describe('POST header', () => {
     const launcher = navQueries.getByRole('link', { name: 'Launcher', current: 'page' });
     expect(launcher).toHaveAttribute('href', '/post/launcher');
     expect(navQueries.getAllByRole('link', { current: 'page' })).toEqual([launcher]);
-    const select = screen.getByRole('combobox', { name: 'POST sections' });
+    const select = screen.getByRole('combobox', { name: 'Brain Training sections' });
     expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
       'Practice', 'Tracking', 'Trainers',
     ]);
@@ -50,7 +50,7 @@ describe('POST header', () => {
   it('does not add section navigation to an in-progress session', async () => {
     await renderPost('/post/session/run');
 
-    expect(screen.getByRole('heading', { name: 'Power On Self Test' })).toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: 'POST sections' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Brain Training' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Brain Training sections' })).not.toBeInTheDocument();
   });
 });

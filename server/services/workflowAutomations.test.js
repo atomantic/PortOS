@@ -1,8 +1,19 @@
-import { describe, it, expect } from 'vitest';
-import { buildAutomationNodes, humanizeAutomationId } from './workflowAutomations.js';
+import { describe, it, expect, vi } from 'vitest';
+import { buildAutomationNodes, collectSystemAutomations, humanizeAutomationId } from './workflowAutomations.js';
 import { projectWorkflowTimeline } from './workflow.js';
 
+vi.mock('./quotaBurnStore.js', () => ({
+  getQuotaBurnConfig: async () => ({ enabled: true, checkIntervalMinutes: 30 }),
+  getQuotaBurnRuns: async () => [{ trigger: 'scheduled', at: '2026-12-04T09:00:00.000Z', lastAt: '2026-12-04T11:30:00.000Z', count: 6 }],
+}));
+vi.mock('./loops.js', () => ({ getLoops: async () => [] }));
+
 const NOW = Date.parse('2026-12-04T12:00:00.000Z');
+
+it('anchors Quota Burn on the latest cycle of a collapsed run row', async () => {
+  const quota = (await collectSystemAutomations()).find((node) => node.id === 'automation:quota-burn');
+  expect(quota.lastRun).toBe('2026-12-04T11:30:00.000Z');
+});
 
 describe('system automations on the timeline', () => {
   it('reports scheduler events except those the job and task tracks already draw', () => {

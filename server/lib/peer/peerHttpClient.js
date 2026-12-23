@@ -168,7 +168,10 @@ export async function peerStreamRequest(url, options = {}, peer = null) {
       signal,
       ...(secure ? { agent: peerHttpsAgent } : {}),
     }, (res) => resolve({ status: res.statusCode, headers: res.headers, stream: res }));
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (!signal?.aborted) err.upstreamUnreachable = true; // 502 in errorHandler, as in the HTTPS shim
+      reject(err);
+    });
     req.end();
   });
 }

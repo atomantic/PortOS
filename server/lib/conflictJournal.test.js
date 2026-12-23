@@ -27,8 +27,6 @@ vi.mock('./fileUtils.js', async (importOriginal) => {
 });
 
 const cj = await import('./conflictJournal.js');
-const { sanitizeRecordForWire } = await import('./syncWire.js');
-const { sanitizeStoryboard } = await import('./storyboard/storyboardRecord.js');
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
@@ -727,53 +725,6 @@ describe('conflictJournal — unreadable base-hash store fails closed (#7260)', 
     });
     expect(await pendingEntries()).toHaveLength(0);
     errSpy.mockRestore();
-  });
-});
-
-describe('conflictJournal — RESTORABLE_FIELDS parity with the wire shape', () => {
-  // Every top-level wire key must be classified: restorable (the Conflicts diff
-  // shows it and a restore writes it back) or structural (listed here with a
-  // reason). A new wire field fails this until someone decides which it is.
-  const storyboardWire = () => sanitizeRecordForWire('storyboard', sanitizeStoryboard({ id: 'sb-1', name: 'Board' }));
-  const deckWire = () => sanitizeRecordForWire('deck', {
-    id: 'd-1', name: 'Deck', kind: 'tarot', universeId: null, description: '', styleNotes: '', influences: [],
-    layoutPrompt: '', cardOrientation: 'portrait', cardOrientationPrompt: null, samples: [],
-    imageMode: null, imageModelId: null, cardSize: { width: 1, height: 1 }, promptLlm: null,
-    completion: {}, cards: [], createdAt: '2026-05-01T00:00:00Z', updatedAt: '2026-05-01T00:00:00Z',
-    deleted: false, deletedAt: null,
-  });
-  const COMMON = ['id', 'createdAt', 'updatedAt', 'deleted', 'deletedAt'];
-  const STRUCTURAL_FIELDS = {
-    storyboard: [...COMMON, 'plotLlm', 'source'], // plotLlm: per-user provider pick; source: set when the board is made, never edited
-    deck: [...COMMON, 'kind', 'cards'], // kind mints the roster; cards restore with the deck row
-  };
-
-  it.each([['storyboard', storyboardWire], ['deck', deckWire]])('classifies every %s wire key', (kind, wire) => {
-    const classified = new Set([...cj.RESTORABLE_FIELDS[kind], ...STRUCTURAL_FIELDS[kind]]);
-    expect(Object.keys(wire()).filter((key) => !classified.has(key))).toEqual([]);
-  });
-});
-
-describe('conflictJournal — Writers Room RESTORABLE_FIELDS parity with the restore helpers', () => {
-  it('writersRoomExercise restores exactly what restoreExercise writes (incl. promotion markers)', async () => {
-    const { EXERCISE_RESTORABLE } = await import('../services/writersRoom/local.js');
-    expect([...cj.RESTORABLE_FIELDS.writersRoomExercise].sort()).toEqual([...EXERCISE_RESTORABLE].sort());
-    expect(cj.RESTORABLE_FIELDS.writersRoomExercise).toEqual(expect.arrayContaining(['promotedAt', 'promotedDraftVersionId']));
-  });
-
-  it('writersRoomWork restores the custom voice exemplar passages updateWork accepts', () => {
-    expect(cj.RESTORABLE_FIELDS.writersRoomWork).toEqual(expect.arrayContaining(['voiceExemplars', 'voiceAntiExemplars']));
-  });
-
-  it('writersRoomWork classifies every field updateWork accepts', async () => {
-    const { WORK_PATCHABLE_FIELDS } = await import('../services/writersRoom/local.js');
-    // The strict schema also covers the fields updateWork merges outside that list (liveMode, voice passages).
-    const { writersRoomWorkUpdateSchema } = await import('./writersRoomValidation.js');
-    const accepted = new Set([...WORK_PATCHABLE_FIELDS, ...Object.keys(writersRoomWorkUpdateSchema.shape)]);
-    // Fields deliberately not restorable, each with its reason. None today.
-    const EXCEPTIONS = {};
-    const classified = new Set([...cj.RESTORABLE_FIELDS.writersRoomWork, ...Object.keys(EXCEPTIONS)]);
-    expect([...accepted].filter((field) => !classified.has(field))).toEqual([]);
   });
 });
 

@@ -26,6 +26,7 @@ export const getMessageInbox = (params = {}, options = {}) => {
   const qs = new URLSearchParams();
   if (params.accountId) qs.set('accountId', params.accountId);
   if (params.search) qs.set('search', params.search);
+  if (params.triage) qs.set('triage', params.triage);
   if (params.limit) qs.set('limit', params.limit);
   if (params.offset) qs.set('offset', params.offset);
   if (params.summary) qs.set('summary', 'true');

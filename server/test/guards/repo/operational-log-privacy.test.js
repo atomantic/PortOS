@@ -1,14 +1,83 @@
 /**
- * Pins the privacy contract from #17561: operational console lines in these
- * modules must not interpolate personal identifiers, user-authored titles,
- * upload filenames, host paths, OAuth client IDs or peer addresses.
+ * Pins the privacy contract from #17561: operational console lines must not
+ * interpolate personal identifiers, user-authored titles, upload filenames,
+ * host paths, OAuth client IDs or peer addresses.
  * Source-level on purpose: the call sites sit deep inside handlers that need
  * live network/Telegram/OAuth state to execute.
+ *
+ * Two layers. Every server module is scanned for console calls that print a
+ * title or an uploaded or saved filename (#25499), so new code is covered by
+ * default. The per-file table below holds the module-specific values (peer
+ * addresses, paths, account names) that no general rule can recognize.
+ * `.name` stays out of the general rule: it is mostly app, provider and model
+ * names.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
+import { REPO_ROOT, parseGuardSource, trackedFiles, walkBabelAst } from '../../../../scripts/lib/guardCorpus.js';
+
+// Keyed `<file>::<printed expression>`; the value says why that read is not private.
+const ALLOWED = {};
+
+const PRIVATE_NAME = /^(?:title|originalname|originalName|originalFilename|originalFileName)$|Title$/;
+const SAVED_FILE_HOLDER = /^(?:saved|upload|uploaded|attachment|file)$/;
+// Cheap text filter so only modules that could offend are parsed.
+const CANDIDATE = /title|original_?(?:file)?name|(?:saved|upload(?:ed)?|attachment|file)\??\.filename/i;
+
+/** Source text of every private value the expression `node` would print. */
+function printedReads(node, source, found = []) {
+  if (!node) return found;
+  const read = (...nodes) => nodes.forEach((child) => printedReads(child, source, found));
+  const text = () => source.slice(node.start, node.end);
+  switch (node.type) {
+    case 'Identifier':
+      if (PRIVATE_NAME.test(node.name)) found.push(text());
+      break;
+    case 'MemberExpression':
+    case 'OptionalMemberExpression': {
+      const property = node.computed ? node.property.value : node.property.name;
+      const holder = node.object.property?.name ?? node.object.name;
+      if (property === 'length') break;
+      if (PRIVATE_NAME.test(property) || (property === 'filename' && SAVED_FILE_HOLDER.test(holder))) found.push(text());
+      else read(node.object);
+      break;
+    }
+    case 'TemplateLiteral': read(...node.expressions); break;
+    // Comparisons yield booleans; only concatenation prints its operands.
+    case 'BinaryExpression': if (node.operator === '+') read(node.left, node.right); break;
+    case 'LogicalExpression':
+      if (node.operator !== '&&') read(node.left);
+      read(node.right);
+      break;
+    case 'ConditionalExpression': read(node.consequent, node.alternate); break;
+    case 'CallExpression':
+    case 'OptionalCallExpression': read(node.callee.object, ...node.arguments); break;
+    case 'ArrayExpression': read(...node.elements); break;
+    case 'ObjectExpression': read(...node.properties.map((p) => p.value ?? p.argument)); break;
+    case 'SpreadElement':
+    case 'AwaitExpression': read(node.argument); break;
+    case 'AssignmentExpression': read(node.right); break;
+    case 'ArrowFunctionExpression': if (node.body.type !== 'BlockStatement') read(node.body); break;
+  }
+  return found;
+}
+
+/** `{ line, expression }` for each private value a console call in `source` prints. */
+function privateLogReads(source) {
+  const hits = [];
+  walkBabelAst(parseGuardSource(source).program, (node) => {
+    if (node.type !== 'CallExpression' && node.type !== 'OptionalCallExpression') return;
+    if (node.callee.object?.name !== 'console') return;
+    for (const expression of node.arguments.flatMap((arg) => printedReads(arg, source))) {
+      hits.push({ line: source.slice(0, node.start).split('\n').length, expression });
+    }
+  });
+  return hits;
+}
+
+const serverModules = trackedFiles(REPO_ROOT).filter(path => path.startsWith('server/')
+  && /\.[cm]?js$/.test(path) && !path.startsWith('server/test/') && !/\.test\.[cm]?js$/.test(path));
 
 const FORBIDDEN = {
   'server/services/socialAccounts.js': [/account\.username/],
@@ -46,7 +115,12 @@ const FORBIDDEN = {
   'server/services/sharing/annotationsSync.js': [/bucket\.name/, /res\.filename/, /manifestsDir\}/, /dirStat\.message/, /export to bucket.*err\.message/],
   'server/services/trackYoutubeImport.js': [/\$\{url\}/, /track\.title/],
   'server/services/trackSunoImport.js': [/\$\{url\}/, /track\.title/],
-  'server/lib/telegramDeliverables.js': [/spec\.path/, /\.filename/]
+  'server/lib/telegramDeliverables.js': [/spec\.path/, /\.filename/],
+  // Board and song names reach these lines as `.name` or a title-derived slug.
+  'server/services/moodBoard/db.js': [/input\.name/],
+  'server/services/musicVideo/autonomous/autonomousBoard.js': [/spec\.name/],
+  'server/services/chiptune.js': [/\$\{name\}/, /audioFilename/],
+  'server/services/rounds.js': [/audioFilename/]
 };
 
 const instanceModules = trackedFiles(REPO_ROOT).filter(path => path.startsWith('server/services/instances/')
@@ -57,6 +131,28 @@ const consoleLines = (rel) => readFileSync(join(REPO_ROOT, rel), 'utf8')
   .filter((l) => /\bconsole\s*\.\s*(log|warn|error)\s*\(/.test(l));
 
 describe('operational logs omit personal and machine-identifying values', () => {
+  it('no server module prints a title or an uploaded or saved filename', () => {
+    const printed = serverModules.flatMap((file) => {
+      const source = readFileSync(join(REPO_ROOT, file), 'utf8');
+      if (!source.includes('console') || !CANDIDATE.test(source)) return [];
+      return privateLogReads(source).map(({ line, expression }) => ({ key: `${file}::${expression}`, at: `${file}:${line} ${expression}` }));
+    });
+    expect(printed.filter(({ key }) => !(key in ALLOWED)).map(({ at }) => at), 'log an id or a count instead').toEqual([]);
+    const seen = new Set(printed.map(({ key }) => key));
+    for (const [key, reason] of Object.entries(ALLOWED)) {
+      expect(reason?.trim(), `${key} needs a reason`).toBeTruthy();
+      expect(seen.has(key), `${key} no longer matches; remove it`).toBe(true);
+    }
+  });
+
+  it('recognizes the printed forms and ignores values that are not printed', () => {
+    const printed = (args) => privateLogReads(`console.log(${args});`).map((hit) => hit.expression);
+    expect(printed('`made ${x.title}`')).toEqual(['x.title']);
+    expect(printed('`made "${clean(song?.title) || song.id}"`')).toEqual(['song?.title']);
+    expect(printed('\n  "upload " + req.file.originalname,\n  saved.filename,\n  { issueTitle }')).toEqual(['req.file.originalname', 'saved.filename', 'issueTitle']);
+    expect(printed('`title ${x.title ? x.id : 0} ${x.title.length} ${x.title === y} ${filename}`')).toEqual([]);
+  });
+
   for (const [file, patterns] of Object.entries(FORBIDDEN)) {
     it(file, () => {
       const files = file === 'server/services/instances.js' ? [file, ...instanceModules] : [file];

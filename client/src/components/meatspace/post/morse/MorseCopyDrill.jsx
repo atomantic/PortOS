@@ -284,6 +284,7 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
           dismissed in a hurry is still learnable. */}
       {!verdictOpen && latest && (
         <div
+          role="status"
           className={`text-xs text-center font-mono ${latest.correct ? 'text-port-success' : 'text-port-error'}`}
           data-testid="morse-previous-answer"
         >

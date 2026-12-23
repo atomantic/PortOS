@@ -17,7 +17,7 @@ vi.mock('../../lib/bufferedSpawn.js', async importOriginal => ({
 afterAll(() => rm(temp, { recursive: true, force: true }));
 
 it('accepts both shipped locks and refuses arbitrary tarballs and local links', async () => {
-  for (const type of ['telegram', 'whatsapp', 'signal-snapshot', 'remote-desktop']) {
+  for (const type of ['telegram', 'whatsapp', 'signal-snapshot', 'remote-desktop', 'stitch']) {
     const lock = JSON.parse(await readFile(new URL(`../../runtimes/${type}/package-lock.json`, import.meta.url), 'utf8'));
     expect(() => validateBridgeSdkLock(lock)).not.toThrow();
     lock.packages['node_modules/unscoped'] = { resolved: 'https://example.test/other.tgz', integrity: 'sha512-example' };

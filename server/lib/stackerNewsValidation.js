@@ -70,6 +70,7 @@ export const actionSchema = z.discriminatedUnion('kind', [
 // configured read transport.
 export const verifySchema = z.object({ transport: z.enum(['browser', 'api']).optional() }).strict();
 
-export const reviewSchema = z.object({ state: z.enum(['approved', 'rejected']), reviewNote: z.string().max(2_000).optional() }).strict();
+// `pending_review` re-submits an expired approval; the service refuses a fresh one.
+export const reviewSchema = z.object({ state: z.enum(['pending_review', 'approved', 'rejected']), reviewNote: z.string().max(2_000).optional() }).strict();
 
 export const feedbackSchema = z.object({ feedback: z.string().trim().min(1).max(4_000) }).strict();

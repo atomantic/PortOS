@@ -75,10 +75,10 @@ describe('Jev integration management', () => {
     expect(control).toHaveValue('off');
     expect(screen.getByText(/Example hypothesis/)).toBeInTheDocument();
     // Both engines' wording for a decision is shown; a definition without Laya wording shows none.
-    expect(screen.getByText('Laya-MLX question: Is this an example?')).toBeInTheDocument();
-    expect(screen.getAllByText(/^Laya-MLX choice:/).map(node => node.textContent)).toEqual(['Laya-MLX choice: yes: it is an example']);
-    // The fixed decisions are `accurate`: Laya-MLX is compared with chat on them and never answers.
-    expect(screen.getByText('Laya-MLX is measured on this decision and does not answer it.')).toBeInTheDocument();
+    expect(screen.getByText('Fast Local Model question: Is this an example?')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Fast Local Model choice:/).map(node => node.textContent)).toEqual(['Fast Local Model choice: yes: it is an example']);
+    // The fixed decisions are `accurate`: Fast Local Model is compared with chat on them and never answers.
+    expect(screen.getByText('Fast Local Model is measured on this decision and does not answer it.')).toBeInTheDocument();
     fireEvent.change(control, { target: { value: 'disabled' } });
     expect(updateJevPolicy).toHaveBeenCalledWith({ sources: { 'github-issue': { jevMode: 'disabled' } } }, { silent: true });
     expect(control).toBeDisabled();
@@ -176,7 +176,7 @@ describe('Jev integration management', () => {
   it('keeps POST drill word scoring on the chat model until the operator opts in, and names the wait prefer adds', async () => {
     updateJevPolicy.mockResolvedValue({ ...policy, decisionModes: { 'post-item-validity': 'prefer' } });
     render(<JevIntegrations />);
-    const control = await screen.findByLabelText('POST drill word scoring');
+    const control = await screen.findByLabelText('Brain Training drill word scoring');
     await waitFor(() => expect(control).toBeEnabled());
     expect(control).toHaveValue('shadow');
     expect(screen.getByText(/The chat model judges every answer; after the score is shown/)).toBeInTheDocument();

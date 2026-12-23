@@ -1039,6 +1039,8 @@ describe('MoodBoardDetail layout', () => {
     });
     renderPage();
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
+    // The "Used by" row loads after the board does; let it settle inside act.
+    await act(async () => {});
 
     const itemsSection = screen.getByRole('region', { name: 'Mood board items' });
     const tools = screen.getByRole('complementary', { name: 'Board tools' });
@@ -1082,7 +1084,7 @@ describe('MoodBoardDetail layout', () => {
 
   it('copies the composed style into the Board prompt only on request and preserves edits on cancel', async () => {
     mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', description: 'My direction', items: [], style: { prompt: 'Soft painted light' } });
-    renderPage();
+    await act(async () => { renderPage(); });
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
     fireEvent.click(screen.getByText('Board prompt', { selector: 'summary' }));
     const field = screen.getByLabelText('Board prompt');

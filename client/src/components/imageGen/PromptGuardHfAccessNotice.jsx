@@ -1,7 +1,8 @@
 import ListLoadError from '../ui/ListLoadError';
 import { useEffect, useState } from 'react';
-import { KeyRound, Loader2 } from '../icons';
+import { KeyRound } from '../icons';
 import HfTokenBanner, { GatedModelList, HF_SOURCE_LABEL } from './HfTokenBanner';
+import InlineStatus from '../ui/InlineStatus';
 
 const DEFAULT_MODEL = {
   name: 'Llama Prompt Guard 2 86M',
@@ -43,10 +44,7 @@ export default function PromptGuardHfAccessNotice({ tokenPresent, tokenSource, t
   if (tokenPresent === null) {
     if (loadError) return loadError;
     return (
-      <div className="flex items-center gap-2 text-xs text-gray-400" data-testid="prompt-guard-hf-checking">
-        <Loader2 size={14} className="animate-spin" />
-        Checking Hugging Face token status…
-      </div>
+      <InlineStatus as="div" className="flex items-center gap-2 text-xs text-gray-400" data-testid="prompt-guard-hf-checking">Checking Hugging Face token status…</InlineStatus>
     );
   }
 

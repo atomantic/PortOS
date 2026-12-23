@@ -173,7 +173,7 @@ function RunView({ run, production, codeFirst, project, readiness }) {
         ))}
       </fieldset>}
       {run.error && <p role="status" className="text-port-error break-words">{run.error}</p>}
-      {failures.length > 0 && <p className="text-port-error">{failures.length} step{failures.length === 1 ? '' : 's'} failed — see the list below.</p>}
+      {failures.length > 0 && <p role="status" className="text-port-error">{failures.length} step{failures.length === 1 ? '' : 's'} failed — see the list below.</p>}
       {steps.length > 0 && (
         <ul className="space-y-0.5" aria-label="Production steps">
           {steps.slice(-SHOWN_STEPS).reverse().map((step) => <StepRow key={step.key} step={step} />)}

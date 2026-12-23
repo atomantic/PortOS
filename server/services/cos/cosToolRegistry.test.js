@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../skills/skillService.js', () => mocks.skills);
 vi.mock('../adHocDecision.js', () => ({ decideAdHoc: (...args) => mocks.decideAdHoc(...args) }));
+vi.mock('../portosMetrics/report.js', () => ({ getPortosMetricsReport: async () => ({ schema: 'portos.metrics', version: 1, post: { status: 'disabled' } }) }));
 vi.mock('../persistent/persistentMindManagedApps.js', () => ({ readPersistentMindManagedApps: async () => [{ id: 'example', granted: true, forge: 'github' }] }));
 
 vi.mock('../sandboxDelegation.js', () => ({
@@ -561,6 +562,7 @@ describe('cosToolRegistry', () => {
       'x-saved.close',
       'media.render-draft', 'media.quiet-wake-image',
       'portos.decide',
+      'metrics.report',
       'brain.search',
       'brain.capture',
     ]);
@@ -583,6 +585,7 @@ describe('cosToolRegistry', () => {
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'x_saved_list' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'x_saved_read' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'portos_decide' }) }),
+      expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'metrics_report' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'brain_search' }) }),
     ]);
     const mcp = formatCosToolCatalog(catalog, 'mcp');
@@ -612,6 +615,21 @@ describe('cosToolRegistry', () => {
       authority: { scope: 'mind', capabilities: { createTasks: true } },
     })).rejects.toMatchObject({ code: 'TOOL_CAPABILITY_DENIED' });
     expect(mocks.listUserActions).not.toHaveBeenCalled();
+  });
+
+  describe('metrics.report', () => {
+    it('is a readPortos read for mind and agent principals that returns the metrics report', async () => {
+      for (const scope of ['mind', 'agent']) {
+        expect(getCosToolCatalog({ scope, capabilities: { readPortos: true } }).tools.find((tool) => tool.name === 'metrics.report'), scope)
+          .toMatchObject({ granted: true, policy: { requiredCapabilities: ['readPortos'], sideEffect: 'read' } });
+        expect(getCosToolCatalog({ scope, capabilities: { writePortos: true } }).tools.find((tool) => tool.name === 'metrics.report').granted, scope).toBe(false);
+      }
+      const result = await executeCosToolCall({
+        call: { requestId: 'metrics-report', name: 'metrics_report', arguments: {} },
+        authority: { scope: 'mind', capabilities: { readPortos: true } },
+      });
+      expect(result).toMatchObject({ state: 'completed', name: 'metrics.report', result: { schema: 'portos.metrics', version: 1 } });
+    });
   });
 
   describe('portos.decide', () => {

@@ -336,6 +336,13 @@ export async function deleteDraft(id) {
     if (['sending', 'delivery_unknown'].includes(drafts[idx].status)) {
       throw new ServerError('Draft is sending or awaiting delivery reconciliation', { status: 409, code: 'DRAFT_STATE_CONFLICT' });
     }
+    // Privacy Center reads a missing opt-out draft as never sent: it reopens the
+    // case and drafts the same request again (recoverMissingOptOutDrafts).
+    if (drafts[idx].status === 'sent' && drafts[idx].generatedBy === 'privacy-optout') {
+      throw new ServerError('Privacy Center keeps sent opt-out requests to track them and prevent a repeat send', {
+        status: 409, code: 'DRAFT_SENT_OPT_OUT_RETAINED'
+      });
+    }
     drafts.splice(idx, 1);
     await saveDrafts(drafts);
     console.log(`🗑️ Message draft deleted: ${id}`);

@@ -35,6 +35,7 @@ export const INSTANCE_FEATURES_WITHOUT_AREA = Object.freeze(['cos-task-templates
 
 // Feature-layer directories intentionally used across areas. Add a reason when introducing a shared directory.
 export const SHARED_CODE_DIRS = Object.freeze({
+  'server/services/portosMetrics': 'Builds the PortOS Metrics report read by Insights, agents and the Persistent Mind; only its Stitch reporter belongs to the stitch-loop area.',
   'client/src/components/featureUsage': 'Records page dwell across all ranked areas.',
   'client/src/components/graphCanvas': 'Provides canvas and drag controls for several graph editors.',
   'client/src/components/greebles': 'Provides theme-aware canvas telemetry instruments across dashboard, health, CoS, usage, and federation views.',
@@ -116,6 +117,13 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/meatspace/post/**',
       'client/src/components/meatspace/tabs/PostTab.jsx',
       'client/src/lib/post!(gres*)',
+    ],
+  }),
+  area({
+    id: 'stitch-loop', label: 'Stitch Loop reporting', instanceFeatureId: 'stitch-loop',
+    codeGlobs: [
+      'server/services/portosMetrics/stitchReporting*',
+      'server/runtimes/stitch/**',
     ],
   }),
   area({

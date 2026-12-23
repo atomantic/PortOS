@@ -1198,7 +1198,13 @@ jobs:
 
   gate:
     name: CI Gate
-    if: always()
+    # `!cancelled()`, not `always()` (#25502): an `always()` job outlives its
+    # run's cancellation and still waits for a runner, so a superseding PR push
+    # sat behind the old run's gate and then queued again. A cancelled run
+    # concludes this check `cancelled`, not `skipped`, so it still cannot
+    # satisfy the required check. A failed or timed-out job does not set
+    # cancelled(), so the gate still runs and goes red for those.
+    if: ${{ !cancelled() }}
     needs: [impact, server, client, client-build, lint, database, browser, windows-server, node-minimum, linux-containment, docker-containment-live, macos-native, supercollider-live]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1259,7 +1265,8 @@ jobs:
     # cannot supply the release-reuse marker, and neither can a push whose
     # native jobs were gated on its diff (native_gated). A manual cold smoke
     # run also omits browser fidelity and cannot certify full coverage.
-    if: always() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).windows && !fromJSON(needs.impact.outputs.plan).native_gated && (github.event_name != 'pull_request' || fromJSON(needs.impact.outputs.plan).release_version_changed || inputs.full == true) && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke')
+    # `!cancelled()` for the same reason as `gate` above.
+    if: ${{ !cancelled() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).windows && !fromJSON(needs.impact.outputs.plan).native_gated && (github.event_name != 'pull_request' || fromJSON(needs.impact.outputs.plan).release_version_changed || inputs.full == true) && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke') }}
     needs: [impact, server, client, client-build, lint, database, browser, windows-server, node-minimum, linux-containment, docker-containment-live, macos-native, supercollider-live]
     runs-on: ubuntu-latest
     timeout-minutes: 10
