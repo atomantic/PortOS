@@ -658,6 +658,8 @@ describe('BlenderFilmPanel: files', () => {
     fireEvent.click(within(detail('s010')).getByRole('button', { name: 'Open Files' }));
     const reopened = await screen.findByLabelText('src/film.py');
     await waitFor(() => expect(reopened).toHaveValue(`${source}# tweak\n`));
+    // The reopened editor restores the draft before its saved copy reloads; Save enables once both are in.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(saveMusicVideoBlenderFile).toHaveBeenCalledWith('mv-test', { path: 'film.py', content: `${source}# tweak\n` }, { silent: true });
