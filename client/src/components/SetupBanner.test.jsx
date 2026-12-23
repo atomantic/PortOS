@@ -101,7 +101,8 @@ describe('SetupBanner', () => {
     api.getCapabilities.mockResolvedValue(incomplete);
     renderBanner();
     expect(await screen.findByRole('button', { name: 'Review setup' })).toBeInTheDocument();
-    expect(socket.emit).toHaveBeenCalledWith('readiness:subscribe');
+    // The room is joined in an effect, which can run after the banner is already on screen.
+    await waitFor(() => expect(socket.emit).toHaveBeenCalledWith('readiness:subscribe'));
 
     api.getCapabilities.mockResolvedValue({ ...incomplete, setup: { complete: true } });
     await act(async () => { socket.emit('capabilities:changed', {}); });
