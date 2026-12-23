@@ -188,6 +188,19 @@ describe('FableLoom visual conditioning compiler', () => {
     expect(changed.prompt).toContain('intentional scene change');
   });
 
+  it('tells the video model the length of the clip it makes, not of the planned shot', async () => {
+    const loom = loomWith(lockedBinding);
+    loom.episodes[0].nodes[1].shot = { dramaticSceneId: 'opening', durationSeconds: 10 };
+    const compile = (clipSeconds) => compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video', clipSeconds,
+      sourceImagePath: '/approved/storyboard.png',
+      capability: fableLoomVideoCapabilities({ backend: 'google', model: { supportedModes: ['image'] } }), ...deps(loom),
+    });
+    expect((await compile(8)).prompt).toContain('Shot duration: 8 seconds.');
+    expect((await compile(121 / 24)).prompt).toContain('Shot duration: 5 seconds.');
+    expect((await compile(null)).prompt).toContain('Shot duration: 10 seconds.');
+  });
+
   it('preserves complete Reactor dialogue and rejects oversize shots before rendering', async () => {
     const loom = loomWith(lockedBinding);
     const current = loom.episodes[0].nodes[1];

@@ -355,7 +355,7 @@ const blockedError = (messages, manifest) => new ServerError(
  * the real public compiler contract without touching the live universe store.
  */
 export async function compileFableLoomVisualRequest({
-  tag, kind, capability, visualProfileOverride, authoredPrompt = '', authoredNegativePrompt = '', sourceImagePath = null,
+  tag, kind, capability, visualProfileOverride, authoredPrompt = '', authoredNegativePrompt = '', sourceImagePath = null, clipSeconds = null,
   loadLoom = getLoom, loadUniverse, loadSeries,
   resolveLoras = resolveCharacterLoras,
   hashFile = sha256File, resolveAsset = resolveImageInputPath,
@@ -401,7 +401,7 @@ export async function compileFableLoomVisualRequest({
   const strengths = referenceStrengths(allocation.accepted, appliesReferenceStrength);
   const { prompt: positive, negativePrompt, promptAdditions } = buildFableLoomVisualPrompts({
     node, universe, series, bindings, references: allocation.accepted, temporalSourceNode: temporal.node,
-    adapterTriggerWords, kind, capability, authoredPrompt, authoredNegativePrompt, supportsNegativePrompt,
+    adapterTriggerWords, kind, capability, authoredPrompt, authoredNegativePrompt, supportsNegativePrompt, clipSeconds,
   });
   const manifest = {
     version: 1,

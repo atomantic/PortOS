@@ -433,6 +433,7 @@ describe('fableLoom production service', () => {
       ['google', 10, 8, { duration: 8 }],
       ['vivix', 10, 10, { duration: 10 }],
       ['gemini', 8, 10, {}],
+      ['google', 10, 8, { duration: 8 }],
     ])('plans and queues the %s clip that covers a %i s shot', async (mode, shotSeconds, seconds, length) => {
       const loom = await records.getLoom();
       loom.episodes[0].nodes[0].shot = { durationSeconds: shotSeconds };
@@ -442,6 +443,7 @@ describe('fableLoom production service', () => {
       await startEpisodeProductionBatch('loom-1', 'ep-1', clipOnly);
       await vi.waitFor(() => expect(clipJob()).toBeTruthy());
       expect(clipJob().params).toMatchObject({ mode: mode === 'local' ? 'image' : mode, ...length });
+      expect(visualConditioningMocks.compileFableLoomVisualRequest).toHaveBeenCalledWith(expect.objectContaining({ clipSeconds: seconds }));
     });
   });
 

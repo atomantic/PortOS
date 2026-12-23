@@ -126,13 +126,14 @@ export function resolveVideoBackend(settings, render) {
   return backend;
 }
 
-export function conditionRequest(run, asset, kind, capability, sourceImagePath = null) {
+export function conditionRequest(run, asset, kind, capability, { sourceImagePath = null, clipSeconds = null } = {}) {
   return compileFableLoomVisualRequest({
     tag: productionTag(run, asset),
     kind,
     capability,
     authoredPrompt: asset.prompt,
     sourceImagePath,
+    clipSeconds,
     loadLoom: () => loadRunLoom(run),
   });
 }

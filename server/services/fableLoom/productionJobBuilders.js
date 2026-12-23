@@ -210,14 +210,17 @@ async function prepareVideoJob(run, asset) {
     : hostedVideoConditioningModel(backend);
   const capability = fableLoomVideoCapabilities({ backend, model });
   const requestedSourceImagePath = imageInputForNode(run, asset);
-  const conditioned = await conditionRequest(run, asset, 'video', capability, requestedSourceImagePath);
+  const clip = shotClipLength(backend, await shotSeconds(run, asset), { model });
+  const conditioned = await conditionRequest(run, asset, 'video', capability, {
+    sourceImagePath: requestedSourceImagePath, clipSeconds: clip?.seconds,
+  });
   const job = {
     run,
     asset,
     settings,
     conditioned,
     sourceImagePath: conditioned ? conditioned.sourceImagePath : requestedSourceImagePath,
-    clip: shotClipLength(backend, await shotSeconds(run, asset), { model }),
+    clip,
   };
   if (backend === VIDEO_GEN_MODE.LOCAL) return localVideoJob({ ...job, model });
   return hostedVideoJob({ ...job, backend });

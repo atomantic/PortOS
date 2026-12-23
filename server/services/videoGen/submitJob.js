@@ -45,7 +45,7 @@ import { localModelRendersPerformance } from '../../lib/musicVideo/musicVideoLoc
 import { requirePinnedVideoModelCache } from './modelCache.js';
 import { planDirectTextVideoCanvas, videoCanvasSchema } from '../../lib/mediaModels/videoCanvas.js';
 import { hostedClipField, hostedClipRequest } from '../../lib/hostedVideoClipFields.js';
-import { shotClipLength } from '../../lib/video/shotClipLength.js';
+import { localClipFps, shotClipLength } from '../../lib/video/shotClipLength.js';
 
 /**
  * The durable inputs one submission acquired before its queue job exists
@@ -205,26 +205,29 @@ async function loadFableLoomScene(body) {
   return { renderSettings, shotSeconds: node?.shot?.durationSeconds };
 }
 
-/** Sizes a tagged scene's clip to its planned shot. A length the request names wins. */
+/** Sizes a tagged scene's clip to its planned shot, and returns the seconds it will play. A length the request names wins. */
 function applyShotClipLength({ body, prepared, backend, shotSeconds }) {
   if (backend === VIDEO_GEN_MODE.LOCAL) {
     // Audio, extended and chained renders take their length from their inputs.
-    if (body.numFrames != null || !['text', 'image'].includes(prepared.mode ?? 'text') || prepared.effectiveChunks > 1) return;
-    const clip = shotClipLength(backend, shotSeconds, { model: prepared.effectiveModel, fps: body.fps });
-    if (!clip) return;
+    if (!['text', 'image'].includes(prepared.mode ?? 'text') || prepared.effectiveChunks > 1) return null;
+    const model = prepared.effectiveModel;
+    if (body.numFrames != null) return body.numFrames / (body.fps || localClipFps(model));
+    const clip = shotClipLength(backend, shotSeconds, { model, fps: body.fps });
+    if (!clip) return null;
     prepared.effectiveNumFrames = clip.numFrames;
     body.fps = clip.fps;
-    return;
+    return clip.seconds;
   }
   // Gemini has no length field: it sets its own.
   const field = backend === VIDEO_GEN_MODE.REACTOR ? 'reactorSeconds' : hostedClipField(backend, 'duration');
-  if (!field || body[field] != null) return;
-  const clip = shotClipLength(backend, shotSeconds, { modelId: hostedClipRequest(backend, body).modelId });
-  if (clip) body[field] = clip.seconds;
+  const named = field ? body[field] : null;
+  const clip = shotClipLength(backend, named ?? shotSeconds, { modelId: hostedClipRequest(backend, body).modelId });
+  if (clip && field && named == null) body[field] = clip.seconds;
+  return clip?.seconds ?? null;
 }
 
 /** Compiles the FableLoom tag into the prompt, source frame and visual-conditioning record. */
-async function applyFableLoomConditioning({ body, prepared, backend, renderSettings }) {
+async function applyFableLoomConditioning({ body, prepared, backend, renderSettings, clipSeconds }) {
   const conditioningModel = backend === VIDEO_GEN_MODE.LOCAL ? prepared.effectiveModel : hostedVideoConditioningModel(backend);
   const compiled = await compileFableLoomVisualRequest({
     tag: body.fableLoom,
@@ -233,6 +236,7 @@ async function applyFableLoomConditioning({ body, prepared, backend, renderSetti
     authoredPrompt: body.prompt,
     authoredNegativePrompt: body.negativePrompt,
     sourceImagePath: prepared.sourceImagePath,
+    clipSeconds,
   });
   if (!compiled) return;
   body.prompt = compiled.prompt;
@@ -489,8 +493,8 @@ const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomScene, 
   if (body.fableLoom) {
     const formatIssue = fableLoomScene && videoFormatIssue(backend, fableLoomScene.renderSettings.aspectRatio);
     if (formatIssue) throw new ServerError(formatIssue, { status: 409, code: 'VIDEO_BACKEND_INPUT_UNSUPPORTED' });
-    await applyFableLoomConditioning({ body, prepared, backend, renderSettings: fableLoomScene?.renderSettings });
-    applyShotClipLength({ body, prepared, backend, shotSeconds: fableLoomScene?.shotSeconds });
+    const clipSeconds = applyShotClipLength({ body, prepared, backend, shotSeconds: fableLoomScene?.shotSeconds });
+    await applyFableLoomConditioning({ body, prepared, backend, renderSettings: fableLoomScene?.renderSettings, clipSeconds });
   }
 
   const { performance, localPerformanceParams, performanceParams } = await preparePerformanceSubmission({ body, prepared, backend, inputs });
