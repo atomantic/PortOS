@@ -83,16 +83,16 @@ export async function settleSketch(id, { status, output = null, mediaKey = null,
  * One page, latest work first: `updated_at` moves when a sketch's own text or render lands, never on
  * a reaction, so a card stays put while the user goes through a page. `before` is the last id seen.
  */
-export async function listSketches({ source = null, kind = null, runId = null, statuses = null, unrated = false, limit = 30, before = null } = {}) {
+export async function listSketches({ source = null, sourceId = null, runId = null, kind = null, statuses = null, unrated = false, limit = 30, before = null } = {}) {
   const { rows } = await query(`SELECT id, kind, source, source_id, run_id, idea_id, version, title, status,
-      request->>'premise' AS premise, LEFT(output, 600) AS excerpt, seed, media_key, job_id, failure_reason,
+      request->>'premise' AS premise, LEFT(output, 2000) AS excerpt, seed, media_key, job_id, failure_reason,
       rating, note, rated_at, created_at, updated_at
     FROM creative_sketches
     WHERE instance_id = $1 AND ($2::text IS NULL OR source = $2) AND ($3::text IS NULL OR kind = $3)
       AND ($4::text[] IS NULL OR status = ANY($4)) AND (NOT $5::boolean OR (status = 'ready' AND rating IS NULL))
       AND ($6::uuid IS NULL OR (updated_at, id) < (SELECT updated_at, id FROM creative_sketches WHERE id = $6))
-      AND ($8::text IS NULL OR run_id = $8)
-    ORDER BY updated_at DESC, id DESC LIMIT $7`, [await owner(), source, kind, statuses, unrated, before, limit, runId]);
+      AND ($8::text IS NULL OR run_id = $8) AND ($9::text IS NULL OR source_id = $9)
+    ORDER BY updated_at DESC, id DESC LIMIT $7`, [await owner(), source, kind, statuses, unrated, before, limit, runId, sourceId]);
   return rows;
 }
 

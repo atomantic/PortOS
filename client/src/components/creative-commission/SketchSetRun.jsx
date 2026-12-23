@@ -1,0 +1,99 @@
+/** One sketch set in a commission's history: every idea it made, to look at and react to. */
+import { useId, useState } from 'react';
+import { Link } from '../../lib/router/index.js';
+import useAsyncAction from '../../hooks/useAsyncAction';
+import { videoPosterForJob, videoSrcForJob } from '../../lib/creativeDirectorPreview.js';
+import { getSketch, listSketches } from '../../services/apiCreativeSketches.js';
+import MediaImage from '../MediaImage';
+import MediaPreview from '../media/MediaPreview';
+import { normalizeImage } from '../media/normalize';
+import SentPromptPanel from '../media/SentPromptPanel';
+import CollapsibleText from '../ui/CollapsibleText';
+import { RunFeedback } from './RunFeedback.jsx';
+
+const KIND_LABEL = { image: 'Image', clip: 'Clip', synth: 'Synth tune', text: 'Text' };
+const WAITING = { queued: 'Waiting to render…', running: 'Making it…' };
+
+// `image:<filename>`, `video:<job id>` or `track:<track id>`, as the render hook stores it.
+const mediaRef = (key) => { const at = (key || '').indexOf(':'); return at < 0 ? {} : { type: key.slice(0, at), ref: key.slice(at + 1) }; };
+
+function SketchMedia({ sketch, onOpen }) {
+  const { type, ref } = mediaRef(sketch.media_key);
+  const textId = useId();
+  if (sketch.kind === 'text') {
+    return sketch.excerpt ? <div className="px-3 pt-3"><CollapsibleText id={textId} text={sketch.excerpt} lines={6} className="text-sm text-port-text" /></div> : null;
+  }
+  if (type === 'image') {
+    return (
+      <button type="button" onClick={() => onOpen(ref, sketch)} aria-label={`Open ${sketch.title}`} className="block w-full">
+        <MediaImage thumbnail loading="lazy" src={`/data/images/${encodeURIComponent(ref)}`} alt={sketch.premise || sketch.title} className="block h-auto w-full" />
+      </button>
+    );
+  }
+  if (type === 'video') {
+    return <video controls playsInline preload="none" poster={videoPosterForJob(ref)} src={videoSrcForJob(ref)} aria-label={sketch.title} className="block h-auto w-full" />;
+  }
+  if (type === 'track') {
+    return <div className="px-3 pt-3"><Link to={`/music/daw/track/${encodeURIComponent(ref)}`} className="port-btn port-btn-secondary">Open tune</Link></div>;
+  }
+  return (
+    <p className={`flex aspect-video items-center justify-center bg-port-bg px-4 text-center text-xs ${sketch.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
+      {WAITING[sketch.status] || sketch.failure_reason || 'Nothing was made.'}
+    </p>
+  );
+}
+
+function SentPrompt({ id }) {
+  const [sketch, setSketch] = useState(null);
+  const [load, loading] = useAsyncAction(async () => setSketch(await getSketch(id, { silent: true })), { errorMessage: 'The prompt could not be loaded' });
+  if (sketch) return <SentPromptPanel sentPrompt={sketch.sent_prompt} additions={sketch.request?.promptAdditions} alwaysShowFull />;
+  return <button type="button" disabled={loading} onClick={load} className="self-start text-port-accent hover:underline pointer-coarse:min-h-11">Show what was sent</button>;
+}
+
+function SketchTile({ sketch, onOpen, onRate }) {
+  const { rating, note, rated_at: at } = sketch;
+  return (
+    <li className="flex min-w-0 flex-col overflow-hidden rounded border border-port-border bg-port-card">
+      <SketchMedia sketch={sketch} onOpen={onOpen} />
+      <div className="flex flex-1 flex-col gap-1.5 p-3 text-xs">
+        <p className="text-port-text-muted">{KIND_LABEL[sketch.kind]}</p>
+        <h4 className="text-sm font-medium text-port-text">{sketch.title}</h4>
+        {sketch.premise && <p className="text-port-text-muted">{sketch.premise}</p>}
+        <SentPrompt id={sketch.id} />
+        {sketch.status !== 'failed' && !WAITING[sketch.status] && (
+          <div className="mt-auto pt-1">
+            <RunFeedback key={at || 'unrated'} runId={sketch.id} name={sketch.title} onRate={onRate}
+              current={rating && { rating: rating === 'good' ? 'up' : 'down', note }} />
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** `sketches` is undefined for a run older than the page's list, which loads on request. */
+export default function SketchSetRun({ run, sketches, onRateSketch, onSketchesLoaded }) {
+  const [preview, setPreview] = useState(null);
+  const [load, loading] = useAsyncAction(
+    async () => onSketchesLoaded(await listSketches({ source: 'commission', runId: run.id, limit: 100 }, { silent: true })),
+    { errorMessage: 'The sketches could not be loaded' },
+  );
+  if (!sketches) {
+    return <button type="button" disabled={loading} onClick={load} className="port-btn port-btn-secondary self-start">Show {run.sketchIds.length} sketches</button>;
+  }
+  // The set's own order, not the order the renders finished in.
+  const byId = new Map(sketches.map((sketch) => [sketch.id, sketch]));
+  const ordered = run.sketchIds.map((id) => byId.get(id)).filter(Boolean);
+  const images = ordered.map((sketch) => [sketch, mediaRef(sketch.media_key)]).filter(([, { type }]) => type === 'image')
+    .map(([sketch, { ref }]) => normalizeImage({ filename: ref, prompt: sketch.premise }));
+  return (
+    <>
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {ordered.map((sketch) => (
+          <SketchTile key={sketch.id} sketch={sketch} onRate={onRateSketch} onOpen={(filename) => setPreview(images.find((item) => item.filename === filename))} />
+        ))}
+      </ul>
+      <MediaPreview preview={preview} setPreview={setPreview} items={images} />
+    </>
+  );
+}

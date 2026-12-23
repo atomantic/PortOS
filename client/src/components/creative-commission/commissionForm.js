@@ -21,7 +21,7 @@ export {
 // instead of hand-copying (the drift that left durationMode's default and the
 // video/image backend enums disagreeing with the server for months).
 import {
-  GENERATION_KEY_DEFS, ABILITY_GENERATION_SPEC,
+  GENERATION_KEY_DEFS, ABILITY_GENERATION_SPEC, SKETCH_SET_KINDS, SKETCH_SET_MAX, normalizeSketchSet,
 } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 // The NODE-SAFE half of imageGenBackends.js (no icon or React import) — this
 // module is imported from a server-workspace parity test
@@ -257,6 +257,16 @@ export function describeAssignment(assignment) {
   return assignment.model ? `${providerId} · ${assignment.model}` : providerId;
 }
 
+/** The badge that says what a commission makes. */
+export const describeOutput = (commission) => (commission.sketchSet ? 'sketches' : commission.targetAbility);
+
+/** Which model works for a commission, and the tooltip that says what it does. */
+export function describeWriter({ dailySynth, sketchSet, assignment }) {
+  if (dailySynth) return { label: 'Persistent Mind model', title: 'Local API model that writes the Synth score' };
+  if (sketchSet) return { label: assignment?.providerId ? describeAssignment(assignment) : 'Mind or active model', title: 'AI model that writes the ideas' };
+  return { label: describeAssignment(assignment), title: 'AI provider that writes the treatment & plan' };
+}
+
 // Map a stored record → editable form state (fills gaps so inputs stay controlled).
 export function toForm(c) {
   return {
@@ -264,6 +274,7 @@ export function toForm(c) {
     enabled: c.enabled !== false,
     targetAbility: c.targetAbility || 'video',
     dailySynth: c.dailySynth ? { notes: c.dailySynth.styleNotes.join('\n') } : null,
+    sketchSet: normalizeSketchSet(c.sketchSet),
     brief: {
       intent: c.brief?.intent || '',
       genre: c.brief?.genre || '',
@@ -343,6 +354,22 @@ export const dailySynthSketchForm = () => toForm({
   schedule: { kind: 'DAILY', atLocalTime: '09:00' },
 });
 
+export const dailySketchSetForm = () => toForm({
+  name: 'Morning sketches',
+  enabled: false,
+  targetAbility: 'image',
+  brief: { intent: 'Moments in ordinary places where one thing is not doing what it should, and nobody there minds.' },
+  sketchSet: {},
+  schedule: { kind: 'DAILY', atLocalTime: '06:30' },
+});
+
+/** How many sketches one run makes, or null while a count is not a whole number. */
+export function sketchSetSize(sketchSet) {
+  const counts = SKETCH_SET_KINDS.map((kind) => sketchSet.counts[kind]);
+  return counts.every((count) => count !== '' && Number.isInteger(Number(count)) && Number(count) >= 0)
+    ? counts.reduce((total, count) => total + Number(count), 0) : null;
+}
+
 // Build the API payload from form state, dropping fields the schedule kind doesn't use.
 export function toPayload(form) {
   const s = { kind: form.schedule.kind };
@@ -361,6 +388,9 @@ export function toPayload(form) {
     enabled: !!form.enabled,
     targetAbility: form.targetAbility,
     ...(form.dailySynth ? { dailySynth: { styleNotes: synthStyleNotes(form) } } : {}),
+    ...(form.sketchSet ? { sketchSet: {
+      ...form.sketchSet, counts: Object.fromEntries(SKETCH_SET_KINDS.map((kind) => [kind, Number(form.sketchSet.counts[kind])])),
+    } } : {}),
     brief: {
       intent: form.brief.intent.trim(),
       genre: form.brief.genre.trim() || null,
@@ -413,6 +443,10 @@ export function validateForm(form) {
     const notes = synthStyleNotes(form);
     if (notes.length > 20 || notes.some((note) => note.length > 500)) return 'Use up to 20 notes of 500 characters each';
     if (form.schedule.kind !== 'DAILY') return 'Daily Synth Sketch needs a daily schedule';
+  }
+  if (form.sketchSet) {
+    const size = sketchSetSize(form.sketchSet);
+    if (!size || size > SKETCH_SET_MAX) return `Choose 1 to ${SKETCH_SET_MAX} sketches in total`;
   }
   if (!form.name.trim()) return 'Name is required';
   if (!form.brief.intent.trim()) return 'Brief intent is required';

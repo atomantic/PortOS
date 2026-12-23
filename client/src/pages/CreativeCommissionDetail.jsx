@@ -30,7 +30,7 @@ import CommissionConfigForm from '../components/creative-commission/CommissionCo
 import RenderHistory from '../components/creative-commission/RenderHistory.jsx';
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';
 import {
-  toForm, toPayload, patchFormState, validateForm, describeSchedule, describeAssignment,
+  toForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
   COMMISSION_STOP_COPY,
 } from '../components/creative-commission/commissionForm.js';
 import {
@@ -42,10 +42,12 @@ import {
   removeCommissionRun,
 } from '../services/apiCreativeCommission.js';
 import { getCreativeDirectorProjectsByIds } from '../services/apiCreativeDirector.js';
+import { listSketches, rateSketch } from '../services/apiCreativeSketches.js';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const PROJECT_EVENTS = ['creative-director:project:changed'];
 const COMMISSION_EVENTS = ['commission:changed'];
+const SKETCH_EVENTS = ['creative-sketch:changed'];
 
 // Snapshot of the editable fields. `enabled` is excluded because Pause/Resume
 // persists it on its own and must not make the form look dirty.
@@ -111,6 +113,34 @@ function CommissionDetail({ id }) {
     },
   );
   const projectsById = useMemo(() => new Map((projects || []).map(project => [project.id, project])), [projects]);
+
+  // The newest sketches of this commission in one read; an older run loads its own on request.
+  const { data: sketches, error: sketchesError, updateData: setSketches } = useSocketResource(
+    () => listSketches({ source: 'commission', sourceId: id, limit: 100 }, { silent: true }),
+    {
+      events: SKETCH_EVENTS,
+      resourceKey: `${id}:${latestRunId}`,
+      enabled: !!commission?.runs?.some((run) => run.sketchIds),
+      matchesEvent: (event) => !!commission?.runs?.some((run) => run.sketchIds?.some((sketchId) => event?.ids?.includes(sketchId))),
+    },
+  );
+  const [olderSketches, setOlderSketches] = useState([]);
+  const sketchesByRun = useMemo(() => {
+    if (!sketches && !sketchesError) return null;
+    const byId = new Map([...olderSketches, ...(sketches || [])].map((sketch) => [sketch.id, sketch]));
+    return Map.groupBy(byId.values(), (sketch) => sketch.run_id);
+  }, [sketches, sketchesError, olderSketches]);
+  const handleRateSketch = useCallback(async (sketchId, rating, note) => {
+    try {
+      const { rating: saved, note: savedNote, rated_at } = await rateSketch(sketchId, { rating: rating === 'up' ? 'good' : 'bad', note }, { silent: true });
+      const apply = (rows) => (rows || []).map((row) => (row.id === sketchId ? { ...row, rating: saved, note: savedNote, rated_at } : row));
+      setSketches(apply);
+      setOlderSketches(apply);
+      toast.success('Feedback saved. It steers the next run');
+    } catch (e) {
+      toast.error(e?.message || 'Failed to save feedback');
+    }
+  }, [setSketches]);
 
   const patchForm = useCallback((path, value) => setForm((prev) => patchFormState(prev, path, value)), []);
 
@@ -276,10 +306,10 @@ function CommissionDetail({ id }) {
               <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded font-normal ${commission.enabled ? 'bg-port-success/20 text-port-success' : 'bg-gray-700 text-gray-400'}`}>
                 {commission.enabled ? 'Active' : 'Paused'}
               </span>
-              <span className="text-[10px] uppercase px-1.5 py-0.5 rounded font-normal bg-port-accent/20 text-port-accent">{commission.targetAbility}</span>
+              <span className="text-[10px] uppercase px-1.5 py-0.5 rounded font-normal bg-port-accent/20 text-port-accent">{describeOutput(commission)}</span>
               <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" /> {describeSchedule(commission.schedule)}</span>
-              <span className="inline-flex items-center gap-1" title={commission.dailySynth ? 'Local API model that writes the Synth score' : 'AI provider that writes the treatment & plan'}>
-                <Cpu className="w-3 h-3" /> {commission.dailySynth ? 'Persistent Mind model' : describeAssignment(commission.assignment)}
+              <span className="inline-flex items-center gap-1" title={describeWriter(commission).title}>
+                <Cpu className="w-3 h-3" /> {describeWriter(commission).label}
               </span>
               {Array.isArray(commission.runs) && commission.runs.length > 0 && (
                 <span>Last run {timeAgo(commission.runs[commission.runs.length - 1].ranAt)}</span>
@@ -335,7 +365,7 @@ function CommissionDetail({ id }) {
       <div className="flex flex-col lg:flex-row gap-6">
         {/* Renders — the headline: what this commission has actually produced. */}
         <section className="flex-1 space-y-3 min-w-0">
-          <h2 className="text-sm font-semibold text-gray-200">Renders</h2>
+          <h2 className="text-sm font-semibold text-port-text">{commission.sketchSet ? 'Sketches' : 'Renders'}</h2>
           <RenderHistory
             runs={commission.runs}
             feedback={commission.feedback}
@@ -344,6 +374,9 @@ function CommissionDetail({ id }) {
             focusRunId={focusRunId}
             onRate={handleRate}
             onRemoveRun={handleRemoveRun}
+            sketchesByRun={sketchesByRun}
+            onRateSketch={handleRateSketch}
+            onSketchesLoaded={(rows) => setOlderSketches((prev) => [...prev, ...rows])}
           />
         </section>
 

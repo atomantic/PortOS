@@ -12,6 +12,7 @@ export const creativeSketchIdSchema = z.object({ sketchId: z.string().uuid() }).
 export const creativeSketchListQuerySchema = z.object({
   source: z.enum(SKETCH_SOURCES).optional(),
   kind: z.enum(SKETCH_KINDS).optional(),
+  sourceId: z.string().min(1).max(120).optional(),
   runId: z.string().min(1).max(120).optional(),
   unrated: z.literal('true').transform(() => true).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),

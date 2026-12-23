@@ -94,6 +94,14 @@ async function makeTunes(sketches, writer) {
   for (const sketch of sketches) await makeTune(sketch, writer);
 }
 
+const saveIdeas = (items, { commission, runId, writer, sentPrompt, promptAdditions }) => insertSketches(
+  items.map(({ kind, title, premise, prompt }) => ({
+    kind, title, source: 'commission', sourceId: commission.id, runId, sentPrompt,
+    status: { text: 'ready', synth: 'running' }[kind] ?? 'queued', output: kind === 'text' ? prompt : null,
+    request: { premise, ...(kind === 'text' ? {} : { prompt }), promptAdditions, providerId: writer.provider.id, model: writer.model },
+  })),
+);
+
 async function writeSet({ commission, charge }) {
   const { sketchSet, assignment } = commission;
   const { counts } = sketchSet;
@@ -120,11 +128,7 @@ async function writeSet({ commission, charge }) {
   const items = parseSketchSet(text, counts);
 
   const runId = `run-${randomUUID()}`;
-  const sketches = await insertSketches(items.map(({ kind, title, premise, prompt: words }) => ({
-    kind, title, source: 'commission', sourceId: commission.id, runId, sentPrompt: prompt,
-    status: { text: 'ready', synth: 'running' }[kind] ?? 'queued', output: kind === 'text' ? words : null,
-    request: { premise, ...(kind === 'text' ? {} : { prompt: words }), promptAdditions, providerId: writer.provider.id, model: writer.model },
-  })));
+  const sketches = await saveIdeas(items, { commission, runId, writer, sentPrompt: prompt, promptAdditions });
   const renders = sketches.filter(({ kind }) => kind === 'image' || kind === 'clip');
   let queued = 0;
   for (const sketch of renders) if (await queueRender({ sketch, commission, settings, frame })) queued += 1;

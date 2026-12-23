@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { isProcessProvider } from '../../lib/providers/providerTypes';
+import { supportsToolFreeOneShot } from '../../lib/providers/providerSelection.js';
 import { getProviders } from '../../services/apiProviders.js';
 import { getSettings } from '../../services/apiSystem.js';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';
@@ -31,6 +32,7 @@ import {
   backendFieldsForAbility, RENDER_BACKEND_AUTO,
   COMMISSION_NAME_MAX, COMMISSION_INTENT_MAX, COMMISSION_STYLE_SPEC_MAX, COMMISSION_BRIEF_TAG_MAX,
 } from './commissionForm.js';
+import SketchSetSection from './SketchSetSection.jsx';
 
 // Multi-line so the field reads as room for DIRECTION rather than a tagline.
 const INTENT_PLACEHOLDER = `something surreal, dreamlike, unsettlingly beautiful
@@ -66,8 +68,10 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
         </label>
       </section>
 
+      {form.sketchSet && <SketchSetSection sketchSet={form.sketchSet} aspectRatio={form.generation.aspectRatio} patchForm={patchForm} />}
+
       {/* Output type — drives which generation params + directive the run uses */}
-      <section className="space-y-3 border-t border-port-border pt-4">
+      {!form.sketchSet && <section className="space-y-3 border-t border-port-border pt-4">
         <div>
           <label className={labelCls} htmlFor="commission-ability">Creative output</label>
           <select
@@ -90,7 +94,7 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
             What each scheduled run produces. The parameters and the Creative Director&apos;s brief adapt to this type.
           </p>
         </div>
-      </section>
+      </section>}
 
       {form.dailySynth && (
         <section className="space-y-2 border-t border-port-border pt-4">
@@ -160,7 +164,7 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
         </section>
 
         {/* Style source — a universe / mood board as the art-direction base */}
-        <StyleSourceSection styleSource={form.styleSource} patchForm={patchForm} />
+        <StyleSourceSection styleSource={form.styleSource} sketchSet={!!form.sketchSet} patchForm={patchForm} />
 
       </>)}
 
@@ -177,23 +181,25 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
 
       {!form.dailySynth && (<>
         {/* Generation — fields adapt to the selected output type (#2769) */}
-        <GenerationSection ability={form.targetAbility} generation={form.generation} patchForm={patchForm} />
+        {!form.sketchSet && <GenerationSection ability={form.targetAbility} generation={form.generation} patchForm={patchForm} />}
 
         {form.targetAbility === 'music' && (
           <MusicTasteSection musicTaste={form.musicTaste} patchForm={patchForm} />
         )}
 
         {/* Render backend — which image/video backend actually renders (#3135) */}
-        <RenderBackendSection ability={form.targetAbility} generation={form.generation} patchForm={patchForm} />
+        {!form.sketchSet && <RenderBackendSection ability={form.targetAbility} generation={form.generation} patchForm={patchForm} />}
 
         {/* AI provider & model — who processes this commission */}
         <section className="space-y-2 border-t border-port-border pt-4">
           <h3 className="text-sm font-semibold text-gray-200">AI provider &amp; model</h3>
           <p className="text-xs text-gray-500">
-            Which AI writes the treatment and production plan each time this commission runs. Leave on the
-            default to use your install&apos;s configured Creative Director assignment.
+            {form.sketchSet
+              ? 'Which AI writes the ideas. It answers once, without tools, so only providers that can do that are listed. The default is the Persistent Mind model, or your active provider when the Mind has none.'
+              : 'Which AI writes the treatment and production plan each time this commission runs. Leave on the default to use your install’s configured Creative Director assignment.'}
           </p>
           <AssignmentPicker
+            toolFree={!!form.sketchSet}
             assignment={form.assignment}
             onChange={(next) => patchForm(['assignment'], next)}
             onEffortChange={(effort) => patchForm(['assignment', 'effort'], effort)}
@@ -244,14 +250,15 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
 // notes, and style images plus the board's through-line and pins become the
 // art-direction base the Creative Director works from; the Style notes above
 // refine it.
-function StyleSourceSection({ styleSource, patchForm }) {
+function StyleSourceSection({ styleSource, sketchSet, patchForm }) {
   const lists = useStyleSourceLists();
   return (
     <section className="space-y-3 border-t border-port-border pt-4">
       <h3 className="text-sm font-semibold text-gray-200">Style source</h3>
       <p className="text-xs text-gray-500">
-        Pick a universe or mood board and each run loads its style tags and reference images as the
-        Creative Director&apos;s art-direction base. Style notes above refine it.
+        {sketchSet
+          ? 'Pick a universe or mood board and every image and clip takes its palette, light and materials, not its subjects. Style notes above refine it.'
+          : 'Pick a universe or mood board and each run loads its style tags and reference images as the Creative Director’s art-direction base. Style notes above refine it.'}
       </p>
       <UniverseMoodBoardPicker
         lists={lists}
@@ -559,7 +566,8 @@ function RenderBackendSection({ ability, generation, patchForm }) {
 // plan). Mirrors SeriesLlmPicker: fetches the provider list, drives the shared
 // ProviderModelSelector, and reports changes up to form state via `onChange`.
 // Only agent-harness (CLI/TUI) providers are offered — an API-type provider
-// injected into a CoS agent task trips the server's harness-boundary guard.
+// injected into a CoS agent task trips the server's harness-boundary guard. A
+// sketch set is the opposite (`toolFree`): one text call that must not need tools.
 //
 // The empty option deliberately does NOT name a specific provider: an unset pin
 // resolves at fire time to `settings.creativeDirector.{treatment,plan}` (falling
@@ -567,12 +575,13 @@ function RenderBackendSection({ ability, generation, patchForm }) {
 // so naming the registry's active provider here would misreport the processor on
 // installs that assign the CD stages separately. Label it neutrally; the section
 // helper text points the user at their Creative Director assignment.
-function AssignmentPicker({ assignment, onChange, onEffortChange }) {
-  const [providers, setProviders] = useState([]);
+function AssignmentPicker({ assignment, onChange, onEffortChange, toolFree = false }) {
+  const [allProviders, setAllProviders] = useState([]);
+  const providers = useMemo(() => allProviders.filter(toolFree ? supportsToolFreeOneShot : isProcessProvider), [allProviders, toolFree]);
 
   useEffect(() => {
     getProviders({ silent: true })
-      .then((data) => setProviders((data?.providers || []).filter(isProcessProvider)))
+      .then((data) => setAllProviders(data?.providers || []))
       .catch(() => { /* dropdowns fall back to the "install default" option */ });
   }, []);
 
@@ -594,8 +603,8 @@ function AssignmentPicker({ assignment, onChange, onEffortChange }) {
       label="Provider"
       modelDisabled={availableModels.length === 0}
       alwaysShowModel
-      highlightToolUse
-      emptyProviderOption="Install default (Creative Director assignment)"
+      highlightToolUse={!toolFree}
+      emptyProviderOption={toolFree ? 'Default (Persistent Mind or active provider)' : 'Install default (Creative Director assignment)'}
       emptyModelOption="Default model"
     />
   );
