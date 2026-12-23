@@ -24,11 +24,10 @@ import {
   isProgrammaticScheduledTaskType
 } from './taskScheduleRegistry.js';
 import { loadSchedule } from './taskScheduleStore.js';
-import { TASK_READINESS_REASON } from '../lib/taskReadinessReasons.js';
-import { requiresInstallWideTarget, requiresManagedAppTarget } from '../lib/taskTargetScope.js';
+import { isQueuedWithoutApp, requiresInstallWideTarget } from '../lib/taskTargetScope.js';
 import { getTaskDataInputCatalog } from '../lib/taskDataInputCatalog.js';
 import { normalizeSuggestedAfter } from '../lib/scheduleRunOrder.js';
-import { aggregatePerpetualParks, aggregatePerpetualStall, parkedUntilMs } from './taskSchedulePerpetual.js';
+import { aggregatePerpetualParks, aggregatePerpetualStall } from './taskSchedulePerpetual.js';
 import { createFeatureGate, shouldRunTask, getAvailableOnDemandRequests } from './taskScheduleEvaluator.js';
 
 // This uses the shipped task's own defaults, including the metadata presets
@@ -59,7 +58,7 @@ function globalOverrideFields(taskType, interval, suggestedAfter) {
 const isEnabledForApp = (override) => override?.enabled === true;
 
 function perpetualScopes(taskType, enabledAppIds) {
-  return { enabledAppIds, includeGlobal: !requiresManagedAppTarget(taskType) };
+  return { enabledAppIds, includeGlobal: isQueuedWithoutApp(taskType) };
 }
 
 // The scheduler never starts such an app, so its park records promise no recheck.
@@ -80,14 +79,22 @@ function perpetualAutomation(taskType, interval, enabledAppIds, overrideFor) {
 }
 
 /**
+ * The scopes the queue path dispatches for a task, which are the only ones a
+ * view may promise a run for: the global scope (`null`) for types queued without
+ * an app, and each app that takes the type and can start it by itself.
+ */
+function dispatchScopes(taskType, interval, activeApps, overrideFor) {
+  const appIds = requiresInstallWideTarget(taskType) ? [] : activeApps.map(app => app.id)
+    .filter(id => isEnabledForApp(overrideFor(id)) && !(interval.perpetual && statesOnDemand(overrideFor(id), interval)));
+  return isQueuedWithoutApp(taskType) ? [null, ...appIds] : appIds;
+}
+
+/**
  * The apps that run `taskType` on a cron of their OWN — enabled for the task,
  * and stating a cadence rather than inheriting the task's.
  *
- * Both callers that have to reason about an app-level clock start here:
- * `getUpcomingTasks` (which app boundary should wake the daemon) and
- * `resolveHiddenAppSchedules` (which schedules the UI cannot see on the global
- * row). They differ only in what they do with the result, so the override →
- * cadence walk lives here once.
+ * `resolveHiddenAppSchedules` reads it for the schedules the UI cannot see on
+ * the global row.
  *
  * `allOverrides[i]` is the override map for `activeApps[i]`, in the caller's
  * own order; entries come back as `{ app, cronExpression }` in that order.
@@ -389,26 +396,19 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
       // With no automatic scope, still report why the last manual drain parked.
       const parks = aggregatePerpetualParks(execution, Date.now(),
         perpetualScopes(taskType, manualOnly ? enabledAppIds : automaticAppIds));
-      const rechecks = manualOnly ? [] : await mapWithConcurrency(parks.parkedScopes, 8, async ({ appId, until }) => {
-        // Read from the cadence: on a weekend the check says `weekday-only`
-        // before it can say a drain is manual.
-        const manualDrain = interval.autoStart === false
-          && resolveAppOverrideCadence(overrideByApp.get(appId), interval).type === INTERVAL_TYPES.ON_DEMAND;
-        if (manualDrain) return NaN;
-        const { reason, nextRunAt } = await shouldRunTask(taskType, appId, readinessOptions);
-        // Nothing rechecks a disabled or failure-parked scope by itself, and a
-        // null time means never. Other gates name no time and only delay.
-        const unscheduled = [TASK_READINESS_REASON.DISABLED, TASK_READINESS_REASON.FAILURE_PARKED];
-        if (unscheduled.includes(reason) || nextRunAt === null) return NaN;
-        return Date.parse(nextRunAt) || until;
-      });
+      // A scope with no time (failure-parked, manual, disabled) promises none.
+      const rechecks = manualOnly ? [] : await mapWithConcurrency(parks.parkedScopes, 8, async ({ appId }) =>
+        Date.parse((await shouldRunTask(taskType, appId, readinessOptions)).nextRunAt));
       const recheckTimes = rechecks.filter(Number.isFinite);
+      // An automatic app with no record yet is due, so it counts as tracked.
+      const trackedAppCount = manualOnly ? parks.trackedAppCount
+        : dispatchScopes(taskType, interval, activeApps, id => overrideByApp.get(id)).filter(Boolean).length;
       // Named apart from the `perpetual` BOOLEAN this config carries: the flag
       // says the task drains, this says what its drain is doing right now.
       taskStatus.perpetualStatus = {
         globalParked: parks.globalParked,
         parkedAppCount: parks.parkedAppCount,
-        trackedAppCount: parks.trackedAppCount,
+        trackedAppCount,
         nextRecheckAt: recheckTimes.length ? new Date(Math.min(...recheckTimes)).toISOString() : null,
         ...(manualOnly && { manualOnly }),
         parkReason: parks.parkReason,
@@ -468,34 +468,12 @@ export async function getUpcomingTasks(limit = 10) {
 
     const execution = schedule.executions[`task:${taskType}`] || { lastRun: null, count: 0 };
 
-    // An inheriting app rides the global check; only an app stating its OWN cron
-    // adds a clock the global cadence cannot see. This also covers a globally
-    // on-demand task that one managed app schedules.
-    let scopeApps = appsWithOwnCron(taskType, interval, activeApps, activeAppOverrides)
-      .map(candidate => candidate.app);
-    let includeGlobalCheck = true;
-
-    // Perpetual tasks park and drain per app, so ask about every app the
-    // scheduler starts by itself.
-    if (interval.perpetual) {
-      const overrideByApp = new Map(activeApps.map((app, i) => [app.id, activeAppOverrides[i]?.[taskType]]));
-      const enabledAppIds = new Set([...overrideByApp.keys()].filter(id => isEnabledForApp(overrideByApp.get(id))));
-      const { automaticAppIds, manualOnly } = perpetualAutomation(taskType, interval, enabledAppIds, id => overrideByApp.get(id));
-      // Every app is manual: nothing here is going to run by itself.
-      if (manualOnly) continue;
-      scopeApps = requiresInstallWideTarget(taskType) ? [] : activeApps.filter(app => automaticAppIds.has(app.id));
-      // Apart from install-wide types, nothing is queued without an app once
-      // apps exist; an own global park still counts where one can apply.
-      includeGlobalCheck = scopeApps.length === 0 || INSTALL_WIDE_TASK_TYPES.has(taskType)
-        || (perpetualScopes(taskType, automaticAppIds).includeGlobal && parkedUntilMs(execution) > 0);
-    }
-
-    // `shouldRunTask` resolves the same cadence and gates as the queue path. Any
-    // due scope makes the task ready; the soonest future time across all scopes
-    // is still reported so the daemon wakes for it.
-    const checks = await mapWithConcurrency(
-      [...(includeGlobalCheck ? [null] : []), ...scopeApps.map(app => app.id)], 8,
-      appId => shouldRunTask(taskType, appId, readinessOptions));
+    // Ask about exactly what the queue path dispatches. `shouldRunTask` resolves
+    // the same cadence and gates, so any due scope makes the task ready, and the
+    // soonest future time across all scopes still wakes the daemon.
+    const overrideByApp = new Map(activeApps.map((app, i) => [app.id, activeAppOverrides[i]?.[taskType]]));
+    const scopes = dispatchScopes(taskType, interval, activeApps, id => overrideByApp.get(id));
+    const checks = await mapWithConcurrency(scopes, 8, appId => shouldRunTask(taskType, appId, readinessOptions));
     const futureTimes = checks.map(check => Date.parse(check.nextRunAt))
       .filter(time => Number.isFinite(time) && time > now);
     const nextScheduledAt = futureTimes.length ? Math.min(...futureTimes) : null;

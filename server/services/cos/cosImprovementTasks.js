@@ -16,6 +16,7 @@ import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { renderOrPrependSection } from '../../lib/promptSectionRenderer.js';
 import { TASK_READINESS_REASON } from '../../lib/taskReadinessReasons.js';
+import { isQueuedWithoutApp } from '../../lib/taskTargetScope.js';
 import { onDemandRequestMetadata } from '../../lib/quota/quotaBurnOrigin.js';
 import { holdBlockedSlots, settleCheckedSlots } from './cosHeldScheduleSlots.js';
 import { pendingCosGlobalReservations } from './cosAdmissionReservations.js';
@@ -152,8 +153,11 @@ export async function queueDueInstallWideImprovementTasks({
   persistTask = addTask,
   wake = () => cosEvents.emit('cos:dequeue-requested')
 }) {
+  // The schedule views read the same predicate, so they cannot promise a run
+  // without an app that this lane would not make.
+  const runnable = dueTasks.filter(({ taskType }) => isQueuedWithoutApp(taskType));
   const autopilot = 'music-video-autopilot';
-  if (dueTasks.some(({ taskType, reason }) => taskType === autopilot && reason === TASK_READINESS_REASON.CRON_DUE)) {
+  if (runnable.some(({ taskType, reason }) => taskType === autopilot && reason === TASK_READINESS_REASON.CRON_DUE)) {
     const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
     const config = await taskSchedule.claimMusicVideoAutopilotCron(now);
     if (config) {
@@ -164,7 +168,7 @@ export async function queueDueInstallWideImprovementTasks({
   }
 
   const qualityBatch = 'quality-audit-batch';
-  if (dueTasks.some(({ taskType, reason }) => taskType === qualityBatch && reason === TASK_READINESS_REASON.CRON_DUE)) {
+  if (runnable.some(({ taskType, reason }) => taskType === qualityBatch && reason === TASK_READINESS_REASON.CRON_DUE)) {
     const config = await taskSchedule.claimProgrammaticCron(qualityBatch, now);
     if (config) {
       const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
@@ -175,7 +179,7 @@ export async function queueDueInstallWideImprovementTasks({
   }
 
   let queued = 0;
-  const dueInstallWideTasks = dueTasks
+  const dueInstallWideTasks = runnable
     .filter(({ taskType }) => taskSchedule.INSTALL_WIDE_TASK_TYPES.has(taskType));
 
   for (const { taskType } of dueInstallWideTasks) {

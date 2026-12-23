@@ -71,7 +71,8 @@ describe('an app stating On Demand on a perpetual task', () => {
 
     expect(perpetualStatus.nextRecheckAt).toBeNull();
     expect(perpetualStatus).toMatchObject(heirEnabled
-      ? { trackedAppCount: 0, parkedAppCount: 0 }
+      // The inheriting app has no record yet: it is due, so it is tracked.
+      ? { trackedAppCount: 1, parkedAppCount: 0 }
       : { manualOnly: true, parkedAppCount: 1, parkReason: 'no-actionable-issues' });
   });
 
