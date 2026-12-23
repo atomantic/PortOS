@@ -126,6 +126,15 @@ const hook = createMediaJobImageHook({
       });
       if (check) console.log(`🧭 ${tag.surfaceMap} map ${filename} ${check.ok ? 'passed' : `failed: ${check.reasons.join(' ')}`}`);
     }
+    // A made view image (#25619) takes its slot when the slot is still empty.
+    if (typeof tag.viewSlot === 'string' && status !== 'gone') {
+      const { claimEmptyViewSlot } = await import('./catalogSurfaceMaps.js');
+      const claimed = await claimEmptyViewSlot(ingredientId, filename, tag.viewSlot).catch((error) => {
+        console.log(`⚠️ ${tag.viewSlot} view ${filename} left unassigned: ${error.message}`);
+        return false;
+      });
+      if (claimed) console.log(`🧭 ${tag.viewSlot} view ${filename} filed in its slot`);
+    }
     // A comparison sheet also lands on the partner, and each record gets its own half.
     const partnerId = typeof tag.comparison?.partnerId === 'string' ? tag.comparison.partnerId : null;
     if (partnerId && status !== 'gone') {

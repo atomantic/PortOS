@@ -19,10 +19,13 @@ vi.mock('../services/catalog/catalogPrimitives.js', () => ({
 }));
 vi.mock('../services/catalog/catalogEvents.js', () => ({ catalogEvents: { emit: state.emit, on: vi.fn(), off: vi.fn() } }));
 vi.mock('../services/settings.js', () => ({ getSettings: async () => ({ imageGen: {
-  mode: 'codex', codex: { enabled: true }, local: { modelId: 'dev', pythonPath: '/example/python' },
+  mode: 'codex', codex: { enabled: true }, local: { modelId: state.localModel || 'dev', pythonPath: '/example/python' },
 } }) }));
+// `klein` edits through reference images only; `text-only` takes no input image at all.
 vi.mock('../lib/mediaModels.js', async original => ({ ...await original(), getImageModels: () => [
   { id: 'dev', runner: 'mflux', hardwareCompatibility: { state: 'available' } },
+  { id: 'klein', runner: 'flux3', supportsImg2Img: false, hardwareCompatibility: { state: 'available' } },
+  { id: 'text-only', runner: 'moss-swift', supportsImg2Img: false, hardwareCompatibility: { state: 'available' } },
 ] }));
 vi.mock('../services/universeBuilder/crud.js', () => ({ getUniverse: vi.fn(), getUniverseRenderPin: vi.fn() }));
 vi.mock('../services/imageGen/regen.js', () => ({ readImageDimensions: async () => ({ width: 768, height: 1024 }) }));
@@ -36,7 +39,7 @@ vi.mock('../lib/fileUtils.js', async original => ({
   ...await original(), resolveGalleryImage: filename => `/tmp/example-media/${filename}`,
 }));
 const { default: router } = await import('./catalogPrimitives.js');
-const { checkCatalogSurfaceMap, __testing } = await import('../services/catalog/catalogSurfaceMaps.js');
+const { checkCatalogSurfaceMap, claimEmptyViewSlot, __testing } = await import('../services/catalog/catalogSurfaceMaps.js');
 const app = express(); app.use(express.json()); app.use('/ingredients/:id', router); app.use(errorMiddleware);
 
 const front = { mediaKey: 'front.png', kind: 'reference', library: { view: { slot: 'front' } } };
@@ -44,6 +47,7 @@ const input = { mediaKey: 'front.png', kind: 'reference', type: 'normals', mode:
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.localModel = null;
   __testing.localRuns.clear();
   state.writable.mockResolvedValue('prop');
   state.get.mockResolvedValue({ id: 'prop', name: 'Example prop', type: 'object', payload: {} });
@@ -100,5 +104,73 @@ describe('catalog surface maps boundary', () => {
       map: { type: 'normals', source: { mode: 'codex' }, check: { ok: false, reasons: ['Not blue.'] } },
       review: { status: 'bad', feedback: 'Not blue.' },
     });
+  });
+});
+
+describe('catalog view images boundary (#25619)', () => {
+  const cover = { mediaKey: 'cover.png', kind: 'portrait', library: {} };
+
+  it('makes the front view from the cover image and the side view from the front view, previewing the exact input', async () => {
+    state.media.mockResolvedValue([cover]);
+    const preview = await request(app).post('/ingredients/prop/media/views/compose').send({ slot: 'front' });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body.sentPrompt).toMatch(/same object, whole and centered/);
+    expect(state.enqueue).not.toHaveBeenCalled();
+    await request(app).post('/ingredients/prop/media/views').send({ slot: 'front', mode: 'codex' });
+    const front = state.enqueue.mock.calls[0][0].params;
+    expect(basename(front.initImagePath)).toBe('cover.png');
+    // The preview shows the backend's wrapped form of the same prompt.
+    expect(preview.body.sentPrompt).toContain(front.prompt);
+    expect(front.catalogAttach).toEqual({ ingredientId: 'prop', kind: 'reference', viewSlot: 'front',
+      library: { derivedFrom: { mediaKey: 'cover.png', kind: 'portrait' }, guide: false } });
+
+    state.media.mockResolvedValue([cover, { mediaKey: 'front.png', kind: 'reference', library: { view: { slot: 'front' } } }]);
+    state.get.mockResolvedValue({ id: 'prop', name: 'Example person', type: 'character', payload: {} });
+    await request(app).post('/ingredients/prop/media/views').send({ slot: 'side' });
+    const side = state.enqueue.mock.calls[1][0].params;
+    expect(basename(side.initImagePath)).toBe('front.png');
+    expect(side.prompt).toMatch(/neutral pose with arms relaxed.*left side in exact profile/s);
+    expect(side.catalogAttach.viewSlot).toBe('side');
+  });
+
+  it('refuses side and back views until there is a front view, and an unknown slot', async () => {
+    state.media.mockResolvedValue([cover]);
+    const res = await request(app).post('/ingredients/prop/media/views').send({ slot: 'back' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VIEW_FRONT_REQUIRED');
+    expect((await request(app).post('/ingredients/prop/media/views').send({ slot: 'top' })).status).toBe(400);
+    state.media.mockResolvedValue([]);
+    expect((await request(app).post('/ingredients/prop/media/views').send({ slot: 'front' })).body.code).toBe('VIEW_SOURCE_MISSING');
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('asks the store to file a made view in its slot only if the slot is still empty, and reports a lost claim', async () => {
+    state.media.mockResolvedValue([cover, { mediaKey: 'made.png', kind: 'reference', library: {} }]);
+    state.updateLibrary.mockResolvedValueOnce({ mediaKey: 'made.png' });
+    expect(await claimEmptyViewSlot('prop', 'made.png', 'front')).toBe(true);
+    expect(state.updateLibrary).toHaveBeenCalledWith('prop', 'made.png', 'reference', { view: { slot: 'front' } }, { onlyIntoEmptyViewSlot: true });
+    // The store found the slot held under its lock and wrote nothing.
+    state.updateLibrary.mockResolvedValueOnce(null);
+    expect(await claimEmptyViewSlot('prop', 'made.png', 'front')).toBe(false);
+  });
+
+  it('hands the source to a reference-only local model as its reference, sized to its bounds, for views and maps alike', async () => {
+    state.localModel = 'klein';
+    state.media.mockResolvedValue([front]);
+    for (const [path, body] of [['views', { slot: 'side', mode: 'local' }], ['maps', { ...input, mode: 'local' }]]) {
+      const preview = await request(app).post(`/ingredients/prop/media/${path}/compose`).send(body);
+      expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+      const queued = await request(app).post(`/ingredients/prop/media/${path}`).send(body);
+      expect(queued.status, JSON.stringify(queued.body)).toBe(200);
+    }
+    for (const [{ params }] of state.enqueue.mock.calls) {
+      expect(params.initImagePath).toBeUndefined();
+      expect(params.referenceImagePaths.map((p) => basename(p))).toEqual(['front.png']);
+      // 768x1024 fits FLUX.3's 1024 edge on its 16px grid.
+      expect(params).toMatchObject({ width: 768, height: 1024 });
+    }
+    state.localModel = 'text-only';
+    const refused = await request(app).post('/ingredients/prop/media/views').send({ slot: 'side', mode: 'local' });
+    expect(refused.body.code).toBe('IMAGE_EDIT_UNSUPPORTED');
   });
 });

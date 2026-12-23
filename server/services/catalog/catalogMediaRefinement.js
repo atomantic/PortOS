@@ -7,7 +7,7 @@ import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes
 import { maxInputImages } from '../../lib/image/imageGenCapabilities.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../../lib/image/imageLimits.js';
-import { localImageInputLimits } from '../../lib/localImageInputRules.js';
+import { fitLocalImageSize, localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
 import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
@@ -98,13 +98,34 @@ export async function readEditSourceDimensions(filename) {
   return dimensions;
 }
 
+/**
+ * The request fields that hand one source image to an edit on a resolved
+ * target. Most backends take it as the init image; a local model that edits
+ * through reference images only (FLUX.3 Klein, MiniMax H3-Image) gets it as its
+ * one reference, at a size inside the model's bounds. A model that takes
+ * neither cannot edit, and is refused before anything is queued.
+ */
+export function editSourceFields(target, mediaKey, dimensions) {
+  const limits = target.local ? localImageInputLimits(target.local) : null;
+  if (!limits || limits.initImage) return { initImageFile: mediaKey, referenceImageFiles: [], ...dimensions };
+  if (limits.maxReferences < 1) {
+    throw new ServerError(`${target.local.name || target.local.id} cannot edit an image. Choose another image model.`, { status: 400, code: 'IMAGE_EDIT_UNSUPPORTED' });
+  }
+  return { referenceImageFiles: [mediaKey], ...fitLocalImageSize(target.local, dimensions) };
+}
+
+/** The universe that owns a record, or null; refused while ownership is in conflict. */
+export async function resolveCatalogUniverse(id) {
+  const ownership = await getPrimitiveContext(id, { includeDerived: false });
+  if (ownership.status === 'conflict') throw new ServerError('Resolve universe ownership before refining', { status: 409 });
+  return ownership.owner ? getUniverse(ownership.owner.refId) : null;
+}
+
 // The record's render target (its universe's pin, else the character-sheet
 // default), how many identity guides that backend takes beside an init image
 // (`maxGuides`) and how many seed images a render without one takes (`maxSeeds`).
 export async function resolveCatalogImageTarget(id) {
-  const ownership = await getPrimitiveContext(id, { includeDerived: false });
-  if (ownership.status === 'conflict') throw new ServerError('Resolve universe ownership before refining', { status: 409 });
-  const universe = ownership.owner ? await getUniverse(ownership.owner.refId) : null;
+  const universe = await resolveCatalogUniverse(id);
   const settings = await getSettings();
   const pin = recordRenderPin(universe || {});
   return { universe, ...resolveImageTargetLimits(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, {

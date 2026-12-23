@@ -1,7 +1,7 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { catalogPrimitiveOwnerSchema, catalogPrimitiveForkSchema, catalogRefinementSchema, catalogMediaRefineSchema, catalogSurfaceMapSchema, catalogDesignSpreadSchema, catalogDesignRenderSchema } from '../lib/catalog/catalogValidation.js';
+import { catalogPrimitiveOwnerSchema, catalogPrimitiveForkSchema, catalogRefinementSchema, catalogMediaRefineSchema, catalogSurfaceMapSchema, catalogViewSchema, catalogDesignSpreadSchema, catalogDesignRenderSchema } from '../lib/catalog/catalogValidation.js';
 import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { getPrimitiveContext, setPrimitiveOwner, forkPrimitive } from '../services/catalog/catalogPrimitives.js';
 
@@ -27,6 +27,15 @@ router.post('/media/maps/compose', asyncHandler(async (req, res) => {
 router.post('/media/maps', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogSurfaceMapSchema, req.body);
   res.json(await (await surfaceMaps()).generateCatalogSurfaceMap(req.params.id, body));
+}));
+// One view image made to match the front view (or, for the front, the cover image).
+router.post('/media/views/compose', asyncHandler(async (req, res) => {
+  const body = validateRequest(catalogViewSchema, req.body);
+  res.json(await (await surfaceMaps()).generateCatalogView(req.params.id, body, { preview: true }));
+}));
+router.post('/media/views', asyncHandler(async (req, res) => {
+  const body = validateRequest(catalogViewSchema, req.body);
+  res.json(await (await surfaceMaps()).generateCatalogView(req.params.id, body));
 }));
 
 // Casting > Design rounds: a provider writes face lines, then a round renders.

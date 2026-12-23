@@ -150,6 +150,20 @@ describe.skipIf(!runDb)('atomic local image writes', () => {
     expect(byKey['b.png'].view).toBeUndefined();
     expect(byKey['c.png'].view).toEqual({ slot: 'side', fovDeg: 40 });
   });
+  // A made view (#25619) takes its slot only if it is empty, decided under the record lock.
+  it('files a made view only into an empty slot: one of two concurrent claims wins, and a chosen view is never displaced', async () => {
+    const id = await ingredient();
+    for (const key of ['chosen.png', 'made-1.png', 'made-2.png', 'made-3.png']) await catalogDB.attachMedia(id, key, 'reference');
+    const claim = (key, slot) => catalogDB.updateMediaLibrary(id, key, 'reference', { view: { slot } }, { onlyIntoEmptyViewSlot: true });
+    const [first, second] = await Promise.all([claim('made-1.png', 'side'), claim('made-2.png', 'side')]);
+    expect([first, second].filter(Boolean)).toHaveLength(1);
+    await catalogDB.updateMediaLibrary(id, 'chosen.png', 'reference', { view: { slot: 'front' } });
+    expect(await claim('made-3.png', 'front')).toBeNull();
+    const byKey = Object.fromEntries((await catalogDB.listMediaForIngredient(id)).map(m => [m.mediaKey, m.library]));
+    expect(byKey['chosen.png'].view).toEqual({ slot: 'front' });
+    expect(byKey['made-3.png'].view).toBeUndefined();
+    expect([byKey['made-1.png'].view, byKey['made-2.png'].view].filter(Boolean)).toEqual([{ slot: 'side' }]);
+  });
   it.each([false, true])('serializes generic and dedicated writes (existing portrait: %s)', async (existing) => {
     const id = await ingredient();
     if (existing) await catalogDB.setPortraitMedia(id, 'old.png');

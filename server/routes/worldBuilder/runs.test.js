@@ -42,6 +42,7 @@ vi.mock('../../services/catalogDB/ingredients.js', () => ({ getIngredient: vi.fn
 vi.mock('../../services/catalogDB/media.js', () => ({ listMediaForIngredient: vi.fn(async (id) => world.media[id] ?? []) }));
 vi.mock('../../services/catalog/catalogSurfaceMaps.js', () => ({
   generateCatalogSurfaceMap: vi.fn(async (id, body) => { world.queued.push({ id, ...body }); return { jobId: 'job' }; }),
+  generateCatalogView: vi.fn(async (id, body) => { world.queued.push({ id, view: true, ...body }); return { jobId: 'job' }; }),
 }));
 vi.mock('../../lib/pathSafety.js', async (original) => ({ ...await original(), resolveImageInputPath: (key) => (key ? `/example/images/${key}` : null) }));
 vi.mock('../../services/codeAnimation/execution.js', () => ({ getCodeAnimationExecution: vi.fn(async () => ({
@@ -155,6 +156,7 @@ describe('World Builder runs', () => {
     world.prompt = async () => ({ text: JSON.stringify({ actions: [
       { action: 'make-map', slot: 'side', type: 'normals', reason: 'Shows the photo' },
       { action: 'make-map', slot: 'back', type: 'depth', reason: 'No back view' },
+      { action: 'make-view', slot: 'back', reason: 'No back view' },
     ] }) });
     const override = { providerId: 'api', model: 'other-model' };
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'improve', target: lamp, parentRunId: reviewId, agent: override });
@@ -164,9 +166,12 @@ describe('World Builder runs', () => {
     expect(editorPrompt.screenshots).toEqual([]);
     // Most severe first.
     expect(editorPrompt.prompt.indexOf('[blocker] side normal map')).toBeLessThan(editorPrompt.prompt.indexOf('[minor] front view'));
-    expect(world.queued).toEqual([{ id: 'lamp', mediaKey: 'side.png', kind: 'reference', type: 'normals', mode: 'gemini' }]);
+    expect(world.queued).toEqual([
+      { id: 'lamp', mediaKey: 'side.png', kind: 'reference', type: 'normals', mode: 'gemini' },
+      { id: 'lamp', view: true, slot: 'back', mode: 'gemini' },
+    ]);
     expect(lastRun()).toMatchObject({ kind: 'improve', status: 'complete', parentRunId: reviewId, agent: { providerId: 'api', model: 'other-model', effort: null } });
-    expect(lastRun().actions.map((a) => a.outcome)).toEqual(['queued', 'skipped']);
+    expect(lastRun().actions.map((a) => a.outcome)).toEqual(['queued', 'skipped', 'queued']);
   });
 
   it('records a malformed answer as failed and changes nothing', async () => {

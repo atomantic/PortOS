@@ -140,3 +140,33 @@ export const SURFACE_MAP_INSTRUCTIONS = Object.freeze({
 });
 
 export const SURFACE_MAP_LABELS = Object.freeze({ depth: 'Depth map', normals: 'Normal map', mask: 'Cutout mask' });
+
+// What turns which way for each view, per record type. A place's views are
+// directions to look from one spot, so the back view looks the other way.
+const VIEW_TURNS = Object.freeze({
+  front: 'seen straight from the front',
+  side: 'turned 90 degrees to show its left side in exact profile',
+  back: 'turned 180 degrees to show its back',
+});
+const PLACE_TURNS = Object.freeze({
+  front: 'seen straight on from the main viewpoint',
+  side: 'seen from the same spot after the camera turns 90 degrees to the left',
+  back: 'seen from the same spot after the camera turns 180 degrees, looking the opposite way',
+});
+const VIEW_SUBJECT = Object.freeze({
+  character: 'Show the same person, full body from head to feet, standing in a neutral pose with arms relaxed at the sides, with the same face, build, hair and clothing.',
+  object: 'Show the same object, whole and centered, at the same scale, with the same shape, materials and colours.',
+});
+
+/**
+ * The instruction for one view image, edited from the record's source image
+ * (the front view for side and back, the cover image for the front view).
+ */
+export function viewInstruction(recordType, slot) {
+  if (!VIEW_SLOTS.includes(slot)) return '';
+  if (recordType === 'place') {
+    return `Show the same place ${PLACE_TURNS[slot]}, at eye height, with the same architecture, materials, lighting and time of day. No people, text or watermarks.`;
+  }
+  const subject = VIEW_SUBJECT[recordType] || VIEW_SUBJECT.object;
+  return `Redraw the attached image as a reference view: ${subject} The subject is ${VIEW_TURNS[slot]}, camera at mid height with no perspective tilt, on a plain light grey background with soft even light. Nothing else in the frame, and no text or watermarks.`;
+}

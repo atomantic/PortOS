@@ -426,6 +426,12 @@ export const catalogSurfaceMapSchema = z.object({
   mode: z.string().trim().min(1).max(40),
 }).strict();
 
+// One view image made from the record's front view (or cover image); `mode` omitted uses the catalog default.
+export const catalogViewSchema = z.object({
+  slot: z.enum(VIEW_SLOTS),
+  mode: z.string().trim().min(1).max(40).optional(),
+}).strict();
+
 export const catalogMediaRefineSchema = z.object({
   mediaKey: z.string().min(1).max(512),
   kind: z.enum(['portrait', 'reference']),
