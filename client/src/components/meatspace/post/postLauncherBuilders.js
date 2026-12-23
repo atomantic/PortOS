@@ -103,7 +103,7 @@ const cognitiveDrillConfig = (cfg) => ({
 
 const SOURCE_TO_MODULE = { math: 'mental-math', llm: 'llm-drills', cognitive: 'cognitive', memory: 'memory', learn: 'learn' };
 
-export function collectLauncherDrills(config, reviewReps, memoryItemsState, learnDueCount = 0) {
+export function collectLauncherDrills(config, reviewReps, memoryItemsState, learnDecksState = { status: 'loading', deckCount: null, dueCount: 0 }) {
   // Practice-topic gate (issue #3252). Applied at the SOURCE of every enabled-
   // drill list so a switched-off topic disappears from composed sessions, Quick
   // sessions, domain-focus practice, and the "Up next" actions alike — that's
@@ -146,6 +146,13 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
         && selectMemoryItemForDrill(enabledMemoryItems, type))
     : [];
 
+  const learnState = typeof learnDecksState === 'number'
+    ? { status: 'unknown', deckCount: null, dueCount: learnDecksState }
+    : (learnDecksState || { status: 'loading', deckCount: null, dueCount: 0 });
+  const learnDueCount = learnState.status === 'ready' || typeof learnDecksState === 'number'
+    ? (learnState.dueCount || 0)
+    : 0;
+
   // Learn joins a session only while cards are due, and never asks for more
   // than are due: extra repetitions are not recall evidence.
   const enabledLearnDrills = config.learn?.enabled !== false && learnDueCount > 0
@@ -168,6 +175,16 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
   // choice, not the same as never having set it (issue #2100 review).
   const sessionModules = Array.isArray(config.sessionModules) ? config.sessionModules : null;
   const moduleAllowed = (source) => sessionModules === null || sessionModules.includes(SOURCE_TO_MODULE[source]);
+
+  // Cold-start Learn setup prompt: only when Learn is enabled in session
+  // composition and we have a confirmed zero-deck read (never on loading,
+  // error, or caught-up with 1+ decks).
+  const showLearnSetup = config.learn?.enabled !== false
+    && config.learn?.drillTypes?.['learn-cards']?.enabled !== false
+    && topicAllowed('learn-cards')
+    && moduleAllowed('learn')
+    && learnState.status === 'ready'
+    && learnState.deckCount === 0;
 
   // Build domain → enabled drills map for quick session
   const allEnabledDrills = [
@@ -212,7 +229,7 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
     topicAllowed, allowedReviewReps, enabledMathDrills, enabledLlmDrills, enabledCognitiveDrills,
     enabledMemoryItems, enabledMemoryDrills, enabledLearnDrills, llmProviderId, llmModel, moduleAllowed,
     allEnabledDrills, enabledDomains, sessionEnabledDomains, hasAnyDrills, domainCount,
-    hasSessionDrills, compositionExcludesAll,
+    hasSessionDrills, compositionExcludesAll, showLearnSetup,
   };
 }
 
