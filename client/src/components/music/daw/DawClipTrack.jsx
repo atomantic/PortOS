@@ -140,7 +140,8 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
           <div
             key={clip.id}
             data-clip-id={clip.id}
-            className={`absolute inset-y-1 overflow-hidden rounded border ${selected ? 'border-white' : 'border-black/30'} ${derived ? 'opacity-80' : ''}`}
+            // Isolated: the trim and fade handles of a clip scrolled under the lane header must not cover its buttons.
+            className={`isolate absolute inset-y-1 overflow-hidden rounded border ${selected ? 'border-white' : 'border-black/30'} ${derived ? 'opacity-80' : ''}`}
             style={{ left: clip.startSec * pxPerSec, width: Math.max(2, clip.durationSec * pxPerSec), backgroundColor: `color-mix(in srgb, ${color} 25%, transparent)` }}
           >
             <ClipWave clip={clip} source={source} pxPerSec={pxPerSec} color={color} />

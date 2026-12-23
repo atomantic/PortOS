@@ -202,7 +202,7 @@ export default function DawSynthTrackRow({
         }}
       >
         <div
-          className={`absolute inset-y-1 left-0 overflow-hidden rounded border ${selected ? 'border-white' : 'border-black/25'}`}
+          className={`isolate absolute inset-y-1 left-0 overflow-hidden rounded border ${selected ? 'border-white' : 'border-black/25'}`}
           style={{ width: spanPx, backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)` }}
           onPointerUp={(event) => {
             if (event.button > 0 || event.target.closest('[data-synth-regions]')) return;
