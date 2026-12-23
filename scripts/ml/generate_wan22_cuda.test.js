@@ -1,3 +1,4 @@
+// test-memo: never — interpreter availability alone cannot prove the media cases ran.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -12,6 +13,10 @@ const script = join(import.meta.dirname, 'generate_wan22_cuda.py');
 // failed". Null when there is genuinely none, so the suite skips.
 const pyBin = resolveTestPython();
 const mediaPython = resolveTestPython({ modules: ['numpy', 'PIL'] });
+// ci.yml sets CI_EXPECT_NUMPY_PYTHON after provisioning the NumPy and Pillow venv: fail instead of skipping (#25652).
+if (process.env.CI_EXPECT_NUMPY_PYTHON === 'true' && !mediaPython) {
+  throw new Error('no NumPy and Pillow capable Python resolved but this CI job expected one (see the numpy venv step in ci.yml)');
+}
 const runPython = (source, python = pyBin) => execFileSync(python, ['-c', source, script], {
   encoding: 'utf8',
   timeout: 10_000,

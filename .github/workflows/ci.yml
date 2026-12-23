@@ -292,16 +292,18 @@ jobs:
 
       # scripts/ml/align_lyrics_ctc_test.py skips its Viterbi cases without numpy
       # and still exits 0 (issue #15676); scripts/ml/avatarforcing/test_audio_io.py
-      # needs numpy the same way. When the plan runs that suite, cache and
-      # restore a venv with the repo's numpy pin and make the suite fail rather
-      # than skip if no numpy interpreter resolves. Never touches system Python.
+      # needs numpy the same way. A full run also asks on the shard owning the
+      # H3 history and Wan 2.2 CUDA media cases (#25652). Cache and restore a
+      # venv with the repo's hashed numpy and Pillow pins and make those suites
+      # fail rather than skip if no capable interpreter resolves. Never touches
+      # system Python.
       - name: Restore CTC numpy virtualenv
         id: ctc-venv-restore
         if: steps.tool-selection.outputs.numpy == 'true' && (github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ctc-venv
-          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt') }}
+          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt', 'scripts/ml/requirements/requirements-wan22-cuda-linux.lock.txt') }}
 
       - name: Cache CTC numpy virtualenv
         id: ctc-venv-cache
@@ -309,22 +311,28 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ctc-venv
-          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt') }}
+          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt', 'scripts/ml/requirements/requirements-wan22-cuda-linux.lock.txt') }}
 
       - name: Provide numpy for the CTC Viterbi tests
         if: steps.tool-selection.outputs.numpy == 'true'
         run: |
           if [ "${{ steps.ctc-venv-restore.outputs.cache-hit || steps.ctc-venv-cache.outputs.cache-hit }}" != "true" ]; then
-            awk '/^numpy==/ { if (collecting) print stanza; stanza = $0; collecting = 1; found = 1; next }
-              collecting && /^    --hash=/ { stanza = stanza "\n" $0; next }
-              collecting { print stanza; stanza = ""; collecting = 0 }
-              END { if (collecting) print stanza; if (!found) exit 1 }' \
-              scripts/ml/requirements/requirements-lyric-align.lock.txt > "$RUNNER_TEMP/ctc-numpy.lock.txt"
-            test -s "$RUNNER_TEMP/ctc-numpy.lock.txt"
+            # One package's hashed stanzas; fails when the lock no longer pins it.
+            stanza() {
+              awk -v pin="^$1==" '$0 ~ pin { if (collecting) print block; block = $0; collecting = 1; found = 1; next }
+                collecting && /^    --hash=/ { block = block "\n" $0; next }
+                collecting { print block; block = ""; collecting = 0 }
+                END { if (collecting) print block; if (!found) exit 1 }' "$2"
+            }
+            # Pillow comes from the lock of the Wan 2.2 runner whose frames are under test.
+            {
+              stanza numpy scripts/ml/requirements/requirements-lyric-align.lock.txt
+              stanza pillow scripts/ml/requirements/requirements-wan22-cuda-linux.lock.txt
+            } > "$RUNNER_TEMP/ctc-media.lock.txt"
             python3 -m venv "$RUNNER_TEMP/ctc-venv"
-            "$RUNNER_TEMP/ctc-venv/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes --no-deps --only-binary :all: -r "$RUNNER_TEMP/ctc-numpy.lock.txt"
+            "$RUNNER_TEMP/ctc-venv/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes --no-deps --only-binary :all: -r "$RUNNER_TEMP/ctc-media.lock.txt"
           fi
-          "$RUNNER_TEMP/ctc-venv/bin/python" -I -c 'import numpy'
+          "$RUNNER_TEMP/ctc-venv/bin/python" -I -c 'import numpy, PIL'
           echo "PORTOS_TEST_PYTHON=$RUNNER_TEMP/ctc-venv/bin/python" >> "$GITHUB_ENV"
           echo "CI_EXPECT_NUMPY_PYTHON=true" >> "$GITHUB_ENV"
 

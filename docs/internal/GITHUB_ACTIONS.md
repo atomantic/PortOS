@@ -62,6 +62,17 @@ before Vitest when a file left to run needs ffmpeg and no matching
 keys these files on the ffmpeg version, so a shard installs before it can tell
 that the memo covers them. Name a new probe through one of the matched forms.
 
+### Python media suites
+
+The same check sets `numpy` when a shard should get a venv of hashed NumPy and
+Pillow pins (lyric-align and Wan 2.2 CUDA Linux locks). The CTC and
+AvatarForcing suites ask for it on any run that reaches them. The H3 history and
+Wan 2.2 CUDA suites ask only on a full run, so a scoped pull request does not
+build the venv for them. With `CI_EXPECT_NUMPY_PYTHON=true` these four suites
+fail rather than skip; all are `test-memo: never`. Only default-branch non-PR
+runs save the venv cache, so after either lock changes, other runs install it
+until one of those saves it.
+
 ### Full-suite sharding
 
 `FULL_SUITE_SHARDS` in `scripts/lib/ciPlanOutput.js` sets four server and six

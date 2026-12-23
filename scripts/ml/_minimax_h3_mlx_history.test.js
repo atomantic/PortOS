@@ -1,3 +1,4 @@
+// test-memo: never — interpreter availability alone cannot prove the media case ran.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -17,6 +18,10 @@ if (mediaPy) {
     execFileSync(mediaPy, ['-c', 'import shutil, importlib.util as u; assert shutil.which("ffmpeg"); assert u.find_spec("numpy")'], { stdio: 'ignore', timeout: 30_000 });
     mediaFixture = true;
   } catch { /* Media fixture requires ffmpeg and numpy */ }
+}
+// ci.yml sets CI_EXPECT_NUMPY_PYTHON after provisioning a numpy venv, and installs ffmpeg for this file: fail instead of skipping (#25652).
+if (process.env.CI_EXPECT_NUMPY_PYTHON === 'true' && !mediaFixture) {
+  throw new Error('the H3 media fixture needs ffmpeg and a numpy-capable Python, which this CI job expected (see the numpy venv step in ci.yml)');
 }
 
 describe.skipIf(!pyBin)('H3 history runner admission and preservation', () => {

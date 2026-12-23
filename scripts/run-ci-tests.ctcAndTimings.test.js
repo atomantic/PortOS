@@ -5,6 +5,8 @@ import { delimiter, join } from 'path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { installFakeNpm } from './lib/fakeNpmFixture.js';
+import { sliceTestCandidates } from './lib/testMemoRunner.js';
+import { numpyVenvSuites } from './run-ci-tests.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -34,8 +36,7 @@ describe('ci.yml shard wiring', () => {
         requiresNumpy('files', [ctc]),
         requiresNumpy('files', ['scripts/ml/avatarforcing/avatarforcing.test.js']),
         requiresNumpy('files', ['scripts/run-ci-tests.test.js']),
-        requiresNumpy('full', [], [], '1/2'),
-        requiresNumpy('full', [], [], '2/2'),
+        ...[1, 2, 3, 4].map(index => requiresNumpy('full', [], [], `${index}/4`)),
         toolsFor('files', [media]).then(({ ffmpeg }) => `media=${ffmpeg}`),
         toolsFor('files', [ctc]).then(({ ffmpeg }) => `media=${ffmpeg}`),
         toolsFor('related', [], ['server/lib/video/clipTravel.js']).then(({ ffmpeg }) => `media=${ffmpeg}`),
@@ -49,15 +50,29 @@ describe('ci.yml shard wiring', () => {
         'required=true', 'required=true', 'required=false',
         'required=true', 'required=true', 'required=false',
       ]);
-      // Two numpy suites exist; every full-plan shard that owns either one requires the venv.
-      expect(values.slice(6, 8)).toContain('required=true');
+      // A full-plan shard requires the venv exactly when it owns a venv suite.
+      expect(values.slice(6, 10)).toEqual([1, 2, 3, 4].map((index) => {
+        const { owned } = sliceTestCandidates({ scope: 'server', mode: 'full', repoFiles: [], repoRoot: join(import.meta.dirname, '..'),
+          shard: { index, count: 4 }, env: process.env, platform: process.platform });
+        return `required=${numpyVenvSuites('full').some(suite => owned.includes(suite))}`;
+      }));
       // Only a selection that reaches an ffmpeg-backed suite installs the tools.
-      expect(values.slice(8)).toEqual(['media=true', 'media=false', 'media=true']);
+      expect(values.slice(10)).toEqual(['media=true', 'media=false', 'media=true']);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
     // Each related plan analyzes the real server workspace.
   }, 600_000);
+
+  it('asks for the venv for the media suites on full runs only (#25652)', () => {
+    for (const suite of ['scripts/ml/_minimax_h3_mlx_history.test.js', 'scripts/ml/generate_wan22_cuda.test.js']) {
+      expect(numpyVenvSuites('full')).toContain(suite);
+      expect(numpyVenvSuites('related')).not.toContain(suite);
+      expect(numpyVenvSuites('files')).not.toContain(suite);
+    }
+    // A renamed suite would silently never be provisioned.
+    for (const suite of numpyVenvSuites('full')) expect(existsSync(join(import.meta.dirname, '..', suite)), suite).toBe(true);
+  });
 
   // The fakes lead PATH, so the host's own ffmpeg never answers. POSIX shims.
   it.skipIf(process.platform === 'win32')('fails, rather than lets a suite skip, when ffmpeg is expected and unavailable', () => {
