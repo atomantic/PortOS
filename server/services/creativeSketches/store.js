@@ -57,10 +57,10 @@ export async function insertSketches(sketches) {
   return rows;
 }
 
-/** A tune is written in this process, so a restart ends it; a render's own queue job survives one. */
-export async function failInterruptedTunes() {
-  const { rows } = await query(`UPDATE creative_sketches SET status = 'failed', failure_reason = 'PortOS restarted before this tune was finished.', updated_at = NOW()
-    WHERE kind = 'synth' AND status = 'running' AND instance_id = $1 RETURNING id`, [await owner()]);
+/** Work a restart ended: a tune, which this process writes, and a render that never got its queue job. A queued job survives. */
+export async function failInterruptedSketches() {
+  const { rows } = await query(`UPDATE creative_sketches SET status = 'failed', failure_reason = 'PortOS restarted before this sketch was finished.', updated_at = NOW()
+    WHERE ((kind = 'synth' AND status = 'running') OR (kind IN ('image', 'clip') AND status = 'queued' AND job_id IS NULL)) AND instance_id = $1 RETURNING id`, [await owner()]);
   if (rows.length) await announce(rows.map(row => row.id));
 }
 

@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
-  claimNightlyDraft, decideSketch, insertSketches, listSeedHistory, listSketches, markExpiredDrafts, queueIdeaDraft, rateSketch, readSketch, settleSketch, updateRunningPrompt,
+  claimNightlyDraft, decideSketch, failInterruptedSketches, insertSketches, listSeedHistory, listSketches, markExpiredDrafts, queueIdeaDraft, rateSketch, readSketch, setSketchJob, settleSketch, updateRunningPrompt,
 } from './store.js';
 
 const identity = vi.hoisted(() => ({ id: 'fixture-instance' }));
@@ -121,6 +121,16 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect(await readSketch(sketch.id)).toMatchObject({ status: 'parked', media_key: null });
     });
 
+    it('fails what a restart ended and leaves queued jobs and idea drafts alone', async () => {
+      const [tune, lost, queued] = await insertSketches([image({ kind: 'synth', status: 'running' }), image(), image({ kind: 'clip' })]);
+      await setSketchJob(queued.id, 'job-1');
+      const draft = await queueIdeaDraft(source(), config);
+      await failInterruptedSketches();
+      const states = await Promise.all([tune, lost, queued, draft].map(async ({ id }) => (await readSketch(id)).status));
+      expect(states).toEqual(['failed', 'failed', 'queued', 'queued']);
+      expect((await readSketch(lost.id)).failure_reason).toMatch(/restarted before this sketch was finished/);
+    });
+
     it('lists a tune with the file to play, until its track is deleted', async () => {
       const id = 'track-sketch-example';
       await query('DELETE FROM tracks WHERE id = $1', [id]);
@@ -167,6 +177,7 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
     it('tells the Mind about each rating of its own sketch', async () => {
       const [sketch] = await insertSketches([image({ source: 'mind', sourceId: null, runId: null, status: 'ready', mediaKey: 'video:v1' })]);
       await rateSketch(sketch.id, { rating: 'bad', note: 'Too busy.' });
+      await new Promise((resolve) => { setTimeout(resolve, 5); }); // The event id carries the time of the rating in milliseconds.
       await rateSketch(sketch.id, { rating: 'good' });
       expect(spread.mind.mock.calls.map(([event]) => event.text)).toEqual([
         'Owner rated your sketch "Low tide": thumbs down. Feedback: Too busy.', 'Owner rated your sketch "Low tide": thumbs up. Feedback: Too busy.',
