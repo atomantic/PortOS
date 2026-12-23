@@ -235,7 +235,7 @@ export default function VideoTimelineTracks({
           <FloatingLane
             title="Audio"
             entries={playTracks}
-            emptyHint="Add a bed from the Audio tab"
+            emptyHint="Add an audio track from the Audio tab"
             tone="bg-port-success/15 border-port-success/40"
             labelOf={bedName}
             isMissing={isBedMissing}

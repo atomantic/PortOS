@@ -471,7 +471,7 @@ describe('lane visibility', () => {
   it('summarises every lane in the header, not just the video lane', async () => {
     api.project = project({ segments: [clipSegment, stillSegment], overlays: [overlayEntry], audio: { clipVolume: 1, tracks: [bedEntry] } });
     await renderEditor();
-    expect(screen.getByText(/2 segments · 1 overlays · 1 beds/)).toBeInTheDocument();
+    expect(screen.getByText(/2 clips · 1 overlay · 1 audio track/)).toBeInTheDocument();
   });
 });
 
@@ -517,7 +517,7 @@ describe('header layout — mobile overflow regression (#5425)', () => {
   it('summary span is hidden on small screens (carries hidden sm:inline)', async () => {
     api.project = project({ segments: [clipSegment], overlays: [overlayEntry], audio: { clipVolume: 1, tracks: [bedEntry] } });
     await renderEditor();
-    const summarySpan = screen.getByText(/1 segments · 1 overlays · 1 beds/);
+    const summarySpan = screen.getByText(/1 clip · 1 overlay · 1 audio track/);
     expect(summarySpan).toHaveClass('hidden', 'sm:inline');
   });
 });

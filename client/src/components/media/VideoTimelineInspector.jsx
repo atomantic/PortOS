@@ -84,7 +84,7 @@ export const SegmentLookChip = memo(function SegmentLookChip({ look, onClear }) 
   return (
     <div className="flex items-center justify-between gap-2 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
       <span>Look: {name}</span>
-      <button type="button" onClick={onClear} aria-label="Clear this segment's look" className="px-1 text-gray-400 hover:text-white">Clear</button>
+      <button type="button" onClick={onClear} aria-label="Clear this clip's look" className="px-1 text-gray-400 hover:text-white">Clear</button>
     </div>
   );
 });
@@ -94,7 +94,7 @@ export const RemoveButton = memo(function RemoveButton({ label, onClick }) {
     <button
       type="button"
       onClick={onClick}
-      className="w-full px-2 py-1.5 bg-port-error/20 hover:bg-port-error/40 text-port-error text-xs rounded flex items-center justify-center gap-1"
+      className="w-full px-2 py-1.5 bg-port-error/20 hover:bg-port-error/40 text-port-error text-xs rounded flex items-center justify-center gap-1 pointer-coarse:min-h-11"
     >
       <Trash2 className="w-3 h-3" /> {label}
     </button>
@@ -153,14 +153,14 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
       <h2 id="timeline-inspector-heading" className="text-xs uppercase text-gray-500 tracking-wide">Inspector</h2>
 
       {!selected && (
-        <div className="text-xs text-gray-500">Select a block on the timeline to edit it.</div>
+        <div className="text-xs text-gray-500">Select a clip, overlay or audio track on the timeline to edit it.</div>
       )}
 
       {selectedSegment && <ClipStepper position={position} onStep={onStep} />}
 
       {selectedSegment && isSegmentMissing(selectedSegment) && (
         <p role="alert" className="text-xs text-port-error">
-          Source missing — it may have been deleted from the gallery. Remove this block from the timeline.
+          Source missing — it may have been deleted from the gallery. Remove this clip from the timeline.
         </p>
       )}
 
@@ -294,7 +294,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
             duration={selectedBed.durationSec}
             onCommit={(patch) => patchLane('audio', selectedBed._key, (tr) => fitFadePatch(tr, patch, tr.durationSec))}
           />
-          <RemoveButton label="Remove bed" onClick={() => removeFromLane('audio', selectedBed._key)} />
+          <RemoveButton label="Remove audio track" onClick={() => removeFromLane('audio', selectedBed._key)} />
         </>
       )}
 
@@ -304,7 +304,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
           label="Clip audio (×)"
           value={clipVolume ?? 1}
           max={MAX_VOLUME}
-          hint="Scales every video segment's own audio"
+          hint="Scales every clip's own audio"
           onCommit={(n) => updateLanes((prev) => ({ ...prev, audio: { ...prev.audio, clipVolume: n } }))}
         />
       </div>

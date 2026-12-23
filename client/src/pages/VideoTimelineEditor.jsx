@@ -8,7 +8,7 @@ import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
 import { arrayMove } from '../lib/dnd/index.js';
-import { formatPercent, formatTimecode, timeAgo } from '../lib/formatters';
+import { formatPercent, formatTimecode, plural, timeAgo } from '../lib/formatters';
 import { canvasAspectRatio, bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
@@ -174,7 +174,7 @@ function TimelineProjectEditor({ projectId }) {
               onDiscard={discardAndExit}
             />
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-port-border">
-              <div className="flex items-center gap-2 flex-1 min-w-[120px]">
+              <div className="flex flex-wrap items-center gap-2 flex-1 basis-full sm:basis-96 min-w-[120px]">
                 <button
                   type="button"
                   onClick={() => navigate('/media/timeline')}
@@ -189,39 +189,43 @@ function TimelineProjectEditor({ projectId }) {
                   value={nameDraft}
                   onChange={(e) => setNameDraft(e.target.value)}
                   onBlur={(e) => renameProject(e.target.value)}
-                  className="flex-1 min-w-0 bg-transparent text-white font-medium text-lg focus:outline-none focus:bg-port-card focus:px-2 rounded transition-all"
+                  className="flex-1 min-w-0 sm:basis-80 bg-transparent text-white font-medium text-lg focus:outline-none focus:bg-port-card focus:px-2 rounded transition-all"
                 />
                 <span className="text-xs text-gray-500 hidden sm:inline truncate">
-                  {segments.length} segments · {overlays.length} overlays · {audio.tracks.length} beds · {formatTimecode(total)}
+                  {plural(segments.length, 'clip')} · {plural(overlays.length, 'overlay')} · {plural(audio.tracks.length, 'audio track')} · {formatTimecode(total)}
                 </span>
-                {project.source?.kind === 'film' && (
-                  <Link className="shrink-0 text-xs text-port-accent hover:underline" to={`/film/${encodeURIComponent(project.source.workId)}`}>
-                    From film: {filmTitle || 'Film'}
-                  </Link>
-                )}
-                {project.finishing && (
-                  <span
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-port-border px-2 py-0.5 text-xs text-gray-300"
-                    title="The render grades this cut with the film's look and its shots' own looks, timed to the prepared cut."
-                  >
-                    Film Look from Film
-                    <button
-                      type="button"
-                      onClick={removeFinishing}
-                      aria-label="Remove Film Look from this timeline"
-                      disabled={!!renderJobId || starting}
-                      className="px-1 text-gray-400 hover:text-white disabled:opacity-40"
-                    >
-                      Remove
-                    </button>
-                  </span>
+                {(project.source?.kind === 'film' || project.finishing) && (
+                  <div className="flex flex-wrap items-center gap-2 basis-full sm:basis-auto">
+                    {project.source?.kind === 'film' && (
+                      <Link className="sm:shrink-0 text-xs text-port-accent hover:underline" to={`/film/${encodeURIComponent(project.source.workId)}`}>
+                        From film: {filmTitle || 'Film'}
+                      </Link>
+                    )}
+                    {project.finishing && (
+                      <span
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-port-border px-2 py-0.5 text-xs text-gray-300"
+                        title="The render grades this cut with the film's look and its shots' own looks, timed to the prepared cut."
+                      >
+                        Film Look from Film
+                        <button
+                          type="button"
+                          onClick={removeFinishing}
+                          aria-label="Remove Film Look from this timeline"
+                          disabled={!!renderJobId || starting}
+                          className="px-1 text-gray-400 hover:text-white disabled:opacity-40"
+                        >
+                          Remove
+                        </button>
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={openSettings}
-                  className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-300 hover:text-white border border-port-border rounded-md hover:bg-port-border/50"
+                  className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-300 hover:text-white border border-port-border rounded-md hover:bg-port-border/50 pointer-coarse:min-h-11"
                   title="Media settings"
                 >
                   <SettingsIcon className="w-3.5 h-3.5" aria-hidden="true" /> Settings
@@ -231,7 +235,7 @@ function TimelineProjectEditor({ projectId }) {
                   onClick={() => setShowLibrary((v) => !v)}
                   aria-expanded={showLibrary}
                   aria-controls="timeline-library"
-                  className="px-2 py-1.5 text-xs text-gray-400 hover:text-white border border-port-border rounded-md"
+                  className="px-2 py-1.5 text-xs text-gray-400 hover:text-white border border-port-border rounded-md pointer-coarse:min-h-11"
                 >
                   {showLibrary ? 'Hide library' : 'Show library'}
                 </button>
@@ -239,7 +243,7 @@ function TimelineProjectEditor({ projectId }) {
                   type="button"
                   onClick={() => handleRender()}
                   disabled={segments.length === 0 || !!renderJobId || starting}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-port-success hover:bg-port-success/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm rounded-md"
+                  className="flex items-center gap-2 px-3 py-1.5 bg-port-success hover:bg-port-success/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm rounded-md pointer-coarse:min-h-11"
                 >
                   {renderJobId || starting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   {renderJobId ? `Rendering ${formatPercent(renderProgress * 100, { decimals: 0 })}` : starting ? 'Starting…' : 'Render'}
@@ -249,7 +253,7 @@ function TimelineProjectEditor({ projectId }) {
                     type="button"
                     onClick={handleCancel}
                     disabled={canceling}
-                    className="px-3 py-1.5 border border-port-border rounded-md text-sm text-gray-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="px-3 py-1.5 border border-port-border rounded-md text-sm text-gray-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed pointer-coarse:min-h-11"
                   >
                     {canceling ? 'Canceling…' : 'Cancel render'}
                   </button>
