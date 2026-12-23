@@ -139,6 +139,8 @@ describe.skipIf(!chrome)('Prompt Manager selection-first workspace geometry (#11
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`${origin}prompt-test?w=1000`, { timeout: 15000 });
+    // React renders after `load`; the hook exists once the first page mounts.
+    await page.waitForFunction(() => window.showPrompts);
     shared = { page, errors };
     return shared;
   };
