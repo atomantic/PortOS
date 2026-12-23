@@ -32,12 +32,12 @@ export default function IngredientHeader({ heading, title, record, name, backPat
           </Link>
         }
         title={resolvedTitle}
+        titleTooltip={`${name || record.name || '(untitled)'}\n${record.id}`}
         subtitle={
           <span className="inline-flex items-center gap-2">
             <span className={`shrink-0 text-[10px] uppercase tracking-wider font-normal px-2 py-0.5 rounded border ${badgeClass}`}>
               {record.type}
             </span>
-            <span className="font-mono" title={record.id}>{record.id}</span>
           </span>
         }
         actions={

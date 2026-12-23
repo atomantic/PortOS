@@ -27,4 +27,10 @@ describe('IngredientHeader', () => {
     renderHeader('character');
     expect(screen.queryByTestId('developed-as')).toBeNull();
   });
+
+  it('keeps the record id out of the header text, as the title tooltip', () => {
+    renderHeader('character');
+    expect(screen.queryByText('ing-1')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('title', 'Name\ning-1');
+  });
 });
