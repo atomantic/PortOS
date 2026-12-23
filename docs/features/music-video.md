@@ -75,15 +75,15 @@ See [HTML compositions](../HTML_COMPOSITIONS.md).
 
 A shot can hold several takes. Choosing one does not delete the others.
 
+An agent can upload a clip or still made in another app and file it under a shot
+in one call; its skill has the command. Media History shows what the file was
+made from.
+
 ### Repair baseline
 
 When a take is right except for one fault, pin it in **Compare takes**. Later
 takes and prompt edits are compared with the pin until you move it. Pinning
 renders nothing.
-
-An agent can upload a clip or still made in another app and file it under a shot
-in one call; its skill has the command. Media History shows what the file was
-made from.
 
 ## Refine a clip
 
