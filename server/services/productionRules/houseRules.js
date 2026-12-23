@@ -1,7 +1,7 @@
 /** Adds the owner's enabled house rules to one render's prompt, as one labelled addition after the owner's own text. */
 import { HOUSE_RULES_ADDITION_ID, enabledRules, houseRulesOff, leavesOutSpeech } from '../../lib/productionRules/houseRules.js';
 import { promptAddition } from '../../lib/modelInput.js';
-import { sceneRenderShot } from '../../lib/musicVideo/musicVideoShotTiming.js';
+import { isPerformanceScene } from '../../lib/musicVideo/musicVideoShotTiming.js';
 
 /**
  * `params` with the rules for `kind` (`'still'` or `'clip'`) joined to its prompt, or unchanged when none apply.
@@ -22,9 +22,9 @@ export async function withHouseRules(params, { kind, project, off = false, speak
   return { ...params, prompt: `${params.prompt}\n\n${addition.text}`, promptAdditions: [...(params.promptAdditions ?? []), addition] };
 }
 
-/** `withHouseRules` for a Music Video shot. */
+/** `withHouseRules` for a Music Video shot. A performance shot may show a singer, also where the song only drives the motion. */
 export const withMusicVideoHouseRules = (params, { kind, projectId, scene, off }) => withHouseRules(params, {
-  kind, off, project: `music-video:${projectId}`, speaks: async () => sceneRenderShot(scene) === 'lipsync',
+  kind, off, project: `music-video:${projectId}`, speaks: async () => isPerformanceScene(scene),
 });
 
 async function filmShotSpeaks({ workId, draftId, shotId }) {
