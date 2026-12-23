@@ -154,7 +154,8 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
     console.log('ℹ️ Local validation: lint, structural guards and focused tests only. Hosted CI owns broad coverage; pass --full for the complete CI plan locally.');
   }
 
-  describeBrowserSelection(plan.browser.files, plan.clientBrowser).forEach((line) => { console.log(line); });
+  const clientBrowser = plan.clientBrowser ?? { inClientStage: options.full && plan.client.mode !== 'skip' };
+  describeBrowserSelection(plan.browser.files, clientBrowser).forEach((line) => { console.log(line); });
 
   // Focused runs skip hygiene when the diff touches nothing it scans; --full always runs it.
   const hygiene = !downgraded || hygieneAffected(changedFiles, presentFiles);
