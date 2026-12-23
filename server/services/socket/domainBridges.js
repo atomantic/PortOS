@@ -171,6 +171,7 @@ export function setupDomainBridges(subscribers, { invalidateMindVisibility }) {
   for (const event of DIGITAL_TWIN_INVALIDATION_EVENTS) {
     digitalTwinEvents.on(event, () => emitToOperators('digital-twin:changed', {}));
   }
+  digitalTwinEvents.on('production-rules:changed', () => emitToOperators('production-rules:changed', {}));
 
   setupBrainBridge();
 

@@ -1,3 +1,4 @@
+import HouseRulesToggle from './HouseRulesToggle.jsx';
 import SentPromptPanel from './SentPromptPanel';
 import ModelReferenceImages from './ModelReferenceImages';
 
@@ -5,8 +6,18 @@ import ModelReferenceImages from './ModelReferenceImages';
  * What Generate will send (#11317): the server's preview, built by the same
  * code as the render, shown under a form's prompt box. The box above keeps only
  * the user's words; a refusal the render would give shows here instead.
+ * `houseRules` (`{ on, onChange }`) is this render's own switch for them.
  */
-export default function ModelInputPreview({ preview, prompt, onOpenPreview, onToggleLikeness, referencesIntro = null, alwaysShowFull = false, initiallyExpanded = false }) {
+export default function ModelInputPreview({ houseRules = null, ...props }) {
+  return (
+    <>
+      <ModelInput {...props} />
+      {houseRules && <HouseRulesToggle {...houseRules} additions={props.preview?.preview?.promptAdditions ?? null} />}
+    </>
+  );
+}
+
+function ModelInput({ preview, prompt, onOpenPreview, onToggleLikeness, referencesIntro = null, alwaysShowFull = false, initiallyExpanded = false }) {
   if (preview?.error) return <p role="alert" className="text-xs text-port-warning">{preview.error}</p>;
   const sent = preview?.preview;
   if (!sent) return null;

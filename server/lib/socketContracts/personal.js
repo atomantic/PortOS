@@ -41,6 +41,11 @@ export const PERSONAL_SOCKET_CONTRACTS = {
     summary: 'Invalidate Digital Twin status/settings after persistence or completed peer sync; contains no personal data.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  'production-rules:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate house rules after a rule, a project switch or a suggestion changed, here or by peer sync.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   'meatspace:death-clock:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate death-clock projection after local or federated inputs change.',

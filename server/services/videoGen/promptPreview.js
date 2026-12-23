@@ -10,6 +10,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
 import { isDirectTextVideo, planDirectTextVideoCanvas } from '../../lib/mediaModels/videoCanvas.js';
+import { withFilmHouseRules } from '../productionRules/houseRules.js';
 import { getSettings } from '../settings.js';
 import { VIDEO_GEN_MODE } from './modes.js';
 import { assertReactorNegativePromptSupported } from './negativePrompt.js';
@@ -46,6 +47,7 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
     const { applyProjectRenderPool } = await import('../musicVideo/render/renderPool.js');
     body = await applyProjectRenderPool(body);
   }
+  if (body.filmShot?.shotId) body = await withFilmHouseRules(body, { kind: 'clip', filmShot: body.filmShot });
   const uploads = Object.fromEntries(previewUploads.map((field) => [field, {}]));
   const settings = await getSettings();
   const continuity = body.continuityShot || body.musicVideo?.sceneId || body.filmShot?.shotId

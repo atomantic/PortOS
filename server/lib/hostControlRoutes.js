@@ -200,6 +200,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/pipeline': 'open',
   '/api/privacy': 'operator',
   // Director review findings and run state for Film and Music Video projects, as open as the projects themselves.
+  '/api/production-rules': 'open',
   '/api/project-reviews': 'open',
   '/api/prompts': 'open',
   '/api/provider-fallbacks': 'open',

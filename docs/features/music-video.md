@@ -406,6 +406,31 @@ API: `PATCH /api/music-video/:id/scenes/:sceneId/takes/:takeId` with
 `PATCH /api/music-video/:id/media-pool/marks` with `{ items, mark: "bad", reasons }`,
 which writes them on every take that holds the file.
 
+## House rules
+
+A house rule is one prompt line that holds for every video and film, such as
+"Nobody speaks. Mouths stay closed." The list starts empty. It belongs to you,
+not to a project, and syncs between your machines.
+
+Every enabled rule that fits the render is added after your own text as one
+**House rules** chip. The chip opens to its exact text and is saved with the sent
+prompt. A rule applies to stills, clips or both. A rule with the `silent` tag is
+left out of a shot where someone sings or speaks. Your prompt is never changed,
+and a rule already written in it is not repeated.
+
+- One render: untick **House rules** under the prompt. The next render has them again.
+- One video or film: untick **House rules in this video** on the Board, or **House
+  rules in this film** on the Shots panel.
+
+Refining a take, extending a clip, sequence coverage and a one-take prompt you
+typed yourself are sent without house rules.
+
+API: `GET /api/production-rules` lists `{ rules, projectsOff }`. `POST` adds
+`{ text, appliesTo, tags, enabled }`, `PATCH /:id` changes one and `DELETE /:id`
+removes it. `PUT /projects/:kind/:id` with `{ "off": true }` switches the rules off
+for one `music-video` or `film`. A render request takes `houseRules: false` in its
+card, `musicVideo` or `filmShot` fields.
+
 ## Compare takes
 
 Open **Compare takes** in a shot's **Clip** tab when it has two or more video

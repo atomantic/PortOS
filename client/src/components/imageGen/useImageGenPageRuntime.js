@@ -133,6 +133,7 @@ export function useImageGenPageRuntime() {
   const [searchParams, setSearchParams] = useSearchParams();
   const continuity = continuityFields(searchParams);
   const [continuityRevision, setContinuityRevision] = useState(0);
+  const [houseRules, setHouseRules] = useState(true);
   const settingsOpen = searchParams.get('settings') === '1';
   const openSettings = () => setSearchParams((previous) => {
     const next = new URLSearchParams(previous);
@@ -389,7 +390,7 @@ export function useImageGenPageRuntime() {
       denoise: fields.denoise,
     };
     payload.verifyImage = fields.verifyImage;
-    Object.assign(payload, musicVideoFilingFields(searchParams, { kind: 'image' }), filmFilingFields(searchParams), continuity, promptAdditionsField(presets));
+    Object.assign(payload, musicVideoFilingFields(searchParams, { kind: 'image' }), filmFilingFields(searchParams, { houseRules }), continuity, promptAdditionsField(presets));
     const hasInitImage = derived.i2iCapable && images.initImage.source != null;
     const hasReferenceImages = derived.populatedRefs.length > 0;
     const initFields = hasInitImage ? {
@@ -459,9 +460,11 @@ export function useImageGenPageRuntime() {
       const formData = buildFormData({ ...payload, ...initFields, ...referenceFields });
       const data = await generateImageMultipart(formData, { silent: true });
       rememberQueuedJob(data);
+      setHouseRules(true);
       return { payload, data };
     }
     const data = await submitImage(payload);
+    setHouseRules(true);
     return { payload, data };
   };
 
@@ -664,6 +667,7 @@ export function useImageGenPageRuntime() {
       needsFlux2Token: derived.isFlux2Model && !!flux2Status && flux2Status.venvInstalled && !flux2Status.hfTokenPresent,
       handleRegenerate,
       modelInputPreview,
+      houseRules: { on: houseRules, onChange: setHouseRules },
       buildStyleComparison,
       submitImage,
     },

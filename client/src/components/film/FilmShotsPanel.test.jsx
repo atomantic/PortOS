@@ -10,6 +10,7 @@ const scene = (sceneId, startSec) => ({
 });
 
 vi.mock('../../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
+vi.mock('../media/HouseRulesLine.jsx', () => ({ default: () => null }));
 vi.mock('../meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => <i data-testid="practice-offer" /> }));
 
 function renderRail(posters, extra = {}) {
