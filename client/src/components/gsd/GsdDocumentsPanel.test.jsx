@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as renderBare, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getGsdDocument: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock('../../services/apiGSD.js', () => ({
 
 import GsdDocumentsPanel from './GsdDocumentsPanel';
 
+const render = (ui) => renderBare(ui, { wrapper: MemoryRouter });
 const flushMicrotasks = () => new Promise(resolve => setTimeout(resolve, 0));
 
 const renderPanel = (selectedDoc = 'PROJECT.md') => render(
