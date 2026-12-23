@@ -63,6 +63,11 @@ export default function BucketLocations({ bucketId }) {
         {error && <p className="text-port-error break-words">{error}</p>}
         {result && <Result result={result} />}
       </div>
+      {result?.located.length > 0 && (
+        <p className="mt-3 text-xs text-port-text">
+          Replacing deletes the old files, so let this folder finish syncing first. A share from another PortOS computer that has not arrived here yet can miss a file until it is shared there again.
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         {result?.located.length > 0 && (
           <button type="button" className="port-btn port-btn-primary" disabled={!!busy} onClick={() => run('replace', replaceShareBucketLocations)}>
