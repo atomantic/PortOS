@@ -198,7 +198,7 @@ function QualityRunStatus({ runs, categories, loadError, error, busy, onStop, on
   if (!loadError && !error && batches.length === 0) return null;
   return <section aria-label="Checks in flight" className="min-w-0 w-full border-t border-port-border pt-3 space-y-2 text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h4 className="font-medium">Checks in flight</h4>
+      <h3 className="font-medium">Checks in flight</h3>
       {batches.length > 0 && <p role="status" className="tabular-nums">{formatCount(active)} active · {formatCount(pending)} pending</p>}
     </div>
     {loadError && <p role="status">

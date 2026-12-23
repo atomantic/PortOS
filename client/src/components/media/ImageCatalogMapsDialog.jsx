@@ -65,7 +65,7 @@ function NewCatalogItem({ busy, onCreate }) {
           {CATALOG_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
         </select>
       </div>
-      <button type="submit" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3" disabled={busy || !name.trim()}>Create and add</button>
+      <button type="submit" className="port-btn port-btn-secondary text-xs" disabled={busy || !name.trim()}>Create and add</button>
     </form>
   );
 }
@@ -179,7 +179,7 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
               </div>
             ))}
             {!adding ? (
-              <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3" onClick={() => setAdding(true)}>
+              <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => setAdding(true)}>
                 {records.length ? 'Add to another catalog item' : 'Add to a catalog item'}
               </button>
             ) : (
@@ -187,7 +187,7 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
                 <NewCatalogItem busy={busy !== null} onCreate={createAndAdd} />
                 <p className="text-[11px] text-port-text-muted">Or pick an existing item:</p>
                 <CatalogPickerPane onPickIngredient={addTo} excludedIngredients={linkedIds} />
-                <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3" onClick={() => setAdding(false)}>Cancel</button>
+                <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => setAdding(false)}>Cancel</button>
               </div>
             )}
           </section>
@@ -228,7 +228,7 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
                 : settingsLoaded && <p className="text-xs text-port-warning">Enable an image backend in <Link to="/media/image?settings=1" className="underline">image settings</Link> to make maps with an image model.</p>
             )}
             {!local && body && <ModelInputPreview preview={preview} prompt="" />}
-            <button type="button" className="port-btn-primary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3 inline-flex items-center gap-1"
+            <button type="button" className="port-btn port-btn-primary text-xs"
               disabled={!body || busy !== null || (!local && !preview.preview)} onClick={send}>
               {busy === 'map' && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}Make {SURFACE_MAP_LABELS[type].toLowerCase()}
             </button>
@@ -241,7 +241,7 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
             {!usingAsMap ? (
               <div className="flex flex-wrap gap-1">
                 {MENU_MAP_TYPES.map((t) => (
-                  <button key={t} type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3" onClick={() => setUsingAsMap(t)}>
+                  <button key={t} type="button" className="port-btn port-btn-secondary text-xs" onClick={() => setUsingAsMap(t)}>
                     Use as a {SURFACE_MAP_LABELS[t].toLowerCase()} of…
                   </button>
                 ))}
@@ -250,7 +250,7 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
               <div className="rounded border border-port-border p-2 space-y-2">
                 <p className="text-xs text-port-text">Pick the catalog image this is a {SURFACE_MAP_LABELS[usingAsMap].toLowerCase()} of. It is checked against that image and kept as a candidate for 3D work.</p>
                 <CatalogPickerPane excluded={[mediaKey]} onPick={fileAsMap} />
-                <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3" disabled={busy === 'use'} onClick={() => setUsingAsMap(null)}>Cancel</button>
+                <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy === 'use'} onClick={() => setUsingAsMap(null)}>Cancel</button>
               </div>
             )}
           </section>

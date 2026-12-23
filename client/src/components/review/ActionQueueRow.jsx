@@ -28,6 +28,7 @@ import GitHubNotificationCard from '../github/GitHubNotificationCard';
 import XDraftAttachments from '../x/XDraftAttachments';
 import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
 import { timeAgo, formatCount } from '../../lib/formatters';
+import PostMoreOptionsLink from '../meatspace/post/PostMoreOptionsLink.jsx';
 import PostPromptShown from '../meatspace/post/PostPromptShown.jsx';
 import { getCosAgent } from '../../services/apiAgents.js';
 
@@ -504,6 +505,7 @@ export default function ActionQueueRow({
             <ArrowRight size={16} /> {item.drillLabel || 'Open source'}
           </button>
         )}
+        {item.id === 'product:daily-post' && <PostMoreOptionsLink from="review" />}
       </div>
     </div>
   );

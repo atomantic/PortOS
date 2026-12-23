@@ -1,5 +1,5 @@
 import { getSettings, updateSettings, updateSettingsWith } from './settings.js';
-import { getSelectableProviders, isOllamaBackedProvider } from './provider/providers.js';
+import { getProviderById, getSelectableProviders, isOllamaBackedProvider } from './provider/providers.js';
 import * as brainStorage from './brain/brainStorage.js';
 import * as universeService from './universeBuilder.js';
 import * as storyBuilderService from './storyBuilder.js';
@@ -12,6 +12,7 @@ import { getVoiceConfig, updateVoiceConfig } from './voice/config.js';
 import { isPlainObject } from '../lib/objects.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { effortLevelsForProvider } from '../lib/provider/providerModels.js';
+import { isToolFreeOneShotProvider } from '../lib/provider/providerVendors.js';
 import { isAutofixerProvider } from '../lib/provider/providerOneShotArgs.js';
 import { assertAutofixerProvider } from './provider/autofixerProvider.js';
 import { PRIVATE_SECURITY_TASK_TYPE } from '../lib/privateSecurityPolicy.js';
@@ -239,6 +240,29 @@ const settingsHandlers = [
       link: '/models/embeddings',
     }),
     update: ({ providerId, model }) => updateSettings({ embeddings: { provider: providerId || 'none', model } }),
+  },
+  {
+    id: 'settings.tasteMemory',
+    collect: ({ settings, providers }, id) => ({
+      area: 'Memory & Catalog',
+      label: 'Aesthetic memory learning',
+      source: id,
+      providerId: settings.tasteMemory?.providerId,
+      model: settings.tasteMemory?.model,
+      providerOptions: providers.filter(isToolFreeOneShotProvider).map(p => ({ id: p.id, name: p.name, enabled: p.enabled !== false })),
+      providerPlaceholder: 'Default model',
+      providerTypes: ['api', 'cli'],
+      notes: 'Learns what you like and avoid from your ratings, boards and picks. It runs only when you press Learn now or turn on its schedule.',
+      link: '/digital-twin/taste',
+    }),
+    update: async ({ providerId, model }) => {
+      if (providerId && !isToolFreeOneShotProvider(await getProviderById(providerId))) {
+        throw validationError('Choose a provider that can run without tools');
+      }
+      await updateSettingsWith(current => ({
+        ...current, tasteMemory: { ...current.tasteMemory, providerId: providerId || null, model: (providerId && model) || null },
+      }));
+    },
   },
   ...automationSettingsHandlers,
   ...creativeDirectorHandlers,

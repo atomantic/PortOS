@@ -37,6 +37,7 @@ export default function usePostLauncherData(config, timezone) {
   // until a skill is mastered and its review interval elapses; a load failure
   // silently degrades to a plain Quick session.
   const [reviewReps, setReviewReps] = useState([]);
+  const [reviewRepsLoaded, setReviewRepsLoaded] = useState(false);
   // A failed read must not look like "no reviews due": the Quick session and the
   // skill-review rows both depend on it.
   const [reviewRepsError, setReviewRepsError] = useState(null);
@@ -65,12 +66,14 @@ export default function usePostLauncherData(config, timezone) {
   // Learn cards due now. Zero until known: a failed read only leaves Learn out of
   // the composed session, and the Learn page reports the failure itself.
   const [learnDueCount, setLearnDueCount] = useState(0);
+  const [learnLoaded, setLearnLoaded] = useState(false);
 
   const loadReviewReps = useCallback(() => {
     setReviewRepsError(null);
     getPostReviewReps(5, { silent: true })
       .then(r => setReviewReps(r?.reps || []))
-      .catch(err => setReviewRepsError(err instanceof Error ? err : new Error('Request failed')));
+      .catch(err => setReviewRepsError(err instanceof Error ? err : new Error('Request failed')))
+      .finally(() => setReviewRepsLoaded(true));
   }, []);
 
   useEffect(() => {
@@ -93,7 +96,8 @@ export default function usePostLauncherData(config, timezone) {
       .catch(() => { if (active) setMemoryItemsState({ status: 'error', items: [] }); });
     getLearnDecks({ silent: true })
       .then(decks => { if (active) setLearnDueCount(countDueCards(decks)); })
-      .catch(err => console.warn('⚠️ Failed to load Learn cards: ' + err.message));
+      .catch(err => console.warn('⚠️ Failed to load Learn cards: ' + err.message))
+      .finally(() => { if (active) setLearnLoaded(true); });
     return () => { active = false; };
   }, [loadReviewReps]);
 
@@ -158,5 +162,7 @@ export default function usePostLauncherData(config, timezone) {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, recentPractice, morseWpm, todayMinutesTotal,
     memoryItemsState, learnDueCount, cognitiveProgress,
+    // Everything a one-tap start chooses from has answered, even if with an error.
+    drillSourcesSettled: reviewRepsLoaded && recommendationsLoaded && learnLoaded && memoryItemsState.status !== 'loading',
   };
 }

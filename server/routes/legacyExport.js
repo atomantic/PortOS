@@ -8,7 +8,7 @@ import { legacyExportSchema } from '../lib/documentValidation.js';
 const router = Router();
 
 // GET /api/legacy-export/preview — section presence + counts + estimated size,
-// without building the zip. Cheap enough to call on page load.
+// without building the zip.
 router.get('/preview', asyncHandler(async (req, res) => {
   const preview = await previewLegacyExport();
   res.json(preview);

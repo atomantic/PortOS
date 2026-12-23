@@ -1,13 +1,16 @@
 import { useState, useEffect } from 'react';
 import { ArrowLeft, Loader, AlertCircle } from '../../icons';
+import { Link } from '../../../lib/router/index.js';
 import { getPostSession } from '../../../services/apiMeatspace.js';
+import { returnPageLabel } from '../../../lib/returnPath.js';
 import PostSessionSummary from './PostSessionSummary';
 
 // Deep-linkable view of ANY saved session (/post/session/:id). Reached after a
 // just-completed session saves, and from a History row — the same summary the
 // post-save screen shows, minus the Save button. A stale/deleted id renders a
-// not-found fallback (URL-is-source-of-truth convention).
-export default function PostSessionDetail({ id, onBack }) {
+// not-found fallback (URL-is-source-of-truth convention). `returnPath` is the page
+// a one-tap drill was started from.
+export default function PostSessionDetail({ id, onBack, returnPath = null }) {
   const [session, setSession] = useState(null);
   const [status, setStatus] = useState('loading'); // loading | ready | notfound
 
@@ -68,6 +71,13 @@ export default function PostSessionDetail({ id, onBack }) {
         plan={session.plan}
         actualDurationMs={session.actualDurationMs}
       />
+
+      {returnPath && (
+        <Link to={returnPath} className="port-btn port-btn-primary flex w-full gap-2">
+          <ArrowLeft size={16} aria-hidden="true" />
+          Back to {returnPageLabel(returnPath)}
+        </Link>
+      )}
     </div>
   );
 }

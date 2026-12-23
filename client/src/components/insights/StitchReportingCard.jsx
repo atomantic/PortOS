@@ -101,7 +101,7 @@ export default function StitchReportingCard() {
         </p>
         <button
           type="button"
-          className={signedIn ? 'text-xs text-port-text-muted hover:text-port-text' : 'port-btn-primary text-sm'}
+          className={signedIn ? 'text-xs text-port-text-muted hover:text-port-text' : 'port-btn port-btn-primary'}
           disabled={busy !== null}
           onClick={signIn}
         >
@@ -129,7 +129,7 @@ export default function StitchReportingCard() {
               {listed.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
               {status.workspaceId && !savedListed && <option value={status.workspaceId}>{status.workspaceId}</option>}
             </select>
-            <button type="button" className="port-btn-secondary text-sm" disabled={!picked || picked === status.workspaceId || busy !== null}
+            <button type="button" className="port-btn port-btn-secondary" disabled={!picked || picked === status.workspaceId || busy !== null}
               onClick={() => chooseWorkspace(picked).then(() => setChoice(''))}>
               Use for daily reports
             </button>
@@ -143,7 +143,7 @@ export default function StitchReportingCard() {
             <input id="stitch-workspace-id" value={manualId} placeholder={status.workspaceId || ''} onChange={(event) => setManualId(event.target.value)}
               className={fieldClass} autoComplete="off" spellCheck={false} />
           </div>
-          <button type="button" className="port-btn-secondary text-sm" disabled={!manualId.trim() || busy !== null}
+          <button type="button" className="port-btn port-btn-secondary" disabled={!manualId.trim() || busy !== null}
             onClick={() => chooseWorkspace(manualId.trim()).then(() => setManualId(''))}>
             Save
           </button>
@@ -156,7 +156,7 @@ export default function StitchReportingCard() {
         </p>
         <button
           type="button"
-          className="port-btn-secondary text-sm"
+          className="port-btn port-btn-secondary"
           disabled={!status.workspaceId || !signedIn || unsavedChoice || busy !== null}
           onClick={() => run('send', () => sendStitchReport(false, { silent: true }))}
         >

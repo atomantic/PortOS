@@ -43,6 +43,7 @@ vi.mock('../services/mediaJobQueue/index.js', () => ({
 
 const { PATHS } = await import('../lib/fileUtils.js');
 const { createTrack, getTrack, buildRenderAppend, mutateTrackRenders } = await import('../services/tracks/index.js');
+const { recordEvents } = await import('../services/sharing/recordEvents.js');
 const { default: routes } = await import('./daw.js');
 const app = express();
 // The production body limit: a compiled song can be several hundred KiB.
@@ -75,6 +76,19 @@ it('creates, lists, reads, serializes patches and soft-deletes sessions', async 
   expect((await api('delete', base)).status).toBe(200);
   expect((await api('get', base)).status).toBe(404);
   expect((await api('patch', base, { title: 'Revive' })).status).toBe(404);
+});
+
+it('announces each saved change once, and nothing for a read or a refused save', async () => {
+  const announced = [];
+  const listen = ({ recordKind, recordId }) => { if (recordKind === 'dawSession') announced.push(recordId); };
+  for (const event of ['updated', 'invalidated', 'deleted']) recordEvents.on(event, listen);
+  const { id } = await create({ title: 'Announced' });
+  await api('patch', `/sessions/${id}`, { bpm: 100 });
+  await api('get', '/sessions');
+  await api('patch', `/sessions/${id}`, { bpm: 500 });
+  await api('delete', `/sessions/${id}`);
+  for (const event of ['updated', 'invalidated', 'deleted']) recordEvents.off(event, listen);
+  expect(announced).toEqual([id, id, id]);
 });
 
 it('round trips SuperCollider source larger than the old lane-only limit', async () => {

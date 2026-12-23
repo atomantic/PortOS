@@ -19,6 +19,7 @@ vi.mock('../../services/apiCodeAnimation.js', async load => {
     },
     patchFilm: vi.fn(),
     promoteFilm: vi.fn(),
+    deleteCodeAnimationProject: vi.fn(),
     listProductionFilmHistory: vi.fn(),
   };
 });
@@ -84,6 +85,21 @@ it('shows the film\'s Brain threads strip', async () => {
     <Routes><Route path="/code-animation/production/films/:filmId/:tab?/:shotId?" element={<ProductionFilm />} /></Routes>
   </MemoryRouter>);
   expect((await screen.findByTestId('threads-strip')).textContent).toBe(`code-animation-film:${id}`);
+});
+
+it('deletes the film from its actions menu after asking, then returns to Productions', async () => {
+  filmApi.deleteCodeAnimationProject.mockResolvedValue({ id, deleted: true });
+  render(<MemoryRouter initialEntries={[`/code-animation/production/films/${id}/shots`]}><Location /><Routes>
+    <Route path="/code-animation/production" element={<p>Productions list</p>} />
+    <Route path="/code-animation/production/films/:filmId/:tab?" element={<ProductionFilm />} />
+  </Routes></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Film actions' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete production' }));
+  expect(filmApi.deleteCodeAnimationProject).not.toHaveBeenCalled();
+  const confirm = within(screen.getByRole('group', { name: 'Confirm deleting Silent example' }));
+  await act(async () => { fireEvent.click(confirm.getByRole('button', { name: 'Delete' })); });
+  expect(filmApi.deleteCodeAnimationProject).toHaveBeenCalledWith(id, { silent: true });
+  expect(await screen.findByText('Productions list')).toBeInTheDocument();
 });
 
 it('keeps film detail drafts after a rejected save', async () => {

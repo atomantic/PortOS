@@ -40,6 +40,7 @@ import { decisionClassifierSettingsSchema } from './decisionEngineSettings.js';
 import { skillsSettingsSchema } from './skillsValidation.js';
 import { agentContextSettingsSchema } from './agent/agentContextValidation.js';
 import { federationSettingsSchema } from './federatedMediaValidation.js';
+import { tasteMemorySettingsSchema } from './digitalTwin/tasteMemorySettings.js';
 
 // Declarative slice → schema table. Each slice is validated only when present
 // (`!== undefined`), so null/false/'' payloads are checked like any other value.
@@ -80,6 +81,7 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['instanceFeatureGroups', instanceFeatureGroupSettingsSchema],
   ['featurePriorities', featurePrioritySettingsSchema],
   ['agentContext', agentContextSettingsSchema],
+  ['tasteMemory', tasteMemorySettingsSchema],
   ['pipelineEditorialChecks', pipelineEditorialChecksSettingsSchema.partial()],
   ['privacy', privacySettingsSchema.partial()],
   ['seriesAutopilot', seriesAutopilotSettingsSchema.partial()],
@@ -187,7 +189,7 @@ const explicitSlicePartialSchemas = {
 // Executable-policy parents, credentials and auth keep their dedicated routes and are deliberately absent.
 const PATCHABLE_VALIDATOR_SLICES = [
   'apiAccess', 'agentContext', 'autofixer', 'backup', 'codeReview', 'creativeProviders', 'defaultModel', 'embeddings', 'federation', 'imessage',
-  'location', 'messages', 'mortalloom', 'signal', 'spotify', 'untrustedContent', 'youtube',
+  'location', 'messages', 'mortalloom', 'signal', 'spotify', 'tasteMemory', 'untrustedContent', 'youtube',
 ];
 const validatorFor = (path) => SETTINGS_SLICE_VALIDATORS.find(([candidate]) => candidate === path)[1];
 const derivedSlicePartialSchemas = Object.fromEntries(

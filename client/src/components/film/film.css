@@ -13,7 +13,6 @@
   color: var(--film-fg);
 }
 .film :is(button, summary, select):not(:disabled) { cursor: pointer; }
-.film :is(a, button, select, input, textarea, summary):focus-visible { outline: 2px solid rgb(var(--port-focus-ring)); outline-offset: 2px; }
 .film-panel { min-width: 0; border-radius: 12px; border: 1px solid var(--film-line); background: var(--film-panel); }
 .film-btn, .film-field {
   min-height: 38px; max-width: 100%; border-radius: 7px; padding: 8px 12px;

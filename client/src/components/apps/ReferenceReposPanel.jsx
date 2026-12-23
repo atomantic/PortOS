@@ -226,10 +226,10 @@ export default function ReferenceReposPanel({ appId, appName }) {
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-white flex items-center gap-2">
             <GitBranch size={14} /> Reference Repos
             {refreshing && <RefreshCw size={11} className="animate-spin text-gray-500" />}
-          </h3>
+          </h2>
           <p className="text-xs text-gray-500 mt-0.5">
             Upstream repos {appName} watches for clean-room reimplementation. The <code className="text-port-accent">reference-watch</code> task runs on demand unless you schedule it in <Link to={`/apps/${encodeURIComponent(appId)}/automation`} className="text-port-accent hover:underline">Automation</Link>. Each run fetches each one, runs a security screen, and — for adoption-worthy commits — records slug-tagged <code>[ref-watch-…]</code> proposals in {refWatchDestination(workTracker)}. No source-code edits, no separate review file.
           </p>

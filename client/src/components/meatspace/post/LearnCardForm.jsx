@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import FilePickerButton from '../../ui/FilePickerButton';
 import { FormField } from '../../ui/FormField';
+import ColorSwatch from './ColorSwatch';
 import { Save, Upload } from '../../icons';
 import { plural } from '../../../lib/formatters.js';
 import { LEARN_LIMITS, parseLearnCards } from '../../../../../server/lib/post/postLearnCards.js';
@@ -65,7 +66,7 @@ export default function LearnCardForm({ withTitle = false, submitLabel, onSubmit
           />
         </FormField>
       )}
-      <FormField label="Cards" hint="One card per line: the prompt, then a | and the answer. Two columns copied from a spreadsheet also work." error={error}>
+      <FormField label="Cards" hint="One card per line: the prompt, then a | and the answer. Two columns copied from a spreadsheet also work. Add a third part such as #008080 to show a color with the prompt." error={error}>
         <textarea
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -83,7 +84,9 @@ export default function LearnCardForm({ withTitle = false, submitLabel, onSubmit
               : `${plural(cards.length, 'card')} ready`}
           </p>
           {cards.slice(0, PREVIEW_COUNT).map((card) => (
-            <p key={JSON.stringify(card)} className="break-words text-port-text">{card.prompt} → {card.answer}</p>
+            <p key={JSON.stringify(card)} className="break-words text-port-text">
+              {card.color && <ColorSwatch color={card.color} className="mr-1.5 h-3.5 w-6 align-middle" />}{card.prompt} → {card.answer}
+            </p>
           ))}
           {skippedLines.length > 0 && (
             <p className="text-port-warning">

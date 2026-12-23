@@ -14,6 +14,8 @@ import Film from '../pages/Film.jsx';
 // A stand-in for the server's push channel: tests emit the events the real socket would deliver.
 const socketListeners = vi.hoisted(() => new Map());
 vi.mock('../components/threads/RecordThreadsStrip.jsx', () => ({ default: ({ kind, id }) => <div data-testid="thread-strip" data-kind={kind} data-id={id} /> }));
+// The practice link reads feature and POST state of its own; its suite covers when it shows.
+vi.mock('../components/meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
 vi.mock('../services/socket', () => ({
   default: {
     on: (event, handler) => socketListeners.set(event, [...(socketListeners.get(event) || []), handler]),

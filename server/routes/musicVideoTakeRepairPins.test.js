@@ -141,6 +141,30 @@ describe('Music Video take repair pins', () => {
     expect((await request(app).get(`${base()}/take-repair-pins`)).body).toEqual({ pins: {} });
   });
 
+  // The open project leaves out the prompt of a take the shot does not use (#25799). A baseline that then saved
+  // "no prompt" would keep it: an edit never replaces the request of the same media.
+  it.each([
+    ['an older tab, which sends no prompt', { prompt: null, model: null }],
+    ['a tab or agent that passes the mark on', { promptOmitted: true, model: 'example-model' }],
+    ['a request that is left out', undefined],
+  ])('pins the stored prompt for %s', async (_who, sent) => {
+    const open = (await request(app).get(base())).body.scenes[0].takes.find((item) => item.takeId === 'mvt-2');
+    expect(open).toMatchObject({ promptOmitted: true });
+    const pinned = await pinTake2({ request: sent });
+    expect(pinned.status).toBe(200);
+    const pin = pinned.body.pins[sceneA.sceneId];
+    expect(pin.request.prompt).toBe('The girl laughs. The red cup sits on the table.');
+    expect(pin.request).not.toHaveProperty('promptOmitted');
+    expect((await projects.getProject(project.id)).takeRepairPins[sceneA.sceneId].request).toEqual(pin.request);
+  });
+
+  it('refuses a left-out prompt when the take is no longer on the shot, and records none for a take that has none', async () => {
+    const gone = await pinTake2({ media: { kind: 'clip', id: 'clip-9.mp4', label: 'Take 9' }, request: { promptOmitted: true } });
+    expect(gone.body.code).toBe('TAKE_REPAIR_TAKE_GONE');
+    const bare = await pinTake2({ media: { kind: 'clip', id: 'clip-1.mp4', label: 'Take 1' }, request: { prompt: null } });
+    expect(bare.body.pins[sceneA.sceneId].request.prompt).toBeNull();
+  });
+
   it('refuses a pin on a shot that does not exist and an invalid range', async () => {
     expect((await request(app).put(pinUrl('no-such-shot')).send({ baseRevision: null, pin: { media: { kind: 'clip', id: 'clip-1.mp4', label: '' } } })).status).toBe(404);
     expect((await pinTake2({ range: { inSec: 3, outSec: 1 } })).status).toBe(400);

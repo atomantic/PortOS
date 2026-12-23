@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
   updateSettingsWith: vi.fn(),
+  getProviderById: vi.fn(),
   getSelectableProviders: vi.fn(),
   getAllProviders: vi.fn(),
   loadMeta: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock('./settings.js', () => ({
   updateSettingsWith: mocks.updateSettingsWith,
 }));
 vi.mock('./provider/providers.js', async () => ({
+  getProviderById: mocks.getProviderById,
   getSelectableProviders: mocks.getSelectableProviders,
   getAllProviders: mocks.getAllProviders,
   // Pure predicate, deliberately NOT stubbed: the curated payload's
