@@ -1,21 +1,21 @@
 /**
- * Test for migration 517 — list the current Claude models on the Claude Code providers.
+ * Test for migration 521 — list the current Claude models on the Claude Code providers.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import migration from './517-claude-current-models.js';
+import migration from './521-claude-current-models.js';
 
-describe('migration 517 — current Claude models', () => {
+describe('migration 521 — current Claude models', () => {
   let rootDir;
   const path = () => join(rootDir, 'data/providers.json');
   const write = (providers) => writeFileSync(path(), `${JSON.stringify({ providers }, null, 2)}\n`);
   const raw = () => readFileSync(path(), 'utf-8');
 
   beforeEach(() => {
-    rootDir = mkdtempSync(join(tmpdir(), 'mig517-'));
+    rootDir = mkdtempSync(join(tmpdir(), 'mig521-'));
     mkdirSync(join(rootDir, 'data'));
   });
   afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
