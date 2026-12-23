@@ -15,7 +15,7 @@
  *  - Install and removal reserve the runtime against rig/retarget admission and wait for
  *    runs already holding it to finish (`inFlight.js#reserveRiggingMaintenance`).
  */
-import { existsSync, lstatSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { rm, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -87,23 +87,54 @@ const isSymlink = (p) => {
   }
 };
 
+const directoryIdentity = (p) => {
+  const stat = lstatSync(p, { bigint: true });
+  return { dev: String(stat.dev), ino: String(stat.ino) };
+};
+
+/** Whether the marker names this exact directory (by device and inode), not merely this path. */
+function markerMatches(home) {
+  const marker = riggingOwnershipMarker(home);
+  if (!existsSync(marker) || isSymlink(marker) || !lstatSync(marker).isFile()) return false;
+  let recorded;
+  try {
+    recorded = JSON.parse(readFileSync(marker, 'utf8'));
+  } catch {
+    return false;
+  }
+  const actual = directoryIdentity(riggingOwnedPrefix(home));
+  return recorded?.dev === actual.dev && recorded?.ino === actual.ino;
+}
+
+/** Record that PortOS owns the prefix now at the reserved path. */
+const writeOwnershipMarker = (home) => writeFileSync(
+  riggingOwnershipMarker(home), `${JSON.stringify(directoryIdentity(riggingOwnedPrefix(home)))}\n`,
+);
+
 /**
- * Who owns the reserved prefix: 'absent', 'portos' (marker, or a legacy env verified as the
- * reviewed install), 'empty' (an unmarked empty directory, safe to rmdir), or 'foreign'.
- * A symlinked `~/.portos`, `envs` or prefix is always foreign: removal could follow it elsewhere.
+ * Who owns the reserved prefix: 'absent', 'portos' (a marker bound to this directory, or a
+ * legacy env verified as the reviewed install), 'empty' (an unmarked empty directory, safe to
+ * rmdir), or 'foreign'. A symlinked `~/.portos`, `envs`, prefix or marker is always foreign,
+ * even when the prefix is missing: removal or install could follow it elsewhere.
  */
 export function riggingPrefixOwnership({ home = homedir(), readiness = null } = {}) {
   const prefix = riggingOwnedPrefix(home);
-  const chain = [join(home, '.portos'), join(home, '.portos', 'envs'), prefix];
-  if (chain.some(isSymlink)) return existsSync(prefix) || isSymlink(prefix) ? 'foreign' : 'absent';
+  const chain = [join(home, '.portos'), join(home, '.portos', 'envs'), prefix, riggingOwnershipMarker(home)];
+  if (chain.some(isSymlink)) return 'foreign';
   if (!existsSync(prefix)) return 'absent';
   if (!lstatSync(prefix).isDirectory()) return 'foreign';
-  if (existsSync(riggingOwnershipMarker(home))) return 'portos';
+  if (markerMatches(home)) return 'portos';
   // Installed before the marker existed: adopt only the exact reviewed env, importing the pin.
   const python = join(prefix, 'bin', 'python');
   if (readiness?.ready && readiness.interpreter === python
     && readiness.moduleVersion === RIGGING_RUNTIME.moduleVersion) return 'portos';
   return readdirSync(prefix).length === 0 ? 'empty' : 'foreign';
+}
+
+/** Mark a verified legacy install (no marker yet) so later removals can prove ownership cheaply. */
+function adoptVerifiedInstall(home, readiness) {
+  if (!readiness?.ready || markerMatches(home)) return;
+  if (riggingPrefixOwnership({ home, readiness }) === 'portos') writeOwnershipMarker(home);
 }
 
 const foreignPrefixError = (home) => `${riggingOwnedPrefix(home)} exists, but PortOS did not create it, so PortOS leaves it alone. Move it aside to let PortOS manage the rigging runtime.`;
@@ -137,10 +168,7 @@ async function withMaintenance(onProgress, work) {
 export async function installRiggingRuntime({ onProgress = () => {}, lease, home = homedir(), env = process.env } = {}) {
   const before = await getRiggingReadiness({ refresh: true });
   if (before.ready) {
-    // Adopt a verified legacy install so a later removal can prove ownership.
-    if (riggingPrefixOwnership({ home, readiness: before }) === 'portos' && !existsSync(riggingOwnershipMarker(home))) {
-      writeFileSync(riggingOwnershipMarker(home), 'rigging\n');
-    }
+    adoptVerifiedInstall(home, before);
     return { success: true, note: 'is already installed' };
   }
   const baseEnv = softwareInstallerEnv(env);
@@ -220,11 +248,14 @@ async function drive({ io }) {
   try {
     if (desired) {
       const readiness = await getRiggingReadiness({ refresh: true });
+      adoptVerifiedInstall(jobHome(), readiness);
       if (!readiness.installable || !riggingInstallPlan().canInstall) return null;
       return start({ io, goal: true });
     }
-    const ownership = riggingPrefixOwnership({ home: jobHome() });
-    if (ownership === 'absent' || ownership === 'foreign') return null;
+    // The removal job itself verifies ownership (with a fresh readiness probe) and names a
+    // folder it refuses; here only "nothing at the path" skips it.
+    const prefix = riggingOwnedPrefix(jobHome());
+    if (!existsSync(prefix) && !isSymlink(prefix)) return null;
     return start({ io, goal: false });
   } catch (error) {
     // A busy job settles later and re-drives from its onSettled.

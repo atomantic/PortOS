@@ -60,8 +60,10 @@ def install():
     # A second invocation cannot reserve the same path, even before Conda registers it.
     prefix.mkdir()
     # Provenance for PortOS uninstall/repair: only a prefix this script reserved may be removed.
+    # Bound to this directory's identity, so a later unrelated folder at the same path is not trusted.
     marker = prefix.parent / '.rigging.portos-owned'
-    marker.write_text('rigging\n')
+    reserved = prefix.stat()
+    marker.write_text(json.dumps({'dev': str(reserved.st_dev), 'ino': str(reserved.st_ino)}) + '\n')
     env = {key: value for key, value in os.environ.items() if key not in {'PYTHONPATH', 'PYTHONHOME'}}
     env['PYTHONNOUSERSITE'] = '1'
     try:

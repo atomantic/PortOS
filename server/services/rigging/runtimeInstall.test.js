@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, existsSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, renameSync, mkdirSync, mkdtempSync, existsSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -59,11 +59,17 @@ beforeEach(() => {
   __resetRiggingDesiredState();
 });
 
+/** What setup-rigging.py records: the reserved directory's device and inode. */
+function writeMarkerFor(home) {
+  const stat = lstatSync(riggingOwnedPrefix(home), { bigint: true });
+  writeFileSync(riggingOwnershipMarker(home), JSON.stringify({ dev: String(stat.dev), ino: String(stat.ino) }));
+}
+
 /** A home whose prefix was reserved by the setup script (marker beside it). */
 function ownedHome({ withContent = true } = {}) {
   const home = tempDir(join(tmpdir(), 'portos-home-'));
   mkdirSync(join(riggingOwnedPrefix(home), withContent ? 'bin' : ''), { recursive: true });
-  writeFileSync(riggingOwnershipMarker(home), 'rigging\n');
+  writeMarkerFor(home);
   return home;
 }
 
@@ -154,6 +160,27 @@ describe('riggingPrefixOwnership', () => {
     writeFileSync(join(target, 'envs', '.rigging.portos-owned'), 'rigging\n');
     const home = tempDir(join(tmpdir(), 'portos-home-'));
     symlinkSync(target, join(home, '.portos'));
+    expect(riggingPrefixOwnership({ home })).toBe('foreign');
+    // Even with nothing at the leaf, a redirected parent is refused.
+    rmSync(join(target, 'envs', 'rigging'), { recursive: true });
+    expect(riggingPrefixOwnership({ home })).toBe('foreign');
+  });
+
+  it('does not trust a stale marker for a replaced folder, nor a malformed or symlinked marker', () => {
+    const home = ownedHome();
+    // The reviewed env moved away (kept, so the replacement cannot reuse its inode) and an
+    // unrelated folder took its path.
+    renameSync(riggingOwnedPrefix(home), `${riggingOwnedPrefix(home)}-moved`);
+    mkdirSync(join(riggingOwnedPrefix(home), 'someone-elses'), { recursive: true });
+    expect(riggingPrefixOwnership({ home })).toBe('foreign');
+
+    writeFileSync(riggingOwnershipMarker(home), 'not json');
+    expect(riggingPrefixOwnership({ home })).toBe('foreign');
+
+    const elsewhere = tempDir(join(tmpdir(), 'portos-marker-'));
+    writeFileSync(join(elsewhere, 'm'), '{}');
+    rmSync(riggingOwnershipMarker(home));
+    symlinkSync(join(elsewhere, 'm'), riggingOwnershipMarker(home));
     expect(riggingPrefixOwnership({ home })).toBe('foreign');
   });
 });
@@ -252,6 +279,26 @@ describe('reconcileRiggingRuntime', () => {
       if (env === undefined) delete process.env.CONDA_EXE;
       else process.env.CONDA_EXE = env;
     }
+  });
+
+  it('removes a verified legacy install (no marker) through the real off toggle', async () => {
+    const home = tempDir(join(tmpdir(), 'portos-home-'));
+    mkdirSync(join(riggingOwnedPrefix(home), 'bin'), { recursive: true });
+    const legacy = { ready: true, interpreter: join(riggingOwnedPrefix(home), 'bin', 'python'), moduleVersion: '5.2.3' };
+    __resetRiggingDesiredState(home);
+    mock.readiness = [legacy, { ready: false }];
+    const job = await reconcileRiggingRuntime({ io: null, enabled: false });
+    expect(job?.started).toBe(true);
+    await vi.waitFor(() => expect(existsSync(riggingOwnedPrefix(home))).toBe(false));
+  });
+
+  it('adopts a verified legacy install when the feature is turned on', async () => {
+    const home = tempDir(join(tmpdir(), 'portos-home-'));
+    mkdirSync(join(riggingOwnedPrefix(home), 'bin'), { recursive: true });
+    __resetRiggingDesiredState(home);
+    mock.readiness = [{ ready: true, installable: false, interpreter: join(riggingOwnedPrefix(home), 'bin', 'python'), moduleVersion: '5.2.3' }];
+    expect(await reconcileRiggingRuntime({ io: null, enabled: true })).toBeNull();
+    expect(riggingPrefixOwnership({ home })).toBe('portos');
   });
 
   it('lets the latest toggle win: on during a removal reinstalls once it settles', async () => {
