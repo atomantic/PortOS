@@ -31,7 +31,7 @@ const windowOf = ({ untrustedContentWindows }, model) => {
   const byModel = untrustedContentWindows?.byModel;
   return byModel && Object.hasOwn(byModel, model) ? byModel[model] : untrustedContentWindows?.defaultWindow;
 };
-const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white';
+const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-port-text pointer-coarse:min-h-11';
 
 /**
  * `onActorPresetsSaved(ids)` reports the stored actor preset ids after each successful save, so a sibling that
@@ -103,7 +103,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
         <summary className="cursor-pointer text-port-accent">How sources inherit settings</summary>
         <p className="mt-2 leading-relaxed">Shared defaults apply to every source. Messages adds defaults for email, iMessage, and Signal; each channel can override them. Social messages and replies come from managed apps and may use a cloud text API when you pin one. Private analysis stays on this machine. Screening never gives external text authority or the analysis model tools. GitHub review schedules are configured separately.</p>
       </details>
-      {error && <p role="alert" className="text-xs text-port-warning">{error} <button type="button" onClick={load} className="underline">Retry</button></p>}
+      {error && <p role="alert" className="text-xs text-port-warning">{error} <button type="button" onClick={load} className="underline pointer-coarse:min-h-11 pointer-coarse:px-2">Retry</button></p>}
       {!config ? !error && <p className="text-xs text-gray-500">Loading policies…</p> : (
         <form onSubmit={event => { event.preventDefault(); save(); }} className="space-y-3">
           <fieldset disabled={saving} className="space-y-4 min-w-0 max-w-3xl">
@@ -220,7 +220,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
               const sources = { ...current.sources };
               delete sources[source];
               return { ...current, sources };
-            })} className="px-3 py-2 text-xs rounded border border-port-border text-gray-300 disabled:opacity-50">Use {inheritanceName} for this source</button>}
+            })} className="px-3 py-2 text-xs pointer-coarse:min-h-11 rounded border border-port-border text-gray-300 disabled:opacity-50">Use {inheritanceName} for this source</button>}
           </div>
         </form>
       )}

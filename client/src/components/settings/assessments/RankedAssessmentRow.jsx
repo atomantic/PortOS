@@ -162,7 +162,7 @@ export default function RankedAssessmentRow({ entry, rank, runtimeLabel, runtime
             ? `${formatContextTokens(perf.maxWorkingContextTokens)} tokens`
             : <NotMeasured />}
         </Stat>
-        <Stat label="Resident"><Measured value={entry.residentGb} suffix=" GB" digits={1} /></Stat>
+        <Stat label="Memory used"><Measured value={entry.residentGb} suffix=" GB" digits={1} /></Stat>
       </div>
 
       {/* Per-axis bars, so the ranking is explainable rather than a bare score.

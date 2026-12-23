@@ -110,7 +110,7 @@ function ModelPicker({ models, selectedModels, onSelect, onToggleModel }) {
   return <>
     <div className="flex flex-wrap items-center gap-2">
       <label htmlFor="comparison-search" className="sr-only">Filter models</label>
-      <input id="comparison-search" className="min-w-0 w-72 max-w-full rounded-lg border border-port-border bg-port-bg px-2.5 py-1.5 text-sm"
+      <input id="comparison-search" className="min-w-0 w-72 max-w-full rounded-lg border border-port-border bg-port-bg px-2.5 py-1.5 text-sm pointer-coarse:min-h-11"
         placeholder="Find models, e.g. luna or comma-separated names" value={query} onChange={event => {
           const next = event.target.value;
           setQuery(next);
@@ -396,8 +396,8 @@ export default function ModelComparison() {
     </div>}
     <section className="min-w-0 rounded-xl border border-port-border bg-port-card p-3 space-y-2.5" aria-label="Comparison controls">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0"><label htmlFor="comparison-price" className="block text-xs mb-1">X axis</label><select className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-price" value={axis.id} onChange={event => update({ priceId: event.target.value })}>{AXES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select></div>
-        <div className="min-w-0 w-48 max-w-full"><label htmlFor="comparison-provider" className="block text-xs mb-1">Provider filter</label><select className="w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-provider" value={settings.provider} onChange={event => update({ provider: event.target.value })}><option value="">All providers</option>{providers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></div>
+        <div className="min-w-0"><label htmlFor="comparison-price" className="block text-xs mb-1">X axis</label><select className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm pointer-coarse:min-h-11" id="comparison-price" value={axis.id} onChange={event => update({ priceId: event.target.value })}>{AXES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select></div>
+        <div className="min-w-0 w-48 max-w-full"><label htmlFor="comparison-provider" className="block text-xs mb-1">Provider filter</label><select className="w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm pointer-coarse:min-h-11" id="comparison-provider" value={settings.provider} onChange={event => update({ provider: event.target.value })}><option value="">All providers</option>{providers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></div>
         <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11"><input type="checkbox" checked={showEstimates} onChange={event => setShowEstimates(event.target.checked)} />Include estimates</label>
         {!scoreOnly && <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11"><input type="checkbox" checked={settings.log} onChange={event => update({ log: event.target.checked })} />Log {axisNoun} scale</label>}
       </div>

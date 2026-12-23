@@ -338,7 +338,7 @@ export default function MediaModels() {
                 type="text"
                 value={editFields.name}
                 onChange={(e) => setEditFields((f) => ({ ...f, name: e.target.value }))}
-                className="w-full px-2 py-1 text-sm bg-port-card border border-port-border rounded text-white"
+                className="w-full px-2 py-1 text-sm bg-port-card border border-port-border rounded text-port-text pointer-coarse:min-h-11"
               />
             </div>
             <div className="flex gap-2">
@@ -351,7 +351,7 @@ export default function MediaModels() {
                   max="200"
                   value={editFields.steps}
                   onChange={(e) => setEditFields((f) => ({ ...f, steps: e.target.value }))}
-                  className="w-full px-2 py-1 text-sm bg-port-card border border-port-border rounded text-white"
+                  className="w-full px-2 py-1 text-sm bg-port-card border border-port-border rounded text-port-text pointer-coarse:min-h-11"
                 />
               </div>
               <div className="flex-1">
@@ -364,7 +364,7 @@ export default function MediaModels() {
                   step="0.5"
                   value={editFields.guidance}
                   onChange={(e) => setEditFields((f) => ({ ...f, guidance: e.target.value }))}
-                  className="w-full px-2 py-1 text-sm bg-port-card border border-port-border rounded text-white"
+                  className="w-full px-2 py-1 text-sm bg-port-card border border-port-border rounded text-port-text pointer-coarse:min-h-11"
                 />
               </div>
             </div>
@@ -595,7 +595,7 @@ export default function MediaModels() {
         <h2 className="text-sm font-medium text-gray-300">Request new model or method support</h2>
         <p className="text-xs text-gray-400">Ask a CoS agent to research compatibility, implement support, and open a PortOS PR with a shipped catalog option. This queues AI-backed work using your configured CoS provider; progress appears in CoS tasks.</p>
         <label htmlFor="support-kind" className="block text-xs text-gray-400">Generation type</label>
-        <select id="support-kind" value={supportKind} disabled={requestingSupport} onChange={e => setSupportKind(e.target.value)} className="bg-port-bg border border-port-border rounded p-2 text-white">
+        <select id="support-kind" value={supportKind} disabled={requestingSupport} onChange={e => setSupportKind(e.target.value)} className="bg-port-bg border border-port-border rounded p-2 text-port-text pointer-coarse:min-h-11">
           <option value="image">Image</option><option value="video">Video</option>
         </select>
         <label htmlFor="model-support-request" className="block text-xs text-gray-400">Model or method, source links, and desired capabilities</label>

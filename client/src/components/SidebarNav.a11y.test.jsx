@@ -87,6 +87,13 @@ describe('SidebarNav accessibility', () => {
     expect(laya).not.toHaveAttribute('aria-current');
   });
 
+  it('marks only the open page when its path sits below a sibling page', () => {
+    renderNav('/models/llms/abuse');
+    const nav = within(screen.getByRole('navigation', { name: 'Primary navigation' }));
+    expect(nav.getByRole('link', { name: 'Abuse Guard' })).toHaveAttribute('aria-current', 'page');
+    expect(nav.getByRole('link', { name: 'Model Library' })).not.toHaveAttribute('aria-current');
+  });
+
   it.each(['Models', 'Settings'])('labels %s subgroups without headings ahead of the page h1', (section) => {
     const { unmount } = renderNav();
     fireEvent.click(screen.getByRole('button', { name: `Expand ${section}` }));

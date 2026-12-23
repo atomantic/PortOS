@@ -53,7 +53,7 @@ function FixtureResults({ fixtures }) {
       {fixtures.map((fixture) => (
         <li key={`${fixture.id}-${fixture.pass ?? 1}`}>
           <span className={fixture.verdict === 'pass' ? 'text-green-400' : 'text-gray-300'}>{fixture.label} · {verdicts[fixture.verdict]}</span>
-          <span> · {formatDurationMs(fixture.elapsedMs)} · Warm/cold {fixture.warmStatus}</span>
+          <span> · {formatDurationMs(fixture.elapsedMs)}</span>
         </li>
       ))}
     </ul>

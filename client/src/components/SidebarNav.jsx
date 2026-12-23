@@ -164,7 +164,8 @@ function WorkingSetRow({ entry, pinned, onTogglePin, onNavigate, navigationState
     <div className="group relative mx-2 min-w-0 min-h-[44px] pointer-fine:lg:min-h-0">
       <NavLink
         to={entry.path}
-        end={entry.end}
+        // A longer sibling path (`/models/llms/abuse`) must not mark this row as the current page too.
+        end={entry.end || !isActive}
         onClick={onNavigate}
         state={navigationState}
         title={entry.caption ? `${entry.title || entry.label} · ${entry.caption}` : entry.title || entry.label}

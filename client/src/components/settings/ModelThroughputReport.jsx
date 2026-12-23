@@ -117,7 +117,7 @@ export default function ModelThroughputReport({ report, runtimeLabelFor }) {
         </h3>
         <button
           onClick={copy}
-          className="flex items-center gap-1 px-2 py-1 text-[11px] rounded border border-port-border text-gray-300 hover:border-port-accent hover:text-white transition-colors"
+          className="flex items-center gap-1 px-2 py-1 text-[11px] pointer-coarse:min-h-11 rounded border border-port-border text-gray-300 hover:border-port-accent hover:text-white transition-colors"
           aria-label="Copy the throughput report as a markdown table"
         >
           {copied ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy table</>}

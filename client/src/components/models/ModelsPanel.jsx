@@ -231,7 +231,7 @@ export default function ModelsPanel({ report, loading, initializing = false, loa
               } : reportCandidate;
               return (
                 <div key={model.id} className="flex flex-col gap-3 rounded-xl bg-port-bg/40 p-3 sm:flex-row sm:items-center">
-                  <div className="rounded-lg bg-port-accent/10 p-2 text-port-accent"><Box size={16} /></div>
+                  <div className="hidden rounded-lg bg-port-accent/10 p-2 text-port-accent sm:block"><Box size={16} /></div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate font-medium text-gray-200">{model.name}</span>
@@ -241,43 +241,45 @@ export default function ModelsPanel({ report, loading, initializing = false, loa
                       {model.unmanaged && <span className="rounded bg-port-warning/10 px-1.5 py-0.5 text-[10px] uppercase text-port-warning" title="Large weights outside the Hugging Face cache; PortOS cannot re-download, move or track them">unmanaged</span>}
                     </div>
                     <p className="mt-0.5 truncate text-xs text-gray-500">
-                      {[model.detail, provenanceLabel(model)].filter(Boolean).join(' · ')}
+                      {[model.detail === model.name ? null : model.detail, provenanceLabel(model)].filter(Boolean).join(' · ')}
                     </p>
                   </div>
-                  <div className="text-sm font-semibold tabular-nums text-white">
-                    {Number.isFinite(model.sizeBytes) ? `${model.sizeIsEstimate ? '≈' : ''}${formatBytes(model.sizeBytes)}` : 'Size unavailable'}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="mr-auto text-sm font-semibold tabular-nums text-port-text">
+                      {Number.isFinite(model.sizeBytes) ? `${model.sizeIsEstimate ? '≈' : ''}${formatBytes(model.sizeBytes)}` : 'Size unavailable'}
+                    </div>
+                    {model.sourcePrune && (
+                      cleanup.isPruneConfirming?.(model.id) ? (
+                        <ConfirmButtonPair
+                          prompt="Prune source?"
+                          confirmText="Prune source"
+                          busyText="Pruning"
+                          busy={cleanup.busyId === `${model.id}:source` || cleanup.locked}
+                          ariaLabel={`Confirm prune of source weights for ${model.name}`}
+                          onConfirm={() => cleanup.confirmPrune(model)}
+                          onCancel={cleanup.cancel}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => cleanup.requestPrune(model.id)}
+                          disabled={cleanup.locked}
+                          className="inline-flex min-h-[36px] pointer-coarse:min-h-11 items-center gap-1.5 rounded-lg border border-port-border px-2.5 py-1.5 text-xs text-gray-200 transition-colors hover:bg-port-border/40 disabled:opacity-50"
+                        >
+                          Prune source
+                        </button>
+                      )
+                    )}
+                    <CleanupControl
+                      candidate={candidate}
+                      busy={cleanup.busyId === candidate.id}
+                      disabled={cleanup.locked}
+                      confirming={cleanup.isConfirming(candidate.id)}
+                      onRequest={() => cleanup.request(candidate.id)}
+                      onCancel={cleanup.cancel}
+                      onConfirm={() => cleanup.confirm(candidate)}
+                    />
                   </div>
-                  {model.sourcePrune && (
-                    cleanup.isPruneConfirming?.(model.id) ? (
-                      <ConfirmButtonPair
-                        prompt="Prune source?"
-                        confirmText="Prune source"
-                        busyText="Pruning"
-                        busy={cleanup.busyId === `${model.id}:source` || cleanup.locked}
-                        ariaLabel={`Confirm prune of source weights for ${model.name}`}
-                        onConfirm={() => cleanup.confirmPrune(model)}
-                        onCancel={cleanup.cancel}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => cleanup.requestPrune(model.id)}
-                        disabled={cleanup.locked}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-port-border px-2.5 py-1.5 text-xs text-gray-200 transition-colors hover:bg-port-border/40 disabled:opacity-50"
-                      >
-                        Prune source
-                      </button>
-                    )
-                  )}
-                  <CleanupControl
-                    candidate={candidate}
-                    busy={cleanup.busyId === candidate.id}
-                    disabled={cleanup.locked}
-                    confirming={cleanup.isConfirming(candidate.id)}
-                    onRequest={() => cleanup.request(candidate.id)}
-                    onCancel={cleanup.cancel}
-                    onConfirm={() => cleanup.confirm(candidate)}
-                  />
                 </div>
               );
             })}

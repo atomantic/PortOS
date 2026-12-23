@@ -509,7 +509,7 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
           id="assessment-intent"
           value={intent}
           onChange={(e) => setIntent(e.target.value)}
-          className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+          className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text pointer-coarse:min-h-11"
         >
           {INTENTS.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
         </select>
