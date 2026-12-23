@@ -394,6 +394,18 @@ balances, limits and setup.
 - The camera, style and **People in frame** additions come from the same composer as fal takes and appear under **Sent to the model**. Grok gives no price estimate, so the plan shows none.
 - It needs Grok enabled in Media Gen Settings.
 
+## Reject a take
+
+**Reject** on a take, **Bad** in its menu, and **Bad** in **Swap** and **Assets**
+open six reasons: extra people, wrong face or outfit, wrong direction, talking
+mouth, wrong era or look, broken motion. They are optional, save with each press
+and stay on the take beside its note. **Restore** clears them.
+
+API: `PATCH /api/music-video/:id/scenes/:sceneId/takes/:takeId` with
+`{ status: "rejected", reasons: ["talking-mouth"] }`, or
+`PATCH /api/music-video/:id/media-pool/marks` with `{ items, mark: "bad", reasons }`,
+which writes them on every take that holds the file.
+
 ## Compare takes
 
 Open **Compare takes** in a shot's **Clip** tab when it has two or more video

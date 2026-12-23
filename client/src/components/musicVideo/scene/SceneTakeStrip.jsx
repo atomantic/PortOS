@@ -9,7 +9,7 @@ const KIND_LABEL = { image: 'Frame takes', video: 'Clip takes', endImage: 'End f
 /**
  * Side-by-side review of one scene slot's takes (#8965): every render or
  * import is a candidate; the director explicitly picks the one the render uses,
- * rejects the ones that miss (with a note for the next attempt), and restores a
+ * rejects the ones that miss (with optional reasons and a note for the next attempt), and restores a
  * rejected take by selecting it. Used compactly on each SceneCard and at a
  * larger size in the project contact sheet.
  *

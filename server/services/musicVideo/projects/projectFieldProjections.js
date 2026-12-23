@@ -24,17 +24,17 @@ export const PROJECTIONS = {
       'renderHistoryId', p."renderHistoryId", 'concept', jsonb_build_object('prompt', p.concept->'prompt', 'style', p.concept->'style'),
       'assetMarks', p."assetMarks", 'posts', p."publishKit"->'posts', 'takes', COALESCE((
         SELECT jsonb_agg(jsonb_build_object('sceneId', s."sceneId", 'kind', t.kind, 'assetId', t."assetId", 'createdAt', t."createdAt", 'note', t.note,
-          'status', t.status, 'selected', COALESCE(t."assetId" = CASE t.kind ${slotCases} END, false)))
+          'reasons', t.reasons, 'status', t.status, 'selected', COALESCE(t."assetId" = CASE t.kind ${slotCases} END, false)))
         FROM jsonb_to_recordset(${jsonArray('p.scenes')}) AS s("sceneId" text, ${Object.values(TAKE_SLOT).map((field) => `"${field}" text`).join(', ')}, takes jsonb),
-             jsonb_to_recordset(${jsonArray('s.takes')}) AS t(kind text, "assetId" text, "createdAt" text, note text, status text)
+             jsonb_to_recordset(${jsonArray('s.takes')}) AS t(kind text, "assetId" text, "createdAt" text, note text, reasons jsonb, status text)
       ), '[]'::jsonb))
       FROM jsonb_to_record(data) AS p(status text, completion jsonb, "renderHistoryId" text, concept jsonb, "assetMarks" jsonb, "publishKit" jsonb, scenes jsonb))`,
     pick: ({ id, name, status, completion, renderHistoryId, concept, assetMarks, publishKit, scenes }) => ({
       id, name: name ?? null, status: status ?? null, completion: completion ?? null, renderHistoryId: renderHistoryId ?? null,
       concept: { prompt: concept?.prompt ?? null, style: concept?.style ?? null },
       assetMarks: assetMarks ?? null, posts: publishKit?.posts ?? null,
-      takes: (scenes || []).flatMap((scene) => (scene.takes || []).map(({ kind, assetId, createdAt, note, status: takeStatus }) => ({
-        sceneId: scene.sceneId ?? null, kind, assetId, createdAt: createdAt ?? null, note: note ?? null, status: takeStatus ?? null,
+      takes: (scenes || []).flatMap((scene) => (scene.takes || []).map(({ kind, assetId, createdAt, note, reasons, status: takeStatus }) => ({
+        sceneId: scene.sceneId ?? null, kind, assetId, createdAt: createdAt ?? null, note: note ?? null, reasons: reasons ?? null, status: takeStatus ?? null,
         selected: Boolean(assetId) && scene[TAKE_SLOT[kind]] === assetId,
       }))),
     }),

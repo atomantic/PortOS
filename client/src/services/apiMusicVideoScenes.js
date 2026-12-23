@@ -148,10 +148,10 @@ export const getMusicVideoCreditsPrefill = (id, options = {}) => request(`/music
 export const getMusicVideoOutroStats = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/stats-outro`, options);
 // Asset manager: mark unused pool items ★ 'ingredient' / ✕ 'bad' (null clears) → { assetMarks }.
 export const markMusicVideoPoolAssets = (id, items, mark, options = {}) => {
-  const { keepInUse, expectedMark, ...rest } = options;
+  const { keepInUse, expectedMark, reasons, ...rest } = options;
   return request(`/music-video/${encodeURIComponent(id)}/media-pool/marks`, {
     method: 'PATCH',
-    body: JSON.stringify({ items, mark, ...(keepInUse !== undefined ? { keepInUse } : {}), ...(expectedMark !== undefined ? { expectedMark } : {}) }),
+    body: JSON.stringify({ items, mark, ...(keepInUse !== undefined ? { keepInUse } : {}), ...(expectedMark !== undefined ? { expectedMark } : {}), ...(reasons ? { reasons } : {}) }),
     ...rest,
   });
 };

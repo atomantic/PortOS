@@ -119,7 +119,7 @@ Open the frame and look at it before you use it anywhere else: as a start still,
 | `[[SHOT <id> <N>s \| direction]]` | A timed shot; `<id>` is `[\w-]`, unique; `N` is 0.1 to 3600 seconds (3 decimals). A scene with no SHOT note gets one provisional 8 s shot that cannot hold takes |
 | `[[SOUND <text>]]` | Sound cue for the shot |
 | `[[CHAPTER <id> \| title]]` | Chapter boundary; `<id>` is lowercase letters, digits and hyphens |
-| `[[TAKE <file> \| label \| approved or rejected]]` | A gallery file filed under the SHOT above it. Label and review are optional |
+| `[[TAKE <file> \| label \| approved or rejected]]` | A gallery file filed under the SHOT above it. Label and review are optional. A rejected take may say why with tags at the end of its label: `#extra-people`, `#wrong-face-or-outfit`, `#wrong-direction`, `#talking-mouth`, `#wrong-era-or-look`, `#broken-motion` |
 | `NAME` line then speech | Dialogue; `(V.O.)` in the name makes it narration |
 
 Any other `[[...]]` note, a repeated id or a bad review word is a note issue, and stills and clips refuse a script that has one. **The server writes `[[TAKE]]` lines into the saved script** when a render finishes, even after you read it. Always re-read before saving and merge your changes into the current body, never overwrite it with an older copy, or you erase takes.

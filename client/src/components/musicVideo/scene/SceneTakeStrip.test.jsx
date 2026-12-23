@@ -43,6 +43,33 @@ describe('rejecting a take versus marking it bad', () => {
     expect(rejectedCard.getByRole('textbox', { name: 'Take note' })).toHaveValue('Existing note');
   });
 
+  // Uniquely catches a reason press closing the note it sits beside, or a reason being needed to reject.
+  it('takes reasons with one press each beside the open note, for a rejected and for a bad take', async () => {
+    const user = userEvent.setup();
+    const onReview = vi.fn();
+    const onMark = vi.fn();
+    const view = (extra, marks = {}) => <SceneTakeStrip scene={{ ...scene, takes: [{ ...scene.takes[0], ...extra }] }} kind="image" onReview={onReview} onMark={onMark} marks={marks} />;
+    const { rerender } = render(view({}));
+    await user.click(screen.getByRole('button', { name: 'Reject' }));
+    rerender(view({ status: 'rejected' }));
+    await user.type(screen.getByRole('textbox', { name: 'Take note' }), 'Two more men');
+    await user.click(screen.getByRole('button', { name: 'Extra people' }));
+    expect(onReview).toHaveBeenLastCalledWith(expect.objectContaining({ takeId: 't1' }), { reasons: ['extra-people'] });
+    rerender(view({ status: 'rejected', reasons: ['extra-people'] }));
+    expect(screen.getByRole('textbox', { name: 'Take note' })).toHaveValue('Two more men');
+    await user.click(document.body);
+    expect(onReview).toHaveBeenLastCalledWith(expect.objectContaining({ takeId: 't1' }), { note: 'Two more men' });
+    expect(screen.queryByRole('group', { name: 'Why?' })).toBeNull();
+    expect(screen.getByText('Extra people')).toBeInTheDocument();
+
+    rerender(view({}));
+    openTakeMenu();
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Bad' }));
+    rerender(view({}, { 'image:a.png': 'bad' }));
+    await user.click(screen.getByRole('button', { name: 'Talking mouth' }));
+    expect(onReview).toHaveBeenLastCalledWith(expect.objectContaining({ takeId: 't1' }), { reasons: ['talking-mouth'] });
+  });
+
   // Uniquely catches a take rejected from this shot reading as bad, or the Bad toggle not reaching the project-wide mark.
   it('offers Restore on a rejected take without a label, and marks or clears bad on its own', () => {
     const onMark = vi.fn();
