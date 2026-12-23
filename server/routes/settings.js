@@ -350,6 +350,15 @@ async function reconcileDockerContainmentOnToggle(enabled) {
     .catch((err) => console.error(`❌ Docker containment reconcile (feature-toggle) failed: ${err.message}`));
 }
 
+// Rigging's runtime is software PortOS installs and removes itself: turning the
+// feature on starts the install job, turning it off removes the PortOS-owned runtime.
+async function reconcileRiggingOnToggle(enabled) {
+  const [{ reconcileRiggingRuntime }, { getIo }] = await Promise.all([
+    import('../services/rigging/runtimeInstall.js'), import('../services/socketIo.js'),
+  ]);
+  await reconcileRiggingRuntime({ io: getIo(), enabled });
+}
+
 // PUT /api/settings/features/:featureId
 // `enabled` is nullable: null clears a grouped feature's override back to
 // "inherit" (see instanceFeatureUpdateSchema and updateInstanceFeature).
@@ -361,6 +370,7 @@ router.put('/features/:featureId', asyncHandler(async (req, res) => {
   if (featureId === 'docker-containment') {
     await reconcileDockerContainmentOnToggle(result.features.find((feature) => feature.id === 'docker-containment')?.enabled === true);
   }
+  if (featureId === 'rigging') await reconcileRiggingOnToggle(result.features.find((feature) => feature.id === 'rigging')?.enabled === true);
   res.json(result);
 }));
 
@@ -520,6 +530,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
   // writes), which keep the `'system'` default in the operator-action ledger (#5594).
   let settingsPatch = initialSettingsPatch;
   let previousItermFeature;
+  let previousRiggingFeature;
   let previousDockerContainmentEnabled;
   let merged = await updateSettingsWith(async (current) => {
     // Read inside the queue, against the freshest persisted snapshot — a stale pre-image here could
@@ -535,6 +546,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
       settingsPatch = { [root]: child ? { ...parent, [child]: updated } : updated };
     }
     previousItermFeature = current?.instanceFeatures?.iterm?.enabled;
+    previousRiggingFeature = current?.instanceFeatures?.rigging?.enabled;
     previousDockerContainmentEnabled = current?.instanceFeatures?.['docker-containment']?.enabled === true;
     const next = mergeSlices(current, settingsPatch);
     if (next.codeReview !== undefined) next.codeReview = withoutRetiredSliceKeys('codeReview', next.codeReview);
@@ -560,6 +572,12 @@ const saveSettingsPatch = async (body, slicePatch) => {
   const nextDockerContainmentEnabled = merged?.instanceFeatures?.['docker-containment']?.enabled === true;
   if (nextDockerContainmentEnabled !== previousDockerContainmentEnabled) {
     await reconcileDockerContainmentOnToggle(nextDockerContainmentEnabled);
+  }
+  // Rigging installs or removes its runtime only on an explicit on/off; a return to
+  // "inherit" leaves the machine alone.
+  const nextRiggingFeature = merged?.instanceFeatures?.rigging?.enabled;
+  if (typeof nextRiggingFeature === 'boolean' && nextRiggingFeature !== previousRiggingFeature) {
+    await reconcileRiggingOnToggle(nextRiggingFeature);
   }
   if (subscriptionCostsPatch !== undefined) {
     const costs = await saveSubscriptionCosts(subscriptionCostsPatch, { actor: 'user' });
