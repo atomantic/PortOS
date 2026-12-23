@@ -66,3 +66,21 @@ describe('DawTimeline loop range without a pointer', () => {
     expect(range()).toEqual({ startSec: 2, endSec: 11.25 });
   });
 });
+
+describe('DawTimeline ruler keys', () => {
+  it('moves one bar from where the song is now, not from where it was last drawn, and stops at the last bar', async () => {
+    const user = userEvent.setup();
+    const { engine, onSeek } = mount();
+    const ruler = screen.getByRole('slider', { name: 'Timeline ruler' });
+    engine.position.mockReturnValue(9); // playback moved on without a render
+    await user.tab();
+    await user.tab();
+    expect(ruler).toHaveFocus();
+    expect(ruler).toHaveAttribute('aria-valuetext', 'Bar 5');
+    await user.keyboard('{ArrowRight}{ArrowLeft}{End}{Home}');
+    expect(onSeek.mock.calls).toEqual([[10], [6], [14], [0]]);
+    engine.position.mockReturnValue(15);
+    await user.keyboard('{ArrowRight}');
+    expect(onSeek).toHaveBeenLastCalledWith(14);
+  });
+});
