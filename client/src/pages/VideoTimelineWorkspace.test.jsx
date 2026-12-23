@@ -82,6 +82,69 @@ it('halts playback at the timeline end and clamps the playhead when a trim short
   expect(props.playheadRef.current).toBe(2);
 });
 
+// A lane block is the element around the button that selects it.
+const block = (name) => screen.getByRole('button', { name }).parentElement;
+const lanesOf = () => screen.getByTestId('playhead').parentElement.parentElement;
+const seekTo = (seconds) => fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: String(seconds) } });
+
+it('draws clips, sound, the playhead and the playing mark on one time scale at every zoom', () => {
+  const short = { ...still, _key: 'short', assetFile: 'short.png', durationSec: 0.25 };
+  const long = { ...still, _key: 'long', assetFile: 'long.png', durationSec: 4 };
+  const last = { ...still, _key: 'last', assetFile: 'last.png', durationSec: 2 };
+  render(<VideoTimelineWorkspace {...fixture()} playSegments={[short, long, last]} playTracks={[{ ...bed, startSec: 4.25 }]} total={6.25} />);
+  seekTo(4.5);
+  for (const zoom of [20, 60, 400]) {
+    fireEvent.change(screen.getByLabelText('zoom'), { target: { value: String(zoom) } });
+    expect(block(/^short\.png/)).toHaveStyle({ left: '0px', width: `${0.25 * zoom}px` });
+    expect(block(/^long\.png/)).toHaveStyle({ left: `${0.25 * zoom}px`, width: `${4 * zoom}px` });
+    expect(block(/^last\.png/)).toHaveStyle({ left: `${4.25 * zoom}px` });
+    expect(block('score.mp3')).toHaveStyle({ left: `${4.25 * zoom}px` });
+    expect(screen.getByTestId('playing-clip')).toHaveStyle({ left: `${4.25 * zoom}px`, width: `${2 * zoom}px` });
+    expect(screen.getByTestId('playhead')).toHaveStyle({ transform: `translateX(${4.5 * zoom}px)` });
+  }
+});
+
+it('scrolls the lanes to a seek, and leaves them where the user scrolls while paused', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+  const long = { ...still, durationSec: 100 };
+  const props = { ...fixture(), playSegments: [long], total: 100 };
+  const { rerender } = render(<VideoTimelineWorkspace {...props} />);
+  seekTo(5);
+  expect(lanesOf().scrollLeft).toBe(0);
+  seekTo(50);
+  expect(lanesOf().scrollLeft).toBe(50 * 60 + 8 - 300);
+
+  // Zooming keeps the line where it is on the screen.
+  fireEvent.change(screen.getByLabelText('zoom'), { target: { value: '400' } });
+  expect(lanesOf().scrollLeft).toBe(50 * 400 + 8 - 300);
+
+  lanesOf().scrollLeft = 0;
+  fireEvent.scroll(lanesOf());
+  rerender(<VideoTimelineWorkspace {...props} selection={{ lane: 'audio', key: 'bed' }} />);
+  expect(lanesOf().scrollLeft).toBe(0);
+});
+
+it('shows a clip the user picks while paused, and does not jump while the film plays', () => {
+  const props = fixture();
+  const { rerender } = render(<VideoTimelineWorkspace {...props} />);
+  const playhead = screen.getByRole('slider', { name: 'Playhead position' });
+  const pick = (key, show = true) => rerender(<VideoTimelineWorkspace {...props} selection={{ lane: 'segment', key, show }} />);
+  pick('clip');
+  expect(playhead).toHaveValue('2');
+  seekTo(3);
+  pick('clip');
+  expect(playhead).toHaveValue('3');
+  // Selected by the editor (an added or restored clip, a reload), not picked.
+  pick('still', false);
+  expect(playhead).toHaveValue('3');
+
+  vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  pick('still');
+  expect(playhead).toHaveValue('3');
+  expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+});
+
 it('disables playback and scrubbing without video-lane segments', () => {
   const props = fixture();
   render(<VideoTimelineWorkspace {...props} lanes={{ ...props.lanes, segments: [] }} playSegments={[]} total={0} />);

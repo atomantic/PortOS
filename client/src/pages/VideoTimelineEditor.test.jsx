@@ -171,7 +171,30 @@ describe('timeline block removal undo', () => {
     expect(undoToastState.onUndo).toBeTypeOf('function');
     await act(async () => undoToastState.onUndo());
     expect(await screen.findByRole('button', { name: 'Remove plate.png from timeline' })).toBeInTheDocument();
-    expect(screen.getByText('still · 3.00s').closest('.border-port-accent')).not.toBeNull();
+    expect(screen.getByText('Clip 2 of 2')).toBeInTheDocument();
+  });
+});
+
+describe('a clip too short for controls on it', () => {
+  it('is stepped to, moved and removed from the inspector', async () => {
+    api.project = project({ segments: [{ ...clipSegment, outSec: 0.1 }, stillSegment, { ...stillSegment, assetFile: 'logo.png' }] });
+    await renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: /A dramatic sunrise/ }));
+    const position = (text) => expect(screen.getByText(/^Clip \d of \d$/)).toHaveTextContent(text);
+    position('Clip 1 of 3');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous clip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move earlier' }));
+    position('Clip 1 of 3');
+    fireEvent.click(screen.getByRole('button', { name: 'Move later' }));
+    position('Clip 2 of 3');
+    fireEvent.click(screen.getByRole('button', { name: 'Next clip' }));
+    position('Clip 3 of 3');
+    expect(screen.getByLabelText('Hold (s)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous clip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from timeline' }));
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+    const { segments } = api.updateTimelineProject.mock.lastCall[1];
+    expect(segments.map((segment) => segment.assetFile)).toEqual(['plate.png', 'logo.png']);
   });
 });
 
@@ -678,8 +701,7 @@ describe('source-aware playback', () => {
 
   describe('bed audio', () => {
     const shortBed = { ...bedEntry, durationSec: 10, fadeInSec: 4, fadeOutSec: 4 };
-    // The lane block is the one carrying an inline width; a selected bed's
-    // inspector repeats the filename.
+    // The lane block is the one carrying an inline width.
     const bedBlock = () => screen.getByRole('button', { name: 'bed.mp3' }).parentElement;
     const reportBedLength = (el, seconds) => {
       Object.defineProperty(el, 'duration', { configurable: true, value: seconds });
