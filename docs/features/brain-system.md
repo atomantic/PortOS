@@ -16,7 +16,7 @@ The Brain asks at most one question a day, in the notification bell, on the dash
 - A creative goal with a video finished since its last check-in: **Update progress**.
 - An autobiography prompt, when that feature is on: **Write**.
 
-**Not now** puts a question aside for a week, and nothing else is asked that day. An answer is written to the record itself, so an answered question does not return. **Brain → Question** also lists every active project that has been quiet for 60 days, with the same buttons.
+**Not now** puts a question aside for four weeks, and nothing else is asked that day. An answer is written to the record itself, so an answered question does not return. Every answer except **Keep** offers **Undo**, and a dropped Catalog idea says so on its page, with **Reopen**. **Brain → Question** also lists every active project that has been quiet for 60 days, with the same answers.
 
 ## Capture a YouTube video
 
@@ -80,12 +80,18 @@ stores stay separate; this is a promotion path only.
 ### Ideas that already became something
 
 PortOS compares each open idea with your Music Videos and Writers Room works, using
-only their text: shared wording or matching names, never a model. When one fits, the
+only their text: shared wording or matching names, never a model. Words such as "song",
+"music video" or "untitled" do not count. When one fits, the
 idea card says "Looks like this became" the project and why. **Link** records it as
 above; a finished video or film, or one an autonomous run is making, adds nothing to
 Today's Actions. **Not this** is remembered for every version of that project. Nothing
 is linked until you say so. A project older than the idea, a done idea and an idea that
-is already developed are never proposed.
+is already developed are never proposed, nor is a video whose autonomous run failed or
+was stopped before it was finished.
+
+**Unlink** beside "Developed as" takes a link back at any time and leaves the project as
+it is. Unlinking, or deleting the project, also removes the to-do the link had added,
+unless you changed it.
 
 ### Start from an idea
 
@@ -93,5 +99,5 @@ is already developed are never proposed.
 opens to your newest open idea, one older idea and one imported Catalog idea (the last
 two change each day), plus a search over every open idea in both stores. In the music
 video form the idea's text becomes the concept, which you can edit before creating. In
-Film, one click makes the screenplay. Both record the link described above. No model
+Film, one click makes the screenplay; **Undo** removes it and leaves the idea open. Both record the link described above. No model
 runs. The row is absent when no idea is open.

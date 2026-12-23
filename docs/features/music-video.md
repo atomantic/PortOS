@@ -45,8 +45,9 @@ tools or a code renderer. Set tools, model pins and budgets at start, or configu
 them explicitly for the `music-video-autopilot` scheduled task. Use **Run Now** to
 launch a single run, or set a cron cadence under **Global defaults**. The task takes the
 oldest open Brain idea that is not developed into a project yet and links the two; it
-leaves an idea alone while the idea card asks whether it already became a project. The task's **Video
-settings** offer standing grants for selected production approvals or an orchestrator.
+leaves an idea alone while the idea card asks whether it already became a project. A run that
+fails, is stopped or is canceled gives its idea back, so it shows as open again and a later run
+can take it; resuming the run links it again. The task's **Video settings** offer standing grants for selected production approvals or an orchestrator.
 Both start off. An operator session (including a delegated agent session), or a
 local connection on a password-free install, can save the grant. Clear the
 settings and save to revoke it for future runs. Review still requires evidence
