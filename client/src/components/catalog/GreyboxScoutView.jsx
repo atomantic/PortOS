@@ -13,7 +13,7 @@ export default function GreyboxScoutView({ apiRef, onExit }) {
   useEffect(() => { view.current?.focus({ preventScroll: true }); }, []);
 
   return <button ref={view} type="button" aria-label="Scout camera view"
-    className="absolute inset-0 h-full w-full appearance-none bg-transparent touch-none cursor-crosshair focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-port-accent"
+    className="absolute inset-0 h-full w-full appearance-none bg-transparent touch-none cursor-crosshair focus-visible:outline-2 focus-visible:-outline-offset-2! focus-visible:outline-port-accent"
     onKeyDown={(event) => {
       if (event.key === 'Escape' && onExit) {
         event.stopPropagation();

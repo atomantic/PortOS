@@ -47,25 +47,26 @@ async function notify(trackId) {
   });
 }
 
+/** A skip with `blocked: false` needs nothing from the user: the sketch exists, is being made, or was turned off. */
 export async function runDailySynthSketch({
   commission, trigger, profile, reload, persist, charge,
   composeSketch = compose, renderSketch = render, saveSketch = save, notifySketch = notify,
   now = new Date(), timezone = getUserTimezone,
 }) {
-  if (active.has(commission.id)) return { status: 'skipped', reason: 'A Synth sketch is already running' };
+  if (active.has(commission.id)) return { status: 'skipped', reason: 'A Synth sketch is already running', blocked: false };
   active.add(commission.id);
   let stage = 'prepare';
   try {
     const current = await reload();
     if (!current?.dailySynth || current.targetAbility !== 'music'
-      || (trigger === 'schedule' && !current.enabled)) return { status: 'skipped', reason: 'Synth sketch is no longer active' };
+      || (trigger === 'schedule' && !current.enabled)) return { status: 'skipped', reason: 'Synth sketch is no longer active', blocked: false };
     if (current.schedule.kind !== 'DAILY') return { status: 'skipped', reason: 'Synth sketch needs a daily schedule' };
     const day = new Intl.DateTimeFormat('sv-SE', {
       timeZone: current.schedule.timezone || await timezone(),
       year: 'numeric', month: '2-digit', day: '2-digit',
     }).format(now);
     if (trigger === 'schedule' && current.runs.some((run) => run.synthDay === day && run.synthTrackId)) {
-      return { status: 'skipped', reason: 'A Synth sketch already finished today' };
+      return { status: 'skipped', reason: 'A Synth sketch already finished today', blocked: false };
     }
     const note = current.dailySynth.styleNotes[0];
     if (!note) return { status: 'skipped', reason: 'Add a listening note to the Synth queue' };

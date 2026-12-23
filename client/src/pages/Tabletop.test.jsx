@@ -137,6 +137,7 @@ describe('Tabletop page', () => {
   it('shows art filed by a render this page did not start, and ignores other games', async () => {
     renderAt('/tabletop/tabletop-1/components');
     expect(await screen.findByRole('button', { name: 'Render missing art (1)' })).toBeInTheDocument();
+    expect(screen.getByText(/1 component \(3 pieces\)/)).toBeInTheDocument();
     const rendered = { ...baseGame, components: [{ ...baseGame.components[0], imageRefs: ['job-a.png'], primaryImageRef: 'job-a.png', render: { jobId: 'job-a', status: 'completed' } }] };
     api.getTabletopGame.mockResolvedValueOnce(rendered);
 
@@ -374,6 +375,31 @@ describe('Tabletop page', () => {
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'harbor-lights-print.pdf', 'application/pdf'));
   });
 
+  it('names a card back that would print without a review', async () => {
+    api.getTabletopGame.mockResolvedValueOnce({
+      ...baseGame,
+      components: [baseGame.components[0], { ...baseGame.components[0], id: 'cmp-back', name: 'Storm back', cardBack: true, status: 'draft', imageRefs: ['back.png'], primaryImageRef: 'back.png' }],
+    });
+    renderAt('/tabletop/tabletop-1/print');
+    expect(await screen.findByText(/^1 card back still in draft/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /card backs/i }));
+    expect(screen.queryByText(/card back still in draft/)).not.toBeInTheDocument();
+  });
+
+  it('drops the Approved badge as soon as a re-render files a new image', async () => {
+    api.getTabletopGame.mockResolvedValueOnce({
+      ...baseGame,
+      components: [{ ...baseGame.components[0], imageRefs: ['first.png'], primaryImageRef: 'first.png', render: { jobId: 'job-r', status: 'running' } }],
+    });
+    renderAt('/tabletop/tabletop-1/components');
+    expect(await screen.findByText('Approved')).toBeInTheDocument();
+
+    await act(async () => { socket.emit('image-gen:completed', { generationId: 'job-r', filename: 'second.png' }); });
+
+    expect(await screen.findByText('Draft', { selector: 'button span span' })).toBeInTheDocument();
+    expect(screen.queryByText('Approved')).not.toBeInTheDocument();
+  });
+
   it('renders only the missing-art components that are not already rendering', async () => {
     const twoComponents = {
       ...baseGame,
@@ -422,6 +448,33 @@ describe('Tabletop page', () => {
     expect(await screen.findByDisplayValue('Turn order')).toBeInTheDocument();
   });
 
+  it('keeps a draft in flight and its ticked proposals across filter, gallery and tab changes', async () => {
+    let finish;
+    api.runTabletopWriter.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    api.addTabletopComponents.mockResolvedValueOnce(baseGame);
+    renderAt('/tabletop/tabletop-1/components?kind=card');
+    fireEvent.change(await screen.findByLabelText(/draft with ai/i), { target: { value: 'Two storms' } });
+    fireEvent.click(screen.getByRole('button', { name: /^draft$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Tokens/ }));
+    expect(screen.getByRole('button', { name: 'Drafting…' })).toBeDisabled();
+    expect(screen.getByLabelText(/draft with ai/i)).toHaveValue('Two storms');
+
+    fireEvent.click(screen.getByRole('tab', { name: /rulebook/i }));
+    const proposal = (name) => ({ kind: 'card', name, group: '', quantity: 1, text: '', prompt: '', size: null, status: 'draft' });
+    await act(async () => { finish({ components: [proposal('Squall'), proposal('Gale')], sentPrompt: 'full prompt', promptAdditions: [], llm: { providerId: 'provider-a' } }); });
+    fireEvent.click(screen.getByRole('tab', { name: /components/i }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /gale/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Boxes/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gallery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gallery' }));
+    expect(screen.getByRole('checkbox', { name: /squall/i })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /gale/i })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 selected' }));
+    await waitFor(() => expect(api.addTabletopComponents).toHaveBeenCalledWith('tabletop-1', [proposal('Squall')], { silent: true }));
+  });
+
   it('gates art rendering on unsaved component edits and adopts the saved values', async () => {
     api.updateTabletopComponent.mockImplementationOnce(async (_game, _id, patch) => ({
       ...baseGame,
@@ -457,6 +510,35 @@ describe('Tabletop page', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Print' })).toHaveAttribute('aria-selected', 'true'));
     expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+  });
+
+  it('asks before the template replaces unsaved rules', async () => {
+    renderAt('/tabletop/tabletop-1/rules');
+    const editor = await screen.findByLabelText('Rules spec JSON');
+    fireEvent.change(editor, { target: { value: 'hand-written' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start from template' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(editor).toHaveValue('hand-written');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start from template' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(editor.value).toContain('"version"');
+  });
+
+  it('keeps rules typed while a save is in flight', async () => {
+    let finish;
+    api.setTabletopRules.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    renderAt('/tabletop/tabletop-1/rules');
+    fireEvent.click(await screen.findByRole('button', { name: 'Start from template' }));
+    const editor = screen.getByLabelText('Rules spec JSON');
+    const submitted = editor.value;
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(editor, { target: { value: `${submitted} ` } });
+
+    await act(async () => { finish({ ...baseGame, rules: JSON.parse(submitted) }); });
+
+    expect(editor).toHaveValue(`${submitted} `);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   it('reports a partial rules spec as errors instead of crashing the Rules tab', async () => {
@@ -510,6 +592,20 @@ describe('Tabletop page', () => {
     await waitFor(() => expect(api.getTabletopGame).toHaveBeenCalledTimes(2));
     expect(screen.getByText('P1 plays Storm Surge')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /restart/i })).toBeInTheDocument();
+  });
+
+  it('keeps a running match across a tab change', async () => {
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
+    renderAt('/tabletop/tabletop-1/play');
+    fireEvent.change(await screen.findByLabelText('Player 2'), { target: { value: 'human' } });
+    fireEvent.click(screen.getByRole('button', { name: /start match/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Play a card: Storm Surge' }));
+
+    fireEvent.click(screen.getByRole('tab', { name: /rulebook/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Play' }));
+
+    expect(screen.getByText('P1 plays Storm Surge')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Player 2' })).toHaveValue('human');
   });
 
   it('clears a bot error when Undo steps back', async () => {
@@ -616,6 +712,21 @@ describe('Tabletop page', () => {
 
     expect(await screen.findByRole('columnheader', { name: 'Previous run' })).toBeInTheDocument();
     expect(simulationStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it('compares a simulation with the run before a trip to the Rules tab', async () => {
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
+    renderAt('/tabletop/tabletop-1/simulate');
+    fireEvent.change(await screen.findByLabelText('Matches'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: /run simulation/i }));
+    expect(await screen.findByText(/^20 matches/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Rules' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Simulate' }));
+    expect(screen.getByLabelText('Matches')).toHaveValue(20);
+    fireEvent.click(screen.getByRole('button', { name: /run simulation/i }));
+
+    expect(await screen.findByRole('columnheader', { name: 'Previous run' })).toBeInTheDocument();
   });
 
   it('toggles metadata-free gallery view, respects kind filters and density, and opens the lightbox editor handoff', async () => {
@@ -758,6 +869,31 @@ describe('Tabletop editors follow external updates', () => {
     await act(async () => { finishSave({ ...baseGame, name: 'First' }); });
 
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Second');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it.each([
+    ['overview', 'Name', 'updateTabletopGame', (value) => ({ ...baseGame, name: value })],
+    ['components?component=cmp-1', 'Deck or set', 'updateTabletopComponent', (value) => ({ ...baseGame, components: [{ ...baseGame.components[0], group: value }] })],
+    ['rulebook', 'Section text', 'updateTabletopSection', (value) => ({ ...baseGame, rulebook: [{ ...baseGame.rulebook[0], body: value }] })],
+    ['rules', 'Rules spec JSON', 'setTabletopRules', (value) => ({ ...baseGame, rules: JSON.parse(value) })],
+  ])('keeps an edit on %s that is undone while its save is in flight', async (tab, label, route, savedGame) => {
+    renderAt(`/tabletop/tabletop-1/${tab}`);
+    const field = await screen.findByLabelText(label);
+    const original = field.value;
+    const edited = tab === 'rules' ? '{"draft":true}' : 'Edited';
+    let finishSave;
+    api[route].mockReturnValueOnce(new Promise((resolve) => { finishSave = resolve; }));
+    fireEvent.change(field, { target: { value: edited } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(field, { target: { value: original } });
+
+    // The save's own event is read back before its response arrives.
+    api.getTabletopGame.mockResolvedValueOnce(savedGame(edited)).mockResolvedValueOnce(savedGame(edited));
+    await emitChanged();
+    await act(async () => { finishSave(savedGame(edited)); });
+
+    expect(screen.getByLabelText(label)).toHaveValue(original);
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
@@ -915,6 +1051,40 @@ describe('Tabletop inline add forms guard duplicate submits', () => {
     }));
     expect(api.addTabletopComponents).toHaveBeenCalledTimes(1);
     await unmountInAct(view);
+  });
+
+  it('keeps a typed component name and section title across a tab change', async () => {
+    renderAt('/tabletop/tabletop-1/components');
+    const addForm = async () => within((await screen.findByText('Add a component')).closest('form'));
+    fireEvent.change((await addForm()).getByLabelText('Kind'), { target: { value: 'token' } });
+    fireEvent.change((await addForm()).getByLabelText('Name'), { target: { value: 'Tide Chart' } });
+    fireEvent.click(screen.getByRole('tab', { name: /rulebook/i }));
+    fireEvent.change(screen.getByLabelText('New section title'), { target: { value: 'Scoring' } });
+    fireEvent.click(screen.getByRole('tab', { name: /components/i }));
+
+    expect((await addForm()).getByLabelText('Name')).toHaveValue('Tide Chart');
+    expect((await addForm()).getByLabelText('Kind')).toHaveValue('token');
+    fireEvent.click(screen.getByRole('tab', { name: /rulebook/i }));
+    expect(screen.getByLabelText('New section title')).toHaveValue('Scoring');
+  });
+
+  it('does not pull the user back to Components when an add finishes on another tab', async () => {
+    let resolveAdd;
+    api.addTabletopComponents.mockImplementationOnce(() => new Promise((resolve) => { resolveAdd = resolve; }));
+    renderAt('/tabletop/tabletop-1/components');
+    const form = (await screen.findByText('Add a component')).closest('form');
+    fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Tide Chart' } });
+    fireEvent.click(within(form).getByRole('button', { name: /^add$/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
+
+    await act(async () => resolveAdd({
+      ...baseGame,
+      components: [...baseGame.components, { ...baseGame.components[0], id: 'cmp-new', name: 'Tide Chart' }],
+    }));
+
+    expect(screen.getByRole('tab', { name: 'Print' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: /components/i }));
+    expect(within((await screen.findByText('Add a component')).closest('form')).getByLabelText('Name')).toHaveValue('');
   });
 
   it('sends one section request for double-click and double-Enter, disabling Add section while in flight', async () => {

@@ -773,6 +773,8 @@ export async function logMessageTouchpoints(account, messages = []) {
   };
   const candidates = [];
   for (const message of messages) {
+    // No usable date, no contact day. Stamping it "now" would log it again every day, and after an erase (#25713).
+    if (!safeDate(message.date)) continue;
     const participants = isBridgeAccountType(account.type)
       ? chatBridgeCounterparts(message) : [message.from, ...(message.to || []), ...(message.cc || [])];
     const identities = participants
@@ -786,13 +788,12 @@ export async function logMessageTouchpoints(account, messages = []) {
         return Boolean(email || identity.name || identity.phone);
       });
     if (identities.length === 0) continue;
-    const when = message.date || new Date().toISOString();
-    const day = localDay(when);
+    const day = localDay(message.date);
     const threadKey = message.threadId || message.id;
     candidates.push({
       identities,
       source: 'message',
-      happenedAt: when,
+      happenedAt: message.date,
       channel: account?.type || 'Message',
       summary: message.subject || 'Message touchpoint',
       dedupeKey: `msg:${account?.id}:${threadKey}:${day}`,
@@ -842,7 +843,7 @@ export async function recordMessageActivity(account, messages = []) {
     candidates = messageActivityCandidates(account, messages);
   }
   if (candidates.length === 0) return { recorded: 0, skipped: 0 };
-  return recordEvents(candidates);
+  return recordEvents(candidates, { fromSync: true });
 }
 
 // One-shot repair of activity rows recorded BEFORE this account's send-as aliases

@@ -1,50 +1,61 @@
 /**
- * Creative Commission output surfacing (#2657): tell the user a scheduled commission fired and can be rated
- * once it lands. BEST-EFFORT and MUST NOT throw into the scheduler's fire handler, which runs outside the
- * Express request lifecycle.
+ * Creative Commission surfacing (#2657): tell the user when a standing commission is blocked. BEST-EFFORT and
+ * MUST NOT throw: callers run outside the Express request lifecycle or inside a project write. A finished run
+ * needs nothing here; it gets its own Review Hub row (portosProductMetrics.js).
  *
  * Notification-only, not the brain inbox: commissions are machine-local (see store.js) and the
  * `notifications` store never federates, whereas the inbox does, so a reminder there would put a
  * `needs_review` item for a nonexistent commission on every peer. Inbox surfacing rejoins once commissions
  * federate (#2686).
  *
- * Wording is "fired / generating": at fire time the CD project has just been created and generation is
- * asynchronous, so the copy must not claim a finished artifact exists.
- *
  * The notifications module is lazy-imported so this stays a light leaf a mocked suite can stub.
  */
 
-/**
- * Surface a freshly-fired commission run via a local notification.
- * @param {object} commission sanitized commission record
- * @param {object} run the run entry just recorded (from recordCommissionRun)
- */
-export async function surfaceCommissionRun(commission, run) {
-  if (!commission?.id || !run) return;
-  // Scope the deep link to THIS run (`?run=<runId>`): the gallery is newest-first, so a later run would push the announced render down.
-  const link = run.id
-    ? `/creative-commission/${encodeURIComponent(commission.id)}?run=${encodeURIComponent(run.id)}`
-    : `/creative-commission/${encodeURIComponent(commission.id)}`;
-  const ability = commission.targetAbility || 'video';
-  const name = commission.name || 'Commission';
-
+async function notify(commissionId, { title, description, metadata }) {
   try {
     const { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } = await import('../notifications.js');
     await addNotification({
       type: NOTIFICATION_TYPES.CREATIVE_COMMISSION,
-      title: `“${name}” is creating a new ${ability}`,
-      description: 'Your standing commission fired — rate the result once it lands to steer the next run.',
-      priority: PRIORITY_LEVELS.LOW,
-      link,
-      metadata: { commissionId: commission.id, runId: run.id, projectId: run.projectId || null },
+      title,
+      description,
+      priority: PRIORITY_LEVELS.MEDIUM,
+      link: `/creative-commission/${encodeURIComponent(commissionId)}`,
+      metadata: { commissionId, ...metadata },
     });
   } catch (err) {
-    console.error(`❌ Commission notification surface failed (${commission.id}): ${err?.message || err}`);
+    console.error(`❌ Commission notification surface failed (${commissionId}): ${err?.message || err}`);
   }
 }
 
 /**
- * Surface a run-history write that FAILED (#7529), the degraded twin of surfaceCommissionRun.
+ * Surface the first scheduled skip of a streak.
+ * @param {object} commission sanitized commission record
+ * @param {object} run the skipped run entry just recorded
+ */
+export async function surfaceCommissionSkip(commission, run) {
+  if (!commission?.id || !run) return;
+  await notify(commission.id, {
+    title: `“${commission.name || 'Commission'}” was skipped`,
+    description: run.reason || 'No reason was recorded.',
+    metadata: { runId: run.id },
+  });
+}
+
+/**
+ * Surface a commission's project that failed, or paused for a reason other than a user stop.
+ * @param {object} project Creative Director project carrying `commissionId`
+ */
+export async function surfaceCommissionProjectBlocked(project) {
+  if (!project?.commissionId) return;
+  await notify(project.commissionId, {
+    title: `“${project.name || 'Commission run'}” ${project.status === 'failed' ? 'failed' : 'paused'}`,
+    description: project.failureReason || 'Open the commission to see the run.',
+    metadata: { projectId: project.id },
+  });
+}
+
+/**
+ * Surface a run-history write that FAILED (#7529).
  * A cron tick has no HTTP response to carry `historyWarning`, so for the unattended case a log line would be
  * the only signal. MEDIUM priority (not LOW): nothing retries and the run row is gone, so the deep link to
  * the Creative Director project is the only route to the running work.

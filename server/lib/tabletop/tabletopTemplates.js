@@ -35,6 +35,16 @@ export const TABLETOP_COMPONENT_KIND_LABELS = Object.freeze({
   [TABLETOP_COMPONENT_KIND.OTHER]: 'Other',
 });
 
+const TABLETOP_COMPONENT_KIND_PLURAL_LABELS = Object.freeze({
+  [TABLETOP_COMPONENT_KIND.BOARD]: 'Boards',
+  [TABLETOP_COMPONENT_KIND.CARD]: 'Cards',
+  [TABLETOP_COMPONENT_KIND.PIECE]: 'Pieces',
+  [TABLETOP_COMPONENT_KIND.TOKEN]: 'Tokens',
+  [TABLETOP_COMPONENT_KIND.DIE]: 'Dice',
+  [TABLETOP_COMPONENT_KIND.BOX]: 'Boxes',
+  [TABLETOP_COMPONENT_KIND.OTHER]: 'Other',
+});
+
 // A game's format. A card game has no board: its "board" component is the
 // play mat or table layout, the cards are the game, and the writer is told so.
 export const TABLETOP_FORMAT = Object.freeze({ BOARD: 'board', CARD: 'card' });
@@ -48,6 +58,12 @@ export const TABLETOP_FORMAT_LABELS = Object.freeze({
 export function tabletopKindLabel(kind, format) {
   if (kind === TABLETOP_COMPONENT_KIND.BOARD && format === TABLETOP_FORMAT.CARD) return 'Play mat';
   return TABLETOP_COMPONENT_KIND_LABELS[kind] || TABLETOP_COMPONENT_KIND_LABELS[TABLETOP_COMPONENT_KIND.OTHER];
+}
+
+/** `tabletopKindLabel` for a group of components. */
+export function tabletopKindPluralLabel(kind, format) {
+  if (kind === TABLETOP_COMPONENT_KIND.BOARD && format === TABLETOP_FORMAT.CARD) return 'Play mats';
+  return TABLETOP_COMPONENT_KIND_PLURAL_LABELS[kind] || TABLETOP_COMPONENT_KIND_PLURAL_LABELS[TABLETOP_COMPONENT_KIND.OTHER];
 }
 
 /**

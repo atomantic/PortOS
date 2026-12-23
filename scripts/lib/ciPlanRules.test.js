@@ -5,7 +5,6 @@ import { buildCiTestPlan, needsSlashdoSubmodule } from '../ci-test-plan.js';
 import {
   getAlwaysRunTests,
   isLintSurface,
-  isRouteOnlyAppDiff,
   MAX_CHANGED_CODE_FILES,
   SLASHDO_GITLINK_PATH,
   sourceReferencePattern,
@@ -265,7 +264,6 @@ describe('CI test impact planner', () => {
       'client/vite.react.js',
       'client/vite.reactRefreshRuntime.js',
       'client/src/test/setup.js',
-      'server/lib/schemaVersions.js',
       // The client lint configuration. Both of these carry real enforced rules —
       // the .grit plugins include the crypto.randomUUID ban — so a change to
       // either must widen CI the same way the former eslint.config.js did. This
@@ -310,99 +308,6 @@ describe('CI test impact planner', () => {
     expect(plan.windows).toBe(false);
   });
 
-  it('scopes an App.jsx change only when its diff contains route declarations', () => {
-    const routeDiff = [
-      'diff --git a/client/src/App.jsx b/client/src/App.jsx',
-      '--- a/client/src/App.jsx',
-      '+++ b/client/src/App.jsx',
-      '@@ -10 +10 @@',
-      '-        <Route path="legacy" element={<Legacy />} />',
-      '+        <Route path="current" element={<Current />} />',
-    ].join('\n');
-
-    expect(isRouteOnlyAppDiff(routeDiff)).toBe(true);
-    const plan = buildCiTestPlan(['client/src/App.jsx'], {
-      trackedFiles: TRACKED,
-      appRouteOnly: isRouteOnlyAppDiff(routeDiff),
-    });
-
-    expect(plan).toMatchObject({
-      full: false,
-      server: { mode: 'files' },
-      client: { mode: 'related', sources: ['client/src/App.jsx'] },
-      db: false,
-      build: true,
-      smoke: false,
-      windows: false,
-    });
-    expect(plan.suiteReasons.client).toMatch(/route-only/i);
-    expect(plan.suiteReasons.db).toMatch(/skipped/i);
-  });
-
-  it('scopes an App.jsx diff adding a single-line lazyWithReload page import and Route', () => {
-    const newPageDiff = [
-      'diff --git a/client/src/App.jsx b/client/src/App.jsx',
-      '--- a/client/src/App.jsx',
-      '+++ b/client/src/App.jsx',
-      '@@ -100,0 +101 @@',
-      "+const NewPage = lazyWithReload(() => import('./pages/NewPage'));",
-      '@@ -250,0 +252 @@',
-      '+        <Route path="new-page" element={<NewPage />} />',
-    ].join('\n');
-
-    expect(isRouteOnlyAppDiff(newPageDiff)).toBe(true);
-    expect(isRouteOnlyAppDiff("+const SubPage = lazyWithReload(() => import(\"./pages/nested/SubPage.jsx\"));")).toBe(true);
-    const plan = buildCiTestPlan(['client/src/App.jsx'], {
-      trackedFiles: TRACKED,
-      appRouteOnly: isRouteOnlyAppDiff(newPageDiff),
-    });
-
-    expect(plan).toMatchObject({
-      full: false,
-      server: { mode: 'files' },
-      client: { mode: 'related', sources: ['client/src/App.jsx'] },
-      db: false,
-      build: true,
-      smoke: false,
-      windows: false,
-    });
-  });
-
-  it('rejects non-page imports, eager imports, hooks, providers, and multiline edits in isRouteOnlyAppDiff', () => {
-    const unsafeLines = [
-      "+const Widget = lazyWithReload(() => import('./components/Widget'));",
-      "+const Escape = lazyWithReload(() => import('./pages/../components/Widget'));",
-      "+import EagerPage from './pages/EagerPage';",
-      '+useEffect(() => {}, []);',
-      '+<NewProvider>',
-      '+// const Commented = lazyWithReload(() => import(\'./pages/Commented\'));',
-      '+const Multiline = lazyWithReload(() => {',
-      "+const Trailing = lazyWithReload(() => import('./pages/Ok')); extra();",
-    ];
-    for (const line of unsafeLines) {
-      expect(isRouteOnlyAppDiff(line), line).toBe(false);
-    }
-  });
-
-  it('fails closed to the full matrix for any non-route App.jsx diff', () => {
-    const providerDiff = [
-      'diff --git a/client/src/App.jsx b/client/src/App.jsx',
-      '--- a/client/src/App.jsx',
-      '+++ b/client/src/App.jsx',
-      '@@ -1 +1 @@',
-      '-import { ExistingProvider } from \'./provider\';',
-      '+import { NewProvider } from \'./provider\';',
-    ].join('\n');
-
-    expect(isRouteOnlyAppDiff(providerDiff)).toBe(false);
-    const plan = buildCiTestPlan(['client/src/App.jsx'], {
-      trackedFiles: TRACKED,
-      appRouteOnly: isRouteOnlyAppDiff(providerDiff),
-    });
-    expect(plan).toMatchObject({ full: true, db: true, smoke: true, windows: false });
-    expect(plan.reason).toMatch(/composition root changed/);
-  });
-
   // One row per structural trigger in structuralTestsFor. Each diff pairs the
   // trigger with an unrelated path, so a rule that only fires when every changed
   // file matches (`.some` → `.every`) drops its guard and fails here.
@@ -427,6 +332,7 @@ describe('CI test impact planner', () => {
     { changed: 'client/src/components/catalog/CatalogCard.jsx', runner: 'client', guards: ['client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js', 'client/src/test/viteChunkGroups.test.js'] },
     { changed: 'client/src/lib/navItemIconMap.js', runner: 'client', guards: ['client/src/test/viteChunkGroups.test.js'] },
     { changed: 'client/src/index.css', runner: 'client', guards: ['client/src/test/viteChunkGroups.test.js'] },
+    { changed: 'client/src/App.jsx', runner: 'server', guards: ['server/lib/navManifest.test.js'] },
   ];
   it.each(STRUCTURAL_GUARD_ROWS)('schedules the structural guards for $changed in a mixed diff', ({ changed, runner, guards }) => {
     const trackedFiles = [...TRACKED, changed, ...STRUCTURAL_GUARD_ROWS.flatMap((row) => row.guards)];
@@ -1255,20 +1161,18 @@ describe('CI test impact planner', () => {
     expect(buildCiTestPlan(['scripts/ci-test-plan.js', '.github/workflows/ci.yml'], { trackedFiles: TRACKED }).windows).toBe(true);
   });
 
-  it.each(['server/services/worktreeManager.js', 'server/services/worktree/create.js'])(
-    'routes %s to a full plan instead of a broad nominal scoped plan (#9999)',
-    (path) => {
-      const plan = buildCiTestPlan([path], { trackedFiles: TRACKED });
-      expect(plan.full).toBe(true);
-      expect(plan.reason).toMatch(/worktree manager source changed/);
-      expect(plan.server.mode).toBe('full');
-      expect(plan.client.mode).toBe('full');
-      expect(plan.windows).toBe(true);
-    },
-  );
-
-  it('keeps the worktree manager facade test on a scoped plan', () => {
-    expect(buildCiTestPlan(['server/services/worktreeManager.test.js'], { trackedFiles: TRACKED }).full).toBe(false);
+  it.each([
+    ['server/index.js', 'server', { traced: false, windows: true }],
+    ['client/src/App.jsx', 'client', { traced: false, windows: false }],
+    ['server/lib/schemaVersions.js', 'server', { traced: true, windows: false }],
+    ['server/services/worktreeManager.js', 'server', { traced: true, windows: true }],
+    ['server/services/worktree/create.js', 'server', { traced: true, windows: true }],
+  ])('never runs both suites for %s, however many tests reach it', (path, runner, { traced, windows }) => {
+    const trackedFiles = [...TRACKED, path];
+    const onPullRequest = buildCiTestPlan([path], { trackedFiles, ciTier: 'pr' });
+    expect(onPullRequest).toMatchObject({ full: false, build: runner === 'client', smoke: runner === 'server' });
+    expect(onPullRequest[runner].sources).toEqual(traced ? [path] : []);
+    expect(buildCiTestPlan([path], { trackedFiles })).toMatchObject({ full: false, windows, [runner]: { mode: 'related', sources: [path] } });
   });
 
   it('keeps log socket source on a scoped server plan with the Windows contract job (#23982)', () => {

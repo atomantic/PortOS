@@ -21,6 +21,8 @@ const makeMemStore = (type) => {
     verifySchemaVersion: async () => ({ ok: true }),
   };
 };
+const projectsMock = vi.hoisted(() => ({ getProjectsByIds: vi.fn(async () => []) }));
+vi.mock('../creativeDirector/local.js', () => projectsMock);
 vi.mock('../../lib/collectionStore.js', () => ({ createCollectionStore: ({ type }) => makeMemStore(type) }));
 vi.mock('../../lib/fileUtils.js', () => ({ PATHS: { data: '/tmp/portos-test-data' } }));
 // Keep peer push inert, but model the conflict-journal batch boundary so the
@@ -409,6 +411,35 @@ describe('updateCommission', () => {
 });
 
 describe('recordCommissionRun', () => {
+  it('counts a repeated scheduled skip on one row and reports the newest outcome', async () => {
+    const created = await createCommission(validInput());
+    const skip = { status: 'skipped', reason: 'budget' };
+    await recordCommissionRun(created.id, { ...skip, ranAt: '2026-01-01T00:00:00.000Z' });
+    await recordCommissionRun(created.id, { ...skip, ranAt: '2026-01-02T00:00:00.000Z' });
+    await recordCommissionRun(created.id, { ...skip, ranAt: '2026-01-03T00:00:00.000Z' });
+    let [listed] = await listCommissions();
+    expect(listed.runs).toHaveLength(1);
+    expect(listed.runs[0].skippedCount).toBe(3);
+    expect(listed.lastOutcome).toEqual({ state: 'skipped', reason: 'budget', at: '2026-01-03T00:00:00.000Z' });
+
+    await recordCommissionRun(created.id, { status: 'started', projectId: 'cd-1' });
+    projectsMock.getProjectsByIds.mockResolvedValueOnce([{ id: 'cd-1', status: 'paused', failureReason: 'Needs a model' }]);
+    [listed] = await listCommissions();
+    expect(listed.lastOutcome).toMatchObject({ state: 'paused', reason: 'Needs a model' });
+
+    const next = await recordCommissionRun(created.id, skip);
+    expect(next.skippedCount).toBe(1);
+  });
+
+  it('announces a streak that began before skips were counted', async () => {
+    const created = await createCommission(validInput());
+    const legacy = { id: 'run-old', status: 'skipped', reason: 'budget', trigger: 'schedule', ranAt: '2026-01-01T00:00:00.000Z' };
+    await commissionStore().writeRaw(created.id, { ...created, runs: [legacy] });
+    const skip = { status: 'skipped', reason: 'budget' };
+    expect(await recordCommissionRun(created.id, skip)).toMatchObject({ id: 'run-old', skippedCount: 1 });
+    expect(await recordCommissionRun(created.id, skip)).toMatchObject({ id: 'run-old', skippedCount: 2 });
+  });
+
   it('appends a run and caps history', async () => {
     const created = await createCommission(validInput());
     await recordCommissionRun(created.id, { status: 'started', projectId: 'cd-1', promptUsed: 'g' });

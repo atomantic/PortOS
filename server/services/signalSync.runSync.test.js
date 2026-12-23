@@ -148,7 +148,7 @@ describe('Signal authenticated snapshot ingestion', () => {
     writeFileSync(process.env.SIGNAL_DB_PATH, encrypt(createFixture(type, conversationId)));
     writeFileSync(join(mocks.root, 'signal-blocklist.json'), JSON.stringify(blocklist));
     expect(await runSync()).toMatchObject({ ok: true, recorded: 0, cursorRowid: 8 });
-    expect(mocks.recordEvents).toHaveBeenCalledWith([]);
+    expect(mocks.recordEvents).toHaveBeenCalledWith([], { fromSync: true });
     expect(mocks.autoLogTouchpoints).toHaveBeenCalledWith([]);
   });
 

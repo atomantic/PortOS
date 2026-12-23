@@ -136,6 +136,11 @@ evidence: `productionReview.reviewedRevisions`, `approvalHistory` and the `input
 from `GET /api/music-video/:id/review-history`; the stored record keeps all of them,
 and no write accepts `productionReview` from the client.
 
+It also leaves out the `prompt` of every take its shot does not use now. Such a take
+says `promptOmitted: true`; `prompt: null` still means the take never recorded one.
+`GET /api/music-video/:id/scenes/:sceneId/takes` returns one shot's takes in full, and
+`GET /api/music-video/:id?view=full` returns every take's prompt.
+
 Analyze the exact master to get the beat and downbeat grids, sections and feature
 track. Check lyric placement against the song. Vocal projects require positive,
 bounded lyric word times and verification for the current audio and timing
@@ -468,7 +473,8 @@ API: `GET /api/music-video/:id/take-repair-pins`,
 (read-only: the request diff, check times, neighbors, whether the pinned media
 is still a take and the candidate's recorded check). `baseRevision` is the
 pin's own revision (null for a shot without one); a stale write answers 409
-`TAKE_REPAIR_PIN_CONFLICT`. Film uses the same bodies under
+`TAKE_REPAIR_PIN_CONFLICT`. When `pin.request` has no `prompt`, or says
+`promptOmitted: true`, the server uses the prompt stored on that take. Film uses the same bodies under
 `/api/writers-room/works/:id/film/take-repair-pins` and
 `/api/writers-room/works/:id/film/shots/:shotId/take-repair-pin`.
 

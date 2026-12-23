@@ -58,6 +58,19 @@ describe('CreativeCommissions index empty state', () => {
   });
 });
 
+describe('CreativeCommissions run outcome', () => {
+  it('states what the newest run came to and why, without opening the commission', async () => {
+    listCommissions.mockResolvedValue([{
+      id: 'commission-1', name: 'Example Commission', enabled: true, schedule: {},
+      runs: [{ ranAt: '2026-12-12T00:00:00.000Z', status: 'skipped' }],
+      lastOutcome: { state: 'skipped', reason: 'Add a listening note', at: '2026-12-12T00:00:00.000Z' },
+    }]);
+    await renderPage();
+    expect(await screen.findByText('Skipped')).toBeInTheDocument();
+    expect(screen.getByText(/Add a listening note/)).toBeInTheDocument();
+  });
+});
+
 describe('CreativeCommissions live updates', () => {
   it('refreshes the list when a commission changes', async () => {
     listCommissions
@@ -68,6 +81,28 @@ describe('CreativeCommissions live updates', () => {
     await act(async () => { socketHandlers['commission:changed']({ id: 'commission-example' }); });
     expect(await screen.findByText('Active')).toBeInTheDocument();
     expect(listCommissions).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('CreativeCommissions project updates', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('updates the outcome in place when the project of the newest run settles', async () => {
+    const at = '2026-12-12T00:00:00.000Z';
+    const row = (state) => [{
+      id: 'commission-1', name: 'Example Commission', enabled: true, schedule: {},
+      runs: [{ ranAt: at, status: 'started', projectId: 'cd-1' }], lastOutcome: { state, reason: null, at },
+    }];
+    let finish;
+    listCommissions.mockResolvedValueOnce(row('rendering')).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await renderPage();
+    expect(await screen.findByText('Rendering')).toBeInTheDocument();
+    await act(async () => { socketHandlers['creative-director:project:changed']({ id: 'cd-other' }); });
+    expect(listCommissions).toHaveBeenCalledTimes(1);
+    await act(async () => { socketHandlers['creative-director:project:changed']({ id: 'cd-1' }); });
+    expect(screen.getByText('Rendering')).toBeInTheDocument();
+    await act(async () => { finish(row('complete')); });
+    expect(screen.getByText('Complete')).toBeInTheDocument();
   });
 });
 

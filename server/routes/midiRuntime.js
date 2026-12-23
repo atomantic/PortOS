@@ -68,7 +68,7 @@ router.post('/install', asyncHandler(async (req, res) => {
       const ready = await isMuscriptorRuntimeReady();
       if (code !== 0) return { type: 'error', message: `Installer exited with code ${code}.` };
       if (ready) return { type: 'complete', message: `MuScriptor ready: ${resolveMuscriptorPython()}` };
-      return { type: 'error', message: `Installer exited 0 but MuScriptor can't be imported from ${MUSCRIPTOR_VENV_DEFAULT}. Re-run from a terminal to see what happened.` };
+      return { type: 'error', message: `Installer exited 0 but MuScriptor can't be imported from ${MUSCRIPTOR_VENV_DEFAULT}. See the install log above for what happened.` };
     },
   });
 }));

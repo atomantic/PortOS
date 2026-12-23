@@ -10,6 +10,10 @@ const UNAVAILABLE = {
   issues: 'The tracker could not be read.',
 };
 
+// A phone cannot fit six columns: the lane name takes its own line above its counts.
+// Leaving table display drops table semantics in some browsers, so the roles are explicit.
+const PHONE_ROW = 'max-sm:grid max-sm:grid-cols-5 max-sm:items-end';
+
 // A lane's noise is what it got wrong or repeated; filed breaks ties so the
 // busiest noisy lane sits first.
 const noise = (lane) => lane.notPlanned + lane.reverted + lane.refiled;
@@ -78,12 +82,12 @@ function LaneHealth({ appId }) {
   return (
     <section aria-label="Lane health" className="bg-port-card border border-port-border rounded-lg p-4 space-y-3 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="flex items-center gap-1.5 text-sm font-medium">
+        <h3 className="flex items-center gap-1.5 text-sm font-medium">
           Lane health
           <InfoTooltip label="About lane health" placement="below" align="start" width={300}>
             What became of the issues each audit lane filed in the last {data?.windowDays ?? 60} days, read from the tracker. Not planned counts issues closed as not planned or duplicate; reverted counts fixes a later <code>Revert</code> commit undid; re-filed counts issues citing a file a closed finding of the same lane cited within {data?.refileDays ?? 30} days. Each lane sees its own row before it runs, so it does not repeat a rejected finding.
           </InfoTooltip>
-        </h4>
+        </h3>
         <button type="button" aria-label="Refresh lane health" title="Refresh lane health" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-400 hover:text-port-accent" onClick={() => setRefresh((n) => n + 1)}>
           <RefreshCw size={14} aria-hidden="true" />
         </button>
@@ -98,17 +102,17 @@ function LaneHealth({ appId }) {
             {data.truncated ? `The tracker read was truncated; counts cover issues filed since ${formatDateShort(data.from)}. ` : ''}
             {data.partial?.length > 0 ? `${humanizePartial(data.partial)} could not be read, so reverted counts are incomplete.` : ''}
           </p>}
-          <div className="overflow-x-auto"><table className="w-full text-left text-sm" aria-label="Audit lane outcomes">
-            <thead className="text-xs text-gray-400"><tr>
-              <th scope="col" className="py-1.5 px-2">Lane</th>
-              <th scope="col" className="py-1.5 px-2 text-right">Filed</th>
-              <th scope="col" className="py-1.5 px-2 text-right">Completed</th>
-              <th scope="col" className="py-1.5 px-2 text-right">Not planned</th>
-              <th scope="col" className="py-1.5 px-2 text-right">Reverted</th>
-              <th scope="col" className="py-1.5 px-2 text-right">Re-filed</th>
+          <div className="overflow-x-auto"><table role="table" className="w-full text-left text-sm max-sm:block" aria-label="Audit lane outcomes">
+            <thead role="rowgroup" className="text-xs text-gray-400 max-sm:block"><tr role="row" className={PHONE_ROW}>
+              <th scope="col" role="columnheader" className="py-1.5 px-2 max-sm:sr-only">Lane</th>
+              <th scope="col" role="columnheader" className="py-1.5 px-2 max-sm:px-1 text-right">Filed</th>
+              <th scope="col" role="columnheader" className="py-1.5 px-2 max-sm:px-1 text-right">Completed</th>
+              <th scope="col" role="columnheader" className="py-1.5 px-2 max-sm:px-1 text-right">Not planned</th>
+              <th scope="col" role="columnheader" className="py-1.5 px-2 max-sm:px-1 text-right">Reverted</th>
+              <th scope="col" role="columnheader" className="py-1.5 px-2 max-sm:px-1 text-right">Re-filed</th>
             </tr></thead>
-            <tbody>{lanes.map((lane) => <tr key={lane.id} className={`border-t border-port-border${noise(lane) > 0 ? ' bg-port-warning/10' : ''}`}>
-              <th scope="row" className="py-1.5 px-2 font-medium">
+            <tbody role="rowgroup" className="max-sm:block">{lanes.map((lane) => <tr key={lane.id} role="row" className={`${PHONE_ROW} border-t border-port-border${noise(lane) > 0 ? ' bg-port-warning/10' : ''}`}>
+              <th scope="row" role="rowheader" className="py-1.5 px-2 font-medium max-sm:col-span-5">
                 <span className="inline-flex items-center gap-1.5">
                   {lane.label}
                   {lane.flagged?.length > 0 && <InfoTooltip label={`${lane.label} findings that were rejected, reverted or repeated`} placement="below" align="start" width={320} panelClassName="font-normal">
@@ -119,11 +123,11 @@ function LaneHealth({ appId }) {
                   </InfoTooltip>}
                 </span>
               </th>
-              <td className="py-1.5 px-2 text-right tabular-nums">{formatCount(lane.filed)}</td>
-              <td className="py-1.5 px-2 text-right tabular-nums">{formatCount(lane.completed)}</td>
-              <td className="py-1.5 px-2 text-right tabular-nums">{formatCount(lane.notPlanned)}</td>
-              <td className="py-1.5 px-2 text-right tabular-nums">{formatCount(lane.reverted)}</td>
-              <td className="py-1.5 px-2 text-right tabular-nums">{formatCount(lane.refiled)}</td>
+              <td role="cell" className="py-1.5 px-2 max-sm:px-1 text-right tabular-nums">{formatCount(lane.filed)}</td>
+              <td role="cell" className="py-1.5 px-2 max-sm:px-1 text-right tabular-nums">{formatCount(lane.completed)}</td>
+              <td role="cell" className="py-1.5 px-2 max-sm:px-1 text-right tabular-nums">{formatCount(lane.notPlanned)}</td>
+              <td role="cell" className="py-1.5 px-2 max-sm:px-1 text-right tabular-nums">{formatCount(lane.reverted)}</td>
+              <td role="cell" className="py-1.5 px-2 max-sm:px-1 text-right tabular-nums">{formatCount(lane.refiled)}</td>
             </tr>)}</tbody>
           </table></div>
         </>}

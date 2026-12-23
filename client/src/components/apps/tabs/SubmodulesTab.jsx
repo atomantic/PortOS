@@ -192,7 +192,7 @@ export default function SubmodulesTab({ repoPath }) {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1">
                     <GitBranch size={16} className="text-port-accent shrink-0" />
-                    <h3 className="text-lg font-semibold text-white truncate">{sub.name}</h3>
+                    <h2 className="text-lg font-semibold text-white truncate">{sub.name}</h2>
                     <StatusPill sub={sub} />
                   </div>
                   <p className="text-sm text-gray-400 font-mono truncate">{sub.path}</p>

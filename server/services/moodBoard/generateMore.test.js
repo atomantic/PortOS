@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { addItem, claimItemRender, settleItemRender, applyRenderedItem } from './logic.js';
 
-const mocks = vi.hoisted(() => ({ board: null, run: vi.fn(), enqueue: vi.fn(), provider: vi.fn(), emit: vi.fn(), settings: null }));
+const mocks = vi.hoisted(() => ({ board: null, run: vi.fn(), enqueue: vi.fn(), provider: vi.fn(), emit: vi.fn(), settings: null, briefing: '' }));
+vi.mock('../digitalTwin/digital-twin-context.js', () => ({ getActiveTwinBriefing: async () => mocks.briefing }));
 vi.mock('./index.js', () => ({
   getBoard: async () => mocks.board,
   addBoardItem: async (_id, input) => {
@@ -58,6 +59,7 @@ const reference = { id: 'reference', type: 'image', mediaKey: 'image:reference.p
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.briefing = '';
   mocks.settings = { imageGen: { mode: 'grok', grok: { enabled: true, grokPath: '/example/grok', aspectRatio: '1:1' } } };
   mocks.board = { id: `board-${++counter}`, name: 'Example Board', items: [structuredClone(reference)] };
   mocks.provider.mockResolvedValue({ id: 'example-llm', type: 'api', enabled: true });
@@ -122,6 +124,16 @@ describe('generate more workflow', () => {
     expect(sentInput.sentPrompt).toContain('rainy harbor');
     expect(sentInput.promptAdditions.map((item) => item.label)).toEqual(['Creative latitude (operator policy)', 'Prompt-writing instructions']);
     expect(sentInput.promptAdditions[1].text).not.toContain('rainy harbor');
+  });
+
+  it('sends the taste briefing and lists it as an openable addition', async () => {
+    mocks.briefing = 'Example stated taste: quiet colors.';
+    const id = mocks.board.id;
+    await startGenerateJob(id, input());
+    const sentInput = await terminalSentInput(id);
+    const taste = sentInput.promptAdditions.find((item) => item.label === 'Your voice and taste');
+    expect(taste.text).toContain(mocks.briefing);
+    expect(mocks.run.mock.calls[0][0].prompt).toContain(taste.text);
   });
 
   it('uses the complete shared style instead of reference subjects and keeps varied subjects through the image queue', async () => {

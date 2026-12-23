@@ -514,13 +514,43 @@ async function clearInlineFeedback(id) {
 }
 
 export async function listCommissions({ strict = false } = {}) {
-  return hydrateCommissions(await commissionStore().listRaw(), { strict });
+  return attachLastOutcome(await hydrateCommissions(await commissionStore().listRaw(), { strict }));
 }
 
 /** One bounded page of hydrated commissions (oldest first) with the live total (#17475). */
 export async function listCommissionsPage({ limit, offset }) {
   const { rows, total } = await commissionStore().listRawPage({ limit, offset });
-  return { items: await hydrateCommissions(rows), total };
+  return { items: await attachLastOutcome(await hydrateCommissions(rows)), total };
+}
+
+/**
+ * Add `lastOutcome: { state, reason, at }` for the newest run, derived on read:
+ * a `started` row never changes, so its Creative Director project holds the
+ * answer. `null` means unknown (no run, or the project is gone or unreadable).
+ */
+async function attachLastOutcome(recs) {
+  const projectIds = recs.map((r) => r.runs.at(-1))
+    .filter((run) => run?.status === 'started' && run.projectId)
+    .map((run) => run.projectId);
+  let projects = [];
+  if (projectIds.length) {
+    const { getProjectsByIds } = await import('../creativeDirector/local.js');
+    projects = await getProjectsByIds(projectIds).catch((err) => {
+      console.log(`⚠️ Commission run outcomes unavailable: ${err.message}`);
+      return [];
+    });
+  }
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  return recs.map((rec) => {
+    const run = rec.runs.at(-1);
+    const project = byId.get(run?.projectId);
+    let outcome = null;
+    if (run?.status === 'skipped') outcome = { state: 'skipped', reason: run.reason };
+    else if (run?.status === 'failed') outcome = { state: 'failed', reason: run.error };
+    else if (run?.status === 'completed') outcome = { state: 'completed', reason: null };
+    else if (project) outcome = { state: project.status, reason: project.failureReason || null };
+    return { ...rec, lastOutcome: outcome && { ...outcome, at: run.ranAt } };
+  });
 }
 
 async function hydrateCommissions(raw, { strict = false } = {}) {
@@ -733,6 +763,7 @@ export async function recordCommissionRun(id, runEntry) {
       promptUsed: isStr(runEntry.promptUsed) ? clampRunPrompt(runEntry.promptUsed) : null,
       reason: isStr(runEntry.reason) ? runEntry.reason : null,
       error: isStr(runEntry.error) ? runEntry.error : null,
+      ...(runEntry.status === 'skipped' ? { skippedCount: 1 } : {}),
       ...(tasteRecipe ? { tasteRecipe } : {}),
       ...(musicGeneration ? { musicGeneration } : {}),
       ...(runEntry.synthTrackId ? { synthTrackId: runEntry.synthTrackId, synthDay: runEntry.synthDay } : {}),
@@ -742,10 +773,19 @@ export async function recordCommissionRun(id, runEntry) {
     const dailySynth = consumedIndex >= 0
       ? { styleNotes: notes.filter((_, index) => index !== consumedIndex) }
       : current.dailySynth;
-    const runs = [...(current.runs || []), run].slice(-MAX_PERSISTED_RUNS);
+    // A scheduled skip that repeats the previous reason counts on that row, so a
+    // blocked commission cannot push its real runs out of the capped history. A row
+    // from before the count existed was never announced, so its first repeat is 1.
+    const previous = current.runs.at(-1);
+    const repeat = run.status === 'skipped' && run.trigger === 'schedule'
+      && previous?.status === 'skipped' && previous.reason === run.reason;
+    const saved = repeat
+      ? { ...previous, ranAt: run.ranAt, trigger: run.trigger, skippedCount: (previous.skippedCount || 0) + 1 }
+      : run;
+    const runs = [...(repeat ? current.runs.slice(0, -1) : current.runs), saved].slice(-MAX_PERSISTED_RUNS);
     await store.writeRaw(id, { ...current, ...(dailySynth ? { dailySynth } : {}), runs, updatedAt: new Date().toISOString() });
     emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
-    return run;
+    return saved;
   });
 }
 

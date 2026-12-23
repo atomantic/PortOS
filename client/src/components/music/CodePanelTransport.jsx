@@ -184,7 +184,7 @@ export function TakeLengthField({ fixedLengthSec, serverRendered, isScoreEngine,
 
 export function CodePanelTransport({ studio, lengthField, trackId, resolveTrackId, code, description, title, disabled,
   onRendered, frame, language, lang, hasCode, score, visual, onFocusLane, editorRef, busy, loadDemoSong,
-  take, locked, writing, takeLength, loadedSong, serverRendered, isScoreEngine, guidance, setGuidance, midiTrack }) {
+  take, locked, writing, takeLength, loadedSong, serverRendered, isScoreEngine, guidance, setGuidance, midiTrack, allowParts }) {
   const canSaveTo = !!trackId || !!resolveTrackId;
   const saveButton = (
     <SaveTake isScoreEngine={isScoreEngine} score={score} frame={frame} code={code}
@@ -201,7 +201,7 @@ export function CodePanelTransport({ studio, lengthField, trackId, resolveTrackI
           initialTempoBpm={loadedSong?.tempoBpm ?? undefined}
           durationSec={takeLength}
           seed={loadedSong?.code === code ? loadedSong.seed : undefined}
-          allowParts={studio}
+          allowParts={allowParts}
           trackId={trackId}
           resolveTrackId={resolveTrackId ? take.ensureTrackId : null}
           description={description}

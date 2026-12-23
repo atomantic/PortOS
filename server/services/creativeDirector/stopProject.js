@@ -143,7 +143,7 @@ export async function stopProject(projectId, { reason = 'Stopped', project: prer
       const { cancelRender } = await import('../videoTimeline/local.js');
       cancelRender(project.videoExecution.assembly.jobId);
     }
-  } else if (command.patch) await updateProject(projectId, command.patch)
+  } else if (command.patch) await updateProject(projectId, command.patch, { userStop: true })
     .catch((e) => console.error(`❌ CD stop ${projectId}: park failed: ${e.message}`));
 
   const [{ clearSceneRenderListeners }, { clearPlanListenersForProject }] = await Promise.all([

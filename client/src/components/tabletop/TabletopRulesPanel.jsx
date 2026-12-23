@@ -12,6 +12,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, Save } from '../icons';
 import TabletopWriterPanel from './TabletopWriterPanel.jsx';
 import toast from '../ui/Toast';
+import useBaselineDraft from '../../hooks/useBaselineDraft';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { checkTabletopRules, starterTabletopRules, TABLETOP_PASS_ACTION, TABLETOP_RULES_GRAMMAR } from '../../lib/tabletop.js';
 import { setTabletopRules } from '../../services/apiTabletop.js';
 
@@ -77,43 +79,39 @@ function issuesFor(rules, game) {
   }
 }
 
-export default function TabletopRulesPanel({ game, mutate, onDirtyChange }) {
+export default function TabletopRulesPanel({ game, mutate, onDirtyChange, writer }) {
   const saved = format(game.rules);
-  const [text, setText] = useState(saved);
-  const [base, setBase] = useState(saved);
-  const [saving, setSaving] = useState(false);
+  const { draft: { text }, setDraft, saving, save } = useBaselineDraft({ text: saved });
+  const setText = (next) => setDraft({ text: next });
   const [showGrammar, setShowGrammar] = useState(false);
-
-  // A save from elsewhere (another tab) replaces a clean editor.
-  if (saved !== base && text === base) {
-    setBase(saved);
-    setText(saved);
-  }
+  const [confirmingTemplate, setConfirmingTemplate] = useState(false);
 
   const parsed = useMemo(() => parse(text), [text]);
   const issues = useMemo(() => (parsed.error ? [] : issuesFor(parsed.rules, game)), [parsed, game]);
   const errors = issues.filter((i) => i.severity === 'error');
   const dirty = text !== saved;
+  // Nothing is left to replace once the text is saved or put back.
+  if (confirmingTemplate && !dirty) setConfirmingTemplate(false);
   useEffect(() => {
     onDirtyChange?.('rules', dirty);
     return () => onDirtyChange?.('rules', false);
   }, [dirty, onDirtyChange]);
 
-  const save = async () => {
-    if (parsed.error || saving) return;
-    setSaving(true);
+  const submit = () => save(async () => {
     const next = await mutate(() => setTabletopRules(game.id, parsed.rules, silent), parsed.rules ? 'Rules saved' : 'Rules cleared');
-    setSaving(false);
-    if (next) {
-      const formatted = format(next.rules);
-      setBase(formatted);
-      setText(formatted);
-    }
+    return next && { text: format(next.rules) };
+  });
+
+  const loadTemplate = () => {
+    setText(JSON.stringify(starterTabletopRules(game), null, 2));
+    setConfirmingTemplate(false);
   };
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <TabletopWriterPanel
+        writer={writer}
+        confirmReplace={dirty}
         game={game}
         target="rules"
         placeholder="Translate the rulebook into a playable rules spec. Keep the card effects close to their printed text."
@@ -127,7 +125,7 @@ export default function TabletopRulesPanel({ game, mutate, onDirtyChange }) {
       <section className="space-y-3 rounded-xl border border-port-border bg-port-card p-4">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="mr-auto font-semibold text-white">Rules spec</h2>
-          <button type="button" onClick={() => setText(JSON.stringify(starterTabletopRules(game), null, 2))} className={BUTTON}>
+          <button type="button" onClick={() => (dirty ? setConfirmingTemplate(true) : loadTemplate())} className={BUTTON}>
             Start from template
           </button>
           <button type="button" onClick={() => setShowGrammar((v) => !v)} className={BUTTON} aria-expanded={showGrammar}>
@@ -136,13 +134,21 @@ export default function TabletopRulesPanel({ game, mutate, onDirtyChange }) {
           <button type="button" onClick={() => setText(saved)} disabled={!dirty} className={BUTTON}>Revert</button>
           <button
             type="button"
-            onClick={save}
+            onClick={submit}
             disabled={!dirty || saving || Boolean(parsed.error)}
             className="port-btn port-btn-primary min-h-[44px] gap-2"
           >
             <Save className="h-4 w-4" aria-hidden="true" /> {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
+        {confirmingTemplate ? (
+          <InlineConfirmRow
+            question="Replace your unsaved rules with the template?"
+            confirmText="Replace"
+            onConfirm={loadTemplate}
+            onCancel={() => setConfirmingTemplate(false)}
+          />
+        ) : null}
         <p className="text-xs text-gray-500">
           The rulebook is for players; this spec is what Play and Simulate run. Component ids for card rules are listed on each component.
           {dirty ? ' Unsaved changes.' : ''}
@@ -228,8 +234,8 @@ function RulesSummary({ rules }) {
         <div><span className="text-white">Zones:</span> {zones.map((z) => `${z?.name} (${z?.owner === 'player' ? 'each player' : 'shared'}, ${z?.visibility})`).join(', ') || 'none'}</div>
         <div><span className="text-white">Card rules:</span> {cards.length}</div>
         <div>
-          <span className="text-white">End:</span> after {end.maxRounds} rounds
-          {triggers.length ? ` or when ${triggers.length} condition${triggers.length === 1 ? '' : 's'} trigger` : ''}
+          <span className="text-white">End:</span> after {end.maxRounds} round{end.maxRounds === 1 ? '' : 's'}
+          {triggers.length ? ` or when ${triggers.length} condition${triggers.length === 1 ? ' triggers' : 's trigger'}` : ''}
           {end.scoreResource ? `; ${end.lowestWins ? 'lowest' : 'highest'} ${resources.find((r) => r?.id === end.scoreResource)?.name || end.scoreResource} wins` : ''}
         </div>
       </div>

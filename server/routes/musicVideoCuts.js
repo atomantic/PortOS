@@ -6,7 +6,7 @@ import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { musicVideoCutCreateSchema } from '../lib/musicVideo/routeValidation/cuts.js';
 import { getProject } from '../services/musicVideo/projects/projects.js';
 import { presentProjectForRead } from '../services/musicVideo/projects/projectPresentation.js';
-import { withoutReviewHistory } from '../services/musicVideo/projects/withoutReviewHistory.js';
+import { openProjectView } from '../services/musicVideo/projects/openProjectView.js';
 
 const router = Router();
 const service = () => import('../services/musicVideo/cuts/cuts.js');
@@ -23,7 +23,7 @@ router.post('/:id/cuts', asyncHandler(async (req, res) => {
 
 router.post('/:id/cuts/:cutId/restore', asyncHandler(async (req, res) => {
   const outcome = await (await service()).restoreCut(req.params.id, req.params.cutId);
-  res.json({ ...outcome, project: withoutReviewHistory(await presentProjectForRead(await getProject(req.params.id))) });
+  res.json({ ...outcome, project: openProjectView(await presentProjectForRead(await getProject(req.params.id))) });
 }));
 
 router.delete('/:id/cuts/:cutId', asyncHandler(async (req, res) => {

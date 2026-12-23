@@ -132,6 +132,17 @@ it('defaults a brain-bridge ingest to the Reality universe even though it starts
   ));
 });
 
+it('says when a part of an imported conversation could not be sent', async () => {
+  ingestCatalogBrain.mockResolvedValue({ sourceCut: true, scrap: { id: 'brain-scrap' }, draft: { ideas: [{ name: 'Lighthouse', summary: 'From a conversation.' }] } });
+  render(
+    <MemoryRouter initialEntries={[{ pathname: '/catalog/ingest', state: { brainIngest: { brainType: 'memories', brainId: 'mem-1' } } }]}>
+      <CatalogIngest />
+    </MemoryRouter>,
+  );
+  await screen.findByDisplayValue('Lighthouse');
+  expect(screen.getByText('A part of this conversation was not read')).toBeInTheDocument();
+});
+
 it('keeps partial extraction failures visible in review and excludes draft metadata from legacy payloads', async () => {
   createCatalogScrap.mockResolvedValue({ scrap: { id: 'partial-scrap' } });
   extractFromCatalogScrap.mockResolvedValue({ scrap: { id: 'partial-scrap' }, draft: {

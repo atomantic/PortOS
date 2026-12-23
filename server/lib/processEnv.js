@@ -225,11 +225,26 @@ export function withoutServerSecretsEnv(env = process.env, { keep = [] } = {}) {
   );
 }
 
-/** Child environment for software tools that may invoke Homebrew. Keep each upgrade limited to the formula PortOS selected. */
+/**
+ * Homebrew settings for a child that may install or upgrade one package. No tap
+ * fetch and no dependent upgrades keep the change limited to the package PortOS
+ * selected. `HOMEBREW_NO_AUTO_UPDATE` alone also freezes Homebrew's cached package
+ * metadata, so `brew upgrade` answers "already installed" from a stale copy while
+ * PortOS compares against what Homebrew has published live. Forcing the metadata
+ * refresh lets install, upgrade and outdated see the published version. The
+ * refresh itself downloads package data only; the selected package may still pull
+ * in its own dependencies.
+ */
+export const HOMEBREW_SINGLE_PACKAGE_ENV = Object.freeze({
+  HOMEBREW_NO_AUTO_UPDATE: '1',
+  HOMEBREW_FORCE_API_AUTO_UPDATE: '1',
+  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1',
+});
+
+/** Child environment for software tools that may invoke Homebrew. */
 export const softwareInstallerEnv = (env = process.env) => ({
   ...withoutServerSecretsEnv(env),
-  HOMEBREW_NO_AUTO_UPDATE: '1',
-  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1',
+  ...HOMEBREW_SINGLE_PACKAGE_ENV,
 });
 
 // Resolve the first PATH hit for a binary via `which` (POSIX) / `where`

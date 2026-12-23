@@ -355,7 +355,7 @@ function RunCard({ run, selected, compareFull, onToggle, onDelete, onResume }) {
     <li className={`flex flex-col gap-2 rounded-xl border bg-port-card p-3 ${selected ? 'border-port-accent' : 'border-port-border'}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="break-all font-mono text-sm text-white">{run.modelId}</h3>
+          <h2 className="break-all font-mono text-sm text-white">{run.modelId}</h2>
           <p className="text-[11px] text-gray-500">{runSource(run)} · {timeAgo(run.createdAt)}</p>
           {musicLine(run) && <p className="text-[11px] text-gray-400">{musicLine(run)}</p>}
         </div>
@@ -407,7 +407,7 @@ function Comparison({ ids, onRemove, onClear, onPruneMissing, onOpenPage }) {
     },
     { events: RUN_EVENTS, resourceKey: key, matchesEvent: (payload) => ids.includes(payload?.id), requestTimeoutMs: 30_000 },
   );
-  if (error) {
+  if (error && !runs?.length) {
     return (
       <div className="space-y-2">
         <ListLoadError what="the selected runs" error={error} onRetry={refetch} />
@@ -422,6 +422,7 @@ function Comparison({ ids, onRemove, onClear, onPruneMissing, onOpenPage }) {
   const columns = { gridTemplateColumns: `repeat(${runs.length}, minmax(min(85vw, 17rem), 1fr))` };
   return (
     <section aria-label="Comparison" className="space-y-3">
+      {error && <ListLoadError what="the selected runs" error={error} onRetry={refetch} />}
       <div className="-mx-4 snap-x snap-mandatory scroll-px-4 overflow-x-auto px-4 pb-2 md:mx-0 md:scroll-px-0 md:px-0">
         <div className="grid min-w-full gap-3" style={columns}>
           {runs.map((run) => (
@@ -478,8 +479,9 @@ function CreateTab({ onStarted }) {
     ({ signal }) => listHtmlPageModels({ silent: true, signal }),
     { events: CATALOG_EVENTS, requestTimeoutMs: 30_000 },
   );
-  if (error) return <ListLoadError what="installed models" error={error} onRetry={refetch} />;
-  return catalog ? <RunForm catalog={catalog} onStarted={onStarted} /> : <PageSkeleton label="Loading installed models" />;
+  const loadError = error && <ListLoadError what="installed models" error={error} onRetry={refetch} />;
+  if (!catalog) return loadError || <PageSkeleton label="Loading installed models" />;
+  return <>{loadError}<RunForm catalog={catalog} onStarted={onStarted} /></>;
 }
 
 export default function HtmlPages() {
@@ -558,13 +560,13 @@ export default function HtmlPages() {
           <section className="space-y-3">
             {error && <ListLoadError what="runs" error={error} onRetry={refetch} />}
             {!error && loading && <PageSkeleton label="Loading runs" />}
-            {!error && !loading && runs && runs.length === 0 && (
+            {!loading && runs && runs.length === 0 && (
               <EmptyState icon={GalleryVertical} title="No runs yet" message="Pick a model on the Create tab and run the pages." />
             )}
-            {!error && runs && runs.length > 0 && tab === 'gallery' && (
+            {runs && runs.length > 0 && tab === 'gallery' && (
               <HtmlPageGallery runs={runs} compareIds={compareIds} compareFull={compareFull} onCompare={toggle} pagePath={(id, index) => `${pagePath(id, index)}${search}`} onRetry={resume} />
             )}
-            {!error && runs && runs.length > 0 && tab === 'runs' && (
+            {runs && runs.length > 0 && tab === 'runs' && (
               <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {runs.map((run) => (
                   <RunCard key={run.id} run={run} selected={compareIds.includes(run.id)} compareFull={compareFull} onToggle={toggle} onDelete={remove} onResume={resume} />

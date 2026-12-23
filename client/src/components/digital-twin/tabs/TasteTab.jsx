@@ -317,25 +317,6 @@ export default function TasteTab({ onRefresh }) {
     });
   };
 
-  const handleGenerateOverallSummary = async () => {
-    if (!selectedProvider) {
-      toast.error(NO_API_PROVIDER_TOAST);
-      return;
-    }
-    setGeneratingSummary(true);
-    const result = await generateTasteSummary(
-      selectedProvider.providerId,
-      selectedProvider.model
-    ).catch(() => null);
-
-    if (result) {
-      toast.success('Taste profile generated');
-      await loadProfile();
-    }
-    setGeneratingSummary(false);
-    onRefresh?.();
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -406,14 +387,12 @@ export default function TasteTab({ onRefresh }) {
       providersResource={providersResource}
       providers={providers}
       selectedProvider={selectedProvider}
-      generatingSummary={generatingSummary}
       expandedSummary={expandedSummary}
       onToggleSummary={(sectionId) => setExpandedSummary(prev => prev === sectionId ? null : sectionId)}
       onRetry={loadProfile}
       onStartSection={startSection}
       onReviewSection={handleReviewSection}
       onProviderChange={setSelectedProvider}
-      onGenerateSummary={handleGenerateOverallSummary}
     />
   );
 }

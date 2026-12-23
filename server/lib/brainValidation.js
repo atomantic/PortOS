@@ -273,6 +273,17 @@ export const entityQuerySchema = z.object({
   ).optional().default(false)
 });
 
+// GET /api/brain/memories?yourWriting=true — only imported conversations that hold the user's own writing.
+export const yourWritingQuerySchema = entityQuerySchema.extend({ yourWriting: z.literal('true') });
+
+// POST /api/brain/memories/:id/story — open the chosen messages of an imported conversation in the Writers Room.
+export const conversationStorySchema = z.object({
+  messageIds: z.array(z.string().min(1).max(200)).min(1).max(10_000),
+  // The works the user already saw for this conversation and wants a further one beside. A linked work that is
+  // not named here is opened instead, so a repeated request does not create a second copy.
+  besides: z.array(z.string().min(1).max(200)).max(1000).optional().default([]),
+}).strict();
+
 // =============================================================================
 // LINKS SCHEMAS
 // =============================================================================

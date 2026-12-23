@@ -93,13 +93,16 @@ function sanitizeGenerationFor(ability, raw) {
 // via composeDirectiveGoal. `styleSource` is the fire-time resolution of the
 // commission's universe / mood board (styleSource.js): its text is the art
 // direction BASE, so it precedes the user's own style notes, which refine it.
-function briefContext(commission, leadSentence, { styleSource } = {}) {
+function briefContext(commission, leadSentence, { styleSource, seeds = [] } = {}) {
   const brief = commission?.brief || {};
   const lines = [`${leadSentence} ${String(brief.intent || '').trim()}`.trim()];
   if (brief.genre) lines.push(`Genre: ${brief.genre}.`);
   if (brief.category) lines.push(`Category: ${brief.category}.`);
   if (styleSource?.text) lines.push(styleSource.text);
   if (brief.styleSpec) lines.push(`Style: ${brief.styleSpec}.`);
+  if (seeds.length) {
+    lines.push(`Build from these catalog entries: ${seeds.map((s) => (s.summary ? `${s.name} (${s.summary})` : s.name)).join('; ')}.`);
+  }
   const digest = renderFeedbackDigest(commission?.feedback, commission?.feedbackWindow ?? 5);
   // Preserve the user's structured form choices alongside the prose brief.
   // The planner uses targetAbility to receive a matching tool subset and sees

@@ -1182,6 +1182,12 @@ describe('logMessageTouchpoints — candidate building (#2033)', () => {
     expect(autoLogTouchpoints).not.toHaveBeenCalled();
   });
 
+  it('logs no contact for a message without a usable date, on any day it is re-read (#25713)', async () => {
+    const from = { name: 'Ada', email: 'ada@work.com' };
+    await logMessageTouchpoints(account, [{ id: 'm6', date: '', from }, { id: 'm7', from }, { id: 'm8', date: '10:00', from }]);
+    expect(autoLogTouchpoints).not.toHaveBeenCalled();
+  });
+
   it('derives the dedupe day in the user local timezone, not UTC', async () => {
     // 03:00Z on Jun 2 is still Jun 1 (20:00) in America/Los_Angeles. The dedupe
     // day must be the LOCAL day (2026-06-01) so a same-local-evening thread that

@@ -146,8 +146,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/instances/peers/discoveries',
     // docs/features/tailcat-peers.md: inspect devices without the management snapshot.
     'GET /api/instances/peers/tailcat/devices',
-    // docs/features/post.md: edit an existing Post memory item.
-    'PUT /api/meatspace/post/memory-items/:id',
     // Manual health records entered through the API or an agent: no page has a form for them, and panels
     // otherwise arrive through the Apple Health and MortalLoom imports. #22716 repaired the blood route as
     // that API contract (flat numeric analytes).
@@ -157,7 +155,7 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'DELETE /api/apple-health/days/:date',
     // docs/internal/CODE_ANIMATION_PACKAGES.md: stage owner-supplied audio into a package revision.
     'POST /api/code-animation/projects/:id/sound-assets',
-    // docs/features/development-watchdog.md: run a dry scan and inspect its receipt.
+    // docs/features/development-watchdog.md: read the last saved maintenance scan.
     'GET /api/cos/mind/maintainer/watchdog',
     // docs/QUOTA-BURN.md: CLI-only maintenance resume and pending-step re-pinning.
     'POST /api/cos/schedule/maintenance-runs/:id/resume',

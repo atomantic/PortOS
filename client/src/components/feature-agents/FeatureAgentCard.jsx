@@ -15,9 +15,9 @@ export default function FeatureAgentCard({ agent, onStart, onPause, onResume, on
     <div className="bg-port-card border border-port-border rounded-xl p-5 hover:border-port-accent/30 transition-colors">
       <div className="flex items-start justify-between mb-3">
         <Link to={`/feature-agents/${agent.id}/overview`} className="flex-1 min-w-0">
-          <h3 className="text-white font-medium truncate hover:text-port-accent transition-colors">
+          <h2 className="text-white font-medium truncate hover:text-port-accent transition-colors">
             {agent.name}
-          </h3>
+          </h2>
           <p className="text-sm text-gray-500 mt-1 line-clamp-2">{agent.description}</p>
         </Link>
         <div className="flex items-center gap-2 ml-3 shrink-0">

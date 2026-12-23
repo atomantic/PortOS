@@ -108,7 +108,7 @@ describe('buildProductActions', () => {
   it('creates deep-linked POST and feedback actions from current gaps', () => {
     const actions = buildProductActions({
       post: {
-        status: 'ok', completedToday: false, daysSinceActivity: 3,
+        status: 'ok', completedToday: false, daysSinceActivity: 30,
         activeDaysLast7: 2, currentStreak: 1, today,
       },
       creativeCommissions: {
@@ -121,7 +121,8 @@ describe('buildProductActions', () => {
     expect(actions).toHaveLength(2);
     expect(actions[0]).toMatchObject({
       type: 'post_engagement',
-      severity: 'high',
+      // A long break does not raise it.
+      severity: 'normal',
       link: '/post/launcher',
       featureId: 'post',
       featureLabel: 'POST',

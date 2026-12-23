@@ -1,6 +1,9 @@
 /**
  * AI writer for a board game: the designer's request in, curated proposals out (components, rulebook sections or a rules spec).
  *
+ * Request, progress and proposals live in the page's `writer` slot, so they
+ * survive this panel unmounting on a filter, gallery or tab change.
+ *
  * The writer runs only when the designer presses Draft, on the game's writer
  * model pin (Overview → Generation). "Show prompt" fetches the exact text the
  * server would send from the same builder the run uses, with every added
@@ -15,79 +18,84 @@ import { useState } from 'react';
 import { Sparkles } from '../icons';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
-import { TABLETOP_LIMITS, tabletopKindLabel } from '../../lib/tabletop.js';
-import useMounted from '../../hooks/useMounted.js';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
+import { TABLETOP_LIMITS, tabletopKindLabel, tabletopKindPluralLabel } from '../../lib/tabletop.js';
 import { previewTabletopWriter, runTabletopWriter } from '../../services/apiTabletop.js';
 
 const silent = { silent: true };
 
-export default function TabletopWriterPanel({ game, target, kind = null, placeholder, onAdd }) {
-  const [request, setRequest] = useState('');
-  const [running, setRunning] = useState(false);
-  const [preview, setPreview] = useState(null);
-  const [result, setResult] = useState(null);
-  const [kept, setKept] = useState(() => new Set());
-  const [adding, setAdding] = useState(false);
-  const mountedRef = useMounted();
+export default function TabletopWriterPanel({ game, target, kind = null, placeholder, onAdd, writer, confirmReplace = false }) {
+  const { request, running, preview, result, kept, adding, update } = writer;
+  const [confirmingLoad, setConfirmingLoad] = useState(false);
   const inputId = `tabletop-writer-${target}`;
   const overLimit = isTextOverLimit(request, TABLETOP_LIMITS.WRITER_REQUEST_MAX);
   const body = () => ({ target, ...(kind ? { kind } : {}), request: request.trim() });
 
+  // A preview is shown only while it still matches what Draft would send.
+  const previewIsCurrent = preview && preview.kind === kind && preview.request === request.trim() && preview.updatedAt === game.updatedAt;
+  // Nothing is left to replace once the rules are saved or put back.
+  if (confirmingLoad && !confirmReplace) setConfirmingLoad(false);
+  const discard = () => {
+    setConfirmingLoad(false);
+    update({ result: null });
+  };
+  const loadRules = () => {
+    onAdd(result);
+    discard();
+  };
+
   const showPrompt = async () => {
+    const sent = { kind, request: request.trim(), updatedAt: game.updatedAt };
     const next = await previewTabletopWriter(game.id, body(), silent).catch((err) => {
-      if (mountedRef.current) toast.error(err.message);
+      toast.error(err.message);
       return null;
     });
-    if (mountedRef.current && next) setPreview(next);
+    if (next) update({ preview: { ...next, ...sent } });
   };
 
   const draft = async (event) => {
     event.preventDefault();
     if (running || !request.trim() || overLimit) return;
-    setRunning(true);
+    update({ running: true });
+    const sent = request.trim();
     const next = await runTabletopWriter(game.id, body(), silent).catch((err) => {
-      if (mountedRef.current) toast.error(`Writer failed: ${err.message}`);
+      toast.error(`Writer failed: ${err.message}`);
       return null;
     });
-    if (!mountedRef.current) return;
-    setRunning(false);
-    if (!next) return;
-    const items = next.components || next.sections || [];
-    setResult(next);
-    setPreview(null);
-    setKept(new Set(items.map((_, i) => i)));
-    if (!next.rules && !items.length) toast.error('The writer returned no usable proposals — try rephrasing the request.');
+    if (!next) {
+      update({ running: false });
+      return;
+    }
+    const proposals = next.components || next.sections || [];
+    update({ running: false, preview: null, result: { ...next, request: sent }, kept: new Set(proposals.map((_, i) => i)) });
+    if (!next.rules && !proposals.length) toast.error('The writer returned no usable proposals — try rephrasing the request.');
   };
 
   const items = result ? (result.components || result.sections || []) : [];
-  const toggle = (i) => setKept((prev) => {
-    const next = new Set(prev);
+  const toggle = (i) => update((slot) => {
+    const next = new Set(slot.kept);
     if (next.has(i)) next.delete(i); else next.add(i);
-    return next;
+    return { kept: next };
   });
 
   const addSelected = async () => {
     const selected = items.filter((_, i) => kept.has(i));
     if (!selected.length) return;
-    setAdding(true);
+    update({ adding: true });
     const ok = await onAdd(selected);
-    setAdding(false);
-    if (ok) {
-      setResult(null);
-      setKept(new Set());
-    }
+    update((slot) => ({ adding: false, ...(ok && slot.result === result ? { result: null, kept: new Set() } : {}) }));
   };
 
   return (
     <section className="space-y-3 rounded-xl border border-port-border bg-port-card p-4" aria-label="AI writer">
       <form onSubmit={draft} className="space-y-2">
         <label htmlFor={inputId} className="block text-sm font-medium text-white">
-          Draft with AI{kind ? ` — ${tabletopKindLabel(kind, game.format).toLowerCase()}s` : ''}
+          Draft with AI{kind ? ` — ${tabletopKindPluralLabel(kind, game.format).toLowerCase()}` : ''}
         </label>
         <LimitedTextarea
           id={inputId}
           value={request}
-          onChange={(e) => setRequest(e.target.value)}
+          onChange={(e) => update({ request: e.target.value })}
           limit={TABLETOP_LIMITS.WRITER_REQUEST_MAX}
           rows={3}
           placeholder={placeholder}
@@ -114,33 +122,41 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
         </div>
       </form>
 
-      {preview ? (
+      {previewIsCurrent ? (
         <div className="text-xs">
-          <SentPromptPanel prompt={request} sentPrompt={preview.sentPrompt} additions={preview.promptAdditions} asWrittenText="Will be sent exactly as written." />
+          <SentPromptPanel prompt={preview.request} sentPrompt={preview.sentPrompt} additions={preview.promptAdditions} asWrittenText="Will be sent exactly as written." />
         </div>
       ) : null}
 
       {result?.rules ? (
         <div className="space-y-2 border-t border-port-border pt-3">
           <div className="text-xs">
-            <SentPromptPanel prompt={request} sentPrompt={result.sentPrompt} additions={result.promptAdditions} />
+            <SentPromptPanel prompt={result.request} sentPrompt={result.sentPrompt} additions={result.promptAdditions} />
           </div>
           <p className="text-xs text-gray-400">
             Rules spec from {result.llm?.providerId}{result.llm?.model ? ` · ${result.llm.model}` : ''}:{' '}
             {result.valid ? 'well-formed' : 'not well-formed'}, {result.issues.length} issue{result.issues.length === 1 ? '' : 's'}.
             Loading it replaces the editor's unsaved text; nothing is saved until you press Save.
           </p>
+          {confirmingLoad ? (
+            <InlineConfirmRow
+              question="Replace your unsaved rules with this proposal?"
+              confirmText="Replace"
+              onConfirm={loadRules}
+              onCancel={() => setConfirmingLoad(false)}
+            />
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => { onAdd(result); setResult(null); }}
+              onClick={() => (confirmReplace ? setConfirmingLoad(true) : loadRules())}
               className="port-btn port-btn-primary min-h-[44px]"
             >
               Load into editor
             </button>
             <button
               type="button"
-              onClick={() => setResult(null)}
+              onClick={discard}
               className="inline-flex min-h-[44px] items-center rounded-lg border border-port-border px-3 py-2 text-sm text-gray-300 hover:text-white"
             >
               Discard
@@ -150,7 +166,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
       ) : result ? (
         <div className="space-y-2 border-t border-port-border pt-3">
           <div className="text-xs">
-            <SentPromptPanel prompt={request} sentPrompt={result.sentPrompt} additions={result.promptAdditions} />
+            <SentPromptPanel prompt={result.request} sentPrompt={result.sentPrompt} additions={result.promptAdditions} />
           </div>
           <p className="text-xs text-gray-400">
             {items.length} proposal{items.length === 1 ? '' : 's'} from {result.llm?.providerId}{result.llm?.model ? ` · ${result.llm.model}` : ''}. Untick any you don't want.
@@ -199,7 +215,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
             </button>
             <button
               type="button"
-              onClick={() => setResult(null)}
+              onClick={discard}
               className="inline-flex min-h-[44px] items-center rounded-lg border border-port-border px-3 py-2 text-sm text-gray-300 hover:text-white"
             >
               Discard

@@ -35,6 +35,7 @@ export {
   moveMusicVideoSceneStart,
   moveMusicVideoSceneEnd,
   undoMusicVideoBoardEdit,
+  getMusicVideoSceneTakes,
   addMusicVideoSceneTake,
   selectMusicVideoSceneTake,
   getMusicVideoMediaPool,

@@ -44,7 +44,7 @@ function AgentRuns({ agentId }) {
     return (
       <div className="text-center py-16">
         <Play size={48} className="mx-auto text-gray-600 mb-4" />
-        <h3 className="text-lg font-medium text-gray-400 mb-2">No Runs Yet</h3>
+        <h2 className="text-lg font-medium text-gray-400 mb-2">No Runs Yet</h2>
         <p className="text-sm text-gray-600">Activate the agent or trigger a manual run to see history here.</p>
       </div>
     );

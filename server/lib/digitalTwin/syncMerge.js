@@ -9,6 +9,7 @@ import { documentFilenameSchema, confidenceOverall } from '../digitalTwinSchemas
 import { canonicalStringify, isPlainObject } from '../objects.js';
 import { normalizeTombstones, mergeTombstones, isTombstoned, pruneTombstones, tombstonesEqual } from '../tombstones.js';
 import { compareNewerWins, parseTsMs } from '../lwwTimestamp.js';
+import { mergeTasteMemory } from './tasteMemory.js';
 
 // Ascending by instant (not by string, which misorders offsets and fractional
 // seconds). Unparseable stamps sort first so the 500-entry cap evicts them before
@@ -268,7 +269,8 @@ export function mergeFeedback(local, remote) {
  * Merge taste profiles. Within each section, responses union by questionId
  * (LWW on updatedAt||answeredAt) so answers given on either machine survive.
  * Skipped follow-up IDs also union. Section status takes the more-complete
- * value; a missing local summary is filled from remote. Top-level
+ * value; a missing local summary is filled from remote. The aesthetic memory
+ * joins entry by entry (`mergeTasteMemory`). Top-level
  * profileSummary/lastSessionAt are LWW on the file's updatedAt.
  */
 export function mergeTaste(local, remote) {
@@ -323,6 +325,8 @@ export function mergeTaste(local, remote) {
   }
 
   const merged = { ...local, sections };
+  const memory = mergeTasteMemory(local.memory, remote.memory);
+  if (memory.changed) { merged.memory = memory.merged; changed = true; }
   if (compareNewerWins(remote.updatedAt, local.updatedAt)) {
     if (remote.profileSummary != null && remote.profileSummary !== local.profileSummary) {
       merged.profileSummary = remote.profileSummary; changed = true;

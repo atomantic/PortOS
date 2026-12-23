@@ -282,10 +282,9 @@ const TASK_INTERVAL_DEFAULTS = {
   // file-issues types; dispatch stamps noCodeOutput). On-demand + enabled per
   // the AI-provider policy: a manual Run is the consent for the review's LLM
   // run, and the empty-ledger skip in its buildTaskInput hook keeps an idle
-  // install silent. Effectively on-demand-only today: the hook also skips
-  // every per-app dispatch (a per-app cadence would queue one identical
-  // global-ledger review PER app) and scheduled dispatch has no global lane
-  // for install-wide types yet — see #5629.
+  // install silent. A cadence the user picks queues it once for the whole
+  // install; the hook skips every per-app dispatch, which would queue one
+  // identical global-ledger review PER app.
   'user-action-review':  { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { fileIssues: true, useWorktree: false, openPR: false } },
   // error-log-triage (#12851) triages new stderr lines from PortOS's own PM2
   // processes. Off by default the way every shipped task is: ON_DEMAND is never
@@ -317,7 +316,6 @@ const TASK_INTERVAL_DEFAULTS = {
   // ON_DEMAND with NO interval and NO cron: enabled so the user can press Run
   // Now, never clock-due, so a fresh install spends nothing until they do.
   'quality-audit-batch': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, displayName: 'Quality audit batch', providerId: null, model: null, prompt: null, taskMetadata: { qualityAuditBatch: qualityAuditBatchSchema.parse({}) } },
-  'development-watchdog': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: null },
   // music-video-autopilot turns one unused Brain idea into a fully autonomous
   // music video per run (lyrics → Suno song → mood board → production). Like
   // the bible handlers it is on-demand until the operator sets a cadence on the
@@ -498,7 +496,6 @@ export const TASK_TYPE_DESCRIPTIONS = {
   'user-action-review': 'Review the operator-action log for repeated manual work and propose automations — file issues (default) or queue CoS tasks',
   'error-log-triage': 'Triage new stderr lines from PortOS processes — fingerprint and dedupe against issues, then queue one investigation agent per new fault',
   'layered-intelligence': "Use app goals + performance metrics to file at most one deduplicated improvement issue; inspect read-only context and file a visibility gap when evidence is insufficient — no code",
-  'development-watchdog': 'Inspect maintainer repository ownership and queue eligible work without an inference call',
   'music-video-autopilot': 'Turn the next unused Brain idea into a fully autonomous music video — lyrics, Suno song, mood board and video. No agent',
   'quality-audit-batch': 'Run selected quality checks sequentially using current repository evidence and saved audit settings',
   'code-animation-benchmark': 'Queue The Last Resort fixed benchmark, or its variations, for the provider and model on this card. No agent and no retyped brief',
@@ -521,7 +518,6 @@ export function getTaskTypeDescription(taskType) {
  */
 export const TASK_TYPE_PROMPT_INFO = Object.freeze({
   'quality-audit-batch': Object.freeze({ mode: 'programmatic', description: 'Starts the same sequential batch as the app Quality tab. Choose the app, checks, mode, depth, provider and model on this card. Track progress on the app Quality tab.' }),
-  'development-watchdog': Object.freeze({ mode: 'programmatic', description: 'Agent-free maintenance. Configure recurring cadence and repository scope in the Persistent Mind maintainer role; Run Now scans immediately.' }),
   [PRIVATE_SECURITY_TASK_TYPE]: Object.freeze({ mode: 'runtime-generated', description: 'Private assessment of committed source and remediation guidance. Requires a pinned local Ollama or LM Studio CLI provider/model and macOS Seatbelt; tools, remote networking and publishing are disabled. Reports appear in the local Review Hub. No issues or PRs.' }),
   'pr-reviewer': Object.freeze({
     mode: 'runtime-generated',

@@ -9,7 +9,7 @@ the impact job summary for selection and reasons.
 
 | Event | Coverage |
 | --- | --- |
-| PR into `main` (`pr` tier) | Light PR gate: combined `Lint & build`, server smoke boot, guards, contracts and the tests the PR edits (happy-dom only, up to 2 client shards, no stylistic client guards), every test that reaches a source whose damage a later fix cannot undo, and `DB tests` only on direct DB-risk paths. Browser, native, containment and Node-minimum jobs are deferred to `schedule` and `release` (see [testing strategy](../TESTING_STRATEGY.md)). |
+| PR into `main` (`pr` tier) | Light PR gate: combined `Lint & build`, server smoke boot with a sign-in check, guards, contracts and the tests the PR edits (happy-dom only, up to 2 client shards, no stylistic client guards), every test that reaches a source whose damage a later fix cannot undo, and `DB tests` only on direct DB-risk paths. Browser, native, containment and Node-minimum jobs are deferred to `schedule` and `release` (see [testing strategy](../TESTING_STRATEGY.md)). |
 | Push to `main` (`push` tier) | Full primary server (4 shards), happy-dom client (2 shards), combined `Lint & build`, direct-path `DB tests`, and merged server/client test-memo seeding. Browser and native/container jobs run on `schedule` and `release`. |
 | PR into `main` with a root version bump (`full` tier) | Full primary, native, DB and browser coverage |
 | Push to `main` with a root version bump | Release workflow reuses a full gate for the same tree or runs full CI before publishing |
@@ -39,13 +39,14 @@ to restore. Other jobs check out unseeded.
 
 `scripts/ci-test-plan.js` and `scripts/lib/ciPlan*.js` own the impact rules.
 For a PR, the planner uses the merge-base diff. It selects changed tests, contracts
-and guards. For a source in `IRREVERSIBLE_RULES`, or one whose code deletes files or
-rows (`DELETION_RE`), it also selects feature tests, tests that name the source, and
+and guards. For a source in `IRREVERSIBLE_RULES`, or one whose code deletes files,
+rows or git work (`DELETION_RE`), it also selects feature tests, tests that name the source, and
 its importers through static, dynamic and mock edges. Removing a listed source
 requires full CI. The push to `main` runs the tests that reach any other source.
 Python sidecars select tests that name those scripts. Unknown artifacts, unmapped
-sidecars, shared roots, test infrastructure or dependency changes, and broad diffs
-can require full CI.
+sidecars, test infrastructure or dependency changes, and broad diffs can require
+full CI. A manifest or configuration change needs only its own workspace's suite
+when the whole diff is inside `client/`, or inside `server/` but not `server/lib/`.
 DB adapter, schema, migration and restore paths can require the serial database
 suite or live restore probe against `portos_test`.
 
@@ -106,7 +107,10 @@ sharding at `PR_CLIENT_SHARDS` (two runners). `CI_SHARD=<index>/<count>`
 partitions test files in `scripts/run-ci-tests.js`, including pins for heavy
 suites and Chromium setup costs. The slices are disjoint and cover the selected
 suite. An empty slice passes. Server smoke boot runs on shard 1 in a disposable,
-seeded install with background integrations disabled. Client lint and production
+seeded install with background integrations disabled. It sets a password there and
+checks the answer to the owner, an agent key, another machine and a socket without a
+session. Route suites mount the gates on their own apps, so nothing else fails when
+`server/index.js` stops mounting one. Client lint and production
 build run together in the combined `Lint & build` (`lint`) job.
 
 Scoped plans start with one job per selected workspace. Over-budget explicit

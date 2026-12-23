@@ -15,11 +15,12 @@ const groupId = 'A'.repeat(43) + '=';
 const wa = '15550100101@s.whatsapp.net';
 const im = 'iMessage;-;example@example.com';
 
-function whatsapp({ chatId = wa, fromMe, participant } = {}) {
+function whatsapp({ chatId = wa, fromMe, participant, ephemeralDuration } = {}) {
   const rows = whatsappMessageBatch([{
     key: { remoteJid: chatId, participant, id: '7', fromMe },
     messageTimestamp: timestamp / 1000,
     message: { conversation: text },
+    ephemeralDuration,
     pushName: sender,
   }]);
   return (fromMe ? rows.sentMessages : rows.messages)[0];
@@ -82,6 +83,11 @@ describe('chat bridge row contract and v5.0.0 identity fixtures', () => {
   ])('%s keeps the group distinct from its author', (_source, row, externalId) => {
     expect(row).toMatchObject({ chatType: 'group', externalId, labels: [] });
     expect(row.from.name).toBe(row.source === 'imessage' ? null : sender);
+  });
+
+  it('stores nothing for a WhatsApp history item whose timer is outside the message content', () => {
+    expect(whatsapp({ ephemeralDuration: 86_400 })).toBeUndefined();
+    expect(whatsapp({ ephemeralDuration: 0 })).toBeDefined();
   });
 
   it('keeps distinct authors when a group message has the same clock and provider ID', () => {

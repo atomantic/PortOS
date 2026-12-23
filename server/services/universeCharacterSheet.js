@@ -36,6 +36,7 @@ import { IMAGE_GEN_MODE, PORTRAIT_EDIT_STRENGTH } from './imageGen/modes.js';
 import { resolveRenderTargetConfig } from './imageGen/cloudProviderConfig.js';
 import { selectLocalImageModelFromSettings } from './imageGen/prepareParams.js';
 import { RENDER_TARGET, recordRenderPin } from '../lib/renderTargets.js';
+import { getNavPageForPath } from '../lib/navManifest.js';
 import {
   flattenStats, flattenPalette, flattenWardrobes, flattenProps, flattenNamedList,
 } from '../lib/canonPrompt.js';
@@ -731,7 +732,7 @@ export async function buildSheetRenderParams({
   } else if (activeMode === IMAGE_GEN_MODE.LOCAL) {
     if (!modelId) {
       throw new ServerError(
-        'No local image-gen models are registered. Install a model via `bash scripts/setup-image-video.sh` before generating a reference sheet.',
+        `No local image model is available. Enable one in ${getNavPageForPath('/models/media')?.breadcrumb || 'the media models page'}, then try again.`,
         { status: 400, code: 'UNIVERSE_CHARACTER_SHEET_NO_MODEL' },
       );
     }
