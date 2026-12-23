@@ -650,6 +650,9 @@ describe('socket.js — initSocket', () => {
     emitRecordDeleted('moodBoard', 'board-example');
     emitRecordUpdated('fableLoom', 'loom-example');
     emitRecordInvalidated('storySession', 'stb-example');
+    // Kinds with a documented reason for no client channel are not forwarded.
+    emitRecordUpdated('commissionFeedback', 'fb-example');
+    expect(io.emitted.some(([, payload]) => payload?.id === 'fb-example')).toBe(false);
     expect(io.emitted.filter(([name]) => name === 'fableloom:changed')).toEqual([['fableloom:changed', { id: 'loom-example' }]]);
     expect(io.emitted.filter(([name]) => name === 'story-builder:changed')).toEqual([['story-builder:changed', { id: 'stb-example' }]]);
     expect(io.emitted.filter(([name]) => name === 'pipeline-series:changed')).toEqual([

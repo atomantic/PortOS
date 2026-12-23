@@ -24,13 +24,16 @@ export default function useSocketListResource(fetcher, { events, resourceKey = n
     { events, resourceKey, enabled, coalesceMs },
   );
 
-  // Applies a local mutation; an older in-flight read cannot overwrite it.
+  // Applies a local mutation; an older in-flight read cannot overwrite it. With no rows read yet there is
+  // nothing to mutate, and writing through would clear a read error and leave the list loading forever.
+  const hasData = data !== null;
   const setItems = useCallback((update) => {
+    if (!hasData) return;
     updateData(
-      (previous) => previous && (typeof update === 'function' ? update(previous) : update),
+      (previous) => (typeof update === 'function' ? update(previous) : update),
       { reconcilePending: true },
     );
-  }, [updateData]);
+  }, [updateData, hasData]);
 
   return {
     items: data ?? NO_ITEMS,
