@@ -331,5 +331,15 @@ it('asks for each kind only when the set has it', () => {
   const commission = { brief: { intent: 'Salt.' }, sketchSet: { counts: { image: 0, clip: 0, synth: 0, text: 2 } } };
   const { prompt } = buildSketchSetPrompt({ commission, frame: { width: 1, height: 1 } });
   expect(prompt).toContain('Write 2 short texts, in that order.');
+  expect(prompt).toContain('In every short text');
   expect(prompt).not.toMatch(/In every image and clip|synth:|The look\n/);
+});
+
+it('sets the taste notes aside for an explored seed, and turns the look of a board into sound for a tune', () => {
+  const commission = { brief: { intent: '' }, sketchSet: { counts: { image: 1, clip: 0, synth: 1, text: 0 } } };
+  const refs = [{ kind: 'mood-board', id: 'kiln', label: 'Kiln' }];
+  const build = (...types) => buildSketchSetPrompt({ commission, frame: { width: 1, height: 1 }, seeds: types.map(type => ({ type, refs, texts: ['Kiln style words'] })) }).prompt;
+  expect(build('explore', 'board')).toMatch(/1\. image: starts from a mood board .* set aside the taste notes/);
+  expect(build('explore', 'board')).toContain('A tune turns a look into sound');
+  expect(build('board', 'board')).not.toContain('set aside the taste notes');
 });
