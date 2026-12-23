@@ -121,7 +121,7 @@ function estimatedFilmLines(shot) {
 
 /**
  * A Plan coverage request for `window` of a parsed Film script (`filmScript(body)`): each shot's usable
- * clip takes (playing from the shot's clip start), the shot boundaries as authored cuts, and dialogue lines —
+ * clip takes (playing from the shot's clip start; a retimed or reversed shot lists none), the shot boundaries as authored cuts, and dialogue lines —
  * measured from the rendered Dialogue track when it is current, else estimated from the script. Opted-in
  * `transcript` words (local Whisper on the takes) are observed word cues. A draft's camera setups (#25113)
  * are the cameras: each take carries its shot's setup, shot size and move, which outrank the direction text.
@@ -136,6 +136,9 @@ export function filmCoverageInput(plan, window, {
     const camera = filmShotCamera(finishing, shot.sceneId);
     const setupMove = camera?.fields.motion?.move;
     const clipStart = timed(clipStarts[shot.sceneId]) ? clipStarts[shot.sceneId] : 0;
+    // A retimed or reversed shot has no 1x source mapping, so Apply must not move its clip start from one.
+    const timing = finishing?.shots?.[shot.sceneId];
+    if (clipSpeedRate(timing) !== 1 || timing?.reverse === true) return [];
     return (shot.takes || []).filter((take) => take.video && take.review !== 'rejected').map((take) => ({
       id: `${shot.sceneId}:${take.filename}`,
       label: `${shot.sceneId} · ${take.label || take.name}`,
