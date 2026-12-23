@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { atomicWrite } from '../lib/fileCore.js';
 import { withGitMutationLifetime } from '../lib/gitMutationLifetime.js';
-import { GIT_PUSH_TIMEOUT_MS } from './worktree/gitErrors.js';
+import { GIT_PUSH_OPTIONS } from './worktree/gitErrors.js';
 import {
   APP_QUALITY_LEGACY_SNAPSHOT_FILENAME,
   APP_QUALITY_SNAPSHOT_FILENAME,
@@ -537,7 +537,7 @@ async function pushSnapshotBranch(git, worktreePath, remoteSha) {
   await git.execGit([
     'push', '--no-verify', `--force-with-lease=refs/heads/${QUALITY_SNAPSHOT_BRANCH}:${remoteSha}`,
     'origin', `HEAD:refs/heads/${QUALITY_SNAPSHOT_BRANCH}`,
-  ], worktreePath, { timeout: GIT_PUSH_TIMEOUT_MS });
+  ], worktreePath, GIT_PUSH_OPTIONS);
 }
 
 async function openOrAdoptPr(git, cwd, base, deps) {

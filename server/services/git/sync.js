@@ -9,7 +9,7 @@ import { branchUpdateSkipReason } from '../../lib/gitOutputParsers.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withCheckoutMutation, SEQUENCER_STATE, SHARED_REBASE_RECOVERY, gitResultOutput, gitResultError, rebaseInProgress } from './checkoutMutation.js';
 import { execGitMutation, pushDiagnostic, throwMergeRefusal } from './mutationRefusal.js';
-import { GIT_PUSH_TIMEOUT_MS } from '../worktree/gitErrors.js';
+import { GIT_PUSH_OPTIONS } from '../worktree/gitErrors.js';
 import { getStatus, getBranch, getBranches, getDefaultBranch, getRemote } from './status.js';
 import { prepareSharedCheckoutDirt, reportSharedCheckoutMergeFailure } from './sharedCheckoutDirt.js';
 import { recordFetchSuccess, fetchFailed, isFetchFresh, clearFetchCache, fetchOrigin, getRemoteBranches } from './fetch.js';
@@ -64,7 +64,7 @@ export async function push(dir, branch = null, { skipHook = false } = {}) {
 async function pushAdmitted(dir, branch, skipHook) {
   if (branch) assertSafeRef(branch);
   const args = ['push', ...(skipHook ? ['--no-verify'] : []), ...(branch ? ['origin', branch] : [])];
-  const result = await execGitMutation(args, dir, 'GIT_PUSH_FAILED', { timeout: GIT_PUSH_TIMEOUT_MS });
+  const result = await execGitMutation(args, dir, 'GIT_PUSH_FAILED', GIT_PUSH_OPTIONS);
   return { success: true, output: result.stdout + result.stderr };
 }
 
@@ -91,7 +91,7 @@ async function pushAllAdmitted(dir) {
   let failed = 0;
 
   for (const [index, branch] of pushable.entries()) {
-    const r = await execGit(['push', 'origin', branch.name], dir, { ignoreExitCode: true, timeout: GIT_PUSH_TIMEOUT_MS })
+    const r = await execGit(['push', 'origin', branch.name], dir, { ...GIT_PUSH_OPTIONS, ignoreExitCode: true })
       .catch((err) => { if (err.code !== 'GIT_TIMEOUT' || index === 0) throw err; return { timeout: err }; });
     if (r.timeout) { // every further branch would wait out the same stalled origin
       results[branch.name] = { success: false, timedOut: true, output: r.timeout.message };
@@ -423,7 +423,7 @@ async function rebaseAndPushDefaultBranchAdmitted(dir) {
   if (await getBranch(dir) !== branch) return refused('The checked-out branch changed; nothing was pushed.');
   const verifiedHead = (await execGit(['rev-parse', '--verify', `refs/heads/${branch}^{commit}`], dir)).stdout.trim();
   if (!/^[a-f0-9]{40,64}$/.test(verifiedHead)) return refused('Could not verify the default-branch commit; nothing was pushed.');
-  const pushed = await execGit(['push', 'origin', `${verifiedHead}:refs/heads/${branch}`], dir, { ignoreExitCode: true, timeout: GIT_PUSH_TIMEOUT_MS });
+  const pushed = await execGit(['push', 'origin', `${verifiedHead}:refs/heads/${branch}`], dir, { ...GIT_PUSH_OPTIONS, ignoreExitCode: true });
   return {
     success: pushed.exitCode === 0,
     branch,
@@ -477,7 +477,7 @@ async function syncBranchAdmitted(dir, branch = null) {
     return refused(`Re-applying autostashed local changes conflicted in: ${unmerged.stdout.trim()}. Resolve the conflicts before syncing again; nothing was pushed.`);
   }
 
-  const pushResult = await execGit(['push', 'origin', currentBranch], dir, { ignoreExitCode: true, timeout: GIT_PUSH_TIMEOUT_MS });
+  const pushResult = await execGit(['push', 'origin', currentBranch], dir, { ...GIT_PUSH_OPTIONS, ignoreExitCode: true });
   const pushSuccess = pushResult.exitCode === 0 && !pushResult.terminated;
   return {
     success: pushSuccess,
