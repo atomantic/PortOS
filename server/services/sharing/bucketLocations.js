@@ -10,7 +10,7 @@
 import { join } from 'path';
 import { existsSync } from 'fs';
 import { lstat } from 'fs/promises';
-import { atomicWrite, copyFileGuarded, rmGuarded, sha256File } from '../../lib/fileUtils.js';
+import { copyFileGuarded, rmGuarded, sha256File } from '../../lib/fileUtils.js';
 import { codedError } from '../../lib/codedError.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
@@ -22,7 +22,8 @@ import {
 } from './buckets.js';
 import { SIDECAR_MAX_BYTES } from './assetLimits.js';
 import { readBucketFile } from './bucketRead.js';
-import { copyBlobWithoutLocation, listIndexedAssets } from './exporter.js';
+import { listIndexedAssets, withAssetIndex } from './bucketAssetIndex.js';
+import { copyBlobWithoutLocation, writeSharedSidecar } from './exporter.js';
 import { manifestRefs, readAllManifests, swapManifestHashes } from './manifest.js';
 
 const blobKind = (kind) => (kind === 'video' ? 'video' : 'image');
@@ -58,7 +59,7 @@ async function scan(bucket, senderInstanceId) {
     else if (existsSync(join(bucket.path, 'assets', ref.kind === 'video' ? 'videos' : 'images', ref.ref))) unhashed.add(ref.ref);
   }
   // A record that was shared again rewrote its manifest, and nothing names its old files any more.
-  for (const asset of await listIndexedAssets(bucket.path)) {
+  for (const asset of await listIndexedAssets(bucket)) {
     if (files.has(asset.hash) || existsSync(bucketBlobPath(bucket.path, asset.hash))) add(asset, false);
   }
   const checked = await mapWithConcurrency([...files.values()], 4, async (file) => {
@@ -105,7 +106,7 @@ async function addCleanCopy(bucketPath, { hash, kind, refs }) {
       return null;
     }
     const sidecar = await readBucketFile(bucketPath, bucketBlobSidecarPath(bucketPath, hash), SIDECAR_MAX_BYTES).catch(() => null);
-    if (sidecar && !existsSync(bucketBlobSidecarPath(bucketPath, clean))) await atomicWrite(bucketBlobSidecarPath(bucketPath, clean), sidecar);
+    if (sidecar) await writeSharedSidecar(bucketPath, clean, sidecar);
     return clean;
   } finally { await removeSharedCopyDir(dir); }
 }
@@ -127,6 +128,7 @@ const queueReplace = createKeyCachedQueue();
 export const replaceBucketLocations = (bucketId) => queueReplace(bucketId, async () => {
   const bucket = await getBucket(bucketId);
   await assertPathUsable(bucket.path);
+  await withAssetIndex(bucket, () => {}); // takes an old index out of the bucket
   const senderInstanceId = await getInstanceId();
   const { files, unchecked } = await scan(bucket, senderInstanceId);
   const located = files.filter((file) => file.located);

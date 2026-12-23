@@ -106,8 +106,7 @@ export function bucketBlobSidecarPath(bucketPath, hash) {
   if (!isHexHash(hash)) throw codedError(`Invalid asset hash: ${hash}`, ERR_VALIDATION);
   return join(bucketBlobsDir(bucketPath), `${hash}.metadata.json`);
 }
-// Sidecar mapping `<sourcePath>:<mtimeMs>:<size> → <hash>` so the exporter can
-// skip `sha256File` + `copyFile` on re-export of unchanged assets.
+// Where earlier versions kept the index that now lives in `bucketAssetIndex.js`, outside the bucket.
 export function bucketBlobIndexPath(bucketPath) { return join(bucketBlobsDir(bucketPath), '.index.json'); }
 export function imageSidecarName(filename) { return filename.replace(/\.[^.]+$/, '') + '.metadata.json'; }
 
