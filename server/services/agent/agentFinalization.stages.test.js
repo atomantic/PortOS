@@ -60,11 +60,6 @@ vi.mock('./agentPrVerification.js', async (importOriginal) => {
   };
 });
 
-const reviewGoalFidelityMock = vi.fn(async () => ({ fidelity: { review: null } }));
-vi.mock('./agentGoalFidelity.js', () => ({
-  reviewGoalFidelity: (...args) => reviewGoalFidelityMock(...args),
-}));
-
 const dispatchTaskOutputHookOnceMock = vi.fn(async () => ({ ran: false }));
 vi.mock('./agentOutputHookDispatch.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -141,7 +136,6 @@ beforeEach(() => {
   completeAgentMock.mockResolvedValue({ completedAt: '2026-11-20T00:00:00.000Z', result: {} });
   updateTaskMock.mockResolvedValue({});
   observePrClaimMock.mockResolvedValue(prObservation(PR_OBSERVATION.SKIPPED));
-  reviewGoalFidelityMock.mockResolvedValue({ fidelity: { review: null } });
   dispatchTaskOutputHookOnceMock.mockResolvedValue({ ran: false });
   committedDuringRunMock.mockResolvedValue(true);
   detectPrimaryCheckoutDriftMock.mockResolvedValue({ drifted: false });
@@ -257,7 +251,6 @@ describe('applyDeliverySettlement', () => {
         prEvidence,
       },
       retirementCompletion: null,
-      fidelity: { review: null },
       judgedVerdict: { success: true, source: 'reported', errorAnalysis: null },
       ...overrides,
     };
@@ -356,7 +349,6 @@ describe('recordCompletionArtifacts', () => {
       prEvidence,
       claimDisposition: null,
       retirementCompletion: null,
-      fidelity: { review: null },
     };
     const verdict = { success: true, source: 'reported', errorAnalysis: null };
     const settlement = {

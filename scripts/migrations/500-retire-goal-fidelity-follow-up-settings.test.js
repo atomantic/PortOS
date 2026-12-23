@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { codeReviewSettingsSchema } from '../../server/lib/cos/cosValidation.js';
 import migration from './500-retire-goal-fidelity-follow-up-settings.js';
 
 describe('migration 500: retire goal-fidelity follow-up settings', () => {
@@ -21,7 +20,7 @@ describe('migration 500: retire goal-fidelity follow-up settings', () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it('strips the three retired keys so the strict schema validates again, keeping the rest', async () => {
+  it('strips the three retired keys, keeping the rest', async () => {
     writeFileSync(settingsPath(), JSON.stringify({
       theme: 'dark',
       codeReview: {
@@ -29,8 +28,6 @@ describe('migration 500: retire goal-fidelity follow-up settings', () => {
         goalFidelity: { enabled: true, backend: 'ollama', model: 'example-model', fileIssue: true, queueTask: true, followUpOn: 'any-finding' },
       },
     }));
-    expect(codeReviewSettingsSchema.safeParse(readSettings().codeReview).success).toBe(false);
-
     expect(await migration.up({ rootDir })).toEqual({ settings: true });
 
     const after = readSettings();
@@ -38,7 +35,6 @@ describe('migration 500: retire goal-fidelity follow-up settings', () => {
       theme: 'dark',
       codeReview: { reviewers: ['ollama'], goalFidelity: { enabled: true, backend: 'ollama', model: 'example-model' } },
     });
-    expect(codeReviewSettingsSchema.safeParse(after.codeReview).success).toBe(true);
   });
 
   it('writes nothing when no retired key is stored, and nothing on a second run', async () => {

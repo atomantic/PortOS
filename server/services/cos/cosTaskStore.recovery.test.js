@@ -320,6 +320,16 @@ describe('cosTaskStore — stale failure-artifact reaper (#2619)', () => {
       expect(isReapableBlockedFailure(blocked('max-retries', daysAgo(10)), { now: NOW })).toBe(false);
     });
 
+    it('releases a task an older install held on the removed goal-fidelity review (#25527)', () => {
+      // The shape releases before #21612 wrote after a run was held. Nothing
+      // produces or clears this category now, so the age-out has to.
+      const held = { status: 'blocked', metadata: {
+        blockedCategory: 'goal-fidelity-rethink', blockedAt: daysAgo(20), lastErrorCategory: 'goal-fidelity-rethink',
+        blockedReason: 'Goal-fidelity review: the change may not be what was asked', failureCount: 3,
+      } };
+      expect(isReapableBlockedFailure(held, { now: NOW })).toBe(true);
+    });
+
     it('falls back to lastFailureAt then updatedAt when blockedAt is absent', () => {
       expect(blockedFailureAgeMs({ status: 'blocked', metadata: { blockedCategory: 'max-spawns', lastFailureAt: daysAgo(20) } }, NOW)).toBe(20 * 24 * 60 * 60 * 1000);
       expect(blockedFailureAgeMs({ status: 'blocked', metadata: { blockedCategory: 'max-spawns', updatedAt: daysAgo(20) } }, NOW)).toBe(20 * 24 * 60 * 60 * 1000);

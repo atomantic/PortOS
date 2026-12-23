@@ -102,8 +102,8 @@ export function isNonCommittingCoordinatorTask(task) {
 /**
  * Whether a task runs a CLAIM flow whose prompt owns its own claim/<item> worktree.
  * Its commit lands outside the workspace the commit probe checks, so a declared
- * `validationPassed: false` would override the exit code (#2696); goal-fidelity
- * still reviews it. The explicit `claimFlow` marker covers older queued schedules.
+ * `validationPassed: false` would override the exit code (#2696). The explicit
+ * `claimFlow` marker covers older queued schedules.
  */
 export function isClaimFlowDispatch(task) {
   return hasClaimFlowContract(task);

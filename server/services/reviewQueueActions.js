@@ -86,8 +86,8 @@ async function resolveNotificationHold(actionSource, sourceRef) {
 
 /**
  * Owning primitive for the sourceRef-keyed required holds that have no
- * domain-specific resolution of their own (goal-fidelity, plan questions,
- * content reviews, paused autopilot) — a permanent acknowledge/dismiss, not a
+ * domain-specific resolution of their own (plan questions, content reviews,
+ * paused autopilot) — a permanent acknowledge/dismiss, not a
  * change to what the underlying condition means (#8007).
  */
 async function resolveSourceOwnedHold(actionSource, sourceRef) {
@@ -127,9 +127,6 @@ const SOURCE_ACTIONS = Object.freeze({
       const { submitAgentFeedback } = await import('./cos/cosAgentFeedback.js');
       return submitAgentFeedback(id, input);
     },
-  }),
-  'goal-fidelity': Object.freeze({
-    complete: (id) => resolveSourceOwnedHold('goal-fidelity', id),
   }),
   plan: Object.freeze({
     complete: (id) => resolveSourceOwnedHold('plan', id),
@@ -210,7 +207,6 @@ const TRIAGE_ACTION_KINDS_BY_SOURCE = Object.freeze({
   ...ACTION_KINDS,
   cos: ['cos.approve', 'task.approval'],
   memory: 'memory.approval',
-  'goal-fidelity': 'goal-fidelity.review',
   plan: 'plan.question',
   autopilot: 'autopilot.resume',
   content: 'content.review',

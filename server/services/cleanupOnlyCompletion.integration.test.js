@@ -40,7 +40,6 @@ vi.mock('./cos/cosAgentLifecycle.js', () => ({
 vi.mock('./agent/agentCompletion.js', () => ({ processAgentCompletion: vi.fn(async () => null) }));
 vi.mock('./agent/agentCompletionCleanup.js', () => ({ removeCompletionSentinel: vi.fn(async () => {}) }));
 vi.mock('./agent/agentRunTracking.js', () => ({ completeAgentRun: vi.fn(async () => null) }));
-vi.mock('./codeReview.js', async original => ({ ...await original(), getGoalFidelityConfig: vi.fn(async () => null) }));
 vi.mock('./cos/cosEvents.js', () => ({ emitLog: vi.fn(), cosEvents: { emit: vi.fn(), on: vi.fn() } }));
 
 import { PATHS } from '../lib/paths.js';
