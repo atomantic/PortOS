@@ -786,7 +786,9 @@ describe('falEraseJob from the queued request to the saved clip', () => {
       () => mocks.finalizeEraseOutput.mockImplementation(async ({ outPath }) => { await writeFile(outPath, 'half a clip'); return { ok: false, reason: 'no space left' }; })],
     ['the result has no video', `fal.ai VOID Video Inpainting returned no output video URL${MAY_BE_BILLED}`,
       () => mocks.readCompletedFalResult.mockResolvedValue({ video: {} })],
-  ])('saves no clip and names the paid request when %s', async (_label, reason, change) => {
+    ['fal.ai could not make the render, which it does not bill', 'fal.ai render failed: no object found',
+      () => mocks.readCompletedFalResult.mockRejectedValue(Object.assign(new Error('fal.ai render failed: no object found'), { renderFailed: true }))],
+  ])('saves no clip and says where a paid result is when %s', async (_label, reason, change) => {
     await enqueueFalVideoErase(SOURCE_ID, { maskPrompt: 'boom mic' });
     change();
     const files = await readdir(PATHS.videos);
