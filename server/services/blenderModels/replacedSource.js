@@ -1,7 +1,7 @@
 /**
- * The model.py a World Builder run replaced while it works on a published model. The run puts it
- * back when it publishes nothing; kept beside src/ until then, a restart in the middle of the run
- * puts it back too.
+ * Keeps the model.py a World Builder run replaces in a published model, so a restart in the middle of the run puts it back.
+ *
+ * The run itself puts it back when it publishes nothing; until it settles, the replaced source waits beside src/.
  *
  * Storage: `ephemeral-file` (`<workspace>/replaced-source.json`, see workspace.js), gone once the run settles.
  */
