@@ -1,3 +1,4 @@
+import { EventEmitter, once } from 'node:events';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -22,10 +23,15 @@ const KEY = 'test-google-key';
 const googleSettings = (options = {}) => ({ videoGen: { google: { apiKey: KEY, ...options } } });
 const fetchMock = vi.fn();
 const terminal = new Map();
-const onComplete = (event) => terminal.set(event.generationId, { type: 'completed', ...event });
-const onFail = (event) => terminal.set(event.generationId, { type: 'failed', ...event });
+const settled = new EventEmitter();
+const onTerminal = (type) => (event) => {
+  terminal.set(event.generationId, { type, ...event });
+  settled.emit(event.generationId);
+};
+const onComplete = onTerminal('completed');
+const onFail = onTerminal('failed');
 const waitForTerminal = async (jobId) => {
-  await vi.waitFor(() => expect(terminal.has(jobId)).toBe(true));
+  if (!terminal.has(jobId)) await once(settled, jobId);
   return terminal.get(jobId);
 };
 const sidecarPath = (jobId) => join(PATHS.images, `${jobId}.metadata.json`);

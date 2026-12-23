@@ -1,4 +1,4 @@
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { nextCall } from '../../lib/testHelper.js';
 import {
   awaitHiggsfieldRequest, cancelHiggsfieldRequest, submitHiggsfieldRequest, uploadHiggsfieldFile,
 } from '../higgsfieldApi.js';
@@ -44,11 +45,16 @@ const geometry = { width: 1280, height: 720, fps: 24, durationSec: 4 };
 
 const terminalEvents = new Map();
 const onStarted = ({ generationId }) => terminalEvents.set(generationId, null);
-const onCompleted = (event) => terminalEvents.set(event.generationId, { type: 'completed', ...event });
-const onFailed = (event) => terminalEvents.set(event.generationId, { type: 'failed', ...event });
+const settled = new EventEmitter();
+const onTerminal = (type) => (event) => {
+  terminalEvents.set(event.generationId, { type, ...event });
+  settled.emit(event.generationId);
+};
+const onCompleted = onTerminal('completed');
+const onFailed = onTerminal('failed');
 
 async function waitForTerminal(jobId) {
-  await vi.waitFor(() => expect(terminalEvents.get(jobId)).toBeTruthy());
+  if (!terminalEvents.get(jobId)) await once(settled, jobId);
   return terminalEvents.get(jobId);
 }
 
@@ -91,7 +97,7 @@ beforeEach(async () => {
 afterEach(async () => {
   try {
     // Real finalization and the adapter's post-publication tail can outlive generateVideo().
-    await vi.waitFor(() => expect([...terminalEvents.values()]).not.toContain(null));
+    await Promise.all([...terminalEvents.keys()].map(waitForTerminal));
     await setImmediate();
     await rm(root, { recursive: true, force: true });
   } finally {
@@ -141,7 +147,7 @@ it('commits the submitted reference-and-audio request and deletes the hosted cop
   const audio = Buffer.from('example WAV payload');
   await writeFile(audioFilePath, audio);
   const historyFile = join(PATHS.data, 'video-history.json');
-  autoDeleteHostedCopy.mockImplementation(async (_provider, _kind, jobId) => ({
+  const deleted = nextCall(autoDeleteHostedCopy, async (_provider, _kind, jobId) => ({
     history: existsSync(historyFile) ? JSON.parse(readFileSync(historyFile, 'utf8')) : [],
     hasVideo: existsSync(join(PATHS.videos, `${jobId}.mp4`)),
   }));
@@ -157,7 +163,8 @@ it('commits the submitted reference-and-audio request and deletes the hosted cop
   const [{ endpoint, body }] = submitHiggsfieldRequest.mock.calls[0];
   expect(endpoint).toBe('bytedance/seedance-2.5/reference-to-video');
   expect(body).toMatchObject({ prompt, image_urls: [imageUrl], audio_urls: [audioUrl] });
-  await vi.waitFor(() => expect(autoDeleteHostedCopy).toHaveBeenCalledExactlyOnceWith('higgsfield', 'video', job.jobId, { apiKey }));
+  expect(await deleted).toEqual(['higgsfield', 'video', job.jobId, { apiKey }]);
+  expect(autoDeleteHostedCopy).toHaveBeenCalledOnce();
   await expect(autoDeleteHostedCopy.mock.results[0].value).resolves.toEqual({
     history: [expect.objectContaining({
       id: job.jobId, ...geometry, higgsfieldRequestId: remote.requestId, sentRequest: { endpoint, body }, sentPrompt: prompt, promptAdditions: [addition],
@@ -188,12 +195,12 @@ it('conforms a start frame and suppresses its song upload', async () => {
 
 it('stops a canceled frame upload handoff before submitting a paid render', async () => {
   const upload = Promise.withResolvers();
-  uploadHiggsfieldFile.mockReturnValueOnce(upload.promise);
+  const uploading = nextCall(uploadHiggsfieldFile, () => upload.promise);
   const job = await higgsfield.generateVideo({ apiKey, sourceImagePath: framePath, uploadedTempPath: framePath });
   try {
-    await vi.waitFor(() => expect(uploadHiggsfieldFile).toHaveBeenCalled());
+    const [{ signal }] = await uploading;
     expect(higgsfield.cancel(job.jobId)).toBe(true);
-    expect(uploadHiggsfieldFile.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(signal.aborted).toBe(true);
   } finally {
     // The upload may finish as its cancellation arrives; the adapter must still gate submission.
     upload.resolve(imageUrl);
@@ -238,12 +245,12 @@ it('cancels the remote request when polling fails after submission', async () =>
 
 it('discards a download canceled during publication without deleting the hosted copy', async () => {
   const measurement = Promise.withResolvers();
-  probeVideoGeometry.mockReturnValueOnce(measurement.promise);
+  const measuring = nextCall(probeVideoGeometry, () => measurement.promise);
   const job = await higgsfield.generateVideo({ apiKey, prompt: 'A dancer turns' });
   const outputPath = join(PATHS.videos, job.filename);
   try {
-    await vi.waitFor(() => expect(probeVideoGeometry).toHaveBeenCalledOnce());
-    expect(await readFile(probeVideoGeometry.mock.calls[0][0])).toEqual(mp4);
+    const [stagedPath] = await measuring;
+    expect(await readFile(stagedPath)).toEqual(mp4);
     await expect(stat(outputPath)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(higgsfield.cancel(job.jobId)).toBe(true);
   } finally {
