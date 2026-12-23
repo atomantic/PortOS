@@ -11,7 +11,7 @@ import { shotClipLength } from '../../lib/video/shotClipLength.js';
 import { getSettings } from '../settings.js';
 import { listVideoModels } from '../videoGen/local.js';
 import { loadHistory as loadVideoHistory } from '../videoGen/history.js';
-import { videoBackendIssue } from '../videoGen/backendPin.js';
+import { videoBackendIssue, videoFormatIssue } from '../videoGen/backendPin.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import {
   asFableLoomRenderPreferences,
@@ -148,7 +148,7 @@ function imageEnvironmentIssues(render, settings) {
 
 /** Why the plan's video backend or local model cannot run here. Only a batch that renders video is blocked by these. */
 function videoEnvironmentIssues(render, settings) {
-  const backendIssue = videoBackendIssue(settings, render.videoMode);
+  const backendIssue = videoBackendIssue(settings, render.videoMode) || videoFormatIssue(render.videoMode, render.aspectRatio);
   if (backendIssue) return [backendIssue];
   const modelId = render.videoMode === VIDEO_GEN_MODE.LOCAL && (render.videoModel || settings.videoGen?.defaultModelId);
   return modelId && !listVideoModels().some((model) => model.id === modelId)

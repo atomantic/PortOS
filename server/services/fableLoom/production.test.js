@@ -393,6 +393,16 @@ describe('fableLoom production service', () => {
       await startEpisodeProductionBatch('loom-1', 'ep-1', { ...pick, assetTypes: ['image'] });
     });
 
+    it.each([['gemini', 'Gemini'], ['google', 'Google']])('refuses clips in a format %s does not render, before any image is made', async (mode, label) => {
+      const loom = await records.getLoom();
+      loom.renderSettings = { formatId: 'square-1-1' };
+      settingsMocks.getSettings.mockResolvedValue(usable(mode));
+      const plan = await planEpisodeProduction('loom-1', 'ep-1');
+      expect(plan.videoIssues).toEqual([expect.stringContaining(`${label} renders 16:9 or 9:16 video only, not 1:1`)]);
+      await expect(startEpisodeProductionBatch('loom-1', 'ep-1')).rejects.toMatchObject({ code: 'PRODUCTION_NOT_READY' });
+      expect(queueMocks.enqueueJob).not.toHaveBeenCalled();
+    });
+
     it('keeps a started batch on its provider when the default changes before the clip is queued', async () => {
       const loom = structuredClone(sampleLoom);
       records.getLoom.mockResolvedValue(loom);
