@@ -13,7 +13,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { DEVELOP_TARGETS, PLAN_SCENES_ACTION, isDevelopedRef } from '../../lib/brain/developTargets.js';
 import { matchIdeasToProjects } from '../../lib/brain/ideaProjectMatch.js';
 import { isMusicVideoCompleted } from '../../lib/musicVideo/musicVideoSummary.js';
-import { AUTONOMOUS_LIVE_STATUSES } from '../../lib/musicVideo/musicVideoAutonomous.js';
+import { autonomousRunHoldsIdea } from '../../lib/musicVideo/musicVideoAutonomous.js';
 import { canonicalThreadRefKind, threadRefUrl } from '../../lib/threadRefKinds.js';
 import { getProjectSummariesByIds, listProjectFields } from '../musicVideo/projects/projects.js';
 import { resolveThreadRefsBatch } from '../threadRefs.js';
@@ -50,16 +50,20 @@ export async function remainingAction(target, id) {
   if (target === 'screenplay') return FINISHED_WORK_STATUSES.has((await getWork(id)).status) ? '' : nextAction;
   if (target !== 'music-video') return nextAction;
   const [project] = await getProjectSummariesByIds([id]);
-  if (isMusicVideoCompleted(project) || AUTONOMOUS_LIVE_STATUSES.includes(project?.autonomousRun?.status)) return '';
+  if (isMusicVideoCompleted(project) || autonomousRunHoldsIdea(project?.autonomousRun?.status)) return '';
   return project?.trackId || project?.uploadedAudioFilename ? PLAN_SCENES_ACTION : nextAction;
 }
+
+// A run that failed or was stopped gave its idea back, and its project still holds the idea's words. Until
+// someone finishes that video, it is not what the idea became.
+const gaveIdeaBack = (video) => !!video.runStatus && !autonomousRunHoldsIdea(video.runStatus) && !isMusicVideoCompleted(video);
 
 // Finished before unfinished, then newest: the order equal matches are offered in. Versions of one
 // Music Video are one candidate (`family`), so refusing one refuses them all.
 async function listCandidateProjects() {
   const [videos, tracks, works] = await Promise.all([listProjectFields('ideaText'), listTrackSearchRows(), listWorks()]);
   const trackById = new Map(tracks.map((track) => [track.id, track]));
-  const candidates = videos.map((video) => {
+  const candidates = videos.filter((video) => !gaveIdeaBack(video)).map((video) => {
     const track = trackById.get(video.trackId);
     return {
       kind: 'music-video', target: 'music-video', id: video.id, name: video.name, family: video.rootProjectId || video.id, createdAt: video.createdAt,

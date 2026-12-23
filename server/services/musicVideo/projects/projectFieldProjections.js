@@ -64,13 +64,13 @@ export const PROJECTIONS = {
   ideaText: {
     sql: `jsonb_build_object('id', id, 'name', name, 'rootProjectId', data#>'{rootProjectId}', 'trackId', data#>'{trackId}', 'createdAt', data#>'{createdAt}',
       'status', data#>'{status}', 'completion', data#>'{completion}', 'renderHistoryId', data#>'{renderHistoryId}',
-      'prompt', data#>'{concept,prompt}', 'description', data#>'{description}',
+      'runStatus', data#>'{autonomousRun,status}', 'prompt', data#>'{concept,prompt}', 'description', data#>'{description}',
       'lyrics', COALESCE((SELECT string_agg(cue->>'text', E'\\n') FROM jsonb_array_elements(
         CASE WHEN jsonb_typeof(data#>'{lyricCues}') = 'array' THEN data#>'{lyricCues}' ELSE '[]'::jsonb END) AS cue WHERE cue->>'text' IS NOT NULL), ''))`,
-    pick: ({ id, name, rootProjectId, trackId, createdAt, status, completion, renderHistoryId, concept, description, lyricCues }) => ({
+    pick: ({ id, name, rootProjectId, trackId, createdAt, status, completion, renderHistoryId, autonomousRun, concept, description, lyricCues }) => ({
       id, name: name ?? null, rootProjectId: rootProjectId ?? null, trackId: trackId ?? null, createdAt: createdAt ?? null,
       status: status ?? null, completion: completion ?? null, renderHistoryId: renderHistoryId ?? null,
-      prompt: concept?.prompt ?? null, description: description ?? null,
+      runStatus: autonomousRun?.status ?? null, prompt: concept?.prompt ?? null, description: description ?? null,
       lyrics: (Array.isArray(lyricCues) ? lyricCues : []).map((cue) => cue?.text).filter((text) => text != null).join('\n'),
     }),
   },

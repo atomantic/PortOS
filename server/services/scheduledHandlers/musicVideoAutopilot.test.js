@@ -4,13 +4,11 @@ const ideas = [];
 const projects = [];
 const startAutonomousVideo = vi.fn();
 const loadSchedule = vi.fn();
-const developIdea = vi.fn();
 const linked = { developed: new Set(), lookMade: [] };
 vi.mock('../taskScheduleStore.js', () => ({ loadSchedule }));
 vi.mock('../brain/brainStorage.js', () => ({ getIdeas: async () => ideas }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjects: async () => projects }));
 vi.mock('../musicVideo/autonomous/autonomousService.js', () => ({ startAutonomousVideo }));
-vi.mock('../brain/developIdea.js', () => ({ developIdea }));
 vi.mock('../brain/ideaProjects.js', () => ({
   ideaKey: (kind, id) => `${kind}:${id}`,
   developedIdeaKeys: async () => linked.developed,
@@ -27,7 +25,6 @@ beforeEach(() => {
   projects.length = 0;
   startAutonomousVideo.mockReset();
   loadSchedule.mockReset();
-  developIdea.mockReset();
   linked.developed = new Set();
   linked.lookMade = [];
   loadSchedule.mockResolvedValue({ tasks: {} });
@@ -92,12 +89,12 @@ describe('music-video-autopilot scheduled handler', () => {
     expect(startAutonomousVideo).toHaveBeenCalledOnce();
   });
 
-  it('links the idea to the video it starts, and never picks an idea a thread or an unanswered match says is made', async () => {
+  it('never picks an idea a thread or an unanswered match says is made', async () => {
     ideas.push(idea('linked', '2026-01-01T00:00:00.000Z'), idea('looks-made', '2026-01-02T00:00:00.000Z'), idea('free', '2026-01-03T00:00:00.000Z'));
     linked.developed.add('brain.idea:linked');
     linked.lookMade = [{ ideaId: 'looks-made' }];
     await run({ params: {} });
-    expect(developIdea).toHaveBeenCalledExactlyOnceWith({ source: { kind: 'brain.idea', id: 'free' }, target: 'music-video', targetId: 'mv-made' });
+    expect(startAutonomousVideo.mock.calls[0][0].origin.ideaId).toBe('free');
   });
 
   it('skips ideas an earlier run is using or finished, even from before runs were linked', async () => {
