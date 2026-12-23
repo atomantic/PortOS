@@ -37,6 +37,7 @@ vi.mock('../../services/apiImageVideo', async (original) => ({
 }));
 vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({ providers: [], availableModels: [] }) }));
 vi.mock('../../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}) }));
+vi.mock('../../hooks/useImageEditChoices.js', () => ({ default: () => [] }));
 vi.mock('../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 // The job thumb reports the finished render's filename as the real one does on completion.
 vi.mock('../pipeline/MediaJobThumb', () => ({
