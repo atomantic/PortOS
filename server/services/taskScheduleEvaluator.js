@@ -439,10 +439,12 @@ export async function getDueTasks(appId = null, { continuingTaskType = null, has
 /**
  * Get the next task type to run (optionally for a specific app).
  * When `perpetualOnly` is true, return a due perpetual drain or null; never a
- * cron type that would mask it.
+ * cron type that would mask it. `skipActive` leaves out a type whose own task
+ * is still open, also when it is only held for checkout cleanup.
  */
-export async function getNextTaskType(appId = null, { perpetualOnly = false, continuingTaskType = null, hasActiveTask, dueTasks = null } = {}) {
+export async function getNextTaskType(appId = null, { perpetualOnly = false, continuingTaskType = null, hasActiveTask, skipActive = false, dueTasks = null } = {}) {
   dueTasks ??= await getDueTasks(appId, { continuingTaskType, hasActiveTask });
+  if (skipActive) dueTasks = dueTasks.filter(({ taskType }) => !hasActiveTask(taskType, appId));
 
   const perpetualDue = dueTasks.filter(t => t.interval.perpetual === true);
   if (perpetualOnly) {

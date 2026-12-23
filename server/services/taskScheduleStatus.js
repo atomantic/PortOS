@@ -266,12 +266,11 @@ function scheduleTaskDisplayName(taskType, interval, auditMeta) {
  * Loaded on demand to keep the task store out of the scheduler's import closure.
  */
 export async function loadActiveTypeCheck({ ignoreTaskId = null } = {}) {
-  const [{ getCosTasks }, { createActiveTypeCheck }, { verifiedCleanupSwarmTaskIds }] = await Promise.all([
-    import('./cos/cosTaskStore.js'), import('./cos/cosImprovementQueuePolicy.js'), import('./swarmCleanupDelivery.js')
+  const [{ getCosTasks }, { createActiveTypeCheck }] = await Promise.all([
+    import('./cos/cosTaskStore.js'), import('./cos/cosImprovementQueuePolicy.js')
   ]);
   const { tasks = [] } = await getCosTasks();
-  const cleanupOnlyIds = await verifiedCleanupSwarmTaskIds(tasks).catch(() => new Set());
-  return createActiveTypeCheck(tasks, { ignoreTaskId, cleanupOnlyIds });
+  return createActiveTypeCheck(tasks, { ignoreTaskId });
 }
 
 // Queue reads need the Schedule page's park rows and labels, without checking

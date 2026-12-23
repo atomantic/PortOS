@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 
 const loadState = vi.hoisted(() => vi.fn());
 const hasActiveTaskOwner = vi.hoisted(() => vi.fn());
-const validCleanupRefillSource = vi.hoisted(() => vi.fn());
 
 vi.mock('../cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn(), on: vi.fn() }, emitLog: vi.fn() }));
 vi.mock('../cos/cosState.js', () => ({ loadState }));
@@ -11,7 +10,6 @@ vi.mock('../cos/cosTaskStore.js', () => ({ getTaskById: vi.fn(), updateTask: vi.
 vi.mock('./agentPromptBuilder.js', () => ({ getAppWorkspace: vi.fn() }));
 vi.mock('../instanceIdentity.js', () => ({ ensureInstanceId: vi.fn() }));
 vi.mock('../appActivity.js', () => ({ releaseAppReviewMarker: vi.fn() }));
-vi.mock('../swarmCleanupDelivery.js', () => ({ validCleanupRefillSource }));
 const removeWorktreeAtPath = vi.hoisted(() => vi.fn(async () => ({ removed: true })));
 vi.mock('../worktreeManager.js', () => ({ removeWorktreeAtPath }));
 const completeAgent = vi.hoisted(() => vi.fn());
@@ -39,27 +37,12 @@ describe('prepareAgentSpawn — duplicate dispatch', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('holds a queued swarm successor if its source changes before spawn', async () => {
-    const task = { id: 'sys-swarm-refill-agent-source', taskType: 'internal', metadata: {
-      app: 'app', analysisType: 'claim-issue', cleanupRefillSource: 'agent-source',
-    } };
-    loadState.mockResolvedValue({ agents: {} });
-    hasActiveTaskOwner.mockReturnValue(false);
-    ensureInstanceId.mockResolvedValue('local');
-    getTaskById.mockResolvedValue(task);
-    validCleanupRefillSource.mockResolvedValue(false);
-    const context = createAgentSpawnContext(task);
-    context.cleanupOnError = vi.fn(async () => {});
-    expect(await prepareAgentSpawn(task, context)).toBeNull();
-    expect(validCleanupRefillSource).toHaveBeenCalledWith('agent-source', 'claim-issue', 'app');
-    expect(context.cleanupOnError).toHaveBeenCalledWith('cleanup delivery source unavailable');
-  });
-
   // The spawn budget is the count alone: a task below the cap dispatches with no
   // other evidence of its earlier runs.
   it.each([
     ['with prior spawns', { totalSpawnCount: String(MAX_TOTAL_SPAWNS - 1), lastSpawnedAt: '2026-01-01T00:00:00.000Z' }],
     ['that has never been dispatched', {}],
+    ['that an older version queued as an early swarm refill', { app: 'app', analysisType: 'claim-issue', cleanupRefillSource: 'agent-source' }],
   ])('admits a pending task below the spawn cap %s', async (_label, metadata) => {
     const task = { id: 'task-below-cap', taskType: 'user', status: 'pending', metadata };
     loadState.mockResolvedValue({ agents: {} }); hasActiveTaskOwner.mockReturnValue(false);

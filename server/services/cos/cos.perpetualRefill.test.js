@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 
-const calls = vi.hoisted(() => ({ log: [], parkActive: false, refillGate: null, paused: false, manualRecheck: false, verificationPass: null, agents: {}, task: null }));
+const calls = vi.hoisted(() => ({ log: [], parkActive: false, refillGate: null, paused: false, manualRecheck: false, verificationPass: null, agents: {} }));
 const baseConfig = vi.hoisted(() => ({
   improvementEnabled: true, idleReviewEnabled: true, domainAutonomy: { cos: 'execute' }, maxConcurrentAgents: 3,
 }));
@@ -34,16 +34,9 @@ vi.mock('../agent/agentRepoStateVerification.js', async importOriginal => ({
   isManualCleanupRecheck: () => calls.manualRecheck,
   verificationPassesDone: async () => { await calls.verificationPass; },
 }));
-// The proof contract has its own suite; here only the path's once-marker matters.
-vi.mock('../swarmCleanupDelivery.js', async importOriginal => ({
-  ...(await importOriginal()),
-  cleanupRefillSourceMatches: vi.fn(() => true),
-  validCleanupRefillSource: vi.fn(async () => true),
-}));
 vi.mock('./cosTaskStore.js', async importOriginal => ({
   ...(await importOriginal()),
   getCosTasks: vi.fn(async () => ({ tasks: [] })),
-  getTaskById: vi.fn(async () => calls.task),
 }));
 vi.mock('../taskSchedule.js', async importOriginal => ({
   ...(await importOriginal()),
@@ -54,7 +47,6 @@ vi.mock('../taskSchedule.js', async importOriginal => ({
     await calls.refillGate;
     return {};
   }),
-  acknowledgeSwarmCleanupRefill: vi.fn(async () => true),
 }));
 vi.mock('./cosImprovementTasks.js', async importOriginal => ({
   ...(await importOriginal()),
@@ -96,7 +88,6 @@ beforeEach(() => {
   calls.manualRecheck = false;
   calls.verificationPass = null;
   calls.agents = {};
-  calls.task = null;
   setDaemonRunning(true);
   vi.clearAllMocks();
 });
@@ -291,18 +282,13 @@ describe('checkout cleanup settlement → perpetual refill (#25664)', () => {
     expect(calls.log).toEqual(['dequeue']);
   });
 
-  it.each([false, true])('leaves a swarm with delivery proof to its once-marker (early start issued: %s)', async continuationIssued => {
-    const proof = { version: 1, branches: [], ...(continuationIssued && { continuationIssued: true }) };
-    hold(heldRun({ swarmCleanupDelivery: proof }));
-    calls.task = { id: 'task-held', status: 'completed', metadata: { app: 'app-1', analysisType: 'claim-issue' } };
+  it.each([
+    ['refills a swarm an older version proved but did not continue', { version: 1, branches: [] }, ['refill:onDemand', 'dequeue']],
+    ['does not refill again a swarm an older version already continued', { version: 1, branches: [], continuationIssued: true }, ['dequeue']],
+  ])('%s', async (_label, swarmCleanupDelivery, expected) => {
+    hold(heldRun({ swarmCleanupDelivery }));
     await settle();
-    // The verification pass also notifies the swarm path; both must share one issue.
-    cosEvents.emit('swarm:cleanup-delivery-verified', { agentId: 'agent-held' });
-    await quiesce();
-    await vi.waitFor(() => expect(calls.log).toContain('dequeue'));
-    cosEvents.emit('swarm:cleanup-delivery-verified', { agentId: 'agent-held' });
-    await quiesce();
-    expect(calls.log.filter(entry => entry === 'refill:onDemand')).toHaveLength(continuationIssued ? 0 : 1);
-    expect(calls.agents['agent-held'].metadata.swarmCleanupDelivery.continuationIssued).toBe(true);
+    await waitForLog('dequeue');
+    expect(calls.log).toEqual(expected);
   });
 });

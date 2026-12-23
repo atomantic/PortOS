@@ -38,7 +38,6 @@ import {
   recordCleanupOutcome,
   recordCompletionCleanup,
   recordRepoStateVerification,
-  recordSwarmCleanupDelivery,
   RELEASE,
   releaseRetryHold,
   replayAgentCompletionCleanup,
@@ -60,8 +59,9 @@ import { isManualCleanupRecheck, verificationPassesDone } from './agentRepoState
 
 describe('verifyAgentRepoState — divergent runs', () => {
   it.each([
-    ['without a continuation proof', null],
-    ['after the continuation was issued', { version: 1, continuationIssued: true }],
+    ['without a swarm record', null],
+    ['with an older version\'s issued swarm record', { version: 1, continuationIssued: true }],
+    ['with an older version\'s unissued swarm record', { version: 1 }],
   ])('rechecks a selected cleanup owner %s without a new task', async (_scenario, proof) => {
     const pending = { ...task(), status: 'in_progress', metadata: { ...task().metadata,
       deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-1' } };
@@ -125,54 +125,6 @@ describe('verifyAgentRepoState — divergent runs', () => {
     expect(await recheckAgentCleanup(owner.id, pending.id)).toEqual({ ok: true, verified: false, reasons: ['cleanup-provenance-unverified'] });
     expect(retireInventoriedCheckout).not.toHaveBeenCalled();
     expect(recordRepoStateVerification).not.toHaveBeenCalled();
-    expect(updateTask).not.toHaveBeenCalled();
-    expect(addTask).not.toHaveBeenCalled();
-  });
-
-  it.each([undefined, false])('retains a cleanup-held task when its swarm continuation is unissued (%s)', async issued => {
-    const pending = { ...task(), status: 'in_progress', metadata: { ...task().metadata,
-      deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-1' } };
-    const owner = { ...agentState(), id: 'agent-1', taskId: pending.id, status: 'completed',
-      result: manualCleanupResult(), metadata: { ...agentState().metadata,
-        checkoutCapture: { status: 'captured' }, completionCleanup: completedCleanup(), repoStateVerification: { status: 'pending' },
-        swarmCleanupDelivery: { version: 1, continuationIssued: issued } } };
-    getTaskById.mockResolvedValue(pending);
-    getAgentRecord.mockResolvedValue(owner);
-
-    expect(await recheckAgentCleanup(owner.id, pending.id)).toEqual({ ok: true, verified: false, reasons: ['swarm-continuation-pending'] });
-    expect(retireInventoriedCheckout).not.toHaveBeenCalled();
-    expect(recordRepoStateVerification).not.toHaveBeenCalled();
-    expect(updateTask).not.toHaveBeenCalled();
-    expect(addTask).not.toHaveBeenCalled();
-  });
-
-  it.each(['retirement', 'settlement'])('rechecks a newly recorded swarm continuation before %s', async boundary => {
-    const pending = { ...task(), status: 'in_progress', metadata: { ...task().metadata,
-      deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-1' } };
-    const owner = { ...agentState(), id: 'agent-1', taskId: pending.id, status: 'completed',
-      result: manualCleanupResult(), metadata: { ...agentState().metadata,
-        checkoutCapture: { status: 'captured' }, completionCleanup: completedCleanup(), repoStateVerification: { status: 'pending' } } };
-    getTaskById.mockResolvedValue(pending);
-    getAgentRecord.mockResolvedValue(owner);
-    existsSync.mockReturnValue(true);
-    localBranch(true);
-    listWorktrees.mockResolvedValue([RELEASE]);
-    findPullRequestForBranch.mockResolvedValue({ status: 'found', url: 'https://github.com/example/repo/pull/1', detail: 'MERGED' });
-    readMergedDelivery.mockResolvedValue(true);
-    let removed = false;
-    retireInventoriedCheckout.mockImplementation(async (_input, options) => {
-      if (boundary === 'retirement') owner.metadata.swarmCleanupDelivery = { version: 1 };
-      await options.beforeMutation();
-      removed = true;
-      return { ok: true, branchDeleted: true };
-    });
-    if (boundary === 'settlement') recordCompletionCleanup.mockImplementationOnce(async () => {
-      owner.metadata.swarmCleanupDelivery = { version: 1 };
-      return true;
-    });
-
-    expect(await recheckAgentCleanup(owner.id, pending.id)).toMatchObject({ ok: true, verified: false, reasons: ['swarm-continuation-pending'] });
-    expect(removed).toBe(boundary === 'settlement');
     expect(updateTask).not.toHaveBeenCalled();
     expect(addTask).not.toHaveBeenCalled();
   });
@@ -478,7 +430,6 @@ describe('verifyAgentRepoState — divergent runs', () => {
       expect(seenCapture).toHaveBeenCalled();
       expect(seenRetirement).toHaveBeenCalledOnce();
       expect(replayAgentCompletionCleanup).not.toHaveBeenCalled();
-      expect(recordSwarmCleanupDelivery).not.toHaveBeenCalled();
       expect(addTask).not.toHaveBeenCalled();
       expect(updateTask).not.toHaveBeenCalled();
 

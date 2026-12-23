@@ -5,7 +5,6 @@ import {
   bindCompletionRetirementEvents,
   BRANCH,
   cleanupMerged,
-  cosEvents,
   CREATED_AT,
   EventEmitter,
   execGh,
@@ -39,8 +38,6 @@ import {
   realpath,
   recordBranchReconcileOutcome,
   recordCleanupOutcome,
-  recordRepoStateVerification,
-  recordSwarmCleanupDelivery,
   RELEASE,
   REPO_STATE_ISSUES,
   REPO_STATE_REMEDIATIONS,
@@ -56,7 +53,14 @@ import {
   WORKTREE,
 } from './agentRepoStateVerification.testFixtures.js';
 
-it.each(['all-merged', 'all-retired', 'one-open', 'manual-merged'])('wakes a cleanup-held swarm only after independent delivery proof: %s', async scenario => {
+it.each([
+  ['all-merged', { retired: [0, 1] }],
+  ['retirement-held', { retired: [] }],
+  ['one-open', { retired: [0], unmerged: 'OPEN' }],
+  ['one-closed', { retired: [0], unmerged: 'CLOSED' }],
+  ['one-without-pr', { retired: [0], unmerged: null }],
+])('settles a cleanup-held swarm only when every checkout is retired, and retires merged ones only: %s', async (_scenario, { retired, unmerged }) => {
+  const settles = retired.length === 2;
   const start = CREATED_AT;
   const branches = ['claim/issue-1', 'claim/issue-2'];
   const heads = ['a'.repeat(40), 'b'.repeat(40)];
@@ -81,54 +85,23 @@ it.each(['all-merged', 'all-retired', 'one-open', 'manual-merged'])('wakes a cle
   listWorktrees.mockResolvedValue(branches.map((branch, index) => ({ branch: `refs/heads/${branch}`, path: `/tree/${index}`, head: heads[index] })));
   readCompletedCheckoutIdentity.mockImplementation(async ({ branch }) => agent.metadata.completedCheckouts.find(row => row.branch === branch));
   readCheckoutPathPresence.mockResolvedValue(true);
-  readMergedDelivery.mockResolvedValue(null);
+  readMergedDelivery.mockResolvedValue(retired.length > 0);
+  recordBranchReconcileOutcome.mockImplementation(async (_app, input) => ({
+    retirementObligations: input.retirementObligations?.map(row => ({ ...row })) || [],
+  }));
   findPullRequestForBranch.mockImplementation(async branch => {
     const index = branches.indexOf(branch);
-    return { status: 'found', number: index + 1, url: urls[index],
-      detail: scenario === 'one-open' && index === 1 ? 'OPEN' : 'MERGED' };
+    if (index === 1 && unmerged === null) return { status: 'none', url: null, detail: null };
+    return { status: 'found', number: index + 1, url: urls[index], detail: index === 1 && unmerged ? unmerged : 'MERGED' };
   });
   readMergedPrDelivery.mockImplementation(async (_repo, branch) => {
     const index = branches.indexOf(branch);
     return { scopeProof: 'exact-delivered-head', prHead: heads[index], prUrl: urls[index] };
   });
-  recordSwarmCleanupDelivery.mockImplementation(async (_id, _expected, proof) => {
-    agent.metadata.swarmCleanupDelivery = proof;
-    return true;
-  });
-  if (scenario === 'all-retired') {
-    recordBranchReconcileOutcome.mockImplementation(async (_app, input) => ({
-      retirementObligations: input.retirementObligations?.map(row => ({ ...row })) || [],
-    }));
-    readMergedDelivery.mockResolvedValue(true);
-    updateTask.mockImplementation(async (_id, patch) => {
-      originalTask.status = patch.status;
-      Object.assign(originalTask.metadata, patch.metadata);
-      return originalTask;
-    });
-    recordRepoStateVerification.mockImplementation(async (_id, verification) => {
-      agent.metadata.repoStateVerification = verification;
-      agent.metadata.cleanupOutcome = { status: 'verified', unresolved: 0, committedIntegrationVerified: true };
-      agent.result = { ...agent.result, success: true, cleanupPending: false, deferredDeliveryOutcome: outcome, taskOutcome: { status: 'completed' } };
-      return true;
-    });
-  }
-  const emitted = vi.spyOn(cosEvents, 'emit');
-  try {
-    const manualCleanupOnly = scenario === 'manual-merged';
-    const result = await run({ agentId: agent.id, task: originalTask, agentState: agent, success: false,
-      ...(manualCleanupOnly && { manualCleanupOnly, recheckCleanup: async () => {} }) });
-    expect(result.verified).toBe(scenario === 'all-retired');
-    expect(originalTask.status).toBe(scenario === 'all-retired' ? 'completed' : 'in_progress');
-    if (scenario !== 'one-open' && !manualCleanupOnly) {
-      expect(recordSwarmCleanupDelivery).toHaveBeenCalledWith(agent.id, agent, expect.objectContaining({ version: 1 }));
-      expect(emitted).toHaveBeenCalledWith('swarm:cleanup-delivery-verified', { agentId: agent.id });
-      const notification = emitted.mock.calls.findIndex(([event]) => event === 'swarm:cleanup-delivery-verified');
-      expect(emitted.mock.invocationCallOrder[notification]).toBeGreaterThan(listWorktrees.mock.invocationCallOrder.at(-1));
-    } else {
-      expect(recordSwarmCleanupDelivery).not.toHaveBeenCalled();
-      expect(emitted).not.toHaveBeenCalledWith('swarm:cleanup-delivery-verified', expect.anything());
-    }
-  } finally { emitted.mockRestore(); }
+  const result = await run({ agentId: agent.id, task: originalTask, agentState: agent, success: false });
+  expect(result.verified).toBe(settles);
+  expect(retireInventoriedCheckout.mock.calls.map(([{ release }]) => release.branch)).toEqual(retired.map(index => branches[index]));
+  expect(updateTask.mock.calls.some(([, patch]) => patch.status === 'completed')).toBe(settles);
 });
 
 describe('verifyAgentRepoState — never fires', () => {

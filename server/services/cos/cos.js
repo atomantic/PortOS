@@ -66,8 +66,9 @@ export async function init() {
         .catch(err => console.error(`❌ Perpetual refill after ${agent?.id} failed: ${err.message}`))
         // Same window as the refill above: this runs before the completing
         // task's `updateTask` settles it, so the idle tier's generator must
-        // exclude it from any in-flight tally (#3179).
-        .then(() => dequeueNextTask({ ignoreTaskId: agent?.taskId }))
+        // exclude it from any in-flight tally (#3179). A run held for checkout
+        // cleanup keeps its task open, so that task still counts.
+        .then(() => dequeueNextTask({ ignoreTaskId: agent?.result?.cleanupPending === true ? null : agent?.taskId }))
         .catch(err => console.error(`❌ Dequeue after ${agent?.id} completion failed: ${err.message}`)));
     }));
     completionWork = Promise.all([completionWork, continuation]).then(() => {});
@@ -98,15 +99,6 @@ export async function init() {
         })
         .catch(err => console.error(`❌ Failed to create briefing notification: ${err.message}`));
     }
-  });
-
-  const refillSwarm = agentId => import('../swarmCleanupRefill.js')
-    .then(({ refillDeliveredCleanupSwarm }) => refillDeliveredCleanupSwarm(agentId, {
-      wake: async () => { await dequeueNextTask(); }, refillPlan: perpetualRefillPlan,
-    }));
-
-  cosEvents.on('swarm:cleanup-delivery-verified', ({ agentId }) => {
-    refillSwarm(agentId).catch(err => console.error(`❌ Swarm cleanup continuation failed: ${err.message}`));
   });
 
   // Record autonomous job execution only after the agent actually spawns.
@@ -214,9 +206,10 @@ export async function init() {
     const continuation = new Promise(resolve => setImmediate(() => resolve(outsideGitMutationLifetime(() => Promise.resolve()
       .then(() => {
         if (isHostShuttingDown()) return null;
-        // Verified swarm delivery may have started the next batch during the
-        // hold; only that path's marker knows.
-        return agent.metadata?.swarmCleanupDelivery ? refillSwarm(agent.id) : refillPerpetualForCompletedAgent(agent);
+        // An older version could start this run's next batch during the hold and
+        // marked the record. That batch, or its queued request, is the continuation.
+        if (agent.metadata?.swarmCleanupDelivery?.continuationIssued) return null;
+        return refillPerpetualForCompletedAgent(agent);
       })
       .catch(err => console.error(`❌ Perpetual refill after cleanup of ${agent.id} failed: ${err.message}`))
       .then(() => dequeueNextTask({ ignoreTaskId: agent.taskId }))

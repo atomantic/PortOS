@@ -30,11 +30,10 @@ vi.mock('../completedCheckoutEvidence.js', async original => ({ ...await origina
 vi.mock('../cos/cos.js', () => ({}));
 vi.mock('./agentCompletionData.js', () => ({ readCompletionData: vi.fn() }));
 vi.mock('./agentCompletionCleanup.js', () => ({ replayAgentCompletionCleanup: vi.fn(async () => {}) }));
-vi.mock('../cos/cosAgentLifecycle.js', async original => ({ recordAbsentCheckoutRetirement: vi.fn(async () => true), isSettleableCompletionReceipt: (await original()).isSettleableCompletionReceipt, settleAbsentTaskCompletion: vi.fn(async () => true), retryCompletionCheckoutCapture: vi.fn(async () => false), reserveRepoCleanupRecovery: vi.fn(async () => ({ admitted: true, attempt: 1 })), recordRepoCleanupRecovery: vi.fn(async () => true), recordCleanupOutcome: vi.fn(async () => true), recordSwarmCleanupDelivery: vi.fn(async () => true), recordSwarmCleanupContinuationAttempt: vi.fn(async () => true), updateAgent: vi.fn().mockResolvedValue({}), recordRepoStateVerification: vi.fn().mockResolvedValue(true), getAgentRecord: vi.fn(async () => null), recordCompletionCleanup: vi.fn(async () => true), recordCompletionAuditState: vi.fn(async () => true) }));
+vi.mock('../cos/cosAgentLifecycle.js', async original => ({ recordAbsentCheckoutRetirement: vi.fn(async () => true), isSettleableCompletionReceipt: (await original()).isSettleableCompletionReceipt, settleAbsentTaskCompletion: vi.fn(async () => true), retryCompletionCheckoutCapture: vi.fn(async () => false), reserveRepoCleanupRecovery: vi.fn(async () => ({ admitted: true, attempt: 1 })), recordRepoCleanupRecovery: vi.fn(async () => true), recordCleanupOutcome: vi.fn(async () => true), updateAgent: vi.fn().mockResolvedValue({}), recordRepoStateVerification: vi.fn().mockResolvedValue(true), getAgentRecord: vi.fn(async () => null), recordCompletionCleanup: vi.fn(async () => true), recordCompletionAuditState: vi.fn(async () => true) }));
 vi.mock('../cos/cosClaimOwnership.js', () => ({ readClaimOwnershipAgents: vi.fn().mockResolvedValue([]), withClaimOwnershipLock: fn => fn() }));
 vi.mock('../branchReconcileOutcome.js', () => ({ recordBranchReconcileCheckout: vi.fn(async (_app, release) => ({ remaining: [release] })), recordBranchReconcileOutcome: vi.fn().mockResolvedValue({}) }));
 vi.mock('../taskScheduleStore.js', () => ({ loadSchedule: vi.fn(async () => ({})) }));
-vi.mock('../taskSchedule.js', () => ({ acknowledgeSwarmCleanupRefill: vi.fn(async () => true) }));
 vi.mock('node:fs/promises', async original => { const actual = await original(); return { ...actual, lstat: vi.fn(actual.lstat) }; });
 vi.mock('../heldCheckoutRecovery.js', () => ({
   retireInventoriedCheckout: vi.fn(async () => ({ ok: true, archiveDir: '/private/archive', branchDeleted: true })),
@@ -98,7 +97,7 @@ import { readLocalBranchPresence, readCheckoutPathPresence } from '../repoCleanu
 import { readMergedPrDelivery } from '../mergedPrEvidence.js';
 import { readCompletedCheckoutIdentity } from '../completedCheckoutEvidence.js';
 import { readClaimOwnershipAgents } from '../cos/cosClaimOwnership.js';
-import { recordSwarmCleanupContinuationAttempt, retryCompletionCheckoutCapture, getAgentRecord, recordCleanupOutcome, recordSwarmCleanupDelivery, reserveRepoCleanupRecovery, recordRepoStateVerification } from '../cos/cosAgentLifecycle.js';
+import { retryCompletionCheckoutCapture, getAgentRecord, recordCleanupOutcome, reserveRepoCleanupRecovery, recordRepoStateVerification } from '../cos/cosAgentLifecycle.js';
 import { readCompletionData } from './agentCompletionData.js';
 import { recordCompletionCleanup, recordCompletionAuditState, recordAbsentCheckoutRetirement, settleAbsentTaskCompletion } from '../cos/cosAgentLifecycle.js';
 import { replayAgentCompletionCleanup } from './agentCompletionCleanup.js';
@@ -110,7 +109,6 @@ import { getTaskById, updateTask } from '../cos/cosTaskStore.js';
 import { recordBranchReconcileCheckout, recordBranchReconcileOutcome } from '../branchReconcileOutcome.js';
 import { loadSchedule } from '../taskScheduleStore.js';
 import { loadState } from '../cos/cosState.js';
-import { acknowledgeSwarmCleanupRefill } from '../taskSchedule.js';
 import { lstat } from 'node:fs/promises';
 import { assertAutomaticRetirementAllowed, readMergedDelivery, retireInventoriedCheckout } from '../heldCheckoutRecovery.js';
 import { addTask, getAllTasks } from '../cos/cosTaskStore.js';
@@ -231,7 +229,6 @@ beforeEach(() => {
 });
 
 export {
-  acknowledgeSwarmCleanupRefill,
   addNotification,
   addTask,
   agentState,
@@ -293,8 +290,6 @@ export {
   recordCompletionAuditState,
   recordCompletionCleanup,
   recordRepoStateVerification,
-  recordSwarmCleanupContinuationAttempt,
-  recordSwarmCleanupDelivery,
   RELEASE,
   releaseRetryHold,
   replayAgentCompletionCleanup,

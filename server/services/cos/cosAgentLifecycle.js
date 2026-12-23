@@ -42,7 +42,6 @@ export { getAgentRecord };
 export { retryCompletionCheckoutCapture } from './cosCompletionCheckoutCapture.js';
 export {
   recordRepoStateVerification, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome,
-  recordSwarmCleanupDelivery, markSwarmCleanupContinuationIssued, recordSwarmCleanupContinuationAttempt,
   isSettleableCompletionReceipt, recordAuditFindingsReceipt, recordCompletionCleanup, recordCompletionAuditState,
   recordAbsentCheckoutRetirement, settleAbsentTaskCompletion,
 } from './cosCompletionReceipts.js';

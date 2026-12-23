@@ -17,7 +17,6 @@ const HOLD_REASONS = {
   'cleanup-provenance-unverified': 'The run’s execution and cleanup ownership could not be verified.',
   'checkout-capture-unverified': 'The original checkout capture could not be verified.',
   'checkout-capture-pending': 'Waiting for the original checkout capture to be recovered.',
-  'swarm-continuation-pending': 'A pending swarm continuation must be resolved before cleanup can finish without starting more work.',
 };
 
 export default function DeliveryStatus({ agent, ownerId, taskId, onRefresh }) {

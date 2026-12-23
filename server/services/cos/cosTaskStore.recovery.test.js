@@ -600,59 +600,27 @@ describe('cosTaskStore — stale failure-artifact reaper (#2619)', () => {
 });
 
 describe('shared development work admission', () => {
-  it('admits one new drain after exact delivery proof while retaining the original cleanup task', async () => {
-    const { getAgentRecord } = await import('./cosAgentLifecycle.js');
-    const identity = await import('../instanceIdentity.js');
-    const local = vi.spyOn(identity, 'getInstanceId').mockResolvedValue('fixture-local');
-    const start = '2026-01-01T00:00:00.000Z';
-    const branches = ['claim/issue-1', 'claim/issue-2'];
-    const heads = ['a'.repeat(40), 'b'.repeat(40)];
-    const source = { id: 'sys-swarm-original', status: 'in_progress', priority: 'LOW', description: 'Claim next issue', metadata: {
-      app: 'example', analysisType: 'claim-issue', perpetual: true, claimFlow: true, swarmCount: 6,
-      claimedBy: 'fixture-local', claimedAt: start, lastSpawnedAt: start, totalSpawnCount: 1,
-      deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-original',
-      taskOutcome: { status: 'incomplete', recovery: { mode: 'cleanup' } },
-    } };
-    const agent = { id: 'agent-original', taskId: source.id, status: 'completed', startedAt: start, completedAt: '2026-01-01T00:02:00.000Z',
-      result: { executionSuccess: true, cleanupPending: true, deliveryRecoveryOwned: true,
-        taskOutcome: { status: 'incomplete', recovery: { mode: 'cleanup' } } },
-      metadata: { instanceId: 'fixture-local', taskApp: 'example', taskAnalysisType: 'claim-issue', configClaimFlow: true, workspacePath: '/repo', isWorktree: false,
-        checkoutCapture: { status: 'captured' }, claimBranches: branches, claimReleasedBranches: [],
-        completionTaskDispatch: { taskId: source.id, taskType: 'internal', expected: [
-          ['claimedBy', 'fixture-local'], ['claimedAt', start], ['lastSpawnedAt', start], ['totalSpawnCount', 1],
-        ] },
-        completedCheckouts: branches.map((branch, index) => ({ version: 1, agentId: 'agent-original', startedAt: start,
-          capturedAt: '2026-01-01T00:01:00.000Z', repoPath: '/repo', path: `/tree/${index}`, branch, head: heads[index] })),
-        swarmCleanupDelivery: { version: 1, continuationIssued: true, branches: branches.map((branch, index) => ({ branch, head: heads[index], prUrl: `https://github.com/a/b/pull/${index + 1}` })) },
-      } };
-    await seed('internal', [source]);
-    getAgentRecord.mockResolvedValue(agent);
-    const next = id => ({ id, status: 'pending', priority: 'LOW', description: 'Claim next issue', metadata: {
-      app: 'example', analysisType: 'claim-issue', perpetual: true, claimFlow: true,
-    } });
-    try {
-      mock.state.agents.rival = { id: 'rival', taskId: source.id, status: 'running' };
-      expect(await addTask(next('sys-swarm-raced'), 'internal', { raw: true }))
-        .toMatchObject({ id: source.id, duplicate: true });
-      delete mock.state.agents.rival;
-      const first = await addTask(next('sys-swarm-next'), 'internal', { raw: true });
-      expect(first).toMatchObject({ id: 'sys-swarm-next', status: 'pending' });
-      expect(await addTask(next('sys-swarm-duplicate'), 'internal', { raw: true }))
-        .toMatchObject({ id: 'sys-swarm-next', duplicate: true });
-      expect((await getTaskById(source.id))).toMatchObject({ status: 'in_progress', metadata: { deliveryRecovery: 'cleanup' } });
-      expect(agent.metadata.completedCheckouts).toHaveLength(2);
-    } finally { local.mockRestore(); }
-  });
-
-  it('does not release the drain slot for an unverified cleanup claim', async () => {
+  it('keeps the drain slot with a cleanup-held batch until its task completes', async () => {
     const source = { id: 'sys-swarm-held', status: 'in_progress', priority: 'LOW', description: 'Claim next issue', metadata: {
       app: 'example', analysisType: 'claim-issue', perpetual: true, claimFlow: true,
       deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-held',
     } };
     await seed('internal', [source]);
-    expect(await addTask({ id: 'swarm-next', status: 'pending', priority: 'LOW', description: source.description,
-      metadata: { app: 'example', analysisType: 'claim-issue', perpetual: true, claimFlow: true } }, 'internal', { raw: true }))
-      .toMatchObject({ id: source.id, duplicate: true });
+    const next = { id: 'sys-swarm-next', status: 'pending', priority: 'LOW', description: source.description,
+      metadata: { app: 'example', analysisType: 'claim-issue', perpetual: true, claimFlow: true } };
+    expect(await addTask(next, 'internal', { raw: true })).toMatchObject({ id: source.id, duplicate: true });
+    await updateTask(source.id, { status: 'completed' }, 'internal');
+    expect((await addTask(next, 'internal', { raw: true })).duplicate).not.toBe(true);
+  });
+  it('loads and completes a batch an older version stored with the retired refill fields', async () => {
+    const id = 'sys-swarm-refill-agent-held';
+    await seed('internal', [{ id, status: 'pending', priority: 'LOW', description: 'Claim next issue', metadata: {
+      app: 'example', analysisType: 'claim-issue', perpetual: true, claimFlow: true,
+      cleanupRefillSource: 'agent-held', idempotencyKey: 'swarm-cleanup-refill:agent-held',
+    } }]);
+    expect(await getTaskById(id)).toMatchObject({ id, status: 'pending' });
+    expect(await updateTask(id, { status: 'in_progress' }, 'internal')).toMatchObject({ status: 'in_progress' });
+    expect(await updateTask(id, { status: 'completed' }, 'internal')).toMatchObject({ status: 'completed' });
   });
   it('matches a manual PR resolution and autonomous follow-up across task files and titles', async () => {
     const metadata = { app: 'example', reviewLoopPRUrl: 'https://github.com/acme/example/pull/42' };

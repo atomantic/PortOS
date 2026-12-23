@@ -6,12 +6,12 @@
  */
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const f = vi.hoisted(() => ({
-  tasks: [], prepare: null, cleanupOnly: new Set(),
+  tasks: [], prepare: null,
   state: { paused: false, agents: {}, config: { improvementEnabled: true, idleReviewEnabled: true, domainAutonomy: { cos: 'execute' }, appReviewCooldownMs: 1 } },
 }));
 
@@ -28,9 +28,6 @@ vi.mock('./cosTaskStore.js', async original => ({
     f.tasks.push({ ...task, status: 'pending' });
     return task;
   }),
-}));
-vi.mock('../swarmCleanupDelivery.js', async original => ({
-  ...(await original()), verifiedCleanupSwarmTaskIds: vi.fn(async () => new Set(f.cleanupOnly)),
 }));
 vi.mock('../scheduledHandlers/index.js', () => ({ runScheduledHandler: vi.fn(async () => ({ dispatched: true })) }));
 // The install-wide `repo-sync` lane would otherwise sweep real git checkouts.
@@ -83,7 +80,6 @@ const finish = async (type, time) => {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   f.tasks = [];
-  f.cleanupOnly = new Set();
   f.prepare = async (taskType, app) => ({
     task: { description: `[Improvement] ${taskType}`, metadata: { app: app.id, analysisType: taskType } },
     pendingPerpetualDispatch: null, skip: null,
@@ -422,17 +418,6 @@ describe('"Run after" outside the queue pass', () => {
     const hasActiveTask = await taskSchedule.loadActiveTypeCheck();
     expect(await taskSchedule.shouldContinuePerpetualDrain('claim-issue', APP, { hasActiveTask }))
       .toMatchObject({ shouldRun: false, reason: 'waiting-on-dependencies', pendingDeps: ['do-replan'] });
-  });
-
-  it('lets idle review ignore a dependency that is only finishing cleanup, like the queue', async () => {
-    pair('feature-ideas');
-    running();
-    f.cleanupOnly.add('replan');
-    // The idle-review case above leaves the app bound to its review agent.
-    rmSync(dataPath('cos', 'app-activity.json'), { force: true });
-    at('01T08:00');
-    const { task } = await generateIdleReviewTask(f.state, { isAppEligible: app => app.id === APP });
-    expect(task.metadata.analysisType).toBe('feature-ideas');
   });
 
   it('claims a programmatic clock slot only once the dependency has finished', async () => {

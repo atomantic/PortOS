@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  acknowledgeSwarmCleanupRefill,
   addTask,
   agentState,
   AsyncLocalStorage,
@@ -8,7 +7,6 @@ import {
   bindCompletionRetirementEvents,
   BRANCH,
   completedCleanup,
-  cosEvents,
   CREATED_AT,
   currentGitMutationLifetime,
   emitLog,
@@ -24,7 +22,6 @@ import {
   inspectOrQueueCompletedReview,
   listRemoteHeads,
   listWorktrees,
-  loadSchedule,
   localBranch,
   manualCleanupResult,
   openView,
@@ -40,7 +37,6 @@ import {
   recordCompletionAuditState,
   recordCompletionCleanup,
   recordRepoStateVerification,
-  recordSwarmCleanupContinuationAttempt,
   RELEASE,
   replayAgentCompletionCleanup,
   resumeAgentCompletionRetirement,
@@ -367,38 +363,6 @@ describe('durable completion replay', () => {
     expect(recordRepoStateVerification).toHaveBeenCalledWith('agent-1', expect.objectContaining({ status: 'pending', reasons: ['task-unavailable'], checkedAt: expect.any(String) }));
     expect(addTask).not.toHaveBeenCalled();
   });
-  it('replays only unissued swarm-cleanup continuations after restart', async () => {
-    const swarm = (id, continuationIssued) => ({ id, taskId: `task-${id}`, status: 'completed', result: { success: true },
-      metadata: { swarmCleanupDelivery: { version: 1, continuationIssued } } });
-    const rows = [swarm('swarm-due', false), swarm('swarm-issued', true)];
-    readBranchCompletionPolicies.mockResolvedValue(rows);
-    getAgentRecord.mockImplementation(async id => rows.find(row => row.id === id) || null);
-    const contract = await import('../swarmCleanupDelivery.js');
-    const matches = vi.spyOn(contract, 'cleanupRefillSourceMatches').mockReturnValue(true);
-    const emitted = vi.spyOn(cosEvents, 'emit');
-    try {
-      expect(await sweepRepoStateVerifications()).toMatchObject({ checked: 0 });
-      expect(recordSwarmCleanupContinuationAttempt.mock.calls).toEqual([['swarm-due']]);
-      expect(emitted).toHaveBeenCalledWith('swarm:cleanup-delivery-verified', { agentId: 'swarm-due' });
-      expect(emitted).not.toHaveBeenCalledWith('swarm:cleanup-delivery-verified', { agentId: 'swarm-issued' });
-    } finally { emitted.mockRestore(); matches.mockRestore(); }
-  });
-
-  it('acknowledges refill fences only for issued continuations whose admission settled', async () => {
-    const issued = id => ({ id, status: 'completed', result: { success: true },
-      metadata: { swarmCleanupDelivery: { version: 1, continuationIssued: true } } });
-    readBranchCompletionPolicies.mockResolvedValue([issued('unmarked'), issued('preparing'), issued('admitted'), issued('unknown-handoff'),
-      { id: 'not-issued', status: 'completed', result: { success: true }, metadata: {} }]);
-    loadSchedule.mockResolvedValue({
-      swarmCleanupRefillPending: { unmarked: { id: 'h1', sourceMarked: false }, preparing: { id: 'h2', sourceMarked: true },
-        admitted: { id: 'h3', sourceMarked: true }, 'unknown-handoff': { id: 'h4', sourceMarked: true },
-        'not-issued': { id: 'h5', sourceMarked: false } },
-      onDemandHandoffs: { h2: { status: 'preparing' }, h3: { status: 'admitted' } },
-    });
-    await sweepRepoStateVerifications();
-    expect(acknowledgeSwarmCleanupRefill.mock.calls).toEqual([['unmarked'], ['admitted']]);
-  });
-
   it('bounds deferred delivery settlements to one recovery batch per sweep', async () => {
     const receipt = id => ({ id, status: 'completed', result: { success: false, executionSuccess: true,
       cleanupPending: true, deliveryRecoveryOwned: true,

@@ -26,7 +26,8 @@ import { getActiveApps } from './apps.js';
 import { loadState, saveState, withStateLock, isImprovementEnabled } from './cos/cosState.js';
 import { markAppReviewCooldown, bindAppReviewAgent } from './appActivity.js';
 import { isManualOnDemandRequest, onDemandRequestMetadata, quotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
-import { addTask, reviveBlockedTask } from './cos/cosTaskStore.js';
+import { addTask, getCosTasks, reviveBlockedTask } from './cos/cosTaskStore.js';
+import { refillWaitsForCleanup } from './cos/cosImprovementQueuePolicy.js';
 import { cardIdForRequest, finishPreflightCard, finishPreflightDispatch, reportPreflightStep, startPreflightCard } from './preflightTaskCard.js';
 import { beginPreflightActivity } from './preflightActivity.js';
 
@@ -92,7 +93,7 @@ async function prepareInstallRequestTask({ request, state, lane, taskScheduleMod
 }
 
 async function acquireQueuedRequest(queuedRequest, taskScheduleMod) {
-  if (queuedRequest.burn || queuedRequest.cleanupSourceAgentId) {
+  if (queuedRequest.burn) {
     const claim = await claimOnDemandRequest(queuedRequest.id);
     return { claim, request: claim?.request };
   }
@@ -125,20 +126,15 @@ async function persistOrReviveTask(task, request, claim, addTaskOptions, activit
   // Stamp provenance before addTask so a blocked twin inherits it on revival
   // and any continuing perpetual drain can decide which lane to use.
   task.metadata = { ...(task.metadata || {}), ...onDemandRequestMetadata(request) };
-  if (request.cleanupSourceAgentId) {
-    task.metadata.cleanupRefillSource = request.cleanupSourceAgentId;
-    task.id = `sys-swarm-refill-${request.cleanupSourceAgentId}`;
-  }
   // The dequeue engine can exclude a completing task from duplicate detection
   // because agent:completed fires before its status is committed.
-  const persisted = await addTask(task, 'internal', { raw: true, ...addTaskOptions, suppressDequeue: true,
-    ...(request.cleanupSourceAgentId && { idempotencyKey: `swarm-cleanup-refill:${request.cleanupSourceAgentId}` }) });
+  const persisted = await addTask(task, 'internal', { raw: true, ...addTaskOptions, suppressDequeue: true });
   if (persisted?.error) throw new Error(persisted.error);
   if (!persisted?.duplicate) {
     activity.acceptedTaskId = persisted?.id || task.id;
     return { outcome: 'dispatch', spawnTask: task };
   }
-  if (persisted.status === 'blocked' && !request.cleanupSourceAgentId) {
+  if (persisted.status === 'blocked') {
     // Explicit Run resumes a failure-blocked twin (#2614).
     const stored = await reviveBlockedTask(persisted.id, { priority: task.priority, metadata: task.metadata }, 'internal', { suppressDequeue: true });
     if (stored?.error || stored?.statusChanged) return { outcome: 'held' };
@@ -147,8 +143,7 @@ async function persistOrReviveTask(task, request, claim, addTaskOptions, activit
     const spawnTask = isLegacyDeepAudit(task.metadata) ? stored : { ...task, id: persisted.id };
     return { outcome: 'revived', spawnTask, revivedTaskId: persisted.id };
   }
-  if (!claim || quotaBurnProvenance(persisted.metadata).requestId === request.id
-    || (request.cleanupSourceAgentId && persisted.id === task.id)) {
+  if (!claim || quotaBurnProvenance(persisted.metadata).requestId === request.id) {
     activity.acceptedTaskId = persisted.id;
   }
   return { outcome: 'duplicate' };
@@ -233,12 +228,9 @@ async function processClaimedRequest(request, claim, activity, {
   }
 }
 
-async function settleClaim(claim, request, { acceptedTaskId, refusalReason }, preparationFailed, taskScheduleMod) {
-  const retry = !!request.cleanupSourceAgentId && !acceptedTaskId
-    && !await taskScheduleMod.isPerpetualParkActive(request.taskType, request.appId).catch(() => false);
+async function settleClaim(claim, { acceptedTaskId, refusalReason }, preparationFailed) {
   await settleOnDemandRequest(claim, {
     taskId: acceptedTaskId,
-    ...(request.cleanupSourceAgentId && { retry }),
     reason: acceptedTaskId ? null : refusalReason ?? (preparationFailed ? 'Request preparation failed; resume explicitly.' : 'Request produced no task; resume explicitly.'),
   });
 }
@@ -288,6 +280,7 @@ export async function drainOnDemandRequests(ctx, adapter) {
   // names an unknown app and get cleared, silently dropping user-initiated
   // work. On a failure we leave the requests queued for the next cycle.
   const apps = onDemandRequests.length > 0 ? await getActiveApps().catch(() => null) : [];
+  const { tasks: cosTasks = [] } = onDemandRequests.length > 0 ? await getCosTasks() : {};
 
   // Programmatic handlers first, and outside the slot-bounded loop below: they
   // spawn nothing, so a busy autonomy budget must not hold a user's Run Now.
@@ -341,14 +334,9 @@ export async function drainOnDemandRequests(ctx, adapter) {
       continue;
     }
 
-    if (queuedRequest.cleanupSourceAgentId) {
-      const { validCleanupRefillSource } = await import('./swarmCleanupDelivery.js');
-      if (queuedRequest.origin !== 'refill' || !await validCleanupRefillSource(
-        queuedRequest.cleanupSourceAgentId, queuedRequest.taskType, queuedRequest.appId,
-      ).catch(() => false)) {
-        emitLog('warn', 'Swarm cleanup refill deferred: its delivery source changed or is unreadable', { requestId: queuedRequest.id });
-        continue;
-      }
+    if (refillWaitsForCleanup(queuedRequest, cosTasks, addTaskOptions)) {
+      emitLog('debug', 'Drain refill deferred: the previous batch is still in checkout cleanup', { requestId: queuedRequest.id });
+      continue;
     }
 
     // A request that cannot fit under its app's concurrency cap must stay in
@@ -389,7 +377,7 @@ export async function drainOnDemandRequests(ctx, adapter) {
       throw error;
     } finally {
       activity.endPreflight();
-      if (claim) await settleClaim(claim, request, activity, preparationFailed, taskScheduleMod);
+      if (claim) await settleClaim(claim, activity, preparationFailed);
     }
   }
 
