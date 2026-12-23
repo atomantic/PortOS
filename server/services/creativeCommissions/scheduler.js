@@ -118,8 +118,8 @@ export const HISTORY_UNAVAILABLE = 'run-history-unavailable';
  * started, the project existed, and the caller still got `run: null` — which
  * reads exactly like "the commission was deleted mid-fire". The commission's
  * gallery is derived from persisted run ids, so a lost write leaves a project
- * running with no history row, no rating control, and no surfaced notification
- * (surfacing is gated on a real run), with nothing anywhere saying so.
+ * running with no history row and no rating control, with nothing anywhere
+ * saying so.
  *
  * Never throws: every caller is outside the Express request lifecycle. The
  * console.error IS the scheduled path's diagnostic — it does not depend on the
@@ -261,8 +261,9 @@ async function resolveMusicTasteRecipe(commission) {
  * request lifecycle — a throw would crash Node). Re-reads the creative autonomy
  * config every fire; gates on execute-mode + budget; then mints a
  * directive-driven CD project and nudges the advance loop (which runs each plan
- * step through the gated `dispatchCreativeTool`). Every path records a run
- * (tagged with its trigger) and returns an outcome:
+ * step through the gated `dispatchCreativeTool`). Every path except a scheduled
+ * Synth tick with nothing to do records a run (tagged with its trigger) and
+ * returns an outcome:
  *   { status: 'started', projectId, run }
  *   { status: 'skipped', reason, run }
  *   { status: 'failed',  error, run }
@@ -289,8 +290,8 @@ async function fireCommission(commission, trigger) {
   };
   const skip = async (reason) => {
     const persisted = await persistRun(commissionId, { status: 'skipped', reason, trigger });
-    // The store counts a repeat on the previous row, so only a streak's first
-    // scheduled skip announces. A manual skip is already answered on screen.
+    // The store counts a repeat on the previous row, so a streak announces once.
+    // A manual skip is already answered on screen.
     if (trigger === 'schedule' && persisted.run && !(persisted.run.skippedCount > 1)) {
       await surfaceCommissionSkip(commission, persisted.run).catch(() => {});
     }
@@ -323,6 +324,9 @@ async function fireCommission(commission, trigger) {
         charge: () => recordDomainUsage('cos', { actions: 1 }),
       });
       if (sketch.status === 'completed') return outcome({ status: sketch.status, trackId: sketch.trackId }, sketch.persisted);
+      // Nothing is blocked, so a cron tick is a quiet no-op: no notification, and the
+      // finished sketch stays the newest run.
+      if (sketch.blocked === false && trigger === 'schedule') return { status: 'skipped', reason: sketch.reason, run: null };
       if (sketch.status === 'skipped') return skip(sketch.reason);
       return outcome(sketch, await persistRun(commissionId, { ...sketch, trigger }));
     }

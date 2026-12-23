@@ -763,6 +763,7 @@ export async function recordCommissionRun(id, runEntry) {
       promptUsed: isStr(runEntry.promptUsed) ? clampRunPrompt(runEntry.promptUsed) : null,
       reason: isStr(runEntry.reason) ? runEntry.reason : null,
       error: isStr(runEntry.error) ? runEntry.error : null,
+      ...(runEntry.status === 'skipped' ? { skippedCount: 1 } : {}),
       ...(tasteRecipe ? { tasteRecipe } : {}),
       ...(musicGeneration ? { musicGeneration } : {}),
       ...(runEntry.synthTrackId ? { synthTrackId: runEntry.synthTrackId, synthDay: runEntry.synthDay } : {}),
@@ -773,12 +774,13 @@ export async function recordCommissionRun(id, runEntry) {
       ? { styleNotes: notes.filter((_, index) => index !== consumedIndex) }
       : current.dailySynth;
     // A scheduled skip that repeats the previous reason counts on that row, so a
-    // blocked commission cannot push its real runs out of the capped history.
+    // blocked commission cannot push its real runs out of the capped history. A row
+    // from before the count existed was never announced, so its first repeat is 1.
     const previous = current.runs.at(-1);
     const repeat = run.status === 'skipped' && run.trigger === 'schedule'
       && previous?.status === 'skipped' && previous.reason === run.reason;
     const saved = repeat
-      ? { ...previous, ranAt: run.ranAt, trigger: run.trigger, skippedCount: (previous.skippedCount || 1) + 1 }
+      ? { ...previous, ranAt: run.ranAt, trigger: run.trigger, skippedCount: (previous.skippedCount || 0) + 1 }
       : run;
     const runs = [...(repeat ? current.runs.slice(0, -1) : current.runs), saved].slice(-MAX_PERSISTED_RUNS);
     await store.writeRaw(id, { ...current, ...(dailySynth ? { dailySynth } : {}), runs, updatedAt: new Date().toISOString() });
