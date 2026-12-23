@@ -53,7 +53,7 @@ export default function NodeTransitionsEditor({
               <button
                 type="button"
                 onClick={() => removeTransition(tr)}
-                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted hover:text-port-error shrink-0"
+                className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted hover:text-port-error shrink-0"
                 aria-label="Remove path"
               >
                 <Trash2 size={14} />

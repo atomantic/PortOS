@@ -44,17 +44,21 @@ export const memoryEdgeIntensity = (edge, dimmed) =>
   dimmed ? 0.06 : (edge.type === 'linked' ? 0.6 * edge.weight : 0.3 * edge.weight);
 
 const MEMORY_EVENTS = ['cos:memory:created', 'cos:memory:updated', 'cos:memory:deleted', 'cos:memory:extracted'];
+const GRAPH_LIMIT_OPTIONS = [100, 300, 500, 1000];
+const DEFAULT_GRAPH_LIMIT = 300;
+const GRAPH_SOCKET_COALESCE_MS = 1000;
 
 // --- Outer component ---
 
 export default function MemoryGraph() {
+  const [nodeLimit, setNodeLimit] = useState(DEFAULT_GRAPH_LIMIT);
   const { data: graphData, loading, error, refetch } = useSocketResource(
     async ({ signal }) => {
-      const result = await getMemoryGraph({ signal, silent: true });
+      const result = await getMemoryGraph({ limit: nodeLimit, signal, silent: true });
       if (!Array.isArray(result?.nodes) || !Array.isArray(result?.edges)) throw new Error('Invalid memory graph response');
       return result;
     },
-    { namespace: 'cos', events: MEMORY_EVENTS }
+    { namespace: 'cos', events: MEMORY_EVENTS, resourceKey: nodeLimit, coalesceMs: GRAPH_SOCKET_COALESCE_MS }
   );
   const [selectedId, setSelectedId] = useState(null);
   const selectedNode = graphData?.nodes?.find(node => node.id === selectedId) || null;
@@ -143,34 +147,50 @@ export default function MemoryGraph() {
     );
   }
 
+  const totalActive = graphData.totalActive ?? graphData.nodes.length;
+
   return (
     <section aria-label="Memory relationship graph" className="space-y-3">
       {error && <div role="alert">Unable to refresh memory graph. <button onClick={refetch}>Retry</button></div>}
       {/* Stats bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-port-card border border-port-border rounded-lg px-4 py-2">
         <span className="text-sm text-gray-400">
-          {formatCount(graphData.nodes.length)} {graphData.nodes.length === 1 ? 'node' : 'nodes'}
+          {totalActive > graphData.nodes.length
+            ? `${formatCount(graphData.nodes.length)} of ${formatCount(totalActive)} active nodes`
+            : `${formatCount(graphData.nodes.length)} ${graphData.nodes.length === 1 ? 'node' : 'nodes'}`}
           {' · '}
           {formatCount(graphData.edges.length)} {graphData.edges.length === 1 ? 'connection' : 'connections'}
         </span>
-        <select
-          ref={nodePicker}
-          aria-label="Select memory node"
-          value={selectedNode?.id ?? ''}
-          onChange={event => setSelectedId(event.target.value || null)}
-          className="min-w-0 max-w-full sm:max-w-xs rounded-lg border border-port-border bg-port-bg px-3 py-1.5 text-sm text-white focus-visible:ring-2 focus-visible:ring-port-accent"
-        >
-          <option value="">Select memory node</option>
-          {graphData.nodes.map(node => (
-            <option key={node.id} value={node.id}>{node.summary || node.id}</option>
-          ))}
-        </select>
-        <button
-          onClick={() => { setSelectedId(null); setLayoutKey(k => k + 1); }}
-          className="px-3 py-1.5 min-h-[36px] text-xs bg-port-border text-gray-400 hover:text-white rounded-lg transition-colors"
-        >
-          Re-layout
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            ref={nodePicker}
+            aria-label="Select memory node"
+            value={selectedNode?.id ?? ''}
+            onChange={event => setSelectedId(event.target.value || null)}
+            className="min-w-0 max-w-full sm:max-w-xs rounded-lg border border-port-border bg-port-bg px-3 py-1.5 text-sm text-white focus-visible:ring-2 focus-visible:ring-port-accent"
+          >
+            <option value="">Select memory node</option>
+            {graphData.nodes.map(node => (
+              <option key={node.id} value={node.id}>{node.summary || node.id}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Max memory nodes"
+            value={nodeLimit}
+            onChange={event => setNodeLimit(Number(event.target.value))}
+            className="rounded-lg border border-port-border bg-port-bg px-2.5 py-1.5 min-h-[36px] text-xs text-gray-300 focus-visible:ring-2 focus-visible:ring-port-accent"
+          >
+            {GRAPH_LIMIT_OPTIONS.map(limit => (
+              <option key={limit} value={limit}>Top {formatCount(limit)}</option>
+            ))}
+          </select>
+          <button
+            onClick={() => { setSelectedId(null); setLayoutKey(k => k + 1); }}
+            className="px-3 py-1.5 min-h-[36px] text-xs bg-port-border text-gray-400 hover:text-white rounded-lg transition-colors"
+          >
+            Re-layout
+          </button>
+        </div>
       </div>
 
       {/* 3D Canvas. Viewport-relative rather than a flat 500px: the canvas is a

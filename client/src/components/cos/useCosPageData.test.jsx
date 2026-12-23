@@ -35,13 +35,15 @@ describe('useCosPageData agent output buffers', () => {
 
   it('evicts the output buffer when completion contains id without agentId', async () => {
     const { result } = renderHook(() => useCosPageData({ activeTab: 'agents', selectedTask: null }));
+    expect(result.current).not.toHaveProperty('liveOutputs');
+    expect(result.current).not.toHaveProperty('eventLogs');
     act(() => socket.receive('cos:agent:spawned', { id: 'agent-1' }));
-    await waitFor(() => expect(result.current.liveOutputs).toHaveProperty('agent-1', []));
+    await waitFor(() => expect(result.current.liveStore.getAgentOutput('agent-1')).toEqual([]));
 
     vi.useFakeTimers();
     act(() => socket.receive('cos:agent:output', { agentId: 'agent-1', line: 'working' }));
     act(() => vi.advanceTimersByTime(100));
-    expect(result.current.liveOutputs['agent-1']).toHaveLength(1);
+    expect(result.current.liveStore.getAgentOutput('agent-1')).toHaveLength(1);
 
     await act(async () => {
       socket.receive('cos:agent:output', { agentId: 'agent-1', line: 'finishing' });
@@ -49,18 +51,25 @@ describe('useCosPageData agent output buffers', () => {
       socket.receive('cos:agent:completed', { id: 'agent-1', result: { success: true } });
       vi.advanceTimersByTime(100);
     });
-    expect(result.current.liveOutputs).not.toHaveProperty('agent-1');
-    expect(result.current.liveOutputs['agent-2'].map(entry => entry.line)).toEqual(['still running']);
+    expect(result.current.liveStore.hasAgentBuffer('agent-1')).toBe(false);
+    expect(result.current.liveStore.getAgentOutput('agent-1')).toBeUndefined();
+    expect(result.current.liveStore.getAgentOutput('agent-2').map(entry => entry.line)).toEqual(['still running']);
   });
 
-  it('publishes a burst across agents in one update, preserving order and the retention limit', async () => {
-    const snapshots = [];
+  it('publishes a burst across agents in one update without re-rendering useCosPageData, preserving order and the retention limit', async () => {
+    let hookRenders = 0;
     const { result } = renderHook(() => {
-      const data = useCosPageData({ activeTab: 'agents', selectedTask: null });
-      if (snapshots.at(-1) !== data.liveOutputs) snapshots.push(data.liveOutputs);
-      return data;
+      hookRenders += 1;
+      return useCosPageData({ activeTab: 'agents', selectedTask: null });
     });
     await act(async () => {});
+    const rendersBeforeBurst = hookRenders;
+
+    const snapshots = [result.current.liveStore.getAgentOutput('agent-1')];
+    const unsubscribe = result.current.liveStore.subscribeAgentOutput('agent-1', () => {
+      snapshots.push(result.current.liveStore.getAgentOutput('agent-1'));
+    });
+
     vi.useFakeTimers();
     const lines = Array.from({ length: 300 }, (_, index) => `line ${index}`);
     const send = (agentId, line) => act(() => socket.receive('cos:agent:output', { agentId, line }));
@@ -71,13 +80,15 @@ describe('useCosPageData agent output buffers', () => {
     expect(snapshots).toHaveLength(1);
     act(() => vi.advanceTimersByTime(1));
     expect(snapshots).toHaveLength(2);
-    expect(result.current.liveOutputs['agent-1'].map(entry => entry.line)).toEqual(lines);
-    expect(result.current.liveOutputs['agent-2'].map(entry => entry.line)).toEqual(['other agent']);
+    expect(result.current.liveStore.getAgentOutput('agent-1').map(entry => entry.line)).toEqual(lines);
+    expect(result.current.liveStore.getAgentOutput('agent-2').map(entry => entry.line)).toEqual(['other agent']);
 
     for (const line of lines) send('agent-1', line);
     act(() => vi.advanceTimersByTime(100));
     expect(snapshots).toHaveLength(3);
-    expect(result.current.liveOutputs['agent-1'].map(entry => entry.line)).toEqual([...lines.slice(100), ...lines]);
+    expect(result.current.liveStore.getAgentOutput('agent-1').map(entry => entry.line)).toEqual([...lines.slice(100), ...lines]);
+    expect(hookRenders).toBe(rendersBeforeBurst);
+    unsubscribe();
   });
 
   it('cancels the pending flush when the subscription unmounts', async () => {

@@ -34,7 +34,15 @@ export const searchMemories = (query, options = {}, requestOptions = {}) => requ
   body: JSON.stringify({ query, ...options }),
   ...requestOptions
 });
-export const getMemoryGraph = (options = {}) => request('/memory/graph', options);
+export const getMemoryGraph = (options = {}, requestOptions = {}) => {
+  const { limit, types, categories, ...rest } = options;
+  const params = new URLSearchParams();
+  if (limit != null) params.set('limit', String(limit));
+  if (Array.isArray(types) && types.length > 0) params.set('types', types.join(','));
+  if (Array.isArray(categories) && categories.length > 0) params.set('categories', categories.join(','));
+  const qs = params.toString();
+  return request(qs ? `/memory/graph?${qs}` : '/memory/graph', { ...rest, ...requestOptions });
+};
 export const getMemoryStats = (options) => request('/memory/stats', options);
 export const getEmbeddingStatus = (options) => request('/memory/embeddings/status', options);
 // The resolved embedding backend (settings.embeddings, else the legacy CoS

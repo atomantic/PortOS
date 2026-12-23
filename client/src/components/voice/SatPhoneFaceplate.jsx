@@ -7,7 +7,7 @@ import TabPills, { tabButtonId } from '../ui/TabPills';
 import useMediaQuery from '../../hooks/useMediaQuery';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 
-const utilityBtn = 'inline-flex items-center justify-center rounded-md border border-transparent p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted hover:border-port-border hover:bg-port-bg/60 hover:text-port-text transition-colors';
+const utilityBtn = 'inline-flex items-center justify-center rounded-md border border-transparent p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 text-port-text-muted hover:border-port-border hover:bg-port-bg/60 hover:text-port-text transition-colors';
 
 function StatusLed({ label, state, title }) {
   const tone = state === 'tx'
@@ -70,7 +70,7 @@ export function SatPhoneFaceplate({
         </div>
 
         {isFloating && (
-          <div className="flex items-center gap-0.5 pl-1 border-l border-port-border/70">
+          <div className="flex items-center gap-1 pl-1 border-l border-port-border/70">
             <button
               type="button"
               onClick={onToggleSetup}
