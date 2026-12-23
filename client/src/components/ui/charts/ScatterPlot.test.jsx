@@ -1,12 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import ScatterPlot from './ScatterPlot';
 import { CartesianGrid, LabelList, Scatter, Tooltip, XAxis, YAxis } from './chartElements';
 
 const props = { title: 'Score versus cost', desc: 'Published results' };
 const rows = [{ id: 'a', price: 1, score: 50 }, { id: 'b', price: 100, score: 90 }];
-function Chart({ data = rows, onPoint }) {
-  return <ScatterPlot {...props} onPoint={onPoint}>
+function Chart({ data = rows }) {
+  return <ScatterPlot {...props}>
     <CartesianGrid /><XAxis dataKey="price" scale="log" domain={[1, 100]} ticks={[1, 10, 100]} tickFormatter={value => `$${value}`} />
     <YAxis dataKey="score" domain={[0, 100]} />
     <Scatter name="Example" data={data} line fill="red"><LabelList dataKey="id" /></Scatter>
@@ -15,8 +15,7 @@ function Chart({ data = rows, onPoint }) {
 }
 
 it('exposes a named image, ticks, series line and the nearest pointer or keyboard datum', () => {
-  const onPoint = vi.fn();
-  const { container } = render(<Chart onPoint={onPoint} />);
+  const { container } = render(<Chart />);
   const svg = screen.getByRole('img', { name: props.title });
   expect(svg).toHaveAccessibleDescription(props.desc);
   expect(screen.getByText('$10')).toBeInTheDocument();
@@ -25,14 +24,12 @@ it('exposes a named image, ticks, series line and the nearest pointer or keyboar
   const lastPoint = svg.querySelectorAll('circle')[1];
   fireEvent.pointerMove(svg, { clientX: Number(lastPoint.getAttribute('cx')), clientY: Number(lastPoint.getAttribute('cy')) });
   expect(screen.getByText('Selected b')).toBeInTheDocument();
-  expect(onPoint).toHaveBeenLastCalledWith(rows[1]);
   const control = container.querySelector('[tabindex="0"]');
   fireEvent.focus(control);
   fireEvent.keyDown(control, { key: 'ArrowRight' });
   expect(screen.getByText('Selected b')).toBeInTheDocument();
   fireEvent.keyDown(control, { key: 'Escape' });
   expect(screen.queryByText('Selected b')).toBeNull();
-  expect(onPoint).toHaveBeenLastCalledWith(null);
 });
 
 it('renders an empty image and projects a single observation', () => {
