@@ -9,6 +9,7 @@ import {
 import {
   APP_QUALITY_LEGACY_SNAPSHOT_FILENAME, qualityFileFromWireSnapshot,
 } from './appQualitySnapshotFormat.js';
+import { GIT_PUSH_TIMEOUT_MS } from './worktree/gitErrors.js';
 
 const app = { id: 'example-id', repoPath: '/repo/example-app' };
 const worktreePath = '/tmp/portos-quality-test';
@@ -93,7 +94,8 @@ it('lands a changed snapshot from a detached worktree so the PR branch stays att
   expect(deps.git.commit).toHaveBeenCalledWith(worktreePath,
     'chore: publish PortOS quality snapshot (1 measurements)', { paths: ['.quality.json'] });
   expect(deps.git.execGit).toHaveBeenCalledWith(
-    ['push', '--force-with-lease=refs/heads/portos/quality-snapshot:', 'origin', 'HEAD:refs/heads/portos/quality-snapshot'], worktreePath);
+    ['push', '--no-verify', '--force-with-lease=refs/heads/portos/quality-snapshot:', 'origin', 'HEAD:refs/heads/portos/quality-snapshot'],
+    worktreePath, { timeout: GIT_PUSH_TIMEOUT_MS });
   expect(deps.git.createPR).toHaveBeenCalledWith(worktreePath, expect.objectContaining({
     title: 'chore: publish quality snapshot',
     base: 'main',
@@ -245,10 +247,11 @@ it('force-with-lease updates an existing snapshot branch rather than committing 
   expect(await publishAppQualitySnapshot(app, deps)).toMatchObject({ published: true, prUrl });
   expect(deps.git.execGit).toHaveBeenCalledWith([
     'push',
+    '--no-verify',
     `--force-with-lease=refs/heads/${QUALITY_SNAPSHOT_BRANCH}:${'aa'.repeat(20)}`,
     'origin',
     `HEAD:refs/heads/${QUALITY_SNAPSHOT_BRANCH}`,
-  ], worktreePath);
+  ], worktreePath, { timeout: GIT_PUSH_TIMEOUT_MS });
   expect(deps.writeFile.mock.calls[0][0]).toBe(join(worktreePath, '.quality.json'));
 });
 
@@ -273,7 +276,7 @@ it('refreshes refs and rebuilds a detached worktree once after a stale lease', a
   expect(deps.addWorktree).toHaveBeenLastCalledWith(
     ['worktree', 'add', '--detach', worktreePath, 'origin/main'], app.repoPath,
   );
-  expect(git.execGit.mock.calls.filter(([args]) => args[0] === 'push').map(([args]) => args[1])).toEqual([
+  expect(git.execGit.mock.calls.filter(([args]) => args[0] === 'push').map(([args]) => args[2])).toEqual([
     `--force-with-lease=refs/heads/${QUALITY_SNAPSHOT_BRANCH}:${'aa'.repeat(20)}`,
     `--force-with-lease=refs/heads/${QUALITY_SNAPSHOT_BRANCH}:${'bb'.repeat(20)}`,
   ]);
@@ -942,9 +945,9 @@ it('re-inspects a ref moved by another fetch during preparation instead of leasi
   expect(deps.addWorktree).toHaveBeenCalledTimes(2);
   const pushes = git.execGit.mock.calls.filter(([args]) => args[0] === 'push');
   expect(pushes).toEqual([[[
-    'push', `--force-with-lease=refs/heads/${QUALITY_SNAPSHOT_BRANCH}:${'bb'.repeat(20)}`,
+    'push', '--no-verify', `--force-with-lease=refs/heads/${QUALITY_SNAPSHOT_BRANCH}:${'bb'.repeat(20)}`,
     'origin', `HEAD:refs/heads/${QUALITY_SNAPSHOT_BRANCH}`,
-  ], worktreePath]]);
+  ], worktreePath, { timeout: GIT_PUSH_TIMEOUT_MS }]]);
 });
 
 it('applies the same ownership protection to explicit snapshot migrations', async () => {
