@@ -165,6 +165,12 @@ export default function DigestTab() {
     );
   };
 
+  // The digest on screen is newer than the list, which loads beside it.
+  const weeks = currentDigest
+    ? [{ weekId: currentDigest.weekId, totalTasks: currentDigest.summary?.totalTasks },
+      ...digestList.filter(d => d.weekId !== currentDigest.weekId)].sort((a, b) => b.weekId.localeCompare(a.weekId))
+    : digestList;
+
   const getInsightIcon = (type) => {
     switch (type) {
       case 'success': return <CheckCircle size={14} className="text-port-success" />;
@@ -200,14 +206,14 @@ export default function DigestTab() {
         <div className="flex flex-wrap items-center gap-3 min-w-0">
           <Calendar className="w-5 h-5 text-port-accent" />
           <h2 className="text-lg font-semibold text-white">Weekly Digest</h2>
-          {digestList.length > 0 && (
+          {weeks.length > 0 && (
             <select
               aria-label="Week"
               value={selectedWeek || currentDigest?.weekId || ''}
               onChange={(e) => selectWeek(e.target.value)}
               className="bg-port-card border border-port-border rounded px-2 py-1 text-sm text-gray-300"
             >
-              {digestList.map(d => (
+              {weeks.map(d => (
                 <option key={d.weekId} value={d.weekId}>
                   {d.weekId} ({pluralize(d.totalTasks, 'task')})
                 </option>
@@ -234,7 +240,7 @@ export default function DigestTab() {
               Live Week Progress
             </h3>
             <span className="text-xs text-gray-500">
-              {weekProgress.daysRemaining} days remaining
+              {pluralize(weekProgress.daysRemaining, 'day')} remaining
             </span>
           </div>
 
