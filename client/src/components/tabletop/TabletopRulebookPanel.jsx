@@ -29,9 +29,10 @@ export default function TabletopRulebookPanel({ game, mutate, onDirtyChange, wri
     if (addingRef.current || !newTitle.trim()) return;
     addingRef.current = true;
     setAdding(true);
+    const submitted = newTitle;
     try {
       const next = await mutate(() => addTabletopSections(game.id, [{ title: newTitle.trim() }], silent));
-      if (next) setNewTitle('');
+      if (next) setNewTitle((current) => (current === submitted ? '' : current));
     } finally {
       addingRef.current = false;
       if (mounted.current) setAdding(false);
