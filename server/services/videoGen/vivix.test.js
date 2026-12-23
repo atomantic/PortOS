@@ -1,3 +1,4 @@
+import { EventEmitter, once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -40,10 +41,16 @@ const a1 = { submit: 'POST /v1/videos/generations', poll: 'GET /v1/videos/genera
 
 const terminalEvents = new Map();
 const onStarted = ({ generationId }) => terminalEvents.set(generationId, null);
-const onCompleted = (event) => terminalEvents.set(event.generationId, { type: 'completed', ...event });
-const onFailed = (event) => terminalEvents.set(event.generationId, { type: 'failed', ...event });
+// Emits the ID of each job that ended and the name of each request the adapter made.
+const seen = new EventEmitter();
+const onTerminal = (type) => (event) => {
+  terminalEvents.set(event.generationId, { type, ...event });
+  seen.emit(event.generationId);
+};
+const onCompleted = onTerminal('completed');
+const onFailed = onTerminal('failed');
 const waitForTerminal = async (jobId) => {
-  await vi.waitFor(() => expect(terminalEvents.get(jobId)).toBeTruthy());
+  if (!terminalEvents.get(jobId)) await once(seen, jobId);
   return terminalEvents.get(jobId);
 };
 
@@ -103,6 +110,7 @@ beforeEach(async () => {
   fetchWithTimeout.mockReset().mockImplementation(async (url, init = {}) => {
     const request = `${init.method ?? 'GET'} ${url.replace(VIVIX_API_BASE, '')}`;
     requests.push(request);
+    seen.emit(request);
     if (!replies[request]) throw new Error(`Unexpected request: ${request}`);
     return replies[request](init);
   });
@@ -116,7 +124,7 @@ beforeEach(async () => {
 afterEach(async () => {
   try {
     // Real finalization can outlive generateVideo().
-    await vi.waitFor(() => expect([...terminalEvents.values()]).not.toContain(null));
+    await Promise.all([...terminalEvents.keys()].map(waitForTerminal));
     await setImmediate();
     await rm(root, { recursive: true, force: true });
   } finally {
@@ -202,9 +210,10 @@ describe.each([
   it('submits nothing when canceled during the last upload', async () => {
     const uploaded = Promise.withResolvers();
     replies[lastUpload] = () => uploaded.promise;
+    const uploading = once(seen, lastUpload);
     const job = await vivix.generateVideo(params());
     try {
-      await vi.waitFor(() => expect(requests).toContain(lastUpload));
+      await uploading;
       cancel(job.jobId);
     } finally {
       // The upload may finish as its cancellation arrives; the adapter must still stop before paying.
@@ -228,8 +237,9 @@ describe.each([
 
   it('records the paid submit when canceled while rendering, which Vivix cannot stop', async () => {
     replies[api.poll] = () => api.status({ status: 'processing' });
+    const polling = once(seen, api.poll);
     const job = await vivix.generateVideo(params());
-    await vi.waitFor(() => expect(requests).toContain(api.poll));
+    await polling;
     cancel(job.jobId);
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: 'Canceled', remoteSubmittedAt: expect.any(String) });
     expect(unsettled).toHaveBeenCalled();
@@ -239,8 +249,9 @@ describe.each([
     replies[`GET ${outputUrl}`] = ({ signal }) => new Promise((_resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     });
+    const downloading = once(seen, `GET ${outputUrl}`);
     const job = await vivix.generateVideo(params());
-    await vi.waitFor(() => expect(requests).toContain(`GET ${outputUrl}`));
+    await downloading;
     cancel(job.jobId);
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: 'Canceled', remoteSubmittedAt: expect.any(String) });
     expect(await loadHistory()).toEqual([]);
@@ -255,10 +266,10 @@ describe('an A1 avatar take', () => {
       return envelope({ items: [] });
     };
     const job = await vivix.generateVideo(avatar());
-    await vi.waitFor(() => expect(requests).toContain(a1.poll));
-    await vi.advanceTimersByTimeAsync(VIVIX_POLL_INTERVAL_MS);
+    const polls = () => requests.filter((request) => request === a1.poll).length;
+    while (polls() < 2) await vi.advanceTimersByTimeAsync(VIVIX_POLL_INTERVAL_MS);
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
-    expect(requests.filter((request) => request === a1.poll)).toHaveLength(2);
+    expect(polls()).toBe(2);
     expect(uploads[1]).toEqual(wav);
     expect(submittedBody(a1.submit)).toMatchObject({
       prompt, first_frame_image: 'https://files.example.com/image-1', audio: 'https://files.example.com/audio-2',
