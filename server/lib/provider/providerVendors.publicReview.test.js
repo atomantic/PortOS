@@ -281,11 +281,11 @@ describe('public-review provider postures', () => {
       safetyProfile: PUBLIC_REVIEW_GATE_EXECUTION_PROFILE,
     });
     expect(gate.args).toEqual(expect.arrayContaining([
-      '--permission-mode', 'plan', '--disallowed-tools', GROK_BUILTIN_TOOLS.join(','),
+      '--permission-mode', 'plan', '--tools', 'read_file', '--disallowed-tools', GROK_BUILTIN_TOOLS.join(','),
       '--no-subagents', '--disable-web-search', '--model', 'grok-4',
     ]));
     // An empty `--tools ''` names no tool, so grok leaves all of them on (#14476).
-    expect(gate.args).not.toContain('--tools');
+    expect(gate.args[gate.args.indexOf('--tools') + 1]).not.toBe('');
     // A saved auto-approval posture must not survive into the screened run.
     expect(gate.args).not.toContain('--always-approve');
     expect(gate.args).not.toContain('bypassPermissions');

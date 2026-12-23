@@ -231,8 +231,9 @@ describe('runCliProviderPrompt', () => {
   });
 
   // #14476: `--tools ''` left every grok tool enabled. The reviewer's child must
-  // receive the built-in denylist, and the drift probe must name a tool grok
-  // still offers — but not an MCP server's tool, which the denylist strands.
+  // receive the no-tool allowlist and denylist in place of a saved `--tools`, and
+  // the drift probe must name a tool grok still offers — but not an MCP server's
+  // tool, which the denylist strands — and an allowlist grok ignored (#25656).
   it.skipIf(process.platform === 'win32')('removes every grok built-in tool and reports one that escapes the list', async () => {
     const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
     const { tmpdir } = await import('node:os');
@@ -243,6 +244,7 @@ describe('runCliProviderPrompt', () => {
       '#!/usr/bin/env node',
       'const args = process.argv.slice(2);',
       "const events = [{ type: 'available_commands', tools: [] }, { type: 'available_commands', tools: ['example__navigate', 'example_new_tool'] }, { type: 'text', data: JSON.stringify(args) }];",
+      "console.error('warning: --tools \"read_file\" names no tool, so other tools stay available');",
       "process.stdin.resume(); process.stdin.on('end', () => process.stdout.write(events.map((e) => JSON.stringify(e)).join('\\n')));",
     ].join('\n');
     await writeFile(command, script, { mode: 0o755 });
@@ -253,12 +255,14 @@ describe('runCliProviderPrompt', () => {
     }).finally(() => rm(dir, { recursive: true, force: true }));
     const childArgs = JSON.parse(result.text);
     const denied = childArgs[childArgs.indexOf('--disallowed-tools') + 1].split(',');
-    expect(denied).toEqual(expect.arrayContaining(['list_dir', 'read_file', 'grep', 'run_terminal_command', 'search_tool', 'use_tool', 'x_search']));
+    expect(denied).toEqual(expect.arrayContaining(['list_dir', 'read_file', 'grep', 'run_terminal_command', 'search_tool', 'use_tool', 'x_search', 'CallMcpTool', 'CreateGoal', 'SwitchMode']));
     expect(childArgs).toEqual(expect.arrayContaining(['--permission-mode', 'plan', '--no-subagents', '--disable-web-search']));
-    expect(childArgs).not.toContain('--tools');
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain('example_new_tool');
-    expect(warn.mock.calls[0][0]).not.toContain('example__navigate');
+    expect(childArgs.flatMap((arg, i) => arg === '--tools' ? [childArgs[i + 1]] : [])).toEqual(['read_file']);
+    const warnings = warn.mock.calls.map(([line]) => line);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain('ignored the no-tool allowlist');
+    expect(warnings[1]).toContain('example_new_tool');
+    expect(warnings[1]).not.toContain('example__navigate');
     warn.mockRestore();
   });
 

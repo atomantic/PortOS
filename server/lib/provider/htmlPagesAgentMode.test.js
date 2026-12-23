@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { htmlPagesAgentArgs, htmlPagesAgentProvider } from './htmlPagesAgentMode.js';
-import { GROK_BUILTIN_TOOLS } from '../grok.js';
+import { GROK_NO_TOOL_ARGS } from '../grok.js';
 
 const cli = (command, args = []) => ({ type: 'cli', command, args });
 
 describe('htmlPagesAgentArgs', () => {
   it('lets Grok write and use subagents instead of staying in plan mode', () => {
     const args = htmlPagesAgentArgs(cli('grok'), [
-      '--permission-mode', 'plan',
-      '--disallowed-tools', GROK_BUILTIN_TOOLS.join(','),
+      ...GROK_NO_TOOL_ARGS,
       '--no-subagents',
       '--model', 'grok-4.7',
     ]);
@@ -16,6 +15,8 @@ describe('htmlPagesAgentArgs', () => {
     expect(args).not.toContain('plan');
     expect(args).not.toContain('--no-subagents');
     expect(args.join(' ')).not.toContain('task');
+    // A person's own allowlist is not part of the no-tool posture.
+    expect(htmlPagesAgentArgs(cli('grok'), ['--tools', 'read_file,write'])).toEqual(['--tools', 'read_file,write']);
   });
 
   it('drops Claude plan mode, empty tool lists, and subagent bans, and allows the edit tools', () => {

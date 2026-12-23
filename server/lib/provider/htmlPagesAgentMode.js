@@ -3,7 +3,7 @@
 import { isAntigravityCommand } from '../antigravity.js';
 import { isCodexCommand } from '../codex.js';
 import { isCursorCommand } from '../cursor.js';
-import { isGrokCommand } from '../grok.js';
+import { GROK_NO_TOOL_ALLOWLIST, isGrokCommand } from '../grok.js';
 import { isKiloCommand } from '../kilo.js';
 import { isPiCommand } from '../pi.js';
 import { commandBasename, isOpencodeCommand, OPENCODE_BUILD_AGENT } from './providerModels.js';
@@ -94,6 +94,7 @@ export function htmlPagesAgentArgs(provider, args = []) {
   const base = commandBasename(command);
   if (isGrokCommand(command)) {
     next = dropValued(next, '--permission-mode', ['plan']);
+    next = dropValued(next, '--tools', [GROK_NO_TOOL_ALLOWLIST]);
     next = dropOptions(next, ['--disallowed-tools']);
   } else if (base === 'claude') {
     next = dropValued(next, '--permission-mode', ['plan']);

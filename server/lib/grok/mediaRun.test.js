@@ -43,6 +43,20 @@ describe('Grok media scope', () => {
     expect(legacy).toContain('reference_to_video');
   });
 
+  // #25656: denying either name of an allowed tool removes it on the unified CLI.
+  it('keeps every name of an allowed operator or video tool off the deny list', () => {
+    const coding = grokMediaDisallowedTools(['reference_to_video', 'run_terminal_cmd', 'read_file', 'write', 'search_replace']);
+    for (const kept of ['GenerateVideo', 'Shell', 'Await', 'run_terminal_command', 'StrReplace', 'EditNotebook', 'read_file', 'write']) {
+      expect(coding).not.toContain(kept);
+    }
+    for (const removed of ['GenerateImage', 'CallMcpTool', 'CreateGoal', 'UpdateGoal', 'SwitchMode', 'Execute', 'Task', 'Delete']) {
+      expect(coding).toContain(removed);
+    }
+
+    const restricted = grokMediaDisallowedTools(['GenerateImage']);
+    expect(restricted).toEqual(expect.arrayContaining(['Shell', 'Await', 'StrReplace', 'GenerateVideo']));
+  });
+
   it('does not let callers supply shell or arbitrary tool names', async () => {
     await expect(prepareGrokMediaRun({ tools: ['GenerateImage', 'run_terminal_command'] })).rejects.toMatchObject({ code: 'GROK_MEDIA_SCOPE_UNAVAILABLE' });
   });
@@ -87,6 +101,20 @@ describe('Grok media scope', () => {
       await expect(refused).rejects.not.toThrow(root);
     }));
   });
+
+  // #25656: a profile with many skills reports more than the default 64 KiB cap,
+  // and the cut JSON was refused as "unrecognized Grok inspect output".
+  it.skipIf(process.platform === 'win32')('reads a long inspect report and allowlists the coding tools by ID', async () => fixture(async root => {
+    const bin = join(root, 'grok');
+    const scratchDir = join(root, 'job');
+    await mkdir(scratchDir);
+    vi.stubEnv('GROK_HOME', root);
+    await writeFile(bin, `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({ grokVersion: '2.0.25', cwd: process.cwd(), projectRoot: null, hooks: [], mcpServers: [], plugins: [], lspServers: [], skills: ['x'.repeat(200_000)] }));`, { mode: 0o755 });
+    const { args } = await prepareGrokMediaRun({ bin, scratchDir, tools: ['GenerateImage'], prompt: 'p', catalog: GROK_CATALOGS.unified })
+      .finally(() => vi.unstubAllEnvs());
+    expect(args[args.indexOf('--tools') + 1]).toBe('GenerateImage,run_terminal_cmd,read_file,write,search_replace');
+  }));
 
   it('uses this session’s media directory, rejects ambiguity, and prefers the exact staged path', async () => fixture(async root => {
     const sessionRoot = join(root, 'session');

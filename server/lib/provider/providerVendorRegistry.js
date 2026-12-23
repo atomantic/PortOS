@@ -295,9 +295,8 @@ function antigravityPublicReviewArgs(provider, { effectiveModel, effort } = {}, 
 }
 
 // Grok exposes both halves of the contract as first-class flags:
-// `--permission-mode plan` is its read-only mode, `--disallowed-tools` removes
-// every built-in tool (an empty `--tools ''` removes none, #14476), and
-// `--sandbox <profile>` applies its own
+// `--permission-mode plan` is its read-only mode, `GROK_NO_TOOL_ARGS` removes
+// every tool, and `--sandbox <profile>` applies its own
 // filesystem/network sandbox (`workspace` is grok's built-in profile). The
 // safety flags are seeded as the BASE args so `ensureGrokHeadlessArgs` sees a
 // permission posture already pinned and does not append its usual

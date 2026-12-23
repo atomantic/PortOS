@@ -13,15 +13,20 @@ const MEDIA_TOOLS = new Set(['GenerateImage', 'GenerateVideo', 'image_gen', 'ima
 const IMAGE_TOOLS = new Set(['GenerateImage', 'image_gen', 'image_edit']);
 // Grok 1.x tools observed asking a person to approve each call (1.0.112).
 const LEGACY_APPROVAL_TOOLS = new Set(['image_edit', 'image_to_video']);
-const OPERATOR_TOOLS = ['run_terminal_command', 'read_file', 'write', 'search_replace'];
-// The unified CLI maps the 1.x media tool names onto its own tools, so naming a
-// 1.x name in --disallowed-tools also removes the unified tool it maps to:
-// disallowing image_gen or image_edit removes GenerateImage, and image_to_video
-// removes GenerateVideo (observed on 2.0.21). Each group lists names that must
-// never be disallowed while any one of them is allowed.
-const MEDIA_TOOL_ALIASES = [
+// `--tools` takes the shell tool's ID, not the `run_terminal_command` name it is
+// shown under. One unknown entry makes grok ignore the whole allowlist (#25656).
+const OPERATOR_TOOLS = ['run_terminal_cmd', 'read_file', 'write', 'search_replace'];
+// The unified CLI maps the 1.x tool names onto its own tools, so naming either
+// one in --disallowed-tools removes the tool: disallowing image_gen or image_edit
+// removes GenerateImage, and image_to_video removes GenerateVideo, which also
+// serves reference_to_video (observed on 2.0.21 and 2.0.25). Each group lists
+// names that must never be disallowed while any one of them is allowed; --tools
+// still drops the ones not asked for. Await polls a backgrounded shell command.
+const TOOL_ALIASES = [
   ['GenerateImage', 'image_gen', 'image_edit'],
-  ['GenerateVideo', 'image_to_video'],
+  ['GenerateVideo', 'image_to_video', 'reference_to_video'],
+  ['run_terminal_cmd', 'run_terminal_command', 'Shell', 'Await'],
+  ['search_replace', 'StrReplace', 'EditNotebook'],
 ];
 
 /**
@@ -32,7 +37,7 @@ const MEDIA_TOOL_ALIASES = [
  */
 export function grokMediaDisallowedTools(allowed) {
   const kept = new Set(allowed);
-  for (const group of MEDIA_TOOL_ALIASES) {
+  for (const group of TOOL_ALIASES) {
     if (group.some(name => kept.has(name))) group.forEach(name => kept.add(name));
   }
   return GROK_BUILTIN_TOOLS.filter(tool => !kept.has(tool));
@@ -171,6 +176,8 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, cata
   const launch = prepareCliSpawn(resolvedBin, [...scoped, 'inspect', '--json']);
   const result = await bufferedSpawn(launch.command, launch.args, {
     cwd, env: withSpawnCwdEnv(env, cwd), timeoutMs: 15_000, shell: false,
+    // The report lists every installed skill, so it can outgrow the default cap.
+    maxStdoutBytes: 4 * 1024 * 1024,
   });
   if (!result.success || /sandbox could not be applied|profile is not in effect/i.test(result.stderr)) {
     throw scopeError(coding ? 'the CLI could not inspect the render workspace' : 'the CLI could not enforce the media sandbox');

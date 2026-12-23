@@ -92,52 +92,67 @@ export function ensureGrokHeadlessArgs(baseArgs = [], model, { toolFree = false 
   return out;
 }
 
-// Every tool grok offers the model, by the name it is shown (#14476). grok has
-// no "no tools" switch: an empty `--tools ''` (or `--tools none`) names no tool
-// and leaves the whole set available, so the no-tool posture removes each one
-// with `--disallowed-tools`. Removing `search_tool`/`use_tool` (the MCP
-// meta-tools) also leaves configured MCP servers' tools uncallable; `x_search`
+// Built-in tool names removed with `--disallowed-tools` (#14476). grok has no
+// "no tools" switch: an empty `--tools ''` (or `--tools none`) names no tool and
+// leaves the whole set available. The 1.x names come first, then the names the
+// unified (2.x) CLI uses. Either CLI only warns about a name it does not know.
+// Removing the MCP meta-tools (`search_tool`/`use_tool`, `GetMcpTools`/
+// `CallMcpTool`) also leaves configured MCP servers' tools uncallable; `x_search`
 // is the server-side X search that `--disable-web-search` does not cover.
-// Names below the `write` row are absent from 1.0.70's default list (disabled by
-// `--no-subagents`/`--disable-web-search`, or not shipped yet) but recognized by
-// the flag, so they stay removed if those defaults change. A tool grok ships
-// later escapes this list: `grokToolsEscapingNoToolPosture` reports it from the
-// reviewer's transcript, and the fix is to add its name here.
+// The unified CLI's `Read`, `Write`, `Grep`, `Glob`, `TodoWrite`, `WebSearch` and
+// `WebFetch` are absent because its flag accepts only their 1.x names. It accepts
+// no name for `SendToCall`, `SendToAgent`, `GetDynamicTools` or `CallDynamicTool`,
+// so those depend on the allowlist in `noToolArgs` (#25656).
 export const GROK_BUILTIN_TOOLS = Object.freeze([
   'run_terminal_command', 'read_file', 'search_replace', 'list_dir', 'grep',
   'kill_command_or_subagent', 'todo_write', 'get_command_or_subagent_output',
   'scheduler_create', 'scheduler_delete', 'scheduler_list', 'monitor',
   'search_tool', 'use_tool', 'workflow', 'enter_plan_mode', 'exit_plan_mode',
-  'ask_user_question', 'send_feedback', 'image_gen', 'image_edit', 'GenerateImage',
-  'image_to_video', 'reference_to_video', 'write',
+  'ask_user_question', 'send_feedback', 'image_gen', 'image_edit',
+  'image_to_video', 'reference_to_video', 'write', 'update_goal',
   'web_search', 'web_fetch', 'x_search', 'task', 'wait_tasks', 'lsp',
+  'Shell', 'Await', 'Execute', 'StrReplace', 'EditNotebook', 'Delete', 'ReadLints',
+  'CreateGoal', 'UpdateGoal', 'SwitchMode', 'CreatePlan', 'AskQuestion', 'Task',
+  'GetMcpTools', 'CallMcpTool', 'ListMcpResources', 'FetchMcpResource',
+  'GenerateImage', 'GenerateVideo', 'XSearch', 'SendFeedback',
 ]);
 
-/** grok's no-tool posture: read-only plan mode with every built-in tool removed. */
-export const GROK_NO_TOOL_ARGS = Object.freeze([
+/**
+ * The one tool the no-tool postures name in `--tools`. The allowlist drops every
+ * unnamed tool except the MCP meta-tools, so a tool grok adds later is dropped
+ * too, but grok ignores a list whose entry is not a real tool ID.
+ * `--disallowed-tools` wins over it, so naming `read_file` in both leaves no tool.
+ */
+export const GROK_NO_TOOL_ALLOWLIST = 'read_file';
+
+const noToolArgs = (disallowed) => Object.freeze([
   '--permission-mode', 'plan',
-  '--disallowed-tools', GROK_BUILTIN_TOOLS.join(','),
+  '--tools', GROK_NO_TOOL_ALLOWLIST,
+  '--disallowed-tools', disallowed.join(','),
 ]);
+
+/** grok's no-tool posture: read-only plan mode with every tool removed. */
+export const GROK_NO_TOOL_ARGS = noToolArgs(GROK_BUILTIN_TOOLS);
 
 /**
  * grok's image-reading posture (#15576): the no-tool posture, but `read_file`
  * stays so the model can open a staged image. grok has no image-attach flag;
  * `read_file` is how it sees a picture. Plan mode keeps it read-only.
  */
-export const GROK_IMAGE_READ_ARGS = Object.freeze([
-  '--permission-mode', 'plan',
-  '--disallowed-tools', GROK_BUILTIN_TOOLS.filter((tool) => tool !== 'read_file').join(','),
-]);
+export const GROK_IMAGE_READ_ARGS = noToolArgs(GROK_BUILTIN_TOOLS.filter((tool) => tool !== 'read_file'));
 
 /**
- * Tools a no-tool grok run still offered or called, read from its
- * `streaming-json` transcript: `offered` holds non-MCP names in the last
- * `available_commands` event, `called` every `tool_call`. Both empty when the
- * posture held.
+ * Signs that a no-tool grok run kept tools: `offered` holds non-MCP names in the
+ * last `available_commands` event, `called` every `tool_call`, and
+ * `allowlistIgnored` is true when the CLI warned that `--tools` named no tool.
+ * The unified CLI leaves `CreateGoal`, `UpdateGoal` and `SwitchMode` out of
+ * `available_commands`, so an empty `offered` alone does not prove the posture
+ * held. Its `tool_call` events do carry those names.
  * @param {string} streamText - raw JSONL stdout
- * @returns {{ offered: string[], called: string[] }}
+ * @param {string} [stderr] - the CLI's stderr
+ * @returns {{ offered: string[], called: string[], allowlistIgnored: boolean }}
  */
-export function grokToolsEscapingNoToolPosture(streamText) {
+export function grokToolsEscapingNoToolPosture(streamText, stderr = '') {
   let offered = [];
   const called = [];
   for (const line of String(streamText ?? '').split('\n')) {
@@ -151,7 +166,11 @@ export function grokToolsEscapingNoToolPosture(streamText) {
       called.push(event.toolName);
     }
   }
-  return { offered, called: [...new Set(called)] };
+  return {
+    offered,
+    called: [...new Set(called)],
+    allowlistIgnored: /--tools\b.*\bnames? no tool, so other tools stay available/.test(stderr),
+  };
 }
 
 // `--output-format plain` concatenates every assistant text chunk of the run with
