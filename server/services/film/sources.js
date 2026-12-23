@@ -41,7 +41,8 @@ export async function deleteBlenderFile(owner, path) {
 /** A shipped starter file by its `/`-separated path; a path that climbs out of the starter throws (`pathWithin`). */
 export const starterSourcePath = (path, starter = 'film') => pathWithin(STARTER_DIRS[starter], ...path.split('/'));
 
-async function starterFiles(starter, prefix = '') {
+/** The `/`-separated paths of a shipped starter's source files, sorted. */
+export async function starterFiles(starter, prefix = '') {
   const files = [];
   // Recursion used to `join` the directory parameter with `entry.name`. That
   // segment can climb out of the starter, so the test memo refused every

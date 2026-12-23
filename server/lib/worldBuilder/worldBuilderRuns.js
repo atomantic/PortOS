@@ -11,7 +11,7 @@
  */
 import { z } from '../schema/index.js';
 import { DIMENSION_MAX_M, SURFACE_MAP_TYPES, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
-import { MAX_SCENE_ANCHORS, MAX_SCENE_PLACEMENTS, anchorSchema, placementSchema } from './sceneLayout.js';
+import { MAX_ROOM_OPENINGS, MAX_SCENE_ANCHORS, MAX_SCENE_PLACEMENTS, anchorSchema, openingSchema, placementSchema } from './sceneLayout.js';
 
 /** Catalog record types a world can hold as concepts. */
 export const WORLD_CONCEPT_TYPES = Object.freeze(['character', 'object', 'place']);
@@ -117,7 +117,7 @@ export function parseModelerAnswer(text) {
 }
 
 // The assembler's answer (#25621): where every asset stands, the named anchors and
-// optionally the wide camera, as world.json takes them. PortOS checks it before saving.
+// optionally the wide camera and the plain room's doors, windows and ceiling, as world.json takes them. PortOS checks it before saving.
 export const MAX_ASSEMBLE_ATTEMPTS = 3;
 export const assemblerResponseSchema = z.object({
   placements: z.array(placementSchema).max(MAX_SCENE_PLACEMENTS),
@@ -126,6 +126,9 @@ export const assemblerResponseSchema = z.object({
     cameraHeightM: z.number().finite().min(0).max(1000).optional(),
     fovDeg: z.number().finite().min(1).max(179).optional(),
   }).optional(),
+  // The plain room's doors and windows, and its ceiling; given, they replace the room's own.
+  openings: z.array(openingSchema).max(MAX_ROOM_OPENINGS).optional(),
+  ceiling: z.boolean().optional(),
   notes: z.string().trim().max(2000).optional(),
 });
 export const isAssemblerResponse = (value) => assemblerResponseSchema.safeParse(value).success;

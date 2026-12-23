@@ -283,11 +283,12 @@ describe('World Builder scene', () => {
     const desk = (position, rotationDeg = 0) => ({ slug: 'writing-desk', position, rotationDeg });
     const lamp = { slug: 'desk-lamp', position: [-1, 1.1, 0.75], rotationDeg: 0 };
     const anchors = [{ id: 'desk_chair', label: 'Desk chair', position: [-1, 0.5, 0], facingDeg: 180, slug: 'writing-desk' }];
+    const door = { wall: 'left', kind: 'door', offsetM: 0, widthM: 0.9, heightM: 2.1, sillM: 0 };
     const answers = [
       { text: JSON.stringify({ placements: [desk([-1, 1, 0]), { ...lamp, position: [-1, 1, 0] }], anchors, notes: 'Desk by the back wall.' }) },
       { text: JSON.stringify({ placements: [desk([-1, 1, 0]), lamp], anchors, camera: { fovDeg: 45 }, notes: 'Lamp on the desk.' }) },
       { text: JSON.stringify({ verdict: 'needs-work', findings: [{ severity: 'major', target: 'writing-desk', summary: 'The desk faces the wall.', suggestedFix: 'Turn it to face the room.' }] }) },
-      { text: JSON.stringify({ placements: [desk([1, 1, 0], 0), { ...lamp, position: [1, 1.1, 0.75] }], anchors: [{ ...anchors[0], position: [1, 0.5, 0] }] }) },
+      { text: JSON.stringify({ placements: [desk([1, 1, 0], 0), { ...lamp, position: [1, 1.1, 0.75] }], anchors: [{ ...anchors[0], position: [1, 0.5, 0] }], openings: [door], ceiling: true }) },
       { text: JSON.stringify({ verdict: 'pass', findings: [] }) },
     ];
     const prompts = [];
@@ -319,6 +320,10 @@ describe('World Builder scene', () => {
     expect(data.placements).toEqual([desk([1, 1, 0], 0), { ...lamp, position: [1, 1.1, 0.75] }]);
     expect(data.anchors.map((a) => a.position)).toEqual([[1, 0.5, 0]]);
     expect(data.room.fovDeg).toBe(45);
+    // The plain room's shell: asked for from the first prompt, and the door and ceiling the last layout gave.
+    expect(prompts[0].prompt).toContain('you also build its shell');
+    expect(prompts[3].prompt).toContain('No doors or windows yet.');
+    expect(data.room).toMatchObject({ openings: [door], ceiling: true });
     expect(orchestratorState.assembling.size).toBe(0);
     // The Scene tab shows the newest still of each shot.
     expect((await request(app).get(`${BASE}/scene`)).body.renders)
@@ -419,5 +424,46 @@ describe('World Builder scene', () => {
       expect(answers).toHaveLength(1);
       expect((await worldJson()).anchors).toEqual([userSpot]);
     });
+  });
+
+  it('brings a starter copy an earlier PortOS shipped up to date, and refuses to assemble over an edited one until the person refreshes it', async () => {
+    const { fileURLToPath } = await import('node:url');
+    const OLD = fileURLToPath(new URL('../../services/worldBuilder/fixtures/world-starter-1/', import.meta.url));
+    const STARTER = fileURLToPath(new URL('../../services/film/py/world/', import.meta.url));
+    const FILES = ['film.py', 'kit/layout.py', 'kit/stage.py'];
+    const src = join(world.root, 'film-1', 'src');
+    await request(app).post(`${BASE}/scene`).send({});
+    for (const file of FILES) await writeFile(join(src, file), await readFile(join(OLD, `${file}.txt`), 'utf8'));
+    expect((await request(app).get(`${BASE}/scene`)).body.starter).toEqual({ edited: [] });
+
+    // An earlier starter with one file customized stays exactly as it is: the files call into each other.
+    const oldStage = `${await readFile(join(OLD, 'kit/stage.py.txt'), 'utf8')}\n# my older tweak\n`;
+    await writeFile(join(src, 'kit', 'stage.py'), oldStage);
+    expect((await request(app).post(`${BASE}/scene/models`).send({})).body.starter).toEqual({ edited: ['kit/stage.py'] });
+    for (const file of ['film.py', 'kit/layout.py']) expect(await readFile(join(src, file), 'utf8'), file).toBe(await readFile(join(OLD, `${file}.txt`), 'utf8'));
+    expect(await readFile(join(src, 'kit', 'stage.py'), 'utf8')).toBe(oldStage);
+    await writeFile(join(src, 'kit', 'stage.py'), await readFile(join(OLD, 'kit/stage.py.txt'), 'utf8'));
+
+    expect((await request(app).post(`${BASE}/scene/models`).send({})).status).toBe(200);
+    for (const file of FILES) expect(await readFile(join(src, file), 'utf8'), file).toBe(await readFile(join(STARTER, file), 'utf8'));
+
+    // Someone's own edit is never replaced on its own: the scene reports it and assembling waits for a refresh.
+    const mine = `${await readFile(join(src, 'kit', 'stage.py'), 'utf8')}\n# my lighting tweak\n`;
+    await writeFile(join(src, 'kit', 'stage.py'), mine);
+    expect((await request(app).post(`${BASE}/scene/models`).send({})).body.starter).toEqual({ edited: ['kit/stage.py'] });
+    expect(await readFile(join(src, 'kit', 'stage.py'), 'utf8')).toBe(mine);
+    const api = { providerId: 'api', model: null, effort: null };
+    world.rows.get('world-1').roles = { assembler: api, reviewer: api };
+    world.prompt = vi.fn();
+    const refused = await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('WORLD_SCENE_STARTER_EDITED');
+    expect(world.prompt).not.toHaveBeenCalled();
+    expect(orchestratorState.assembling.size).toBe(0);
+
+    const refreshed = await request(app).post(`${BASE}/scene/starter`).send({});
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.starter).toEqual({ edited: [] });
+    expect(await readFile(join(src, 'kit', 'stage.py'), 'utf8')).toBe(await readFile(join(STARTER, 'kit/stage.py'), 'utf8'));
   });
 });

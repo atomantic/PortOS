@@ -279,8 +279,13 @@ async function refuseAssemble(project) {
   if (running || assembling.has(project.id)) {
     throw new ServerError('This scene is already being assembled. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
   }
-  const { requireBlenderFilmTool } = await import('../film/driver.js');
+  const [{ requireBlenderFilmTool }, { readySceneStarter }] = await Promise.all([import('../film/driver.js'), import('./sceneAssembly.js')]);
   await requireBlenderFilmTool();
+  const edited = await readySceneStarter(project.id);
+  if (edited.length) {
+    throw new ServerError(`The scene film's own code was edited (${edited.join(', ')}), so it may not build everything the assembler lays out. Refresh the starter on the Scene tab, or lay the scene out by hand.`,
+      { status: 409, code: 'WORLD_SCENE_STARTER_EDITED' });
+  }
   if (assembling.has(project.id)) {
     throw new ServerError('This scene is already being assembled. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
   }

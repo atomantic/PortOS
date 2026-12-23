@@ -120,6 +120,12 @@ router.post('/projects/:id/scene/models/:slug/update', asyncHandler(async (req, 
   res.json(await (await scene()).updateWorldSceneModel(req.params.id, req.params.slug));
 }));
 
+// Replaces the scene film's starter files with the current starter, edited ones included: the person's explicit refresh.
+router.post('/projects/:id/scene/starter', asyncHandler(async (req, res) => {
+  validateRequest(worldSceneActionSchema, req.body ?? {});
+  res.json(await (await scene()).refreshWorldSceneStarter(req.params.id));
+}));
+
 router.delete('/projects/:id', asyncHandler(async (req, res) => {
   const { deleteWorldProject } = await store();
   res.json(await deleteWorldProject(req.params.id));

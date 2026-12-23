@@ -41,6 +41,21 @@ export const anchorSchema = z.object({
   // The asset the anchor belongs to, when it is one's interaction point.
   slug: slug.nullable(),
 });
+// A door or window cut into a plain room's back, left or right wall (the front stays open for the camera).
+// `offsetM` is its center along the wall from the wall's center: toward +X on the back wall, toward +Y on the sides.
+export const OPENING_WALLS = Object.freeze(['back', 'left', 'right']);
+export const openingSchema = z.object({
+  wall: z.enum(OPENING_WALLS),
+  kind: z.enum(['door', 'window']),
+  offsetM: coordinate,
+  widthM: meters,
+  heightM: meters,
+  // Its bottom edge above the floor: 0 for a door.
+  sillM: z.number().finite().min(0).max(1000),
+});
+export const MAX_ROOM_OPENINGS = 24;
+// The clear floor kept in front of a door.
+const DOOR_CLEARANCE_M = 0.8;
 export const MAX_SCENE_PLACEMENTS = 200;
 export const MAX_SCENE_ANCHORS = 400;
 
@@ -53,6 +68,9 @@ export const worldSceneSchema = z.object({
     fovDeg: z.number().finite().min(1).max(179),
     // An environment concept's own model standing in for the procedural walls, when it has one.
     shell: slug.nullable(),
+    // The plain room's doors and windows, and whether it has a ceiling (left out of the Plan shot).
+    openings: z.array(openingSchema).max(MAX_ROOM_OPENINGS).optional(),
+    ceiling: z.boolean().optional(),
   }),
   assets: z.array(z.object({
     slug, catalogId: z.string().max(128), name: z.string().max(200),
@@ -189,5 +207,46 @@ export function checkSceneLayout(data) {
     }
     if (anchor.slug && !seen.has(anchor.slug)) add('warning', 'ANCHOR_ASSET_MISSING', anchor.id, `The anchor ${anchor.id} belongs to ${anchor.slug}, which is not placed.`);
   }
+  // Doors and windows shape the plain walls only; an environment model brings its own.
+  if (!room.shell) checkOpenings(room, boxes, add);
   return findings;
+}
+
+/** The floor patch just inside a door, which furniture must leave clear: `{ min, max }` on X and Y. */
+function doorClearance(room, opening) {
+  const a0 = opening.offsetM - opening.widthM / 2;
+  const a1 = opening.offsetM + opening.widthM / 2;
+  const halfW = room.widthM / 2;
+  const halfD = room.depthM / 2;
+  if (opening.wall === 'back') return { min: [a0, halfD - DOOR_CLEARANCE_M], max: [a1, halfD] };
+  if (opening.wall === 'left') return { min: [-halfW, a0], max: [-halfW + DOOR_CLEARANCE_M, a1] };
+  return { min: [halfW - DOOR_CLEARANCE_M, a0], max: [halfW, a1] };
+}
+
+function checkOpenings(room, boxes, add) {
+  const openings = room.openings || [];
+  const label = (o, i) => `${o.kind} ${i + 1} on the ${o.wall} wall`;
+  for (const [i, o] of openings.entries()) {
+    const length = o.wall === 'back' ? room.widthM : room.depthM;
+    if (Math.abs(o.offsetM) + o.widthM / 2 > length / 2 + OVERLAP_TOLERANCE_M || o.sillM + o.heightM > room.heightM + OVERLAP_TOLERANCE_M) {
+      add('error', 'OPENING_OUTSIDE_WALL', `opening-${i + 1}`, `The ${label(o, i)} does not fit in the wall.`);
+    }
+    if (o.kind === 'door' && o.sillM > GROUND_TOLERANCE_M) add('error', 'DOOR_RAISED', `opening-${i + 1}`, `The ${label(o, i)} starts above the floor; a door starts at it.`);
+    for (const [j, other] of openings.entries()) {
+      if (j <= i || other.wall !== o.wall) continue;
+      const along = Math.min(o.offsetM + o.widthM / 2, other.offsetM + other.widthM / 2) - Math.max(o.offsetM - o.widthM / 2, other.offsetM - other.widthM / 2);
+      const up = Math.min(o.sillM + o.heightM, other.sillM + other.heightM) - Math.max(o.sillM, other.sillM);
+      if (along > OVERLAP_TOLERANCE_M && up > OVERLAP_TOLERANCE_M) {
+        add('error', 'OPENINGS_OVERLAP', `opening-${i + 1}+opening-${j + 1}`, `The ${label(o, i)} and the ${label(other, j)} overlap.`);
+      }
+    }
+    if (o.kind !== 'door') continue;
+    const clear = doorClearance(room, o);
+    for (const { asset, box } of boxes) {
+      if (asset.type === 'character') continue;
+      if (overlapDepth(box, clear, 0) > OVERLAP_TOLERANCE_M && overlapDepth(box, clear, 1) > OVERLAP_TOLERANCE_M) {
+        add('warning', 'DOOR_BLOCKED', asset.slug, `${asset.name} stands in front of the ${label(o, i)}.`);
+      }
+    }
+  }
 }

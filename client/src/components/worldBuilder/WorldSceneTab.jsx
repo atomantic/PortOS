@@ -2,12 +2,21 @@ import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { LayoutGrid, Mountain, Plus, RefreshCw } from '../icons';
 import useAsyncAction from '../../hooks/useAsyncAction';
-import { addNewWorldSceneModels, createWorldScene, getWorldScene, startWorldRun, updateWorldSceneModel } from '../../services/apiWorldBuilder.js';
+import {
+  addNewWorldSceneModels, createWorldScene, getWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
+} from '../../services/apiWorldBuilder.js';
 import { codeAnimationFilmApi } from '../../services/apiCodeAnimation.js';
 
 const filmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
 const meters = (n) => `${Number(n.toFixed(2))} m`;
 const sizeText = (s) => `${meters(s.x)} × ${meters(s.y)} × ${meters(s.z)}`;
+const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+const plainShell = (room) => {
+  const openings = room.openings || [];
+  const doors = openings.filter((o) => o.kind === 'door').length;
+  const parts = [doors && count(doors, 'door'), openings.length - doors && count(openings.length - doors, 'window'), room.ceiling && 'a ceiling'].filter(Boolean);
+  return parts.length ? ` with ${parts.join(', ')}` : '';
+};
 const placeText = (p) => (p ? `at ${p.position.map((n) => Number(n.toFixed(2))).join(', ')}${p.rotationDeg ? `, turned ${p.rotationDeg}°` : ''}` : 'not placed');
 
 /**
@@ -70,6 +79,17 @@ export default function WorldSceneTab({ project, onSaved }) {
       <p className="text-xs text-port-text-muted">
         Assemble has the assembler lay out the room and name its anchors from the environment's views, checks the layout, renders it, and has the reviewer compare the renders with the environment. It needs Blender in Trusted local mode.
       </p>
+      {scene?.starter?.edited?.length > 0 && (
+        <div role="status" className="space-y-1 rounded border border-port-warning p-2 text-xs">
+          <p className="text-port-warning">
+            The scene film's own code was edited ({scene.starter.edited.join(', ')}), so it may not build everything in world.json, such as doors, windows and the ceiling. Assemble waits until the starter is refreshed.
+          </p>
+          <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0" disabled={busy}
+            onClick={() => act(() => refreshWorldSceneStarter(project.id, { silent: true }))}>
+            Replace the edited files with the current starter
+          </button>
+        </div>
+      )}
       {lastAssemble && (
         <p role="status" className={`text-xs ${lastAssemble.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
           {assembling ? 'Assembling the scene now.'
@@ -98,7 +118,7 @@ export default function WorldSceneTab({ project, onSaved }) {
       )}
       {scene?.room && (
         <p className="text-xs text-port-text-muted">
-          Room {meters(scene.room.widthM)} wide, {meters(scene.room.depthM)} deep, {meters(scene.room.heightM)} high{scene.room.shell ? ', using the environment model' : ', plain walls'}. Wide camera at {meters(scene.room.cameraHeightM)}, {scene.room.fovDeg}° field of view.
+          Room {meters(scene.room.widthM)} wide, {meters(scene.room.depthM)} deep, {meters(scene.room.heightM)} high{scene.room.shell ? ', using the environment model' : `, plain walls${plainShell(scene.room)}`}. Wide camera at {meters(scene.room.cameraHeightM)}, {scene.room.fovDeg}° field of view.
         </p>
       )}
       {scene?.dataValid && (
