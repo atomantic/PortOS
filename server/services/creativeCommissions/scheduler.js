@@ -19,6 +19,7 @@ import { createSettingsGatedScheduler } from '../createSettingsGatedScheduler.js
 import { getUserTimezone } from '../userTimezone.js';
 import { getSettings } from '../settings.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
+import { COMMISSION_SEED_REFS_USED } from '../../lib/creative/creativeBriefLimits.js';
 import { renderTargetDefaults } from '../imageGen/cloudProviderConfig.js';
 import { resolveVideoMode, VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { listCommissions, getCommission, recordCommissionRun, commissionEvents, ERR_NOT_FOUND } from './store.js';
@@ -210,8 +211,6 @@ export async function runCommissionNow(commissionId) {
   return fireCommission(commission, 'manual');
 }
 
-const MAX_SEED_REFS = 8;
-
 // `brief.seedRefs` are catalog ingredient ids; the planner gets names and summaries.
 async function resolveCommissionSeeds(commission) {
   const ids = commission.brief?.seedRefs || [];
@@ -223,7 +222,7 @@ async function resolveCommissionSeeds(commission) {
   const found = await resolveIngredientsByIds(ids);
   const missing = new Set(ids).size - found.length;
   if (missing > 0) console.log(`⚠️ Creative commission ${commission.id}: ${missing} seed reference(s) not in the catalog, skipped`);
-  return buildCastFromIngredients(found.slice(0, MAX_SEED_REFS));
+  return buildCastFromIngredients(found.slice(0, COMMISSION_SEED_REFS_USED));
 }
 
 // Source reads are intentionally lazy and machine-local. The recipe receives
