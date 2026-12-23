@@ -64,10 +64,11 @@ async function storeVersion(projectId, {
   // code-authored (productionReview.js checks the selected guide's type). Storyboards and
   // animatics are review evidence — frames and clips rendered FROM the code — so they are
   // exempt here; a planning guide (cast-sets, treatment, other) is still held to the policy.
-  if (!DEV_ARTIFACT_EVIDENCE_KINDS.has(kind)) {
+  // A new version is judged by the stored artifact's kind, not the request's: the stored record is the source of truth.
+  const existing = artifactId ? findDevArtifact(project, artifactId) : null;
+  if (!DEV_ARTIFACT_EVIDENCE_KINDS.has(existing ? existing.kind : kind)) {
     await assertDocumentMediaPolicy(project, [{ rel: `guide.${canonicalExt}`, data: buffer, abs: tempPath }]);
   }
-  if (artifactId) findDevArtifact(project, artifactId);
   const id = artifactId || newDevArtifactId();
   const version = nextDevArtifactVersion(project, artifactId);
   const out = await commitDevArtifactVersion({
@@ -107,7 +108,8 @@ export async function importDevArtifact(projectId, { tempPath, originalName, art
     return await storeVersion(projectId, {
       artifactId,
       kind,
-      title: title || String(originalName || '').replace(/\.[^.]+$/, ''),
+      // A new version keeps the stored title unless one is given; only a new artifact falls back to the file name.
+      title: title || (artifactId ? undefined : String(originalName || '').replace(/\.[^.]+$/, '')),
       ext,
       tempPath,
       source: 'upload',
