@@ -48,8 +48,6 @@ export function saveDraftBody(workId, body, options) {
   return queueWorkWrite(workId, () => saveDraftBodyNow(workId, body, options));
 }
 
-// A snapshot can have identical text and a different owner. Check both
-// under the same work queue as the write, including when taking a snapshot.
 // A track that follows the shots plays a file built from them, so a save that moves a shot starts the next build. The save never waits for it.
 function shotsSaved(workId, draft) {
   if (!draft.soundtrack?.tracks?.some((track) => track.followShots)) return;
@@ -57,6 +55,8 @@ function shotsSaved(workId, draft) {
     .catch((error) => console.warn(`⚠️ wr: Follow shots build not started: ${error.message}`));
 }
 
+// A snapshot can have identical text and a different owner. Check both
+// under the same work queue as the write, including when taking a snapshot.
 function checkActiveDraft(manifest, baseDraft) {
   if (!baseDraft) return;
   const active = manifest.drafts.find(item => item.id === manifest.activeDraftVersionId);
