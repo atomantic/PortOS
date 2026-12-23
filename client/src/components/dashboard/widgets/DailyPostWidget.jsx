@@ -112,7 +112,8 @@ export default function DailyPostWidget() {
         </div>
       )}
 
-      <div className="flex items-center gap-3">
+      {/* Rest is free: after a break there is no zero to look at. */}
+      {streak > 0 && <div className="flex items-center gap-3">
         <div className="text-2xl" aria-hidden="true">{streakGlyph(streak)}</div>
         <div>
           <div className="text-xl font-bold text-port-text">
@@ -126,12 +127,12 @@ export default function DailyPostWidget() {
             <div className="text-xs text-port-text-muted">Best</div>
           </div>
         )}
-        {streak > 0 && streak === longest && (
+        {streak === longest && (
           <div className="ml-auto px-2 py-1 bg-port-success/20 text-port-success text-xs rounded-full">
             Personal best!
           </div>
         )}
-      </div>
+      </div>}
 
       {/* Top "what to practice next" recommendation (issue #2100). Shown once today is
           done and the card opens the launcher; until then the card starts one drill,

@@ -203,7 +203,8 @@ export function buildProductActions({ post, creativeCommissions }) {
     actions.push({
       id: 'daily-post',
       type: 'post_engagement',
-      severity: daysSince === null || daysSince >= 2 ? 'high' : 'medium',
+      // Rest is free: days away never raise it.
+      severity: 'normal',
       title: 'Daily POST',
       detail: 'A short brain exercise, scored and saved like any other session.',
       link: '/post/launcher',
