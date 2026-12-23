@@ -188,7 +188,7 @@ describe('saveCodeTakeToTrack provenance', () => {
   });
 });
 
-describe('Daily Synth model isolation', () => {
+describe('local-only model isolation', () => {
   const provider = {
     id: 'splash', type: 'api', splashBacked: true, endpoint: `${SPLASH_ORIGIN}/v1`, apiKey: 'splash',
   };

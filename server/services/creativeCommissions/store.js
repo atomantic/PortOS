@@ -216,6 +216,8 @@ function sanitizeRunHistoryEntry(raw) {
   return next;
 }
 
+const DAILY_SYNTH_INTENT = 'Make an original instrumental Synth sketch from one listening note.';
+
 /**
  * Normalize a raw record into the canonical stored shape. Returns null for a
  * non-object / id-less record (so a malformed on-disk / on-row record can't
@@ -251,7 +253,10 @@ export function sanitizeCommission(raw) {
   const assignmentModel = assignmentProviderId && isStr(assignment.model) && assignment.model.trim()
     ? assignment.model.trim() : null;
   const musicTaste = normalizeMusicTasteConfig(brief.musicTaste);
-  const sketchSet = normalizeSketchSet(raw.sketchSet);
+  // A Daily Synth Sketch, from before sketch sets, reads as a set of one tune that keeps its unused
+  // notes. Its brief was PortOS's own words about a note, which a run without one would contradict.
+  const dailySynth = !raw.sketchSet && (raw.dailySynthPreset === true || Array.isArray(raw.dailySynth?.styleNotes));
+  const sketchSet = normalizeSketchSet(dailySynth ? { counts: { synth: 1 }, notes: raw.dailySynth?.styleNotes } : raw.sketchSet);
   return {
     id: raw.id,
     name: isStr(raw.name) ? raw.name : 'Untitled Commission',
@@ -259,13 +264,9 @@ export function sanitizeCommission(raw) {
     // Preserve the resolved output type as-is (#2769) — known types pass through,
     // an unknown forward-version type round-trips untouched (see above).
     targetAbility: resolvedAbility,
-    ...(raw.dailySynthPreset === true || Array.isArray(raw.dailySynth?.styleNotes) ? {
-      dailySynthPreset: true,
-      dailySynth: { styleNotes: (raw.dailySynth?.styleNotes || []).filter(isStr).map((note) => note.trim().slice(0, 500)).filter(Boolean).slice(0, 20) },
-    } : {}),
     ...(sketchSet ? { sketchSet } : {}),
     brief: {
-      intent: isStr(brief.intent) ? brief.intent : '',
+      intent: isStr(brief.intent) && !(dailySynth && brief.intent === DAILY_SYNTH_INTENT) ? brief.intent : '',
       genre: isStr(brief.genre) ? brief.genre : null,
       category: isStr(brief.category) ? brief.category : null,
       styleSpec: isStr(brief.styleSpec) ? brief.styleSpec : '',
@@ -349,7 +350,7 @@ export function sanitizeCommissionForSync(raw) {
 // inserted commission must NOT arm a cron on the receiver, so each machine decides
 // whether/when it runs. `feedback` is preserved so a remote brief-win can't wipe a
 // commission's un-migrated legacy inline reactions before the boot backfill runs.
-const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback', 'dailySynth', 'sketchSet'];
+const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback', 'sketchSet'];
 // The federated brief fields — a patch touching any of these advances the brief
 // LWW clock (`briefUpdatedAt`); a machine-local-only patch does not.
 const FEDERATED_COMMISSION_FIELDS = ['name', 'targetAbility', 'brief', 'generation', 'feedbackWindow'];
@@ -402,7 +403,7 @@ export function mergeCommissionRecord(local, remoteRaw, { senderSchemaVersions =
     // Dormant insert: enabled:false + the sanitizer's null-time schedule (no cron)
     // so editing only the synced brief on the receiver can't silently arm a daily
     // run. The user explicitly enables + schedules it locally to activate.
-    return { next: { ...remote, ...(remote.dailySynthPreset ? { dailySynth: { styleNotes: [] } } : {}), enabled: false }, inserted: true, remoteWins: true, changed: true };
+    return { next: { ...remote, enabled: false }, inserted: true, remoteWins: true, changed: true };
   }
   const sanitizedLocal = sanitizeCommission(local);
   const remoteWins = compareNewerWins(remote.briefUpdatedAt, sanitizedLocal.briefUpdatedAt);
@@ -638,8 +639,6 @@ export async function createCommission(input) {
   return record;
 }
 
-const nextAddsSynth = (patch) => Array.isArray(patch.dailySynth?.styleNotes);
-
 export async function updateCommission(id, patch) {
   if (patch.schedule) assertValidSchedule(patch.schedule);
   const store = commissionStore();
@@ -655,10 +654,6 @@ export async function updateCommission(id, patch) {
     const currentRaw = await store.readRaw(id);
     if (!currentRaw) return null;
     const current = sanitizeCommission(currentRaw);
-    if (patch.dailySynth?.expectedNotes
-      && JSON.stringify(patch.dailySynth.expectedNotes) !== JSON.stringify(current.dailySynth?.styleNotes ?? [])) {
-      throw codedError('The Synth queue changed while you were editing. Reload the commission before saving your notes.', ERR_VALIDATION);
-    }
     const nowIso = new Date().toISOString();
     const next = sanitizeCommission({
       ...current,
@@ -696,8 +691,7 @@ export async function updateCommission(id, patch) {
       // it could push a stale brief to peers / make a real brief edit lose. When it
       // DOES advance, it equals `updatedAt` (same `nowIso`); a local-only edit
       // leaves it at the prior value (< updatedAt).
-      briefUpdatedAt: FEDERATED_COMMISSION_FIELDS.some((k) => k in patch) || (!current.dailySynthPreset && nextAddsSynth(patch))
-        ? nowIso : current.briefUpdatedAt,
+      briefUpdatedAt: FEDERATED_COMMISSION_FIELDS.some((k) => k in patch) ? nowIso : current.briefUpdatedAt,
     });
     await store.writeRaw(id, next);
     // The keys whose VALUE actually changed — not the keys the patch mentioned.
@@ -782,13 +776,7 @@ export async function recordCommissionRun(id, runEntry) {
       ...(tasteRecipe ? { tasteRecipe } : {}),
       ...(musicGeneration ? { musicGeneration } : {}),
       ...(runEntry.sketchIds?.length ? { sketchIds: runEntry.sketchIds } : {}),
-      ...(runEntry.synthTrackId ? { synthTrackId: runEntry.synthTrackId, synthDay: runEntry.synthDay } : {}),
     };
-    const notes = current.dailySynth?.styleNotes;
-    const consumedIndex = notes && runEntry.synthTrackId ? notes.indexOf(runEntry.consumedStyleNote) : -1;
-    const dailySynth = consumedIndex >= 0
-      ? { styleNotes: notes.filter((_, index) => index !== consumedIndex) }
-      : current.dailySynth;
     // A scheduled skip that repeats the previous reason counts on that row, so a
     // blocked commission cannot push its real runs out of the capped history. A row
     // from before the count existed was never announced, so its first repeat is 1.
@@ -799,9 +787,22 @@ export async function recordCommissionRun(id, runEntry) {
       ? { ...previous, ranAt: run.ranAt, trigger: run.trigger, skippedCount: (previous.skippedCount || 0) + 1 }
       : run;
     const runs = [...(repeat ? current.runs.slice(0, -1) : current.runs), saved].slice(-MAX_PERSISTED_RUNS);
-    await store.writeRaw(id, { ...current, ...(dailySynth ? { dailySynth } : {}), runs, updatedAt: new Date().toISOString() });
+    await store.writeRaw(id, { ...current, runs, updatedAt: new Date().toISOString() });
     emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
     return saved;
+  });
+}
+
+/** Drop the note a sketch set has used. A list the user changed meanwhile keeps everything else. */
+export async function removeSketchNote(id, note) {
+  const store = commissionStore();
+  await store.queueRecordWrite(id, async () => {
+    const current = sanitizeCommission(await store.readRaw(id));
+    const at = current?.sketchSet?.notes.indexOf(note) ?? -1;
+    if (at < 0) return;
+    const sketchSet = { ...current.sketchSet, notes: current.sketchSet.notes.toSpliced(at, 1) };
+    await store.writeRaw(id, { ...current, sketchSet, updatedAt: new Date().toISOString() });
+    emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
   });
 }
 

@@ -130,6 +130,35 @@ describe('a sketch set', () => {
     expect(prompt).toContain(image.request.promptAdditions.find(({ id }) => id === 'seeds').text);
   });
 
+  it('follows the next note instead of a seed and uses it up once something was made', async () => {
+    f.candidates = { boards: [{ kind: 'mood-board', id: 'kiln', label: 'Kiln', text: 'Kiln style words' }] };
+    f.reply = items('text');
+    const { id } = await runSet({ text: 1 }, { notes: ['Everything is overdue.', 'Only red things.'] });
+    expect(f.run.mock.calls[0][0].prompt).toContain('Everything is overdue.');
+    expect(f.run.mock.calls[0][0].prompt).not.toContain('Kiln style words');
+    expect(f.sketches[0].request.promptAdditions.map((addition) => addition.id)).toContain('note');
+    expect((await getCommission(id)).sketchSet.notes).toEqual(['Only red things.']);
+
+    f.reply = 'Here are some ideas!';
+    expect(await runCommissionNow(id)).toMatchObject({ status: 'failed' });
+    expect((await getCommission(id)).sketchSet.notes).toEqual(['Only red things.']);
+  });
+
+  it('keeps the note of a set of tunes until one of them plays, and makes no second set meanwhile', async () => {
+    f.reply = items('synth');
+    let finish;
+    f.wav.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const { id } = await runSet({ synth: 1 }, { notes: ['A slow bell.'] });
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    expect(await runCommissionNow(id)).toMatchObject({ status: 'skipped' });
+    finish({ wav: Buffer.from('RIFF'), durationSeconds: 8 });
+    await vi.waitFor(() => expect(f.sketches[0].status).toBe('failed'));
+    expect((await getCommission(id)).sketchSet.notes).toEqual(['A slow bell.']);
+
+    await vi.waitFor(async () => expect(await runCommissionNow(id)).toMatchObject({ status: 'completed' }));
+    await vi.waitFor(async () => expect((await getCommission(id)).sketchSet.notes).toEqual([]));
+  });
+
   it('refuses a prompt over the model window before the run is charged', async () => {
     f.fits.mockRejectedValueOnce(new ServerError('The sketch prompt is 40000 characters, over the 20000-character budget', { status: 422 }));
     const { runs } = await runSet({ image: 1 });

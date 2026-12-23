@@ -28,10 +28,9 @@ vi.mock('../../services/apiLocalLlm', () => ({ getToolUseModels: vi.fn(async () 
 // The style-source picker links to universe / mood-board pages.
 const render = (ui) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
 
-function Harness({ assignment, musicTaste, dailySynth } = {}) {
+function Harness({ assignment, musicTaste } = {}) {
   const [form, setForm] = useState(toForm({
     assignment,
-    dailySynth,
     targetAbility: 'music',
     brief: { intent: 'original ambient track', musicTaste: { source: 'digital-twin', ...musicTaste } },
     generation: { lengthSeconds: 45 },
@@ -212,12 +211,6 @@ it('keeps a newly selected model when that selection clears unsupported effort',
   expect(JSON.parse(screen.getByTestId('assignment').textContent)).toEqual({ providerId: 'agent', model: 'plain', effort: '' });
 });
 
-it('links a Daily Synth Sketch directly to its actual model configuration', () => {
-  render(<Harness dailySynth={{ styleNotes: ['Detuned synths'] }} />);
-  expect(screen.getByRole('link', { name: 'Open Mind Settings' })).toHaveAttribute('href', '/cos/mind?panel=settings');
-  expect(screen.queryByText('AI provider & model')).not.toBeInTheDocument();
-});
-
 describe('CommissionConfigForm sketch set', () => {
   it('offers only providers that answer without tools, and marks a paid clip backend', async () => {
     api.getProviders.mockResolvedValue({ providers: [
@@ -243,8 +236,10 @@ describe('CommissionConfigForm sketch set', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: /unfinished/ }));
     fireEvent.change(screen.getByRole('slider', { name: 'Explore: 25%' }), { target: { value: '60' } });
+    fireEvent.change(screen.getByLabelText(/Notes for coming runs/), { target: { value: ' Tape wobble \n\n Dry drums' } });
     expect(toPayload(latest).sketchSet).toEqual({
       counts: { image: 3, clip: 2, synth: 0, text: 1 }, imageMode: 'auto', clipMode: 'runway', sources: ['board', 'mashup', 'idea'], explorePercent: 60,
+      notes: ['Tape wobble', 'Dry drums'],
     });
     expect(latest.brief.intent).toBe('');
     expect(validateForm(latest)).toBeNull();

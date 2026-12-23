@@ -82,11 +82,13 @@ export async function settleSketch(id, { status, output = null, mediaKey = null,
 /**
  * One page, latest work first: `updated_at` moves when a sketch's own text or render lands, never on
  * a reaction, so a card stays put while the user goes through a page. `before` is the last id seen.
+ * A tune carries the audio file of its track, so a page can play it in place.
  */
 export async function listSketches({ source = null, sourceId = null, runId = null, kind = null, statuses = null, unrated = false, limit = 30, before = null } = {}) {
   const { rows } = await query(`SELECT id, kind, source, source_id, run_id, idea_id, version, title, status,
       request->>'premise' AS premise, LEFT(output, 2000) AS excerpt, seed, media_key, job_id, failure_reason,
-      rating, note, rated_at, created_at, updated_at
+      rating, note, rated_at, created_at, updated_at,
+      (SELECT data->>'audioFilename' FROM tracks WHERE id = substring(media_key FROM '^track:(.*)$') AND deleted = FALSE) AS audio_filename
     FROM creative_sketches
     WHERE instance_id = $1 AND ($2::text IS NULL OR source = $2) AND ($3::text IS NULL OR kind = $3)
       AND ($4::text[] IS NULL OR status = ANY($4)) AND (NOT $5::boolean OR (status = 'ready' AND rating IS NULL))

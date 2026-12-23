@@ -19,7 +19,7 @@ import {
   CREATIVE_COMMISSION_ABILITIES, CREATIVE_COMMISSION_SCHEDULE_KINDS,
   COMMISSION_MUSIC_TASTE_ANCHOR_MAX, COMMISSION_MUSIC_TASTE_PERCENT_MAX,
   COMMISSION_MUSIC_TASTE_ENGINE_MAX, CREATIVE_COMMISSION_MUSIC_TASTE_WINDOWS,
-  SKETCH_SEED_SOURCES, SKETCH_SET_CLIP_MODES, SKETCH_SET_DEFAULTS, SKETCH_SET_KINDS, SKETCH_SET_MAX, sketchSetTotal,
+  SKETCH_NOTE_MAX_LENGTH, SKETCH_NOTES_MAX, SKETCH_SEED_SOURCES, SKETCH_SET_CLIP_MODES, SKETCH_SET_DEFAULTS, SKETCH_SET_KINDS, SKETCH_SET_MAX, sketchSetTotal,
 } from './creativeCommissionSpec.js';
 
 // Re-exported for every existing importer of this module (abilityAdapters.js,
@@ -267,10 +267,6 @@ export const creativeCommissionAssignmentSchema = z.object({
   model: z.string().trim().max(120).nullable().optional(),
 });
 
-const synthStyleNotesSchema = z.array(z.string().trim().min(1).max(500)).max(20);
-const dailySynthSchema = z.object({ styleNotes: synthStyleNotesSchema });
-const dailySynthPatchSchema = dailySynthSchema.extend({ expectedNotes: synthStyleNotesSchema.optional() });
-
 // Sent whole on every save, so one schema serves create and update.
 const sketchSetSchema = z.object({
   counts: z.object(Object.fromEntries(SKETCH_SET_KINDS.map((kind) => [kind, z.number().int().min(0).max(SKETCH_SET_MAX).default(0)]))).strict()
@@ -279,6 +275,7 @@ const sketchSetSchema = z.object({
   clipMode: z.enum(SKETCH_SET_CLIP_MODES).default(SKETCH_SET_DEFAULTS.clipMode),
   sources: z.array(z.enum(SKETCH_SEED_SOURCES)).max(SKETCH_SEED_SOURCES.length).default([...SKETCH_SET_DEFAULTS.sources]),
   explorePercent: z.number().int().min(0).max(100).default(SKETCH_SET_DEFAULTS.explorePercent),
+  notes: z.array(z.string().trim().min(1).max(SKETCH_NOTE_MAX_LENGTH)).max(SKETCH_NOTES_MAX).default([]),
 }).strict();
 
 // A sketch set finds its own starting points, so its brief is extra direction. Every other commission needs one.
@@ -287,7 +284,6 @@ function refineIntent({ brief, sketchSet }, ctx) {
 }
 
 export const creativeCommissionCreateSchema = z.object({
-  dailySynth: dailySynthSchema.optional(),
   sketchSet: sketchSetSchema.optional(),
   name: z.string().trim().min(1).max(COMMISSION_NAME_MAX),
   enabled: z.boolean().default(true),
@@ -344,7 +340,6 @@ export const commissionFeedbackSchema = z.object({
 // ZodEffects (the schedule uses superRefine) isn't available, so we rebuild the
 // object rather than call `.partial()` on the whole create schema.
 export const creativeCommissionUpdateSchema = z.object({
-  dailySynth: dailySynthPatchSchema.optional(),
   sketchSet: sketchSetSchema.optional(),
   name: z.string().trim().min(1).max(COMMISSION_NAME_MAX).optional(),
   enabled: z.boolean().optional(),

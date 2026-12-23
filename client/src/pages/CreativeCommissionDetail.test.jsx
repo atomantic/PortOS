@@ -467,6 +467,20 @@ describe('CreativeCommissionDetail Run now gating', () => {
     expect(runCommissionNow).not.toHaveBeenCalled();
   });
 
+  it('does not send back a note that a run used while the page was open', async () => {
+    const set = (notes) => ({ ...COMMISSION, brief: {}, schedule: { kind: 'DAILY', atLocalTime: '06:30' }, runs: [], sketchSet: { counts: { text: 1 }, notes } });
+    getCommission.mockResolvedValue(set(['First note', 'Second note']));
+    await renderPage();
+    getCommission.mockResolvedValue(set(['Second note']));
+    await fireSocket('commission:changed', {});
+    await waitFor(() => expect(getCommission).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'edit-name' }));
+    fireEvent.click(screen.getByRole('button', { name: 'save-config' }));
+    await waitFor(() => expect(updateCommission).toHaveBeenCalled());
+    expect(updateCommission.mock.calls[0][1]).toMatchObject({ name: 'Edited name', sketchSet: { notes: ['Second note'] } });
+  });
+
   it('does not treat Pause/Resume as an unsaved edit', async () => {
     updateCommission.mockResolvedValue({ ...COMMISSION, enabled: false });
     await renderPage();

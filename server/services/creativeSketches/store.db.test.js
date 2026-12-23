@@ -121,6 +121,18 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect(await readSketch(sketch.id)).toMatchObject({ status: 'parked', media_key: null });
     });
 
+    it('lists a tune with the file to play, until its track is deleted', async () => {
+      const id = 'track-sketch-example';
+      await query('DELETE FROM tracks WHERE id = $1', [id]);
+      await query("INSERT INTO tracks (id, title, data) VALUES ($1, 'Slow bell', $2::jsonb)", [id, JSON.stringify({ audioFilename: 'slow-bell.wav' })]);
+      const [tune] = await insertSketches([image({ kind: 'synth', status: 'running' }), image()]);
+      await settleSketch(tune.id, { status: 'ready', mediaKey: `track:${id}` });
+      expect((await listSketches({ source: 'commission' })).map(row => row.audio_filename)).toEqual(['slow-bell.wav', null]);
+      await query('UPDATE tracks SET deleted = TRUE WHERE id = $1', [id]);
+      expect((await listSketches({ kind: 'synth' }))[0].audio_filename).toBeNull();
+      await query('DELETE FROM tracks WHERE id = $1', [id]);
+    });
+
     it('pages by latest work, and a reaction does not move a card', async () => {
       const ids = (await insertSketches(Array.from({ length: 5 }, (_, i) => image({ title: `Sketch ${i}` })))).map(row => row.id);
       for (const id of ids) await settleSketch(id, { status: 'ready', mediaKey: `image:${id}.png` });

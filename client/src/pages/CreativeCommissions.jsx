@@ -16,7 +16,7 @@
 
 import { useMemo, useState, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from '../lib/router/index.js';
-import { CalendarClock, Plus, Sparkles, Trash2, Clock, Cpu, Pause, Play, Zap, Music, Images } from '../components/icons';
+import { CalendarClock, Plus, Sparkles, Trash2, Clock, Cpu, Pause, Play, Zap, Images } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -32,7 +32,7 @@ import CommissionConfigForm from '../components/creative-commission/CommissionCo
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';
 import { PROJECT_STATE } from '../components/creative-commission/RenderHistory.jsx';
 import {
-  blankForm, dailySketchSetForm, dailySynthSketchForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
+  blankForm, dailySketchSetForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
   COMMISSION_STOP_COPY,
 } from '../components/creative-commission/commissionForm.js';
 import {
@@ -53,13 +53,6 @@ const COMMISSION_STARTERS = [
     description: 'A few small ideas to like or dislike each morning: images, a text, a clip or a tune. Starts paused.',
     icon: Images,
     makeForm: dailySketchSetForm,
-  },
-  {
-    id: 'daily-synth',
-    label: 'Daily Synth Sketch',
-    description: 'Turn your listening notes into original instrumental sketches. Starts paused.',
-    icon: Music,
-    makeForm: dailySynthSketchForm,
   },
   {
     id: 'blank',

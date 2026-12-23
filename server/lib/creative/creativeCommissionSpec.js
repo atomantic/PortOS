@@ -103,7 +103,7 @@ export const CREATIVE_COMMISSION_MUSIC_TASTE_WINDOWS = Object.freeze(['week', 'm
 
 /** Only failed or skipped attempts with no linked output can be removed from history. */
 export const canRemoveCommissionRun = (run) =>
-  (run?.status === 'failed' || run?.status === 'skipped') && !run.projectId && !run.synthTrackId && !run.musicOutput && !run.sketchIds?.length;
+  (run?.status === 'failed' || run?.status === 'skipped') && !run.projectId && !run.musicOutput && !run.sketchIds?.length;
 
 // ── Sketch sets ─────────────────────────────────────────────────────────────
 // A commission with a `sketchSet` makes a few small ideas with one text call instead of one
@@ -115,6 +115,9 @@ export const SKETCH_SET_MAX = 8;
 export const SKETCH_SET_CLIP_MODES = VIDEO_GEN_MODES;
 // Where a sketch may start. The explore share comes on top: what the owner's taste says nothing about.
 export const SKETCH_SEED_SOURCES = Object.freeze(['board', 'mashup', 'idea', 'unfinished']);
+// Directions for coming runs: each run uses the first one and then drops it.
+export const SKETCH_NOTES_MAX = 20;
+export const SKETCH_NOTE_MAX_LENGTH = 500;
 export const SKETCH_SET_DEFAULTS = Object.freeze({
   counts: Object.freeze({ image: 3, clip: 0, synth: 0, text: 1 }),
   imageMode: COMMISSION_RENDER_BACKEND_AUTO,
@@ -141,5 +144,7 @@ export function normalizeSketchSet(raw) {
     sources: SKETCH_SEED_SOURCES.filter((source) => (Array.isArray(raw.sources) ? raw.sources : SKETCH_SET_DEFAULTS.sources).includes(source)),
     explorePercent: Number.isInteger(raw.explorePercent) && raw.explorePercent >= 0 && raw.explorePercent <= 100
       ? raw.explorePercent : SKETCH_SET_DEFAULTS.explorePercent,
+    notes: (Array.isArray(raw.notes) ? raw.notes : []).filter((note) => typeof note === 'string')
+      .map((note) => note.trim().slice(0, SKETCH_NOTE_MAX_LENGTH)).filter(Boolean).slice(0, SKETCH_NOTES_MAX),
   };
 }

@@ -71,10 +71,10 @@ export const sketchKinds = counts => SKETCH_SET_KINDS.flatMap(kind => Array(coun
 
 /**
  * `{ prompt, promptAdditions }`: the exact text one call sends, and what is in it beyond the owner's
- * brief. `seeds` holds one per item, as `pickSeeds` returns them; `earlier` is this commission's last
+ * brief. `note` is the owner's direction for this run; `seeds` holds one per item, as `pickSeeds` returns them; `earlier` is this commission's last
  * sketches, newest first.
  */
-export function buildSketchSetPrompt({ commission, frame, seeds = [], look = '', twinBriefing = '', earlier = [] }) {
+export function buildSketchSetPrompt({ commission, frame, note = '', seeds = [], look = '', twinBriefing = '', earlier = [] }) {
   const { brief, sketchSet: { counts }, feedbackWindow = 0 } = commission;
   const kinds = SKETCH_SET_KINDS.filter(kind => counts[kind] > 0);
   const order = `Write ${kinds.map(kind => `${counts[kind]} ${NOUN[kind][counts[kind] === 1 ? 0 : 1]}`).join(', ')}, in that order.`;
@@ -85,6 +85,7 @@ export function buildSketchSetPrompt({ commission, frame, seeds = [], look = '',
   ].join('\n\n');
   const answer = `Return only JSON, with no other text: {"items":[{"kind":"${kinds[0]}","title":"...","premise":"...","prompt":"..."}]}`;
   const words = [brief.intent, brief.genre && `Genre: ${brief.genre}`, brief.styleSpec && `Style notes: ${brief.styleSpec}`].filter(Boolean).join('\n');
+  const noted = note && `Every item of this set follows it.\n${note}`;
   const seeded = seedLines(sketchKinds(counts), seeds, Boolean(words));
   const lookText = look && `Take the palette, materials, light and texture of every image and clip from this${seeds.some(isLook) ? ', except one that starts from a mood board: that board is its look' : ''}. Do not take its subjects.\n${look}`;
   const reacted = reactionLines(earlier, feedbackWindow);
@@ -93,6 +94,7 @@ export function buildSketchSetPrompt({ commission, frame, seeds = [], look = '',
     `You write small creative sketches for one owner, who looks at them in the morning. ${order}`,
     section('How to find the ideas', rules),
     section("The owner's brief", words),
+    section("The owner's note for this set", noted),
     section('Where each item starts', seeded),
     section('The look', lookText),
     twinBriefing,
@@ -106,6 +108,7 @@ export function buildSketchSetPrompt({ commission, frame, seeds = [], look = '',
     promptAdditions: [
       CREATIVE_LATITUDE_ADDITION,
       promptAddition('sketch-rules', 'How to find the ideas', `${order}\n\n${rules}\n\n${answer}`),
+      promptAddition('note', 'Your note for this run', noted),
       promptAddition('seeds', 'Where each sketch starts', seeded),
       promptAddition('look', 'Style from the universe or mood board', lookText),
       promptAddition('creative-twin', 'Digital Twin voice and taste', twinBriefing),

@@ -241,7 +241,7 @@ export async function writeMusicCode({ language = 'strudel', providerId, model, 
   if (localOnly && (provider.type !== 'api' || !isLocalInstanceEndpoint(provider.endpoint)
     || (provider.apiKey && !hasBundledSplashToken) || provider.apiKeyEnvVar || provider.gatewayBacked || provider.orcarouterBacked
     || Object.keys(provider.envVars || {}).length || selectedModel !== model)) {
-    throw new ServerError('Choose a keyless local API model for the Synth sketch.', { status: 409, code: 'MUSIC_CODE_LOCAL_PROVIDER_REQUIRED' });
+    throw new ServerError('Choose a keyless local API model for the tune.', { status: 409, code: 'MUSIC_CODE_LOCAL_PROVIDER_REQUIRED' });
   }
   const run = await runPromptThroughProvider({
     provider,
