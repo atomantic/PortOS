@@ -56,7 +56,9 @@ const musicVideoWire = () => sanitizeRecordForWire('musicVideoProject',
 const DIRECTOR_LATER = {
   ...because('render history and state of the Video cut', 'videoRoughCut', 'videoFinalCut', 'videoCutHistory', 'videoWorkRevision'),
   ...because('snapshot of the planning inputs, rebuilt from the sources', 'videoPlanningContext'),
+  ...because('review decisions bound to the owner\'s cuts, made only on that machine', 'videoReview'),
 };
+const SERIES_LATER = because('state of one autopilot run, which a restore must not resume', 'autopilot');
 const MUSIC_VIDEO_LATER = {
   ...because('derived from the song', 'midiTranscription', 'midiTranscriptionError'),
   ...because('counts and records song changes on each machine', 'audioRevision', 'audioTimingRevisions'),
@@ -79,9 +81,10 @@ const KINDS = {
     },
   },
   series: {
-    accepts: [...keys(seriesPatchSchema), ...Object.keys(seriesWire())],
+    accepts: [...keys(seriesPatchSchema), ...Object.keys(seriesWire()), ...Object.keys(SERIES_LATER)],
     except: {
       ...RECORD_KEYS,
+      ...SERIES_LATER,
       ...LOCAL_PIN,
       ...because('structural link to another record', 'universeId', 'writersRoomWorkId'),
       ...because('local-only sync opt-out', 'ephemeral'),
