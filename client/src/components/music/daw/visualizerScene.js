@@ -3,38 +3,63 @@
  * how loud a track is at a moment of its pass, and a stable colour per track.
  * Track loudness comes from the lane's offline per-track peaks (min/max pairs
  * over one pass, see `synthLanePeaks`), so every track can be drawn on its own
- * even though the live mix reaches the speakers as one signal.
+ * even though the live mix reaches the speakers as one signal. The mix's
+ * mutes, solos and faders are applied on top, so the picture follows what plays.
  */
 
-/** Every Synth track of the live lanes, in lane then score order, marking Chimera vocal tracks. */
+import { audibleLaneIds, dbToGain, synthTrackMixOf, synthTrackSilentNames } from './dawArrangement.js';
+
+/**
+ * Every Synth track of the lanes that sound, in lane then score order, marking
+ * Chimera vocal tracks. `gain` is the track's share of the live mix: its own,
+ * its lane's and its group's faders, or 0 when the track is silenced.
+ */
 export function visualizerTracks(session, live, sources, bufferKey) {
+  if (!session) return [];
+  const groups = session.groups ?? [];
+  const audible = audibleLaneIds({ lanes: session.lanes, groups });
   const tracks = [];
-  for (const lane of session?.lanes ?? []) {
+  for (const lane of session.lanes) {
     const entry = live?.[lane.id];
     const score = entry?.validated?.engineScore;
-    if (!score?.tracks?.length || lane.muted) continue;
+    if (!score?.tracks?.length || !audible.has(lane.id)) continue;
     const peaks = sources?.[bufferKey(lane.id)]?.trackPeaks ?? null;
+    const mix = synthTrackMixOf(lane);
+    const silent = new Set(synthTrackSilentNames(lane, score.tracks.map((track) => track.name)));
+    const group = groups.find((candidate) => candidate.id === lane.groupId);
+    const laneGain = dbToGain(lane.gainDb ?? 0) * dbToGain(group?.gainDb ?? 0);
     score.tracks.forEach((track, index) => {
       const sample = (track.layers ?? []).map((layer) => layer.sample).find((s) => s?.origin === 'chimera');
+      // The engine plays an intensity-group track only once the lane's intensity reaches it.
+      const silenced = silent.has(track.name) || (typeof track.intensity === 'number' && mix.intensity < track.intensity);
+      const level = Object.hasOwn(mix.levels, track.name) ? mix.levels[track.name] : 1;
       tracks.push({
         key: `${lane.id}:${track.name ?? index}`,
         name: track.name ?? `track ${index + 1}`,
         voice: sample ? (sample.phrase?.body === 'female' ? 'high' : 'low') : null,
         peaks: peaks?.[index] ?? null,
         seconds: score.seconds || 0,
+        gain: silenced ? 0 : level * laneGain,
       });
     });
   }
   return tracks;
 }
 
-/** A track's level (0–1) at `position` seconds, read from its min/max peak pairs over one pass. */
+/**
+ * A track's level (0–1) at `position` seconds, read from its min/max peak pairs.
+ * A Synth lane plays one pass from bar 1, so it is silent outside that pass.
+ */
 export function envelopeAt(peaks, position, seconds) {
-  if (!peaks?.length || !(seconds > 0) || !Number.isFinite(position)) return 0;
+  if (!peaks?.length || !(seconds > 0) || !(position >= 0 && position < seconds)) return 0;
   const buckets = peaks.length / 2;
-  const t = ((position % seconds) + seconds) % seconds;
-  const i = Math.min(buckets - 1, Math.floor((t / seconds) * buckets)) * 2;
+  const i = Math.min(buckets - 1, Math.floor((position / seconds) * buckets)) * 2;
   return Math.min(1, Math.max(Math.abs(peaks[i]), Math.abs(peaks[i + 1])));
+}
+
+/** How loud a track from `visualizerTracks` is in the mix right now (0–1); at rest unless the transport plays. */
+export function trackLevelAt(track, position, playing) {
+  return playing ? Math.min(1, envelopeAt(track.peaks, position, track.seconds) * track.gain) : 0;
 }
 
 /** A stable hue (0–359) for a track name. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { articulation, barBeatAt, envelopeAt, formantPeaks, hueOf, recorderMimeType, visualizerTracks } from './visualizerScene.js';
+import { articulation, barBeatAt, envelopeAt, formantPeaks, hueOf, recorderMimeType, trackLevelAt, visualizerTracks } from './visualizerScene.js';
 
 const key = (id) => `synth:${id}`;
 
@@ -22,6 +22,41 @@ describe('visualizerTracks', () => {
     expect(tracks[0].seconds).toBe(10);
   });
 
+  describe('follows the live mix', () => {
+    const vocal = (name, body, extra) => ({ name, layers: [{ sample: { origin: 'chimera', phrase: { body } } }], ...extra });
+    const flat = new Float32Array([-0.5, 0.5]);
+    const levels = (lanes, groups = []) => {
+      const live = {
+        duet: { validated: { engineScore: { seconds: 10, tracks: [vocal('lead', 'male'), vocal('reply', 'female')] } } },
+        band: { validated: { engineScore: { seconds: 10, tracks: [{ name: 'bass', layers: [{}] }, { name: 'lift', layers: [{}], intensity: 0.7 }] } } },
+      };
+      const sources = { [key('duet')]: { trackPeaks: [flat, flat] }, [key('band')]: { trackPeaks: [flat, flat] } };
+      return Object.fromEntries(visualizerTracks({ lanes, groups }, live, sources, key).map((t) => [t.name, trackLevelAt(t, 1, true)]));
+    };
+
+    it('rests a muted reply and any voice outside a track solo', () => {
+      expect(levels([{ id: 'duet', synthMix: { muted: ['reply'] } }])).toEqual({ lead: 0.5, reply: 0 });
+      expect(levels([{ id: 'duet', synthMix: { solo: ['reply'] } }, { id: 'band' }])).toEqual({ lead: 0, reply: 0.5 });
+    });
+    it('leaves out lanes silenced by a group mute or another lane\'s solo', () => {
+      const lanes = [{ id: 'duet', groupId: 'vox' }, { id: 'band' }];
+      expect(levels(lanes, [{ id: 'vox', muted: true }])).toEqual({ bass: 0.5, lift: 0.5 });
+      expect(levels([lanes[0], { ...lanes[1], solo: true }])).toEqual({ bass: 0.5, lift: 0.5 });
+    });
+    it('scales by the track, lane and group faders and drops tracks above the lane intensity', () => {
+      const lanes = [{ id: 'duet', gainDb: -20, groupId: 'vox', synthMix: { levels: { lead: 0.5 } } }, { id: 'band', synthMix: { intensity: 0.4 } }];
+      const mix = levels(lanes, [{ id: 'vox', gainDb: -20 }]);
+      expect(mix.lead).toBeCloseTo(0.0025);
+      expect(mix.reply).toBeCloseTo(0.005);
+      expect(mix).toMatchObject({ bass: 0.5, lift: 0 });
+    });
+    it('rests while the transport is paused or stopped', () => {
+      const track = { peaks: flat, seconds: 10, gain: 1 };
+      expect(trackLevelAt(track, 1, true)).toBe(0.5);
+      expect(trackLevelAt(track, 1, false)).toBe(0);
+    });
+  });
+
   it('is empty before anything compiles', () => {
     expect(visualizerTracks(null, {}, {}, key)).toEqual([]);
     expect(visualizerTracks({ lanes: [{ id: 'a' }] }, {}, {}, key)).toEqual([]);
@@ -35,8 +70,10 @@ describe('envelopeAt', () => {
     expect(envelopeAt(peaks, 1.5, 4)).toBeCloseTo(0.8);
     expect(envelopeAt(peaks, 3.9, 4)).toBeCloseTo(0.9);
   });
-  it('wraps past the end of the pass and is silent without peaks', () => {
-    expect(envelopeAt(peaks, 5.5, 4)).toBeCloseTo(0.8);
+  it('is silent once a short lane has ended under a longer one, and without peaks', () => {
+    expect(envelopeAt(peaks, 4, 4)).toBe(0);
+    expect(envelopeAt(peaks, 5.5, 4)).toBe(0);
+    expect(envelopeAt(peaks, 5.5, 6)).toBeCloseTo(0.9);
     expect(envelopeAt(null, 1, 4)).toBe(0);
     expect(envelopeAt(peaks, 1, 0)).toBe(0);
   });

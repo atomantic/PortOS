@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Circle, Pause, Play, Square, X } from '../../icons';
 import toast from '../../ui/Toast';
 import { synthBufferKey } from './dawAudioEngine.js';
-import { articulation, barBeatAt, envelopeAt, formantPeaks, hueOf, recorderMimeType, visualizerTracks } from './visualizerScene.js';
+import { articulation, barBeatAt, formantPeaks, hueOf, recorderMimeType, trackLevelAt, visualizerTracks } from './visualizerScene.js';
 
 const W = 1920;
 const H = 1080;
@@ -207,7 +207,7 @@ function drawSpectrum(g, freq, sampleRate, fftSize, formants, box) {
   g.restore();
 }
 
-function drawRack(g, tracks, position, box) {
+function drawRack(g, tracks, position, playing, box) {
   const { x, y, w, h } = box;
   const rows = tracks.filter((track) => !track.voice);
   if (!rows.length) return;
@@ -218,7 +218,7 @@ function drawRack(g, tracks, position, box) {
   g.save();
   g.font = '500 14px ui-monospace, SFMono-Regular, Menlo, monospace';
   rows.forEach((track, i) => {
-    const level = envelopeAt(track.peaks, position, track.seconds);
+    const level = trackLevelAt(track, position, playing);
     const cx = x + (i % cols) * cw;
     const cy = y + Math.floor(i / cols) * (h / lines);
     const hue = hueOf(track.name);
@@ -258,7 +258,7 @@ export default function DawVisualizer({ session, engine, controls, transport, li
   const recorderRef = useRef(null);
   const [recording, setRecording] = useState(false);
   const stateRef = useRef({});
-  stateRef.current = { session, engine, live, sources };
+  stateRef.current = { session, engine, playing: transport.playing, live, sources };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -269,7 +269,7 @@ export default function DawVisualizer({ session, engine, controls, transport, li
     let smoothed = new Map();
     const particles = [];
     const draw = () => {
-      const { session: s, engine: e, live: l, sources: src } = stateRef.current;
+      const { session: s, engine: e, playing, live: l, sources: src } = stateRef.current;
       const now = performance.now();
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
@@ -291,7 +291,7 @@ export default function DawVisualizer({ session, engine, controls, transport, li
       const next = new Map();
       const n = voices.length;
       voices.forEach((track, i) => {
-        const raw = envelopeAt(track.peaks, position, track.seconds);
+        const raw = trackLevelAt(track, position, playing);
         const prev = smoothed.get(track.key) ?? 0;
         const level = raw > prev ? prev + (raw - prev) * 0.55 : prev + (raw - prev) * 0.2;
         next.set(track.key, level);
@@ -301,7 +301,7 @@ export default function DawVisualizer({ session, engine, controls, transport, li
         const pairs = Math.ceil(n / 2);
         const scale = n <= 2 ? 1.05 : Math.max(0.55, 1.05 - pairs * 0.18);
         const spread = n === 1 ? -380 : facing * -(470 - pair * 40);
-        const x = W / 2 + spread - (pairs > 1 ? (pair - (pairs - 1) / 2) * 0 : 0);
+        const x = W / 2 + spread;
         const y = 400 + (pairs > 1 ? (pair - (pairs - 1) / 2) * 300 * scale : 0);
         const hue = VOICE_HUE[track.voice] + (pair * 40);
         const shape = articulation(level, formants);
@@ -323,7 +323,7 @@ export default function DawVisualizer({ session, engine, controls, transport, li
       stepBreath(g, particles, dt);
 
       drawSpectrum(g, freq, sampleRate, fftSize, formants, { x: 160, y: 800, w: 900, h: 170 });
-      drawRack(g, tracks, position, { x: 1130, y: 790, w: 680, h: 200 });
+      drawRack(g, tracks, position, playing, { x: 1130, y: 790, w: 680, h: 200 });
 
       g.textAlign = 'left';
       g.fillStyle = 'rgba(240, 236, 255, 0.95)';
@@ -357,14 +357,29 @@ export default function DawVisualizer({ session, engine, controls, transport, li
       toast.error('This browser cannot record the visualizer.');
       return;
     }
-    const audio = engine?.captureStream?.() ?? null;
-    const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...(audio?.stream.getAudioTracks() ?? [])]);
+    let audio = null;
+    let video = null;
+    const releaseCapture = () => {
+      audio?.release();
+      for (const source of [video, audio?.stream]) source?.getTracks().forEach((track) => track.stop());
+    };
     const chunks = [];
-    const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 12_000_000, audioBitsPerSecond: 256_000 });
+    let rec;
+    // Capture setup throws on an encoder or audio device the browser refuses, and `onstop` never runs then.
+    try {
+      audio = engine?.captureStream?.() ?? null;
+      video = canvas.captureStream(30);
+      const stream = new MediaStream([...video.getVideoTracks(), ...(audio?.stream.getAudioTracks() ?? [])]);
+      rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 12_000_000, audioBitsPerSecond: 256_000 });
+      rec.start(1000);
+    } catch (err) {
+      releaseCapture();
+      toast.error(`Could not start recording: ${err?.message || 'the browser refused the video encoder'}`);
+      return;
+    }
     rec.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
     rec.onstop = () => {
-      audio?.release();
-      stream.getTracks().forEach((track) => track.stop());
+      releaseCapture();
       recorderRef.current = null;
       setRecording(false);
       const blob = new Blob(chunks, { type: mimeType.split(';')[0] });
@@ -377,7 +392,6 @@ export default function DawVisualizer({ session, engine, controls, transport, li
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     };
     recorderRef.current = rec;
-    rec.start(1000);
     setRecording(true);
     if (!transport.playing) controls?.start?.();
   };
@@ -398,11 +412,11 @@ export default function DawVisualizer({ session, engine, controls, transport, li
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black" role="dialog" aria-modal="true" aria-label="DAW visualizer">
+    <div className="fixed inset-0 z-50 always-dark flex flex-col bg-black" role="dialog" aria-modal="true" aria-label="DAW visualizer">
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <canvas ref={canvasRef} width={W} height={H} className="max-h-full max-w-full" style={{ aspectRatio: '16 / 9' }} />
       </div>
-      <div className="flex items-center justify-center gap-2 bg-black/80 p-2 text-sm text-white">
+      <div className="flex items-center justify-center gap-2 p-2 text-sm">
         <button type="button" className="port-studio-btn" onClick={() => (transport.playing ? controls?.pause?.() : (transport.paused ? controls?.resume?.() : controls?.start?.()))}>
           {transport.playing ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
           {transport.playing ? 'Pause' : 'Play'}
@@ -416,7 +430,7 @@ export default function DawVisualizer({ session, engine, controls, transport, li
             <Circle className="h-3.5 w-3.5 text-port-error" aria-hidden="true" /> Record video
           </button>
         )}
-        <button type="button" className="port-studio-btn" disabled={recording} onClick={onClose} aria-label="Close visualizer">
+        <button type="button" className="port-studio-btn min-h-[44px] min-w-[44px]" disabled={recording} onClick={onClose} aria-label="Close visualizer">
           <X className="h-3.5 w-3.5" aria-hidden="true" /> Close
         </button>
       </div>
