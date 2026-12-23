@@ -43,7 +43,7 @@ vi.mock('../mediaJobQueue/index.js', () => ({
     for (const job of waiting) {
       job.status = 'canceled';
       const sketch = f.sketches.find(({ id }) => id === job.params.creativeSketch.sketchId);
-      if (sketch) Object.assign(sketch, { status: 'failed', failureReason: 'The render was canceled.' });
+      if (sketch?.status === 'queued') Object.assign(sketch, { status: 'failed', failureReason: 'The render was canceled.' });
     }
     return { canceled: waiting.length };
   },
@@ -62,7 +62,7 @@ vi.mock('./store.js', () => ({
     return saved;
   },
   listEarlierSketches: async () => f.earlier,
-  listSketches: async ({ sourceId, statuses }) => (f.stopped(sourceId), f.sketches).filter(row => row.sourceId === sourceId && statuses.includes(row.status)),
+  listSketches: async ({ sourceId }) => (f.stopped(sourceId), f.sketches).filter(row => row.sourceId === sourceId),
   listSeedHistory: async () => [],
   setSketchJob: async (id, jobId) => { f.sketches.find(row => row.id === id).jobId = jobId; },
   settleSketch: async (id, patch) => Object.assign(f.sketches.find(row => row.id === id), patch),
@@ -323,6 +323,17 @@ describe('pausing or deleting a commission with a sketch set', () => {
     expect(f.sketches[0].status).toBe('queued'); // Its render already started, so it finishes.
     expect(f.sketches[1]).toMatchObject({ status: 'ready', mediaKey: 'image:done.png' });
     expect(f.jobs.map(({ status }) => status)).toEqual(['running', 'completed', 'canceled', 'canceled', 'queued']);
+  });
+
+  it('also cancels the waiting render of a sketch the user parked or tried again in the Render Queue', async () => {
+    f.reply = items('image', 'clip');
+    const { id } = await createCommission({ ...input({ image: 1, clip: 1 }), enabled: true });
+    await runCommissionNow(id);
+    f.sketches[0].status = 'parked';
+    f.sketches[1].status = 'failed';
+    await updateCommission(id, { enabled: false });
+    await vi.waitFor(() => expect(f.jobs.map(({ status }) => status)).toEqual(['canceled', 'canceled']));
+    expect(f.sketches[0].status).toBe('parked');
   });
 
   it('ends a set that is still being queued or written, and lets Run now make a new one', async () => {
