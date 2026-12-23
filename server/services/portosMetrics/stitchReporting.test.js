@@ -1,0 +1,164 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const state = vi.hoisted(() => ({ enabled: false, settings: {} }));
+vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: vi.fn(async () => state.enabled) }));
+vi.mock('../settings.js', async () => {
+  const { EventEmitter } = await import('node:events');
+  return {
+    settingsEvents: new EventEmitter(),
+    getSettings: vi.fn(async () => state.settings),
+    updateSettingsWith: vi.fn(async (mutate) => { state.settings = mutate(state.settings); return state.settings; }),
+  };
+});
+
+const {
+  STITCH_SETTINGS_KEY,
+  buildStitchContextPayload,
+  isStitchReportDue,
+  normalizeStitchSettings,
+  parseStitchContextId,
+  reconcileStitchReportingSchedule,
+  saveStitchWorkspace,
+  sendStitchReport,
+  stitchCliEnv,
+  stopStitchReportingSchedule,
+} = await import('./stitchReporting.js');
+
+const report = { schema: 'portos.metrics', version: 1, post: { status: 'ok' } };
+const ok = (stdout = '') => ({ success: true, stdout, stderr: '', code: 0 });
+const deps = (spawn) => ({ spawn, loadCli: vi.fn(async () => '/runtime/stitch.js'), readReport: vi.fn(async () => report) });
+
+beforeEach(() => {
+  state.enabled = false;
+  state.settings = {};
+  stopStitchReportingSchedule();
+});
+
+describe('sendStitchReport', () => {
+  it('refuses while the feature is off or no workspace is saved, without installing or spawning', async () => {
+    const spawn = vi.fn();
+    const d = deps(spawn);
+    await expect(sendStitchReport({ deps: d })).rejects.toMatchObject({ code: 'STITCH_REPORTING_DISABLED', status: 409 });
+    state.enabled = true;
+    await expect(sendStitchReport({ deps: d })).rejects.toMatchObject({ code: 'STITCH_WORKSPACE_MISSING' });
+    expect(d.loadCli).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('creates one rolling context, then edits it in place with only the aggregate report', async () => {
+    state.enabled = true;
+    await saveStitchWorkspace('workspace-1');
+    const spawn = vi.fn(async () => ok(JSON.stringify({ name: 'workspaces/workspace-1/contexts/ctx-9' })));
+    await sendStitchReport({ deps: deps(spawn) });
+    const [command, args, options] = spawn.mock.calls[0];
+    expect(command).toBe(process.execPath);
+    expect(args.slice(0, 4)).toEqual(['/runtime/stitch.js', 'create', 'context', '--json']);
+    expect(JSON.parse(args[4])).toEqual(buildStitchContextPayload(report));
+    expect(options.env).toMatchObject({ STITCH_WORKSPACE: 'workspace-1', STITCH_NO_BROWSER: '1' });
+    expect(options.shell).toBe(false);
+    expect(state.settings[STITCH_SETTINGS_KEY]).toMatchObject({ workspaceId: 'workspace-1', contextId: 'ctx-9', lastError: null });
+
+    await sendStitchReport({ deps: deps(spawn) });
+    expect(spawn.mock.calls[1][1].slice(1, 4)).toEqual(['edit', 'context', 'ctx-9']);
+  });
+
+  it('records a sign-in failure with a fix, and a dry run writes nothing', async () => {
+    state.enabled = true;
+    await saveStitchWorkspace('workspace-1');
+    const failing = vi.fn(async () => ({ success: false, stdout: '', stderr: 'NEEDS_LOOP_AUTH', code: 1 }));
+    await expect(sendStitchReport({ deps: deps(failing) })).rejects.toMatchObject({ code: 'STITCH_SEND_FAILED' });
+    expect(state.settings[STITCH_SETTINGS_KEY].lastError).toMatch(/not signed in/);
+    expect(state.settings[STITCH_SETTINGS_KEY].lastSentAt).toBeNull();
+
+    const before = JSON.stringify(state.settings);
+    const dry = vi.fn(async () => ok('{}'));
+    await expect(sendStitchReport({ dryRun: true, deps: deps(dry) })).resolves.toMatchObject({ dryRun: true });
+    expect(dry.mock.calls[0][1]).toContain('--dry-run');
+    expect(JSON.stringify(state.settings)).toBe(before);
+  });
+
+  it('starts a new context when the saved one no longer exists', async () => {
+    state.enabled = true;
+    state.settings = { [STITCH_SETTINGS_KEY]: { workspaceId: 'workspace-1', contextId: 'gone' } };
+    const spawn = vi.fn()
+      .mockResolvedValueOnce({ success: false, stdout: '', stderr: 'NOT_FOUND', code: 1 })
+      .mockResolvedValueOnce(ok(JSON.stringify({ id: 'ctx-2' })));
+    await sendStitchReport({ deps: deps(spawn) });
+    expect(spawn.mock.calls[1][1].slice(1, 3)).toEqual(['create', 'context']);
+    expect(state.settings[STITCH_SETTINGS_KEY].contextId).toBe('ctx-2');
+  });
+});
+
+describe('configuration changes during a send', () => {
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    return { promise, resolve };
+  };
+
+  it.each([
+    ['switching the workspace', () => saveStitchWorkspace('workspace-b')],
+    ['turning reporting off', async () => { state.enabled = false; }],
+  ])('spawns nothing after %s while the CLI is being prepared', async (_label, change) => {
+    state.enabled = true;
+    await saveStitchWorkspace('workspace-a');
+    const gate = deferred();
+    const spawn = vi.fn(async () => ok('{"id":"ctx-a"}'));
+    const d = { ...deps(spawn), loadCli: vi.fn(() => gate.promise) };
+    const sending = sendStitchReport({ deps: d });
+    await vi.waitFor(() => expect(d.loadCli).toHaveBeenCalled());
+    await change();
+    const afterChange = JSON.stringify(state.settings);
+    gate.resolve('/runtime/stitch.js');
+    await expect(sending).rejects.toMatchObject({ status: 409 });
+    expect(spawn).not.toHaveBeenCalled();
+    expect(JSON.stringify(state.settings)).toBe(afterChange);
+  });
+
+  it('does not stamp a late result onto a workspace saved while the CLI was running', async () => {
+    state.enabled = true;
+    await saveStitchWorkspace('workspace-a');
+    const gate = deferred();
+    const spawn = vi.fn(() => gate.promise);
+    const sending = sendStitchReport({ deps: deps(spawn) });
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
+    await saveStitchWorkspace('workspace-b');
+    gate.resolve(ok('{"id":"ctx-a"}'));
+    await sending;
+    expect(state.settings[STITCH_SETTINGS_KEY]).toMatchObject({ workspaceId: 'workspace-b', contextId: null, lastSentAt: null });
+  });
+});
+
+describe('helpers', () => {
+  it('changing the workspace forgets the old context', async () => {
+    state.settings = { [STITCH_SETTINGS_KEY]: { workspaceId: 'a', contextId: 'ctx', lastSentAt: '2026-08-30T00:00:00.000Z' } };
+    await saveStitchWorkspace('b');
+    expect(state.settings[STITCH_SETTINGS_KEY]).toMatchObject({ workspaceId: 'b', contextId: null, lastSentAt: null });
+  });
+
+  it('keeps PortOS secrets out of the CLI environment', () => {
+    const env = stitchCliEnv('w', { PATH: '/bin', HOME: '/home/fixture', STITCH_API_KEY: 'key', PORTOS_API_TOKEN: 'secret', PGPASSWORD: 'secret' });
+    expect(env).toMatchObject({ STITCH_API_KEY: 'key', STITCH_WORKSPACE: 'w', HOME: '/home/fixture' });
+    expect(env).not.toHaveProperty('PORTOS_API_TOKEN');
+    expect(env).not.toHaveProperty('PGPASSWORD');
+  });
+
+  it('parses context ids defensively and normalizes malformed settings to unset', () => {
+    expect(parseStitchContextId('{"item":{"id":"abc"}}')).toBe('abc');
+    expect(parseStitchContextId('{"id":"../etc"}')).toBeNull();
+    expect(parseStitchContextId('not json')).toBeNull();
+    expect(normalizeStitchSettings({ workspaceId: 'bad id', lastSentAt: 'nope' })).toMatchObject({ workspaceId: null, lastSentAt: null });
+  });
+
+  it('is due daily, never without a workspace, and backs off after a failed attempt', () => {
+    const now = Date.parse('2026-08-30T12:00:00.000Z');
+    expect(isStitchReportDue({ workspaceId: null }, now)).toBe(false);
+    expect(isStitchReportDue({ workspaceId: 'w', lastSentAt: null, lastAttemptAt: null }, now)).toBe(true);
+    expect(isStitchReportDue({ workspaceId: 'w', lastSentAt: '2026-08-30T00:00:00.000Z' }, now)).toBe(false);
+    expect(isStitchReportDue({ workspaceId: 'w', lastSentAt: '2026-08-29T10:00:00.000Z', lastAttemptAt: '2026-08-30T11:30:00.000Z' }, now)).toBe(false);
+  });
+
+  it('runs no schedule while the feature is off', async () => {
+    expect(await reconcileStitchReportingSchedule()).toBe(false);
+  });
+});

@@ -314,6 +314,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.insights.taste-identity', path: '/insights/taste-identity', parentPath: '/insights/overview', label: 'Taste & Identity', section: 'Identity', tabGroup: 'insights', tabId: 'taste-identity' },
   { id: 'nav.insights.cross-domain', path: '/insights/cross-domain', parentPath: '/insights/overview', label: 'Cross-Domain Patterns', section: 'Identity', tabGroup: 'insights', tabId: 'cross-domain' },
   { id: 'nav.insights.goal-scorecard', path: '/insights/goal-scorecard', parentPath: '/insights/overview', label: 'Goal Scorecard', section: 'Identity', tabGroup: 'insights', tabId: 'goal-scorecard' },
+  { id: 'nav.insights.portos-metrics', path: '/insights/portos-metrics', parentPath: '/insights/overview', label: 'PortOS Metrics', section: 'Identity', tabGroup: 'insights', tabId: 'portos-metrics' },
   { id: 'nav.identity.privacy-overview', path: '/privacy/overview', label: 'Privacy', section: 'Identity', tabGroup: 'privacy', tabId: 'overview', tabLabel: 'Overview' },
   { id: 'nav.identity.privacy-vault', path: '/privacy/vault', parentPath: '/privacy/overview', label: 'Vault', section: 'Identity', tabGroup: 'privacy', tabId: 'vault' },
   { id: 'nav.identity.privacy-organizations', path: '/privacy/organizations', parentPath: '/privacy/overview', label: 'Organizations', section: 'Identity', tabGroup: 'privacy', tabId: 'organizations' },

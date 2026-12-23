@@ -564,6 +564,18 @@ export const refreshInsightNarrative = (providerId, model, options = {}) => requ
 
 // Goal effectiveness scorecard (#2157)
 export const getGoalScorecard = (options) => request('/insights/goal-scorecard', options);
+export const getPortosMetrics = (options) => request('/insights/portos-metrics', options);
+export const getStitchReporting = (options) => request('/insights/portos-metrics/stitch', options);
+export const saveStitchWorkspace = (workspaceId, options = {}) => request('/insights/portos-metrics/stitch', {
+  method: 'PUT',
+  body: JSON.stringify({ workspaceId }),
+  ...options,
+});
+export const sendStitchReport = (dryRun = false, options = {}) => request('/insights/portos-metrics/stitch/send', {
+  method: 'POST',
+  body: JSON.stringify({ dryRun }),
+  ...options,
+});
 export const computeGoalScorecard = (weekStart) => request('/insights/goal-scorecard/compute', {
   method: 'POST',
   body: JSON.stringify(weekStart ? { weekStart } : {})

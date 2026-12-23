@@ -1,0 +1,10 @@
+{
+  "name": "metrics.report",
+  "description": "Read the PortOS Metrics report: daily POST use and adherence, streaks, per-domain score trends, memory practice, skill retention, creative feedback coverage, and a 30-day daily series. Use it to judge whether a PortOS change helped the owner use POST daily, learn, and review creative output. Counts and scores only. A status of \"unavailable\" means the read failed, never zero activity; \"disabled\" means the feature is off and is not an improvement target.",
+  "schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "sideEffect": "read"
+}

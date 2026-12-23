@@ -43,6 +43,7 @@ import { continuityAdapterHandlers, continuityTools } from './tools/continuityTo
 import { xSavedAdapterHandlers, xSavedTools } from './tools/xSavedTools.js';
 import { mindMediaAdapterHandlers, mindMediaTools } from './tools/mindMediaTools.js';
 import { decideAdapterHandlers, decideTool } from './tools/decideTools.js';
+import { metricsAdapterHandlers, metricsReportTool } from './tools/metricsTools.js';
 import { eidoverseAdapterHandlers, eidoverseTools } from './tools/eidoverseTools.js';
 import { maintenanceRefreshTool, mindAdapterHandlers, mindTools, reportTools } from './tools/mindTools.js';
 import { VOICE_ADAPTERS, voiceAdapterHandlers, voiceTools } from './tools/voiceTools.js';
@@ -129,6 +130,7 @@ const staticToolCatalog = [
   ...xSavedTools,
   ...mindMediaTools,
   decideTool,
+  metricsReportTool,
 ];
 const toolCatalog = (intent) => [...staticToolCatalog, ...voiceTools(intent)];
 const toolCalls = new Map();
@@ -166,6 +168,7 @@ const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'continuity.list_ledger': 'mind',
   'continuity.audit_shot': 'mind',
   'portos.decide': 'mind',
+  'metrics.report': 'mind',
   'x-saved.list': 'tasks',
   'x-saved.read': 'tasks',
   'x-saved.act': 'tasks',
@@ -590,6 +593,7 @@ const ADAPTER_HANDLERS = {
   ...xSavedAdapterHandlers,
   ...mindMediaAdapterHandlers,
   ...decideAdapterHandlers,
+  ...metricsAdapterHandlers,
   'recipe-management': (tool, args, context) => executeRecipeManagement(tool, args, context),
   recipe: executeRecipe,
   'tools-activate': toggleToolFamilies,

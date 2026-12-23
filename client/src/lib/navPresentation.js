@@ -346,6 +346,7 @@ export const NAV_PRESENTATION = {
   '/insights/taste-identity': { icon: Fingerprint },
   '/insights/cross-domain': { icon: Network },
   '/insights/goal-scorecard': { icon: Target },
+  '/insights/portos-metrics': { icon: Gauge },
   '/digital-twin/interview': { icon: MessageSquare },
   '/digital-twin/legacy': { icon: Package },
   '/digital-twin/overview': { icon: Heart },

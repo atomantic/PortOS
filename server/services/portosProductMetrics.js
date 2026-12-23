@@ -60,22 +60,34 @@ export function summarizePostEngagement({ sessions = [], trainingEntries = [], t
   const scoredDates = new Set(scored.map((record) => dateKey(record, timezone)).filter(Boolean));
   const trainingDates = new Set(training.map((record) => dateKey(record, timezone)).filter(Boolean));
   const activeDates = new Set([...scoredDates, ...trainingDates]);
-  const lastActiveDate = [...activeDates].sort().at(-1) || null;
+  const sortedDates = [...activeDates].sort();
+  const firstActiveDate = sortedDates[0] || null;
+  const lastActiveDate = sortedDates.at(-1) || null;
   const unified = computeUnifiedStreak(scored, training, today, timezone);
 
   const countRecent = (records, days) => records.filter((record) => inWindow(dateKey(record, timezone), today, days)).length;
   const activeDays = (days) => [...activeDates].filter((date) => inWindow(date, today, days)).length;
+  // Adherence is measured only over days POST could have been used: a user who
+  // started a week ago and practiced all 7 days is fully adherent, not 23%.
+  // History predating the window counts the full 30 days.
+  const eligibleDaysLast30 = firstActiveDate
+    ? Math.min(30, (daysSinceDate(firstActiveDate, today) ?? 0) + 1)
+    : 0;
 
   return {
     status: 'ok',
     today,
     completedToday: activeDates.has(today),
+    firstActiveDate,
     lastActiveDate,
     daysSinceActivity: daysSinceDate(lastActiveDate, today),
     currentStreak: unified.current,
     longestStreak: unified.longest,
     activeDaysLast7: activeDays(7),
     activeDaysLast30: activeDays(30),
+    adherenceLast30Percent: eligibleDaysLast30 > 0
+      ? Math.round((activeDays(30) / eligibleDaysLast30) * 100)
+      : null,
     scoredSessionsLast7: countRecent(scored, 7),
     scoredSessionsLast30: countRecent(scored, 30),
     trainingEntriesLast7: countRecent(training, 7),
