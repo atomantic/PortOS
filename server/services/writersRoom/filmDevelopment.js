@@ -153,7 +153,8 @@ export async function importFilmDevelopmentFile(workId, {
     const out = await storeVersion(workId, {
       artifactId,
       kind,
-      title: title || String(originalName || '').replace(/\.[^.]+$/, ''),
+      // A new version keeps the stored title unless one is given; only a new artifact falls back to the file name.
+      title: title || (artifactId ? undefined : String(originalName || '').replace(/\.[^.]+$/, '')),
       ext,
       tempPath,
       source: 'upload',

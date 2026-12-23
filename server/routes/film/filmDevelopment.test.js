@@ -173,9 +173,11 @@ describe('Film Development library', () => {
     expect(note.body.note).toMatchObject({ text: 'Swap the chairs', version: 1, resolvedAt: null });
     await request(app).post(`${base(work.id)}/${map.id}/review`).send({ status: 'approved' });
 
-    const v2 = await upload(work.id, { name: 'map.png', body: PNG_V2, fields: { artifactId: map.id } });
+    const v2 = await upload(work.id, { name: 'map-revised.png', body: PNG_V2, fields: { artifactId: map.id } });
     expect(v2.status).toBe(201);
     expect(v2.body.artifact).toMatchObject({ id: map.id, version: 2, status: 'pending' });
+    // A version without a title keeps the stored title, not the upload's file name.
+    expect(v2.body.artifact.title).toBe(map.title);
     // v1 keeps its own approval and its note.
     expect(v2.body.artifact.versions.map((v) => [v.version, v.status])).toEqual([[1, 'approved'], [2, 'pending']]);
     expect(v2.body.artifact.notes.map((n) => [n.text, n.version])).toEqual([['Swap the chairs', 1]]);
