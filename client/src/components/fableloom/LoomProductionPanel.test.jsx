@@ -19,7 +19,6 @@ describe('LoomProductionPanel', () => {
   const sampleEpisode = { id: 'ep-1', title: 'Episode 1' };
 
   const samplePlan = {
-    mode: 'current_canon',
     totalNodes: 3,
     reachableNodeCount: 3,
     totalAssets: 6,
@@ -37,7 +36,6 @@ describe('LoomProductionPanel', () => {
       { id: 'asset-6', nodeId: 'node-3', type: 'video_entry', status: 'ready' },
     ],
     convergenceIssues: [],
-    exactInputIssues: [],
     formatMismatches: [],
   };
 
@@ -96,7 +94,7 @@ describe('LoomProductionPanel', () => {
     expect(screen.getByRole('option', { name: 'Image Model A' })).toBeInTheDocument();
   });
 
-  it('renders plan summary and allows switching mode', async () => {
+  it('renders the plan summary', async () => {
     render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />);
 
     expect(await screen.findByText('Episodic Production Plan')).toBeInTheDocument();
@@ -105,13 +103,6 @@ describe('LoomProductionPanel', () => {
     const plannedCard = (await screen.findByText('Planned Assets')).parentElement;
     expect(within(plannedCard).getByText('3')).toBeInTheDocument(); // storyboard images only by default
     expect(await screen.findByText('Generate Storyboard Images')).toBeInTheDocument();
-
-    const modeSelect = screen.getByLabelText('Mode:');
-    fireEvent.change(modeSelect, { target: { value: 'exact_inputs' } });
-
-    await waitFor(() => {
-      expect(planLoomEpisodeProduction).toHaveBeenCalledWith('loom-1', 'ep-1', { mode: 'exact_inputs' }, { silent: true });
-    });
   });
 
   it('starts batch production when button is clicked', async () => {
@@ -124,7 +115,7 @@ describe('LoomProductionPanel', () => {
 
     await waitFor(() => {
       expect(startLoomEpisodeProductionBatch).toHaveBeenCalledWith(
-        'loom-1', 'ep-1', { mode: 'current_canon', assetTypes: ['image'] }, { silent: true },
+        'loom-1', 'ep-1', { assetTypes: ['image'] }, { silent: true },
       );
       expect(screen.getByText('Cancel Production Batch')).toBeInTheDocument();
     });
@@ -280,7 +271,7 @@ describe('LoomProductionPanel', () => {
       <LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />,
     );
     await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenCalledWith(
-      'loom-1', 'ep-1', { mode: 'current_canon' }, { silent: true },
+      'loom-1', 'ep-1', {}, { silent: true },
     ));
 
     rerender(
@@ -291,7 +282,7 @@ describe('LoomProductionPanel', () => {
       />,
     );
     await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenCalledWith(
-      'loom-1', 'ep-2', { mode: 'current_canon' }, { silent: true },
+      'loom-1', 'ep-2', {}, { silent: true },
     ));
     await act(async () => resolveSecond({
       ...samplePlan,
@@ -324,7 +315,7 @@ describe('LoomProductionPanel', () => {
     fireEvent.click(screen.getByText('Generate Storyboard Images'));
     await waitFor(() => {
       expect(startLoomEpisodeProductionBatch).toHaveBeenCalledWith(
-        'loom-1', 'ep-1', { mode: 'current_canon', assetTypes: ['image'] }, { silent: true },
+        'loom-1', 'ep-1', { assetTypes: ['image'] }, { silent: true },
       );
       expect(screen.getByText('Cancel Production Batch')).toBeInTheDocument();
     });

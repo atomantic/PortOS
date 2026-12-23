@@ -9,7 +9,7 @@ import { getImageModels, isEditOnly } from '../../lib/mediaModels.js';
 import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
 import { imageJob, resolveQueueableImage } from '../imageGen/queueableParams.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
-import { maxInputImages, resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
+import { maxInputImages } from '../imageGen/cloudProviderConfig.js';
 import { hostedVideoConditioningModel } from '../../lib/generationModes.js';
 import { localClipFps, shotClipLength } from '../../lib/video/shotClipLength.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
@@ -22,20 +22,12 @@ import { fableLoomImageCapabilities, fableLoomVideoCapabilities } from './visual
 import { findEpisode } from './records.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
-  renderGeometry,
-  exactRenderParameters,
-  loadRecordedConditioning,
-  assertExactConditioning,
-  atFullStrength,
   productionTag,
   loadRunLoom,
-  requestedImageModel,
   requestedLocalVideoModelId,
   resolveImageBackend,
   resolveVideoBackend,
   conditionRequest,
-  isAuthoredExactReplay,
-  replayAuthoredImageInputs,
 } from './productionConditioning.js';
 
 function imageInputForNode(run, asset) {
@@ -52,13 +44,11 @@ function jobProvenanceFields(run, asset, conditioned) {
 
 async function prepareImageJob(run, asset) {
   const settings = await getSettings();
-  const recordedConditioning = await loadRecordedConditioning(run, asset);
-  const mode = resolveImageBackend(settings, run.render, recordedConditioning);
-  const requestedModel = requestedImageModel(run.render, recordedConditioning);
+  const mode = resolveImageBackend(settings, run.render);
+  const requestedModel = run.render.imageModel || undefined;
   const target = await resolveQueueableImage(settings, {
     mode,
-    model: recordedConditioning?.capability?.modelId
-      || (run.render.imageMode === mode ? run.render.imageModel : null),
+    model: run.render.imageMode === mode ? run.render.imageModel : null,
     target: RENDER_TARGET.FABLELOOM_PRODUCTION,
     needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
     // Conditioning and sampler defaults belong to the same model the job validates.
@@ -76,21 +66,15 @@ async function prepareImageJob(run, asset) {
     inputBudget: mode === IMAGE_GEN_MODE.LOCAL
       ? Math.min(4, localImageInputLimits(localModel).maxReferences) : maxInputImages(mode, cloud?.modelId) || 4,
   });
-  const { replayInputs, conditioned } = isAuthoredExactReplay(run, recordedConditioning)
-    ? await replayAuthoredImageInputs(run, asset, recordedConditioning, { mode, settings, requestedModel })
-    : { replayInputs: null, conditioned: await conditionRequest(run, asset, 'image', capability) };
-  if (run.mode === 'exact_inputs') {
-    assertExactConditioning(capability.appliesReferenceStrength === false ? atFullStrength(recordedConditioning) : recordedConditioning,
-      conditioned?.visualConditioning);
-  }
-  const shared = buildSharedImageParams(run, asset, conditioned, recordedConditioning, replayInputs);
+  const conditioned = await conditionRequest(run, asset, 'image', capability);
+  const shared = buildSharedImageParams(run, asset, conditioned);
   const common = mode === IMAGE_GEN_MODE.LOCAL
-    ? localImageFields({ settings, localModel, conditioned, replayInputs, shared })
+    ? localImageFields({ settings, localModel, conditioned, shared })
     : {
       ...(mode === IMAGE_GEN_MODE.CODEX && run.render.effort ? { effort: run.render.effort } : {}),
       ...shared,
-      // External renders from text alone: only a replay can carry an init image there, and it is refused.
-      initImagePath: replayInputs ? replayInputs.init : (cloud && conditioned?.sourceImagePath) || null,
+      // External renders from text alone.
+      initImagePath: (cloud && conditioned?.sourceImagePath) || null,
     };
   const job = await imageJob(target, applyImageVisualProfile(common, conditioned?.visualProfile));
   return {
@@ -102,17 +86,12 @@ async function prepareImageJob(run, asset) {
   };
 }
 
-function buildSharedImageParams(run, asset, conditioned, recordedConditioning, replayInputs) {
-  const geometry = renderGeometry(run, recordedConditioning);
+function buildSharedImageParams(run, asset, conditioned) {
   return {
     prompt: conditioned?.prompt ?? asset.prompt,
     ...(conditioned?.promptAdditions?.length ? { promptAdditions: conditioned.promptAdditions } : {}),
     negativePrompt: conditioned?.negativePrompt || '',
-    width: geometry.width,
-    height: geometry.height,
-    aspectRatio: geometry.aspectRatio,
-    ...exactRenderParameters(run, recordedConditioning),
-    ...(replayInputs?.initStrength != null ? { initImageStrength: replayInputs.initStrength } : {}),
+    ...geometryFields(run.render),
     referenceImagePaths: conditioned?.referenceImagePaths || [],
     referenceImageStrengths: conditioned?.referenceImageStrengths || [],
     loraFilenames: conditioned?.loraFilenames || [],
@@ -123,22 +102,20 @@ function buildSharedImageParams(run, asset, conditioned, recordedConditioning, r
 }
 
 /** The local lane adds the model's sampler defaults and picks which image it edits from. */
-function localImageFields({ settings, localModel, conditioned, replayInputs, shared }) {
+function localImageFields({ settings, localModel, conditioned, shared }) {
   const { referenceImagePaths } = shared;
-  const localInitImagePath = replayInputs ? replayInputs.init : conditioned?.sourceImagePath || referenceImagePaths[0] || null;
+  const localInitImagePath = conditioned?.sourceImagePath || referenceImagePaths[0] || null;
+  // An edit-only model takes the lead reference as its init image, which must not be sent twice.
   const selectedIsEditOnly = isEditOnly(localModel);
-  // An edit-only model takes the lead reference as its init image, so a fresh
-  // (non-replay) render must not send that frame twice.
-  const dropLeadReference = !replayInputs && selectedIsEditOnly;
   return {
     steps: settings.imageGen?.local?.steps ?? localModel?.steps,
     guidance: settings.imageGen?.local?.guidance ?? localModel?.guidance,
     quantize: settings.imageGen?.local?.quantize ?? '8',
     seed: randomInt(0, 2_147_483_647),
     ...shared,
-    ...((replayInputs || selectedIsEditOnly) && localInitImagePath ? { initImagePath: localInitImagePath } : {}),
-    referenceImagePaths: dropLeadReference ? referenceImagePaths.slice(1) : referenceImagePaths,
-    referenceImageStrengths: shared.referenceImageStrengths.slice(dropLeadReference ? 1 : 0),
+    ...(selectedIsEditOnly && localInitImagePath ? { initImagePath: localInitImagePath } : {}),
+    referenceImagePaths: selectedIsEditOnly ? referenceImagePaths.slice(1) : referenceImagePaths,
+    referenceImageStrengths: shared.referenceImageStrengths.slice(selectedIsEditOnly ? 1 : 0),
   };
 }
 
@@ -150,11 +127,11 @@ function videoPromptFields(conditioned, asset) {
   };
 }
 
-function geometryFields(geometry) {
-  return { width: geometry.width, height: geometry.height, aspectRatio: geometry.aspectRatio };
+function geometryFields({ width, height, aspectRatio }) {
+  return { width, height, aspectRatio };
 }
 
-function localVideoJob({ run, asset, settings, model, conditioned, sourceImagePath, geometry, clip, replayParameters }) {
+function localVideoJob({ run, asset, settings, model, conditioned, sourceImagePath, clip }) {
   const supportedModes = Array.isArray(model.supportedModes) ? model.supportedModes : [];
   const videoMode = sourceImagePath ? 'image' : 'text';
   if (!supportedModes.includes(videoMode)) {
@@ -172,7 +149,7 @@ function localVideoJob({ run, asset, settings, model, conditioned, sourceImagePa
       pythonPath: settings.imageGen?.local?.pythonPath || null,
       ...videoPromptFields(conditioned, asset),
       modelId: model.id,
-      ...geometryFields(geometry),
+      ...geometryFields(run.render),
       numFrames: clip?.numFrames || model.defaultFrames || DEFAULT_NUM_FRAMES,
       fps: localClipFps(model),
       steps: model.steps,
@@ -182,7 +159,6 @@ function localVideoJob({ run, asset, settings, model, conditioned, sourceImagePa
       disableAudio: false,
       sourceImagePath,
       mode: videoMode,
-      ...replayParameters,
       ...jobProvenanceFields(run, asset, conditioned),
     },
   };
@@ -194,19 +170,16 @@ const HOSTED_VIDEO_MODEL_IDS = Object.freeze({
   [VIDEO_GEN_MODE.REACTOR]: `reactor:${REACTOR_MODEL_ID}`,
 });
 
-function hostedVideoJob({
-  run, asset, backend, settings, conditioned, sourceImagePath, geometry, clip, replayParameters,
-}) {
+function hostedVideoJob({ run, asset, backend, settings, conditioned, sourceImagePath, clip }) {
   const params = {
     ...videoBackendJobParams(settings, { mode: backend }, {
       ...videoPromptFields(conditioned, asset),
-      ...geometryFields(geometry),
+      ...geometryFields(run.render),
       sourceImagePath,
       ...jobProvenanceFields(run, asset, conditioned),
     }, { durationSeconds: clip?.seconds }),
     // Grok's configured aspect ratio must not replace the loom's format.
-    ...geometryFields(geometry),
-    ...replayParameters,
+    ...geometryFields(run.render),
   };
   // The compiler owns prompt compaction; never truncate dialogue at this boundary.
   if (backend === VIDEO_GEN_MODE.REACTOR) Object.assign(params, validateReactorRequest(params));
@@ -215,8 +188,8 @@ function hostedVideoJob({
   };
 }
 
-function localVideoModel(settings, render, recordedConditioning) {
-  const modelId = recordedConditioning?.capability?.modelId || requestedLocalVideoModelId(settings, render);
+function localVideoModel(settings, render) {
+  const modelId = requestedLocalVideoModelId(settings, render);
   const model = resolveVideoModel(modelId);
   if (!model) {
     throw new ServerError(`Unknown video model: ${modelId}`, { status: 400, code: 'VIDEO_GEN_UNKNOWN_MODEL' });
@@ -231,24 +204,20 @@ async function shotSeconds(run, asset) {
 
 async function prepareVideoJob(run, asset) {
   const settings = await getSettings();
-  const recordedConditioning = await loadRecordedConditioning(run, asset);
-  const backend = resolveVideoBackend(settings, run.render, recordedConditioning);
+  const backend = resolveVideoBackend(settings, run.render);
   const model = backend === VIDEO_GEN_MODE.LOCAL
-    ? localVideoModel(settings, run.render, recordedConditioning)
+    ? localVideoModel(settings, run.render)
     : hostedVideoConditioningModel(backend);
   const capability = fableLoomVideoCapabilities({ backend, model });
   const requestedSourceImagePath = imageInputForNode(run, asset);
   const conditioned = await conditionRequest(run, asset, 'video', capability, requestedSourceImagePath);
-  if (run.mode === 'exact_inputs') assertExactConditioning(recordedConditioning, conditioned?.visualConditioning);
   const job = {
     run,
     asset,
     settings,
     conditioned,
     sourceImagePath: conditioned ? conditioned.sourceImagePath : requestedSourceImagePath,
-    geometry: renderGeometry(run, recordedConditioning),
     clip: shotClipLength(backend, await shotSeconds(run, asset), { model }),
-    replayParameters: exactRenderParameters(run, recordedConditioning),
   };
   if (backend === VIDEO_GEN_MODE.LOCAL) return localVideoJob({ ...job, model });
   return hostedVideoJob({ ...job, backend });

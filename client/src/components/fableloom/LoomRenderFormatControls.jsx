@@ -22,7 +22,7 @@ const VIDEO_BACKENDS = [
 
 
 export default function LoomRenderFormatControls({
-  mode, assetScope, image, video, effort, setEffort, renderFormat, saveRenderFormat, savingRenderFormat,
+  assetScope, image, video, effort, setEffort, renderFormat, saveRenderFormat, savingRenderFormat,
 }) {
   const { mode: imageMode, setMode: setImageMode, model: imageModel, setModel: setImageModel, modelList: imageModelList } = image;
   const { mode: videoMode, setMode: setVideoMode, model: videoModel, setModel: setVideoModel, modelList: videoModelList } = video;
@@ -52,9 +52,7 @@ export default function LoomRenderFormatControls({
             </span>
           )}
           <span className="text-[10px] text-port-text-muted">
-            {mode === 'exact_inputs'
-              ? 'Exact-input mode preserves each asset’s recorded dimensions.'
-              : 'Shared by storyboard images and video clips; 16:9 landscape is the default.'}
+            Shared by storyboard images and video clips; 16:9 landscape is the default.
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">

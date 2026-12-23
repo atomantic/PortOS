@@ -1,20 +1,13 @@
-/** Resolves FableLoom render backends and reconstructs exact-input conditioning. */
+/** Resolves FableLoom render backends and compiles each asset's visual conditioning. */
 
-import { basename } from 'node:path';
-import { sanitizeVisualConditioning } from '../../lib/fableLoom/fableLoomPlayback.js';
-import { weaveLoraTriggers } from '../../lib/loraTriggers.js';
-import { prepareFableLoomImageParams } from '../imageGen/fableLoomParams.js';
-import { restoreRequestInputs, unfingerprintedCanonImages } from './requestInputs.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES, resolveQueueImageMode } from '../imageGen/modes.js';
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
 import { RENDER_TARGET, normalizeRenderPinValue } from '../../lib/renderTargets.js';
 import { assertVideoBackendUsable } from '../videoGen/backendPin.js';
 import { defaultVideoModelId } from '../videoGen/local.js';
-import { VIDEO_GEN_MODE, VIDEO_GEN_MODES, resolveVideoMode } from '../videoGen/modes.js';
+import { VIDEO_GEN_MODE, VIDEO_GEN_MODES } from '../videoGen/modes.js';
 import { compileFableLoomVisualRequest } from './visualConditioning.js';
-import { exactRenderParameterIssues } from '../../lib/fableLoom/fableLoomProduction.js';
-import { readTriggerWordsByFilename } from '../loras.js';
 import { getLoom } from './records.js';
 
 // Every FableLoom render is canon-conditioned (character, environment and predecessor
@@ -40,11 +33,6 @@ export function effectiveParameters(params = {}) {
   }));
 }
 
-const exactInputError = (message) => new ServerError(message, {
-  status: 409,
-  code: 'EXACT_INPUTS_REFUSED',
-});
-
 const hasOwn = (value, key) => Object.hasOwn(value, key);
 
 export function normalizedRenderOptions(options = {}) {
@@ -62,88 +50,6 @@ export function normalizedRenderOptions(options = {}) {
   if (normalized.imageMode && normalized.imageMode !== IMAGE_GEN_MODE.LOCAL) normalized.imageModel = null;
   if (normalized.videoMode && normalized.videoMode !== VIDEO_GEN_MODE.LOCAL) normalized.videoModel = null;
   return normalized;
-}
-
-export function renderGeometry(run, recordedConditioning = null) {
-  const recorded = exactRenderParameters(run, recordedConditioning);
-  return {
-    width: Number.isFinite(recorded.width) ? recorded.width : run.render.width,
-    height: Number.isFinite(recorded.height) ? recorded.height : run.render.height,
-    aspectRatio: text(recorded.aspectRatio) || run.render.aspectRatio,
-  };
-}
-
-export function exactRenderParameters(run, recordedConditioning) {
-  if (run.mode !== 'exact_inputs') return {};
-  const issues = exactRenderParameterIssues(recordedConditioning);
-  if (issues.length) {
-    throw exactInputError(`Exact-input reproduction refused: ${issues.join(' ')}`);
-  }
-  return effectiveParameters(recordedConditioning.render.parameters);
-}
-
-export async function loadRecordedConditioning(run, asset) {
-  if (run.mode !== 'exact_inputs') return null;
-  const loom = await getLoom(run.loomId);
-  const episode = loom?.episodes?.find((item) => item.id === run.episodeId);
-  const node = episode?.nodes?.find((item) => item.id === asset.nodeId);
-  const perAsset = node?.playbackAssets?.visualConditioningByAsset || {};
-  const matched = perAsset[asset.id]
-    || Object.values(perAsset).find((manifest) => manifest?.assetId === asset.id)
-    || (asset.existingAssetId ? perAsset[asset.existingAssetId] : null);
-  return matched || node?.visualConditioning || null;
-}
-
-// Never treat a matching canon filename as proof of the bytes an older render sent.
-export function unverifiableCanonMessage(manifest) {
-  const missing = unfingerprintedCanonImages(manifest);
-  return missing.length
-    ? `Recorded canon ${missing.length === 1 ? 'image' : 'images'} ${missing.map((name) => `"${name}"`).join(', ')} ${missing.length === 1 ? 'has no content fingerprint' : 'have no content fingerprints'}; this render predates canon image verification, so use "Regenerate with current canon" instead.`
-    : null;
-}
-
-function exactConditioningMismatches(recorded, current) {
-  if (!recorded || !current) return ['The recorded visual conditioning could not be reconstructed.'];
-  const unverifiable = unverifiableCanonMessage(recorded);
-  if (unverifiable) return [unverifiable];
-  recorded = sanitizeVisualConditioning(recorded);
-  current = sanitizeVisualConditioning(current);
-  const mismatches = [];
-  if (!recorded || !current) return ['The recorded visual conditioning could not be reconstructed.'];
-  if (JSON.stringify(recorded.visualProfile || null) !== JSON.stringify(current.visualProfile || null)) mismatches.push('Recorded visual profile changed.');
-  const recordedCapability = recorded.capability || {};
-  const currentCapability = current.capability || {};
-  for (const key of ['kind', 'backend', 'modelId', 'modelRevision']) {
-    if (recordedCapability[key] != null && recordedCapability[key] !== currentCapability[key]) {
-      mismatches.push(`Recorded ${key} "${recordedCapability[key]}" does not match the current compiled value "${currentCapability[key] || 'unknown'}".`);
-    }
-  }
-  for (const key of ['bindings', 'assets', 'adapters', 'temporalSourceNodeId', 'referenceImageStrengths']) {
-    if (recorded[key] !== undefined && JSON.stringify(recorded[key]) !== JSON.stringify(current[key])) {
-      mismatches.push(`Recorded visual conditioning ${key} changed.`);
-    }
-  }
-  // Older Reactor manifests listed automatic exclusions that never reached the model.
-  const reactorVideo = recordedCapability.kind === 'video' && recordedCapability.backend === VIDEO_GEN_MODE.REACTOR;
-  for (const key of reactorVideo ? ['compiledPrompt'] : ['compiledPrompt', 'compiledNegativePrompt']) {
-    if (recorded[key] !== undefined && recorded[key] !== current[key]) {
-      mismatches.push(`Recorded ${key} changed.`);
-    }
-  }
-  return mismatches;
-}
-
-export function assertExactConditioning(recorded, current) {
-  const mismatches = exactConditioningMismatches(recorded, current);
-  if (mismatches.length) {
-    throw exactInputError(`Exact-input reproduction refused: ${mismatches.join(' ')}`);
-  }
-}
-
-// A runner that applies no per-reference strength rendered the same image whatever an older manifest listed.
-export function atFullStrength(recorded) {
-  return Array.isArray(recorded?.referenceImageStrengths)
-    ? { ...recorded, referenceImageStrengths: recorded.referenceImageStrengths.map(() => 1) } : recorded;
 }
 
 export function enrichConditioning(conditioning, job, asset) {
@@ -190,33 +96,9 @@ export async function loadRunLoom(run) {
   };
 }
 
-export function requestedImageModel(render, recordedConditioning = null) {
-  return recordedConditioning?.capability?.modelId
-    || render.imageModel
-    || undefined;
-}
-
-/** The image backend for one FableLoom render: the recorded backend for an exact replay, else the requested one, else the install ladder. */
-export function resolveImageBackend(settings, render, recordedConditioning = null) {
+/** The image backend for one FableLoom render: the requested one, else the install ladder. */
+export function resolveImageBackend(settings, render) {
   const queueOptions = { needsInputImages: RENDER_NEEDS_INPUT_IMAGES };
-  const recordedBackend = recordedConditioning?.capability?.backend;
-  if (recordedBackend) {
-    if (render.imageMode && render.imageMode !== recordedBackend) {
-      throw exactInputError(`Exact-input reproduction refuses image backend "${render.imageMode}"; the recorded render used "${recordedBackend}".`);
-    }
-    if (!QUEUEABLE_IMAGE_MODES.includes(recordedBackend)) {
-      throw exactInputError(`Exact-input reproduction cannot replay unsupported image backend "${recordedBackend}".`);
-    }
-    const resolvedRecorded = resolveQueueImageMode(recordedBackend, settings, queueOptions);
-    if (resolvedRecorded !== recordedBackend) {
-      const recordedCloud = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
-        mode: recordedBackend, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
-      }).cloud;
-      throw exactInputError(recordedCloud?.disabledError?.message
-        || `Exact-input reproduction cannot use recorded image backend "${recordedBackend}" on this machine.`);
-    }
-    return recordedBackend;
-  }
   const requested = render.imageMode || (render.imageModel ? IMAGE_GEN_MODE.LOCAL : null);
   const mode = resolveQueueImageMode(requested || null, settings, queueOptions);
   if (requested && mode !== requested) {
@@ -237,22 +119,8 @@ export const requestedLocalVideoModelId = (settings, render) => render.videoMode
   || settings.videoGen?.defaultModelId
   || defaultVideoModelId();
 
-/** The video backend for one FableLoom render: the recorded one for an exact replay, else the requested one or a refusal. */
-export function resolveVideoBackend(settings, render, recordedConditioning = null) {
-  const recordedBackend = recordedConditioning?.capability?.backend;
-  if (recordedBackend) {
-    if (render.videoMode && render.videoMode !== recordedBackend) {
-      throw exactInputError(`Exact-input reproduction refuses video backend "${render.videoMode}"; the recorded render used "${recordedBackend}".`);
-    }
-    if (!VIDEO_GEN_MODES.includes(recordedBackend)) {
-      throw exactInputError(`Exact-input reproduction cannot replay unsupported video backend "${recordedBackend}".`);
-    }
-    const resolvedRecorded = resolveVideoMode(recordedBackend, settings);
-    if (resolvedRecorded !== recordedBackend) {
-      throw exactInputError(`Exact-input reproduction cannot use recorded video backend "${recordedBackend}" on this machine.`);
-    }
-    return recordedBackend;
-  }
+/** The video backend for one FableLoom render: the requested one, or a refusal when it cannot run here. */
+export function resolveVideoBackend(settings, render) {
   const backend = requestedVideoBackend(settings, render);
   assertVideoBackendUsable(settings, backend);
   return backend;
@@ -267,38 +135,4 @@ export function conditionRequest(run, asset, kind, capability, sourceImagePath =
     sourceImagePath,
     loadLoom: () => loadRunLoom(run),
   });
-}
-
-export function isAuthoredExactReplay(run, recordedConditioning) {
-  return run.mode === 'exact_inputs' && typeof recordedConditioning?.authoredPrompt === 'string';
-}
-
-// Rebuild the recorded authored request byte-for-byte; a changed input file or a
-// changed adapter activation prompt refuses rather than rendering something else.
-export async function replayAuthoredImageInputs(run, asset, recordedConditioning, { mode, settings, requestedModel }) {
-  const replayInputs = await restoreRequestInputs(recordedConditioning);
-  if (replayInputs.error) throw exactInputError(`Exact-input reproduction refused: ${replayInputs.error}`);
-  const params = {
-    fableLoom: productionTag(run, asset),
-    prompt: recordedConditioning.authoredPrompt,
-    negativePrompt: recordedConditioning.authoredNegativePrompt,
-    modelId: requestedModel,
-    cloudModel: recordedConditioning.capability.modelId,
-    referenceImagePaths: replayInputs.refs,
-    referenceImageStrengths: replayInputs.strengths,
-    loraPaths: replayInputs.adapters,
-    loraScales: replayInputs.scales,
-    ...(replayInputs.init ? { initImagePath: replayInputs.init } : {}),
-    ...(replayInputs.initStrength != null ? { initImageStrength: replayInputs.initStrength } : {}),
-    ...(hasOwn(recordedConditioning, 'visualProfileOverride')
-      ? { visualProfileOverride: recordedConditioning.visualProfileOverride } : {}),
-  };
-  const conditioned = await prepareFableLoomImageParams({ params, mode, settings });
-  if (typeof recordedConditioning.renderedPrompt === 'string' && mode === IMAGE_GEN_MODE.LOCAL) {
-    const names = [...conditioned.loraFilenames, ...conditioned.loraPaths];
-    const words = await readTriggerWordsByFilename(names);
-    const sent = weaveLoraTriggers(conditioned.prompt, names.map(name => words[basename(name)])).prompt;
-    if (sent !== recordedConditioning.renderedPrompt) throw exactInputError('Exact-input reproduction refused: the recorded adapter activation prompt changed.');
-  }
-  return { replayInputs, conditioned };
 }
