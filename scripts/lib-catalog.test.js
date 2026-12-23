@@ -375,6 +375,39 @@ describe('auto-discovery', () => {
     expect(paths).toContain(path);
   });
 
+  it.each([
+    ['repo for model', 'repoForModel'],
+    ['bucket for', 'bucketFor'],
+    ['browser suites in', 'browserSuitesIn'],
+    ['separator for', 'separatorFor'],
+  ])('ranks the exact name "%s" (%s) first although it contains a filler word', (query, name) => {
+    const [first] = searchCatalog([query], { cache: repoCache });
+    expect(first.exports).toContain(name);
+  });
+
+  it('ranks a hit on the typed word above a synonym-only hit', () => {
+    const root = mkdtempSync(join(tmpdir(), 'lib-catalog-'));
+    try {
+      mkdirSync(join(root, 'server/lib'), { recursive: true });
+      writeFileSync(join(root, 'server/lib/timeout.js'), '// Timers.\nexport const withTimer = 1;\n');
+      writeFileSync(join(root, 'server/lib/expiry.js'), '// Expiry.\nexport const deadlineFrom = 1;\n');
+      expect(searchCatalog(['deadline'], { dirs: ['server/lib'], root }).map((entry) => entry.path))
+        .toEqual(['server/lib/expiry.js', 'server/lib/timeout.js']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('caps partial matches under --all and leaves them out of the "more" count', async () => {
+    const capped = await execCli('deep', 'merge');
+    const all = await execCli('deep', 'merge', '--all');
+    const rows = all.stdout.trim().split('\n');
+    const label = rows.indexOf('partial matches (not every word):');
+    expect(label).toBeGreaterThan(0);
+    expect(rows.length - label - 1).toBe(10);
+    expect(capped.stdout).toBe(all.stdout);
+  });
+
   it('appends labelled partial matches when few modules match every word', async () => {
     const result = await execCli('abortTimeout', 'libCatalogNoSuchWord');
     expect(result.status, result.stderr).toBe(0);

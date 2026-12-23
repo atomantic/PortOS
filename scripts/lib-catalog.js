@@ -131,6 +131,10 @@ const SYNONYM_GROUPS = [
   { triggers: ['retry', 'backoff'], alternatives: ['retry', 'backoff'] },
 ];
 
+// A synonym that names an export exactly is the canonical helper (`kebabCase` for "slugify"), just below a typed
+// exact export. Any weaker synonym hit counts for a tenth, so it never buries a hit on the typed word.
+const synonymScore = (score) => (score === 100 ? 90 : score / 10);
+
 const FEW_MATCHES = 5;
 const PARTIAL_LIMIT = 10;
 
@@ -148,7 +152,7 @@ function queryUnits(terms) {
     units.push([own, ...(group?.alternatives ?? []).filter((word) => word !== needles[i]).map((word) => [word])]);
     if (phrase) i++;
   }
-  return { needles, units };
+  return { typed, needles, units };
 }
 
 // Tokenized once per parsed entry, so a cached catalog is not split again on each search.
@@ -181,9 +185,12 @@ function rankEntry(entry, { needles, units }, exactQuery) {
     if (headerTokens.has(word)) return 10;
     return haystack.includes(word) ? 1 : 0;
   };
-  const scores = units.map((options) => Math.max(...options.map((option) => {
+  // The first option of a unit is what was typed; the rest are its synonyms.
+  const scores = units.map((options) => Math.max(...options.map((option, index) => {
     const each = option.map(wordScore);
-    return each.includes(0) ? 0 : each.reduce((sum, score) => sum + score, 0) / each.length;
+    if (each.includes(0)) return 0;
+    const score = each.reduce((sum, value) => sum + value, 0) / each.length;
+    return index ? synonymScore(score) : score;
   })));
   const matched = scores.filter(Boolean).length;
   if (!matched) return null;
@@ -194,7 +201,8 @@ function rankEntry(entry, { needles, units }, exactQuery) {
   return {
     entry,
     matched,
-    score: exactExport ? 100 * needles.length : scores.reduce((sum, score) => sum + score, 0),
+    // One above the best possible word-by-word total, so the exact name always leads.
+    score: exactExport ? 100 * units.length + 1 : scores.reduce((sum, score) => sum + score, 0),
     exactFile: Number(fileWords.join(' ') === exactQuery),
     summaryMatches: needles.filter((needle) => summaryTokens.has(needle)).length,
     service,
@@ -207,7 +215,8 @@ const byRank = (a, b) => a.service - b.service || b.score - a.score || b.exactFi
 /** Every ranked entry that matches at least one query unit, and the unit count a full match needs. */
 function rankEntries(entries, terms) {
   const query = queryUnits(terms);
-  const exactQuery = query.needles.join(' ');
+  // Filler stays here: helper names such as `repoForModel` contain it.
+  const exactQuery = query.typed.join(' ');
   return {
     wanted: query.units.length,
     ranked: entries.map((entry) => rankEntry(entry, query, exactQuery)).filter(Boolean),
@@ -506,7 +515,8 @@ function runModuleSearch(args, { log = console.log, error = console.error, cache
   const full = matches.filter((entry) => !entry.partial);
   const partial = matches.slice(full.length);
   const shownFull = all ? full : full.slice(0, 25);
-  const shownPartial = all ? partial : partial.slice(0, PARTIAL_LIMIT);
+  // Partial matches are a hint, so they stay capped under `--all` and out of the "more" count.
+  const shownPartial = partial.slice(0, PARTIAL_LIMIT);
   const shown = [...shownFull, ...shownPartial];
   if (json) {
     log(JSON.stringify({ total: matches.length, entries: shown }, null, 2));
@@ -515,7 +525,7 @@ function runModuleSearch(args, { log = console.log, error = console.error, cache
   for (const entry of shownFull) log(formatEntry(entry, { terms, allExports }));
   if (shownPartial.length) log('partial matches (not every word):');
   for (const entry of shownPartial) log(formatEntry(entry, { terms, allExports }));
-  if (shown.length < matches.length) log(`${matches.length - shown.length} more: narrow the query or pass --all`);
+  if (shownFull.length < full.length) log(`${full.length - shownFull.length} more: narrow the query or pass --all`);
   return matches.length ? 0 : 1;
 }
 
