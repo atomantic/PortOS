@@ -180,7 +180,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
               res.setHeader('Content-Type', 'text/html');
               res.end(await vite.transformIndexHtml(
                 '/dock-test',
-                '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="/dock-fixture.jsx"></script>',
+                '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="/dock-fixture.jsx"></script>',
               ));
             });
           },
