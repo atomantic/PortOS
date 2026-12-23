@@ -185,7 +185,7 @@ describe('repository discovery from the CLI', () => {
   it('finds navigation commands by label and section and lists them without a filter', async () => {
     const hit = await run('--nav', 'Review Hub', 'main');
     expect(hit.status, hit.stderr).toBe(0);
-    expect(hit.stdout.trim()).toBe('nav.review-hub — /review — Main — Review Hub');
+    expect(hit.stdout.trim()).toMatch(/^nav\.review-hub — \/review — Main — Review Hub — area: [\w-]+$/);
     const all = await run('--nav');
     expect(all.status, all.stderr).toBe(0);
     expect(all.stdout).toContain('nav.dashboard — / — Main — Dashboard');
@@ -195,7 +195,7 @@ describe('repository discovery from the CLI', () => {
   it('finds navigation commands by shared aliases and keywords while printing the usual row', async () => {
     const hit = await run('--nav', 'slack');
     expect(hit.status, hit.stderr).toBe(0);
-    expect(hit.stdout.trim()).toBe('nav.messages.config — /messages/config — Comms — Config');
+    expect(hit.stdout.trim()).toBe('nav.messages.config — /messages/config — Comms — Config — area: messages');
   });
 
   it('lists and filters Socket.IO events with their directions', async () => {
