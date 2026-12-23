@@ -520,6 +520,47 @@ describe('AppDetailView fetch lifecycle', () => {
 });
 
 
+describe('AppDetailView live process status', () => {
+  const RUNNING = { ...APP, type: 'node', pm2ProcessNames: ['example-server'], uiPort: 4000 };
+  const read = (overallStatus, status) => ({ ...RUNNING, overallStatus, pm2Status: { 'example-server': { name: 'example-server', status } } });
+  const pushProcesses = (processes, appIds = [APP.id]) => act(async () => emitSocket('processes:changed', { processes, appIds, defaultHome: true }));
+  const running = { name: 'example-server', status: 'online', cpu: 1, memory: 100, uptime: 1000 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getApp.mockReset();
+    getApp.mockResolvedValue(read('online', 'online'));
+  });
+
+  it('follows a crash and a start of its process in the header, the buttons and the Overview list (#26048)', async () => {
+    renderDetail();
+    expect(await screen.findByRole('button', { name: 'Launch' })).toBeInTheDocument();
+
+    getApp.mockResolvedValue(read('error', 'errored'));
+    await pushProcesses([{ ...running, status: 'errored' }]);
+    expect(screen.getByRole('status', { name: 'Status: Error' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Start ${APP.name}` })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Launch' })).toBeNull();
+    expect(screen.getByText('errored')).toBeInTheDocument();
+
+    getApp.mockResolvedValue(read('online', 'online'));
+    await pushProcesses([running]);
+    expect(screen.getByRole('status', { name: 'Status: Online' })).toBeInTheDocument();
+    expect(screen.queryByText('errored')).toBeNull();
+  });
+
+  it('reads nothing for a CPU, memory or uptime sample, another process or another app (#26048)', async () => {
+    renderDetail();
+    await screen.findByRole('button', { name: 'Launch' });
+    await pushProcesses([running]);
+    const reads = getApp.mock.calls.length;
+    await pushProcesses([{ ...running, cpu: 80, memory: 900, uptime: 2500 }]);
+    await pushProcesses([running, { name: 'unmanaged', status: 'errored' }]);
+    await pushProcesses([{ ...running, status: 'stopped' }], ['app-2']);
+    expect(getApp).toHaveBeenCalledTimes(reads);
+  });
+});
+
 describe('native launch realtime status', () => {
   afterEach(() => vi.useRealTimers());
   it('applies process pushes without polling and reconciles reconnect/reshow once', async () => {
