@@ -10,6 +10,10 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
 vi.mock('./instances.js', () => mockNoPeers());
 vi.mock('./sharing/peerSync.js', () => mockNoPeerSync());
+// Boot recovery's two dispatch doors: a call means this machine started work.
+const dispatched = vi.fn();
+vi.mock('./creativeDirector/completionHook.js', () => ({ advanceAfterSceneSettled: (...args) => dispatched(...args) }));
+vi.mock('./creativeDirector/planAdvance.js', () => ({ advanceAfterPlanStepSettled: (...args) => dispatched(...args) }));
 
 let uuidCounter = 0;
 vi.mock('crypto', async () => {
@@ -603,6 +607,25 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     await setDirectorState(id, { peerReplica: true });
     await resolver.resolveConflict(entryId, { action: 'restore-all' });
     expect((await directorSvc.getProject(id)).treatment.scenes[0].status).toBe('pending');
+  });
+
+  it('never takes another machine\'s running project over, so boot recovery leaves it alone', async () => {
+    const { id, entryId } = await overwrittenDirector({ name: 'My name' }, { name: 'Their name' });
+    // Both copies say `rendering`: the other machine's run, held here as a replica.
+    const running = { status: 'rendering', treatment: treatment('rendering', 'theirs') };
+    const entry = await resolver.getConflict(entryId);
+    await cj.conflictJournalStore().saveOne(entryId, {
+      ...entry, localSnapshot: { ...entry.localSnapshot, ...running },
+    });
+    await setDirectorState(id, { ...running, peerReplica: true });
+
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    const restored = await directorSvc.getProject(id);
+    expect(restored).toMatchObject({ name: 'My name', status: 'rendering', peerReplica: true });
+    expect(restored.treatment.scenes[0].status).toBe('rendering');
+    const { recoverInFlightProjects } = await import('./creativeDirector/recovery.js');
+    await expect(recoverInFlightProjects()).resolves.toEqual({ resumed: 0 });
+    expect(dispatched).not.toHaveBeenCalled();
   });
 
   it('drops the Video cuts made from the treatment it replaces', async () => {

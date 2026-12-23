@@ -44,6 +44,10 @@ export const PROJECT_STATUSES = Object.freeze([
   'draft', 'planning', 'rendering', 'stitching', 'complete', 'paused', 'failed',
 ]);
 
+// A run is in progress: boot recovery resumes these, and nothing else may write
+// one back onto a project that is not running it.
+export const PROJECT_RUNNING_STATUSES = Object.freeze(new Set(['planning', 'rendering', 'stitching']));
+
 // FINISHED project states — any "act on work still in flight" sweep must skip
 // them and never rewrite a `complete` project's status.
 export const PROJECT_TERMINAL_STATUSES = Object.freeze(new Set(['complete', 'failed']));
