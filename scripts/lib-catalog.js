@@ -301,15 +301,45 @@ export function formatEntry(
   return line;
 }
 
+const matchesArea = ({ id, label, codeGlobs }, query) => `${id} ${label} ${codeGlobs.join(' ')}`.toLowerCase().includes(query.toLowerCase());
+
+// Areas a title or nav label names exactly: an area's own label, or any nav command carrying it.
+async function areasForLabel(label) {
+  const [{ FEATURE_AREAS, areaForNavPath }, { NAV_COMMANDS_WITH_SEARCH }] = await Promise.all([
+    import('../server/lib/featureAreas.js'),
+    import('../server/lib/navSearchMetadata.js'),
+  ]);
+  const wanted = label.toLowerCase();
+  const found = new Set(FEATURE_AREAS.filter((area) => area.label.toLowerCase() === wanted));
+  for (const command of NAV_COMMANDS_WITH_SEARCH) {
+    const area = command.label.toLowerCase() === wanted && areaForNavPath(command.path);
+    if (area) found.add(area);
+  }
+  return [...found];
+}
+
 async function runAreaDiscovery(query, { log = console.log, error = console.error } = {}) {
   const { FEATURE_AREAS, getFeatureArea, areasForFile, areaForNavPath } = await import('../server/lib/featureAreas.js');
+  const listCandidates = (candidates) => {
+    for (const { id, label } of candidates) log(`${id} — ${label}`);
+    log('Run --area alone to list all feature areas.');
+    return 1;
+  };
   if (!query) {
     for (const { id, label } of [...FEATURE_AREAS].sort((a, b) => a.id.localeCompare(b.id))) log(`${id} — ${label}`);
     return 0;
   }
-  const area = getFeatureArea(query.toLowerCase());
+  let area = getFeatureArea(query.toLowerCase()) ?? (query.startsWith('/') ? areaForNavPath(query) : null);
+  if (!area && !query.startsWith('/')) {
+    const named = await areasForLabel(query);
+    if (named.length > 1) {
+      const partial = FEATURE_AREAS.filter((entry) => !named.includes(entry) && matchesArea(entry, query));
+      return listCandidates([...named, ...partial]);
+    }
+    area = named[0] ?? null;
+  }
   const file = query.replaceAll('\\', '/').replace(/^\.\//, '');
-  const areas = area ? [area] : areasForFile(file);
+  let areas = area ? [area] : areasForFile(file);
   if (!area) {
     const { trackedFiles } = await import('./lib/trackedFiles.js');
     const relativeFile = !isAbsolute(file) && !file.startsWith('../') && posix.normalize(file) === file;
@@ -338,10 +368,9 @@ async function runAreaDiscovery(query, { log = console.log, error = console.erro
         error(`Not a tracked file: ${JSON.stringify(query)}`);
         return 1;
       }
-      const matches = FEATURE_AREAS.filter(({ id, label, codeGlobs }) => `${id} ${label} ${codeGlobs.join(' ')}`.toLowerCase().includes(query.toLowerCase()));
-      for (const { id, label } of matches) log(`${id} — ${label}`);
-      log('Run --area alone to list all feature areas.');
-      return 1;
+      const matches = FEATURE_AREAS.filter((entry) => matchesArea(entry, query));
+      if (matches.length !== 1) return listCandidates(matches);
+      areas = matches;
     }
   }
   if (!areas.length) log('shared code: no feature area (server/lib/featureAreas.js)');
@@ -381,9 +410,12 @@ async function discoveryRows(mode) {
     return (await getSocketEventInventory()).events.map(({ event, directions }) => `${event} — ${directions.join(', ')}`);
   }
 
-  const { NAV_COMMANDS_WITH_SEARCH } = await import('../server/lib/navSearchMetadata.js');
+  const [{ NAV_COMMANDS_WITH_SEARCH }, { areaForNavPath }] = await Promise.all([
+    import('../server/lib/navSearchMetadata.js'),
+    import('../server/lib/featureAreas.js'),
+  ]);
   return NAV_COMMANDS_WITH_SEARCH.map(({ id, path, section, label, aliases = [], keywords = [] }) => ({
-    row: `${id} — ${path} — ${section} — ${label}`,
+    row: `${id} — ${path} — ${section} — ${label} — area: ${areaForNavPath(path)?.id ?? 'none'}`,
     search: `${id} ${path} ${section} ${label} ${aliases.join(' ')} ${keywords.join(' ')}`,
   }));
 }
