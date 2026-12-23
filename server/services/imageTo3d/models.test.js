@@ -84,6 +84,7 @@ import { drainActivityNotesForTests } from '../systemActivityNotify.js';
 import {
   createModel, startGeneration, getModelAsset, getModelFullMesh, getModelUsdz, saveModelUsdz,
   USDZ_MAX_BYTES, recoverInterruptedModels, deleteModel, cancelModelGeneration,
+  getActiveModelOperationCount,
 } from './models.js';
 
 const draftRecord = () => ({
@@ -96,6 +97,15 @@ const draftRecord = () => ({
   generationOperationId: null,
   runs: [],
 });
+
+// A render's status write is not its end: the activity note, stale-file cleanup and
+// claim release all follow it, and only then does the operation leave the active set.
+// A deleted record's directory removal comes after that, so wait on `rm` for it.
+const waitForRenderSettled = () => vi.waitFor(() => expect(getActiveModelOperationCount()).toBe(0));
+
+// No render outlives its test: a late one would add notes and claim releases to the next.
+// (A block body, because a function returned from a hook is run as teardown.)
+afterEach(async () => { await waitForRenderSettled(); });
 
 describe('image-to-3D model orchestration', () => {
   beforeEach(() => {
@@ -160,7 +170,7 @@ describe('image-to-3D model orchestration', () => {
     const started = await createModel({ name: 'Beacon', filename: 'example.png' });
     expect(started.status).toBe('generating');
 
-    await vi.waitFor(() => expect(current.status).toBe('ready'));
+    await waitForRenderSettled();
     // Read the call back and normalize its paths — matchers compare the raw
     // received value, which is backslash-separated on Windows.
     const [generateArgs] = runTrellis2Generate.mock.calls[0];
@@ -196,7 +206,8 @@ describe('image-to-3D model orchestration', () => {
     });
 
     await startGeneration('image3d-example');
-    await vi.waitFor(() => expect(current.status).toBe('ready'));
+    await waitForRenderSettled();
+    expect(current.runs.at(-1)).toMatchObject({ status: 'completed' });
     expect(current.usdzPath).toBeNull();
     expect(rm.mock.calls.some(([path]) => posixPath(path).endsWith('/image3d-example/model.usdz'))).toBe(true);
   });
@@ -216,7 +227,8 @@ describe('image-to-3D model orchestration', () => {
     }));
 
     await createModel({ name: 'Beacon', filename: 'example.png' });
-    await vi.waitFor(() => expect(current.status).toBe('failed'));
+    await waitForRenderSettled();
+    expect(current.status).toBe('failed');
     expect(current.error).toMatch(/exited 1/);
     expect(current.runs.at(-1)).toMatchObject({ status: 'failed' });
     expect(drainActivityNotesForTests().map((note) => note.phase)).toEqual(['start', 'failure', 'drained']);
@@ -240,7 +252,7 @@ describe('image-to-3D model orchestration', () => {
     }));
 
     await startGeneration('image3d-example');
-    await vi.waitFor(() => expect(current.generationOperationId).toBeNull());
+    await waitForRenderSettled();
     expect(current).toMatchObject({
       status: 'ready',
       assetPath: '/data/image-to-3d/image3d-example/model.glb',
@@ -340,7 +352,7 @@ describe('image-to-3D model orchestration', () => {
       await vi.waitFor(() => expect(runTrellis2Generate).toHaveBeenCalled());
 
       expect(await cancelModelGeneration('image3d-example')).toEqual({ ok: true });
-      await vi.waitFor(() => expect(current.generationOperationId).toBeNull());
+      await waitForRenderSettled();
 
       expect(killSpy).toHaveBeenCalled();
       expect(claimRelease).toHaveBeenCalled();
@@ -359,7 +371,7 @@ describe('image-to-3D model orchestration', () => {
       await startGeneration('image3d-example');
       await vi.waitFor(() => expect(runTrellis2Generate).toHaveBeenCalled());
       await cancelModelGeneration('image3d-example');
-      await vi.waitFor(() => expect(current.generationOperationId).toBeNull());
+      await waitForRenderSettled();
       expect(current).toMatchObject({
         status: 'ready', assetPath: '/data/image-to-3d/image3d-example/model.glb', error: null,
       });
@@ -374,7 +386,7 @@ describe('image-to-3D model orchestration', () => {
       await vi.waitFor(() => expect(ensureDir).toHaveBeenCalled());
       expect(await cancelModelGeneration('image3d-example')).toEqual({ ok: true });
       releaseEnsureDir();
-      await vi.waitFor(() => expect(current.generationOperationId).toBeNull());
+      await waitForRenderSettled();
       expect(runTrellis2Generate).not.toHaveBeenCalled();
       expect(current.status).toBe('canceled');
     });
