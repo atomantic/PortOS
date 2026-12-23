@@ -1,0 +1,78 @@
+/**
+ * What a Music Video bundle leaves out: rebuildable or install-bound state.
+ *
+ * One pure transform serves the export (and its check) and the import, which applies it again
+ * because a manifest is untrusted.
+ */
+
+// The publish kit's written work. Posts, encodes, frames and thumbnails are rebuilt from the final render.
+const KEPT_KIT_FIELDS = new Set(['copy', 'draftedTags', 'draftOptions', 'links', 'notes', 'flyer', 'postOptions', 'skippedTargets', 'crossLinks', 'copyDraftedAt', 'copyEditedAt']);
+// The composed cover and how it was lettered. Its source image and generated candidates stay behind.
+const KEPT_COVER_FIELDS = ['filename', 'title', 'tag', 'focusX', 'lettering', 'design', 'imagePrompt', 'rationale', 'direction', 'designedAt', 'composedAt'];
+
+const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
+const present = value => (Array.isArray(value) ? value.length > 0 : record(value) ? Object.keys(value).length > 0 : !!value);
+
+function keptPublishKit(kit) {
+  const kept = Object.fromEntries(Object.entries(kit).filter(([key]) => KEPT_KIT_FIELDS.has(key)));
+  if (record(kit.coverArt)) {
+    const cover = Object.fromEntries(KEPT_COVER_FIELDS.filter(key => kit.coverArt[key] !== undefined).map(key => [key, kit.coverArt[key]]));
+    if (Object.keys(cover).length) kept.coverArt = cover;
+  }
+  return Object.keys(kept).length ? kept : null;
+}
+
+/** Returns a copy of `project` with the left-out state cleared, and the user-facing list of what had content. */
+export function omitFromMusicVideoBundle(project) {
+  const next = { ...project }, omitted = new Set();
+  const drop = (key, label, cleared) => {
+    if (next[key] === undefined) return;
+    if (present(next[key])) omitted.add(label);
+    if (cleared === undefined) delete next[key];
+    else next[key] = cleared;
+  };
+  drop('excerpts', 'Excerpt renders', []);
+  drop('dcpExports', 'DCP exports', []);
+  drop('vocalStemFilename', 'Vocal stem');
+  delete next.vocalStemMasterFilename;
+  delete next.vocalStemDerived;
+  drop('midiTranscription', 'MIDI transcription', null);
+  delete next.midiTranscriptionError;
+  drop('autonomousRun', 'Finished or stopped run records');
+  drop('productionRuns', 'Finished or stopped run records', []);
+  drop('autoReviews', 'Finished or stopped run records', []);
+  drop('songRevision', 'Song revision history');
+  drop('songRevisionHistory', 'Song revision history', []);
+  drop('sourceFilm', 'Link to the source film');
+  if (record(next.publishKit)) {
+    if (Object.entries(next.publishKit).some(([key, value]) => !KEPT_KIT_FIELDS.has(key) && key !== 'coverArt' && present(value))) omitted.add('Publish kit posts and built files');
+    next.publishKit = keptPublishKit(next.publishKit);
+  }
+  if (record(next.concept)) {
+    const { universeId, characterStyleId, ...concept } = next.concept;
+    if (universeId) omitted.add('Link to a universe');
+    if (characterStyleId) omitted.add('Link to a character style');
+    // A subject's canon id points into the universe that stays behind.
+    if (Array.isArray(concept.subjects)) concept.subjects = concept.subjects.map(subject => {
+      if (!record(subject) || subject.canonId === undefined) return subject;
+      const { canonId: _canonId, ...rest } = subject;
+      return rest;
+    });
+    next.concept = concept;
+  }
+  for (const key of ['visualSpec', 'automation']) {
+    if (!next[key]?.moodBoardId) continue;
+    omitted.add('Link to a Mood Board');
+    next[key] = { ...next[key], moodBoardId: null };
+  }
+  if (Array.isArray(next.devArtifacts)) next.devArtifacts = next.devArtifacts.filter(artifact => !artifact?.deleted);
+  // The pins that tie a check-in, a proof or a revision to the dropped runs and excerpts.
+  if (record(next.castAndSets)) next.castAndSets = { ...next.castAndSets, processId: null, productionRunId: null };
+  if (record(next.productionReview) && next.productionReview.proof) {
+    const { proof: _proof, ...approvals } = next.productionReview.approvals || {};
+    next.productionReview = { ...next.productionReview, proof: null, approvals };
+  }
+  if (Array.isArray(next.revisions)) next.revisions = next.revisions.map(revision => (record(revision) && (revision.excerptId || revision.renderExcerptId)
+    ? { ...revision, excerptId: null, renderExcerptId: null } : revision));
+  return { project: next, omitted: [...omitted] };
+}

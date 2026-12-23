@@ -11,7 +11,7 @@ const imageKind = kind => kind === 'image' || kind === 'endImage';
 const refKind = value => value?.kind === 'video' ? 'video' : imageKind(value?.kind) ? 'image'
   : ['plate', 'endPlate', 'referenceImage'].includes(value?.role) ? 'image' : null;
 
-/** Refuse modes and live external jobs until their import boundary can retain them safely. */
+/** Refuse film kinds the import boundary cannot retain, and work still in progress. */
 export function assertSupportedMusicVideoBundle(project) {
   if (!project || typeof project !== 'object' || Array.isArray(project) || !/^mv-[A-Za-z0-9_-]{1,100}$/.test(project.id || '')
     || typeof project.name !== 'string' || !project.name.trim() || project.name.length > 200 || !Array.isArray(project.scenes) || project.scenes.length > 2000
@@ -23,29 +23,22 @@ export function assertSupportedMusicVideoBundle(project) {
     || (project.trackId != null && (typeof project.trackId !== 'string' || project.trackId.length > 128))
     || (project.uploadedAudioFilename != null && typeof project.uploadedAudioFilename !== 'string')) throw fail('Invalid Music Video project fields');
   const composition = project.composition || {};
-  if (composition.mode === 'eidoverse' || composition.eidoverseScene) throw fail('This Music Video depends on an Eidoverse scene; that external dependency is not yet supported by the bundle');
-  if (composition.mode === 'blender' || project.blender) throw fail('Music Video Blender workspaces are not yet supported by the bundle');
-  if (!['concat', 'composed', 'code', 'document'].includes(composition.mode || 'concat') || project.scenes.some(scene => scene?.codeClip || scene?.visualLayer === 'code')) {
-    throw fail('This Music Video contains a mode or code-driven shot not yet supported by the bundle');
-  }
+  if (composition.mode === 'eidoverse' || composition.eidoverseScene) throw fail('This Music Video is built on an Eidoverse scene, which a project bundle cannot carry yet');
+  if (composition.mode === 'blender' || project.blender) throw fail('This Music Video is a Blender film, which a project bundle cannot carry yet');
+  if (project.scenes.some(scene => scene?.codeClip || scene?.visualLayer === 'code')) throw fail('This Music Video has code shots, which a project bundle cannot carry yet');
+  if (!['concat', 'composed', 'code', 'document'].includes(composition.mode || 'concat')) throw fail('This Music Video uses a render mode that a project bundle cannot carry yet');
   if (composition.codeVideo) {
     const code = composition.codeVideo;
     if (!record(code) || !Array.isArray(code.sections) || code.sections.length > 40
       || code.sections.some(section => !record(section) || typeof section.id !== 'string' || !section.id || section.id.length > 64 || !isDeterministicCodeSource(section.source))
       || new Set(code.sections.map(section => section.id)).size !== code.sections.length) throw fail('Invalid Music Video code sections');
   }
-  if (project.status === 'rendering' || project.renderResume || project.renderingOn || project.renderPartialFilename
-    || project.autonomousRun || (Array.isArray(project.productionRuns) && project.productionRuns.some(run => ['running', 'queued'].includes(run?.status)))) {
-    throw fail('Finish or stop active Music Video jobs before exporting');
+  const some = (list, status) => Array.isArray(list) && list.some(entry => entry?.status === status);
+  if (project.status === 'rendering' || project.renderResume || project.renderingOn || project.renderPartialFilename || some(project.excerpts, 'rendering')) {
+    throw fail('A render is in progress. Wait for it to finish or cancel it before exporting');
   }
-  if (project.concept?.universeId || project.concept?.characterStyleId || project.visualSpec?.moodBoardId
-    || project.automation?.moodBoardId || project.sourceFilm) {
-    throw fail('This Music Video contains external project dependencies not yet supported by the bundle');
-  }
-  if (project.midiTranscription || project.vocalStemFilename || project.soundBed || (project.audioLayers && !empty(project.audioLayers))
-    || (project.devArtifacts && !empty(project.devArtifacts)) || project.publishKit || (project.excerpts && !empty(project.excerpts))
-    || (project.dcpExports && !empty(project.dcpExports)) || project.songRevision) {
-    throw fail('This Music Video contains media or external project dependencies not yet supported by the bundle');
+  if (project.autonomousRun?.status === 'running' || some(project.productionRuns, 'running') || some(project.autoReviews, 'running')) {
+    throw fail('A run is still in progress. Wait for it to finish or stop it before exporting');
   }
 }
 

@@ -56,12 +56,14 @@ const { probeVideoDuration } = await import('../lib/ffmpeg/probe.js');
 const { default: routes } = await import('./musicVideo/index.js');
 const { withTemporaryStoredZip64 } = await import('../lib/projectBundles/seekableStoredZip64.js');
 const { streamStoredZip } = await import('../lib/streamingZip.js');
-const roots = [], projectIds = [], catalogIds = [], mergeIds = [];
+const { resolveSoundBedPath } = await import('../services/musicVideo/render/renderPlan.js');
+const roots = [], projectIds = [], catalogIds = [], mergeIds = [], trackIds = [];
 afterAll(async () => {
   if (ready) {
     await query("DELETE FROM media_assets WHERE data->>'musicVideoImportProjectId' = ANY($1)", [projectIds]);
     await query("DELETE FROM catalog_ingredient_refs WHERE ref_kind = 'music-video' AND ref_id = ANY($1)", [projectIds]);
     await query('DELETE FROM music_video_projects WHERE id = ANY($1)', [projectIds]);
+    await query('DELETE FROM tracks WHERE id = ANY($1)', [trackIds]);
     await query('DELETE FROM catalog_ingredient_media WHERE ingredient_id = ANY($1)', [catalogIds]);
     await query('DELETE FROM catalog_ingredient_merges WHERE id = ANY($1)', [mergeIds]);
     await query('DELETE FROM catalog_ingredient_revisions WHERE ingredient_id = ANY($1)', [catalogIds]);
@@ -258,4 +260,75 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
     expect(trustedImport.project.importedCodeInert).toBe(true);
     expect((await fetch(`${base}/${trustedImport.project.id}/code/document`)).status).toBe(409);
   } finally { fixture.fail = false; __resetSubscriptionAdapter(); recordEvents.off('updated', onUpdated); await closeLoopbackServer(server); }
+}, 120000);
+
+it.skipIf(!ready)('leaves rebuildable state out, lists it first, and carries the sound files and development files', async () => {
+  const sourceRoot = createTempDataRoot('mv-bundle-omit-source-'), targetRoot = createTempDataRoot('mv-bundle-omit-target-');
+  roots.push(sourceRoot, targetRoot); fixture.root = sourceRoot; fixture.instance = 'fictional-mv-omit';
+  await Promise.all([PATHS.music, PATHS.videoThumbnails].map(path => mkdir(path, { recursive: true })));
+  const bin = await findFfmpegWithLimiterLatency();
+  for (const [name, hz] of [['song.wav', 440], ['line.wav', 500], ['stem.wav', 600], ['bed.wav', 300]]) {
+    expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', `sine=frequency=${hz}:duration=1`, '-c:a', 'pcm_s16le', join(PATHS.music, name)] })).ok).toBe(true);
+  }
+  await writeFile(join(PATHS.videoThumbnails, 'cover.jpg'), 'fictional cover');
+  const bedId = `track-${randomUUID()}`; trackIds.push(bedId);
+  await query('INSERT INTO tracks (id, title, data, created_at, updated_at, deleted) VALUES ($1,$2,$3::jsonb,NOW(),NOW(),FALSE)',
+    [bedId, 'Fictional rain', JSON.stringify({ id: bedId, title: 'Fictional rain', audioFilename: 'bed.wav' })]);
+  const project = await projects.createProject({ name: `Fictional omissions ${randomUUID()}`, uploadedAudioFilename: 'song.wav' }); projectIds.push(project.id);
+  const sheet = `music-video/${project.id}/dev/mvd-sheet/v1.md`;
+  await mkdir(join(PATHS.data, sheet, '..'), { recursive: true }); await writeFile(join(PATHS.data, sheet), '# Fictional sheet');
+  const version = { version: 1, file: sheet, mimeType: 'text/markdown', bytes: 17 };
+  await projects.mutateProjectRecord(project.id, current => ({ project: { ...current,
+    concept: { universeId: 'fictional-universe', universeStyle: 'Kept style text' },
+    soundBed: { trackId: bedId, volume: 0.4 },
+    audioLayers: [{ id: 'l1', filename: 'stem.wav', label: 'Line', startSec: 0, durationSec: 1, volume: 1, muted: false, originalFilename: 'line.wav', originalDurationSec: 1 }],
+    devArtifacts: [{ id: 'mvd-sheet', kind: 'treatment', title: 'Sheet', status: 'pending', deleted: false, ...version, versions: [version], notes: [] }],
+    excerpts: [{ id: 'e1', status: 'complete', filename: 'gone.mp4' }],
+    productionReview: { feedback: [], approvals: {}, proof: { excerptId: 'e1' } },
+    autonomousRun: { id: 'run-1', status: 'completed' }, vocalStemFilename: 'gone-stem.wav',
+    publishKit: { copy: { youtube: { title: 'Fictional title' } }, posts: { youtube: { url: 'https://example.invalid/v' } }, exports: [{ filename: 'gone-export.mp4' }],
+      coverArt: { filename: 'cover.jpg', source: { kind: 'image', filename: 'gone-source.png' }, title: 'Fictional' } } } }));
+  const app = express(); app.use(express.json()); app.use('/api/music-video', routes); app.use(errorMiddleware);
+  const server = await startLoopbackServer(app), base = `http://127.0.0.1:${server.address().port}/api/music-video`;
+  try {
+    const expected = ['Excerpt renders', 'Vocal stem', 'Finished or stopped run records', 'Publish kit posts and built files', 'Link to a universe'];
+    const check = await (await fetch(`${base}/${project.id}/bundle-check`)).json();
+    expect(check).toEqual({ ok: true, omitted: expect.arrayContaining(expected) });
+    expect(check.omitted).toHaveLength(expected.length);
+    const exported = await fetch(`${base}/${project.id}/bundle-stream`); expect(exported.status, await exported.clone().text()).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer());
+    fixture.root = targetRoot;
+    const form = new FormData(); form.append('file', new Blob([zip]), 'music-video.zip');
+    const response = await fetch(`${base}/import-bundle`, { method: 'POST', body: form }), { project: imported, ...rest } = await response.json();
+    expect(response.status, JSON.stringify(rest)).toBe(201); projectIds.push(imported.id); trackIds.push(imported.soundBed.trackId);
+    expect(imported.bundleImport.omitted).toEqual(check.omitted);
+    expect(imported.excerpts).toEqual([]);
+    expect(imported.concept).toEqual({ universeStyle: 'Kept style text' });
+    expect(imported.autonomousRun).toBeUndefined();
+    expect(imported.vocalStemFilename).toBeUndefined();
+    expect(imported.productionReview.proof).toBeNull();
+    expect(imported.publishKit).toEqual({ copy: { youtube: { title: 'Fictional title' } }, coverArt: { filename: expect.stringMatching(/\.jpg$/), title: 'Fictional' } });
+    expect(await readFile(join(PATHS.videoThumbnails, imported.publishKit.coverArt.filename), 'utf8')).toBe('fictional cover');
+    expect(imported.soundBed.trackId).not.toBe(bedId);
+    const mix = await resolveSoundBedPath(imported);
+    expect(mix.path).toContain(targetRoot);
+    expect(mix.layers).toEqual([expect.objectContaining({ layerId: 'l1', durationSec: expect.closeTo(1, 1) })]);
+    expect((await readFile(join(PATHS.music, imported.audioLayers[0].originalFilename))).length).toBeGreaterThan(0);
+    expect(imported.devArtifacts[0].file).toBe(`music-video/${imported.id}/dev/mvd-sheet/v1.md`);
+    const artifact = await fetch(`${base}/${imported.id}/dev-artifacts/mvd-sheet/file`);
+    expect(artifact.status).toBe(200);
+    expect(await artifact.text()).toBe('# Fictional sheet');
+    // The imported copy exports again, and a removed layer file is not pinned as retained media.
+    await rm(join(PATHS.music, imported.audioLayers[0].originalFilename));
+    await projects.mutateProjectRecord(imported.id, current => ({ project: { ...current, audioLayers: [] } }));
+    const again = await fetch(`${base}/${imported.id}/bundle-check`);
+    expect(again.status, await again.clone().text()).toBe(200);
+    await projects.mutateProjectRecord(imported.id, current => ({ project: { ...current, composition: { mode: 'blender' } } }));
+    for (const path of ['bundle-check', 'bundle-stream']) {
+      const refused = await fetch(`${base}/${imported.id}/${path}`);
+      expect(refused.status).toBe(422);
+      expect(refused.headers.get('content-disposition')).toBeNull();
+      expect((await refused.json()).error).toMatch(/Blender film/);
+    }
+  } finally { await closeLoopbackServer(server); }
 }, 120000);
