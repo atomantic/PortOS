@@ -19,7 +19,7 @@
  *                  listed beside it.
  *
  * The catch, and why this talks to the API at all: `needs.<job>.result` is the
- * job's CONCLUSION, and a job that is cancelled mid-step (a run-wide cancel, or
+ * job's CONCLUSION, and a job that is cancelled mid-step (a lost runner, or
  * its own `timeout-minutes`) reads `cancelled` even when a step had already
  * failed (issue 7574). A cancelled job keeps its STEPS'
  * conclusions, so the run's jobs are queried when cancellation or abandonment
@@ -28,11 +28,12 @@
  * run red or green on a network blip.
  *
  * Scope, so the next reader is not misled: this runs only when the GATE job
- * itself runs. A job timeout leaves the gate running (`if: always()`), so the
- * culprit lookup above explains it here. An EXTERNAL run-wide cancellation
- * can take the gate with it, in which case no verdict is printed and the run is
- * simply re-run by hand (docs/TROUBLESHOOTING.md, "CI cancelled with no
- * successor run").
+ * itself runs. A job timeout leaves the run uncancelled, so the gate
+ * (`if: ${{ !cancelled() }}`) runs and the culprit lookup above explains it
+ * here. A run-wide cancellation (a superseding push, or a manual or external
+ * cancel) skips the gate's steps: the check concludes `cancelled`, no verdict
+ * is printed, and the PR stays blocked until a newer run or a rerun
+ * (docs/TROUBLESHOOTING.md, "CI cancelled with no successor run").
  *
  * Reads `CI_GATE_RESULT_<JOB>` out of the environment rather than taking
  * arguments, so adding a job to the gate is one workflow line and no code
@@ -175,8 +176,7 @@ export function summarizeGateResults(
           + ' the cancelled job and look for an annotation reading "exceeded the'
           + ' maximum execution time"; the step that was running when it hit the'
           + ' limit is the slow one (a stalled package download, a hang),'
-          + ' a newer push superseded this run (cancel-in-progress leaves a NEWER'
-          + ' run for the branch), or GitHub cancelled it externally — the Actions'
+          + ' or GitHub cancelled the job externally — a lost runner, or the Actions'
           + ' spending limit, which is the LAST hypothesis, not the first.',
         `Working through those in order: ${TROUBLESHOOTING_ANCHOR}`,
       ],
