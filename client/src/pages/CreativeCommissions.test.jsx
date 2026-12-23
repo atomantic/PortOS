@@ -58,6 +58,19 @@ describe('CreativeCommissions index empty state', () => {
   });
 });
 
+describe('CreativeCommissions run outcome', () => {
+  it('states what the newest run came to and why, without opening the commission', async () => {
+    listCommissions.mockResolvedValue([{
+      id: 'commission-1', name: 'Example Commission', enabled: true, schedule: {},
+      runs: [{ ranAt: '2026-12-12T00:00:00.000Z', status: 'skipped' }],
+      lastOutcome: { state: 'skipped', reason: 'Add a listening note', at: '2026-12-12T00:00:00.000Z' },
+    }]);
+    await renderPage();
+    expect(await screen.findByText('Skipped')).toBeInTheDocument();
+    expect(screen.getByText(/Add a listening note/)).toBeInTheDocument();
+  });
+});
+
 describe('CreativeCommissions live updates', () => {
   it('refreshes the list when a commission changes', async () => {
     listCommissions

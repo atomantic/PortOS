@@ -7,9 +7,8 @@
  * That case used to be invisible. The scheduler returned `status: 'started'`
  * with `run: null` and both pages toasted an unconditional success promising the
  * render would show up — but the commission's render history is derived from
- * PERSISTED run ids, so nothing ever appeared there, no rating control existed,
- * and no notification was attempted (surfacing is gated on a real run). The
- * project was real and running the whole time; only its bookkeeping was lost.
+ * PERSISTED run ids, so nothing ever appeared there and no rating control
+ * existed. The project was real and running the whole time; only its bookkeeping was lost.
  * `historyWarning` is the server saying exactly that, so the toast says it too
  * and hands over the project link, which is the only surviving route to the work.
  */

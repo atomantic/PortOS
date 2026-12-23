@@ -36,21 +36,21 @@ const LAUNCH_PROBLEM_CLASS = {
   failed: 'text-port-error',
 };
 
-const PROJECT_STATE = {
+export const PROJECT_STATE = {
   complete: ['Complete', 'text-port-success'],
   rendering: ['Rendering', 'text-port-accent'],
   stitching: ['Stitching', 'text-port-accent'],
   planning: ['Planning', 'text-port-accent'],
-  draft: ['Draft', 'text-gray-400'],
+  draft: ['Draft', 'text-port-text-muted'],
   paused: ['Paused', 'text-port-warning'],
   failed: ['Failed', 'text-port-error'],
 };
 
 function renderState(run, project, projectsLoading) {
   if (run.synthTrackId) return PROJECT_STATE.complete;
-  if (project) return PROJECT_STATE[project.status] || (project.status ? [project.status, 'text-gray-400'] : null);
+  if (project) return PROJECT_STATE[project.status] || (project.status ? [project.status, 'text-port-text-muted'] : null);
   if (!run.projectId) return null;
-  return projectsLoading ? ['Loading…', 'text-gray-500'] : ['Render removed', 'text-gray-500'];
+  return projectsLoading ? ['Loading…', 'text-port-text-muted'] : ['Render removed', 'text-port-text-muted'];
 }
 
 const TASTE_FEEDBACK_OPTIONS = [
@@ -103,9 +103,9 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
   if (orderedRuns.length === 0) {
     return (
       <div className="border border-dashed border-port-border rounded-lg p-10 text-center">
-        <Film className="w-8 h-8 text-gray-600 mx-auto mb-3" aria-hidden="true" />
-        <p className="text-gray-400 mb-1">No renders yet</p>
-        <p className="text-gray-600 text-sm">
+        <Film className="w-8 h-8 text-port-text-muted mx-auto mb-3" aria-hidden="true" />
+        <p className="text-port-text-muted mb-1">No renders yet</p>
+        <p className="text-port-text-muted text-sm">
           When this commission fires — on its schedule or via “Run now” — each render shows up here.
         </p>
       </div>
@@ -156,7 +156,7 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
       {liveRuns.length > 0 && <div className={gridClass}>{liveRuns.map(renderCard)}</div>}
       {removedRuns.length > 0 && (
         <details open={focusIsRemoved || undefined} className="border border-port-border rounded-lg bg-port-card/50">
-          <summary className="cursor-pointer px-3 py-2 text-sm text-gray-400">
+          <summary className="cursor-pointer px-3 py-2 text-sm text-port-text-muted">
             {removedRuns.length === 1
               ? '1 older render is no longer available'
               : `${removedRuns.length} older renders are no longer available`}
@@ -200,7 +200,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, r
           // the default 16:9 box. Distinguish the transient load window (project
           // list still fetching) from a genuinely pruned/missing render — a real
           // render must not flash "unavailable" before the fetch resolves.
-          <div className={`${previewAspectClass()} bg-port-bg flex flex-col items-center justify-center gap-1 text-gray-600 text-xs`}>
+          <div className={`${previewAspectClass()} bg-port-bg flex flex-col items-center justify-center gap-1 text-port-text-muted text-xs`}>
             <Film className="w-4 h-4 opacity-50" aria-hidden="true" />
             <span>{r.projectId ? (projectsLoading ? 'loading…' : 'no preview') : 'no render'}</span>
           </div>
@@ -210,7 +210,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, r
       <div className="p-3 flex flex-col gap-2 flex-1">
         {preview.kind === 'video' && <VideoGifExport key={preview.jobId} videoId={preview.jobId} />}
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="text-gray-400 flex items-center gap-1.5">
+          <span className="text-port-text-muted flex items-center gap-1.5">
             {timeAgo(r.ranAt)}
             {/* Runs persisted before the trigger field exist only from cron ticks — no badge. */}
             {r.trigger === 'manual' && (
@@ -221,7 +221,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, r
             {state && <span className={state[1]}>{state[0]}</span>}
             {launchProblem && (
               <span className={launchProblem}>
-                {state ? ' · ' : ''}{r.status}{r.reason ? ` · ${r.reason}` : ''}{r.error ? ` · ${r.error}` : ''}
+                {state ? ' · ' : ''}{r.status}{r.skippedCount > 1 ? ` ×${r.skippedCount}` : ''}{r.reason ? ` · ${r.reason}` : ''}{r.error ? ` · ${r.error}` : ''}
               </span>
             )}
           </span>
@@ -230,7 +230,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, r
         {project && (
           <Link
             to={`/creative-director/${encodeURIComponent(r.projectId)}`}
-            className="text-port-accent hover:text-blue-400 inline-flex items-center gap-1 text-xs"
+            className="text-port-accent hover:underline inline-flex items-center gap-1 text-xs"
           >
             <ExternalLink className="w-3 h-3" /> View output
           </Link>
@@ -268,19 +268,19 @@ function TasteRecipeSummary({ recipe, output }) {
     <div className="rounded border border-port-border bg-port-bg/60 p-2 space-y-1.5 text-xs">
       <div className="flex flex-wrap gap-1">
         {(recipe.anchors || []).map((anchor, index) => (
-          <span key={`${anchor.kind}-${anchor.name}-${index}`} className="rounded bg-port-accent/15 px-1.5 py-0.5 text-blue-300">
+          <span key={`${anchor.kind}-${anchor.name}-${index}`} className="rounded bg-port-accent/15 px-1.5 py-0.5 text-port-accent">
             {anchor.name}{anchor.artist ? ` · ${anchor.artist}` : ''}
           </span>
         ))}
       </div>
-      <p className="text-gray-400">
+      <p className="text-port-text-muted">
         {recipe.explorationPercent}% exploration · {recipe.window} window · recipe v{recipe.version}
       </p>
-      <p className="text-gray-500 truncate" title={recipe.sourceVersion}>
+      <p className="text-port-text-muted truncate" title={recipe.sourceVersion}>
         Source {recipe.sourceHash || 'unknown'}
       </p>
       {output && (
-        <p className="text-gray-400">
+        <p className="text-port-text-muted">
           Rendered with {output.engine || 'default engine'}{output.modelId ? ` · ${output.modelId}` : ''}
         </p>
       )}
@@ -340,7 +340,7 @@ export function RunFeedback({ runId, current, onRate, tasteAware = false }) {
               disabled={busy}
               aria-pressed={tags.includes(tag)}
               onClick={() => toggleTag(tag)}
-              className={`rounded border px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 disabled:opacity-50 ${tags.includes(tag) ? 'border-port-accent text-blue-300 bg-port-accent/15' : 'border-port-border text-gray-500'}`}
+              className={`rounded border px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 disabled:opacity-50 ${tags.includes(tag) ? 'border-port-accent text-port-accent bg-port-accent/15' : 'border-port-border text-port-text-muted'}`}
             >
               {label}
             </button>
@@ -355,7 +355,7 @@ export function RunFeedback({ runId, current, onRate, tasteAware = false }) {
         aria-label="Like this result"
         aria-pressed={isUp}
         title="Like — steer future runs toward this"
-        className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1 rounded disabled:opacity-50 ${isUp ? 'text-port-success' : 'text-gray-500 hover:text-gray-300'}`}
+        className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1 rounded disabled:opacity-50 ${isUp ? 'text-port-success' : 'text-port-text-muted hover:text-port-text'}`}
       >
         <ThumbsUp className="w-3.5 h-3.5" />
       </button>
@@ -366,12 +366,12 @@ export function RunFeedback({ runId, current, onRate, tasteAware = false }) {
         aria-label="Dislike this result"
         aria-pressed={isDown}
         title="Dislike — steer future runs away from this"
-        className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1 rounded disabled:opacity-50 ${isDown ? 'text-port-error' : 'text-gray-500 hover:text-gray-300'}`}
+        className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1 rounded disabled:opacity-50 ${isDown ? 'text-port-error' : 'text-port-text-muted hover:text-port-text'}`}
       >
         <ThumbsDown className="w-3.5 h-3.5" />
       </button>
       <input
-        className="flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-gray-200 focus:outline-none focus:border-port-accent"
+        className="flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text focus:outline-none focus:border-port-accent"
         value={note}
         maxLength={1000}
         placeholder={rating ? 'note (Enter to save)' : 'note — rate first'}
@@ -385,7 +385,7 @@ export function RunFeedback({ runId, current, onRate, tasteAware = false }) {
           disabled={busy}
           onClick={saveNote}
           aria-label={`Save feedback for run ${runId}`}
-          className="text-xs text-port-accent hover:text-blue-400 disabled:opacity-50 px-1.5 py-1 whitespace-nowrap"
+          className="text-xs text-port-accent hover:underline disabled:opacity-50 px-1.5 py-1 whitespace-nowrap"
         >
           Save
         </button>

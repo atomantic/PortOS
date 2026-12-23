@@ -201,7 +201,7 @@ describe('stopProject', () => {
     // completion path, whose `!success` branch would otherwise flip the project to
     // `failed`. completionHook's stale-completion guard keys on that terminal row.
     expect(order).toEqual(['park', 'settle-run', 'kill']);
-    expect(updateProjectMock).toHaveBeenCalledExactlyOnceWith('cd-1', { status: 'paused', failureReason: 'Commission deleted' });
+    expect(updateProjectMock).toHaveBeenCalledExactlyOnceWith('cd-1', { status: 'paused', failureReason: 'Commission deleted' }, { userStop: true });
   });
 
   it('kills live agents, retires the internal tasks, settles runs, and cancels media jobs', async () => {
