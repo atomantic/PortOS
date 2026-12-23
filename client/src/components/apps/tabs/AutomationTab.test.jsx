@@ -75,14 +75,14 @@ const PROVIDERS = {
 
 let currentSearch = '';
 const LocationProbe = () => { currentSearch = useLocation().search; return null; };
-const mountTab = (entry = '/?show=all') => render(
+const mountTab = (entry = '/?show=all', app = {}) => render(
   <MemoryRouter initialEntries={[entry]}>
     <LocationProbe />
-    <AutomationTab appId="app-1" appName="MyApp" />
+    <AutomationTab app={{ id: 'app-1', name: 'MyApp', ...app }} />
   </MemoryRouter>
 );
 
-const renderTab = async (overrides = {}, entry) => {
+const renderTab = async (overrides = {}, entry, app) => {
   api.getAppTaskTypes.mockResolvedValue({ taskTypeOverrides: overrides });
   api.getCosSchedule.mockResolvedValue(SCHEDULE);
   api.getCosStatus.mockResolvedValue({ paused: false });
@@ -90,7 +90,7 @@ const renderTab = async (overrides = {}, entry) => {
   api.getCosJobs.mockResolvedValue({ jobs: [] });
   api.getSettings.mockResolvedValue({ timezone: 'UTC' });
   api.updateAppTaskTypeOverride.mockResolvedValue({ success: true });
-  mountTab(entry);
+  mountTab(entry, app);
   await screen.findByRole('group', { name: 'Task visibility' });
   // Drain the remaining mount fetches (CustomTasksSection's getCosJobs etc.)
   // inside act — the schedule findByText above can win before they land.
@@ -335,6 +335,15 @@ describe('AutomationTab per-app options', () => {
       { providerId: null, model: null },
       { silent: true }
     ));
+  });
+
+  it('shows the worktree an app default turns on, and one click turns it off for this task', async () => {
+    await renderTab({}, undefined, { defaultUseWorktree: true, defaultOpenPR: true });
+    const button = (name) => within(rowFor('app-improvement')).getByRole('button', { name });
+    expect(button('Open PR: on (app default)')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button('Worktree: on (app default)'));
+    expect(await within(rowFor('app-improvement')).findByRole('button', { name: 'Worktree: off (app override)' })).toHaveAttribute('aria-pressed', 'false');
+    expect(api.updateAppTaskTypeOverride).toHaveBeenLastCalledWith('app-1', 'app-improvement', { taskMetadata: { useWorktree: false } }, { silent: true });
   });
 
   it('Iss on and off again leaves the app with the override it started with', async () => {

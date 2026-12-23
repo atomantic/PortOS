@@ -6,6 +6,7 @@ import AppOverrideRow from './AppOverrideRow';
 const APP = { id: 'app-1', name: 'Acme' };
 
 function renderRow({
+  app = APP,
   globalTaskMetadata = {},
   override = null,
   onUpdate = vi.fn().mockResolvedValue(undefined),
@@ -18,7 +19,7 @@ function renderRow({
 } = {}) {
   render(
     <AppOverrideRow
-      app={APP}
+      app={app}
       taskType={taskType}
       config={{ type: 'daily', taskMetadata: globalTaskMetadata, fileIssuesCapable, defaultFileIssues, doWorkRequiresWorktree }}
       inheritedProviderText={inheritedProviderText}
@@ -46,6 +47,12 @@ describe('AppOverrideRow — After opening PR override', () => {
   it('appears when the app override turns Open PR on for an otherwise-off task', () => {
     renderRow({ globalTaskMetadata: { openPR: false }, override: { taskMetadata: { openPR: true } } });
     expect(prSelect()).toBeInTheDocument();
+  });
+
+  it('appears when only the app default opens a PR, and the switches say so', () => {
+    renderRow({ app: { ...APP, defaultUseWorktree: true, defaultOpenPR: true } });
+    expect(prSelect()).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open PR: on (app default)' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('names the inherited policy on the Inherit option', () => {

@@ -460,12 +460,11 @@ export function managedAgentOptionsFor(config, overrideMetadata) {
   return managed;
 }
 
-// Toggle a global taskMetadata field, enforcing the openPR→useWorktree invariant.
+// Set a global taskMetadata field, enforcing the openPR→useWorktree invariant.
 // Persists both true and false values so explicit overrides survive the server-side
 // merge with task-type defaults (e.g., feature-ideas defaults openPR to true).
-export function toggleMetadataField(metadata, field) {
-  const current = metadata || {};
-  const newMeta = { ...current, [field]: !current[field] };
+export function setMetadataField(metadata, field, value) {
+  const newMeta = { ...metadata, [field]: value };
   // openPR requires useWorktree
   if (newMeta.openPR && !newMeta.useWorktree) {
     newMeta.useWorktree = true;

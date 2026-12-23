@@ -1,8 +1,8 @@
 import { useState, memo } from 'react';
 import AppIcon from '../../../AppIcon';
 import CronInput from '../../../CronInput';
-import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_OPTIONS, DEPFREE_MODE_TASK_TYPES, depfreeModeOption, ISSUE_AUTHOR_FILTER_OPTIONS, ISSUE_AUTHOR_FILTER_TASK_TYPES, PR_COMPLETION_OPTIONS, pinnedPrCompletion, prCompletionOption, SWARM_COUNT_OPTIONS, SWARM_TASK_TYPES, toggleAppMetadataOverride, agentOptionButtonClass } from '../../constants';
-import { toggleAppFileIssues } from '../../appTaskOptions';
+import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_OPTIONS, DEPFREE_MODE_TASK_TYPES, depfreeModeOption, ISSUE_AUTHOR_FILTER_OPTIONS, ISSUE_AUTHOR_FILTER_TASK_TYPES, PR_COMPLETION_OPTIONS, pinnedPrCompletion, prCompletionOption, SWARM_COUNT_OPTIONS, SWARM_TASK_TYPES, agentOptionButtonClass } from '../../constants';
+import { appTaskOptions, toggleAppFileIssues, toggleAppTaskOption } from '../../appTaskOptions';
 import AppProviderPin from '../../AppProviderPin';
 import { isCronExpression, describeCron } from '../../../../lib/cronHelpers';
 import ToggleSwitch from '../../../ToggleSwitch';
@@ -11,7 +11,7 @@ import { INTERVAL_LABELS, setMetadataOverride } from './scheduleConstants';
 import { providerModeSelectionPolicy } from '../../../../lib/providers/providerSelection.js';
 
 const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inheritedProviderText, providers, providersLoaded = true, override, onUpdate }) {
-  const { type: globalIntervalType, taskMetadata: globalTaskMetadata, managedAgentOptions, fileIssuesCapable, defaultFileIssues, doWorkRequiresWorktree } = config;
+  const { type: globalIntervalType, taskMetadata: globalTaskMetadata } = config;
   const [updating, setUpdating] = useState(false);
   const [cronEditing, setCronEditing] = useState(false);
   const isEnabled = override?.enabled === true;
@@ -25,10 +25,8 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
     : `${taskType} does not run for ${app.name}. Turn on to schedule it for this app.`;
   const currentInterval = override?.interval || null;
   const hasCron = isCronExpression(currentInterval);
-  // Same effective-value rule the AGENT_OPTIONS buttons use: this app's override
-  // wins, else the global config. No PR, nothing to decide about one.
   const claimFlow = !!globalTaskMetadata?.claimFlow || ISSUE_AUTHOR_FILTER_TASK_TYPES.has(taskType);
-  const opensPR = (override?.taskMetadata?.openPR ?? globalTaskMetadata?.openPR) === true;
+  const options = appTaskOptions(config, override?.taskMetadata, app);
 
   // A per-app provider/model pin OUTRANKS the task's own provider pin at spawn,
   // for every task type (#4783) — so an app carrying one runs on a provider the
@@ -69,7 +67,7 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
     setUpdating(true);
     const taskMetadata = field === 'fileIssues'
       ? toggleAppFileIssues(config, override?.taskMetadata)
-      : toggleAppMetadataOverride(override?.taskMetadata, globalTaskMetadata, field);
+      : toggleAppTaskOption(config, override?.taskMetadata, app, field);
     await onUpdate(app.id, taskType, { taskMetadata }).catch(() => {});
     setUpdating(false);
   };
@@ -163,44 +161,29 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
         </div>
 
         <div className="flex items-center gap-1">
-          {fileIssuesCapable && (() => {
-            const effective = override?.taskMetadata?.fileIssues ?? globalTaskMetadata?.fileIssues ?? defaultFileIssues === true;
-            const hasOverride = override?.taskMetadata?.fileIssues !== undefined;
-            return (
-              <button
-                key="fileIssues"
-                onClick={() => handleMetaToggle('fileIssues')}
-                disabled={updating}
-                aria-pressed={effective}
-                aria-label={`File issues only: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`}
-                className={`text-xs px-2 py-1.5 rounded transition-colors shrink-0 min-h-[40px] min-w-[40px] border ${agentOptionButtonClass(effective, hasOverride)}`}
-                title={`File issues only: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`}
-              >
-                Iss
-              </button>
-            );
-          })()}
+          {config.fileIssuesCapable && (
+            <button
+              onClick={() => handleMetaToggle('fileIssues')}
+              disabled={updating}
+              aria-pressed={options.fileIssues.on}
+              aria-label={`File issues only: ${options.fileIssues.state}`}
+              className={`text-xs px-2 py-1.5 rounded transition-colors shrink-0 min-h-[40px] min-w-[40px] border ${agentOptionButtonClass(options.fileIssues.on, options.fileIssues.own)}`}
+              title={`File issues only: ${options.fileIssues.state}`}
+            >
+              Iss
+            </button>
+          )}
           {AGENT_OPTIONS.map(({ field, label, shortLabel }) => {
-            const effective = override?.taskMetadata?.[field] ?? globalTaskMetadata?.[field] ?? false;
-            const hasOverride = override?.taskMetadata?.[field] !== undefined;
-            const fileIssuesOn = (override?.taskMetadata?.fileIssues ?? globalTaskMetadata?.fileIssues ?? defaultFileIssues) === true;
-            const managed = managedAgentOptions?.includes(field)
-              || (fileIssuesCapable && fileIssuesOn && ['useWorktree', 'openPR', 'simplify'].includes(field))
-              || (doWorkRequiresWorktree && !fileIssuesOn && field === 'useWorktree');
-            const titleText = managed
-              ? `${label}: managed internally by ${taskType}`
-              : `${label}: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`;
+            const { on, own, managed, state } = options[field];
             return (
               <button
                 key={field}
                 onClick={() => handleMetaToggle(field)}
                 disabled={updating || managed}
-                aria-pressed={effective}
-                aria-label={managed
-                  ? `${label}: managed by task`
-                  : `${label}: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`}
-                className={`text-xs px-2 py-1.5 rounded transition-colors shrink-0 min-h-[40px] min-w-[40px] border ${agentOptionButtonClass(effective, hasOverride)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
-                title={titleText}
+                aria-pressed={on}
+                aria-label={`${label}: ${state}`}
+                className={`text-xs px-2 py-1.5 rounded transition-colors shrink-0 min-h-[40px] min-w-[40px] border ${agentOptionButtonClass(on, own)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
+                title={`${label}: ${state}`}
               >
                 {shortLabel}
               </button>
@@ -225,7 +208,7 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
           />
         </div>
 
-        {(opensPR || claimFlow) && (
+        {(options.openPR.on || claimFlow) && (
           <select
             value={pinnedPrCompletion(override?.taskMetadata)}
             onChange={(e) => handleOverrideChange('prCompletion', e.target.value)}

@@ -1,6 +1,72 @@
-// One app's own layer of a scheduled task's agent options: what a click stores.
-// The Automation tab and the Schedule page's per-app rows both use it.
-import { FILE_ISSUES_MANAGED_FIELDS, fileIssuesEffective } from './tabs/schedule/scheduleConstants';
+// One app's agent options for a scheduled task: what its next run does, and what a
+// click stores. The Automation tab and the Schedule page's per-app rows both use it.
+import { resolveAppTaskDelivery } from '../../../../server/lib/cos/appTaskDelivery.js';
+import { AGENT_OPTIONS } from './constants';
+import { FILE_ISSUES_MANAGED_FIELDS, fileIssuesEffective, filesIssuesOnly, managedAgentOptionsFor } from './tabs/schedule/scheduleConstants';
+
+const PARTNER = { useWorktree: 'openPR', openPR: 'useWorktree' };
+
+/** What a run does with these per-app choices; an absent key is off. A stored null is no choice, as on the server. */
+export function taskRunOptions(config, own = null, app = {}) {
+  const run = {};
+  for (const { field } of AGENT_OPTIONS) {
+    const ownValue = config.managedAgentOptions?.includes(field) ? undefined : own?.[field];
+    const value = [ownValue, config.taskMetadata?.[field]].find((choice) => typeof choice === 'boolean');
+    if (value !== undefined) run[field] = value;
+  }
+  Object.assign(run, resolveAppTaskDelivery(run, app));
+  if (config.doWorkRequiresWorktree) run.useWorktree = true;
+  if (filesIssuesOnly(config, own)) for (const field of FILE_ISSUES_MANAGED_FIELDS) run[field] = false;
+  return run;
+}
+
+/** "File issues only" and each agent option as `{ on, own, managed, state }`; `state` is the text the switch shows. */
+export function appTaskOptions(config, overrideMetadata, app) {
+  const run = taskRunOptions(config, overrideMetadata, app);
+  const mode = { fileIssues: overrideMetadata?.fileIssues };
+  const inherited = taskRunOptions(config, mode, app);
+  const scheduled = taskRunOptions(config, mode);
+  const managed = managedAgentOptionsFor(config, overrideMetadata);
+  const describe = ({ on, own, locked = false, fromApp = false, note = '' }) => ({
+    on,
+    own,
+    managed: locked,
+    state: locked ? 'managed by task'
+      : `${on ? 'on' : 'off'} (${own ? 'app override' : fromApp ? 'app default' : 'inherited from schedule'}${note})`,
+  });
+  return {
+    fileIssues: describe({
+      on: fileIssuesEffective(config, overrideMetadata),
+      own: overrideMetadata?.fileIssues !== undefined,
+    }),
+    ...Object.fromEntries(AGENT_OPTIONS.map(({ field }) => {
+      const on = run[field] === true;
+      return [field, describe({
+        on,
+        // The other half of a worktree/PR pair can decide this one, so compare as well.
+        own: typeof overrideMetadata?.[field] === 'boolean' || on !== (inherited[field] === true),
+        locked: managed.includes(field),
+        fromApp: on !== (scheduled[field] === true),
+        note: on && PARTNER[field] && config.filesToTracker ? ', only when the tracker is PLAN.md' : '',
+      })];
+    })),
+  };
+}
+
+/** Flip what the app's next run does for one option. Returns null when nothing is overridden. */
+export function toggleAppTaskOption(config, overrideMetadata, app, field) {
+  const next = { ...overrideMetadata };
+  const wanted = taskRunOptions(config, next, app)[field] !== true;
+  const partner = PARTNER[field];
+  const settled = () => (taskRunOptions(config, next, app)[field] === true) === wanted;
+  delete next[field];
+  // A PR needs a worktree, so the app's own opposite choice cannot stay.
+  if (partner && next[partner] === !wanted && wanted === (field === 'openPR')) delete next[partner];
+  if (!settled()) next[field] = wanted;
+  // A PR that the schedule asks for would bring the worktree back.
+  if (!settled()) next[partner] = wanted;
+  return Object.keys(next).length ? next : null;
+}
 
 /**
  * Turn "File issues only" on or off for one app. Turning it off also removes the

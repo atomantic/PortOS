@@ -12,8 +12,8 @@ import AppProviderPin from '../../cos/AppProviderPin';
 import { getAppTaskTypes, updateAppTaskTypeOverride, toggleAllAppTaskTypes } from '../../../services/apiApps.js';
 import { getCosSchedule, getCosStatus, resumeCos, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
-import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, toggleAppMetadataOverride, agentOptionButtonClass } from '../../cos/constants';
-import { toggleAppFileIssues } from '../../cos/appTaskOptions';
+import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, agentOptionButtonClass } from '../../cos/constants';
+import { appTaskOptions, toggleAppFileIssues, toggleAppTaskOption } from '../../cos/appTaskOptions';
 import { isCronExpression, describeCron } from '../../../lib/cronHelpers';
 import { PROVIDER_TYPES } from '../../../lib/providers/providerTypes';
 import { providerDisplayName } from '../../../lib/providers/providerAssignments';
@@ -35,7 +35,8 @@ const orderTaskTypes = (taskTypes, overrides) => [...taskTypes].sort((a, b) => {
   return onA === onB ? a.localeCompare(b) : onA ? -1 : 1;
 });
 
-export default function AutomationTab({ appId, appName }) {
+export default function AutomationTab({ app }) {
+  const { id: appId, name: appName } = app;
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const showParam = searchParams.get('show');
@@ -154,7 +155,7 @@ export default function AutomationTab({ appId, appName }) {
     await saveOverride(taskType, {
       taskMetadata: field === 'fileIssues'
         ? toggleAppFileIssues(globalConfig, own)
-        : toggleAppMetadataOverride(own, globalConfig.taskMetadata, field),
+        : toggleAppTaskOption(globalConfig, own, app, field),
     });
   };
 
@@ -358,6 +359,7 @@ export default function AutomationTab({ appId, appName }) {
           {visibleTaskTypes.map(taskType => {
             const override = overrides[taskType] || {};
             const globalConfig = schedule.tasks[taskType] || {};
+            const options = appTaskOptions(globalConfig, override.taskMetadata, app);
             const isEnabled = override.enabled === true;
             const overrideInterval = override.interval || null;
             const effectiveLabel = isCronExpression(overrideInterval)
@@ -442,42 +444,28 @@ export default function AutomationTab({ appId, appName }) {
                         <option value="quick">Quick</option><option value="deep">Deep</option>
                       </select>
                     </label>}
-                    {globalConfig.fileIssuesCapable && (() => {
-                      const effective = override.taskMetadata?.fileIssues ?? globalConfig.taskMetadata?.fileIssues ?? globalConfig.defaultFileIssues === true;
-                      const hasOverride = override.taskMetadata?.fileIssues !== undefined;
-                      return (
-                        <button
-                          key="fileIssues"
-                          onClick={() => handleMetaToggle(taskType, 'fileIssues')}
-                          aria-pressed={effective}
-                          aria-label={`File issues only: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`}
-                          className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(effective, hasOverride)}`}
-                          title={`File issues only: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`}
-                        >
-                          Iss
-                        </button>
-                      );
-                    })()}
+                    {globalConfig.fileIssuesCapable && (
+                      <button
+                        onClick={() => handleMetaToggle(taskType, 'fileIssues')}
+                        aria-pressed={options.fileIssues.on}
+                        aria-label={`File issues only: ${options.fileIssues.state}`}
+                        className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(options.fileIssues.on, options.fileIssues.own)}`}
+                        title={`File issues only: ${options.fileIssues.state}`}
+                      >
+                        Iss
+                      </button>
+                    )}
                     {AGENT_OPTIONS.map(({ field, shortLabel, label }) => {
-                      const effective = override.taskMetadata?.[field] ?? globalConfig.taskMetadata?.[field] ?? false;
-                      const hasOverride = override.taskMetadata?.[field] !== undefined;
-                      const fileIssuesOn = (override.taskMetadata?.fileIssues ?? globalConfig.taskMetadata?.fileIssues ?? globalConfig.defaultFileIssues) === true;
-                      const managed = globalConfig.managedAgentOptions?.includes(field)
-                        || (globalConfig.fileIssuesCapable && fileIssuesOn && ['useWorktree', 'openPR', 'simplify'].includes(field));
-                      const titleText = managed
-                        ? `${label}: managed internally by ${taskType}`
-                        : `${label}: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`;
+                      const { on, own, managed, state } = options[field];
                       return (
                         <button
                           key={field}
                           onClick={() => handleMetaToggle(taskType, field)}
                           disabled={managed}
-                          aria-pressed={effective}
-                          aria-label={managed
-                            ? `${label}: managed by task`
-                            : `${label}: ${effective ? 'on' : 'off'}${hasOverride ? ' (app override)' : ' (inherited)'}`}
-                          className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(effective, hasOverride)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
-                          title={titleText}
+                          aria-pressed={on}
+                          aria-label={`${label}: ${state}`}
+                          className={`text-xs px-1.5 py-0.5 rounded transition-colors border ${agentOptionButtonClass(on, own)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          title={`${label}: ${state}`}
                         >
                           {shortLabel}
                         </button>

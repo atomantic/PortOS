@@ -314,7 +314,7 @@ function AppDetail() {
       case 'tasks':
         return <TasksTab appId={appId} />;
       case 'automation':
-        return <AutomationTab appId={appId} appName={app.name} />;
+        return <AutomationTab app={app} />;
       case 'datadog':
         return <DatadogTab app={app} />;
       case 'documents':
