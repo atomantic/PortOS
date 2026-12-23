@@ -49,6 +49,7 @@ import DawIntelPanel from './DawIntelPanel';
 import { DawIntelScope } from './DawIntelProvider';
 import DawIntelTimeline from './DawIntelTimeline';
 import { clipTimeMapper, intelTargetOf, midiSynthLanes } from './dawIntel.js';
+import DawSynthBars from './DawSynthBars';
 import DawSynthStudio from './DawSynthStudio';
 import DawCodePanel from './DawCodePanel';
 import DawTrackDetailsPanel from './DawTrackDetailsPanel';
@@ -135,6 +136,8 @@ function ClipInspector({ lane, clip, sourceSeconds, onSplit, onDuplicate, onEdit
 function LaneInspector({ session, lane, synthTrack, live, studio, onEdit, onPlaceTake, onOpenCode, onOpenTrack }) {
   const { lanes } = session;
   const change = (fields) => onEdit((current) => mapLane(current, lane.id, () => fields));
+  const score = live?.validated?.engineScore;
+  const track = synthTrack && score?.tracks.find(({ name }) => name === synthTrack);
   const band = (key, label) => (
     <CommitSlider
       label={`${lane.name} ${label}`}
@@ -163,6 +166,9 @@ function LaneInspector({ session, lane, synthTrack, live, studio, onEdit, onPlac
           </button>
         )}
       </div>
+      {track?.windows?.length > 0 && (
+        <DawSynthBars key={`bars-${lane.id}-${synthTrack}`} lane={lane} track={track} bars={Math.max(1, Math.round(score.bars || 1))} onChange={(synthSource) => change({ synthSource })} />
+      )}
       <CommitText id={`daw-lane-${lane.id}-name`} label="Name" value={lane.name} maxLength={200} onCommit={(name) => change({ name })} />
       <div className="space-y-1">
         {band('lowDb', 'Low')}

@@ -551,6 +551,30 @@ describe('<DawStudio>', () => {
     expect(screen.getAllByRole('button', { name: /^Clip / }).map((clip) => clip.getAttribute('aria-label'))).toEqual(['Clip Verse', 'Clip Hook']);
   });
 
+  it('changes the bars of a Synth track from the inspector and keeps the fields while the song compiles', async () => {
+    const saved = session();
+    saved.lanes = [{ id: 'lane-synth', name: 'Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: MULTI_TRACK_SYNTH_SONG }];
+    getDawSession.mockResolvedValue(saved);
+    compiler.compile = vi.fn(async (source) => validateSynthScore({ score: compileSongSynth(source) }, source));
+    renderAt(`/music/daw/${SESSION_ID}`);
+    await screen.findByRole('button', { name: 'Mute bass' });
+    fireEvent.click(screen.getByTitle('Inspect bass'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Inspector' }));
+
+    const fields = await screen.findByRole('group', { name: 'Bars bass plays in' });
+    const set = (label, value) => {
+      const field = within(fields).getByLabelText(label);
+      act(() => field.focus());
+      fireEvent.change(field, { target: { value } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(field).toBeInTheDocument();
+    };
+    set('First bar', '2');
+    set('Last bar', '3');
+    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].lanes[0].synthSource).toContain('.gain(0.4).during("1-3");'), { timeout: 2000 });
+    expect(within(fields).getByLabelText('Last bar')).toHaveValue(3);
+  });
+
   it('keeps the transport readout, the playhead and the next key press together while the song is stopped', async () => {
     await openSession();
     const ruler = screen.getByRole('slider', { name: 'Timeline ruler' });

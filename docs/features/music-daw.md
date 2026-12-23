@@ -80,6 +80,8 @@ project, or import/export project bundles.
 - Drag along the ruler to set the loop range and click it to seek. **Loop**
   beside the ruler starts a four-bar loop at the playhead, and the first and
   last bar selectors there change it by keyboard.
+- Select a Synth track to set the first and last bar it plays in from the
+  inspector, or drag its bar windows.
 - **Space** plays and pauses, also right after you click a clip, button or tab
   or move a slider. A button reached with the keyboard keeps Space for itself.
 - ⌘/Ctrl+Z undoes and ⇧⌘/Ctrl+Z (or Ctrl+Y) redoes. Each drag or committed
