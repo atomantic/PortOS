@@ -191,6 +191,22 @@ describe.skipIf(!rsyncAvailable)('file restore while PortOS starts', { timeout: 
     expect(existsSync(live('backup-admission/cut'))).toBe(false);
   });
 
+  it('does not copy again when the request of an ended restore could not be removed', () => {
+    stage();
+    const request = readFileSync(requestPath(), 'utf8');
+    start();
+    put(requestPath(), request);
+    put(live('settings.json'), { theme: 'edited after the restore' });
+    const before = readResult();
+
+    const run = start();
+
+    expect(run.appStarted, run.stderr).toBe(true);
+    expect(readLive('settings.json')).toEqual({ theme: 'edited after the restore' });
+    expect(readResult()).toEqual(before);
+    expect(existsSync(requestPath())).toBe(false);
+  });
+
   it('gives up when the restore kills PortOS on every start', () => {
     stage();
     const env = fakeRsync('kill -9 $PPID');

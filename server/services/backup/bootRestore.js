@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import {
-  readRestoreRequest, removeRestoreRequest, writeRestoreRequest, writeRestoreResult,
+  readRestoreRequest, readRestoreResult, removeRestoreRequest, writeRestoreRequest, writeRestoreResult,
 } from '../../lib/backup/fileRestoreRequest.js';
 import { awaitWithAbort } from '../../lib/abortTimeout.js';
 import { retireDeadRestoreCut } from '../../lib/backupSnapshotBoundary.js';
@@ -52,6 +52,8 @@ const describeFailure = error => error.code === 'ENOSPC'
   ? 'The disk is full. Free some space first.'
   : (error.partial ? error.cause : error).message;
 
+const removeRequest = () => removeRestoreRequest().catch(error => console.error(`❌ File restore request could not be removed: ${error.message}`));
+
 /** Run the waiting restore, if there is one. Never rejects. Resolves its result, or null. */
 export async function applyWaitingFileRestore() {
   let request = null;
@@ -61,6 +63,11 @@ export async function applyWaitingFileRestore() {
       throw refusal('The saved restore request could not be read.', 'BACKUP_RESTORE_REQUEST_UNREADABLE');
     });
     if (!request) return null;
+    // It has ended, but its request could not be removed. A second copy would undo the work done since.
+    if ((await readRestoreResult())?.id === request.id) {
+      await removeRequest();
+      return null;
+    }
     const { changedFiles, verification, typeConflicts, ledgerGap, dryRun, ...notes } = await runRequest(request);
     // A repeated copy skips the files an earlier start already wrote, so its count is not the total.
     result = { outcome: 'completed', ...notes, changedFiles: request.attempts > 0 ? null : changedFiles.length, verification: verification.status };
@@ -73,6 +80,6 @@ export async function applyWaitingFileRestore() {
   }
   result = { version: 1, id: request?.id ?? randomUUID(), finishedAt: new Date().toISOString(), ...result };
   await writeRestoreResult(result).catch(error => console.error(`❌ File restore result could not be saved: ${error.message}`));
-  await removeRestoreRequest().catch(error => console.error(`❌ File restore request could not be removed: ${error.message}`));
+  await removeRequest();
   return result;
 }
