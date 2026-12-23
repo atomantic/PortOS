@@ -284,7 +284,8 @@ async function recoverFromUnreadableState(content) {
 let configCache = null;
 let configLoad = null;
 // Enumerable symbols survive a caller's shallow copy but never reach JSON.
-// Reject delayed writeback of a pre-restore read, even if queued afterwards.
+// Reject delayed writeback of a state read before a database restore, even if
+// queued afterwards. Only the state carries this: the restore does not touch config.json.
 const RESTORE_GENERATION = Symbol('cosRestoreGeneration');
 const WRITE_GENERATION = Symbol('cosWriteGeneration');
 const stateRecovery = { generation: 0, required: false };
@@ -292,13 +293,13 @@ const configRecovery = { generation: 0, required: false };
 let restoreGeneration = 0;
 export const getRestoreGeneration = () => restoreGeneration;
 function stampGeneration(value, recovery) {
-  value[RESTORE_GENERATION] = restoreGeneration;
+  if (recovery === stateRecovery) value[RESTORE_GENERATION] = restoreGeneration;
   value[WRITE_GENERATION] = recovery.generation;
   return value;
 }
 function assertCurrentGeneration(value, recovery) {
   if (value[RESTORE_GENERATION] !== undefined && value[RESTORE_GENERATION] !== restoreGeneration) {
-    throw new ServerError('CoS files were restored. Read the current state before retrying this change.', {
+    throw new ServerError('The CoS records were restored. Read the current state before retrying this change.', {
       status: 409, code: 'COS_RESTORE_STALE_WRITE',
     });
   }
@@ -380,10 +381,9 @@ export async function loadConfig() {
 async function readConfig() {
   if (configCache) return configCache;
   const generation = configRecovery.generation;
-  const restored = restoreGeneration;
   await ensureDirectories();
   const { config, fromConfigFile } = await readPersistedConfig();
-  if (configCache || generation !== configRecovery.generation || restored !== restoreGeneration) return readConfig();
+  if (configCache || generation !== configRecovery.generation) return readConfig();
   const loaded = stampGeneration(mergeStoredConfig(config), configRecovery);
   // Recovering settings out of a legacy state.json is a READ; nothing has
   // written them to their own file yet. `saveState` strips `config` from
@@ -401,7 +401,7 @@ async function readConfig() {
       throw error;
     }
   }
-  if (configCache || generation !== configRecovery.generation || restored !== restoreGeneration) return readConfig();
+  if (configCache || generation !== configRecovery.generation) return readConfig();
   configCache = loaded;
   configRecovery.required = false;
   if (stateCache) stateCache.config = configCache;

@@ -554,3 +554,21 @@ describe('agent migration boot gate', () => {
     expect((await store.loadState()).agents).toEqual(legacy);
   });
 });
+
+describe('after a live database restore', () => {
+  it('refuses a state read before the restore, serves the restored records, and still saves settings', async () => {
+    writeConfig({ maxConcurrentAgents: 3 });
+    const store = await freshModule();
+    await seedAgents({ before: { status: 'completed' } });
+    const stale = { ...(await store.loadState()) };
+
+    await seedAgents({ restored: { status: 'completed' } });
+    await store.invalidateCosStateAfterDbRestore();
+
+    await expect(store.withStateLock(() => store.saveState(stale))).rejects.toMatchObject({ code: 'COS_RESTORE_STALE_WRITE' });
+    expect(Object.keys((await store.loadState()).agents)).toEqual(['restored']);
+    // config.json is a file: a database restore does not replace it.
+    await store.withConfigLock(async () => store.saveConfig({ ...(await store.loadConfig()), maxConcurrentAgents: 7 }));
+    expect(readJson(CONFIG_PATH).maxConcurrentAgents).toBe(7);
+  });
+});
