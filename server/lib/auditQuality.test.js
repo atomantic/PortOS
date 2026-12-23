@@ -110,7 +110,7 @@ describe('feature priority scope in audit instructions', () => {
 
   it('names PortOS areas by id and hands over one inventory command, with no patterns', () => {
     const text = section(auditQualityInstructions('performance-efficiency', APP, { priorityScope: CATALOG }));
-    expect(text).toContain('`npm run audit:areas -- --inventory --p0=brain --p2=jira --p3=gsd,x`');
+    expect(text).toContain('`npm run -s audit:areas -- --inventory --p0=brain --p2=jira --p3=gsd,x`');
     expect(text).toContain('totalFiles and scannedFiles count only the inventory that remains');
     expect(text).toContain('A verified defect in P3 code met while tracing something else is still filed.');
     expect(text).toContain('- P2: file or fix verified');
@@ -122,7 +122,7 @@ describe('feature priority scope in audit instructions', () => {
 
   it.each(EXEMPT_TYPES)('%s: the PortOS command keeps P3 files and removes nothing', (id) => {
     const text = section(auditQualityInstructions(id, APP, { priorityScope: CATALOG }));
-    expect(text).toContain('`npm run audit:areas -- --inventory --keep-p3 --p3=gsd,x`');
+    expect(text).toContain('`npm run -s audit:areas -- --inventory --keep-p3 --p3=gsd,x`');
     expect(text).toContain('nothing is removed from the inventory');
     expect(text).not.toMatch(/--p0|--p2|out of scope|--exclude|totalFiles/);
   });

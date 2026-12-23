@@ -184,6 +184,7 @@ it('drops the files of each --exclude-area id and refuses an unknown one', () =>
   expect(unknown.status).toBe(1);
   expect(unknown.stderr).toContain('Unknown feature area: no-such-area');
   expect(unknown.stdout).toBe('');
+  expect(run('--exclude-area=,').status).toBe(1);
 });
 
 it('fails on a mistyped flag or a missing glob instead of scanning unfiltered', () => {
