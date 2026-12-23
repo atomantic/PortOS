@@ -11,6 +11,11 @@ const TRUNCATE_TOKEN = /(?:^|[\s'"`{])truncate(?=[\s'"`}]|$)/;
 const TITLE_ATTR = /(?:^|\s)title\s*=/;
 const ATTRIBUTE = 'panelClassName=';
 const RAW_VH_RE = /max-h-\[[\d.]+vh\]/;
+// A Modal draws no panel of its own: with no panelClassName, its first child
+// must bring the card surface, or the content floats over the dimmed page.
+const MODAL_OPENER = /<Modal(?=[\s>])/g;
+const PANEL_SURFACE = /(?:^|[\s'"`])(?:bg-(?:port-card|port-bg|gray-\d+|slate-\d+|zinc-\d+|black)|port-opaque-surface)(?=[\s'"`/]|$)/;
+const FIRST_CHILD = /^\s*(?:\{[^}]*&&\s*)?<([A-Za-z][\w.]*)?/;
 
 /**
  * Walk a JSX opening tag to its closing `>`, ignoring any `>` that sits
@@ -151,7 +156,7 @@ function widestBareColumnCount(value) {
 function inspectTailwind(rawSource, file, report) {
   // Each source shares one comment mask, tag scan and literal inventory across
   // these conventions. Cheap token checks skip scanner work on unrelated files.
-  if (!/whitespace-pre-wrap|truncate|panelClassName=|max-h-\[|absolute|grid-cols-/.test(rawSource)) return 0;
+  if (!/whitespace-pre-wrap|truncate|panelClassName=|<Modal|max-h-\[|absolute|grid-cols-/.test(rawSource)) return 0;
   const source = maskComments(rawSource);
 
   const hasWrap = source.includes(WRAP);
@@ -185,6 +190,19 @@ function inspectTailwind(rawSource, file, report) {
         report('modal', `${file}:${index + 1} — put the Modal card's dynamic viewport cap on panelClassName`);
       }
     });
+  }
+
+  for (const match of source.includes('<Modal') ? source.matchAll(MODAL_OPENER) : []) {
+    const tag = readOpeningTag(source, match.index + 1);
+    if (!tag || tag.attrs.trimEnd().endsWith('/') || tag.attrs.includes(ATTRIBUTE)) continue;
+    const child = FIRST_CHILD.exec(source.slice(tag.end));
+    const childName = child?.[1];
+    // A component or fragment child owns its own surface; only a plain element is checked.
+    if (!childName || /^[A-Z]/.test(childName)) continue;
+    const childTag = readOpeningTag(source, tag.end + child.index + child[0].length - childName.length);
+    if (!childTag || !PANEL_SURFACE.test(childTag.attrs)) {
+      report('surface', `${file}:${lineOf(source, match.index)} — give the Modal a card surface on panelClassName`);
+    }
   }
 
   if (source.includes('absolute') || source.includes('grid-cols-')) {
@@ -356,6 +374,19 @@ describe('Tailwind class conventions', () => {
     `;
     const offenders = probe(fixture, 'modal');
     expect(offenders).toHaveLength(4);
+  });
+
+  it('flags a Modal with no card surface and clears every surfaced form', () => {
+    const flagged = (markup) => probe(markup, 'surface').length;
+    expect(flagged('<Modal open onClose={close} size="lg">\n  <div className="p-4 space-y-4">x</div>\n</Modal>')).toBe(1);
+    expect(flagged('<Modal open onClose={() => setOpen(false)}>\n  <form onSubmit={submit} className="space-y-4 p-4">x</form>\n</Modal>')).toBe(1);
+    expect(flagged('<Modal open panelClassName="bg-port-card border rounded-xl">\n  <div className="p-4">x</div>\n</Modal>')).toBe(0);
+    expect(flagged('<Modal open onClose={close}>\n  <div className="bg-port-card border rounded-lg p-5">x</div>\n</Modal>')).toBe(0);
+    expect(flagged('<Modal open onClose={close}>\n  <form className="bg-port-card p-4" onSubmit={s}>x</form>\n</Modal>')).toBe(0);
+    // A component child owns its surface.
+    expect(flagged('<Modal open onClose={close}>\n  <ReviewCard id={id} />\n</Modal>')).toBe(0);
+    expect(flagged('<Modal open onClose={close} />')).toBe(0);
+    expect(probe('// <Modal open><div className="p-4">x</div></Modal>', 'surface')).toEqual([]);
   });
 
   it('rejects a raw viewport cap on a Modal card and ignores quoted comment examples', () => {

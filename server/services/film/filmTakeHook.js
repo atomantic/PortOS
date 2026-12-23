@@ -9,8 +9,9 @@
  * content-hash-checked draft save, which also announces `work-changed`. A render
  * tagged for an earlier draft files into the active version when that version was
  * made from it (New version); otherwise, or when the shot left the script, nothing
- * changes and a `take-skipped` event tells the open page. Every image and video render rides the media job queue (no
- * synchronous lane), so this completion listener covers them all.
+ * changes and a `take-skipped` event tells the open page. While the script's latest text is still
+ * coming from another machine the take waits, and is filed when that text is here. Every image and
+ * video render rides the media job queue (no synchronous lane), so this completion listener covers them all.
  *
  * A Film stills batch (#24606) tags a shot that had no picture with
  * `onlyWithoutTake`: if the shot gained a usable take while the still rendered, the
@@ -18,7 +19,7 @@
  */
 
 import { createMediaJobImageHook } from '../mediaJobImageHook.js';
-import { editDescendantDraftBody, announceFilmTakeSkipped } from '../writersRoom/local.js';
+import { editDescendantDraftBody, announceFilmTakeSkipped, onceDraftTextArrives } from '../writersRoom/local.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { clipTravelOf } from '../videoGen/clipTravel.js';
 import { filmScript, hasUsableFilmPicture, insertFilmTake } from '../../lib/film/filmScript.js';
@@ -65,6 +66,12 @@ const hook = createMediaJobImageHook({
       gainedTake = onlyWithoutTake && shots.some(hasUsableFilmPicture);
       return gainedTake ? body : insertFilmTake(body, shotId, file, takeLabel(job, shots[0]));
     });
+    if (result.status === 'text-pending') {
+      onceDraftTextArrives(result.draftId, file, () => hook.deliver(job));
+      console.log(`🎬 film take ${file} waits for the text of ${workId}`);
+      announceFilmTakeSkipped(workId, shotId, 'text-pending');
+      return null;
+    }
     if (result.status !== 'saved') {
       const reason = result.status === 'inactive' ? 'draft is not the active version or an ancestor of it'
         : gainedTake ? 'shot gained a usable take meanwhile; the still stays in the gallery' : 'shot is gone or already lists it';

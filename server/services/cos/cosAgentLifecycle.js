@@ -22,12 +22,11 @@ import { cosEvents } from './cosEvents.js';
 import { dashboardEvents } from '../dashboardEvents.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import * as cosState from './cosState.js';
-import { atomicWrite, ensureDir, readFileTail, safeJSONParse, tryReadFile } from '../../lib/fileUtils.js';
-import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { atomicWrite, ensureDir, readFileTail } from '../../lib/fileUtils.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import { repairCodexTaskSummary } from '../codexSummaryRepair.js';
 import {
-  archivedRecordCacheEpoch, archivedRecordInvalidationsSince, loadAgentIndex, saveAgentIndex,
+  loadAgentIndex, saveAgentIndex,
   getAgentDir, recordArchivedAgentOrder, moveAgentDir, writeArchivedAgentMetadata,
 } from './cosAgentIndex.js';
 import { boundCheckoutBranches, hasClaimCheckoutBindings } from '../completedCheckoutEvidence.js';
@@ -41,12 +40,10 @@ import { captureAgentCompletionCheckouts } from './cosCompletionCheckoutCapture.
 export { getAgentRecord };
 export { retryCompletionCheckoutCapture } from './cosCompletionCheckoutCapture.js';
 export {
-  recordRepoStateVerification, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome,
-  isSettleableCompletionReceipt, recordAuditFindingsReceipt, recordCompletionCleanup, recordCompletionAuditState,
-  recordAbsentCheckoutRetirement, settleAbsentTaskCompletion,
+  reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome,
+  recordAuditFindingsReceipt, recordCompletionCleanup,
 } from './cosCompletionReceipts.js';
 
-const ARCHIVE_METADATA_SCAN_CONCURRENCY = 32;
 // Serialize unlocked disk moves per agentId so concurrent duplicate completions
 // never race on the same flatDir -> targetDir rename/copy.
 const inFlightAgentArchives = new Map();
@@ -68,33 +65,11 @@ function resolveExistingAgentDir(agentId, dateStr) {
   return getAgentDir(agentId);
 }
 
-function hasPendingRepoStateVerification(agent) {
-  return agent?.status === 'completed' && agent?.metadata?.repoStateVerification?.status === 'pending';
-}
-
 const completionCheckoutBinding = ({ metadata: meta }) => [meta?.sourceWorkspace, meta?.workspacePath,
   meta?.isWorktree, hasClaimCheckoutBindings(meta), boundCheckoutBranches(meta)];
 
-async function readArchivedVerificationRecord(id, date) {
-  const content = await tryReadFile(join(cosState.AGENTS_DIR, date, id, 'metadata.json'));
-  return content ? safeJSONParse(content, null, { logError: false }) : null;
-}
-
-// Snapshot membership before yielding. Writers can add records or change verification
-// in the same bucket while the scan runs, so the locked phase checks both.
-export async function scanArchivedVerifications() {
-  const index = await loadAgentIndex();
-  const epoch = archivedRecordCacheEpoch();
-  const removable = new Map();
-  await mapWithConcurrency([...index], ARCHIVE_METADATA_SCAN_CONCURRENCY, async ([id, date]) => {
-    if (!date) return;
-    const record = await readArchivedVerificationRecord(id, date);
-    if (record?.status === 'completed' && !hasPendingRepoStateVerification(record)) removable.set(id, date);
-  });
-  return { epoch, removable };
-}
-
-export async function readProtectedCleanupOwners({ state, index, targetAgentId, archiveScan }) {
+/** Runs a queued task still names as its retry owner; their history cannot be deleted. */
+export async function readProtectedCleanupOwners() {
   const store = await import('./cosTaskStore.js').catch(err => {
     throw new ServerError(`Cannot verify task cleanup ownership: ${err.message}`, {
       status: 503, code: 'CLEANUP_OWNERSHIP_UNAVAILABLE',
@@ -116,27 +91,7 @@ export async function readProtectedCleanupOwners({ state, index, targetAgentId, 
       status: 503, code: 'CLEANUP_OWNERSHIP_UNAVAILABLE',
     });
   }
-  const protectedOwners = collectProtectedCleanupOwners([...view.user.tasks, ...view.cos.tasks]);
-  // Completion is persisted before its task hold; pending repo-state verification
-  // on a resident or archived completion record also protects restart evidence.
-  for (const [id, agent] of Object.entries(state.agents)) {
-    if (hasPendingRepoStateVerification(agent)) protectedOwners.ownerIds.add(id);
-  }
-  if (!targetAgentId) {
-    const { reset, ids } = archivedRecordInvalidationsSince(archiveScan.epoch);
-    for (const id of ids) archiveScan.removable.delete(id);
-    for (const [id, date] of index) {
-      // Resident records shadow archive copies. Defer unseen or changed archives
-      // to the next clear instead of reading historical files under the lock.
-      if (!state.agents[id] && (reset || archiveScan.removable.get(id) !== date)) protectedOwners.ownerIds.add(id);
-    }
-  } else if (!state.agents[targetAgentId] && !protectedOwners.isProtected(targetAgentId)) {
-    const date = index.get(targetAgentId);
-    if (date && hasPendingRepoStateVerification(await readArchivedVerificationRecord(targetAgentId, date))) {
-      protectedOwners.ownerIds.add(targetAgentId);
-    }
-  }
-  return protectedOwners;
+  return collectProtectedCleanupOwners([...view.user.tasks, ...view.cos.tasks]);
 }
 
 export async function registerAgent(agentId, taskId, metadata = {}) {
@@ -293,7 +248,7 @@ async function archiveCompletedAgentFiles(agentId, agent) {
 /**
  * Commit the archive index entry under `withStateLock` after the unlocked disk
  * move completes. Re-verifies restore generation and live record identity so a
- * live restore or concurrent deletion is never overwritten by stale archival
+ * database restore or concurrent deletion is never overwritten by stale archival
  * results. Returns a newer live record snapshot if post-completion enrichment
  * landed during the unlocked move so the caller can mirror it outside the lock.
  */
@@ -395,9 +350,6 @@ export async function completeAgent(agentId, result = {}) {
           targets: [], unknown: true, observedAt: new Date().toISOString() } };
       if (checkoutCapture) result = { ...result, executionSuccess: result.executionSuccess ?? (result.success === true) };
 
-      const { requireCheckoutSettlement: _requireCheckoutSettlement, ...persistedResult } = result;
-      result = persistedResult;
-
       const cleanup = agent.metadata?.completionCleanup;
       const cleanupContext = cleanup?.replay || cleanup?.context;
       const metadata = { ...agent.metadata,
@@ -405,8 +357,6 @@ export async function completeAgent(agentId, result = {}) {
           status: cleanupContext ? cleanup.status || 'pending' : 'abandoned',
           ...(!cleanupContext && { reason: 'completion-context-unavailable' }) },
         ...(completedCheckouts ? { checkoutCapture: checkoutCapture || { status: 'captured' } } : {}),
-        ...((result.success || result.cleanupPending === true || checkoutCapture?.status === 'pending') && (agent.metadata?.isWorktree || hasClaimCheckoutBindings(agent.metadata))
-          ? { repoStateVerification: { status: 'pending' } } : {}),
       };
       state.agents[agentId] = {
         ...agent, status: 'completed', completedAt: new Date().toISOString(),
@@ -893,7 +843,7 @@ export async function deleteAgent(agentId) {
       throw new ServerError('Agent not found', { status: 404, code: 'NOT_FOUND' });
     }
 
-    const protectedOwners = await readProtectedCleanupOwners({ state, index: idx, targetAgentId: agentId });
+    const protectedOwners = await readProtectedCleanupOwners();
     if (protectedOwners.isProtected(agentId)) {
       throw new ServerError(
         `Agent ${agentId} is still needed for task cleanup and cannot be deleted until that work is verified`,

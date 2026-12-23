@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import DawSunoDrawer, { tempoMatchRate } from './DawSunoDrawer';
 import { bounceDawSession } from '../../../services/apiDaw.js';
 import { prepareDawIngredient, submitDawSuno } from '../../../services/apiDawSuno.js';
-import { analyzeTrack, importTrackFromSuno, separateTrackStems } from '../../../services/apiTracks.js';
+import { analyzeTrack, cancelTrackImport, importTrackFromSuno, separateTrackStems } from '../../../services/apiTracks.js';
 
 vi.mock('../../../services/apiDaw.js', () => ({
   bounceDawSession: vi.fn(), dawBounceEventsUrl: (jobId) => `/bounce/${jobId}`,
@@ -13,7 +13,7 @@ vi.mock('../../../services/apiDawSuno.js', () => ({
   prepareDawIngredient: vi.fn(), submitDawSuno: vi.fn(), listDawSunoSources: vi.fn(async () => ({ songs: [] })),
 }));
 vi.mock('../../../services/apiTracks.js', () => ({
-  analyzeTrack: vi.fn(), importTrackFromSuno: vi.fn(), separateTrackStems: vi.fn(),
+  analyzeTrack: vi.fn(), cancelTrackImport: vi.fn(async () => {}), importTrackFromSuno: vi.fn(), separateTrackStems: vi.fn(),
   trackAudioUrl: (name) => `/data/music/${name}`, trackImportEventsUrl: (jobId) => `/import/${jobId}`,
   trackStemEventsUrl: (jobId) => `/stems/${jobId}`,
 }));
@@ -131,6 +131,21 @@ describe('DawSunoDrawer', () => {
     render(<Harness initial={baseSession({ ingredients: [ingredient()] })} />);
     fireEvent.change(screen.getByLabelText('Style prompt'), { target: { value: 'x'.repeat(995) } });
     expect(screen.getByRole('button', { name: /Send to Suno/ })).toBeDisabled();
+  });
+
+  it('lets a running import be cancelled, which the busy drawer cannot be closed out of', async () => {
+    importTrackFromSuno.mockResolvedValue({ jobId: 'import-2' });
+    let end;
+    frames.set('/import/import-2', new Promise((resolve) => { end = resolve; }));
+    const onImportTake = vi.fn();
+    render(<Harness initial={baseSession({ ingredients: [ingredient({ songIds: [SONG] })] })} onImportTake={onImportTake} />);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Import to lane/ })[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel import' }));
+    expect(cancelTrackImport).toHaveBeenCalledWith('import-2');
+    end({ type: 'canceled' });
+    expect(await screen.findByText('Import cancelled.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(onImportTake).not.toHaveBeenCalled();
   });
 
   it('imports a Suno result as a tempo-matched lane, then splits its vocals', async () => {

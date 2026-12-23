@@ -389,6 +389,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.settings.database', path: '/settings/database', label: 'Database', section: 'Settings', tabId: 'database', navGroup: 'System' },
   { id: 'nav.settings.features', path: '/settings/features', label: 'Features', section: 'Settings', tabId: 'features', navGroup: 'System' },
   { id: 'nav.settings.general', path: '/settings/general', label: 'General', section: 'Settings', tabId: 'general', navGroup: 'System' },
+  { id: 'nav.settings.house-rules', path: '/settings/house-rules', label: 'House Rules', section: 'Settings', tabId: 'house-rules', navGroup: 'Media' },
   // Local-model management is its own top-level section (#4736), which grew to
   // cover every KIND of model this install manages (#4728) — image/video
   // checkpoints, LoRAs and their training datasets, embeddings, and the

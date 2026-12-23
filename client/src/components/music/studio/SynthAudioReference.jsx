@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import useYoutubeTrackImport from '../../../hooks/useYoutubeTrackImport.js';
 import useMounted from '../../../hooks/useMounted.js';
+import TrackImportStatus from '../TrackImportStatus.jsx';
 import AlbumTrackPicker from '../AlbumTrackPicker.jsx';
 import useAsyncAction from '../../../hooks/useAsyncAction.js';
 import { listTrackSummaries, trackAudioUrl } from '../../../services/apiTracks.js';
@@ -85,7 +86,7 @@ export default function SynthAudioReference({ summary, onChange, disabled }) {
           {track && <button type="button" className={GHOST_BTN} onClick={clear} disabled={busy || disabled}>Remove reference</button>}
         </div>
         <p className="text-xs text-port-text-muted">Use audio you have permission to use. PortOS saves YouTube imports in Tracks and analyzes up to ten minutes of audio locally. Only the measurements go to the selected model. The new score does not sample the audio.</p>
-        {job.active && <p role="status">Importing audio{job.percent != null ? ` (${Math.round(job.percent)}%)` : '…'}</p>}
+        <TrackImportStatus job={job} className="text-sm" />
         {analyzing && <p role="status">Measuring tempo, energy and pitch clues…</p>}
         {error && <div role="alert" className="text-sm">
           {error}{' '}

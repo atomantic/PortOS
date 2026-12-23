@@ -8,7 +8,7 @@ const { api, socket } = vi.hoisted(() => {
     api: {
       listMusicVideoProjectSummaries: vi.fn(), listWritersRoomWorks: vi.fn(), listCreativeDirectorProjects: vi.fn(),
       listRecentPipelineIssues: vi.fn(), listCodeAnimationProjects: vi.fn(), listStorySessionsPage: vi.fn(), listStoryboards: vi.fn(),
-      listMoodBoards: vi.fn(), listDawSessions: vi.fn(), listThreads: vi.fn(),
+      listMoodBoards: vi.fn(), listDawSessions: vi.fn(), listThreads: vi.fn(), listSketches: vi.fn(),
     },
     socket: {
       on: (event, fn) => { if (!handlers.has(event)) handlers.set(event, new Set()); handlers.get(event).add(fn); },
@@ -29,6 +29,7 @@ vi.mock('../../../services/apiStoryBuilder.js', () => ({ listStorySessionsPage: 
 vi.mock('../../../services/apiStoryboards.js', () => ({ listStoryboards: api.listStoryboards }));
 vi.mock('../../../services/apiMoodBoard.js', () => ({ listMoodBoards: api.listMoodBoards }));
 vi.mock('../../../services/apiDaw.js', () => ({ listDawSessions: api.listDawSessions }));
+vi.mock('../../../services/apiCreativeSketches.js', () => ({ listSketches: api.listSketches }));
 vi.mock('../../../services/apiBrainThreads.js', () => ({ listThreads: api.listThreads }));
 
 import CreativeInProgressWidget from './CreativeInProgressWidget.jsx';
@@ -61,6 +62,7 @@ beforeEach(() => {
   api.listWritersRoomWorks.mockResolvedValue(page([film]));
   api.listCreativeDirectorProjects.mockResolvedValue([reel]);
   api.listThreads.mockResolvedValue({ threads: [] });
+  api.listSketches.mockResolvedValue([]);
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -214,5 +216,19 @@ describe('CreativeInProgressWidget', () => {
     expect(screen.getByRole('heading', { name: 'Continue' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Film' })).toHaveAttribute('href', '/film');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows up to four ideas nobody has judged, pictures first, and no strip without one', async () => {
+    renderWidget();
+    await hero();
+    expect(screen.queryByRole('link', { name: 'New ideas' })).toBeNull();
+
+    const idea = (id, title, mediaKey = null) => ({ id, title, media_key: mediaKey });
+    api.listSketches.mockResolvedValue([idea('x', 'A text'), idea('t', 'A tune', 'track:t'), idea('a', 'Boat', 'image:a.png'), idea('b', 'Ferry', 'video:b'), idea('c', 'Kiln', 'image:c.png')]);
+    await act(async () => { socket.receive('creative-sketch:changed', { ids: ['a'] }); await vi.advanceTimersByTimeAsync(0); });
+    const strip = (await screen.findByRole('link', { name: 'New ideas' }, { timeout: 4000 })).closest('section');
+    expect(within(strip).getAllByRole('listitem').map((item) => within(item).getByRole('link').getAttribute('aria-label'))).toEqual(['Boat', 'Ferry', 'Kiln', 'A text']);
+    expect(within(strip).getByRole('link', { name: 'Boat' })).toHaveAttribute('href', '/creative-commission?sketch=a');
+    expect(api.listSketches).toHaveBeenCalledWith({ unrated: true, limit: 12 }, { silent: true });
   });
 });

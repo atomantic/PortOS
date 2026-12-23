@@ -239,7 +239,7 @@ export async function getSnapshot(workId, id) {
  */
 export async function revertToSnapshot(workId, snapshotId) {
   const snap = await getSnapshot(workId, snapshotId);
-  const { manifest, body } = await saveDraftBody(workId, snap.body);
+  const { manifest, body } = await saveDraftBody(workId, snap.body, { replacePendingText: false });
   console.log(`↩️ wr polish: reverted work ${workId.slice(0, 14)}… to snapshot ${snapshotId.slice(0, 14)}… (${countWords(body)} words)`);
   return { manifest, body, snapshot: summarizeSnapshot(snap) };
 }

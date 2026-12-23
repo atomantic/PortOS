@@ -404,7 +404,7 @@ describe('AutonomousRunPanel stage output', () => {
     await act(async () => {
       listeners.get('music-video:autonomous')({ projectId: 'mv-1', run: running('exporting'), project: { id: 'mv-1', autonomousRun: running('exporting') } });
     });
-    expect(screen.getByRole('status').textContent).toContain('Exporting the M4A');
+    expect(screen.getByRole('status').textContent).toContain('Exporting the WAV');
   });
 });
 

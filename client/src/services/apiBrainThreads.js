@@ -46,12 +46,12 @@ export const attachToThread = (body = {}, options) =>
 export const syncGithubThreads = (body, options) =>
   request('/brain/threads/sync', { method: 'POST', body: JSON.stringify(body), ...options });
 
-// Develop an idea into a screenplay or Music Video (#24598): `source` is { kind: 'brain.idea' | 'catalog.ingredient', id },
-// `target` is 'screenplay' | 'music-video' | 'storyboard' | 'story-builder'; `options.targetId` links an existing project of that kind instead of creating one. Resolves `{ thread, created, target: { id, label, openPath } }`; the server
-// records the idea → project link on a Brain thread and never changes the idea.
+// Develop an idea or a sketch (#24598, #25740): `source` is { kind: 'brain.idea' | 'catalog.ingredient' | 'creative.sketch', id }, `target` a
+// key of `DEVELOP_TARGETS` (server/lib/brain/developTargets.js); `options.targetId` links an existing record of that kind instead of creating one.
+// Resolves `{ thread, created, target: { id, label, openPath } }`; the server records the link on a Brain thread and never changes the idea.
 export const developIdea = (source, target, { targetId, ...options } = {}) =>
   request('/brain/develop', { method: 'POST', body: JSON.stringify({ source, target, ...(targetId ? { targetId } : {}) }), ...options });
 
-// Unlink an idea from the project `ref: { kind, id }` it was developed as or linked to. The project stays. Resolves `{ unlinked }`.
+// Unlink an idea or a sketch from the project `ref: { kind, id }` it was developed as or linked to. The project stays. Resolves `{ unlinked }`.
 export const undevelopIdea = (source, ref, options) =>
   request('/brain/develop/undo', { method: 'POST', body: JSON.stringify({ source, ref }), ...options });

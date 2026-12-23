@@ -123,7 +123,7 @@ export default function MemoryRecordCard({
               <p className="text-sm text-yellow-400 mt-1">{record.oneLiner}</p>
               {record.notes && <p className="text-sm text-gray-400 mt-1">{record.notes}</p>}
               <div className="mt-2">
-                <DevelopIdeaButton idea={record} onQueued={id => navigate(`/brain/ideas?view=workbench&draft=${encodeURIComponent(id)}`)} />
+                <DevelopIdeaButton idea={record} onQueued={id => navigate(`/brain/ideas?view=workbench&sketch=${encodeURIComponent(id)}`)} />
               </div>
               <DevelopedAsLinks kind="brain.idea" id={record.id} threads={developedThreads || []} />
               {ideaMatch && <IdeaMatchLine key={ideaMatch.project.id} match={ideaMatch} />}

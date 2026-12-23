@@ -45,8 +45,8 @@ export function summaryStatesLeaveOpen(summary) {
  * belongs solely to the caller (`checkMergeGateCompliance` in `agentTuiSpawning.js`).
  *
  * - `merged` — finalize normally.
- * - `no-pr-action` — forge lookup failed, or no PR / a CLOSED one; finalize and let the
- *   post-teardown audit (`agentRepoStateVerification.js`) be the backstop.
+ * - `no-pr-action` — forge lookup failed, or no PR / a CLOSED one; finalize and let
+ *   branch reconcile be the backstop.
  * - `merge-handoff-queued` — the pending-merge coordinator holds a verified receipt for the
  *   published head (#12247); finalize without claiming it merged.
  * - `leave-open-stated` — the agent said it is deliberately leaving the PR open.

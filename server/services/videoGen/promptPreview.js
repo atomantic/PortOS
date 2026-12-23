@@ -10,6 +10,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
 import { isDirectTextVideo, planDirectTextVideoCanvas } from '../../lib/mediaModels/videoCanvas.js';
+import { withFilmHouseRules } from '../productionRules/houseRules.js';
 import { getSettings } from '../settings.js';
 import { VIDEO_GEN_MODE } from './modes.js';
 import { assertReactorNegativePromptSupported } from './negativePrompt.js';
@@ -17,7 +18,7 @@ import { googleVideoProjectError, HOSTED_VIDEO_SUBMISSIONS } from './hostedSubmi
 import { RUNWAY_FORM_REFERENCE_LABEL } from '../../lib/runwayVideoModels.js';
 import { hostedReferenceInputsError, referenceImageUploadsError, resolveRequestedVideoBackend, selectPreparationModel } from './prepareParams.js';
 import { VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES, PREVIEW_UPLOAD_FIELDS, REFERENCE_IMAGE_UPLOAD_FIELDS, videoReferenceImageSlots } from './requestFields.js';
-import { grokVideoSentPrompt } from './grok.js';
+import { grokVideoPreview } from './grok.js';
 import { grokVideoClipParams } from '../../lib/grokVideoClip.js';
 import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
 import { musicVideoFrameGenSize } from '../../lib/musicVideo/musicVideoAspect.js';
@@ -38,14 +39,15 @@ const asWritten = (body, extra = {}) => ({
 });
 
 export async function previewVideoPrompt({ previewUploads = [], ...body }) {
-  // FableLoom scenes rebuild their prompt on their own surface; a shot is previewed as its card sends it.
-  if (body.fableLoom || (body.musicVideo && (!body.musicVideo.compose || !body.musicVideo.promptAsTyped))) {
-    throw new ServerError('Prompt preview covers only a Music Video shot sent as its card sends it (musicVideo.compose and musicVideo.promptAsTyped); preview FableLoom scenes from their own card', { status: 400, code: 'VALIDATION_ERROR' });
+  // FableLoom scenes rebuild their prompt on their own surface; a shot is previewed as its card or the Video Gen form sends it.
+  if (body.fableLoom || (body.musicVideo && !body.musicVideo.promptAsTyped)) {
+    throw new ServerError('Prompt preview covers only a Music Video shot whose prompt is sent as typed (musicVideo.promptAsTyped); preview FableLoom scenes from their own card', { status: 400, code: 'VALIDATION_ERROR' });
   }
   if (body.musicVideo) {
     const { applyProjectRenderPool } = await import('../musicVideo/render/renderPool.js');
     body = await applyProjectRenderPool(body);
   }
+  if (body.filmShot?.shotId) body = await withFilmHouseRules(body, { kind: 'clip', filmShot: body.filmShot });
   const uploads = Object.fromEntries(previewUploads.map((field) => [field, {}]));
   const settings = await getSettings();
   const continuity = body.continuityShot || body.musicVideo?.sceneId || body.filmShot?.shotId
@@ -65,13 +67,12 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
   if (hosted && !hosted.prepare(settings).usable) {
     throw new ServerError(hosted.errorMessage, { status: 400, code: hosted.errorCode });
   }
-  if (body.musicVideo && backend !== VIDEO_GEN_MODE.GROK) {
-    const sourceImagePath = continuity.anchor?.filename ?? (body.sourceImageFile ? resolveGalleryImage(body.sourceImageFile) : null);
-    return (await import('./musicVideoShotPreview.js')).previewMusicVideoShot({ body, backend, sourceImagePath, continuity });
-  }
   const hasSourceImage = !!uploads.sourceImage || !!body.sourceImageFile;
   const sourceImagePath = continuity.anchor?.filename ?? (uploads.sourceImage ? UPLOADED_SOURCE_IMAGE
     : body.sourceImageFile ? resolveGalleryImage(body.sourceImageFile) : null);
+  if (body.musicVideo && backend !== VIDEO_GEN_MODE.GROK) {
+    return (await import('./musicVideoShotPreview.js')).previewMusicVideoShot({ body, backend, sourceImagePath, continuity });
+  }
   let prompt = body.prompt;
   let promptAdditions = carriedPromptAdditions(body);
   const guidanceError = storyboardGuidanceRequestError({ body, uploads, backend });
@@ -137,12 +138,11 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
     const grokSize = body.width == null && body.height == null && shotProject
       ? musicVideoFrameGenSize(shotProject) : { width: body.width, height: body.height };
     const catalog = await detectGrokCatalog({ bin: settings.imageGen?.grok?.grokPath });
-    return { backend, ...grokVideoSentPrompt({ startFrameLayout, catalog,
+    return { backend, ...grokVideoPreview({ startFrameLayout, catalog,
       prompt, negativePrompt: body.negativePrompt,
       aspectRatio: settings.imageGen?.grok?.aspectRatio, ...grokSize,
-      // A chained length previews its first clip, the one this prompt starts.
-      duration: body.grokDuration == null ? undefined : grokVideoClipParams(body.grokDuration).duration, sourceImagePath, promptAdditions, castReferences, ...guidance,
-    }).record };
+      ...(body.grokDuration == null ? {} : grokVideoClipParams(body.grokDuration)), sourceImagePath, promptAdditions, castReferences, ...guidance,
+    }) };
   }
   body = applyContinuity(body);
   promptAdditions = carriedPromptAdditions(body);

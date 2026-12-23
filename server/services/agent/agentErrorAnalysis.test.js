@@ -580,7 +580,6 @@ describe('agent-reported blocks', () => {
   it.each([
     [{ status: 'incomplete' }, 'in_progress', { retryPendingCleanup: 'agent-x', failureCount: 1 }],
     [{ recovery: { mode: 'approval', options: ['Wait for signoff'] } }, 'blocked', { blockedCategory: 'task-approval' }],
-    [{ recovery: { mode: 'cleanup' } }, 'in_progress', { deliveryRecovery: 'cleanup' }],
     [{ recovery: { mode: 'runtime' } }, 'in_progress', { retryPendingCleanup: 'agent-x' }],
     [{ recovery: { mode: 'dependency-wait' } }, 'in_progress', { retryPendingCleanup: 'agent-x' }],
   ])('leaves the existing recovery decision for %j intact', (report, status, metadata) => {

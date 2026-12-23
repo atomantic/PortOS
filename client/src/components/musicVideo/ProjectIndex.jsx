@@ -3,14 +3,15 @@ import CollapsibleListItem from '../ui/CollapsibleListItem';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import SearchField from '../ui/SearchField';
 import MusicVideoProjectCard from './MusicVideoProjectCard.jsx';
-import { groupMusicVideoProjects } from '../../lib/musicVideoProjectList.js';
+import { groupMusicVideoProjects, shownMusicVideoVersionIndex } from '../../lib/musicVideoProjectList.js';
 import { threadForProject } from '../../lib/creativeProjectPhase.js';
 import useOpenThreadIndex from '../../hooks/useOpenThreadIndex';
 import { latestMusicVideoReviewDraft } from '../../../../server/lib/musicVideo/musicVideoReviewDraft.js';
 
 /**
  * The project index grid: forks collapse under their root with a per-card
- * version switcher, filtered by the URL's name query. The picked version per
+ * version switcher, filtered by the URL's name query. The card shows the most
+ * recently edited version until the user picks another; the picked version per
  * root is held by the page so it survives opening a project and coming back.
  */
 export default function ProjectIndex({
@@ -52,8 +53,7 @@ export default function ProjectIndex({
       )}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-0 outline-none" tabIndex={-1} data-testid="mv-project-grid">
         {projectGroups.map(({ rootId, versions }) => {
-          const picked = versions.findIndex((v) => v.id === pickedVersion[rootId]);
-          const versionIndex = picked >= 0 ? picked : 0;
+          const versionIndex = shownMusicVideoVersionIndex(versions, pickedVersion[rootId]);
           const project = versions[versionIndex];
           return (
             <CollapsibleListItem

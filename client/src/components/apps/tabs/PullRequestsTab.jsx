@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import {
-  AlertTriangle, Bot, ClipboardCheck, ExternalLink, FileSearch, GitBranch, GitMerge,
+  AlertTriangle, Bot, ClipboardCheck, ExternalLink, FileSearch, GitBranch, GitFork, GitMerge,
   GitPullRequest, Info, RefreshCw, Rocket, ScanSearch, Search, User
 } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -45,9 +45,9 @@ const ACTION_STATUS_RANK = { queuing: 0, queued: 1, active: 2, completed: 3, blo
 // `field` is where the GET response carries this kind's server-side state, and
 // `queued` reads the same record out of the POST response (defaulting to the
 // same `field`). `eligibleField` is the server's own per-row verdict on whether
-// the action can run — absent means "always offered". `matches` is the
-// LATE-BINDING rule: a click knows its PR number before the server has a task
-// id, so a socket update is claimed by the row it names.
+// the action can run. `matches` is the LATE-BINDING rule: a click knows its PR
+// number before the server has a task id, so a socket update is claimed by the
+// row it names.
 //
 // `body` is what the click POSTs, built from the panel above the list. It is
 // per-kind because the three actions consume the panel differently, and that
@@ -67,6 +67,7 @@ const ACTION_KINDS = {
     verb: 'resolve and merge',
     Icon: Rocket,
     field: 'agentAction',
+    eligibleField: 'resolveEligible',
     // The only kind whose POST answers with a bare `task` rather than a record
     // named after its field.
     queued: result => result.task && { taskId: result.task.id, status: result.task.status },
@@ -525,11 +526,8 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
   // Which actions this row offers. Each kind names the server's own per-row
   // verdict (`eligibleField`) rather than the tab re-deriving one: two copies of
   // an eligibility rule drift, and the button would then promise an action the
-  // route answers with 409. A kind with no `eligibleField` is always offered.
-  const rowActionsFor = pullRequest => KIND_IDS.filter(kind => {
-    const { eligibleField } = ACTION_KINDS[kind];
-    return !eligibleField || pullRequest[eligibleField];
-  });
+  // route answers with 409.
+  const rowActionsFor = pullRequest => KIND_IDS.filter(kind => pullRequest[ACTION_KINDS[kind].eligibleField]);
 
   const offersKind = kind => (data?.pullRequests || []).some(pullRequest => rowActionsFor(pullRequest).includes(kind));
 
@@ -586,7 +584,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
           Merge lands the request on the forge immediately — no agent, no review, no model spend. Pick the merge method and whether to delete the source branch, then confirm. A long-lived source branch (a <span className="font-mono">main → release</span> request) is never deleted.
         </p>
         <p>
-          Resolve and merge starts a PortOS agent right away to inspect feedback, fix the branch, wait for checks, and merge when the forge allows it. It reviews the change under the Code review setting below.
+          Resolve and merge starts a PortOS agent right away to inspect feedback, fix the branch, wait for checks, and merge when the forge allows it. It reviews the change under the Code review setting below. It runs the change&apos;s own code on this machine, so a fork offers it only when its author has write access to the repository.
         </p>
         {offersKind('review') && (
           <p>
@@ -763,6 +761,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-gray-500">
                       {pullRequest.author && <span className="flex items-center gap-1"><User size={12} /> {pullRequest.author}</span>}
+                      {pullRequest.isCrossRepository && <span className="flex items-center gap-1"><GitFork size={12} /> from a fork</span>}
                       {(pullRequest.headBranch || pullRequest.baseBranch) && (
                         <span className="flex items-center gap-1 font-mono">
                           <GitBranch size={12} /> {pullRequest.headBranch || '?'} → {pullRequest.baseBranch || '?'}

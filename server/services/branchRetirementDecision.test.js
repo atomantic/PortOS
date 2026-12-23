@@ -10,7 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   decideBranchRetirement, decideDetachedRetirement, decideHeldCheckoutRetirement, decideInventoriedBranchRetirement, decideMergedCheckoutOwner,
-  decideCleanPushedDetach, decideForceRemoval, decideExternalWorktreeCleanup, decideExternalWorktreeRemoval, decideIdleNextHolderRelease, decideMergedDelivery, decideMergedWorktreeReap, decideMergedWorktreeRemoval, decidePendingMergeReceipt, decideWith, gatheredHoldReason,
+  decideCleanPushedDetach, decideForceRemoval, decideExternalWorktreeCleanup, decideExternalWorktreeRemoval, decideIdleNextHolderRelease, decideMergedWorktreeReap, decideMergedWorktreeRemoval, decidePendingMergeReceipt, decideWith, gatheredHoldReason,
   claimIssueOfBranch, MERGED_OWNERSHIP_HOLDS, recoveryWorktreeReason, supersededPolicyHold,
   ANCESTRY_RETIREMENT_IDLE_MS, UNPROBED_CHECKOUT_IDLE_MS, SHIPPED_CLAIM_IDLE_MS, STALE_CLAIM_IDLE_MS,
 } from './branchRetirementDecision.js';
@@ -512,23 +512,6 @@ describe('decidePendingMergeReceipt', () => {
     expect(receipt()).toEqual({ admit: { delivery: 'exact' }, asked: ['forge'] });
     expect(receipt({ forge: { prHead: 'c'.repeat(40), scopeProof: 'ancestor-of-delivered-head', deliveredAncestorHead: HEAD } }).admit).toEqual({ delivery: 'contained' });
     expect(receipt({ expectedHeadSha: 'e'.repeat(40) }).asked).toEqual([]);
-  });
-});
-
-describe('decideMergedDelivery', () => {
-  const merged = (clean, ancestry, delivery) => drive(decideMergedDelivery, { clean, ancestry }, { delivery }).merged;
-
-  it.each([
-    ['merged and clean, without asking the forge', true, true, undefined, true],
-    ['unmerged with no delivery', true, false, 'none', false],
-    ['unknown when the forge cannot be read', true, false, null, null],
-    ['merged with uncommitted work and no exact delivery', false, true, 'none', false],
-    ['merged with uncommitted work at the exact merged head', false, true, 'exact', true],
-    ['contained in a later merged head and clean', true, false, 'contained', true],
-    ['contained in a later merged head with uncommitted work', false, false, 'contained', false],
-    ['merged work whose status cannot be read', null, true, 'none', null],
-  ])('%s', (_name, clean, ancestry, delivery, expected) => {
-    expect(merged(clean, ancestry, delivery)).toBe(expected);
   });
 });
 
