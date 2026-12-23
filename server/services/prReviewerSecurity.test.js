@@ -336,6 +336,25 @@ describe('pr-reviewer model-abuse preflight', () => {
     expect(execGhMock.mock.calls.filter(([args]) => args[1] === 'diff')).toHaveLength(diffReads)
   })
 
+  it('names the PR whose diff GitHub refuses, and only waits when gh itself is paused', async () => {
+    const refuse = async (error) => {
+      execGhMock.mockClear()
+      routeGh({ prs: [listedPr(12, 'contributor-a', 'b'.repeat(40))], diffs: { 12: error } })
+      return runPrReviewerSecurityScan({ app })
+    }
+    const tooLarge = await refuse(new Error('HTTP 406: the diff exceeded the maximum number of files (300)\nPullRequest.diff too_large'))
+    expect(tooLarge).toMatchObject({
+      ok: false, code: 'security-scan-diff-unavailable', unreadable: 12,
+      message: 'Pull request #12 could not be read: GitHub did not return its diff (HTTP 406: the diff exceeded the maximum number of files (300)).',
+    })
+    expect(execGhMock.mock.calls.filter(([args]) => args[1] === 'diff')).toHaveLength(1)
+
+    const paused = await refuse(Object.assign(new Error('Waiting for GitHub quota'), { code: 'GITHUB_QUOTA_WAIT' }))
+    expect(paused).toMatchObject({ ok: false, code: 'security-scan-diff-unavailable' })
+    expect(paused).not.toHaveProperty('unreadable')
+    expect(runModelAbuseScanMock).not.toHaveBeenCalled()
+  })
+
   it('fails the scan closed when a PR commit log cannot be read', async () => {
     // Commit messages are screened content. Screening a PR whose log failed to
     // load would hand the guard a PR that looks commit-free and let anything

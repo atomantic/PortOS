@@ -14,6 +14,7 @@ import { execGh, ensureForgeReachable } from './github/github.js';
 import { getSelfLogin } from './prWatcher/discovery.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
+import { isExpectedGhSkipError } from '../lib/ghHandledWait.js';
 import { readPullRequestDiff } from '../lib/github/ghRawOutput.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { githubApiHost, githubRepoSpec } from '../lib/workTracker.js';
@@ -35,6 +36,7 @@ import {
 import { screenedPullRequestContent, screenedPullRequestFingerprint, screenedPullRequestFingerprintMatches } from '../lib/prReviewContent.js';
 import { screenUntrustedContent } from './untrustedContent.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
+import { firstLine, trimTo } from '../lib/textUtils.js';
 
 export const SECURITY_SCAN_MAX_OPEN_PRS = 200;
 export const SECURITY_SCAN_MAX_DIFF_CHARS = MODEL_ABUSE_GUARD_MAX_INPUT_CHARS;
@@ -399,17 +401,33 @@ const reportFor = (pr, diff, commits, verdict) => ({
 async function fetchPullRequestCommits(number, repoSpec, runGh) {
   const raw = await runGh([
     'pr', 'view', String(number), '--repo', repoSpec, '--json', 'commits',
-  ]).catch(() => null);
+  ]);
   const parsed = safeJSONParse(raw, null);
   return Array.isArray(parsed?.commits) ? parsed.commits : null;
 }
 
+/** `diff` and `commits` are null when they could not be read; `error` is the first refusal `gh` gave. */
 async function readPullRequestChanges(pr, target, runGh) {
-  const [diff, commits] = await Promise.all([
-    readPullRequestDiff(runGh, pr.number, target.repoSpec).catch(() => null),
+  const [diff, commits] = await Promise.allSettled([
+    readPullRequestDiff(runGh, pr.number, target.repoSpec),
     fetchPullRequestCommits(pr.number, target.repoSpec, runGh),
   ]);
-  return { diff, commits };
+  return { diff: diff.value ?? null, commits: commits.value ?? null, error: diff.reason ?? commits.reason ?? null };
+}
+
+/**
+ * A scan that ended because one request could not be read in full, so there is no verdict on it.
+ * `unreadable` tells a sweep to go on with the next request. A `gh` that is waiting or was
+ * cancelled would refuse the next one too, so that ends the sweep. `message` is for the operator:
+ * it holds only fixed text and the reason GitHub or `gh` gave, never contribution content.
+ */
+function unreadablePullRequest(pr, code, reason, { error = null, ...extra } = {}) {
+  const cause = trimTo(firstLine(error?.message), 240);
+  return failure(code, {
+    ...extra,
+    ...(isExpectedGhSkipError(error) ? {} : { unreadable: pr.number }),
+    message: `Pull request #${pr.number} could not be read: ${reason}${cause ? ` (${cause})` : ''}.`,
+  });
 }
 
 /** Recheck a saved decision without running either review model. */
@@ -434,10 +452,12 @@ export async function runPrReviewerSecurityScan({ app, target = null, largeInput
   const scanKey = securityScanFingerprint(resolvedTarget);
   if (!scanKey) return failure('security-scan-target-unidentifiable');
 
-  const requiresLargeInputFallback = resolvedTarget.prs.some(pr =>
+  const largeInputPr = resolvedTarget.prs.find(pr =>
     pr.linkedIssues?.some(issue => issue.body.length > LINKED_ISSUE_STANDARD_BODY_MAX_CHARS));
-  if (requiresLargeInputFallback && (!largeInputFallback?.providerId || !largeInputFallback?.model)) {
-    return failure(largeInputFallback ? 'security-scan-large-input-fallback-unconfigured' : 'security-scan-linked-issue-too-large', { scanKey });
+  if (largeInputPr && (!largeInputFallback?.providerId || !largeInputFallback?.model)) {
+    return unreadablePullRequest(largeInputPr,
+      largeInputFallback ? 'security-scan-large-input-fallback-unconfigured' : 'security-scan-linked-issue-too-large',
+      'its linked issue is too long for the review models, and no large-input fallback is set', { scanKey });
   }
 
   const reviewedPrs = [];
@@ -454,16 +474,19 @@ export async function runPrReviewerSecurityScan({ app, target = null, largeInput
   let guardModel = MODEL_ABUSE_GUARD.name;
   let guardRevision = MODEL_ABUSE_GUARD.revision;
   for (const pr of resolvedTarget.prs) {
-    if (pr.inputComplete === false || pr.linkedIssues?.some(issue => issue.truncated)) return failure('security-scan-linked-issue-too-large', { reviewedPrs, scanKey });
-    const { diff, commits } = await readPullRequestChanges(pr, resolvedTarget, runGh);
-    if (diff === null) return failure('security-scan-diff-unavailable', { reviewedPrs, scanKey });
+    const unreadable = (code, reason, error) => unreadablePullRequest(pr, code, reason, { error, reviewedPrs, scanKey });
+    if (pr.inputComplete === false || pr.linkedIssues?.some(issue => issue.truncated)) {
+      return unreadable('security-scan-linked-issue-too-large', 'its linked issues could not be read in full');
+    }
+    const { diff, commits, error } = await readPullRequestChanges(pr, resolvedTarget, runGh);
+    if (diff === null) return unreadable('security-scan-diff-unavailable', 'GitHub did not return its diff', error);
     // Fail closed on an unreadable commit log: screening a PR as though it had
     // no commit messages is the hidden-content gap the log was added to close.
-    if (commits === null) return failure('security-scan-pr-commits-unreadable', { reviewedPrs, scanKey });
+    if (commits === null) return unreadable('security-scan-pr-commits-unreadable', 'GitHub did not return its commit messages', error);
     if (typeof diff !== 'string' || diff.length > SECURITY_SCAN_MAX_DIFF_CHARS) {
-      return failure('security-scan-diff-too-large', { reviewedPrs, scanKey });
+      return unreadable('security-scan-diff-too-large', 'its diff is larger than the security scan accepts');
     }
-    if (!diff.trim()) return failure('security-scan-empty-diff', { reviewedPrs, scanKey });
+    if (!diff.trim()) return unreadable('security-scan-empty-diff', 'its diff is empty');
 
     // The linked issue's own text is contributor-authored public content, and it
     // is about to be quoted to a downstream reviewer as the requirement the diff
@@ -478,7 +501,7 @@ export async function runPrReviewerSecurityScan({ app, target = null, largeInput
     const prContent = screenedPullRequestContent(pr, diff, commits);
     const content = intentContent ? `${prContent}\n\n${intentContent}` : prContent;
     if (content.length > SECURITY_SCAN_MAX_DIFF_CHARS) {
-      return failure('security-scan-input-too-large', { reviewedPrs, scanKey });
+      return unreadable('security-scan-input-too-large', 'its text and diff together are larger than the security scan accepts');
     }
     // Structural findings (symlink out of the tree, new gitlink, non-media
     // binary, inline script in markup) are not visible as text a model-abuse
