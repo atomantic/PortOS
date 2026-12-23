@@ -7,6 +7,13 @@ description: Drive a Film (a screenplay with timed shots, stills, clips, soundtr
 
 Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../portos-api/SKILL.md)). A film is a Writers Room work of kind `screenplay`; `:id` is the work id and `:draftId` a draft version id. `GET /api/writers-room/works/:id` returns the manifest plus `activeDraftBody`; the active draft's `id` and `contentHash` there are what every later call echoes. Stills, clips and voices spend quota or money, so run each stage only when asked, and preview before queueing.
 
+## House rules
+
+Read the house rules first; add a rule here instead of in your own notes. `GET`, `POST` and `PATCH /api/production-rules` work as in [the Music Video skill](../portos-music-video/SKILL.md#house-rules). In a Film:
+
+- `promptAdditions` in every stills and clips preview has the rules as one `house-rules` entry. Send `"houseRules": false` in a preview and its queue call to leave them out once, or `PUT /api/production-rules/projects/film/:id` with `{"off":true}` for the whole film.
+- A rejected take says why with tags at the end of its label: `[[TAKE file.png | Wide try #extra-people | rejected]]`.
+
 ## Stage order
 
 Work top to bottom: check facts, try one risky shot, then batch. The checks are advice, not gates. The operator may skip a pilot test or keep a take you flagged; say what is unchecked and carry on. [The courier walkthrough](courier-walkthrough.md) applies steps 3 to 8 and 13 to three shots.
