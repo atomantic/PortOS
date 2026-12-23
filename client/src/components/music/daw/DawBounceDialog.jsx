@@ -121,7 +121,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
           </label>
           <label className="flex min-h-9 items-center gap-2 text-sm text-gray-200">
             <input type="radio" name="daw-bounce-range" disabled={!session.loopRange} checked={options.range === 'loop'} onChange={() => set({ range: 'loop' })} />
-            Loop range{session.loopRange ? ` (${formatTimecode(session.loopRange.startSec)}–${formatTimecode(session.loopRange.endSec)})` : ' (drag the ruler to set one)'}
+            Loop range{session.loopRange ? ` (${formatTimecode(session.loopRange.startSec)}–${formatTimecode(session.loopRange.endSec)})` : ' (none — set one in the timeline)'}
           </label>
         </div>
         <div>
