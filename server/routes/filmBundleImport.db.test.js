@@ -3,7 +3,7 @@ import { createWriteStream, existsSync, openAsBlob } from 'node:fs';
 import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -40,19 +40,24 @@ vi.mock('../services/writersRoom/db.js', async original => {
 });
 vi.mock('../services/writersRoom/local.js', async original => {
   const actual = await original();
-  return { ...actual, getWork: async id => {
-    if (!fixture.importPg) return actual.getWork(id);
-    const work = await (await import('../services/writersRoom/db.js')).readWork(id);
-    if (!work) throw Object.assign(new Error('Work not found'), { status: 404, code: 'NOT_FOUND' });
-    return work;
-  }, getWorkWithBody: async id => {
-    if (!fixture.importPg) return actual.getWorkWithBody(id);
+  const readImported = async id => {
     const manifest = await (await import('../services/writersRoom/db.js')).readWork(id);
     if (!manifest) throw Object.assign(new Error('Work not found'), { status: 404, code: 'NOT_FOUND' });
     const { readFile: read } = await import('node:fs/promises');
     const { join: pathJoin } = await import('node:path');
     const body = await read(pathJoin(fixture.root, 'writers-room', 'works', id, 'drafts', `${manifest.activeDraftVersionId}.md`), 'utf8');
     return { manifest, body };
+  };
+  return { ...actual, getWork: async id => {
+    if (!fixture.importPg) return actual.getWork(id);
+    const work = await (await import('../services/writersRoom/db.js')).readWork(id);
+    if (!work) throw Object.assign(new Error('Work not found'), { status: 404, code: 'NOT_FOUND' });
+    return work;
+  }, getWorkWithBody: async id => (fixture.importPg ? readImported(id) : actual.getWorkWithBody(id)),
+  getWorkForEditor: async id => {
+    if (!fixture.importPg) return actual.getWorkForEditor(id);
+    const { manifest, body } = await readImported(id);
+    return { ...manifest, activeDraftBody: body };
   } };
 });
 const subscribed = [];
@@ -80,6 +85,7 @@ const { mutateVideoHistory, readHistorySnapshot } = await import('../services/vi
 const { findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg/discovery.js');
 const { runFfmpegProcess } = await import('../lib/ffmpeg/process.js');
 const { probeVideoDuration } = await import('../lib/ffmpeg/probe.js');
+const { sharedMediaKind, withoutLocation } = await import('../lib/sharing/withoutLocation.js');
 const { default: routes } = await import('./writersRoom.js');
 const { createImageGalleryHandlers } = await import('./imageGalleryRead.js');
 
@@ -191,6 +197,53 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       expect(await readHistorySnapshot()).toHaveLength(2);
       expect((await fetch(`${base}/api/writers-room/works/${result.work.id}/film-bundle-stream`)).status).toBe(200);
     } finally { fixture.failWork = false; fixture.importPg = false; await closeLoopbackServer(server); }
+  }, 30000);
+
+  it('leaves the filming location out when asked, also from media an earlier import retained', async () => {
+    const bin = await findFfmpegWithLimiterLatency();
+    if (!bin) return;
+    const roomFor = name => { const root = createTempDataRoot(`portos-film-place-${name}-`); roots.push(root); fixture.root = root; return root; };
+    const sourceRoot = roomFor('source');
+    await Promise.all([PATHS.videos, PATHS.images].map(path => mkdir(path, { recursive: true })));
+    const clip = join(PATHS.videos, 'phone.mp4'), photo = join(PATHS.images, 'phone.jpg');
+    expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', 'color=c=blue:s=16x16:r=2', '-t', '1', '-c:v', 'mpeg4', '-metadata', 'location=+12.3456-045.6789/', clip] })).ok).toBe(true);
+    await sharp({ create: { width: 8, height: 4, channels: 3, background: 'blue' } }).withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '12/1 34/1 56/1' } }).toFile(photo);
+    const library = [await readFile(clip), await readFile(photo)];
+    const work = await createWork({ title: `Fictional places ${randomUUID()}`, kind: 'screenplay' });
+    workIds.push(work.id);
+    await saveDraftBody(work.id, 'INT. FICTIONAL ROOM\n[[TAKE phone.mp4]]\n[[TAKE phone.jpg]]');
+    const app = express();
+    app.use('/api/writers-room', routes);
+    app.use(errorMiddleware);
+    const server = await startLoopbackServer(app);
+    const base = `http://127.0.0.1:${server.address().port}/api/writers-room/works`;
+    const namesPlace = async path => await withoutLocation(path, join(PATHS.data, `copy-${basename(path)}`), { kind: sharedMediaKind(path) }) !== path;
+    const exportZip = async (id, query = '') => {
+      const response = await fetch(`${base}/${id}/film-bundle-stream${query}`);
+      expect(response.status, await response.clone().text()).toBe(200);
+      return Buffer.from(await response.arrayBuffer());
+    };
+    const importInto = async (zip, name) => {
+      roomFor(name);
+      const form = new FormData(); form.append('file', new Blob([zip]), 'film.zip');
+      const response = await fetch(`${base}/import-film-bundle`, { method: 'POST', body: form }), result = await response.json();
+      expect(response.status, JSON.stringify(result)).toBe(201);
+      workIds.push(result.work.id);
+      const paths = result.work.filmBundle.media.map(item => join(PATHS[item.area], item.localFilename));
+      return { id: result.work.id, located: await Promise.all(paths.map(namesPlace)) };
+    };
+    try {
+      const exact = await exportZip(work.id), clean = await exportZip(work.id, '?locations=omit');
+      expect([await readFile(clip), await readFile(photo)]).toEqual(library);
+      fixture.importPg = true;
+      const fromClean = await importInto(clean, 'clean');
+      expect(fromClean.located).toEqual([false, false]);
+      await exportZip(fromClean.id);
+      const fromExact = await importInto(exact, 'exact');
+      expect(fromExact.located).toEqual([true, true]);
+      const cleaned = await exportZip(fromExact.id, '?locations=omit');
+      expect((await importInto(cleaned, 'last')).located).toEqual([false, false]);
+    } finally { fixture.importPg = false; fixture.root = sourceRoot; await closeLoopbackServer(server); }
   }, 30000);
 
   it('streams a large ZIP64 render through the endpoint and resumes after publication fails', async () => {

@@ -14,11 +14,6 @@ let cacheTimestamp = 0;
 const CACHE_TTL_MS = 2000; // 2 second cache TTL
 const queueHistoryWrite = createFileWriteQueue();
 
-export const withLiveRestore = restore => queueHistoryWrite(() => restore(() => {
-  cacheRevision += 1;
-  historyCache = null;
-}));
-
 async function loadHistory() {
   // Return cached data if still valid
   const now = Date.now();

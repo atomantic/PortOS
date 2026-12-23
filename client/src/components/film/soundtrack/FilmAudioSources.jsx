@@ -104,6 +104,7 @@ export default function FilmAudioSources({ target, track = null, workId, title =
       if (mounted.current) setBusy(false);
     }
   });
+  const bringFile = (file) => run(async (done) => done(await soundtrack.importTake(file)));
   const disabled = soundtrack.busy || Boolean(soundtrack.error);
   const apply = (keep) => {
     stopAudition();
@@ -122,10 +123,7 @@ export default function FilmAudioSources({ target, track = null, workId, title =
       {source === 'microphone' && <Microphone target={target} track={track} />}
       {source === 'file' && (
         <FilePickerButton className={button} accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" ariaLabel={`Choose file for ${target.label}`} disabled={disabled || busy}
-          onChange={(event) => {
-            const file = event.target.files[0];
-            return file ? run(async (done) => done(await soundtrack.importTake(file))) : undefined;
-          }}>{busy ? 'Importing…' : 'Choose file'}</FilePickerButton>
+          onChange={(event) => (event.target.files[0] ? bringFile(event.target.files[0]) : undefined)}>{busy ? 'Importing…' : 'Choose file'}</FilePickerButton>
       )}
       {source === 'library' && (
         <select aria-label={`Library audio for ${target.label}`} className={`${field} w-full`} value="" onFocus={loadLibrary} onPointerDown={loadLibrary}
@@ -147,7 +145,7 @@ export default function FilmAudioSources({ target, track = null, workId, title =
         </div>
       )}
       {source === 'music' && <FilmMusicModel title={title} target={target} shot={shot} onTake={received} />}
-      {source === 'suno' && <FilmSunoSource title={title} target={target} onTake={received} />}
+      {source === 'suno' && <FilmSunoSource title={title} target={target} busy={disabled || busy} onTake={received} onFile={bringFile} />}
       {(source === 'synth' || source === 'supercollider') && (
         <div className="space-y-1">
           <p className="text-port-text-muted">{source === 'synth' ? 'Write the cue as code and render it on this machine with the built-in synth. No cost.'

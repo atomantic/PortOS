@@ -91,6 +91,7 @@ const PULL_REQUEST = {
   mergeStateStatus: 'DIRTY',
   mergeable: 'CONFLICTING',
   labels: ['bug'],
+  resolveEligible: true,
   reviewEligible: true,
   doReviewEligible: true,
   mergeEligible: true,
@@ -527,6 +528,16 @@ describe('PullRequestsTab', () => {
       'Started an agent to review, fix, and merge when ready: GitHub #17',
     ));
     expect(await screen.findByRole('link', { name: /Do:Review: Queued/ })).toBeInTheDocument();
+  });
+
+  it('marks a fork and offers only the actions the server allows for its author', async () => {
+    getAppPullRequests.mockResolvedValue(okPayload([{ ...PULL_REQUEST, isCrossRepository: true, resolveEligible: false }]));
+    await renderTab();
+
+    expect(await screen.findByText('from a fork')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resolve & merge' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Untrusted:Review' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Merge/ })).toBeInTheDocument();
   });
 
   it('hides Do:Review on a GitLab forge, where slashdo PR mode cannot run', async () => {

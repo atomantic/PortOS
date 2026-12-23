@@ -23,7 +23,7 @@ import { runCliBounded } from '../lib/runCliBounded.js';
 import { getInstanceId } from './instanceIdentity.js';
 import { readAgentsStateForSafetyCheck } from './cos/cosState.js';
 import { getAgentRecord } from './cos/cosAgentRecord.js';
-import { verifyClaimDisposition, verifyCleanupClaimDisposition } from './claimDisposition.js';
+import { verifyClaimDisposition } from './claimDisposition.js';
 import { buildMainRedIssueBody, mainHealthRecoveryLine } from '../../scripts/ci-nightly-report.js';
 
 const target = { forge: 'github', fullName: 'example/project', webHost: 'github.example.test', apiHost: 'github.example.test', repoSpec: 'github.example.test/example/project' };
@@ -188,23 +188,6 @@ describe('selected claim tracker completion', () => {
       expect(await verify({ reportedOutcome: { status: 'blocked', reason: 'Unmet prerequisite.', recovery: { mode } } })).toBeNull();
     }
     expect(execGh).not.toHaveBeenCalled();
-  });
-
-  it('reads parked issue evidence for a completed cleanup owner without converting its outcome', async () => {
-    parkIssue();
-    const outcome = { status: 'incomplete', recovery: { mode: 'cleanup' } };
-    const owner = { ...agent, status: 'completed', metadata: { ...agent.metadata, isWorktree: false, configClaimFlow: true,
-      claimBranches: ['claim/issue-42'], checkoutSeeds: [{ agentId: agent.id, branch: 'claim/issue-42',
-        repoPath: '/example/project', path: '/example/claim' }] },
-    result: { executionSuccess: true, deliveryRecoveryOwned: true, cleanupPending: true, taskOutcome: outcome } };
-    expect(await verifyCleanupClaimDisposition({ task, agent: owner })).toMatchObject({ status: 'verified',
-      issues: [{ issue: 42, disposition: 'operator-blocked' }] });
-    expect(owner.result.taskOutcome).toEqual(outcome);
-    owner.metadata.executionInterruption = { reason: 'interrupted' };
-    expect(await verifyCleanupClaimDisposition({ task, agent: owner })).toBeNull();
-    delete owner.metadata.executionInterruption;
-    owner.result.executionSuccess = false;
-    expect(await verifyCleanupClaimDisposition({ task, agent: owner })).toBeNull();
   });
 
   it('verifies exact remote ancestry when the live default head has not been fetched locally', async () => {

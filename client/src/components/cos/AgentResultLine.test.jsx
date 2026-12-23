@@ -33,16 +33,6 @@ it('does not invent assessment or delivery validation for ordinary successful ru
   expect(screen.queryByText('Delivery validation failed')).not.toBeInTheDocument();
 });
 
-it.each([
-  ['abandoned', 'Completion audit abandoned because the task was deleted.'],
-  ['unresolved', 'Completion audit unresolved. Scheduled retries stopped.'],
-])('shows a settled cleanup audit alongside the original execution result: %s', (status, message) => {
-  const metadata = status === 'abandoned' ? { repoStateVerification: { status } } : { completionCleanup: { status } };
-  render(<AgentResultLine agent={{ result: { success: false }, metadata }} />);
-  expect(screen.getByText(message)).toBeInTheDocument();
-  expect(screen.getByText('Failed')).toBeInTheDocument();
-});
-
 it('does not present blocked publication as completed delivery', () => {
   render(<AgentResultLine agent={{ result: { success: true, validationPassed: true }, metadata: { publicationValidation: { status: 'blocked', reason: 'pregate-nonzero' } } }} />);
   expect(screen.getByText('Execution completed')).toBeInTheDocument();
@@ -205,49 +195,44 @@ it('shows clean worktree removal without claiming merged delivery when no PR was
   expect(screen.queryByText('Code delivery still needs verification.')).not.toBeInTheDocument();
 });
 
-it('shows the verified assigned PR without claiming later local work was delivered or preserved', () => {
+it('shows each merged pull request from the forge, and keeps a held worktree separate from the merge', async () => {
   const prUrl = 'https://github.com/example/repo/pull/42';
-  const agent = { result: { success: true, executionSuccess: true, cleanupPending: true,
-    taskOutcome: { status: 'no-action-needed', reason: 'The assigned review target is merged.' } }, metadata: {
-    taskOutcomeSource: 'forge-verification', reviewLoopMergeTarget: { url: prUrl, branch: 'example' },
-    mergedReviewFollowUp: { status: 'verified', prUrl }, cleanupOutcome: { status: 'blocked', reason: 'worktree-dirty' },
-  } };
-  const view = render(<AgentResultLine agent={agent} />);
-  expect(screen.getByText('Assigned pull request merged.')).toBeInTheDocument();
-  expect(screen.getByText('Later local work may still need delivery verification.')).toBeInTheDocument();
+  const merged = { branch: 'claim/issue-7', url: prUrl, head: 'a'.repeat(40), mergedAt: '2026-01-01T00:00:00Z' };
+  const agent = { result: { success: true, executionSuccess: true, validationPassed: true, taskOutcome: { status: 'completed', reason: 'Delivered.' } },
+    metadata: { mergedPullRequests: [merged, { ...merged, branch: 'claim/issue-8', url: prUrl.replace('42', '43') }],
+      completionCleanup: { status: 'completed', stages: { worktree: { status: 'done' } } } } };
+  const { MemoryRouter } = await import('../../lib/router/index.js');
+  const view = render(<AgentResultLine agent={agent} />, { wrapper: MemoryRouter });
+  expect(screen.getByText('Completed successfully')).toBeInTheDocument();
+  expect(screen.getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')]))
+    .toEqual([['#42', prUrl], ['#43', prUrl.replace('42', '43')]]);
+  expect(screen.queryByText('Local worktree cleanup is pending.')).not.toBeInTheDocument();
+
+  view.rerender(<AgentResultLine agent={{ ...agent, metadata: { ...agent.metadata,
+    completionCleanup: { status: 'pending', stages: { worktree: { status: 'held' } } } } }} />);
+  expect(screen.getByRole('link', { name: '#42' })).toBeInTheDocument();
   expect(screen.getByText('Local worktree cleanup is pending.')).toBeInTheDocument();
-  expect(screen.queryByText('Delivery verified.')).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'schedule' })).toHaveAttribute('href', '/cos/schedule?task=branch-reconcile');
   expect(screen.queryByText('Completed successfully')).not.toBeInTheDocument();
+});
 
-  view.rerender(<AgentResultLine agent={{ ...agent, result: { ...agent.result, success: false,
-    taskOutcome: { status: 'incomplete', reason: 'Cleanup is pending.', recovery: { mode: 'cleanup' } } } }} />);
-  expect(screen.getByText('Task incomplete')).toBeInTheDocument();
-  expect(screen.getByText('Assigned pull request merged.')).toBeInTheDocument();
-  expect(screen.getByText('Later local work may still need delivery verification.')).toBeInTheDocument();
-
-  view.rerender(<AgentResultLine agent={{ ...agent, metadata: { ...agent.metadata,
-    cleanupOutcome: { status: 'blocked', reason: 'absent-checkout-settlement-unverified', committedIntegrationVerified: true } } }} />);
-  expect(screen.getByText('Assigned pull request merged.')).toBeInTheDocument();
-  expect(screen.getByText('Later local work may still need delivery verification.')).toBeInTheDocument();
-  expect(screen.getByText('Local worktree cleanup is pending.')).toBeInTheDocument();
-  expect(screen.queryByText('Code merged.')).not.toBeInTheDocument();
-
-  for (const metadata of [
-    { ...agent.metadata, mergedReviewFollowUp: { status: 'verified', prUrl: 'https://github.com/example/repo/pull/99' } },
-    { ...agent.metadata, mergedReviewFollowUp: { status: 'unverified', prUrl } },
-    { ...agent.metadata, taskOutcomeSource: 'sentinel' },
-    { ...agent.metadata, reviewLoopMergeTarget: null },
+it('shows the assigned pull request as merged only from a forge check of that same pull request', () => {
+  const prUrl = 'https://github.com/example/repo/pull/42';
+  const metadata = { taskOutcomeSource: 'forge-verification', reviewLoopMergeTarget: { url: prUrl, branch: 'example' },
+    mergedReviewFollowUp: { status: 'verified', prUrl } };
+  const agent = { result: { success: true, executionSuccess: true,
+    taskOutcome: { status: 'no-action-needed', reason: 'The assigned review target is merged.' } }, metadata };
+  const view = render(<AgentResultLine agent={agent} />);
+  expect(screen.getByRole('link', { name: '#42' })).toHaveAttribute('href', prUrl);
+  for (const change of [
+    { mergedReviewFollowUp: { status: 'verified', prUrl: 'https://github.com/example/repo/pull/99' } },
+    { mergedReviewFollowUp: { status: 'unverified', prUrl } },
+    { taskOutcomeSource: 'sentinel' },
+    { reviewLoopMergeTarget: null },
   ]) {
-    view.rerender(<AgentResultLine agent={{ ...agent, result: { ...agent.result, success: false }, metadata }} />);
-    expect(screen.queryByText('Assigned pull request merged.')).not.toBeInTheDocument();
-    expect(screen.getByText('Cleanup pending.')).toBeInTheDocument();
+    view.rerender(<AgentResultLine agent={{ ...agent, metadata: { ...metadata, ...change } }} />);
+    expect(screen.queryByText(/Pull request merged/)).not.toBeInTheDocument();
   }
-
-  view.rerender(<AgentResultLine agent={{ ...agent, metadata: { ...agent.metadata,
-    cleanupOutcome: { status: 'verified', committedIntegrationVerified: true } } }} />);
-  expect(screen.getByText('Code merged.')).toBeInTheDocument();
-  expect(screen.getByText('Local worktree cleaned up.')).toBeInTheDocument();
-  expect(screen.queryByText('Later local work may still need delivery verification.')).not.toBeInTheDocument();
 });
 
 it('lets verified current cleanup supersede a stale cleanup-only handoff even without merged PR', () => {
@@ -286,21 +271,6 @@ it('retains a cleanup-only task hold when another branch obligation is unresolve
     cleanupOutcome: { status: 'verified', committedIntegrationVerified: true, total: 2, unresolved: 1 },
   } };
   render(<AgentResultLine agent={agent} />);
-  expect(screen.getByText('Task incomplete')).toBeInTheDocument();
-  expect(screen.queryByText('Completed successfully')).not.toBeInTheDocument();
-});
-
-it('shows verified eventual delivery instead of the earlier pre-merge contention verdict', () => {
-  const agent = { result: { success: false, executionSuccess: true,
-    taskOutcome: { status: 'incomplete', reason: 'Earlier main movement.' } }, metadata: {
-    repoStateVerification: { status: 'completed', deliveryVerified: true },
-    cleanupOutcome: { status: 'verified', reason: 'already-absent-merged', committedIntegrationVerified: true },
-  } };
-  const view = render(<AgentResultLine agent={agent} />);
-  expect(screen.getByText('Completed successfully')).toBeInTheDocument();
-  expect(screen.queryByText('Task incomplete')).not.toBeInTheDocument();
-  view.rerender(<AgentResultLine agent={{ ...agent, metadata: { ...agent.metadata,
-    cleanupOutcome: { status: 'blocked', committedIntegrationVerified: true } } }} />);
   expect(screen.getByText('Task incomplete')).toBeInTheDocument();
   expect(screen.queryByText('Completed successfully')).not.toBeInTheDocument();
 });

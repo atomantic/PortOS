@@ -216,8 +216,5 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/catalog/ingredients/:id/media',
     // A client build from before POST /api/media/usages/lookup fetches the whole index here on mount.
     'GET /api/media/usages',
-    // Pre-#25433 DashboardGuide builds reserve and acknowledge the auto-opening setup modal on boot.
-    'POST /api/settings/onboarding/present',
-    'POST /api/settings/onboarding/presented',
   ]),
 });

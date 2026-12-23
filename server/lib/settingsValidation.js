@@ -6,7 +6,6 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { recipeIds } from './setupRecipes.js';
 import { CREATIVE_PROVIDER_POLICIES } from './codeAnimation/benchmarkParams.js';
 import { z } from './schema/index.js';
 import { HHMM_STRICT_RE } from './timezone.js';
@@ -479,23 +478,6 @@ export const renderFormSettingsSchema = z.object({
   negativePrompt: z.string().max(4000).optional(),
   extraStyle: z.string().max(4000).optional(),
 }).strict();
-
-const recipePreferenceSchema = z.object({
-  decision: z.enum(['interested', 'remind_later', 'not_interested', 'reopen']).optional(),
-  presentedRevision: z.number().int().nonnegative().optional(),
-}).strict();
-// The operator's own statement about backups PortOS cannot see. Recorded as
-// asserted coverage, never treated as a verified snapshot.
-export const recoveryCoverageSchema = z.object({ kind: z.enum(['time-machine', 'other', 'none']) }).strict();
-export const onboardingSettingsSchema = z.object({
-  welcomeRevision: z.number().int().nonnegative().optional(),
-  recoveryCoverage: recoveryCoverageSchema.extend({ recordedAt: z.string().datetime() }).strict().optional(),
-  recipes: z.object(Object.fromEntries(recipeIds.map(id => [id, recipePreferenceSchema.optional()]))).strict().optional(),
-}).strict();
-export const onboardingRecipeSchema = z.enum(recipeIds);
-export const onboardingDecisionSchema = recipePreferenceSchema.pick({ decision: true }).required();
-export const onboardingAcknowledgmentSchema = z.object({ presentationId: z.string().uuid() }).strict();
-export const onboardingPresentationRequestSchema = z.object({}).strict();
 
 export const settingsPutSchema = z.custom(isPlainObject, 'Expected a settings object').default({});
 

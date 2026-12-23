@@ -68,18 +68,13 @@ export function isStaleRetryHold(metadata, now = Date.now(), graceMs = RETRY_HOL
   return now - since >= graceMs;
 }
 
-/** Repository verification owns these tasks across completion and restarts. */
-export const isDeliveryCleanupHeld = metadata => metadata?.deliveryRecovery === 'cleanup'
-  && typeof metadata.deliveryRecoveryAgentId === 'string' && metadata.deliveryRecoveryAgentId.length > 0;
-
-/** Extract the protected cleanup/retry owner ids from tasks. Only active (`in_progress`) metadata counts (historical flags on completed results don't establish ownership); `hasUnattributedRetryHold` is true when any carries a legacy boolean hold, which could belong to any completed run until resolved. */
+/** Extract the protected retry owner ids from tasks. Only active (`in_progress`) metadata counts (historical flags on completed results don't establish ownership); `hasUnattributedRetryHold` is true when any carries a legacy boolean hold, which could belong to any completed run until resolved. */
 export function collectProtectedCleanupOwners(tasks) {
   const ownerIds = new Set();
   let hasUnattributedRetryHold = false;
   for (const task of tasks || []) {
     if (task?.status !== 'in_progress') continue;
     const meta = task.metadata;
-    if (isDeliveryCleanupHeld(meta)) ownerIds.add(meta.deliveryRecoveryAgentId);
     if (isRetryHeld(meta)) {
       const holder = retryHoldOwnerId(meta);
       if (holder) ownerIds.add(holder);

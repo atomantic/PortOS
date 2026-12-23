@@ -7,7 +7,14 @@ export const KINDS = {
   story: 'Story treatment', visual: 'Visual study brief', research: 'Research brief', plan: 'Build plan',
 };
 export const SOURCES = { commission: 'Commissions', mind: 'The Mind', idea: 'Your Brain ideas' };
-export const WAITING = { queued: 'Queued for a nightly slot', running: 'Drafting', failed: 'Did not finish' };
+const WAITING_DRAFT = { queued: 'Queued for a nightly slot', running: 'Drafting', failed: 'Did not finish' };
+const WAITING = { ...WAITING_DRAFT, queued: 'Being made', running: 'Being made' };
+
+/** What a sketch with nothing to show yet waits for; undefined for every other. Only a draft of a Brain idea waits for the night. */
+export const waitingText = ({ status, idea_id: ideaId }) => (ideaId ? WAITING_DRAFT : WAITING)[status];
+
+/** Whether the server can render this unfinished idea again: a picture or clip of a commission that still exists. */
+export const canTryAgain = ({ status, kind, source, source_name: commission }) => status === 'failed' && ['image', 'clip'].includes(kind) && source === 'commission' && !!commission;
 
 /** `image:<filename>`, `video:<job id>` or `track:<track id>`, as the render hook stores it. */
 export function mediaRef(key) {

@@ -3,8 +3,9 @@ import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
-const f = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), rate: vi.fn(), decide: vi.fn(), session: vi.fn() }));
+const f = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), rate: vi.fn(), decide: vi.fn(), retry: vi.fn(), session: vi.fn() }));
 vi.mock('../services/creativeSketches/store.js', () => ({ listSketches: f.list, readSketch: f.read, rateSketch: f.rate, decideSketch: f.decide }));
+vi.mock('../services/creativeSketches/sketchSet.js', () => ({ retrySketch: f.retry }));
 vi.mock('../services/auth.js', () => ({ verifyRequestSessionIdentity: f.session }));
 
 import router from './creativeSketches.js';
@@ -36,6 +37,15 @@ describe('creative sketch API', () => {
     expect(f.list).toHaveBeenCalledExactlyOnceWith({ source: 'commission', unrated: true, limit: 12 });
     expect((await request(app).post(`${url}/rating`).send({ rating: 'good' })).status).toBe(200);
     expect((await request(app).post(`${url}/decision`).send({ action: 'park' })).status).toBe(200);
+  });
+
+  it('tries an unfinished idea again', async () => {
+    signedIn();
+    f.retry.mockResolvedValue({ id, status: 'queued' });
+    const answer = await request(app).post(`${url}/decision`).send({ action: 'retry' });
+    expect([answer.status, answer.body]).toEqual([200, { id, status: 'queued' }]);
+    expect(f.retry).toHaveBeenCalledExactlyOnceWith(id);
+    expect(f.decide).not.toHaveBeenCalled();
   });
 
   it('keeps idea drafts, and any list that could hold one, with the signed-in user', async () => {

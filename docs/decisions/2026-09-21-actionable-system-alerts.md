@@ -20,6 +20,8 @@ The alert audit retains these signals:
   overdue check-ins, or gave a longer check-in interval is not stalled until then.
   Mark resolved covers the goals stalled at that moment; the alert returns only
   for a goal that stalls later.
+  When PortOS recorded work in a stalled goal's areas since its last update, the
+  alert names that work and asks for news.
 - Explicit approvals, unresolved task blocks, and requested feedback: provide the input.
 
 Successful automatic restarts remain activity logs, not unresolved health issues.

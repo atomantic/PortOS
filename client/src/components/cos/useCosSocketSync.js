@@ -178,10 +178,6 @@ export default function useCosSocketSync({
       }
     };
     const stopCosLog = subscribeSocketEvent('cos:log', handleCosLog, socket);
-    const handleRecoveryScheduleChanged = event => {
-      if (needsRef.current.agents && event?.id === 'cos-pending-merge-sweep') refreshQueue();
-    };
-    const stopSchedulerChanged = subscribeSocketEvent('cos:scheduler:changed', handleRecoveryScheduleChanged, socket);
 
     // Stable reference data has its own invalidation path, independent of the queue.
     const handleAppsChanged = coalesce(() => {
@@ -216,7 +212,6 @@ export default function useCosSocketSync({
       stopAgentCompleted();
       stopHealthCheck();
       stopCosLog();
-      stopSchedulerChanged();
       stopLearningChanged();
       stopAgentsChanged();
       refreshAgents.cancel();

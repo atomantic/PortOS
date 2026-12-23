@@ -3,7 +3,7 @@
  * that provider may still be handed.
  */
 
-import { localRuntimeNamespace, isAntigravityProvider, isOpencodeProvider, antigravityCatalogListsModel, filterSelectableModels } from './provider/providerModels.js';
+import { localRuntimeNamespace, isAntigravityProvider, isOpencodeProvider, isConfiguredDefaultModel, antigravityCatalogListsModel, filterSelectableModels } from './provider/providerModels.js';
 import { PORTS } from './ports.js';
 import { localEndpointPort } from './localEndpoint.js';
 
@@ -86,6 +86,30 @@ export function localRuntimeKind(provider) {
 /** `namespace/model` → bare id, splitting on the FIRST slash only, as OpenCode does. */
 const bareOpencodeModel = (value) => value.slice(value.indexOf('/') + 1);
 
+const OWN_MODEL_KEYS = ['defaultModel', 'lightModel', 'mediumModel', 'heavyModel', 'ultraModel'];
+
+/**
+ * Whether the record itself names `model` as its default or a tier pin. Such a model is valid for it even when
+ * `models`, a fixed list nobody refreshes, lags behind. Not for agy: that list is the CLI's own live catalog,
+ * so a pin missing from it is retired. A configured-default sentinel names no model.
+ * @param {object|null|undefined} provider
+ * @param {string|null|undefined} model
+ * @returns {boolean}
+ */
+export function providerNamesModel(provider, model) {
+  if (typeof model !== 'string' || !model || isConfiguredDefaultModel(model) || isAntigravityProvider(provider)) return false;
+  return OWN_MODEL_KEYS.some((key) => provider?.[key] === model);
+}
+
+/**
+ * `models` lists it, or the record names it. Use this wherever a run's model is checked against a provider.
+ * @param {object|null|undefined} provider
+ * @param {string|null|undefined} model
+ * @returns {boolean}
+ */
+export const providerListsModel = (provider, model) =>
+  Boolean(provider?.models?.includes(model)) || providerNamesModel(provider, model);
+
 /**
  * Whether a provider may be handed `model` — the ONE rule for validating a stored pin.
  *
@@ -101,7 +125,7 @@ const bareOpencodeModel = (value) => value.slice(value.indexOf('/') + 1);
 export function modelPinIsOffered(provider, model) {
   const offered = Array.isArray(provider?.models) ? provider.models : [];
   if (offered.length === 0 || localRuntimeKind(provider)) return true;
-  if (offered.includes(model)) return true;
+  if (providerListsModel(provider, model)) return true;
   if (typeof model !== 'string' || model.trim() === '') return false;
 
   const id = model.trim();

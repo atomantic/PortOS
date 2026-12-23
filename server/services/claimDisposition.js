@@ -70,7 +70,7 @@ function unboundPicker(agent, source, instanceId, { allowReleasedBranches = fals
       meta[key] == null || (Array.isArray(meta[key]) && !meta[key].length))
     && (meta.checkoutCapture == null || meta.checkoutCapture.status === 'captured')
     && !meta.cleanupOutcome && !Object.keys(meta.cleanupOutcomes || {}).length
-    && !meta.reviewHandoff && !agent.result?.cleanupPending;
+    && !meta.reviewHandoff;
 }
 
 async function verifyQueueOwnership({ task, agent, source, inFlight, target, run }) {
@@ -333,20 +333,6 @@ export async function verifyClaimDisposition({ task, agent, reportedOutcome, suc
   return inspectClaimDisposition(task, agent, reportedOutcome.status === 'no-action-needed');
 }
 
-/** Read the same tracker evidence during a cleanup hold without settling the
- * task or authorizing retirement. The completed swarm remains the owner of its
- * captured checkouts while the service retains any no-PR stand-down. */
-export async function verifyCleanupClaimDisposition({ task, agent }) {
-  const result = agent?.result;
-  if (agent?.status !== 'completed' || agent.metadata?.isWorktree !== false
-    || agent.metadata?.configClaimFlow !== true || result?.executionSuccess !== true
-    || result.validationPassed === false || result.cleanupPending !== true || result.deliveryRecoveryOwned !== true
-    || result.executionInterruption || agent.metadata?.executionInterruption
-    || !['incomplete', 'blocked'].includes(result.taskOutcome?.status)
-    || result.taskOutcome?.recovery?.mode !== 'cleanup' || !hasClaimFlowContract(task)) return null;
-  return inspectClaimDisposition(task, agent);
-}
-
 async function resolveClaimContext(task, agent) {
   if (!task?.id || agent?.taskId !== task.id) return unverified('task-binding-unverified');
   const app = await getAppDataForTask(task);
@@ -360,7 +346,7 @@ async function resolveClaimContext(task, agent) {
   return { app, source, tracker, target };
 }
 
-const isFreshUnboundClaim = metadata => metadata?.claimTarget == null && !metadata?.deliveryRecovery
+const isFreshUnboundClaim = metadata => metadata?.claimTarget == null
   && !metadata?.resumedFromAgentId && !metadata?.existingBranch && !metadata?.resumeWorktreePath;
 
 function isEligibleForQueueExhaustion({ task, agent, source, tracker, allowQueueExhaustion }) {
@@ -451,7 +437,7 @@ async function verifyClaimCheckouts({ selected, numbers, issues, source, agent, 
   return null;
 }
 
-async function inspectClaimDisposition(task, agent, allowQueueExhaustion = false) {
+async function inspectClaimDisposition(task, agent, allowQueueExhaustion) {
   const context = await resolveClaimContext(task, agent);
   if (context.status) return context;
   const { app, source, tracker, target } = context;

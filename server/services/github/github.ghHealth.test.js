@@ -13,7 +13,6 @@ vi.mock('../../lib/fileUtils.js', () => ({
     save: async (data) => data,
     mutate: async (fn) => { const data = { repos: {}, secrets: {} }; return (await fn(data)) ?? data; },
     invalidateCache: () => {},
-    withLiveRestore: (restore) => restore(() => {}),
   }),
   safeJSONParse: (raw, fallback) => { try { return JSON.parse(raw); } catch { return fallback; } }
 }));

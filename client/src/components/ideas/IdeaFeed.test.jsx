@@ -33,7 +33,7 @@ const show = async (path = '/creative-commission', props = {}) => {
   render(<MemoryRouter initialEntries={[path]}><Where /><IdeaFeed empty={<p>Nothing yet</p>} {...props} /></MemoryRouter>);
   await act(async () => {});
 };
-const cards = () => screen.getAllByRole('button', { name: /^Open / }).map((card) => card.getAttribute('aria-label').replace(/^Open (.*),.*$/, '$1'));
+const cards = (options) => screen.getAllByRole('button', { name: /^Open /, ...options }).map((card) => card.getAttribute('aria-label').replace(/^Open (.*),.*$/, '$1'));
 const card = (title) => screen.getByRole('button', { name: new RegExp(`^Open ${title}`) });
 
 beforeEach(() => {
@@ -116,6 +116,75 @@ describe('Ideas feed', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Park' }));
     await waitFor(() => expect(screen.queryByText('1 idea did not finish')).toBeNull());
     expect(api.decideSketch).toHaveBeenCalledExactlyOnceWith('f-1', { action: 'park' }, { silent: true });
+  });
+
+  describe('an idea that did not finish', () => {
+    const reason = 'The image model is not installed.';
+    const failed = sketch('f-1', 'image', 'Glass orchard', { status: 'failed', failure_reason: reason, updated_at: at(9) });
+    const open = async (row) => {
+      api.listSketches.mockResolvedValue([row, text]);
+      api.getSketch.mockResolvedValue({ ...row, request: {}, output: null });
+      await show(`/creative-commission?sketch=${row.id}`);
+      return within(await screen.findByRole('dialog'));
+    };
+
+    it('is made again on request, leaves the page meanwhile, and comes back as a card', async () => {
+      const dialog = await open(failed);
+      let answer;
+      api.decideSketch.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+      expect(api.decideSketch).toHaveBeenCalledExactlyOnceWith('f-1', { action: 'retry' }, { silent: true });
+      expect(screen.queryByText('1 idea did not finish')).toBeNull();
+      expect(dialog.getByRole('status')).toHaveTextContent('Being made.');
+      expect(dialog.queryByRole('button', { name: 'Try again' })).toBeNull();
+      await act(async () => { answer({ ...failed, status: 'queued', failure_reason: null, request: {}, output: null }); });
+      expect(cards({ hidden: true })).toEqual(['Small weather']);
+
+      const ready = { ...failed, status: 'ready', failure_reason: null, media_key: 'image:orchard.png', updated_at: at(20) };
+      api.listSketches.mockResolvedValue([ready, text]);
+      api.getSketch.mockResolvedValue({ ...ready, request: {}, output: null });
+      await act(async () => { socket.emit('creative-sketch:changed', { ids: ['f-1'] }); }); // The echo of the press.
+      await act(async () => { socket.emit('creative-sketch:changed', { ids: ['f-1'] }); });
+      expect(await screen.findByText('The exact picture prompt.')).toBeInTheDocument();
+      expect(cards({ hidden: true })).toEqual(['Glass orchard', 'Small weather']);
+    });
+
+    it('comes back with the new reason when it cannot start, beside what the try before ended with', async () => {
+      const dialog = await open(failed);
+      api.decideSketch.mockResolvedValue({ ...failed, failure_reason: 'The Codex backend is off.', updated_at: at(20), output: null, request: { attempts: [{ failedAt: at(9), failureReason: reason, jobId: null }] } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(dialog.getByRole('alert')).toHaveTextContent('The Codex backend is off.'));
+      expect(dialog.getByText(/^Tried before, .*The image model is not installed\.$/)).toBeInTheDocument();
+      expect(screen.getByText('1 idea did not finish')).toBeInTheDocument();
+    });
+
+    it('follows another screen that was faster', async () => {
+      const dialog = await open(failed);
+      api.decideSketch.mockRejectedValue(new Error('This sketch changed and no longer allows that. Reload it.'));
+      api.getSketch.mockImplementation(() => new Promise((resolve) => { setTimeout(() => resolve({ ...failed, status: 'queued', failure_reason: null, request: {}, output: null })); }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      await waitFor(() => expect(screen.queryByText('1 idea did not finish')).toBeNull());
+      expect(dialog.getByRole('status')).toHaveTextContent('Being made.');
+    });
+
+    it('stays as it was when the server refuses', async () => {
+      const dialog = await open(failed);
+      api.decideSketch.mockRejectedValue(new Error('Refused'));
+      fireEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Refused'));
+      expect(dialog.getByRole('alert')).toHaveTextContent(reason);
+      expect(screen.getByText('1 idea did not finish')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['a tune', { kind: 'synth' }], ['a text', { kind: 'text' }], ['the image of a deleted commission', { source_name: null }],
+      ['an image of the Mind', { source: 'mind', source_id: null, source_name: null }],
+    ])('cannot be tried again when it is %s', async (_name, patch) => {
+      const dialog = await open({ ...failed, ...patch });
+      expect(await dialog.findByRole('button', { name: 'Park' })).toBeInTheDocument();
+      expect(dialog.queryByRole('button', { name: 'Try again' })).toBeNull();
+    });
   });
 
   it('shows a new sketch, and a rating from another screen, when the server announces them; its own echo reads nothing', async () => {

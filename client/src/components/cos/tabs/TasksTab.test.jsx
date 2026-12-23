@@ -9,7 +9,6 @@ vi.mock('../../../hooks/useToolUseModelIds.js', () => ({
 }));
 const api = vi.hoisted(() => ({
   getCosTasks: vi.fn(),
-  recheckCosAgentCleanup: vi.fn(),
   updateCosTask: vi.fn(),
   deleteCosTask: vi.fn(),
   reorderCosTasks: vi.fn(),
@@ -18,7 +17,6 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), error: vi.fn(
 
 vi.mock('../../../services/apiAgents.js', () => ({
   getCosTasks: api.getCosTasks,
-  recheckCosAgentCleanup: api.recheckCosAgentCleanup,
   updateCosTask: api.updateCosTask,
   deleteCosTask: api.deleteCosTask,
   reorderCosTasks: api.reorderCosTasks,
@@ -189,7 +187,7 @@ describe('TasksTab spawning window', () => {
 
   it('shows idle cleanup as pending for both queues', async () => {
     const heldTask = id => ({ id, description: `Finalize ${id}`, status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: `agent-${id}` } });
+      metadata: { retryPendingCleanup: `agent-${id}` } });
     renderTab({
       tasks: { user: { tasks: [heldTask('task-example')] }, cos: { tasks: [heldTask('sys-rl-example')] } },
       agents: [{ id: 'agent-sys-rl-example', taskId: 'sys-rl-example', status: 'completed' }],
@@ -197,16 +195,14 @@ describe('TasksTab spawning window', () => {
 
     expect(await screen.findByText('Finalize task-example')).toBeInTheDocument();
     expect(screen.getByText('Finalize sys-rl-example')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: /finalizing delivery/i })).toBeNull();
     expect(screen.getAllByText('Pending (1)')).toHaveLength(2);
     expect(screen.queryByText(/^Active \(/)).toBeNull();
-    expect(screen.getAllByRole('button', { name: /Status: cleanup pending/ })).toHaveLength(2);
-
+    expect(screen.getAllByRole('button', { name: /Status: waiting/ })).toHaveLength(2);
   });
 
   it('moves cleanup to Active only while its owner has live delivery activity', async () => {
     const task = { id: 'sys-cleanup', description: 'Finish cleanup', status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-owner' } };
+      metadata: { retryPendingCleanup: 'agent-owner' } };
     const owner = { id: 'agent-owner', taskId: task.id, status: 'completed' };
     const view = activity => <MemoryRouter><TasksTab tasks={{ user: { tasks: [] }, cos: { tasks: [task] } }}
       agents={[{ ...owner, deliveryActivity: activity }]} onRefresh={vi.fn()} providers={[]} apps={[]} /></MemoryRouter>;
@@ -220,7 +216,7 @@ describe('TasksTab spawning window', () => {
 
   it.each(['user', 'internal'])('preserves an unsaved %s task edit through cleanup activity changes', async source => {
     const task = { id: 'held-draft', description: 'Original description', status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-owner' } };
+      metadata: { retryPendingCleanup: 'agent-owner' } };
     const owner = { id: 'agent-owner', taskId: task.id, status: 'completed' };
     const view = activity => <MemoryRouter><TasksTab tasks={{ user: { tasks: source === 'user' ? [task] : [] },
       cos: { tasks: source === 'internal' ? [task] : [] } }} agents={[{ ...owner, deliveryActivity: activity }]}
@@ -240,7 +236,7 @@ describe('TasksTab spawning window', () => {
 
   it('preserves a task block dialog while cleanup moves between sections', async () => {
     const task = { id: 'held-modal', description: 'Finish delivery', status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-owner' } };
+      metadata: { retryPendingCleanup: 'agent-owner' } };
     const owner = { id: 'agent-owner', taskId: task.id, status: 'completed' };
     const view = activity => <MemoryRouter><TasksTab tasks={{ user: { tasks: [] }, cos: { tasks: [task] } }}
       agents={[{ ...owner, deliveryActivity: activity }]} onRefresh={vi.fn()} providers={[]} apps={[]} /></MemoryRouter>;
@@ -255,7 +251,7 @@ describe('TasksTab spawning window', () => {
   it('keeps only queued user tasks sortable when cleanup is pending', async () => {
     const queued = { id: 'queued', description: 'Queued task', status: 'pending', metadata: {} };
     const held = { id: 'held', description: 'Held cleanup', status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-owner' } };
+      metadata: { retryPendingCleanup: 'agent-owner' } };
     renderTab({ tasks: { user: { tasks: [queued, held] }, cos: { tasks: [] } },
       agents: [{ id: 'agent-owner', taskId: held.id, status: 'completed' }] });
     const queuedRow = await screen.findByText('Queued task');
@@ -275,17 +271,6 @@ describe('TasksTab spawning window', () => {
     rerender(view({ ...held, metadata: { retryPendingCleanup: 'true' } }, { ...owner, id: 'true' }));
     expect(await screen.findByText('Pending (1)')).toBeInTheDocument();
     expect(screen.queryByText('Active (1)')).toBeNull();
-  });
-
-  it('prefers the active retry owner when delivery and retry holds name different owners', async () => {
-    const task = { id: 'two-owners', description: 'Delivery and retry cleanup', status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-delivery', retryPendingCleanup: 'agent-retry' } };
-    renderTab({ tasks: { user: { tasks: [] }, cos: { tasks: [task] } }, agents: [
-      { id: 'agent-delivery', taskId: task.id, status: 'completed' },
-      { id: 'agent-retry', taskId: task.id, status: 'completed', deliveryActivity: { label: 'Saving the retry checkout' } },
-    ] });
-    expect(await screen.findByText('Active (1)')).toBeInTheDocument();
-    expect(screen.getByText('Saving the retry checkout')).toBeInTheDocument();
   });
 
   it.each([
@@ -344,68 +329,12 @@ describe('TasksTab spawning window', () => {
   it('keeps an actual running agent active even if an old cleanup marker remains', async () => {
     renderTab({
       tasks: { user: { tasks: [] }, cos: { tasks: [{ ...pendingTask('sys-running'), status: 'in_progress',
-        metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-older' } }] } },
+        metadata: { retryPendingCleanup: 'agent-older' } }] } },
       agents: [liveAgent('agent-current', 'sys-running')],
     });
 
     expect(await screen.findByText('Active (1)')).toBeInTheDocument();
     expect(screen.getByText('Active agent agent-current')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: /finalizing delivery/ })).toBeNull();
-  });
-
-  it('shows the exact cleanup failure and owner in normal task groups and animates only live work', async () => {
-    const task = { id: 'task-held', description: 'Deliver example change', status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-owner' } };
-    const owner = { id: 'agent-owner', taskId: task.id, status: 'completed', metadata: {
-      repoStateVerification: { checkedAt: '2026-01-01T12:00:00Z', reasons: ['cleanup-already-warned'] },
-      cleanupOutcome: { status: 'blocked', reason: 'preservation-unverified', taskId: 'task-recovery' },
-    }, result: { taskOutcome: { reason: 'The archive still needs verification.' } } };
-    const view = activity => <MemoryRouter><TasksTab tasks={{ user: { tasks: [task] }, cos: { tasks: [] } }}
-      agents={[{ ...owner, deliveryActivity: activity }, { id: 'agent-other', taskId: task.id, status: 'completed' }]}
-      onRefresh={vi.fn()} providers={[]} apps={[]} /></MemoryRouter>;
-    const { rerender } = render(view(null));
-    expect(await screen.findByText('Deliver example change')).toBeInTheDocument();
-    expect(screen.queryByText(/recovery sweep|recovery schedule/i)).toBeNull();
-    expect(screen.getByText(/Execution ended; delivery or cleanup still needs repair/)).toBeInTheDocument();
-    expect(screen.getByText('Last check: preservation unverified.')).toBeInTheDocument();
-    expect(screen.getByText(/Last checked:/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /View recovery task/ })).toHaveAttribute('href', '/cos/tasks?task=task-recovery');
-    expect(screen.getByRole('link', { name: /View agent report/ })).toHaveAttribute('href', '/cos/agents/agent-owner');
-    expect(screen.getByLabelText('Delivery activity').querySelector('.animate-spin')).toBeNull();
-    rerender(view({ label: 'Checking repository preservation' }));
-    expect(screen.getByText('Checking repository preservation')).toBeInTheDocument();
-    expect(screen.getByLabelText('Delivery activity').querySelector('.animate-spin')).not.toBeNull();
-    rerender(view(null));
-    expect(screen.getByText(/Execution ended; delivery or cleanup still needs repair/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Delivery activity').querySelector('.animate-spin')).toBeNull();
-  });
-
-  it('rechecks only the selected cleanup owner and reports a remaining hold', async () => {
-    api.recheckCosAgentCleanup.mockResolvedValue({ ok: true, verified: false, reasons: ['active-agent-owner'] });
-    const task = { id: 'sys-held', description: 'Finish delivery', status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-owner' } };
-    renderTab({ tasks: { user: { tasks: [] }, cos: { tasks: [task] } },
-      agents: [{ id: 'agent-owner', taskId: task.id, status: 'completed', result: { cleanupPending: true } }] });
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry cleanup' }));
-    await waitFor(() => expect(api.recheckCosAgentCleanup).toHaveBeenCalledWith('agent-owner', task.id, { silent: true }));
-    expect(await screen.findByText(/Cleanup still needs attention: Waiting for the current workspace owner/)).toBeInTheDocument();
-    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('sys-held: Cleanup still needs attention'));
-  });
-
-  it('announces cleanup results even if activity moves the row between sections', async () => {
-    let resolveCheck;
-    api.recheckCosAgentCleanup.mockImplementation(() => new Promise(resolve => { resolveCheck = resolve; }));
-    const task = { id: 'sys-held', description: 'Finish delivery', status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-owner' } };
-    const owner = { id: 'agent-owner', taskId: task.id, status: 'completed', result: { cleanupPending: true } };
-    const view = activity => <MemoryRouter><TasksTab tasks={{ user: { tasks: [] }, cos: { tasks: [task] } }}
-      agents={[{ ...owner, deliveryActivity: activity }]} onRefresh={vi.fn()} providers={[]} apps={[]} /></MemoryRouter>;
-    const { rerender } = render(view(null));
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry cleanup' }));
-    rerender(view({ label: 'Checking cleanup' }));
-    expect(await screen.findByText('Active (1)')).toBeInTheDocument();
-    await act(async () => resolveCheck({ ok: true, verified: false, reasons: ['cleanup-review-required'] }));
-    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('retained checkout needs a preservation review'));
   });
 
   it('moves a pending task with a live agent out of Pending and into Active', async () => {

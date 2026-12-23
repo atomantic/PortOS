@@ -70,8 +70,9 @@ export default function useCosDaemonActions({ avatar, fetchData, applyStatus }) 
     // Only announce success / drive the "thinking" state after the request
     // actually resolves — a failed evaluate must not flash a success toast.
     try {
-      await forceCosEvaluate({ silent: true });
-      toast.success('Evaluation triggered');
+      const result = await forceCosEvaluate({ silent: true });
+      toast.success(result.message);
+      if (result.paused) return;
       setAgentState('thinking');
       setStatusMessage("Evaluating tasks...");
       setSpeakingFor();

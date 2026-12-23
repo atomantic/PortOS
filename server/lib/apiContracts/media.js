@@ -97,6 +97,7 @@ export const MEDIA_API_CONTRACTS = {
               sentPrompt: { type: 'string' },
               sentNegativePrompt: { type: 'string' },
               promptAdditions: { type: 'array', items: { type: 'object' } },
+              segmentPrompts: { type: 'array', items: { type: 'string' }, description: 'The exact prompt of every clip, when a Grok length takes more than one' },
               canvas: zodToOpenApiSchema(videoCanvasSchema),
               remote: { type: 'boolean' },
               referenceImages: { type: 'array', items: { type: 'object' }, description: 'A Music Video shot\'s clip references in send order, named by label' },
