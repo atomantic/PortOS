@@ -113,7 +113,10 @@ function pickRows(projects) {
   return projects
     .filter((project) => musicVideoCompletionOverride(project) ?? project.status === 'complete')
     .flatMap((project) => project.takes.filter((take) => take.selected).map((take) => mediaRow(takeKey(take), {
-      ...projectGroup(project), at: take.createdAt, verdict: 'picked', strength: 1,
+      ...projectGroup(project), verdict: 'picked', strength: 1,
+      // A take counts as picked once the video is finished, which can be weeks after it was made.
+      at: musicVideoCompletionOverride(project) ? project.completion.markedAt : null,
+      datedBy: `video:${project.renderHistoryId}`, madeAt: take.createdAt,
     })));
 }
 
@@ -217,9 +220,9 @@ export async function readTasteReactions({ since = null, limit = 60 } = {}) {
   const timed = read.map(({ source, rows }) => ({
     source, rows: rows?.map((row) => ({ ...row, source, at: isoTime(row.at) })) ?? null,
   }));
-  // A mark whose take left the board gets its date from the media index, so it waits for the lookup.
-  const wanted = timed.flatMap(({ rows }) => rows || [])
-    .filter((row) => row.mediaKey && (!row.at || (inWindow(row) && !text(row.subject)))).map((row) => row.mediaKey);
+  // A row without a date of its own gets one from the media index, so it waits for the lookup.
+  const wanted = timed.flatMap(({ rows }) => rows || []).filter((row) => row.mediaKey && (!row.at || inWindow(row)))
+    .flatMap((row) => [!text(row.subject) && row.mediaKey, !row.at && (row.datedBy || row.mediaKey)]).filter(Boolean);
   const assets = await lookUpAssets([...new Set(wanted)]);
 
   const sources = [];
@@ -231,7 +234,8 @@ export async function readTasteReactions({ since = null, limit = 60 } = {}) {
     }
     const dated = rows.map((row) => {
       const asset = assets?.get(row.mediaKey);
-      return { ...row, at: row.at || asset?.createdAt || null, subject: text(row.subject) || text(asset?.prompt), note: text(row.note) };
+      const date = row.at || assets?.get(row.datedBy || row.mediaKey)?.createdAt || row.madeAt;
+      return { ...row, at: isoTime(date), subject: text(row.subject) || text(asset?.prompt), note: text(row.note) };
     }).filter(inWindow);
     sources.push({ source, state: 'ready', count: dated.length });
     // Without the text of the thing, only the user's own words still say something.
