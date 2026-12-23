@@ -14,7 +14,8 @@ import {
 import { previewMusicCode, renderSuperCollider, writeMusicCode } from '../../../services/apiMusic.js';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { validateSynthScore } from '../synthPlayer';
-import { newCodeLane } from './dawLaneStarters.js';
+import { newCodeLane, newLane } from './dawLaneStarters.js';
+import { LANGUAGES } from '../codePanelLanguages';
 
 vi.mock('../../../services/apiDaw.js', () => ({
   listDawSessions: vi.fn(async () => []),
@@ -533,6 +534,22 @@ describe('<DawStudio>', () => {
       title: 'Strudel sketch', lanes: [expect.objectContaining({ kind: 'strudel' })],
     }), { silent: true }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-fresh'));
+  });
+
+  it.each([
+    ['reopens an untouched demo project', '2026-12-20T00:00:00.000Z', 'daw-demo'],
+    ['creates a new demo project after an edit', '2026-12-21T00:00:00.000Z', 'daw-fresh'],
+  ])('%s', async (_name, updatedAt, expectedId) => {
+    const { title, song } = LANGUAGES.synth.demo;
+    listDawSessions.mockResolvedValue([{
+      id: 'daw-demo', title, bpm: 120, laneCount: 1, kinds: ['synth'], createdAt: '2026-12-20T00:00:00.000Z', updatedAt,
+    }]);
+    getDawSession.mockResolvedValue({ ...session(), id: 'daw-demo', lanes: [newLane('synth', title, { synthSource: song })] });
+    createDawSession.mockResolvedValue({ ...session(), id: 'daw-fresh' });
+    renderAt('/music/daw/code/synth?demo=1');
+
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${expectedId}`));
+    expect(createDawSession).toHaveBeenCalledTimes(expectedId === 'daw-fresh' ? 1 : 0);
   });
 
   it('adds a Synth lane, plays its browser compile live and bounces that compiled score', async () => {
