@@ -210,6 +210,14 @@ SHA and ref. A new commit requires fresh review and release of its own run. Bot
 reruns, labels, PR review state and rerunning only the gate do not release a
 held update. Tests must pass before merging.
 
+## Reviewer request workflow (`auto-reviewer.yml`)
+
+This separate workflow requests a human reviewer on PRs opened by the design
+bot from a branch in this repository. Other PRs show a skipped job. It runs on
+`pull_request`, never checks out PR code and grants `pull-requests: write` to
+that one job. No workflow may use `pull_request_target`: GitHub restricts it on
+public repositories and the run ends in `startup_failure`.
+
 ## Runtime image security (`runtime-image-security.yml`)
 
 This separate workflow inventories pinned pgvector and SuperCollider images
