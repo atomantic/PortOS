@@ -511,7 +511,7 @@ export const updateTelegramMethod = (method, options) => request('/telegram/meth
 });
 
 // Browser - CDP browser management
-export const getBrowserStatus = (options) => request('/browser', options);
+export const getBrowserStatus = ({ fresh, ...options } = {}) => request(fresh ? '/browser?fresh=1' : '/browser', options);
 export const getBrowserConfig = (options) => request('/browser/config', options);
 export const updateBrowserConfig = (config, options = {}) => request('/browser/config', {
   method: 'PUT',

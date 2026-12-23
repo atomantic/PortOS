@@ -166,10 +166,26 @@ export default function BrowserPage() {
     if (ok) {
       setStatus(prev => ({
         ...prev,
-        downloads: { ...prev.downloads, files: prev.downloads.files.filter(f => f.name !== name) }
+        downloads: {
+          ...prev.downloads,
+          files: prev.downloads.files.filter(f => f.name !== name),
+          ...(prev.downloads.total > 0 && { total: prev.downloads.total - 1 }),
+        }
       }));
     }
   }, [setStatus]);
+
+  const [retryingDownloads, setRetryingDownloads] = useState(false);
+  const retryDownloads = useCallback(async () => {
+    setRetryingDownloads(true);
+    const fresh = await getBrowserStatus({ fresh: true, silent: true }).catch(err => {
+      toast.error(`Failed to reload downloads: ${err.message}`);
+      return null;
+    });
+    if (!mounted.current) return;
+    if (fresh) setStatus(fresh);
+    setRetryingDownloads(false);
+  }, [mounted, setStatus]);
 
   const handleNavigate = useCallback(async (target = navUrl) => {
     const trimmed = target.trim();
@@ -357,7 +373,7 @@ export default function BrowserPage() {
           )}
 
           <BrowserPagesSection status={status} isConnected={isConnected} showPages={showPages} setShowPages={setShowPages} />
-          <BrowserDownloadsSection status={status} showDownloads={showDownloads} setShowDownloads={setShowDownloads} handleDeleteDownload={handleDeleteDownload} />
+          <BrowserDownloadsSection status={status} showDownloads={showDownloads} setShowDownloads={setShowDownloads} handleDeleteDownload={handleDeleteDownload} onRetry={retryDownloads} retrying={retryingDownloads} />
         </div>
 
         <BrowserSidebar status={status} />

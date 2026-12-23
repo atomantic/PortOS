@@ -8,6 +8,9 @@ import { logsQuerySchema } from './sharedSchemas.js';
 // Validation schemas
 export const downloadQuerySchema = z.object({ attachment: z.string().optional() });
 
+// `fresh=1` bypasses the shared observation cache (the Downloads Retry button).
+export const browserStatusQuerySchema = z.object({ fresh: z.literal('1').optional() });
+
 // Reuses the PM2 logs bound (1..5000) but keeps this route's historical 50-line default.
 export const browserLogsQuerySchema = logsQuerySchema.pick({ lines: true }).extend({
   lines: z.coerce.number().int().min(1).max(5000).default(50),
