@@ -43,7 +43,7 @@ const { createProject } = await import('../services/musicVideo/projects/projects
 const { writeRaw } = await import('../services/games/store.js');
 const brainStorage = await import('../services/brain/brainStorage.js');
 const intelStore = await import('../services/trackAudioIntel/file.js');
-const { startSunoImport, __testing: suno } = await import('../services/trackSunoImport.js');
+const { startSunoImport, attachSunoImportSseClient } = await import('../services/trackSunoImport.js');
 
 const app = express();
 app.use(express.json());
@@ -56,10 +56,14 @@ const page = (id, title) => `<script>self.__next_f.push([1,${JSON.stringify(`5:$
 const importSong = async (id, title, options) => {
   fetchPublicText.mockResolvedValue(page(id, title));
   const { jobId } = await startSunoImport(`https://suno.com/song/${id}`, options);
-  return vi.waitFor(() => {
-    const frame = suno.importJobs.get(jobId).lastPayload;
-    expect(['complete', 'error']).toContain(frame?.type);
-    return frame;
+  return new Promise((resolve) => {
+    attachSunoImportSseClient(jobId, {
+      writeHead() {}, on() {}, end() {},
+      write(line) {
+        const frame = JSON.parse(line.replace('data: ', ''));
+        if (['complete', 'error'].includes(frame.type)) resolve(frame);
+      },
+    });
   });
 };
 
