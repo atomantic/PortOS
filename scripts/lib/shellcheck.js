@@ -13,6 +13,13 @@ import { join } from 'node:path';
 
 export const SHELL_FILE_RE = /\.sh$/;
 
+/**
+ * The shellcheck version hosted CI's lint job last ran (the runner image in
+ * `.github/workflows/ci.yml`). Update it when that image moves. It labels the
+ * drift note only: findings come from whichever shellcheck actually runs.
+ */
+export const SHELLCHECK_HOSTED_VERSION = '0.11.0';
+
 // Known-bad fixtures are only linted when passed explicitly as positional paths.
 // shell/ghostty.sh uses #!/bin/zsh, which shellcheck does not support (SC1071).
 const EXCLUDED_SHELL_FILE_RE = /^(?:scripts\/fixtures\/shellcheck\/|shell\/ghostty\.sh$)/;
@@ -59,6 +66,16 @@ export function selectShellFiles(repoFiles, { repoRoot } = {}) {
 export function parseShellcheckVersion(output) {
   const match = String(output ?? '').match(/^version:\s*(\d+\.\d+\.\d+(?:[-+][^\s]+)?)/m);
   return match ? match[1] : null;
+}
+
+/**
+ * One-line note when the local shellcheck version is not the hosted one, else
+ * null. An absent or unparseable version is reported as unknown, never as a match.
+ */
+export function shellcheckDriftNote(version) {
+  if (version && version === SHELLCHECK_HOSTED_VERSION) return null;
+  const ran = version ? `shellcheck ${version}` : 'an unknown shellcheck version';
+  return `Note: ${ran} ran here; hosted CI last used shellcheck ${SHELLCHECK_HOSTED_VERSION}. A finding may appear in only one of them.`;
 }
 
 function defaultRun(command, args) {

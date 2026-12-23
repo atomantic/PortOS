@@ -453,7 +453,7 @@ export function planPregateStages(plan, { options, downgraded, baseSha, guardPla
   const { actionlint = !options.skipLint && !options.guardsOnly && workflowLintSelected(plan) ? probeActionlint() : null } = prerequisites;
   // probeActionlint() already verified `shellcheck --version` on PATH when it succeeded.
   const reusedShellcheck = actionlint?.ok && !process.env.SHELLCHECK_BIN
-    ? { ok: true, bin: 'shellcheck', version: null }
+    ? { ok: true, bin: 'shellcheck', version: actionlint.shellcheckVersion ?? null }
     : null;
   const {
     shellcheck = !options.skipLint && !options.guardsOnly && shellLintSelected(plan)
@@ -483,7 +483,10 @@ export function planPregateStages(plan, { options, downgraded, baseSha, guardPla
   }
   if (shellcheck?.ok) {
     const stage = stages.find(({ suite }) => suite === 'shellcheck');
-    if (stage) stage.env.PORTOS_PREGATE_SHELLCHECK_BIN = shellcheck.bin;
+    if (stage) {
+      stage.env.PORTOS_PREGATE_SHELLCHECK_BIN = shellcheck.bin;
+      stage.env.PORTOS_PREGATE_SHELLCHECK_VERSION = shellcheck.version ?? '';
+    }
   }
   return { uncovered, actionlint, shellcheck, stages: options.guardsOnly
     ? stages.filter(stage => stage.suite === 'server' || stage.suite === 'client')

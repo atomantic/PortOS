@@ -536,6 +536,15 @@ describe('shell lint (shellcheck) stage', () => {
     expect(stages.map((stage) => stage.suite)).not.toContain('shellcheck');
   });
 
+  it('hands the shellcheck version pregate already probed to the launcher, reusing the actionlint probe', () => {
+    const viaActionlint = { actionlint: { ok: true, bin: 'actionlint', version: '1.7.12', shellcheckVersion: '0.12.0' } };
+    const planned = planPregateStages(shellPlan, { options: DEFAULT_OPTIONS, downgraded: false }, viaActionlint);
+    expect(planned.shellcheck).toEqual({ ok: true, bin: 'shellcheck', version: '0.12.0' });
+    expect(planned.stages.find((stage) => stage.suite === 'shellcheck').env.PORTOS_PREGATE_SHELLCHECK_VERSION).toBe('0.12.0');
+    const unknown = planPregateStages(shellPlan, { options: DEFAULT_OPTIONS, downgraded: false }, { actionlint: { ok: true, bin: 'actionlint', version: '1.7.12', shellcheckVersion: null } });
+    expect(unknown.stages.find((stage) => stage.suite === 'shellcheck').env.PORTOS_PREGATE_SHELLCHECK_VERSION).toBe('');
+  });
+
   it('passes PORTOS_PREGATE_SHELLCHECK_BIN when available and stays out of JS-only plans or --skip-lint', () => {
     const planned = planPregateStages(shellPlan, { options: DEFAULT_OPTIONS, downgraded: false }, available);
     expect(planned.stages.find((stage) => stage.suite === 'shellcheck')?.env.PORTOS_PREGATE_SHELLCHECK_BIN).toBe('shellcheck');

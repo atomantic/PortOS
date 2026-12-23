@@ -60,6 +60,19 @@ The DB stage runs last and alone against `portos_test`. CI-only native checks,
 missing prerequisites and explicit `--skip-db`, `--skip-browser`,
 `--skip-build` and `--skip-smoke` are reported as skipped.
 
+### shellcheck version drift
+
+Hosted CI and a local install can run different shellcheck releases, so a
+finding may appear in only one of them. `SHELLCHECK_HOSTED_VERSION` in
+`scripts/lib/shellcheck.js` declares the version hosted CI last used. When the
+version that runs differs, or cannot be read, `scripts/run-shellcheck.js` prints
+one `Note:` line naming both. The note never changes the exit code or hides a
+finding.
+
+The note in a hosted CI log means the runner image moved: set the constant to the
+version it names. PortOS reports drift instead of pinning a downloaded release
+because a pin would add a download to CI and still leave local installs different.
+
 ## Dependencies and working-tree stability
 
 Pregate checks all three installed workspaces against their lockfiles before

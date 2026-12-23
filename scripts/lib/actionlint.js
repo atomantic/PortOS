@@ -9,6 +9,7 @@
  * Builtins only: ci-test-plan.js imports this before `npm ci` runs.
  */
 import { spawnSync } from 'node:child_process';
+import { parseShellcheckVersion } from './shellcheck.js';
 
 export const ACTIONLINT_VERSION = '1.7.12';
 export const ACTIONLINT_SHA256_LINUX_AMD64 = '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8';
@@ -47,8 +48,10 @@ export function probeActionlint({ env = process.env, run = defaultRun } = {}) {
   if (version !== ACTIONLINT_VERSION) {
     return { ok: false, bin, reason: `found actionlint ${version}, not the pinned ${ACTIONLINT_VERSION}` };
   }
-  if (run('shellcheck', ['--version']) === null) {
+  const shellcheckOutput = run('shellcheck', ['--version']);
+  if (shellcheckOutput === null) {
     return { ok: false, bin, reason: 'shellcheck is not on PATH (actionlint runs its shell checks through it)' };
   }
-  return { ok: true, bin, version };
+  // Carried so pregate can hand the already-probed shellcheck version to run-shellcheck.js without a second probe.
+  return { ok: true, bin, version, shellcheckVersion: parseShellcheckVersion(shellcheckOutput) };
 }
