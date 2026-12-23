@@ -22,9 +22,10 @@ import { loadHistory } from '../videoGen/history.js';
 import { addItem as addCollectionItem } from '../mediaCollections.js';
 import { buildTimelineClips } from './orchestrator.js';
 import { getProject, updateProject } from './local.js';
-import { getIssue, sanitizeAudioMode } from '../pipeline/issues.js';
+import { getIssue, sanitizeAudioMode, ERR_NOT_FOUND as ISSUE_NOT_FOUND } from '../pipeline/issues.js';
 import { muxMusicBed, muxVoLines, muxCueBed, muxStripAudio, resolveMusicTrackPath, selectPlacedVoLines, selectPlacedCues } from '../pipeline/audioMux.js';
 import { placeCuesOnTimeline } from '../pipeline/audioCuePlacement.js';
+import { nullIfMissing } from '../../lib/codedError.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { probeVideoDuration, safeUnder } from '../../lib/ffmpeg.js';
 import {
@@ -99,12 +100,12 @@ export async function runStitch(projectId) {
 
     const finalEntry = outcome.entry;
     // Best-effort music-bed overlay (Phase 4d) — must not block the stitch.
-    await maybeMuxPipelineAudio(project, finalEntry);
+    const audioWarning = await maybeMuxPipelineAudio(project, finalEntry);
 
     await updateProject(projectId, {
       finalVideoId: finalEntry.id,
       status: 'complete',
-      failureReason: null,
+      failureReason: audioWarning,
     });
     // Best-effort: append the final cut to the project's collection so it sits
     // alongside the segment renders.
@@ -238,9 +239,20 @@ const PIPELINE_AUDIO_MUXERS = {
   'uploaded-track': muxUploadedTrackMode,
 };
 
+// Returns null, or the reason the final cut was kept without its audio pass.
+// A failed read is not a deleted issue: mixing on would pass off a cut without
+// the issue's dialogue as complete, and failing the stitch would lose the video.
 async function maybeMuxPipelineAudio(project, finalEntry) {
-  if (!project.sourceIssueId && !project.voiceOverLines?.length) return;
-  const issue = project.sourceIssueId ? await getIssue(project.sourceIssueId).catch(() => null) : null;
+  if (!project.sourceIssueId && !project.voiceOverLines?.length) return null;
+  let issue = null;
+  if (project.sourceIssueId) {
+    try {
+      issue = await getIssue(project.sourceIssueId).catch(nullIfMissing(ISSUE_NOT_FOUND));
+    } catch (err) {
+      console.error(`❌ CD stitch mux: source issue read failed for ${project.id}, audio pass skipped: ${err.message}`);
+      return `Final cut saved without its audio mix or dialogue: the source issue could not be read (${err.message})`;
+    }
+  }
   const videoPath = safeUnder(PATHS.videos, finalEntry.filename);
   if (!videoPath) throw new Error('Invalid stitched video filename.');
   const projectLines = project.voiceOverLines?.length
@@ -250,7 +262,7 @@ async function maybeMuxPipelineAudio(project, finalEntry) {
   const timing = duration > 0 ? { targetSamples: Math.round(duration * 48000) } : {};
   if (!issue) {
     await muxStandaloneProjectVoices(project, videoPath, projectLines, timing);
-    return;
+    return null;
   }
   // Whole-episode audio strategy (issue #863). Absent / unknown audioMode reads
   // as 'per-clip' (the sanitizer already defaults it), so existing issues keep
@@ -260,4 +272,5 @@ async function maybeMuxPipelineAudio(project, finalEntry) {
   const voLines = [...selectPlacedVoLines(audioStage?.lines), ...projectLines];
   const mux = PIPELINE_AUDIO_MUXERS[audioMode] ?? muxUploadedTrackMode;
   await mux({ audioStage, videoPath, filename: finalEntry.filename, voLines, timing });
+  return null;
 }

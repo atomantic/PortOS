@@ -24,7 +24,10 @@ const mockStartProject = vi.fn();
 // real shapeProposal/CD_BRIDGE_STAGE we deliberately keep unmocked).
 vi.mock('../stageRunner.js', () => ({ runStagedLLM: (...a) => mockRunStagedLLM(...a) }));
 vi.mock('../pipeline/issues.js', () => ({ getIssue: (...a) => mockGetIssue(...a) }));
-vi.mock('../pipeline/series.js', () => ({ getSeries: (...a) => mockGetSeries(...a) }));
+vi.mock('../pipeline/series.js', () => ({
+  getSeries: (...a) => mockGetSeries(...a),
+  ERR_NOT_FOUND: 'PIPELINE_SERIES_NOT_FOUND',
+}));
 vi.mock('../videoGen/modelCatalog.js', () => ({ defaultVideoModelId: () => 'ltx-model' }));
 // './local.js' from here === '../creativeDirector/local.js' from liveDirector —
 // one mock covers both importers.
@@ -65,6 +68,24 @@ beforeEach(() => {
 });
 
 describe('produceVideoFromIssue (#2185)', () => {
+  it('builds without series context when the series was deleted', async () => {
+    mockGetSeries.mockRejectedValue(Object.assign(new Error('Series not found'), { code: 'PIPELINE_SERIES_NOT_FOUND' }));
+    await produceVideoFromIssue('iss-1');
+    expect(mockStartProject).toHaveBeenCalledWith('cd-9');
+  });
+
+  it('rejects when the series read fails, before any model call or write', async () => {
+    mockGetSeries.mockRejectedValue(new Error('database unavailable'));
+    await expect(produceVideoFromIssue('iss-1')).rejects.toThrow('database unavailable');
+    expect(mockRunStagedLLM).not.toHaveBeenCalled();
+    expect(mockCreateProject).not.toHaveBeenCalled();
+  });
+
+  it('rejects for a deleted source issue', async () => {
+    mockGetIssue.mockRejectedValue(Object.assign(new Error('Issue not found'), { code: 'PIPELINE_ISSUE_NOT_FOUND' }));
+    await expect(produceVideoFromIssue('iss-1')).rejects.toMatchObject({ code: 'PIPELINE_ISSUE_NOT_FOUND' });
+  });
+
   it('mints a fresh project seeded from the issue, applies the treatment, casts, and starts it', async () => {
     const { project, proposal } = await produceVideoFromIssue('iss-1');
 
