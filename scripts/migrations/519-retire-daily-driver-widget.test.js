@@ -2,17 +2,17 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import migration from './513-retire-daily-driver-widget.js';
+import migration from './519-retire-daily-driver-widget.js';
 
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
-describe('migration 513 — retire the Daily Driver dashboard widget', () => {
+describe('migration 519 — retire the Daily Driver dashboard widget', () => {
   let rootDir;
   let layoutsPath;
 
   beforeEach(() => {
-    rootDir = mkdtempSync(join(tmpdir(), 'migration-513-'));
+    rootDir = mkdtempSync(join(tmpdir(), 'migration-519-'));
     mkdirSync(join(rootDir, 'data'), { recursive: true });
     layoutsPath = join(rootDir, 'data', 'dashboard-layouts.json');
   });
