@@ -27,9 +27,10 @@ import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StudioDeck from '../studio/StudioDeck';
 import { createDawSession, importDawTrack } from '../../../services/apiDaw.js';
-import { createTrack, uploadTrackAudio } from '../../../services/apiTracks.js';
+import { createTrack, mergeTrack, uploadTrackAudio } from '../../../services/apiTracks.js';
 import { fetchTrackMidiBytes } from '../../../services/apiTrackMidi.js';
 import { DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
+import { repointSessionTrack } from '../../../../../server/lib/daw/dawRepoint.js';
 import { PRIMARY_BTN } from '../designerStyles';
 import {
   SNAP_MODES, arrangementSeconds, duplicateClip, isCodeLane, laneCodeField, mapClip, mapLane, moveClip, setClipFades, setClipRate, splitClip, toggleClipLoop,
@@ -303,6 +304,20 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
     const next = await importDawTrack(sessionId, take, { silent: true });
     daw.replace(next);
     return next;
+  };
+
+  // Pending edits are saved first so the server repoints what this studio holds,
+  // then the same repoint is applied to every undo step, so neither autosave nor
+  // undo sends the removed track's id back.
+  const mergeInto = async (fromId, intoId) => {
+    await daw.flush();
+    const result = await mergeTrack(fromId, intoId, { silent: true });
+    daw.rewrite((current) => {
+      const patch = repointSessionTrack(current, fromId, intoId, result.renderIds);
+      return patch ? { ...current, ...patch } : current;
+    });
+    setTrackOverrideId(intoId);
+    return result;
   };
 
   const importAudio = async (file, { title, startSec }) => {
@@ -618,6 +633,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
             if (session?.trackId === deletedId) edit((current) => ({ ...current, trackId: null }));
           }}
           onImportTake={session ? importTake : null}
+          onMergeTrack={mergeInto}
           onLoadCodeTake={session ? handleLoadCodeTake : null}
           onOpenMidiInDaw={handleOpenMidiInDaw}
         />
@@ -830,7 +846,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
             <DawVisualizer session={session} engine={engine} controls={controls} transport={transport} live={live} sources={sources}
               onClose={() => setVisualizing(false)} />
           )}
-          <DawSunoDrawer open={sunoOpen} onClose={() => setSunoOpen(false)} session={session} live={live} flush={daw.flush} onEdit={edit} onImportTake={importTake} />
+          <DawSunoDrawer open={sunoOpen} onClose={() => setSunoOpen(false)} session={session} live={live} flush={daw.flush} onEdit={edit} onImportTake={importTake} openTrackId={activeTrackId} onMergeTrack={mergeInto} />
         </>
       )}
       <iframe {...compiler.frameProps} />
