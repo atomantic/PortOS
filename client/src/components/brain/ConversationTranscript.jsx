@@ -2,9 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import MarkdownOutput from '../cos/MarkdownOutput';
-
-// The speaker names of the archived transcript (server/services/chatgptImport.js).
-const ROLE_LABEL = { user: 'You', assistant: 'ChatGPT', system: 'System', tool: 'Tool' };
+import { CHATGPT_ROLE_LABELS } from '../../../../server/lib/chatgptText.js';
 
 export default function ConversationTranscript({ messages, focusId }) {
   const focused = useRef(null);
@@ -25,7 +23,7 @@ export default function ConversationTranscript({ messages, focusId }) {
             aria-current={isFocus ? 'location' : undefined}
             className={`py-4 ${isFocus ? 'border-l-2 border-l-port-accent pl-3' : ''}`}
           >
-            <MarkdownOutput content={`**${ROLE_LABEL[message.role] || message.role}**:\n${message.text}`} />
+            <MarkdownOutput content={`**${CHATGPT_ROLE_LABELS[message.role] || message.role}**:\n${message.text}`} />
           </li>
         );
       })}

@@ -20,7 +20,7 @@
  */
 
 import { join } from 'path';
-import { OWN_WRITING_MIN_WORDS, stripChatgptCitations } from '../lib/chatgptText.js';
+import { CHATGPT_ROLE_LABELS, OWN_WRITING_MIN_WORDS, stripChatgptCitations } from '../lib/chatgptText.js';
 import { readdir, stat, unlink } from 'fs/promises';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { atomicWrite, ensureDir, PATHS, tryReadFile, safeJSONParse, safeDate } from '../lib/fileUtils.js';
@@ -34,7 +34,6 @@ const MAX_MEMORY_CONTENT = 9800;
 const CUT_NOTE = '…(transcript truncated — open the full conversation to see everything)';
 const MAX_TITLE_LEN = 200;
 const MAX_TAG_LEN = 50;
-const ROLE_LABEL = { user: 'You', assistant: 'ChatGPT', system: 'System', tool: 'Tool' };
 const sanitizeTag = (s) => String(s || '')
   .toLowerCase()
   .replace(/[^a-z0-9-_]+/g, '-')
@@ -189,7 +188,7 @@ export function extractMessages(conversation, { assetResolver = null } = {}) {
  */
 export function formatTranscript(messages) {
   return messages
-    .map((m) => `**${ROLE_LABEL[m.role] || m.role}**:\n${m.text}`)
+    .map((m) => `**${CHATGPT_ROLE_LABELS[m.role] || m.role}**:\n${m.text}`)
     .join('\n\n---\n\n');
 }
 
