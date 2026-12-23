@@ -87,3 +87,23 @@ describe('GoalProgressWidget related pages', () => {
     expect(screen.getByRole('link', { name: /Finish the film/ }).getAttribute('href')).toBe('/goals/list/g-film');
   });
 });
+
+describe('GoalProgressWidget stalled goals', () => {
+  it('counts companion-app goals from their creation date and check-ins', async () => {
+    const phoneGoal = (id, extra) => ({ id, title: `Example ${id}`, status: 'active', createdDate: '2020-01-01', progressHistory: [], ...extra });
+    mocks.resource = {
+      loading: false,
+      data: {
+        goals: [
+          phoneGoal('a'),
+          phoneGoal('b', { checkIns: [{ date: '2020-02-01', progressPct: 10 }] }),
+          phoneGoal('c', { checkIns: [{ date: new Date().toISOString().slice(0, 10), progressPct: 10 }] }),
+        ],
+      },
+    };
+
+    await renderWidget();
+
+    expect(screen.getByText('2 goals stalled (14+ days idle)')).toBeTruthy();
+  });
+});

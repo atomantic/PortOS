@@ -8,6 +8,7 @@ import { getGoals } from '../../../services/apiGoals.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { useTimeTick } from '../../../hooks/useTimeTick';
 import { equalListByKeys } from '../../../lib/compareHelpers';
+import { goalTimeline } from '../../../../../server/lib/goalTimeline.js';
 import { CATEGORY_CONFIG, GOAL_TYPE_CONFIG } from '../../goals/GoalDetailPanel';
 import { GOALS_LIST_PATH, GOAL_AREA_ICONS, goalDetailPath } from '../../goals/goalConstants';
 import { getGoalFeatureAreas } from '../../../lib/goalFeatureMap.js';
@@ -23,8 +24,8 @@ const HORIZON_LABELS = {
 const STALL_THRESHOLD_DAYS = 14;
 
 const getLastProgressDate = (goal) => {
-  if (!goal.progressHistory?.length) return goal.createdAt || null;
-  return goal.progressHistory.reduce((a, b) => b.timestamp > a.timestamp ? b : a).timestamp;
+  const { lastProgressAt, createdAt } = goalTimeline(goal);
+  return lastProgressAt ?? createdAt;
 };
 
 const getDaysSince = (dateStr) => {
@@ -44,13 +45,13 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
       // the goal set and every rendered/derived per-goal field are unchanged.
       // Covers: title, category, horizon, goalType (rendered as labels/icons),
       // progress (bar + % label), status + parentId + urgency (filter/sort
-      // inputs), and the last-progress timestamp + createdAt fallback that
+      // inputs), and the last-progress timestamp + creation-date fallback that
       // drive `daysSinceUpdate` / `isStalled` (a backfilled or corrected
-      // progressHistory entry mutates the latest timestamp without changing
+      // history entry or check-in mutates the latest timestamp without changing
       // array length).
       compare: (prev, next) => prev != null && equalListByKeys(prev.goals, next.goals, [
         'id', 'title', 'category', 'horizon', 'goalType', 'progress',
-        'status', 'parentId', 'urgency', 'createdAt', getLastProgressDate,
+        'status', 'parentId', 'urgency', getLastProgressDate,
         // Related-page links are rendered per goal, so a changed override must re-render.
         (goal) => (goal.featureAreas || []).join(','),
       ]),
