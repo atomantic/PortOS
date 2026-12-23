@@ -6,6 +6,7 @@
 import { Sparkles, Drama, Mountain, Package, AudioLines } from '../components/icons';
 import { GREYBOX_SHOT_ROLE_PREFIX } from '../../../server/lib/greybox/greyboxVocabulary.js';
 import { isDesignRole } from '../../../server/lib/catalog/catalogDesign.js';
+import { isMapRole } from '../../../server/lib/catalog/catalogSurfaceMaps.js';
 
 // Casting, Environments and Objects: focused library pages over the catalog's
 // character, place and object ingredients. The catalog row stays the single
@@ -24,19 +25,21 @@ export const CATALOG_NAV_TABS = Object.freeze([
 const tab = (id, label) => Object.freeze({ id, label });
 const PROFILE = tab('profile', 'Profile');
 const SHEETS = tab('sheets', 'Sheets');
+// Views, surface maps and size for 3D work (#25639).
+const THREE_D = tab('3d', '3D');
 
 export const CREATIVE_LIBRARIES = Object.freeze([
   Object.freeze({
     id: 'casting', type: 'character', path: '/casting', label: 'Casting', singular: 'cast member', empty: 'No cast yet.',
-    detailTabs: Object.freeze([PROFILE, tab('design', 'Design'), SHEETS, tab('looks', 'Looks'), tab('references', 'References')]),
+    detailTabs: Object.freeze([PROFILE, tab('design', 'Design'), SHEETS, tab('looks', 'Looks'), THREE_D, tab('references', 'References')]),
   }),
   Object.freeze({
     id: 'environments', type: 'place', path: '/environments', label: 'Environments', singular: 'environment', empty: 'No environments yet.',
-    detailTabs: Object.freeze([PROFILE, SHEETS, tab('plates', 'Plates'), tab('greybox', 'Greybox'), tab('photoreal', 'Photoreal'), tab('world', 'World'), tab('references', 'References')]),
+    detailTabs: Object.freeze([PROFILE, SHEETS, tab('plates', 'Plates'), tab('greybox', 'Greybox'), tab('photoreal', 'Photoreal'), tab('world', 'World'), THREE_D, tab('references', 'References')]),
   }),
   Object.freeze({
     id: 'objects', type: 'object', path: '/objects', label: 'Objects', singular: 'object', empty: 'No objects yet.',
-    detailTabs: Object.freeze([PROFILE, SHEETS, tab('images', 'Images')]),
+    detailTabs: Object.freeze([PROFILE, SHEETS, THREE_D, tab('images', 'Images')]),
   }),
 ]);
 
@@ -81,6 +84,8 @@ export const isDesignMedia = (m) => isDesignRole(roleOf(m));
 export const isGreyboxShotMedia = (m) => roleOf(m).startsWith(GREYBOX_SHOT_ROLE_PREFIX);
 export const PHOTOREAL_ROLE_PREFIX = 'photoreal:';
 export const isPhotorealMedia = (m) => roleOf(m).startsWith(PHOTOREAL_ROLE_PREFIX);
+// Depth maps, normal maps and cutout masks (`map:<type>`) live on the 3D tab.
+export const isSurfaceMapMedia = (m) => isMapRole(roleOf(m));
 const greyboxShotIdOf = (m) => roleOf(m).slice(GREYBOX_SHOT_ROLE_PREFIX.length);
 // The wardrobe id a `look:<id>` media row belongs to, or null.
 export const lookIdOf = (m) => (roleOf(m).startsWith(LOOK_ROLE_PREFIX) ? roleOf(m).slice(LOOK_ROLE_PREFIX.length) : null);
@@ -89,7 +94,7 @@ export const lookIdOf = (m) => (roleOf(m).startsWith(LOOK_ROLE_PREFIX) ? roleOf(
 // `liveShotIds` (the greybox's shot ids) does the same for a capture whose shot
 // was removed.
 export const isReferenceTabMedia = (m, liveLookIds = null, liveShotIds = null) => {
-  if (isSheetMedia(m) || isPlateMedia(m) || isPhotorealMedia(m) || (isDesignMedia(m) && m.library?.guide !== true)) return false;
+  if (isSheetMedia(m) || isPlateMedia(m) || isPhotorealMedia(m) || isSurfaceMapMedia(m) || (isDesignMedia(m) && m.library?.guide !== true)) return false;
   if (isGreyboxShotMedia(m)) return !liveShotIds?.has(greyboxShotIdOf(m));
   const lookId = lookIdOf(m);
   return lookId === null || (liveLookIds ? !liveLookIds.has(lookId) : false);

@@ -1,7 +1,7 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { catalogPrimitiveOwnerSchema, catalogPrimitiveForkSchema, catalogRefinementSchema, catalogMediaRefineSchema, catalogDesignSpreadSchema, catalogDesignRenderSchema } from '../lib/catalog/catalogValidation.js';
+import { catalogPrimitiveOwnerSchema, catalogPrimitiveForkSchema, catalogRefinementSchema, catalogMediaRefineSchema, catalogSurfaceMapSchema, catalogDesignSpreadSchema, catalogDesignRenderSchema } from '../lib/catalog/catalogValidation.js';
 import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { getPrimitiveContext, setPrimitiveOwner, forkPrimitive } from '../services/catalog/catalogPrimitives.js';
 
@@ -16,6 +16,17 @@ router.post('/media/refine', asyncHandler(async (req, res) => {
   const body = validateRequest(catalogMediaRefineSchema, req.body);
   const { refineCatalogMedia } = await import('../services/catalog/catalogMediaRefinement.js');
   res.json(await refineCatalogMedia(req.params.id, body));
+}));
+
+// 3D tab (#25639): one candidate depth map, normal map or cutout mask for a view image.
+const surfaceMaps = () => import('../services/catalog/catalogSurfaceMaps.js');
+router.post('/media/maps/compose', asyncHandler(async (req, res) => {
+  const body = validateRequest(catalogSurfaceMapSchema, req.body);
+  res.json(await (await surfaceMaps()).generateCatalogSurfaceMap(req.params.id, body, { preview: true }));
+}));
+router.post('/media/maps', asyncHandler(async (req, res) => {
+  const body = validateRequest(catalogSurfaceMapSchema, req.body);
+  res.json(await (await surfaceMaps()).generateCatalogSurfaceMap(req.params.id, body));
 }));
 
 // Casting > Design rounds: a provider writes face lines, then a round renders.

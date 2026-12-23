@@ -1,0 +1,270 @@
+import { Suspense, useCallback, useMemo, useState } from 'react';
+import { Link } from '../../lib/router/index.js';
+import { lazyWithReload } from '../../lib/lazyWithReload';
+import { Box, Check, Cpu, Loader2, X } from '../icons';
+import CatalogMediaTile from './CatalogMediaTile';
+import FilePickerButton from '../ui/FilePickerButton';
+import BackendChipStrip from '../media/BackendChipStrip';
+import ModelInputPreview from '../media/ModelInputPreview';
+import toast from '../ui/Toast';
+import useImageRenderSettings from '../../hooks/useImageRenderSettings';
+import { useModelInputPreview } from '../../hooks/useModelInputPreview';
+import { generateCatalogSurfaceMap, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { RENDER_TARGET } from '../../lib/imageGenModes';
+import { UNRESOLVED_RENDER_CFG } from '../../lib/pipelineImageDefaults';
+import {
+  DIMENSION_KEYS, DIMENSION_LABELS, LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES, VIEW_SLOTS,
+  isMapRole, isModelStale, mapCandidates, modelMedia, normalizeDimensions, staleMaps, viewImages,
+} from '../../../../server/lib/catalog/catalogSurfaceMaps.js';
+
+const GlbViewer = lazyWithReload(() => import('../media/GlbViewer'));
+const SLOT_LABELS = { front: 'Front', side: 'Side', back: 'Back' };
+const isViewCandidate = (m) => !m.deleted && (m.kind === 'portrait' || m.kind === 'reference') && !isMapRole(m.role);
+
+// The measured size the 3D stages scale to, else the prose size (a character's Height stat).
+function sizeText(record) {
+  const payload = record?.payload || {};
+  const dims = normalizeDimensions(payload.dimensions);
+  if (dims) return DIMENSION_KEYS.filter((key) => dims[key]).map((key) => `${DIMENSION_LABELS[key]} ${dims[key]} m`).join(' · ');
+  if (record?.type === 'character') {
+    const stat = (Array.isArray(payload.stats) ? payload.stats : []).find((s) => /^\s*height\s*$/i.test(String(s?.label || '')));
+    return String(stat?.value || '').trim();
+  }
+  return typeof payload.size === 'string' ? payload.size.trim() : '';
+}
+
+function MapTile({ m, missing, onDetach, armedDetach, onArmDetach }) {
+  const map = m.library?.map || {};
+  const check = map.check;
+  const source = [map.source?.model || map.source?.mode].filter(Boolean).join('');
+  const badge = check ? (
+    <span title={check.ok ? 'Passes the format check (size, encoding, range). It is not proof the map lines up with the outline.' : check.reasons.join(' ')}
+      className={`absolute top-1 left-1 inline-flex items-center gap-0.5 text-[9px] px-1 py-0.5 rounded border ${check.ok
+        ? 'bg-port-success/20 text-port-success border-port-success/40' : 'bg-port-error/20 text-port-error border-port-error/40'}`}>
+      {check.ok ? <Check size={10} aria-hidden="true" /> : <X size={10} aria-hidden="true" />}{check.ok ? 'Format OK' : 'Failed'}
+    </span>
+  ) : null;
+  return (
+    <CatalogMediaTile m={m} missing={missing} label={source || null} badge={badge}
+      onDetach={onDetach} armedDetach={armedDetach} onArmDetach={onArmDetach}
+      extraContent={check && !check.ok ? <p className="px-2 pb-1 text-[10px] text-port-error line-clamp-3">{check.reasons.join(' ')}</p> : null} />
+  );
+}
+
+function CameraFields({ view, disabled, onSave }) {
+  const [height, setHeight] = useState(view?.cameraHeightM ?? '');
+  const [fov, setFov] = useState(view?.fovDeg ?? '');
+  const save = () => {
+    const next = {
+      ...(height === '' ? {} : { cameraHeightM: Number(height) }),
+      ...(fov === '' ? {} : { fovDeg: Number(fov) }),
+    };
+    if (next.cameraHeightM === view?.cameraHeightM && next.fovDeg === view?.fovDeg) return;
+    onSave(next);
+  };
+  const field = (id, label, value, setValue, props) => (
+    <label htmlFor={id} className="flex items-center gap-1 text-[11px] text-port-text-muted">
+      {label}
+      <input id={id} type="number" inputMode="decimal" value={value} disabled={disabled} onChange={(e) => setValue(e.target.value)} onBlur={save}
+        className="w-16 rounded border border-port-border bg-port-bg px-1 py-0.5 text-port-text" {...props} />
+    </label>
+  );
+  return (
+    <div className="flex flex-wrap gap-2">
+      {field(`cam-h-${view.slot}`, 'Camera height (m)', height, setHeight, { min: 0, max: 1000, step: 0.1 })}
+      {field(`cam-fov-${view.slot}`, 'Field of view (°)', fov, setFov, { min: 1, max: 179, step: 1 })}
+    </div>
+  );
+}
+
+/**
+ * The 3D tab (#25639): pick the front, side and back view images, then make
+ * candidate depth maps, normal maps and cutout masks for each with any image
+ * model (or depth on this machine). Every candidate is kept with its check
+ * result; the modeling stage chooses among them.
+ */
+export default function Catalog3dPanel({ record, media, missingMedia, readOnly, onChanged, onDetach, onUpload }) {
+  const { backends, imageCfg } = useImageRenderSettings({ target: RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, needsInputImages: true });
+  const [mode, setMode] = useState(null);
+  // Settings not loaded yet reads as UNRESOLVED_RENDER_CFG, not as "no backends".
+  const settingsLoaded = imageCfg !== UNRESOLVED_RENDER_CFG;
+  const enabledModes = new Set(backends.map((b) => b.id));
+  const preferred = mode || imageCfg?.mode;
+  const chosenMode = settingsLoaded ? (enabledModes.has(preferred) ? preferred : backends[0]?.id || null) : null;
+  const [picking, setPicking] = useState(null);
+  const [pending, setPending] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [armedDetach, setArmedDetach] = useState(null);
+  const list = Array.isArray(media) ? media : [];
+  const views = useMemo(() => viewImages(list), [list]);
+  const stale = useMemo(() => staleMaps(list), [list]);
+  const models = useMemo(() => modelMedia(list), [list]);
+  const [uploading, setUploading] = useState(false);
+  const uploadModel = async (file) => {
+    if (!file || !onUpload) return;
+    setUploading(true);
+    await onUpload(file);
+    setUploading(false);
+  };
+  const candidates = list.filter(isViewCandidate);
+  const size = sizeText(record);
+  const isPlace = record?.type === 'place';
+
+  const setView = useCallback(async (m, view) => {
+    setBusy(`view:${m.mediaKey}`);
+    const ok = await updateCatalogIngredientMediaLibrary(record.id, { mediaKey: m.mediaKey, kind: m.kind, view }).then(() => true, () => false);
+    setBusy(null);
+    if (ok) onChanged?.();
+    return ok;
+  }, [record.id, onChanged]);
+
+  const pendingBody = pending ? { mediaKey: pending.source.mediaKey, kind: pending.source.kind, type: pending.type, mode: pending.mode } : null;
+  const fetchPreview = useCallback((body, options) => generateCatalogSurfaceMap(record.id, body, { preview: true, ...options }), [record.id]);
+  const preview = useModelInputPreview(fetchPreview, pendingBody, { enabled: Boolean(pendingBody) && pending?.mode !== LOCAL_SURFACE_MAP_MODE });
+
+  const send = async (body) => {
+    setBusy(`map:${body.mediaKey}:${body.type}`);
+    const result = await generateCatalogSurfaceMap(record.id, body).catch(() => null);
+    setBusy(null);
+    setPending(null);
+    if (!result) return;
+    toast.success(body.mode === LOCAL_SURFACE_MAP_MODE
+      ? 'Making the depth map on this machine. It appears here when done.'
+      : `${SURFACE_MAP_LABELS[body.type]} queued. It appears here when rendered.`);
+  };
+
+  return (
+    <section className="bg-port-card border border-port-border rounded-lg p-4 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold text-port-text flex items-center gap-1.5"><Box size={14} aria-hidden="true" /> 3D references</h2>
+          <p className="text-xs text-port-text-muted mt-1">
+            {size ? <>Real-world size: <span className="text-port-text">{size}</span></> : 'No real-world size yet. Add its measured size on the Profile tab.'}
+          </p>
+        </div>
+        {!readOnly && backends.length > 0 && (
+          <BackendChipStrip availableBackends={backends} value={chosenMode} onChange={setMode} size="sm" ariaLabel="Image model for maps" titlePrefix="Make maps with" />
+        )}
+      </div>
+      {!readOnly && settingsLoaded && backends.length === 0 && <p className="text-xs text-port-warning">Enable an image backend in <Link to="/media/image?settings=1" className="underline">image settings</Link> to make maps with an image model.</p>}
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        {VIEW_SLOTS.map((slot) => {
+          const image = views[slot];
+          return (
+            <div key={slot} className="space-y-2 rounded border border-port-border p-2">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">{SLOT_LABELS[slot]} view</h3>
+                {!readOnly && (
+                  <div className="flex gap-1">
+                    <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-2" onClick={() => setPicking(picking === slot ? null : slot)}>
+                      {image ? 'Change' : 'Choose image'}
+                    </button>
+                    {image && <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-2" disabled={busy !== null}
+                      onClick={() => setView(image, null)}>Clear</button>}
+                  </div>
+                )}
+              </div>
+              {picking === slot && (
+                candidates.length > 0 ? (
+                  <div className="grid grid-cols-3 gap-1" role="list" aria-label={`Images for the ${slot} view`}>
+                    {candidates.map((m) => (
+                      <button key={`${m.mediaKey}:${m.kind}`} type="button" role="listitem" disabled={busy !== null}
+                        onClick={async () => { if (await setView(m, { slot })) setPicking(null); }}
+                        className={`rounded overflow-hidden border ${image?.mediaKey === m.mediaKey ? 'border-port-accent' : 'border-port-border'} hover:border-port-accent`}>
+                        <img src={`/data/images/${encodeURIComponent(m.mediaKey)}`} alt="" className="w-full aspect-square object-cover" loading="lazy"
+                          onError={(e) => { const img = e.currentTarget; if (!img.dataset.fallback) { img.dataset.fallback = '1'; img.src = `/data/image-refs/${encodeURIComponent(m.mediaKey)}`; } }} />
+                      </button>
+                    ))}
+                  </div>
+                ) : <p className="text-xs text-port-text-muted">No images on this record yet. Add some on its References or Sheets tab.</p>
+              )}
+              {image ? (
+                <>
+                  <CatalogMediaTile m={image} missing={missingMedia?.has?.(image.mediaKey)} />
+                  {isPlace && !readOnly && <CameraFields key={image.mediaKey} view={image.library.view} disabled={busy !== null}
+                    onSave={(camera) => setView(image, { slot, ...camera })} />}
+                  {SURFACE_MAP_TYPES.map((type) => {
+                    const maps = mapCandidates(list, image.mediaKey, type);
+                    const isPending = pending?.source.mediaKey === image.mediaKey && pending?.type === type;
+                    const working = busy === `map:${image.mediaKey}:${type}`;
+                    return (
+                      <div key={type} className="space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <h4 className="text-[11px] text-port-text-muted">{SURFACE_MAP_LABELS[type]}{maps.length ? ` · ${maps.length}` : ''}</h4>
+                          {!readOnly && (
+                            <div className="flex gap-1">
+                              {chosenMode && <button type="button" className="port-btn-secondary text-[11px] min-h-11 pointer-fine:sm:min-h-0 px-2" disabled={busy !== null}
+                                onClick={() => setPending(isPending && pending.mode === chosenMode ? null : { source: image, type, mode: chosenMode })}>Make</button>}
+                              {type === 'depth' && <button type="button" title="Estimate depth on this machine with Depth Anything V2 Small"
+                                className="port-btn-secondary text-[11px] min-h-11 pointer-fine:sm:min-h-0 px-2 inline-flex items-center gap-1" disabled={busy !== null}
+                                onClick={() => send({ mediaKey: image.mediaKey, kind: image.kind, type, mode: LOCAL_SURFACE_MAP_MODE })}>
+                                {working && !isPending ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <Cpu size={11} aria-hidden="true" />}Local</button>}
+                            </div>
+                          )}
+                        </div>
+                        {isPending && pending.mode !== LOCAL_SURFACE_MAP_MODE && (
+                          <div className="space-y-2 rounded border border-port-border p-2">
+                            <ModelInputPreview preview={preview} prompt="" />
+                            <div className="flex gap-1">
+                              <button type="button" className="port-btn-primary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3 inline-flex items-center gap-1" disabled={busy !== null || !preview.preview}
+                                onClick={() => send(pendingBody)}>
+                                {working && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}Send
+                              </button>
+                              <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3" onClick={() => setPending(null)}>Cancel</button>
+                            </div>
+                          </div>
+                        )}
+                        {maps.length > 0 && (
+                          <div className="grid grid-cols-3 gap-1">
+                            {maps.map((m) => <MapTile key={m.mediaKey} m={m} missing={missingMedia?.has?.(m.mediaKey)}
+                              onDetach={readOnly ? undefined : onDetach} armedDetach={armedDetach} onArmDetach={setArmedDetach} />)}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </>
+              ) : picking !== slot && <p className="text-xs text-port-text-muted">No {slot} view yet.</p>}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">3D model</h3>
+          {!readOnly && onUpload && (
+              <FilePickerButton accept=".glb,model/gltf-binary" disabled={uploading} onChange={(e) => uploadModel(e.target.files?.[0])}
+                className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-2 inline-flex items-center gap-1">
+                {uploading && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}Upload GLB
+              </FilePickerButton>
+          )}
+        </div>
+        {models.length === 0 ? <p className="text-xs text-port-text-muted">No 3D model yet. World Builder saves the one it builds here; you can also upload a GLB.</p> : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {models.map((m) => (
+              <div key={m.mediaKey} className="rounded border border-port-border p-2 space-y-1">
+                {isModelStale(m, views) && <p className="text-xs text-port-warning">Out of date: a view image changed since this model was built.</p>}
+                <Suspense fallback={<div className="aspect-square bg-port-bg" />}>
+                  <GlbViewer src={`/data/models/${encodeURIComponent(m.mediaKey)}`} downloadHref={`/data/models/${encodeURIComponent(m.mediaKey)}`} className="w-full aspect-square" />
+                </Suspense>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {stale.length > 0 && (
+        <div className="space-y-1">
+          <h3 className="text-xs uppercase tracking-wider text-port-warning">Out of date</h3>
+          <p className="text-xs text-port-text-muted">These maps were made from an image that is no longer in a view slot.</p>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
+            {stale.map((m) => <MapTile key={m.mediaKey} m={m} missing={missingMedia?.has?.(m.mediaKey)}
+              onDetach={readOnly ? undefined : onDetach} armedDetach={armedDetach} onArmDetach={setArmedDetach} />)}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

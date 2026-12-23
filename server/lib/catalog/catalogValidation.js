@@ -34,6 +34,7 @@ import { EFFORT_LEVELS } from '../provider/providerModels.js';
 
 import { isTruthyMeta } from '../metadataFlags.js';
 import { LOOK_AROUND_MAX_ANGLES, LOOK_AROUND_MOTION_IDS } from './catalogLookAround.js';
+import { SURFACE_MAP_TYPES, VIEW_CAMERA_LIMITS, VIEW_SLOTS } from './catalogSurfaceMaps.js';
 import { STORY_DRAFT_LIMITS } from './catalogStoryDraft.js';
 import { BLEND_MAX_STRENGTH_TAKES, DESIGN_FEATURES, DESIGN_FRAMINGS, DEFAULT_DESIGN_FRAMING, DESIGN_LINE_MAX, DESIGN_MAX_BLEND_REFS, DESIGN_MAX_TAKES, DESIGN_NOTE_MAX } from './catalogDesign.js';
 
@@ -409,6 +410,20 @@ export const catalogMediaLibraryPatchSchema = z.object({
     status: z.enum(REFERENCE_REVIEW_WRITE_STATUSES),
     feedback: z.string().max(REFERENCE_FEEDBACK_MAX).optional(),
   }).strict().optional(),
+  // The 3D view slot this image fills (#25639); null takes it out of its slot.
+  view: z.object({
+    slot: z.enum(VIEW_SLOTS),
+    cameraHeightM: z.number().min(VIEW_CAMERA_LIMITS.cameraHeightM[0]).max(VIEW_CAMERA_LIMITS.cameraHeightM[1]).optional(),
+    fovDeg: z.number().min(VIEW_CAMERA_LIMITS.fovDeg[0]).max(VIEW_CAMERA_LIMITS.fovDeg[1]).optional(),
+  }).strict().nullable().optional(),
+}).strict();
+
+// One candidate surface map for a view image: an image backend mode, or `local-depth`.
+export const catalogSurfaceMapSchema = z.object({
+  mediaKey: z.string().trim().min(1).max(512),
+  kind: z.enum(['portrait', 'reference']),
+  type: z.enum(SURFACE_MAP_TYPES),
+  mode: z.string().trim().min(1).max(40),
 }).strict();
 
 export const catalogMediaRefineSchema = z.object({

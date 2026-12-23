@@ -22,6 +22,6 @@ export const STORY_CANON_SCHEMA_VERSIONS = Object.freeze({
   writersRoomFolders: 1,
   // Writers Room exercises (body-less).
   writersRoomExercises: 1,
-  // Creative ingredient catalog (ingredients, scraps, relations, tags, media, user types); live rows need an exact match (`RECORD_SCHEMA_MIN_SENDER_VERSIONS`), tombstones do not; v17 = place/object `size`.
-  catalog: 17,
+  // Creative ingredient catalog (ingredients, scraps, relations, tags, media, user types); live rows need an exact match (`RECORD_SCHEMA_MIN_SENDER_VERSIONS`), tombstones do not; v17 = place/object `size`; v18 = media `library.view` / `library.map` (3D references, #25639).
+  catalog: 18,
 });

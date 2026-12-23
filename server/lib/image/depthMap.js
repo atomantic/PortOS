@@ -88,46 +88,51 @@ export function depthModelInputSize(width, height, { inputSize = DEPTH_MAP_MODEL
   return { width: fit(width), height: fit(height) };
 }
 
-// ── Alignment check for a depth map the image model returned ─────────────────
+// ── Format check for a depth map the image model returned ────────────────────
+// A cheap plausibility check: right aspect ratio, grayscale, real range, not
+// blown out. It does not prove the map registers with the subject's outline,
+// so a pass means "usable as a candidate", and the modeling stage or a person
+// still chooses among candidates.
 
 export const DEPTH_MAP_CHECK = Object.freeze({
   // Image models round output sizes, so an exact match is not required; the
   // aspect ratio has to agree, and the map is resampled to the image's size.
   maxAspectDrift: 0.02,
-  // A depth map is grayscale. A colored image (the model repeated the concept
-  // view, or tinted it) fails. Measured as the largest per-channel mean gap,
-  // on the 0-255 scale.
-  maxChannelGap: 12,
+  // A depth map is grayscale. Measured per pixel (max - min channel above a
+  // tolerance), since differently colored regions cancel out in channel means.
+  maxColorFraction: 0.05,
   // A flat or near-flat map carries no geometry.
   minStdev: 12,
   minRange: 64,
-  // A map that is mostly pure black or pure white is clipped, not a depth map.
+  // Near surfaces are light, so a map mostly blown out to white is clipped. A
+  // black (far) background may legitimately fill most of a cutout subject's frame.
   maxClippedFraction: 0.6,
 });
 
+/** A sentence when a derived map's aspect ratio does not match its image, else null. */
+export function aspectMismatchReason(label, { imageWidth, imageHeight, stats }, limits = DEPTH_MAP_CHECK) {
+  const imageAspect = imageWidth / imageHeight;
+  if (Math.abs(stats.width / stats.height - imageAspect) / imageAspect <= limits.maxAspectDrift) return null;
+  return `The ${label} is ${stats.width}x${stats.height} but the image is ${imageWidth}x${imageHeight}, so they do not line up.`;
+}
+
 /**
  * Judge a candidate depth map from measured facts. `stats` is
- * `{ width, height, channelMeans: number[], stdev, min, max, clippedFraction }`
- * on the 0-255 scale (luma for stdev/min/max). Returns `{ ok, reasons }`; each
+ * `{ width, height, colorFraction, stdev, min, max, clippedFraction }` on the
+ * 0-255 scale (luma for stdev/min/max; `clippedFraction` counts near-white pixels). Returns `{ ok, reasons }`; each
  * reason is one sentence a person can act on.
  */
 export function assessDepthMap({ imageWidth, imageHeight, stats }, limits = DEPTH_MAP_CHECK) {
-  const reasons = [];
   if (!stats || !(stats.width > 0 && stats.height > 0)) return { ok: false, reasons: ['The depth map could not be read as an image.'] };
-  const imageAspect = imageWidth / imageHeight;
-  const depthAspect = stats.width / stats.height;
-  if (Math.abs(depthAspect - imageAspect) / imageAspect > limits.maxAspectDrift) {
-    reasons.push(`The depth map is ${stats.width}x${stats.height} but the image is ${imageWidth}x${imageHeight}, so they do not line up.`);
-  }
-  const means = Array.isArray(stats.channelMeans) ? stats.channelMeans : [];
-  if (means.length >= 3 && Math.max(...means) - Math.min(...means) > limits.maxChannelGap) {
+  const reasons = [aspectMismatchReason('depth map', { imageWidth, imageHeight, stats }, limits)].filter(Boolean);
+  if (!(stats.colorFraction <= limits.maxColorFraction)) {
     reasons.push('The depth map is in color, so it is probably another render of the image rather than depth.');
   }
   if (!(stats.stdev >= limits.minStdev) || !(stats.max - stats.min >= limits.minRange)) {
     reasons.push('The depth map is nearly flat, so it carries no usable shape.');
   }
   if (stats.clippedFraction > limits.maxClippedFraction) {
-    reasons.push('Most of the depth map is pure black or white, so its depth is clipped.');
+    reasons.push('Most of the depth map is pure white, so its near depth is clipped.');
   }
   return { ok: reasons.length === 0, reasons };
 }

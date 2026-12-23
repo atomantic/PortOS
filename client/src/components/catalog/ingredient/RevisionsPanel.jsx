@@ -15,6 +15,11 @@ const SOURCE_BADGE = {
   sync:    'bg-port-success/20 text-port-success border-port-success/40',
 };
 
+// A scalar field as text; a structured one (measured size) as `key value` pairs.
+const fieldText = (value) => (value && typeof value === 'object'
+  ? Object.entries(value).map(([key, v]) => `${key} ${v}`).join(', ')
+  : String(value ?? ''));
+
 // Build the label set for diffing: the editor fields plus name + tags. Used to
 // render a field-by-field "what changed" diff between a revision and the
 // currently-saved record.
@@ -35,9 +40,9 @@ function diffRevisionAgainstCurrent(revision, current, fields) {
   // user-type object form `{ key, label, widget }` — normalize to [key, label].
   const fieldPairs = (fields || []).map((f) => (Array.isArray(f) ? [f[0], f[1]] : [f.key, f.label]));
   for (const [key, label] of fieldPairs) {
-    const from = revPayload[key] ?? '';
-    const to = curPayload[key] ?? '';
-    if (String(from) !== String(to)) out.push({ key, label, from: String(from), to: String(to) });
+    const from = fieldText(revPayload[key]);
+    const to = fieldText(curPayload[key]);
+    if (from !== to) out.push({ key, label, from, to });
   }
   // Array editors and read-only/forward-compatible canon fields are not in
   // editorFields. Their changes must never make a revision look identical.

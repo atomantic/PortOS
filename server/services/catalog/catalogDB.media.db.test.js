@@ -132,6 +132,24 @@ describe.skipIf(!runDb)('atomic local image writes', () => {
     media = await catalogDB.listMediaForIngredient(id);
     expect(media.map(m => m.library.likeness)).toEqual([undefined, undefined]);
   });
+  // A view slot (#25639) holds one image per record: setting it elsewhere moves it.
+  it('keeps each 3D view slot on one image and clears it on request', async () => {
+    const id = await ingredient();
+    await catalogDB.attachMedia(id, 'a.png', 'reference', { library: { tags: ['kept'] } });
+    await catalogDB.attachMedia(id, 'b.png', 'reference');
+    await catalogDB.attachMedia(id, 'c.png', 'reference');
+    await catalogDB.updateMediaLibrary(id, 'a.png', 'reference', { view: { slot: 'front' } });
+    await catalogDB.updateMediaLibrary(id, 'c.png', 'reference', { view: { slot: 'side', fovDeg: 40 } });
+    await catalogDB.updateMediaLibrary(id, 'b.png', 'reference', { view: { slot: 'front' } });
+    let byKey = Object.fromEntries((await catalogDB.listMediaForIngredient(id)).map(m => [m.mediaKey, m.library]));
+    expect(byKey['a.png']).toEqual({ tags: ['kept'] });
+    expect(byKey['b.png'].view).toEqual({ slot: 'front' });
+    expect(byKey['c.png'].view).toEqual({ slot: 'side', fovDeg: 40 });
+    await catalogDB.updateMediaLibrary(id, 'b.png', 'reference', { view: null });
+    byKey = Object.fromEntries((await catalogDB.listMediaForIngredient(id)).map(m => [m.mediaKey, m.library]));
+    expect(byKey['b.png'].view).toBeUndefined();
+    expect(byKey['c.png'].view).toEqual({ slot: 'side', fovDeg: 40 });
+  });
   it.each([false, true])('serializes generic and dedicated writes (existing portrait: %s)', async (existing) => {
     const id = await ingredient();
     if (existing) await catalogDB.setPortraitMedia(id, 'old.png');

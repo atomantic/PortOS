@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { assessDepthMap, depthMapStageReadiness, depthModelInputSize, normalizeDepthMapSource } from './depthMap.js';
 
-const goodStats = { width: 1024, height: 768, channelMeans: [120, 121, 119], stdev: 50, min: 10, max: 240, clippedFraction: 0.02 };
+const goodStats = { width: 1024, height: 768, colorFraction: 0.01, stdev: 50, min: 10, max: 240, clippedFraction: 0.02 };
 
 describe('depthModelInputSize', () => {
   it('scales a large image so its short side reaches 518, on 14 px patches', () => {
@@ -33,7 +33,7 @@ describe('assessDepthMap', () => {
   it('rejects a colored map, a flat map and a clipped map, naming each', () => {
     const result = assessDepthMap({
       imageWidth: 1024, imageHeight: 768,
-      stats: { ...goodStats, channelMeans: [200, 90, 60], stdev: 3, min: 100, max: 110, clippedFraction: 0.9 },
+      stats: { ...goodStats, colorFraction: 0.4, stdev: 3, min: 100, max: 110, clippedFraction: 0.9 },
     });
     expect(result.ok).toBe(false);
     expect(result.reasons).toHaveLength(3);
