@@ -31,11 +31,11 @@ const alreadyWaits = () => new ServerError(
 // An unreadable request cannot run. The next start reports it, or the next restore replaces it.
 const readWaiting = () => readRestoreRequest().catch(() => null);
 
-// The restart would cut a backup off half way.
+// The restart would cut a backup or a database restore off half way.
 async function assertNoBackupRuns() {
   await recoverDeadBackupReservations();
-  if (maintenance.operations().some(isBackupSnapshotOperation)) {
-    throw new ServerError('A backup is running. Start the restore after it ends.', { status: 409, code: 'BACKUP_RESTORE_BACKUP_RUNNING' });
+  if (maintenance.operations().some(op => isBackupSnapshotOperation(op) || (op.kind === 'backup' && op.pid === process.pid))) {
+    throw new ServerError('A backup or a database restore is running. Start the file restore after it ends.', { status: 409, code: 'BACKUP_RESTORE_BACKUP_RUNNING' });
   }
   await assertBackupSnapshotCutAvailable();
 }

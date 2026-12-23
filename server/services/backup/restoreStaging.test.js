@@ -99,13 +99,14 @@ describe.skipIf(!rsyncAvailable)('stageFileRestore', () => {
     expect(changed).toHaveBeenCalledOnce();
   });
 
-  it('saves no request for a snapshot that fails its checks, during a backup, or during a send', async () => {
+  it('saves no request for a snapshot that fails its checks, during a backup or database restore, or during a send', async () => {
     const refuse = async code => {
       await expect(stage()).rejects.toMatchObject({ status: 409, code });
       expect(existsSync(live('backup-restore'))).toBe(false);
       expect(restart.soon).not.toHaveBeenCalled();
     };
     await maintenance.run('backup', 'snapshot', () => refuse('BACKUP_RESTORE_BACKUP_RUNNING'));
+    await maintenance.run('backup', `restore-db:${SNAPSHOT}`, () => refuse('BACKUP_RESTORE_BACKUP_RUNNING'));
 
     drafts.assertNoDraftIsSending.mockImplementation(() => { throw Object.assign(new Error('sending'), { status: 409, code: 'MESSAGE_DRAFTS_RESTORE_BUSY' }); });
     await refuse('MESSAGE_DRAFTS_RESTORE_BUSY');
