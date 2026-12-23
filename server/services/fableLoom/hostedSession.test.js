@@ -190,7 +190,7 @@ describe('fableLoom hostedSession', () => {
       expect(result.checks.https.ok).toBe(false);
       expect(result.https.url).toMatch(/^http:\/\//);
       expect(result.errors).toContain(
-        'HTTPS is required for mobile device QR microphone join. Enable HTTPS in Dev Tools → Instances first.',
+        'HTTPS is required for mobile device QR microphone join. Enable HTTPS in Dev Tools → Instances → Connection settings → Network first.',
       );
     });
 

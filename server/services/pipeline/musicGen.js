@@ -799,6 +799,12 @@ async function generateMusicAdmitted({ prompt, lyrics, engine: engineId = DEFAUL
       });
     }
   }
+  // Installing cannot help on a host the engine never runs on.
+  if (!isEnginePlatformSupported(engine.id)) {
+    throw new ServerError(`${engine.name} requires ${enginePlatformLabel(engine.id)} and cannot run on this host.`, {
+      status: 503, code: 'PIPELINE_MUSIC_RUNTIME_MISSING',
+    });
+  }
   if (engine.fixedModelInstall) {
     const cache = await inspectModelCache(model.repo, { revision: model.revision }).catch(() => ({ cached: false }));
     if (!cache.cached) {
@@ -815,7 +821,7 @@ async function generateMusicAdmitted({ prompt, lyrics, engine: engineId = DEFAUL
   // verdict is cached, so this costs one spawn per engine per process.
   if (!await isEngineHealthy(engine.id)) {
     throw new ServerError(
-      `${engine.name} runtime is not installed or is not working. Install it from Music → Generate, then try again.`,
+      `${engine.name} runtime is not installed or is not working. Install it from Music → Generate → Render, then try again.`,
       { status: 503, code: 'PIPELINE_MUSIC_RUNTIME_MISSING' },
     );
   }

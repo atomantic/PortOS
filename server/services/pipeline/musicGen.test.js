@@ -967,7 +967,11 @@ describe('isEnginePlatformSupported', () => {
     h.osPlatform = 'win32';
     h.osArch = 'x64';
     await expect(generateMusic({ prompt: 'a calm piano bed', engine: 'musicgen' }))
-      .rejects.toMatchObject({ status: 503, code: 'PIPELINE_MUSIC_RUNTIME_MISSING' });
+      .rejects.toMatchObject({
+        status: 503,
+        code: 'PIPELINE_MUSIC_RUNTIME_MISSING',
+        message: expect.stringMatching(/requires macOS on Apple Silicon.*cannot run on this host/),
+      });
     expect(spawnCalls).toHaveLength(0);
   });
 });
