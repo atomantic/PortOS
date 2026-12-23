@@ -69,8 +69,21 @@ describe('buildCreativePlayPrompt', () => {
     expect(prompt.indexOf('# New instructions')).toBeGreaterThan(prompt.indexOf('```text'));
   });
 
-  it('works on an install with no boards, ideas or ratings', async () => {
+  it('explains only the seeds it brings, and joins two only when it has a look and a subject', async () => {
+    const both = await offer();
+    expect(both).toContain('Connect the two seeds');
+    expect(both).toContain('A mood board gives light');
+    expect(both).toContain('In an idea, find the one moment');
+    expect(both).not.toMatch(/unfinished work|new ground|Two mood boards/i);
+
+    fake.candidates = { ...nothing, ideas: fake.candidates.ideas };
+    const subject = await offer();
+    expect(subject).toContain('Start from a seed');
+    expect(subject).not.toMatch(/Connect the two seeds|A mood board gives light/);
+
     fake.candidates = nothing;
-    expect(await offer()).toContain('No seeds: the owner has no mood boards or ideas yet.');
+    const bare = await offer();
+    expect(bare).toContain('Start from something of your own.');
+    expect(bare).not.toMatch(/seed|creative material/);
   });
 });
