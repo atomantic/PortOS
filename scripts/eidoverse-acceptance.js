@@ -5,13 +5,12 @@ import { mkdtemp, mkdir, readFile, writeFile, access, rm, appendFile } from 'nod
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { acceptanceScene, syntheticSong } from './fixtures/eidoverseAcceptanceScene.js';
 import { UPSTREAM_SHA, newReport, preflight, run, assertVideo, inspectGeometry, toneRatio, assertContainment } from './lib/eidoverseAcceptance.js';
 
-const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO = resolve(import.meta.dirname, '..');
 const exists = path => access(path).then(() => true, () => false);
 
 async function save(report, path) {

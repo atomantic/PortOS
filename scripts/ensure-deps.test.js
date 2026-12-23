@@ -20,12 +20,11 @@ import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readFileSync, copyFileSync, utimesSync, renameSync, symlinkSync, lstatSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join, relative } from 'path';
-import { fileURLToPath } from 'url';
+import { join, relative } from 'path';
 import { cleanWorkspaceDeps, CRITICAL_PACKAGES, installWorkspace, WORKSPACES } from './ensure-deps.js';
 import { writeDependencyHashes } from './lib/dependencyReceipts.js';
 
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = join(import.meta.dirname, '..');
 
 /** Every helper that wipes a workspace's installed deps before a reinstall. */
 const REINSTALL_HELPERS = ['scripts/ensure-deps.js', 'scripts/setup.js', 'scripts/update.mjs'];

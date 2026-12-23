@@ -64,8 +64,7 @@ import {
 import { detectImmediateFallbackSignal } from './aiToolkit/errorDetection.js';
 import { CODEX_CONFIGURED_DEFAULT } from './provider/providerModels.js';
 import { readFileSync } from 'fs';
-import { dirname, resolve } from 'path';
-import { fileURLToPath } from 'url';
+import { resolve } from 'path';
 
 describe('TUI paste markers', () => {
   it('countPasteMarkers matches Claude Code paste markers', () => {
@@ -1579,7 +1578,7 @@ describe('isPasteCommitted with a marker echoed by the prompt', () => {
 // call site). Sibling coverage for the model-injection point lives in
 // `providerModels.test.js#resolveInjectedTuiModel`.
 describe('tuiHandshake — parity with the shipped provider catalog', () => {
-  const SEED_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../data.reference/providers.json');
+  const SEED_PATH = resolve(import.meta.dirname, '../../data.reference/providers.json');
   const seedProviders = Object.entries(
     JSON.parse(readFileSync(SEED_PATH, 'utf8')).providers || {}
   ).map(([id, p]) => ({ ...p, id }));

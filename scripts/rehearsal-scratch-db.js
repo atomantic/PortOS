@@ -18,14 +18,13 @@ import { createRequire } from 'module';
 import { execFileSync } from 'child_process';
 import { existsSync, readFileSync } from 'fs';
 import { randomBytes } from 'crypto';
-import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import databaseSettings from './lib/databaseSettings.cjs';
 import { parseEnvFile } from './lib/envFile.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { REQUIRED_DB_EXTENSIONS } from '../server/lib/db/extensions.js';
 
-const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const rootDir = join(import.meta.dirname, '..');
 
 export const SCRATCH_DB_PATTERN = /^portos_rehearsal_[a-f0-9]{12}_test$/;
 

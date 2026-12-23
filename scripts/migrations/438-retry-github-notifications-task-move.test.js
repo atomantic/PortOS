@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { join } from 'path';
+import { pathToFileURL } from 'url';
 import { runMigrations } from '../run-migrations.js';
 
 const ORIGINAL = '437-github-notifications-system-task.js';
 const REPAIR = '438-retry-github-notifications-task-move.js';
-const here = dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 let rootDir;
 let migrationsDir;
 const path = (name) => join(rootDir, 'data', name);

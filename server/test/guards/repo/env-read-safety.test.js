@@ -5,9 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const repo = join(dirname(fileURLToPath(import.meta.url)), '../../../..');
+const repo = join(import.meta.dirname, '../../../..');
 const password = 'example $literal # password';
 const saved = `PGMODE = "native"\nPGPORT = '6543'\nPGUSER = "example user"\nPGDATABASE=example_db\nPGPASSWORD='${password}'\n`;
 

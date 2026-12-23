@@ -24,13 +24,12 @@ import { describe, it, expect } from 'vitest';
 import { parse } from '@babel/parser';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { getApiRouteCatalog } from './apiRouteGraph.js';
 import { findUncalledServerRoutes, findUnmountedClientPaths, findWrapperCallsPassingMethod, scanClientApiPaths } from '../test/helpers/clientApiPaths.js';
 import { scanServerPeerApiPaths } from '../test/helpers/serverPeerApiPaths.js';
 import { OPERATOR_SCRIPT_CALLER_FILES, ROUTE_CALLER_CLASSES, UNCALLED_ROUTE_ALLOWLIST } from './apiRouteCallerAllowlist.js';
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 
 /**
  * Call sites whose path this scanner cannot fold to a literal, each with the

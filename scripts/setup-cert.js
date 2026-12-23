@@ -33,8 +33,7 @@ import { execFileSync } from 'child_process';
 import { createSecureContext } from 'tls';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs';
 import { networkInterfaces } from 'os';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { findTailscale, hasOnlySandboxedTailscale } from '../server/lib/tailscale.js';
 import { hasTailscaleCert } from '../lib/tailscale-https.js';
 import { certPaths } from '../lib/certPaths.js';
@@ -42,7 +41,7 @@ import { readCertExpiresAt, readCertMeta } from '../lib/certMeta.js';
 import { installTailscaleCert, TAILSCALE_CERT_TIMEOUT_MS } from '../lib/tailscaleCertInstall.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const ROOT = join(__dirname, '..');
 const TAILSCALE_STATUS_TIMEOUT_MS = 15_000;
 

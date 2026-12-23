@@ -41,8 +41,7 @@ import { platform as osPlatform, arch as osArch } from 'os';
 import { isAppleSilicon } from '../../lib/platform.js';
 import { promisify } from 'util';
 import { unlink } from 'fs/promises';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { PATHS, ensureDir } from '../../lib/fileUtils.js';
 import { hfChildEnv } from '../hfToken.js';
@@ -66,7 +65,7 @@ import { audioJobMode, GEMINI_WEB_MUSIC_ENGINE_ID } from '../../lib/generationMo
 
 const execFileAsync = promisify(execFile);
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 // The sidecar scripts live at the repo root — resolve module-relative so the
 // paths are correct regardless of the server process's cwd.
 const MUSICGEN_SCRIPT = join(__dirname, '../../../scripts/ml/generate_musicgen.py');

@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { mkdtempSync, rmSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import {
   PERSONALITY_TRAIT_KEYS,
@@ -237,7 +236,7 @@ describe('twinHasTraits', () => {
 });
 
 describe('shipped prompt templates', () => {
-  const stagesDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data.reference', 'prompts', 'stages');
+  const stagesDir = join(import.meta.dirname, '..', '..', 'data.reference', 'prompts', 'stages');
   const tokensOf = (name) =>
     [...readFileSync(join(stagesDir, name), 'utf8').matchAll(/\{\{\s*([\w.]+)\s*\}\}/g)].map((m) => m[1]);
 

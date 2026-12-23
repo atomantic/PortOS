@@ -1,13 +1,12 @@
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { describe, expect, it } from 'vitest';
 
 import { workflowJobs } from './lib/workflowJobs.js';
 import { checkReleaseTag } from './verify-release-tag.js';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = join(import.meta.dirname, '..');
 const TAG = 'v1.2.3';
 const TESTED_TREE = 'a'.repeat(40);
 const MAIN_TREE = 'b'.repeat(40);

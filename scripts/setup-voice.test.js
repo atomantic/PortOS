@@ -7,8 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { createHash } from 'crypto';
 import {
   PIPER_RELEASE_ARCHIVE_SHA256,
@@ -17,7 +16,7 @@ import {
   inspectVoiceAsset,
 } from '../server/lib/voice/modelAssets.js';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = join(import.meta.dirname, '..');
 const VOICE = 'en_US-test-low';
 // The curl stub's payloads; the real digest tables may be swapped under VITEST.
 const STUB_ARCHIVE_SHA256 = createHash('sha256').update('archive-ok').digest('hex');

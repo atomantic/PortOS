@@ -59,10 +59,9 @@ export const MARKER_CATEGORIES = {
  * dropped — each marker already self-identifies via its `category` field.
  */
 import { readFileSync } from 'fs';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { join } from 'path';
 
-const __dir = dirname(fileURLToPath(import.meta.url));
+const __dir = import.meta.dirname;
 export const CURATED_MARKERS = JSON.parse(
   readFileSync(join(__dir, 'curatedGenomeMarkers.json'), 'utf8'),
 );

@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   detectIdleLeftoverBranches,
@@ -8,7 +7,7 @@ import {
   __resetLeftoverBranchCache,
 } from './userActionDetectors.js';
 
-const SRC = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'userActionDetectors.js'), 'utf-8');
+const SRC = readFileSync(join(import.meta.dirname, 'userActionDetectors.js'), 'utf-8');
 
 const leftoverInput = (overrides = {}) => ({
   branch: 'claim/issue-1',

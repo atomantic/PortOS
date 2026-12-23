@@ -15,13 +15,12 @@
  */
 
 import { readFile, writeFile } from 'fs/promises';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { join } from 'path';
 import { localCatalogBenchmarkModels, providerCatalogSlugs } from '../server/lib/comparisonModelScope.js';
 import { filterSelectableModels } from '../server/lib/provider/providerModels.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const root = join(import.meta.dirname, '..');
 const seedPath = join(root, 'data.reference/model-comparison.json');
 const providersPath = join(root, 'data.reference/providers.json');
 

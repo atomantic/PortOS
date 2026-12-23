@@ -18,7 +18,6 @@
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import {
   WALK_TRACK, SCANNER_TRACK, AMBIENT_TRACK, ANIMATION_TRACKS,
@@ -44,7 +43,7 @@ import {
 // This suite moved to server/lib with the registry it covers (#4901), but it
 // still walks modules that stayed in services/sprites — so name both roots
 // explicitly rather than deriving one from the test's own location.
-const LIB_DIR = dirname(fileURLToPath(import.meta.url));
+const LIB_DIR = import.meta.dirname;
 const SERVER_DIR = dirname(LIB_DIR);
 const SPRITES_DIR = join(SERVER_DIR, 'services', 'sprites');
 

@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative, resolve } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { probeShellcheck, selectShellFiles } from './lib/shellcheck.js';
 import { trackedFiles } from './lib/trackedFiles.js';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = join(import.meta.dirname, '..');
 
 /** Every tracked POSIX sh / bash script eligible for shellcheck, for a full run. */
 export function allShellFiles({ root = repoRoot } = {}) {

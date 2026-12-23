@@ -1,6 +1,5 @@
 import { execFileSync } from 'child_process';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   USAGE,
@@ -9,7 +8,7 @@ import {
   parseArgs
 } from './jira-update-ticket.js';
 
-const SCRIPT_PATH = join(dirname(fileURLToPath(import.meta.url)), 'jira-update-ticket.js');
+const SCRIPT_PATH = join(import.meta.dirname, 'jira-update-ticket.js');
 
 describe('jira-update-ticket', () => {
   describe('parseArgs', () => {

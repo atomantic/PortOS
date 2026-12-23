@@ -1,10 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython, PY_SUBPROCESS_TIMEOUT_MS } from '../../server/lib/testHelper.js';
 
-const script = join(dirname(fileURLToPath(import.meta.url)), 'generate_acestep15.py');
+const script = join(import.meta.dirname, 'generate_acestep15.py');
 const pyBin = resolveTestPython();
 const PINNED_REVISION = '19671f406d603126926c1b7e2adc169acbcade22';
 

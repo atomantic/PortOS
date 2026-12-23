@@ -10,14 +10,13 @@
 
 import { describe, it, expect } from 'vitest';
 import { join, relative, sep } from 'path';
-import { fileURLToPath } from 'url';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 // Derived, not hardcoded: this file quotes the forbidden spelling in its own
 // pattern below, so a stale literal would let it report itself as an offender
 // after a rename. `git ls-files` prints POSIX separators; `relative()` yields
 // backslashes on Windows, so normalize before comparing.
-const SELF = relative(REPO_ROOT, fileURLToPath(import.meta.url)).split(sep).join('/');
+const SELF = relative(REPO_ROOT, import.meta.filename).split(sep).join('/');
 const HELPER = 'server/lib/testHelper.js';
 // The helper's own suite replaces and restores the descriptor to prove pinPlatform does.
 const HELPER_SUITE = 'server/lib/testHelper.test.js';

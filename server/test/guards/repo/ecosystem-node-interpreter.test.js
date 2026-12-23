@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRequire } from 'module';
-import { fileURLToPath } from 'url';
 import path from 'path';
 import { resolvePinnedNodeInterpreter } from '../../../lib/nodeInterpreterPin.js';
 
@@ -12,7 +11,7 @@ import { resolvePinnedNodeInterpreter } from '../../../lib/nodeInterpreterPin.js
  * against the same inputs here so they cannot drift.
  */
 const require = createRequire(import.meta.url);
-const configPath = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..'), 'ecosystem.config.cjs');
+const configPath = path.join(path.resolve(import.meta.dirname, '../../../..'), 'ecosystem.config.cjs');
 
 const loadInterpreters = () => {
   delete require.cache[require.resolve(configPath)];

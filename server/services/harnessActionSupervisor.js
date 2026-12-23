@@ -1,12 +1,11 @@
 /** POSIX group leader: acquire the journal entry before starting the fixed CLI. */
-import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from '../../scripts/lib/directInvocation.js';
 import { spawn } from '../lib/childProcess.js';
 import { safeChildProcessEnv, safeChildProcessOptions } from '../lib/processEnv.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { getProviderRuntime, spawnRuntimeInstaller } from './provider/providerRuntimeInstaller.js';
 
-const script = fileURLToPath(import.meta.url);
+const script = import.meta.filename;
 const MAX_INPUT = 32 * 1024;
 const AUTH_TIMEOUT_MS = 15_000;
 

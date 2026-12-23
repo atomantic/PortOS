@@ -1,6 +1,5 @@
 import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -12,7 +11,7 @@ import {
   parseCommitSummary,
 } from './verify-ci-status.js';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = join(import.meta.dirname, '..');
 const passingGate = { name: FULL_CI_GATE_CHECK_NAME, status: 'completed', conclusion: 'success' };
 
 describe('the full-CI gate name', () => {
