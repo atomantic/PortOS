@@ -4,9 +4,9 @@ import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 
 import { persistentMindCapabilitiesSchema } from '../../server/lib/persistent/persistentMindCapabilities.js';
-import migration from './521-retire-agent-skills.js';
+import migration from './522-retire-agent-skills.js';
 
-describe('migration 521: retire the Agent Skills library permission', () => {
+describe('migration 522: retire the Agent Skills library permission', () => {
   let rootDir;
   const path = (relative) => join(rootDir, 'data', relative);
   const read = (relative) => JSON.parse(readFileSync(path(relative), 'utf8'));
@@ -16,7 +16,7 @@ describe('migration 521: retire the Agent Skills library permission', () => {
   };
 
   beforeEach(() => {
-    rootDir = mkdtempSync(join(tmpdir(), 'migration-521-'));
+    rootDir = mkdtempSync(join(tmpdir(), 'migration-522-'));
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
   afterEach(() => {
