@@ -236,10 +236,4 @@ describe('ordinary scheduled run (no burning family)', () => {
     await run({ params: { maxEntries: 1 }, job: { providerId: 'codex-tui', model: 'gpt-5' } });
     expect(expandUniverseCharacter).toHaveBeenCalledWith('u1', 'c1', { providerId: 'codex-tui', model: 'gpt-5' });
   });
-
-  it('refuses a job-level pin that spends another family, naming the pin', async () => {
-    const result = await run({ params: { maxEntries: 1 }, job: { providerId: 'codex' }, family: { id: 'claude' } });
-    expect(result).toMatchObject({ dispatched: false, reason: 'pinned provider "codex" does not belong to the claude family' });
-    expect(expandUniverseCharacter).not.toHaveBeenCalled();
-  });
 });

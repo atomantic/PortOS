@@ -7,7 +7,7 @@ import { EXECUTION_OPTIONS_ERROR, resolveExecutionOptions, executionOptionsError
 import { awaitWithAbort } from '../lib/abortTimeout.js';
 
 import { getAllProviders } from './provider/providers.js';
-import { resolvePickedProvider } from './provider/pickedProvider.js';
+import { requirePickedProvider } from './provider/pickedProvider.js';
 import { startAIOp } from './aiStatusEvents.js';
 // localModelHealing is lazy-imported at its (rare, error-recovery) call site
 // below — a static import here pulls its notifications/providers deps (which
@@ -46,8 +46,8 @@ const DEFAULT_PROVIDER_TIMEOUT_MS = 300000;
 
 /**
  * The shared body of the two resolvers below. A picked provider is the answer
- * or the refusal: `null` when it is missing, off or not something `accept`
- * takes. Only "nothing picked" looks further, at the active provider and then
+ * or a refusal that names it: missing, off or not something `accept` takes.
+ * Only "nothing picked" looks further, at the active provider and then
  * at the first enabled API provider.
  *
  * That last step is deliberately NOT parameterized — it is always `isAPI`. It is a
@@ -57,7 +57,7 @@ const DEFAULT_PROVIDER_TIMEOUT_MS = 300000;
  * source is a decision, not a fallback.
  */
 async function resolveProviderFor(requestedProviderId, accept) {
-  if (requestedProviderId) return resolvePickedProvider(requestedProviderId, accept);
+  if (requestedProviderId) return requirePickedProvider(requestedProviderId, accept, 'not an API provider');
   const all = await getAllProviders().catch(() => null);
   const providers = Array.isArray(all?.providers)
     ? all.providers
@@ -74,9 +74,9 @@ async function resolveProviderFor(requestedProviderId, accept) {
  * Resolve an API-type provider for features that can only run against an API
  * endpoint (CLI providers don't support the simple chat-completions call path).
  *
- * A requested provider is returned if API-type, else the answer is null: never
- * another provider. With none requested: the user's active provider (if
- * API-type), then the first enabled API provider configured.
+ * A requested provider is returned if API-type and refused by name otherwise:
+ * never another provider. With none requested: the user's active provider (if
+ * API-type), then the first enabled API provider configured, else null.
  *
  * **This must stay API-ONLY.** Most of its callers hand the result to
  * `promptRunner.runPromptThroughProvider`, which dispatches on `provider.type`
@@ -88,8 +88,7 @@ async function resolveProviderFor(requestedProviderId, accept) {
  * ask for it by name via {@link resolveTextProvider}, which is only safe
  * because they feed `callProviderAISimple`.
  *
- * Returns null when no usable API provider answers — callers should surface a
- * "configure an API provider" hint rather than re-throwing.
+ * On null, callers surface a "configure an API provider" hint.
  */
 export async function resolveAPIProvider(requestedProviderId) {
   return resolveProviderFor(requestedProviderId, isAPI);

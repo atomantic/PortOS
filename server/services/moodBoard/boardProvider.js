@@ -9,12 +9,12 @@
 import { isVisionCapableCodexTuiProvider } from '../../lib/codex.js';
 import { isVisionCapableCliProvider } from '../../lib/localModelHeuristics.js';
 import { resolveAPIProvider } from '../aiProvider.js';
-import { resolvePickedProvider } from '../provider/pickedProvider.js';
+import { requirePickedProvider } from '../provider/pickedProvider.js';
 
 /** Can this provider take images as attachments? */
 export const readsImages = (provider) =>
   provider?.type === 'api' || isVisionCapableCliProvider(provider) || isVisionCapableCodexTuiProvider(provider);
 
 export async function resolveBoardProvider(providerId) {
-  return providerId ? resolvePickedProvider(providerId, readsImages) : resolveAPIProvider();
+  return providerId ? requirePickedProvider(providerId, readsImages, 'unable to read images') : resolveAPIProvider();
 }
