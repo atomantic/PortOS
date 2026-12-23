@@ -1,10 +1,11 @@
 /** Snapshot, validate and remap immutable Music Video document versions without running them. */
 import { isUtf8 } from 'node:buffer';
-import { lstat, readFile, readdir } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from '../../../lib/schema/index.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS } from '../../../lib/fileUtils.js';
+import { treeEntryPath, walkTree } from '../../../lib/walkTree.js';
 import { MUSIC_VIDEO_DOCUMENT_DIRECTORY, musicVideoCompositionSchema } from '../../../lib/musicVideo/musicVideoValidation.js';
 import { isPortableFilmWorkspacePath, snapshotFilmWorkspace } from '../../film/bundleWorkspaceSnapshot.js';
 import { assertInsideWithoutSymlinks } from '../../film/workspace.js';
@@ -133,9 +134,9 @@ export async function documentFileSizes(project) {
     const root = join(PATHS.data, ...directory.split('/'));
     const info = await lstat(root).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
     if (!info?.isDirectory()) throw fail('A Music Video document revision is missing');
-    for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+    for (const entry of await walkTree(root)) {
       if (!entry.isFile()) continue;
-      const path = join(entry.parentPath, entry.name);
+      const path = treeEntryPath(entry);
       files.push({ path, size: (await lstat(path)).size });
     }
   }
