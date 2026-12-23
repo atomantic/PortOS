@@ -81,6 +81,11 @@ describe.runIf(runDb)('creative play', () => {
 
     await query("UPDATE creative_sketches SET created_at = NOW() - INTERVAL '2 days'");
     expect(await readCreativePlay({ timesPerDay: 2 })).toEqual({ usedToday: 1, hold: null });
+
+    // A clock that was ahead for a while, here or on another machine, holds no other day.
+    await query("UPDATE creative_sketches SET created_at = NOW() + INTERVAL '40 days'");
+    fake.memory = { entries: [{ kind: 'question', askedAt: '2099-01-01T00:00:00.000Z' }] };
+    expect(await readCreativePlay({ timesPerDay: 1 })).toEqual({ usedToday: 0, hold: null });
   });
 
   it('allows one move in a wake that carries the offer, and none in another wake', async () => {

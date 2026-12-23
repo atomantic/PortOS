@@ -139,10 +139,10 @@ export async function listSketchVerdicts({ source, since }) {
   return rows;
 }
 
-/** How many sketches one maker started since `since`. A failed one counts, so a broken renderer is not tried all day. */
-export async function countSketches({ source, sourceId, since }) {
+/** How many sketches one maker started in the day `day`. A failed one counts, so a broken renderer is not tried all day. */
+export async function countSketches({ source, sourceId, day: { startDate, endDate } }) {
   const { rows: [{ count }] } = await query(`SELECT COUNT(*)::int AS count FROM creative_sketches
-    WHERE instance_id = $1 AND source = $2 AND source_id = $3 AND created_at >= $4`, [await owner(), source, sourceId, since]);
+    WHERE instance_id = $1 AND source = $2 AND source_id = $3 AND created_at BETWEEN $4 AND $5`, [await owner(), source, sourceId, startDate, endDate]);
   return count;
 }
 
