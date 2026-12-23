@@ -1,7 +1,7 @@
 /**
  * Files a version 3 Music Video bundle carries beside takes and the song.
  *
- * Audio layers, the sound-design and cold-open library tracks, the publish kit's cover and
+ * Audio layers, an uploaded vocal stem, the sound-design and cold-open library tracks, the publish kit's cover and
  * development artifacts. The exporter, manifest validator and importer all read them through here.
  */
 import { isDeepStrictEqual } from 'node:util';
@@ -25,13 +25,14 @@ export function musicVideoSoundTrackIds(project) {
   return [...ids];
 }
 
-/** Audio layer and cover files, by media area. */
+/** Audio layer, vocal stem and cover files, by media area. */
 export function carriedMediaRefs(project) {
   const refs = [];
   for (const layer of Array.isArray(project.audioLayers) ? project.audioLayers : []) {
     refs.push({ area: 'music', filename: layer.filename });
     if (layer.originalFilename) refs.push({ area: 'music', filename: layer.originalFilename });
   }
+  if (project.vocalStemFilename) refs.push({ area: 'music', filename: project.vocalStemFilename });
   if (project.publishKit?.coverArt?.filename) refs.push({ area: 'videoThumbnails', filename: project.publishKit.coverArt.filename });
   return refs;
 }
@@ -60,7 +61,7 @@ export function validateCarried(manifest) {
   const soundTracks = manifest.soundTracks ?? [], devFiles = manifest.devFiles ?? [];
   if (version < 3) {
     const carries = value => value != null && !(Array.isArray(value) && !value.length);
-    if (manifest.omitted || manifest.soundTracks || manifest.devFiles || [project.audioLayers, project.devArtifacts, project.soundBed, project.publishKit?.coverArt].some(carries)) throw bad('Music Video bundle version is invalid');
+    if (manifest.omitted || manifest.soundTracks || manifest.devFiles || [project.audioLayers, project.vocalStemFilename, project.excerpts, project.devArtifacts, project.soundBed, project.publishKit?.coverArt].some(carries)) throw bad('Music Video bundle version is invalid');
     return { media: [], devFiles };
   }
   if (!Array.isArray(layers) || !isDeepStrictEqual(layers, normalizeAudioLayers(layers))) throw bad('Invalid Music Video audio layers');
@@ -99,6 +100,7 @@ export function remapCarried(project, { projectId, localName, trackIds }) {
   const next = { ...project };
   if (Array.isArray(next.audioLayers)) next.audioLayers = next.audioLayers.map(layer => ({ ...layer, filename: localName('music', layer.filename),
     ...(layer.originalFilename ? { originalFilename: localName('music', layer.originalFilename) } : {}) }));
+  if (next.vocalStemFilename) next.vocalStemFilename = localName('music', next.vocalStemFilename);
   if (next.publishKit?.coverArt?.filename) next.publishKit = { ...next.publishKit,
     coverArt: { ...next.publishKit.coverArt, filename: localName('videoThumbnails', next.publishKit.coverArt.filename) } };
   if (next.soundBed && trackIds.has(next.soundBed.trackId)) next.soundBed = { ...next.soundBed, trackId: trackIds.get(next.soundBed.trackId) };

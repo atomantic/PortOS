@@ -1,6 +1,6 @@
 /** Disposable endpoint round trip for the footage-based Music Video bundle. */
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import { browserSuiteCanRun, resolveTestChrome, resolveClientBundler } from '../lib/browserSuiteGate.js';
@@ -11,6 +11,7 @@ import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { createTempDataRoot, makePathsProxy, mockNoPeers, mockNoPeerSync } from '../lib/mockPathsDataRoot.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
+import { assertSongAudioCurrent } from '../lib/musicVideo/musicVideoSongAudio.js';
 
 const fixture = vi.hoisted(() => ({ root: '', instance: 'fictional-mv-bundle', fail: false }));
 const space = vi.hoisted(() => ({ calls: 0, exhaustAfter: Infinity }));
@@ -267,7 +268,7 @@ it.skipIf(!ready)('leaves rebuildable state out, lists it first, and carries the
   roots.push(sourceRoot, targetRoot); fixture.root = sourceRoot; fixture.instance = 'fictional-mv-omit';
   await Promise.all([PATHS.music, PATHS.videoThumbnails].map(path => mkdir(path, { recursive: true })));
   const bin = await findFfmpegWithLimiterLatency();
-  for (const [name, hz] of [['song.wav', 440], ['line.wav', 500], ['stem.wav', 600], ['bed.wav', 300]]) {
+  for (const [name, hz] of [['song.wav', 440], ['line.wav', 500], ['stem.wav', 600], ['bed.wav', 300], ['voice.wav', 700]]) {
     expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', `sine=frequency=${hz}:duration=1`, '-c:a', 'pcm_s16le', join(PATHS.music, name)] })).ok).toBe(true);
   }
   await writeFile(join(PATHS.videoThumbnails, 'cover.jpg'), 'fictional cover');
@@ -283,17 +284,27 @@ it.skipIf(!ready)('leaves rebuildable state out, lists it first, and carries the
     soundBed: { trackId: bedId, volume: 0.4 },
     audioLayers: [{ id: 'l1', filename: 'stem.wav', label: 'Line', startSec: 0, durationSec: 1, volume: 1, muted: false, originalFilename: 'line.wav', originalDurationSec: 1 }],
     devArtifacts: [{ id: 'mvd-sheet', kind: 'treatment', title: 'Sheet', status: 'pending', deleted: false, ...version, versions: [version], notes: [] }],
-    excerpts: [{ id: 'e1', status: 'complete', filename: 'gone.mp4' }],
+    audioAnalysis: { bpm: 120, durationSec: 1, beats: [], sections: [], masterFilename: 'song.wav' }, lyricTimingMasterFilename: 'song.wav',
+    lyricCues: [{ id: 'c1', text: 'Fictional line', startSec: 0, endSec: 1 }],
+    excerpts: [{ id: 'e1', status: 'complete', filename: 'gone.mp4' },
+      { id: 'e2', status: 'complete', filename: 'gone-too.mp4', contactSheetFilename: 'gone.jpg', startSec: 0, endSec: 1, sections: [{ sceneId: 's1', layer: 'footage', startSec: 0, endSec: 1, performance: { takeId: 'gone' } }],
+        notes: [{ id: 'n1', atSec: 0.5, note: 'Fictional hand is wrong', verdict: 'flagged' }] }],
+    festivalVariants: [{ id: 'fv-example', festival: 'Fictional Fest', titleCardLine: 'Fictional line', creditsRole: '', creditsLine: '', createdAt: '',
+      render: { historyId: 'gone', filename: 'gone.mp4' }, published: { youtube: { url: 'https://example.invalid/f' } } }],
     productionReview: { feedback: [], approvals: {}, proof: { excerptId: 'e1' } },
-    autonomousRun: { id: 'run-1', status: 'completed' }, vocalStemFilename: 'gone-stem.wav',
-    publishKit: { copy: { youtube: { title: 'Fictional title' } }, posts: { youtube: { url: 'https://example.invalid/v' } }, exports: [{ filename: 'gone-export.mp4' }],
+    autonomousRun: { id: 'run-1', status: 'completed' }, vocalStemFilename: 'voice.wav', vocalStemMasterFilename: 'song.wav', vocalStemDerived: false, performanceConditioningSource: 'vocal-stem',
+    publishKit: { copy: { youtube: { title: 'Fictional title' } }, posts: { youtube: { url: 'https://example.invalid/v' } }, exports: [{ filename: 'gone-export.mp4' }], youtubeThumbnail: { filename: 'gone-thumb.jpg', title: 'Fictional' },
       coverArt: { filename: 'cover.jpg', source: { kind: 'image', filename: 'gone-source.png' }, title: 'Fictional' } } } }));
   const app = express(); app.use(express.json()); app.use('/api/music-video', routes); app.use(errorMiddleware);
   const server = await startLoopbackServer(app), base = `http://127.0.0.1:${server.address().port}/api/music-video`;
   try {
-    const expected = ['Excerpt renders', 'Vocal stem', 'Finished or stopped run records', 'Publish kit posts and built files', 'Link to a universe'];
+    const expected = ['Excerpt renders (your notes and verdicts are kept)', 'Finished or stopped run records', 'Publish kit posts and built files', 'YouTube thumbnail design',
+      'Production proof and its approval', 'Which render and upload belong to each festival version (its text is kept)', 'Link to a universe'];
     const check = await (await fetch(`${base}/${project.id}/bundle-check`)).json();
-    expect(check).toEqual({ ok: true, omitted: expect.arrayContaining(expected) });
+    const sizeOf = async (area, name) => (await stat(join(PATHS[area], name))).size;
+    const sizes = await Promise.all(['song.wav', 'line.wav', 'stem.wav', 'bed.wav', 'voice.wav'].map(name => sizeOf('music', name)));
+    expect(check).toEqual({ ok: true, omitted: expect.arrayContaining(expected),
+      sizeBytes: sizes.reduce((sum, size) => sum + size, 'fictional cover'.length + '# Fictional sheet'.length) });
     expect(check.omitted).toHaveLength(expected.length);
     const exported = await fetch(`${base}/${project.id}/bundle-stream`); expect(exported.status, await exported.clone().text()).toBe(200);
     const zip = Buffer.from(await exported.arrayBuffer());
@@ -302,10 +313,17 @@ it.skipIf(!ready)('leaves rebuildable state out, lists it first, and carries the
     const response = await fetch(`${base}/import-bundle`, { method: 'POST', body: form }), { project: imported, ...rest } = await response.json();
     expect(response.status, JSON.stringify(rest)).toBe(201); projectIds.push(imported.id); trackIds.push(imported.soundBed.trackId);
     expect(imported.bundleImport.omitted).toEqual(check.omitted);
-    expect(imported.excerpts).toEqual([]);
+    expect(imported.excerpts).toEqual([expect.objectContaining({ id: 'e2', status: 'complete', filename: null, contactSheetFilename: null,
+      notes: [{ id: 'n1', atSec: 0.5, note: 'Fictional hand is wrong', verdict: 'flagged' }] })]);
+    expect(imported.festivalVariants).toEqual([expect.objectContaining({ festival: 'Fictional Fest', render: null, published: {} })]);
+    // The renamed song still owns its beat grid, lyric timing and uploaded stem, so a render is not refused.
+    expect(() => assertSongAudioCurrent(imported, imported.uploadedAudioFilename)).not.toThrow();
+    expect(imported.lyricTimingMasterFilename).toBe(imported.uploadedAudioFilename);
+    expect(imported.vocalStemMasterFilename).toBe(imported.uploadedAudioFilename);
+    expect(imported.performanceConditioningSource).toBe('vocal-stem');
+    expect(await sizeOf('music', imported.vocalStemFilename)).toBe(sizes[4]);
     expect(imported.concept).toEqual({ universeStyle: 'Kept style text' });
     expect(imported.autonomousRun).toBeUndefined();
-    expect(imported.vocalStemFilename).toBeUndefined();
     expect(imported.productionReview.proof).toBeNull();
     expect(imported.publishKit).toEqual({ copy: { youtube: { title: 'Fictional title' } }, coverArt: { filename: expect.stringMatching(/\.jpg$/), title: 'Fictional' } });
     expect(await readFile(join(PATHS.videoThumbnails, imported.publishKit.coverArt.filename), 'utf8')).toBe('fictional cover');
