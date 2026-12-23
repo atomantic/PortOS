@@ -481,7 +481,16 @@ export function restoreProjectRecord(project, patch) {
   Object.assign(changed, releasePeerRunState(changed));
   const next = applyProjectPatch(project, changed);
   // An edit marks the current treatment stale; the archived one already matches the archived settings.
-  if (Object.hasOwn(patch, 'treatment')) next.treatment = Object.hasOwn(changed, 'treatment') ? changed.treatment : patch.treatment;
+  if (Object.hasOwn(patch, 'treatment')) {
+    const archived = changed.treatment ?? patch.treatment;
+    // Taking over a peer replica releases the sender's in-flight scenes, whichever copy is kept.
+    next.treatment = (project.peerReplica && releasePeerRunState({ treatment: archived }).treatment) || archived;
+  }
+  // Cuts made from the overwritten treatment do not show the returned one.
+  if (project.workspace === 'video' && Object.hasOwn(changed, 'treatment') && next.videoWorkRevision === project.videoWorkRevision) {
+    next.videoWorkRevision = (project.videoWorkRevision || 0) + 1;
+    Object.assign(next, invalidateVideoCuts(project));
+  }
   return next;
 }
 

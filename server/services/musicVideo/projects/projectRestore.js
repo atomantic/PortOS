@@ -28,7 +28,8 @@ export function restoreProjectRecord(project, patch, { replace = false } = {}) {
     ...Object.fromEntries(changedAudio.map((key) => [key, patch[key] ?? null])),
     ...(patch.status ? { status: patch.status } : {}),
     ...(Object.hasOwn(patch, 'soundBed') ? { soundBed: patch.soundBed ?? null } : {}),
-    ...(Array.isArray(patch.lyricCues) ? { lyricCues: patch.lyricCues } : {}),
+    // Not when the shots come back too: anchoring would move the ones about to be replaced and note it.
+    ...(Array.isArray(patch.lyricCues) && !Object.hasOwn(patch, 'scenes') ? { lyricCues: patch.lyricCues } : {}),
   });
 
   const values = { ...patch };
@@ -44,12 +45,14 @@ export function restoreProjectRecord(project, patch, { replace = false } = {}) {
   }
 
   // A post already made stays recorded, or the kit would offer to publish it again.
-  if (Object.hasOwn(values, 'publishKit') && project.publishKit?.posts) {
+  if (Object.hasOwn(values, 'publishKit') && Object.keys(project.publishKit?.posts || {}).length) {
     values.publishKit = { ...values.publishKit, posts: { ...values.publishKit?.posts, ...project.publishKit.posts } };
   }
 
   const next = migrateMusicVideoPreviz(touchProjectRecord(base, values));
   // A whole restore returns to a state that already existed; a partial one can combine a policy with media it forbids.
-  if (!replace && ('mediaMode' in patch || patch.visualSpec || patch.styleReferences)) assertMusicVideoMediaSelections(next);
+  // `automation` counts too: its tool list sets the media mode of a film that names none.
+  const touchesMedia = 'mediaMode' in patch || patch.automation || patch.scenes || patch.visualSpec || patch.styleReferences;
+  if (!replace && touchesMedia) assertMusicVideoMediaSelections(next);
   return next;
 }
