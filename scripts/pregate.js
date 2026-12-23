@@ -36,7 +36,7 @@ export const USAGE = `Usage: node scripts/pregate.js [--base <ref>] [--full] [--
   --skip-browser  leave the cross-workspace and edited client browser suites to CI (reported as not run)
   --skip-build    leave the client build and its bundle pin to CI (reported as not run)
   --skip-smoke    leave the server boot smoke to CI (reported as not run)
-  --plan-only     print the plan and stages without running them
+  --plan-only     print the plan, stages and selected suites without running them
   -h, --help      display this usage`;
 
 const SKIP_FLAGS = { '--skip-db': 'skipDb', '--skip-browser': 'skipBrowser', '--skip-build': 'skipBuild', '--skip-smoke': 'skipSmoke' };
@@ -217,6 +217,7 @@ async function main() {
     announceUncovered(uncovered, downgraded);
     stages.forEach((stage) => {
       console.log(`• ${stage.name}: ${describeStageCommand(stage)}`);
+      stage.files?.forEach((file) => { console.log(`    ${file}`); });
     });
     process.exit(0);
   }
