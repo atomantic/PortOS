@@ -1,6 +1,6 @@
 /**
  * DawWorkspace — the full-screen dockable workstation for the Music DAW
- * (`/music`, `/music/daw`, and `/music/daw/:sessionId`).
+ * (`/music/daw/:sessionId`).
  *
  * Compact single-row session bar (project switcher, title, tempo, meter, key,
  * bars, snap, zoom, undo/redo, save state, layout presets) over a full-viewport
@@ -27,7 +27,7 @@ import DockWorkspace from '../../ui/dock/DockWorkspace.jsx';
 import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StudioDeck from '../studio/StudioDeck';
-import { createDawSession, importDawTrack } from '../../../services/apiDaw.js';
+import { importDawTrack } from '../../../services/apiDaw.js';
 import { createTrack, mergeTrack, uploadTrackAudio } from '../../../services/apiTracks.js';
 import { fetchTrackMidiBytes } from '../../../services/apiTrackMidi.js';
 import { DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
@@ -38,7 +38,7 @@ import {
 } from './dawArrangement.js';
 import { DAW_ARRANGE_LAYOUT, DAW_LAYOUT_PRESETS, DAW_PANEL_IDS } from './dawDockLayout.js';
 import { CommitNumber, CommitSlider, CommitText } from './DawFields';
-import { newCodeLane, newLane, SUPERCOLLIDER_STARTER, strudelStarter, synthSourceBpm, synthStarter, tonejsStarter } from './dawLaneStarters.js';
+import { newCodeLane, newLane, SUPERCOLLIDER_STARTER, strudelStarter, synthStarter, tonejsStarter } from './dawLaneStarters.js';
 import { AiLanePanel } from './DawGeneratedLane';
 import DawRecordUpload from './DawRecordUpload';
 import DawBounceDialog from './DawBounceDialog';
@@ -219,7 +219,7 @@ function LaneInspector({ session, lane, synthTrack, live, studio, onEdit, onPlac
   );
 }
 
-export default function DawWorkspace({ sessionId = null, initialPanel = null }) {
+export default function DawWorkspace({ sessionId, initialPanel = null }) {
   const navigate = useNavigate();
   const daw = useDawSession(sessionId);
   const { session, edit } = daw;
@@ -250,13 +250,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
 
   // Focus the requested panel (or Code for coded sessions) once per loaded session.
   useEffect(() => {
-    if (!session) {
-      if (initialPanel && autoFocusedRef.current !== `empty:${initialPanel}`) {
-        autoFocusedRef.current = `empty:${initialPanel}`;
-        dock.focusPanel(initialPanel);
-      }
-      return;
-    }
+    if (!session) return;
     const key = `${session.id}:${initialPanel || ''}`;
     if (autoFocusedRef.current === key) return;
     autoFocusedRef.current = key;
@@ -371,17 +365,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
     dock.focusPanel(focusPanel);
   };
 
-  const handleAddCodeLane = async (language) => {
-    if (!session) {
-      try {
-        const laneItem = newCodeLane(language, 120);
-        const created = await createDawSession({ title: `${laneItem.name} sketch`, bpm: 120, lanes: [laneItem] }, { silent: true });
-        openSession(created.id, { focusPanel: 'code' });
-      } catch (err) {
-        toast.error(err?.message || 'Could not start the project');
-      }
-      return;
-    }
+  const handleAddCodeLane = (language) => {
     if (session.lanes.length >= 32) {
       toast.error('A project holds up to 32 lanes.');
       return;
@@ -389,18 +373,8 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
     addLane(newCodeLane(language, session.bpm), { focusPanel: 'code' });
   };
 
-  const handleStartDemo = async (demo) => {
-    const bpm = synthSourceBpm(demo.song) || 120;
+  const handleStartDemo = (demo) => {
     const demoLane = newLane('synth', demo.title, { synthSource: demo.song });
-    if (!session) {
-      try {
-        const created = await createDawSession({ title: demo.title, bpm, lanes: [demoLane] }, { silent: true });
-        openSession(created.id, { focusPanel: 'code' });
-      } catch (err) {
-        toast.error(err?.message || 'Could not open demo song');
-      }
-      return;
-    }
     if (session.lanes.length >= 32) {
       toast.error('A project holds up to 32 lanes.');
       return;
@@ -409,7 +383,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
   };
 
   const handleLoadCodeTake = ({ language, code, title }) => {
-    if (!session || !code?.trim()) return;
+    if (!code?.trim()) return;
     const kind = ['synth', 'supercollider', 'tonejs', 'strudel'].includes(language) ? language : 'synth';
     const field = laneCodeField(kind);
     const existing = session.lanes.find((item) => item.kind === kind);
@@ -432,11 +406,6 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
         mapper: clipTimeMapper(null),
       });
       if (!lanes.length) throw new Error('The MIDI transcription has no notes that fit a Synth lane.');
-      if (!session) {
-        const created = await createDawSession({ title: title || 'MIDI project', bpm: midi.bpm || 120, lanes }, { silent: true });
-        openSession(created.id, { focusPanel: 'code' });
-        return;
-      }
       if (session.lanes.length + lanes.length > 32) {
         toast.error('Remove lanes to make room for the MIDI tracks.');
         return;
@@ -578,7 +547,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
     },
   });
 
-  if (sessionId && daw.load.status === 'missing') {
+  if (daw.load.status === 'missing') {
     return (
       <div className="p-6 text-sm text-gray-300">
         This DAW project no longer exists.{' '}
@@ -588,14 +557,14 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
       </div>
     );
   }
-  if (sessionId && daw.load.status === 'error') {
+  if (daw.load.status === 'error') {
     return <LoadFailedState title="Could not load the DAW project" hint={daw.load.error} onRetry={daw.reload} />;
   }
-  if (sessionId && !session) return <p role="status" className="p-6 text-sm text-gray-400">Loading project…</p>;
+  if (!session) return <p role="status" className="p-6 text-sm text-gray-400">Loading project…</p>;
 
   const setField = (fields) => edit((current) => ({ ...current, ...fields }));
-  const prefix = `daw-${session?.id ?? 'empty'}`;
-  const codeLaneCount = (session?.lanes ?? []).filter(isCodeLane).length;
+  const prefix = `daw-${session.id}`;
+  const codeLaneCount = session.lanes.filter(isCodeLane).length;
 
   // Order sets the mobile single-column tab sequence (desktop positions come from DAW_ARRANGE_LAYOUT).
   const panels = [
@@ -603,9 +572,9 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
       id: 'arrangement',
       title: 'Arrangement',
       icon: AudioWaveform,
-      badge: session ? session.lanes.length : null,
+      badge: session.lanes.length,
       padless: true,
-      content: session ? (
+      content: (
         <div className="min-h-0 flex-1 overflow-auto">
           <DawIntelTimeline
             flush
@@ -625,8 +594,6 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
             onSeek={seek}
           />
         </div>
-      ) : (
-        <DawProjectBrowser embedded onOpenSession={openSession} />
       ),
     },
     {
@@ -678,9 +645,9 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
       id: 'inspector',
       title: 'Inspector',
       icon: SlidersHorizontal,
-      content: session && clip ? (
+      content: clip ? (
         <ClipInspector lane={lane} clip={clip} sourceSeconds={sources[clip.audioFilename]?.seconds ?? null} onSplit={() => splitAtPlayhead({ lane, clip })} onDuplicate={() => duplicate({ lane, clip })} onEdit={edit} onSelect={setSelection} />
-      ) : session && lane ? (
+      ) : lane ? (
         <LaneInspector
           session={session}
           lane={lane}
@@ -707,14 +674,14 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
         <StudioDeck
           compact
           hideLanes
-          timeline={session ? { seconds: Math.max(1, seconds), bpm: session.bpm, bars: session.bars, lanes: [] } : null}
+          timeline={{ seconds: Math.max(1, seconds), bpm: session.bpm, bars: session.bars, lanes: [] }}
           playing={transport.playing}
           paused={transport.paused}
           canPlay={canPlay}
           error={playError}
           controls={deckControls ?? undefined}
           positionRevision={positionRevision}
-          engineInfo={session ? 'Web Audio clock · sidechain on bounce' : 'Open a project to play'}
+          engineInfo="Web Audio clock · sidechain on bounce"
         />
       ),
     },
@@ -722,12 +689,8 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
       id: 'mixer',
       title: 'Mixer',
       icon: Sliders,
-      badge: session?.groups.length || null,
-      content: session ? (
-        <DawMixerDrawer flush session={session} onEdit={edit} controls={controls} playing={transport.playing} />
-      ) : (
-        <p className="text-xs text-port-text-muted">Open or create a project to adjust Master EQ, limiter, mix buses, and loudness.</p>
-      ),
+      badge: session.groups.length || null,
+      content: <DawMixerDrawer flush session={session} onEdit={edit} controls={controls} playing={transport.playing} />,
     },
     {
       id: 'intel',
@@ -750,17 +713,15 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
 
   return (
     <div className="@container flex h-full min-h-0 flex-col" {...passPointerFocusProps}>
-      {session && (
-        <UnsavedChangesConfirm
-          guard={routeGuard}
-          when={daw.save.status !== 'saving'}
-          question="Leave with unsaved DAW edits? They will be saved as you leave."
-          label={`Leave ${session.title} with unsaved edits`}
-          confirmText="Leave"
-          cancelText="Stay"
-          onDiscard={routeGuard.proceed}
-        />
-      )}
+      <UnsavedChangesConfirm
+        guard={routeGuard}
+        when={daw.save.status !== 'saving'}
+        question="Leave with unsaved DAW edits? They will be saved as you leave."
+        label={`Leave ${session.title} with unsaved edits`}
+        confirmText="Leave"
+        cancelText="Stay"
+        onDiscard={routeGuard.proceed}
+      />
 
       {/* Compact single-row DAW studio bar */}
       <header className="port-studio-bar flex shrink-0 flex-wrap items-end gap-x-2 gap-y-1 border-b border-port-border bg-port-card/70 px-2.5 py-1.5">
@@ -768,103 +729,85 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
           type="button"
           className="port-studio-btn max-w-[14rem] min-w-0 self-center"
           onClick={() => setBrowserOpen(true)}
-          aria-label={session ? `Open DAW project, now ${session.title}` : undefined}
+          aria-label={`Open DAW project, now ${session.title}`}
           title="Switch project, open a library track, or start a new project"
         >
           <FolderOpen className="h-3.5 w-3.5 shrink-0 text-port-accent" aria-hidden="true" />
-          <span className="truncate">{session ? session.title : 'Open project…'}</span>
+          <span className="truncate">{session.title}</span>
           <ChevronDown className="h-3 w-3 shrink-0 opacity-70" aria-hidden="true" />
         </button>
 
-        {session ? (
-          <>
-            <CommitText id={`${prefix}-title`} label="Project" value={session.title} maxLength={200} onCommit={(title) => setField({ title })} className="min-w-36 flex-1 max-w-xs" />
-            <CommitNumber id={`${prefix}-bpm`} label="BPM" value={session.bpm} min={30} max={300} onCommit={(bpm) => setField({ bpm })} className="w-16" />
-            <div className="flex items-end gap-0.5">
-              <CommitNumber id={`${prefix}-beats`} label="Meter" integer value={session.timeSignature[0]} min={1} max={32}
-                onCommit={(beats) => setField({ timeSignature: [beats, session.timeSignature[1]] })} className="w-12" />
-              <span className="pb-1 text-xs text-port-text-muted">/</span>
-              <div className="w-12">
-                <label htmlFor={`${prefix}-unit`} className="sr-only">Beat unit</label>
-                <select id={`${prefix}-unit`} className="w-full rounded border border-port-border bg-port-bg px-1 py-1 text-xs text-white" value={session.timeSignature[1]}
-                  onChange={(event) => setField({ timeSignature: [session.timeSignature[0], Number(event.target.value)] })}>
-                  {DENOMINATORS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
-                </select>
-              </div>
-            </div>
-            <CommitText id={`${prefix}-key`} label="Key" value={session.key ?? ''} maxLength={40} allowBlank onCommit={(key) => setField({ key: key || null })} className="w-16" />
-            <CommitNumber id={`${prefix}-bars`} label="Bars" integer value={session.bars} min={1} max={2048} onCommit={(bars) => setField({ bars })} className="w-14" />
-            <div className="w-24">
-              <label htmlFor={`${prefix}-snap`} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">Snap</label>
-              <select id={`${prefix}-snap`} className="w-full rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-white" value={snap} onChange={(event) => setSnap(event.target.value)}>
-                {SNAP_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
-              </select>
-            </div>
-            <div className="w-24">
-              <label htmlFor={`${prefix}-zoom`} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">Zoom</label>
-              <input id={`${prefix}-zoom`} type="range" min={4} max={200} step={1} value={pxPerSec} onChange={(event) => setPxPerSec(Number(event.target.value))} className="h-6 w-full" />
-            </div>
-
-            <div className="ml-auto flex flex-wrap items-center gap-1 self-center">
-              <button type="button" className={ICON_BTN} aria-disabled={!daw.canUndo} onClick={daw.undo} aria-label="Undo" title="Undo (⌘Z)">
-                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button type="button" className={ICON_BTN} aria-disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo" title="Redo (⇧⌘Z)">
-                <Undo2 className="h-3.5 w-3.5 -scale-x-100" aria-hidden="true" />
-              </button>
-              <span role="status" className={`px-1 text-[11px] ${daw.save.status === 'error' ? 'text-port-error' : 'text-port-text-muted'}`} title={daw.save.error}>
-                {daw.save.status === 'saving' && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
-                {SAVE_LABELS[daw.save.status]}
-              </span>
-              {daw.save.status === 'error' && <button type="button" className="port-studio-btn" onClick={daw.retrySave}>Retry save</button>}
-              <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={session.lanes.length >= 32} onClick={() => setAdding(true)}>
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add lane
-              </button>
-              <button type="button" className="port-studio-btn" disabled={!session.lanes.length} onClick={() => setBouncing(true)}>
-                <Disc3 className="h-3.5 w-3.5" aria-hidden="true" /> Bounce
-              </button>
-              <button type="button" className="port-studio-btn" onClick={() => setSunoOpen(true)}>Suno</button>
-              <button type="button" className="port-studio-btn" disabled={!session.lanes.length} onClick={() => setVisualizing(true)}>
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Visualizer
-              </button>
-              <DockLayoutMenu
-                presets={DAW_LAYOUT_PRESETS}
-                activePresetId={dock.activePresetId}
-                panels={DAW_PANEL_META}
-                onApplyPreset={dock.applyPreset}
-                onFocusPanel={dock.showPanel}
-                onResetLayout={dock.resetLayout}
-                label="DAW workspace layout"
-              />
-            </div>
-          </>
-        ) : (
-          <div className="ml-auto flex items-center gap-1.5 self-center">
-            <DockLayoutMenu
-              presets={DAW_LAYOUT_PRESETS}
-              activePresetId={dock.activePresetId}
-              panels={DAW_PANEL_META}
-              onApplyPreset={dock.applyPreset}
-              onFocusPanel={dock.showPanel}
-              onResetLayout={dock.resetLayout}
-              label="DAW workspace layout"
-            />
+        <CommitText id={`${prefix}-title`} label="Project" value={session.title} maxLength={200} onCommit={(title) => setField({ title })} className="min-w-36 flex-1 max-w-xs" />
+        <CommitNumber id={`${prefix}-bpm`} label="BPM" value={session.bpm} min={30} max={300} onCommit={(bpm) => setField({ bpm })} className="w-16" />
+        <div className="flex items-end gap-0.5">
+          <CommitNumber id={`${prefix}-beats`} label="Meter" integer value={session.timeSignature[0]} min={1} max={32}
+            onCommit={(beats) => setField({ timeSignature: [beats, session.timeSignature[1]] })} className="w-12" />
+          <span className="pb-1 text-xs text-port-text-muted">/</span>
+          <div className="w-12">
+            <label htmlFor={`${prefix}-unit`} className="sr-only">Beat unit</label>
+            <select id={`${prefix}-unit`} className="w-full rounded border border-port-border bg-port-bg px-1 py-1 text-xs text-white" value={session.timeSignature[1]}
+              onChange={(event) => setField({ timeSignature: [session.timeSignature[0], Number(event.target.value)] })}>
+              {DENOMINATORS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+            </select>
           </div>
-        )}
+        </div>
+        <CommitText id={`${prefix}-key`} label="Key" value={session.key ?? ''} maxLength={40} allowBlank onCommit={(key) => setField({ key: key || null })} className="w-16" />
+        <CommitNumber id={`${prefix}-bars`} label="Bars" integer value={session.bars} min={1} max={2048} onCommit={(bars) => setField({ bars })} className="w-14" />
+        <div className="w-24">
+          <label htmlFor={`${prefix}-snap`} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">Snap</label>
+          <select id={`${prefix}-snap`} className="w-full rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-white" value={snap} onChange={(event) => setSnap(event.target.value)}>
+            {SNAP_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
+          </select>
+        </div>
+        <div className="w-24">
+          <label htmlFor={`${prefix}-zoom`} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">Zoom</label>
+          <input id={`${prefix}-zoom`} type="range" min={4} max={200} step={1} value={pxPerSec} onChange={(event) => setPxPerSec(Number(event.target.value))} className="h-6 w-full" />
+        </div>
+
+        <div className="ml-auto flex flex-wrap items-center gap-1 self-center">
+          <button type="button" className={ICON_BTN} aria-disabled={!daw.canUndo} onClick={daw.undo} aria-label="Undo" title="Undo (⌘Z)">
+            <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button type="button" className={ICON_BTN} aria-disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo" title="Redo (⇧⌘Z)">
+            <Undo2 className="h-3.5 w-3.5 -scale-x-100" aria-hidden="true" />
+          </button>
+          <span role="status" className={`px-1 text-[11px] ${daw.save.status === 'error' ? 'text-port-error' : 'text-port-text-muted'}`} title={daw.save.error}>
+            {daw.save.status === 'saving' && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
+            {SAVE_LABELS[daw.save.status]}
+          </span>
+          {daw.save.status === 'error' && <button type="button" className="port-studio-btn" onClick={daw.retrySave}>Retry save</button>}
+          <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={session.lanes.length >= 32} onClick={() => setAdding(true)}>
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add lane
+          </button>
+          <button type="button" className="port-studio-btn" disabled={!session.lanes.length} onClick={() => setBouncing(true)}>
+            <Disc3 className="h-3.5 w-3.5" aria-hidden="true" /> Bounce
+          </button>
+          <button type="button" className="port-studio-btn" onClick={() => setSunoOpen(true)}>Suno</button>
+          <button type="button" className="port-studio-btn" disabled={!session.lanes.length} onClick={() => setVisualizing(true)}>
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Visualizer
+          </button>
+          <DockLayoutMenu
+            presets={DAW_LAYOUT_PRESETS}
+            activePresetId={dock.activePresetId}
+            panels={DAW_PANEL_META}
+            onApplyPreset={dock.applyPreset}
+            onFocusPanel={dock.showPanel}
+            onResetLayout={dock.resetLayout}
+            label="DAW workspace layout"
+          />
+        </div>
       </header>
 
-      {session ? (
-        <DawIntelScope target={intelTarget} session={session} edit={edit} importTake={importTake} sources={sources}>
-          {workspace}
-        </DawIntelScope>
-      ) : workspace}
+      <DawIntelScope target={intelTarget} session={session} edit={edit} importTake={importTake} sources={sources}>
+        {workspace}
+      </DawIntelScope>
 
       <DawProjectBrowser
         open={browserOpen}
         onClose={() => setBrowserOpen(false)}
-        currentSessionId={session?.id ?? null}
+        currentSessionId={session.id}
         onOpenSession={openSession}
-        onAddTakeToSession={session ? importTake : null}
+        onAddTakeToSession={importTake}
         onCloseProject={(options) => {
           if (options?.deleted) daw.discard();
           navigate('/music/daw');

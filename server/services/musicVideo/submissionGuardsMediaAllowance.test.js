@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ project: null }));
 vi.mock('./projects/projects.js', () => ({ getProject: async () => m.project }));
+vi.mock('../productionRules/store.js', () => ({ loadProductionRules: async () => ({ rules: [], dismissed: {}, projects: {} }) }));
 
 import { musicVideoToolPolicyConflict } from '../../lib/musicVideo/musicVideoMediumPlan.js';
 import { applyMusicVideoSubmissionGuards } from './submissionGuards.js';

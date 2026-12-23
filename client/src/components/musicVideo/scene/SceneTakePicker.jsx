@@ -4,6 +4,7 @@ import { X, Search, Film, Activity, Star, Ban, Trash2 } from '../../icons';
 import Modal from '../../ui/Modal.jsx';
 import TabPills, { tabButtonId, tabPanelId } from '../../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
+import TakeReasonChips from '../../media/TakeReasonChips.jsx';
 import { deleteMusicVideoPoolAssets, getMusicVideoMediaPool, markMusicVideoPoolAssets, searchMusicVideoMediaPool } from '../../../services/apiMusicVideo.js';
 import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../../lib/musicVideoTakes.js';
 import { formatCount } from '../../../lib/formatters.js';
@@ -181,6 +182,12 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
     setPool((prev) => prev.map((item) => (poolKey(item) === poolKey(picked) ? { ...item, mark: next } : item)));
     setPicked((prev) => ({ ...prev, mark: next }));
   });
+  // Why the picked file is bad, kept on the takes that hold it. The mark itself stays as it is.
+  const setReasons = (reasons) => run(async () => {
+    onMarked?.(await markMusicVideoPoolAssets(projectId, [{ kind: picked.kind, assetId: picked.assetId }], 'bad', { reasons, keepInUse: true, silent: true }));
+    setPool((prev) => prev.map((item) => (poolKey(item) === poolKey(picked) ? { ...item, reasons } : item)));
+    setPicked((prev) => ({ ...prev, reasons }));
+  });
   const remove = (targets) => run(async () => {
     const items = targets.map(({ kind: k, assetId }) => ({ kind: k, assetId }));
     const result = await deleteMusicVideoPoolAssets(projectId, items, { silent: true, force: poolInUseFor(refusal, targets) !== null })
@@ -264,6 +271,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
               )}
               </>)}
             </div>
+            {!picked.ownFrame && picked.mark === 'bad' && picked.takeStatus && <TakeReasonChips reasons={picked.reasons} onChange={setReasons} disabled={working} />}
             {confirmDelete === 'picked' && (
               <DeleteConfirm count={1} noun={itemNoun} working={working} inUse={poolInUseFor(refusal, [picked])} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
             )}

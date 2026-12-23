@@ -52,10 +52,12 @@ describe('useFilmWorkSync shot-gone and unfiled takes', () => {
     push({ part: 'take-skipped', shotId: 'pier', reason: 'shot-gone' });
     push({ part: 'take-skipped', shotId: 'cabin', reason: 'shot-gone' });
     push({ part: 'take-skipped', shotId: 'dock', reason: 'inactive' });
+    push({ part: 'take-skipped', shotId: 'quay', reason: 'text-pending' });
     await act(async () => { await vi.advanceTimersByTimeAsync(600); });
     const messages = toast.mock.calls.map(([text]) => text);
     expect(messages).toContain('2 renders for shots pier, cabin finished after the shot left the script and stayed in Media History.');
     expect(messages).toContain('1 render finished for an earlier version and stayed in Media History.');
+    expect(messages).toContain('1 render for shot quay finished before the latest script text arrived: in Media History now, in the script when the text is here.');
   });
 
   it('toasts instead of dropping a take whose shot the unsaved edit renamed', async () => {

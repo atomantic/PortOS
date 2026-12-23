@@ -1,10 +1,11 @@
 /**
- * Creative Commissions page — the Autonomous Creation Engine index (#2657).
+ * Creative Commissions page — the Ideas feed, and below it the Autonomous Creation Engine index (#2657).
  *
+ * The feed (`components/ideas/IdeaFeed.jsx`) shows everything PortOS made for the user, from any source.
  * A Creative Commission is a standing, recurring creative brief the server fires
  * on a schedule through the Creative Director directive pipeline. This page lists
  * every commission and hosts the deep-linked create Drawer:
- *   /creative-commission        → index (list)
+ *   /creative-commission        → index (feed and list); `?sketch=<id>` opens one idea
  *   /creative-commission/new    → preset chooser or preset configuration
  *   /creative-commission/:id     → routed detail page (CreativeCommissionDetail.jsx)
  *
@@ -14,7 +15,7 @@
  * rule. Mutations update local state directly (no full refetch).
  */
 
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useRef, useState, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from '../lib/router/index.js';
 import { CalendarClock, Plus, Sparkles, Trash2, Clock, Cpu, Pause, Play, Zap, Images } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -23,6 +24,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import EmptyState from '../components/EmptyState';
+import IdeaFeed from '../components/ideas/IdeaFeed';
 import toast from '../components/ui/Toast';
 import Drawer from '../components/Drawer';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
@@ -144,6 +146,7 @@ function CreateCommissionForm({ makeForm, onCreated, onCancel }) {
 export default function CreativeCommissions() {
   const navigate = useNavigate();
   const location = useLocation();
+  const listRef = useRef(null);
   const { items: commissions, setItems: setCommissions, state, error, retry } = useListResource(fetchCommissions, { retainOnRetry: true });
   useSocketEvent('commission:changed', retry, { reconcile: retry });
   // A row states what its newest run came to, and that run's project settles later.
@@ -223,17 +226,27 @@ export default function CreativeCommissions() {
       <PageHeader
         icon={CalendarClock}
         title="Creative Commissions"
-        subtitle="Standing briefs that create on a schedule and steer by your taste"
+        subtitle="What PortOS made for you, and the standing briefs behind it"
         actions={(
-          <Link
-            to={NEW_COMMISSION_PATH}
-            className="port-btn port-btn-primary flex gap-2"
-          >
-            <Plus className="w-4 h-4" /> New Commission
-          </Link>
+          <>
+            <button type="button" onClick={() => listRef.current.scrollIntoView()} className="port-btn port-btn-secondary">Your commissions</button>
+            <Link
+              to={NEW_COMMISSION_PATH}
+              className="port-btn port-btn-primary flex gap-2"
+            >
+              <Plus className="w-4 h-4" /> New Commission
+            </Link>
+          </>
         )}
       />
       <div className="flex-1 min-h-0 overflow-auto p-4">
+        <IdeaFeed empty={(
+          <p className="rounded-lg border border-dashed border-port-border px-4 py-12 text-center text-port-text-muted">
+            The pictures, clips, tunes and texts PortOS makes for you appear here.{' '}
+            <Link to={`${NEW_COMMISSION_PATH}?preset=daily-sketches`} className="text-port-accent hover:underline">Start a daily sketch set</Link>
+          </p>
+        )} />
+        <h2 ref={listRef} className="mb-3 mt-12 scroll-mt-4 text-lg font-semibold text-port-text">Your commissions</h2>
         {loading ? (
           <PageSkeleton header="none" label="Loading commissions" cards={3} sidebar={false} />
         ) : state === 'error' ? (
@@ -242,6 +255,7 @@ export default function CreativeCommissions() {
           <EmptyState
             icon={Sparkles}
             title="No commissions yet"
+            headingLevel={3}
             message="Create a standing brief like “every night at 2am, make me something surreal” and it runs unattended."
             actionTo={NEW_COMMISSION_PATH}
             actionLabel="Create your first commission"

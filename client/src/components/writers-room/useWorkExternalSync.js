@@ -2,7 +2,7 @@
 //
 // The server announces `writers-room:work-changed { workId, part }`. Metadata merges field-by-field so it never touches
 // unsaved prose. Saved text applies when the editor is clean; with unsaved prose it raises `elsewhere` and leaves the
-// buffer alone until the writer picks Reload latest or Keep editing. A refused save (DRAFT_CONFLICT) raises the same banner.
+// buffer alone until the writer chooses in `DraftTextNotice`. A refused save (DRAFT_CONFLICT) raises the same notice.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
@@ -60,7 +60,7 @@ export default function useWorkExternalSync({ work, onChange, persistence }) {
       setElsewhere(false);
     } else if (sameText || unsaved) {
       // Fields the writer is not mid-edit on; an unsaved body is never replaced.
-      const fields = META_FIELDS.filter((field) => !(field === 'title' && editor.titleRef.current !== current.title));
+      const fields = ['activeDraftTextPending', ...META_FIELDS.filter((field) => !(field === 'title' && editor.titleRef.current !== current.title))];
       change(fresh, { fields, ownerKey: startOwner });
       setElsewhere(!sameText);
     } else {
@@ -106,7 +106,7 @@ export default function useWorkExternalSync({ work, onChange, persistence }) {
     if (!editor.mountedRef.current || !fresh || fresh.id !== latest.current.work.id) return;
     // A save or draft switch that ran during the read makes it stale; the banner stays so the writer can retry.
     if (writing() || writeGen.current !== startGen || editor.ownerKeyRef.current !== startOwner || editor.bodyRef.current !== startBody) {
-      toast('The work changed while reloading. Try Reload latest again.', { icon: '⚠️' });
+      toast('The work changed while reloading. Try Reload again.', { icon: '⚠️' });
       return;
     }
     editor.rebase(fresh, fresh.activeDraftBody || '');

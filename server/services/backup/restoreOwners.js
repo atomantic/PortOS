@@ -250,6 +250,7 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     hold: async inner => (await import('../epigenetic.js')).withLiveRestore(inner),
   },
   cachedStoreOwner('digital-twin/social-accounts.json', () => import('../socialAccounts.js')),
+  cachedStoreOwner('digital-twin/production-rules.json', () => import('../productionRules/store.js')),
   cachedStoreOwner('digital-twin/feedback.json', () => import('../feedbackStore.js')),
   {
     name: 'autobiography config',

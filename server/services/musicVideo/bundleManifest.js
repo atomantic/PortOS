@@ -11,16 +11,22 @@ import { isFilmBundleAssetName } from '../writersRoom/filmBundleArchive.js';
 import { filmBundleMediaAreas } from '../writersRoom/filmBundleReferences.js';
 import { collectMusicVideoReferences, remapMusicVideoReferences } from './bundleReferences.js';
 import { documentBundleSchema, validateDocuments } from './bundles/documents.js';
+import { DEV_FILE_PATH, validateCarried } from './bundleCarried.js';
 
 const asset = z.strictObject({ area: z.enum(['images', 'imageRefs', 'videos', 'videoThumbnails', 'music', 'audio', 'models']), filename: z.string(),
   size: z.number().int().min(0).max(50 * 1024 ** 3), sha256: z.string().regex(/^[a-f0-9]{64}$/), provenance: z.unknown().optional() });
-const schema = z.strictObject({ format: z.literal('portos.music-video.bundle'), version: z.union([z.literal(1), z.literal(2)]), documents: z.array(documentBundleSchema).max(256).optional(), project: z.unknown(), collection: z.unknown().nullable(),
+const soundTrack = z.strictObject({ trackId: z.string().min(1).max(128), title: z.string().max(200), filename: z.string() });
+const devFile = z.strictObject({ path: z.string().regex(DEV_FILE_PATH), size: z.number().int().min(0).max(50 * 1024 ** 3), sha256: z.string().regex(/^[a-f0-9]{64}$/) });
+// Version 3 adds `omitted` and the carried files. The exporter still writes 1 or 2 when it needs neither, so older installs can import those.
+const schema = z.strictObject({ format: z.literal('portos.music-video.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3)]), documents: z.array(documentBundleSchema).max(256).optional(), project: z.unknown(), collection: z.unknown().nullable(),
+  omitted: z.array(z.string().min(1).max(120)).max(32).optional(), soundTracks: z.array(soundTrack).max(64).optional(), devFiles: z.array(devFile).max(4095).optional(),
   catalog: z.unknown(), history: z.array(z.unknown()).max(1000), audio: z.unknown().nullable(), assets: z.array(asset).max(4095) });
 const bad = message => new ServerError(message, { status: 400, code: 'MUSIC_VIDEO_BUNDLE_INVALID' });
 const keyOf = (area, filename) => `${area}\u0000${filename}`;
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 
-export function validateMusicVideoBundle(raw) {
+/** `structureOnly` is the export check: document versions are not snapshotted, so they are not validated. */
+export function validateMusicVideoBundle(raw, { structureOnly = false } = {}) {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw bad('Invalid Music Video bundle manifest');
   const manifest = parsed.data, { project, collection, catalog, history, audio } = manifest;
@@ -41,8 +47,11 @@ export function validateMusicVideoBundle(raw) {
     if (!sanitized || !isDeepStrictEqual(sanitized, collection) || collection.deleted || collection.id !== musicVideoCollectionId(project?.id)) throw bad('Invalid Music Video collection');
   }
   const hasDocument = project?.composition?.mode === 'document' || project?.composition?.document || project?.composition?.documentDraft;
-  if ((manifest.version === 1 && (hasDocument || manifest.documents !== undefined)) || (manifest.version === 2 && !Array.isArray(manifest.documents))) throw bad('Music Video document bundle version is invalid');
-  if (manifest.version === 2) validateDocuments(project, manifest.documents);
+  const needsDocuments = manifest.version === 2 || (manifest.version === 3 && !!hasDocument);
+  if (!structureOnly) {
+    if ((!needsDocuments && (hasDocument || manifest.documents !== undefined)) || (needsDocuments && !Array.isArray(manifest.documents))) throw bad('Music Video document bundle version is invalid');
+    if (needsDocuments) validateDocuments(project, manifest.documents);
+  }
   const refs = collectMusicVideoReferences(project, collection, history);
   const assets = new Map();
   for (const item of manifest.assets) {
@@ -95,6 +104,8 @@ export function validateMusicVideoBundle(raw) {
       if (!item.media.some(value => value.kind === media.kind && value.sha256 === found.sha256)) item.media.push({ kind: media.kind, sha256: found.sha256 });
     }
   }
+  const carried = validateCarried(manifest);
+  for (const ref of carried.media) need(ref.area, ref.filename);
   if (used.size !== assets.size) throw bad('Music Video bundle contains unreferenced media');
   const items = [...grouped.values()].map(({ base, roles, media }) => ({ ...base, roles: [...new Set(roles)], media }));
   validateRequest(filmBundleCatalogSchema, { workId: project.id, items });
@@ -102,11 +113,11 @@ export function validateMusicVideoBundle(raw) {
   remapMusicVideoReferences(project, { images: new Map([...refs.images].map(id => [id, id])), videos: new Map([...refs.videos].map(id => [id, id])),
     catalog: new Map(items.map(item => [item.id, item.id])) });
   const digests = new Map(); let total = 0;
-  for (const item of [...manifest.assets, ...(manifest.documents || []).flatMap(document => document.files)]) {
+  for (const item of [...manifest.assets, ...(manifest.documents || []).flatMap(document => document.files), ...carried.devFiles]) {
     const previous = digests.get(item.sha256);
     if (previous !== undefined && previous !== item.size) throw bad('Conflicting Music Video media sizes');
     if (previous === undefined) { digests.set(item.sha256, item.size); total += item.size; }
   }
   if (digests.size > 4095 || !Number.isSafeInteger(total) || total > 100 * 1024 ** 3) throw bad('Music Video assets exceed bundle limits');
-  return { manifest, project, collection, catalog, history, audio, refs, assets, items, digests };
+  return { manifest, project, collection, catalog, history, audio, refs, assets, items, digests, carried };
 }

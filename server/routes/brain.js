@@ -30,11 +30,11 @@ import ideaWorkbenchRoutes, { assertWorkbenchOperator } from './brainIdeaWorkben
 
 const router = Router();
 
-// Turn an idea into a screenplay or Music Video, linked through a thread (#24598).
+// Turn an idea into a project, or a sketch into a mood board, track or Catalog idea too, linked through a thread (#24598, #25740).
 router.post('/develop', asyncHandler(async (req, res) => {
   const input = validateRequest(developIdeaSchema, req.body);
-  // A Workbench draft is private to the signed-in operator, here as on /workbench.
-  if (input.source.kind === 'brain.workbench-draft') await assertWorkbenchOperator(req);
+  // A sketch can be a private idea draft, so developing one is for the signed-in operator, as reading one is.
+  if (!['brain.idea', 'catalog.ingredient'].includes(input.source.kind)) await assertWorkbenchOperator(req);
   res.status(201).json(await developIdea(input));
 }));
 

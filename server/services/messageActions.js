@@ -96,9 +96,9 @@ export async function executeAction(accountId, messageId, action) {
   if (['outlook', 'teams'].includes(account.type) && triaged && triaged !== action) {
     await recordCorrection({
       from: message.from?.name || message.from?.email || 'Unknown',
-      subject: message.subject || '',
       triaged,
       source: account.type,
+      accountId,
       corrected: action
     }).catch(() => {
       // The provider action already completed. Report persistence failure without

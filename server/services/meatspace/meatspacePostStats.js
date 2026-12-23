@@ -24,6 +24,7 @@ export async function getPostStats(days = 30, history) {
   const unified = computeUnifiedStreak(sessions, training, todayStr, timezone);
   const streaks = {
     ...sessionStreaks,
+    completedToday: unified.completedToday,
     currentStreak: unified.current,
     longestStreak: unified.longest,
     lastDate: unified.lastActiveDate,

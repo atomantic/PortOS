@@ -357,7 +357,7 @@ async function syncAppFork(app, emit, steps) {
 }
 
 /** Hand PortOS's own update to the detached self-updater and return the final result. */
-async function delegateToPortosSelfUpdate(emit, steps, { automatic, acknowledgeInterruption, acknowledgeFork, acknowledgePersistentMindImageBackup }) {
+async function delegateToPortosSelfUpdate(emit, steps, { automatic, acknowledgeInterruption, acknowledgeFork, acknowledgePersistentMindImageBackup, targetCommit }) {
   // PortOS is itself a managed app, so an App Management update reaches
   // update.sh through THIS path. `portosSelfUpdate` owns everything about
   // launching that script — including why nothing may await it — and this
@@ -376,6 +376,7 @@ async function delegateToPortosSelfUpdate(emit, steps, { automatic, acknowledgeI
     acknowledgePersistentMindImageBackup,
     preflightAlreadyRun: true,
     mode: 'refresh',
+    ...(targetCommit ? { targetCommit } : {}),
     onStep: emit,
   });
   const launched = 'PortOS update running — this process restarts as part of it';
@@ -585,6 +586,7 @@ async function _doUpdate(app, emit, {
   automatic = false,
   acknowledgeInterruption = false,
   eidoverseSession,
+  targetCommit,
 }) {
   const dir = app.repoPath;
   const steps = [];
@@ -614,6 +616,13 @@ async function _doUpdate(app, emit, {
   // checkout can qualify, so no other app reads its package.json before the pull.
   const detachSelfUpdate = app.id === PORTOS_APP_ID && isSamePath(dir, PATHS.root)
     && await usesStandardUpdateScript(dir, commandManaged, configuredUpdate);
+  // Only the self-updater can install one exact commit. Any other routine would
+  // pull the branch tip, which is what a pinned update must never do.
+  if (targetCommit && !detachSelfUpdate) {
+    const message = 'This PortOS app record does not run the standard self-updater, so it cannot install the commit CI passed. No files were updated.';
+    emit('app-update', 'error', message);
+    return { success: false, steps: [{ step: 'app-update', success: false, message }] };
+  }
   // Snapshot what is running BEFORE any step: `pm2 restart` on a stopped
   // process would START it, and an update routine that stops its own
   // processes must not read as "the app was not running". The detached
@@ -636,7 +645,7 @@ async function _doUpdate(app, emit, {
   const runtimeMerge = syncFork ? await syncAppFork(app, emit, steps) : undefined;
 
   if (detachSelfUpdate) {
-    return delegateToPortosSelfUpdate(emit, steps, { automatic, acknowledgeInterruption, acknowledgeFork, acknowledgePersistentMindImageBackup });
+    return delegateToPortosSelfUpdate(emit, steps, { automatic, acknowledgeInterruption, acknowledgeFork, acknowledgePersistentMindImageBackup, targetCommit });
   }
 
   const pullFailure = await pullAppRepositories(app, emit, steps, { managedRecovery, runtimeMerge });

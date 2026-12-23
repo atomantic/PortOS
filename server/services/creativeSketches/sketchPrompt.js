@@ -91,7 +91,8 @@ export function buildSketchSetPrompt({ commission, frame, note = '', seeds = [],
     ...(counts.text ? [TEXTS] : []),
     `What each item holds:\n- "title": two to six concrete words.\n- "premise": one sentence of at most 200 characters that says what happens.\n${kinds.map(kind => `- ${FORM[kind](frame)}`).join('\n')}`,
   ].join('\n\n');
-  const answer = `Return only JSON, with no other text: {"items":[{"item":1,"kind":"${kinds[0]}","title":"...","premise":"...","prompt":"..."}]}. "item" is the number of the sketch in that order, from 1 to ${sketchKinds(counts).length}.`;
+  const places = sketchKinds(counts).map((kind, i) => `{"item":${i + 1},"kind":"${kind}","title":"...","premise":"...","prompt":"..."}`);
+  const answer = `Return only JSON, with no other text, with every item filled in and "item" and "kind" exactly as they are here: {"items":[${places.join(',')}]}`;
   const words = [brief.intent, brief.genre && `Genre: ${brief.genre}`, brief.styleSpec && `Style notes: ${brief.styleSpec}`].filter(Boolean).join('\n');
   const noted = note && `Every item of this set follows it.\n${note}`;
   const seeded = seedLines(sketchKinds(counts), seeds, Boolean(words));
@@ -128,9 +129,9 @@ export function buildSketchSetPrompt({ commission, frame, note = '', seeds = [],
 
 const itemSchema = z.object({
   item: z.number().int().optional().catch(undefined),
-  kind: z.enum(SKETCH_SET_KINDS),
+  kind: z.enum(SKETCH_SET_KINDS).optional().catch(undefined),
   title: z.string().trim().min(1).max(200),
-  premise: z.string().trim().min(1).max(1000),
+  premise: z.string().trim().max(1000).optional().catch(undefined),
   prompt: z.string().trim().min(1).max(8000),
 });
 
@@ -147,8 +148,10 @@ export function parseSketchSet(text, counts) {
     const { data: item } = itemSchema.safeParse(raw);
     if (!item) continue;
     const own = item.item - 1;
-    const at = kinds[own] === item.kind && !set[own] ? own : kinds.findIndex((kind, i) => kind === item.kind && !set[i]);
-    if (at >= 0) set[at] = item;
+    // The number already says which kind was asked for, so a kind in the model's own words ("short text") loses nothing.
+    const fits = kinds[own] && !set[own] && (!item.kind || item.kind === kinds[own]);
+    const at = fits ? own : kinds.findIndex((kind, i) => kind === item.kind && !set[i]);
+    if (at >= 0) set[at] = { ...item, kind: kinds[at] };
   }
   if (!set.some(Boolean)) {
     throw new ServerError('The model did not return the sketches it was asked for. Run it again, or choose a stronger model for this commission.', { status: 502, code: 'SKETCH_REPLY' });

@@ -27,6 +27,7 @@ import { startTasteMemoryScheduler } from '../digitalTwin/tasteMemoryScheduler.j
 import { startOrphanShellGc } from '../importerOrphanGc.js';
 import { startImageRefsGc } from '../imageRefsGc.js';
 import { startImageCleanTmpGc } from '../imageCleanTmpGc.js';
+import { startSharedCopyGc } from '../sharedCopyGc.js';
 import { startOrphanedPartialGc } from '../orphanedPartialGc.js';
 import { startTribePurge } from '../tribePurge.js';
 import { startScreenshotsGc } from '../screenshotsGc.js';
@@ -172,6 +173,8 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // mask/original) that land in data/image-clean-tmp and are never long-lived
   // (issue #2264). Age-gate only — nothing here is referenced after the fetch.
   startImageCleanTmpGc();
+  // Copies made without a location for an upload or a share.
+  startSharedCopyGc();
   // Periodically GC leftover `${dest}.partial` files from resumable weight
   // downloads (issue #5855). Age-gated (7 days) so an overnight pause-and-resume
   // is not punished; in-flight spec-decode dests are also pinned. Fire-and-forget

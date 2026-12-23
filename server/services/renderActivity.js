@@ -25,8 +25,10 @@ const kinds = new Map();
  * lines ("music video render"); `link(key, value)` is the page that owns a slot.
  * `shellSession(key, value)` names the Shell session a slot is driving right now
  * (a harness run in a PTY), so Live activity can open that exact session.
+ * `queued(key, value)` marks a slot that waits for its turn; it opens again,
+ * with its own start time, when it is set to a value that no longer waits.
  */
-export function trackedRenderMap(kind, { noun = 'render', link = () => null, shellSession = () => null, admission = null } = {}) {
+export function trackedRenderMap(kind, { noun = 'render', link = () => null, shellSession = () => null, queued = () => false, admission = null } = {}) {
   const map = new Map();
   const activity = new Map();
   const permits = new Map();
@@ -34,11 +36,12 @@ export function trackedRenderMap(kind, { noun = 'render', link = () => null, she
   const remove = map.delete.bind(map);
   map.set = (key, value) => {
     const opened = !map.has(key);
+    const started = !opened && queued(key, map.get(key)) && !queued(key, value);
     if (opened && admission) permits.set(key, admission.admit(`render:${kind}`, String(key), { continuation: true }));
     set(key, value);
-    if (opened) {
+    if (opened || started) {
       // Slot keys can contain local identifiers, and several slots may share a link.
-      activity.set(key, { id: randomUUID(), startedAt: new Date().toISOString() });
+      activity.set(key, { id: activity.get(key)?.id ?? randomUUID(), startedAt: new Date().toISOString() });
       noteSystemActivity('render', 'start');
     }
     return map;
@@ -65,19 +68,20 @@ export function trackedRenderMap(kind, { noun = 'render', link = () => null, she
   };
   map.run = (key, fn) => { const permit = permits.get(key); return permit ? permit.run(fn) : fn(); };
   map.markUnsettled = key => permits.get(key)?.markUnsettled();
-  kinds.set(kind, { map, activity, noun, link, shellSession });
+  kinds.set(kind, { map, activity, noun, link, shellSession, queued });
   return map;
 }
 
-/** Every tracked render in flight: `{ kind, id, noun, to, startedAt, shellSessionId }`. */
+/** Every tracked render: `{ kind, id, noun, to, startedAt, shellSessionId }`, with `queued: true` on one that waits. */
 export function listActiveRenders({ ignoreRender } = {}) {
   const renders = [];
-  for (const [kind, { map, activity, noun, link, shellSession }] of kinds) {
+  for (const [kind, { map, activity, noun, link, shellSession, queued }] of kinds) {
     for (const [key, value] of map) {
       if (ignoreRender?.kind === kind && ignoreRender.key === key) continue;
       renders.push({
         ...activity.get(key),
         kind, noun, to: link(key, value) || null, shellSessionId: shellSession(key, value) || null,
+        ...(queued(key, value) ? { queued: true } : {}),
       });
     }
   }

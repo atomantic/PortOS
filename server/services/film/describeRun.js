@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { stripDebugMallocEnv, whichFirst, withoutServerSecretsEnv } from '../../lib/processEnv.js';
+import { createLineReader } from '../../lib/streamLines.js';
 import { DESCRIBE_LIMITS } from './limits.js';
 import { parseBlenderDriverLine } from './protocol.js';
 import { blenderRefusal, blenderScratchDir, blenderSrcDir } from './workspace.js';
@@ -72,14 +73,6 @@ export async function requirePythonDescribe() {
   return python;
 }
 
-function takeLines(chunk, onLog, sink) {
-  for (const line of String(chunk).split(/\r?\n/)) {
-    if (!line) continue;
-    onLog(line);
-    if (sink.length < 400) sink.push(line);
-  }
-}
-
 /**
  * Run describe(ctx) for a code film. Resolves the same shape as
  * `runBlenderDriver`: `{ ok, canceled, error, traceback, manifest, events }`.
@@ -95,8 +88,14 @@ export async function runPythonDescribe({ owner, song, signal, onLog = () => {},
   const jobPath = join(scratch, 'job.json');
   await writeFile(join(scratch, 'song.json'), JSON.stringify(song));
   await writeFile(jobPath, JSON.stringify({ ...job, manifestOut: manifestPath }));
-  const lines = [];
   let failure = null;
+  const takeLine = (line) => {
+    if (!line) return;
+    onLog(line);
+    const event = parseBlenderDriverLine(line);
+    if (event?.event === 'error') failure = event;
+  };
+  const readers = { stdout: createLineReader(takeLine), stderr: createLineReader(takeLine) };
   try {
     const result = await bufferedSpawn(python, [DESCRIBE_SCRIPT, '--', jobPath], {
       cwd: dirname(DESCRIBE_SCRIPT),
@@ -104,19 +103,15 @@ export async function runPythonDescribe({ owner, song, signal, onLog = () => {},
       timeoutMs: DESCRIBE_LIMITS.wallSeconds * 1000,
       processGroup: true,
       signal,
-      onOutput: (chunk) => takeLines(chunk, onLog, lines),
+      onOutput: (chunk, stream) => readers[stream].push(chunk),
     }).catch((error) => ({ error }));
-    const canceled = signal?.aborted || result.aborted || result.signal === 'SIGTERM' || result.signal === 'SIGKILL';
-    if (canceled) return { ok: false, canceled: true, error: 'Canceled', traceback: null, manifest: null, events: {} };
+    for (const reader of Object.values(readers)) reader.flush();
+    if (signal?.aborted || result.aborted) return { ok: false, canceled: true, error: 'Canceled', traceback: null, manifest: null, events: {} };
     if (result.timedOut) {
       return {
         ok: false, canceled: false, error: `The film exceeded the ${DESCRIBE_LIMITS.wallSeconds}s limit for listing shots`,
         traceback: null, manifest: null, events: {},
       };
-    }
-    for (const line of lines) {
-      const event = parseBlenderDriverLine(line);
-      if (event?.event === 'error') failure = event;
     }
     const info = await lstat(manifestPath).catch(() => null);
     if (result.success && info?.isFile() && info.size <= MANIFEST_MAX_BYTES) {
@@ -125,7 +120,8 @@ export async function runPythonDescribe({ owner, song, signal, onLog = () => {},
     }
     return {
       ok: false, canceled: false, manifest: null, events: {},
-      error: failure?.message || result.error?.message || 'The film could not list its shots',
+      error: failure?.message || result.error?.message
+        || (result.signal ? `The process listing the film's shots was stopped (${result.signal})` : 'The film could not list its shots'),
       traceback: failure?.traceback || null,
     };
   } finally {
