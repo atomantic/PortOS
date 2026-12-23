@@ -1234,4 +1234,76 @@ describe('PostSessionLauncher — POST section discoverability', () => {
     await waitFor(() => expect(screen.getByText('No drills enabled yet.')).toBeInTheDocument());
     expect(hrefs(container)).toEqual(expect.arrayContaining(['/post/explore', '/post/plan']));
   });
+
+  it('shows a compact Learn Cards setup card linking to /post/learn when zero decks exist and Learn is enabled', async () => {
+    const onStart = vi.fn();
+    getLearnDecks.mockResolvedValue([]);
+    const { container } = renderIt({
+      onStart,
+      config: {
+        ...config,
+        sessionModules: ['mental-math', 'learn'],
+        learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: true, count: 10 } } },
+      },
+    });
+    await waitFor(() => expect(screen.getByRole('link', { name: /Set up Learn Cards/ })).toBeInTheDocument());
+    expect(container.querySelector('a[href="/post/learn"]')).toBeTruthy();
+
+    // Learn stays out of composed sessions until due cards exist.
+    fireEvent.click(screen.getByText('Full POST'));
+    expect(onStart.mock.calls[0][0].drills.some(d => d.type === 'learn-cards')).toBe(false);
+  });
+
+  it('hides the Learn Cards setup card when the user already has a deck with zero due cards', async () => {
+    getLearnDecks.mockResolvedValue([{ id: 'deck-1', title: 'Example Deck', dueCount: 0 }]);
+    renderIt({
+      config: {
+        ...config,
+        sessionModules: ['mental-math', 'learn'],
+        learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: true, count: 10 } } },
+      },
+    });
+    await waitFor(() => expect(getLearnDecks).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: /Set up Learn Cards/ })).toBeNull();
+  });
+
+  it('hides the Learn Cards setup card when Learn is disabled or removed from sessionModules', async () => {
+    getLearnDecks.mockResolvedValue([]);
+    for (const override of [
+      { learn: { enabled: false, drillTypes: { 'learn-cards': { enabled: true, count: 10 } } } },
+      { learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: false, count: 10 } } } },
+      { topics: { learn: { enabled: false } } },
+      { sessionModules: ['mental-math'] },
+    ]) {
+      const { unmount } = renderIt({
+        config: {
+          ...config,
+          sessionModules: ['mental-math', 'learn'],
+          learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: true, count: 10 } } },
+          ...override,
+        },
+      });
+      await waitFor(() => expect(getLearnDecks).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByRole('link', { name: /Set up Learn Cards/ })).toBeNull();
+      unmount();
+    }
+  });
+
+  it('does not treat a Learn deck load failure as a zero-deck state', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    getLearnDecks.mockRejectedValue(new Error('network error'));
+    renderIt({
+      config: {
+        ...config,
+        sessionModules: ['mental-math', 'learn'],
+        learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: true, count: 10 } } },
+      },
+    });
+    await waitFor(() => expect(getLearnDecks).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: /Set up Learn Cards/ })).toBeNull();
+    warn.mockRestore();
+  });
 });

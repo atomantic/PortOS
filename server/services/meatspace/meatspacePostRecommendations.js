@@ -45,10 +45,11 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     getPostConfig(),
     postHistory.training,
     getUserTimezone(),
-    // Unreadable Learn cards cost only the Learn suggestion.
+    // Unreadable Learn cards cost only the Learn suggestion. Keep `null`
+    // distinct from `[]` so a read failure is never mistaken for zero decks.
     listLearnDecks(atDate).catch((error) => {
       console.log(`⚠️ POST recommendations: Learn cards unavailable (${error.message})`);
-      return [];
+      return null;
     }),
   ]);
   const todayStr = todayInTimezone(timezone, atDate);
@@ -98,9 +99,13 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   // another challenge into the day's fixed five slots.
   const practicedToday = practicedTodayFromActivity(sessions, training, todayStr, timezone);
   const memoryItems = await getMemoryItems();
-  const dueLearnCards = isRecDrillRunnable(config, 'learn', 'learn-cards')
+  const learnDecksLoaded = Array.isArray(learnDecks);
+  const learnEnabled = isRecDrillRunnable(config, 'learn', 'learn-cards');
+  const learnInSession = !Array.isArray(config?.sessionModules) || config.sessionModules.includes('learn');
+  const dueLearnCards = learnEnabled && learnDecksLoaded
     ? learnDecks.reduce((sum, deck) => sum + deck.dueCount, 0)
     : 0;
+  const showLearnSetup = learnEnabled && learnInSession && learnDecksLoaded && learnDecks.length === 0;
   const dailyPool = POST_TOPICS.filter(topic => !['memory', 'learn'].includes(topic.module)).flatMap(topic =>
     topic.drillTypes.filter(type => isRecDrillRunnable(config, topic.module || topic.id, type)).map(type => ({
       id: `daily:${type}`, kind: 'daily-mix',
@@ -118,16 +123,34 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     deepLink: memoryPracticeDeepLink(item.id),
     practicedToday: practicedToday.memoryItemIds.has(item.id),
   })));
-  if (dueLearnCards > 0 || (learnDecks.length > 0 && practicedToday.drillTypes.has('learn-cards'))) {
+  if (dueLearnCards > 0 || (learnDecksLoaded && learnDecks.length > 0 && practicedToday.drillTypes.has('learn-cards'))) {
     dailyPool.push({
       id: 'daily:learn-cards', kind: 'daily-mix', title: 'Learn Cards', detail: 'Recall practice on your own cards',
       drillType: 'learn-cards', deepLink: '/post/learn', practicedToday: practicedToday.drillTypes.has('learn-cards'),
     });
   }
-  const dailyRecommendations = shuffleForDay(dailyPool.sort((a, b) => a.id.localeCompare(b.id)), todayStr)
-    .slice(0, RECOMMENDATION_LIMIT)
-    .sort((a, b) => Number(a.practicedToday) - Number(b.practicedToday))
-    .slice(0, Math.max(1, limit))
+  const effectiveLimit = Math.max(1, limit);
+  // Reserve the final slot for the optional Learn setup prompt when zero decks
+  // are confirmed, keeping runnable daily challenges ahead of it.
+  const dailyMixLimit = showLearnSetup && effectiveLimit > 1
+    ? Math.min(RECOMMENDATION_LIMIT, effectiveLimit) - 1
+    : RECOMMENDATION_LIMIT;
+  const dailyMix = shuffleForDay(dailyPool.sort((a, b) => a.id.localeCompare(b.id)), todayStr)
+    .slice(0, dailyMixLimit)
+    .sort((a, b) => Number(a.practicedToday) - Number(b.practicedToday));
+  if (showLearnSetup) {
+    dailyMix.push({
+      id: 'daily:learn-setup',
+      kind: 'learn-setup',
+      title: 'Set up Learn Cards',
+      detail: 'Pick a starter deck or add your own cards',
+      drillType: null,
+      deepLink: '/post/learn',
+      practicedToday: false,
+    });
+  }
+  const dailyRecommendations = dailyMix
+    .slice(0, effectiveLimit)
     .map((rec, priority) => ({ ...rec, priority }));
 
   return {
