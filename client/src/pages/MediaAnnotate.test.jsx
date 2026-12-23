@@ -13,7 +13,7 @@ import { formatDateTime } from '../lib/formatters.js';
 vi.mock('../components/media/AnnotationCanvas', async () => {
   const React = await import('react');
   return {
-    default: React.forwardRef(function StubCanvas({ onImageLoad, onStrokesChange, imageSrc, blankWidth, blankHeight }, ref) {
+    default: function StubCanvas({ onImageLoad, onStrokesChange, imageSrc, blankWidth, blankHeight, ref }) {
       React.useImperativeHandle(ref, () => ({ exportPng: () => 'data:image/png;base64,QQ==' }), []);
       // Defer to a macrotask: the real <img> onLoad fires asynchronously, AFTER
       // the page's own mount effect resets dims to null. Reporting synchronously
@@ -29,7 +29,7 @@ vi.mock('../components/media/AnnotationCanvas', async () => {
           <button type="button" onClick={() => onStrokesChange?.([{ mode: 'draw', color: '#000000', size: 2, points: [{ x: 0, y: 0 }] }])}>stub-draw</button>
         </div>
       );
-    }),
+    },
   };
 });
 

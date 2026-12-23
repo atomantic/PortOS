@@ -10,6 +10,13 @@ vi.mock('../services/apiImageVideo.js', () => ({
   deleteTimelineProject: vi.fn(),
 }));
 vi.mock('../components/ui/Toast');
+vi.mock('../components/settings/MediaSettingsDrawer', () => ({
+  default: ({ open, onClose }) => (open ? (
+    <div role="dialog" aria-label="Media Generation Settings">
+      <button type="button" onClick={onClose}>Close drawer</button>
+    </div>
+  ) : null),
+}));
 
 import VideoTimeline from './VideoTimeline.jsx';
 import { listTimelineProjects, listVideoHistory, getVideoHistoryByIds, deleteTimelineProject } from '../services/apiImageVideo.js';
@@ -113,5 +120,16 @@ describe('VideoTimeline page', () => {
     expect(screen.getByRole('link', { name: 'Open Cyberpunk Chase' })).toHaveAttribute('href', '/media/timeline/proj-1');
     expect(screen.getByText('1 block')).toBeInTheDocument();
     expect(screen.queryByText(/No timeline projects yet/)).not.toBeInTheDocument();
+  });
+
+  it('opens MediaSettingsDrawer from the Settings button', async () => {
+    render(<MemoryRouter><VideoTimeline /></MemoryRouter>);
+    await act(async () => {});
+
+    expect(screen.queryByRole('dialog', { name: 'Media Generation Settings' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('dialog', { name: 'Media Generation Settings' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close drawer' }));
+    expect(screen.queryByRole('dialog', { name: 'Media Generation Settings' })).toBeNull();
   });
 });

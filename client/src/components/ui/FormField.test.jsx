@@ -193,4 +193,83 @@ describe('FormField', () => {
     // No aria-describedby should be set.
     expect(input).not.toHaveAttribute('aria-describedby');
   });
+
+  it('renders error with role="alert", stable id, aria-invalid="true", and aria-describedby', () => {
+    render(
+      <FormField label="Password" error="Incorrect password">
+        <input type="password" defaultValue="" />
+      </FormField>
+    );
+    const input = screen.getByLabelText('Password');
+    const alert = screen.getByRole('alert');
+
+    expect(alert).toHaveTextContent('Incorrect password');
+    expect(alert.id).toMatch(/-error$/);
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAttribute('aria-describedby', alert.id);
+    // Error renders below the control in DOM order.
+    expect(input.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('merges caller aria-describedby, hintId, and errorId in order', () => {
+    render(
+      <FormField label="API Key" hint="Found in settings" error="Key is required">
+        <input aria-describedby="external-note" defaultValue="" />
+      </FormField>
+    );
+    const input = screen.getByLabelText('API Key');
+    const hint = screen.getByText('Found in settings');
+    const alert = screen.getByRole('alert');
+
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAttribute('aria-describedby', `external-note ${hint.id} ${alert.id}`);
+  });
+
+  it('binds error and aria-invalid when child supplies an explicit id', () => {
+    render(
+      <FormField label="Password" error="Incorrect password">
+        <input id="login-password" type="password" defaultValue="" />
+      </FormField>
+    );
+    const input = screen.getByLabelText('Password');
+    const alert = screen.getByRole('alert');
+
+    expect(input.id).toBe('login-password');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAttribute('aria-describedby', alert.id);
+  });
+
+  it('preserves explicit caller aria-invalid when provided', () => {
+    render(
+      <FormField label="Grammar" error="Check phrasing">
+        <input aria-invalid="grammar" defaultValue="" />
+      </FormField>
+    );
+    const input = screen.getByLabelText('Grammar');
+    expect(input).toHaveAttribute('aria-invalid', 'grammar');
+  });
+
+  it('omits error element, aria-invalid, and dangling aria-describedby when error is empty or falsy', () => {
+    for (const emptyError of [undefined, null, false, '', '   ']) {
+      const { unmount } = render(
+        <FormField label="Username" error={emptyError}>
+          <input defaultValue="" />
+        </FormField>
+      );
+      const input = screen.getByLabelText('Username');
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(input).not.toHaveAttribute('aria-invalid');
+      expect(input).not.toHaveAttribute('aria-describedby');
+      unmount();
+    }
+  });
+
+  it('supports overriding errorRole', () => {
+    render(
+      <FormField label="Email" error="Checking..." errorRole="status">
+        <input defaultValue="" />
+      </FormField>
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Checking...');
+  });
 });

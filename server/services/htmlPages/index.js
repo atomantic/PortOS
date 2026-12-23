@@ -26,12 +26,13 @@ import {
   HTML_BRIEF_MAX_CHARS, HTML_PAGE_DEFAULT_BRIEFS, HTML_PAGES_MAX, htmlPagePlanPrompt, htmlPagePrompt, htmlPagePromptParts, extractHtmlDocument, extractHtmlPagePlan, scoreHtmlPage, scoreHtmlPages,
 } from '../../lib/htmlPageBench.js';
 import { getCustomChallenge, listCustomChallenges } from './customTasks.js';
-import { HTML_STORY_CHALLENGES, htmlStoryDirectedRenderPrompt, htmlStoryIsDirector, htmlStoryMusicChoice, htmlStoryRequests } from '../../lib/htmlStoryBench.js';
+import { HTML_STORY_CHALLENGES, htmlStoryDirectedRenderPrompt, htmlStoryIsDirector, htmlStoryRequests } from '../../lib/htmlStoryBench.js';
 import { htmlPagesAllowToolsByDefault } from '../../lib/htmlPagesToolAccess.js';
 import { listRuntimeModels } from '../localModelAssessments.js';
 import { generate } from '../modelCapabilityTests.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { createRun, deleteRun as deleteStoredRun, getRun, listRuns as listStoredRuns, mutateRun } from './db.js';
+import { summarizeRun } from './summarizeRun.js';
 import { ensurePageFile, pageFileName, removeRunFiles, writePageFile } from './pageFiles.js';
 import { isCutPage, recoverCutPage } from './recoverPages.js';
 import { chooseHtmlDocument, createHtmlPagesWorkspace, htmlPagesCliDeliveryPrompt, HTML_PAGE_OUTPUT_NAME, readWorkspaceHtml, removeHtmlPagesWorkspace } from './cliDelivery.js';
@@ -117,13 +118,7 @@ export async function listSelectableModels() {
 }
 
 /** A run without its generated HTML, plans and prompts: the list refetches on every progress event, and the pages are read one run at a time. */
-export const summarizeRun = ({ prompts, planPrompts, ...run }) => ({
-  ...run,
-  pages: (run.pages || []).map(({ html, plan, planPrompt, prompt, ...page }) => {
-    const musicChoice = htmlStoryMusicChoice(html);
-    return musicChoice ? { ...page, musicChoice } : page;
-  }),
-});
+export { summarizeRun };
 
 /** Stored run summaries, newest first. A run still marked active that this process is not working on was cut off by a restart. */
 export async function listRuns() {

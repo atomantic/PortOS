@@ -21,7 +21,7 @@ import { join } from 'path';
 import { cosEvents } from './cosEvents.js';
 import { dashboardEvents } from '../dashboardEvents.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { loadState, saveState, withStateLock, readAgentsStateForSafetyCheck, AGENTS_DIR } from './cosState.js';
+import * as cosState from './cosState.js';
 import { atomicWrite, ensureDir, readFileTail, safeJSONParse, tryReadFile } from '../../lib/fileUtils.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { recordDomainUsage } from '../domainUsage.js';
@@ -48,6 +48,26 @@ export {
 } from './cosCompletionReceipts.js';
 
 const ARCHIVE_METADATA_SCAN_CONCURRENCY = 32;
+// Serialize unlocked disk moves per agentId so concurrent duplicate completions
+// never race on the same flatDir -> targetDir rename/copy.
+const inFlightAgentArchives = new Map();
+
+function currentRestoreGeneration() {
+  return 'getRestoreGeneration' in cosState && typeof cosState.getRestoreGeneration === 'function'
+    ? cosState.getRestoreGeneration()
+    : 0;
+}
+
+function resolveExistingAgentDir(agentId, dateStr) {
+  if (dateStr) {
+    const bucketDir = getAgentDir(agentId, dateStr);
+    if (existsSync(bucketDir)) return bucketDir;
+    const flatDir = join(cosState.AGENTS_DIR, agentId);
+    if (existsSync(flatDir)) return flatDir;
+    return bucketDir;
+  }
+  return getAgentDir(agentId);
+}
 
 function hasPendingRepoStateVerification(agent) {
   return agent?.status === 'completed' && agent?.metadata?.repoStateVerification?.status === 'pending';
@@ -57,7 +77,7 @@ const completionCheckoutBinding = ({ metadata: meta }) => [meta?.sourceWorkspace
   meta?.isWorktree, hasClaimCheckoutBindings(meta), boundCheckoutBranches(meta)];
 
 async function readArchivedVerificationRecord(id, date) {
-  const content = await tryReadFile(join(AGENTS_DIR, date, id, 'metadata.json'));
+  const content = await tryReadFile(join(cosState.AGENTS_DIR, date, id, 'metadata.json'));
   return content ? safeJSONParse(content, null, { logError: false }) : null;
 }
 
@@ -128,8 +148,8 @@ export async function registerAgent(agentId, taskId, metadata = {}) {
     const { completedCheckouts: _completed, checkoutCapture: _capture, ...trusted } = metadata;
     metadata = trusted;
   }
-  return withStateLock(async () => {
-    const state = await loadState();
+  return cosState.withStateLock(async () => {
+    const state = await cosState.loadState();
 
     const registered = {
       id: agentId,
@@ -146,7 +166,7 @@ export async function registerAgent(agentId, taskId, metadata = {}) {
     state.agents[agentId] = registered;
 
     state.stats.agentsSpawned++;
-    await saveState(state, { changedAgentIds: [agentId] });
+    await cosState.saveState(state, { changedAgentIds: [agentId] });
 
     cosEvents.emit('agent:spawned', state.agents[agentId]);
     return state.agents[agentId];
@@ -154,8 +174,8 @@ export async function registerAgent(agentId, taskId, metadata = {}) {
 }
 
 export async function updateAgent(agentId, updates) {
-  return withStateLock(async () => {
-    const state = await loadState();
+  return cosState.withStateLock(async () => {
+    const state = await cosState.loadState();
 
     if (!ownRecord(state.agents, agentId)) {
       return null;
@@ -192,17 +212,26 @@ export async function updateAgent(agentId, updates) {
     } else {
       state.agents[agentId] = { ...state.agents[agentId], ...updates };
     }
-    await saveState(state, { changedAgentIds: [agentId] });
+    await cosState.saveState(state, { changedAgentIds: [agentId] });
 
     // Completion writes the archive before later completion hooks enrich an
     // agent's metadata (task summaries, scan reports, etc.). Mirror those
     // post-completion updates into the archived metadata too, otherwise they
-    // disappear as soon as in-memory retention expires.
+    // disappear as soon as in-memory retention expires. When the date-bucket
+    // directory has not landed yet, never synthesize it before moveAgentDir
+    // finishes — either let an in-flight archive sync it after landing, or
+    // update the flat directory in place.
     const updatedAgent = state.agents[agentId];
     if (updatedAgent.status === 'completed' && updatedAgent.completedAt) {
       const { output: _output, ...metadata } = updatedAgent;
       const dateStr = updatedAgent.completedAt.slice(0, 10);
-      await writeArchivedAgentMetadata(getAgentDir(agentId, dateStr), metadata);
+      const bucketDir = getAgentDir(agentId, dateStr);
+      const flatDir = join(cosState.AGENTS_DIR, agentId);
+      if (existsSync(bucketDir)) {
+        await writeArchivedAgentMetadata(bucketDir, metadata);
+      } else if (!inFlightAgentArchives.has(agentId) && existsSync(flatDir)) {
+        await atomicWrite(join(flatDir, 'metadata.json'), metadata);
+      }
     }
 
     cosEvents.emit('agent:updated', updatedAgent);
@@ -211,48 +240,101 @@ export async function updateAgent(agentId, updates) {
 }
 
 /**
- * Move a completed agent's directory into its `YYYY-MM-DD` bucket and index it.
- * Split out of `completeAgent` and made idempotent so the duplicate-completion
- * path can re-run it to finish an archive a prior call left half-done (an fs
- * failure anywhere after the state write) without touching the recorded verdict.
+ * Move a completed agent's directory into its `YYYY-MM-DD` bucket outside
+ * `withStateLock`. Idempotent so the duplicate-completion path can re-run it
+ * to finish an archive a prior call left half-done (an fs failure anywhere
+ * after the state write) without touching the recorded verdict.
  */
-async function archiveCompletedAgent(agentId, agent) {
-  // Determine date bucket from completedAt
+async function archiveCompletedAgentFiles(agentId, agent) {
   const dateStr = agent.completedAt.slice(0, 10);
-  const targetDir = join(AGENTS_DIR, dateStr, agentId);
+  const targetDir = join(cosState.AGENTS_DIR, dateStr, agentId);
 
-  // Skipped once the bucket dir exists — a prior completion already moved it.
-  // Rewriting metadata into a recreated flat dir would both litter and let a
-  // later caller's verdict reach the archive the state record no longer accepts.
-  if (!existsSync(targetDir)) {
-    await ensureDir(join(AGENTS_DIR, dateStr));
+  const runMove = async () => {
+    // Skipped once the bucket dir exists — a prior completion already moved it.
+    // Rewriting metadata into a recreated flat dir would both litter and let a
+    // later caller's verdict reach the archive the state record no longer accepts.
+    if (existsSync(targetDir)) return dateStr;
+
+    await ensureDir(join(cosState.AGENTS_DIR, dateStr));
 
     // Write metadata to flat dir first (may already have output.txt/prompt.txt there)
-    const flatDir = join(AGENTS_DIR, agentId);
+    const flatDir = join(cosState.AGENTS_DIR, agentId);
     if (!existsSync(flatDir)) {
       await ensureDir(flatDir);
     }
     const { output: _output, ...agentWithoutOutput } = agent;
     await atomicWrite(join(flatDir, 'metadata.json'), agentWithoutOutput);
 
-    // Move entire agent dir into date bucket (atomic on same filesystem)
+    // Move entire agent dir into date bucket (atomic on same filesystem).
     // Cross-filesystem / Windows-handle fallback copies bytes and rolls back a
     // partial target (the duplicate-completion repair reads an existing
     // `targetDir` as "already archived", so a partial one would strand the run).
     await moveAgentDir(flatDir, targetDir);
-  }
+    return dateStr;
+  };
 
-  // Update index — deliberately NOT gated on the in-memory map already holding
-  // this entry. A failed `saveAgentIndex` leaves the map updated, so a failed write
-  // leaves the map correct while index.json on disk is missing the agent; after a
-  // restart the archive would be unreachable from history. Re-running the write
-  // is cheap (a small map, atomically written) and repairs exactly that.
-  const idx = await loadAgentIndex();
-  idx.set(agentId, dateStr);
-  // Project the completion order BEFORE saving: `saveAgentIndex` prunes the
-  // projection to the ids the index owns, so recording after it is a no-op.
-  await recordArchivedAgentOrder([{ ...agent, id: agentId }]);
-  await saveAgentIndex();
+  // Deduplicate concurrent disk moves for the same agentId (e.g. overlapping
+  // duplicate completion calls) without blocking other agents or state writes.
+  const prior = inFlightAgentArchives.get(agentId);
+  if (prior) {
+    await prior.catch(() => {});
+    if (existsSync(targetDir)) return dateStr;
+  }
+  const work = runMove();
+  inFlightAgentArchives.set(agentId, work);
+  try {
+    return await work;
+  } finally {
+    if (inFlightAgentArchives.get(agentId) === work) {
+      inFlightAgentArchives.delete(agentId);
+    }
+  }
+}
+
+/**
+ * Commit the archive index entry under `withStateLock` after the unlocked disk
+ * move completes. Re-verifies restore generation and live record identity so a
+ * live restore or concurrent deletion is never overwritten by stale archival
+ * results. Returns a newer live record snapshot if post-completion enrichment
+ * landed during the unlocked move so the caller can mirror it outside the lock.
+ */
+async function commitCompletedAgentIndex(agentId, snapshot, dateStr, startRestoreGen) {
+  const targetDir = join(cosState.AGENTS_DIR, dateStr, agentId);
+  return cosState.withStateLock(async () => {
+    if (currentRestoreGeneration() !== startRestoreGen) return null;
+    const state = await cosState.loadState();
+    const current = ownRecord(state.agents, agentId);
+    if (!current || current.status !== 'completed'
+      || current.startedAt !== snapshot.startedAt
+      || current.completedAt !== snapshot.completedAt) {
+      return null;
+    }
+    if (!existsSync(targetDir)) return null;
+
+    // Update index — deliberately NOT gated on the in-memory map already holding
+    // this entry. A failed `saveAgentIndex` leaves the map updated, so a failed write
+    // leaves the map correct while index.json on disk is missing the agent; after a
+    // restart the archive would be unreachable from history. Re-running the write
+    // is cheap (a small map, atomically written) and repairs exactly that.
+    const idx = await loadAgentIndex();
+    const hadEntry = idx.has(agentId);
+    const previousDate = idx.get(agentId);
+    idx.set(agentId, dateStr);
+    // Project the completion order BEFORE saving: `saveAgentIndex` prunes the
+    // projection to the ids the index owns, so recording after it is a no-op.
+    try {
+      await recordArchivedAgentOrder([{ ...current, id: agentId }]);
+      await saveAgentIndex();
+    } catch (err) {
+      if (hadEntry) idx.set(agentId, previousDate);
+      else idx.delete(agentId);
+      throw err;
+    }
+
+    const enriched = !isDeepStrictEqual(current.metadata, snapshot.metadata)
+      || !isDeepStrictEqual(current.result, snapshot.result);
+    return enriched ? structuredClone(current) : null;
+  }, 'completeAgent:index');
 }
 
 export async function completeAgent(agentId, result = {}) {
@@ -268,87 +350,116 @@ export async function completeAgent(agentId, result = {}) {
   const binding = existing && structuredClone(completionCheckoutBinding(existing));
   const capture = existing && existing.status !== 'completed' ? await captureAgentCompletionCheckouts(existing) : {};
 
-  const completed = await withBackupAssetPublication(() => withStateLock(async () => {
-    const state = await loadState();
+  // Wrap all three phases (state commit, unlocked disk move, index commit) in
+  // one backup publication lease so `acquireBackupSnapshotCut` drains the full
+  // file-plus-index publication before taking a snapshot.
+  const completed = await withBackupAssetPublication(async () => {
+    const phase1 = await cosState.withStateLock(async () => {
+      const startRestoreGen = currentRestoreGeneration();
+      const state = await cosState.loadState();
 
-    const agent = ownRecord(state.agents, agentId);
-    if (!agent || !existing || agent.startedAt !== existing.startedAt) {
-      return null;
-    }
-
-    // Idempotence (#3384): six call sites funnel here and each carries the
-    // "I might be second" assumption. A duplicate completion used to overwrite
-    // the recorded verdict — a stray runner `agent:completed` once replaced a
-    // real success with `success: false, exitCode: 143`, flipping the card to
-    // Failed and requeueing a finished task. Caller-level guards read the record
-    // outside this lock, so they narrow the window rather than closing it.
-    // Guard on `completed` specifically, NOT `!== 'running'`: `paused` records
-    // are legitimately completed on resume.
-    if (agent.status === 'completed') {
-      alreadyCompleted = true;
-      // One exception to "do nothing": if a prior completion threw partway
-      // through archiving, the record says completed but its directory never
-      // reached the date bucket (or never got indexed). `archiveCompletedAgent`
-      // is idempotent, so re-running it finishes the job with the ALREADY-
-      // RECORDED result rather than the second caller's (typically bogus) one.
-      if (agent.completedAt) {
-        await archiveCompletedAgent(agentId, agent);
+      const agent = ownRecord(state.agents, agentId);
+      if (!agent || !existing || agent.startedAt !== existing.startedAt) {
+        return { completed: null, shouldArchive: false, startRestoreGen };
       }
-      return agent;
+
+      // Idempotence (#3384): six call sites funnel here and each carries the
+      // "I might be second" assumption. A duplicate completion used to overwrite
+      // the recorded verdict — a stray runner `agent:completed` once replaced a
+      // real success with `success: false, exitCode: 143`, flipping the card to
+      // Failed and requeueing a finished task. Caller-level guards read the record
+      // outside this lock, so they narrow the window rather than closing it.
+      // Guard on `completed` specifically, NOT `!== 'running'`: `paused` records
+      // are legitimately completed on resume.
+      if (agent.status === 'completed') {
+        alreadyCompleted = true;
+        // One exception to "do nothing": if a prior completion threw partway
+        // through archiving, the record says completed but its directory never
+        // reached the date bucket (or never got indexed). Return the recorded
+        // snapshot so the unlocked phase finishes the job with the ALREADY-
+        // RECORDED result rather than the second caller's (typically bogus) one.
+        return {
+          completed: agent,
+          snapshot: structuredClone(agent),
+          shouldArchive: Boolean(agent.completedAt),
+          startRestoreGen,
+        };
+      }
+
+      if (agent.status !== existing.status) {
+        return { completed: null, shouldArchive: false, startRestoreGen };
+      }
+      // If the run's bindings changed during Git reads, retain no authority from
+      // the old branches. Recovery can still verify delivery independently.
+      const { completedCheckouts, checkoutCapture } = isDeepStrictEqual(binding, completionCheckoutBinding(agent)) ? capture
+        : { completedCheckouts: [], checkoutCapture: { status: 'pending', reason: 'checkout-evidence-unavailable',
+          targets: [], unknown: true, observedAt: new Date().toISOString() } };
+      if (checkoutCapture) result = { ...result, executionSuccess: result.executionSuccess ?? (result.success === true) };
+
+      const { requireCheckoutSettlement: _requireCheckoutSettlement, ...persistedResult } = result;
+      result = persistedResult;
+
+      const cleanup = agent.metadata?.completionCleanup;
+      const cleanupContext = cleanup?.replay || cleanup?.context;
+      const metadata = { ...agent.metadata,
+        completionCleanup: { version: COMPLETION_RECEIPT_VERSION, stages: {}, ...cleanup, startedAt: agent.startedAt,
+          status: cleanupContext ? cleanup.status || 'pending' : 'abandoned',
+          ...(!cleanupContext && { reason: 'completion-context-unavailable' }) },
+        ...(completedCheckouts ? { checkoutCapture: checkoutCapture || { status: 'captured' } } : {}),
+        ...((result.success || result.cleanupPending === true || checkoutCapture?.status === 'pending') && (agent.metadata?.isWorktree || hasClaimCheckoutBindings(agent.metadata))
+          ? { repoStateVerification: { status: 'pending' } } : {}),
+      };
+      state.agents[agentId] = {
+        ...agent, status: 'completed', completedAt: new Date().toISOString(),
+        result: { validationPassed: null, ...result }, metadata,
+      };
+      if (completedCheckouts) state.agents[agentId].metadata = { ...state.agents[agentId].metadata, completedCheckouts };
+
+      if (result.success) {
+        state.stats.tasksCompleted++;
+      } else if (!isAgentHandoff({ result })) {
+        // `resumed` records are retired by `resumeAgent`, not failed: the user paused
+        // the run and its task is already requeued, so the continuation will land in
+        // one of these two counters itself. Counting it here reports an error the user
+        // caused deliberately and never saw.
+        //
+        // Asked of the bare `result` because the record does not exist yet — this is
+        // the same predicate every downstream reader uses (`lib/agent/agentOutcome.js`),
+        // not a second spelling of it.
+        state.stats.errors = (state.stats.errors || 0) + 1;
+      }
+
+      await cosState.saveState(state, { changedAgentIds: [agentId] });
+      // `agent:completed` is intentionally emitted later, after the domain-usage
+      // ledger is updated (see the recordDomainUsage block below, #1683). Do NOT
+      // move it back here. `agent:updated` carries no scheduling side effect, so it
+      // stays inside the lock.
+      cosEvents.emit('agent:updated', state.agents[agentId]);
+
+      return {
+        completed: state.agents[agentId],
+        snapshot: structuredClone(state.agents[agentId]),
+        shouldArchive: true,
+        startRestoreGen,
+      };
+    }, 'completeAgent');
+
+    if (!phase1.completed) return null;
+
+    if (phase1.shouldArchive) {
+      const dateStr = await archiveCompletedAgentFiles(agentId, phase1.snapshot);
+      const enriched = await commitCompletedAgentIndex(agentId, phase1.snapshot, dateStr, phase1.startRestoreGen);
+      if (enriched) {
+        const targetDir = join(cosState.AGENTS_DIR, dateStr, agentId);
+        if (existsSync(targetDir)) {
+          const { output: _output, ...recordWithoutOutput } = enriched;
+          await writeArchivedAgentMetadata(targetDir, recordWithoutOutput);
+        }
+      }
     }
 
-    if (agent.status !== existing.status) return null;
-    // If the run's bindings changed during Git reads, retain no authority from
-    // the old branches. Recovery can still verify delivery independently.
-    const { completedCheckouts, checkoutCapture } = isDeepStrictEqual(binding, completionCheckoutBinding(agent)) ? capture
-      : { completedCheckouts: [], checkoutCapture: { status: 'pending', reason: 'checkout-evidence-unavailable',
-        targets: [], unknown: true, observedAt: new Date().toISOString() } };
-    if (checkoutCapture) result = { ...result, executionSuccess: result.executionSuccess ?? (result.success === true) };
-
-    const { requireCheckoutSettlement: _requireCheckoutSettlement, ...persistedResult } = result;
-    result = persistedResult;
-
-    const cleanup = agent.metadata?.completionCleanup;
-    const cleanupContext = cleanup?.replay || cleanup?.context;
-    const metadata = { ...agent.metadata,
-      completionCleanup: { version: COMPLETION_RECEIPT_VERSION, stages: {}, ...cleanup, startedAt: agent.startedAt,
-        status: cleanupContext ? cleanup.status || 'pending' : 'abandoned',
-        ...(!cleanupContext && { reason: 'completion-context-unavailable' }) },
-      ...(completedCheckouts ? { checkoutCapture: checkoutCapture || { status: 'captured' } } : {}),
-      ...((result.success || result.cleanupPending === true || checkoutCapture?.status === 'pending') && (agent.metadata?.isWorktree || hasClaimCheckoutBindings(agent.metadata))
-        ? { repoStateVerification: { status: 'pending' } } : {}),
-    };
-    state.agents[agentId] = {
-      ...agent, status: 'completed', completedAt: new Date().toISOString(),
-      result: { validationPassed: null, ...result }, metadata,
-    };
-    if (completedCheckouts) state.agents[agentId].metadata = { ...state.agents[agentId].metadata, completedCheckouts };
-
-    if (result.success) {
-      state.stats.tasksCompleted++;
-    } else if (!isAgentHandoff({ result })) {
-      // `resumed` records are retired by `resumeAgent`, not failed: the user paused
-      // the run and its task is already requeued, so the continuation will land in
-      // one of these two counters itself. Counting it here reports an error the user
-      // caused deliberately and never saw.
-      //
-      // Asked of the bare `result` because the record does not exist yet — this is
-      // the same predicate every downstream reader uses (`lib/agent/agentOutcome.js`),
-      // not a second spelling of it.
-      state.stats.errors = (state.stats.errors || 0) + 1;
-    }
-
-    await saveState(state, { changedAgentIds: [agentId] });
-    // `agent:completed` is intentionally emitted later, after the domain-usage
-    // ledger is updated (see the recordDomainUsage block below, #1683). Do NOT
-    // move it back here. `agent:updated` carries no scheduling side effect, so it
-    // stays inside the lock.
-    cosEvents.emit('agent:updated', state.agents[agentId]);
-
-    await archiveCompletedAgent(agentId, state.agents[agentId]);
-
-    return state.agents[agentId];
-  }, 'completeAgent'));
+    return phase1.completed;
+  });
 
   // A duplicate completion never runs the completion tail: re-recording the
   // domain-usage action would double-charge the daily budget, and re-emitting
@@ -384,8 +495,8 @@ export async function completeAgent(agentId, result = {}) {
 }
 
 export async function appendAgentOutput(agentId, line) {
-  const result = await withStateLock(async () => {
-    const state = await loadState();
+  const result = await cosState.withStateLock(async () => {
+    const state = await cosState.loadState();
 
     if (!ownRecord(state.agents, agentId)) {
       return null;
@@ -401,7 +512,7 @@ export async function appendAgentOutput(agentId, line) {
       state.agents[agentId].output = state.agents[agentId].output.slice(-1000);
     }
 
-    await saveState(state, { changedAgentIds: [agentId] });
+    await cosState.saveState(state, { changedAgentIds: [agentId] });
     return state.agents[agentId];
   }, 'appendAgentOutput');
 
@@ -418,8 +529,8 @@ export async function appendAgentOutput(agentId, line) {
 // entire state JSON for every line.
 export async function appendAgentOutputLines(agentId, lines) {
   if (!Array.isArray(lines) || lines.length === 0) return null;
-  const result = await withStateLock(async () => {
-    const state = await loadState();
+  const result = await cosState.withStateLock(async () => {
+    const state = await cosState.loadState();
     if (!ownRecord(state.agents, agentId)) return null;
     const timestamp = new Date().toISOString();
     for (const line of lines) {
@@ -428,7 +539,7 @@ export async function appendAgentOutputLines(agentId, lines) {
     if (state.agents[agentId].output.length > 1000) {
       state.agents[agentId].output = state.agents[agentId].output.slice(-1000);
     }
-    await saveState(state, { changedAgentIds: [agentId] });
+    await cosState.saveState(state, { changedAgentIds: [agentId] });
     return state.agents[agentId];
   }, 'appendAgentOutputLines');
 
@@ -517,7 +628,7 @@ export function createAgentOutputBatcher(agentId, { intervalMs = OUTPUT_FLUSH_IN
 
 // Get all agents from in-memory state (includes running and recently completed; archived agents loaded via getAgentsByDate)
 export async function getAgents() {
-  const state = await loadState();
+  const state = await cosState.loadState();
   return Object.values(state.agents);
 }
 
@@ -577,7 +688,7 @@ export const readAgentRecordOrUnreadable = (agentId) =>
 export async function filterLiveAgentIds(agentIds) {
   if (agentIds.length === 0) return [];
   const ids = [...new Set(agentIds)];
-  const { trusted, agents } = await readAgentsStateForSafetyCheck();
+  const { trusted, agents } = await cosState.readAgentsStateForSafetyCheck();
   if (!trusted || !agents) {
     console.warn(`⚠️ CoS agent records could not be established — treating all ${ids.length} tracked agent(s) as live`);
     return ids;
@@ -655,10 +766,11 @@ export async function getAgent(agentId, { limit = AGENT_OUTPUT_TAIL_LINES, maxBy
   if (!agent) return null;
 
   // Completed agents live in date buckets; paused agents remain in the flat
-  // agent dir but should still expose their preserved transcript.
+  // agent dir but should still expose their preserved transcript. During
+  // unlocked archival, fall back to the flat directory until the bucket lands.
   if (agent.status === 'completed' || agent.status === 'paused') {
     const dateStr = agent.status === 'completed' ? agent.completedAt?.slice(0, 10) : null;
-    const agentDir = dateStr ? getAgentDir(agentId, dateStr) : getAgentDir(agentId);
+    const agentDir = resolveExistingAgentDir(agentId, dateStr);
     const repaired = await repairCodexTaskSummary(agentDir, agent);
     if (repaired) agent = { ...agent, metadata: { ...agent.metadata, taskSummary: repaired } };
     const outputFile = join(agentDir, 'output.txt');
@@ -684,9 +796,21 @@ export async function getAgentPrompt(agentId) {
   const agent = await getAgentRecord(agentId);
   if (!agent) throw new ServerError('Agent not found', { status: 404, code: 'NOT_FOUND' });
   const date = agent.archiveDate || (agent.status === 'completed' ? agent.completedAt?.slice(0, 10) : null);
-  const promptPath = join(getAgentDir(agentId, date), 'prompt.txt');
-  if (!existsSync(promptPath)) throw new ServerError('Prompt file not found', { status: 404, code: 'NOT_FOUND' });
-  const prompt = await readFile(promptPath, 'utf8');
+  const promptPath = join(resolveExistingAgentDir(agentId, date), 'prompt.txt');
+  let prompt;
+  try {
+    prompt = await readFile(promptPath, 'utf8');
+  } catch (err) {
+    // If the directory moved into its date bucket mid-read, retry once from the bucket.
+    const bucketPromptPath = date ? join(getAgentDir(agentId, date), 'prompt.txt') : null;
+    if (err.code === 'ENOENT' && bucketPromptPath && bucketPromptPath !== promptPath && existsSync(bucketPromptPath)) {
+      prompt = await readFile(bucketPromptPath, 'utf8');
+    } else if (err.code === 'ENOENT') {
+      throw new ServerError('Prompt file not found', { status: 404, code: 'NOT_FOUND' });
+    } else {
+      throw err;
+    }
+  }
   return { prompt, bytes: Buffer.byteLength(prompt) };
 }
 
@@ -713,8 +837,8 @@ const CLAUDE_TUI_EXECUTION_MODES = new Set(['tui', 'runner-tui']);
 // don't honor bracketed-paste in the same way, so they're not eligible
 // either.
 export async function sendBtwToAgent(agentId, message) {
-  const agentInfo = await withStateLock(async () => {
-    const state = await loadState();
+  const agentInfo = await cosState.withStateLock(async () => {
+    const state = await cosState.loadState();
     const agent = ownRecord(state.agents, agentId);
     if (!agent) throw new ServerError('Agent not found', { status: 404, code: 'NOT_FOUND' });
     if (agent.status !== 'running') throw new ServerError('Agent is not running', { status: 400, code: 'INVALID_STATE' });
@@ -741,8 +865,8 @@ export async function sendBtwToAgent(agentId, message) {
 
   // Track in agent state (cap at 50 messages)
   const timestamp = new Date().toISOString();
-  await withStateLock(async () => {
-    const state = await loadState();
+  await cosState.withStateLock(async () => {
+    const state = await cosState.loadState();
     if (!ownRecord(state.agents, agentId)) return;
     if (!state.agents[agentId].btwMessages) {
       state.agents[agentId].btwMessages = [];
@@ -751,7 +875,7 @@ export async function sendBtwToAgent(agentId, message) {
     if (state.agents[agentId].btwMessages.length > 50) {
       state.agents[agentId].btwMessages = state.agents[agentId].btwMessages.slice(-50);
     }
-    await saveState(state, { changedAgentIds: [agentId] });
+    await cosState.saveState(state, { changedAgentIds: [agentId] });
   }, 'sendBtwToAgent');
 
   cosEvents.emit('agent:btw', { agentId, message, timestamp });
@@ -760,8 +884,8 @@ export async function sendBtwToAgent(agentId, message) {
 
 // Delete a single agent from state and disk
 export async function deleteAgent(agentId) {
-  return withBackupAssetPublication(() => withStateLock(async () => {
-    const state = await loadState();
+  return withBackupAssetPublication(() => cosState.withStateLock(async () => {
+    const state = await cosState.loadState();
     const idx = await loadAgentIndex();
 
     const agent = ownRecord(state.agents, agentId);
@@ -780,7 +904,7 @@ export async function deleteAgent(agentId) {
 
     const wasRunning = agent?.status === 'running';
     delete state.agents[agentId];
-    await saveState(state, { changedAgentIds: [agentId] });
+    await cosState.saveState(state, { changedAgentIds: [agentId] });
 
     // Persist reference removal before deleting bytes. Failed index writes
     // retain both the disk tree and its cached lookup for a safe retry.

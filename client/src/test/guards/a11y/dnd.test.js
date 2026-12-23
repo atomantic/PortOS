@@ -237,4 +237,89 @@ function B() { const sensors = useSensors(useSensor(PointerSensor)); return <Dnd
     for (const file of trackedJsxFiles()) offenders.push(...offendersIn(file, maskedSourceOf(file)));
     expect(offenders, `A JSX draggable attribute other than draggable={false} — native HTML5 drag-and-drop has no keyboard path. Use the shared drag-and-drop module (useDraggable/useDroppable + a KeyboardSensor); components/brain/links/bucketDnd.js is a worked multi-container example:\n${offenders.join('\n')}`).toEqual([]);
   });
+
+  it('provides single-pointer reorder controls in every DndContext (WCAG 2.5.7)', () => {
+    // WCAG 2.2 SC 2.5.7 (Dragging Movements, Level AA) requires every dragging
+    // interaction to have a single-pointer alternative that does not require
+    // holding a pointer button down. Every file that mounts a `DndContext`
+    // must wire the shared `ReorderControls` primitive (from
+    // `components/ui/ReorderControls.jsx`) or explicit single-pointer move
+    // buttons (like `ReviewerGroupsEditor.jsx`'s `moveTier`/`moveMember`).
+    const dndContextLocal = (src) => {
+      const re = /import\s*(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\s*['"](?:\.\.\/)+lib\/dnd\/index\.js['"]/g;
+      let m;
+      while ((m = re.exec(src))) {
+        for (const part of m[1].split(',')) {
+          const [imported, local] = part.trim().split(/\s+as\s+/).map((s) => s.trim());
+          if (imported === 'DndContext') return local || imported;
+        }
+      }
+      return null;
+    };
+
+    const reorderControlsLocal = (src) => {
+      const re = /import\s+([\w$]+)(?:\s*,\s*\{[^}]*\})?\s+from\s+['"][^'"]*\/ui\/ReorderControls(?:\.jsx?)?['"]/;
+      return re.exec(src)?.[1] ?? null;
+    };
+
+    const withoutStringLiterals = (src) => src.replace(
+      /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g,
+      (literal) => literal[0] + literal.slice(1, -1).replace(/[^\n]/g, ' ') + literal.at(-1),
+    );
+
+    const hasRenderedTag = (code, tagName) => {
+      if (!tagName) return false;
+      for (const _ of forEachOpeningTag(code, tagName)) return true;
+      return false;
+    };
+
+    const hasExplicitMoveButton = (code) => {
+      for (const { tag } of forEachOpeningTag(code, 'button')) {
+        if (/onClick\s*=\s*\{[^}]*\bmove[A-Z]\w*\s*\(/.test(tag)) return true;
+      }
+      return false;
+    };
+
+    const offendersIn = (file, src) => {
+      const contextLocal = dndContextLocal(src);
+      if (!contextLocal) return [];
+      const code = withoutStringLiterals(src);
+      const controlsLocal = reorderControlsLocal(src);
+      const hasSinglePointerAlternative = hasRenderedTag(code, controlsLocal) || hasExplicitMoveButton(code);
+
+      const offenders = [];
+      for (const { index } of forEachOpeningTag(src, contextLocal)) {
+        if (hasSinglePointerAlternative) continue;
+        offenders.push(`${file}:${lineOf(src, index)}`);
+      }
+      return offenders;
+    };
+
+    // Probe first — pin what the guard rejects so it cannot silently turn vacuous.
+    const probe = (src) => offendersIn('probe.jsx', src);
+    const IMPORT_DND = "import { DndContext } from '../lib/dnd/index.js';";
+    const IMPORT_REORDER = "import ReorderControls from '../ui/ReorderControls.jsx';";
+
+    // Bare DndContext without single-pointer controls fails.
+    expect(probe(`${IMPORT_DND}\n<DndContext />`)).toEqual(['probe.jsx:2']);
+    // Importing ReorderControls without rendering it fails.
+    expect(probe(`${IMPORT_DND}\n${IMPORT_REORDER}\n<DndContext />`)).toEqual(['probe.jsx:3']);
+    // Forging `<ReorderControls />` inside a string literal fails.
+    expect(probe(`${IMPORT_DND}\n${IMPORT_REORDER}\nconst s = "<ReorderControls />";\n<DndContext />`)).toEqual(['probe.jsx:4']);
+    // Importing from an unrelated module fails.
+    expect(probe(`${IMPORT_DND}\nimport ReorderControls from './fake';\n<DndContext><ReorderControls /></DndContext>`)).toEqual(['probe.jsx:3']);
+    // Rendering the shared ReorderControls primitive passes (including aliased default imports).
+    expect(probe(`${IMPORT_DND}\n${IMPORT_REORDER}\n<DndContext><ReorderControls itemLabel="a" /></DndContext>`)).toEqual([]);
+    expect(probe(`${IMPORT_DND}\nimport MoveCtrls from '../../components/ui/ReorderControls.jsx';\n<DndContext><MoveCtrls itemLabel="a" /></DndContext>`)).toEqual([]);
+    // Explicit single-pointer move buttons (like ReviewerGroupsEditor) pass.
+    expect(probe(`${IMPORT_DND}\n<DndContext><button type="button" onClick={() => moveTier(i, i - 1)}>Up</button></DndContext>`)).toEqual([]);
+
+    const scanned = trackedSourceFiles().filter((file) => rawSourceOf(file).includes('lib/dnd/index.js'));
+    const withContext = scanned.filter((file) => Boolean(dndContextLocal(maskedSourceOf(file))));
+    expect(withContext.length, 'expected at least 9 DndContext surfaces in client/src').toBeGreaterThanOrEqual(9);
+
+    const offenders = [];
+    for (const file of withContext) offenders.push(...offendersIn(file, maskedSourceOf(file)));
+    expect(offenders, `DndContext mounted without single-pointer reorder controls (WCAG 2.2 SC 2.5.7 / Failure F108). Wire ReorderControls from client/src/components/ui/ReorderControls.jsx or explicit single-pointer move buttons:\n${offenders.join('\n')}`).toEqual([]);
+  });
 });

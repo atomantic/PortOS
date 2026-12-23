@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import SearchField from './SearchField';
@@ -23,6 +24,25 @@ describe('SearchField', () => {
     rerender(<SearchField label="Search decks" value="ace" onChange={onChange} />);
     fireEvent.click(screen.getByRole('button', { name: 'Clear Search decks' }));
     expect(onChange).toHaveBeenCalledWith('');
+  });
+
+  it('restores focus to the search input when clearing', () => {
+    function StatefulSearch() {
+      const [value, setValue] = useState('ace');
+      return <SearchField label="Search decks" value={value} onChange={setValue} />;
+    }
+
+    render(<StatefulSearch />);
+    const input = screen.getByRole('searchbox', { name: 'Search decks' });
+    const clearButton = screen.getByRole('button', { name: 'Clear Search decks' });
+
+    clearButton.focus();
+    expect(document.activeElement).toBe(clearButton);
+
+    fireEvent.click(clearButton);
+    expect(screen.queryByRole('button', { name: 'Clear Search decks' })).toBeNull();
+    expect(input.value).toBe('');
+    expect(document.activeElement).toBe(input);
   });
 
   it('uses themed text color and inherits the single global focus-visible ring', () => {

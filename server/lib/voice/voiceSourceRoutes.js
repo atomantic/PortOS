@@ -1,4 +1,5 @@
 // Build and validate exact, same-instance routes for Voice source cards.
+import { askSourceId } from '../askConversationIds.js';
 
 export const MAX_VOICE_SOURCE_CARDS = 3;
 const ID = '[a-zA-Z0-9_-]{1,160}';
@@ -39,7 +40,7 @@ export function isVoiceSourceHref(kind, id, href) {
     case 'note': return brainRecordRoute.test(href) && href.endsWith(`/${id}`);
     case 'ask_source':
       if (typeof id === 'string' && id.startsWith('memory:')) return href === voiceMemoryHref(id.slice('memory:'.length));
-      return catalogRoute.test(href) && id === `catalog:${href.slice('/catalog/'.length).replace('/', ':')}`;
+      return catalogRoute.test(href) && id === askSourceId('catalog', href.slice('/catalog/'.length).replace('/', ':'));
     default: return false;
   }
 }

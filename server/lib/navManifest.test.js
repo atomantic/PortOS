@@ -860,7 +860,7 @@ describe('nav coverage — every navigable App.jsx route has a manifest entry', 
     const mainSrc = fs.readFileSync(MAIN_JSX, 'utf8');
     const socketSrc = fs.readFileSync(SOCKET_JS, 'utf8');
     expect(appSrc).toMatch(/useShellSettingsBootstrap\(!isHostedAudienceRoute\)/);
-    expect(appSrc).toMatch(/useDocumentTitle\(!isHostedAudienceRoute\)/);
+    expect(appSrc).toMatch(/useDocumentTitle\(\{\s*includeInstanceName:\s*!isHostedAudienceRoute\s*\}\)/);
     expect(mainSrc).toContain('const isHostedAudienceRoute = isPublicGuestRoute(pathname)');
     expect(mainSrc).toMatch(/if\s*\(!isHostedAudienceRoute && !isChromeless\) startShellBootstrap\(/);
     expect(mainSrc).toMatch(/const app = isHostedAudienceRoute\s*\?\s*<RouterProvider/);

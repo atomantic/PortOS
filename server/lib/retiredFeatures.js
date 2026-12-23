@@ -52,6 +52,5 @@ export const RETIRED_FEATURES = Object.freeze([
 
 export const RETIRED_FEATURE_IDS = Object.freeze(RETIRED_FEATURES.map(({ id }) => id));
 export const RETIRED_TABLES = Object.freeze(RETIRED_FEATURES.flatMap(({ tables }) => tables));
-export const RETIRED_DATA_DIRS = Object.freeze(RETIRED_FEATURES.flatMap(({ dataDirs }) => dataDirs));
 
 export const getRetiredFeature = (id) => RETIRED_FEATURES.find((feature) => feature.id === id) ?? null;

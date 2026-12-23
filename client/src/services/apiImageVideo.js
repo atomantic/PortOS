@@ -649,6 +649,14 @@ export const addMediaCollectionItem = (id, { kind, ref }, { silent = false } = {
   body: JSON.stringify({ kind, ref }),
   silent,
 });
+export const bulkUpdateMediaCollectionItems = (id, { add, remove } = {}, options = {}) => request(`/media/collections/${encodeURIComponent(id)}/items/bulk`, {
+  method: 'POST',
+  body: JSON.stringify({
+    ...(add?.length ? { add } : {}),
+    ...(remove?.length ? { remove } : {}),
+  }),
+  ...options,
+});
 export const removeMediaCollectionItems = (id, keys, { silent = false } = {}) => request(`/media/collections/${encodeURIComponent(id)}/items/bulk`, {
   method: 'POST',
   body: JSON.stringify({ remove: keys }),
@@ -669,6 +677,11 @@ export const listMediaAnnotations = () => request('/media/annotations');
 export const setMediaAnnotation = (key, patch, options = {}) => request(`/media/annotations/${encodeURIComponent(key)}`, {
   method: 'PATCH',
   body: JSON.stringify(patch),
+  ...options,
+});
+export const setMediaAnnotationsBulk = (keys, patch, options = {}) => request('/media/annotations/bulk', {
+  method: 'PATCH',
+  body: JSON.stringify({ keys, patch }),
   ...options,
 });
 

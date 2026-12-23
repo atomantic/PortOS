@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { CAMERA_MOVEMENTS, CAMERA_MOVEMENT_VALUES } from '../cameraMovements.js';
+import { clamp, easeInOut, lerp, seg } from './musicVideoDocumentPainters.js';
 
 // cameraRig.js is a classic browser script; load it the way a document does.
 const rigSource = readFileSync(new URL('./cameraRig.js', import.meta.url), 'utf8');
@@ -75,12 +76,11 @@ describe('camera rig paths', () => {
 // (like engine.overlay.test.js) so the edge invariant runs against the engine's own easing and clamps.
 const engine = (await readLayeredEngine()).toString('utf8');
 const engineSlice = (from, to) => engine.slice(engine.indexOf(from), engine.indexOf(to));
-const mathBlock = engineSlice('  // ---------- math ----------', '  // ---------- song ----------');
 const settingsBlock = engineSlice('  function templateEffects(scene) {', '  // ---------- scenes ----------');
 const cameraBlock = engineSlice('  const RIG = globalThis.PORTOS_CAMERA_RIG', '  // ---------- media');
 const W = 1920; const H = 1080;
-const engineCamera = (portosRig) => new Function('W', 'H', 'downs', 'beats', 'globalThis', 'MV',
-  `${mathBlock}\n${settingsBlock}\n${cameraBlock}\nreturn { cameraView, cameraSample, moveFor };`)(W, H, [2, 6], [1, 2, 3, 4, 5, 6], { PORTOS_CAMERA_RIG: portosRig }, { project: {} });
+const engineCamera = (portosRig) => new Function('W', 'H', 'downs', 'beats', 'globalThis', 'MV', 'clamp', 'lerp', 'seg', 'easeInOut',
+  `${settingsBlock}\n${cameraBlock}\nreturn { cameraView, cameraSample, moveFor };`)(W, H, [2, 6], [1, 2, 3, 4, 5, 6], { PORTOS_CAMERA_RIG: portosRig }, { project: {} }, clamp, lerp, seg, easeInOut);
 
 // Every canvas corner must land inside the rotated, scaled, offset frame (a same-aspect source is the tightest case).
 function coversCanvas(view) {

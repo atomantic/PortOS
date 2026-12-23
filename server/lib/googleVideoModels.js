@@ -19,7 +19,7 @@
  * sent because the Veo 3 models refuse it being turned off.
  *
  * `rates` are the per-second list prices (USD) by resolution, with and without generated audio, from
- * Google's Vertex AI Veo pricing, as of GOOGLE_VIDEO_PRICING_VERIFIED_AT. `googleVideoClipQuote` prices one
+ * Google's Vertex AI Veo pricing, as of 2026-11-17. `googleVideoClipQuote` prices one
  * clip from them so Music Video spend counts Veo renders (#16509). They are estimates: the Cloud billing
  * console has the real charge, and a combination with no listed rate stays unknown (never zero).
  */
@@ -28,7 +28,6 @@ import { nearestRatio } from './aspectRatios.js';
 import { coverOrLongest, durationLengths } from './hostedVideoClipRules.js';
 import { hostedClipRequest, hostedClipSetFields } from './hostedVideoClipFields.js';
 
-export const GOOGLE_VIDEO_PRICING_VERIFIED_AT = '2026-11-17';
 const flat = (audio, silent) => Object.freeze({
   '720p': Object.freeze({ audio, silent }), '1080p': Object.freeze({ audio, silent }),
 });

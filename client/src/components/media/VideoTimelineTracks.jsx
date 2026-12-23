@@ -3,6 +3,7 @@ import {
   DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors,
   closestCenter, SortableContext, arrayMove, horizontalListSortingStrategy, sortableKeyboardCoordinates,
 } from '../../lib/dnd/index.js';
+import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
 import { FloatingLane, TimelineBlock } from './VideoTimelineLanes';
 
 // A timeline block is both the drag handle and the click-to-select target, and
@@ -37,15 +38,26 @@ const SortableVideoLane = memo(function SortableVideoLane({
     }),
   );
 
-  const onDragEnd = useCallback(({ active, over }) => {
-    if (!over || active.id === over.id) return;
+  const { announcement, registerControl, announceMove } = useReorderFeedback();
+
+  const moveSegment = useCallback((oldIdx, newIdx, { focusKey = null } = {}) => {
+    if (oldIdx < 0 || newIdx < 0 || oldIdx === newIdx) return;
+    let total = 0;
     updateLanes((prev) => {
-      const oldIdx = prev.segments.findIndex((s) => s._key === active.id);
-      const newIdx = prev.segments.findIndex((s) => s._key === over.id);
-      if (oldIdx === -1 || newIdx === -1) return prev;
+      if (oldIdx >= prev.segments.length || newIdx >= prev.segments.length) return prev;
+      total = prev.segments.length;
       return { ...prev, segments: arrayMove(prev.segments, oldIdx, newIdx) };
     });
-  }, [updateLanes]);
+    const count = total || playSegments.length;
+    announceMove(`Moved clip to position ${newIdx + 1} of ${count}.`, focusKey);
+  }, [updateLanes, playSegments.length, announceMove]);
+
+  const onDragEnd = useCallback(({ active, over }) => {
+    if (!over || active.id === over.id) return;
+    const oldIdx = playSegments.findIndex((s) => s._key === active.id);
+    const newIdx = playSegments.findIndex((s) => s._key === over.id);
+    moveSegment(oldIdx, newIdx);
+  }, [playSegments, moveSegment]);
 
   const segmentKeys = useMemo(() => playSegments.map((s) => s._key), [playSegments]);
 
@@ -86,7 +98,7 @@ const SortableVideoLane = memo(function SortableVideoLane({
         >
           <SortableContext items={segmentKeys} strategy={horizontalListSortingStrategy}>
             <div className="flex gap-1 items-stretch min-w-min py-1">
-              {playSegments.map((segment) => (
+              {playSegments.map((segment, index) => (
                 <TimelineBlock
                   key={segment._key}
                   clip={segment}
@@ -96,10 +108,25 @@ const SortableVideoLane = memo(function SortableVideoLane({
                   pxPerSec={pxPerSec}
                   onSelect={selectSegment}
                   onRemove={removeSegment}
+                  reorderControls={playSegments.length > 1 ? (
+                    <ReorderControls
+                      itemLabel={`clip ${index + 1}`}
+                      orientation="horizontal"
+                      canMoveUp={index > 0}
+                      canMoveDown={index < playSegments.length - 1}
+                      onMoveUp={() => moveSegment(index, index - 1, { focusKey: segment._key })}
+                      onMoveDown={() => moveSegment(index, index + 1, { focusKey: segment._key })}
+                      controlRef={registerControl(segment._key)}
+                      stopPropagation
+                      className="absolute bottom-0 right-0 z-10"
+                      triggerClassName="min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-6 pointer-fine:sm:min-w-6 inline-flex items-center justify-center rounded port-media-overlay hover:bg-port-accent/80 opacity-60 [@media(hover:hover)]:lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity focus:outline-hidden focus:ring-2 focus:ring-port-accent"
+                    />
+                  ) : null}
                 />
               ))}
             </div>
           </SortableContext>
+          <ReorderLiveRegion announcement={announcement} />
         </DndContext>
       )}
     </>

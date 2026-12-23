@@ -52,10 +52,11 @@ describe('shared lyric-type assets in composition documents', () => {
     const { root, files } = await listed((await importDocumentTemplate(id)).document);
     expect(files).toEqual(expect.arrayContaining([
       'lyricType.js', 'lyricType.css', 'fonts/archivo-variable.woff2', 'fonts/ibm-plex-mono-500.woff2',
-      'fonts/LICENSE-Archivo.txt', 'fonts/LICENSE-IBM-Plex.txt', 'engine.js', 'index.html', 'musicVideoImageEffects.js', 'cameraRig.js',
+      'fonts/LICENSE-Archivo.txt', 'fonts/LICENSE-IBM-Plex.txt', 'engine.js', 'index.html', 'musicVideoImageEffects.js', 'musicVideoDocumentPainters.js', 'cameraRig.js',
     ]));
     expect(files.filter((file) => file.endsWith('.test.js'))).toEqual([]);
     expect(await readFile(join(root, 'musicVideoImageEffects.js'), 'utf8')).toBe(await readFile(new URL('../../../lib/musicVideo/musicVideoImageEffects.js', import.meta.url), 'utf8'));
+    expect(await readFile(join(root, 'musicVideoDocumentPainters.js'), 'utf8')).toBe(await readFile(new URL('../../../lib/musicVideo/musicVideoDocumentPainters.js', import.meta.url), 'utf8'));
     const rig = await readFile(new URL('../../../lib/musicVideo/cameraRig.js', import.meta.url));
     expect(await readFile(join(root, 'cameraRig.js'))).toEqual(rig);
     const preview = await readTemplateDocumentFiles('layered');

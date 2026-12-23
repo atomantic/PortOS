@@ -157,7 +157,8 @@ function TabSheetView({
     // re-measure so the dialog moves to the newly-tapped token.
     contentDeps: [popover?.key, popover?.name, instrumentView],
   });
-  useFocusTrap(Boolean(popover && popoverStyle), popoverRef);
+  // Non-modal chord diagram: users intentionally scroll the tab sheet and tap other chord tokens while open.
+  useFocusTrap(Boolean(popover && popoverStyle), popoverRef, { isolateBackground: false });
   useEscapeKey(Boolean(popover), () => {
     setPopover(null);
     anchorElRef.current?.focus();

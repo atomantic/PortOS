@@ -93,7 +93,7 @@ import { getProviderById } from '../provider/providers.js';
 import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_BASELINE_V2, HTML_STORY_BASELINE_V3, HTML_STORY_CHALLENGES, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, htmlStoryChallenge, htmlStoryCustomChallenge, htmlStoryMusicChoice, htmlStoryRequests, htmlStoryDirectedRenderPrompt, htmlStoryRunLabel } from '../../lib/htmlStoryBench.js';
 import { HTML_BRIEF_MAX_CHARS, htmlPagePromptParts, htmlPagePrompt } from '../../lib/htmlPageBench.js';
 import { createRun, mutateRun } from './db.js';
-import { listRuns, listSelectableModels, pageFile, readRun, removeRun, resumeRun, startRuns } from './index.js';
+import { listRuns, listSelectableModels, pageFile, readRun, removeRun, resumeRun, startRuns, summarizeRun } from './index.js';
 
 const goodPage = `<!doctype html><html><head><style>body{margin:0}</style></head><body><canvas></canvas><script>${'let a=1;'.repeat(200)}</script></body></html>`;
 const model = { backend: 'ollama', modelId: 'example-coder:7b' };
@@ -645,6 +645,36 @@ describe('listRuns', () => {
     expect(summary).not.toHaveProperty('planPrompts');
     expect(summary.pages[0]).toMatchObject({ theme: PAGES[0], passed: 6, total: 6 });
     expect((await readRun(queued.id)).pages[0]).toMatchObject({ html: goodPage, plan: PLAN });
+  });
+
+  it('keeps summarizeRun idempotent when a page already has musicChoice and lacks html', async () => {
+    const htmlWithMusic = goodPage.replace('<script>', "<script>window.__MUSIC_CHOICE__ = ['web-audio', 'portos-music'];");
+    const fullRun = {
+      id: 'music-run',
+      status: 'complete',
+      deleted: false,
+      prompts: ['render prompt'],
+      planPrompts: ['plan prompt'],
+      pages: [
+        { theme: PAGES[0], html: htmlWithMusic, plan: PLAN, planPrompt: 'p1', prompt: 'r1', passed: 6, total: 6 },
+        { theme: PAGES[1], html: goodPage, plan: PLAN, planPrompt: 'p2', prompt: 'r2', passed: 6, total: 6 },
+      ],
+    };
+
+    const firstPass = summarizeRun(fullRun);
+    expect(firstPass.pages[0].musicChoice).toEqual([
+      { id: 'web-audio', label: 'In-document Web Audio', available: true },
+      { id: 'portos-music', label: 'PortOS music tools', available: true },
+    ]);
+    expect(firstPass.pages[1]).not.toHaveProperty('musicChoice');
+
+    // Re-running summarizeRun on an already-summarized row (no html) produces the exact same shape.
+    expect(summarizeRun(firstPass)).toEqual(firstPass);
+
+    // When db.listRuns returns precomputed summaries (no html), listRuns preserves musicChoice verbatim.
+    store.set('music-run', firstPass);
+    const [listed] = await listRuns();
+    expect(listed).toEqual(firstPass);
   });
 });
 

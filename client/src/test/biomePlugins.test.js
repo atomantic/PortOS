@@ -44,6 +44,8 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       'window.setInterval?.(update, 100);',
       "window['setInterval'](update, 100);",
       'findDOMNode(element);',
+      'forwardRef(Fn);',
+      'React.forwardRef(Fn);',
       'crypto.randomUUID();',
       'localStorage.getItem("key");',
       'amount.toLocaleString();',
@@ -89,13 +91,16 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '<div className="rounded-full overflow-hidden"><span style={{ width: `${pixels}px` }} /></div>;',
       '<>{/* biome-ignore lint/plugin/lint-use-shared-progress-bar: Stacked category breakdown. */}',
       '<div className="rounded-full overflow-hidden"><span style={{ width: `${first}%` }} /><span style={{ width: `${second}%` }} /></div></>;',
+      'function PlainRef({ ref, ...rest }) { return <div ref={ref} {...rest} />; }',
+      '"forwardRef(Fn); React.forwardRef(Fn);";',
+      '// forwardRef(Fn); React.forwardRef(Fn);',
     ];
 
     const fixtureDir = join(root, 'src', 'components');
     mkdirSync(fixtureDir, { recursive: true });
     writeFileSync(join(fixtureDir, 'probe.jsx'), source.join('\n'));
     for (const extension of ['js', 'jsx']) {
-      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element); crypto.randomUUID(); localStorage.getItem("key");\n');
+      writeFileSync(join(fixtureDir, `probe.test.${extension}`), 'findDOMNode(element); forwardRef(Fn); React.forwardRef(Fn); crypto.randomUUID(); localStorage.getItem("key");\n');
     }
 
     const biome = join(CLIENT_ROOT, 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
