@@ -10,7 +10,7 @@ import { STEM_MODES } from './music/demucsStemModes.js';
 import { MUSIC_CODE_MAX } from './musicCodeLimits.js';
 import { musicVideoLyricCueSchema } from './musicVideo/musicVideoValidation.js';
 import { MUSCRIPTOR_MODELS } from './muscriptorModels.js';
-import { paginationQuerySchema } from './queryValidation.js';
+import { listViewSchema, paginationQuerySchema } from './queryValidation.js';
 
 const titleField = z.string().trim().min(1).max(tracks.TITLE_MAX);
 
@@ -198,11 +198,10 @@ export const chimeraSchema = z.object({
   vibrato: z.number().min(0).max(100),
 });
 
-// `?view=summary` swaps the full records for picker-sized rows (id, title, artist,
-// durationSec, audioFilename, createdAt); `?view=takes` for one row per rated take
-// (narrowed by `rating`); the default stays the full record array.
+// Picker-sized rows (id, title, artist, durationSec, audioFilename, createdAt) unless
+// `view=full` asks for the records; `view=takes` is one row per rated take, narrowed by `rating`.
 export const trackListQuerySchema = paginationQuerySchema.extend({
-  view: z.enum(['summary', 'takes']).optional(),
+  view: z.enum([...listViewSchema.options, 'takes']).default('summary'),
   rating: z.enum(tracks.RENDER_RATINGS).optional(),
   q: z.string().trim().max(200).optional(),
 });

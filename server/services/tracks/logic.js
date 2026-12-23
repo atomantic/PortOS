@@ -281,7 +281,7 @@ export function sanitizeTrack(raw) {
 
 /**
  * The picker-sized projection of a track: only what a track chooser labels and
- * plays (`GET /api/tracks?view=summary`). Fed either a full record (file backend)
+ * plays (`GET /api/tracks`). Fed either a full record (file backend)
  * or the handful of JSONB fields the PostgreSQL backend selects, and applies the
  * same normalization as `sanitizeTrack` so both views agree on every shared field.
  * Returns null for a row `sanitizeTrack` would drop (no id or title).

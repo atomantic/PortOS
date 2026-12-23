@@ -34,6 +34,7 @@ import { emptyQuerySchema, isPaginationRequested, parsePagination, projectBundle
 import {
   listProjectPickerPage,
   listMidiSourceRows,
+  listProjects,
   listProjectPage,
   listProjectVersionPage,
   getProject,
@@ -124,10 +125,10 @@ router.post('/:id/trust-imported-source', asyncHandler(async (req, res) => {
   res.json(project);
 }));
 
-// Unpaged requests return cards in store order; explicit pagination without summary=1 returns full records.
+// Unpaged requests return cards in store order; `view=full` or pagination without summary=1 returns full records.
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(musicVideoProjectListQuerySchema, req.query);
-  if (query.summary === '1' || query.summary === 'true') {
+  if (query.view ? query.view === 'summary' : query.summary === '1' || query.summary === 'true') {
     const paging = projectPaging(query, true);
     if (query.versionRoot) return res.json(withProjectCursor(await listProjectVersionPage(query.versionRoot, paging)));
     return res.json(withProjectCursor(await listProjectCardPage({ ...paging, q: query.q, statusFilter: query.statusFilter, sort: query.sort })));
@@ -136,6 +137,7 @@ router.get('/', asyncHandler(async (req, res) => {
     const page = await listProjectPage(projectPaging(query, false));
     return res.json({ ...page, items: await Promise.all(page.items.map((project) => presentProjectForRead(project))) });
   }
+  if (query.view === 'full') return res.json(await Promise.all((await listProjects()).map((project) => presentProjectForRead(project))));
   res.json(await listProjectCards());
 }));
 

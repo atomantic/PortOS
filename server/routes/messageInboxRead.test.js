@@ -60,6 +60,7 @@ describe('inbox summary reads through the production HTTP/service boundary', () 
     expect(second.body.messages).toHaveLength(10);
     expect(new Set([...first.body.messages, ...second.body.messages].map(message => message.id)).size).toBe(60);
     expect(tryReadFile).toHaveBeenCalledTimes(2);
+    expect((await request(app).get('/inbox?view=summary')).body).toEqual(first.body);
     expect(JSON.stringify(first.body).length).toBeLessThan(26000);
     expect(first.body.messages[0].preview).toHaveLength(100);
     expect(first.body.messages[0]).not.toHaveProperty('bodyText');

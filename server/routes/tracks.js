@@ -1,10 +1,11 @@
 /**
  * Music track routes.
  *
- *   GET    /api/tracks                 → Track[]   (live, creation order; `?view=summary` returns picker rows
+ *   GET    /api/tracks                 → row[]     (live, creation order; picker rows
  *                                                   { id, title, artist, durationSec, audioFilename, createdAt };
- *                                                   `?view=takes[&rating=up|down]` returns rated takes with
- *                                                   style and lyrics, newest first; `?limit`/`?offset`
+ *                                                   `?view=full` returns Track[]; `?view=takes[&rating=up|down]`
+ *                                                   returns rated takes with style and lyrics, newest first;
+ *                                                   `?limit`/`?offset`
  *                                                   switch it to the bounded
  *                                                   `{ items, total, limit, offset }` envelope)
  *   POST   /api/tracks                 → Track
@@ -207,7 +208,7 @@ router.patch('/:id/analyze/sections', asyncHandler(async (req, res) => {
   res.json(await setSections(req.params.id, renderId, sections));
 }));
 
-// Backward-compatible by default: returns the full tracks array. When a client
+// Returns picker rows; `?view=full` returns the tracks. When a client
 // passes `limit`/`offset`, the response becomes the bounded
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {

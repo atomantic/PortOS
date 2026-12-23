@@ -123,7 +123,7 @@ export async function listBoards({ includeDeleted = false } = {}) {
 }
 
 /**
- * Board-card rows for `GET /api/mood-boards?view=summary`. The heavy `taste`,
+ * Board-card rows for `GET /api/mood-boards`. The heavy `taste`,
  * `style` and per-item `analysis` bodies stay in the database: SQL keeps a
  * five-field projection of each item (plus whether it is analyzed) and the
  * scalar columns the card prints, and `summarizeBoard` folds that into counts,

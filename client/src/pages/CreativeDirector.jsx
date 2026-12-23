@@ -52,7 +52,7 @@ const STATUS_COLORS = {
 const EMPTY_DIRECTIVE = { goal: '', deliverables: [], constraints: { universeId: null, seriesId: null, budgetCap: null } };
 
 const fetchVideoModels = () => listVideoModels({ silent: true });
-const fetchProjectList = () => listCreativeDirectorProjects({ view: 'summary', silent: true });
+const fetchProjectList = () => listCreativeDirectorProjects({ silent: true });
 
 // The card's one line. A local model is named by its file, so only a requested hosted backend is printed.
 const projectCardMeta = (p) => {
