@@ -561,7 +561,9 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
               </div>
             ) : (
               <p className="text-xs text-gray-500">
-                Nothing measured yet. Pick a model below and run an assessment to see how it actually performs here.
+                Nothing measured yet. {report.unassessed?.length > 0
+                  ? 'Measure a model below to see how it performs here.'
+                  : <>No local model is ready to measure. <Link to="/models/llms" className="text-port-accent hover:underline">Open Model Library</Link></>}
               </p>
             )}
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ListOrdered, Plus, Save, Trash2 } from '../icons';
 import toast from '../ui/Toast';
+import { Link } from '../../lib/router/index.js';
 import { getProviders, getProviderFallbacks, saveProviderFallbacks } from '../../services/apiProviders.js';
 import ListLoadError from '../ui/ListLoadError';
 import PageSkeleton from '../ui/PageSkeleton';
@@ -142,6 +143,12 @@ export default function ProviderFallbacks() {
           );
         })}
       </ol>
+
+      {!providers.length && (
+        <p className="text-sm text-port-text-muted">
+          A step needs an enabled provider. <Link to="/ai" className="text-port-accent hover:underline">Open Providers</Link>
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={add} disabled={!providers.length}
