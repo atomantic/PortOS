@@ -3,6 +3,7 @@ import { Container, HardDrive, Download, ArrowRightLeft, Wrench, RefreshCw, Squa
 import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import { formatBytes, formatCount, formatDurationMs } from '../../lib/formatters';
 import {
   getDatabaseStatus,
@@ -517,7 +518,7 @@ export function DatabaseTab() {
         </div>
 
         {dbLoading && !dbStatus ? (
-          <BrailleSpinner text="Loading database status" />
+          <PageSkeleton header="none" label="Loading database status" layout="grid" gridColsClass="sm:grid-cols-2" cards={2} sidebar={false} />
         ) : dbStatus ? (
           <>
             {/* Backend cards with inline actions */}

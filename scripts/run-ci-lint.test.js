@@ -132,8 +132,8 @@ describe('CI lint runner', () => {
     }
   }, 30_000);
 
-  it('lints the whole client src tree in full mode', () => {
-    expect(buildLintArgs({ mode: 'full' })).toEqual(['lint', '--error-on-warnings', 'src']);
+  it('lints the whole client workspace in full mode', () => {
+    expect(buildLintArgs({ mode: 'full' })).toEqual(['lint', '--error-on-warnings', '.']);
   });
 
   it('lints only the changed files in files mode, tolerating unmatched paths', () => {
@@ -149,13 +149,14 @@ describe('CI lint runner', () => {
     ]);
   });
 
-  it('keeps only client/src JavaScript, stripping the workspace prefix', () => {
+  it('keeps client/src JavaScript and owned root client/*.js, stripping the workspace prefix', () => {
     expect(selectClientFiles([
       'client/src/pages/Dashboard.jsx',
       'client/src/lib/uuid.js',
       'client/src/components/Deep/Nested.JSX',
       'server/services/backup.js',
       'client/vite.config.js',
+      'client/vite.reactRefreshRuntime.js',
       'client/src/styles.css',
       'client/src/types.ts',
       'docs/DEPS.md',
@@ -163,6 +164,7 @@ describe('CI lint runner', () => {
       'src/pages/Dashboard.jsx',
       'src/lib/uuid.js',
       'src/components/Deep/Nested.JSX',
+      'vite.config.js',
     ]);
   });
 

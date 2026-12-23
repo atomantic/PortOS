@@ -7,6 +7,7 @@ import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import { AlertTriangle, CalendarClock, CheckCircle2, Database, Play, Save } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import ToggleSwitch from '../ToggleSwitch';
 import FolderPicker from '../FolderPicker';
 import { useBackupRun } from '../../hooks/useBackupRun';
@@ -330,7 +331,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
   });
 
   if (state === 'loading') {
-    return <BrailleSpinner text="Loading backup settings" />;
+    return <PageSkeleton header="none" label="Loading backup settings" cards={3} sidebar={false} />;
   }
 
   if (state === 'load-failed') {
