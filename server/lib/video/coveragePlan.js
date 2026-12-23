@@ -316,5 +316,6 @@ export function planCoverage(input) {
     endFrame,
     totalFrames: endFrame - startFrame,
     segments: segments.map((segment, index) => ({ ...segment, index })),
+    leftOut: ctx.excluded || [],
   };
 }

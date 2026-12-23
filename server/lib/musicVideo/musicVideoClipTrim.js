@@ -23,6 +23,7 @@ import {
 import { rendersIntercut } from './musicVideoProductionMedium.js';
 import { selectedPerformanceInstruction } from './musicVideoShotTiming.js';
 import { isContinuingScene, resolveSourceTake } from './musicVideoSourceTake.js';
+import { round3 } from '../primitives/roundNumber.js';
 
 // The render's shortest authored span (renderPlan.js beatSnapClips minClipSec); a word cut plays exactly its own.
 const MIN_SPAN_SEC = 0.4;
@@ -34,6 +35,27 @@ const EPS = 1e-6;
 export const shotPlayedSpanSec = (scene) => (scene.wordCut
   ? scene.endSec - scene.startSec
   : Math.max(MIN_SPAN_SEC, scene.endSec - scene.startSec));
+
+/**
+ * The source seconds of its clip a shot plays: `{ startSec, endSec, fromEnd }`, or null when it plays the clip
+ * at its own length. `fromEnd` (a reversed clip) counts both back from the end of the file. `edit` is the
+ * `{ inSec, outSec }` of a performance take or a returning shot's window, as the render places it.
+ */
+export function shotPlayedSourceWindow(scene, edit = selectedPerformanceInstruction(scene)?.edit ?? null) {
+  if (isPreMusicShot(scene) || !sceneHasAuthoredSpan(scene)) return null;
+  const rate = clipSpeedRate(scene);
+  const start = (edit?.inSec ?? 0) + clipOffsetSec(scene);
+  const startSec = Math.max(0, start);
+  // A negative offset holds the first frame for that long before the clip runs.
+  const playedSec = shotPlayedSpanSec(scene) - Math.max(0, -start);
+  const endSec = Math.min(edit?.outSec ?? Infinity, startSec + playedSec * rate);
+  return {
+    startSec: round3(startSec),
+    // A shot that is all hold still shows one frame.
+    endSec: round3(Math.max(endSec, startSec + 1 / CLIP_TIMING_FPS)),
+    fromEnd: clipReversed(scene),
+  };
+}
 
 /**
  * Why the shot's selected clip cannot be trimmed to its span without changing

@@ -85,8 +85,11 @@ async function sampleAt(read, atSec) {
 }
 
 function windowOf(duration, trim) {
-  const startSec = Math.min(Math.max(trim?.startSec ?? 0, 0), duration);
-  const endSec = Math.min(Math.max(trim?.endSec ?? duration, startSec), duration);
+  let from = trim?.startSec ?? 0;
+  let to = trim?.endSec ?? duration;
+  if (trim?.fromEnd) [from, to] = [duration - to, duration - from];
+  const startSec = Math.min(Math.max(from, 0), duration);
+  const endSec = Math.min(Math.max(to, startSec), duration);
   return { startSec: round3(startSec), endSec: round3(endSec), durationSec: round3(duration), trimmed: Boolean(trim) && (startSec > 0 || endSec < duration) };
 }
 
