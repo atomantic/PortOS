@@ -4,21 +4,31 @@ import { Router } from '../lib/http/index.js';
 import { liveRules } from '../lib/productionRules/houseRules.js';
 import {
   houseRuleProjectSchema, houseRuleProjectSwitchSchema, productionRuleCreateSchema, productionRuleIdSchema, productionRuleUpdateSchema,
+  ruleSuggestionReasonSchema,
 } from '../lib/productionRules/productionRulesValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
-  createProductionRule, deleteProductionRule, loadProductionRules, setProjectHouseRules, updateProductionRule,
+  createProductionRule, deleteProductionRule, dismissRuleSuggestion, loadProductionRules, setProjectHouseRules, updateProductionRule,
 } from '../services/productionRules/store.js';
+import { countTakeReasons, ruleSuggestions } from '../services/productionRules/suggestions.js';
 
 const router = Router();
 
-// The rules, and the videos and films that render without them (`music-video:<id>`, `film:<work id>`).
+// The rules, each with how many takes were turned down for its reason; the videos and films that render
+// without them (`music-video:<id>`, `film:<work id>`); and the rules his own reasons suggest.
 router.get('/', asyncHandler(async (_req, res) => {
-  const data = await loadProductionRules();
+  const [data, counts] = await Promise.all([loadProductionRules(), countTakeReasons()]);
   res.json({
-    rules: liveRules(data),
+    rules: liveRules(data).map((rule) => ({ ...rule, takes: counts[rule.source?.reason]?.takes ?? null })),
     projectsOff: Object.keys(data.projects).filter((key) => data.projects[key].off),
+    suggestions: ruleSuggestions(counts, data),
   });
+}));
+
+router.post('/suggestions/:reason/dismiss', asyncHandler(async (req, res) => {
+  const { reason } = validateRequest(ruleSuggestionReasonSchema, req.params);
+  await dismissRuleSuggestion(reason);
+  res.json({ reason, dismissed: true });
 }));
 
 router.post('/', asyncHandler(async (req, res) => {

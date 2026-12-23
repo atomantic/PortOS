@@ -23,5 +23,6 @@ export const productionRuleCreateSchema = z.object({
 }).strict();
 export const productionRuleUpdateSchema = z.object(ruleFields).partial().strict().refine((patch) => Object.keys(patch).length > 0, 'Nothing to change');
 export const productionRuleIdSchema = z.object({ id: z.string().uuid() });
+export const ruleSuggestionReasonSchema = z.object({ reason: takeReasonIdSchema });
 export const houseRuleProjectSchema = z.object({ kind: z.enum(HOUSE_RULE_PROJECT_KINDS), id: z.string().regex(/^[\w-]{1,200}$/) });
 export const houseRuleProjectSwitchSchema = z.object({ off: z.boolean() }).strict();
