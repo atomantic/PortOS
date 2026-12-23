@@ -192,6 +192,22 @@ def _named(root, name):
     return None
 
 
+def _middle(part):
+    """The middle of `part`'s meshes (its own and those under it) in world space, as posed now.
+
+    Not its origin: a built model often keeps every part's origin at the model's own (its feet), and the
+    rig turns that point with the arm, far from the hand.
+    """
+    from mathutils import Vector
+
+    corners = [obj.matrix_world @ Vector(corner) for obj in _descendants(part) if obj.type == "MESH" for corner in obj.bound_box]
+    if not corners:
+        return part.matrix_world.translation.copy()
+    low = Vector(tuple(min(point[i] for point in corners) for i in range(3)))
+    high = Vector(tuple(max(point[i] for point in corners) for i in range(3)))
+    return (low + high) / 2.0
+
+
 def _tracks(root, action_id):
     """`[(object, action, slot)]` of the imported `action:<id>` animation on the models under `root`."""
     wanted = "action:%s" % action_id
@@ -262,7 +278,7 @@ def apply(state, roots, bases, sizes):
         hand = _named(roots[prop["heldBy"]], HAND) if holder and roots.get(prop["heldBy"]) else None
         if hand is not None:
             # Held with its middle in the hand, turned with the one holding it.
-            middle = hand.matrix_world.translation
+            middle = _middle(hand)
             height = float((sizes.get(slug) or {}).get("z") or 0.0)
             root.location = middle - Vector((0.0, 0.0, height / 2.0))
             root.rotation_euler = (0.0, 0.0, math.radians(holder["heading"]))

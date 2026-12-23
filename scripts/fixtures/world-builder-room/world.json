@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "title": "Reading room",
+  "room": { "widthM": 4, "depthM": 3.5, "heightM": 2.6, "cameraHeightM": 1.6, "fovDeg": 60, "shell": null, "ceiling": false },
+  "assets": [
+    { "slug": "reader", "catalogId": "fixture-reader", "name": "Reader", "type": "character", "model": "reader.py" },
+    { "slug": "bookshelf", "catalogId": "fixture-bookshelf", "name": "Low bookcase", "type": "object", "model": "bookshelf.py" },
+    { "slug": "book", "catalogId": "fixture-book", "name": "Book", "type": "object", "model": "book.py" },
+    { "slug": "desk", "catalogId": "fixture-desk", "name": "Writing desk", "type": "object", "model": "desk.py" },
+    { "slug": "chair", "catalogId": "fixture-chair", "name": "Desk chair", "type": "object", "model": "chair.py" }
+  ],
+  "placements": [
+    { "slug": "reader", "position": [0, -0.5, 0], "rotationDeg": 0 },
+    { "slug": "bookshelf", "position": [-1.4, 1.5, 0], "rotationDeg": 0 },
+    { "slug": "book", "position": [-1.4, 1.5, 0.9], "rotationDeg": 0 },
+    { "slug": "desk", "position": [1.0, 1.2, 0], "rotationDeg": 0 },
+    { "slug": "chair", "position": [1.0, 0.6, 0], "rotationDeg": 180 }
+  ],
+  "anchors": [
+    { "id": "bookshelf_front", "label": "In front of the bookcase", "position": [-1.4, 1.0, 0], "facingDeg": 180, "slug": "bookshelf" },
+    { "id": "book_slot_1", "label": "Top of the bookcase", "position": [-1.4, 1.5, 0.9], "facingDeg": 0, "slug": "bookshelf" },
+    { "id": "desk_chair", "label": "The desk chair", "position": [1.0, 0.6, 0], "facingDeg": 180, "slug": "chair" },
+    { "id": "desk_surface", "label": "The desk top", "position": [1.0, 1.2, 0.75], "facingDeg": 0, "slug": "desk" }
+  ],
+  "beats": [
+    { "kind": "walk_to", "actor": "reader", "anchor": "bookshelf_front", "start": 0 },
+    { "kind": "pick_up", "actor": "reader", "prop": "book", "start": 1.8 },
+    { "kind": "walk_to", "actor": "reader", "anchor": "desk_chair", "start": 3.1 },
+    { "kind": "sit", "actor": "reader", "anchor": "desk_chair", "start": 5.2 },
+    { "kind": "read", "actor": "reader", "prop": "book", "start": 6.8 },
+    { "kind": "stand", "actor": "reader", "start": 10.9 },
+    { "kind": "place_on", "actor": "reader", "prop": "book", "anchor": "desk_surface", "start": 12.5 }
+  ]
+}

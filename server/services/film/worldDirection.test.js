@@ -101,8 +101,18 @@ it('shoots the directed shots, following the subject as the beats move it, and l
     };
     expect(near('follow@5.0')).toBeLessThan(near('follow@2.0'));
     // Over her shoulder: the camera stands close behind her, aimed at the book in her hands.
-    const over = out.samples['over@8.0'];
-    expect(Math.hypot(over.camera.location[0] - over.reader.position[0], over.camera.location[1] - over.reader.position[1])).toBeLessThan(1);
+    // The book is in her hands, so it is where she is: the camera still stands behind her (not in her head) and
+    // looks past her the way she faces, at the book held in front of her.
+    for (const key of ['over@8.0', 'over@10.0']) {
+      const over = out.samples[key];
+      const [fx, fy] = [Math.sin((over.reader.heading * Math.PI) / 180), -Math.cos((over.reader.heading * Math.PI) / 180)];
+      const [cx, cy] = [over.camera.location[0] - over.reader.position[0], over.camera.location[1] - over.reader.position[1]];
+      const [tx, ty] = [over.camera.target[0] - over.reader.position[0], over.camera.target[1] - over.reader.position[1]];
+      expect(Math.hypot(cx, cy), key).toBeGreaterThan(0.3);
+      expect(Math.hypot(cx, cy), key).toBeLessThan(1);
+      expect(cx * fx + cy * fy, key).toBeLessThan(-0.3);
+      expect(tx * fx + ty * fy, key).toBeGreaterThan(0.1);
+    }
     // The close-up's 30 degree lens.
     expect(out.samples['close@12.0'].camera.lens).toBeCloseTo(18 / Math.tan((15 * Math.PI) / 180), 6);
 
