@@ -1,13 +1,15 @@
-// What is being made across Music Video, Film, Creative Director, Pipeline issues, Code Animation films and
-// Story Builder stories, what is waiting on the user, and each project's next step from its open Brain thread.
+// "Continue": the creative project last worked on as one large picture, and the next eight as tiles.
 // Each source loads and fails on its own so one outage never blanks the others; threads are one more read,
 // refreshed on `brain:threads:changed`.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { AlertTriangle, Check, Clapperboard, Loader2, Palette, Pin } from '../../icons';
+import { AlertTriangle, ArrowRight, Pin } from '../../icons';
 import MediaImage from '../../MediaImage';
+import VideoArtifactThumbnail from '../../musicVideo/VideoArtifactThumbnail.jsx';
+import { takeSrc } from '../../storyboards/storyboardArt.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
+import useOpenThreadIndex from '../../../hooks/useOpenThreadIndex';
 import { listMusicVideoProjectSummaries } from '../../../services/apiMusicVideoProjects.js';
 import { listWritersRoomWorks } from '../../../services/apiWritersRoom.js';
 import { listCreativeDirectorProjects } from '../../../services/apiCreativeDirector.js';
@@ -15,23 +17,21 @@ import { listRecentPipelineIssues } from '../../../services/apiPipelineSeries.js
 import { listCodeAnimationProjects } from '../../../services/apiCodeAnimation.js';
 import { listStorySessionsPage } from '../../../services/apiStoryBuilder.js';
 import { listStoryboards } from '../../../services/apiStoryboards.js';
-import AddToThreadButton from '../../threads/AddToThreadButton';
-import ThreadNextStepLine from '../../threads/ThreadNextStepLine';
-import useOpenThreadIndex from '../../../hooks/useOpenThreadIndex';
+import { listMoodBoards } from '../../../services/apiMoodBoard.js';
+import { listDawSessions } from '../../../services/apiDaw.js';
 import { imageSrcForJob, videoPosterForJob } from '../../../lib/creativeDirectorPreview.js';
+import { moodBoardItemSrc, moodBoardPosterSrc } from '../../../lib/moodBoardItemSrc.js';
 import {
-  CREATIVE_SOURCE_LISTS, CREATIVE_SUITES, CREATIVE_THREAD_KINDS, buildCreativeRows, creativeFilmGlance,
-  creativeProjectPath, creativeProjectStatusLabel,
+  CREATIVE_SOURCE_LISTS, CREATIVE_SUITES, buildCreativeRows, creativeFilmGlance, creativeNextStepText,
+  creativeProjectStatusLabel, creativeResumePath, pickContinueRow, readCreativeVisits,
 } from '../../../lib/creativeProjectPhase.js';
 import { timeAgo } from '../../../lib/formatters';
-import { safeReadStorage, safeWriteStorage } from '../../../lib/safeStorage';
+import './creativeInProgress.css';
 
-// Per-browser marker, like While You Were Away: "Mark seen" advances it, and
-// rows updated after it carry a dot.
-const LAST_SEEN_KEY = 'portos.creativeInProgress.lastSeen';
-const MAX_ROWS = 10;
-const MV_LIMIT = 8;
-const SOURCE_LIMIT = 8;
+const TILE_COUNT = 8;
+const SOURCE_LIMIT = TILE_COUNT + 1;
+// Show what has arrived after this long, so one slow source does not hold the picture back.
+const SETTLE_MS = 2500;
 
 const MV_EVENTS = ['music-video:project:changed'];
 const CD_EVENTS = ['creative-director:project:changed'];
@@ -41,104 +41,153 @@ const ISSUE_EVENTS = ['pipeline-series:changed'];
 const CODE_ANIMATION_EVENTS = ['code-animation:changed'];
 const STORY_EVENTS = ['story-builder:changed'];
 const STORYBOARD_EVENTS = ['storyboard:changed'];
+const MOOD_BOARD_EVENTS = ['mood-board:changed'];
+const DAW_EVENTS = ['daw:changed'];
 
-const readLastSeen = () => {
-  const raw = safeReadStorage(LAST_SEEN_KEY);
-  const time = raw ? Date.parse(raw) : NaN;
-  return Number.isFinite(time) ? time : null;
-};
+const itemsOf = (page) => (Array.isArray(page) ? page : page.items);
 
-// Each source resolves to `{ items, total }`: `total` is the server's count of
-// the filtered set, so "+N more" counts rows beyond the page too. An envelope
-// without a numeric total counts only the rows it carried.
-const asPage = (page) => {
-  const items = Array.isArray(page) ? page : page.items;
-  return { items, total: Number.isFinite(page?.total) ? page.total : items.length };
-};
+const fetchMusicVideo = async () => itemsOf(await listMusicVideoProjectSummaries({ limit: SOURCE_LIMIT, statusFilter: 'in-progress', sort: 'updated' }, { silent: true }));
+const fetchFilm = async () => itemsOf(await listWritersRoomWorks({ kind: 'screenplay', status: 'active', sort: 'recent', limit: 50 }, { silent: true }));
+const fetchCreativeDirector = async () => itemsOf(await listCreativeDirectorProjects({ view: 'summary', silent: true }));
+const fetchPipelineIssues = async () => itemsOf(await listRecentPipelineIssues({ limit: SOURCE_LIMIT, status: 'draft,running,needs-review' }, { silent: true }));
+const fetchCodeAnimation = async () => itemsOf(await listCodeAnimationProjects({ limit: SOURCE_LIMIT, kind: 'film', sort: 'updated' }));
+const fetchStories = async () => itemsOf(await listStorySessionsPage({ limit: SOURCE_LIMIT, status: 'in-progress' }, { silent: true }));
+const fetchStoryboards = async () => itemsOf(await listStoryboards({ silent: true }, { limit: SOURCE_LIMIT, offset: 0 }));
+const fetchMoodBoards = async () => itemsOf(await listMoodBoards({ view: 'summary', limit: SOURCE_LIMIT, silent: true }));
+const fetchDawSessions = async () => itemsOf(await listDawSessions({ silent: true }));
 
-const fetchMusicVideo = async () => asPage(await listMusicVideoProjectSummaries({ limit: MV_LIMIT, statusFilter: 'in-progress', sort: 'updated' }, { silent: true }));
-const fetchFilm = async () => asPage(await listWritersRoomWorks({ kind: 'screenplay', status: 'active', sort: 'recent', limit: 50 }, { silent: true }));
-const fetchCreativeDirector = async () => asPage(await listCreativeDirectorProjects({ view: 'summary', silent: true }));
-const fetchPipelineIssues = async () => asPage(await listRecentPipelineIssues({ limit: SOURCE_LIMIT, status: 'draft,running,needs-review' }, { silent: true }));
-const fetchCodeAnimation = async () => asPage(await listCodeAnimationProjects({ limit: SOURCE_LIMIT, kind: 'film', sort: 'updated' }));
-const fetchStories = async () => asPage(await listStorySessionsPage({ limit: SOURCE_LIMIT, status: 'in-progress' }, { silent: true }));
-const fetchStoryboards = async () => asPage(await listStoryboards({ silent: true }, { limit: SOURCE_LIMIT, offset: 0 }));
+const pictureOf = (src) => (src ? { src } : null);
 
-function rowIdentity(suite, project) {
-  if (suite === 'code-animation' || suite === 'story-builder') return { name: project.title, poster: null };
-  if (suite === 'pipeline-issue') return { name: `#${project.number} ${project.title}`, poster: null };
-  if (suite === 'film') {
-    const glance = creativeFilmGlance(project);
-    return { name: project.title, poster: glance?.poster ?? null, detail: glance?.detail ?? null };
+/** A project's picture as `{ src, video? }`; `video` is the file to take a frame from when `src` cannot load. */
+function projectPicture(suite, project) {
+  if (suite === 'music-video') {
+    const { preview } = project;
+    // An imported draft has no saved poster: the artifact route cuts one from the video.
+    if (preview?.source === 'animatic') return { src: `${preview.src}&size=thumb`, video: preview.src };
+    return pictureOf(project.poster);
   }
+  if (suite === 'film') return pictureOf(creativeFilmGlance(project)?.poster);
   if (suite === 'creative-director') {
-    const preview = project.renderPreview;
-    const poster = preview?.kind === 'video' ? videoPosterForJob(preview.jobId)
-      : preview?.kind === 'image' ? imageSrcForJob(preview.jobId) : null;
-    return { name: project.name, poster };
+    const { kind, jobId } = project.renderPreview || {};
+    return pictureOf(kind === 'video' ? videoPosterForJob(jobId) : kind === 'image' ? imageSrcForJob(jobId) : null);
   }
-  return { name: project.name, poster: project.poster || null };
+  if (suite === 'storyboard') return pictureOf(takeSrc(project.cover));
+  if (suite === 'mood-board') return pictureOf(moodBoardPosterSrc(project) || (project.previewItems || []).map(moodBoardItemSrc).find(Boolean));
+  return null;
 }
 
-// The row's next step: its thread's next line (with the due date when it has one), or, once threads have
-// loaded and none names this record, the control that starts one. While threads are unread or failed the row
-// shows neither, so "no thread" is never claimed without having read them.
-function NextStep({ row, name, threadsReady, onAttached }) {
-  const { suite, project, thread } = row;
-  if (thread) return <ThreadNextStepLine thread={thread} />;
-  if (!threadsReady) return null;
+function projectName(suite, project) {
+  const name = project.name || project.title || 'Untitled';
+  return suite === 'pipeline-issue' ? `#${project.number} ${name}` : name;
+}
+
+const nextStep = (thread) => (thread ? `Next: ${creativeNextStepText(thread)}` : null);
+const joined = (parts) => parts.filter(Boolean).join(' · ');
+
+function Picture({ picture, large = false, className, onReady, onMissing }) {
+  const [posterFailed, setPosterFailed] = useState(false);
+  if (posterFailed) return <VideoArtifactThumbnail src={picture.video} className={className} onLoadedData={onReady} onError={onMissing} />;
   return (
-    <AddToThreadButton
-      kind={CREATIVE_THREAD_KINDS[suite]}
-      id={project.id}
-      label={name || 'Untitled'}
-      buttonText="Add next step"
-      size="sm"
-      onAttached={onAttached}
+    <MediaImage
+      src={picture.src}
+      cover={large}
+      thumbnail={!large}
+      alt=""
+      className={className}
+      onLoad={onReady}
+      onError={picture.video ? () => setPosterFailed(true) : onMissing}
     />
   );
 }
 
-function Row({ row, lastSeen, threadsReady, onThreadAttached }) {
-  const { suite, project, waiting } = row;
-  const { name, poster, detail } = rowIdentity(suite, project);
-  const status = creativeProjectStatusLabel(suite, project);
-  const updated = Date.parse(project.updatedAt);
-  const changed = lastSeen != null && Number.isFinite(updated) && updated > lastSeen;
+/** `loading | ready | missing`. The picture stays mounted while missing, so one that arrives from a peer still appears. */
+function usePictureState(picture) {
+  const [state, setState] = useState(picture ? 'loading' : 'missing');
+  return { state, onReady: () => setState('ready'), onMissing: () => setState('missing') };
+}
+
+function WaitingPill() {
   return (
-    <li className="rounded-lg border border-port-border bg-port-bg/40 hover:border-port-accent/40 transition-colors">
-      <Link to={creativeProjectPath(suite, project)} className="flex items-center gap-3 p-2">
-        <div className="w-14 aspect-video shrink-0 rounded overflow-hidden bg-port-bg border border-port-border flex items-center justify-center text-gray-600">
-          {poster
-            ? <MediaImage src={poster} thumbnail={suite === 'film'} alt="" className="w-full h-full object-cover" />
-            : <Clapperboard size={16} aria-hidden="true" />}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 min-w-0">
-            {changed && <span role="img" aria-label="Changed since you last marked seen" className="w-2 h-2 rounded-full bg-port-accent shrink-0" />}
-            {row.thread?.pinned === true && <span role="img" aria-label="Pinned" title="Pinned thread" className="text-port-accent shrink-0"><Pin size={12} aria-hidden="true" /></span>}
-            <span className="text-sm text-gray-200 truncate">{name || 'Untitled'}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-2 text-xs text-gray-500">
-            <span>{CREATIVE_SUITES[suite]}</span>
-            {project.seriesName && <span>· {project.seriesName}</span>}
-            {status && <span className="text-gray-400">· {status}</span>}
-            <span className="hidden @sm:inline">· {timeAgo(project.updatedAt, '')}</span>
-          </div>
-          {detail && <div className="text-xs text-gray-400 truncate">{detail}</div>}
-        </div>
-        {waiting && <span className="shrink-0 text-xs px-2 py-0.5 rounded-full bg-port-warning/15 text-port-warning">Waiting on you</span>}
-      </Link>
-      <div className="px-2 pb-2 pl-[4.25rem]">
-        <NextStep row={row} name={name} threadsReady={threadsReady} onAttached={onThreadAttached} />
+    <span className="port-media-overlay-strong inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs">
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-port-warning" />Waiting on you
+    </span>
+  );
+}
+
+function Hero({ row, name, picture, to }) {
+  const { suite, project, thread, waiting } = row;
+  const { state, onReady, onMissing } = usePictureState(picture);
+  const status = (suite === 'film' && creativeFilmGlance(project)?.detail) || creativeProjectStatusLabel(suite, project);
+  const edited = timeAgo(project.updatedAt, '');
+  return (
+    <section aria-label={name} data-picture={state} className="continue-hero always-dark">
+      {picture && <Picture picture={picture} className="continue-hero-glow" />}
+      {picture && <Picture picture={picture} large className="continue-hero-picture" onReady={onReady} onMissing={onMissing} />}
+      <div className="continue-hero-copy">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-gray-200">
+          {joined([CREATIVE_SUITES[suite], project.seriesName])}
+          {waiting && <WaitingPill />}
+        </p>
+        <h3 title={name} className="continue-hero-name text-white">{name}</h3>
+        <p className="line-clamp-1 text-sm text-gray-200">{nextStep(thread) || joined([status, edited && `${status ? 'edited' : 'Edited'} ${edited}`])}</p>
+        <Link to={to} className="port-btn port-btn-primary mt-2 min-h-11 px-5 after:absolute after:inset-0">
+          Continue<span className="sr-only"> {name}</span> <ArrowRight size={16} aria-hidden="true" />
+        </Link>
       </div>
+    </section>
+  );
+}
+
+function Tile({ row, name, picture, to }) {
+  const { suite, project, thread, waiting } = row;
+  const { state, onReady, onMissing } = usePictureState(picture);
+  return (
+    <li className="min-w-0">
+      <Link to={to} data-picture={state} className="continue-tile group">
+        <span className="continue-tile-art">
+          {picture && <Picture picture={picture} className="continue-tile-picture" onReady={onReady} onMissing={onMissing} />}
+          {state === 'missing' && <span title={name} className="continue-tile-plain">{name}</span>}
+          {waiting && <span className="absolute bottom-2 left-2"><WaitingPill /></span>}
+        </span>
+        <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-port-text">
+          {thread?.pinned === true && <span role="img" aria-label="Pinned" className="shrink-0 text-port-text-muted"><Pin size={12} aria-hidden="true" /></span>}
+          {state !== 'missing' && <span title={name} className="truncate">{name}</span>}
+        </span>
+        <span className="block truncate text-xs text-port-text-muted">
+          {nextStep(thread) || joined([CREATIVE_SUITES[suite], project.seriesName, timeAgo(project.updatedAt, '')])}
+        </span>
+      </Link>
     </li>
   );
 }
 
+function LoadingCard() {
+  return (
+    <div role="status">
+      <span className="sr-only">Loading…</span>
+      <div className="continue-hero" />
+      <div className="continue-grid animate-pulse p-4">
+        {Array.from({ length: TILE_COUNT }, (_, index) => (
+          <div key={index} className="continue-tile">
+            <span className="continue-tile-art" />
+            <span className="my-1 block h-3 w-2/3 rounded bg-port-border/60" />
+            <span className="my-0.5 block h-3 w-1/3 rounded bg-port-border/40" />
+          </div>
+        ))}
+      </div>
+      {/* Room for "Show all", so the cards below stay put when the tiles arrive. */}
+      <div className="h-8" />
+    </div>
+  );
+}
+
+const EMPTY_LINKS = [['/film', 'Film'], ['/music-video', 'Music Video'], ['/mood-boards', 'Mood Boards'], ['/music/daw', 'Music']];
+
 export default function CreativeInProgressWidget() {
-  const [lastSeen, setLastSeen] = useState(readLastSeen);
   const [showAll, setShowAll] = useState(false);
+  const [settled, setSettled] = useState(false);
+  // Read once per visit to the page, so the large project does not change under the pointer.
+  const [visits] = useState(readCreativeVisits);
   const sources = [
     { suite: 'music-video', ...useSocketResource(fetchMusicVideo, { events: MV_EVENTS }) },
     { suite: 'film', ...useSocketResource(fetchFilm, { events: FILM_EVENTS, coalesceMs: 2000 }) },
@@ -147,85 +196,61 @@ export default function CreativeInProgressWidget() {
     { suite: 'code-animation', ...useSocketResource(fetchCodeAnimation, { namespace: 'code-animation', events: CODE_ANIMATION_EVENTS, coalesceMs: 2000 }) },
     { suite: 'story-builder', ...useSocketResource(fetchStories, { events: STORY_EVENTS, coalesceMs: 2000 }) },
     { suite: 'storyboard', ...useSocketResource(fetchStoryboards, { events: STORYBOARD_EVENTS }) },
+    { suite: 'mood-board', ...useSocketResource(fetchMoodBoards, { events: MOOD_BOARD_EVENTS, coalesceMs: 2000 }) },
+    { suite: 'daw', ...useSocketResource(fetchDawSessions, { events: DAW_EVENTS, coalesceMs: 2000 }) },
   ];
   const { threads, index: threadIndex } = useOpenThreadIndex();
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(true), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, []);
 
-  const failed = sources.filter((s) => !s.data && s.error);
-  const pending = sources.some((s) => !s.data && !s.error);
-  const rows = buildCreativeRows(Object.fromEntries(sources.filter((s) => s.data).map((s) => [s.suite, s.data.items])), threadIndex);
-  // Rows the suites hold beyond the page each one returned.
-  const unfetched = sources.reduce((sum, s) => sum + (s.data ? Math.max(0, s.data.total - s.data.items.length) : 0), 0);
-  const shown = showAll ? rows : rows.slice(0, MAX_ROWS);
-  const hiddenCount = rows.length + unfetched - shown.length;
-  const hasDot = lastSeen != null && shown.some(({ project }) => Date.parse(project.updatedAt) > lastSeen);
-  const threadsFailed = !threads.data && Boolean(threads.error);
-
-  const markSeen = () => {
-    const now = Date.now();
-    safeWriteStorage(LAST_SEEN_KEY, new Date(now).toISOString());
-    setLastSeen(now);
-  };
+  const reads = [...sources.map((source) => ({ ...source, list: CREATIVE_SOURCE_LISTS[source.suite] })), { ...threads, list: 'next steps' }];
+  const failed = reads.filter((read) => !read.data && read.error);
+  const pending = reads.some((read) => !read.data && !read.error);
+  const rows = buildCreativeRows(Object.fromEntries(sources.map(({ suite, data }) => [suite, data])), threadIndex)
+    .map((row) => ({
+      row,
+      name: projectName(row.suite, row.project),
+      picture: projectPicture(row.suite, row.project),
+      to: creativeResumePath(row.suite, row.project, visits),
+    }));
+  const heroRow = pickContinueRow(rows.map(({ row }) => row), visits);
+  const hero = rows.find(({ row }) => row === heroRow);
+  const others = rows.filter((item) => item !== hero);
+  const tiles = showAll ? others : others.slice(0, TILE_COUNT);
+  const loading = pending && !(settled && hero);
+  // A new picture starts loading from scratch.
+  const mountKey = ({ row, picture }) => `${row.suite}:${row.project.id}:${picture?.src}`;
 
   return (
-    <div className="@container min-w-0 bg-port-card border border-port-border rounded-xl p-4 h-full">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <Palette size={16} className="text-gray-500 shrink-0" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-white">Creative in progress</h2>
-        </div>
-        {hasDot && (
-          <button
-            type="button"
-            onClick={markSeen}
-            className="inline-flex items-center gap-1 px-2.5 min-h-[36px] text-xs bg-port-bg border border-port-border rounded-lg text-gray-300 hover:border-port-accent/50"
-          >
-            <Check size={12} aria-hidden="true" /> Mark seen
-          </button>
-        )}
-      </div>
-
-      {failed.map(({ suite, refetch }) => (
-        <div key={suite} role="alert" className="mb-2 flex items-center gap-2 text-sm text-port-error">
-          <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1">Could not load {CREATIVE_SOURCE_LISTS[suite]}.</span>
-          <button type="button" onClick={refetch} className="px-2.5 py-1.5 min-h-[36px] text-xs bg-port-bg border border-port-border rounded-lg text-gray-300 hover:border-port-accent/50">Retry</button>
-        </div>
-      ))}
-      {threadsFailed && (
-        <div role="alert" className="mb-2 flex items-center gap-2 text-sm text-port-warning">
-          <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1">Could not load next steps.</span>
-          <button type="button" onClick={threads.refetch} className="px-2.5 py-1.5 min-h-[36px] text-xs bg-port-bg border border-port-border rounded-lg text-gray-300 hover:border-port-accent/50">Retry</button>
-        </div>
-      )}
-
-      {shown.length > 0 && (
-        <ul className="space-y-2">
-          {shown.map((row) => (
-            <Row
-              key={`${row.suite}:${row.project.id}`}
-              row={row}
-              lastSeen={lastSeen}
-              threadsReady={threadIndex !== null}
-              onThreadAttached={threads.refetch}
-            />
-          ))}
+    <div className="@container h-full min-w-0 overflow-hidden rounded-xl border border-port-border bg-port-card">
+      <h2 className={hero || loading ? 'sr-only' : 'px-4 pt-4 text-sm font-semibold text-port-text'}>Continue</h2>
+      {loading && <LoadingCard />}
+      {!loading && hero && <Hero key={mountKey(hero)} {...hero} />}
+      {!loading && tiles.length > 0 && (
+        <ul aria-label="More projects" className="continue-grid p-4">
+          {tiles.map((item) => <Tile key={mountKey(item)} {...item} />)}
         </ul>
       )}
-      {(rows.length > MAX_ROWS || unfetched > 0) && (
-        <button type="button" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)} className="mt-2 text-xs text-port-accent hover:underline">
-          {showAll ? 'Show fewer' : `Show all${hiddenCount > 0 ? ` (+${hiddenCount} more)` : ''}`}
+      {!loading && others.length > TILE_COUNT && (
+        <button type="button" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)} className="port-hit-target-24 mb-3 ml-4 block text-sm text-port-accent hover:underline">
+          {showAll ? 'Show fewer' : 'Show all'}
         </button>
       )}
-
-      {shown.length === 0 && pending && (
-        <div role="status" className="flex items-center justify-center min-h-[80px]">
-          <Loader2 aria-hidden="true" className="w-5 h-5 text-gray-500 animate-spin" />
-          <span className="sr-only">Loading…</span>
-        </div>
+      {!loading && !hero && failed.length === 0 && (
+        <p className="p-4 pt-2 text-sm text-port-text-muted">
+          Nothing in progress. Start in {EMPTY_LINKS.map(([to, label], index) => (
+            <span key={to}>{index > 0 && (index === EMPTY_LINKS.length - 1 ? ' or ' : ', ')}<Link to={to} className="text-port-accent hover:underline">{label}</Link></span>
+          ))}.
+        </p>
       )}
-      {shown.length === 0 && !pending && failed.length === 0 && (
-        <p className="text-sm text-gray-500">Nothing in progress. Start one from Music Video, Film, Creative Director, the Pipeline, Code Animation or Story Builder.</p>
+      {failed.length > 0 && (
+        <div role="alert" className="flex items-center gap-2 border-t border-port-border px-4 py-2 text-sm text-port-text-muted">
+          <AlertTriangle size={14} className="shrink-0 text-port-warning" aria-hidden="true" />
+          <span className="min-w-0 flex-1">Could not load {failed.map((read) => read.list).join(', ')}.</span>
+          <button type="button" onClick={() => failed.forEach((read) => read.refetch())} className="port-btn">Retry</button>
+        </div>
       )}
     </div>
   );
