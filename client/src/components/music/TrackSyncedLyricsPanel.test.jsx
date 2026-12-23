@@ -86,7 +86,8 @@ describe('TrackSyncedLyricsPanel', () => {
 
     useSseJobSlot.mockReturnValue({ ...idleJob, active: true, stage: 'transcribing', percent: 40 });
     rerender(<TrackSyncedLyricsPanel trackId="track-1" audioFilename="take.wav" hasLyrics />);
-    expect(screen.getByRole('status')).toHaveTextContent('Transcribing 40%');
+    expect(screen.getByRole('status')).toHaveTextContent(/^Transcribing$/);
+    expect(screen.getByText('40%')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(idleJob.cancel).toHaveBeenCalled();
   });

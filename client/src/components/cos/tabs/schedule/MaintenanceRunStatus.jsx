@@ -42,9 +42,9 @@ export const maintenanceStepName = type => type?.replaceAll('-', ' ');
 /** Shared live progress content for the schedule card and corner notification. */
 export default function MaintenanceRunStatus({ run, stepLabel, hideReason = false, showSteps = false, onDismiss }) {
   const { current, done, total, step } = maintenanceRunProgress(run);
-  return <div className={`space-y-1 text-xs min-w-0 ${showSteps ? 'w-full' : ''}`} role="status">
+  return <div className={`space-y-1 text-xs min-w-0 ${showSteps ? 'w-full' : ''}`}>
     <div className="flex items-center justify-between gap-2">
-      <p className="min-w-0 flex-1">{maintenanceStatusName(run.status)} · {current}/{total} steps{run.status === 'running' && step ? ` · ${stepLabel || maintenanceStepName(step)}` : ''}</p>
+      <p className="min-w-0 flex-1"><span role="status">{maintenanceStatusName(run.status)}{run.status === 'running' && step ? ` · ${stepLabel || maintenanceStepName(step)}` : ''}</span> · {current}/{total} steps</p>
       {onDismiss && (
         <button
           type="button"

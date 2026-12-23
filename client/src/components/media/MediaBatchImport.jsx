@@ -73,6 +73,7 @@ export default function MediaBatchImport({ collectionId, moodBoardId, onImported
   };
 
   const completed = rows.filter(row => row.status === 'done').length;
+  const importedText = `${formatCount(completed)} of ${formatCount(rows.length)} imported`;
   // Keep results for retry/accounting, but completed files leave the visible queue.
   const pending = rows.filter(row => ['queued', 'uploading', 'assigning'].includes(row.status));
   const retryable = rows.filter(row => ['failed', 'cancelled'].includes(row.status));
@@ -97,9 +98,8 @@ export default function MediaBatchImport({ collectionId, moodBoardId, onImported
           {stopping ? 'Finishing current file…' : 'Cancel remaining'}
         </button>}
       </div>
-      <p role="status" aria-atomic="true" className={busy ? 'text-xs text-gray-400' : 'sr-only'}>
-        {rows.length > 0 && `${formatCount(completed)} of ${formatCount(rows.length)} imported${busy ? ' — working…' : ''}`}
-      </p>
+      {busy && <p className="text-xs text-gray-400">{importedText} — working…</p>}
+      <p role="status" className="sr-only">{busy ? 'Importing…' : rows.length > 0 && importedText}</p>
       {pending.length > 0 && <ul className="max-h-56 overflow-y-auto space-y-1 text-xs" aria-label="Import queue">
         {pending.map((row, index) => <li key={index} className="break-words rounded border border-port-border px-2 py-1">
           <span className="font-medium">{row.file.name}</span>: {row.status}

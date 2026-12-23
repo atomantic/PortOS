@@ -9,6 +9,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioLines, Download, Loader2, Mic, Music, Square, Upload, X } from '../icons';
 import toast from '../ui/Toast';
 import FilePickerButton from '../ui/FilePickerButton';
+import { JobStage } from '../ui/JobProgress.jsx';
+import InlineStatus from '../ui/InlineStatus.jsx';
 import { uploadFile, getUploadUrl } from '../../services/apiMedia.js';
 import { TEMP_ID_RE } from '../../lib/roundDraft.js';
 import {
@@ -158,8 +160,8 @@ export default function ReferenceAudioAttach({ reference, onUpdate, roundId }) {
             </button>
           </>
         ) : midiJob.active ? (
-          <span role="status" className="flex items-center gap-1.5 px-2 py-1 text-xs rounded-lg border border-port-border text-gray-300">
-            <Loader2 size={13} aria-hidden="true" className="animate-spin" /> {midiJob.stageLabel}
+          <span className="flex items-center gap-1.5 px-2 py-1 text-xs rounded-lg border border-port-border text-gray-300">
+            <InlineStatus iconSize={13} className="gap-1.5">{midiJob.stageLabel}</InlineStatus>
             <button type="button" onClick={midiJob.cancel} title="Cancel MIDI transcription" aria-label="Cancel MIDI transcription" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-1 text-gray-400 hover:text-port-error">
               <X size={13} />
             </button>
@@ -244,8 +246,8 @@ export default function ReferenceAudioAttach({ reference, onUpdate, roundId }) {
           </button>
         )}
         {downloading ? (
-          <span role="status" className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border border-port-border text-gray-300">
-            <Loader2 size={14} aria-hidden="true" className="animate-spin" /> {downloadLabel}
+          <span className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border border-port-border text-gray-300">
+            <JobStage iconSize={14} className="gap-1.5" label={downloadLabel} />
             <button type="button" onClick={audioImport.cancel} title="Cancel download" aria-label="Cancel download" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-1 text-gray-400 hover:text-port-error">
               <X size={13} />
             </button>

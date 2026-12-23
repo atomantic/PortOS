@@ -25,7 +25,9 @@ vi.mock('../../../services/apiMusicVideoProjects.js', () => ({ createMusicVideoF
 // Frames the test pushes for a job's event URL; everything else stays idle.
 const frames = vi.hoisted(() => ({}));
 vi.mock('../../../hooks/useSseProgress', () => ({
-  useSseProgress: vi.fn((url) => (url && frames[url] ? { latest: frames[url], latestUrl: url, closed: true, isOpen: false } : { latest: null, closed: false, isOpen: false })),
+  useSseProgress: vi.fn((url) => (url && frames[url]
+    ? { latest: frames[url], latestUrl: url, closed: frames[url].type !== 'progress', isOpen: frames[url].type === 'progress' }
+    : { latest: null, closed: false, isOpen: false })),
   isTerminalSseFrame: (frame) => ['complete', 'error', 'canceled'].includes(frame?.type),
 }));
 
@@ -143,6 +145,35 @@ describe('DawIntelPanel', () => {
     const next = applied(edit, await importTake());
     expect(next.lanes[0].muted).toBe(true);
     expect(next.lanes[1].clips[0]).toMatchObject({ startSec: 2, durationSec: 20, outSec: 20 });
+  });
+
+  it('announces each stage of a job once while its percent moves on a named bar (#25936)', async () => {
+    mockTrack({ withCache: false });
+    startTrackLyricAlign.mockResolvedValue({ jobId: 'job-a' });
+    const view = render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Align Lyrics' }));
+    await screen.findByRole('button', { name: 'Cancel lyric alignment' });
+    const push = (stage, percent) => {
+      frames['/api/tracks/lyrics/align/job-a/events'] = { type: 'progress', stage, percent };
+      view.rerender(<Harness />);
+    };
+    push('separating', 1);
+    const region = screen.getByRole('status');
+    let changes = 0;
+    const observer = new MutationObserver((records) => { changes += records.length; });
+    observer.observe(region, { childList: true, characterData: true, subtree: true, attributes: true });
+    for (let percent = 2; percent <= 40; percent += 1) push('separating', percent);
+    changes += observer.takeRecords().length;
+    expect(changes).toBe(0);
+    expect(region).toHaveTextContent(/^Separating$/);
+    expect(region.querySelector('button')).toBeNull();
+    expect(screen.getByText('40%')).toBeVisible();
+    expect(screen.getByRole('progressbar', { name: 'Lyric alignment progress' })).toHaveAttribute('aria-valuenow', '40');
+
+    push('transcribing', 41);
+    expect(observer.takeRecords()).toHaveLength(1);
+    expect(region).toHaveTextContent(/^Transcribing$/);
+    observer.disconnect();
   });
 
   it('re-adds a cached split without separating again', async () => {

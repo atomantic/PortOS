@@ -3,6 +3,7 @@ import { useId, useState } from 'react';
 import useMusicVideoShotRenders from '../../hooks/useMusicVideoShotRenders.js';
 import { formatCount, formatTimecode } from '../../lib/formatters.js';
 import ToggleChip from '../ui/ToggleChip.jsx';
+import JobProgress from '../ui/JobProgress.jsx';
 import LlmRouteNote from './LlmRouteNote.jsx';
 import RendersStrip from './shot/RendersStrip.jsx';
 import { Link } from '../../lib/router/index.js';
@@ -357,9 +358,8 @@ export function RenderFinalButton({ project, renderJob, readiness }) {
   if (renderJob.active && renderJob.context === project.id) {
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <span role="status" className="flex min-h-[44px] items-center gap-1 rounded border border-port-border bg-port-warning/20 px-2 py-1.5 text-sm text-port-warning pointer-fine:sm:min-h-0">
-          <Activity size={15} className="animate-spin" aria-hidden="true" /> {renderJob.pending ? 'Preparing render…' : `Rendering ${Math.round(renderJob.progress)}%`}
-        </span>
+        <JobProgress icon={Activity} label={renderJob.pending ? 'Preparing render…' : 'Rendering'} percent={renderJob.pending ? null : renderJob.progress} barLabel="Final render progress"
+          className="min-h-[44px] rounded border border-port-border bg-port-warning/20 px-2 py-1.5 text-sm text-port-warning pointer-fine:sm:min-h-0" />
         {!renderJob.pending && <CancelRenderButton onCancel={renderJob.cancel} cancelling={renderJob.cancelling} />}
       </div>
     );

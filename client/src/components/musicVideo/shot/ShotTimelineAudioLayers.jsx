@@ -260,12 +260,13 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
               <Undo2 size={13} aria-hidden="true" /> Use original
             </button>
           ) : (
-            <button type="button" className={buttonCls} disabled={isolating || otherJobRunning} aria-live="polite" onClick={() => tools.onIsolate(layer.id)}
+            <button type="button" className={buttonCls} disabled={isolating || otherJobRunning} onClick={() => tools.onIsolate(layer.id)}
               title="Separate the voice from the music and noise under it with demucs. The first run installs it (a few minutes).">
               <Mic size={13} aria-hidden="true" />
               {isolating ? `${isolation.stageLabel || 'Isolating the voice…'}${isolation.stage === 'separating' && isolation.percent ? ` ${isolation.percent}%` : ''}` : 'Isolate voice'}
             </button>
           )}
+          <span role="status" className="sr-only">{isolating ? isolation.stageLabel || 'Isolating the voice…' : ''}</span>
           {isolating && isolation.jobId && (
             <button type="button" className={buttonCls} onClick={isolation.cancel}>Cancel</button>
           )}

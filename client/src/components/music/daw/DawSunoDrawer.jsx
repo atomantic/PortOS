@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Copy, Disc3, Download, ExternalLink, Loader2, Send, Split, Trash2 } from '../../icons';
 import Drawer from '../../Drawer';
 import LimitedTextarea from '../../ui/LimitedTextarea';
+import JobProgress, { JobStage } from '../../ui/JobProgress.jsx';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatDateTime, formatTimecode } from '../../../lib/formatters';
@@ -192,16 +193,18 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
     ...session.ingredients.flatMap((item) => (item.songIds ?? []).map((id) => ({ id, songUrl: sunoSongUrl(id), from: item }))),
     ...results,
   ];
-  const progressLabel = typeof progress?.progress === 'number' ? ` ${Math.round(progress.progress * 100)}%`
-    : typeof progress?.percent === 'number' ? ` ${Math.round(progress.percent)}%` : '';
+  const percent = typeof progress?.progress === 'number' ? progress.progress * 100
+    : typeof progress?.percent === 'number' ? progress.percent : null;
   const spinner = (name) => busy === name && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />;
   const status = (
     <>
       {error && <p role="alert" className="break-words text-port-error">{error}</p>}
       {!error && (notice || busy) && (
-        <p role="status" className="flex items-start gap-2">
+        <p className="flex items-start gap-2">
           {importJobId && <Loader2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />}
-          {notice || (progress?.message ? `${progress.message}…` : `Working…${progressLabel}`)}
+          {notice ? <span role="status">{notice}</span>
+            : progress?.message ? <JobStage icon={null} label={`${progress.message}…`} />
+            : <JobProgress label="Working…" percent={percent} barLabel="Suno progress" icon={null} />}
         </p>
       )}
       {importJobId && <button type="button" className={SMALL_BTN} onClick={() => cancelTrackImport(importJobId).catch(() => {})}>Cancel import</button>}

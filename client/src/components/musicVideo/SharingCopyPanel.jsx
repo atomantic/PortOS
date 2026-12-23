@@ -5,6 +5,7 @@ import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import useSseJobSlot from '../../hooks/useSseJobSlot.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
 import { formatCount } from '../../lib/formatters.js';
+import { JobStage } from '../ui/JobProgress.jsx';
 
 /** Keyed by the exact selected final render in ReviewStage. */
 export default function SharingCopyPanel({ projectId }) {
@@ -58,7 +59,7 @@ export default function SharingCopyPanel({ projectId }) {
       {slot.active && <button type="button" onClick={slot.cancel} disabled={canceling} className="min-h-[44px] px-2 text-port-warning">{canceling ? 'Cancelling…' : 'Cancel export'}</button>}
       {!slot.active && <button type="button" onClick={check} disabled={busy} className="min-h-[44px] px-2 text-port-text-muted">Check export</button>}
     </div>
-    {slot.active && <p role="status" className="text-xs text-port-text-muted">{slot.latest?.message || slot.stage || 'Queued or starting sharing export…'}</p>}
+    {slot.active && <p className="text-xs text-port-text-muted"><JobStage icon={null} label={slot.latest?.message || slot.stage || 'Queued or starting sharing export…'} /></p>}
     {error && <p role="alert" className="text-xs text-port-error break-words">{error}</p>}
   </div>;
 }

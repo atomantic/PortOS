@@ -474,8 +474,9 @@ export default function SoftwareTab() {
         <p className="text-xs text-gray-400">Update all safe skips {restartingUpdates.map((row) => row.name).join(', ')} because those updates restart PortOS.</p>
       )}
       {batch && (
-        <p className="flex flex-wrap items-center gap-2 rounded border border-port-accent/30 bg-port-accent/10 px-3 py-2 text-xs text-port-accent" aria-live="polite">
-          <BrailleSpinner /> {batch.stopping ? `Stopping after ${batch.name} finishes…` : `Updating ${batch.index} of ${batch.total}: ${batch.name}…`}
+        <p className="flex flex-wrap items-center gap-2 rounded border border-port-accent/30 bg-port-accent/10 px-3 py-2 text-xs text-port-accent">
+          <span aria-hidden="true"><BrailleSpinner /></span>
+          <span role="status">{batch.stopping ? `Stopping after ${batch.name} finishes…` : `Updating ${batch.index} of ${batch.total}: ${batch.name}…`}</span>
           <button type="button" onClick={cancelBatch} disabled={batch.stopping} className="min-h-[32px] rounded border border-port-accent/40 px-2 text-gray-200 hover:text-white disabled:opacity-50">Cancel</button>
         </p>
       )}

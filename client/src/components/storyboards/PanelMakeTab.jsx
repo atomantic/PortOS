@@ -13,6 +13,7 @@ import {
   recipeRunOrder, settledImageFrameCount, textNodeValue, upstreamNode,
 } from '../../../../server/lib/storyboard/storyboardRecipe.js';
 import TabPills, { TabPanel } from '../ui/TabPills';
+import JobProgress from '../ui/JobProgress.jsx';
 import useUrlParams from '../../hooks/useUrlParams';
 import CommitField from './CommitField';
 import RecipeCanvas from './RecipeCanvas';
@@ -252,7 +253,7 @@ export default function PanelMakeTab({ board, found, sketchNonce, handlers }) {
           <p className={`text-[11px] ${over ? 'text-port-error' : 'text-gray-500'}`}>
             {prompt ? `Prompt ${formatCount(prompt.length)} / ${formatCount(RECIPE_LIMITS.imagePrompt)} characters` : 'No prompt yet: run the node that feeds it.'}
           </p>
-          {state.status === 'queued' && <p className="text-xs text-gray-300" role="status">{settled} of {state.jobIds.length} frames back</p>}
+          {state.status === 'queued' && <p className="text-xs text-gray-300"><JobProgress icon={null} label="Rendering…" detail={`${settled} of ${state.jobIds.length} frames back`} /></p>}
           {state.error && <p className="text-xs text-port-error" role="alert">{state.error}</p>}
           <SentPromptPanel prompt={nodeInputValue(recipe, node.id, 'prompt', context)} sentPrompt={state.sentPrompt || prompt || null}
             additions={state.sentPrompt ? state.promptAdditions : additions} />

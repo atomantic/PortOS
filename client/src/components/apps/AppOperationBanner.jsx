@@ -17,6 +17,7 @@ export default function AppOperationBanner({ appName, type, steps, error, comple
   const labels = LABELS[type] || LABELS.update;
   const name = appName || 'app';
   const heading = error ? `${(cancelled && labels.cancelled) || labels.failed} ${name}` : completed ? `${labels.done} ${name}` : `${labels.running} ${name}…`;
+  const runningStep = steps.findLast((s) => s.status === 'running');
   const tone = error
     ? 'border-port-error/40 bg-port-error/10'
     : completed
@@ -24,21 +25,16 @@ export default function AppOperationBanner({ appName, type, steps, error, comple
       : 'border-port-accent/40 bg-port-accent/10';
 
   return (
-    <div
-      className={`rounded-xl border p-3 backdrop-blur ${tone}`}
-      role="status"
-      aria-live="polite"
-      aria-label="App operation status"
-    >
+    <div className={`rounded-xl border p-3 backdrop-blur ${tone}`}>
       <div className="flex items-start gap-2">
         <span className="shrink-0 mt-0.5">
           {error
             ? <AlertTriangle size={16} aria-hidden="true" className="text-port-error" />
             : completed
               ? <Check size={16} aria-hidden="true" className="text-port-success" />
-              : <BrailleSpinner text="" className="text-port-accent" />}
+              : <span aria-hidden="true"><BrailleSpinner text="" className="text-port-accent" /></span>}
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1" role="status" aria-label="App operation status">
           <div className="text-sm font-medium text-white">{heading}</div>
           <div className="text-xs text-gray-400">
             {error
@@ -61,6 +57,7 @@ export default function AppOperationBanner({ appName, type, steps, error, comple
         )}
       </div>
       {actions && <div className="mt-2 flex flex-wrap items-center gap-2">{actions}</div>}
+      <span className="sr-only" role="status">{runningStep && (runningStep.message?.split('\n')[0] || runningStep.step)}</span>
       <ActivityLog steps={steps} error={null} completed={false} />
     </div>
   );
