@@ -162,9 +162,14 @@ export function uncoveredSuites(plan, { options = {}, downgraded = false, prereq
  * (`browser_files`). PRs run the smoke profile; the `[fidelity]` cases run in
  * hosted CI on nightly, release and dispatched runs, and locally on request.
  */
-export function describeBrowserSelection(files, { edited = [], related = [] } = {}) {
+export function describeBrowserSelection(files, { edited = [], related = [], inClientStage = false } = {}) {
   const client = [...edited, ...related];
-  if (files.length === 0 && client.length === 0) return ['ℹ️ Browser suites: none selected.'];
+  // A CI-planned client stage picks its own browser suites, so "none" would be a claim nobody checked.
+  if (files.length === 0 && client.length === 0) {
+    return [inClientStage
+      ? 'ℹ️ Browser suites: no cross-workspace suite selected; the client tests stage runs any client browser suite it selects.'
+      : 'ℹ️ Browser suites: none selected.'];
+  }
   const lines = [files.length > 0
     ? `ℹ️ Browser suites: ${files.length} selected (${files.join(', ')}).`
     : 'ℹ️ Browser suites: no cross-workspace suite selected.'];
