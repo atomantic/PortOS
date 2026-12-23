@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 import toast from '../ui/Toast';
 
 /**
@@ -10,6 +11,8 @@ import toast from '../ui/Toast';
  *
  * `onContent(filename, content)` reports what the file holds now, after a read or a save. `onSaved(filename, open)`
  * runs after a save; `open` is false when the editor was closed while the commit ran.
+ *
+ * The `?doc=` parameter selects the document in both tabs, so changing it is an exit like any other.
  */
 export default function useRepoDocumentEditor({ read, save, onContent, onSaved }) {
   // `base` is the file the edit started from; its revision is null for a file that does not exist yet.
@@ -25,6 +28,8 @@ export default function useRepoDocumentEditor({ read, save, onContent, onSaved }
 
   const editing = draft !== null;
   const dirty = editing && draft.text !== draft.base.content;
+  // Stays armed while a save runs: a refused save still has text to lose, and a good one lets the parked exit go.
+  const guard = useUnsavedChangesGuard(dirty, { searchParam: 'doc' });
 
   useEffect(() => () => { session.current += 1; }, []);
 
@@ -134,11 +139,19 @@ export default function useRepoDocumentEditor({ read, save, onContent, onSaved }
     save: () => commit(draft.base.revision),
     saveAnyway,
     loadNewer: () => leave(() => open(draft.filename)),
-    discardAsked: pendingDiscard !== null,
+    discardAsked: pendingDiscard !== null || guard.blocked,
     confirmDiscard: () => {
-      setPendingDiscard(null);
-      pendingDiscard();
+      if (guard.blocked) {
+        close();
+        guard.proceed();
+      } else {
+        setPendingDiscard(null);
+        pendingDiscard();
+      }
     },
-    keepEditing: () => setPendingDiscard(null),
+    keepEditing: () => {
+      setPendingDiscard(null);
+      guard.reset();
+    },
   };
 }

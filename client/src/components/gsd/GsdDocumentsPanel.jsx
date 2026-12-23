@@ -16,7 +16,8 @@ const DOCUMENTS = [
   { key: 'MILESTONES.md', label: 'Milestones' },
 ];
 
-export default function GsdDocumentsPanel({ appId, selectedDoc, onSelectDoc }) {
+/** `reloadKey` changes when the tab was refreshed, which reads the shown document again. */
+export default function GsdDocumentsPanel({ appId, selectedDoc, onSelectDoc, reloadKey }) {
   const [content, setContent] = useState(null);
   // A failed read (not a 404) is kept apart from "not found" so it can never offer Create over a real file.
   const [loadError, setLoadError] = useState(null);
@@ -30,10 +31,11 @@ export default function GsdDocumentsPanel({ appId, selectedDoc, onSelectDoc }) {
   const closeEditorRef = useRef(editor.close);
   closeEditorRef.current = editor.close;
 
+  useEffect(() => { closeEditorRef.current(); }, [appId, selectedDoc]);
+
   useEffect(() => {
     let cancelled = false;
 
-    closeEditorRef.current();
     setContent(null);
     setLoadError(null);
 
@@ -57,7 +59,7 @@ export default function GsdDocumentsPanel({ appId, selectedDoc, onSelectDoc }) {
       });
 
     return () => { cancelled = true; };
-  }, [appId, selectedDoc, attempt]);
+  }, [appId, selectedDoc, attempt, reloadKey]);
 
   return (
     <div>
@@ -85,12 +87,12 @@ export default function GsdDocumentsPanel({ appId, selectedDoc, onSelectDoc }) {
         <div className="flex-1 bg-port-card border border-port-border rounded-lg p-4 min-h-[250px] overflow-auto">
           {!selectedDoc ? (
             <p className="text-gray-500 text-sm">Select a document to view</p>
+          ) : editor.draft ? (
+            <RepoDocumentEditor editor={editor} />
           ) : loading ? (
             <BrailleSpinner text="Loading document" />
           ) : loadError ? (
             <ListLoadError what={selectedDoc} error={loadError} onRetry={() => setAttempt(n => n + 1)} />
-          ) : editor.draft ? (
-            <RepoDocumentEditor editor={editor} />
           ) : (
             <div>
               <div className="flex justify-end mb-2">

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../../lib/router/index.js';
+import { createMemoryRouter, Link, MemoryRouter, RouterProvider } from '../../../lib/router/index.js';
 import { toast, Toaster } from '../../ui/Toast';
 import DocumentsTab from './DocumentsTab';
 
@@ -139,6 +139,87 @@ describe('DocumentsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /README\.md/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(await screen.findByRole('heading', { name: 'README.md' })).toBeInTheDocument();
+  });
+
+  describe('leaving with unsaved text', () => {
+    const question = 'Confirm discarding unsaved changes to README.md';
+    const renderRoutes = async () => {
+      const router = createMemoryRouter([
+        { path: '/apps/app-1/documents', element: <><DocumentsTab appId="app-1" repoPath="/repo/example" /><Link to="/apps/app-1/references">References</Link></> },
+        { path: '/apps/app-1/references', element: <p>References page</p> },
+      ], { initialEntries: ['/apps/app-1/documents?doc=ARCHITECTURE.md', '/apps/app-1/documents?doc=README.md'] });
+      render(<RouterProvider router={router} />);
+      return { router, editor: await openEditor() };
+    };
+
+    it('asks before another page opens, keeps the text on a stay and leaves on a discard', async () => {
+      const { editor } = await renderRoutes();
+      fireEvent.change(editor, { target: { value: 'typed text' } });
+
+      fireEvent.click(screen.getByRole('link', { name: 'References' }));
+      expect(screen.getByRole('group', { name: question })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(editor).toHaveValue('typed text');
+      expect(screen.queryByRole('group', { name: question })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('link', { name: 'References' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(await screen.findByText('References page')).toBeInTheDocument();
+    });
+
+    it('asks before Back opens another document', async () => {
+      const { router, editor } = await renderRoutes();
+      fireEvent.change(editor, { target: { value: 'typed text' } });
+
+      await act(async () => { await router.navigate(-1); });
+      expect(screen.getByRole('group', { name: question })).toBeInTheDocument();
+      expect(editor).toHaveValue('typed text');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(await screen.findByRole('heading', { name: 'ARCHITECTURE.md' })).toBeInTheDocument();
+    });
+
+    it('asks once when another document is picked', async () => {
+      const { router, editor } = await renderRoutes();
+      fireEvent.change(editor, { target: { value: 'typed text' } });
+
+      fireEvent.click(screen.getByRole('button', { name: 'docs/API.md' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+
+      expect(await screen.findByRole('heading', { name: 'docs/API.md' })).toBeInTheDocument();
+      expect(router.state.location.search).toBe('?doc=docs%2FAPI.md');
+      expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the text when a save is refused after the user tried to leave', async () => {
+      let refuse;
+      saveAppDocument.mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+      const { editor } = await renderRoutes();
+      fireEvent.change(editor, { target: { value: 'typed text' } });
+      fireEvent.click(screen.getByRole('button', { name: /Save & Commit/ }));
+      fireEvent.click(screen.getByRole('link', { name: 'References' }));
+
+      await act(async () => { refuse(Object.assign(new Error('changed'), { status: 409, code: 'DOCUMENT_CHANGED' })); });
+      expect(editor).toHaveValue('typed text');
+      expect(screen.getByRole('group', { name: question })).toBeInTheDocument();
+    });
+
+    it('warns before a reload only while there is typed text, and never holds up a clean exit', async () => {
+      const unload = () => {
+        const event = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      const { editor } = await renderRoutes();
+      expect(unload()).toBe(false);
+      fireEvent.change(editor, { target: { value: 'typed text' } });
+      expect(unload()).toBe(true);
+
+      fireEvent.change(editor, { target: { value: '# README.md' } });
+      expect(unload()).toBe(false);
+      fireEvent.click(screen.getByRole('link', { name: 'References' }));
+      expect(await screen.findByText('References page')).toBeInTheDocument();
+    });
   });
 
   it('moves focus into the editor on Edit and back to Edit after Cancel', async () => {
