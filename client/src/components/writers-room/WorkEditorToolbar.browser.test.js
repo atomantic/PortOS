@@ -86,7 +86,6 @@ describe.skipIf(!chrome)('Writers Room work menu layout', () => {
     const page = await openMenu(390, 664, 0);
     try {
       const rect = await menuRect(page);
-      console.log(`390x664 top=0 menu ${JSON.stringify(rect)}`);
       expect(rect.top).toBeGreaterThanOrEqual(0);
       expect(rect.bottom).toBeLessThanOrEqual(rect.viewportHeight);
     } finally {
@@ -98,7 +97,6 @@ describe.skipIf(!chrome)('Writers Room work menu layout', () => {
     const page = await openMenu(390, 664, 280);
     try {
       const rect = await menuRect(page);
-      console.log(`390x664 top=280 menu ${JSON.stringify(rect)}`);
       expect(rect.top).toBeGreaterThanOrEqual(0);
       expect(rect.bottom).toBeLessThanOrEqual(rect.viewportHeight);
       expect(rect.scrollHeight).toBeGreaterThan(rect.clientHeight);
@@ -122,7 +120,6 @@ describe.skipIf(!chrome)('Writers Room work menu layout', () => {
         const wrapper = trigger.parentElement.getBoundingClientRect();
         return { left: wrapper.right - 240, top: wrapper.bottom + 4, width: 240 };
       });
-      console.log(`1440x900 menu ${JSON.stringify(rect)} expected ${JSON.stringify(expected)}`);
       expect(rect.left).toBeCloseTo(expected.left, 0);
       expect(rect.top).toBeCloseTo(expected.top, 0);
       expect(rect.width).toBe(expected.width);

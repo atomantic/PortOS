@@ -371,6 +371,26 @@ describe('WorkEditor Work menu on a phone (390 x 664)', () => {
     expect(menuButton).toHaveFocus();
   });
 
+  it('walks every entry with Tab, and leaves the menu only past either end', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    const menuButton = screen.getByLabelText('Work menu');
+    await user.click(menuButton);
+    const entries = [...screen.getByRole('button', { name: 'Versions' }).closest('.overflow-y-auto').querySelectorAll('button:not(:disabled)')];
+    expect(entries.length).toBeGreaterThan(5);
+    for (const entry of entries) {
+      await user.keyboard('{Tab}');
+      expect(entry).toHaveFocus();
+    }
+    await user.keyboard('{Tab}');
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+
+    await user.click(menuButton);
+    await user.keyboard('{Tab}{Shift>}{Tab}{/Shift}');
+    expect(menuButton).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Versions' })).toBeInTheDocument();
+  });
+
   it('closes the menu when the header collapses and does not reopen it on expand', async () => {
     const user = userEvent.setup();
     function Harness() {
@@ -393,7 +413,6 @@ describe('WorkEditor Work menu on a phone (390 x 664)', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Toggle header' })); });
     expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
 
-    // fireEvent, not user.click: a real pointer press outside the menu would close it and hide the bug.
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Toggle header' })); });
     expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
   });

@@ -178,8 +178,14 @@ export default function WorkEditorToolbar({
           <div
             ref={overflowMenuRef}
             onKeyDown={(e) => {
-              // Hand focus back to the trigger before unmounting, so the browser Tab continues from it.
-              if (e.key === 'Tab') { overflowTriggerRef.current?.focus(); setOverflowOpen(false); }
+              // Tab walks the entries. Past either end it returns to the trigger, because
+              // the page does not continue after a menu at the end of <body>.
+              if (e.key !== 'Tab') return;
+              const entries = [...overflowMenuRef.current.querySelectorAll('button:not(:disabled)')];
+              if (e.target !== (e.shiftKey ? entries[0] : entries.at(-1))) return;
+              overflowTriggerRef.current?.focus();
+              if (e.shiftKey) e.preventDefault();
+              else setOverflowOpen(false);
             }}
             style={{
               left: overflowStyle?.left ?? '8px',
