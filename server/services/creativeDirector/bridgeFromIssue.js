@@ -32,12 +32,13 @@ import {
   bridgeScenesToTreatmentScenes,
 } from '../writersRoom/liveDirector.js';
 import { getIssue } from '../pipeline/issues.js';
-import { getSeries } from '../pipeline/series.js';
+import { getSeries, ERR_NOT_FOUND as SERIES_NOT_FOUND } from '../pipeline/series.js';
 import { defaultVideoModelId } from '../videoGen/modelCatalog.js';
 import { createProject, setTreatment, deleteProject } from './local.js';
 import { applyAutoCastToProject } from './autoCast.js';
 import { deleteCollection } from '../mediaCollections.js';
 import { WRITERS_ROOM_CURSOR_CONTEXT_MAX } from '../../lib/writersRoomValidation.js';
+import { nullIfMissing } from '../../lib/codedError.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
 // Prefer continuous prose, then the comic script and beat sheet.
@@ -90,7 +91,7 @@ function deriveTeaserBrief(series, issue, proposal) {
 export async function produceVideoFromIssue(issueId, options = {}) {
   const issue = await getIssue(issueId);
   const { stage: sourceStage, text: before } = selectIssueSource(issue);
-  const series = await getSeries(issue.seriesId).catch(() => null);
+  const series = await getSeries(issue.seriesId).catch(nullIfMissing(SERIES_NOT_FOUND));
 
   // Reuse the SAME CD-bridge stage the writers-room send path uses. `work`
   // carries the series/issue framing; the issue prose is the cursor context.

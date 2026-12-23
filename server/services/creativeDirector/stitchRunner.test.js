@@ -28,6 +28,7 @@ const createTimelineProjectMock = vi.fn();
 const getTimelineProjectMock = vi.fn();
 let renderJobStatus = { status: 'running' };
 let issue;
+let issueError;
 let ffmpegWritesOutput = false;
 
 vi.mock('../../lib/fileUtils.js', async () => {
@@ -60,7 +61,7 @@ vi.mock('../mediaCollections.js', () => ({ addItem: (...a) => addCollectionItemM
 
 vi.mock('../pipeline/issues.js', async () => {
   const actual = await vi.importActual('../pipeline/issues.js');
-  return { ...actual, getIssue: async () => issue };
+  return { ...actual, getIssue: async () => { if (issueError) throw issueError; return issue; } };
 });
 
 // The real `installEncodedVideo` and `runFfmpegProcess` are pulled through —
@@ -114,6 +115,7 @@ beforeEach(async () => {
   getTimelineProjectMock.mockResolvedValue(null);
   renderJobStatus = { status: 'running' };
   ffmpegWritesOutput = false;
+  issueError = null;
   cdProject = {
     id: 'cd-1',
     name: 'Ep 1',
@@ -142,6 +144,22 @@ describe('runStitch — audio mux is best-effort', () => {
     await runStitch(cdProject.id);
     expect(updateProjectCalls.at(-1)).toMatchObject({ status: 'complete' });
     expect(await readFile(join(VIDEOS_DIR, FINAL_ENTRY.filename), 'utf8')).toBe(MUXED_BYTES);
+  });
+
+  it('keeps the cut and records why when the source issue cannot be read', async () => {
+    issueError = new Error('database unavailable');
+    ffmpegWritesOutput = true;
+    await runStitch('cd-1');
+    expect(updateProjectCalls.at(-1)).toMatchObject({
+      finalVideoId: FINAL_ENTRY.id, status: 'complete', failureReason: expect.stringContaining('database unavailable'),
+    });
+    expect(await readFile(join(VIDEOS_DIR, FINAL_ENTRY.filename), 'utf8')).toBe(EPISODE_BYTES);
+  });
+
+  it('treats a deleted source issue as absent', async () => {
+    issueError = Object.assign(new Error('Issue not found'), { code: 'PIPELINE_ISSUE_NOT_FOUND' });
+    await runStitch('cd-1');
+    expect(updateProjectCalls.at(-1)).toMatchObject({ status: 'complete', failureReason: null });
   });
 
   it('completes the stitch when the in-place audio install fails', async () => {
