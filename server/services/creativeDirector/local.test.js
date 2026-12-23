@@ -39,6 +39,9 @@ vi.mock('./firstPassGen.js', () => ({
 vi.mock('../catalogDB/ingredients.js', () => ({ getIngredient: vi.fn() }));
 import { getIngredient } from '../catalogDB/ingredients.js';
 
+const finishedMock = vi.fn(async () => {});
+vi.mock('../creativeCommissions/finishedRun.js', () => ({ fileFinishedCommissionProject: (...args) => finishedMock(...args) }));
+
 const notifyMock = vi.fn(async () => {});
 vi.mock('../notifications.js', () => ({
   addNotification: (...args) => notifyMock(...args),
@@ -382,5 +385,18 @@ describe('updateProject — commission notifications', () => {
     expect(notifyMock).toHaveBeenCalledWith(expect.objectContaining({
       description: 'Render failed', link: '/creative-commission/commission-1',
     }));
+  });
+
+  it('hands a commission project to the Ideas feed when it becomes complete, and again only for a new final video', async () => {
+    let rows = [{ id: 'cd-1', status: 'rendering', name: 'Nightly', commissionId: 'commission-1' }, { id: 'cd-2', status: 'rendering', name: 'My own' }];
+    mockReadJSONFile.mockImplementation(async () => structuredClone(rows));
+    mockAtomicWrite.mockImplementation(async (_path, data) => { rows = data; });
+
+    await updateProject('cd-1', { status: 'complete', finalVideoId: 'v-1' });
+    await updateProject('cd-1', { status: 'complete' });
+    await updateProject('cd-1', { name: 'Renamed' });
+    await updateProject('cd-2', { status: 'complete', finalVideoId: 'v-9' });
+    await updateProject('cd-1', { status: 'complete', finalVideoId: 'v-2' });
+    expect(finishedMock.mock.calls.map(([project]) => project.finalVideoId)).toEqual(['v-1', 'v-2']);
   });
 });

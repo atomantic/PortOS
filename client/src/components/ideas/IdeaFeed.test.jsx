@@ -1,0 +1,144 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from '../../lib/router/index.js';
+import socket from '../../services/socket';
+import toast from '../ui/Toast';
+import IdeaFeed from './IdeaFeed';
+
+const api = vi.hoisted(() => ({ listSketches: vi.fn(), getSketch: vi.fn(), rateSketch: vi.fn(), decideSketch: vi.fn() }));
+vi.mock('../../services/apiCreativeSketches.js', () => api);
+vi.mock('../../services/apiBrainThreads.js', () => ({ developIdea: vi.fn(), listThreads: vi.fn(async () => ({ threads: [] })) }));
+vi.mock('../media/mediaDetail', async (original) => ({ ...(await original()), fetchMediaRecord: vi.fn(async () => ({ filename: 'a.png', prompt: 'The exact picture prompt.' })) }));
+vi.mock('../../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}) }));
+vi.mock('../ui/Toast');
+vi.mock('../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: Object.assign(new EventEmitter(), { connected: true }) };
+});
+
+const at = (minute) => `2026-01-02T12:${String(minute).padStart(2, '0')}:00.000Z`;
+const sketch = (id, kind, title, extra = {}) => ({
+  id, kind, title, source: 'commission', source_id: 'c-1', source_name: 'Morning set', status: 'ready', version: 1, premise: `${title} premise`,
+  excerpt: null, seed: null, media_key: null, rating: null, note: null, rated_at: null, updated_at: at(5), audio_filename: null, ...extra,
+});
+const image = sketch('i-1', 'image', 'Paper boat', { media_key: 'image:a.png' });
+const clip = sketch('c-1', 'clip', 'Slow ferry', { updated_at: at(4), media_key: 'video:v-1', source: 'mind', source_id: null, source_name: null });
+const tune = sketch('t-1', 'synth', 'Ramp tune', { updated_at: at(3), media_key: 'track:tr-1', audio_filename: 'ramp.wav' });
+const text = sketch('x-1', 'text', 'Small weather', { updated_at: at(2), excerpt: 'Steam, clearing by eight.' });
+
+let where;
+const Where = () => { where = useLocation(); return null; };
+const show = async (path = '/creative-commission', props = {}) => {
+  render(<MemoryRouter initialEntries={[path]}><Where /><IdeaFeed empty={<p>Nothing yet</p>} {...props} /></MemoryRouter>);
+  await act(async () => {});
+};
+const cards = () => screen.getAllByRole('button', { name: /^Open / }).map((card) => card.getAttribute('aria-label').replace(/^Open (.*),.*$/, '$1'));
+const card = (title) => screen.getByRole('button', { name: new RegExp(`^Open ${title}`) });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.listSketches.mockResolvedValue([image, clip, tune, text]);
+  api.getSketch.mockImplementation(async (id) => ({ ...[image, clip, tune, text].find((row) => row.id === id), request: { premise: 'p' }, output: text.excerpt, sent_prompt: null }));
+  api.rateSketch.mockImplementation(async (id, body) => ({ id, rating: null, note: null, ...body, rated_at: at(9) }));
+  api.decideSketch.mockImplementation(async (id, { action }) => ({ id, status: { keep: 'kept', park: 'parked', restore: 'ready' }[action] }));
+});
+
+describe('Ideas feed', () => {
+  it('shows every kind from every source, and rates each with one tap', async () => {
+    await show();
+    expect(api.listSketches).toHaveBeenCalledWith({ source: null, kind: null, status: 'ready,kept', limit: 12, before: null }, expect.objectContaining({ silent: true }));
+    expect(cards()).toHaveLength(4);
+    expect(screen.getByRole('button', { name: 'Play Ramp tune' })).toBeInTheDocument();
+    for (const [title, id] of [['Paper boat', 'i-1'], ['Slow ferry', 'c-1'], ['Ramp tune', 't-1'], ['Small weather', 'x-1']]) {
+      fireEvent.click(screen.getByRole('button', { name: `Like ${title}` }));
+      expect(api.rateSketch).toHaveBeenLastCalledWith(id, { rating: 'good' }, { silent: true });
+      await waitFor(() => expect(screen.getByRole('button', { name: `Like ${title}` })).toHaveAttribute('aria-pressed', 'true'));
+    }
+  });
+
+  it('rates and keeps the focused card by key, and takes a rating back with the same key', async () => {
+    await show();
+    fireEvent.keyDown(card('Paper boat'), { key: 'd' });
+    expect(api.rateSketch).toHaveBeenLastCalledWith('i-1', { rating: 'bad' }, { silent: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dislike Paper boat' })).toHaveAttribute('aria-pressed', 'true'));
+    fireEvent.keyDown(card('Paper boat'), { key: 'D' });
+    expect(api.rateSketch).toHaveBeenLastCalledWith('i-1', { rating: null }, { silent: true });
+    fireEvent.keyDown(card('Small weather'), { key: 'k' });
+    expect(api.decideSketch).toHaveBeenCalledExactlyOnceWith('x-1', { action: 'keep' }, { silent: true });
+    expect(await screen.findByRole('img', { name: 'Kept' })).toBeInTheDocument();
+  });
+
+  it('puts a judged card behind the others of its day, and moves none while the user rates', async () => {
+    api.listSketches.mockResolvedValue([{ ...image, rating: 'good', updated_at: at(8) }, clip, text]);
+    await show();
+    const before = cards();
+    expect(before.at(-1)).toBe('Paper boat');
+    fireEvent.click(screen.getByRole('button', { name: `Like ${before[0]}` }));
+    await waitFor(() => expect(screen.getByRole('button', { name: `Like ${before[0]}` })).toHaveAttribute('aria-pressed', 'true'));
+    expect(cards()).toEqual(before);
+  });
+
+  it('takes a rating back when the server refuses it', async () => {
+    api.rateSketch.mockRejectedValue(new Error('Refused'));
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Like Paper boat' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Refused'));
+    expect(screen.getByRole('button', { name: 'Like Paper boat' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('shows a new sketch, and a rating from another screen, when the server announces them; its own echo reads nothing', async () => {
+    await show();
+    api.listSketches.mockResolvedValue([sketch('n-1', 'text', 'New one', { updated_at: at(9), excerpt: 'Just now.' }), image, clip, tune, text]);
+    await act(async () => { socket.emit('creative-sketch:changed', { ids: ['n-1'] }); });
+    expect(cards()[0]).toBe('New one');
+
+    api.getSketch.mockResolvedValue({ ...text, rating: 'good', output: text.excerpt, request: {} });
+    await act(async () => { socket.emit('creative-sketch:changed', { ids: ['x-1'] }); });
+    expect(screen.getByRole('button', { name: 'Like Small weather' })).toHaveAttribute('aria-pressed', 'true');
+
+    const reads = api.listSketches.mock.calls.length + api.getSketch.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Like Paper boat' }));
+    await act(async () => { socket.emit('creative-sketch:changed', { ids: ['i-1'] }); });
+    expect(api.listSketches.mock.calls.length + api.getSketch.mock.calls.length).toBe(reads);
+  });
+
+  it('opens a picture in the lightbox with its exact prompt, and steps on to the next idea', async () => {
+    await show();
+    fireEvent.click(card('Paper boat'));
+    expect(await screen.findByText('The exact picture prompt.')).toBeInTheDocument();
+    expect(where.search).toBe('?sketch=i-1');
+    expect(screen.getByRole('link', { name: 'Morning set' })).toHaveAttribute('href', '/creative-commission/c-1');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Next media' })[0]);
+    await act(async () => {});
+    expect(where.search).toBe('?sketch=c-1');
+  });
+
+  it('parks the open idea, goes to its neighbor, and brings it back', async () => {
+    api.listSketches.mockResolvedValue([text]);
+    await show('/creative-commission?sketch=x-1');
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Park' }));
+    await waitFor(() => expect(where.search).toBe(''));
+    expect(screen.queryByRole('button', { name: /^Open Small weather/ })).toBeNull();
+    const { onUndo } = toast.mock.calls[0][0]({ id: 'toast' }).props;
+    await act(async () => { await onUndo(); });
+    expect(api.decideSketch).toHaveBeenLastCalledWith('x-1', { action: 'restore' }, { silent: true });
+    expect(card('Small weather')).toBeInTheDocument();
+  });
+
+  it('opens a linked idea that is not on the page, and says when it is gone', async () => {
+    api.listSketches.mockResolvedValue([]);
+    await show('/creative-commission?sketch=x-1');
+    expect(await screen.findByRole('heading', { name: 'Small weather' })).toBeInTheDocument();
+    api.getSketch.mockRejectedValue(Object.assign(new Error('Sketch not found.'), { status: 404 }));
+    await show('/creative-commission?sketch=gone');
+    expect(await screen.findByText('This idea is no longer here.')).toBeInTheDocument();
+  });
+
+  it('keeps its filters in the URL', async () => {
+    await show('/creative-commission?source=mind&kind=bogus');
+    expect(api.listSketches).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'mind', kind: null }), expect.anything());
+    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'clip' } });
+    await waitFor(() => expect(api.listSketches).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'mind', kind: 'clip' }), expect.anything()));
+    expect(where.search).toBe('?source=mind&kind=clip');
+  });
+});

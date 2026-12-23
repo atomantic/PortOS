@@ -148,11 +148,6 @@ function releaseRows(projects) {
 
 const SKETCH_DOMAIN = { image: 'image', visual: 'image', clip: 'video', synth: 'music' };
 
-const SKETCH_LINK = {
-  commission: ({ source_id: commissionId, run_id: runId }) => `/creative-commission/${encodeURIComponent(commissionId)}?run=${encodeURIComponent(runId)}`,
-  idea: ({ id }) => `/brain/ideas?view=workbench&draft=${encodeURIComponent(id)}`,
-};
-
 /** One row of `listSketches` as taste evidence, or null while the user has not judged it. */
 export function sketchReaction(sketch) {
   const note = text(sketch.note);
@@ -168,7 +163,7 @@ export function sketchReaction(sketch) {
     strength: sketch.rating || note ? 3 : sketch.status === 'kept' ? 2 : 1,
     at: sketch.rated_at || sketch.updated_at, note,
     subject: joined([sketch.title, sketch.premise || sketch.excerpt]),
-    link: SKETCH_LINK[sketch.source]?.(sketch) ?? null,
+    link: `/creative-commission?sketch=${encodeURIComponent(sketch.id)}`,
   };
 }
 

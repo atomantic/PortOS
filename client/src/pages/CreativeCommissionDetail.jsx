@@ -114,14 +114,14 @@ function CommissionDetail({ id }) {
   );
   const projectsById = useMemo(() => new Map((projects || []).map(project => [project.id, project])), [projects]);
 
-  // The newest sketches of this commission in one read; an older run loads its own on request.
+  // The newest sketches of this commission in one read; an older sketch set loads its own on request.
+  // A finished render is a sketch too, so rating it here and in the Ideas feed is one reaction.
   const { data: sketches, error: sketchesError, updateData: setSketches } = useSocketResource(
     () => listSketches({ source: 'commission', sourceId: id, limit: 100 }, { silent: true }),
     {
       events: SKETCH_EVENTS,
       resourceKey: `${id}:${latestRunId}`,
-      enabled: !!commission?.runs?.some((run) => run.sketchIds),
-      matchesEvent: (event) => !!commission?.runs?.some((run) => run.sketchIds?.some((sketchId) => event?.ids?.includes(sketchId))),
+      enabled: !!commission?.runs?.length,
     },
   );
   const [olderSketches, setOlderSketches] = useState([]);
@@ -132,11 +132,11 @@ function CommissionDetail({ id }) {
   }, [sketches, sketchesError, olderSketches]);
   const handleRateSketch = useCallback(async (sketchId, rating, note) => {
     try {
-      const { rating: saved, note: savedNote, rated_at } = await rateSketch(sketchId, { rating: rating === 'up' ? 'good' : 'bad', note }, { silent: true });
+      const { rating: saved, note: savedNote, rated_at } = await rateSketch(sketchId, { rating: rating && (rating === 'up' ? 'good' : 'bad'), note }, { silent: true });
       const apply = (rows) => (rows || []).map((row) => (row.id === sketchId ? { ...row, rating: saved, note: savedNote, rated_at } : row));
       setSketches(apply);
       setOlderSketches(apply);
-      toast.success('Feedback saved. It steers the next run');
+      toast.success(saved ? 'Feedback saved. It steers the next run' : 'Saved');
     } catch (e) {
       toast.error(e?.message || 'Failed to save feedback');
     }

@@ -180,10 +180,10 @@ describe('sketches as evidence', () => {
   const sketch = { id: 'k-1', title: 'Paper boat', kind: 'image', status: 'ready', source: 'commission', source_id: 'c-1', run_id: 'run-1',
     media_key: 'image:k.png', premise: 'a boat in a gutter', excerpt: null, updated_at: day(2) };
   it.each([
-    ['good rating', { rating: 'good', rated_at: day(3) }, { key: 'image:k.png', verdict: 'like', strength: 3, at: day(3), domain: 'image', link: '/creative-commission/c-1?run=run-1' }],
+    ['good rating', { rating: 'good', rated_at: day(3) }, { key: 'image:k.png', verdict: 'like', strength: 3, at: day(3), domain: 'image', link: '/creative-commission?sketch=k-1' }],
     ['bad rating', { rating: 'bad' }, { verdict: 'dislike', strength: 3 }],
     ['kept idea draft', { kind: 'text', media_key: null, status: 'kept', source: 'idea', source_id: null, run_id: null },
-      { key: 'sketch:k-1', verdict: 'like', strength: 2, domain: 'text', link: '/brain/ideas?view=workbench&draft=k-1' }],
+      { key: 'sketch:k-1', verdict: 'like', strength: 2, domain: 'text', link: '/creative-commission?sketch=k-1' }],
     ['parked', { status: 'parked' }, { verdict: 'dislike', strength: 1 }],
   ])('reads a %s', (_name, over, expected) => {
     expect(sketchReaction({ ...sketch, ...over })).toMatchObject({ subject: 'Paper boat. a boat in a gutter', ...expected });

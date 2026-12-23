@@ -60,10 +60,13 @@ tool access, browsing, media generation, or publishing.
 The Workbench attempts at most one queued draft during the 10:00–10:15 p.m. window in the instance’s
 configured timezone, if Brain autonomy is set to Execute and its budget allows
 it. It does not catch up on a missed slot or retry a failed attempt automatically.
-**Review Hub** links to ready drafts. Open the draft to see the exact input,
-keep the result, queue a revision with feedback, or park it. Previous versions
-stay in **Ideas → Workbench**. Feedback is specific to that revision; it does
-not automatically change Brain memories, other projects, or future ideas.
+Ready drafts appear in **Ideas → Workbench** and, with the pictures, clips and
+tunes that commissions and Mind made, at the top of **Create → Creative
+Commissions**. Like or dislike a draft there, or open it to add a note, see the
+exact input, keep it, park it, or queue a revision with feedback. A new version
+takes the place of the one before it, which stays one click away. Your likes,
+dislikes and notes become part of your [taste memory](./digital-twin.md);
+feedback on a revision changes only that revision.
 
 A ready or kept draft has **Develop this draft as…** (Screenplay, Music Video, Storyboard or Story Builder story). It
 copies the draft's title and text into the new project, with no model call, and

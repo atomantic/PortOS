@@ -4,7 +4,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
-  claimNightlyDraft, decideSketch, failInterruptedSketches, insertSketches, listSeedHistory, listSketches, markExpiredDrafts, queueIdeaDraft, rateSketch, readSketch, setSketchJob, settleSketch, updateRunningPrompt,
+  claimNightlyDraft, decideSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listSeedHistory, listSketches, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
+  readNewSketches, readSketch, setSketchJob, settleSketch, updateRunningPrompt,
 } from './store.js';
 
 const identity = vi.hoisted(() => ({ id: 'fixture-instance' }));
@@ -69,6 +70,22 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
     expect(await decideSketch(queued.id, { action: 'keep' })).toMatchObject({ status: 'kept' });
     expect(await decideSketch(revision.id, { action: 'park' })).toMatchObject({ status: 'parked' });
     expect(await claimNightlyDraft('2026-01-07')).toBeNull();
+  });
+
+  it('takes a keep or a park back, unless there is nothing to show or a newer draft took its place', async () => {
+    const idea = source();
+    const draft = await queueIdeaDraft(idea, config);
+    await decideSketch(draft.id, { action: 'park' });
+    await expect(decideSketch(draft.id, { action: 'restore' })).rejects.toMatchObject({ code: 'SKETCH_STATE' });
+    const second = await queueIdeaDraft(idea, config);
+    await settleSketch(second.id, { status: 'ready', output: 'A page.' });
+    for (const action of ['keep', 'park']) {
+      await decideSketch(second.id, { action });
+      expect(await decideSketch(second.id, { action: 'restore' })).toMatchObject({ status: 'ready' });
+    }
+    await decideSketch(second.id, { action: 'park' });
+    await queueIdeaDraft(idea, config);
+    await expect(decideSketch(second.id, { action: 'restore' })).rejects.toMatchObject({ code: 'IDEA_DRAFT_CONFLICT' });
   });
 
   it('does not dispatch or expose work from a different instance', async () => {
@@ -152,6 +169,36 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect([...first, ...rest].map(row => row.id)).toEqual([...ids].reverse());
       expect(first[0]).toMatchObject({ premise: 'A piano left on the flats.', seed: { type: 'board' } });
       expect((await listSketches({ unrated: true })).map(row => row.id)).toEqual(ids.slice(1).reverse());
+    });
+
+    it('takes finished media in once, whatever happened to it since', async () => {
+      const { status: _status, ...finished } = image({ source: 'mind', sourceId: null, runId: null, mediaKey: 'image:mind.png' });
+      const other = { ...finished, mediaKey: 'image:other.png' };
+      const [[first]] = await Promise.all([insertFinishedSketches([finished]), insertFinishedSketches([finished])]).then(sets => sets.filter(rows => rows.length));
+      await decideSketch(first.id, { action: 'park' });
+      expect((await insertFinishedSketches([finished, other])).map(row => row.media_key)).toEqual(['image:other.png']);
+      expect((await listSketches({ source: 'mind' })).map(row => [row.media_key, row.status])).toEqual([['image:other.png', 'ready'], ['image:mind.png', 'parked']]);
+    });
+
+    it('counts as new only what is ready, not judged yet and from the last week', async () => {
+      expect(await readNewSketches()).toEqual({ count: 0, newest_at: null });
+      const media = name => image({ status: 'ready', mediaKey: `image:${name}.png`, title: name });
+      const [fresh, rated, kept, old] = await insertSketches([media('fresh'), media('rated'), media('kept'), media('old'), image()]);
+      await rateSketch(rated.id, { rating: 'bad' });
+      await decideSketch(kept.id, { action: 'keep' });
+      await query("UPDATE creative_sketches SET updated_at = NOW() - INTERVAL '8 days', created_at = NOW() - INTERVAL '8 days' WHERE id = $1", [old.id]);
+      expect(await readNewSketches()).toEqual({ count: 1, newest_at: (await readSketch(fresh.id)).updated_at });
+      expect((await listSketches({ statuses: ['ready', 'kept'] })).map(row => row.title).sort()).toEqual(['fresh', 'kept', 'old', 'rated']);
+      const verdicts = await listSketchVerdicts({ source: 'commission', since: new Date(Date.now() - 86_400_000) });
+      expect(verdicts.map(row => row.rating).sort()).toEqual(['bad', null, null, null]);
+    });
+
+    it('names the commission a sketch came from', async () => {
+      await query('DELETE FROM creative_commissions WHERE id = $1', ['commission-named']);
+      await query("INSERT INTO creative_commissions (id, name, data) VALUES ('commission-named', 'Morning studies', '{}'::jsonb)");
+      await insertSketches([image({ sourceId: 'commission-named' }), image({ source: 'mind', sourceId: null })]);
+      expect((await listSketches()).map(row => row.source_name).sort()).toEqual(['Morning studies', null]);
+      await query('DELETE FROM creative_commissions WHERE id = $1', ['commission-named']);
     });
 
     it('copies a commission rating to the media item and to the run, and takes both back', async () => {
