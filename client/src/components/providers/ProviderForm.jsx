@@ -34,7 +34,7 @@ const PROVIDER_FORM_TABS = [
 ];
 const PROVIDER_FORM_TAB_IDS = PROVIDER_FORM_TABS.map(t => t.id);
 
-export default function ProviderForm({ provider, modeSibling = null, daemonReadiness = null, onClose, onSave, onEditProvider, allProviders = [], localModels = { ollama: [], lmstudio: [], ctxById: {}, hardwareCompatibilityByBackend: {} }, runnerAllowedCommands = null }) {
+export default function ProviderForm({ provider, modeSibling = null, daemonReadiness = null, onClose, onSave, onEditProvider, allProviders = [], localModels = { ollama: [], lmstudio: [], ctxById: {}, hardwareCompatibilityByBackend: {} }, runtimes = {}, runnerAllowedCommands = null }) {
   // A CLI/TUI pair is one harness on one card, so it gets one editor: the CLI
   // record is the form, and the TUI's own argv, paste delay and Claude
   // `/low-priority` toggle sit beside it as mode-specific fields.
@@ -261,6 +261,7 @@ export default function ProviderForm({ provider, modeSibling = null, daemonReadi
               capabilityProvider={capabilityProvider}
               allProviders={allProviders}
               onEditProvider={onEditProvider}
+              runtimes={runtimes}
               runnerAllowedCommands={runnerAllowedCommands}
               isDerived={isDerived}
               converting={converting}

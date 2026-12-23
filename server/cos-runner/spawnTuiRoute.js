@@ -10,6 +10,7 @@ import {
 } from '../lib/ptySpawnDiagnostics.js';
 import { createTuiExitHandler } from './tuiExit.js';
 import { bodyErrorMessage, spawnTuiBodySchema } from './requestSchemas.js';
+import { formatDisallowedCommandError } from './allowedCommands.js';
 import { sanitizeRunnerEnvVars } from './sanitizeEnvVars.js';
 import { parseSentinelPayload } from '../lib/agent/agentSentinel.js';
 import { createAgentSentinelAccess as defaultCreateAgentSentinelAccess } from '../services/agent/agentSentinelWatcher.js';
@@ -73,7 +74,7 @@ export function registerSpawnTuiRoute(app, {
     }
     if (!isAllowedCommand(command)) {
       return res.status(400).json({
-        error: `Command not allowed: ${command}. Permitted commands: ${[...allowedCommands].join(', ')}`,
+        error: formatDisallowedCommandError(command, allowedCommands),
       });
     }
     if (activeAgents.has(agentId)) {

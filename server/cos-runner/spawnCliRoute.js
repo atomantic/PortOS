@@ -9,6 +9,7 @@ import {
 import { prepareCliPrompt as defaultPrepareCliPrompt } from '../lib/cliProviderArgs.js';
 import { createCliAgentOutputParser as defaultCreateCliAgentOutputParser } from '../lib/cliAgentOutputParser.js';
 import { bodyErrorMessage, spawnBodySchema } from './requestSchemas.js';
+import { formatDisallowedCommandError } from './allowedCommands.js';
 import { sanitizeRunnerEnvVars } from './sanitizeEnvVars.js';
 
 const CLI_OUTPUT_CAP_BYTES = 4 * 1024 * 1024;
@@ -57,7 +58,7 @@ export function registerSpawnCliRoute(app, {
     // /spawn since e9d563d535 (2026-01), so no mixed-version window sends it absent.
     if (!isAllowedCommand(cliCommand)) {
       return res.status(400).json({
-        error: `Command not allowed: ${cliCommand}. Permitted commands: ${[...allowedCommands].join(', ')}`,
+        error: formatDisallowedCommandError(cliCommand, allowedCommands),
       });
     }
     const command = cliCommand;
@@ -89,8 +90,9 @@ export function registerSpawnCliRoute(app, {
     // spawn() under shell:false can launch it. Without this, Windows can't find
     // `opencode.cmd` from the bare name → spawn ENOENT (errno -4058) → empty
     // output → startup-failure. Mirrors the working "Run Prompt" path
-    // (server/services/runner.js); resolved against childEnv so a provider PATH
-    // override is honored. See issue #2243.
+    // (server/services/runner.js), resolved against `childEnv` (whose PATH is
+    // strictly the runner's trusted PATH after `sanitizeRunnerEnvVars` strips
+    // caller-supplied execution overrides). See issue #2243.
     // Deliver the prompt per provider convention BEFORE resolving the spawn shim:
     //   - Antigravity (`agy`): spliced in as the --print VALUE (agy does not read
     //     stdin) → useStdin=false. Without this the prompt never reaches the model

@@ -330,6 +330,19 @@ describe('CoS Agent Runner allowlist warning', () => {
     expect(await screen.findByText('NO AGENT RUNNER')).toBeInTheDocument();
   });
 
+  it('does not badge a trusted absolute path when the server marks runnerCommandAllowed true', async () => {
+    api.getProviders.mockResolvedValue({
+      providers: [{ ...cliProvider('/opt/tools/codex'), runnerCommandAllowed: true }],
+      activeProvider: 'p1',
+      runnerAllowedCommands: ['claude', 'codex'],
+    });
+
+    await renderPage();
+
+    expect(await screen.findByText('Custom Agent')).toBeInTheDocument();
+    expect(screen.queryByText('NO AGENT RUNNER')).not.toBeInTheDocument();
+  });
+
   // A server that predates #4143 omits `runnerAllowedCommands`; an unfetchable
   // list must read as "can't tell", never as "nothing is allowed".
   it('stays silent when the server omits runnerAllowedCommands', async () => {
