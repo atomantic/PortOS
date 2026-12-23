@@ -110,6 +110,15 @@ describe('useFilmFinishing split of a retimed shot (#25487)', () => {
     await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalled());
     expectSamePicture(shots, applied.body, result.current.shots);
   });
+
+  it('lists a start for a shot given another take even when the start is unchanged, so its old retime is dropped', () => {
+    const two = `${body}\n\n[[SHOT hall 4s]]\n[[TAKE hall.mp4]]`;
+    const input = filmCoverageInput(filmScript(two), { startSec: 0, endSec: 8 }, { revision: 'r', finishing: { shots: { door: { speedFps: 24 } } } });
+    expect(input.takes.map((take) => take.id)).toEqual(['hall:hall.mp4']);
+    const plan = planCoverage(input);
+    const onDoor = { ...plan, segments: [{ ...plan.segments[0], takeId: 'hall:hall.mp4', sourceInFrame: 0 }] };
+    expect(filmCoverageApply(two, onDoor, input).clipStarts).toEqual({ door: 0 });
+  });
 });
 
 describe('useFilmFinishing camera setups (#25113)', () => {
