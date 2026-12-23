@@ -146,8 +146,19 @@ describe('takes a shot does not use open without their prompt (#25799)', () => {
     const download = (basis) => request(app).post(`${base()}/scenes/b/download`).send({ basis });
     const basis = shotDownloadBasis(open, shotB(open));
     expect(basis).not.toContain('c.png');
+    expect(basis).not.toContain('First wording');
     expect((await download(basis)).body.code).not.toBe('SHOT_CHANGED');
     expect((await download(shotDownloadBasis(open, { ...shotB(open), endSec: 9 }))).body.code).toBe('SHOT_CHANGED');
+
+    // A tab opened before the update lists every take as it read them, with or without their prompts.
+    const olderTab = (body, shot = shotB(body)) => {
+      const parsed = JSON.parse(shotDownloadBasis(body, shot));
+      return JSON.stringify({ ...parsed, shot: { ...parsed.shot, takes: shot.takes } });
+    };
+    const full = (await request(app).get(`${base()}?view=full`)).body;
+    for (const body of [open, full]) expect((await download(olderTab(body))).body.code).not.toBe('SHOT_CHANGED');
+    expect((await download(olderTab(full, { ...shotB(full), endSec: 9 }))).body.code).toBe('SHOT_CHANGED');
+    expect((await download('not a basis')).body.code).toBe('SHOT_CHANGED');
   });
 });
 
