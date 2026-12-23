@@ -90,7 +90,15 @@ export async function checkConnection({ grokPath } = {}) {
 // own words (content declines, tool-failure notes) instead of a fixed guess.
 const GROK_NO_IMAGE_HINT =
   'Grok returned no image — the image tool may be unavailable on your Grok plan, or the model declined. Check the Enable Grok Imagegen toggle in Media Gen Settings → Grok CLI.';
-export const noImageReason = (stdoutTail = '') => buildNoImageReason(stdoutTail, {
+// Grok says its media tool was missing from the session (removed by a tool list,
+// or not offered on this plan). Its own explanation is long, so name the fix instead.
+const GROK_TOOL_MISSING = /\b(?:GenerateImage|GenerateVideo|image_gen|image_edit|image_to_video)\b[^.]{0,80}?\b(?:is not|isn't|was not|wasn't|not) (?:available|offered|present|found)|\b(?:no|does not have|doesn't have|do not include|does not include)\b[^.]{0,40}?\b(?:GenerateImage|GenerateVideo|image_gen|image_edit|image_to_video)\b/i;
+export const GROK_TOOL_MISSING_MESSAGE =
+  'Grok did not offer its image tool to this run, so no image was made. Update PortOS and the Grok CLI (run `grok update`), then retry. If it keeps happening, check that your Grok plan includes image generation, or pick another backend.';
+
+export const noImageReason = (stdoutTail = '') => GROK_TOOL_MISSING.test(String(stdoutTail))
+  ? GROK_TOOL_MISSING_MESSAGE
+  : buildNoImageReason(stdoutTail, {
   hint: GROK_NO_IMAGE_HINT,
   describe: (said) => `Grok did not produce an image at the directed path. Grok said: "${said}"`,
 });

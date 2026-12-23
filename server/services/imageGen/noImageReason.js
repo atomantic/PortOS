@@ -25,7 +25,17 @@ export function buildNoImageReason(stdoutTail = '', { hint, dropLine, describe }
   const lines = clean.split('\n')
     .map((l) => l.trim())
     .filter((l) => l && !isStructuralNoise(l) && !(dropLine?.(l)));
-  const said = lines.slice(-NARRATION_LINES).join(' ').slice(-NARRATION_MAX_CHARS);
+  return describeNarration(lines.slice(-NARRATION_LINES).join(' '), { hint, describe });
+}
+
+// Quote the end of the narration, starting at a whole sentence when the cap cuts
+// into one, so the error never opens mid-word.
+function describeNarration(joined, { hint, describe }) {
+  let said = joined.slice(-NARRATION_MAX_CHARS);
+  if (said.length < joined.length) {
+    const start = said.search(/[.!?]\s+\S/);
+    if (start >= 0) said = said.slice(start + 1).trim();
+  }
   return said ? describe(said) : hint;
 }
 

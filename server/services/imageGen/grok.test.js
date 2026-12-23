@@ -604,6 +604,22 @@ describe('grok provider — noImageReason', () => {
   it('surfaces the last narration lines', () => {
     expect(grok.noImageReason('working…\nThat prompt violates policy.\n')).toMatch(/violates policy/);
   });
+
+  it('names the fix instead of quoting Grok when its image tool was missing', () => {
+    for (const said of [
+      '`GenerateImage` is not available in this session, so nothing was written to `output.png`.',
+      "The GenerateImage tool isn't available in this session.",
+      "This session's tools do not include `GenerateImage` (or a catalog that can call it).",
+      'There is no `image_edit` tool in this session.',
+    ]) {
+      expect(grok.noImageReason(`working\n${said}`)).toBe(grok.GROK_TOOL_MISSING_MESSAGE);
+    }
+  });
+
+  it('starts a long quote at a whole sentence', () => {
+    const reason = grok.noImageReason(`${'x'.repeat(590)} hidden catalog. The model declined this prompt.`);
+    expect(reason).toMatch(/Grok said: "The model declined this prompt\."/);
+  });
 });
 
 describe('grok provider — cancel', () => {
