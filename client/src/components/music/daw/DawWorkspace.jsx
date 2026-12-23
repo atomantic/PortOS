@@ -76,9 +76,9 @@ function ClipInspector({ lane, clip, onSplit, onEdit, onSelect }) {
   return (
     <section aria-label="Clip inspector" className="@container space-y-2.5">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-port-border/60 pb-2">
-        <h3 className="mr-auto truncate text-xs font-semibold uppercase tracking-wider text-port-text-muted">
+        <h2 className="mr-auto truncate text-xs font-semibold uppercase tracking-wider text-port-text-muted">
           Clip · {lane.name}
-        </h3>
+        </h2>
         <button type="button" className="port-studio-btn" aria-pressed={clip.loop} onClick={() => change(toggleClipLoop(clip))}>
           <Repeat className="h-3 w-3" aria-hidden="true" /> Loop
         </button>
@@ -147,9 +147,9 @@ function LaneInspector({ session, lane, synthTrack, live, studio, onEdit, onPlac
   return (
     <section aria-label="Lane inspector" className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-port-border/60 pb-1">
-        <h3 className="truncate text-xs font-semibold uppercase tracking-wider text-port-text-muted">
+        <h2 className="truncate text-xs font-semibold uppercase tracking-wider text-port-text-muted">
           Lane · {lane.name}{synthTrack ? ` / ${synthTrack}` : ''}
-        </h3>
+        </h2>
         {isCodeLane(lane) && (
           <button type="button" className="port-studio-btn text-[11px]" onClick={onOpenCode}>
             <Code2 className="h-3 w-3" aria-hidden="true" /> Open Code

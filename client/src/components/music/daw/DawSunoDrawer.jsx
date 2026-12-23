@@ -231,7 +231,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
                     {formatTimecode(item.range.startSec)}–{formatTimecode(item.range.endSec)} · {item.laneIds.length} lane{item.laneIds.length === 1 ? '' : 's'} · {formatDateTime(item.createdAt)}
                   </label>
                   <a className={SMALL_BTN} href={trackAudioUrl(item.audioFilename)} download><Download className="h-3 w-3" /> Download</a>
-                  <button type="button" className={`${SMALL_BTN} pointer-coarse:min-w-11`} aria-label="Remove ingredient" disabled={!!busy}
+                  <button type="button" className={`${SMALL_BTN} pointer-coarse:min-w-11`} aria-label={`Remove ingredient ${formatTimecode(item.range.startSec)}–${formatTimecode(item.range.endSec)}`} disabled={!!busy}
                     onClick={() => onEdit((current) => ({ ...current, ingredients: current.ingredients.filter((other) => other.id !== item.id) }))}>
                     <Trash2 className="h-3 w-3" />
                   </button>

@@ -31,7 +31,7 @@ export default function DawLaneHeader({ lane, color, engine, playing, groups, se
     <div className={`space-y-1 p-2 ${selected ? 'bg-port-accent/10' : ''}`}>
       <div className="flex min-w-0 items-center gap-1.5">
         <LaneMeter engine={engine} laneId={lane.id} color={color} playing={playing} />
-        <button type="button" className="min-w-0 flex-1 truncate text-left text-xs font-medium text-gray-100 hover:text-port-accent" title={lane.name} onClick={onSelect}>
+        <button type="button" className="min-w-0 flex-1 truncate text-left text-xs font-medium text-gray-100 hover:text-port-accent" title={lane.name} aria-pressed={selected} onClick={onSelect}>
           {lane.name}
         </button>
         <span className="shrink-0 rounded bg-port-border px-1 text-[9px] uppercase tracking-wide text-gray-300">{LANE_KIND_LABELS[lane.kind] ?? lane.kind}</span>
