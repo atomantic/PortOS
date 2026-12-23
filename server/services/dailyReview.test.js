@@ -115,6 +115,9 @@ describe('live restore fence', () => {
     const admitted = review.confirmEvent(date, input);
     await entered;
     const restoring = review.withLiveRestore(async () => { events.push((await read(reviewPath)).confirmations['event-a'] ? 'restore-after-write' : 'restore-before-write'); });
+    // The fence takes its hold a few microtasks after the call; a turn requested
+    // before that is admitted and drained, not held out.
+    await new Promise(resolve => setImmediate(resolve));
     const later = review.getDailyReview(date).then(() => events.push('later-done'));
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(events).toEqual([]);

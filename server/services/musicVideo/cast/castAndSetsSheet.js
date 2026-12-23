@@ -14,6 +14,7 @@
  * and opened on its own.
  */
 
+import { escapeHtml as escapeHtmlRaw } from '../../../lib/http/protocol.js';
 import { currentCastSetsInspection } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { plannedTests } from './castAndSetsPlan.js';
 import { renderDefinitionsSection } from './castAndSetsDefinitions.js';
@@ -24,7 +25,7 @@ export const CAST_SETS_SET_COLORS = Object.freeze(['#b8d63a', '#2fae8f', '#8a5cf
 const NEUTRAL = '#3b4a44';
 
 export function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return escapeHtmlRaw(value ?? '');
 }
 const e = escapeHtml;
 

@@ -69,7 +69,8 @@ Telegram and WhatsApp provision their SDK when pairing or reconnecting a saved e
 account. Signal Desktop capture loads its published SQLCipher prebuild only when reading
 a valid local snapshot; sync that is disabled or missing its database does not install it.
 The PortDeck viewer loads noVNC after verifying a live session token; direct requests
-for static viewer assets cannot install it. Existing sessions and snapshots are unchanged.
+for static viewer assets cannot install it. The Vivix live avatar player loads the TRTC
+Web SDK only when a live avatar session has started. Existing sessions and snapshots are unchanged.
 
 | Package | Tier | Verdict | Where Used | Notes |
 |---------|------|---------|------------|-------|
@@ -79,6 +80,7 @@ for static viewer assets cannot install it. Existing sessions and snapshots are 
 
 | `@google/stitch` | 2 | KEEP | `server/services/portosMetrics/stitchReporting.js` — optional Stitch Loop reporting of the aggregate PortOS Metrics report | Apache-2.0 CLI from Google Labs, run as a child process only when the off-by-default `stitch-loop` instance feature sends a report. Its only dependency is `zod`; no install scripts |
 | `@novnc/novnc` | 1 | KEEP | PortDeck remote desktop viewer | Mature RFB/VNC protocol implementation; replacing it would require owning multiple security types and framebuffer encodings |
+| `trtc-sdk-v5` | 2 | KEEP | Vivix live avatar player (`server/runtimes/vivix-live`) | ISC. Vivix streams its live avatar over Tencent RTC; the player is a self-contained browser script served only to an authorized client that has an open session |
 | `better-sqlite3-multiple-ciphers` | 2 | KEEP | `server/services/signalSnapshot.js` — read-only SQLCipher snapshot of the local Signal Desktop database | MIT build of better-sqlite3 with SQLCipher 4 compatibility. Ships prebuilds and sets `gypfile` false, so install does not compile it. `node:sqlite` cannot open SQLCipher, and a main-file copy misses committed WAL frames. A missing prebuild fails that sync closed |
 
 ## Runtime-loaded third-party code

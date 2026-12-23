@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { EIDOVERSE_PORT } from '../../lib/eidoverse/eidoversePort.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { sleep } from '../../lib/fileCore.js';
 import { getAllApps } from '../apps.js';
 import { findManagedApp } from './eidoverse.js';
 import { typedNameAccount } from './eidoverseImportedOwner.js';
@@ -34,7 +35,6 @@ const READY_INTERVAL_MS = 500;
 const UPDATE = 'Update Eidoverse Worlds, then try again.';
 const HELD = 'Owner reclaim did not verify. The Eidoverse runtime was left stopped so a partial change is not served. Use Resolve with agent before starting Worlds.';
 const lock = createMutex();
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const STAGE_HINTS = {
   'not-installed': 'Eidoverse Worlds is not installed on this PortOS. Install it, then try again.',
@@ -160,7 +160,7 @@ async function waitForEidoverseRuntime() {
       .then((response) => response.ok, () => false);
     if (ready) return;
     if (Date.now() + READY_INTERVAL_MS > deadline) throw new Error('runtime-not-ready');
-    await delay(READY_INTERVAL_MS);
+    await sleep(READY_INTERVAL_MS);
   }
 }
 

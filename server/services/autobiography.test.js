@@ -15,7 +15,7 @@ vi.mock('fs', () => ({
 const mockAddNotification = vi.fn();
 const mockNotificationExists = vi.fn(() => false);
 
-vi.mock('./askConversations.js', () => ({ eraseSources: vi.fn().mockResolvedValue(0) }));
+vi.mock('./askConversations.js', () => ({ eraseSourceIds: vi.fn().mockResolvedValue(0) }));
 vi.mock('./notifications.js', () => ({
   addNotification: (...args) => mockAddNotification(...args),
   NOTIFICATION_TYPES: { AUTOBIOGRAPHY_PROMPT: 'autobiography_prompt' },

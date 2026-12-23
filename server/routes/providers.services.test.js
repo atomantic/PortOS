@@ -435,6 +435,20 @@ describe('POST /api/providers/services/:slug/refresh-catalog', () => {
     expect(patches[sibling.id]?.models ?? sibling.models).toEqual(['claude-example']);
   });
 
+  it('clears the narrowing on both modes of a preset when either mode refreshes', async () => {
+    const cli = { id: 'example-claude', name: 'Example Claude', type: 'cli', command: 'claude', models: ['claude-old'], catalogNarrowing: ['claude-old'], harnessId: 'claude', method: 'cli', serviceId: 'claude-subscription' };
+    const tui = { ...cli, id: 'example-claude-tui', name: 'Example Claude TUI', type: 'tui', method: 'tui' };
+    providerService.getAllProviders.mockResolvedValue({ providers: [cli, tui] });
+    providerService.getProviderById.mockResolvedValue(tui);
+    harnessModels.mockResolvedValue({ ok: true, models: ['claude-new', 'claude-old'] });
+    providerService.applyProviderPatches.mockClear();
+    expect((await request(app()).post(`/api/providers/${tui.id}/refresh-models`)).status).toBe(200);
+    const patches = Object.assign({}, ...providerService.applyProviderPatches.mock.calls.map(([value]) => value));
+    for (const id of [cli.id, tui.id]) {
+      expect(patches[id]).toMatchObject({ models: ['claude-new', 'claude-old'], catalogNarrowing: null });
+    }
+  });
+
   it('refuses a row with no definition to list through, and 404s an unknown slug', async () => {
     const res = await request(app()).post(`/api/providers/services/${LEGACY}/refresh-catalog`);
     expect(res.status).toBe(409);

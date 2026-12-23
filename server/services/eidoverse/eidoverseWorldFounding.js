@@ -3,13 +3,13 @@ import { createConnection } from 'node:net';
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { parseCommandArgs } from '../../lib/commandSecurity.js';
 import { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
+import { sleep } from '../../lib/fileCore.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import * as pm2Service from '../pm2.js';
 
 const FOUND_TIMEOUT_MS = 60_000;
 const READY_TIMEOUT_MS = 30_000;
 const READY_INTERVAL_MS = 500;
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Stop the managed sequencer and confirm nothing still listens on its port.
@@ -57,7 +57,7 @@ async function waitForRuntime({ timeoutMs = READY_TIMEOUT_MS, intervalMs = READY
       .then((response) => response.ok, () => false);
     if (ready) return;
     if (Date.now() + intervalMs > deadline) throw new Error('The managed Eidoverse runtime did not come back after founding the world.');
-    await delay(intervalMs);
+    await sleep(intervalMs);
   }
 }
 

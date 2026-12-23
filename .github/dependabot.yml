@@ -15,6 +15,7 @@ updates:
       - /server/runtimes/signal-snapshot
       - /server/runtimes/remote-desktop
       - /server/runtimes/stitch
+      - /server/runtimes/vivix-live
     schedule:
       interval: weekly
     # Let newly published npm versions bake before Dependabot opens version-update

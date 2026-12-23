@@ -10,7 +10,8 @@
 import { Router } from '../../lib/http/index.js';
 import { spawn } from '../../lib/childProcess.js';
 import { basename, join } from 'path';
-import { DANGEROUS_SHELL_CHARS } from '../../lib/commandSecurity.js';
+import { ALLOWED_EDITORS, validateEditorCommand } from '../../lib/commandSecurity.js';
+import { resolveWindowsExecutable, prepareWindowsSafeSpawn } from '../../lib/aiToolkit/internal/windowsSafeSpawn.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { deriveProjectInfo } from '../../services/xcodeScripts.js';
 import { loadApp, pathExists } from './shared.js';
@@ -47,29 +48,20 @@ function openWithSystemHandler(targetPath) {
   spawnDetached(cmd, [targetPath]);
 }
 
-// Allowlist of safe editor commands
-// Security: Only allow known-safe editor commands to prevent arbitrary code execution
-const ALLOWED_EDITORS = new Set([
-  'code',      // VS Code
-  'cursor',    // Cursor
-  'zed',       // Zed
-  'subl',      // Sublime Text
-  'atom',      // Atom
-  'vim',       // Vim
-  'nvim',      // Neovim
-  'nano',      // Nano
-  'emacs',     // Emacs
-  'idea',      // IntelliJ IDEA
-  'pycharm',   // PyCharm
-  'webstorm',  // WebStorm
-  'phpstorm',  // PhpStorm
-  'rubymine',  // RubyMine
-  'goland',    // GoLand
-  'clion',     // CLion
-  'rider',     // Rider
-  'studio',    // Android Studio
-  'xed'        // Xcode
-]);
+/**
+ * Resolve an allowlisted editor identifier into a `{ command, args }` pair safe
+ * to spawn with `shell: false`. Always passes the fixed literal `['.']` argument
+ * (zero user-controlled tokens). On Windows, resolves `.exe`/`.cmd` shims on
+ * `PATH` so `.exe` launches directly and `.cmd`/`.bat` shims invoke `cmd.exe /c`
+ * without enabling `shell: true`.
+ */
+export function resolveEditorLaunch(editor, { isWin32 = process.platform === 'win32', env = process.env } = {}) {
+  if (!isWin32) {
+    return { command: editor, args: ['.'] };
+  }
+  const resolved = resolveWindowsExecutable(editor, true, env) || editor;
+  return prepareWindowsSafeSpawn(resolved, ['.'], true, env);
+}
 
 // POST /api/apps/:id/open-editor - Open app in editor
 router.post('/:id/open-editor', loadApp, asyncHandler(async (req, res) => {
@@ -79,40 +71,31 @@ router.post('/:id/open-editor', loadApp, asyncHandler(async (req, res) => {
     throw new ServerError('App path does not exist', { status: 400, code: 'PATH_NOT_FOUND' });
   }
 
-  const editorCommand = app.editorCommand || 'code .';
-  const [cmd, ...args] = editorCommand.split(/\s+/);
-
-  // Security: Validate that the editor command is in our allowlist
-  // This prevents arbitrary command execution via malicious editorCommand values
-  if (!ALLOWED_EDITORS.has(cmd)) {
-    throw new ServerError(`Editor '${cmd}' is not in the allowed editors list`, {
-      status: 400,
-      code: 'INVALID_EDITOR',
-      context: { allowedEditors: Array.from(ALLOWED_EDITORS) }
-    });
-  }
-
-  // Security: Validate args don't contain shell metacharacters
-  for (const arg of args) {
-    if (DANGEROUS_SHELL_CHARS.test(arg)) {
-      throw new ServerError('Editor arguments contain disallowed characters', {
+  let editor = 'code';
+  let displayCommand = 'code .';
+  if (app.editorCommand !== undefined && app.editorCommand !== null) {
+    const check = validateEditorCommand(app.editorCommand);
+    if (!check.valid) {
+      throw new ServerError(check.error, {
         status: 400,
-        code: 'INVALID_EDITOR_ARGS'
+        code: check.code,
+        ...(check.code === 'INVALID_EDITOR' ? { context: { allowedEditors: Array.from(ALLOWED_EDITORS) } } : {})
       });
+    }
+    if (check.editor) {
+      editor = check.editor;
+      displayCommand = app.editorCommand.trim();
     }
   }
 
-  // Spawn the editor process detached so it doesn't block.
-  // On Windows, editor binaries are typically `.cmd`/`.bat` shims (e.g. `code.cmd`,
-  // `cursor.cmd`) which Node refuses to spawn without a shell since 20.12.2 — so we
-  // opt into the shell on win32. Args are pre-sanitized for shell metacharacters
-  // above, and the command is allowlisted.
-  spawnDetached(cmd, args, {
+  const { command, args } = resolveEditorLaunch(editor);
+
+  spawnDetached(command, args, {
     cwd: app.repoPath,
-    shell: process.platform === 'win32'
+    shell: false
   });
 
-  res.json({ success: true, command: editorCommand, path: app.repoPath });
+  res.json({ success: true, command: displayCommand, path: app.repoPath });
 }));
 
 // POST /api/apps/:id/open-folder - Open app folder in file manager

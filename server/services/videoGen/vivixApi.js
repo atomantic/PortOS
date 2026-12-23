@@ -75,6 +75,19 @@ export async function vivixGet({ apiKey, path, signal, timeoutMs = VIVIX_POLL_TI
   return payload.data;
 }
 
+/** POST JSON to a Vivix endpoint and return its `data`, or throw a ServerError naming the reason. */
+export async function vivixPost({ apiKey, path, body = {}, signal, timeoutMs = VIVIX_SUBMIT_TIMEOUT_MS }) {
+  const res = await fetchWithTimeout(`${VIVIX_API_BASE}${path}`, {
+    method: 'POST', headers: { ...authHeaders(apiKey), 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+  }, timeoutMs);
+  const payload = await res.json().catch(() => null);
+  if (!ok(res, payload)) {
+    const detail = vivixErrorDetail(payload);
+    throw new ServerError(`Vivix ${path} failed: HTTP ${res.status}${detail ? ` — ${detail}` : ''}`, { status: 502, code: 'VIVIX_REQUEST_FAILED' });
+  }
+  return payload.data;
+}
+
 /** Upload local bytes as a workspace file and return its public `url`. `kind` is 'images' | 'audios'. */
 export async function uploadVivixFile({ apiKey, kind, bytes, contentType, filename, signal }) {
   signal?.throwIfAborted();

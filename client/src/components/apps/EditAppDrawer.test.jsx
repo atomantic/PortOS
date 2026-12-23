@@ -852,7 +852,9 @@ describe('EditAppDrawer save payload sends only changed fields', () => {
   it('sends a field cleared to blank so the server drops the stored value', async () => {
     renderDrawer({ app: { ...APP, editorCommand: 'cursor .', deploymentModel: 'self-hosted' } });
     await openTab('Commands');
-    fireEvent.change(screen.getByLabelText('Editor Command'), { target: { value: '' } });
+    const editorInput = screen.getByLabelText('Editor Command');
+    expect(editorInput).toHaveAccessibleDescription(/Allowlisted editor name only.*remove any old flags/i);
+    fireEvent.change(editorInput, { target: { value: '' } });
     expect(await save()).toEqual({ editorCommand: '' });
   });
 

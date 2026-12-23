@@ -5,6 +5,7 @@ import { loadTasks, makeRoom, saveTasks, TASKS_KEY } from '../lib/runwayCreative
 import { parseRunwayCreativeRemix, runwayCreativeRemixForm } from '../lib/runwayCreativeRemix.js';
 import { fetchMediaRecord } from '../components/media/mediaDetail.js';
 import RunwayCreativeTaskCard from './RunwayCreativeTaskCard.jsx';
+import RunwayCreativeCreditUsage from './RunwayCreativeCreditUsage.jsx';
 import {
   runwayCreativeStatus, runwayCreativeConnect, runwayCreativeCallback, runwayCreativeDisconnect,
   runwayCreativeModels, runwayCreativeGenerate, runwayCreativePreview,
@@ -54,6 +55,14 @@ export default function RunwayCreative() {
   const [preview, setPreview] = useState(null);
   const [stillError, setStillError] = useState(null);
   const [tasks, setTasks] = useState(loadTasks);
+  const [usage, setUsage] = useState(null);
+  const usageRead = useRef(0);
+  // Re-read after this page's own paid calls. Only the newest read lands, and a failed one hides the total rather than leave a stale one.
+  const refreshUsage = () => {
+    const read = ++usageRead.current;
+    const land = (value) => { if (read === usageRead.current) setUsage(value); };
+    return runwayCreativeStatus(OPTIONS).then((status) => land(status.credits ?? null), () => land(null));
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const pending = useRef(false);
@@ -73,9 +82,12 @@ export default function RunwayCreative() {
     saveTasks(next);
   };
   // Replace one card by id (or drop it with null) against the latest list, so concurrent cards never overwrite each other.
-  const changeTask = (id, value) => commitTasks(value
-    ? tasksRef.current.map(item => item.id === id ? value : item)
-    : tasksRef.current.filter(item => item.id !== id));
+  const changeTask = (id, value) => {
+    commitTasks(value
+      ? tasksRef.current.map(item => item.id === id ? value : item)
+      : tasksRef.current.filter(item => item.id !== id));
+    if (value) void refreshUsage();
+  };
 
   // Another tab owns the same list; adopt its writes.
   useEffect(() => {
@@ -84,6 +96,7 @@ export default function RunwayCreative() {
       const next = loadTasks();
       tasksRef.current = next;
       setTasks(next);
+      void refreshUsage();
     };
     window.addEventListener('storage', adopt);
     return () => window.removeEventListener('storage', adopt);
@@ -111,7 +124,7 @@ export default function RunwayCreative() {
       });
     }
     initial.current.then(
-      (status) => { if (current) setConnected(status.connected); },
+      (status) => { if (current) { setConnected(status.connected); setUsage(status.credits ?? null); } },
       (err) => { if (current) { setConnected(false); setError(err.message); } },
     );
     const load = remixLoad.current;
@@ -269,7 +282,8 @@ export default function RunwayCreative() {
         for (const [key, value] of Object.entries(input)) body.set(key, value);
         body.set('video', videoFile);
       }
-      const result = await runwayCreativeGenerate(body, OPTIONS);
+      // A refused submission is recorded too, so the total is re-read either way.
+      const result = await runwayCreativeGenerate(body, OPTIONS).finally(() => { void refreshUsage(); });
       // Re-read after the await so a card changed meanwhile is kept.
       const current = makeRoom(tasksRef.current) ?? tasksRef.current;
       commitTasks([{ ...input, ...(videoFile ? { uploadedReference: true } : {}), id: result.id, kind: result.kind, status: 'running' }, ...current.filter(item => item.id !== result.id)]);
@@ -443,6 +457,7 @@ export default function RunwayCreative() {
           ))}
         </>
       )}
+      <RunwayCreativeCreditUsage usage={usage} />
     </section>
   );
 }

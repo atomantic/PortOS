@@ -31,6 +31,26 @@ function getFormatter(timezone) {
   return fmt
 }
 
+const offsetFormatterCache = new Map()
+
+function getOffsetFormatter(timezone) {
+  let fmt = offsetFormatterCache.get(timezone)
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    })
+    offsetFormatterCache.set(timezone, fmt)
+  }
+  return fmt
+}
+
 const clockFormatterCache = new Map()
 
 /**
@@ -106,9 +126,32 @@ export function getLocalParts(utcDate, timezone) {
  * @returns {number} Offset in milliseconds
  */
 export function getUtcOffsetMs(utcDate, timezone) {
-  const utcStr = utcDate.toLocaleString('en-US', { timeZone: 'UTC' })
-  const localStr = utcDate.toLocaleString('en-US', { timeZone: timezone })
-  return new Date(localStr).getTime() - new Date(utcStr).getTime()
+  if (!(utcDate instanceof Date) || Number.isNaN(utcDate.getTime())) return NaN
+  if (timezone === 'UTC') return 0
+  let year
+  let month
+  let day
+  let hour
+  let minute
+  let second
+  for (const { type, value } of getOffsetFormatter(timezone).formatToParts(utcDate)) {
+    if (type === 'year') year = Number(value)
+    else if (type === 'month') month = Number(value)
+    else if (type === 'day') day = Number(value)
+    else if (type === 'hour') hour = value === '24' ? 0 : Number(value)
+    else if (type === 'minute') minute = Number(value)
+    else if (type === 'second') second = Number(value)
+  }
+  const localAsUtc = Date.UTC(year, month - 1, day, hour, minute, second)
+  const utcAsSeconds = Date.UTC(
+    utcDate.getUTCFullYear(),
+    utcDate.getUTCMonth(),
+    utcDate.getUTCDate(),
+    utcDate.getUTCHours(),
+    utcDate.getUTCMinutes(),
+    utcDate.getUTCSeconds()
+  )
+  return localAsUtc - utcAsSeconds
 }
 
 /**

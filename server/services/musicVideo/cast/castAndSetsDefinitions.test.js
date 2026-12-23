@@ -81,4 +81,12 @@ describe('renderDefinitionsSection', () => {
     expect(renderDefinitionsSection(undefined)).toBe('');
     expect(renderDefinitionsSection({ characters: [] })).toBe('');
   });
+
+  it('treats null optional fields as empty strings when escaping markup', () => {
+    const c = character();
+    c.motion[0].note = null;
+    const html = renderDefinitionsSection({ characters: [c] });
+    expect(html).toContain('<svg');
+    expect(html).not.toContain('null');
+  });
 });

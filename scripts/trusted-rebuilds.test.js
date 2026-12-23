@@ -253,6 +253,7 @@ describe('trusted rebuild allowlist', () => {
     ['signal-snapshot', SIGNAL_SQLCIPHER_PREBUILD],
     ['remote-desktop', []],
     ['stitch', []],
+    ['vivix-live', []],
   ])('%s optional bridge: every install hook is deliberately blocked', (bridge, expected) => {
     const dir = join(workspaceDir('server'), 'runtimes', bridge);
     expect(readFileSync(join(dir, '.npmrc'), 'utf8').split('\n')).toEqual(expect.arrayContaining(['ignore-scripts=true', 'audit=false']));
