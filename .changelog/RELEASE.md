@@ -30,9 +30,9 @@ Released: 2026-12-23
 
 ### Film, Music Video and animation
 
-- Render Vivix W1.2 reference-guided clips in Video Gen, Film and Music Video, with model availability, credit balances and estimates.
+- Render Vivix W1.2 reference-guided clips in Video Gen, Film and Music Video, with render cost estimates.
 - Use Vivix A1 audio-driven lip-sync takes in Video Gen and Music Video.
-- Open Vivix Avatar Studio to direct a live avatar session and record takes.
+- Open Vivix Avatar Studio to direct a live avatar session and record takes; check live model availability and credit balances in Video Gen and Avatar Studio.
 - Use a shared Shot Studio drawer and docked shot controls to audition visual takes, move the source window at the playhead, adjust speed, reverse playback and control clip sound and holds.
 - Queue a new still or clip take for one Film shot with a preview of its renderer, prompt and price.
 - Request a review of Film and Music Video projects from a review or act agent.
@@ -83,7 +83,7 @@ Released: 2026-12-23
 - Make Grok image and video renders work with the unified CLI's tool aliases, preserve its no-tool posture for review and authoring runs, and explain missing media tools.
 - Resolve outdated Agy model pins and present actionable provider and Runway rejection messages.
 - Preserve film and music-video playback, reverse and speed through edits, previews, export, and review frame sampling.
-- Keep only one untouched Synth demo per project, flag missing ducking source tracks and correct timecode rounding.
+- Reopen the untouched Synth demo instead of creating another copy, flag missing ducking source tracks and correct timecode rounding.
 - Keep new artifact titles and kinds in Music Video version history and subscribe peers to imported projects.
 - Restore authored Film, Music Video, Creative Director and Writers Room data from sync conflicts without overwriting current running state or newer making-of work.
 - Preserve explicit cleared values, unsaved edits and current selections through refreshed data in Tribe, Digital Twin, MeatSpace and other forms.
