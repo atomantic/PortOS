@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Clapperboard, Plus, Save, Trash2 } from '../icons';
 import DraftNumber from '../ui/DraftNumber.jsx';
 import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import { getWorldScene, saveWorldDirection, startWorldRun } from '../../services/apiWorldBuilder.js';
 import { sampleText } from './reviewSample.js';
+import { useWorldScene } from './useWorldScene.js';
 
 const BRIEF_LIMIT = 2000;
 const filmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
@@ -40,6 +42,9 @@ function directionOut(lighting, shots) {
   return Object.keys(out).length ? out : null;
 }
 
+// Two reads of world.json's direction hold the same one: the server writes its fields in one order.
+const sameDirection = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
 function NumberField({ label, value, onCommit, min, max, step = 0.1, placeholder }) {
   return (
     <DraftNumber value={value} min={min} max={max} blankable onCommit={onCommit}>
@@ -60,39 +65,33 @@ function NumberField({ label, value, onCommit, min, max, step = 0.1, placeholder
  */
 export default function WorldDirectTab({ project, onSaved }) {
   const filmId = project.scene?.filmId || null;
-  const [scene, setScene] = useState(null);
-  const [loadError, setLoadError] = useState(null);
-  const [lighting, setLighting] = useState(null);
-  const [shots, setShots] = useState([]);
+  const { data: scene, error, refetch, updateData } = useWorldScene(project);
+  // The unsaved edits, or null: `{ from, lighting, shots }`, `from` the stored direction they started from.
+  const [draft, setDraft] = useState(null);
   const [findings, setFindings] = useState([]);
-  const [dirty, setDirty] = useState(false);
   const [brief, setBrief] = useState('');
   const lastDirect = (project.runs || []).filter((run) => run.kind === 'direct').at(-1) || null;
   const directing = lastDirect?.status === 'running' || lastDirect?.status === 'queued';
   // Assemble, Animate and Direct each rewrite world.json and render the film, one at a time.
   const sceneBusy = (project.runs || []).some((run) => ['assemble', 'animate', 'direct'].includes(run.kind) && (run.status === 'running' || run.status === 'queued'));
-
-  const adopt = (next) => {
-    setScene(next);
-    setLighting(next.direction?.lighting ?? null);
-    setShots(next.direction?.shots ?? []);
-    setDirty(false);
-  };
-  // Read again when a direction run finishes: it rewrote the direction.
-  useEffect(() => {
-    if (!filmId) return undefined;
-    let current = true;
-    setLoadError(null);
-    getWorldScene(project.id, { silent: true })
-      .then((next) => { if (current) adopt(next); })
-      .catch((error) => { if (current) setLoadError(error?.message || 'Could not read the scene'); });
-    return () => { current = false; };
-  }, [project.id, filmId, lastDirect?.finishedAt]);
+  const stored = scene?.direction ?? null;
+  const { lighting, shots } = draft ?? { lighting: stored?.lighting ?? null, shots: stored?.shots ?? [] };
+  const dirty = draft !== null;
+  // The scene moving on under the edits (Assemble, Animate, new models) keeps them; the direction itself changing asks.
+  const conflict = dirty && !sameDirection(draft.from, stored);
 
   const [save, saving] = useAsyncAction(async () => {
-    const result = await saveWorldDirection(project.id, directionOut(lighting, shots), scene?.revision, { silent: true });
+    const send = (revision) => saveWorldDirection(project.id, directionOut(lighting, shots), revision, { silent: true });
+    const result = await send(scene.revision).catch(async (refusal) => {
+      if (refusal?.code !== 'WORLD_SCENE_CHANGED') throw refusal;
+      const now = await getWorldScene(project.id, { silent: true });
+      updateData(now, { reconcilePending: true });
+      return sameDirection(draft.from, now.direction) ? send(now.revision) : null;
+    });
+    if (!result) return;
     setFindings(result.findings || []);
-    if (result.saved) adopt(result.scene);
+    updateData(result.scene, { reconcilePending: true });
+    if (result.saved) setDraft(null);
   }, { errorMessage: 'Could not save the direction' });
   const [direct, startingDirect] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'direct', brief: brief.trim() }, { silent: true })),
     { errorMessage: 'Could not start directing the scene' });
@@ -105,19 +104,28 @@ export default function WorldDirectTab({ project, onSaved }) {
       </p>
     );
   }
-  if (loadError) return <p role="alert" className="text-sm text-port-error">{loadError}</p>;
-  if (!scene) return <p className="text-sm text-port-text-muted">Reading the scene…</p>;
+  if (!scene) return error ? <ListLoadError what="the scene" error={error} onRetry={refetch} /> : <p className="text-sm text-port-text-muted">Reading the scene…</p>;
   if (scene.dataValid === false) return <p role="alert" className="text-sm text-port-error">The scene's world.json is missing or not valid. Fix it in the film's Files tab.</p>;
 
   const placed = (scene.assets || []).filter((asset) => asset.placement);
   const cast = placed.filter((asset) => asset.type === 'character');
-  const edit = (apply) => { if (locked) return; apply(); setDirty(true); setFindings([]); };
-  const setLight = (patch) => edit(() => setLighting((current) => ({ ...current, ...patch })));
-  const setShot = (index, patch) => edit(() => setShots((current) => current.map((shot, i) => (i === index ? { ...shot, ...patch } : shot))));
+  const discard = () => { setDraft(null); setFindings([]); };
+  // `change` gets the edits so far and returns the fields it sets.
+  const edit = (change) => {
+    if (locked) return;
+    setDraft((current) => {
+      const now = current ?? { from: stored, lighting, shots };
+      return { ...now, ...change(now) };
+    });
+    setFindings([]);
+  };
+  const setLight = (patch) => edit((now) => ({ lighting: { ...now.lighting, ...patch } }));
+  const setShot = (index, patch) => edit((now) => ({ shots: now.shots.map((shot, i) => (i === index ? { ...shot, ...patch } : shot)) }));
   const practicals = lighting?.practicals || [];
 
   return (
     <div className="max-w-4xl min-w-0 space-y-4">
+      {error && <ListLoadError what="the latest scene. What is shown may be out of date" error={error} onRetry={refetch} />}
       <p className="text-xs text-port-text-muted">
         How the scene is shot and lit. Saving changes only the scene film's world.json, so no model is rebuilt; render previews on the <Link to={filmPath(filmId)} className="text-port-accent hover:underline">scene film</Link>.
       </p>
@@ -153,7 +161,7 @@ export default function WorldDirectTab({ project, onSaved }) {
         <h2 id="world-direct-lighting" className="text-sm font-semibold text-port-text">Lighting</h2>
         <FormField label="Mood" labelClassName={labelCls}>
           <select value={lighting?.preset || ''} className={inputCls}
-            onChange={(event) => edit(() => setLighting(event.target.value ? { ...(lighting || {}), preset: event.target.value } : null))}>
+            onChange={(event) => edit((now) => ({ lighting: event.target.value ? { ...now.lighting, preset: event.target.value } : null }))}>
             <option value="">The scene's first lights</option>
             {PRESETS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
@@ -248,7 +256,7 @@ export default function WorldDirectTab({ project, onSaved }) {
               <NumberField label="Field of view (°)" value={shot.fovDeg} min={5} max={120} step={1} placeholder="framing's" onCommit={(value) => setShot(index, { fovDeg: value })} />
               <div className="flex items-end">
                 <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1" aria-label={`Remove ${shot.label || 'this shot'}`}
-                  onClick={() => edit(() => setShots((current) => current.filter((_, i) => i !== index)))}>
+                  onClick={() => edit((now) => ({ shots: now.shots.filter((_, i) => i !== index) }))}>
                   <Trash2 size={14} aria-hidden="true" /> Remove
                 </button>
               </div>
@@ -256,9 +264,9 @@ export default function WorldDirectTab({ project, onSaved }) {
           ))}
         </ol>
         <button type="button" className="port-btn-secondary text-xs inline-flex items-center gap-1" disabled={shots.length >= 40}
-          onClick={() => edit(() => setShots((current) => [...current, {
+          onClick={() => edit(({ shots: current }) => ({ shots: [...current, {
             id: nextShotId(current), label: `Shot ${current.length + 1}`, start: current.length ? current.at(-1).start + 2 : 0, framing: current.length ? 'medium' : 'wide',
-          }]))}>
+          }] }))}>
           <Plus size={12} aria-hidden="true" /> Add a shot
         </button>
       </section>
@@ -272,11 +280,21 @@ export default function WorldDirectTab({ project, onSaved }) {
           </ul>
         </div>
       )}
+      {conflict && (
+        <div role="alert" className="space-y-2 rounded border border-port-warning p-2 text-xs">
+          <p className="text-port-warning">The scene's direction was changed somewhere else while you were editing it. Your edits are not saved yet.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0" disabled={locked}
+              onClick={() => setDraft((current) => ({ ...current, from: stored }))}>Keep my edits</button>
+            <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0" disabled={locked} onClick={discard}>Use the new direction</button>
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={locked || !dirty} onClick={() => save()}>
+        <button type="button" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={locked || !dirty || conflict} onClick={() => save()}>
           <Save size={14} aria-hidden="true" /> Save direction
         </button>
-        <button type="button" className="port-btn-secondary text-sm" disabled={locked || !dirty} onClick={() => { adopt(scene); setFindings([]); }}>
+        <button type="button" className="port-btn-secondary text-sm" disabled={locked || !dirty} onClick={discard}>
           Undo edits
         </button>
       </div>
