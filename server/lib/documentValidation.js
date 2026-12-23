@@ -1,5 +1,5 @@
 /**
- * Zod schemas for the app/GSD document update routes and the legacy export route.
+ * Zod schemas for the app document update route and the legacy export route.
  *
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
@@ -7,9 +7,8 @@
 import { z } from './schema/index.js';
 
 /**
- * Body schema for PUT /api/apps/:id/documents/*docPath and
- * PUT /api/cos/gsd/projects/:appId/documents/:docName.
- * Both routes accept a content string plus an optional commit message.
+ * Body schema for PUT /api/apps/:id/documents/*docPath: a content string
+ * plus an optional commit message.
  */
 export const documentUpdateSchema = z.object({
   content: z.string().max(500000),

@@ -34,7 +34,6 @@ export const WORKSPACES = Object.freeze({
 });
 
 export const TABS = Object.freeze({
-  cosGsd: 'Projects',
   processesPm2: 'Background Processes',
 });
 

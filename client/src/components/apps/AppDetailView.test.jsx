@@ -57,7 +57,7 @@ const APP_IDS = new Set([APP.id, 'app-2', PORTOS_APP_ID]);
 const APP_READS = {
   agents: { agents: [] },
   'claim-reviewers': { reviewers: [] },
-  documents: { documents: [], gsd: {} },
+  documents: { documents: [] },
   issues: { issues: [], reason: 'no-open-issues' },
   'lane-health': { lanes: [] },
   'launch-videos': { videos: [] },
@@ -101,7 +101,7 @@ const GIT_READS = {
   '/api/git/remote-branches': { branches: [] },
 };
 
-const FEATURES = ['datadog', 'jira', 'gsd'];
+const FEATURES = ['datadog', 'jira'];
 const enabledFeatures = () => FEATURES.map(id => ({ id, enabled: true }));
 let features;
 beforeEach(() => {
@@ -144,7 +144,6 @@ const TAB_CONTENT = {
   datadog: 'DataDog monitoring is not configured for this app.',
   documents: 'No documents found',
   git: /Not a git repository/,
-  gsd: 'GSD Project Setup',
   issues: 'No open issues on this tracker.',
   'pull-requests': 'No open pull requests or merge requests.',
   jira: 'JIRA Configuration',
@@ -329,7 +328,6 @@ describe('AppDetailView managed-app feature tabs', () => {
     features = [
       { id: 'datadog', enabled: false },
       { id: 'jira', enabled: false },
-      { id: 'gsd', enabled: false },
     ];
 
     renderDetail();
@@ -337,33 +335,29 @@ describe('AppDetailView managed-app feature tabs', () => {
     await screen.findByRole('heading', { name: 'Example App' });
     expect(screen.queryByRole('tab', { name: 'DataDog' })).toBeNull();
     expect(screen.queryByRole('tab', { name: 'JIRA' })).toBeNull();
-    expect(screen.queryByRole('tab', { name: 'GSD' })).toBeNull();
   });
 
   it('lets app overrides show or hide tabs independently of global settings', async () => {
     features = [
       { id: 'datadog', enabled: false },
-      { id: 'jira', enabled: false },
-      { id: 'gsd', enabled: true },
+      { id: 'jira', enabled: true },
     ];
     getApp.mockResolvedValue({
       ...APP,
-      featureOverrides: { datadog: true, jira: true, gsd: false },
+      featureOverrides: { datadog: true, jira: false },
     });
 
     renderDetail();
 
     await screen.findByRole('heading', { name: 'Example App' });
     expect(screen.getByRole('tab', { name: 'DataDog' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'JIRA' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'GSD' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'JIRA' })).toBeNull();
   });
 
   it('keeps a disabled feature tab reachable from a direct URL', async () => {
     features = [
       { id: 'datadog', enabled: false },
       { id: 'jira', enabled: false },
-      { id: 'gsd', enabled: false },
     ];
 
     renderDetail('/apps/app-1/datadog');

@@ -387,7 +387,7 @@ describe('useShellSession', () => {
   });
 
   // The `?cmd=` deep link is a contract with every page that links INTO the
-  // shell — the AI Providers card's "Launch in Shell" button, the GSD/Apps
+  // shell — the AI Providers card's "Launch in Shell" button, the Apps
   // "open claude here" buttons. If this hook stopped consuming the param the
   // buttons would silently drop the user at a bare prompt with no error, so pin
   // that the query param reaches the server as `shell:start { initialCommand }`.

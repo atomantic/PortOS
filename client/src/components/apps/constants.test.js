@@ -28,10 +28,9 @@ describe('appUsesJira', () => {
 });
 
 describe('managed-app feature overrides', () => {
-  it('marks DataDog, JIRA, and GSD as feature-gated detail tabs', () => {
+  it('marks DataDog and JIRA as feature-gated detail tabs', () => {
     expect(featureEntry('datadog').feature).toBe('datadog');
     expect(featureEntry('jira').feature).toBe('jira');
-    expect(featureEntry('gsd').feature).toBe('gsd');
   });
 
   it('inherits the global setting when no app override exists', () => {

@@ -44,7 +44,7 @@ export const FIRST_RUN_MISSIONS = Object.freeze([
     description: 'Launch and manage the apps on this install.',
     to: '/apps',
     icon: 'Monitor',
-    features: Object.freeze(['gsd']),
+    features: Object.freeze([]),
   }),
   Object.freeze({
     id: 'delegate-work',

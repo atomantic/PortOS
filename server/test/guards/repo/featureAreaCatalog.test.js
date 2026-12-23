@@ -213,7 +213,7 @@ describe('feature area catalog', () => {
   // the complexity shortlist (`complexity-report.js --exclude-area`). That subtraction is exact only while no other area
   // claims the same file: a shared file would leave a P1 area's code unaudited.
   it('builds the same tier inventory the area patterns describe: P3 removed, unlisted files P1', () => {
-    const ids = { p0: ['brain', 'cos'], p2: ['jira'], p3: ['gsd', 'music-video', 'settings-core'] };
+    const ids = { p0: ['brain', 'cos'], p2: ['jira'], p3: ['docker-containment', 'music-video', 'settings-core'] };
     // The patterns an audit used to be told to apply by hand, applied with the matcher it was told to use.
     const matching = (tier) => files.filter((file) => ids[tier]
       .some((id) => getFeatureArea(id).codeGlobs.some((glob) => posix.matchesGlob(file, glob))));

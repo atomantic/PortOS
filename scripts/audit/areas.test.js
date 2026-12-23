@@ -32,7 +32,7 @@ describe('areas audit', () => {
 
   it('prints one tier and path per line, and refuses an unknown area id', async () => {
     const { collectTierInventory, formatTierInventory } = await import('./areas.js');
-    const tiers = collectTierInventory({ p3: ['gsd'], files: ['server/services/unownedExample.js'] });
+    const tiers = collectTierInventory({ p3: ['docker-containment'], files: ['server/services/unownedExample.js'] });
     expect(formatTierInventory(tiers)).toBe('P1 server/services/unownedExample.js');
     expect(() => collectTierInventory({ p2: ['no-such-area'], files: [] })).toThrow('Unknown feature area: no-such-area');
   });
@@ -40,12 +40,12 @@ describe('areas audit', () => {
   it('runs the command an audit prompt prints: P3 leaves the output, and a bad id prints no inventory', () => {
     const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./areas.js', import.meta.url)), ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
 
-    const narrowed = run('--inventory', '--p0=brain', '--p3=gsd');
+    const narrowed = run('--inventory', '--p0=brain', '--p3=docker-containment');
     expect(narrowed.status, narrowed.stderr).toBe(0);
     expect(narrowed.stdout).toMatch(/^P0 /);
     expect(narrowed.stdout).toContain('\nP1 ');
     expect(narrowed.stdout).not.toMatch(/^P3 /m);
-    expect(run('--inventory', '--keep-p3', '--p3=gsd').stdout).toMatch(/^P3 /m);
+    expect(run('--inventory', '--keep-p3', '--p3=docker-containment').stdout).toMatch(/^P3 /m);
 
     const unknown = run('--inventory', '--p3=no-such-area');
     expect(unknown.status).toBe(1);
@@ -53,8 +53,8 @@ describe('areas audit', () => {
     expect(unknown.stderr).toContain('Unknown feature area: no-such-area');
 
     // A repeated flag adds to the tier; an empty one, two tiers for one area or a missing --inventory is refused.
-    expect(run('--inventory', '--keep-p3', '--p3=gsd', '--p3=jira').stdout).toBe(run('--inventory', '--keep-p3', '--p3=gsd,jira').stdout);
-    for (const args of [['--inventory', '--p3='], ['--inventory', '--p0=gsd', '--p2=gsd'], ['--p3=gsd']]) {
+    expect(run('--inventory', '--keep-p3', '--p3=docker-containment', '--p3=jira').stdout).toBe(run('--inventory', '--keep-p3', '--p3=docker-containment,jira').stdout);
+    for (const args of [['--inventory', '--p3='], ['--inventory', '--p0=docker-containment', '--p2=docker-containment'], ['--p3=docker-containment']]) {
       const refused = run(...args);
       expect(refused.status, args.join(' ')).toBe(1);
       expect(refused.stdout, args.join(' ')).toBe('');

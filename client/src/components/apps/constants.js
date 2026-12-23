@@ -194,7 +194,6 @@ export const APP_DETAIL_TABS = [
   { id: 'datadog', label: 'DataDog', feature: 'datadog' },
   { id: 'documents', label: 'Documents' },
   { id: 'git', label: 'Git' },
-  { id: 'gsd', label: 'GSD', feature: 'gsd' },
   { id: 'issues', label: 'Issues' },
   { id: 'pull-requests', label: 'PRs / MRs' },
   { id: 'jira', label: 'JIRA', feature: 'jira' },

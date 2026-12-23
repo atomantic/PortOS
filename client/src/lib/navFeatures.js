@@ -1,7 +1,7 @@
 // The one gate every BROWSE surface applies to the nav manifest.
 //
 // `filterNavByFeatures(navEntries, isFeatureEnabled)` — drops nav-manifest entries whose optional
-// instance feature (`post`, `datadog`, `jira`, `gsd`) is off. The single gate for BROWSE surfaces
+// instance feature (`post`, `datadog`, `jira`, `eidoverse`) is off. The single gate for BROWSE surfaces
 // (sidebar, ⌘K); routes stay reachable by URL, bookmark, and voice. Pair with `useInstanceFeatures`.
 //
 // `GET /api/palette/manifest` ships each entry's optional `feature` tag rather

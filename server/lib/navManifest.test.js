@@ -343,12 +343,11 @@ describe('nav contract — instance-feature gating', () => {
     }
   });
 
-  it('gates the DataDog, JIRA, and GSD feature pages', () => {
+  it('gates the DataDog and JIRA feature pages', () => {
     const byId = Object.fromEntries(NAV_COMMANDS.map((c) => [c.id, c.feature]));
     expect(byId['nav.devtools.datadog']).toBe('datadog');
     expect(byId['nav.devtools.jira']).toBe('jira');
     expect(byId['nav.devtools.jira-reports']).toBe('jira');
-    expect(byId['nav.cos.gsd']).toBe('gsd');
   });
 
   it('gates the Eidoverse host page on its installed feature', () => {
@@ -580,9 +579,9 @@ describe('resolveNavCommand — fuzzy matching', () => {
   });
 
   it('surfaces the matched alias for logging/telemetry', () => {
-    const hit = resolveNavCommand('gsd');
-    expect(hit?.matched).toBe('gsd');
-    expect(hit?.path).toBe('/cos/gsd');
+    const hit = resolveNavCommand('pm2');
+    expect(hit?.matched).toBe('pm2');
+    expect(hit?.path).toBe('/devtools/processes');
   });
 });
 
@@ -1066,7 +1065,6 @@ describe('nav contract — centralized UI copy consistency', () => {
   it('aligns section labels, workspace tabs, and primary labels with ui/copyGlossary', () => {
     expect(SECTION_FEATURE.get(WORKSPACES.brainTraining.label)).toBe('post');
     expect(SECTION_FEATURE.has('POST')).toBe(false);
-    expect(NAV_COMMANDS.find((c) => c.id === 'nav.cos.gsd')?.label).toBe(TABS.cosGsd);
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.devtools.processes')?.tabLabel).toBe(TABS.processesPm2);
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.models.llms.jev')?.label).toBe(LOCAL_MODEL_ENGINES.jev.name);
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.models.laya-mlx')?.label).toBe(LOCAL_MODEL_ENGINES['laya-mlx'].name);
@@ -1091,7 +1089,6 @@ describe('nav contract — centralized UI copy consistency', () => {
     ['meatspace', '/meatspace/overview'],
     ['post', '/post/launcher'],
     ['cos', '/cos/dashboard'],
-    ['gsd', '/cos/gsd'],
     ['pm2', '/devtools/processes'],
     ['jev', '/models/decision-classifiers/jev'],
     ['laya-mlx', '/models/decision-classifiers/laya-mlx'],
