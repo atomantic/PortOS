@@ -52,7 +52,7 @@ function SynthTrackWave({ peaks, widthPx, color }) {
       ctx.fillRect(x, top, 1, Math.max(1, ((high - low) / 2) * height));
     }
   }, [peaks, widthPx, color]);
-  return <canvas ref={ref} className="pointer-events-none absolute inset-0 h-full w-full opacity-80" />;
+  return <canvas ref={ref} role="presentation" className="pointer-events-none absolute inset-0 h-full w-full opacity-80" />;
 }
 
 function SynthWindowRegions({ name, windows, bars, widthPx, color, onEdit }) {
@@ -162,6 +162,7 @@ export default function DawSynthTrackRow({
               type="button"
               className="min-w-0 flex-1 truncate text-left font-mono text-xs font-medium text-gray-100 hover:text-port-accent"
               title={`Inspect ${track.name}`}
+              aria-pressed={selected}
               onClick={onSelect}
             >
               {track.name}

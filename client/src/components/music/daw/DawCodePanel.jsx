@@ -142,6 +142,7 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
             <button
               key={name}
               type="button"
+              aria-pressed={focusTrack === name}
               onClick={() => locateTrack(name)}
               className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] transition-colors ${
                 focusTrack === name ? 'border-port-accent bg-port-accent/15 text-port-text' : 'border-port-border bg-port-bg text-gray-300 hover:border-port-accent'
@@ -463,9 +464,11 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
               {saving ? `Recording ${formatTimecode(recordedSec)}…` : 'Record to lane'}
             </button>
           </div>
-          {frameState === 'blocked' && (
-            <p className="text-xs text-port-warning">Click “Enable audio” in the player bar above to unlock audio.</p>
-          )}
+          <div role="status">
+            {frameState === 'blocked' && (
+              <p className="text-xs text-port-warning">Click “Enable audio” in the player bar above to unlock audio.</p>
+            )}
+          </div>
           <p className="text-[11px] text-port-text-subtle">
             Audition plays in an isolated browser sandbox; Record to lane captures a WAV take and places it on the DAW timeline at bar 1.
           </p>

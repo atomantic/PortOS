@@ -15,7 +15,7 @@ import Modal from '../../ui/Modal';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import FilePickerButton from '../../ui/FilePickerButton';
 import LoadFailedState from '../../ui/LoadFailedState';
-import TabPills from '../../ui/TabPills';
+import TabPills, { TabPanel } from '../../ui/TabPills';
 import { formatDurationSec, formatTimecode, timeAgo } from '../../../lib/formatters';
 import {
   createDawSession, deleteDawSession, importDawBundle, openDawTrackProject,
@@ -233,6 +233,9 @@ function BrowserBody({
     matchesQuery(file.label, file.filename, file.title, file.artist)
   )), [filesState.files, query]);
 
+  // On the page the browser sits under the page title; in its dialog, under the dialog's.
+  const SectionHeading = embedded ? 'h2' : 'h3';
+
   return (
     <div className={embedded ? 'mx-auto flex h-full max-w-4xl flex-col gap-3 p-4' : 'flex max-h-[78vh] flex-col gap-3'}>
       <div className="flex flex-wrap items-center gap-2">
@@ -247,7 +250,7 @@ function BrowserBody({
             className={`${FIELD_CLASS} pl-8`}
           />
         </div>
-        <button type="button" className={PRIMARY_BTN} onClick={() => setShowNew((prev) => !prev)}>
+        <button type="button" className={PRIMARY_BTN} aria-expanded={showNew} onClick={() => setShowNew((prev) => !prev)}>
           <Plus className="h-4 w-4" aria-hidden="true" /> New project
         </button>
       </div>
@@ -301,7 +304,7 @@ function BrowserBody({
 
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
+      <TabPanel prefix="daw-browser" tabId={tab} className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5">
         {tab === 'projects' && (
           list.status === 'error' ? (
             <LoadFailedState title="Could not load DAW projects" hint={list.error} onRetry={list.reload} />
@@ -313,9 +316,9 @@ function BrowserBody({
             <>
               {filteredSessions.length > 0 && (
                 <section aria-label="DAW projects" className="space-y-1.5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-port-text-muted">
+                  <SectionHeading className="text-[11px] font-semibold uppercase tracking-wider text-port-text-muted">
                     DAW projects ({filteredSessions.length})
-                  </h3>
+                  </SectionHeading>
                   <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
                     {filteredSessions.map((session) => {
                       const active = session.id === currentSessionId;
@@ -369,9 +372,9 @@ function BrowserBody({
 
               {filteredLibrary.length > 0 && (
                 <section aria-label="Library tracks" className="space-y-1.5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-port-text-muted">
+                  <SectionHeading className="text-[11px] font-semibold uppercase tracking-wider text-port-text-muted">
                     Music library ({filteredLibrary.length})
-                  </h3>
+                  </SectionHeading>
                   <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
                     {filteredLibrary.map((item) => {
                       const isOpening = busyKey === `track:${item.trackId}`;
@@ -527,7 +530,7 @@ function BrowserBody({
             </div>
           </div>
         )}
-      </div>
+      </TabPanel>
     </div>
   );
 }

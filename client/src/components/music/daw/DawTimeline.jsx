@@ -155,7 +155,7 @@ function SynthGroupHeader({ lane, score, session, width, headerWidthRem, selecte
       <div className={`sticky left-0 z-10 flex shrink-0 items-center gap-1.5 border-r border-port-border px-2 py-1 ${selected ? 'bg-port-accent/15' : 'bg-port-card/90'}`}
         style={{ width: `${headerWidthRem}rem` }}>
         <button type="button" className="min-w-0 flex-1 truncate text-left text-[11px] font-semibold text-white hover:text-port-accent"
-          title={`Select ${lane.name} Synth group`} onClick={onSelect}>
+          title={`Select ${lane.name} Synth group`} aria-pressed={selected} onClick={onSelect}>
           {lane.name}
         </button>
         <span className="shrink-0 font-mono text-[10px] text-port-text-muted">{score.tracks.length} tracks</span>

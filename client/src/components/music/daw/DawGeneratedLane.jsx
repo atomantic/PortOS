@@ -257,7 +257,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
       )}
       {phase === 'saving' && <p role="status" className="text-xs text-gray-400">Saving the take…</p>}
       {setupLog !== null && (
-        <pre aria-label="SuperCollider setup log" className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded border border-port-border bg-port-bg p-2 text-[11px] text-gray-400">
+        <pre role="log" aria-label="SuperCollider setup log" className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded border border-port-border bg-port-bg p-2 text-[11px] text-gray-400">
           {setupLog.slice(-24).join('\n') || 'Starting SuperCollider setup…'}
         </pre>
       )}

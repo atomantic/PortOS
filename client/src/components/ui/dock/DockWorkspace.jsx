@@ -311,6 +311,7 @@ export default function DockWorkspace({
 
   return (
     <div
+      role="region"
       aria-label={ariaLabel}
       className={`port-dock-workspace ${flush ? '' : 'p-1.5'} ${className}`}
     >
