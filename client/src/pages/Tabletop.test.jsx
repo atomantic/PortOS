@@ -375,6 +375,15 @@ describe('Tabletop page', () => {
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'harbor-lights-print.pdf', 'application/pdf'));
   });
 
+  it('names a card back that would print without a review', async () => {
+    api.getTabletopGame.mockResolvedValueOnce({
+      ...baseGame,
+      components: [baseGame.components[0], { ...baseGame.components[0], id: 'cmp-back', name: 'Storm back', cardBack: true, status: 'draft' }],
+    });
+    renderAt('/tabletop/tabletop-1/print');
+    expect(await screen.findByText(/^1 card back still in draft/)).toBeInTheDocument();
+  });
+
   it('drops the Approved badge as soon as a re-render files a new image', async () => {
     api.getTabletopGame.mockResolvedValueOnce({
       ...baseGame,
