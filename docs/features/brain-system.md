@@ -12,6 +12,14 @@ Under **Digest**, generate a daily summary or a weekly review of open loops. Sch
 
 Paste a single video URL into **Quick Capture**. Open the advanced controls to choose artifacts, tags and a prompt for follow-up. Review captures in **Brain → YouTube**. Downloads and provider calls happen through user actions or configured jobs.
 
+## Continue a story from an imported ChatGPT conversation
+
+In **Brain → Memory**, turn on **Your writing** to list only the imported conversations in which you wrote a message of more than 200 words. Each one shows the length of your longest message. Open a conversation and choose **Open in Writers Room**. Select the messages that are the story. PortOS starts with your long messages, without earlier versions of the same text, or with ChatGPT's when ChatGPT told the story. The draft gets each selected message whole and unchanged, in conversation order. No model is called.
+
+A Brain thread links the conversation and the work. The conversation shows the work it became, and the work shows **Developed from** with the conversation. Opening the conversation again leads to that work. **Start another work** makes a second one from other messages.
+
+The Memory entry of a long conversation holds only its beginning. The complete text is in an archive that stays on the machine that imported it, so the message list and the filter work only there. To get them on another machine, import the same ChatGPT export on it. Existing entries stay as they are.
+
 ## Exchange IdeaLoom lists with Obsidian
 
 Open **Brain → Ideas**. IdeaLoom lists are separate from Brain ideas. Enable the integration and select an existing Obsidian vault to use **Import** and **Export**. Import scans only the vault's `Idea Loom/` folder. Review the per-note result for skipped, conflicted, missing, malformed and unavailable notes.

@@ -1,0 +1,74 @@
+/** ConversationStoryPicker — choose which messages of an imported conversation are the story, and open them as a Writers Room work. */
+
+import { useMemo, useState } from 'react';
+import { NotebookPen } from '../icons';
+import { useNavigate } from '../../lib/router/index.js';
+import { useAsyncAction } from '../../hooks/useAsyncAction';
+import { defaultStorySide, storyMessages, writingOf } from '../../lib/conversationStory.js';
+import { formatCount } from '../../lib/formatters';
+import { pluralize } from '../../lib/textUtils.js';
+import { openConversationStory } from '../../services/apiBrain.js';
+
+const wordCount = (n) => pluralize(n, 'word', 'words', formatCount);
+
+export default function ConversationStoryPicker({ memoryId, messages, another, onCancel }) {
+  const navigate = useNavigate();
+  const rows = useMemo(() => storyMessages(messages), [messages]);
+  const [picked, setPicked] = useState(() => new Set(writingOf(rows, defaultStorySide(rows))));
+  const chosen = rows.filter((row) => picked.has(row.id));
+  const words = chosen.reduce((sum, row) => sum + row.words, 0);
+
+  const toggle = (id) => setPicked((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  const [open, opening] = useAsyncAction(async () => {
+    const { openPath } = await openConversationStory(memoryId, { messageIds: chosen.map((row) => row.id), another }, { silent: true });
+    navigate(openPath);
+  }, { errorMessage: 'Could not open the story' });
+
+  return (
+    <section aria-label="Choose the story" className="min-h-0 flex-1 flex flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="px-4 py-3 space-y-2 border-b border-port-border">
+          <h4 className="text-sm font-medium text-port-text">Which messages are the story?</h4>
+          <p className="text-xs text-port-text-muted">The draft gets the full text of each one, unchanged and in this order.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="port-btn port-btn-secondary" onClick={() => setPicked(new Set(writingOf(rows, 'user')))}>Your writing</button>
+            <button type="button" className="port-btn port-btn-secondary" onClick={() => setPicked(new Set(writingOf(rows, 'assistant')))}>ChatGPT's</button>
+            <button type="button" className="port-btn port-btn-secondary" onClick={() => setPicked(new Set())}>None</button>
+          </div>
+        </div>
+        <ul className="divide-y divide-port-border">
+          {rows.map((row) => (
+            <li key={row.id}>
+              <label className={`flex gap-3 px-4 py-3 cursor-pointer hover:bg-port-border/30 ${picked.has(row.id) ? 'bg-port-accent/10' : ''}`}>
+                <input type="checkbox" checked={picked.has(row.id)} onChange={() => toggle(row.id)} className="mt-0.5 h-4 w-4 shrink-0 accent-port-accent" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs text-port-text-muted">
+                    <span className="font-medium text-port-text">{row.role === 'user' ? 'You' : 'ChatGPT'}</span>
+                    {` · ${wordCount(row.words)}`}
+                    {row.earlierVersion && ' · an earlier version of a later message'}
+                  </span>
+                  <span className="mt-0.5 text-sm text-port-text line-clamp-2 break-words">{row.text.slice(0, 300)}</span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-t border-port-border shrink-0">
+        <p role="status" className="text-xs text-port-text-muted">
+          {chosen.length ? `${wordCount(words)} in ${pluralize(chosen.length, 'message')}` : 'Choose at least one message.'}
+        </p>
+        <div className="flex gap-2">
+          <button type="button" className="port-btn port-btn-secondary" onClick={onCancel} disabled={opening}>Cancel</button>
+          <button type="button" className="port-btn port-btn-primary" onClick={open} disabled={opening || !chosen.length}>
+            <NotebookPen size={14} aria-hidden="true" /> {opening ? 'Opening…' : 'Open in Writers Room'}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
