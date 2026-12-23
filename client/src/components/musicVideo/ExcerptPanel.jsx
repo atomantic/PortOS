@@ -67,7 +67,7 @@ function NoteRow({ excerptId, note, busy, onEdit, onDelete, onSeek }) {
       {onSeek ? <button type="button" onClick={() => onSeek(note.atSec)} className="text-port-accent font-mono shrink-0 min-h-[44px] pointer-fine:sm:min-h-0" title="Jump to this moment">
         {fmt(note.atSec)}
       </button> : <span className="font-mono shrink-0">{fmt(note.atSec)}</span>}
-      <span className="min-w-0 flex-1 break-words">{note.note}</span>
+      <span className="min-w-48 flex-1 break-words">{note.note}</span>
       {note.verdict && <span className={`px-1.5 py-0.5 rounded text-[10px] uppercase shrink-0 ${VERDICT_STYLES[note.verdict] || ''}`}>{note.verdict}</span>}
       <div className="flex items-center gap-1 shrink-0">
         <button type="button" title="Flag an issue" aria-label="Flag an issue"
