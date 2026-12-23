@@ -206,12 +206,22 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
   // predicted slot: the improvement timer wakes for `nextRunAt`.
   const isWeekday = interval.weekdaysOnly ? instant => !isWeekend(instant, timezone) : undefined;
   const nextSlotAfter = from => parseCronToNextRun(effectiveCron, from, timezone, null, isWeekday);
+  const hasCron = effectiveType === INTERVAL_TYPES.CRON && isCronExpression(effectiveCron);
+  // When a park is really rechecked: a cron cadence also waits for a weekday and
+  // hour the expression covers, so a park can end before its recheck.
+  const parkRecheckAt = (parkUntil) => {
+    if (!hasCron || ((!isWeekday || isWeekday(parkUntil)) && isCoveredHour(effectiveCron, parkUntil, timezone))) {
+      return parkUntil;
+    }
+    return nextSlotAfter(new Date(parkUntil - 1))?.getTime() ?? parkUntil;
+  };
   if (isWeekday && !isWeekday(now)) {
-    const next = effectiveType === INTERVAL_TYPES.CRON && isCronExpression(effectiveCron)
-      ? nextSlotAfter(new Date(now))
+    const parkUntil = isPerpetual ? parkedUntilMs(appExecution) : 0;
+    const next = hasCron
+      ? (parkUntil > now ? parkRecheckAt(parkUntil) : nextSlotAfter(new Date(now))?.getTime())
       : null;
     return { shouldRun: false, reason: TASK_READINESS_REASON.WEEKDAY_ONLY,
-      ...(next && { nextRunAt: next.toISOString() }) };
+      ...(next && { nextRunAt: new Date(next).toISOString() }) };
   }
 
   const lastRun = appExecution.lastRun ? new Date(appExecution.lastRun).getTime() : 0;
@@ -231,7 +241,7 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
       return {
         shouldRun: false,
         reason: TASK_READINESS_REASON.PERPETUAL_PARKED,
-        nextRunAt: new Date(parkUntil).toISOString(),
+        nextRunAt: new Date(parkRecheckAt(parkUntil)).toISOString(),
         parkReason: appExecution.parkReason || null,
         parkActionableCount: appExecution.parkActionableCount ?? null
       };
