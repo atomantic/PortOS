@@ -30,7 +30,8 @@ Released: 2026-12-23
 
 ### Film, Music Video and animation
 
-- Render Vivix W1.2 reference-guided clips and A1 audio-driven lip-sync takes in Video Gen, Film and Music Video, with model availability, credit balances and estimates.
+- Render Vivix W1.2 reference-guided clips in Video Gen, Film and Music Video, with model availability, credit balances and estimates.
+- Use Vivix A1 audio-driven lip-sync takes in Video Gen and Music Video.
 - Open Vivix Avatar Studio to direct a live avatar session and record takes.
 - Use a shared Shot Studio drawer and docked shot controls to audition visual takes, move the source window at the playhead, adjust speed, reverse playback and control clip sound and holds.
 - Queue a new still or clip take for one Film shot with a preview of its renderer, prompt and price.
