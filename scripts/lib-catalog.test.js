@@ -185,7 +185,7 @@ describe('repository discovery from the CLI', () => {
   it('finds navigation commands by label and section and lists them without a filter', async () => {
     const hit = await run('--nav', 'Review Hub', 'main');
     expect(hit.status, hit.stderr).toBe(0);
-    expect(hit.stdout.trim()).toMatch(/^nav\.review-hub — \/review — Main — Review Hub — area: [\w-]+$/);
+    expect(hit.stdout.trim()).toBe('nav.review-hub — /review — Main — Review Hub — area: cos');
     const all = await run('--nav');
     expect(all.status, all.stderr).toBe(0);
     expect(all.stdout).toContain('nav.dashboard — / — Main — Dashboard');
@@ -297,10 +297,29 @@ describe('repository discovery from the CLI', () => {
     expect(unknown.stdout).toContain('sync —');
   });
 
-  it.each(['Quota Burn', '/devtools/quota-burn'])('prints the whole area for the page %s', async (query) => {
+  it.each([
+    ['settings', ['health', 'settings-core']],
+    ['security', ['cos', 'apps-devtools', 'settings-core']],
+  ])('lists candidates when "%s" is one page\'s label and other areas match it', async (query, ids) => {
+    const result = await run('--area', query);
+    expect(result.status).toBe(1);
+    for (const id of ids) expect(result.stdout).toContain(`${id} — `);
+    expect(result.stdout).not.toContain('Code globs:');
+  });
+
+  it('reports the tracked directory rather than the page of the same name', async () => {
+    const result = await run('--area', 'autofixer');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/cos — .+: \d+ files\n/);
+    expect(result.stdout).toContain('shared code: ');
+  });
+
+  it.each([
+    ['Quota Burn', 'models-ai'], ['/devtools/quota-burn', 'models-ai'], ['quota-burn', 'models-ai'], ['mood-boards', 'story-studio'],
+  ])('prints the whole area for the page %s', async (query, id) => {
     const result = await run('--area', query);
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toMatch(/^models-ai — .+\nNav:\n/);
+    expect(result.stdout).toMatch(new RegExp(`^${id} — .+\\nNav:\\n`));
     expect(result.stdout).toContain('\nCode globs:\n');
   });
 

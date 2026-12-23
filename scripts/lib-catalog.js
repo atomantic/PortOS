@@ -313,17 +313,23 @@ export function formatEntry(
 
 const matchesArea = ({ id, label, codeGlobs }, query) => `${id} ${label} ${codeGlobs.join(' ')}`.toLowerCase().includes(query.toLowerCase());
 
-// Areas a title or nav label names exactly: an area's own label, or any nav command carrying it.
+// Areas a title names exactly, spaces or hyphens alike. A nav label alone may be only one area's sub-page,
+// so every other area matching the word is then a candidate too.
 async function areasForLabel(label) {
   const [{ FEATURE_AREAS, areaForNavPath }, { NAV_COMMANDS_WITH_SEARCH }] = await Promise.all([
     import('../server/lib/featureAreas.js'),
     import('../server/lib/navSearchMetadata.js'),
   ]);
-  const wanted = label.toLowerCase();
-  const found = new Set(FEATURE_AREAS.filter((area) => area.label.toLowerCase() === wanted));
+  const slug = (text) => text.toLowerCase().replaceAll(' ', '-');
+  const wanted = slug(label);
+  const own = FEATURE_AREAS.filter((area) => slug(area.label) === wanted);
+  const found = new Set(own);
   for (const command of NAV_COMMANDS_WITH_SEARCH) {
-    const area = command.label.toLowerCase() === wanted && areaForNavPath(command.path);
+    const area = slug(command.label) === wanted && areaForNavPath(command.path);
     if (area) found.add(area);
+  }
+  if (found.size && (!own.length || found.size > 1)) {
+    for (const area of FEATURE_AREAS) if (matchesArea(area, label)) found.add(area);
   }
   return [...found];
 }
@@ -340,22 +346,20 @@ async function runAreaDiscovery(query, { log = console.log, error = console.erro
     return 0;
   }
   let area = getFeatureArea(query.toLowerCase()) ?? (query.startsWith('/') ? areaForNavPath(query) : null);
-  if (!area && !query.startsWith('/')) {
+  const file = query.replaceAll('\\', '/').replace(/^\.\//, '');
+  const { trackedFiles } = await import('./lib/trackedFiles.js');
+  const relativeFile = !isAbsolute(file) && !file.startsWith('../') && posix.normalize(file) === file;
+  const isDirectory = !area && lstatSync(join(ROOT, file), { throwIfNoEntry: false })?.isDirectory();
+  const tracked = relativeFile && isDirectory ? trackedFiles(ROOT, [`:(top,glob)${file}/**`]) : [];
+  // A tracked directory outranks a page of the same name (`autofixer`).
+  if (!area && !tracked.length && !query.startsWith('/')) {
     const named = await areasForLabel(query);
-    if (named.length > 1) {
-      const partial = FEATURE_AREAS.filter((entry) => !named.includes(entry) && matchesArea(entry, query));
-      return listCandidates([...named, ...partial]);
-    }
+    if (named.length > 1) return listCandidates(named);
     area = named[0] ?? null;
   }
-  const file = query.replaceAll('\\', '/').replace(/^\.\//, '');
   let areas = area ? [area] : areasForFile(file);
   if (!area) {
-    const { trackedFiles } = await import('./lib/trackedFiles.js');
-    const relativeFile = !isAbsolute(file) && !file.startsWith('../') && posix.normalize(file) === file;
-    const isDirectory = lstatSync(join(ROOT, file), { throwIfNoEntry: false })?.isDirectory();
     if (relativeFile && isDirectory) {
-      const tracked = trackedFiles(ROOT, [`:(top,glob)${file}/**`]);
       if (!tracked.length) {
         error(`Not a tracked file: ${JSON.stringify(query)}`);
         return 1;
