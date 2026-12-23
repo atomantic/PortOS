@@ -128,6 +128,13 @@ describe('readTasteReactions', () => {
     expect(stateOf(sources, 'annotation').count).toBe(1);
   });
 
+  it('dates a pick by when the video was finished, not when the take was made', async () => {
+    stores.listAssetPrompts.mockResolvedValue(new Map([['video:v-1', { prompt: 'a slow turn', createdAt: day(2) }], ['video:final', { prompt: null, createdAt: day(20) }]]));
+    stores.listProjectFields.mockResolvedValue([project({ renderHistoryId: 'final', takes: [take('v-1', { selected: true })] })]);
+    const { reactions } = await readTasteReactions({ since: day(10) });
+    expect(reactions).toEqual([expect.objectContaining({ key: 'video:v-1', verdict: 'picked', subject: 'a slow turn', at: day(20) })]);
+  });
+
   it.each([
     ['commission', 'listCommissions', ['commission']],
     ['annotation', 'listAnnotations', ['annotation']],
