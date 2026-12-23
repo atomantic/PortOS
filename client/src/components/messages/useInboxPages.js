@@ -21,11 +21,9 @@ const toPage = (result, messages) => ({
 
 export default function useInboxPages({ accountId, search, triage, events, matchesEvent }) {
   const resourceKey = JSON.stringify([accountId, search, triage]);
-  const keyRef = useRef(resourceKey);
-  keyRef.current = resourceKey;
-  // How many rows the user has paged in; a reconciling read re-reads all of them.
+  // How many rows the user has paged in; every read covers all of them.
   const windowRef = useRef({ key: resourceKey, size: INBOX_PAGE_SIZE });
-  const [more, setMore] = useState({ key: resourceKey, loading: false, error: null });
+  const [loadingKey, setLoadingKey] = useState(null);
 
   const queryParams = useCallback(() => {
     const params = { summary: true };
@@ -67,24 +65,20 @@ export default function useInboxPages({ accountId, search, triage, events, match
     [updateData],
   );
 
-  const current = more.key === resourceKey ? more : { loading: false, error: null };
+  const hasMore = total !== null && messages.length < total;
 
+  // Widen the window and re-read it through the same single-flight resource. A
+  // separately appended offset page would skip or repeat rows when mail moved,
+  // and could land on a view that had since been reloaded.
   const loadMore = useSingleFlight(async () => {
-    const offset = messages.length;
-    setMore({ key: resourceKey, loading: true, error: null });
-    // Settle even after the filters changed, or returning to them shows a spinner
-    // forever. A newer filter's own request owns the state and is left alone.
-    const settle = error => setMore(previous => (previous.key === resourceKey
-      ? { key: resourceKey, loading: false, error } : previous));
-    const result = await getMessageInbox({ ...queryParams(), limit: INBOX_PAGE_SIZE, offset }, { silent: true })
-      .catch((error) => { settle(error); return null; });
-    if (!result) return;
-    settle(null);
-    if (keyRef.current !== resourceKey) return;
-    const rows = appendRows(messages, result.messages || []);
-    windowRef.current = { key: resourceKey, size: rows.length };
-    updatePage(previous => toPage(result, appendRows(previous.messages, result.messages || [])));
+    windowRef.current = { key: resourceKey, size: messages.length + INBOX_PAGE_SIZE };
+    setLoadingKey(resourceKey);
+    await refetch();
+    setLoadingKey(previous => (previous === resourceKey ? null : previous));
   }, () => resourceKey);
+
+  // A failed read that leaves the requested rows missing, as opposed to the end of the list.
+  const shortOfWindow = windowRef.current.key === resourceKey && windowRef.current.size > messages.length;
 
   return {
     messages,
@@ -94,9 +88,9 @@ export default function useInboxPages({ accountId, search, triage, events, match
     error,
     refetch,
     updatePage,
-    hasMore: total !== null && messages.length < total,
+    hasMore,
     loadMore,
-    loadingMore: current.loading,
-    moreError: current.error,
+    loadingMore: loadingKey === resourceKey,
+    moreError: hasMore && shortOfWindow ? error : null,
   };
 }
