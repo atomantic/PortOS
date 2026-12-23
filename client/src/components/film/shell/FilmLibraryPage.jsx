@@ -39,12 +39,12 @@ export default function FilmLibraryPage() {
     const { target } = await developIdea(idea.source, 'screenplay', { silent: true });
     if (mounted.current) navigate(target.openPath);
     // One click made a screenplay; one click takes it back and leaves the idea open.
-    showBoardUndoToast(`Screenplay started from “${idea.title}”`, async () => {
-      const undone = await undevelopIdea(idea.source, { kind: target.kind, id: target.id })
-        .then(() => deleteWritersRoomWork(target.id)).then(() => true, () => false);
-      if (undone) navigate('/film');
-      return undone;
-    });
+    showBoardUndoToast(`Screenplay started from “${idea.title}”`, () => undevelopIdea(idea.source, { kind: target.kind, id: target.id })
+      .then(() => {
+        // Leave the screenplay's page before it is gone.
+        navigate('/film');
+        return deleteWritersRoomWork(target.id);
+      }).then(() => true, () => false));
   });
   return (
     <PageLayout
