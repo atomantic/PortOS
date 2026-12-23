@@ -1,6 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  state: '/example/state',
   installed: vi.fn(),
   release: vi.fn(),
   install: vi.fn(),
@@ -15,6 +19,8 @@ const mocks = vi.hoisted(() => ({
     assertPortFree: vi.fn(),
     hasListener: vi.fn(async () => false),
     remove: vi.fn(),
+    launch: vi.fn(),
+    waitUntilReady: vi.fn(),
     read: vi.fn(async () => ({ app: null, active: false, owned: false })),
   },
 }));
@@ -26,7 +32,7 @@ vi.mock('./omlxManagedRuntime.js', () => ({
   installPinnedOmlx: mocks.install,
   listOmlxReleaseDirectories: mocks.listReleases,
   removeOmlxReleases: mocks.removeReleases,
-  omlxData: () => '/example/state',
+  omlxData: () => mocks.state,
   omlxExecutable: (version) => `/example/runtime-${version}/omlx-cli`,
   omlxRelease: mocks.release,
   readInstalledOmlxVersion: mocks.installed,
@@ -34,7 +40,7 @@ vi.mock('./omlxManagedRuntime.js', () => ({
   OMLX_VERSION: '0.8.5',
 }));
 
-import { getOmlxRuntimeStatus, installOmlxRuntime, probeOmlxEndpoint, uninstallOmlxRuntime } from './omlxServerManager.js';
+import { getOmlxRuntimeStatus, installOmlxRuntime, probeOmlxEndpoint, startOmlxServer, uninstallOmlxRuntime } from './omlxServerManager.js';
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -98,6 +104,48 @@ describe('oMLX managed readiness', () => {
     const request = vi.fn();
     await expect(probeOmlxEndpoint(undefined, request)).resolves.toBe(false);
     expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe('oMLX settings at start', () => {
+  const file = () => join(mocks.state, 'settings.json');
+  const startWith = async (saved) => {
+    if (saved !== undefined) await writeFile(file(), saved);
+    await startOmlxServer();
+    return JSON.parse(await readFile(file(), 'utf8'));
+  };
+  beforeEach(async () => {
+    mocks.state = await mkdtemp(join(tmpdir(), 'portos-omlx-'));
+    mocks.installed.mockResolvedValue('0.8.5');
+    mocks.release.mockResolvedValue({ file: 'fixture.dmg' });
+    mocks.daemon.requireStatus.mockResolvedValue({ app: null, active: false, owned: false });
+  });
+  afterEach(async () => {
+    await rm(mocks.state, { recursive: true, force: true });
+    mocks.state = '/example/state';
+  });
+
+  it.each([
+    ['a first start', undefined],
+    ['the defaults oMLX saved', JSON.stringify({ version: '1', server: { port: 8003, cors_origins: ['*'] }, auth: { api_key: null, secret_key: 'kept' } })],
+  ])('keeps web pages out of the server and its management on %s', async (_label, saved) => {
+    const first = await startWith(saved);
+    expect(first.server.cors_origins).toEqual([]);
+    expect(first.auth).toMatchObject({ api_key: expect.stringMatching(/^[0-9a-f]{48}$/), allow_unauthenticated_inference: true });
+    if (saved) expect(first).toMatchObject({ version: '1', server: { port: 8003 }, auth: { secret_key: 'kept' } });
+    expect(await startWith()).toEqual(first);
+    expect(mocks.daemon.launch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the key and the origins that the operator chose', async () => {
+    const chosen = { server: { cors_origins: ['http://127.0.0.1:3000'] }, auth: { api_key: 'operator-key', allow_unauthenticated_inference: false } };
+    expect(await startWith(JSON.stringify(chosen))).toEqual(chosen);
+  });
+
+  it('does not start over a settings file it cannot read', async () => {
+    await expect(startWith('{"auth":')).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
+    expect(await readFile(file(), 'utf8')).toBe('{"auth":');
+    expect(mocks.daemon.launch).not.toHaveBeenCalled();
   });
 });
 
