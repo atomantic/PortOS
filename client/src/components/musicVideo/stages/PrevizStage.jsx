@@ -169,14 +169,12 @@ function PrevizJobStatus({ jobs }) {
  * and "Undo skip" puts it back to waiting for cuts. Nothing is faked: the previz itself is untouched.
  */
 function PrevizSkip({ skippedAt, hasCuts, locked, onChange }) {
-  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const change = async (skipped) => {
     setBusy(true);
     // The page's save toasts its own failure and answers false.
-    const saved = await onChange(skipped);
+    await onChange(skipped);
     setBusy(false);
-    if (saved !== false) setConfirming(false);
   };
   if (skippedAt) {
     return (
@@ -187,11 +185,8 @@ function PrevizSkip({ skippedAt, hasCuts, locked, onChange }) {
     );
   }
   if (hasCuts) return null;
-  return confirming ? (
-    <ConfirmButtonPair prompt="Mark Previz done without building a greybox previz?" confirmText="Skip previz" tone="warning" busy={busy}
-      responsiveTouchTargets ariaLabel="Skip previz" confirmAriaLabel="Confirm skip previz" onConfirm={() => change(true)} onCancel={() => setConfirming(false)} />
-  ) : (
-    <button type="button" className={buttonCls} disabled={locked} onClick={() => setConfirming(true)}>Skip previz</button>
+  return (
+    <button type="button" className={buttonCls} disabled={locked || busy} aria-busy={busy} onClick={() => change(true)}>Skip previz</button>
   );
 }
 
