@@ -154,27 +154,30 @@ export async function sendStitchReport({ dryRun = false, reason = 'manual', deps
   const { spawn = bufferedSpawn, loadCli = loadStitchCli, readReport = readMetricsReport } = deps;
   return flight.run(dryRun ? 'dry-run' : 'send', async () => {
     const status = await getStitchReportingStatus();
-    if (!status.enabled) {
-      throw new ServerError('Stitch Loop reporting is off for this install. Turn it on in Settings > Features first.', { status: 409, code: 'STITCH_REPORTING_DISABLED' });
-    }
-    if (!status.workspaceId) {
-      throw new ServerError('Save a Stitch Loop workspace id first.', { status: 409, code: 'STITCH_WORKSPACE_MISSING' });
-    }
+    assertSendable(status);
+    // The configuration that authorized this send. Preparing the report and the
+    // first CLI download can take a while; if the owner turns reporting off or
+    // changes the workspace meanwhile, nothing more is spawned and no late
+    // result is written over the new configuration.
+    const authorized = { workspaceId: status.workspaceId, contextId: status.contextId };
     const payload = JSON.stringify(buildStitchContextPayload(await readReport()));
     const cliPath = await loadCli();
     const attemptAt = new Date().toISOString();
-    const create = () => runStitch(cliPath, ['create', 'context', '--json', payload, ...(dryRun ? ['--dry-run'] : [])], status.workspaceId, spawn);
+    const run = async (args) => {
+      await assertStillAuthorized(authorized);
+      return runStitch(cliPath, [...args, '--json', payload, ...(dryRun ? ['--dry-run'] : [])], authorized.workspaceId, spawn);
+    };
     let result;
-    let contextId = status.contextId;
+    let contextId = authorized.contextId;
     if (contextId) {
-      result = await runStitch(cliPath, ['edit', 'context', contextId, '--json', payload, ...(dryRun ? ['--dry-run'] : [])], status.workspaceId, spawn);
+      result = await run(['edit', 'context', contextId]);
       // The rolling context was deleted in Stitch: start a new one.
       if (!result.success && /NOT_FOUND|not found|404/i.test(`${result.stderr} ${result.stdout}`)) {
         contextId = null;
-        result = await create();
+        result = await run(['create', 'context']);
       }
     } else {
-      result = await create();
+      result = await run(['create', 'context']);
     }
     if (dryRun) {
       if (!result.success) throw new ServerError(cliFailure(result), { status: 502, code: 'STITCH_SEND_FAILED' });
@@ -183,14 +186,47 @@ export async function sendStitchReport({ dryRun = false, reason = 'manual', deps
     if (!result.success) {
       const lastError = cliFailure(result);
       console.log(`⚠️ Stitch Loop report not sent (${reason}): ${lastError}`);
-      await writeStitchSettings({ lastAttemptAt: attemptAt, lastError });
+      await writeSendResult(authorized, { lastAttemptAt: attemptAt, lastError });
       throw new ServerError(lastError, { status: 502, code: 'STITCH_SEND_FAILED' });
     }
     const nextContextId = contextId || parseStitchContextId(result.stdout);
     console.log(`📈 Stitch Loop report sent (${reason})${nextContextId ? '' : '; context id not reported, the next send creates a new one'}`);
-    await writeStitchSettings({ contextId: nextContextId, lastSentAt: attemptAt, lastAttemptAt: attemptAt, lastError: null });
+    await writeSendResult(authorized, { contextId: nextContextId, lastSentAt: attemptAt, lastAttemptAt: attemptAt, lastError: null });
     return getStitchReportingStatus();
   });
+}
+
+function assertSendable(status) {
+  if (!status.enabled) {
+    throw new ServerError('Stitch Loop reporting is off for this install. Turn it on in Settings > Features first.', { status: 409, code: 'STITCH_REPORTING_DISABLED' });
+  }
+  if (!status.workspaceId) {
+    throw new ServerError('Save a Stitch Loop workspace id first.', { status: 409, code: 'STITCH_WORKSPACE_MISSING' });
+  }
+}
+
+const sameConfiguration = (settings, authorized) => settings.workspaceId === authorized.workspaceId
+  && settings.contextId === authorized.contextId;
+
+async function assertStillAuthorized(authorized) {
+  const status = await getStitchReportingStatus();
+  assertSendable(status);
+  if (!sameConfiguration(status, authorized)) {
+    throw new ServerError('The Stitch Loop workspace changed while this report was being prepared, so it was not sent.', { status: 409, code: 'STITCH_CONFIGURATION_CHANGED' });
+  }
+}
+
+/** Record a send's outcome only if the configuration that authorized it is still the saved one. */
+async function writeSendResult(authorized, patch) {
+  let applied = false;
+  await updateSettingsWith((current) => {
+    const stored = normalizeStitchSettings(current?.[STITCH_SETTINGS_KEY]);
+    if (!sameConfiguration(stored, authorized)) return current;
+    applied = true;
+    return { ...current, [STITCH_SETTINGS_KEY]: normalizeStitchSettings({ ...stored, ...patch }) };
+  }, { actor: 'system' });
+  if (!applied) console.log('📈 Stitch Loop result not recorded: the workspace changed during the send');
+  return applied;
 }
 
 /** Whether the daily send is due. A failed attempt waits a full check interval before retrying. */

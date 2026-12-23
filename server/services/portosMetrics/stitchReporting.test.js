@@ -70,7 +70,6 @@ describe('sendStitchReport', () => {
     expect(state.settings[STITCH_SETTINGS_KEY].lastError).toMatch(/not signed in/);
     expect(state.settings[STITCH_SETTINGS_KEY].lastSentAt).toBeNull();
 
-    const before = JSON.stringify(state.settings);
     const dry = vi.fn(async () => ok('{}'));
     await expect(sendStitchReport({ dryRun: true, deps: deps(dry) })).resolves.toMatchObject({ dryRun: true });
     expect(dry.mock.calls[0][1]).toContain('--dry-run');
@@ -86,6 +85,47 @@ describe('sendStitchReport', () => {
     await sendStitchReport({ deps: deps(spawn) });
     expect(spawn.mock.calls[1][1].slice(1, 3)).toEqual(['create', 'context']);
     expect(state.settings[STITCH_SETTINGS_KEY].contextId).toBe('ctx-2');
+  });
+});
+
+describe('configuration changes during a send', () => {
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    return { promise, resolve };
+  };
+
+  it.each([
+    ['switching the workspace', () => saveStitchWorkspace('workspace-b')],
+    ['turning reporting off', async () => { state.enabled = false; }],
+  ])('spawns nothing after %s while the CLI is being prepared', async (_label, change) => {
+    state.enabled = true;
+    await saveStitchWorkspace('workspace-a');
+    const gate = deferred();
+    const spawn = vi.fn(async () => ok('{"id":"ctx-a"}'));
+    const d = { ...deps(spawn), loadCli: vi.fn(() => gate.promise) };
+    const sending = sendStitchReport({ deps: d });
+    await vi.waitFor(() => expect(d.loadCli).toHaveBeenCalled());
+    const before = JSON.stringify(state.settings);
+    await change();
+    const afterChange = JSON.stringify(state.settings);
+    gate.resolve('/runtime/stitch.js');
+    await expect(sending).rejects.toMatchObject({ status: 409 });
+    expect(spawn).not.toHaveBeenCalled();
+    expect(JSON.stringify(state.settings)).toBe(afterChange);
+  });
+
+  it('does not stamp a late result onto a workspace saved while the CLI was running', async () => {
+    state.enabled = true;
+    await saveStitchWorkspace('workspace-a');
+    const gate = deferred();
+    const spawn = vi.fn(() => gate.promise);
+    const sending = sendStitchReport({ deps: deps(spawn) });
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
+    await saveStitchWorkspace('workspace-b');
+    gate.resolve(ok('{"id":"ctx-a"}'));
+    await sending;
+    expect(state.settings[STITCH_SETTINGS_KEY]).toMatchObject({ workspaceId: 'workspace-b', contextId: null, lastSentAt: null });
   });
 });
 
