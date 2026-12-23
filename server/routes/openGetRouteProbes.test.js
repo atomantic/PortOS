@@ -156,8 +156,10 @@ const ROUTER_FACTORIES = {
   'prompts.js': 'createPortOSPromptsRoutes',
 };
 const CREDENTIAL_HEADER = /authorization|api-?key|token|cookie|secret|peer-auth/i;
-// A read that is still unanswered after this is reported as unexercised. Generous because a first
-// read can parse the whole tree (api-docs events/asyncapi), which passed 5 s on a loaded host.
+// A read is reported as timed out after this long with no answer to it or to any read beside it.
+// Every answer restarts the wait, because a slow first read (api-docs events/asyncapi parses the
+// whole tree) shares one thread with the rest of a concurrent pass, so on a loaded host a plain
+// per-read deadline also counts the other reads' work.
 const HANG_MS = 30_000;
 const CONCURRENCY = 16;
 // A pass is over when this long goes by without a new spawn or send.
@@ -200,16 +202,20 @@ const quiet = async () => {
   }
 };
 
+const deadlines = new Set();
+
 // `settled: false` leaves the settling to the caller, which does it once for a whole pass.
-const serve = async (address, { routers = mounts, settled = true } = {}) => {
+const serve = async (address, { routers = mounts, settled = true, hangMs = HANG_MS } = {}) => {
   const server = await loopback.startLoopbackServer(await harness.hostControlApp(address, routers));
   servers.push(server);
   const origin = `http://127.0.0.1:${server.address().port}`;
   return async (path, headers = {}) => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), HANG_MS);
+    const timer = setTimeout(() => controller.abort(), hangMs);
+    deadlines.add(timer);
     try {
       const response = await realFetch(`${origin}${path}`, { headers, signal: controller.signal, redirect: 'manual' });
+      for (const deadline of deadlines) deadline.refresh();
       if (response.headers.get('content-type')?.includes('text/event-stream')) {
         await settle();
         controller.abort();
@@ -221,6 +227,7 @@ const serve = async (address, { routers = mounts, settled = true } = {}) => {
       throw err;
     } finally {
       clearTimeout(timer);
+      deadlines.delete(timer);
       if (settled) await settle();
     }
   };
@@ -354,10 +361,12 @@ const readOneByOne = async (get, paths) => {
 
 /** `get` must not settle per read. */
 const probeRepeatedReads = async (get, paths) => {
+  const timedOut = [];
   const unexercised = [];
   await pooled(paths, async (path) => {
     const first = await get(fixturePath(path));
-    if (first.status === null || (first.status === 404 && first.text.includes('Cannot GET'))) unexercised.push(`GET ${path}`);
+    if (first.status === null) timedOut.push(`GET ${path}: timed out with no answer`);
+    else if (first.status === 404 && first.text.includes('Cannot GET')) unexercised.push(`GET ${path}`);
   });
   await quiet();
   const refreshes = paths.map((path) => BACKGROUND_REFRESHES[`GET ${path}`]).filter(Boolean);
@@ -381,7 +390,7 @@ const probeRepeatedReads = async (get, paths) => {
     // Work that does not recur one route at a time still failed the repeat.
     offenders.push(...(named.length ? named : [`no single route repeats it: ${unattributed.join('; ')}`]));
   }
-  return { unexercised, offenders };
+  return { timedOut, unexercised, offenders };
 };
 
 describe('open GET routes', () => {
@@ -392,9 +401,26 @@ describe('open GET routes', () => {
       .map(({ path }) => path);
     const result = await probeRepeatedReads(get, open);
     expect(open.length).toBeGreaterThan(500);
-    // A route listed here is not covered: it never answered, or its mount did not serve it.
-    expect(result).toEqual({ unexercised: [], offenders: [] });
+    // A route listed as timed out or unexercised is not covered: it never answered, or its mount
+    // did not serve it.
+    expect(result).toEqual({ timedOut: [], unexercised: [], offenders: [] });
   }, 300_000);
+
+  it('reports a read that never answers as timed out, apart from one no mount serves', async () => {
+    const { Router } = await import('../lib/http/index.js');
+    const router = Router();
+    router.get('/hang', () => {});
+    const routers = [['/api/fixture', router]];
+    const patient = await serve(harness.REMOTE_ADDRESS, { routers, settled: false });
+    const impatient = await serve(harness.REMOTE_ADDRESS, { routers, settled: false, hangMs: 100 });
+    const get = (path) => (path.endsWith('/hang') ? impatient : patient)(path);
+
+    expect(await probeRepeatedReads(get, ['/api/fixture/hang', '/api/fixture/absent'])).toEqual({
+      timedOut: ['GET /api/fixture/hang: timed out with no answer'],
+      unexercised: ['GET /api/fixture/absent'],
+      offenders: [],
+    });
+  });
 
   it('names a route that works on every read, and fails on work no single route repeats', async () => {
     const { execFile } = await import('node:child_process');
