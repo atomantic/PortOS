@@ -30,8 +30,8 @@ import { createImportedMusicVideoRecord } from './projects/projectsDB.js';
 import { projectTakeAssets } from './mediaPool.js';
 import * as projectLogic from './projects/projectsLogic.js';
 import { assertSupportedMusicVideoBundle, collectMusicVideoReferences, remapMusicVideoReferences } from './bundleReferences.js';
-import { omitFromMusicVideoBundle } from './bundleOmissions.js';
-import { carriedMediaRefs, devFilePath, musicVideoSoundTrackIds, rehomeDevArtifacts, remapCarried } from './bundleCarried.js';
+import { omitFromMusicVideoBundle, withoutVocalStem } from './bundleOmissions.js';
+import { carriedMediaRefs, devFilePath, musicVideoSoundTrackIds, rebindSong, rehomeDevArtifacts, remapCarried } from './bundleCarried.js';
 import { normalizeAudioLayers } from './audioLayers.js';
 import { normalizeSoundBed } from './soundBed.js';
 import { resolveDevArtifactFile } from './devArtifactStore.js';
@@ -363,9 +363,10 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
       const notes = ['The packaged soundtrack is attached locally; any source track link and project lineage are retained as provenance.',
         'Source image metadata and video history are retained as provenance; verify reused Catalog references before rendering again.'];
       const requiresCodeTrust = ['code', 'document'].includes(mapped.composition?.mode) || !!mapped.composition?.codeVideo || !!mapped.composition?.document || !!mapped.composition?.documentDraft;
-      const result = { ...mapped, id, parentProjectId: null, rootProjectId: null, trackId: null,
+      const songFilename = audio ? published.get(keyOf('music', audio.filename)).filename : null;
+      const result = { ...mapped, ...(audio ? rebindSong(mapped, audio.filename, songFilename) : {}), id, parentProjectId: null, rootProjectId: null, trackId: null,
         ...(requiresCodeTrust ? { importedCodeInert: true } : {}),
-        uploadedAudioFilename: audio ? published.get(keyOf('music', audio.filename)).filename : null,
+        uploadedAudioFilename: songFilename,
         bundleImport: { archiveSha256: archiveHash, instanceId: instance, requiresCodeTrust, ...(documents.length ? { documentAliases } : {}), sourceProject: project, sourceCatalog: catalog,
           sourceHistory: history, sourceCollection: collection, sourceAudio: audio, catalogReport: linked, notes,
           ...(omitted.length ? { omitted } : {}),

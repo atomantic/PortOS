@@ -6,6 +6,7 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
+import { keepSongTimingPatch, songAudioChange } from '../../lib/musicVideo/musicVideoSongAudio.js';
 import { normalizeAudioLayers } from './audioLayers.js';
 import { DEV_ARTIFACT_TYPES } from './devArtifacts.js';
 import { normalizeSoundBed } from './soundBed.js';
@@ -80,6 +81,17 @@ export function validateCarried(manifest) {
   }
   if (paths.size !== devFiles.length || used.size !== paths.size) throw bad('Music Video bundle contains unreferenced development files');
   return { media: [...carriedMediaRefs(project), ...soundTracks.map(track => ({ area: 'music', filename: track.filename }))], devFiles };
+}
+
+/**
+ * The song's file has another name after import. Tie the beat grid, lyric timing and stem made from it to
+ * that name, and leave what was already made from an older song out of date.
+ */
+export function rebindSong(project, from, to) {
+  const change = songAudioChange(project, from), timing = keepSongTimingPatch(project, to);
+  if (change?.analysisStale) delete timing.audioAnalysis;
+  if (change?.lyricsStale) delete timing.lyricTimingMasterFilename;
+  return { ...timing, ...(project.vocalStemMasterFilename === from ? { vocalStemMasterFilename: to } : {}) };
 }
 
 /** Rewrite the carried pointers of an imported project. `localName(area, filename)` names the published file. */
