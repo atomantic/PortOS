@@ -14,10 +14,13 @@ const WORKER_COUNTS = Object.freeze({ server: 4, client: 3 });
 export const DEFAULT_CO_LOCATED_GROUPS = Object.freeze([
   Object.freeze({
     id: 'ctc-numpy-venv',
-    reason: 'Both provision the CTC numpy venv; one shard owns them so a single job saves the ctc-venv cache instead of racing another shard for the key.',
+    reason: 'All provision the CTC numpy venv; one shard owns them so a single job saves the ctc-venv cache instead of racing another shard for the key.',
     files: Object.freeze([
       'scripts/ml/align_lyrics_ctc.test.js',
       'scripts/ml/avatarforcing/avatarforcing.test.js',
+      // Full runs only (run-ci-tests.js numpyVenvSuites).
+      'scripts/ml/_minimax_h3_mlx_history.test.js',
+      'scripts/ml/generate_wan22_cuda.test.js',
     ]),
   }),
 ]);

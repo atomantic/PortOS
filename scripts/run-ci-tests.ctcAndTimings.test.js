@@ -18,6 +18,20 @@ describe('ci.yml shard wiring', () => {
     try {
       const sources = ['server/lib/testHelper.js'];
       let probeIndex = 0;
+      // Full shards picked from the real partition: one that owns a media suite
+      // and no CTC suite (CI's four co-locate them), and one that owns neither.
+      const shardOwning = (matches) => {
+        for (const count of [8, 16, 32, 64, 128]) {
+          for (let index = 1; index <= count; index++) {
+            const { owned } = sliceTestCandidates({ scope: 'server', mode: 'full', repoFiles: [], repoRoot: join(import.meta.dirname, '..'),
+              shard: { index, count }, env: { ...process.env, PORTOS_CI_BROWSER_OWNER: 'unit' }, platform: process.platform });
+            if (matches(numpyVenvSuites('full').filter(suite => owned.includes(suite)))) return `${index}/${count}`;
+          }
+        }
+        throw new Error('no such shard in the server partition');
+      };
+      const mediaOnlyShard = shardOwning(held => held.length > 0 && !held.some(suite => numpyVenvSuites('related').includes(suite)));
+      const noVenvShard = shardOwning(held => held.length === 0);
       const toolsFor = async (mode, files, sources = [], shard = '1/1') => {
         const output = join(fixture, `github_output-${probeIndex++}`);
         writeFileSync(output, '');
@@ -36,7 +50,10 @@ describe('ci.yml shard wiring', () => {
         requiresNumpy('files', [ctc]),
         requiresNumpy('files', ['scripts/ml/avatarforcing/avatarforcing.test.js']),
         requiresNumpy('files', ['scripts/run-ci-tests.test.js']),
-        ...[1, 2, 3, 4].map(index => requiresNumpy('full', [], [], `${index}/4`)),
+        // The media suites are a full-run request: selecting one in a scoped run does not build the venv.
+        requiresNumpy('files', ['scripts/ml/generate_wan22_cuda.test.js']),
+        requiresNumpy('full', [], [], mediaOnlyShard),
+        requiresNumpy('full', [], [], noVenvShard),
         toolsFor('files', [media]).then(({ ffmpeg }) => `media=${ffmpeg}`),
         toolsFor('files', [ctc]).then(({ ffmpeg }) => `media=${ffmpeg}`),
         toolsFor('related', [], ['server/lib/video/clipTravel.js']).then(({ ffmpeg }) => `media=${ffmpeg}`),
@@ -46,18 +63,14 @@ describe('ci.yml shard wiring', () => {
         if (result.status === 'rejected') throw result.reason;
         return result.value;
       });
-      expect(values.slice(0, 6)).toEqual([
+      expect(values.slice(0, 7)).toEqual([
         'required=true', 'required=true', 'required=false',
-        'required=true', 'required=true', 'required=false',
+        'required=true', 'required=true', 'required=false', 'required=false',
       ]);
       // A full-plan shard requires the venv exactly when it owns a venv suite.
-      expect(values.slice(6, 10)).toEqual([1, 2, 3, 4].map((index) => {
-        const { owned } = sliceTestCandidates({ scope: 'server', mode: 'full', repoFiles: [], repoRoot: join(import.meta.dirname, '..'),
-          shard: { index, count: 4 }, env: process.env, platform: process.platform });
-        return `required=${numpyVenvSuites('full').some(suite => owned.includes(suite))}`;
-      }));
+      expect(values.slice(7, 9)).toEqual(['required=true', 'required=false']);
       // Only a selection that reaches an ffmpeg-backed suite installs the tools.
-      expect(values.slice(10)).toEqual(['media=true', 'media=false', 'media=true']);
+      expect(values.slice(9)).toEqual(['media=true', 'media=false', 'media=true']);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }

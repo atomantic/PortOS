@@ -26,6 +26,7 @@ import { createDiskFs } from './testMemo.js';
 import { FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, shardIndexes } from './ciPlanOutput.js';
 import { listWorkspaceTests, toRepoPath } from './workspaceTests.js';
 import { FILES, writeRepo } from './testMemoRunner.testFixtures.js';
+import { numpyVenvSuites } from '../run-ci-tests.js';
 
 const repoRootDir = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -128,8 +129,7 @@ describe('test inventory and sharding', () => {
       expect(owner, file).toBeGreaterThanOrEqual(1);
       expect(owner, file).toBeLessThanOrEqual(count);
     }
-    expect(SERVER_HEAVY_SHARD_OWNERS['scripts/ml/align_lyrics_ctc.test.js'])
-      .toBe(SERVER_HEAVY_SHARD_OWNERS['scripts/ml/avatarforcing/avatarforcing.test.js']);
+    expect(new Set(numpyVenvSuites('full').map((file) => SERVER_HEAVY_SHARD_OWNERS[file])).size).toBe(1);
   });
 
   it('partitions all four Windows slices exactly like Vitest\'s sequencer', async () => {

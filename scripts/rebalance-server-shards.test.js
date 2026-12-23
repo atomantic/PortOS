@@ -252,9 +252,9 @@ describe('rebalanceServerShards', () => {
     expect(manifest.version).toBe(1);
     expect(manifest.shardCount).toBe(4);
     expect(manifest.constraints.coLocatedGroups).toEqual(DEFAULT_CO_LOCATED_GROUPS);
-    const [ctcA, ctcB] = DEFAULT_CO_LOCATED_GROUPS[0].files;
-    expect(SERVER_HEAVY_SHARD_OWNERS[ctcA]).toBeDefined();
-    expect(SERVER_HEAVY_SHARD_OWNERS[ctcA]).toBe(SERVER_HEAVY_SHARD_OWNERS[ctcB]);
+    const venvOwners = DEFAULT_CO_LOCATED_GROUPS[0].files.map((file) => SERVER_HEAVY_SHARD_OWNERS[file]);
+    expect(venvOwners[0]).toBeDefined();
+    expect(new Set(venvOwners).size).toBe(1);
 
     const jobs = readCiJobs();
     expect(jobs.server).toContain('PORTOS_CI_TIMINGS_FILE:');
