@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from '../../lib/router/index.js';
 import {
@@ -41,6 +41,9 @@ export default function WorkEditorToolbar({
   const { popoverRef: overflowMenuRef, style: overflowStyle } = usePopoverPosition({
     open: overflowOpen, anchorRef: overflowTriggerRef, position: 'below', align: 'end', width: 240, gap: 4, constrainHeight: true,
   });
+  // Collapsing the header hides the trigger; close the menu with it so it cannot
+  // stay open anchored to a zero-rect trigger or reopen when the header expands.
+  useEffect(() => { if (headerCollapsed) setOverflowOpen(false); }, [headerCollapsed]);
   // The portaled menu is outside the wrapper in the DOM, so it counts as inside too;
   // otherwise a press on an entry would close the menu before the entry runs.
   useDismissablePopover(overflowOpen, () => setOverflowOpen(false), {
@@ -156,6 +159,14 @@ export default function WorkEditorToolbar({
         <button
           ref={overflowTriggerRef}
           onClick={() => setOverflowOpen((v) => !v)}
+          onKeyDown={(e) => {
+            // The portaled menu sits at the end of <body>, so Tab from an open trigger
+            // would skip it; send Tab into the first entry instead (Shift+Tab leaves).
+            if (e.key !== 'Tab' || !overflowOpen) return;
+            if (e.shiftKey) { setOverflowOpen(false); return; }
+            e.preventDefault();
+            overflowMenuRef.current?.querySelector('button:not(:disabled)')?.focus();
+          }}
           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center justify-center px-3 sm:px-2 py-1 min-h-[44px] sm:min-h-0 text-xs rounded bg-port-bg border border-port-border text-gray-300 hover:text-white"
           aria-label="Work menu"
           aria-expanded={overflowOpen}
@@ -163,9 +174,13 @@ export default function WorkEditorToolbar({
         >
           <MoreHorizontal size={14} />
         </button>
-        {overflowOpen && createPortal(
+        {overflowOpen && !headerCollapsed && createPortal(
           <div
             ref={overflowMenuRef}
+            onKeyDown={(e) => {
+              // Hand focus back to the trigger before unmounting, so the browser Tab continues from it.
+              if (e.key === 'Tab') { overflowTriggerRef.current?.focus(); setOverflowOpen(false); }
+            }}
             style={{
               left: overflowStyle?.left ?? '8px',
               top: overflowStyle?.top ?? '8px',
@@ -173,7 +188,7 @@ export default function WorkEditorToolbar({
               maxHeight: overflowStyle?.maxHeight,
               visibility: overflowStyle ? 'visible' : 'hidden',
             }}
-            className="fixed z-30 overflow-y-auto rounded-md border border-port-border bg-port-card shadow-xl py-1 text-xs"
+            className="fixed z-[100] overflow-y-auto rounded-md border border-port-border bg-port-card port-opaque-surface shadow-xl py-1 text-xs"
           >
             <MenuSection label="AI">
               <MenuItem icon={Clapperboard} label="Run Adapt (rebuild storyboard)" running={runningKind === ANALYSIS_KIND.SCRIPT} disabled={needsSavedDraft} title={analysisTitle} onClick={closeOverflowAnd(() => runAnalysis(ANALYSIS_KIND.SCRIPT))} />

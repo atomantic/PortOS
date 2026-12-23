@@ -356,8 +356,48 @@ describe('Writers Room focused writing', () => {
   });
 });
 
-// #9738: async Format / Polish results must not clobber newer local edits.
 describe('WorkEditor Work menu on a phone (390 x 664)', () => {
+  it('moves Tab from the open trigger into the first entry', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    const menuButton = screen.getByLabelText('Work menu');
+    await user.click(menuButton);
+
+    // The menu is portaled to the end of <body>; Tab must still reach its first entry.
+    await user.keyboard('{Tab}');
+    expect(screen.getByRole('button', { name: /Run Adapt/ })).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(menuButton).toHaveFocus();
+  });
+
+  it('closes the menu when the header collapses and does not reopen it on expand', async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [collapsed, setCollapsed] = useState(false);
+      return (
+        <>
+          <button onClick={() => setCollapsed((v) => !v)}>Toggle header</button>
+          <WorkEditor work={work} onChange={() => {}} headerCollapsed={collapsed} />
+        </>
+      );
+    }
+    const router = createMemoryRouter([{ path: '/writers-room', element: <Harness /> }], { initialEntries: ['/writers-room'] });
+    render(<RouterProvider router={router} />);
+    await act(async () => {});
+
+    await user.click(screen.getByLabelText('Work menu'));
+    expect(screen.getByRole('button', { name: 'Versions' })).toBeInTheDocument();
+
+    // fireEvent, not user.click: a real pointer press outside the menu would close it and hide the bug.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Toggle header' })); });
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+
+    // fireEvent, not user.click: a real pointer press outside the menu would close it and hide the bug.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Toggle header' })); });
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+  });
+
   // The menu is portaled to <body> and capped to the real space below its
   // trigger, so a short phone viewport scrolls the menu instead of clipping it.
   it('caps the menu height to the space left below the trigger and scrolls inside it', async () => {
@@ -394,6 +434,7 @@ describe('WorkEditor Work menu on a phone (390 x 664)', () => {
   });
 });
 
+// #9738: async Format / Polish results must not clobber newer local edits.
 describe('WorkEditor async buffer ownership (#9738)', () => {
   const deferred = () => {
     let resolve;
