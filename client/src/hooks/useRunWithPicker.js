@@ -66,6 +66,7 @@ export default function useRunWithPicker({ preselectDefaults = true, seed = null
 
   const selectorProps = {
     providers,
+    composeMethods: ['cli', 'tui'],
     selectedProviderId,
     selectedModel,
     availableModels,

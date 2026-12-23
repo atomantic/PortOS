@@ -118,7 +118,9 @@ CLI or TUI. Create combinations with **Custom…** and check them through the
 provider catalog and readiness view. A disabled or missing part, an
 incompatible route or a required credential that cannot be resolved makes
 the saved selection unavailable. PortOS preserves the selection so repairing
-the parts can restore it.
+the parts can restore it. Work that picked an unavailable provider stops and
+names it; only work with no pick uses the active provider. Fallbacks you
+configured still cover a provider that is rate limited or out of quota.
 
 Use **Save as preset** when a surface needs a stored provider. The global
 active provider, a preset's fallback field and managed-app task type

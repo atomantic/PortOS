@@ -160,24 +160,17 @@ describe('resolveAgentProviderAndModel', () => {
     expect(r.permanent).toBe(true);
   });
 
-  it('drops a model pin when the requested provider disappeared before the task ran', async () => {
-    const active = { id: 'codex', type: 'cli', models: ['gpt-5'], defaultModel: 'gpt-5' };
-    getProviderById.mockResolvedValue(null);
-    getActiveProvider.mockResolvedValue(active);
-    selectModelForTask.mockResolvedValue({
-      model: 'claude-sonnet',
-      tier: 'user-specified',
-      reason: 'user-preference',
-    });
+  it.each([
+    ['gone', null],
+    ['turned off', { id: 'claude.cli@example-service', type: 'cli', enabled: false }],
+  ])('refuses a task whose picked provider is %s instead of using the active one', async (_case, picked) => {
+    getProviderById.mockResolvedValue(picked);
+    getActiveProvider.mockResolvedValue({ id: 'codex', type: 'cli', defaultModel: 'gpt-5' });
 
-    const r = await resolveAgentProviderAndModel({
-      id: 't',
-      metadata: { provider: 'claude-code', model: 'claude-sonnet' },
-    });
+    const r = await resolveAgentProviderAndModel({ id: 't', metadata: { provider: 'claude.cli@example-service' } });
 
-    expect(r.ok).toBe(true);
-    expect(r.provider).toBe(active);
-    expect(r.selectedModel).toBe('gpt-5');
+    expect(r).toMatchObject({ ok: false, permanent: true, providerId: 'claude.cli@example-service' });
+    expect(r.error).toContain('"claude.cli@example-service" picked for this task is missing or turned off');
   });
 
   it('switches providers and returns the fallback chain model and effort', async () => {

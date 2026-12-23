@@ -2,14 +2,18 @@ import { isProcessProvider } from '../../lib/providers/providerTypes.js';
 import { effortAwareModelOptions } from '../../lib/providers/providerModels.js';
 import { filterRunnableProviders } from '../../lib/providers/providerSelection.js';
 import { resolveEffectiveProvider } from '../../lib/providers/providerAssignments.js';
+import { parseProviderRef } from '../../lib/providers/providerRef.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 
 /**
  * Whether an agent job's saved provider choice resolves to a file-writing
  * CLI/TUI harness at save time. HTTP API providers can generate text, but they
- * cannot perform the filesystem work an agent job promises to do.
+ * cannot perform the filesystem work an agent job promises to do. A custom
+ * combination is never in the list; its id names the method it runs in.
  */
 export const hasRunnableAgentProvider = (providers, providerId, activeProviderId) => {
+  const method = parseProviderRef(providerId)?.method;
+  if (method) return method !== 'api';
   const selectableProviders = filterRunnableProviders(providers, providerId);
   const { provider } = resolveEffectiveProvider(selectableProviders, providerId, activeProviderId);
   return isProcessProvider(provider);
@@ -53,6 +57,7 @@ export default function AgentJobProviderFields({
       <span className="text-xs text-gray-400 block mb-1">AI Provider &amp; Model (optional)</span>
       <ProviderModelSelector
         providers={selectableProviders}
+        composeMethods={['cli', 'tui']}
         selectedProviderId={data.providerId || ''}
         effectiveProviderId={effectiveProviderId}
         selectedModel={data.model || ''}
