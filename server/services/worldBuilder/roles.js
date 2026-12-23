@@ -6,7 +6,9 @@
  * model with no effort control. No provider calls.
  */
 import { ServerError } from '../../lib/errorHandler.js';
+import { canReviewImages } from '../../lib/image/imageReviewProviders.js';
 import { resolveCliEffort } from '../../lib/provider/providerModels.js';
+import { isAuthoringOneShotProvider } from '../../lib/provider/providerVendors.js';
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { mutateWorldProject } from './store.js';
 
@@ -24,6 +26,27 @@ async function enabledProvider(providerId) {
   return provider;
 }
 
+/**
+ * Roles that run now read untrusted material (imported reference images, a
+ * model's findings) and answer in JSON, so they run one-shot with no
+ * host-writing tool: the reviewer must see images that way (a vision API,
+ * Codex in its read-only sandbox, or Claude Code / Grok with only their read
+ * tool), the editor must run tool-free or read-only. The same tests back the
+ * providers route's `imageReview` / `authoringOneShot` flags the pickers filter on.
+ */
+const ROLE_CAPABILITY = {
+  reviewer: { allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok)' },
+  editor: { allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI)' },
+};
+
+/** Refuse a provider that cannot do this role's job safely. */
+export function assertRoleCapable(role, provider) {
+  const capability = ROLE_CAPABILITY[role];
+  if (!capability || capability.allowed(provider)) return;
+  throw new ServerError(`${provider.name || provider.id} cannot be the ${role}: it must ${capability.needs}.`,
+    { status: 400, code: 'PROVIDER_ROLE_UNSUPPORTED' });
+}
+
 /** An agent as it will run: `{ providerId, model, effort }` plus the provider record. */
 export async function resolveWorldAgent(input) {
   const provider = await enabledProvider(input?.providerId || null);
@@ -38,7 +61,13 @@ export async function resolveWorldAgent(input) {
 export async function setWorldRoles(projectId, patch) {
   const resolved = {};
   for (const [role, input] of Object.entries(patch)) {
-    resolved[role] = input ? (await resolveWorldAgent(input)).agent : null;
+    if (!input) {
+      resolved[role] = null;
+      continue;
+    }
+    const { provider, agent } = await resolveWorldAgent(input);
+    assertRoleCapable(role, provider);
+    resolved[role] = agent;
   }
   return mutateWorldProject(projectId, (current) => {
     const roles = { ...current.roles };

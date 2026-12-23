@@ -14,8 +14,8 @@ const ROLES = [
   ['rigger', 'Rigger', 'Rigs characters (with the rig stage).'],
   ['animator', 'Animator', 'Animates (with the animation stage).'],
   ['director', 'Director', 'Directs shots (with the direct stage).'],
-  ['reviewer', 'Reviewer', 'Reviews concepts and their maps now.'],
-  ['editor', 'Editor', 'Acts on a review now.'],
+  ['reviewer', 'Reviewer', 'Reviews concepts and their maps now. Needs a provider that can look at images without host tools.', 'imageReview'],
+  ['editor', 'Editor', 'Acts on a review now. Runs without host tools.', 'authoringOneShot'],
 ];
 const SEVERITY_TONE = { blocker: 'text-port-error', major: 'text-port-warning', minor: 'text-port-text-muted' };
 const STATUS_TONE = { running: 'text-port-accent', complete: 'text-port-success', failed: 'text-port-error', canceled: 'text-port-text-muted', queued: 'text-port-text-muted' };
@@ -86,9 +86,9 @@ export default function WorldRunsTab({ project, onSaved }) {
         <h2 id="world-roles" className="text-sm font-semibold text-port-text">Roles</h2>
         <p className="text-xs text-port-text-muted">Pick the provider, model and effort for each job. A blank role uses the active provider.</p>
         <div className="grid gap-3 md:grid-cols-2">
-          {ROLES.map(([role, label, help]) => (
+          {ROLES.map(([role, label, help, capability]) => (
             <div key={role} className="rounded border border-port-border p-2 space-y-1">
-              <WorldAgentPicker label={label} value={project.roles?.[role] || null} emptyLabel="Active provider" disabled={busy}
+              <WorldAgentPicker label={label} value={project.roles?.[role] || null} emptyLabel="Active provider" capability={capability} disabled={busy}
                 onChange={(value) => saveRole(role, value)} />
               <p className="text-[11px] text-port-text-muted">{help}</p>
             </div>
@@ -109,7 +109,7 @@ export default function WorldRunsTab({ project, onSaved }) {
                 </select>
               </label>
               <div className="min-w-64">
-                <WorldAgentPicker label="Agent for this run" value={override} emptyLabel="Role's agent" disabled={busy}
+                <WorldAgentPicker label="Agent for this run" value={override} emptyLabel="Role's agent" capability="imageReview" disabled={busy}
                   onChange={(value) => { setOverride(value); setPreview(null); }} />
               </div>
             </div>

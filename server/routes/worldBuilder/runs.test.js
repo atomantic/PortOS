@@ -73,7 +73,9 @@ beforeEach(() => {
   world.queued = [];
   world.providers = {
     api: { id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' },
-    codex: { id: 'codex', name: 'Codex', type: 'cli', harnessId: 'codex', enabled: true, defaultModel: 'gpt-5.5' },
+    codex: { id: 'codex', name: 'Codex', type: 'cli', command: 'codex', harnessId: 'codex', enabled: true, defaultModel: 'gpt-5.5' },
+    tui: { id: 'tui', name: 'Claude Code TUI', type: 'tui', command: 'claude', enabled: true, defaultModel: 'example-model' },
+    opencode: { id: 'opencode', name: 'OpenCode', type: 'cli', command: 'opencode', enabled: true, defaultModel: 'example-local' },
     off: { id: 'off', name: 'Off', type: 'api', enabled: false },
   };
   world.items = { lamp: { id: 'lamp', name: 'Desk lamp', type: 'object', payload: { dimensions: { heightM: 0.5 } } } };
@@ -107,6 +109,26 @@ describe('World Builder roles', () => {
   });
 });
 
+describe('World Builder role capability (real provider checks, no doubles)', () => {
+  it('refuses a reviewer that cannot see images tool-free and an editor that cannot run without host tools', async () => {
+    const tuiReviewer = await request(app).put(`${BASE}/${ID}/roles`).send({ reviewer: { providerId: 'tui' } });
+    expect(tuiReviewer.status).toBe(400);
+    expect(tuiReviewer.body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ editor: { providerId: 'opencode' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    // A role the stages do not run yet keeps any agent.
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ modeler: { providerId: 'tui' } })).status).toBe(200);
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ reviewer: { providerId: 'codex' } })).status).toBe(200);
+
+    // A per-run override is held to the same rule before anything is composed or recorded.
+    const composed = await request(app).post(`${BASE}/${ID}/runs/compose`).send({ kind: 'review', target: lamp, agent: { providerId: 'tui' } });
+    expect(composed.body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    const started = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp, agent: { providerId: 'opencode' } });
+    expect(started.body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    expect(project().runs).toEqual([]);
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+  });
+});
+
 describe('World Builder runs', () => {
   it('previews the exact review prompt, then runs it with the reviewer role, images attached and effort passed', async () => {
     await request(app).put(`${BASE}/${ID}/roles`).send({ reviewer: { providerId: 'codex', model: 'gpt-5.5', effort: 'high' } });
@@ -120,7 +142,8 @@ describe('World Builder runs', () => {
     expect(started.body.runs.at(-1)).toMatchObject({ kind: 'review', status: 'running', target: lamp, prompt: preview.body.prompt });
     await settled();
     const args = runPromptThroughProvider.mock.calls[0][0];
-    expect(args).toMatchObject({ prompt: preview.body.prompt, model: 'gpt-5.5', effort: 'high',
+    // Pinned to the recorded agent, with no host tools: no fallback tier may swap provider or model.
+    expect(args).toMatchObject({ prompt: preview.body.prompt, model: 'gpt-5.5', effort: 'high', toolFree: true, allowFallback: false,
       screenshots: ['/example/images/front.png', '/example/images/side.png', '/example/images/n1.png'] });
     expect(lastRun()).toMatchObject({ status: 'complete', verdict: 'needs-work', findings: review.findings, finishedAt: expect.any(String) });
   });
@@ -137,7 +160,7 @@ describe('World Builder runs', () => {
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'improve', target: lamp, parentRunId: reviewId, agent: override });
     await settled();
     const editorPrompt = runPromptThroughProvider.mock.calls[1][0];
-    expect(editorPrompt.model).toBe('other-model');
+    expect(editorPrompt).toMatchObject({ model: 'other-model', toolFree: true, allowFallback: false });
     expect(editorPrompt.screenshots).toEqual([]);
     // Most severe first.
     expect(editorPrompt.prompt.indexOf('[blocker] side normal map')).toBeLessThan(editorPrompt.prompt.indexOf('[minor] front view'));

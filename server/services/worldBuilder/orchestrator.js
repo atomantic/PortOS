@@ -20,7 +20,7 @@ import { admittedRenderMap } from '../renderActivity.js';
 import {
   applyConceptActions, buildConceptImprovePrompt, buildConceptReviewPrompt, conceptContext,
 } from './reviewLoop.js';
-import { resolveWorldAgent } from './roles.js';
+import { assertRoleCapable, resolveWorldAgent } from './roles.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
 const active = admittedRenderMap('world-builder', {
@@ -62,7 +62,9 @@ function requireReview(project, parentRunId) {
 async function prepareRun(project, { kind, target, agent: override, parentRunId }) {
   requireLinkedConcept(project, target);
   const parent = kind === 'improve' ? requireReview(project, parentRunId) : null;
-  const { provider, agent } = await resolveWorldAgent(override || project.roles[ROLE_FOR_RUN_KIND[kind]] || null);
+  const role = ROLE_FOR_RUN_KIND[kind];
+  const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
+  assertRoleCapable(role, provider);
   const context = await conceptContext(target.catalogId);
   const prompt = kind === 'review' ? buildConceptReviewPrompt(context) : buildConceptImprovePrompt(context, parent.findings || []);
   return { provider, agent, context, prompt, screenshots: kind === 'review' ? context.images.map((image) => image.path) : [] };
@@ -122,6 +124,10 @@ async function askAgent({ provider, agent, prompt, screenshots }, { predicate, s
     source,
     cwd: PATHS.data,
     screenshots,
+    // The prompt carries imported images and model findings: no host tools,
+    // and no swap to another provider or model than the one the run records.
+    toolFree: true,
+    allowFallback: false,
     responseSchema: predicate,
     timeout: Math.max(provider.timeout || 0, RUN_TIMEOUT_MS),
   }, signal);
