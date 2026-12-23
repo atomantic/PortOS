@@ -9,18 +9,18 @@ const data = (over) => ({ rules: [], dismissed: {}, projects: {}, ...over });
 it('merges to the same rules on both machines, keeping deletes, switches and dismissals', () => {
   const here = data({
     rules: [rule('a', { text: 'Newer here', updatedAt: at(4) }), rule('b', { deletedAt: at(3), updatedAt: at(3), enabled: false }), rule('c')],
-    dismissed: { 'extra-people': at(2) }, projects: { 'film:one': { off: true, updatedAt: at(2) } },
+    dismissed: { 'extra-people': at(2), 'broken-motion': at(4) }, projects: { 'film:one': { off: true, updatedAt: at(2) } },
   });
   const there = data({
     rules: [rule('a', { text: 'Older there', updatedAt: at(2) }), rule('b', { updatedAt: at(2) }), rule('c', { text: 'Same stamp' }), rule('d', { createdAt: at(2) })],
-    dismissed: { 'talking-mouth': at(2) }, projects: { 'film:one': { off: false, updatedAt: at(3) } },
+    dismissed: { 'talking-mouth': at(2), 'broken-motion': at(3) }, projects: { 'film:one': { off: false, updatedAt: at(3) } },
   });
   const { merged, changed } = mergeProductionRules(here, there);
   expect(changed).toBe(true);
   expect(mergeProductionRules(there, here).merged).toEqual(merged);
   expect(mergeProductionRules(merged, there).changed).toBe(false);
   expect(liveRules(merged).map(({ id, text }) => [id, text])).toEqual([['a', 'Newer here'], ['c', 'Same stamp'], ['d', 'Rule d']]);
-  expect(Object.keys(merged.dismissed).sort()).toEqual(['extra-people', 'talking-mouth']);
+  expect(merged.dismissed).toEqual({ 'extra-people': at(2), 'talking-mouth': at(2), 'broken-motion': at(3) });
   expect(merged.projects['film:one'].off).toBe(false);
   expect(mergeProductionRules(here, undefined)).toMatchObject({ changed: false });
 });
