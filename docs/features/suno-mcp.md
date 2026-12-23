@@ -34,6 +34,16 @@ An advertised tool schema must accept every submitted field, including the
 idempotency identifier for generation. If it changes incompatibly, PortOS
 refuses the submission rather than stripping input or trying a different tool.
 
+## Import a song by its link
+
+PortOS downloads the WAV through the signed-in PortOS Browser and checks the
+song ID before it imports the file. This can take several minutes, because Suno
+prepares a WAV on request. When Suno gives no WAV, PortOS takes the public audio,
+or the sound of the public video, in its compressed format. A private song needs
+the browser. A public link never spends a download unlock. When nothing works,
+the message names the step that failed: sign in only when it says so, otherwise
+try again, or download the WAV on Suno and upload it.
+
 ## DAW to Suno
 
 **Suno** in a DAW session (`/music/daw/:sessionId`) loops a sketch through Suno
