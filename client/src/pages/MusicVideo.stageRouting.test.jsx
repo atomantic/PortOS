@@ -746,13 +746,14 @@ describe('Music Video native bundles', () => {
 
   it('explains what a bundle can contain when an import fails', async () => {
     listMusicVideoProjects.mockResolvedValue([]);
-    importMusicVideoBundle.mockRejectedValue(new Error('Bundle is missing project.json'));
+    importMusicVideoBundle.mockRejectedValue(new Error('Bundle is missing project.json.'));
     render(<MemoryRouter initialEntries={['/music-video']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
     const input = await screen.findByLabelText('Import project bundle');
     fireEvent.change(input, { target: { files: [new File(['bundle'], 'bad.zip', { type: 'application/zip' })] } });
-    const alert = await screen.findByText(/Bundle is missing project\.json/);
-    expect(alert.textContent).toMatch(/Bundles support footage, code, and document compositions/);
-    expect(alert.textContent).toMatch(/Blender and some external dependencies are not supported/);
+    const message = await screen.findByText('Bundle is missing project.json.');
+    expect(message.textContent).not.toMatch(/\.\./);
+    expect(screen.getByText(/Bundles support footage, code, and document compositions/)).toBeInTheDocument();
+    expect(screen.getByText(/Blender and some external dependencies are not supported/)).toBeInTheDocument();
     expect(screen.getByTestId('loc')).toHaveTextContent('/music-video');
   });
 

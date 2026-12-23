@@ -572,7 +572,7 @@ export default function MusicVideo() {
                   setBundleImporting(true);
                   setBundleImportError(null);
                   try { const result = await importMusicVideoBundle(file, { silent: true }); navigate(`/music-video/${encodeURIComponent(result.project.id)}`); }
-                  catch (error) { setBundleImportError(`${error?.message || 'Could not import Music Video bundle'}. ${BUNDLE_SUPPORT_NOTE}`); }
+                  catch (error) { setBundleImportError(error?.message || 'Could not import Music Video bundle'); }
                   finally { setBundleImporting(false); }
                 }} /></label>}
             {projectPicker}
@@ -626,6 +626,7 @@ export default function MusicVideo() {
       <div id={MUSIC_VIDEO_SCROLL_ID} className="min-h-0 flex-1 p-4 max-md:flex-none md:overflow-auto md:p-6">
         {!selected && bundleImportError && <Banner tone="error" size="md" title="Bundle not imported" className="mb-4">
           <p>{bundleImportError}</p>
+          <p>{BUNDLE_SUPPORT_NOTE}</p>
         </Banner>}
         {selected?.bundleImport && <Banner tone="warning" size="md" title="Imported project" className="mb-4">
           {(selected.bundleImport.notes || []).map(note => <p key={note}>{note}</p>)}
