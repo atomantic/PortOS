@@ -64,7 +64,7 @@ Enable GSD project planning and [Docker containment](CONTAINMENT.md) in **Settin
 
 Engineering contracts for contributors and agents. They are not setup or operating guides.
 
-- [Contributor guide](../CONTRIBUTING.md) covers development setup, conventions, and testing. See [UX design guide](UX_DESIGN_GUIDE.md) for UI patterns and [security risk assessment](SECURITY_RISK_ASSESSMENT.md) for boundary analysis.
+- [Contributor guide](../CONTRIBUTING.md) covers development setup, conventions, and testing. See [testing and CI strategy](TESTING_STRATEGY.md) for deliberate PR vs. scheduled coverage trade-offs, [UX design guide](UX_DESIGN_GUIDE.md) for UI patterns, and [security risk assessment](SECURITY_RISK_ASSESSMENT.md) for boundary analysis.
 - [Architecture](ARCHITECTURE.md), [API guide](API.md) and [API and MCP tools](API_TOOL_CONTRACT.md) explain the codebase and its interfaces. [Companion API](COMPANION_APP_API.md) covers native clients.
 - [Product requirements](../PRD.md) are the runtime input for requirement evaluation, not a user guide.
 - [Managed untrusted-content API](MANAGED_UNTRUSTED_API.md), [peer push auth](PEER_PUSH_AUTH.md) and [maintenance scripts](SCRIPTS.md) define screened analysis, pair-token authentication and operator commands.
