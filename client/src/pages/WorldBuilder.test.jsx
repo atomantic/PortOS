@@ -209,6 +209,47 @@ describe('World Project workspace', () => {
     expect(await screen.findByText(/No concepts yet/)).toBeInTheDocument();
   });
 
+  it('builds an approved concept, shows it building, and shows the build history with its Blender model', async () => {
+    const lamp = { catalogId: 'lamp', type: 'object', approved: true, modelBuildId: null };
+    const item = { id: 'lamp', name: 'Desk lamp', type: 'object', imageKey: null, views: ['front'], passingMaps: { depth: 1, normals: 0, mask: 0 }, models: 0, staleModels: 0, dimensions: null };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [lamp], conceptItems: [{ ...lamp, item }], runs: [] }));
+    const building = { id: 'run-b', kind: 'build', status: 'running', target: { type: 'concept', catalogId: 'lamp' }, agent: null, startedAt: '2026-01-01T00:00:00.000Z' };
+    api.startWorldRun.mockResolvedValue(project({ concepts: [lamp], conceptItems: [{ ...lamp, item }], runs: [building] }));
+    renderAt(`/world-builder/${ID}/concepts`);
+    // Before the click, the page says what a build runs and where.
+    expect(await screen.findByText(/runs that script in Blender on this computer with your permissions/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Build model' }));
+    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'build', target: { type: 'concept', catalogId: 'lamp' } }, { silent: true });
+    expect(await screen.findByRole('button', { name: 'Building' })).toBeDisabled();
+
+    const built = { ...lamp, modelBuildId: 'run-b', blenderModelId: 'bmodel-1' };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [built], conceptItems: [{ ...built, item: { ...item, models: 1 } }], runs: [{
+      ...building, status: 'complete', blenderModelId: 'bmodel-1', modelMediaKey: 'models/lamp.glb', notes: 'Used the front depth map.',
+      attempts: [
+        { buildId: 'b1', status: 'complete', publishable: false, error: null, findings: [{ severity: 'error', code: 'SIZE_MISMATCH', message: 'Too tall' }] },
+        { buildId: 'b2', status: 'complete', publishable: true, error: null, findings: [] },
+      ],
+    }] }));
+    await changed();
+    expect(await screen.findByRole('button', { name: 'Rebuild model' })).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'Open its Blender model' })).toHaveAttribute('href', '/3d/blender/bmodel-1');
+    await userEvent.click(screen.getByRole('tab', { name: /Runs/ }));
+    const builds = await screen.findByRole('list', { name: 'Builds' });
+    expect(within(builds).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Build 1: 1 error(s) (SIZE_MISMATCH)', 'Build 2: no errors']);
+    expect(screen.getByText('Modeler: Used the front depth map.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Published and saved on the item/ })).toHaveAttribute('href', '/3d/blender/bmodel-1');
+  });
+
+  it('holds the build until Blender is ready in Trusted local mode', async () => {
+    const lamp = { catalogId: 'lamp', type: 'object', approved: true, modelBuildId: null };
+    const item = { id: 'lamp', name: 'Desk lamp', type: 'object', imageKey: null, views: ['front'], passingMaps: { depth: 0, normals: 0, mask: 0 }, models: 0, staleModels: 0, dimensions: null };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [lamp], conceptItems: [{ ...lamp, item }], tool: { ready: false, reason: 'Not trusted' } }));
+    renderAt(`/world-builder/${ID}/concepts`);
+    const button = await screen.findByRole('button', { name: 'Build model' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', 'Building needs Blender in Trusted local mode');
+  });
+
   it('assigns a role, previews and starts a review, then improves, stops and re-reviews from the history', async () => {
     const lamp = { catalogId: 'lamp', type: 'object', approved: false, modelBuildId: null };
     const lampItem = { ...lamp, item: { id: 'lamp', name: 'Desk lamp', type: 'object', views: ['front'], passingMaps: {}, models: 0, staleModels: 0, dimensions: null } };

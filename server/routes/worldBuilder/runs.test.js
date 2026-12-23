@@ -3,7 +3,7 @@
  * orchestrator and prompts. Doubled: the row store, providers, the prompt
  * runner, catalog reads and the map queue.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
@@ -62,6 +62,71 @@ vi.mock('../../lib/pathSafety.js', async (original) => ({ ...await original(), r
 vi.mock('../../services/codeAnimation/execution.js', () => ({ getCodeAnimationExecution: vi.fn(async () => ({
   executionMode: 'trusted-local', lanes: { blender: { ready: true } }, probe: { tools: { blender: { version: '5.3.0' } } },
 })) }));
+
+// Blender model doubles: a build settles on the next tick with the report the test queues.
+const blender = vi.hoisted(() => ({ models: new Map(), reports: [], uploads: [], asset: null, toolReady: true, holdStart: null, onStart: null }));
+vi.mock('../../services/blenderModels/store.js', async () => {
+  const { modelLifecycleEvents } = await import('../../services/modelLifecycleEvents.js');
+  return {
+    BLENDER_MODEL_CHANGED: 'blender-model:changed',
+    getModel: vi.fn(async (id) => structuredClone(blender.models.get(id) ?? null)),
+    announceBlenderModel: (id) => modelLifecycleEvents.emit('blender-model:changed', { id }),
+  };
+});
+vi.mock('../../services/blenderModels/driver.js', async () => {
+  const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
+  return { requireBlenderModelTool: vi.fn(async () => {
+    if (!blender.toolReady) throw new Refusal('Needs Trusted local Blender', { status: 409, code: 'BLENDER_NOT_TRUSTED_LOCAL' });
+    return { version: '5.3.0' };
+  }) };
+});
+vi.mock('../../services/blenderModels/models.js', () => ({
+  requireBlenderModel: vi.fn(async (id) => {
+    if (!blender.models.has(id)) throw new Error('not found');
+    return blender.models.get(id);
+  }),
+  createBlenderModel: vi.fn(async ({ name }) => {
+    const id = `bmodel-0000000${blender.models.size}-0000-4000-8000-000000000000`;
+    blender.models.set(id, { id, name, builds: [], files: {}, publishedBuildId: null });
+    return { id };
+  }),
+  writeBlenderModelFile: vi.fn(async (id, path, content) => { blender.models.get(id).files[path] = content; }),
+  publishBlenderModelBuild: vi.fn(async (id, buildId) => { blender.models.get(id).publishedBuildId = buildId; }),
+  getBlenderModelBuildFile: vi.fn(async (id, buildId) => ({ absolute: blender.asset.absolute, buildId })),
+}));
+vi.mock('../../services/blenderModels/build.js', async () => {
+  const { modelLifecycleEvents } = await import('../../services/modelLifecycleEvents.js');
+  return {
+    startBlenderModelBuild: vi.fn(async (id) => {
+      if (blender.holdStart) await blender.holdStart;
+      const model = blender.models.get(id);
+      const build = { id: `build-2026122${model.builds.length}T000000Z-0000000${model.builds.length}`, status: 'running', publishable: false, error: null };
+      model.builds.push(build);
+      const report = blender.reports.shift();
+      blender.onStart?.();
+      setImmediate(() => {
+        if (build.status !== 'running') return;
+        Object.assign(build, { status: 'complete', publishable: report.publishable });
+        build.report = report;
+        modelLifecycleEvents.emit('blender-model:changed', { id });
+      });
+      return { job: {}, build: { ...build } };
+    }),
+    cancelBlenderModelBuild: vi.fn((id, buildId) => {
+      const build = blender.models.get(id)?.builds.find((b) => b.id === buildId);
+      if (build?.status !== 'running') return false;
+      build.status = 'canceled';
+      modelLifecycleEvents.emit('blender-model:changed', { id });
+      return true;
+    }),
+  };
+});
+vi.mock('../../services/blenderModels/review.js', () => ({
+  readBuildReport: vi.fn(async (id, buildId) => blender.models.get(id).builds.find((b) => b.id === buildId).report),
+}));
+vi.mock('../../services/catalog/catalogMedia.js', () => ({
+  uploadIngredientMediaFile: vi.fn(async (input) => { blender.uploads.push(input); return { mediaKey: 'models/lamp.glb' }; }),
+}));
 
 const { default: routes } = await import('./projects.js');
 const { runPromptThroughProvider } = await import('../../services/promptRunner.js');
@@ -133,7 +198,9 @@ describe('World Builder role capability (real provider checks, no doubles)', () 
     expect(tuiReviewer.body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     expect((await request(app).put(`${BASE}/${ID}/roles`).send({ editor: { providerId: 'opencode' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     // A role the stages do not run yet keeps any agent.
-    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ modeler: { providerId: 'tui' } })).status).toBe(200);
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ assembler: { providerId: 'tui' } })).status).toBe(200);
+    // The modeler writes the script from the images, so it must see them without host tools.
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ modeler: { providerId: 'tui' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     expect((await request(app).put(`${BASE}/${ID}/roles`).send({ reviewer: { providerId: 'codex' } })).status).toBe(200);
 
     // A per-run override is held to the same rule before anything is composed or recorded.
@@ -235,7 +302,7 @@ describe('World Builder runs', () => {
     expect((await post({ kind: 'review', target: { type: 'concept', catalogId: 'other' } })).body.code).toBe('WORLD_CONCEPT_NOT_LINKED');
     expect((await post({ kind: 'improve', target: lamp })).status).toBe(400);
     expect((await post({ kind: 'improve', target: lamp, parentRunId: 'run-missing' })).body.code).toBe('WORLD_REVIEW_REQUIRED');
-    expect((await post({ kind: 'build', target: lamp })).status).toBe(400);
+    expect((await post({ kind: 'build', target: lamp })).body.code).toBe('WORLD_CONCEPT_NOT_APPROVED');
     world.media.lamp = [];
     expect((await post({ kind: 'review', target: lamp })).body.code).toBe('WORLD_CONCEPT_EMPTY');
     expect(project().runs).toEqual([]);
@@ -328,5 +395,141 @@ describe('World Builder concept design (#25619)', () => {
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('WORLD_PROPOSAL_SAVED');
     expect(lastRun().proposals[0].catalogId).toBe('other');
+  });
+});
+
+describe('World Builder asset build (#25620)', () => {
+  const MODEL_PY = 'import bpy\n\ndef describe(ctx):\n    return {}\n\ndef build(ctx):\n    pass\n';
+  const answer = (code, json) => ({ text: `Here it is.\n\n\`\`\`python\n${code}\`\`\`\n\n\`\`\`json\n${JSON.stringify(json)}\n\`\`\`` });
+
+  beforeEach(async () => {
+    blender.models.clear();
+    blender.reports = [];
+    blender.uploads = [];
+    blender.toolReady = true;
+    blender.holdStart = null;
+    blender.onStart = null;
+    const { mkdtemp, writeFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = await mkdtemp(join(tmpdir(), 'world-build-'));
+    blender.asset = { absolute: join(dir, 'model.glb') };
+    await writeFile(blender.asset.absolute, Buffer.from('glb-bytes'));
+    world.rows.get(ID).concepts[0].approved = true;
+    world.rows.get(ID).roles.modeler = { providerId: 'codex', model: 'gpt-5.5', effort: 'high' };
+  });
+  afterEach(async () => {
+    const { rm } = await import('node:fs/promises');
+    const { dirname } = await import('node:path');
+    await rm(dirname(blender.asset.absolute), { recursive: true, force: true });
+  });
+
+  it('shows the modeler every view and passing map, fixes a build with errors, then publishes and saves the model on the item', async () => {
+    world.media.lamp.push({ mediaKey: 'bad.png', kind: 'reference', role: 'map:depth', library: { derivedFrom: { mediaKey: 'front.png' }, map: { type: 'depth', source: { mode: 'grok' }, check: { ok: false, reasons: ['flat'] } } } });
+    blender.reports = [
+      { publishable: false, findings: [{ severity: 'error', code: 'SIZE_MISMATCH', message: 'Height is 2.1 m, declared 0.5 m' }, { severity: 'note', code: 'INFO', message: 'fine' }] },
+      { publishable: true, findings: [] },
+    ];
+    const replies = [answer(MODEL_PY, { mapsUsed: { side: { normals: 'n1.png' } }, notes: 'Used the side normals.' }), answer(MODEL_PY.replace('pass', 'return None'), { notes: 'Fixed the height.' })];
+    world.prompt = async () => replies.shift();
+
+    const started = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    expect(started.status, JSON.stringify(started.body)).toBe(200);
+    expect(started.body.runs.at(-1).images.map((i) => i.mediaKey)).toEqual(['front.png', 'side.png', 'n1.png']);
+    await settled();
+
+    const [first, second] = runPromptThroughProvider.mock.calls.map(([args]) => args);
+    expect(first).toMatchObject({ model: 'gpt-5.5', effort: 'high', toolFree: true, allowFallback: false, source: 'world-builder-build' });
+    expect(first.screenshots).toEqual(['/example/images/front.png', '/example/images/side.png', '/example/images/n1.png']);
+    expect(first.prompt).toContain('Real-world size: height 0.5 m');
+    expect(first.prompt).toContain('def describe(ctx)');
+    expect(second.prompt).toContain('SIZE_MISMATCH: Height is 2.1 m, declared 0.5 m');
+    expect(second.prompt).not.toContain('INFO: fine');
+
+    const modelId = [...blender.models.keys()][0];
+    const model = blender.models.get(modelId);
+    expect(model.files['model.py']).toContain('return None');
+    expect(model.publishedBuildId).toBe(model.builds[1].id);
+    expect(blender.uploads).toEqual([expect.objectContaining({
+      ingredientId: 'lamp', mimeType: 'model/gltf-binary', filename: 'desk-lamp.glb',
+      dataBase64: Buffer.from('glb-bytes').toString('base64'), library: { builtFrom: { front: 'front.png', side: 'side.png' } },
+    })]);
+    const run = lastRun();
+    expect(run).toMatchObject({ kind: 'build', status: 'complete', blenderModelId: modelId, publishedBuildId: model.builds[1].id, modelMediaKey: 'models/lamp.glb', notes: 'Fixed the height.' });
+    expect(run.attempts.map((a) => a.publishable)).toEqual([false, true]);
+    expect(run.attempts[0].findings).toEqual([{ severity: 'error', code: 'SIZE_MISMATCH', message: 'Height is 2.1 m, declared 0.5 m' }]);
+    expect(project().concepts[0]).toMatchObject({ blenderModelId: modelId, modelBuildId: run.id });
+
+    // A rebuild continues in the same Blender model.
+    blender.reports = [{ publishable: true, findings: [] }];
+    world.prompt = async () => answer(MODEL_PY, {});
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    await settled();
+    expect(blender.models.size).toBe(1);
+    expect(lastRun()).toMatchObject({ status: 'complete', blenderModelId: modelId });
+  });
+
+  it('fails after the last attempt still has errors, and when the answer has no model script', async () => {
+    blender.reports = [1, 2, 3].map(() => ({ publishable: false, findings: [{ severity: 'error', code: 'NO_PARTS', message: 'No parts' }] }));
+    world.prompt = async () => answer(MODEL_PY, {});
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    await settled();
+    expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('after 3 attempts') });
+    expect(lastRun().attempts).toHaveLength(3);
+    expect(blender.uploads).toEqual([]);
+    // The workspace stays on the concept, for the next build or a hand edit.
+    expect(project().concepts[0].blenderModelId).toBe([...blender.models.keys()][0]);
+
+    world.prompt = async () => ({ text: 'I cannot build that.' });
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    await settled();
+    expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('model.py') });
+  });
+
+  it('records the views the modeler was given, so a view replaced during the build leaves the model out of date', async () => {
+    blender.reports = [{ publishable: true, findings: [] }];
+    world.prompt = async () => answer(MODEL_PY, {});
+    blender.onStart = () => { world.media.lamp[0] = { mediaKey: 'front-new.png', kind: 'reference', library: { view: { slot: 'front' } } }; };
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    await settled();
+    const { getBlenderModelBuildFile } = await import('../../services/blenderModels/models.js');
+    const modelId = [...blender.models.keys()][0];
+    // The GLB of the build that ran, not whatever the published pointer names by then.
+    expect(getBlenderModelBuildFile).toHaveBeenCalledWith(modelId, blender.models.get(modelId).builds[0].id, 'model.glb');
+    expect(blender.uploads[0].library).toEqual({ builtFrom: { front: 'front.png', side: 'side.png' } });
+    const { isModelStale, viewImages } = await import('../../lib/catalog/catalogSurfaceMaps.js');
+    expect(isModelStale({ library: blender.uploads[0].library }, viewImages(world.media.lamp))).toBe(true);
+  });
+
+  it('honors Stop while the Blender build is still starting: the build is canceled and nothing is published', async () => {
+    let releaseStart;
+    blender.holdStart = new Promise((resolve) => { releaseStart = resolve; });
+    blender.reports = [{ publishable: true, findings: [] }];
+    world.prompt = async () => answer(MODEL_PY, {});
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    const { startBlenderModelBuild, cancelBlenderModelBuild } = await import('../../services/blenderModels/build.js');
+    await vi.waitFor(() => expect(startBlenderModelBuild).toHaveBeenCalled());
+    await request(app).post(`${BASE}/${ID}/runs/${lastRun().id}/cancel`).send({});
+    releaseStart();
+    await settled();
+    const modelId = [...blender.models.keys()][0];
+    expect(cancelBlenderModelBuild).toHaveBeenCalledWith(modelId, blender.models.get(modelId).builds[0].id);
+    expect(blender.models.get(modelId).publishedBuildId).toBeNull();
+    expect(blender.uploads).toEqual([]);
+    expect(lastRun()).toMatchObject({ status: 'canceled' });
+  });
+
+  it('refuses a build without Trusted local Blender or while the same concept is building', async () => {
+    blender.toolReady = false;
+    expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp })).body.code).toBe('BLENDER_NOT_TRUSTED_LOCAL');
+    blender.toolReady = true;
+    let release;
+    runPromptThroughProvider.mockImplementationOnce(() => new Promise((_resolve, reject) => { release = reject; }));
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp })).body.code).toBe('WORLD_BUILD_RUNNING');
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    release(new Error('stopped'));
+    await settled();
+    expect(project().runs.filter((r) => r.kind === 'build')).toHaveLength(1);
   });
 });

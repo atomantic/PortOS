@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Check, Plus, Search, Trash2 } from '../icons';
+import { Box, Check, Plus, Search, Trash2 } from '../icons';
 import IngredientPicker from '../IngredientPicker';
 import WorldConceptDesign from './WorldConceptDesign';
 import FormField from '../ui/FormField';
@@ -8,7 +8,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { detailTabPath, libraryForType } from '../../lib/creativeLibraries';
 import { createCatalogIngredient } from '../../services/apiCatalog';
-import { addWorldConcept, removeWorldConcept, updateWorldConcept } from '../../services/apiWorldBuilder.js';
+import { addWorldConcept, removeWorldConcept, startWorldRun, updateWorldConcept } from '../../services/apiWorldBuilder.js';
 
 const TYPES = ['character', 'object', 'place'];
 const MAP_LABELS = { depth: 'depth', normals: 'normals', mask: 'mask' };
@@ -23,7 +23,7 @@ function readiness(item) {
   return parts.join(' · ');
 }
 
-function ConceptRow({ concept, busy, onApprove, onRemove }) {
+function ConceptRow({ concept, busy, building, buildBlocker, onApprove, onBuild, onRemove }) {
   const [confirming, setConfirming] = useState(false);
   const { item } = concept;
   const library = libraryForType(concept.type);
@@ -43,12 +43,21 @@ function ConceptRow({ concept, busy, onApprove, onRemove }) {
       <div className="min-w-0 flex-1">
         <Link to={detailTabPath(library, item.id, '3d')} className="text-sm font-medium text-port-text hover:underline">{item.name}</Link>
         <p className="text-xs text-port-text-muted">{library?.singular} · {readiness(item)}</p>
+        {concept.blenderModelId && (
+          <Link to={`/3d/blender/${encodeURIComponent(concept.blenderModelId)}`} className="text-xs text-port-accent hover:underline">Open its Blender model</Link>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-1">
         <button type="button" aria-pressed={concept.approved} disabled={busy} onClick={() => onApprove(!concept.approved)}
           className={`${concept.approved ? 'port-btn-tint' : 'port-btn-secondary'} text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1`}>
           {concept.approved && <Check size={12} aria-hidden="true" />}{concept.approved ? 'Approved' : 'Approve'}
         </button>
+        {concept.approved && (
+          <button type="button" disabled={busy || building || Boolean(buildBlocker)} onClick={onBuild} title={buildBlocker || 'The modeler builds it in Blender and saves the model on the item'}
+            className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1">
+            <Box size={12} aria-hidden="true" />{building ? 'Building' : item.models ? 'Rebuild model' : 'Build model'}
+          </button>
+        )}
         {confirming
           ? <InlineConfirmRow question="Remove from this world?" confirmText="Remove" confirmDisabled={busy} onConfirm={onRemove} onCancel={() => setConfirming(false)} />
           : <button type="button" aria-label={`Remove ${item.name} from this world`} title="Remove from this world" disabled={busy} onClick={() => setConfirming(true)}
@@ -61,13 +70,16 @@ function ConceptRow({ concept, busy, onApprove, onRemove }) {
 /**
  * The world's concepts (#25638): Casting, Objects and Environments items. Their
  * views, maps, size and model are made on each item's 3D tab; here they are
- * linked, designed by the concept agent (#25619), approved for building, or unlinked.
+ * linked, designed by the concept agent (#25619), approved and built into a
+ * Blender model by the modeler (#25620), or unlinked.
  */
 export default function WorldConceptsTab({ project, onSaved }) {
   const [type, setType] = useState('character');
   const [picking, setPicking] = useState(false);
   const [name, setName] = useState('');
   const items = Array.isArray(project.conceptItems) ? project.conceptItems : [];
+  const buildingIds = new Set((project.runs || []).filter((r) => r.kind === 'build' && r.status === 'running').map((r) => r.target?.catalogId));
+  const buildBlocker = project.tool?.ready ? null : 'Building needs Blender in Trusted local mode';
   const library = libraryForType(type);
 
   const [run, busy] = useAsyncAction(async (call) => onSaved(await call()), { errorMessage: 'Could not change the concepts' });
@@ -104,13 +116,21 @@ export default function WorldConceptsTab({ project, onSaved }) {
       {items.length === 0
         ? <p className="text-sm text-port-text-muted">No concepts yet. Add cast, objects and environments from the catalog, or create new ones. Each one gets its views, depth and normal maps, mask, size and model on its 3D tab.</p>
         : (
+          <>
+          {items.some((c) => c.approved) && (
+            <p className="text-xs text-port-text-muted">
+              Build model has the modeler write a Python script from the concept's images, then runs that script in Blender on this computer with your permissions (Trusted local). It is asked not to touch files or the network, but nothing stops it, so build only concepts whose images and text you trust.
+            </p>
+          )}
           <ul className="space-y-2" aria-label="Concepts">
             {items.map((concept) => (
-              <ConceptRow key={concept.catalogId} concept={concept} busy={busy}
+              <ConceptRow key={concept.catalogId} concept={concept} busy={busy} building={buildingIds.has(concept.catalogId)} buildBlocker={buildBlocker}
                 onApprove={(approved) => run(() => updateWorldConcept(project.id, concept.catalogId, { approved }, { silent: true }))}
+                onBuild={() => run(() => startWorldRun(project.id, { kind: 'build', target: { type: 'concept', catalogId: concept.catalogId } }, { silent: true }))}
                 onRemove={() => run(() => removeWorldConcept(project.id, concept.catalogId, { silent: true }))} />
             ))}
           </ul>
+          </>
         )}
       <IngredientPicker open={picking} type={type} excludeIds={items.map((c) => c.catalogId)}
         onClose={() => setPicking(false)} onSelect={(ingredient) => { setPicking(false); link(ingredient.id); }} />

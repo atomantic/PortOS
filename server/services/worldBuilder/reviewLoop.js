@@ -21,8 +21,12 @@ const TYPE_NOUN = { character: 'cast member', object: 'object', place: 'environm
 // Images attached per review: every view plus its newest candidates of each type.
 const MAPS_PER_TYPE = 2;
 
-/** The concept's catalog item, its view images and the images a reviewer is shown, in order. */
-export async function conceptContext(catalogId) {
+/**
+ * The concept's catalog item, its view images and the images an agent is shown,
+ * in order. `mapsPerType` caps candidates per view and map type (newest first);
+ * `skipFailed` leaves out maps that failed their format check.
+ */
+export async function conceptContext(catalogId, { mapsPerType = MAPS_PER_TYPE, skipFailed = false } = {}) {
   const item = await getIngredient(catalogId);
   if (!item) throw new ServerError('That catalog item no longer exists.', { status: 400, code: 'WORLD_CONCEPT_MISSING' });
   const media = await listMediaForIngredient(item.id);
@@ -33,12 +37,13 @@ export async function conceptContext(catalogId) {
     if (!view) continue;
     images.push({ label: `${slot} view`, mediaKey: view.mediaKey });
     for (const type of SURFACE_MAP_TYPES) {
-      for (const [index, m] of mapCandidates(media, view.mediaKey, type).slice(0, MAPS_PER_TYPE).entries()) {
+      const candidates = mapCandidates(media, view.mediaKey, type).filter((m) => !skipFailed || m.library?.map?.check?.ok !== false);
+      for (const [index, m] of candidates.slice(0, mapsPerType).entries()) {
         const check = m.library?.map?.check;
         const source = m.library?.map?.source?.model || m.library?.map?.source?.mode || 'unknown model';
         images.push({
           label: `${slot} ${SURFACE_MAP_LABELS[type].toLowerCase()} candidate ${index + 1} (${source}; format check ${check ? (check.ok ? 'passed' : 'failed') : 'not run'})`,
-          mediaKey: m.mediaKey,
+          mediaKey: m.mediaKey, slot, type,
         });
       }
     }
@@ -50,7 +55,7 @@ export async function conceptContext(catalogId) {
   return { item, views, images: attached };
 }
 
-function subjectLines({ item }) {
+export function subjectLines({ item }) {
   const dims = normalizeDimensions(item.payload?.dimensions);
   const size = dims ? Object.entries(dims).map(([k, v]) => `${k.replace(/M$/, '')} ${v} m`).join(', ') : (item.payload?.size || 'not given');
   return [

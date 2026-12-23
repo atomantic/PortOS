@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Square } from '../icons';
+import { Link } from '../../lib/router/index.js';
 import WorldAgentPicker from './WorldAgentPicker';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { formatDateTime } from '../../lib/formatters';
@@ -9,7 +10,7 @@ import {
 
 const ROLES = [
   ['concept', 'Concept', 'Designs new concepts on the Concepts tab now. Runs without host tools.', 'authoringOneShot'],
-  ['modeler', 'Modeler', 'Builds Blender models (with the build stage).'],
+  ['modeler', 'Modeler', 'Builds an approved concept into a Blender model now. Needs a provider that can look at images without host tools.', 'imageReview'],
   ['assembler', 'Assembler', 'Places assets in the scene (with the scene stage).'],
   ['rigger', 'Rigger', 'Rigs characters (with the rig stage).'],
   ['animator', 'Animator', 'Animates (with the animation stage).'],
@@ -37,6 +38,18 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
       {run.brief && <p className="text-xs text-port-text-muted">Brief: {run.brief}</p>}
       {Array.isArray(run.proposals) && <p className="text-xs text-port-text">Proposed: {run.proposals.map((p) => `${p.name}${p.catalogId ? ' (saved)' : ''}`).join(', ')}</p>}
       {run.error && <p role="status" className="text-xs text-port-error">{run.error}</p>}
+      {Array.isArray(run.attempts) && run.attempts.length > 0 && (
+        <ul className="space-y-1 text-xs" aria-label="Builds">{run.attempts.map((a, i) => (
+          <li key={a.buildId}>Build {i + 1}: {a.publishable ? 'no errors' : a.status === 'complete' ? `${a.findings.filter((f) => f.severity === 'error').length} error(s)` : a.status}
+            {a.findings.length > 0 && ` (${a.findings.map((f) => f.code).join(', ')})`}{a.error ? `. ${a.error}` : ''}</li>
+        ))}</ul>
+      )}
+      {run.notes && <p className="text-xs text-port-text-muted">Modeler: {run.notes}</p>}
+      {run.blenderModelId && (
+        <Link to={`/3d/blender/${encodeURIComponent(run.blenderModelId)}`} className="text-xs text-port-accent hover:underline">
+          {run.modelMediaKey ? 'Published and saved on the item. Open the Blender model' : 'Open the Blender model'}
+        </Link>
+      )}
       {Array.isArray(run.findings) && (run.findings.length
         ? <ul className="space-y-1 text-xs" aria-label="Findings">{run.findings.map((f, i) => (
             <li key={`${run.id}-${i}`}><span className={`font-medium ${SEVERITY_TONE[f.severity]}`}>{f.severity}</span> · {f.target}: {f.summary}{f.suggestedFix ? ` Fix: ${f.suggestedFix}` : ''}</li>
