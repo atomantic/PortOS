@@ -22,6 +22,11 @@ vi.mock('../services/settings.js', async () => {
     }),
   };
 });
+// The real commit compiles a native helper; the write itself is not under test.
+vi.mock('../services/mortalLoomCommit.js', async (original) => ({
+  ...await original(),
+  commitMortalLoomRevision: async (path, _before, after) => (await import('fs/promises')).writeFile(path, after),
+}));
 vi.mock('../services/genome.js', () => ({ getSnpIndex: async () => null }));
 
 import { PATHS } from '../lib/fileUtils.js';
@@ -49,7 +54,17 @@ async function seed(path, value) {
 const local = (lifestyle = {}) => seed(join(PATHS.meatspace, 'config.json'), {
   birthDate: '1970-03-01', sex: 'female', lifestyle: { smokingStatus: 'never', sleepHoursPerNight: 8, ...lifestyle },
 });
-const synced = (profile) => seed(join(PATHS.data, 'source.json'), typeof profile === 'string' ? profile : { profile });
+const NATIVE_LIFESTYLE = {
+  smokingStatus: 'never', dietQuality: 'good', stressLevel: 'moderate',
+  exerciseMinutesPerWeek: 150, sleepHoursPerNight: 8,
+};
+const NATIVE_ARRAYS = Object.fromEntries([
+  'alcoholDrinks', 'alcoholPresets', 'nicotineEntries', 'nicotinePresets', 'bloodTests', 'eyeExams', 'epigeneticTests',
+].map((key) => [key, []]));
+const synced = (profile) => seed(join(PATHS.data, 'source.json'), typeof profile === 'string' ? profile : {
+  ...NATIVE_ARRAYS,
+  profile: { ...profile, lifestyle: { ...NATIVE_LIFESTYLE, ...profile.lifestyle } },
+});
 
 // Every surface that computes from the profile.
 async function readAll() {
