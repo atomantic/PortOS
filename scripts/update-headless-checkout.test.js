@@ -123,6 +123,11 @@ const pinnedCases = {
     redTail(box);
     return commitOn(box, [box.tipSha], 'never pushed', { 'unpushed.txt': 'unpushed\n' });
   },
+  repairLocalWork: box => {
+    const local = commitOn(box, [box.headSha], 'local work', { 'local.txt': 'local\n' });
+    git(box, 'reset', '-q', '--hard', local);
+    return local;
+  },
   ciPassedMalformed: box => {
     redTail(box);
     return box.aheadSha.slice(0, 12);
@@ -414,6 +419,15 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     expect(git(box, 'log', '-1', '--format=%s')).toBe('local work');
     expect(existsSync(join(box.repo, 'red.txt'))).toBe(false);
     expect(existsSync(join(box.repo, 'tip.txt'))).toBe(false);
+  });
+
+  it('repairs an install that sits on local work origin never saw', () => {
+    const box = sandboxes.repairLocalWork;
+    const result = results.repairLocalWork;
+    expect(result.status, updateOutcome(result)).toBe(0);
+    expect(result.stdout).toContain('STEP:git-pull:done:Checkout already includes');
+    expect(git(box, 'log', '-1', '--format=%s')).toBe('local work');
+    expect(existsSync(join(box.repo, 'ahead.txt'))).toBe(false);
   });
 
   it.each([
