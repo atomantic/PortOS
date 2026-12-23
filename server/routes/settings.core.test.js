@@ -139,7 +139,14 @@ vi.mock('../services/dockerContainment.js', () => ({
   reconcileDockerContainment: vi.fn(async () => ({ enabled: false, changed: false })),
 }));
 
+// Rigging installs/removes its runtime on toggle; what that does is covered by
+// services/rigging/runtimeInstall.test.js.
+vi.mock('../services/rigging/runtimeInstall.js', () => ({
+  reconcileRiggingRuntime: vi.fn(async () => null),
+}));
+
 import settingsRoutes from './settings.js';
+import { reconcileRiggingRuntime } from '../services/rigging/runtimeInstall.js';
 import { resolveReviewLoopOptions } from '../services/codeReview.js';
 import { buildReviewLoopFollowUpSection, reviewPolicyToLoopMetadata } from '../services/promptSections/reviewLifecycle.js';
 import { buildReviewWithArgs } from '../lib/reviewerConfig.js';
@@ -554,6 +561,24 @@ describe('Settings routes — instance feature participation', () => {
 
     expect(res.status).toBe(200);
     expect(reconcileDockerContainment).toHaveBeenCalledWith({ enabled: true, reason: 'feature-toggle' });
+  });
+
+  it('installs the rigging runtime when rigging is turned on, and removes it when turned off', async () => {
+    let res = await request(buildApp()).put('/api/settings/features/rigging').send({ enabled: true });
+    expect(res.status).toBe(200);
+    expect(reconcileRiggingRuntime).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
+
+    res = await request(buildApp()).put('/api/settings/features/rigging').send({ enabled: false });
+    expect(res.status).toBe(200);
+    expect(reconcileRiggingRuntime).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+  });
+
+  it('reconciles the rigging runtime on a bulk save only when its toggle changes', async () => {
+    const app = buildApp();
+    await request(app).put('/api/settings').send({ instanceFeatures: { rigging: { enabled: true } } });
+    expect(reconcileRiggingRuntime).toHaveBeenCalledTimes(1);
+    await request(app).put('/api/settings').send({ instanceFeatures: { rigging: { enabled: true } } });
+    expect(reconcileRiggingRuntime).toHaveBeenCalledTimes(1);
   });
 
   // #21391: bulk settings saves must reconcile iTerm2 and Docker containment

@@ -25,8 +25,6 @@ const DIGITAL_TWIN_INVALIDATION_EVENTS = [
   'traits:updated',
   'taste:profile-updated',
   'interview:analyzed',
-  'feedback:submitted',
-  'feedback:weights-recalculated',
 ];
 
 const REVIEW_COS_INVALIDATION_EVENTS = [

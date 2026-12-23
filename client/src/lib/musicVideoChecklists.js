@@ -485,8 +485,10 @@ function publishChecklist({ project, publish }) {
   const progress = publishPlatformProgress(project, publish);
   const items = [
     { id: 'kit', label: 'Kit built from the current render', done: kitCurrent,
-      detail: kit.builtAt && !kitCurrent ? 'The final render changed since the kit was built; rebuild it.' : null,
-      action: kitCurrent ? null : { label: 'Build the kit', run: 'build-publish-kit', anchor: PUBLISH_ANCHOR, disabled: !project.renderHistoryId, reason: !project.renderHistoryId ? 'Render the final video first' : undefined } },
+      // The header's next action and the Release assets card build it; the row only leads there.
+      detail: kitCurrent ? null : !project.renderHistoryId ? 'Render the final video first'
+        : kit.builtAt ? 'The final render changed since the kit was built; rebuild it.' : null,
+      action: kitCurrent ? null : { label: 'Open release assets', anchor: PUBLISH_ANCHOR } },
     { id: 'copy', label: 'Copy drafted', done: !!(kit.copyDraftedAt || kit.copy), action: kit.copyDraftedAt || kit.copy ? null : { label: 'Draft the copy', anchor: PUBLISH_ANCHOR } },
   ];
   const openPublishing = progress.done ? null : { label: 'Open publishing', anchor: PUBLISH_ANCHOR };

@@ -59,7 +59,7 @@ describe.skipIf(!chrome)('Music Video layout', () => {
                   h('main', { className: 'h-dvh overflow-auto p-6' },
                     h(MusicVideoLayout, {
                       project, stage: 'editor', progress: { stages }, spend: {}, notes, editorMenuRef,
-                      editorControls: h('select', { className: 'w-56 h-8 min-w-0' }, h('option', null, project.name)),
+                      headerControls: h('select', { className: 'w-56 h-8 min-w-0' }, h('option', null, project.name)),
                       nextAction: { label: 'Build the publishing kit', kind: 'run' }, trackLabel: '—',
                       onStageChange() {}, onOpenSettings() {}, onRename() {}, autopilot: { label: 'Autopilot' },
                     }, h(EditorStage, { board }))));
