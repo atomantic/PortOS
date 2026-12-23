@@ -96,6 +96,11 @@ describe('fuzzyMatch', () => {
     expect(fuzzyMatch('la', 'la la la la')).toBe(false);
     expect(fuzzyMatch('la la la la', 'La la la, la!')).toBe(true);
   });
+
+  it('does not ask for an ad-lib in brackets', () => {
+    expect(fuzzyMatch('paper boats', 'Paper boats (oh, oh, oh)')).toBe(true);
+    expect(fuzzyMatch('oh oh oh', 'Paper boats (oh, oh, oh)')).toBe(false);
+  });
 });
 
 describe('checkFillBlank', () => {

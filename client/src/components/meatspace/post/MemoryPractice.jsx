@@ -16,7 +16,7 @@ import MemoryTrackPlayer from './MemoryTrackPlayer.jsx';
 import { MEMORY_PRACTICE_MODES as MODES } from './trainerModes';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import { shuffle } from '../../../../../server/lib/arrayUtils.js';
-import { isRecallMatch, normalizeRecall, recallableWords } from '../../../../../server/lib/post/postMemoryText.js';
+import { isRecallMatch, normalizeRecall, recallableWords, recallForms } from '../../../../../server/lib/post/postMemoryText.js';
 
 // Verdict container shared by the three answer-driven modes: it stays mounted for the whole question so the polite live region exists before its text changes, and takes focus (tabIndex -1, never a button) when the answer is submitted so keyboard focus is not dropped to <body>.
 const VERDICT_REGION_PROPS = { role: 'status', 'aria-live': 'polite', tabIndex: -1 };
@@ -1101,18 +1101,19 @@ function PracticeProgress({ current, total }) {
 }
 
 export function fuzzyMatch(input, expected) {
-  const a = normalizeRecall(input);
-  const b = normalizeRecall(expected);
-  if (a === b) return true;
+  const given = normalizeRecall(input);
+  if (given === normalizeRecall(expected) || isRecallMatch(input, expected)) return true;
   // Allow 80% word match. Each typed word counts once, so one "la" is not "la la la".
-  const typed = a.split(' ');
-  const bWords = b.split(' ');
-  const matches = bWords.filter((word) => {
-    const at = typed.indexOf(word);
-    if (at >= 0) typed.splice(at, 1);
-    return at >= 0;
-  }).length;
-  return matches / bWords.length >= 0.8;
+  return recallForms(expected).some((form) => {
+    const typed = given.split(' ');
+    const words = form.split(' ');
+    const matches = words.filter((word) => {
+      const at = typed.indexOf(word);
+      if (at >= 0) typed.splice(at, 1);
+      return at >= 0;
+    }).length;
+    return matches / words.length >= 0.8;
+  });
 }
 
 export function findChunkForLine(item, lineIndex) {
