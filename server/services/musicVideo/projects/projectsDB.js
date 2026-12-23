@@ -33,6 +33,7 @@ const store = createProjectDbStore({
     libraryArchived: 'page_library_archived',
     completion: 'page_completion',
     renderHistoryId: 'page_render_history_key',
+    rootProjectId: 'page_root_project_id',
     needsCompletionCheck: 'page_needs_completion_check',
   },
 });
