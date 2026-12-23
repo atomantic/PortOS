@@ -264,7 +264,7 @@ export async function buildClaimWorkTask(app, {
   // the same replacer below. A pinned target claims exactly one item, so the
   // swarm wrapper (claim N in parallel) is suppressed — the two are exclusive.
   const leaveOpen = prStaysOpen({ metadata: { prCompletion: effectivePrCompletion } });
-  const swarmBlock = targetRef ? '' : resolveSwarmBlock(promptTaskType, metadata.swarmCount, { leaveOpen });
+  const swarmBlock = targetRef ? '' : resolveSwarmBlock(promptTaskType, metadata.swarmCount, { leaveOpen, singlePr: metadata.swarmSinglePr === true });
 
   const policyHeader = composed ? '' : `## Claim target and completion policy\n\nTarget: ${targetRef || 'selected from the configured tracker'}. Effective PR completion policy: ${effectivePrCompletion}. Follow the runtime safety and completion contracts for this run.\n\n`;
   const renderedTemplate = applyAppPlaceholders(`${swarmBlock}${template}`, app)

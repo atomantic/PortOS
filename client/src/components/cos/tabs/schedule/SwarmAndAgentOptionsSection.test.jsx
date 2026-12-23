@@ -47,3 +47,18 @@ it('says that the app default decides worktree and PR when the schedule has no c
   fireEvent.click(screen.getByRole('button', { name: 'Enable worktree' }));
   expect(runUpdate).toHaveBeenCalledExactlyOnceWith({ taskMetadata: { useWorktree: true, openPR: false } });
 });
+
+describe('one PR per swarm', () => {
+  const singlePrToggle = { name: 'Ship each swarm as one PR' };
+
+  it('needs a swarm size and saves the choice', () => {
+    const onMetadataChange = vi.fn();
+    const { rerender } = render(<SwarmAndAgentOptionsSection taskType="claim-issue"
+      config={{ taskMetadata: { swarmCount: 0 } }} onMetadataChange={onMetadataChange} />);
+    showOptions();
+    expect(screen.getByRole('button', singlePrToggle)).toBeDisabled();
+    rerender(<SwarmAndAgentOptionsSection taskType="claim-issue" config={config} onMetadataChange={onMetadataChange} />);
+    fireEvent.click(screen.getByRole('button', singlePrToggle));
+    expect(onMetadataChange).toHaveBeenCalledExactlyOnceWith('swarmSinglePr', true);
+  });
+});

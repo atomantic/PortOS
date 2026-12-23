@@ -14,6 +14,8 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
   const overlapEnabled = taskType === 'claim-issue' && config.taskMetadata?.parallelClaimBatches === true;
   const run = taskRunOptions(config);
   const canOverlap = canUseParallelClaimBatches(taskType, config) && config.taskMetadata?.swarmCount >= 2;
+  const swarmOn = config.taskMetadata?.swarmCount >= 2;
+  const singlePrEnabled = config.taskMetadata?.swarmSinglePr === true;
 
   return (
     <TaskOverrides label="Swarm, branches & agent options" activeCount={activeCount}>
@@ -39,6 +41,17 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
           </p>
         </div>
       )}
+
+      {SWARM_TASK_TYPES.has(taskType) && <MetadataToggleRow
+        label="One PR per swarm"
+        description={swarmOn
+          ? 'The orchestrator merges every finished issue branch into one branch, resolves their conflicts locally, and ships a single PR through the PR, review and merge settings below. Saves CI runs and merge conflicts between siblings.'
+          : 'Select a swarm size first.'}
+        enabled={singlePrEnabled}
+        disabled={updating || (!singlePrEnabled && !swarmOn)}
+        ariaLabel="Ship each swarm as one PR"
+        onToggle={() => onMetadataChange('swarmSinglePr', !singlePrEnabled)}
+      />}
 
       {taskType === 'claim-issue' && <MetadataToggleRow
         label="Overlap scheduled batches"

@@ -282,6 +282,38 @@ describe('resolveSwarmBlock', () => {
     expect(phaseC).not.toMatch(/merge admission|lease/);
   });
 
+  describe('one PR per swarm', () => {
+    it.each([
+      ['claim-issue', 'gh pr merge <PR_URL> --match-head-commit <ci-verified-sha>', 'gh pr view --json body -q .body'],
+      ['claim-issue-gitlab', 'glab mr merge <MR_IID> --sha <ci-verified-sha>', 'glab mr view --output json | jq -r .description'],
+    ])('integrates children locally and ships one pinned %s change', (type, mergeCommand, bodyCommand) => {
+      const block = resolveSwarmBlock(type, 3, { singlePr: true });
+      const phaseB = block.slice(block.indexOf('## Phase B'), block.indexOf('## Phase C'));
+      // Children stop after local review: one CI run, no sibling merge races.
+      expect(phaseB).toContain('Phases 2–5 below');
+      expect(phaseB).toMatch(/does NOT push, open a (PR|MR)/);
+      const order = ['## Phase C', 'claim/batch-', 'git merge --no-ff --no-edit claim/issue-<num>', 'Resolve conflicts locally',
+        'git merge --abort', '## Phase D', 'one `Closes #<num>` line per included issue', bodyCommand, mergeCommand,
+        'git merge-base --is-ancestor', 'git worktree remove <path>'];
+      const positions = order.map((marker) => block.indexOf(marker));
+      expect(positions.every((at) => at >= 0)).toBe(true);
+      expect(positions).toEqual([...positions].sort((a, b) => a - b));
+      expect(block).not.toContain('Only the parent merges, ONE AT A TIME');
+      expect(block).toContain('completion sentinel');
+    });
+
+    it('hands off the one combined PR without merging when the policy leaves it open', () => {
+      const block = resolveSwarmBlock('claim-issue', 3, { singlePr: true, leaveOpen: true });
+      expect(block).toContain('Leave the PR open for human handoff');
+      expect(block).not.toContain('gh pr merge');
+      expect(block).not.toContain('After the combined merge and Phase 7');
+    });
+
+    it('leaves the per-issue flow unchanged when off', () => {
+      expect(resolveSwarmBlock('claim-issue', 3, { singlePr: false })).toBe(resolveSwarmBlock('claim-issue', 3));
+    });
+  });
+
   it('returns a glab/MR swarm directive for the gitlab claim body', () => {
     const block = resolveSwarmBlock('claim-issue-gitlab', 4);
     expect(block).toContain('--swarm=4');
