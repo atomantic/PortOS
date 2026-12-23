@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Link, useParams } from '../lib/router/index.js';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 import { previewDocument } from '../lib/htmlPreviewDoc.js';
 import useSavedHtmlPage, { pageTitle } from '../components/htmlPages/useSavedHtmlPage.js';
 
@@ -10,7 +11,9 @@ export default function HtmlPageLaunch() {
   const { page, status } = useSavedHtmlPage(runId, index);
   const html = page?.html;
   const srcDoc = useMemo(() => html ? previewDocument(html) : '', [html]);
-  const title = pageTitle(html) || 'HTML page';
+  const resolvedTitle = pageTitle(html);
+  useRecordTitle(resolvedTitle);
+  const title = resolvedTitle || 'HTML page';
   return (
     <main id="main-content">
       <h1 className="sr-only">{title}</h1>

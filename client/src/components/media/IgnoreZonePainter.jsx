@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { paintMaskShape, useMaskShapes } from '../../hooks/useMaskShapes.js';
 
 // Ignore-zone (preserve-region) mask painter for the Image Cleaner diffusion
@@ -14,10 +14,7 @@ import { paintMaskShape, useMaskShapes } from '../../hooks/useMaskShapes.js';
 // function of the committed shape list, so both are trivially correct via full
 // redraw. Pointer events cover mouse, pen, and touch (touch-action: none so a
 // drag doesn't scroll the page).
-const IgnoreZonePainter = forwardRef(function IgnoreZonePainter(
-  { imageSrc, tool = 'brush', brushSize = 40, onHasMaskChange },
-  ref,
-) {
+function IgnoreZonePainter({ imageSrc, tool = 'brush', brushSize = 40, onHasMaskChange, ref }) {
   const canvasRef = useRef(null);
   const imgRef = useRef(null);
   const [dims, setDims] = useState(null);
@@ -87,6 +84,6 @@ const IgnoreZonePainter = forwardRef(function IgnoreZonePainter(
       )}
     </div>
   );
-});
+}
 
 export default IgnoreZonePainter;

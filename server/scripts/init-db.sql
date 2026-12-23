@@ -1508,11 +1508,14 @@ CREATE TABLE IF NOT EXISTS html_page_runs (
       model_id TEXT NOT NULL,
       status VARCHAR(32) NOT NULL DEFAULT 'queued',
       data JSONB NOT NULL DEFAULT '{}'::jsonb,
+      summary JSONB,
       created_at TIMESTAMPTZ DEFAULT NOW(),
       updated_at TIMESTAMPTZ DEFAULT NOW(),
       deleted BOOLEAN DEFAULT FALSE,
       deleted_at TIMESTAMPTZ
     );
+
+ALTER TABLE html_page_runs ADD COLUMN IF NOT EXISTS summary JSONB;
 
 CREATE INDEX IF NOT EXISTS idx_html_page_runs_live_created ON html_page_runs (created_at DESC) WHERE deleted = FALSE;
 

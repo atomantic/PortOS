@@ -27,6 +27,10 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 import { imageEffectState, IMAGE_EFFECT_FOG_COLOR, photoSequenceIndex, photoSequenceLayers } from './musicVideoImageEffects.js';
 globalThis.PORTOS_MV_IMAGE_EFFECTS = { imageEffectState, IMAGE_EFFECT_FOG_COLOR, photoSequenceIndex, photoSequenceLayers };
 </script>
+<!-- portos-allow-hidden-content: shared document canvas painters --><script type="module">
+import { createDocumentPainters, clamp, lerp, seg, easeOut, easeInOut, hash, frameOf, pulse, isHighEnergy, interp } from './musicVideoDocumentPainters.js';
+globalThis.PORTOS_MV_DOCUMENT_PAINTERS = { createDocumentPainters, clamp, lerp, seg, easeOut, easeInOut, hash, frameOf, pulse, isHighEnergy, interp };
+</script>
 <script src="engine.js"></script><!-- portos-allow-hidden-content: the reviewed template engine beside this page -->
 </body>
 </html>

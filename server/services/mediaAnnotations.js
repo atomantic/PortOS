@@ -12,8 +12,8 @@ import { isValidAnnotationKey as isValidKey } from '../lib/mediaItemKey.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from './instanceIdentity.js';
 import { resolveLocalAuthorName } from './sharing/annotationIdentity.js';
 import { codedError } from '../lib/codedError.js';
-import { NOTE_MAX_LENGTH, MEDIA_RATINGS } from '../lib/mediaAnnotationConstraints.js';
-export { NOTE_MAX_LENGTH, MEDIA_RATINGS } from '../lib/mediaAnnotationConstraints.js';
+import { NOTE_MAX_LENGTH, MEDIA_RATINGS, MEDIA_ANNOTATION_BULK_MAX } from '../lib/mediaAnnotationConstraints.js';
+export { NOTE_MAX_LENGTH, MEDIA_RATINGS, MEDIA_ANNOTATION_BULK_MAX } from '../lib/mediaAnnotationConstraints.js';
 
 const STATE_PATH = join(PATHS.data, 'media-annotations.json');
 
@@ -243,8 +243,7 @@ export async function mergePeerAnnotations(payload) {
  *
  * Returns the post-write projection `{ own, others }` for this key.
  */
-export async function setAnnotation(key, patch) {
-  if (!isValidKey(key)) throw codedError(`Invalid key: ${key}`, ERR_VALIDATION);
+function validatePatch(patch) {
   if (!patch || typeof patch !== 'object') {
     throw codedError('patch must include starred and/or note', ERR_VALIDATION);
   }
@@ -266,6 +265,35 @@ export async function setAnnotation(key, patch) {
   if (hasNote && patch.note.length > NOTE_MAX_LENGTH) {
     throw codedError(`note exceeds max length (${NOTE_MAX_LENGTH})`, ERR_VALIDATION);
   }
+  return { hasStarred, hasNote, hasRating };
+}
+
+function applyLocalPatch(all, key, patch, flags, { localInstanceId, authorName, now }) {
+  const priorAuthors = all[key]?.authors ?? {};
+  const priorOwn = priorAuthors[localInstanceId] ?? { starred: false, note: '', updatedAt: null };
+  const rating = flags.hasRating ? patch.rating : (priorOwn.rating ?? null);
+  const merged = {
+    authorName: authorName || priorOwn.authorName || '',
+    starred: flags.hasStarred ? patch.starred : priorOwn.starred,
+    note: flags.hasNote ? patch.note : priorOwn.note,
+    ...(rating ? { rating } : {}),
+    updatedAt: now,
+  };
+
+  const nextAuthors = { ...priorAuthors };
+  if (!merged.starred && !merged.note && !merged.rating) {
+    delete nextAuthors[localInstanceId];
+  } else {
+    nextAuthors[localInstanceId] = merged;
+  }
+
+  if (Object.keys(nextAuthors).length === 0) delete all[key];
+  else all[key] = { authors: nextAuthors };
+}
+
+export async function setAnnotation(key, patch) {
+  if (!isValidKey(key)) throw codedError(`Invalid key: ${key}`, ERR_VALIDATION);
+  const flags = validatePatch(patch);
 
   return queueWrite(async () => {
     const [all, localInstanceId, authorName] = await Promise.all([
@@ -277,30 +305,61 @@ export async function setAnnotation(key, patch) {
       throw codedError('Local instance identity not initialized', ERR_VALIDATION);
     }
 
-  const priorAuthors = all[key]?.authors ?? {};
-  const priorOwn = priorAuthors[localInstanceId] ?? { starred: false, note: '', updatedAt: null };
-  const rating = hasRating ? patch.rating : (priorOwn.rating ?? null);
-  const merged = {
-    authorName: authorName || priorOwn.authorName || '',
-    starred: hasStarred ? patch.starred : priorOwn.starred,
-    note: hasNote ? patch.note : priorOwn.note,
-    ...(rating ? { rating } : {}),
-    updatedAt: new Date().toISOString(),
-  };
-
-  const nextAuthors = { ...priorAuthors };
-  if (!merged.starred && !merged.note && !merged.rating) {
-    delete nextAuthors[localInstanceId];
-  } else {
-    nextAuthors[localInstanceId] = merged;
-  }
-
-  const next = { ...all };
-  if (Object.keys(nextAuthors).length === 0) delete next[key];
-  else next[key] = { authors: nextAuthors };
+    const next = { ...all };
+    applyLocalPatch(next, key, patch, flags, { localInstanceId, authorName, now: new Date().toISOString() });
     await atomicWrite(STATE_PATH, { annotations: next });
     emitLocalChange(key);
 
     return projectForLocal(next[key]?.authors, localInstanceId);
+  });
+}
+
+/**
+ * Apply one shared annotation patch across up to MEDIA_ANNOTATION_BULK_MAX valid keys
+ * inside a single queueWrite, readAnnotations, atomicWrite, and emitLocalChange.
+ *
+ * Returns `{ [key]: { own, others } }` for every updated key.
+ */
+export async function setAnnotationsBulk(keys, patch) {
+  if (!Array.isArray(keys) || keys.length === 0) {
+    throw codedError('keys must be a non-empty array', ERR_VALIDATION);
+  }
+  if (keys.length > MEDIA_ANNOTATION_BULK_MAX) {
+    throw codedError(`Too many keys (max ${MEDIA_ANNOTATION_BULK_MAX})`, ERR_VALIDATION);
+  }
+  const uniqueKeys = [];
+  const seen = new Set();
+  for (const key of keys) {
+    if (!isValidKey(key)) throw codedError(`Invalid key: ${key}`, ERR_VALIDATION);
+    if (!seen.has(key)) {
+      seen.add(key);
+      uniqueKeys.push(key);
+    }
+  }
+  const flags = validatePatch(patch);
+
+  return queueWrite(async () => {
+    const [all, localInstanceId, authorName] = await Promise.all([
+      readAnnotations(),
+      getInstanceId(),
+      resolveLocalAuthorName().catch(() => ''),
+    ]);
+    if (!localInstanceId || localInstanceId === UNKNOWN_INSTANCE_ID) {
+      throw codedError('Local instance identity not initialized', ERR_VALIDATION);
+    }
+
+    const next = { ...all };
+    const ctx = { localInstanceId, authorName, now: new Date().toISOString() };
+    for (const key of uniqueKeys) {
+      applyLocalPatch(next, key, patch, flags, ctx);
+    }
+    await atomicWrite(STATE_PATH, { annotations: next });
+    emitLocalChange(uniqueKeys);
+
+    const entries = {};
+    for (const key of uniqueKeys) {
+      entries[key] = projectForLocal(next[key]?.authors, localInstanceId);
+    }
+    return entries;
   });
 }

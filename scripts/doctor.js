@@ -563,15 +563,6 @@ export async function runDoctor({ probes = defaultProbes(), json = false, log = 
   return { ...report, exitCode: report.ok ? 0 : 1 };
 }
 
-/**
- * Kept for backwards compatibility with callers that clean up probe resources.
- * The direct `pg.Client` probe closes its connection in `finally`, so nothing
- * stays open once `collectFacts` settles.
- */
-export async function closeProbeResources() {
-  return true;
-}
-
 // Runnable directly: `node scripts/doctor.js [--json]` — see
 // lib/directInvocation.js for why this is not a plain string equality.
 if (isDirectlyInvoked(import.meta.url)) {

@@ -8,9 +8,11 @@
  * pointed at a cloud metadata service (169.254.169.254) to exfiltrate instance
  * credentials — classic SSRF.
  *
- * The guard is intentionally scoped to **secret-bearing** requests only. A
- * local LLM (Ollama / LM Studio) with no API key is never restricted, so the
- * loopback local-LLM story is unaffected. When a key IS attached we require the
+ * URL syntax, `http:`/`https:` protocol checks, and cloud-metadata blocking
+ * ALWAYS apply — even when no API key is attached — so keyless probes cannot
+ * be pointed at IMDS or non-HTTP schemes. The host allowlist is scoped to
+ * **secret-bearing** requests only, so keyless local/LAN/custom LLMs continue
+ * working without `allowCustomEndpoint`. When a key IS attached we require the
  * destination to be one of:
  *   - loopback (localhost / 127.0.0.0/8 / ::1)
  *   - a private / link-local / CGNAT (Tailscale) range — the user's own LAN,
@@ -127,16 +129,23 @@ function isLocalHost(host) {
 }
 
 /**
- * Decide whether it's safe to attach a secret (API key) to a request to
- * `endpoint`. Pure — returns `{ allowed, reason }` and never throws.
+ * Decide whether it's safe to contact `endpoint` (and, when `hasSecret` is
+ * true, attach a secret / API key). Pure — returns `{ allowed, reason }` and
+ * never throws.
+ *
+ * URL parsing, `http:`/`https:` protocol checks, and cloud-metadata blocking
+ * ALWAYS run regardless of `hasSecret`. The host allowlist is only enforced
+ * when `hasSecret` is true so keyless local/LAN/custom LLMs continue working.
  *
  * @param {string} endpoint - the provider endpoint URL
  * @param {object} [opts]
  * @param {boolean} [opts.allowCustomEndpoint] - user explicitly opted this
  *   provider into sending secrets to an arbitrary (non-local, non-allowlisted)
  *   host.
+ * @param {boolean} [opts.hasSecret=true] - whether a secret/API key will be
+ *   attached to the outbound request.
  */
-export function evaluateSecretEndpoint(endpoint, { allowCustomEndpoint = false } = {}) {
+export function evaluateSecretEndpoint(endpoint, { allowCustomEndpoint = false, hasSecret = true } = {}) {
   if (!endpoint || typeof endpoint !== 'string') {
     return { allowed: false, reason: 'missing endpoint URL' };
   }
@@ -156,10 +165,12 @@ export function evaluateSecretEndpoint(endpoint, { allowCustomEndpoint = false }
   // host compares/regexes below see the bare address.
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
 
-  // Metadata hosts are blocked unconditionally — even with opt-in.
+  // Metadata hosts are blocked unconditionally — even with opt-in or without a secret.
   if (METADATA_HOSTS.has(host) || METADATA_HOSTS.has(unwrapMappedV4(host))) {
     return { allowed: false, reason: `cloud-metadata endpoint blocked: ${host}` };
   }
+
+  if (!hasSecret) return { allowed: true, reason: null };
 
   if (isLocalHost(host)) return { allowed: true, reason: null };
   if (ALLOWED_PROVIDER_HOSTS.has(host)) return { allowed: true, reason: null };
@@ -175,19 +186,23 @@ export function evaluateSecretEndpoint(endpoint, { allowCustomEndpoint = false }
 
 /**
  * Throwing convenience wrapper for call sites that already return/propagate an
- * Error. Only enforces when a secret is actually being attached (`hasSecret`),
- * so keyless local-LLM calls are never blocked.
+ * Error. Always enforces URL/protocol and cloud-metadata checks; additionally
+ * enforces the secret-host allowlist when a secret is attached (`hasSecret`).
  */
-export function assertSecretEndpoint(endpoint, { hasSecret, allowCustomEndpoint } = {}) {
-  if (!hasSecret) return;
-  const { allowed, reason } = evaluateSecretEndpoint(endpoint, { allowCustomEndpoint });
+export function assertSecretEndpoint(endpoint, { hasSecret = false, allowCustomEndpoint = false } = {}) {
+  const secretAttached = Boolean(hasSecret);
+  const { allowed, reason } = evaluateSecretEndpoint(endpoint, {
+    allowCustomEndpoint,
+    hasSecret: secretAttached,
+  });
   if (!allowed) {
     // 400, not the caller's 502 default: nothing upstream failed — the endpoint
     // is misconfigured and the user has to change it (or opt in via
     // `allowCustomEndpoint`). Reported as BAD_GATEWAY it reads as "the vendor is
     // down, retry", so the user retries instead of fixing it — and any status
     // >= 500 also makes errorHandler log a full stack for a plain config error.
-    const blocked = new Error(`Blocked outbound API-key request: ${reason}`);
+    const prefix = secretAttached ? 'Blocked outbound API-key request' : 'Blocked outbound endpoint request';
+    const blocked = new Error(`${prefix}: ${reason}`);
     blocked.status = 400;
     throw blocked;
   }

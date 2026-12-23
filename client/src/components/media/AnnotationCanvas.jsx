@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { drawStrokes, createStroke, appendPoint } from '../../lib/sketchCanvas';
 
 // Drawing surface for the Sketch & Annotation Canvas (issue #2036).
@@ -16,20 +16,18 @@ import { drawStrokes, createStroke, appendPoint } from '../../lib/sketchCanvas';
 // `dimensions` so the parent can persist / download without reaching into refs.
 const DEFAULT_BLANK_BG = '#ffffff';
 
-const AnnotationCanvas = forwardRef(function AnnotationCanvas(
-  {
-    imageSrc,
-    strokes,
-    tool,
-    onStrokesChange,
-    onImageLoad,
-    onImageError,
-    blankWidth = 1024,
-    blankHeight = 1024,
-    backgroundColor = DEFAULT_BLANK_BG,
-  },
+function AnnotationCanvas({
+  imageSrc,
+  strokes,
+  tool,
+  onStrokesChange,
+  onImageLoad,
+  onImageError,
+  blankWidth = 1024,
+  blankHeight = 1024,
+  backgroundColor = DEFAULT_BLANK_BG,
   ref,
-) {
+}) {
   const isBlank = !imageSrc;
   const canvasRef = useRef(null);
   const imgRef = useRef(null);
@@ -188,6 +186,6 @@ const AnnotationCanvas = forwardRef(function AnnotationCanvas(
       )}
     </div>
   );
-});
+}
 
 export default AnnotationCanvas;

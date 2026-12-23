@@ -39,6 +39,16 @@ describe('widgetRegistry', () => {
     expect(widgetRegistry.GRID_DEFAULT_H).toBe(4);
   });
 
+  it('marks review-hub as a hidden legacy alias of actions', () => {
+    const actions = widgetRegistry.WIDGETS_BY_ID.actions;
+    const reviewHub = widgetRegistry.WIDGETS_BY_ID['review-hub'];
+    expect(actions).toBeDefined();
+    expect(actions.hidden).toBeFalsy();
+    expect(reviewHub).toBeDefined();
+    expect(reviewHub.hidden).toBe(true);
+    expect(reviewHub.Component).toBe(actions.Component);
+  });
+
   it('does not export deprecated WIDTH_CLASS', () => {
     expect(widgetRegistry.WIDTH_CLASS).toBeUndefined();
   });

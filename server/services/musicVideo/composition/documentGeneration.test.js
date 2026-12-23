@@ -1,6 +1,7 @@
 // Creative approval behavior is covered through production review routes and orchestration.
 vi.mock('../productionReview.js', async (load) => ({ ...await load(), assertProductionApproval: vi.fn() }));
 import { readLayeredEngine } from '../layeredEngineSource.js';
+import * as documentPainters from '../../../lib/musicVideo/musicVideoDocumentPainters.js';
 import { afterAll, beforeEach, describe, expect, it as vitestIt, vi } from 'vitest';
 import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -110,6 +111,7 @@ async function candidateRuntime(document, { reference = false, fontGate = Promis
     PORTOS_MV: { render: { width: 1920, height: 1080, fps: 24, durationSec: 30 }, song: {}, composition: {},
       scenes: [{ sceneId: 'code', startSec: 0, endSec: 30, visualLayer: 'code' }] },
     PORTOS_MV_EVENT_STATE: (_song, t) => ({ t, frame: Math.floor(t * 24), hold: false, activeEvents: [], reactiveGain: 0 }),
+    PORTOS_MV_DOCUMENT_PAINTERS: documentPainters,
     PORTOS_LYRIC_TYPE: { createLyricType: () => ({ ready: Promise.resolve(), draw(ctx, t) { ctx.font = `lyric-${t}`; } }) },
     __portosFilmLook: { frame: t => finishing.push(['look', t]), playback() {} },
     __portosTitleCard: { draw: t => finishing.push(['title', t]) }, postMessage: event => events.push(event),

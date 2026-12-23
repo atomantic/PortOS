@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { createServer } from 'http';
 import { chmod, mkdtemp, rm, stat, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { delimiter, join } from 'path';
@@ -599,6 +600,154 @@ describe('_refreshAPIProviderModels — network layer', () => {
       expect(err.status).toBe(502);
       expect(err.message).toMatch(/data.*models/);
       expect((await providerService.getProviderById(p.id)).models).toEqual(['model-a']);
+    });
+  });
+
+describe('endpoint guard and redirect blocking in catalog probes', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('blocks secret-bearing metadata URL with ollama substring before any fetch in refreshProviderModels', async () => {
+      const fetchSpy = vi.fn();
+      vi.stubGlobal('fetch', fetchSpy);
+
+      const p = await providerService.createProvider({
+        name: 'Ollama Metadata',
+        type: 'api',
+        endpoint: 'http://169.254.169.254/ollama',
+        apiKey: 'dummy-test-key',
+      });
+
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const err = await providerService.refreshProviderModels(p.id).catch(e => e);
+      errSpy.mockRestore();
+
+      expect(err).toBeInstanceOf(Error);
+      expect(err.status).toBe(400);
+      expect(err.message).toMatch(/metadata/i);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('blocks keyless metadata URL with :11434 before any fetch in refreshProviderModels', async () => {
+      const fetchSpy = vi.fn();
+      vi.stubGlobal('fetch', fetchSpy);
+
+      const p = await providerService.createProvider({
+        name: 'Keyless Ollama Metadata',
+        type: 'api',
+        endpoint: 'http://169.254.169.254:11434',
+      });
+
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const err = await providerService.refreshProviderModels(p.id).catch(e => e);
+      errSpy.mockRestore();
+
+      expect(err).toBeInstanceOf(Error);
+      expect(err.status).toBe(400);
+      expect(err.message).toMatch(/metadata/i);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('blocks keyless metadata and non-http URLs before fetch in testProvider', async () => {
+      const fetchSpy = vi.fn();
+      vi.stubGlobal('fetch', fetchSpy);
+
+      for (const endpoint of [
+        'http://169.254.169.254/latest',
+        'http://[::ffff:169.254.169.254]/v1',
+        'file:///etc/passwd',
+      ]) {
+        const p = await providerService.createProvider({
+          name: `Blocked ${endpoint}`,
+          type: 'api',
+          endpoint,
+        });
+        const result = await providerService.testProvider(p.id);
+        expect(result.success).toBe(false);
+        expect(result.error).toMatch(/^Endpoint blocked:/);
+      }
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('blocks keyless metadata URL before fetch in _fetchOllamaToolCapableModels', async () => {
+      const fetchSpy = vi.fn();
+      vi.stubGlobal('fetch', fetchSpy);
+
+      const p = await providerService.createProvider({
+        name: 'Claude Ollama Metadata',
+        type: 'cli',
+        command: 'claude',
+        ollamaBacked: true,
+        envVars: { ANTHROPIC_BASE_URL: 'http://169.254.169.254' },
+      });
+
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const err = await providerService.refreshProviderModels(p.id).catch(e => e);
+      errSpy.mockRestore();
+
+      expect(err).toBeInstanceOf(Error);
+      expect(err.status).toBe(400);
+      expect(err.message).toMatch(/metadata/i);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('rejects 302 redirects during testProvider and model refresh without contacting the redirect target', async () => {
+      let redirectTargetHits = 0;
+      const targetServer = createServer((req, res) => {
+        redirectTargetHits += 1;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if (req.url?.endsWith('/api/tags')) {
+          res.end(JSON.stringify({ models: [{ name: 'leaked-ollama-model' }] }));
+          return;
+        }
+        res.end(JSON.stringify({ data: [{ id: 'leaked-model' }] }));
+      });
+      await new Promise((resolve) => targetServer.listen(0, '127.0.0.1', resolve));
+      const targetPort = targetServer.address().port;
+
+      const redirectorServer = createServer((req, res) => {
+        res.writeHead(302, { Location: `http://127.0.0.1:${targetPort}${req.url}` });
+        res.end();
+      });
+      await new Promise((resolve) => redirectorServer.listen(0, '127.0.0.1', resolve));
+      const redirectorPort = redirectorServer.address().port;
+
+      try {
+        const apiProvider = await providerService.createProvider({
+          name: 'Redirecting API',
+          type: 'api',
+          endpoint: `http://127.0.0.1:${redirectorPort}/v1`,
+        });
+        const ollamaApiProvider = await providerService.createProvider({
+          name: 'Redirecting Ollama API',
+          type: 'api',
+          endpoint: `http://127.0.0.1:${redirectorPort}/ollama`,
+        });
+        const ollamaCliProvider = await providerService.createProvider({
+          name: 'Redirecting Claude Ollama',
+          type: 'cli',
+          command: 'claude',
+          ollamaBacked: true,
+          envVars: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${redirectorPort}` },
+        });
+
+        const testResult = await providerService.testProvider(apiProvider.id);
+        expect(testResult.success).toBe(false);
+        expect(redirectTargetHits).toBe(0);
+
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await expect(providerService.refreshProviderModels(apiProvider.id)).rejects.toThrow();
+        await expect(providerService.refreshProviderModels(ollamaApiProvider.id)).rejects.toThrow();
+        await expect(providerService.refreshProviderModels(ollamaCliProvider.id)).rejects.toThrow();
+        errSpy.mockRestore();
+
+        expect(redirectTargetHits).toBe(0);
+      } finally {
+        await new Promise((resolve) => redirectorServer.close(resolve));
+        await new Promise((resolve) => targetServer.close(resolve));
+      }
     });
   });
 

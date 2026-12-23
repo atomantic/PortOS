@@ -36,6 +36,7 @@ import Banner from '../components/ui/Banner';
 import ModelsTabsHeader, { ModelsSectionLayout } from '../components/models/ModelsTabsHeader';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import OverflowMenu from '../components/ui/OverflowMenu';
 import { providerPageTabForPath } from '../components/providers/ProviderPageTabs';
 import { lazyWithReload } from '../lib/lazyWithReload';
@@ -783,7 +784,8 @@ export default function AIProviders() {
 
       <div className={`min-h-0 min-w-0 flex-1 overflow-auto p-4 ${activeTab === 'presets' ? 'space-y-6' : ''}`}>
       {/* Local boundary rather than the App-level one: a lazy view must not blank
-          the section header and tab bar while its chunk loads. */}
+          the section header and tab bar while its chunk loads or if it errors. */}
+      <SectionErrorBoundary variant="panel" label={headerTitle} resetKey={activeTab}>
       <Suspense fallback={<PageSkeleton header="none" label="Loading providers" layout="grid" cards={4} />}>
       {activeTab === 'harnesses' && (
         <ProviderHarnessesTab
@@ -837,6 +839,7 @@ export default function AIProviders() {
         />
       )}
       </Suspense>
+      </SectionErrorBoundary>
 
       {/* Provider editor — a deep-linkable slide-in over this page. `key` resets
           the form state when the route swaps one provider for another. */}

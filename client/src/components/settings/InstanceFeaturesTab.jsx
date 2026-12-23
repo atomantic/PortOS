@@ -5,7 +5,7 @@ import PageSkeleton from '../ui/PageSkeleton';
 import ToggleSwitch from '../ToggleSwitch';
 import RiggingRuntimeCard from './RiggingRuntimeCard';
 import DockerContainmentCard from './DockerContainmentCard';
-import FeaturePrioritiesSection from './FeaturePrioritiesSection';
+import EidoverseSetupDrawer from './EidoverseSetupDrawer';
 import { useInstanceFeatures, publishInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import { isGitHubRepoUrl, parseGitHubUrl } from '../../lib/repoUrl.js';
 import { EIDOVERSE_SOLO_PATH } from '../../services/appUrls.js';
@@ -33,22 +33,6 @@ const sourceHint = (feature) => {
 // `default`, `detect-failed`, `group-off`) means the feature is inheriting.
 const overrideOf = (feature) => (feature.source === 'explicit' ? (feature.enabled ? 'on' : 'off') : 'inherit');
 
-const normalizeGitHubRepo = (url) => {
-  const parsed = parseGitHubUrl(url);
-  if (!parsed) return null;
-  return /^git@github\.com:/i.test(String(url).trim())
-    ? `git@github.com:${parsed.owner}/${parsed.repo}.git`
-    : `https://github.com/${parsed.owner}/${parsed.repo}`;
-};
-
-const buildEidoverseRepoUrl = (owner, transport) => (
-  transport === 'ssh'
-    ? `git@github.com:${owner}/eidoverse-worlds.git`
-    : `https://github.com/${owner}/eidoverse-worlds`
-);
-
-const eidoverseTransport = (url) => (/^git@github\.com:/i.test(String(url).trim()) ? 'ssh' : 'http');
-
 const githubBrowseUrl = (url) => {
   const parsed = parseGitHubUrl(url);
   return parsed ? `https://github.com/${parsed.owner}/${parsed.repo}` : null;
@@ -71,8 +55,7 @@ const SourceChoiceButton = ({ active, children, disabled = false, onClick }) => 
 export function InstanceFeaturesTab() {
   const { features, groups, error, reload } = useInstanceFeatures();
   const [savingId, setSavingId] = useState(null);
-  const [eidoverseRepoUrl, setEidoverseRepoUrl] = useState(null);
-  const [eidoverseBranch, setEidoverseBranch] = useState(null);
+  const [eidoverseDrawerOpen, setEidoverseDrawerOpen] = useState(false);
   const [updatingEidoverseSource, setUpdatingEidoverseSource] = useState(false);
   const [recheckingEidoverse, setRecheckingEidoverse] = useState(false);
 
@@ -129,12 +112,10 @@ export function InstanceFeaturesTab() {
     setSavingId(null);
   };
 
-  const handleEidoverseInstall = async (feature) => {
-    if (savingId) return;
-    const worldsRepoUrl = eidoverseRepoUrl ?? feature?.setup?.worldsRepoUrl;
-    if (!worldsRepoUrl) return;
+  const handleEidoverseInstall = async (feature, worldsRepoUrl, worldsBranch) => {
+    if (savingId || !worldsRepoUrl) return false;
     setSavingId(feature.id);
-    const result = await installEidoverseFeature(worldsRepoUrl, { silent: true }, eidoverseBranch ?? feature?.setup?.worldsBranch ?? '').catch((err) => {
+    const result = await installEidoverseFeature(worldsRepoUrl, { silent: true }, worldsBranch ?? '').catch((err) => {
       toast.error(err.message || 'Could not install Eidoverse Worlds');
       return null;
     });
@@ -144,27 +125,25 @@ export function InstanceFeaturesTab() {
       toast.success('Eidoverse Worlds is installed and ready to start');
     }
     setSavingId(null);
+    return Boolean(result);
   };
 
-  const handleEidoverseSourceUpdate = async (feature) => {
-    if (savingId) return;
-    const worldsRepoUrl = eidoverseRepoUrl ?? feature?.setup?.worldsRepoUrl;
-    if (!worldsRepoUrl || !isGitHubRepoUrl(worldsRepoUrl)) return;
+  const handleEidoverseSourceUpdate = async (feature, worldsRepoUrl, worldsBranch) => {
+    if (savingId || !worldsRepoUrl || !isGitHubRepoUrl(worldsRepoUrl)) return false;
     setUpdatingEidoverseSource(true);
     setSavingId(feature.id);
-    const result = await updateEidoverseWorldsSource(worldsRepoUrl, { silent: true }, eidoverseBranch ?? feature?.setup?.worldsBranch ?? '').catch((err) => {
+    const result = await updateEidoverseWorldsSource(worldsRepoUrl, { silent: true }, worldsBranch ?? '').catch((err) => {
       toast.error(err.message || 'Could not update the Eidoverse Worlds source');
       return null;
     });
 
     if (result) {
-      setEidoverseRepoUrl(null);
-      setEidoverseBranch(null);
       publishInstanceFeatures(result.features, { featureId: feature.id, enabled: feature.enabled });
       toast.success('Eidoverse Worlds source saved. Update or restart the managed app to reload the runtime.');
     }
     setUpdatingEidoverseSource(false);
     setSavingId(null);
+    return Boolean(result);
   };
 
   const handleEidoverseRecheck = () => {
@@ -222,18 +201,7 @@ export function InstanceFeaturesTab() {
     const isRigging = feature.id === 'rigging';
     const setup = isEidoverse ? feature.setup : null;
     const needsInstall = isEidoverse && setup?.installed !== true;
-    const installing = savingId === feature.id;
-    const selectedRepoUrl = eidoverseRepoUrl ?? setup?.worldsRepoUrl ?? '';
-    const selectedRepo = parseGitHubUrl(selectedRepoUrl);
-    const selectedTransport = eidoverseTransport(selectedRepoUrl);
-    const selfOwner = setup?.sourceOwners?.self || null;
-    const upstreamOwner = setup?.sourceOwners?.upstream || 'anima-research';
     const worldsBrowseUrl = githubBrowseUrl(setup?.worldsRepoUrl);
-    const repoIsValid = isGitHubRepoUrl(selectedRepoUrl);
-    const canInstall = repoIsValid && setup?.registryAvailable !== false;
-    const canUpdateSource = repoIsValid
-      && (normalizeGitHubRepo(selectedRepoUrl) !== setup?.worldsRepoUrl || (eidoverseBranch !== null && eidoverseBranch.trim() !== (setup?.worldsBranch ?? '')))
-      && setup?.registryAvailable !== false;
     const launchUrl = setup?.appId ? EIDOVERSE_SOLO_PATH : null;
     return (
       <div
@@ -256,124 +224,6 @@ export function InstanceFeaturesTab() {
               an integration this feature does not have. */}
           {isRigging && <RiggingRuntimeCard />}
           {feature.id === 'docker-containment' && feature.enabled && <DockerContainmentCard />}
-          {isEidoverse && (
-            <div className="mt-3 space-y-1 text-xs text-gray-400">
-              {needsInstall && <p>
-                PortOS will install Bun if needed, clone your selected Worlds repository and the upstream video runtime as separate AGPL-3.0 repositories, install their dependencies, and register Worlds under Apps. It will not start the server automatically.
-              </p>}
-              <div className="pt-2">
-                <label className="block text-gray-300 mb-1" htmlFor="eidoverse-worlds-repo">
-                  Worlds GitHub repository
-                </label>
-                <span className="flex flex-wrap gap-2 mb-2">
-                  <SourceChoiceButton active={selectedRepo?.owner === 'atomantic' && (eidoverseBranch ?? setup?.worldsBranch) === 'portos'} disabled={savingId !== null} onClick={() => { setEidoverseRepoUrl(buildEidoverseRepoUrl('atomantic', selectedTransport)); setEidoverseBranch('portos'); }}>Recommended (portos)</SourceChoiceButton>
-                  <span role="group" aria-label="Worlds repository owner" className="inline-flex gap-1 rounded-lg border border-port-border p-1">
-                    <SourceChoiceButton
-                      active={Boolean(selfOwner) && selectedRepo?.owner?.toLowerCase() === selfOwner.toLowerCase()}
-                      disabled={savingId !== null || !selfOwner}
-                      onClick={() => setEidoverseRepoUrl(buildEidoverseRepoUrl(selfOwner, selectedTransport))}
-                    >
-                      Self
-                    </SourceChoiceButton>
-                    <SourceChoiceButton
-                      active={selectedRepo?.owner?.toLowerCase() === upstreamOwner.toLowerCase()}
-                      disabled={savingId !== null}
-                      onClick={() => setEidoverseRepoUrl(buildEidoverseRepoUrl(upstreamOwner, selectedTransport))}
-                    >
-                      Upstream
-                    </SourceChoiceButton>
-                  </span>
-                  <span role="group" aria-label="Worlds repository protocol" className="inline-flex gap-1 rounded-lg border border-port-border p-1">
-                    <SourceChoiceButton
-                      active={selectedTransport === 'http'}
-                      disabled={savingId !== null || !selectedRepo}
-                      onClick={() => setEidoverseRepoUrl(buildEidoverseRepoUrl(selectedRepo.owner, 'http'))}
-                    >
-                      HTTP
-                    </SourceChoiceButton>
-                    <SourceChoiceButton
-                      active={selectedTransport === 'ssh'}
-                      disabled={savingId !== null || !selectedRepo}
-                      onClick={() => setEidoverseRepoUrl(buildEidoverseRepoUrl(selectedRepo.owner, 'ssh'))}
-                    >
-                      SSH
-                    </SourceChoiceButton>
-                  </span>
-                </span>
-                <input
-                  id="eidoverse-worlds-repo"
-                  type="text"
-                  required
-                  value={selectedRepoUrl}
-                  onChange={(event) => setEidoverseRepoUrl(event.target.value)}
-                  disabled={savingId !== null}
-                  aria-invalid={!repoIsValid}
-                  aria-describedby={!repoIsValid ? 'eidoverse-worlds-repo-error' : undefined}
-                  className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden disabled:opacity-50"
-                  placeholder="https://github.com/example-owner/eidoverse-worlds"
-                />
-              </div>
-              {(
-                <div className="pt-2">
-                  <label className="block text-gray-300 mb-1" htmlFor="eidoverse-worlds-branch">Worlds runtime / tracking branch</label>
-                  <input
-                    id="eidoverse-worlds-branch"
-                    type="text"
-                    value={eidoverseBranch ?? setup?.worldsBranch ?? ''}
-                    onChange={(event) => setEidoverseBranch(event.target.value)}
-                    disabled={savingId !== null}
-                    maxLength={255}
-                    placeholder="Repository default branch"
-                    aria-describedby="eidoverse-worlds-branch-help"
-                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden disabled:opacity-50"
-                  />
-                  <p id="eidoverse-worlds-branch-help" className="mt-1">Select the branch used by app updates. Update source switches a clean checkout to that branch; restart the app to load it. Leave blank to follow the repository default on the next app update.</p>
-                </div>
-              )}
-              {!repoIsValid && (
-                <p id="eidoverse-worlds-repo-error" role="alert" className="text-port-error">
-                  {selectedRepoUrl === ''
-                    ? 'Enter a GitHub repository URL.'
-                    : 'Enter a valid GitHub repository URL.'}
-                </p>
-              )}
-              <p>
-                {needsInstall
-                  ? 'Use your own fork if you want PortOS agents to prepare changes and PRs against it.'
-                  : 'Changing this updates the installed checkout’s Git origin in place. Branch changes require a clean checkout and preserve local commits and world data.'}
-              </p>
-              {!needsInstall && (
-                <button
-                  type="button"
-                  onClick={() => handleEidoverseSourceUpdate(feature)}
-                  disabled={savingId !== null || !canUpdateSource}
-                  className="port-btn port-btn-primary min-h-[44px] mt-2"
-                >
-                  {updatingEidoverseSource ? 'Updating source…' : 'Update source'}
-                </button>
-              )}
-              {needsInstall && <>
-                {setup?.bunAvailable === false && (
-                  <p className="text-port-warning">
-                    Bun is not installed. PortOS will install it automatically when you install and enable Eidoverse Worlds.
-                  </p>
-                )}
-                {setup?.registryAvailable === false && (
-                  <p className="text-port-error">The managed-app registry could not be read. Repair that before installing to avoid a duplicate app record.</p>
-                )}
-                {setup?.registryAvailable === false && (
-                  <button
-                    type="button"
-                    onClick={handleEidoverseRecheck}
-                    disabled={recheckingEidoverse}
-                    className="inline-flex items-center justify-center min-h-[44px] px-3 mt-2 text-sm bg-port-border hover:bg-port-border/70 disabled:opacity-50 text-white rounded transition-colors"
-                  >
-                    {recheckingEidoverse ? 'Rechecking…' : 'Recheck requirements'}
-                  </button>
-                )}
-              </>}
-            </div>
-          )}
           {setup?.installed && (
             <div className="flex flex-wrap items-center gap-3 mt-3 text-xs">
               {worldsBrowseUrl && (
@@ -400,20 +250,32 @@ export function InstanceFeaturesTab() {
         {needsInstall ? (
           <button
             type="button"
-            onClick={() => handleEidoverseInstall(feature)}
-            disabled={savingId !== null || !canInstall}
+            onClick={() => setEidoverseDrawerOpen(true)}
+            disabled={savingId !== null}
             className="port-btn port-btn-primary shrink-0 min-h-[44px]"
           >
-            {installing ? 'Installing…' : (setup?.partial ? 'Resume install' : 'Install & enable')}
+            {setup?.partial ? 'Resume install' : 'Install & enable'}
           </button>
         ) : (
-          <ToggleSwitch
-            enabled={feature.enabled}
-            onChange={() => handleToggle(feature)}
-            disabled={savingId !== null}
-            ariaLabel={`${feature.enabled ? 'Disable' : 'Enable'} ${feature.label} on this instance`}
-            className="mt-1"
-          />
+          <div className="flex items-center gap-3 shrink-0">
+            {isEidoverse && (
+              <button
+                type="button"
+                onClick={() => setEidoverseDrawerOpen(true)}
+                disabled={savingId !== null}
+                className="port-btn port-btn-secondary shrink-0 min-h-[44px]"
+              >
+                Configure source
+              </button>
+            )}
+            <ToggleSwitch
+              enabled={feature.enabled}
+              onChange={() => handleToggle(feature)}
+              disabled={savingId !== null}
+              ariaLabel={`${feature.enabled ? 'Disable' : 'Enable'} ${feature.label} on this instance`}
+              className="mt-1"
+            />
+          </div>
         )}
       </div>
     );
@@ -496,10 +358,10 @@ export function InstanceFeaturesTab() {
     );
   };
 
+  const eidoverseFeature = features.find((feature) => feature.id === 'eidoverse') || null;
+
   return (
     <div className="space-y-6 max-w-3xl">
-      <FeaturePrioritiesSection />
-
       <div>
         <h2 className="text-lg font-semibold text-white">Instance features</h2>
         <p className="text-sm text-gray-400 mt-1">
@@ -517,6 +379,18 @@ export function InstanceFeaturesTab() {
           </div>
         )}
       </div>
+
+      <EidoverseSetupDrawer
+        open={eidoverseDrawerOpen}
+        onClose={() => setEidoverseDrawerOpen(false)}
+        feature={eidoverseFeature}
+        saving={savingId !== null}
+        updatingSource={updatingEidoverseSource}
+        rechecking={recheckingEidoverse}
+        onInstall={handleEidoverseInstall}
+        onUpdateSource={handleEidoverseSourceUpdate}
+        onRecheck={handleEidoverseRecheck}
+      />
     </div>
   );
 }

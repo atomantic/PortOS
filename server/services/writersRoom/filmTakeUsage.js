@@ -9,12 +9,14 @@
  * the same shot. The work's chosen `posterFile` counts as a use too.
  */
 import { readFile } from 'fs/promises';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 import { filmScript } from '../../lib/film/filmScript.js';
 import { writersRoomStore } from './store.js';
 import { wrDraftPath } from './_shared.js';
 
 const TAKE_NOTE = '[[TAKE';
+const WORK_CONCURRENCY = 8;
 
 /** A draft body's saved text, or '' when the file is missing or the draft id is unusable. */
 async function readBody(workId, draftId) {
@@ -32,27 +34,30 @@ function draftTakes(body, earlier) {
   return filmScript(body).scenes.flatMap((shot) => shot.takes.map((take) => ({ shotId: shot.sceneId, file: take.filename, earlier })));
 }
 
+async function buildWorkTakeUsageRow(work) {
+  if (!work || typeof work.id !== 'string') return null;
+  const drafts = Array.isArray(work.drafts) ? work.drafts.filter((d) => typeof d?.id === 'string') : [];
+  const bodies = await Promise.all(drafts.map((d) => readBody(work.id, d.id)));
+  const shots = [];
+  const listed = new Set();
+  const add = (take) => {
+    const dedupe = `${take.shotId}\n${take.file}`;
+    if (listed.has(dedupe)) return;
+    listed.add(dedupe);
+    shots.push(take);
+  };
+  // Active first so its takes win the dedupe against the same take in an older version.
+  drafts.forEach((d, i) => { if (d.id === work.activeDraftVersionId) draftTakes(bodies[i], false).forEach(add); });
+  drafts.forEach((d, i) => { if (d.id !== work.activeDraftVersionId) draftTakes(bodies[i], true).forEach(add); });
+  // The chosen poster is a use too, so deleting it from the gallery asks first.
+  const posterFile = isFilmPosterFile(work.posterFile) ? work.posterFile : null;
+  if (!shots.length && !posterFile) return null;
+  return { id: work.id, title: typeof work.title === 'string' ? work.title : null, data: { shots, ...(posterFile ? { posterFile } : {}) } };
+}
+
 /** `[{ id, title, data: { shots, posterFile? } }]` for each live work with a take note in any draft or a chosen poster. */
 export async function listFilmTakeUsageRows() {
-  const rows = [];
-  for (const work of await writersRoomStore().listWorks()) {
-    if (!work || typeof work.id !== 'string') continue;
-    const drafts = Array.isArray(work.drafts) ? work.drafts.filter((d) => typeof d?.id === 'string') : [];
-    const bodies = await Promise.all(drafts.map((d) => readBody(work.id, d.id)));
-    const shots = [];
-    const listed = new Set();
-    const add = (take) => {
-      const dedupe = `${take.shotId}\n${take.file}`;
-      if (listed.has(dedupe)) return;
-      listed.add(dedupe);
-      shots.push(take);
-    };
-    // Active first so its takes win the dedupe against the same take in an older version.
-    drafts.forEach((d, i) => { if (d.id === work.activeDraftVersionId) draftTakes(bodies[i], false).forEach(add); });
-    drafts.forEach((d, i) => { if (d.id !== work.activeDraftVersionId) draftTakes(bodies[i], true).forEach(add); });
-    // The chosen poster is a use too, so deleting it from the gallery asks first.
-    const posterFile = isFilmPosterFile(work.posterFile) ? work.posterFile : null;
-    if (shots.length || posterFile) rows.push({ id: work.id, title: typeof work.title === 'string' ? work.title : null, data: { shots, ...(posterFile ? { posterFile } : {}) } });
-  }
-  return rows;
+  const works = await writersRoomStore().listWorks();
+  const rows = await mapWithConcurrency(works, WORK_CONCURRENCY, buildWorkTakeUsageRow);
+  return rows.filter(Boolean);
 }

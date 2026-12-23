@@ -56,6 +56,7 @@ export function buildSetupSteps({ root, interactive }) {
       title: 'Updating git submodules',
       run: ({ exec }) => exec('git', ['submodule', 'update', '--init', '--recursive'])
     },
+    { id: 'hooks', title: 'Configuring git hooks', run: script('setup-hooks.js') },
     {
       id: 'dependencies',
       title: 'Installing dependencies (client and server) and rebuilding trusted native packages',
