@@ -108,20 +108,22 @@ describe('image-to-3d routes', () => {
     await request(app).get('/api/image-to-3d/models?view=summary');
     expect(models.listModels).toHaveBeenLastCalledWith({ summary: true });
     await request(app).get('/api/image-to-3d/models');
+    expect(models.listModels).toHaveBeenLastCalledWith({ summary: true });
+    await request(app).get('/api/image-to-3d/models?view=full');
     expect(models.listModels).toHaveBeenLastCalledWith({ summary: false });
     models.listModelsPage.mockResolvedValue({ items: [], total: 0 });
     await request(app).get('/api/image-to-3d/models?view=summary&limit=2');
     expect(models.listModelsPage).toHaveBeenLastCalledWith({ limit: 2, offset: 0, summary: true });
-    expect((await request(app).get('/api/image-to-3d/models?view=full')).status).toBe(400);
+    expect((await request(app).get('/api/image-to-3d/models?view=bogus')).status).toBe(400);
   });
 
-  it('GET /models keeps the legacy array, pages as an envelope, and rejects limit over 500 (#17475)', async () => {
+  it('GET /models keeps the bare array, pages as an envelope, and rejects limit over 500 (#17475)', async () => {
     const app = makeApp();
     models.listModels.mockResolvedValue([{ id: 'image3d-1' }]);
     expect((await request(app).get('/api/image-to-3d/models')).body).toEqual([{ id: 'image3d-1' }]);
 
     models.listModelsPage.mockResolvedValue({ items: [{ id: 'image3d-2' }], total: 9 });
-    const paged = await request(app).get('/api/image-to-3d/models?limit=1&offset=4');
+    const paged = await request(app).get('/api/image-to-3d/models?view=full&limit=1&offset=4');
     expect(models.listModelsPage).toHaveBeenCalledWith({ limit: 1, offset: 4, summary: false });
     expect(paged.body).toEqual({ items: [{ id: 'image3d-2' }], total: 9, limit: 1, offset: 4 });
 

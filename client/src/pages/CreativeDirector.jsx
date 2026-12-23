@@ -52,7 +52,7 @@ const STATUS_COLORS = {
 const EMPTY_DIRECTIVE = { goal: '', deliverables: [], constraints: { universeId: null, seriesId: null, budgetCap: null } };
 
 const fetchVideoModels = () => listVideoModels({ silent: true });
-const fetchProjectList = () => listCreativeDirectorProjects({ view: 'summary', silent: true });
+const fetchProjectList = () => listCreativeDirectorProjects({ silent: true });
 
 export default function CreativeDirector() {
   const location = useLocation();

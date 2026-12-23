@@ -287,7 +287,7 @@ it('renders summary counts, keeps the scene preview, and moves Start to the corr
   ]);
   const user = userEvent.setup();
   await renderPage();
-  expect(cdApi.listCreativeDirectorProjects).toHaveBeenCalledWith({ view: 'summary', silent: true });
+  expect(cdApi.listCreativeDirectorProjects).toHaveBeenCalledWith({ silent: true });
   expect(screen.getByText('2/3 scenes accepted')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Play Scene 2' })).toBeInTheDocument();
   const [treated, untreated] = screen.getAllByRole('button', { name: 'Start' });

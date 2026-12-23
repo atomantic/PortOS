@@ -5,7 +5,7 @@ import { PROJECT_WITH_CLIP, PROJECT_NO_CLIP, pushSocket, MV_ROUTES, renderMV, se
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation } from '../lib/router/index.js';
 import { listMusicVideoProjects, listMusicVideoProjectSummaries, listMusicVideoProjectVersions, cloneMusicVideoProject, renderMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene, deleteMusicVideoProject, getMusicVideoProject, resumeMusicVideoRevision, cancelMusicVideoRevision } from '../services/apiMusicVideo.js';
-import { listTrackSummaries, listTracks } from '../services/apiTracks.js';
+import { listTrackSummaries } from '../services/apiTracks.js';
 import toast from '../components/ui/Toast';
 import socket from '../services/socket';
 
@@ -226,13 +226,11 @@ describe('MusicVideo music library load state (#12040)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  // Uniquely catches the page loading every track's full record (takes, lyrics, sketches) for song names.
-  it('reads the library as summary rows and never as full records', async () => {
+  it('reads the library as summary rows', async () => {
     renderMV();
     fireEvent.click(await screen.findByRole('button', { name: /New project/i }));
     await screen.findByText(/No tracks in the music library yet/);
     expect(listTrackSummaries).toHaveBeenCalledWith({ silent: true });
-    expect(listTracks).not.toHaveBeenCalled();
   });
 
   it('shows the empty copy for a genuinely empty library, not an error', async () => {

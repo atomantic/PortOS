@@ -1,6 +1,7 @@
 // Zod schemas for the message inbox, accounts, drafts, sync, actions, and token providers.
 
 import { z } from './schema/index.js';
+import { listViewSchema } from './queryValidation.js';
 import { isValidComposePattern, MESSAGE_COMPOSE_PATTERN_DEFAULTS } from './messageSelectorDefaults.js';
 import { MESSAGE_ACCOUNT_TYPES, MESSAGE_TRIAGE_FILTERS, SLACK_APP_TOKEN_PATTERN, SLACK_CHANNEL_ID_PATTERN, SLACK_CHANNEL_SELECTION_LIMIT } from './messageTransport.js';
 
@@ -10,6 +11,7 @@ export const messageInboxQuerySchema = z.object({
   accountId: z.string().optional(),
   search: z.string().optional(),
   summary: z.string().optional(),
+  view: listViewSchema.optional(),
   triage: z.enum(MESSAGE_TRIAGE_FILTERS).optional(),
   limit: z.string().optional(),
   offset: z.string().optional()

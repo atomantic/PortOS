@@ -1,8 +1,9 @@
 /**
  * Music track routes.
  *
- *   GET    /api/tracks                 → Track[]   (live, creation order; `?view=summary` returns picker rows
- *                                                   { id, title, artist, durationSec, audioFilename, createdAt }; `?limit`/`?offset`
+ *   GET    /api/tracks                 → row[]     (live, creation order; picker rows
+ *                                                   { id, title, artist, durationSec, audioFilename, createdAt },
+ *                                                   `?view=full` returns Track[]; `?limit`/`?offset`
  *                                                   switch it to the bounded
  *                                                   `{ items, total, limit, offset }` envelope)
  *   POST   /api/tracks                 → Track
@@ -205,7 +206,7 @@ router.patch('/:id/analyze/sections', asyncHandler(async (req, res) => {
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {
   const { view, q, ...page } = validateRequest(trackListQuerySchema, req.query);
-  const list = view === 'summary' ? await tracks.listTrackSummaries() : await tracks.listTracks();
+  const list = view === 'full' ? await tracks.listTracks() : await tracks.listTrackSummaries();
   const words = q?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
   const matches = words.length ? list.filter(({ title, artist }) => {
     const name = `${title} ${artist || ''}`.toLowerCase();

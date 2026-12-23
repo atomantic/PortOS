@@ -58,7 +58,7 @@ const asPage = (page) => {
 
 const fetchMusicVideo = async () => asPage(await listMusicVideoProjectSummaries({ limit: MV_LIMIT, statusFilter: 'in-progress', sort: 'updated' }, { silent: true }));
 const fetchFilm = async () => asPage(await listWritersRoomWorks({ kind: 'screenplay', status: 'active', sort: 'recent', limit: 50 }, { silent: true }));
-const fetchCreativeDirector = async () => asPage(await listCreativeDirectorProjects({ view: 'summary', silent: true }));
+const fetchCreativeDirector = async () => asPage(await listCreativeDirectorProjects({ silent: true }));
 const fetchPipelineIssues = async () => asPage(await listRecentPipelineIssues({ limit: SOURCE_LIMIT, status: 'draft,running,needs-review' }, { silent: true }));
 const fetchCodeAnimation = async () => asPage(await listCodeAnimationProjects({ limit: SOURCE_LIMIT, kind: 'film', sort: 'updated' }));
 const fetchStories = async () => asPage(await listStorySessionsPage({ limit: SOURCE_LIMIT, status: 'in-progress' }, { silent: true }));

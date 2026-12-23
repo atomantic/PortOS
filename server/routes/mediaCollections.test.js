@@ -298,9 +298,7 @@ describe('mediaCollections routes — POST /:id/items/bulk', () => {
 });
 
 describe('mediaCollections routes — GET / pagination', () => {
-  // Regression guard: every client caller (apiImageVideo.listMediaCollections)
-  // calls this with no query params. If it ever returns an envelope instead of
-  // a bare array, those pickers silently render empty.
+  // Client pickers call this with no paging params; an envelope would render them empty.
   it('returns the unbounded bare array by default and a bounded envelope when pagination is requested', async () => {
     for (let i = 0; i < 4; i++) await create(`Paged ${i}`);
 
@@ -323,6 +321,18 @@ describe('mediaCollections routes — GET / pagination', () => {
 });
 
 describe('mediaCollections routes — GET /?view=summary', () => {
+  it('answers under 400 KB without parameters for collections holding thousands of items', async () => {
+    const col = await create('Large collection');
+    for (const batch of [0, 1, 2, 3, 4, 5]) {
+      await api('post', `/${col.id}/items/bulk`, { add: Array.from({ length: 500 }, (_, i) => ({ kind: 'image', ref: `${'large'.repeat(20)}-${batch}-${i}.png` })) });
+    }
+    const rows = await api('get');
+    expect(rows.body.find((c) => c.id === col.id)).toMatchObject({ itemCount: 3000 });
+    expect(Buffer.byteLength(rows.text)).toBeLessThan(400_000);
+    expect(Buffer.byteLength((await api('get', '?view=full')).text)).toBeGreaterThan(400_000);
+    await api('delete', `/${col.id}`);
+  });
+
   it('returns rows without items, with counts and a server-side hasMember', async () => {
     const withMember = await create('Summary has it');
     const without = await create('Summary lacks it');
@@ -330,7 +340,7 @@ describe('mediaCollections routes — GET /?view=summary', () => {
     await api('post', `/${withMember.id}/items`, { kind: 'video', ref: 'summary-vid' });
     await api('post', `/${without.id}/items`, { kind: 'image', ref: 'summary-b.png' });
 
-    const res = await api('get', '?view=summary&member=image:summary-a.png');
+    const res = await api('get', '?member=image:summary-a.png');
     expect(res.status).toBe(200);
     expect(res.body.every((c) => !('items' in c))).toBe(true);
     const row = res.body.find((c) => c.id === withMember.id);
@@ -339,6 +349,9 @@ describe('mediaCollections routes — GET /?view=summary', () => {
 
     const noMember = await api('get', '?view=summary');
     expect(noMember.body.find((c) => c.id === withMember.id)).not.toHaveProperty('hasMember');
+    const full = await api('get', '?view=full');
+    expect(keysOf(full.body.find((c) => c.id === withMember.id))).toEqual(['image:summary-a.png', 'video:summary-vid']);
+    expect((await api('get', '?view=full&member=image:summary-a.png')).status).toBe(400);
   });
 
   it('stays coherent across item add/remove and delete, and pages the summary rows', async () => {
@@ -359,11 +372,9 @@ describe('mediaCollections routes — GET /?view=summary', () => {
     expect(await find('?view=summary')).toBeUndefined();
   });
 
-  it('keeps the full form without a view and rejects a malformed member', async () => {
-    const full = await api('get');
-    expect(full.body.some((c) => Array.isArray(c.items))).toBe(true);
+  it('accepts member without a view and rejects a malformed one', async () => {
+    expect((await api('get', '?member=image:a.png')).status).toBe(200);
     expect((await api('get', '?view=summary&member=nonsense')).status).toBe(400);
-    expect((await api('get', '?member=image:a.png')).status).toBe(400);
     expect((await api('get', '?view=bogus')).status).toBe(400);
   });
 });

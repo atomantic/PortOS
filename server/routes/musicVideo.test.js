@@ -209,6 +209,13 @@ describe('musicVideo routes', () => {
     expect(svc.listProjects).not.toHaveBeenCalled();
   });
 
+  it('GET / takes view beside summary: full returns records, summary the cursor-paged cards', async () => {
+    expect((await request(app).get('/api/music-video?view=full')).body).toMatchObject([{ id: 'mv-1', name: 'A' }]);
+    svc.listProjects.mockClear();
+    expect((await request(app).get('/api/music-video?view=bogus')).status).toBe(400);
+    expect(svc.listProjects).not.toHaveBeenCalled();
+  });
+
   it('GET /names serves sidebar rows with completion state instead of treating "names" as a project id', async () => {
     svc.listProjectCardHeaders.mockResolvedValue([
       { id: 'mv-1', name: 'A', status: 'complete', libraryArchived: false },

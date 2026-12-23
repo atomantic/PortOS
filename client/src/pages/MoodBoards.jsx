@@ -32,7 +32,7 @@ import { moodBoardItemSrc, moodBoardPosterSrc } from '../lib/moodBoardItemSrc';
 
 const MOOD_BOARD_SORTS = [['updated', 'Recently updated'], ['name', 'Name A–Z']];
 
-// Board-card rows come from `GET /api/mood-boards?view=summary`: counts, analysis coverage, taste flag and
+// Board-card rows come from `GET /api/mood-boards`: counts, analysis coverage, taste flag and
 // the first five thumbnails are computed server-side, so no item bodies reach the page.
 function StatusChip({ ok, icon: Icon, label, title }) {
   return (
@@ -222,7 +222,7 @@ function MoodBoardCard({ board, onDelete, isConfirming, onConfirmDelete, onCance
   );
 }
 
-const fetchBoards = () => listMoodBoards({ view: 'summary', silent: true });
+const fetchBoards = () => listMoodBoards({ silent: true });
 
 export default function MoodBoards() {
   const navigate = useNavigate();
