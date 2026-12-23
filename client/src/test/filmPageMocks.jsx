@@ -6,7 +6,7 @@
  * Film suite imports it before any mocked module (services, Toast) so its own bindings
  * are the mocked ones.
  */
-import { expect, vi } from 'vitest';
+import { beforeAll, expect, vi } from 'vitest';
 import { act, render, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from '../pages/Film.jsx';
@@ -58,6 +58,10 @@ vi.mock('../services/apiTakeRepairPins.js', () => ({
 vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }), developIdea: vi.fn() }));
 vi.mock('../services/apiBrainIdeas.js', () => ({ getIdeaSuggestions: vi.fn(async () => ({ ideas: [] })) }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), runMediaJobNext: vi.fn() }));
+
+// The page loads its editor on demand (Film.lazyWorkspace.test.jsx covers that). Loading it here keeps a
+// cold module graph out of the first test's 5 s lookup.
+beforeAll(() => import('../components/film/FilmWorkspace'));
 
 // The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.
 vi.mock('../components/musicVideo/PrevizCanvas.jsx', () => ({
