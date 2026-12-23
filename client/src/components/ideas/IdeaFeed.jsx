@@ -39,7 +39,7 @@ function Choice({ label, all, options, value, onChange }) {
 function Unfinished({ sketches, open, onOpen }) {
   return (
     <details open={open} className="mt-2 text-sm">
-      <summary className="inline-flex min-h-11 cursor-pointer items-center text-port-text-muted hover:text-port-text">
+      <summary className="w-fit cursor-pointer py-3 text-port-text-muted hover:text-port-text">
         {sketches.length === 1 ? '1 idea did not finish' : `${sketches.length} ideas did not finish`}
       </summary>
       <ul role="list">
@@ -130,11 +130,11 @@ export default function IdeaFeed({ source: fixedSource = null, autoLoad = false,
           onPark={(sketch) => actions.park(sketch, order[at + 1] ?? order[at - 1])} onRevise={actions.revise} />}
       </div>
 
-      {!loaded && loading && (
+      {!loaded && !error && (
         <div role="status">
           <span className="sr-only">Loading ideas</span>
           <SkeletonBlock className="mb-3 h-6 w-24" />
-          <SkeletonBlock className="h-[60vh] w-full" roundedClass="rounded-lg" />
+          <SkeletonBlock className="h-dvh w-full" roundedClass="rounded-lg" />
         </div>
       )}
       {!loaded && error && <ListLoadError what="your ideas" error={error} onRetry={loadMore} />}
