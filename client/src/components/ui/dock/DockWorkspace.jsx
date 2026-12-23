@@ -106,12 +106,20 @@ export default function DockWorkspace({
   useEffect(() => {
     if (!panelRequest) return;
     const { panelId, takeFocus } = panelRequest;
-    const givesWay = isMobile && canvasRef.current.contains(document.activeElement);
+    const givesWay = isMobile && panelId !== mobilePanelId && canvasRef.current.contains(document.activeElement);
     setMobilePanelId(panelId);
     if (panelRequest === mountRequest.current) return;
     if (takeFocus) setFocusNext({ id: tabButtonId(isMobile ? mobileIdPrefix : idPrefix, panelId) });
     else if (givesWay) setFocusNext({ id: tabPanelId(mobileIdPrefix, panelId), group: true });
   }, [panelRequest]);
+
+  // A panel opened by code can cover the one that holds focus ("Open Code" in the DAW's inspector): go on in the new panel, not at the top of the page.
+  useLayoutEffect(() => {
+    const covered = document.activeElement?.closest('[role="tabpanel"][hidden]');
+    if (isMobile || !covered || !canvasRef.current.contains(covered)) return;
+    const pane = allPanes.find(({ tabs }) => tabs.some((id) => tabPanelId(idPrefix, id) === covered.id));
+    if (pane) focusGroup(document.getElementById(tabPanelId(idPrefix, pane.activeTab)));
+  }, [allPanes, isMobile, idPrefix]);
 
   const rects = useMemo(
     () => computeDockRects(layout, effectiveSize, { gap, headerSize, railSize }),
