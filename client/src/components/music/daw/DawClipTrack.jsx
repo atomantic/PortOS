@@ -7,7 +7,7 @@
  * press that does not move selects the clip. A press on an empty spot seeks there.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { fitCanvas } from '../studio/studioCanvas';
 import {
   clipPassSeconds, clipPlaySeconds, mapClip, moveClip, setClipFades, snapSeconds, trimClipEnd, trimClipStart,
@@ -56,7 +56,7 @@ function ClipWave({ clip, source, pxPerSec, color }) {
       ctx.fillRect(x, top, 1, Math.max(1, ((high - low) / 2) * height));
     }
   }, [clip, source, pxPerSec, color]);
-  return <canvas ref={ref} className="pointer-events-none absolute inset-0 h-full w-full opacity-80" />;
+  return <canvas ref={ref} role="presentation" className="pointer-events-none absolute inset-0 h-full w-full opacity-80" />;
 }
 
 function FadeShape({ clip, pxPerSec }) {
@@ -74,6 +74,7 @@ function FadeShape({ clip, pxPerSec }) {
 }
 
 export default function DawClipTrack({ lane, color, session, sources, width, pxPerSec, snap, selectedClipId, onSelect, onEdit, onSeek }) {
+  const statusId = useId();
   const [drag, setDrag] = useState(null); // { clipId, mode, x, origin, preview, moved }
   const synthPreview = !lane.clips.length && lane.kind === 'synth' ? sources[synthBufferKey(lane.id)] : null;
   const clips = lane.clips.length ? lane.clips : synthPreview?.status === 'ready' ? [synthClip(lane, synthPreview.seconds)] : [];
@@ -156,14 +157,18 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
                   type="button"
                   aria-label={`Clip ${clip.label}`}
                   aria-pressed={selected}
+                  aria-describedby={source?.status === 'loading' || source?.status === 'error' ? `${statusId}-${clip.id}` : undefined}
                   className="absolute inset-0 cursor-grab touch-pan-y text-left active:cursor-grabbing"
                   onPointerDown={begin(stored, 'move')}
-                  onKeyDown={(event) => { if (event.key === 'Enter') onSelect(clip.id); }}
-                >
-                  <span className="block truncate px-2 pt-0.5 text-[10px] font-medium text-white drop-shadow">{clip.label}</span>
-                  {source?.status === 'loading' && <span className="block px-2 text-[10px] text-gray-300">Loading audio…</span>}
-                  {source?.status === 'error' && <span role="status" className="block px-2 text-[10px] text-port-error">{source.error}</span>}
-                </button>
+                  // Enter, Space and assistive technology send detail 0; a pointer press is already handled above.
+                  onClick={(event) => { if (event.detail === 0) onSelect(clip.id); }}
+                />
+                {/* Beside the button, not in it: a button's contents are never announced. */}
+                <div className="pointer-events-none absolute inset-0 flex flex-col justify-center">
+                  <span aria-hidden="true" className="block truncate px-2 pt-0.5 text-[10px] font-medium text-white drop-shadow">{clip.label}</span>
+                  {source?.status === 'loading' && <span id={`${statusId}-${clip.id}`} className="block px-2 text-[10px] text-gray-300">Loading audio…</span>}
+                  {source?.status === 'error' && <span id={`${statusId}-${clip.id}`} role="status" className="block px-2 text-[10px] text-port-error">{source.error}</span>}
+                </div>
                 <span aria-hidden="true" className={`${EDGE} left-0`} onPointerDown={begin(stored, 'start')} />
                 <span aria-hidden="true" className={`${EDGE} right-0`} onPointerDown={begin(stored, 'end')} />
                 <span aria-hidden="true" title="Fade in" className={FADE} style={{ left: Math.max(0, clip.fadeInSec * pxPerSec - 6) }} onPointerDown={begin(stored, 'fadeIn')} />
