@@ -396,6 +396,7 @@ const RAW_NAV_COMMANDS = [
   // prefix: they are opaque and stored in palette history, so renaming them
   // would orphan those entries — only the path, label and section move.
   { id: 'nav.models.comparison', path: '/models/comparison', label: 'Comparison', section: 'Models', tabId: 'comparison', navGroup: 'Evaluate' },
+  { id: 'nav.models.comparison.coding', path: '/models/comparison/coding', label: 'Coding Benchmarks', section: 'Models' },
   { id: 'nav.models.fallbacks', path: '/models/fallbacks', label: 'Fallbacks', section: 'Models', tabId: 'fallbacks', navGroup: 'Connect' },
   { id: 'nav.models.3d', path: '/models/3d', label: '3D', section: 'Models', tabId: '3d', navGroup: 'Library' },
   { id: 'nav.models.decision-classifiers', path: '/models/decision-classifiers', label: 'Decision Classifiers', section: 'Models', tabId: 'decision-classifiers', navGroup: 'Policies' },
@@ -422,6 +423,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.media.models', path: '/models/media', label: 'Media', section: 'Models', tabId: 'media', navGroup: 'Library', previousPaths: ['/media/models', '/media-models'] },
   { id: 'nav.models.performance', path: '/models/performance', label: 'Performance', section: 'Models', tabId: 'performance', navGroup: 'Evaluate' },
   { id: 'nav.models.performance.results', path: '/models/performance/results', label: 'Performance Results', section: 'Models' },
+  { id: 'nav.models.performance.portos-benchmark', path: '/models/performance/portos-benchmark', label: 'PortOS Task Benchmark', section: 'Models' },
   { id: 'nav.models.performance.capabilities', path: '/models/performance/capabilities', label: 'Performance Capabilities', section: 'Models' },
   { id: 'nav.models.performance.agent-checks', path: '/models/performance/agent-checks', label: 'Performance Agent Checks', section: 'Models' },
   { id: 'nav.models.performance.coding-trials', path: '/models/performance/coding-trials', label: 'Coding Trials', section: 'Models' },
