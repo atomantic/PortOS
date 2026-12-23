@@ -1,14 +1,17 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   SHELL_FILE_RE,
+  SHELLCHECK_HOSTED_VERSION,
   isZshShebang,
   parseShellcheckVersion,
   probeShellcheck,
   selectShellFiles,
+  shellcheckDriftNote,
 } from './lib/shellcheck.js';
 import { allShellFiles, resolveTargets } from './run-shellcheck.js';
 
@@ -98,5 +101,85 @@ describe('shell file selection', () => {
       cwd: REPO_ROOT,
       env: { CI_LINT_MODE: 'full' },
     })).toEqual(['scripts/fixtures/shellcheck/unquoted-expansion.sh']);
+  });
+});
+
+describe('shellcheck version drift note', () => {
+  it('stays silent when the local version is the one hosted CI last used', () => {
+    expect(shellcheckDriftNote(SHELLCHECK_HOSTED_VERSION)).toBeNull();
+  });
+
+  it('names both versions in one line when they differ', () => {
+    const note = shellcheckDriftNote('0.12.0');
+    expect(note).not.toContain('\n');
+    expect(note).toContain('0.12.0');
+    expect(note).toContain(SHELLCHECK_HOSTED_VERSION);
+  });
+
+  it('reports an absent or unparseable version as unknown, never as a match', () => {
+    for (const version of [null, undefined, '']) {
+      const note = shellcheckDriftNote(version);
+      expect(note).toContain('unknown');
+      expect(note).not.toBeNull();
+    }
+  });
+});
+
+describe('shellcheck launcher version note', () => {
+  const roots = [];
+  afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
+
+  // A stand-in shellcheck: `--version` prints the given text, any other call exits 0 without linting.
+  function fakeShellcheck(versionLine) {
+    const dir = mkdtempSync(join(tmpdir(), 'shellcheck-fake-'));
+    roots.push(dir);
+    const bin = join(dir, 'shellcheck');
+    writeFileSync(bin, `#!/bin/sh\nif [ "$1" = "--version" ]; then\n  printf '%s\\n' '${versionLine}'\n  exit 0\nfi\nexit 0\n`);
+    chmodSync(bin, 0o755);
+    return bin;
+  }
+
+  // Drop pregate's own handoff vars so a run under pregate cannot leak them into these cases.
+  const launch = (env) => {
+    const base = { ...process.env, CI_LINT_MODE: 'files' };
+    delete base.PORTOS_PREGATE_SHELLCHECK_BIN;
+    delete base.PORTOS_PREGATE_SHELLCHECK_VERSION;
+    delete base.SHELLCHECK_BIN;
+    return spawnSync(process.execPath, [join(REPO_ROOT, 'scripts/run-shellcheck.js'), 'scripts/db.sh'], {
+      cwd: REPO_ROOT, encoding: 'utf8', env: { ...base, ...env },
+    });
+  };
+  const notes = (stdout) => stdout.split('\n').filter((line) => line.includes('hosted CI last used'));
+
+  it('prints no note when the standalone probe matches the hosted version', () => {
+    const result = launch({ SHELLCHECK_BIN: fakeShellcheck(`version: ${SHELLCHECK_HOSTED_VERSION}`) });
+    expect(result.status).toBe(0);
+    expect(notes(result.stdout)).toEqual([]);
+  });
+
+  it('prints one console.log note for a differing version and still exits by the findings alone', () => {
+    const result = launch({ SHELLCHECK_BIN: fakeShellcheck('version: 0.12.0') });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(notes(result.stdout)).toHaveLength(1);
+    expect(notes(result.stdout)[0]).toMatch(/0\.12\.0.*0\.11\.0/);
+  });
+
+  it('reports an unparseable version as unknown on the standalone path', () => {
+    const result = launch({ SHELLCHECK_BIN: fakeShellcheck('shellcheck: no version line') });
+    expect(result.status).toBe(0);
+    expect(notes(result.stdout)).toHaveLength(1);
+    expect(notes(result.stdout)[0]).toContain('unknown');
+  });
+
+  it('uses the version pregate already probed and does not probe again', () => {
+    const bin = fakeShellcheck('version: 0.12.0');
+    const probed = launch({ PORTOS_PREGATE_SHELLCHECK_BIN: bin, PORTOS_PREGATE_SHELLCHECK_VERSION: '0.12.0' });
+    expect(probed.status).toBe(0);
+    expect(notes(probed.stdout)).toHaveLength(1);
+    const unknown = launch({ PORTOS_PREGATE_SHELLCHECK_BIN: bin, PORTOS_PREGATE_SHELLCHECK_VERSION: '' });
+    expect(notes(unknown.stdout)[0]).toContain('unknown');
+    const matched = launch({ PORTOS_PREGATE_SHELLCHECK_BIN: bin, PORTOS_PREGATE_SHELLCHECK_VERSION: SHELLCHECK_HOSTED_VERSION });
+    expect(notes(matched.stdout)).toEqual([]);
   });
 });

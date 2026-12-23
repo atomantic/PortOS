@@ -318,7 +318,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
       childProcess.spawnSync = (command, args, ...options) => {
         if (command === 'fixture-actionlint' || command === 'shellcheck') {
           appendFileSync('.cache/actionlint-calls', JSON.stringify([command, ...args]) + '\\n');
-          return { status: 0, stdout: '1.7.12\\n' };
+          return { status: 0, stdout: command === 'shellcheck' ? 'ShellCheck - shell script analysis tool\\nversion: 0.12.0\\n' : '1.7.12\\n' };
         }
         return spawnSync(command, args, ...options);
       };
