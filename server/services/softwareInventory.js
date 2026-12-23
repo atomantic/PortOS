@@ -18,6 +18,7 @@ import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 import { PATHS } from '../lib/paths.js';
 import { emitToOperators } from './socketIo.js';
 import { resolveCondaEnvPython } from '../lib/condaEnv.js';
+import { resolveRiggingPython } from './rigging/runtime.js';
 import { compareHarnessVersions } from '../lib/harnessOutput.js';
 import { softwareChangedAt } from '../lib/softwareJobLog.js';
 import { isSupportedBlenderVersion, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
@@ -475,7 +476,10 @@ const CONDA_ENVS = Object.freeze([
   { env: 'pixal3d', name: 'Pixal3D (CUDA)', home: HOMES.models3d, platforms: ['linux'] },
 ]);
 
-function condaRows({ resolve = resolveCondaEnvPython, platform = process.platform } = {}) {
+// Rigging installs to a PortOS-owned prefix before any named env (rigging/runtime.js).
+const resolveInventoryCondaEnv = (env) => (env === 'rigging' ? resolveRiggingPython() : resolveCondaEnvPython(env));
+
+function condaRows({ resolve = resolveInventoryCondaEnv, platform = process.platform } = {}) {
   return CONDA_ENVS.flatMap(({ env, name, home, platforms }) => {
     const python = resolve(env);
     if (!python && !platforms.includes(platform)) return [];

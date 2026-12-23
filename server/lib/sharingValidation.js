@@ -6,7 +6,7 @@
 
 import { z } from './schema/index.js';
 
-export const retryWatchBodySchema = z.strictObject({});
+export const emptyBodySchema = z.strictObject({});
 
 const bucketModeSchema = z.enum(['auto-merge', 'inbox']);
 

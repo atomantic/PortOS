@@ -52,7 +52,6 @@ const removeDecisionExample = vi.hoisted(() => vi.fn(async () => ({ deleted: 0 }
 vi.mock('../decisionExamples.js', () => ({ removeDecisionExample }));
 
 import * as brainStorage from './brainStorage.js';
-import { getBrainProjections } from './brainSearchIndex.js';
 import * as brainSyncLog from './brainSyncLog.js';
 import { applyRemoteChanges } from './brainSync.js';
 import { applyBrainSnapshot, relayUnloggedRecords } from './brainReconcile.js';
@@ -75,27 +74,6 @@ it.skipIf(process.platform === 'win32')('writes the Brain settings privately', a
   expect(statSync(brainDir).mode & 0o777).toBe(0o700);
   expect(statSync(metaPath).mode & 0o777).toBe(0o600);
   rmSync(metaPath);
-});
-
-it('refreshes projections and settings after a live file restore', async () => {
-  const journalId = 'restore-journal';
-  const personId = 'restore-person';
-  await brainStorage.upsertWithId('journals', journalId, { content: 'Before restore' });
-  await brainStorage.upsertWithId('people', personId, { name: 'Before restore' });
-  expect((await getBrainProjections('journals')).find(row => row.id === journalId)?.summary).toBe('Before restore');
-  expect((await getBrainProjections('people')).find(row => row.id === personId)?.name).toBe('Before restore');
-
-  await brainStorage.updateMeta({ defaultModel: 'before-restore' });
-
-  // Backup restores replace files directly, without per-record write events.
-  writeFileSync(join(getTempRoot(), 'brain', 'journals', journalId, 'index.json'), JSON.stringify({ id: journalId, content: 'Restored journal' }));
-  writeFileSync(join(getTempRoot(), 'brain', 'people', personId, 'index.json'), JSON.stringify({ id: personId, name: 'Restored person' }));
-  writeFileSync(join(getTempRoot(), 'brain', 'meta.json'), JSON.stringify({ defaultModel: 'restored' }));
-  brainStorage.invalidateAllCaches();
-
-  expect((await brainStorage.loadMeta()).defaultModel).toBe('restored');
-  expect((await getBrainProjections('journals')).find(row => row.id === journalId)?.summary).toBe('Restored journal');
-  expect((await getBrainProjections('people')).find(row => row.id === personId)?.name).toBe('Restored person');
 });
 
 describe('brainStorage tombstones', () => {

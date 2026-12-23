@@ -2,7 +2,7 @@
  * Exactly-once accounting for a burn whose acceptance is ASYNCHRONOUS.
  *
  * A reference burn no longer queues its own task: it asks the schedule to run a
- * task the user already owns (`quotaBurnInvoke.js` →
+ * task the user already owns (`scheduledStepInvoke.js` →
  * `taskSchedule.triggerOnDemandTask`). The request lands on the schedule now and
  * a later dequeue cycle's on-demand tier (`cosDequeue.js#spawnDequeuePriority0OnDemand`,
  * a thin adapter over the `onDemandDrain.js` loop) generates the task — or
@@ -23,7 +23,7 @@
  *   2. `reconcileQuotaBurnReservations` — every cycle, each reservation whose
  *      request has left the queue is JOINED to the task the engine produced, by
  *      the `quotaBurnRequestId` the request stamps onto it
- *      (`lib/quota/quotaBurnOrigin.js`). A task means accepted: charge once, mark a
+ *      (`lib/scheduledStepOrigin.js`). A task means accepted: charge once, mark a
  *      `runOnce` step spent, and settle the run-log row with the task id. No
  *      task means refused: release the reservation, charge nothing.
  *
@@ -44,7 +44,7 @@
  */
 
 import { getOnDemandHandoffs } from './onDemandHandoff.js';
-import { quotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
+import { stepProvenance } from '../lib/scheduledStepOrigin.js';
 import { recordQuotaBurnDispatch } from './quotaBurn.js';
 import { recordQuotaBurnJobCompletion } from './quotaBurnCompletions.js';
 import {
@@ -87,7 +87,7 @@ async function queuedRequestIds() {
 /**
  * Every task carrying burn provenance, keyed by the request that produced it.
  *
- * Read through `quotaBurnProvenance` rather than `metadata.quotaBurnRequestId`
+ * Read through `stepProvenance` rather than `metadata.quotaBurnRequestId`
  * directly: rows stored before #16407 and peers on older versions hold every scalar as a string, and that
  * reader is the one place that coercion lives.
  */
@@ -97,7 +97,7 @@ async function burnTasksByRequestId() {
     .then(({ user, cos }) => {
       const byRequest = new Map();
       for (const task of [...(cos?.tasks || []), ...(user?.tasks || [])]) {
-        const { requestId } = quotaBurnProvenance(task?.metadata);
+        const { requestId } = stepProvenance(task?.metadata);
         if (requestId && !byRequest.has(requestId)) byRequest.set(requestId, task);
       }
       return byRequest;

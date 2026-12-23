@@ -377,7 +377,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   let clientBrowserReach = null;
 
   if (!earlyExit) {
-    // Every changed executable, non-test source — not only python scripts — gets
+    // Every changed executable, non-test source — not only files known by name — gets
     // a basename lookup: looking up tracked test files that name its filename finds
     // the text-reading contract tests (mirror parity, navManifest.js's 20+ client
     // reads) that no import edge or feature-directory match can reach. Basename

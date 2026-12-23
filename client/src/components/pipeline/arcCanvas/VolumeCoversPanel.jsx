@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import useBaselineDraft from '../../../hooks/useBaselineDraft.js';
 import { Loader2, Wand2, ChevronRight, ChevronDown } from '../../icons';
 import toast from '../../ui/Toast';
 import {
@@ -17,10 +18,10 @@ export default function VolumeCoversPanel({ series, season, seasons, onSeriesUpd
   const backCover = season.backCover || { script: '', proofImage: null, finalImage: null };
 
   // Local draft text so keystrokes don't round-trip until blur.
-  const [draftCover, setDraftCover] = useState(cover.script || '');
-  const [draftBack, setDraftBack] = useState(backCover.script || '');
-  useEffect(() => { setDraftCover(cover.script || ''); }, [cover.script]);
-  useEffect(() => { setDraftBack(backCover.script || ''); }, [backCover.script]);
+  const { draft: coverForm, setDraft: setCoverForm, save: saveCover } = useBaselineDraft({ script: cover.script || '' });
+  const { draft: backForm, setDraft: setBackForm, save: saveBack } = useBaselineDraft({ script: backCover.script || '' });
+  const draftCover = coverForm.script;
+  const draftBack = backForm.script;
 
   const [generatingConcepts, setGeneratingConcepts] = useState(false);
   // One in-flight flag per target × variant. Indexed object so the four
@@ -44,7 +45,9 @@ export default function VolumeCoversPanel({ series, season, seasons, onSeriesUpd
       toast.error(err.message || 'Save failed');
       return null;
     });
-    if (updatedSeason) replaceSeasonInSeries(updatedSeason);
+    if (!updatedSeason) return null;
+    replaceSeasonInSeries(updatedSeason);
+    return { script: updatedSeason[target]?.script ?? nextScript };
   };
 
   const handleGenerateConcepts = async () => {
@@ -145,8 +148,8 @@ export default function VolumeCoversPanel({ series, season, seasons, onSeriesUpd
             label="Front cover"
             record={cover}
             draft={draftCover}
-            setDraft={setDraftCover}
-            onPersist={(next) => persistScript('cover', next)}
+            setDraft={(script) => setCoverForm({ script })}
+            onPersist={(next) => saveCover(() => persistScript('cover', next))}
             onRenderProof={() => handleRender('cover', 'proof')}
             onRenderFinal={() => handleRender('cover', 'final')}
             renderingProof={busy.coverProof}
@@ -159,8 +162,8 @@ export default function VolumeCoversPanel({ series, season, seasons, onSeriesUpd
             label="Back cover"
             record={backCover}
             draft={draftBack}
-            setDraft={setDraftBack}
-            onPersist={(next) => persistScript('backCover', next)}
+            setDraft={(script) => setBackForm({ script })}
+            onPersist={(next) => saveBack(() => persistScript('backCover', next))}
             onRenderProof={() => handleRender('backCover', 'proof')}
             onRenderFinal={() => handleRender('backCover', 'final')}
             renderingProof={busy.backProof}

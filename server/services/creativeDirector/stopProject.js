@@ -25,6 +25,7 @@ import { getProject, updateProject, updateRun, updateScene, updatePlanStep, muta
 import { RUN_TERMINAL_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
 import { resolveCreativeDirectorProjectCommand } from './projectCommands.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
+import { findSceneRenderJob, interruptedScenePatch } from './sceneRetryPolicy.js';
 
 const nowISO = () => new Date().toISOString();
 
@@ -157,22 +158,27 @@ export async function stopProject(projectId, { reason = 'Stopped', project: prer
 
   // 5. Reset the stage state the stop invalidated, or Resume is dead until restart: a plan
   // step left `running` makes deriveNextPlanAction return `waiting` forever, and a
-  // `rendering` scene points at a job we cancel. A scene whose render landed
+  // `rendering` scene points at a job we cancel (a paid one that reached the provider is
+  // held for the user, so Resume cannot pay for it again). A scene whose render landed
   // (`renderedJobId` set) keeps `evaluating`, as in recovery.js: resetting would discard a finished video.
   for (const step of (project.plan?.steps || []).filter((st) => st.status === 'running')) {
     await updatePlanStep(projectId, step.stepId, { status: 'pending' })
       .catch((e) => console.log(`⚠️ CD stop ${projectId}: reset plan step ${step.stepId} failed: ${e.message}`));
   }
+  const queue = await loadOrEmpty(() => import('../mediaJobQueue/index.js'), 'media queue', projectId);
+  const jobsBeforeCancel = queue.listJobs?.() ?? [];
   for (const scene of (project.treatment?.scenes || [])) {
     if (scene.status !== 'rendering' && scene.status !== 'evaluating') continue;
     if (scene.renderedJobId && (project.workspace !== 'video' || scene.status === 'evaluating')) continue;
-    await updateScene(projectId, scene.sceneId, { status: 'pending', ...(project.workspace === 'video' ? { renderedJobId: null } : {}) })
+    const patch = project.workspace === 'video'
+      ? { status: 'pending', renderedJobId: null }
+      : interruptedScenePatch(scene, findSceneRenderJob(jobsBeforeCancel, projectId, scene), 'the project was stopped while it was running');
+    await updateScene(projectId, scene.sceneId, patch)
       .catch((e) => console.log(`⚠️ CD stop ${projectId}: reset scene ${scene.sceneId} failed: ${e.message}`));
   }
 
   // 6. Cancel the project's live media jobs — nothing downstream will consume them.
   let jobs = 0;
-  const queue = await loadOrEmpty(() => import('../mediaJobQueue/index.js'), 'media queue', projectId);
   if (queue.listJobs && queue.cancelJob) {
     for (const job of ownedLiveJobs(queue.listJobs(), projectId)) {
       jobs += await tally(queue.cancelJob(job.id), `cancel job ${job.id}`, projectId);

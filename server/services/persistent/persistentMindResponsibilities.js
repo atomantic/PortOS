@@ -77,6 +77,9 @@ export async function readScheduledFailureRehearsal(config, { readSchedule, read
   };
 }
 
+/** A failure that has no diagnosis, no fix and no switched-off schedule yet. */
+export const isOpenFailure = ({ disposition, recovery }) => disposition === 'investigate' && recovery !== 'completed';
+
 export async function readMindResponsibilities(config, deps) {
   if (!normalizeMindResponsibilities(config?.persistentMindPlaybook?.responsibilities).includes(SCHEDULED_FAILURE_RESPONSIBILITY)) return null;
   return readScheduledFailureRehearsal(config, deps).catch(() => ({ status: 'unavailable', rows: [] }));

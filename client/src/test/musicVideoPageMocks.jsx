@@ -382,7 +382,8 @@ const selectProject = async (projectId, projectName) => {
   await act(async () => {
     fireEvent.change(picker, { target: { value: projectId } });
   });
-  await waitFor(() => expect(picker).toHaveValue(projectId));
+  // The open project's header has its own picker, so read it again.
+  await waitFor(() => expect(screen.getByLabelText('Project')).toHaveValue(projectId));
   // The route can select an option before either the project read or the
   // lazy workspace has committed. The real workspace owns the tablist.
   await waitFor(() => {
@@ -392,7 +393,7 @@ const selectProject = async (projectId, projectName) => {
   });
   // Flush the mounted workspace's resolved mock reads before continuing.
   await settle();
-  return picker;
+  return screen.getByLabelText('Project');
 };
 
 // The page is a set of steps (deep-linked as /music-video/:id/:stage); a
@@ -402,8 +403,14 @@ const STAGE_TABS = {
   setup: /^Song/, story: /^Story(?!board)/, 'cast-sets': /^Look/, board: /^Storyboard/, previz: /^Previz/, produce: /^Shots/, compose: /^Shots/, review: /^Final render/, publish: /^Publish/,
 };
 // Project settings (render style, audio tools, autopilot, files) is a drawer over the step.
+// The header's overflow menu holds Rename, Project settings, review, export and an idle autopilot.
+const openProjectMenu = () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Project actions' }));
+  return within(screen.getByRole('menu', { name: 'Project actions' }));
+};
+const chooseProjectAction = (name) => fireEvent.click(openProjectMenu().getByRole('menuitem', { name }));
 const openSettings = async (tab = 'Project') => {
-  fireEvent.click(screen.getByRole('button', { name: 'Project settings' }));
+  chooseProjectAction('Project settings');
   const drawerTab = await screen.findByRole('tab', { name: new RegExp(`^${tab}`) });
   // Opening a drawer tab mounts panels whose mount effects read resolved mocks (TrackPanel's
   // `useTrackRecord`); settle them inside act so the update cannot land after the test body (#24767).
@@ -455,7 +462,7 @@ const openCreateForm = clickNewProject;
 // Mocked useSseProgress mutates shared state without re-rendering; toggling the
 // rename form is a harmless page-level state change that forces a render.
 const forceRerender = () => {
-  fireEvent.click(screen.getByRole('button', { name: /^Rename v\d+$/ }));
+  chooseProjectAction(/^Rename v\d+$/);
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 };
 
@@ -556,6 +563,8 @@ export {
   settle,
   selectProject,
   STAGE_TABS,
+  openProjectMenu,
+  chooseProjectAction,
   openSettings,
   closeSettings,
   openStage,

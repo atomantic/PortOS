@@ -237,6 +237,9 @@ async function loadMaintenancePromptSections({ config, visibility, wake }) {
     : null;
   const scheduledFailureEvidence = await responsibilities?.readMindResponsibilities(config);
   const responsibilitiesPrompt = responsibilities?.formatMindResponsibilitiesPrompt(scheduledFailureEvidence) || '';
+  // A message, or a failed job the Mind should look at, comes before any offer to play. Evidence that could not be read may hold one.
+  let workWaiting = wake?.kind !== 'self' || scheduledFailureEvidence?.status === 'unavailable'
+    || Boolean(scheduledFailureEvidence?.rows.some(responsibilities.isOpenFailure));
   let maintenancePrompt = '';
   let maintenanceWakeSummary;
   if (config?.persistentMindMaintainer?.enabled) {
@@ -246,12 +249,13 @@ async function loadMaintenancePromptSections({ config, visibility, wake }) {
     if (wake?.kind === 'self') {
       const priorities = await import('./persistentMindOperatorPriorities.js');
       const shortlist = priorities.deriveOperatorPriorities(evidence, visibility.orientation?.eidoverse);
+      workWaiting ||= evidence.sources?.automations?.state === 'unavailable' || shortlist.some(({ id }) => id === 'automations');
       maintenancePrompt = [maintenancePrompt, priorities.formatOperatorPriorities(shortlist)].filter(Boolean).join('\n\n');
       const shadow = await priorities.shadowOperatorPriorities(shortlist, config.persistentMindMaintainer.priorityClassifier);
       maintenanceWakeSummary = (results) => [maintenance.summarizePersistentMindMaintenanceWake(evidence, results), shadow].filter(Boolean).join(' ');
     }
   }
-  return { responsibilitiesPrompt, maintenancePrompt, maintenanceWakeSummary };
+  return { responsibilitiesPrompt, maintenancePrompt, maintenanceWakeSummary, workWaiting };
 }
 
 export async function loadTurnPromptSections({ root, taskAccess, context, provider, model, effort, turnId, wake }) {
@@ -272,7 +276,6 @@ export async function loadTurnPromptSections({ root, taskAccess, context, provid
     userActionsPrompt,
     visitContinuationPrompt,
     recipeCatalog,
-    wakeSignalsPrompt,
   ] = await Promise.all([
     readPersistentMindVisibility({
       root,
@@ -287,7 +290,6 @@ export async function loadTurnPromptSections({ root, taskAccess, context, provid
     root.config?.persistentMindMaintainer?.enabled ? '' : readPersistentMindUserActionsPrompt(),
     readPersistentMindVisitContinuationPrompt({ capabilities: taskAccess }),
     readPersistentMindRecipeCatalog(taskAccess),
-    readPersistentMindWakeSignalsPrompt(root, { onSuggestedTools: names => { wakeToolNames = names; } }),
   ]);
   const taskCapabilityPrompt = buildPersistentMindTaskCapabilityPrompt({
     enabled: taskAccess.createTasks,
@@ -299,9 +301,10 @@ export async function loadTurnPromptSections({ root, taskAccess, context, provid
     catalog: issueCatalog,
   });
   const visibilityPrompt = buildPersistentMindVisibilityPrompt(visibility);
-  const { responsibilitiesPrompt, maintenancePrompt, maintenanceWakeSummary } = await loadMaintenancePromptSections({
+  const { responsibilitiesPrompt, maintenancePrompt, maintenanceWakeSummary, workWaiting } = await loadMaintenancePromptSections({
     config: root.config, visibility, wake,
   });
+  const wakeSignalsPrompt = await readPersistentMindWakeSignalsPrompt(root, { wake, workWaiting, onSuggestedTools: names => { wakeToolNames = names; } });
   // Only the very first build of the turn ages the lease and traces —
   // every later rebuild (after a tool round) reuses the same turnId with
   // isUserTurn omitted so a multi-round turn can't age its own tools out

@@ -21,6 +21,7 @@ import { antigravityBaseModels, effortLevelsForProvider, filterSelectableModels 
 import { sha256Text } from '../../lib/fileUtils.js';
 import { boundedErrorMessage } from '../../lib/errorHandler.js';
 import { MANAGED_ASSESSMENT_BACKENDS, localRuntimeKind } from '../../lib/localProviderRuntime.js';
+import { providerNamesModel } from '../../lib/modelPinMembership.js';
 import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 import { normalizePersistentMindMaintainer } from '../../lib/persistent/persistentMindMaintainer.js';
 import { getActiveApps, getAppWorkTracker } from '../apps.js';
@@ -315,7 +316,7 @@ const validateChoice = async (request, apps, providers, capabilities) => {
   }))[provider.id];
   if (providerReadiness?.status !== 'ready') return { error: readinessError(provider.id, providerReadiness) };
   const models = await selectableModelIds(provider);
-  if (request.model && !models.includes(request.model)) {
+  if (request.model && !models.includes(request.model) && !providerNamesModel(provider, request.model)) {
     return { error: `Model '${request.model}' is not configured for provider '${request.providerId}'` };
   }
   if (!isPersistentMindTaskModelAllowed(capabilities, request.providerId, request.model)) {

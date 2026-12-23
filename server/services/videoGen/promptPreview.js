@@ -18,7 +18,7 @@ import { googleVideoProjectError, HOSTED_VIDEO_SUBMISSIONS } from './hostedSubmi
 import { RUNWAY_FORM_REFERENCE_LABEL } from '../../lib/runwayVideoModels.js';
 import { hostedReferenceInputsError, referenceImageUploadsError, resolveRequestedVideoBackend, selectPreparationModel } from './prepareParams.js';
 import { VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES, PREVIEW_UPLOAD_FIELDS, REFERENCE_IMAGE_UPLOAD_FIELDS, videoReferenceImageSlots } from './requestFields.js';
-import { grokVideoSentPrompt } from './grok.js';
+import { grokVideoPreview } from './grok.js';
 import { grokVideoClipParams } from '../../lib/grokVideoClip.js';
 import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
 import { musicVideoFrameGenSize } from '../../lib/musicVideo/musicVideoAspect.js';
@@ -138,12 +138,11 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
     const grokSize = body.width == null && body.height == null && shotProject
       ? musicVideoFrameGenSize(shotProject) : { width: body.width, height: body.height };
     const catalog = await detectGrokCatalog({ bin: settings.imageGen?.grok?.grokPath });
-    return { backend, ...grokVideoSentPrompt({ startFrameLayout, catalog,
+    return { backend, ...grokVideoPreview({ startFrameLayout, catalog,
       prompt, negativePrompt: body.negativePrompt,
       aspectRatio: settings.imageGen?.grok?.aspectRatio, ...grokSize,
-      // A chained length previews its first clip, the one this prompt starts.
-      duration: body.grokDuration == null ? undefined : grokVideoClipParams(body.grokDuration).duration, sourceImagePath, promptAdditions, castReferences, ...guidance,
-    }).record };
+      ...(body.grokDuration == null ? {} : grokVideoClipParams(body.grokDuration)), sourceImagePath, promptAdditions, castReferences, ...guidance,
+    }) };
   }
   body = applyContinuity(body);
   promptAdditions = carriedPromptAdditions(body);

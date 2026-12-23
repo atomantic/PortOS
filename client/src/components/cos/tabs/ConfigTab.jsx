@@ -7,6 +7,7 @@ import {
   Database,
   ExternalLink,
   Gauge,
+  HardDrive,
   Palette,
   ShieldCheck,
   Sparkles,
@@ -87,6 +88,11 @@ const getDefaultFormData = (config, avatarStyle) => ({
   appReviewCooldownMs: config?.appReviewCooldownMs ?? 1_800_000,
   avatarStyle: config?.avatarStyle || avatarStyle || 'svg',
   dynamicAvatar: config?.dynamicAvatar ?? true,
+  // Mirrors DEFAULT_RESOURCE_GUARD (server/lib/cos/resourceGuardConfig.js).
+  guardEnabled: config?.resourceGuard?.enabled ?? true,
+  guardMinFreeGb: config?.resourceGuard?.minFreeGb ?? 20,
+  guardPerformanceAlerts: config?.resourceGuard?.performanceAlerts ?? true,
+  guardAutoClearCaches: config?.resourceGuard?.autoClearCaches ?? false,
   safetyEnabled: config?.safetyKindApproval?.enabled ?? true,
   ...Object.fromEntries(SAFETY_KIND_FIELDS.map((item) => [
     item.field,
@@ -309,6 +315,8 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
     field === 'startOnBoot' ? { alwaysOn: value, autoStart: false } : { [field]: value }
   ));
 
+  const patchGuard = (field, key, value) => patchFormField(field, value, () => ({ resourceGuard: { [key]: value } }));
+
   const patchSafetyEnabled = (value) => patchFormField('safetyEnabled', value, () => (
     { safetyKindApproval: { enabled: value } }
   ));
@@ -499,6 +507,19 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
           <ConfigRow label="Archive completed Codex chats" description="Archive verified chats created by CoS after delivery. Claims wait for merge and releases for publication. Codex can include the run’s child chats. Personal chats stay open; archives are recoverable." type="checkbox" inputValue={formData.archiveCompletedCodexChats} onChange={(value) => updateSetting('archiveCompletedCodexChats', value)} />
           <ConfigRow label="Start on server boot" description="Start the CoS daemon when PortOS starts." type="checkbox" inputValue={formData.startOnBoot} onChange={(value) => updateSetting('startOnBoot', value)} />
         </div>
+      </section>
+
+      <section className="space-y-3" aria-labelledby="space-heading">
+        <SectionHeading id="space-heading" icon={HardDrive} title="Disk space and performance" description="Each health check can watch this machine, alert you when space runs low, and offer one-click recovery." />
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <ConfigRow label="Watch this machine" description="Check free space and performance with every health check." type="checkbox" inputValue={formData.guardEnabled} onChange={(value) => patchGuard('guardEnabled', 'enabled', value)} />
+          <ConfigRow label="Low-space limit" description="Alert when free space drops below this." type="number" inputValue={formData.guardMinFreeGb} min={1} max={1000} step={1} suffix="GB" onChange={(value) => patchGuard('guardMinFreeGb', 'minFreeGb', value)} />
+          <ConfigRow label="Slowdown alerts" description="Report critical memory pressure or a CPU overload that lasts 15 minutes." type="checkbox" inputValue={formData.guardPerformanceAlerts} onChange={(value) => patchGuard('guardPerformanceAlerts', 'performanceAlerts', value)} />
+          <ConfigRow label="Clear caches automatically" description="When space is low, let CoS delete rebuildable caches: uv, npm, pip, Homebrew, Go, grype and Xcode DerivedData. Skips tools in use and runs at most every 6 hours, only while Chief of Staff is set to Execute." type="checkbox" inputValue={formData.guardAutoClearCaches} onChange={(value) => patchGuard('guardAutoClearCaches', 'autoClearCaches', value)} />
+        </div>
+        <Link to="/system-resources/storage" className="inline-flex items-center gap-1 text-xs font-medium text-port-accent hover:underline">
+          Review recoverable storage <ExternalLink size={13} aria-hidden="true" />
+        </Link>
       </section>
 
       <section className="space-y-3" aria-labelledby="work-heading">

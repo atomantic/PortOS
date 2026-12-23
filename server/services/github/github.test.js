@@ -42,7 +42,6 @@ import {
   getGitHubAuthStatus,
   getIssueDispatchHint,
   getPullRequestState,
-  getRepos,
   setRepoArchived,
   setSecret,
   deleteSecret,
@@ -50,7 +49,6 @@ import {
   syncSecretToRepos,
   updateRepoFlags,
   removeMissingRepo,
-  withLiveRestore,
 } from './github.js';
 
 afterAll(cleanupTempDataRoots);
@@ -301,6 +299,21 @@ describe('execGh backoffKey', () => {
     // A real second attempt (gh's own exit), never the backoff short-circuit.
     await expect(second).rejects.toThrow(/exited with code 1/);
     expect(spawn).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not cool the key down when gh withholds a text for its escape bytes', async () => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    const refused = execGh(['pr', 'diff', '7'], 5000, { backoffKey: 'github.com/o/r' });
+    refused.catch(() => {});
+    child.stderr.emit('data', Buffer.from('the diff contains terminal escape sequences; pass --allow-escape-sequences to output it anyway'));
+    child.emit('close', 1);
+    await expect(refused).rejects.toThrow(/terminal escape sequences/);
+
+    const again = execGh(['pr', 'diff', '7', '--allow-escape-sequences'], 5000, { backoffKey: 'github.com/o/r' });
+    child.stdout.emit('data', Buffer.from('+text'));
+    child.emit('close', 0);
+    await expect(again).resolves.toBe('+text');
   });
 
   it('leaves an existing cooldown intact when a no-access failure follows a transient one', async () => {
@@ -1471,22 +1484,5 @@ describe('GitHub repository sync account selection', () => {
       flags: { deploy: true },
       managedSecrets: ['EXAMPLE_SECRET'],
     });
-  });
-
-  it('serves the restored file after a live restore replaces github-repos.json', async () => {
-    vi.stubEnv('GH_TOKEN', 'fake-example-token');
-    mock.spawn.mockImplementation(() => childReturning('example-user'));
-    const repo = (flags) => ({ 'example-user/example-repo': { name: 'example-repo', fullName: 'example-user/example-repo', flags, managedSecrets: [] } });
-    seedRepos({ repos: repo({ npmProject: false }), secrets: {}, lastRepoSync: null, githubUser: 'example-user' });
-    expect(Object.values(await getRepos())[0].flags).toEqual({ npmProject: false });
-
-    await withLiveRestore(async (reload) => {
-      writeFileSync(reposFile(), JSON.stringify({ repos: repo({ npmProject: true }), secrets: {}, lastRepoSync: null, githubUser: 'example-user' }));
-      await reload();
-    });
-
-    expect(Object.values(await getRepos())[0].flags).toEqual({ npmProject: true });
-    await updateRepoFlags('example-user/example-repo', { managedSecrets: ['EXAMPLE_SECRET'] });
-    expect(persistedRepos().repos['example-user/example-repo'].flags).toEqual({ npmProject: true });
   });
 });

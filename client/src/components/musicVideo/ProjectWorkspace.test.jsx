@@ -58,7 +58,7 @@ it('restores the same shot inspector on browser back after a stage change', asyn
 
   await act(async () => router.navigate(boardPath));
   const panel = await screen.findByRole('tabpanel', { name: 'Storyboard' });
-  expect(await within(panel).findByText('Start the storyboard')).toBeInTheDocument();
+  expect(await within(panel).findByText('No storyboard for this video')).toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Clip prompt' })).toBeNull();
 
   await act(async () => router.navigate(-1));

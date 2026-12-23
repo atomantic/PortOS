@@ -19,7 +19,7 @@ import { FILM_BUNDLE_MAX_BYTES, isFilmBundleAssetName, validateFilmBundleEnvelop
 import { filmBibleMedia, filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
 import { planFilmBundleImport, planFilmBundleManifest } from './filmBundleImportPlan.js';
 import { filmPortability } from '../../lib/projectBundles/portability.js';
-import { sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
+import { restampRetainedMedia, sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
 
 const MAX_MEDIA_BYTES = FILM_BUNDLE_MAX_BYTES - 4 * 1024 * 1024;
 const fail = (message, status = 409) => new ServerError(message, { status, code: 'FILM_BUNDLE_EXPORT' });
@@ -120,8 +120,8 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
       if (!isFilmBundleAssetName(area, filename)) throw fail('A Film media reference has an unsafe filename', 422);
       const staged = await readMedia(join(PATHS[area], filename), maxMediaBytes - total);
       total += staged.size;
-      const { sha256 } = staged;
-      if (expectedSha && (sha256 !== expectedSha || staged.size !== expectedSize)) throw fail('Retained Film media changed');
+      const { sha256, source } = staged;
+      if (expectedSha && (source.sha256 !== expectedSha || source.size !== expectedSize)) throw fail('Retained Film media changed');
       const asset = { area, filename, sha256, size: staged.size };
       if (area === 'images') {
         const stem = filename.slice(0, -extname(filename).length);
@@ -135,7 +135,9 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
       assets.push(asset);
       contents.set(sha256, staged.value);
     }
-    return { manifest: { format: 'portos.film.bundle', version: 5, portability: filmPortability(), project: { work: poster ? work : workWithoutPoster, drafts, bibles, ...(collection ? { collection } : {}), ...(videoHistory.length ? { videoHistory } : {}) }, catalog, assets }, contents };
+    const packedWork = { ...(poster ? work : workWithoutPoster),
+      ...(work.filmBundle ? { filmBundle: { ...work.filmBundle, media: restampRetainedMedia(work.filmBundle.media, assets) } } : {}) };
+    return { manifest: { format: 'portos.film.bundle', version: 5, portability: filmPortability(), project: { work: packedWork, drafts, bibles, ...(collection ? { collection } : {}), ...(videoHistory.length ? { videoHistory } : {}) }, catalog, assets }, contents };
   });
 }
 
@@ -143,7 +145,8 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
 export async function exportFilmBundle(workId) {
   const { manifest, contents } = await collectFilmBundle(workId, async (path, limit) => {
     const value = await readFileSnapshot(path, limit);
-    return { value, size: value.length, sha256: sha(value) };
+    const source = { size: value.length, sha256: sha(value) };
+    return { value, ...source, source };
   }, MAX_MEDIA_BYTES);
   const zip = writeFilmBundleArchive(manifest, contents);
   const plan = planFilmBundleImport(zip);
@@ -153,16 +156,16 @@ export async function exportFilmBundle(workId) {
 }
 
 /** Stage an immutable snapshot, validate it, then stream its ZIP64 bytes. */
-export async function streamFilmBundle(workId, res, { signal } = {}) {
+export async function streamFilmBundle(workId, res, { signal, omitLocations } = {}) {
   return withStagedBundleExport(async ({ snapshot }) => {
     const { manifest: raw, contents } = await collectFilmBundle(workId, async path => {
       const staged = await snapshot(path);
-      return { value: staged.path, size: staged.size, sha256: staged.sha256 };
+      return { value: staged.path, size: staged.size, sha256: staged.sha256, source: staged.source };
     }, 100 * 1024 ** 3);
     const manifest = validateFilmBundleEnvelope(raw, { staged: true });
     const plan = planFilmBundleManifest(manifest, contents);
     const { validateFilmBundleForRestore } = await import('./filmBundleImport.js');
     validateFilmBundleForRestore(plan);
     await sendStagedBundle(res, { manifest, contents, filename: 'portos-film.zip', signal });
-  }, { signal });
+  }, { signal, omitLocations });
 }

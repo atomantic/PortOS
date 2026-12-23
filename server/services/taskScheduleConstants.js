@@ -1,6 +1,6 @@
 /** Task scheduling constants shared by registry and runtime modules. */
 
-import { QUOTA_BURN_REQUEST_ORIGIN } from '../lib/quota/quotaBurnOrigin.js';
+import { SCHEDULED_STEP_ORIGIN } from '../lib/scheduledStepOrigin.js';
 import { INTERVAL_TYPES, decodeIntervalType, isCronExpression } from '../lib/cos/scheduleCadence.js';
 
 export {
@@ -22,15 +22,16 @@ export const FAILURE_PARK_THRESHOLD = 5;
  *                brakes (park, convergence signature, dispatch counter) and the
  *                only one written to the operator-action ledger.
  *   REFILL     — the perpetual drain re-issuing ITSELF through the same lane.
- *   QUOTA_BURN — a quota-burn step invoking a task the user already owns
- *                (`quotaBurnInvoke.js`). Automated, so it clears no brakes; it
- *                carries a `burn` provenance block (`lib/quota/quotaBurnOrigin.js`)
- *                naming the family and step, and it is subject to the SAME
- *                invocation-eligibility gate a human Run faces.
+ *   SCHEDULED_STEP — a maintenance-run or quota-burn step invoking a task the
+ *                user already owns (`scheduledStepInvoke.js`). It clears no
+ *                brakes; it carries a `burn` provenance block
+ *                (`lib/scheduledStepOrigin.js`) naming the step, and it is
+ *                subject to the SAME invocation-eligibility gate a human Run
+ *                faces. Stored as `'quota-burn'`.
  *
  * A request written before `origin` existed carries none, which reads as USER.
  */
-export const ON_DEMAND_ORIGINS = { USER: 'user', REFILL: 'refill', QUOTA_BURN: QUOTA_BURN_REQUEST_ORIGIN, GITHUB_NOTIFICATION: 'github-notification' };
+export const ON_DEMAND_ORIGINS = { USER: 'user', REFILL: 'refill', SCHEDULED_STEP: SCHEDULED_STEP_ORIGIN, GITHUB_NOTIFICATION: 'github-notification' };
 export const isRefillRequest = (request) => request?.origin === ON_DEMAND_ORIGINS.REFILL;
 /**
  * Whether a human asked for this run. Absent origin reads as USER (see above),

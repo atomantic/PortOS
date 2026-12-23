@@ -87,7 +87,6 @@ function invalidateObsidianLocations() {
 }
 
 export const _clearObsidianLocationsCacheForTest = invalidateObsidianLocations;
-export const withLiveRestore = restore => storeMutex(() => restore(invalidateObsidianLocations));
 
 async function loadObsidianLocations() {
   const nowMs = Date.now();
