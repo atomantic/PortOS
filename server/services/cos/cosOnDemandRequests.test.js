@@ -185,6 +185,7 @@ describe('emitOnDemandEmpty', () => {
     await emitOnDemandEmpty({
       taskScheduleMod: {
         shouldRunTask,
+        loadActiveTypeCheck: async () => 'active-check',
         getPerpetualParkInfo: async () => ({
           parkedUntil: '2999-01-01T00:00:00Z', parkReason: 'branches-blocked', parkActionableCount: 0,
           parkCounts: { heldDetached: 1 }, parkSkipCauses: { 'worktree-locked': 1 },
@@ -195,7 +196,7 @@ describe('emitOnDemandEmpty', () => {
       taskConfig: { enabled: true, type: 'on-demand', perpetual: false },
     });
 
-    expect(shouldRunTask).toHaveBeenCalledExactlyOnceWith('branch-reconcile', 'app-1');
+    expect(shouldRunTask).toHaveBeenCalledExactlyOnceWith('branch-reconcile', 'app-1', { hasActiveTask: 'active-check' });
     expect(eventsFor('schedule:on-demand-empty')).toEqual([
       expect.objectContaining({
         outcome: 'parked', nextAutoRecheckAt: expected, actionableCount: 0,
@@ -226,6 +227,7 @@ describe('emitOnDemandEmpty', () => {
     await emitOnDemandEmpty({
       taskScheduleMod: {
         getPerpetualParkInfo: async () => ({ parkReason: 'empty' }),
+        loadActiveTypeCheck: async () => () => false,
         shouldRunTask: async () => ({ shouldRun: false }),
       },
       request: { id: 'reviewer-request', taskType: 'claim-issue' },

@@ -212,7 +212,9 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
   // actual eligibility, including per-app cadence/enablement and manual-only
   // drains, rather than interpreting the stored park deadline as a schedule.
   const readiness = parkInfo
-    ? await taskScheduleMod.shouldRunTask(request.taskType, appId).catch(() => null)
+    ? await taskScheduleMod.loadActiveTypeCheck()
+      .then(hasActiveTask => taskScheduleMod.shouldRunTask(request.taskType, appId, { hasActiveTask }))
+      .catch(() => null)
     : null;
   const nextAutoRecheckAt = readiness?.nextRunAt || (readiness?.shouldRun ? new Date().toISOString() : null);
 

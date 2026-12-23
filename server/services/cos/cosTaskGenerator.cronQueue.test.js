@@ -178,7 +178,7 @@ describe('scheduled managed-app queue admission', () => {
     it('queues one overlapping swarm agent while an earlier swarm is running instead of single-issue tasks', async () => {
       detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }, { number: 8 }, { number: 9 }] });
       await run([runningSwarm]);
-      expect(claimIssueBatchCron).toHaveBeenCalledWith('example-app', expect.any(Number));
+      expect(claimIssueBatchCron).toHaveBeenCalledWith('example-app', expect.any(Number), { hasActiveTask: expect.any(Function) });
       expect(prepareTask).toHaveBeenCalledOnce();
       expect(prepareTask.mock.calls[0]).toHaveLength(3);
       expect(persistTask).toHaveBeenCalledOnce();

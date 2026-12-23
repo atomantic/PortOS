@@ -146,6 +146,7 @@ export async function queueDueInstallWideImprovementTasks({
   taskSchedule,
   existingTaskTypes,
   blockedTaskTypes,
+  hasActiveTask,
   ignoreTaskId = null,
   wakeAfterRecord = true,
   onSkip = null,
@@ -159,7 +160,7 @@ export async function queueDueInstallWideImprovementTasks({
   const autopilot = 'music-video-autopilot';
   if (runnable.some(({ taskType, reason }) => taskType === autopilot && reason === TASK_READINESS_REASON.CRON_DUE)) {
     const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
-    const config = await taskSchedule.claimMusicVideoAutopilotCron(now);
+    const config = await taskSchedule.claimMusicVideoAutopilotCron(now, { hasActiveTask });
     if (config) {
       // This programmatic task never becomes a CoS task or uses an agent slot.
       const outcome = await runScheduledHandler({ taskType: autopilot, params: config.taskMetadata });
@@ -169,7 +170,7 @@ export async function queueDueInstallWideImprovementTasks({
 
   const qualityBatch = 'quality-audit-batch';
   if (runnable.some(({ taskType, reason }) => taskType === qualityBatch && reason === TASK_READINESS_REASON.CRON_DUE)) {
-    const config = await taskSchedule.claimProgrammaticCron(qualityBatch, now);
+    const config = await taskSchedule.claimProgrammaticCron(qualityBatch, now, { hasActiveTask });
     if (config) {
       const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
       const outcome = await runScheduledHandler({ taskType: qualityBatch, params: config.taskMetadata,
@@ -244,9 +245,9 @@ async function readClaimBatchCapacity(appId) {
   };
 }
 
-async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, prepareTask, persistTask, wakeAfterRecord }) {
+async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveTask, prepareTask, persistTask, wakeAfterRecord }) {
   const taskType = 'claim-issue';
-  if (!await taskSchedule.claimIssueBatchCron(app.id, tickNow)) return 0;
+  if (!await taskSchedule.claimIssueBatchCron(app.id, tickNow, { hasActiveTask })) return 0;
   const logSkip = reason => emitLog('debug', `Scheduled claim batch skipped for ${app.name}: ${reason}`, { appId: app.id });
   const { latest, slots, tasks } = await readClaimBatchCapacity(app.id);
   if (!slots) { logSkip('CoS agent capacity full'); return 0; }
@@ -414,7 +415,7 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   // analysis type, matching buildImprovementDedupSets for globally-scoped tasks
   // and ensuring one pending/blocked task suppresses only its own duplicate.
   if (!continuationSourceAgentId) queued += await queueDueInstallWideImprovementTasks({
-    dueTasks: installDueTasks, now: tickNow, state, taskSchedule, existingTaskTypes,
+    dueTasks: installDueTasks, now: tickNow, state, taskSchedule, existingTaskTypes, hasActiveTask,
     blockedTaskTypes, ignoreTaskId, wakeAfterRecord,
     onSkip: taskType => skippedSlots.push({ taskType, appId: null })
   });
@@ -490,7 +491,7 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
         : null;
       const parallel = Boolean(cronRow) && await appUsesParallelClaimBatches(app.id, nextType, cronRow.interval);
       if (parallel) {
-        queued += await queueScheduledClaimBatch({ app, tickNow, taskSchedule, prepareTask, persistTask, wakeAfterRecord });
+        queued += await queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveTask, prepareTask, persistTask, wakeAfterRecord });
         continue;
       }
       if (existingTaskTypes.has(taskKey)) {
@@ -803,8 +804,10 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
     } else {
       // Use the schedule service to determine the next task type
       const { tasks } = await getCosTasks();
+      const { verifiedCleanupSwarmTaskIds } = await import('../swarmCleanupDelivery.js');
+      const cleanupOnlyIds = await verifiedCleanupSwarmTaskIds(tasks || []).catch(() => new Set());
       const nextTypeResult = await taskSchedule.getNextTaskType(app.id, {
-        hasActiveTask: createActiveTypeCheck(tasks || [], { ignoreTaskId })
+        hasActiveTask: createActiveTypeCheck(tasks || [], { ignoreTaskId, cleanupOnlyIds })
       });
 
       if (!nextTypeResult) {

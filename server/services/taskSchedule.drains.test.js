@@ -43,6 +43,8 @@ import { getLocalParts } from '../lib/timezone.js'
 import { parseCronToNextRun } from './eventScheduler.js'
 import { addNotification, exists as notificationExists, removeByMetadata } from './notifications.js'
 
+const idle = { hasActiveTask: () => false };
+
 describe('taskSchedule', () => {
   installScheduleHooks();
 
@@ -125,8 +127,8 @@ describe('taskSchedule', () => {
         } })
         expect(await shouldRunTask('claim-issue')).toMatchObject({ shouldRun: false, reason: 'on-demand-only' })
         expect(await shouldContinuePerpetualDrain('claim-issue')).toMatchObject({ shouldRun: true, reason: 'perpetual-drain' })
-        expect(await getDueTasks()).not.toEqual(expect.arrayContaining([expect.objectContaining({ taskType: 'claim-issue' })]))
-        expect(await getDueTasks(null, { continuingTaskType: 'claim-issue' })).toEqual(expect.arrayContaining([expect.objectContaining({ taskType: 'claim-issue' })]))
+        expect(await getDueTasks(null, idle)).not.toEqual(expect.arrayContaining([expect.objectContaining({ taskType: 'claim-issue' })]))
+        expect(await getDueTasks(null, { continuingTaskType: 'claim-issue', ...idle })).toEqual(expect.arrayContaining([expect.objectContaining({ taskType: 'claim-issue' })]))
         await parkPerpetual('claim-issue', null, { reason: 'no-actionable-work', actionableCount: 0 })
         expect(await shouldContinuePerpetualDrain('claim-issue')).toMatchObject({ shouldRun: false, reason: 'perpetual-parked' })
         expect(await getUpcomingTasks()).not.toEqual(expect.arrayContaining([expect.objectContaining({ taskType: 'claim-issue' })]))
@@ -178,7 +180,7 @@ describe('taskSchedule', () => {
             'task:security': { lastRun: null, count: 0, perApp: {} }
           }
         })
-        expect(await shouldContinuePerpetualDrain('claim-issue', null, { featureEnabled }))
+        expect(await shouldContinuePerpetualDrain('claim-issue', null, { featureEnabled, ...idle }))
           .toEqual({ shouldRun: false, reason: 'waiting-on-dependencies', pendingDeps: ['security'] })
       })
     })
@@ -193,7 +195,7 @@ describe('taskSchedule', () => {
             'security': { type: 'cron', cronExpression: '0 7 * * *', enabled: true }
           }
         })
-        const next = await getNextTaskType()
+        const next = await getNextTaskType(null, idle)
         expect(next.taskType).toBe('claim-issue')
         expect(next.reason).toBe('perpetual-drain')
       })
@@ -209,7 +211,7 @@ describe('taskSchedule', () => {
           },
           executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp: {}, parkedUntil: future } }
         })
-        const next = await getNextTaskType()
+        const next = await getNextTaskType(null, idle)
         expect(next.taskType).toBe('security')
       })
 
@@ -225,7 +227,7 @@ describe('taskSchedule', () => {
         })
         // The cron slot is due, but the park outranks it — the drain is idle.
         expect(await shouldRunTask('claim-issue')).toMatchObject({ shouldRun: false, reason: 'perpetual-parked' })
-        expect(await getNextTaskType()).toBeNull()
+        expect(await getNextTaskType(null, idle)).toBeNull()
       })
 
       it('continues only the completed cron drain after its initiating slot is consumed', async () => {
@@ -241,9 +243,9 @@ describe('taskSchedule', () => {
         expect(await shouldRunTask('claim-issue')).toMatchObject({ shouldRun: false, reason: 'cron-cooldown' })
         expect(await shouldContinuePerpetualDrain('claim-issue'))
           .toEqual({ shouldRun: true, reason: 'perpetual-drain' })
-        expect(await getNextTaskType()).toBeNull()
-        expect(await getNextTaskType(null, { continuingTaskType: 'security' })).toBeNull()
-        expect(await getNextTaskType(null, { continuingTaskType: 'claim-issue', perpetualOnly: true }))
+        expect(await getNextTaskType(null, idle)).toBeNull()
+        expect(await getNextTaskType(null, { continuingTaskType: 'security', ...idle })).toBeNull()
+        expect(await getNextTaskType(null, { continuingTaskType: 'claim-issue', perpetualOnly: true, ...idle }))
           .toEqual({ taskType: 'claim-issue', reason: 'perpetual-drain' })
       })
 
@@ -259,7 +261,7 @@ describe('taskSchedule', () => {
             [field]: new Date(Date.now() + 3600000).toISOString()
           } }
         })
-        expect(await getNextTaskType(null, { continuingTaskType: 'claim-issue' })).toBeNull()
+        expect(await getNextTaskType(null, { continuingTaskType: 'claim-issue', ...idle })).toBeNull()
       })
 
       it('an ELAPSED park makes a cron+perpetual task due immediately, without waiting for the next slot', async () => {
