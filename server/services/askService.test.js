@@ -1439,7 +1439,7 @@ describe('Ask source kinds', () => {
   const ERASERS = {
     memory: ['./memory/purgeEffects.js', "askSourceId('memory'"],
     'brain-note': ['./brain/brainAskSources.js', "askSourceId('brain-note'"],
-    autobiography: ['./autobiographyDeletedCopies.js', "askSourceId('autobiography'"],
+    autobiography: ['./digitalTwin/autobiographyDeletedCopies.js', "askSourceId('autobiography'"],
     goal: ['./identity/goals.js', "askSourceId('goal'"],
     calendar: ['./calendarSync.js', "askSourceId('calendar'"],
   };

@@ -71,7 +71,7 @@ import { existsSync } from 'fs';
 import { atomicWrite, readJSONFile, PATHS, unreadableStoreError } from '../../lib/fileUtils.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { queueAutobiographyStoriesWrite } from '../autobiographyFileQueues.js';
-import { eraseDeletedStoryCopies } from '../autobiographyDeletedCopies.js';
+import { eraseDeletedStoryCopies } from './autobiographyDeletedCopies.js';
 
 const DIR = PATHS.digitalTwin;
 const IDENTITY_FILE = join(DIR, 'identity.json');
