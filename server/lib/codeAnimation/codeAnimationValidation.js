@@ -92,7 +92,7 @@ export const briefSchema = z.object({
 
 export const generateSchema = briefSchema.extend({
   seedIdea: z.string().trim().max(L.seedIdeaMax).default(''),
-  providerId: z.string().trim().min(1).max(128),
+  providerId: z.string().trim().min(1).max(200),
   model: z.string().trim().max(256).optional(),
   effort: z.preprocess(emptyToNull, z.enum(EFFORT_LEVELS).nullable().optional()),
   providerPolicy: providerPolicySchema,
@@ -115,7 +115,7 @@ export const briefIdeaSchema = z.object({
   // Only the two the writer's prompt reads — the renderer, fps, and resolution
   // condition the picture, not the story.
   format: formatSchema.pick({ durationSeconds: true, aspectRatio: true }).prefault({}),
-  providerId: z.string().trim().max(128).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(256).optional(),
   effort: z.preprocess(emptyToNull, z.enum(EFFORT_LEVELS).nullable().optional()),
   providerPolicy: providerPolicySchema,

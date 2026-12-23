@@ -59,7 +59,7 @@ const PLOTLINE_ID_MAX = 40;
 // refs rather than recomputing them against a manuscript the receiver may lack.
 const ISSUE_ID_MAX = 64;
 const HASH_MAX = 128;
-const PROVIDER_MAX = 120;
+const PROVIDER_MAX = 200;
 
 // Output space reserved when budgeting the manuscript chunk against the model's
 // context window (see manuscriptContentBudgetChars in generateReverseOutline) —

@@ -31,7 +31,7 @@ export const untrustedContentPolicySchema = z.object({
   minBenignScore: z.number().min(0.9).max(1).optional(),
   maxInputChars: z.number().int().min(1000).max(MODEL_ABUSE_GUARD_MAX_INPUT_CHARS).optional(),
   maxOutputChars: z.number().int().min(100).max(100_000).optional(),
-  providerId: z.string().trim().min(1).max(128).nullable().optional(),
+  providerId: z.string().trim().min(1).max(200).nullable().optional(),
   model: z.string().trim().min(1).max(300).nullable().optional(),
   // disabled — no scorer call, including no shadow measurement.
   // off    — legacy shadow mode; chat still owns the answer (shipped default).
@@ -53,7 +53,7 @@ export const MAX_ACTOR_PRESETS = 16;
 // the request's source.
 const actorPresetSchema = z.object({
   id: z.string().regex(ACTOR_PRESET_ID_PATTERN),
-  providerId: z.string().trim().min(1).max(128),
+  providerId: z.string().trim().min(1).max(200),
   model: z.string().trim().min(1).max(300),
   effort: z.enum(ACTOR_PRESET_EFFORTS).nullable(),
 }).strict();
