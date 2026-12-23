@@ -130,7 +130,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
             {(policy.classifierMode || defaults.classifierMode) === 'optional' && <p className="text-xs text-port-warning">Optional allows deterministic screening alone on machines without the classifier. Those checks miss attacks the classifier could catch. Failed or partial installations still block.</p>}
             <div className="border-t border-port-border pt-4 space-y-3">
               <h4 className="text-sm font-medium text-white">Local decision scorer</h4>
-              <p className="text-xs text-gray-400 max-w-2xl">Closed-set questions for this source (reply or not, triage action, priority) can be answered by the local jev entailment model instead of a chat provider. It abstains rather than guessing, and an abstention falls back to the provider above.</p>
+              <p className="text-xs text-gray-400 max-w-2xl">Closed-set questions for this source (reply or not, triage action, priority) can be answered by the local jev entailment model instead of a chat provider. It abstains rather than guessing, and an abstention falls back to the analysis provider.</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="abuse-policy-jev-mode" className="block text-xs text-gray-400 mb-1">Local scorer</label>
