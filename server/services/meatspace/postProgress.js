@@ -402,16 +402,26 @@ export async function getPostProgress({ days = 90, history } = {}) {
   const [mulProgress, cognitiveProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
     getMultiplicationProgress(postHistory),
     getCognitiveProgress(postHistory),
-    getMemoryItems(),
-    getDueMemoryItems(),
-    getRetentionReport(new Date()),
-    // Null, not zeros, when the decks cannot be read; the rest of the page still loads.
+    // Null, not zeros, when a sub-store cannot be read; the rest of the page still loads.
+    getMemoryItems().catch((error) => {
+      console.log(`⚠️ POST progress: Memory items unavailable (${error?.message || error})`);
+      return null;
+    }),
+    getDueMemoryItems().catch((error) => {
+      console.log(`⚠️ POST progress: Due memory items unavailable (${error?.message || error})`);
+      return null;
+    }),
+    getRetentionReport(atDate).catch((error) => {
+      console.log(`⚠️ POST progress: Skill retention unavailable (${error?.message || error})`);
+      return null;
+    }),
     getLearnMetrics(atDate).catch((error) => {
-      console.log(`⚠️ POST progress: Learn cards unavailable (${error.message})`);
+      console.log(`⚠️ POST progress: Learn cards unavailable (${error?.message || error})`);
       return null;
     }),
   ]);
-  const dueIds = new Set(dueItems.map(i => i.id));
+  const memoryAvailable = Array.isArray(memoryItems) && Array.isArray(dueItems);
+  const dueIds = memoryAvailable ? new Set(dueItems.map(i => i.id)) : null;
   // Skill re-verification retention state (issue #2096): per-skill fresh / due /
   // needs-refresh + a 90-day retention %. Empty on fresh installs (nothing
   // tracked until the first skill is mastered).
@@ -448,15 +458,17 @@ export async function getPostProgress({ days = 90, history } = {}) {
         floorLevel: mulProgress.floorLevel,
       },
       cognitive: cognitiveProgress,
-      memoryItems: memoryItems.map(it => ({
-        id: it.id,
-        title: it.title,
-        overallPct: it.mastery?.overallPct ?? 0,
-        // 0/1 per item so the client can sum to a total "due" count.
-        dueCount: dueIds.has(it.id) ? 1 : 0,
-      })),
+      memoryItems: memoryAvailable
+        ? memoryItems.map(it => ({
+          id: it.id,
+          title: it.title,
+          overallPct: it.mastery?.overallPct ?? 0,
+          // 0/1 per item so the client can sum to a total "due" count.
+          dueCount: dueIds.has(it.id) ? 1 : 0,
+        }))
+        : null,
       reviews,
-      delayedRecall: summarizeDelayedRecall(memoryItems, atDate),
+      delayedRecall: memoryAvailable ? summarizeDelayedRecall(memoryItems, atDate) : null,
       newMaterial,
     },
   };
