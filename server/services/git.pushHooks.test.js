@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// Pushes get a default limit no hook here fits in, so only a caller that passes its own can finish.
+// Once a hook is installed, pushes get a default limit the slow one never fits in,
+// so only a caller that passes its own can finish. The sandbox's own push has no such limit.
+const hook = vi.hoisted(() => ({ installed: false }));
 vi.mock('../lib/execGit.js', async importOriginal => {
   const actual = await importOriginal();
-  return { ...actual, execGit: (args, cwd, options) => actual.execGit(args, cwd, args[0] === 'push' ? { timeout: 200, ...options } : options) };
+  return { ...actual, execGit: (args, cwd, options) => actual.execGit(args, cwd, hook.installed && args[0] === 'push' ? { timeout: 200, ...options } : options) };
 });
 
 import { execGit } from '../lib/execGit.js';
@@ -24,10 +26,12 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('pushes in a repository with a pre-push 
   const installHook = async body => {
     await writeFile(join(repo, '.git', 'hooks', 'pre-push'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
     await execGit(['config', 'core.hooksPath', join(repo, '.git', 'hooks')], repo);
+    hook.installed = true;
   };
 
   beforeEach(async () => { ({ repo, origin, scratch } = await makeGitSandbox({ origin: true })); });
   afterEach(async () => {
+    hook.installed = false;
     vi.restoreAllMocks();
     await destroyGitSandbox(scratch);
   });
