@@ -9,6 +9,7 @@ import { streakGlyph } from '../../../lib/streakGlyph.js';
 import { computeGoalProgress } from '../../meatspace/post/constants';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
 import WidgetUnavailable from '../WidgetUnavailable.jsx';
+import PostPromptShown from '../../meatspace/post/PostPromptShown.jsx';
 
 // Surfaces the daily POST cognitive self-test on the dashboard: today's
 // completion status, the current practice streak, the top "what to practice
@@ -83,9 +84,10 @@ export default function DailyPostWidget() {
 
   return (
     <Link
-      to="/post/launcher"
+      to={completedToday ? '/post/launcher' : '/post/launcher?from=dashboard'}
       className="bg-port-card border border-port-border rounded-xl p-4 h-full block hover:border-gray-600 transition-colors"
     >
+      {!completedToday && <PostPromptShown surface="dashboard" />}
       <div className="flex items-center gap-2 mb-3">
         <Brain size={16} className="text-gray-500" />
         <h2 className="text-sm font-semibold text-white">{WORKSPACES.brainTraining.widgetTitle}</h2>

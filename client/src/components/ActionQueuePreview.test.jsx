@@ -10,6 +10,7 @@ import { __resetActionQueue } from '../hooks/useActionQueue';
 import { ACTION_QUEUE_CHANGED } from '../constants/events';
 
 const mock = vi.hoisted(() => ({ getReviewQueue: vi.fn(), on: vi.fn(), off: vi.fn() }));
+vi.mock('../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
 vi.mock('../services/apiReview.js', () => ({ getReviewQueue: mock.getReviewQueue }));
 vi.mock('../services/socket', () => ({ onSocketReconnect: () => vi.fn(), default: { on: mock.on, off: mock.off } }));
 

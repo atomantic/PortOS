@@ -49,6 +49,20 @@ it('never shows an unreadable POST history as zero activity', async () => {
   expect(screen.queryByText('Adherence (30 days)')).toBeNull();
 });
 
+it('shows the prompt funnel per surface and never an unreadable one as zeros', async () => {
+  const window = { shown: 4, opened: 2, started: 1, completed: 1, conversionPct: { opened: 50, started: 50, completed: 100 } };
+  const post = { status: 'ok', completedToday: false, learning: { status: 'unavailable' } };
+  getPortosMetrics.mockResolvedValue(report({ ...post, funnel: { status: 'ok', surfaces: { reminder: { last7: window, last30: window } } } }));
+  const view = renderTab();
+  expect((await screen.findByRole('row', { name: /Reminder/ })).textContent).toBe('Reminder4 / 42 / 250%1 / 150%1 / 1100%');
+  view.unmount();
+
+  getPortosMetrics.mockResolvedValue(report({ ...post, funnel: { status: 'unavailable' } }));
+  renderTab();
+  expect(await screen.findByText(/funnel could not be read/)).toBeTruthy();
+  expect(screen.queryByRole('table')).toBeNull();
+});
+
 it('shows delayed recall and new-material outcomes, with a dash where nothing was measured', async () => {
   const learning = (memory, newMaterial) => ({
     status: 'ok', completedToday: true,

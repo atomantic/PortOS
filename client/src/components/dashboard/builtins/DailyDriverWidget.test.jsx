@@ -18,6 +18,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostStats: mocks.getPostStats,
   getPostRecommendations: mocks.getPostRecommendations,
 }));
+vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
 vi.mock('../../../services/apiGoals.js', () => ({ getGoals: mocks.getGoals }));
 vi.mock('../../../services/apiDigitalTwin.js', () => ({ getAutobiographyConfig: vi.fn().mockResolvedValue(null) }));
 vi.mock('../../../services/apiDashboard.js', () => ({ markDailyDriverHandled: mocks.markDailyDriverHandled }));

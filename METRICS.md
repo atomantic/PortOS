@@ -38,7 +38,7 @@ safe for every reader:
   the `readPortos` grant, so they can judge whether a change helped.
 
 A disabled feature reports `disabled` and an unreadable store reports
-`unavailable`; neither is zero activity. Nothing is persisted: the report is
+`unavailable`; neither is zero activity. The report itself is not persisted: it is
 derived from the source stores on every read.
 
 ### Outputs
@@ -62,6 +62,19 @@ Limits of the retained history: `persistentMind` sees only the events still in
 the bounded Mind ledger and the draft notifications not yet removed, and it is
 `disabled` while the Mind is turned off. `mediaGen` counts Mind research renders
 too, which `persistentMind` also counts as drafts.
+
+### POST prompt funnel
+
+`post.funnel` says why a POST day was missed. For each prompting surface
+(`dashboard`, `review` for the Actions queue, `reminder`) and for `direct`
+practice it gives the number of local days, in the last 7 and 30, on which the
+prompt was `shown`, the launcher `opened` from it, and practice `started` and
+`completed`, with step conversion percentages. A step counts once per surface per
+day and implies the earlier steps. `started` and `completed` are credited to
+every surface the launcher was opened from that day, so rows are not additive.
+A session starts when its run begins; a Morse, wordplay, rhetoric or memory
+trainer starts when a practice mode is entered. The counts are machine-local in
+`data/meatspace/post-funnel.json`; an unreadable file reports `unavailable`.
 
 ## Optional Stitch Loop reporting
 

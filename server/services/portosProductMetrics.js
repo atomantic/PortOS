@@ -12,6 +12,7 @@
 import { asArray } from '../lib/arrayUtils.js';
 import { isPlainObject as isObject } from '../lib/objects.js';
 import { getPostSessions } from './meatspace/postSessionHistory.js';
+import { readPostFunnel } from './meatspace/meatspacePostFunnel.js';
 import { getAllTrainingEntries } from './postTrainingLogStore.js';
 import { listCommissions } from './creativeCommissions/store.js';
 import { getProjectsByIds } from './creativeDirector/local.js';
@@ -305,7 +306,11 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
       getPostSessions(undefined, undefined, { strict: true }),
       getAllTrainingEntries({ strict: true }),
     ])
-      .then(([sessions, trainingEntries]) => summarizePostEngagement({ sessions, trainingEntries, today, timezone }))
+      .then(async ([sessions, trainingEntries]) => ({
+        ...summarizePostEngagement({ sessions, trainingEntries, today, timezone }),
+        // Reading never counts a prompt as shown: the surfaces report that.
+        funnel: await readPostFunnel(today),
+      }))
       .catch(() => null)
     : Promise.resolve(null);
 

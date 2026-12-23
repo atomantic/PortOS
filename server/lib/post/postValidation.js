@@ -14,6 +14,7 @@ import { POST_LLM_MAX_SEMANTIC_CANDIDATES, postLlmEvaluationSchema, postLlmGener
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { RHETORIC_DRILL_TYPES, RHETORIC_MODE_IDS, rhetoricEvaluationSchema } from './postRhetoric.js';
 import { POLLUTING_KEYS } from '../objects.js';
+import { POST_PROMPT_SURFACES } from './postFunnel.js';
 
 // Chunk ids and element names index the plain-object mastery maps in
 // meatspacePostMemory.js; `__proto__` would resolve to Object.prototype and
@@ -735,6 +736,12 @@ export const morseLevelUpdateSchema = z.object({
     toneHz: z.number().min(100).max(2000).optional(),
   }).optional(),
 });
+
+// Daily-prompt funnel step. `started` is attributed server-side; `completed` is recorded by the submit routes.
+export const postFunnelStepSchema = z.union([
+  z.strictObject({ step: z.enum(['shown', 'opened']), surface: z.enum(POST_PROMPT_SURFACES) }),
+  z.strictObject({ step: z.literal('started') }),
+]);
 
 // =============================================================================
 // PROGRESS DASHBOARD QUERY (issue #2091)

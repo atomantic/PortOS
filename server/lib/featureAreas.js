@@ -117,6 +117,7 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/components/meatspace/post/**',
       'client/src/components/meatspace/tabs/PostTab.jsx',
       'client/src/lib/post!(gres*)',
+      'client/src/services/apiPostFunnel.js',
     ],
   }),
   area({

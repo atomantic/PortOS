@@ -21,6 +21,7 @@ const settle = () => act(async () => { await new Promise((resolve) => setTimeout
 // PostTab pulls config/sessions/stats on mount and drives a session hook; stub
 // both so the component renders in isolation. The Morse tab doesn't depend on
 // any of this data — it's the pure routing surface under test here.
+vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
 vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostConfig: () => Promise.resolve(null),
   getPostRecommendations,

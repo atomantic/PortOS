@@ -15,11 +15,14 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostStats: () => Promise.resolve(null),
 }));
 
+vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
+
 const stub = (id, describeProps = () => '') => (props) => (
   <div data-testid={`drill-${id}`}>{describeProps(props)}</div>
 );
 vi.mock('../post/MorseTrainer', () => ({ default: stub('morse', (p) => p.mode) }));
 vi.mock('../post/RhetoricTrainer', () => ({ default: stub('rhetoric', (p) => p.mode) }));
+vi.mock('../post/WordplayTrainer', () => ({ default: stub('wordplay', (p) => p.mode) }));
 vi.mock('../post/MemoryPractice', () => ({ default: stub('memory', (p) => `${p.itemId}/${p.mode}`) }));
 vi.mock('../post/ElementsSong', () => ({ default: stub('elements', (p) => p.mode) }));
 vi.mock('../post/PostLlmDrillRunner', () => ({ default: stub('llm', (p) => p.drill.type) }));
@@ -33,6 +36,7 @@ vi.mock('../post/PostSessionLauncher', () => ({
     <div data-testid="launcher">
       <button onClick={() => onNavigate('/post/morse/copy')}>open morse</button>
       <button onClick={() => onNavigate('/post/rhetoric/meter')}>open rhetoric</button>
+      <button onClick={() => onNavigate('/post/wordplay/bridge-word')}>open wordplay</button>
       <button onClick={() => onNavigate('/post/memory/raven/spaced')}>open memory</button>
       <button onClick={() => onNavigate('/post/memory/elements/element-flash')}>open elements</button>
       <button onClick={() => onStart({ drills: [{ type: 'compound-chain', timeLimitSec: 60 }] })}>start llm</button>
@@ -73,6 +77,7 @@ vi.mock('../post/usePostSession', () => ({
 }));
 
 const PostTab = (await import('./PostTab')).default;
+const { reportPostFunnelStep } = await import('../../../services/apiPostFunnel.js');
 
 function PostRoute() {
   const { tab, subtab, mode } = useParams();
@@ -93,6 +98,7 @@ const renderAt = (path) => render(
 // tree is still mounted would land outside act.
 beforeEach(() => {
   sessionStore.set(idleSession());
+  reportPostFunnelStep.mockClear();
 });
 
 // Drain the mount-effect fetches and let a lazy import resolve and commit, all
@@ -102,6 +108,7 @@ const settle = () => act(async () => { await new Promise((resolve) => setTimeout
 const TRAINERS = [
   { id: 'morse', path: '/post/morse/copy', button: 'open morse', shows: 'copy' },
   { id: 'rhetoric', path: '/post/rhetoric/meter', button: 'open rhetoric', shows: 'meter' },
+  { id: 'wordplay', path: '/post/wordplay/bridge-word', button: 'open wordplay', shows: 'bridge-word' },
   { id: 'memory', path: '/post/memory/raven/spaced', button: 'open memory', shows: 'raven/spaced' },
   { id: 'elements', path: '/post/memory/elements/element-flash', button: 'open elements', shows: 'element-flash' },
 ];
@@ -142,5 +149,35 @@ describe('PostTab lazy drills', () => {
     await settle();
     expect(screen.getByTestId(`drill-${id}`)).toHaveTextContent(drill.type);
     expect(screen.queryByTestId('launcher')).toBeNull();
+  });
+
+  // Prompt attribution (#25481): the open is counted from `?from=`, the start
+  // when the run actually begins, and the server joins the two.
+  it('counts a prompted open once and then the started run', async () => {
+    renderAt('/post/launcher?from=reminder');
+    await settle();
+    fireEvent.click(screen.getByText('start cognitive'));
+    await settle();
+    expect(reportPostFunnelStep.mock.calls).toEqual([['opened', 'reminder'], ['started']]);
+  });
+
+  it.each(TRAINERS)('counts an abandoned $id trainer run as started', async ({ button }) => {
+    renderAt('/post/launcher?from=dashboard');
+    await settle();
+    fireEvent.click(screen.getByText(button));
+    await settle();
+    expect(reportPostFunnelStep.mock.calls).toEqual([['opened', 'dashboard'], ['started']]);
+  });
+
+  it.each(['/post/morse', '/post/rhetoric', '/post/wordplay', '/post/memory/raven', '/post/memory/elements'])('does not count browsing %s as a start', async (path) => {
+    renderAt(path);
+    await settle();
+    expect(reportPostFunnelStep).not.toHaveBeenCalled();
+  });
+
+  it('ignores a surface outside the allowlist', async () => {
+    renderAt('/post/launcher?from=elsewhere');
+    await settle();
+    expect(reportPostFunnelStep).not.toHaveBeenCalled();
   });
 });

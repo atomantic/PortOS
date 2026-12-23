@@ -6,6 +6,7 @@ import { useActionQueue } from '../hooks/useActionQueue';
 import { formatCount } from '../lib/formatters';
 
 import { actionSelectionLink, isOptionalSoftwareUpdate } from '../lib/actionQueueMeta';
+import PostPromptShown from './meatspace/post/PostPromptShown.jsx';
 
 export { actionSelectionLink, isOptionalSoftwareUpdate };
 
@@ -59,6 +60,7 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
           <ul aria-label={group.label} className="space-y-1">
             {group.items.slice(0, summary ? 3 : 5).map((item) => (
               <li key={item.id} data-action-id={item.id}>
+                {item.id === 'product:daily-post' && <PostPromptShown surface="review" />}
                 <Link to={actionSelectionLink(item.id)} onClick={onSelect} className="block min-h-[44px] p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
                   <span className="block text-sm text-port-text break-words">{item.title}</span>
                   {(!summary || item.required) && <span className="block text-xs text-port-text-muted line-clamp-2">{item.reason || item.summary}</span>}
