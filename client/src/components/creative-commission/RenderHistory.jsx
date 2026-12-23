@@ -49,6 +49,16 @@ export const PROJECT_STATE = {
   failed: ['Failed', 'text-port-error'],
 };
 
+// How long a finished video commission's clip plays, and why it is that long. Null for other work.
+function lengthNote(project) {
+  const seconds = project?.plan?.steps?.findLast((step) => step.toolName === 'media_enqueueVideoJob' && step.status === 'done')?.result?.durationSeconds;
+  if (!seconds) return null;
+  const played = Math.round(seconds);
+  if (project.directive?.constraints?.generation?.durationMode === 'auto') return `${played} seconds, chosen by the Creative Director`;
+  const set = project.targetDurationSeconds;
+  return played < set - 1 ? `${played} seconds. You set ${set}, but the renderer made a shorter clip.` : `${played} seconds`;
+}
+
 function renderState(run, project, projectsLoading) {
   if (run.synthTrackId) return PROJECT_STATE.complete;
   if (project) return PROJECT_STATE[project.status] || (project.status ? [project.status, 'text-port-text-muted'] : null);
@@ -171,6 +181,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
   const state = renderState(r, project, projectsLoading);
   const preview = selectProjectPreview(project);
   const launchProblem = LAUNCH_PROBLEM_CLASS[r.status];
+  const length = lengthNote(project);
   return (
     <div
       id={`commission-run-${r.id}`}
@@ -227,6 +238,8 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
         </div>
 
         {sketches}
+
+        {length && <p className="text-xs text-port-text-muted">Length: {length}</p>}
 
         {project && (
           <Link
