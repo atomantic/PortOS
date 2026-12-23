@@ -8,7 +8,7 @@ import {
 } from '../../services/apiWorldBuilder.js';
 
 const ROLES = [
-  ['concept', 'Concept', 'Designs concepts (with the concept stage).'],
+  ['concept', 'Concept', 'Designs new concepts on the Concepts tab now. Runs without host tools.', 'authoringOneShot'],
   ['modeler', 'Modeler', 'Builds Blender models (with the build stage).'],
   ['assembler', 'Assembler', 'Places assets in the scene (with the scene stage).'],
   ['rigger', 'Rigger', 'Rigs characters (with the rig stage).'],
@@ -34,6 +34,8 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
         </p>
         <p className="text-xs text-port-text-muted">{agentText(run.agent)} · {formatDateTime(run.startedAt)}</p>
       </div>
+      {run.brief && <p className="text-xs text-port-text-muted">Brief: {run.brief}</p>}
+      {Array.isArray(run.proposals) && <p className="text-xs text-port-text">Proposed: {run.proposals.map((p) => `${p.name}${p.catalogId ? ' (saved)' : ''}`).join(', ')}</p>}
       {run.error && <p role="status" className="text-xs text-port-error">{run.error}</p>}
       {Array.isArray(run.findings) && (run.findings.length
         ? <ul className="space-y-1 text-xs" aria-label="Findings">{run.findings.map((f, i) => (
@@ -133,7 +135,7 @@ export default function WorldRunsTab({ project, onSaved }) {
         {runs.length === 0 ? <p className="text-xs text-port-text-muted">No runs yet.</p> : (
           <ul className="space-y-2">
             {runs.map((run) => (
-              <RunCard key={run.id} run={run} name={run.target ? nameOf(run.target.catalogId) : project.name} busy={busy}
+              <RunCard key={run.id} run={run} name={run.target ? nameOf(run.target.catalogId) : 'new concepts'} busy={busy}
                 onStop={() => act(() => cancelWorldRun(project.id, run.id, { silent: true }))}
                 onImprove={() => act(() => startWorldRun(project.id, { kind: 'improve', target: run.target, parentRunId: run.id,
                   ...(agentBody(override) ? { agent: agentBody(override) } : {}) }, { silent: true }))}

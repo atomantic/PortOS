@@ -5,10 +5,15 @@
  * A reviewer looks at a target and returns findings. An improve run hands
  * those findings to the editor, whose actions are limited to what PortOS can
  * carry out for that target; for a concept that is queuing new candidate maps
- * for a view on its catalog item.
+ * or view images on its catalog item. A concept run designs new subjects from
+ * a brief and the world's style; the person saves the ones they want to the
+ * catalog (#25619).
  */
 import { z } from '../schema/index.js';
-import { SURFACE_MAP_TYPES, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
+import { DIMENSION_MAX_M, SURFACE_MAP_TYPES, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
+
+/** Catalog record types a world can hold as concepts. */
+export const WORLD_CONCEPT_TYPES = Object.freeze(['character', 'object', 'place']);
 
 export const WORLD_ROLES = Object.freeze(['concept', 'modeler', 'assembler', 'rigger', 'animator', 'director', 'reviewer', 'editor']);
 
@@ -19,7 +24,7 @@ export const ROLE_FOR_RUN_KIND = Object.freeze({
 });
 
 /** The kinds a person can start today; the others arrive with their stages. */
-export const STARTABLE_RUN_KINDS = Object.freeze(['review', 'improve']);
+export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'review', 'improve']);
 
 // Runs kept on a project, newest last.
 export const MAX_WORLD_RUNS = 40;
@@ -64,3 +69,16 @@ export function findingsBrief(findings) {
     .map((f, i) => `${i + 1}. [${f.severity}] ${f.target}: ${f.summary}${f.suggestedFix ? ` Fix: ${f.suggestedFix}` : ''}`)
     .join('\n');
 }
+
+// The concept agent's design for one new subject, before the person saves it.
+const meters = z.number().finite().positive().max(DIMENSION_MAX_M);
+export const MAX_CONCEPT_PROPOSALS = 4;
+export const conceptProposalSchema = z.object({
+  type: z.enum(WORLD_CONCEPT_TYPES),
+  name: z.string().trim().min(1).max(120),
+  // How it looks, written so an image model can draw it.
+  description: z.string().trim().min(1).max(2000),
+  dimensions: z.object({ heightM: meters.optional(), widthM: meters.optional(), depthM: meters.optional() }).optional(),
+});
+export const conceptResponseSchema = z.object({ concepts: z.array(conceptProposalSchema).min(1).max(MAX_CONCEPT_PROPOSALS) });
+export const isConceptResponse = (value) => conceptResponseSchema.safeParse(value).success;

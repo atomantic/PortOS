@@ -4,11 +4,11 @@
  * Writes need operator authority through the default-deny host-control gate.
  */
 import { Router } from '../../lib/http/index.js';
-import { asyncHandler } from '../../lib/errorHandler.js';
+import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
   addWorldConceptSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema,
-  putWorldRolesSchema, startWorldRunSchema,
+  putWorldRolesSchema, saveWorldProposalSchema, startWorldRunSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
 const router = Router();
@@ -81,6 +81,14 @@ router.post('/projects/:id/runs/:runId/cancel', asyncHandler(async (req, res) =>
 router.post('/projects/:id/runs/:runId/review', asyncHandler(async (req, res) => {
   const input = validateRequest(followUpWorldRunSchema, req.body ?? {});
   await answer(res, await (await orchestrator()).followUpWorldRun(req.params.id, req.params.runId, input));
+}));
+
+// A concept proposal saved as a catalog item (#25619): the client creates the item and adds it to the world first.
+router.put('/projects/:id/runs/:runId/proposals/:index', asyncHandler(async (req, res) => {
+  const input = validateRequest(saveWorldProposalSchema, req.body ?? {});
+  const index = Number(req.params.index);
+  if (!Number.isInteger(index) || index < 0) throw new ServerError('Proposal not found', { status: 404, code: 'NOT_FOUND' });
+  await answer(res, await (await orchestrator()).saveWorldProposal(req.params.id, req.params.runId, index, input));
 }));
 
 router.delete('/projects/:id', asyncHandler(async (req, res) => {

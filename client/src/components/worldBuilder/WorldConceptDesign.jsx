@@ -1,0 +1,112 @@
+import { useState } from 'react';
+import { Link } from '../../lib/router/index.js';
+import { Loader2, Sparkles, Square } from '../icons';
+import FormField from '../ui/FormField';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import WorldAgentPicker from './WorldAgentPicker';
+import useAsyncAction from '../../hooks/useAsyncAction';
+import { detailTabPath, libraryForType } from '../../lib/creativeLibraries';
+import { createCatalogIngredient } from '../../services/apiCatalog';
+import { addWorldConcept, cancelWorldRun, composeWorldRun, saveWorldProposal, startWorldRun } from '../../services/apiWorldBuilder.js';
+
+const BRIEF_LIMIT = 2000;
+const SHOWN_RUNS = 3;
+const sizeText = (d) => (d ? [['heightM', 'tall'], ['widthM', 'wide'], ['depthM', 'deep']].filter(([k]) => d[k]).map(([k, w]) => `${d[k]} m ${w}`).join(', ') : '');
+
+function Proposal({ project, run, proposal, index, busy, onSave }) {
+  const library = libraryForType(proposal.type);
+  const size = sizeText(proposal.dimensions);
+  return (
+    <li className="rounded border border-port-border p-2 space-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-port-text">{proposal.name} <span className="text-xs text-port-text-muted">· {library?.singular || proposal.type}{size ? ` · ${size}` : ''}</span></p>
+        {proposal.catalogId
+          ? <Link to={detailTabPath(library, proposal.catalogId, '3d')} className="text-xs text-port-accent hover:underline">Saved · open its 3D tab</Link>
+          : <button type="button" className="port-btn-primary text-xs" disabled={busy} onClick={() => onSave(run, index)}>Save to catalog</button>}
+      </div>
+      <p className="text-xs text-port-text-muted whitespace-pre-wrap break-words">{proposal.description}</p>
+      {!proposal.catalogId && project.style?.universeId && <p className="text-[11px] text-port-text-muted">Saved into the world's universe.</p>}
+    </li>
+  );
+}
+
+/**
+ * The concept agent (#25619): from a brief and the world's saved style copy it
+ * proposes new people, objects and places. Saving one creates its catalog item
+ * and adds it to this world; its views and maps are made on its 3D tab.
+ */
+export default function WorldConceptDesign({ project, onSaved }) {
+  const [brief, setBrief] = useState('');
+  const [conceptType, setConceptType] = useState('');
+  const [override, setOverride] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const agent = override?.providerId ? { providerId: override.providerId, model: override.model || null, effort: override.effort || null } : null;
+  const body = () => ({ kind: 'concept', brief: brief.trim(), ...(conceptType ? { conceptType } : {}), ...(agent ? { agent } : {}) });
+  const ready = brief.trim() && !isTextOverLimit(brief, BRIEF_LIMIT);
+  const runs = (project.runs || []).filter((run) => run.kind === 'concept').slice(-SHOWN_RUNS).reverse();
+
+  const [act, busy] = useAsyncAction(async (call) => onSaved(await call()), { errorMessage: 'Could not complete that' });
+  const [compose, composing] = useAsyncAction(async () => setPreview(await composeWorldRun(project.id, body(), { silent: true })),
+    { errorMessage: 'Could not build the prompt' });
+  const save = (run, index) => act(async () => {
+    const created = await createCatalogIngredient(run.proposals[index].record, { silent: true });
+    await addWorldConcept(project.id, created.id, { silent: true });
+    return saveWorldProposal(project.id, run.id, index, created.id, { silent: true });
+  });
+  const edit = (apply) => (value) => { apply(value); setPreview(null); };
+
+  return (
+    <section aria-labelledby="world-design" className="space-y-2 rounded border border-port-border p-3">
+      <h2 id="world-design" className="text-sm font-semibold text-port-text flex items-center gap-1.5"><Sparkles size={14} aria-hidden="true" /> Design new concepts</h2>
+      <p className="text-xs text-port-text-muted">
+        {project.style?.styleSnapshot ? 'The concept agent follows the brief and the style saved on the Overview tab.' : 'No style saved yet; save one on the Overview tab to have the concept agent follow it.'}
+      </p>
+      <FormField label="Brief" labelClassName="block text-xs text-port-text-muted mb-1">
+        <LimitedTextarea value={brief} limit={BRIEF_LIMIT} rows={2} onChange={(event) => edit(setBrief)(event.target.value)}
+          className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
+      </FormField>
+      <div className="flex flex-wrap items-end gap-3">
+        <FormField label="Kind" labelClassName="block text-xs text-port-text-muted mb-1">
+          <select value={conceptType} onChange={(event) => edit(setConceptType)(event.target.value)}
+            className="rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text">
+            <option value="">Any kind</option>
+            {['character', 'object', 'place'].map((t) => <option key={t} value={t}>{libraryForType(t).label}</option>)}
+          </select>
+        </FormField>
+        <div className="min-w-64">
+          <WorldAgentPicker label="Agent for this run" value={override} emptyLabel="Concept role's agent" capability="authoringOneShot" disabled={busy}
+            onChange={edit(setOverride)} />
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="port-btn-secondary text-sm" disabled={!ready || composing || busy} onClick={() => compose()}>Preview prompt</button>
+        <button type="button" className="port-btn-primary text-sm" disabled={!ready || busy}
+          onClick={() => act(() => startWorldRun(project.id, body(), { silent: true }))}>Design</button>
+      </div>
+      {preview && <pre className="whitespace-pre-wrap break-words rounded bg-port-bg p-2 text-xs text-port-text">{preview.prompt}</pre>}
+      {runs.map((run) => (
+        <div key={run.id} className="space-y-1 border-t border-port-border pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-port-text-muted">Brief: {run.brief}</p>
+            {run.status === 'running' && (
+              <span className="inline-flex items-center gap-2 text-xs text-port-accent">
+                <span role="status" className="inline-flex items-center gap-1"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Designing</span>
+                <button type="button" className="port-btn-secondary text-xs inline-flex items-center gap-1" disabled={busy}
+                  onClick={() => act(() => cancelWorldRun(project.id, run.id, { silent: true }))}><Square size={12} aria-hidden="true" /> Stop</button>
+              </span>
+            )}
+          </div>
+          {run.status === 'failed' && <p role="status" className="text-xs text-port-error">{run.error}</p>}
+          {run.status === 'canceled' && <p className="text-xs text-port-text-muted">Stopped.</p>}
+          {Array.isArray(run.proposals) && (
+            <ul className="space-y-1" aria-label="Proposed concepts">
+              {run.proposals.map((proposal, index) => (
+                <Proposal key={`${run.id}-${index}`} project={project} run={run} proposal={proposal} index={index} busy={busy} onSave={save} />
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}

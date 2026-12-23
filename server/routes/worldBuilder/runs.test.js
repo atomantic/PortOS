@@ -225,3 +225,56 @@ describe('World Builder runs', () => {
     expect(project().runs).toEqual([]);
   });
 });
+
+describe('World Builder concept design (#25619)', () => {
+  const proposals = { concepts: [
+    { type: 'character', name: 'Night porter', description: 'Tall, grey wool coat, brass keys.', dimensions: { heightM: 1.85 } },
+    { type: 'object', name: 'Key rack', description: 'Oak board with brass hooks.' },
+  ] };
+
+  it('designs subjects from the brief and the saved style copy, records them unsaved, then records the one saved', async () => {
+    const row = project();
+    world.rows.set(ID, { ...row, description: 'A hotel lobby', style: { universeId: 'u1', moodBoardId: null,
+      styleSnapshot: { universe: { id: 'u1', name: 'Paper City', text: 'cut paper, warm lamps' }, moodBoard: null, capturedAt: '2026-01-01T00:00:00.000Z' } } });
+    const body = { kind: 'concept', brief: 'Who works the night desk?', agent: { providerId: 'api' } };
+    const preview = await request(app).post(`${BASE}/${ID}/runs/compose`).send(body);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body.prompt).toMatch(/Brief: Who works the night desk\?/);
+    expect(preview.body.prompt).toMatch(/Universe "Paper City": cut paper, warm lamps/);
+    expect(preview.body.prompt).toMatch(/Already in this world: Desk lamp \(object\)/);
+    expect(preview.body.images).toEqual([]);
+
+    world.prompt = async () => ({ text: JSON.stringify(proposals) });
+    const started = await request(app).post(`${BASE}/${ID}/runs`).send(body);
+    expect(started.body.runs.at(-1)).toMatchObject({ kind: 'concept', status: 'running', target: null, brief: body.brief, prompt: preview.body.prompt });
+    await settled();
+    expect(runPromptThroughProvider.mock.calls[0][0]).toMatchObject({ toolFree: true, allowFallback: false, screenshots: [] });
+    const run = lastRun();
+    expect(run.status).toBe('complete');
+    expect(run.proposals[0]).toMatchObject({ name: 'Night porter', catalogId: null, record: {
+      type: 'character', name: 'Night porter', payload: { physicalDescription: 'Tall, grey wool coat, brass keys.', dimensions: { heightM: 1.85 } }, universeId: 'u1',
+    } });
+    expect(run.proposals[1].record.payload).toEqual({ description: 'Oak board with brass hooks.' });
+
+    // Saving records an item already in the world, and nothing else.
+    const save = (index, catalogId) => request(app).put(`${BASE}/${ID}/runs/${run.id}/proposals/${index}`).send({ catalogId });
+    expect((await save(0, 'porter')).body.code).toBe('WORLD_CONCEPT_NOT_LINKED');
+    world.rows.set(ID, { ...project(), concepts: [...project().concepts, { catalogId: 'porter', type: 'character', approved: false, modelBuildId: null }] });
+    expect((await save(5, 'porter')).status).toBe(404);
+    const saved = await save(0, 'porter');
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(lastRun().proposals.map((p) => p.catalogId)).toEqual(['porter', null]);
+    expect((await request(app).post(`${BASE}/${ID}/runs/${run.id}/review`).send({})).body.code).toBe('WORLD_RUN_NO_TARGET');
+  });
+
+  it('refuses a designer that cannot run without host tools, an empty brief, and an answer that is not a design', async () => {
+    expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'concept', brief: 'A lobby', agent: { providerId: 'tui' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'concept', brief: ' ' })).status).toBe(400);
+    expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'concept', brief: 'A lobby', target: lamp })).status).toBe(400);
+    world.prompt = async () => ({ text: JSON.stringify({ concepts: [{ type: 'vehicle', name: 'Car', description: 'Red' }] }) });
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'concept', brief: 'A lobby' });
+    await settled();
+    expect(lastRun()).toMatchObject({ kind: 'concept', status: 'failed' });
+    expect(lastRun().proposals).toBeUndefined();
+  });
+});

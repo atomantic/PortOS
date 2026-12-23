@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Check, Plus, Search, Trash2 } from '../icons';
 import IngredientPicker from '../IngredientPicker';
+import WorldConceptDesign from './WorldConceptDesign';
 import FormField from '../ui/FormField';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import useAsyncAction from '../../hooks/useAsyncAction';
@@ -60,7 +61,7 @@ function ConceptRow({ concept, busy, onApprove, onRemove }) {
 /**
  * The world's concepts (#25638): Casting, Objects and Environments items. Their
  * views, maps, size and model are made on each item's 3D tab; here they are
- * linked, approved for building, or unlinked.
+ * linked, designed by the concept agent (#25619), approved for building, or unlinked.
  */
 export default function WorldConceptsTab({ project, onSaved }) {
   const [type, setType] = useState('character');
@@ -99,6 +100,7 @@ export default function WorldConceptsTab({ project, onSaved }) {
           </button>
         </form>
       </div>
+      <WorldConceptDesign project={project} onSaved={onSaved} />
       {items.length === 0
         ? <p className="text-sm text-port-text-muted">No concepts yet. Add cast, objects and environments from the catalog, or create new ones. Each one gets its views, depth and normal maps, mask, size and model on its 3D tab.</p>
         : (

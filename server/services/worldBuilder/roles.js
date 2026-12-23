@@ -28,13 +28,14 @@ async function enabledProvider(providerId) {
 
 /**
  * Roles that run now read untrusted material (imported reference images, a
- * model's findings) and answer in JSON, so they run one-shot with no
+ * model's findings, saved style text) and answer in JSON, so they run one-shot with no
  * host-writing tool: the reviewer must see images that way (a vision API,
  * Codex in its read-only sandbox, or Claude Code / Grok with only their read
- * tool), the editor must run tool-free or read-only. The same tests back the
+ * tool), the concept designer and editor must run tool-free or read-only. The same tests back the
  * providers route's `imageReview` / `authoringOneShot` flags the pickers filter on.
  */
 const ROLE_CAPABILITY = {
+  concept: { allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI)' },
   reviewer: { allowed: canReviewImages, needs: 'look at images without host tools (a vision API, Codex, Claude Code or Grok)' },
   editor: { allowed: isAuthoringOneShotProvider, needs: 'run without host tools (an API provider, or a tool-free or read-only CLI)' },
 };
