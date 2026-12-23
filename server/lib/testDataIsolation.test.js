@@ -27,10 +27,13 @@ import { canonicalizePath, isPathAtOrInsideDir } from './pathContainment.js';
 import { isTestRunner } from './runtimeEnv.js';
 import { PATHS } from './paths.js';
 
-// The real tree this guard defends, derived the way the guard derives it. Inside
-// a CoS worktree that is the primary install's data/, not PATHS.data (which is
-// the worktree's own exempt scratch tree), so PATHS is deliberately not used.
+// The install's real tree, derived the way the guard derives it. Inside a CoS worktree
+// that is the primary install's data/, not PATHS.data (the worktree's own data/, which is
+// protected separately), so PATHS is deliberately not used.
 const REAL_DATA = _resolveGuardRoots(resolveCodeRootForModule(import.meta.url)).root;
+// The executing checkout's own data/: REAL_DATA in CI and a primary checkout, a second
+// protected tree in a CoS worktree.
+const CHECKOUT_DATA = join(resolveCodeRootForModule(import.meta.url), 'data');
 const tempRoot = mkdtempSync(join(tmpdir(), 'portos-test-isolation-'));
 
 // Several cases need the real data root to EXIST: a symlink into it only canonicalizes
@@ -201,6 +204,13 @@ describe('ensureDir', () => {
     expect(existsSync(target)).toBe(false);
   });
 
+  it("refuses the executing checkout's own data/, so a worktree run catches what CI catches", async () => {
+    const dir = join(CHECKOUT_DATA, 'portos-guard-probe-dir');
+    await expect(ensureDir(dir)).rejects.toThrow(/ensureDir refused[\s\S]*portos-guard-probe-dir/);
+    await expect(atomicWrite(join(CHECKOUT_DATA, 'portos-guard-probe.json'), {})).rejects.toThrow(/atomicWrite refused/);
+    expect(existsSync(dir)).toBe(false);
+  });
+
   it('exposes the create-only check as assertNotNewRealDataDir', () => {
     expect(() => assertNotNewRealDataDir(join(REAL_DATA, 'portos-guard-probe-dir'))).toThrow(/ensureDir refused/);
     expect(() => assertNotNewRealDataDir(PATHS.installRoot)).not.toThrow();
@@ -315,14 +325,25 @@ describe('_resolveGuardRoots (#14074)', () => {
   mkdirSync(join(worktree, 'data'), { recursive: true });
   afterAll(() => rmSync(primary, { recursive: true, force: true }));
 
-  it('protects the install data/ and exempts only the executing worktree checkout', () => {
-    const { root, exempt } = _resolveGuardRoots(worktree);
-    expect(isPathAtOrInsideDir(root, join(primary, 'data', 'brain', 'x.json'))).toBe(true);
-    expect(isPathAtOrInsideDir(root, join(worktree, 'data', 'x.json'))).toBe(true);
-    expect(isPathAtOrInsideDir(exempt, join(worktree, 'data', 'x.json'))).toBe(true);
+  it("protects the install's data/ and the worktree's own data/, and exempts the rest of the checkout", () => {
+    const roots = _resolveGuardRoots(worktree);
+    const refused = (...segments) => isInsideRealDataRoot(join(...segments), roots);
+    expect(refused(primary, 'data', 'brain', 'x.json')).toBe(true);
     // a sibling checkout is real data from this worktree's point of view
-    expect(isPathAtOrInsideDir(exempt, join(primary, 'data', 'cos', 'worktrees', 'other', 'x.json'))).toBe(false);
-    expect(isPathAtOrInsideDir(exempt, join(primary, 'data', 'brain', 'x.json'))).toBe(false);
+    expect(refused(primary, 'data', 'cos', 'worktrees', 'other', 'x.json')).toBe(true);
+    expect(refused(worktree, 'data')).toBe(true);
+    expect(refused(worktree, 'data', 'brain', 'x.json')).toBe(true);
+    expect(refused(worktree, 'server', '.cache', 'x.json')).toBe(false);
+    expect(refused(worktree, 'data.reference', 'x.json')).toBe(false);
+  });
+
+  it("protects a worktree data/ that is a symlink out of the checkout, as CI's root would be", () => {
+    const linked = join(primary, 'data', 'cos', 'worktrees', 'claim-linked');
+    const elsewhere = join(primary, 'other-volume', 'worktree-data');
+    mkdirSync(linked, { recursive: true });
+    mkdirSync(elsewhere, { recursive: true });
+    symlinkSync(elsewhere, join(linked, 'data'));
+    expect(isInsideRealDataRoot(join(linked, 'data', 'x.json'), _resolveGuardRoots(linked))).toBe(true);
   });
 
   it('matches whole path components and a root-level install', () => {
@@ -334,13 +355,14 @@ describe('_resolveGuardRoots (#14074)', () => {
   });
 
   it('exempts nothing outside a worktree', () => {
-    const { root, exempt, envFiles } = _resolveGuardRoots(primary);
+    const { root, exempt, ownData, envFiles } = _resolveGuardRoots(primary);
     expect(exempt).toBeNull();
+    expect(ownData).toBeNull();
     expect(isPathAtOrInsideDir(root, join(primary, 'data', 'x.json'))).toBe(true);
     expect(envFiles).toEqual([join(primary, '.env')]);
   });
 
-  it("protects the install's .env and, unlike data/, the worktree's own copy too", () => {
+  it("protects the install's .env and the worktree's own copy", () => {
     expect(_resolveGuardRoots(worktree).envFiles).toEqual([join(primary, '.env'), join(worktree, '.env')]);
   });
 

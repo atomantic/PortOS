@@ -1,13 +1,12 @@
 import { cancelJevTraining, trainScopeAdherenceHead } from '../services/jevTraining.js';
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { EventEmitter } from 'node:events';
-import { mkdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
 import os from 'node:os';
 import { invalidateModelObservation, registerModelObservationSocket } from '../services/modelObservation.js';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { captureSystemCapabilities } from '../lib/systemCapabilities.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';
 import localLlmRoutes from './localLlm.js';
 import { adoptJevHead } from '../services/jevHeads.js';
@@ -18,7 +17,12 @@ import { stopLayaWorker } from '../services/layaMlxWorker.js';
 import { runLocalLlmTest, compareLocalLlmModels } from '../services/localLlmPlayground.js';
 import { prepareBackendUpgrade } from '../services/localLlmBackendInstall.js';
 import { acquireSoftwareJob } from '../services/softwareJobLock.js';
-import { __testing as softwareHistoryTesting, listSoftwareMaintenanceHistory } from '../services/softwareHistory.js';
+import { listSoftwareMaintenanceHistory } from '../services/softwareHistory.js';
+
+// The upgrade case records a real Software history entry.
+vi.mock('../lib/fileUtils.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-local-llm-') }));
+afterAll(cleanupTempDataRoots);
 
 vi.mock('../services/localLlmBackendInstall.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -1529,7 +1533,6 @@ describe('local LLM service and upgrade routes', () => {
 
   it('accepts an Ollama upgrade while it is still running and broadcasts completion', async () => {
     const app = makeApp();
-    await mkdir(dirname(softwareHistoryTesting.filePath()), { recursive: true });
     const { promise, resolve } = Promise.withResolvers();
     const run = vi.fn((progress) => {
       progress({ event: 'start', message: 'Downloading update' });
