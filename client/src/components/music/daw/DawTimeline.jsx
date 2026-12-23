@@ -1,8 +1,8 @@
 /**
  * DawTimeline — the zoomable multi-track arrangement.
  *
- * A bar ruler (click or arrow keys to seek, drag to set the loop range) over one row per
- * lane: a sticky header with the lane's mute/solo, level and pan, and a track
+ * A bar ruler (click or arrow keys to seek, drag to set the loop range, which the
+ * corner beside it also sets by bar number) over one row per lane: a sticky header with the lane's mute/solo, level and pan, and a track
  * of clips (`DawClipTrack`). Every drag previews locally and commits one edit
  * on release, so each gesture is one undo step.
  */
@@ -19,6 +19,46 @@ import DawSynthTrackRow from './DawSynthTrackRow';
 
 export const HEADER_WIDTH_REM = 14;
 const DRAG_SLOP_PX = 3;
+const LOOP_BARS = 4;
+// Bar lines are stored rounded to a sample, so a range that sits on one can read a hair past it.
+const BAR_SLOP = 1e-3;
+
+/** The loop range by bar number, for anyone who does not drag the ruler. Changing one end leaves the other where it is. */
+function LoopControls({ session, seconds, engine, onEdit }) {
+  const range = session.loopRange;
+  const bar = barSeconds(session);
+  const bars = Math.max(1, Math.ceil(seconds / bar - BAR_SLOP));
+  const first = range ? Math.floor(range.startSec / bar + BAR_SLOP) + 1 : null;
+  const last = range ? Math.max(first, Math.ceil(range.endSec / bar - BAR_SLOP)) : null;
+  const barLine = (index) => snapSeconds(index * bar, session, 'bar');
+  const setLoop = (loopRange) => onEdit((current) => ({ ...current, loopRange }));
+  const loopFromPlayhead = () => {
+    const start = Math.min(bars - 1, Math.floor((engine?.position() ?? 0) / bar + BAR_SLOP));
+    setLoop({ startSec: barLine(start), endSec: barLine(Math.min(bars, start + LOOP_BARS)) });
+  };
+  const setFirst = (value) => setLoop({ startSec: barLine(value - 1), endSec: value > last ? barLine(value) : range.endSec });
+  const setLast = (value) => setLoop({ startSec: value < first ? barLine(value - 1) : range.startSec, endSec: barLine(value) });
+  const barSelect = (label, value, onChange) => (
+    <select aria-label={label} title={`${label} of the loop`} value={value} onChange={(event) => onChange(Number(event.target.value))}
+      className="min-h-6 min-w-0 rounded border border-port-border bg-port-bg px-0.5 text-[10px] text-port-text hover:border-port-accent pointer-coarse:min-h-11">
+      {Array.from({ length: Math.max(bars, last) }, (_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
+    </select>
+  );
+  return (
+    <>
+      {range && (
+        <span className="mr-auto flex min-w-0 items-center gap-0.5 text-[10px] text-port-text-muted">
+          {barSelect('First bar', first, setFirst)}<span aria-hidden="true">–</span>{barSelect('Last bar', last, setLast)}
+        </span>
+      )}
+      <button type="button" className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-port-border px-1.5 text-[10px] text-gray-300 hover:border-port-accent pointer-coarse:min-h-11"
+        aria-label={range ? 'Clear loop' : undefined} title={range ? undefined : `Loop ${LOOP_BARS} bars from the playhead`}
+        onClick={range ? () => setLoop(null) : loopFromPlayhead}>
+        {range && <X className="h-3 w-3" />} Loop
+      </button>
+    </>
+  );
+}
 
 function Ruler({ session, seconds, pxPerSec, snap, position, onSeek, onLoop }) {
   const [drag, setDrag] = useState(null); // { from, to, moved }
@@ -185,12 +225,7 @@ export default function DawTimeline({
           <div className="sticky left-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-r border-port-border bg-port-card px-2"
             style={{ width: `${HEADER_WIDTH_REM}rem` }}>
             <span className="text-[10px] uppercase tracking-wider text-gray-500">Bars</span>
-            {session.loopRange && (
-              <button type="button" className="inline-flex min-h-7 items-center gap-1 rounded border border-port-border px-1.5 text-[10px] text-gray-300 hover:border-port-accent pointer-coarse:min-h-11"
-                onClick={() => onEdit((current) => ({ ...current, loopRange: null }))}>
-                <X className="h-3 w-3" /> Loop
-              </button>
-            )}
+            <LoopControls session={session} seconds={seconds} engine={engine} onEdit={onEdit} />
           </div>
           <Ruler session={session} seconds={seconds} pxPerSec={pxPerSec} snap={snap} position={engine?.position() ?? 0} onSeek={onSeek}
             onLoop={(loopRange) => onEdit((current) => ({ ...current, loopRange }))} />

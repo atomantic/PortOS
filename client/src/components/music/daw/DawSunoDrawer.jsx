@@ -199,7 +199,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
         <section aria-labelledby="daw-suno-ingredient" className="space-y-2">
           <h3 id="daw-suno-ingredient" className="text-xs font-semibold uppercase tracking-wider text-gray-400">1 · Audio ingredient</h3>
           <p>
-            Loop range: {loop ? `${formatTimecode(loop.startSec)}–${formatTimecode(loop.endSec)} (${loopSeconds.toFixed(1)} s)` : 'none — drag the ruler to set one'}.
+            Loop range: {loop ? `${formatTimecode(loop.startSec)}–${formatTimecode(loop.endSec)} (${loopSeconds.toFixed(1)} s)` : 'none — set one in the timeline'}.
             {loop && !loopFits && ` Suno takes ${DAW_SUNO_INGREDIENT_MIN_SEC} to ${DAW_SUNO_INGREDIENT_MAX_SEC} s.`}
           </p>
           <fieldset className="flex flex-wrap gap-x-4 gap-y-1">
