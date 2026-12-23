@@ -90,6 +90,16 @@ it('does nothing when the button is gone at the end, also when another button is
   expect(document.body).toHaveFocus();
 });
 
+it('does not give the place of a removed control to one that is swapped later', async () => {
+  const List = ({ row, running }) => <>{row && <button type="button">Row</button>}<Swap running={running} /></>;
+  const view = render(<List row running />);
+  screen.getByRole('button', { name: 'Row' }).focus();
+  view.rerender(<List running />);
+  await act(async () => {});
+  view.rerender(<List running={false} />);
+  expect(document.body).toHaveFocus();
+});
+
 it.each([['a page', undefined], ['the DAW', passPointerFocusProps]])('takes no focus after a mouse press on %s, and does after the next key press', async (_, surface) => {
   const user = userEvent.setup();
   render(<Page surface={surface} />);
