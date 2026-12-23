@@ -451,6 +451,7 @@ export const musicVideoSequenceTakeSchema = z.object({
   modelId: z.string().trim().min(1).max(200).optional(),
   resolution: z.string().trim().min(1).max(20).optional(),
   prompt: z.string().max(20000).optional(),
+  houseRules: z.boolean().optional(),
   dryRun: z.boolean().optional(),
 }).strict();
 

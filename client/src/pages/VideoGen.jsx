@@ -211,7 +211,8 @@ export default function VideoGen() {
   const continuity = continuityFields(searchParams);
   const shot = continuityShotOf(searchParams);
   const [continuityRevision, setContinuityRevision] = useState(0);
-  const generatePayload = () => ({ ...actions.buildGeneratePayload(), ...musicVideoFilingFields(searchParams), ...filmFilingFields(searchParams), ...continuity });
+  const [houseRules, setHouseRules] = useState(true);
+  const generatePayload = () => ({ ...actions.buildGeneratePayload(), ...musicVideoFilingFields(searchParams), ...filmFilingFields(searchParams, { houseRules }), ...continuity });
 
   // The same request as Generate, each upload named instead of attached (#11317).
   const previewBody = (() => {
@@ -264,6 +265,7 @@ export default function VideoGen() {
     setEnqueueing(true);
     try {
       const data = await generateVideo(generatePayload(), { silent: true });
+      setHouseRules(true);
       const position = Number.isInteger(data?.position) ? ` (position ${data.position})` : '';
       toast.success(`Queued${position}`);
     } catch (err) {
@@ -285,7 +287,7 @@ export default function VideoGen() {
     // be pointing at a lapsed peer — re-derive at the moment of commit and say
     // so, rather than letting the peer reject a render already paid for.
     if (!verifyRemoteTarget()) return;
-    await run.runGeneration(generatePayload()).catch(() => {});
+    await run.runGeneration(generatePayload()).then(() => setHouseRules(true)).catch(() => {});
   };
 
   const runwayPerformance = runway.runwayPerformance;
@@ -314,7 +316,7 @@ export default function VideoGen() {
             generating={run.generating}
           />
           {!runwayPerformance && (
-            <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} />
+            <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} houseRules={{ on: houseRules, onChange: setHouseRules }} />
           )}
 
           {shot && <ShotContinuityLedger kind={shot.kind} projectId={shot.id} draftId={shot.draftId} shotId={shot.shotId}

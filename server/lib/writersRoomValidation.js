@@ -302,6 +302,8 @@ export const writersRoomFilmStillsSchema = z.object({
   shotIds: z.array(z.string().regex(FILM_SHOT_ID_PATTERN)).min(1).max(500).optional(),
   mode: z.enum(IMAGE_GEN_MODES).nullable().optional(),
   model: z.string().trim().min(1).max(128).nullable().optional(),
+  // false leaves the owner's house rules out of these stills (#25770).
+  houseRules: z.boolean().optional(),
 }).strict();
 
 // Film clips batch (#24730): the saved draft the dialog read, the renderer lane and model the director
@@ -317,6 +319,8 @@ export const writersRoomFilmClipsSchema = z.object({
   fromShot: z.string().regex(FILM_SHOT_ID_PATTERN).optional(),
   toShot: z.string().regex(FILM_SHOT_ID_PATTERN).optional(),
   acceptUnpriced: z.boolean().default(false),
+  // false leaves the owner's house rules out of these clips (#25770).
+  houseRules: z.boolean().optional(),
   // The finishing the dialog previewed: a shot's speed and start offset set the length it was priced at.
   expectedFinishingRevision: z.string().max(128).nullable().optional(),
 }).strict();

@@ -21,6 +21,7 @@ import { referenceLegend, referenceOmissions, tagReferences } from '../../../lib
 import { resolveGalleryImage, resolveGalleryVideo, resolveImageRef } from '../../../lib/pathSafety.js';
 import { listSheetPointers } from '../../../lib/sheetPointers.js';
 import { applyContinuityText, continuityForRender } from '../../continuityAudit/renderInputs.js';
+import { withFilmHouseRules } from '../../productionRules/houseRules.js';
 import { runwayCreativeStatus } from '../../runwayCreative/auth.js';
 import { readCreativeImageReference } from '../../runwayCreative/imageReferences.js';
 import { getRunwayCreativeTask, importRunwayCreativeTask } from '../../runwayCreative/media.js';
@@ -147,11 +148,13 @@ async function planReferenceTake(workId, shotId, input) {
   const [motion, selected] = await Promise.all([motionInput(context.shot, input.source), imageInputs(context.guides, input.images)]);
   const images = tagReferences(selected);
   const files = images.map((item) => item.filename);
-  const compose = (tagged) => {
+  const compose = async (tagged) => {
     const legend = referenceLegend(images, { tagged });
-    return applyContinuityText({ prompt: [input.prompt, legend.text].join('\n\n'), promptAdditions: [legend] }, context.chips, files);
+    const ruled = await withFilmHouseRules({ prompt: [input.prompt, legend.text].join('\n\n'), promptAdditions: [legend] },
+      { kind: 'clip', filmShot: { workId, draftId: active.id, shotId, houseRules: input.houseRules } });
+    return applyContinuityText(ruled, context.chips, files);
   };
-  const [tagged, plain] = [compose(true), compose(false)];
+  const [tagged, plain] = await Promise.all([compose(true), compose(false)]);
   const request = {
     model: input.model, prompts: { tagged: tagged.prompt, plain: plain.prompt }, ...settingsOf(input),
     video: { path: motion.path, size: motion.size, durationSeconds: motion.durationSeconds },
