@@ -1,5 +1,67 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { toggleAppFileIssues } from './appTaskOptions';
+import { applyAppWorktreeDefault } from '../../../../server/services/cos/cosImprovementPolicy.js';
+import { sanitizeTaskMetadata } from '../../../../server/lib/cos/cosTaskMetadata.js';
+import { appTaskOptions, toggleAppFileIssues, toggleAppTaskOption } from './appTaskOptions';
+
+const CHOICES = [undefined, null, true, false];
+const pairs = (a, b) => CHOICES.flatMap((first) => CHOICES.map((second) => ({ [a]: first, [b]: second })));
+const APPS = pairs('defaultUseWorktree', 'defaultOpenPR').map((app) => ({ id: 'app-1', ...app }));
+
+describe('per-app worktree and PR', () => {
+  // What the generator puts on the dispatched task.
+  const dispatched = (schedule, own, app) => {
+    const metadata = { ...sanitizeTaskMetadata(schedule), ...sanitizeTaskMetadata(own) };
+    applyAppWorktreeDefault(metadata, app);
+    return { useWorktree: metadata.useWorktree === true, openPR: metadata.openPR === true };
+  };
+  const shown = (schedule, own, app) => {
+    const { useWorktree, openPR } = appTaskOptions({ taskMetadata: schedule }, own, app);
+    return { useWorktree: useWorktree.on, openPR: openPR.on };
+  };
+
+  it('shows what the server dispatches, and one click reverses exactly that, for every combination', () => {
+    for (const schedule of pairs('useWorktree', 'openPR')) for (const own of pairs('useWorktree', 'openPR')) for (const app of APPS) {
+      const label = JSON.stringify({ schedule, own, app });
+      const before = dispatched(schedule, own, app);
+      expect(shown(schedule, own, app), label).toEqual(before);
+      for (const field of ['useWorktree', 'openPR']) {
+        const next = toggleAppTaskOption({ taskMetadata: schedule }, own, app, field);
+        expect(dispatched(schedule, next, app)[field], `${field} ${label}`).toBe(!before[field]);
+      }
+    }
+  });
+
+  const bothOn = { defaultUseWorktree: true, defaultOpenPR: true };
+
+  it('names the app default, and stores an explicit off that a second click removes', () => {
+    const config = { taskMetadata: { useWorktree: null, openPR: null } };
+    const options = appTaskOptions(config, null, bothOn);
+    expect([options.useWorktree.state, options.openPR.state]).toEqual(['on (app default)', 'on (app default)']);
+    const off = toggleAppTaskOption(config, null, bothOn, 'useWorktree');
+    expect(off).toEqual({ useWorktree: false });
+    expect(appTaskOptions(config, off, bothOn).openPR.state).toBe('off (app override)');
+    expect(toggleAppTaskOption(config, off, bothOn, 'useWorktree')).toBeNull();
+  });
+
+  it('names the schedule when it decides, and leaves the app\'s other overrides alone', () => {
+    const config = { taskMetadata: { useWorktree: true, openPR: true, swarmCount: 3 } };
+    expect(appTaskOptions(config, null, bothOn).openPR.state).toBe('on (inherited from schedule)');
+    expect(toggleAppTaskOption(config, { swarmCount: 3, fileIssues: false }, {}, 'openPR'))
+      .toEqual({ swarmCount: 3, fileIssues: false, openPR: false });
+  });
+
+  it('shows the modes the server forces: no code while filing issues, a worktree for a structural audit', () => {
+    const audit = { fileIssuesCapable: true, doWorkRequiresWorktree: true, taskMetadata: { fileIssues: true } };
+    expect(appTaskOptions(audit, null, bothOn)).toMatchObject({ useWorktree: { on: false, managed: true }, openPR: { on: false, managed: true } });
+    expect(appTaskOptions(audit, { fileIssues: false, useWorktree: false }, {})).toMatchObject({ useWorktree: { on: true, managed: true } });
+  });
+
+  it('ignores an override of an option the task manages, as the server does', () => {
+    const claim = { managedAgentOptions: ['useWorktree', 'openPR'], taskMetadata: { useWorktree: false, openPR: false } };
+    expect(appTaskOptions(claim, { useWorktree: true, openPR: true }, bothOn)).toMatchObject({ useWorktree: { on: false }, openPR: { on: false } });
+  });
+});
 
 describe('toggleAppFileIssues', () => {
   const fixes = { fileIssuesCapable: true, taskMetadata: { fileIssues: false, useWorktree: true, openPR: true } };
