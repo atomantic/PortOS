@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
 
@@ -46,4 +46,15 @@ it('sizes local pictures and video posters as a viewer sees them and leaves the 
     ['missing', undefined, undefined], ['external', undefined, undefined], ['note', undefined, undefined],
   ]);
   expect(board.items[0]).toEqual(items[0]);
+});
+
+it('skips a broken picture and measures a replaced file again', async () => {
+  await writeFile(join(state.root, 'images/late.jpg'), 'half a picture');
+  await picture('images/swap.jpg', 160, 90);
+  const board = { id: 'mb-1', items: ['late', 'swap', 'still'].map((name) => ({ id: name, type: 'image', mediaKey: `image:${name}.jpg` })) };
+  const shapes = async () => (await withPinSizes(board)).items.map(({ width, height }) => width && `${width}x${height}`);
+  expect(await shapes()).toEqual([undefined, '160x90', '160x90']);
+  await picture('images/late.jpg', 50, 70);
+  await picture('images/swap.jpg', 30, 80);
+  expect(await shapes()).toEqual(['50x70', '30x80', '160x90']);
 });
