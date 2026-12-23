@@ -11,6 +11,7 @@ import { classifyPrFailure } from '../layeredIntelligenceRejections.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { githubRepoSpec, githubApiHost } from '../../lib/workTracker.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
+import { readPullRequestDiff } from '../../lib/github/ghRawOutput.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { PR_COMPLETIONS, prHeldForOperator, resolvePrCompletion } from '../../lib/prDisposition.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
@@ -450,8 +451,9 @@ async function mergeAssessedHead(entry, binding, { app, origin, repoSpec, forgeE
     return { merge: { success: false, error: 'Current head is not the handed-off head' }, assessed: NOT_ASSESSED };
   }
   const { assessPullRequestForAction } = await import('../prReviewerSecurity.js');
-  const readDiff = () => execGh(['pr', 'diff', String(entry.prNumber), '--repo', repoSpec],
-    undefined, { ...forgeExec, backoffKey: repoSpec }).catch(() => null);
+  const readDiff = () => readPullRequestDiff(
+    (args) => execGh(args, undefined, { ...forgeExec, backoffKey: repoSpec }), entry.prNumber, repoSpec,
+  ).catch(() => null);
   const assessment = await assessPullRequestForAction({
     pr: currentPr, diff: await readDiff(), repoFullName: origin.fullName,
     readPr: () => readPendingPullRequest(repoSpec, entry.prNumber, forgeExec),

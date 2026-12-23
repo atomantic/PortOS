@@ -736,7 +736,7 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/styles/**',
       'client/src/components/{Theme*,useTheme*}',
       'client/src/components/{prompts,onboarding,setup}/**',
-      'server/services/{gettingStarted,setupRecipeObservations,automaticUpdateReservationRecovery,capabilitiesSnapshot,homebrewUpgrades,installState,portosSelfUpdate,postgresRuntime,recommendedLocalSetup}*',
+      'server/services/{automaticUpdateReservationRecovery,capabilitiesSnapshot,homebrewUpgrades,installState,portosSelfUpdate,postgresRuntime,recommendedLocalSetup}*',
       'client/src/components/{SetupBanner,backupSnapshotStatus,UpdateBanners,useUpdateChecker}*',
       'client/src/pages/{Settings,Login,Capability}*',
       `client/src/components/settings/!(DockerContainment*|dockerContainmentForm.js|Rigging*|MortalLoom*|voice|${LOCAL_RUNTIME_SETTINGS_COMPONENTS.join('|')})`,

@@ -13,7 +13,7 @@ import { BOARD_FOLLOW_UNIVERSE, BOARD_NONE, boardChoiceFromRecord, boardIdFromCh
 // The brief field caps are the server's own (server/lib/creative/creativeBriefLimits.js),
 // used here as the inputs' `maxLength`.
 export {
-  COMMISSION_BRIEF_TAG_MAX, COMMISSION_INTENT_MAX, COMMISSION_NAME_MAX, COMMISSION_STYLE_SPEC_MAX,
+  COMMISSION_BRIEF_TAG_MAX, COMMISSION_INTENT_MAX, COMMISSION_NAME_MAX, COMMISSION_SEED_REFS_USED, COMMISSION_STYLE_SPEC_MAX,
 } from '../../../../server/lib/creative/creativeBriefLimits.js';
 // The generation-key spec (type/bounds/values/default) is the server's own too
 // (server/lib/creative/creativeCommissionSpec.js, #6816) — a zod-free leaf, like the brief
@@ -280,6 +280,8 @@ export function toForm(record) {
       intent: c.brief?.intent || '',
       genre: c.brief?.genre || '',
       styleSpec: c.brief?.styleSpec || '',
+      // Catalog entry ids each run builds from.
+      seedRefs: c.brief?.seedRefs || [],
     },
     // The universe / mood board whose style tags and reference images are the
     // art-direction base each run hands the Creative Director.
@@ -380,6 +382,7 @@ export function toPayload(form) {
       intent: form.brief.intent.trim(),
       genre: form.brief.genre.trim() || null,
       styleSpec: form.brief.styleSpec,
+      seedRefs: form.brief.seedRefs,
       // Merged one level deep server-side, so a stored seriesId survives.
       constraints: {
         universeId: form.styleSource.universeId || null,

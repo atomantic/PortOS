@@ -90,15 +90,6 @@ export const submitCosAgentFeedback = (id, feedback, options = {}) => request(`/
   ...options
 });
 
-export const getGettingStarted = (dashboard, options) => request(`/capabilities/getting-started${dashboard ? '?dashboard=1' : ''}`, options);
-export const decideSetupRecipe = (id, decision, options) => request(`/settings/onboarding/${encodeURIComponent(id)}`, {
-  method: 'PATCH', body: JSON.stringify({ decision }), ...options,
-});
-
-export const recordRecoveryCoverage = (kind, options) => request('/settings/onboarding/recovery-coverage', {
-  method: 'PUT', body: JSON.stringify({ kind }), ...options,
-});
-
 // Resolved feature tiers, pin updates and focused-visit reporting.
 export const postFeatureVisit = (path, options) =>
   request('/feature-priorities/visit', { method: 'POST', body: JSON.stringify({ path }), ...options, silent: true, hostControlOptional: true });

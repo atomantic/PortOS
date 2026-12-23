@@ -18,7 +18,6 @@ const { handlers, socket, getSystemHealth, getCapabilities } = vi.hoisted(() => 
     getCapabilities: vi.fn(),
   };
 });
-vi.mock('../services/apiAppShell.js', async importOriginal => ({ ...await importOriginal(), getGettingStarted: vi.fn(async () => ({ recipes: [] })) }));
 vi.mock('../services/socket', () => ({ default: socket }));
 vi.mock('../services/apiSystem.js', () => ({
   getSystemHealth,

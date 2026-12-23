@@ -162,7 +162,7 @@ describe('registered detached review checkout', () => {
 
 describe('fork follow-up creation', () => {
   it('registers the fork worktree but refuses it as a handoff owner: the coordinator merges same-repository heads only', async () => {
-    await launch({ forkHead });
+    await launch({ forkHead, trustedForkHeadSha: f.head });
     expect(createWorktree).toHaveBeenCalledWith('review-agent', '/repos/source', expect.any(String), expect.objectContaining({ forkHead, existingBranch: 'feature/fix' }));
     expect(await resolveOwner()).toEqual({ refused: 'fork-target-unsupported' });
   });

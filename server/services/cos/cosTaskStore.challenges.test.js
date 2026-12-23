@@ -14,8 +14,8 @@ import {
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
 
 describe('cosTaskStore.challengeTask / resolveTaskChallenge (#2441)', () => {
-  async function seedTask(desc = 'work under dispute') {
-    const created = await addTask({ description: desc, priority: 'HIGH' }, 'user');
+  async function seedTask(desc = 'work under dispute', extra = {}) {
+    const created = await addTask({ description: desc, priority: 'HIGH', ...extra }, 'user');
     return created.id;
   }
 
@@ -66,8 +66,8 @@ describe('cosTaskStore.challengeTask / resolveTaskChallenge (#2441)', () => {
     expect(resolved.metadata.challengeResolution.outcome).toBe('upheld');
   });
 
-  it('escalated resolution blocks the task AND files an approval-required arbitration task', async () => {
-    const id = await seedTask('escalate me');
+  it('escalated resolution blocks the task AND files an approval-required arbitration task for the same app', async () => {
+    const id = await seedTask('escalate me', { app: 'app-example' });
     await challengeTask(id, { reason: 'still disputed', reviewer: 'codex' });
     const resolved = await resolveTaskChallenge(id, { outcome: 'escalated', note: 'need a human' });
     expect(resolved.status).toBe('blocked');
@@ -78,6 +78,7 @@ describe('cosTaskStore.challengeTask / resolveTaskChallenge (#2441)', () => {
     const arbitration = internal.tasks.find(t => t.description.includes(`Arbitrate disputed rejection on ${id}`));
     expect(arbitration).toBeTruthy();
     expect(arbitration.approvalRequired).toBe(true);
+    expect(arbitration.metadata.app).toBe('app-example');
   });
 
   it('refuses to resolve a task that is not under challenge', async () => {

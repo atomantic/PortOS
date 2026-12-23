@@ -47,6 +47,11 @@ router.post('/:sketchId/rating', asyncHandler(async (req, res) => {
 router.post('/:sketchId/decision', asyncHandler(async (req, res) => {
   const { id } = await openSketch(req);
   const decision = validateRequest(creativeSketchDecisionSchema, req.body);
+  if (decision.action === 'retry') {
+    const { retrySketch } = await import('../services/creativeSketches/sketchSet.js');
+    res.json(await retrySketch(id));
+    return;
+  }
   if (decision.action === 'revise') await assertRevisionFits(id, decision.feedback);
   res.json(forPage(await decideSketch(id, decision)));
 }));

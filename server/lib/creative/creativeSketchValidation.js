@@ -31,6 +31,6 @@ export const creativeSketchRatingSchema = z.object({
 }).strict().refine((input) => Object.keys(input).length > 0, { message: 'Send a rating or a note' });
 
 export const creativeSketchDecisionSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.enum(['keep', 'park', 'restore']) }).strict(),
+  z.object({ action: z.enum(['keep', 'park', 'restore', 'retry']) }).strict(),
   z.object({ action: z.literal('revise'), feedback: z.string().trim().min(1).max(3000) }).strict(),
 ]);

@@ -6,6 +6,8 @@
  * fal.ai queue worker.
  */
 
+import { promptAddition, sentPromptRecord } from '../../lib/modelInput.js';
+
 export { ERASE_METHODS, DEFAULT_ERASE_METHOD } from '../../lib/video/videoGenRequestFields.js';
 
 export const VIDEO_ERASE_JOB_KIND = 'video-erase';
@@ -78,6 +80,26 @@ export const resolveFalEraseModelId = ({ method = 'fal-void', hasMask = false, h
     return FAL_BRIA_PROMPT_MODEL_ID;
   }
   return FAL_VOID_MODEL_ID;
+};
+
+/** What VOID is told to paint in the object's place when the user describes no background. */
+const VOID_DEFAULT_BACKGROUND = promptAddition(
+  'default-background', 'Default background description', 'Clean natural background continuing the surrounding scene seamlessly',
+);
+
+/**
+ * The text an erase sends as its prompt, with its record: the background VOID paints, or the object
+ * Bria looks for. Null when Bria has a mask or points, because it then takes no text.
+ */
+export const eraseSentPrompt = ({
+  method = 'fal-void', erasePrompt = null, maskPrompt = null, hasMask = false, hasKeypoints = false,
+} = {}) => {
+  if (method === 'fal-bria') {
+    return hasMask || hasKeypoints ? null : sentPromptRecord({ sentPrompt: erasePrompt || maskPrompt });
+  }
+  return erasePrompt
+    ? sentPromptRecord({ sentPrompt: erasePrompt })
+    : sentPromptRecord({ sentPrompt: VOID_DEFAULT_BACKGROUND.text, added: [VOID_DEFAULT_BACKGROUND] });
 };
 
 /** Estimate fal.ai USD spend for an erase job. */
@@ -161,6 +183,8 @@ export const buildFalErasePlan = ({
     segment,
     maxSegmentSec,
     estimatedCostUsd,
+    // Shown under the empty description field before the user submits.
+    emptyPrompt: method === 'fal-void' ? eraseSentPrompt({ method }) : null,
     ready: blocker === null,
     blocker,
   };

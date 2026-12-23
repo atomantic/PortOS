@@ -108,7 +108,6 @@ const withAppsLock = createMutex();
 // writes separate because some schedule mutations read apps while holding the
 // schedule queue, and app edits can acquire that same queue.
 const withNormalizationLock = createMutex();
-let restoringApps = false;
 // Bumped on every save/invalidate so a read that began before a write cannot
 // install its stale snapshot into the cache after the write lands.
 let cacheGeneration = 0;
@@ -205,7 +204,7 @@ async function loadApps({ fresh = false } = {}) {
   // A write (or invalidate) that landed while we were reading means this
   // snapshot is stale: hand it to our caller but never cache it, or the next
   // locked writer would start from it and revert that write.
-  if (!restoringApps && generation === cacheGeneration) {
+  if (generation === cacheGeneration) {
     appsCache = data;
     cacheTimestamp = now;
   }
@@ -213,23 +212,10 @@ async function loadApps({ fresh = false } = {}) {
 }
 
 function persistAppNormalization(data, generation, message) {
-  if (restoringApps) return;
   return withNormalizationLock(async () => {
-    if (restoringApps || generation !== cacheGeneration) return;
+    if (generation !== cacheGeneration) return;
     await atomicWrite(APPS_FILE, data);
     console.log(message);
-  });
-}
-
-/** Hold app edits and drain read-triggered baseline writes before backup transfer. */
-export function withLiveRestore(restore) {
-  return withAppsLock(async () => {
-    restoringApps = true;
-    try {
-      return await withNormalizationLock(() => restore(invalidateCache));
-    } finally {
-      restoringApps = false;
-    }
   });
 }
 

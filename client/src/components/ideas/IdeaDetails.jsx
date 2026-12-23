@@ -8,9 +8,9 @@ import SketchSeed from '../creative-commission/SketchSeed.jsx';
 import SentPromptPanel from '../media/SentPromptPanel';
 import DevelopAsMenu from '../threads/DevelopAsMenu';
 import DevelopedAsLinks from '../threads/DevelopedAsLinks';
-import { Archive, Bookmark } from '../icons';
+import { Archive, Bookmark, RotateCcw } from '../icons';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { SOURCES, WAITING, developTargets, ideaPicture, sketchReaction } from './ideaRows';
+import { SOURCES, canTryAgain, developTargets, ideaPicture, sketchReaction, waitingText } from './ideaRows';
 
 const REVISION_LIMIT = 3000;
 
@@ -35,24 +35,34 @@ function Revision({ onRevise }) {
 
 /** Like, dislike and a note; nothing for a draft that has no text yet. */
 export function IdeaReaction({ sketch, onReact }) {
-  if (WAITING[sketch.status]) return null;
+  if (waitingText(sketch)) return null;
   return (
     <RunFeedback key={sketch.id} sketch runId={sketch.id} name={sketch.title} current={sketchReaction(sketch)}
       onRate={(_id, value, note) => onReact(sketch, { rating: value && (value === 'up' ? 'good' : 'bad'), note })} />
   );
 }
 
-export default function IdeaDetails({ sketch, onToggleKeep, onRestore, onPark, onRevise, onOpen }) {
+export default function IdeaDetails({ sketch, onToggleKeep, onRestore, onPark, onRetry, onRevise, onOpen }) {
   const { id, status } = sketch;
   const from = sourceLink(sketch);
   const kept = status === 'kept';
   const revisable = !!sketch.idea_id && sketch.revisable !== false && ['ready', 'failed'].includes(status);
   return (
     <div className="space-y-3 text-sm text-port-text">
-      <div className="flex flex-wrap items-center gap-2">
+      <div tabIndex={-1} className="flex flex-wrap items-center gap-2 outline-none">
         {['ready', 'kept'].includes(status) && (
           <button type="button" aria-pressed={kept} onClick={() => onToggleKeep(sketch)} title="Keep (K)" className={`port-btn min-h-11 gap-1.5 ${kept ? 'port-btn-tint' : 'port-btn-secondary'}`}>
             <Bookmark className={`h-4 w-4 ${kept ? 'fill-current' : ''}`} aria-hidden="true" /> {kept ? 'Kept' : 'Keep'}
+          </button>
+        )}
+        {canTryAgain(sketch) && (
+          <button
+            type="button"
+            // The button goes away with the press, so the row it stood in keeps the keyboard's place.
+            onClick={({ currentTarget }) => { currentTarget.parentElement.focus(); onRetry(sketch); }}
+            className="port-btn port-btn-secondary min-h-11 gap-1.5"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" /> Try again
           </button>
         )}
         {['queued', 'ready', 'failed'].includes(status) && (
@@ -67,6 +77,9 @@ export default function IdeaDetails({ sketch, onToggleKeep, onRestore, onPark, o
       </div>
       {status === 'failed' && <p role="alert" className="text-port-error">{sketch.failure_reason || 'No text was saved.'}</p>}
       <div className="space-y-1 text-xs">
+        {status === 'failed' && sketch.request?.attempts?.map(({ failedAt, failureReason }) => (
+          <p key={failedAt} className="text-port-text-muted">Tried before, {formatDateTime(failedAt)}: {failureReason}</p>
+        ))}
         <SketchSeed sketch={sketch} />
         <p className="text-port-text-muted">
           From {from.to ? <Link to={from.to} className="text-port-accent hover:underline">{from.label}</Link> : from.label}, {formatDateTime(sketch.updated_at)}

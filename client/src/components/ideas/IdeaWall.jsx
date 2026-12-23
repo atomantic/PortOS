@@ -2,12 +2,12 @@
 import useContainerWidth from '../../hooks/useContainerWidth';
 import { PIN_GAP, pinSizes } from '../moodBoard/pinRows';
 import IdeaCard from './IdeaCard';
-import { WAITING, ideaPicture, ideaText } from './ideaRows';
+import { ideaPicture, ideaText, waitingText } from './ideaRows';
 
 const NARROW = 600;
 
 function shapeOf(sketch, narrow) {
-  if (WAITING[sketch.status]) return 3;
+  if (waitingText(sketch)) return 3;
   if (sketch.width > 0 && sketch.height > 0) return Math.min(3, Math.max(0.5, sketch.width / sketch.height));
   if (sketch.kind === 'clip') return 16 / 9;
   if (sketch.kind === 'image') return 4 / 3;
