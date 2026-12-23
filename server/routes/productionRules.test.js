@@ -5,7 +5,7 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 import { request } from '../lib/testHelper.js';
 
 const takes = vi.hoisted(() => ({ music: [], film: [] }));
-vi.mock('../services/musicVideo/projects/projects.js', () => ({ listProjectFields: async () => takes.music }));
+vi.mock('../services/musicVideo/projects/projects.js', () => ({ refreshProjectFields: async () => takes.music }));
 vi.mock('../services/writersRoom/filmTakeUsage.js', () => ({ listFilmTakeOutcomes: async () => takes.film }));
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-production-rules-') }));
 afterAll(cleanupTempDataRoots);

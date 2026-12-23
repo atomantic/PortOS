@@ -54,6 +54,8 @@ export async function listProjectFields(name) {
   return (await store.loadStoredProjects()).filter(project => !project.deleted).map(pick);
 }
 
+export const refreshProjectFields = (name) => listProjectFields(name);
+
 export async function getProjectSummariesByIds(ids, options) {
   const projects = await store.getProjectSummariesByIds(ids, options);
   return options?.withRevision ? projects.map(project => ({ project })) : projects;

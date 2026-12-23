@@ -352,7 +352,7 @@ async function fingerprint() {
   return { overall, videoHistory, sources };
 }
 
-/** One source's change stamp, for another reader that keeps what it read until a record of that source changes. */
+/** One source's change stamp, for another reader that keeps its rows until that source changes. */
 export async function usageSourceStamp(source) {
   const { rows: [row] } = await query(`SELECT (${USAGE_SOURCES.find((spec) => spec.source === source).fingerprint}) AS f`);
   return row.f;

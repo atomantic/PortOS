@@ -1,15 +1,15 @@
 import { expect, it, vi } from 'vitest';
 import { readKeepRates } from './keepRates.js';
 
-const stores = vi.hoisted(() => ({ listProjectFields: vi.fn(), listFilmTakeOutcomes: vi.fn(), listAssetModels: vi.fn() }));
-vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: stores.listProjectFields }));
+const stores = vi.hoisted(() => ({ refreshProjectFields: vi.fn(), listFilmTakeOutcomes: vi.fn(), listAssetModels: vi.fn() }));
+vi.mock('../musicVideo/projects/projects.js', () => ({ refreshProjectFields: stores.refreshProjectFields }));
 vi.mock('../writersRoom/filmTakeUsage.js', () => ({ listFilmTakeOutcomes: stores.listFilmTakeOutcomes }));
 vi.mock('../mediaAssetIndex/db.js', () => ({ listAssetModels: stores.listAssetModels }));
 
 const take = (kind, assetId, selected) => ({ kind, assetId, status: selected ? 'candidate' : 'rejected', reasons: [], selected });
 
 it('counts each picture and clip once per model, kept when any shot of any project uses it', async () => {
-  stores.listProjectFields.mockResolvedValue([
+  stores.refreshProjectFields.mockResolvedValue([
     { id: 'mv-1', takes: [take('video', 'v1', false), take('video', 'v2', false), take('image', 's1.png', true), take('video', 'none', true), take('video', 'old', true)] },
     // A later version of the same video, which copies its takes and uses one of them.
     { id: 'mv-2', takes: [take('video', 'v1', true), take('video', 'v2', false)] },

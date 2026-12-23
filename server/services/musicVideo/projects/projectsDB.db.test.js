@@ -616,6 +616,15 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
     expect(JSON.stringify(await db.listProjectFields('publishPosts'))).not.toContain('xxxx');
     expect((await db.listProjectFields('tasteChoices'))[0].takes.map(({ sceneId, assetId, selected }) => [sceneId, assetId, selected]))
       .toEqual([['s-1', 'clip-1', true], ['s-1', 'clip-2', false]]);
+    // A caller that keeps its rows gets a changed project read again, an unchanged one as it was and a deleted one no more.
+    const held = new Map();
+    const before = await db.refreshProjectFields('tasteChoices', held);
+    await query(`UPDATE music_video_projects SET data = jsonb_set(data, '{scenes,0,takes,1,reasons}', '["talking-mouth"]') WHERE id = $1`, [records[0].id]);
+    const after = await db.refreshProjectFields('tasteChoices', held);
+    expect(after).toEqual(await db.listProjectFields('tasteChoices'));
+    expect([after[0].takes[1].reasons, after[1] === before[1]]).toEqual([['talking-mouth'], true]);
+    await query('UPDATE music_video_projects SET deleted = TRUE WHERE id = $1', [records[0].id]);
+    expect((await db.refreshProjectFields('tasteChoices', held)).map(({ id }) => id)).toEqual([records[1].id]);
   });
 
   it('rejects persistence when the project id is missing', async () => {
