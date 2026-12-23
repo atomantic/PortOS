@@ -32,3 +32,26 @@ export function goalTimeline(goal) {
   const points = [...byDay.values()].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
   return { createdAt, points, lastProgressAt };
 }
+
+const DAY_MS = 86400000;
+export const STALL_DAYS = 14;
+// The companion app stores a muted signal by the title it shows.
+const OVERDUE_SIGNAL = 'Check-in overdue';
+
+/**
+ * When a goal counts as stalled: after two weeks without progress, or after the
+ * goal's own check-in interval when that is longer, and never before the end of
+ * its deferral.
+ *
+ * @returns {{ lastUpdate: string|null, stalledAt: number|null }} `stalledAt` is
+ *   an epoch time that can lie ahead; `null` means the goal never stalls,
+ *   because it has no usable date or its overdue signal is muted.
+ */
+export function goalStall(goal) {
+  const { lastProgressAt, createdAt } = goalTimeline(goal);
+  const lastUpdate = lastProgressAt ?? createdAt;
+  if (!lastUpdate || goal.mutedSignals?.includes(OVERDUE_SIGNAL)) return { lastUpdate, stalledAt: null };
+  const idleAt = Date.parse(lastUpdate) + Math.max(STALL_DAYS, goal.checkInIntervalDays ?? 0) * DAY_MS;
+  const deferredTo = Date.parse(`${goal.deferredUntil?.slice(0, 10)}T00:00:00`);
+  return { lastUpdate, stalledAt: Number.isNaN(deferredTo) ? idleAt : Math.max(idleAt, deferredTo) };
+}

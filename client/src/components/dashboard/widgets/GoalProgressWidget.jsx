@@ -8,7 +8,7 @@ import { getGoals } from '../../../services/apiGoals.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { useTimeTick } from '../../../hooks/useTimeTick';
 import { equalListByKeys } from '../../../lib/compareHelpers';
-import { goalTimeline } from '../../../../../server/lib/goalTimeline.js';
+import { goalStall, STALL_DAYS } from '../../../../../server/lib/goalTimeline.js';
 import { CATEGORY_CONFIG, GOAL_TYPE_CONFIG } from '../../goals/GoalDetailPanel';
 import { GOALS_LIST_PATH, GOAL_AREA_ICONS, goalDetailPath } from '../../goals/goalConstants';
 import { getGoalFeatureAreas } from '../../../lib/goalFeatureMap.js';
@@ -19,18 +19,6 @@ const RESOURCE_EVENTS = ['goals:changed'];
 const HORIZON_LABELS = {
   '1-year': '1Y', '3-year': '3Y', '5-year': '5Y',
   '10-year': '10Y', '20-year': '20Y', 'lifetime': 'Life'
-};
-
-const STALL_THRESHOLD_DAYS = 14;
-
-const getLastProgressDate = (goal) => {
-  const { lastProgressAt, createdAt } = goalTimeline(goal);
-  return lastProgressAt ?? createdAt;
-};
-
-const getDaysSince = (dateStr) => {
-  if (!dateStr) return null;
-  return Math.floor((Date.now() - new Date(dateStr).getTime()) / 86400000);
 };
 
 const GoalProgressWidget = memo(function GoalProgressWidget() {
@@ -45,13 +33,12 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
       // the goal set and every rendered/derived per-goal field are unchanged.
       // Covers: title, category, horizon, goalType (rendered as labels/icons),
       // progress (bar + % label), status + parentId + urgency (filter/sort
-      // inputs), and the last-progress timestamp + creation-date fallback that
-      // drive `daysSinceUpdate` / `isStalled` (a backfilled or corrected
-      // history entry or check-in mutates the latest timestamp without changing
-      // array length).
+      // inputs), and the last update and stall time that drive
+      // `daysSinceUpdate` / `isStalled` (a backfilled or corrected history
+      // entry or check-in changes them without changing array length).
       compare: (prev, next) => prev != null && equalListByKeys(prev.goals, next.goals, [
         'id', 'title', 'category', 'horizon', 'goalType', 'progress',
-        'status', 'parentId', 'urgency', getLastProgressDate,
+        'status', 'parentId', 'urgency', (goal) => goalStall(goal).lastUpdate, (goal) => goalStall(goal).stalledAt,
         // Related-page links are rendered per goal, so a changed override must re-render.
         (goal) => (goal.featureAreas || []).join(','),
       ]),
@@ -78,11 +65,11 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
       .filter(g => !g.parentId && g.status === 'active')
       .sort((a, b) => (b.urgency || 0) - (a.urgency || 0))
       .map(g => {
-        const daysSinceUpdate = getDaysSince(getLastProgressDate(g));
+        const { lastUpdate, stalledAt } = goalStall(g);
         return {
           ...g,
-          daysSinceUpdate,
-          isStalled: daysSinceUpdate !== null && daysSinceUpdate >= STALL_THRESHOLD_DAYS
+          daysSinceUpdate: Math.floor((Date.now() - Date.parse(lastUpdate)) / 86400000),
+          isStalled: stalledAt !== null && stalledAt <= Date.now(),
         };
       });
 
@@ -182,7 +169,7 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
         <div className="mt-4 pt-3 border-t border-port-border">
           <div className="flex items-center gap-1.5 text-xs text-port-warning">
             <AlertTriangle size={12} />
-            <span>{stalledCount} goal{stalledCount !== 1 ? 's' : ''} stalled ({STALL_THRESHOLD_DAYS}+ days idle)</span>
+            <span>{stalledCount} goal{stalledCount !== 1 ? 's' : ''} stalled ({STALL_DAYS}+ days idle)</span>
           </div>
         </div>
       )}
