@@ -77,7 +77,7 @@ function issuesFor(rules, game) {
   }
 }
 
-export default function TabletopRulesPanel({ game, mutate, onDirtyChange }) {
+export default function TabletopRulesPanel({ game, mutate, onDirtyChange, writer }) {
   const saved = format(game.rules);
   const [text, setText] = useState(saved);
   const [base, setBase] = useState(saved);
@@ -114,6 +114,7 @@ export default function TabletopRulesPanel({ game, mutate, onDirtyChange }) {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <TabletopWriterPanel
+        writer={writer}
         game={game}
         target="rules"
         placeholder="Translate the rulebook into a playable rules spec. Keep the card effects close to their printed text."
