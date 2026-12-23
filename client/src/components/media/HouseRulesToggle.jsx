@@ -14,9 +14,8 @@ export default function HouseRulesToggle({ on, onChange, additions, disabled = f
   if (on && !applies) return null;
   return (
     <label htmlFor={id} className="flex min-h-[44px] w-fit items-center gap-1 text-xs pointer-fine:sm:min-h-0">
-      <input id={id} type="checkbox" className="h-4 w-4" checked={on} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
-      House rules
-      {!on && <span className="text-port-text-muted">· left out of this render</span>}
+      <input id={id} type="checkbox" className="h-4 w-4 shrink-0" checked={on} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <span>House rules{!on && <span className="text-port-text-muted"> · left out of this render</span>}</span>
     </label>
   );
 }

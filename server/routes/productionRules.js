@@ -10,6 +10,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import {
   createProductionRule, deleteProductionRule, dismissRuleSuggestion, loadProductionRules, setProjectHouseRules, updateProductionRule,
 } from '../services/productionRules/store.js';
+import { readKeepRates } from '../services/productionRules/keepRates.js';
 import { countTakeReasons, ruleSuggestions } from '../services/productionRules/suggestions.js';
 
 const router = Router();
@@ -23,6 +24,10 @@ router.get('/', asyncHandler(async (_req, res) => {
     projectsOff: Object.keys(data.projects).filter((key) => data.projects[key].off),
     suggestions: ruleSuggestions(counts, data),
   });
+}));
+
+router.get('/keep-rates', asyncHandler(async (_req, res) => {
+  res.json(await readKeepRates());
 }));
 
 router.post('/suggestions/:reason/dismiss', asyncHandler(async (req, res) => {

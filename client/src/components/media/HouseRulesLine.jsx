@@ -26,7 +26,7 @@ export default function HouseRulesLine({ kind, projectId, revision = null }) {
   const suggestion = data?.suggestions[0];
   if (!enabled && !suggestion) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-xs">
       {enabled > 0 && (
         <>
           <label htmlFor={id} className="flex min-h-[44px] items-center gap-1 pointer-fine:sm:min-h-0">

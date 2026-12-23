@@ -427,6 +427,12 @@ When five rejected or bad takes over two or more videos and films have the same
 text ready. **Add** it, **Edit** the words first, or **Dismiss** it to stop
 suggesting a rule for that reason. PortOS only counts here; no model is asked.
 
+**Settings › House Rules** (`/settings/house-rules`) holds the list: switch a rule
+on or off, change its text and where it goes, add or delete one, and see how many
+takes led to it. **Keep rates** below it show how many of each model's stills and
+clips from the last 90 days a shot uses. A picture or clip counts once, even when
+several versions of a video hold it. A model with under 20 takes reads "too few".
+
 Refining a take, extending a clip, sequence coverage and a one-take prompt you
 typed yourself are sent without house rules.
 
@@ -434,8 +440,9 @@ API: `GET /api/production-rules` lists `{ rules, projectsOff, suggestions }`. `P
 `{ text, appliesTo, tags, enabled }`, `PATCH /:id` changes one and `DELETE /:id`
 removes it. `PUT /projects/:kind/:id` with `{ "off": true }` switches the rules off
 for one `music-video` or `film`. `POST /suggestions/:reason/dismiss` dismisses a
-suggestion. A render request takes `houseRules: false` in its
-card, `musicVideo` or `filmShot` fields.
+suggestion. `GET /keep-rates` returns `{ days, minimum, stills, clips, noModel }`. A
+render request takes `houseRules: false` in its card, `musicVideo` or `filmShot`
+fields.
 
 ## Compare takes
 
