@@ -11,6 +11,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { execGh, ensureForgeReachable } from './github/github.js';
+import { classifyGhError } from './github/ghHealth.js';
 import { getSelfLogin } from './prWatcher/discovery.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
@@ -415,17 +416,21 @@ async function readPullRequestChanges(pr, target, runGh) {
   return { diff: diff.value ?? null, commits: commits.value ?? null, error: diff.reason ?? commits.reason ?? null };
 }
 
+// `gh` is waiting, was cancelled, is signed out or cannot reach GitHub. A timeout does not count: one huge diff can cause it.
+const failsForEveryRequest = (error) => isExpectedGhSkipError(error)
+  || (error.code !== 'GATEWAY_TIMEOUT' && classifyGhError(error).status !== 'error');
+
 /**
  * A scan that ended because one request could not be read in full, so there is no verdict on it.
- * `unreadable` tells a sweep to go on with the next request. A `gh` that is waiting or was
- * cancelled would refuse the next one too, so that ends the sweep. `message` is for the operator:
- * it holds only fixed text and the reason GitHub or `gh` gave, never contribution content.
+ * `unreadable` tells a sweep to go on with the next request; it is absent when the next one would
+ * fail the same way, which ends the sweep. `message` is for the operator: it holds only fixed text
+ * and the reason GitHub or `gh` gave, never contribution content.
  */
 function unreadablePullRequest(pr, code, reason, { error = null, ...extra } = {}) {
   const cause = trimTo(firstLine(error?.message), 240);
   return failure(code, {
     ...extra,
-    ...(isExpectedGhSkipError(error) ? {} : { unreadable: pr.number }),
+    ...(error && failsForEveryRequest(error) ? {} : { unreadable: pr.number }),
     message: `Pull request #${pr.number} could not be read: ${reason}${cause ? ` (${cause})` : ''}.`,
   });
 }
