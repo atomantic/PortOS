@@ -23,7 +23,7 @@ import { uuidv4 } from '../../../lib/uuid.js';
 import { bounceDawSession, dawBounceEventsUrl } from '../../../services/apiDaw.js';
 import { listDawSunoSources, prepareDawIngredient, submitDawSuno } from '../../../services/apiDawSuno.js';
 import {
-  analyzeTrack, importTrackFromSuno, separateTrackStems, trackAudioUrl, trackImportEventsUrl, trackStemEventsUrl,
+  analyzeTrack, cancelTrackImport, importTrackFromSuno, separateTrackStems, trackAudioUrl, trackImportEventsUrl, trackStemEventsUrl,
 } from '../../../services/apiTracks.js';
 import {
   DAW_SUNO_INGREDIENT_MAX_SEC, DAW_SUNO_INGREDIENT_MIN_SEC, DAW_SUNO_STYLE_MAX, composeDawSunoStyle, dawSunoChips,
@@ -86,8 +86,10 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   const [matchTempo, setMatchTempo] = useState(true);
   const [imported, setImported] = useState(null); // { trackId, title }
   const [busy, setBusy] = useState(null);
+  const [lastAction, setLastAction] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [importJobId, setImportJobId] = useState(null);
   // Reuse a submission key only when the same request is sent again after a failure.
   const retry = useRef(null);
   const { waitFor, progress } = useJobTerminalFrame();
@@ -112,6 +114,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   async function act(name, task) {
     if (busy) return;
     setBusy(name);
+    setLastAction(name);
     setError('');
     setNotice('');
     try { await task(); }
@@ -151,7 +154,9 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
 
   const importSong = (url) => act('import', async () => {
     const { jobId } = await importTrackFromSuno(url, { silent: true });
-    const frame = await waitFor(trackImportEventsUrl(jobId));
+    setImportJobId(jobId);
+    const frame = await waitFor(trackImportEventsUrl(jobId)).finally(() => setImportJobId(null));
+    if (frame.type === 'canceled') { setNotice('Import cancelled.'); return; }
     if (frame.type !== 'complete') throw failure(frame, 'The Suno import did not finish');
     const next = await onImportTake({ trackId: frame.trackId });
     const lane = next.lanes.at(-1);
@@ -190,12 +195,23 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   const progressLabel = typeof progress?.progress === 'number' ? ` ${Math.round(progress.progress * 100)}%`
     : typeof progress?.percent === 'number' ? ` ${Math.round(progress.percent)}%` : '';
   const spinner = (name) => busy === name && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />;
+  const status = (
+    <>
+      {error && <p role="alert" className="break-words text-port-error">{error}</p>}
+      {!error && (notice || busy) && (
+        <p role="status" className="flex items-start gap-2">
+          {importJobId && <Loader2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />}
+          {notice || (progress?.message ? `${progress.message}…` : `Working…${progressLabel}`)}
+        </p>
+      )}
+      {importJobId && <button type="button" className={SMALL_BTN} onClick={() => cancelTrackImport(importJobId).catch(() => {})}>Cancel import</button>}
+    </>
+  );
 
   return (
     <Drawer open={open} onClose={busy ? () => {} : onClose} title="Suno" subtitle={session.title} size="md">
       <div className="space-y-5 text-sm text-gray-300">
-        {error && <p role="alert" className="text-port-error">{error}</p>}
-        {!error && (notice || busy) && <p role="status">{notice || `Working…${progressLabel}`}</p>}
+        {lastAction !== 'import' && status}
 
         <section aria-labelledby="daw-suno-ingredient" className="space-y-2">
           <h3 id="daw-suno-ingredient" className="text-xs font-semibold uppercase tracking-wider text-gray-400">1 · Audio ingredient</h3>
@@ -344,9 +360,10 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
               <input id="daw-suno-paste" className={FIELD_CLASS} value={paste} onChange={(event) => setPaste(event.target.value)} placeholder="https://suno.com/song/…" />
             </div>
             <button type="button" className={GHOST_BTN} disabled={!!busy || !isSunoSongUrl(paste)} onClick={() => importSong(paste.trim())}>
-              {spinner('import')} Import to lane
+              Import to lane
             </button>
           </div>
+          {lastAction === 'import' && status}
           <label className="flex min-h-9 items-center gap-2">
             <input type="checkbox" checked={matchTempo} onChange={(event) => setMatchTempo(event.target.checked)} />
             Match the session tempo ({session.bpm} BPM) when the song is within 15%
