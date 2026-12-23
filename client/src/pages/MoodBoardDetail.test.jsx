@@ -140,8 +140,18 @@ const renderPage = (initialEntries = ['/mood-boards/a']) => render(
   <MemoryRouter initialEntries={initialEntries}><MoodBoardDetail /></MemoryRouter>,
 );
 
-const boardNameValue = () => screen.getByLabelText('Name').value;
-const openTool = (name) => fireEvent.click(screen.getByRole('tab', { name }));
+const boardNameValue = () => screen.queryByLabelText('Name')?.value ?? screen.getByTitle('Rename board').textContent;
+const editName = async () => {
+  fireEvent.click(await screen.findByTitle('Rename board'));
+  return screen.getByLabelText('Name');
+};
+const openTool = (name) => fireEvent.click(within(screen.getByRole('navigation', { name: 'Board tools' })).getByRole('button', { name }));
+// `pin` starts the pin's name, such as "image 1".
+const openPinMenu = async (pin) => fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^Actions for ${pin}`) }));
+const pinAction = async (pin, name) => {
+  await openPinMenu(pin);
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -180,7 +190,7 @@ describe('MoodBoardDetail unsaved changes', () => {
   it('guards a dirty name, permits same-board tool and frame links, and discards on confirmation', async () => {
     mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [] });
     renderGuardedBoard();
-    const name = await screen.findByLabelText('Name');
+    const name = await editName();
     expect(beforeUnload()).toBe(false);
     fireEvent.change(name, { target: { value: 'Unfinished title' } });
     expect(beforeUnload()).toBe(true);
@@ -220,14 +230,15 @@ describe('MoodBoardDetail unsaved changes', () => {
     expect(await screen.findByRole('heading', { name: 'Boards index' })).toBeInTheDocument();
   });
 
-  it.each(['Style prompt', 'Negative prompt (optional)'])('guards dirty %s even with another tool visible', async (label) => {
+  it.each(['Style prompt', 'Negative prompt (optional)'])('guards dirty %s with another tool visible and with the tools closed', async (label) => {
     mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [], style: { prompt: 'Ink', negativePrompt: 'Gloss' } });
     renderGuardedBoard();
-    await screen.findByLabelText('Name');
+    await screen.findByTitle('Rename board');
     openTool('Style');
     fireEvent.change(await screen.findByLabelText(label), { target: { value: 'Draft style' } });
     expect(beforeUnload()).toBe(true);
     openTool('Add');
+    fireEvent.click(screen.getByRole('button', { name: 'Close board tools' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back to boards' }));
     expect(screen.getByText('Discard your unsaved board changes?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
@@ -241,7 +252,7 @@ describe('MoodBoardDetail board change events', () => {
     const board = { id: 'a', name: 'Board A', description: 'Saved prompt', items: [], style: { prompt: 'Ink', negativePrompt: 'Gloss' } };
     mockGetMoodBoard.mockResolvedValueOnce(board);
     renderPage();
-    const name = await screen.findByLabelText('Name');
+    const name = await editName();
     fireEvent.click(screen.getByText('Board prompt', { selector: 'summary' }));
     const description = screen.getByLabelText('Board prompt');
     const changed = socketHandlers.get('mood-board:changed');
@@ -278,32 +289,33 @@ describe('MoodBoardDetail board change events', () => {
 });
 
 describe('MoodBoardDetail item removal', () => {
-  it('keeps confirmation beside the trash control, before a long prompt, and removes only after confirmation', async () => {
-    const prompt = 'Dreamy soft-focus reference. '.repeat(120);
-    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [
-      { id: 'i1', type: 'image', imageUrl: '/data/images/one.png', caption: prompt },
-    ] });
-    mockRemoveMoodBoardItem.mockResolvedValue({ id: 'a', items: [] });
+  it('removes a pin only after confirmation and keeps the keyboard place on the wall', async () => {
+    const items = [
+      { id: 'i1', type: 'image', imageUrl: '/data/images/one.png' },
+      { id: 'i2', type: 'image', imageUrl: '/data/images/two.png' },
+    ];
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items });
+    mockRemoveMoodBoardItem.mockResolvedValue({ id: 'a', items: [items[1]] });
     renderPage();
-    const trigger = await screen.findByRole('button', { name: /^Remove image 1/ });
-    fireEvent.click(trigger);
+    const trigger = await screen.findByRole('button', { name: 'Actions for image 1' });
+    await pinAction('image 1', 'Remove');
     const confirmation = screen.getByRole('group', { name: 'Remove this mood board item?' });
-    expect(trigger.parentElement.nextElementSibling).toBe(confirmation);
-    expect(confirmation.nextElementSibling.textContent).toContain(prompt.trim());
     expect(document.activeElement).toBe(confirmation);
-    expect(mockRemoveMoodBoardItem).not.toHaveBeenCalled();
     fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByText('Remove this item?')).toBeNull();
-    expect(mockRemoveMoodBoardItem).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(trigger);
-    fireEvent.click(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+
+    await pinAction('image 1', 'Remove');
     fireEvent.keyDown(screen.getByRole('group', { name: 'Remove this mood board item?' }), { key: 'Escape' });
     expect(screen.queryByText('Remove this item?')).toBeNull();
-    expect(document.activeElement).toBe(trigger);
-    fireEvent.click(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(mockRemoveMoodBoardItem).not.toHaveBeenCalled();
+
+    await pinAction('image 1', 'Remove');
     fireEvent.click(screen.getByRole('button', { name: 'Remove', exact: true }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Remove image 1/ })).toBeNull());
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Preview image / })).toHaveLength(1));
     expect(mockRemoveMoodBoardItem).toHaveBeenCalledWith('a', 'i1', { silent: true });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Preview image 1' }));
   });
 });
 
@@ -407,7 +419,7 @@ describe('MoodBoardDetail stale-response guards', () => {
     const { rerender } = renderPage();
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
 
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Edited A' } });
+    fireEvent.change(await editName(), { target: { value: 'Edited A' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
     fireEvent.click(screen.getByRole('tab', { name: 'Note' }));
     fireEvent.change(screen.getByLabelText('Note', { selector: 'textarea' }), { target: { value: 'A note' } });
@@ -419,7 +431,7 @@ describe('MoodBoardDetail stale-response guards', () => {
     expect(screen.getByLabelText('Image URL')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Pin to board' })).not.toBeDisabled();
     fireEvent.change(screen.getByLabelText('Image URL'), { target: { value: 'https://example.com/b.png' } });
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Edited B' } });
+    fireEvent.change(await editName(), { target: { value: 'Edited B' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
 
     await act(async () => {
@@ -455,10 +467,10 @@ describe('MoodBoardDetail stale-response guards', () => {
 
     currentId = 'missing';
     rerender(<MemoryRouter><MoodBoardDetail /></MemoryRouter>);
-    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Rename board')).not.toBeInTheDocument();
     await act(async () => { nextLoad.reject(Object.assign(new Error('Not found'), { status: 404 })); });
     expect(screen.getByText('This mood board doesn’t exist.')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Rename board')).not.toBeInTheDocument();
     expect(mockToastError).toHaveBeenCalledExactlyOnceWith('Mood board not found');
 
     await act(async () => { oldSync.reject(new Error('Sync failed')); });
@@ -478,7 +490,7 @@ describe('MoodBoardDetail live refresh after the board changes', () => {
     await act(async () => changed({ id: 'a' }));
 
     expect(await screen.findByText('This mood board doesn’t exist.')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Rename board')).not.toBeInTheDocument();
     expect(mockToastError).toHaveBeenCalledExactlyOnceWith('Mood board not found');
   });
 
@@ -630,7 +642,7 @@ describe('MoodBoardDetail X post import', () => {
 
     openTool('Import');
     fireEvent.change(screen.getByLabelText('Post URL'), { target: { value: 'https://x.com/user/status/1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    fireEvent.click(within(screen.getByRole('complementary', { name: 'Board tools' })).getByRole('button', { name: 'Import' }));
 
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith('Added 1 item from the post'));
     expect(mockImportMoodBoardXPost).toHaveBeenCalledWith('a', 'https://x.com/user/status/1', { silent: true });
@@ -646,7 +658,7 @@ describe('MoodBoardDetail X post import', () => {
 
     openTool('Import');
     fireEvent.change(screen.getByLabelText('Post URL'), { target: { value: 'https://x.com/user/status/1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    fireEvent.click(within(screen.getByRole('complementary', { name: 'Board tools' })).getByRole('button', { name: 'Import' }));
 
     await waitFor(() => expect(mockToastError).toHaveBeenCalledExactlyOnceWith(message));
     expect(screen.getByLabelText('Post URL')).toHaveValue('https://x.com/user/status/1');
@@ -659,7 +671,7 @@ describe('MoodBoardDetail item-type tabs (#7244)', () => {
     renderPage();
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
 
-    const image = screen.getByRole('tab', { name: 'Image' });
+    const image = await screen.findByRole('tab', { name: 'Image' });
     const note = screen.getByRole('tab', { name: 'Note' });
     expect(image).toHaveAttribute('tabindex', '0');
     expect(note).toHaveAttribute('tabindex', '-1');
@@ -694,7 +706,7 @@ describe('MoodBoardDetail video items (#4188)', () => {
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
 
     const playButton = screen.getByRole('button', { name: /^Play video / });
-    expect(playButton.querySelector('img').getAttribute('src')).toBe('/data/video-thumbnails/upload-ab12cd34.jpg');
+    expect(playButton.querySelector('img').getAttribute('src')).toBe('/data/video-poster-thumbnails/upload-ab12cd34.webp');
     fireEvent.click(playButton);
     await waitFor(() => {
       const video = container.querySelector('video');
@@ -703,32 +715,26 @@ describe('MoodBoardDetail video items (#4188)', () => {
     });
   });
 
-  it('uses a separate frame count and item-specific control names for each video', async () => {
-    const items = [
+  it('extracts four frames from the menu, or a chosen number from the frame picker', async () => {
+    const board = { id: 'a', name: 'Board A', items: [
       { id: 'video-a', type: 'video', mediaKey: 'video:coast.mp4', caption: 'Rocky coast' },
       { id: 'video-b', type: 'video', mediaKey: 'video:forest.mp4', caption: 'Forest path' },
-    ];
-    const board = { id: 'a', name: 'Board A', items };
+    ] };
     mockGetMoodBoard.mockResolvedValueOnce(board);
     mockExtractMoodBoardItemFrames.mockResolvedValue({ board, added: 0 });
     renderPage();
 
-    const coast = await screen.findByRole('spinbutton', { name: 'Frames to extract from video 1 (Rocky coast)' });
-    const forest = screen.getByRole('spinbutton', { name: 'Frames to extract from video 2 (Forest path)' });
-    fireEvent.change(coast, { target: { value: '7' } });
-    fireEvent.blur(coast);
-    expect(coast).toHaveValue(7);
-    expect(forest).toHaveValue(4);
-    expect(screen.getByRole('button', { name: 'Pick frames from video 2 (Forest path)' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Remove video 1 (Rocky coast)' })).toBeEnabled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Extract frames to board from video 1 (Rocky coast)' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Extract frames to board from video 1 (Rocky coast)' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Extract frames to board from video 2 (Forest path)' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Extract frames to board from video 2 (Forest path)' })).toBeEnabled());
+    await pinAction('video 1', 'Extract 4 frames');
+    await waitFor(() => expect(screen.queryByText('Extracting frames…')).toBeNull());
+    await pinAction('video 2', 'Pick frames…');
+    const count = screen.getByRole('spinbutton', { name: 'Number of evenly spaced frames' });
+    fireEvent.change(count, { target: { value: '7' } });
+    fireEvent.blur(count);
+    fireEvent.click(screen.getByRole('button', { name: 'Add 7 spaced frames' }));
+    await waitFor(() => expect(screen.queryByTestId('frame-picker-video')).toBeNull());
     expect(mockExtractMoodBoardItemFrames.mock.calls).toEqual([
-      ['a', 'video-a', 7, { silent: true }],
-      ['a', 'video-b', 4, { silent: true }],
+      ['a', 'video-a', 4, { silent: true }],
+      ['a', 'video-b', 7, { silent: true }],
     ]);
   });
 
@@ -751,6 +757,8 @@ describe('MoodBoardDetail video items (#4188)', () => {
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
 
     const poster = screen.getByRole('button', { name: /^Play video / }).querySelector('img');
+    expect(poster.getAttribute('src')).toBe('/data/video-poster-thumbnails/abc123.webp');
+    fireEvent.error(poster);
     expect(poster.getAttribute('src')).toBe('/data/video-thumbnails/abc123.jpg');
     fireEvent.error(poster);
     expect(poster.getAttribute('src')).toBe('/data/video-thumbnails/downloaded-abc123.jpg');
@@ -770,7 +778,7 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
       .mockResolvedValueOnce({ id: 'b', name: 'Board B', items: [] });
     const { rerender } = renderPage();
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
-    fireEvent.click(screen.getByRole('button', { name: /^Prompt from media for / }));
+    await pinAction('image 1', 'Prompt from media');
     fireEvent.click(screen.getByRole('button', { name: 'mock-generate' }));
 
     currentId = 'b';
@@ -796,9 +804,12 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
     renderPage();
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
 
-    // One analyzable item → exactly one analyze button; the text item and the
-    // external-URL pin get none.
-    expect(screen.getAllByRole('button', { name: /^Prompt from media for / })).toHaveLength(1);
+    for (const [pin, offered] of [['image 1', true], ['note 2', false], ['image 3', false]]) {
+      await openPinMenu(pin);
+      await screen.findByRole('menuitem', { name: 'Remove' });
+      expect(Boolean(screen.queryByRole('menuitem', { name: 'Prompt from media' }))).toBe(offered);
+      await openPinMenu(pin);
+    }
   });
 
   it.each([null, 'Keep this caption'])('persists only analysis when the caption is %j', async (caption) => {
@@ -819,7 +830,7 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
     renderPage();
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
 
-    fireEvent.click(screen.getByRole('button', { name: /^Prompt from media for / }));
+    await pinAction('image 1', 'Prompt from media');
     expect(screen.getByTestId('pfm-modal')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'mock-generate' }));
@@ -835,16 +846,11 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
       }, { silent: true });
     });
 
-    // The persisted item flows back into board state: the card badge flips and
+    // The persisted item flows back into board state: the header counts it and
     // the modal now shows the stored analysis.
-    await screen.findByRole('button', { name: /^View prompt from media for / });
-    expect(screen.getByLabelText('Saved analysis prompt')).toHaveValue('a moody castle at dusk');
-    if (caption) {
-      expect(screen.getByTitle(`Caption: ${caption}`)).toBeInTheDocument();
-      expect(screen.queryByText('Default caption')).not.toBeInTheDocument();
-    } else {
-      expect(screen.getByText('Default caption')).toBeInTheDocument();
-    }
+    expect(await screen.findByLabelText('Saved analysis prompt')).toHaveValue('a moody castle at dusk');
+    expect(screen.getByText(/all analyzed/)).toBeInTheDocument();
+    if (caption) expect(screen.getByText(caption)).toBeInTheDocument();
   });
 
   it('removes a stored analysis only after confirming in the modal', async () => {
@@ -860,7 +866,7 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
     renderPage();
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
 
-    fireEvent.click(screen.getByRole('button', { name: /^View prompt from media for / }));
+    await pinAction('image 1', 'Prompt from media');
     const openConfirmation = () => {
       fireEvent.click(screen.getByRole('button', { name: 'Remove saved analysis' }));
       return screen.getByRole('group', { name: 'Remove saved analysis?' });
@@ -872,194 +878,146 @@ describe('MoodBoardDetail item analysis (#4188 Phase 3)', () => {
     const confirmation = openConfirmation();
     expect(mockUpdateMoodBoardItem).not.toHaveBeenCalled();
     fireEvent.click(within(confirmation).getByRole('button', { name: 'Remove analysis' }));
-    await screen.findByRole('button', { name: /^Prompt from media for / });
+    await waitFor(() => expect(screen.queryByText(/analyzed/)).toBeNull());
     expect(mockUpdateMoodBoardItem).toHaveBeenCalledExactlyOnceWith('a', 'i1', { analysis: null }, { silent: true });
     expect(screen.queryByLabelText('Saved analysis prompt')).toBeNull();
   });
 
-  it('displays the analyzed prompt indicator and value over the default caption', async () => {
-    const analyzedItem = {
-      id: 'i1',
-      type: 'image',
-      mediaKey: 'image:pic.png',
-      caption: 'default caption from pin',
-      analysis: {
-        prompt: 'detailed analyzed prompt',
-      },
-    };
-    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [analyzedItem] });
-    mockUpdateMoodBoardItem.mockResolvedValueOnce({
-      ...analyzedItem,
-      analysis: { prompt: 'updated analyzed prompt' },
-    });
+  it('marks analyzed pins only while other pictures still wait for analysis', async () => {
+    const analyzed = { id: 'i1', type: 'image', mediaKey: 'image:one.png', analysis: { prompt: 'Soft light' } };
+    const waiting = { id: 'i2', type: 'image', mediaKey: 'image:two.png' };
+    const note = { id: 'i3', type: 'text', text: 'Slow pans' };
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [analyzed, waiting, note] });
     renderPage();
-    await waitFor(() => expect(boardNameValue()).toBe('Board A'));
+    expect(await screen.findByText('3 items · 1 analyzed')).toBeInTheDocument();
+    expect(screen.getAllByRole('img', { name: 'Analyzed' })).toHaveLength(1);
 
-    expect(screen.getByTestId('item-indicator-analyzed')).toBeInTheDocument();
-    expect(screen.getByText('Analyzed prompt')).toBeInTheDocument();
-    expect(screen.getByText('default caption from pin')).toBeInTheDocument();
-
-    const input = screen.getByLabelText('Analyzed prompt');
-    expect(input).toHaveValue('detailed analyzed prompt');
-
-    fireEvent.change(input, { target: { value: 'updated analyzed prompt' } });
-    fireEvent.blur(input);
-
-    await waitFor(() => {
-      expect(mockUpdateMoodBoardItem).toHaveBeenCalledWith('a', 'i1', {
-        analysis: {
-          prompt: 'updated analyzed prompt',
-        },
-        prompt: 'updated analyzed prompt',
-      }, { silent: true });
-    });
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [analyzed, note] });
+    await act(async () => socketHandlers.get('mood-board:changed')({ id: 'a' }));
+    expect(screen.getByText('2 items · all analyzed')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Analyzed' })).toBeNull();
   });
 
-  it('displays the prompt indicator and value for items with prompt but no analysis', async () => {
-    const itemWithPrompt = {
-      id: 'i2',
-      type: 'image',
-      mediaKey: 'image:pic2.png',
-      prompt: 'explicit prompt text',
-      caption: 'default caption',
-    };
-    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [itemWithPrompt] });
-    renderPage();
-    await waitFor(() => expect(boardNameValue()).toBe('Board A'));
-
-    expect(screen.getByTestId('item-indicator-prompt')).toBeInTheDocument();
-    expect(screen.getByTestId('item-indicator-prompt')).toHaveTextContent('Prompt');
-    const input = screen.getByLabelText('Item prompt');
-    expect(input).toHaveValue('explicit prompt text');
-    expect(input).not.toHaveAttribute('maxlength');
-  });
-
-  it('displays only default caption with no indicator when item has not been analyzed or given a prompt', async () => {
-    const pinItem = {
-      id: 'i3',
-      type: 'image',
-      imageUrl: '/data/images/pin.jpg',
-      caption: 'simple pin description',
-    };
-    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [pinItem] });
-    renderPage();
-    await waitFor(() => expect(boardNameValue()).toBe('Board A'));
-
-    expect(screen.queryByTestId('item-indicator-analyzed')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('item-indicator-prompt')).not.toBeInTheDocument();
-    expect(screen.getByText('Caption')).toBeInTheDocument();
-    const input = screen.getByLabelText('Item caption');
-    expect(input).toHaveValue('simple pin description');
-  });
+  const savesFrom = {
+    prompt: { action: 'Prompt text', leave: () => fireEvent.click(screen.getByRole('button', { name: 'Done' })) },
+    caption: { action: /caption$/, leave: (field) => fireEvent.blur(field) },
+  };
 
   it.each([
     {
-      name: 'analyzed prompt',
-      item: { id: 'analyzed', type: 'image', analysis: { prompt: 'Original', negativePrompt: 'blur' }, caption: 'Original' },
-      label: 'Analyzed prompt',
-      limit: 8000,
-      patch: { analysis: { prompt: 'Updated line one\nUpdated line two', negativePrompt: 'blur' }, prompt: 'Updated line one\nUpdated line two' },
+      name: 'analyzed prompt, leaving its caption alone',
+      item: { id: 'analyzed', type: 'image', analysis: { prompt: 'Original', negativePrompt: 'blur' }, caption: 'Keep this caption' },
+      editor: 'prompt', label: 'Analyzed prompt', limit: 8000,
+      patch: { analysis: { prompt: 'Line one\nLine two', negativePrompt: 'blur' }, prompt: 'Line one\nLine two' },
     },
     {
-      name: 'explicit prompt with a separate caption',
+      name: 'explicit prompt',
       item: { id: 'prompt', type: 'image', prompt: 'Original', caption: 'Keep this caption' },
-      label: 'Item prompt',
-      limit: 16000,
-      patch: { prompt: 'Updated line one\nUpdated line two' },
+      editor: 'prompt', label: 'Item prompt', limit: 16000,
+      patch: { prompt: 'Line one\nLine two' },
     },
     {
-      name: 'gallery caption used as a prompt',
-      item: { id: 'gallery', type: 'image', mediaKey: 'image:example.png', caption: 'Original' },
-      label: 'Item prompt',
-      limit: 10000,
-      patch: { caption: 'Updated line one\nUpdated line two' },
+      name: 'caption of a pin that has a prompt',
+      item: { id: 'both', type: 'image', prompt: 'A long prompt', caption: 'Original' },
+      editor: 'caption', label: 'Item caption', limit: 10000,
+      patch: { caption: 'Line one\nLine two' },
     },
     {
-      name: 'caption',
-      item: { id: 'caption', type: 'text', text: 'A note', caption: 'Original' },
-      label: 'Item caption',
-      limit: 10000,
-      patch: { caption: 'Updated line one\nUpdated line two' },
-    },
-    {
-      name: 'empty caption',
+      name: 'empty caption of a note',
       item: { id: 'empty', type: 'text', text: 'A note', caption: null },
-      label: 'Item caption',
-      initial: '',
-      limit: 10000,
-      patch: { caption: 'Updated line one\nUpdated line two' },
+      editor: 'caption', label: 'Item caption', initial: '', limit: 10000,
+      patch: { caption: 'Line one\nLine two' },
     },
-  ])('edits the $name as multiline text and saves only on a changed blur', async ({ item, label, initial = 'Original', limit, patch }) => {
+  ])('edits the $name and saves only a changed, allowed text', async ({ item, editor, label, initial = 'Original', limit, patch }) => {
+    const { action, leave } = savesFrom[editor];
+    const pin = item.type === 'text' ? 'note 1' : 'image 1';
     mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [item] });
     mockUpdateMoodBoardItem.mockResolvedValueOnce({ ...item, ...patch });
     renderPage();
-    const field = await screen.findByLabelText(label);
-
-    expect(field.tagName).toBe('TEXTAREA');
-    expect(field).not.toHaveAttribute('maxlength');
+    await pinAction(pin, action);
+    let field = screen.getByRole('textbox', { name: label });
     expect(field).toHaveValue(initial);
-    fireEvent.blur(field);
-    expect(mockUpdateMoodBoardItem).not.toHaveBeenCalled();
+    leave(field);
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: label })).toBeNull());
 
-    const overLimit = 'x'.repeat(limit + 1);
-    fireEvent.change(field, { target: { value: overLimit } });
-    fireEvent.blur(field);
-    expect(field).toHaveValue(overLimit);
+    await pinAction(pin, action);
+    field = screen.getByRole('textbox', { name: label });
+    fireEvent.change(field, { target: { value: 'x'.repeat(limit + 1) } });
+    leave(field);
     expect(field).toHaveAccessibleDescription(/1 character over the limit/);
     expect(mockUpdateMoodBoardItem).not.toHaveBeenCalled();
 
-    fireEvent.change(field, { target: { value: '  Updated line one\nUpdated line two  ' } });
-    expect(field).toHaveValue('  Updated line one\nUpdated line two  ');
-    expect(mockUpdateMoodBoardItem).not.toHaveBeenCalled();
-    fireEvent.blur(field);
-    await waitFor(() => expect(mockUpdateMoodBoardItem).toHaveBeenCalledWith('a', item.id, patch, { silent: true }));
+    fireEvent.change(field, { target: { value: '  Line one\nLine two  ' } });
+    leave(field);
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: label })).toBeNull());
+    expect(mockUpdateMoodBoardItem).toHaveBeenCalledExactlyOnceWith('a', item.id, patch, { silent: true });
   });
 
-  it('keeps an edited card draft when the board rerenders or its save fails', async () => {
-    const item = { id: 'prompt', type: 'image', prompt: 'Original' };
-    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [item] });
+  it.each(['caption', 'prompt'])('keeps an edited %s draft when its save fails', async (editor) => {
+    const { action, leave } = savesFrom[editor];
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [{ id: 'pin', type: 'image', prompt: 'Original', caption: 'Words' }] });
     mockUpdateMoodBoardItem.mockRejectedValueOnce(new Error('This pin was removed from the board'));
     renderPage();
-    const field = await screen.findByLabelText('Item prompt');
-
+    await pinAction('image 1', action);
+    const field = screen.getByRole('textbox', { name: `Item ${editor}` });
     fireEvent.change(field, { target: { value: 'Draft\nsecond line' } });
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed board' } });
-    expect(field).toHaveValue('Draft\nsecond line');
-    fireEvent.blur(field);
+    leave(field);
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('This pin was removed from the board'));
+    await act(async () => {});
+    expect(field).toBeInTheDocument();
     expect(field).toHaveValue('Draft\nsecond line');
+    if (editor === 'caption') return;
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(screen.queryByRole('textbox', { name: 'Item prompt' })).toBeNull();
+    expect(mockUpdateMoodBoardItem).toHaveBeenCalledOnce();
+  });
+
+  it('opens a caption by clicking it and drops the draft on Escape', async () => {
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [{ id: 'pin', type: 'image', imageUrl: '/data/images/pin.jpg', caption: 'Blue hour' }] });
+    renderPage();
+    fireEvent.click(await screen.findByText('Blue hour'));
+    const field = screen.getByLabelText('Item caption');
+    fireEvent.change(field, { target: { value: 'Something else' } });
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.queryByLabelText('Item caption')).toBeNull();
+    expect(screen.getByText('Blue hour')).toBeInTheDocument();
+    expect(mockUpdateMoodBoardItem).not.toHaveBeenCalled();
   });
 });
 
 describe('MoodBoardDetail layout', () => {
-  it('shows pins first with every board tool one tap away in the side rail', async () => {
-    mockGetMoodBoard.mockResolvedValueOnce({
-      id: 'a',
-      name: 'Board A',
-      items: [{ id: 'mbi-1', type: 'image', imageUrl: '/data/images/pic.jpg', caption: 'Pic 1' }],
-    });
+  it('keeps the tools closed until one is chosen, and a tool mounted once it was opened', async () => {
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [{ id: 'mbi-1', type: 'image', imageUrl: '/data/images/pic.jpg', caption: 'Pic 1' }] });
     renderPage();
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
-    // The "Used by" row loads after the board does; let it settle inside act.
-    await act(async () => {});
+    expect(screen.queryByRole('complementary', { name: 'Board tools' })).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
 
-    const itemsSection = screen.getByRole('region', { name: 'Mood board items' });
-    const tools = screen.getByRole('complementary', { name: 'Board tools' });
-    expect(itemsSection.parentElement).toBe(tools.parentElement);
-    expect(itemsSection.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(itemsSection.parentElement.className).toContain('@4xl/board:grid-cols-[minmax(0,1fr)_24rem]');
-
-    // Add is the default tool; other tools mount on first visit and stay mounted when hidden.
-    expect(tools).toContainElement(screen.getByRole('button', { name: 'Pin to board' }));
-    expect(screen.queryByRole('button', { name: 'Import pins' })).toBeNull();
-    expect(screen.queryByTestId('generate-more-panel')).toBeNull();
     openTool('Generate');
-    expect(screen.getByTestId('generate-more-panel')).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Board tools' })).toContainElement(screen.getByTestId('generate-more-panel'));
     openTool('Import');
     expect(screen.getByRole('heading', { name: 'Import from Pinterest' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Import from an X post' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Pin to board' })).toBeNull();
     expect(screen.getByTestId('generate-more-panel')).toBeInTheDocument();
+    openTool('Import');
+    expect(screen.queryByRole('complementary', { name: 'Board tools' })).toBeNull();
+  });
+
+  it('keeps an unsaved board prompt through closing the tools and offers to save it from the header', async () => {
+    const board = { id: 'a', name: 'Board A', description: 'Old', items: [{ id: 'n', type: 'text', text: 'Note' }] };
+    mockGetMoodBoard.mockResolvedValueOnce(board);
+    mockUpdateMoodBoard.mockResolvedValueOnce({ ...board, description: 'Draft' });
+    renderPage();
+    await waitFor(() => expect(boardNameValue()).toBe('Board A'));
+    openTool('Add');
+    fireEvent.click(screen.getByText('Board prompt', { selector: 'summary' }));
+    fireEvent.change(screen.getByLabelText('Board prompt'), { target: { value: 'Draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close board tools' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add' }));
+    openTool('Add');
+    expect(screen.getByLabelText('Board prompt')).toHaveValue('Draft');
+    openTool('Add');
+    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+    await waitFor(() => expect(mockUpdateMoodBoard).toHaveBeenCalledWith('a', { name: 'Board A', description: 'Draft' }, { silent: true }));
   });
 
   it('edits the board prompt as a multi-line field in the tool panel', async () => {
@@ -1068,7 +1026,7 @@ describe('MoodBoardDetail layout', () => {
     renderPage();
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
 
-    const tools = screen.getByRole('complementary', { name: 'Board tools' });
+    const tools = await screen.findByRole('complementary', { name: 'Board tools' });
     fireEvent.click(screen.getByText('Board prompt', { selector: 'summary' }));
     const field = screen.getByLabelText('Board prompt');
     expect(tools).toContainElement(field);
@@ -1105,22 +1063,11 @@ describe('MoodBoardDetail layout', () => {
     mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', description: '', items: [], style: { prompt: 'x'.repeat(5001) } });
     renderPage();
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
+    await screen.findByRole('complementary', { name: 'Board tools' });
     fireEvent.click(screen.getByText('Board prompt', { selector: 'summary' }));
     expect(screen.getByRole('button', { name: 'Use style as Board prompt' })).toBeDisabled();
     expect(screen.getByText(/Shorten the Style prompt to 5,000/)).toBeInTheDocument();
     expect(screen.getByLabelText('Board prompt')).toHaveValue('');
-  });
-
-  it('remembers the last tool used for the next board', async () => {
-    mockGetMoodBoard.mockResolvedValue({ id: 'a', name: 'Board A', items: [] });
-    const { unmount } = renderPage();
-    await waitFor(() => expect(boardNameValue()).toBe('Board A'));
-    openTool('Import');
-    unmount();
-    renderPage();
-    await waitFor(() => expect(boardNameValue()).toBe('Board A'));
-    expect(screen.getByRole('tab', { name: 'Import' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('button', { name: 'Import pins' })).toBeInTheDocument();
   });
 });
 
@@ -1154,7 +1101,8 @@ describe('MoodBoardDetail phone tool sheet', () => {
     renderPage(['/mood-boards/a?tool=style']);
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
     expect(screen.queryByRole('dialog', { name: 'Board tools' })).toBeNull();
-    expect(screen.getByRole('navigation', { name: 'Board tools' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to board' }));
+    expect(screen.getByRole('dialog', { name: 'Board tools' })).toContainElement(screen.getByRole('button', { name: 'Pin to board' }));
   });
 });
 
@@ -1166,10 +1114,11 @@ describe('MoodBoardDetail note render', () => {
       jobId: 'job-1', item: { ...note, render: { status: 'queued', jobId: 'job-1', error: null } },
     });
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Render' }));
+    await pinAction('note 1', 'Render as image');
     expect(mockRenderMoodBoardItem).toHaveBeenCalledWith('a', 'n1', { silent: true });
-    expect(await screen.findByRole('button', { name: 'Rendering…' })).toBeDisabled();
-    expect(screen.getByTestId('item-rendering')).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent('Rendering…');
+    await openPinMenu('note 1');
+    expect(await screen.findByRole('menuitem', { name: 'Rendering…' })).toBeDisabled();
 
     mockGetMoodBoard.mockResolvedValueOnce({
       id: 'a', name: 'Board A',
@@ -1177,7 +1126,6 @@ describe('MoodBoardDetail note render', () => {
     });
     await act(async () => { await socketHandlers.get('mood-board:item-render')({ boardId: 'a', itemId: 'n1', status: 'done' }); });
     expect(await screen.findByRole('button', { name: /^Preview image / })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Render/ })).toBeNull();
   });
 
   it('shows why a render failed and offers it again', async () => {
@@ -1186,8 +1134,9 @@ describe('MoodBoardDetail note render', () => {
       items: [{ id: 'n1', type: 'text', text: 'Motif', render: { status: 'failed', jobId: 'j', error: 'out of memory' } }],
     });
     renderPage();
-    expect(await screen.findByText('Render failed: out of memory')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Render' })).toBeEnabled();
+    expect(await screen.findByText('out of memory')).toBeInTheDocument();
+    await openPinMenu('note 1');
+    expect(await screen.findByRole('menuitem', { name: 'Render as image' })).toBeEnabled();
   });
 });
 
@@ -1234,7 +1183,7 @@ describe('MoodBoardDetail direct upload', () => {
       expect.objectContaining({ type: 'image', mediaKey: 'image:upload-image.png', prompt: 'Paper boat' }),
       expect.objectContaining({ type: 'video', mediaKey: 'video:upload-video.mp4', imageUrl: '/data/video-thumbnails/upload-video-thumb.jpg', prompt: 'Clouds' }),
     ]);
-    expect(screen.getAllByLabelText('Item prompt')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Actions for / })).toHaveLength(2);
   });
 
   it('finishes the active upload on its original board and stops queued files after navigation', async () => {
@@ -1252,7 +1201,7 @@ describe('MoodBoardDetail direct upload', () => {
     await waitFor(() => expect(boardNameValue()).toBe('Board b'));
     await act(async () => upload.resolve(savedImage));
     expect(mockUploadRequest.mock.calls.map(([path]) => path)).toEqual(['/image-gen/upload', '/mood-boards/a/items']);
-    expect(screen.queryByLabelText('Item prompt')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Actions for / })).toBeNull();
     expect(screen.queryByRole('list', { name: 'Import queue' })).toBeNull();
     expect(mockToastError).not.toHaveBeenCalled();
   });
@@ -1263,12 +1212,11 @@ it('keeps one visible item when the gallery returns an already pinned asset', as
   const item = { id: 'existing-pin', type: 'image', mediaKey: 'image:pic.png', imageUrl: '/data/images/pic.png', caption: 'Legacy gallery caption' };
   mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [item] });
   mockAddMoodBoardItem.mockResolvedValue(item);
-  renderPage();
+  renderPage(['/mood-boards/a?tool=add']);
   fireEvent.click(await screen.findByRole('button', { name: 'Pick from gallery' }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Choose fixture' })); });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Choose fixture' })); });
   expect(screen.getAllByRole('button', { name: /^Preview image / })).toHaveLength(1);
-  expect(screen.getByLabelText('Item prompt')).not.toHaveAttribute('maxlength');
 });
 
 it('accepts a >2048-char data:image URL without input truncation and surfaces server error messages when pinning fails', async () => {
@@ -1297,22 +1245,21 @@ it('accepts a >2048-char data:image URL without input truncation and surfaces se
 });
 
 
-it('offers source navigation for web URLs while leaving non-web provenance as text', async () => {
-  const sources = ['https://x.com/example/status/123', 'https://www.pinterest.com/pin/123/', 'https://www.youtube.com/watch?v=123'];
+it('links a pin to its web source and never prints or links a source that is not a web address', async () => {
+  const sources = ['https://x.com/example/status/123', 'frame:clip.mp4', '/data/images/local.png', 'javascript:alert(1)'];
   mockGetMoodBoard.mockResolvedValueOnce({
     id: 'a', name: 'Board A',
-    items: [...sources, null, 'frame:clip.mp4', 'javascript:alert(1)'].map((source, index) => ({
-      id: `source-${index}`, type: 'text', text: 'Reference', source,
-    })),
+    items: sources.map((source, index) => ({ id: `source-${index}`, type: 'text', text: 'Reference', source })),
   });
   renderPage();
-  await waitFor(() => expect(boardNameValue()).toBe('Board A'));
-  const links = screen.getAllByRole('link', { name: 'Visit source' });
-  expect(links.map(link => link.getAttribute('href'))).toEqual(sources);
-  for (const link of links) {
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-  }
-  expect(screen.getByText('frame:clip.mp4')).toBeInTheDocument();
-  expect(screen.getByText('javascript:alert(1)')).toBeInTheDocument();
+  await openPinMenu('note 1');
+  const link = await screen.findByRole('menuitem', { name: 'Visit source' });
+  expect(link).toHaveAttribute('href', sources[0]);
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  for (const source of sources) expect(screen.queryByText(source)).toBeNull();
+  await openPinMenu('note 1');
+  for (const pin of ['note 2', 'note 3', 'note 4']) await openPinMenu(pin);
+  expect(await screen.findAllByRole('menuitem', { name: 'Remove' })).toHaveLength(3);
+  expect(screen.queryByRole('menuitem', { name: 'Visit source' })).toBeNull();
 });
