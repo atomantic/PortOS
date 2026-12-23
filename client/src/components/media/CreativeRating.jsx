@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { StickyNote } from '../icons';
-import BlurCommitTextarea from '../ui/BlurCommitTextarea';
+import LimitedTextarea from '../ui/LimitedTextarea';
 import RatingButtons from './RatingButtons';
 import { NOTE_MAX_LENGTH } from '../../../../server/lib/mediaAnnotationConstraints.js';
 
@@ -46,7 +46,7 @@ export default function CreativeRating({ annotationKey, annotations, onUpdate, l
               <span className="font-medium">{other.authorName || 'Other machine'}:</span> {other.note}
             </p>
           ))}
-          <BlurCommitTextarea value={note} onCommit={save} flushOnUnmount maxLength={NOTE_MAX_LENGTH} rows={2}
+          <LimitedTextarea value={note} onCommit={save} flushOnUnmount limit={NOTE_MAX_LENGTH} rows={2}
             aria-label={`Note, ${label}`} placeholder="What works or doesn't"
             className="w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text" />
         </div>
