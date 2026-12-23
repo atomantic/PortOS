@@ -42,6 +42,35 @@ One causal beat per shot, in order. Diegetic audio only, no music.`;
 
 export default function CommissionConfigForm({ form, patchForm, saving, onSave, onCancel, saveLabel = 'Save' }) {
   const userTimezone = useUserTimezone();
+  const schedule = (
+    <section className="space-y-3 border-t border-port-border pt-4">
+      <h3 className="text-sm font-semibold text-gray-200">Schedule</h3>
+      <CronSchedulePicker
+        value={form.schedule}
+        valueShape="commission"
+        timezone={form.schedule.timezone || userTimezone}
+        onChange={(next) => patchForm(['schedule'], next)}
+      />
+    </section>
+  );
+  // Who processes this commission.
+  const writer = (
+    <section className="space-y-2 border-t border-port-border pt-4">
+      <h3 className="text-sm font-semibold text-gray-200">AI provider &amp; model</h3>
+      <p className="text-xs text-gray-500">
+        {form.sketchSet
+          ? 'Which AI writes the ideas. It gets the text of the starting points, your taste and your reactions, and answers once without tools, so only providers that can do that are listed. By default a local model writes them, so none of that leaves this machine.'
+          : 'Which AI writes the treatment and production plan each time this commission runs. Leave on the default to use your install’s configured Creative Director assignment.'}
+      </p>
+      <AssignmentPicker
+        toolFree={!!form.sketchSet}
+        assignment={form.assignment}
+        onChange={(next) => patchForm(['assignment'], next)}
+        onEffortChange={(effort) => patchForm(['assignment', 'effort'], effort)}
+      />
+      {form.sketchSet && !form.assignment.providerId && <LocalWriterNote />}
+    </section>
+  );
 
   return (
     <div className="space-y-5">
@@ -68,7 +97,12 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
         </label>
       </section>
 
-      {form.sketchSet && <SketchSetSection sketchSet={form.sketchSet} aspectRatio={form.generation.aspectRatio} patchForm={patchForm} />}
+      {/* Everything a set needs comes first; what follows is optional. */}
+      {form.sketchSet && <>
+        <SketchSetSection sketchSet={form.sketchSet} aspectRatio={form.generation.aspectRatio} patchForm={patchForm} />
+        {writer}
+        {schedule}
+      </>}
 
       {/* Output type — drives which generation params + directive the run uses */}
       {!form.sketchSet && <section className="space-y-3 border-t border-port-border pt-4">
@@ -146,16 +180,7 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
       <StyleSourceSection styleSource={form.styleSource} sketchSet={!!form.sketchSet} patchForm={patchForm} />
 
 
-      {/* Schedule */}
-      <section className="space-y-3 border-t border-port-border pt-4">
-        <h3 className="text-sm font-semibold text-gray-200">Schedule</h3>
-        <CronSchedulePicker
-          value={form.schedule}
-          valueShape="commission"
-          timezone={form.schedule.timezone || userTimezone}
-          onChange={schedule => patchForm(['schedule'], schedule)}
-        />
-      </section>
+      {!form.sketchSet && schedule}
 
       {/* Generation — fields adapt to the selected output type (#2769) */}
       {!form.sketchSet && <GenerationSection ability={form.targetAbility} generation={form.generation} patchForm={patchForm} />}
@@ -167,22 +192,7 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
       {/* Render backend — which image/video backend actually renders (#3135) */}
       {!form.sketchSet && <RenderBackendSection ability={form.targetAbility} generation={form.generation} patchForm={patchForm} />}
 
-      {/* AI provider & model — who processes this commission */}
-      <section className="space-y-2 border-t border-port-border pt-4">
-        <h3 className="text-sm font-semibold text-gray-200">AI provider &amp; model</h3>
-        <p className="text-xs text-gray-500">
-          {form.sketchSet
-            ? 'Which AI writes the ideas. It answers once, without tools, so only providers that can do that are listed. By default nothing leaves this machine: a local model writes them, until you choose another one here.'
-            : 'Which AI writes the treatment and production plan each time this commission runs. Leave on the default to use your install’s configured Creative Director assignment.'}
-        </p>
-        <AssignmentPicker
-          toolFree={!!form.sketchSet}
-          assignment={form.assignment}
-          onChange={(next) => patchForm(['assignment'], next)}
-          onEffortChange={(effort) => patchForm(['assignment', 'effort'], effort)}
-        />
-        {form.sketchSet && !form.assignment.providerId && <LocalWriterNote />}
-      </section>
+      {!form.sketchSet && writer}
 
       {/* Feedback conditioning */}
       <section className="space-y-2 border-t border-port-border pt-4">

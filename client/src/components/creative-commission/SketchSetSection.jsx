@@ -109,13 +109,13 @@ export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) 
         />
       </FormField>
       <p className="text-xs text-port-text-muted">
-        This share of the ideas ignores what you liked before. It tries a part of your taste PortOS knows nothing about, or a board you have hardly used. The text of each starting point goes to the AI model below.
+        This share of the ideas ignores what you liked before. It tries a part of your taste PortOS knows nothing about, or a board you have hardly used.
       </p>
       <FormField label="Notes for coming runs (optional, one per line)" labelClassName={labelCls}>
         <textarea
           className={`${inputCls} min-h-24`}
           value={notes}
-          placeholder="A slow tune for two detuned organs"
+          placeholder="Something the neighbours would complain about"
           onChange={(e) => patchForm(['sketchSet', 'notes'], e.target.value)}
         />
       </FormField>
