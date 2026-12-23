@@ -150,6 +150,9 @@ const concurrencyKey = (run) => [
   run.head_branch,
 ].join('\n');
 
+// A re-run keeps the first attempt's created_at, but the jobs API returns the latest attempt.
+const attemptStartMs = (run) => Date.parse((run.run_attempt > 1 && run.run_started_at) || runStart(run));
+
 /**
  * Split cancelled runs into those that never reached a runner and those that
  * did. A started run holds its successor (the next run on the same branch) from
@@ -172,11 +175,12 @@ function summarizeCancelled(runs, jobsByRunId) {
     summary.startedThenSuperseded++;
     for (const job of ran) summary.jobSeconds += secondsBetween(job.started_at, job.completed_at) ?? 0;
 
-    const createdMs = Date.parse(runStart(run));
+    const createdMs = attemptStartMs(run);
     let successorMs = Infinity;
     for (const other of runs) {
-      const otherMs = Date.parse(runStart(other));
-      if (otherMs > createdMs && otherMs < successorMs && concurrencyKey(other) === concurrencyKey(run)) successorMs = otherMs;
+      const otherMs = attemptStartMs(other);
+      // head_branch is nullable; an unknown branch matches nothing.
+      if (run.head_branch && otherMs > createdMs && otherMs < successorMs && concurrencyKey(other) === concurrencyKey(run)) successorMs = otherMs;
     }
     const endMs = Math.max(...ran.map((job) => Date.parse(job.completed_at)).filter(Number.isFinite));
     // A run that finished before its successor existed held nothing.
