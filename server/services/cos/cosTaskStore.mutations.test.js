@@ -32,6 +32,9 @@ describe('cosTaskStore.updateTask expectedStatus', () => {
     } }, 'internal');
     expect(isReapableBlockedFailure(await getTaskById('sys-deep-cleanup'))).toBe(false);
     expect(await reviveBlockedTask('sys-deep-cleanup', {}, 'internal')).toMatchObject({ error: expect.stringContaining('cleanup') });
+    expect(await updateTask('sys-deep-cleanup', { status: 'pending' }, 'internal')).toEqual({
+      error: 'Deep checkpoint cleanup is still pending; resume after cleanup finishes', code: 'TASK_UPDATE_REFUSED',
+    });
     const patch = { status: 'blocked', metadata: { retryPendingCleanup: undefined, blockedCategory: 'deep-audit-partial', existingBranch: 'cos/retained' } };
     expect(await updateTask('sys-deep-cleanup', patch, 'internal', {
       expectedStatus: 'in_progress', expectedMetadata: { retryPendingCleanup: 'agent-old' },
@@ -44,6 +47,14 @@ describe('cosTaskStore.updateTask expectedStatus', () => {
     expect(resumed).toMatchObject({ status: 'pending', metadata: {
       existingBranch: 'cos/retained', resumedFromAgentId: 'agent-current', resumeWorktreePath: '/fixture/retained',
     } });
+  });
+
+  it('refuses to requeue a task that waits for runtime verification', async () => {
+    await addTask({ id: 'sys-verify', description: 'Verify the fix', status: 'blocked', metadata: { blockedCategory: 'runtime-verification' } }, 'internal', { raw: true });
+    expect(await updateTask('sys-verify', { status: 'pending' }, 'internal')).toEqual({
+      error: 'Runtime verification prerequisite must be released by its server coordinator', code: 'TASK_UPDATE_REFUSED',
+    });
+    expect((await getTaskById('sys-verify')).status).toBe('blocked');
   });
 
   it('releases an extended Deep retry through the real persisted adapter, preserving the branch', async () => {
