@@ -27,9 +27,7 @@ import {
 } from '../../lib/antigravity.js';
 import {
   antigravityCatalogListsModel,
-  isConfiguredDefaultModel,
   pickAntigravityRelayModel,
-  splitAntigravityModel,
 } from '../../lib/provider/providerModels.js';
 import { killProcessTree, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
@@ -38,7 +36,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { buildNoImageReason } from './noImageReason.js';
 import { noFabricationClause } from './fabricationGuard.js';
 import {
-  AGY_IMAGEGEN_IMAGE_MODEL, IMAGE_GEN_MODE, IMAGE_TOOL_NAMES, describeFidelity,
+  AGY_IMAGEGEN_DEFAULT_MODEL, AGY_IMAGEGEN_IMAGE_MODEL, IMAGE_GEN_MODE, IMAGE_TOOL_NAMES, describeFidelity,
   nearestAgyAspectRatio, visualReferenceRole,
 } from './modes.js';
 import { cliPromptImageNames, resolveInputImages, stageCliPromptImages } from './inputImages.js';
@@ -80,12 +78,12 @@ const appendBounded = (buf, chunk) => {
 };
 
 /**
- * The live `agy models` list plus the Antigravity preset's default model, which a render with no
- * agent model of its own drives with (`presetDefault` is null when agy picks its own default).
+ * The live `agy models` list plus `defaultModel`, the agent model a render with no model of its own
+ * drives with: `AGY_IMAGEGEN_DEFAULT_MODEL`, or the cheapest listed tier once Agy retires it.
  */
-export async function listModelsWithPresetDefault({ agyPath } = {}) {
-  const [listed, preset] = await Promise.all([listModels({ agyPath }), readAntigravityPreset()]);
-  return { ...listed, presetDefault: agyPresetDefaultModel(preset) };
+export async function listModelsWithDefault({ agyPath } = {}) {
+  const [listed, catalog] = await Promise.all([listModels({ agyPath }), readAntigravityCatalog()]);
+  return { ...listed, defaultModel: shippedAgyDefaultModel(catalog) };
 }
 
 // `agy models` waits for stdin EOF before printing its catalog, so this probe
@@ -198,55 +196,45 @@ ${noFabricationClause(AGY_TOOL, { subagent: AGY_SUBAGENT })}
 Do not create any other files, do not modify any code or workspace content, and do not run unrelated tools. When ${OUTPUT_NAME} is written, you are done.`;
 }
 
-// The Antigravity provider preset (Settings → Providers), read through the provider service's
-// cache. The deferred import keeps `services/provider/providers.js` and the toolkit behind it out
-// of every image-gen suite closure (server suite import budget, `lib/importScoping.test.js`);
-// `.catch` covers an uninitialized toolkit.
-const readAntigravityPreset = () => import('../provider/providers.js')
+// The Antigravity provider's model catalog, read through the provider service's cache. The
+// deferred import keeps `services/provider/providers.js` and the toolkit behind it out of every
+// image-gen suite closure (server suite import budget, `lib/importScoping.test.js`); `.catch`
+// covers an uninitialized toolkit, and no catalog means "leave the model alone".
+const readAntigravityCatalog = () => import('../provider/providers.js')
   .then(({ getProviderById }) => getProviderById(ANTIGRAVITY_CLI_ID))
+  .then((provider) => (Array.isArray(provider?.models) ? provider.models : null))
   .catch(() => null);
 
 /**
- * The agent model Agy runs a render on when neither the render nor Media Gen Settings names one:
- * the Antigravity provider preset's default model. Null when the preset leaves the choice to agy
- * (the configured-default sentinel) or names nothing, so the CLI's own default applies.
- * @param {{defaultModel?: unknown}|null|undefined} preset
- * @returns {string|null}
+ * PortOS's image default (`AGY_IMAGEGEN_DEFAULT_MODEL`, the cheapest Gemini tier), re-pointed to
+ * the cheapest tier the catalog still lists once Agy retires it.
+ * @param {unknown[]|null} models - the Antigravity provider's catalog
+ * @returns {string}
  */
-export function agyPresetDefaultModel(preset) {
-  const id = typeof preset?.defaultModel === 'string' ? preset.defaultModel.trim() : '';
-  return id && !isConfiguredDefaultModel(id) ? id : null;
+export function shippedAgyDefaultModel(models) {
+  if (antigravityCatalogListsModel(AGY_IMAGEGEN_DEFAULT_MODEL, models)) return AGY_IMAGEGEN_DEFAULT_MODEL;
+  return pickAntigravityRelayModel(models) || AGY_IMAGEGEN_DEFAULT_MODEL;
 }
 
 /**
  * The agy session model + catalog this render should drive.
  *
- *  - No model chosen for the render or in Settings (`shippedDefault`): drive with the
- *    Antigravity preset's default model, so image renders follow the provider the user already
- *    configured instead of a PortOS pin that the vendor can retire. Without a readable preset,
- *    the shipped `AGY_IMAGEGEN_DEFAULT_MODEL` stays, and is re-pointed to the cheapest listed
- *    tier when the catalog no longer lists it.
+ *  - No model chosen for the render or in Settings (`shippedDefault`): drive with PortOS's
+ *    cheap image default, re-pointed when Agy no longer lists it (`shippedAgyDefaultModel`).
+ *    The agent only has to issue one image-tool call, so the cheapest tier is enough.
  *  - agy validates the (model, effort) PAIR and rejects a tier the base does not offer, so
  *    `ensureAntigravityPrintArgs` gets the catalog to clamp the ladder to the tiers the base has.
  *  - A model the user chose is never substituted: agy's own "unknown model" error, explained by
  *    `describeAgyFailure`, is more honest than a silently different render.
  */
 async function resolveAgyDriverModel(model, shippedDefault) {
-  const preset = await readAntigravityPreset();
-  const models = Array.isArray(preset?.models) ? preset.models : null;
-  // A preset that names a default (a model, or the sentinel that leaves it to agy) decides.
-  if (shippedDefault && typeof preset?.defaultModel === 'string' && preset.defaultModel.trim()) {
-    return { model: agyPresetDefaultModel(preset), models };
+  const models = await readAntigravityCatalog();
+  if (shippedDefault) {
+    const chosen = shippedAgyDefaultModel(models);
+    if (chosen !== model) console.log(`🔀 agy default model ${model} is no longer listed — driving with ${chosen}`);
+    return { model: chosen, models };
   }
-  if (!model) return { model: null, models };
-  if (shippedDefault && splitAntigravityModel(model).effort && !antigravityCatalogListsModel(model, models)) {
-    const replacement = pickAntigravityRelayModel(models);
-    if (replacement) {
-      console.log(`🔀 agy default model ${model} is no longer listed — driving with ${replacement}`);
-      return { model: replacement, models };
-    }
-  }
-  return { model, models };
+  return { model: model || null, models };
 }
 
 // agy refuses a model id it no longer offers, or an --effort the model does not take, before
@@ -263,7 +251,7 @@ const AGY_MODEL_REFUSED = /invalid model selection|is not recognized as a known 
 export function describeAgyFailure(stdoutTail = '', stderrTail = '', model = null) {
   if (!AGY_MODEL_REFUSED.test(`${stderrTail}\n${stdoutTail}`)) return null;
   const which = model ? `the agent model ${model}` : 'its default agent model';
-  return `Agy refused ${which}, so no image was made. Agy no longer offers it, or it does not take that effort level. In Media Gen Settings → Agy, pick a listed model or Preset default, then retry.`;
+  return `Agy refused ${which}, so no image was made. Agy no longer offers it, or it does not take that effort level. In Media Gen Settings → Agy, pick a listed model or Default, then retry.`;
 }
 
 /**

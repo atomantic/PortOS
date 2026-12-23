@@ -266,38 +266,29 @@ describe('agy image provider', () => {
     await closeChild();
   });
 
-  // With no model chosen anywhere, renders follow the Antigravity provider preset's default.
-  it('drives with the preset default model when no agent model is chosen', async () => {
-    catalog.models = ['gemini-5-neon-high', 'gemini-5-neon-medium', 'gemini-5-neon-low'];
+  // With no model chosen anywhere, renders use the cheap shipped pin, never the preset default.
+  it('drives with the cheap shipped default, not the preset default, when no agent model is chosen', async () => {
+    const [base, tier] = [AGY_IMAGEGEN_DEFAULT_MODEL.replace(/-low$/, ''), 'low'];
+    catalog.models = [`${base}-high`, `${base}-low`, 'gemini-5-neon-medium'];
     catalog.defaultModel = 'gemini-5-neon-medium';
     try {
       const job = await agy.generateImage({ prompt: 'a fox', model: AGY_IMAGEGEN_DEFAULT_MODEL, modelIsShippedDefault: true });
-      expect(job.model).toBe('gemini-5-neon-medium');
-      expect(spawnCalls[0].args).toEqual(expect.arrayContaining(['--model', 'gemini-5-neon', '--effort', 'medium']));
+      expect(job.model).toBe(AGY_IMAGEGEN_DEFAULT_MODEL);
+      expect(spawnCalls[0].args).toEqual(expect.arrayContaining(['--model', base, '--effort', tier]));
       await closeChild();
     } finally { delete catalog.defaultModel; }
   });
 
-  it('leaves the model to agy when the preset default is the configured-default sentinel', async () => {
-    catalog.models = ['antigravity-configured-default', 'gemini-5-neon-low'];
-    catalog.defaultModel = 'antigravity-configured-default';
-    try {
-      const job = await agy.generateImage({ prompt: 'a fox', model: AGY_IMAGEGEN_DEFAULT_MODEL, modelIsShippedDefault: true });
-      expect(job.model).toBeNull();
-      expect(spawnCalls[0].args).not.toContain('--model');
-      expect(spawnCalls[0].args).not.toContain('--effort');
-      await closeChild();
-    } finally { delete catalog.defaultModel; }
-  });
-
-  it('keeps a chosen model over the preset default', async () => {
+  it('keeps a chosen model', async () => {
     catalog.models = ['gemini-5-neon-medium', 'gemini-5-neon-low'];
-    catalog.defaultModel = 'gemini-5-neon-medium';
-    try {
-      const job = await agy.generateImage({ prompt: 'a fox', model: 'gemini-5-neon-low' });
-      expect(job.model).toBe('gemini-5-neon-low');
-      await closeChild();
-    } finally { delete catalog.defaultModel; }
+    const job = await agy.generateImage({ prompt: 'a fox', model: 'gemini-5-neon-medium' });
+    expect(job.model).toBe('gemini-5-neon-medium');
+    await closeChild();
+  });
+
+  it('reports the default the server will drive with', () => {
+    expect(agy.shippedAgyDefaultModel([AGY_IMAGEGEN_DEFAULT_MODEL])).toBe(AGY_IMAGEGEN_DEFAULT_MODEL);
+    expect(agy.shippedAgyDefaultModel(['gemini-9-flash-high', 'gemini-9-flash-low'])).toBe('gemini-9-flash-low');
   });
 
   it('explains a refused model or effort in one actionable line', () => {

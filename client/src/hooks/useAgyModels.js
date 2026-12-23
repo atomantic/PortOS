@@ -23,13 +23,13 @@ import { listAgyImageModels } from '../services/apiImageVideo.js';
 
 /**
  * @param {boolean} enabled - only probe while the Agy backend is in play
- * @returns {{ models: string[], presetDefault: string|null, error: string|null, loading: boolean, refresh: () => void }}
- *   `presetDefault` is the Antigravity provider preset's default model, which a render with no
- *   agent model of its own drives with (null when agy picks its own default).
+ * @returns {{ models: string[], defaultModel: string|null, error: string|null, loading: boolean, refresh: () => void }}
+ *   `defaultModel` is the agent model a render with no model of its own drives with: PortOS's
+ *   cheap image default, or the cheapest listed tier once Agy retires it.
  */
 export function useAgyModels(enabled) {
   const [models, setModels] = useState([]);
-  const [presetDefault, setPresetDefault] = useState(null);
+  const [defaultModel, setDefaultModel] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -42,7 +42,7 @@ export function useAgyModels(enabled) {
     listAgyImageModels({ silent: true })
       .then((result) => {
         setModels(Array.isArray(result?.models) ? result.models : []);
-        setPresetDefault(typeof result?.presetDefault === 'string' && result.presetDefault ? result.presetDefault : null);
+        setDefaultModel(typeof result?.defaultModel === 'string' && result.defaultModel ? result.defaultModel : null);
         setError(result?.error || null);
       })
       .catch((err) => {
@@ -54,7 +54,7 @@ export function useAgyModels(enabled) {
 
   useEffect(() => { refresh(); }, [refresh]);
 
-  return { models, presetDefault, error, loading, refresh };
+  return { models, defaultModel, error, loading, refresh };
 }
 
 export default useAgyModels;

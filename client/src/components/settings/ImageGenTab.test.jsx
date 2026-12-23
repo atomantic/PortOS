@@ -798,8 +798,8 @@ describe('ImageGenTab — Test Render backend picker (#4128)', () => {
 });
 
 describe('ImageGenTab — Agy CLI section', () => {
-  it('offers the models Agy lists, defaults to the preset model, and saves the Agy slice', async () => {
-    listAgyImageModels.mockResolvedValueOnce({ models: ['gemini-image', 'custom/image-v2'], presetDefault: 'gemini-preset', error: null });
+  it('offers the models Agy lists, labels the cheap default, and saves the Agy slice', async () => {
+    listAgyImageModels.mockResolvedValueOnce({ models: ['gemini-image', 'custom/image-v2'], defaultModel: 'gemini-cheap-low', error: null });
     getSettings.mockResolvedValue({
       imageGen: {
         mode: 'agy',
@@ -809,7 +809,7 @@ describe('ImageGenTab — Agy CLI section', () => {
     await renderTab(['/media/image?mediaTab=agy']);
     await waitFor(() => expect(listAgyImageModels).toHaveBeenCalledWith({ silent: true }));
     const modelSelect = screen.getByLabelText(/^Agent model/);
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Preset default (gemini-preset)' })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Default (gemini-cheap-low)' })).toBeTruthy());
     // A saved model Agy no longer lists stays selected and is marked.
     expect(modelSelect.value).toBe('gemini-retired');
     expect(screen.getByRole('option', { name: 'gemini-retired (not offered by Agy now)' })).toBeTruthy();
