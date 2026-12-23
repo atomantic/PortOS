@@ -34,7 +34,10 @@ function CueEditor({ cue, index, left, onSave, onStartAtPlayhead, onClose }) {
   const [saving, setSaving] = useState(false);
   const formRef = useRef(null);
   const inputRef = useRef(null);
-  useEffect(() => inputRef.current.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    inputRef.current.focus({ preventScroll: true });
+    formRef.current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, []);
   const close = () => {
     // Focus is in the form, or fell off a button that saving disabled. A control the user moved on to keeps it.
     const at = document.activeElement;
