@@ -104,7 +104,7 @@ function AppDetail() {
 
   // The route key remounts per app, so appId is stable for this resource. A 404
   // is "no such app" (null), distinct from a failed read (error).
-  const readApp = useCallback(() => getApp(appId, { includeQuality: true, silent: true })
+  const readApp = useCallback(() => getApp(appId, { silent: true })
     .catch(error => { if (error.status === 404) return null; throw error; }), [appId]);
   const matchesAppEvent = useCallback((change) => {
     // Unscoped events invalidate the fleet; scoped events affect only one app.
@@ -336,7 +336,7 @@ function AppDetail() {
           ? <p className="text-sm text-port-text-muted">View process logs in this app’s own service manager.</p>
           : <ProcessesTab appId={app.id} pm2ProcessNames={app.pm2ProcessNames} />;
       case 'quality':
-        return <QualityTab app={app} onRefresh={refetch} />;
+        return <QualityTab app={app} />;
       case 'references':
         return <ReferencesTab appId={appId} appName={app.name} />;
       case 'submodules':
