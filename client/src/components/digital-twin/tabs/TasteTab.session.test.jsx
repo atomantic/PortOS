@@ -6,6 +6,7 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
+  getTasteReactions: vi.fn(async () => ({ reactions: [], sources: [] })),
   getTasteProfile: vi.fn(),
   getTasteNextQuestion: vi.fn(),
   skipTasteFollowUp: vi.fn(),

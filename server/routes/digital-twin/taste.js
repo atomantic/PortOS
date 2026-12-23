@@ -10,7 +10,9 @@ import { Router } from '../../lib/http/index.js';
 import * as tasteService from '../../services/taste-questionnaire.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
+import { readTasteReactions } from '../../services/digitalTwin/tasteReactions.js';
 import {
+  tasteReactionsQuerySchema,
   tasteAnswerInputSchema,
   tasteSkipInputSchema,
   tasteSummaryInputSchema,
@@ -27,6 +29,14 @@ const router = Router();
 router.get('/taste', asyncHandler(async (req, res) => {
   const profile = await tasteService.getTasteProfile();
   res.json(profile);
+}));
+
+/**
+ * GET /api/digital-twin/taste/reactions
+ * What the user's ratings, boards, picks and release notes say, newest first. No model call.
+ */
+router.get('/taste/reactions', asyncHandler(async (req, res) => {
+  res.json(await readTasteReactions(validateRequest(tasteReactionsQuerySchema, req.query)));
 }));
 
 /**

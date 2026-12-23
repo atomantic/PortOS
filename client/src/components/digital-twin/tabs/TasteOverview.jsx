@@ -5,6 +5,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import MarkdownOutput from '../../cos/MarkdownOutput';
 import ListLoadError from '../../ui/ListLoadError';
 import ObservedTasteEvidence from '../ObservedTasteEvidence';
+import TasteChoices from './TasteChoices';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import { iconBadgeClasses } from '../constants';
 import { tasteSectionAppearance } from './tasteSectionAppearance';
@@ -48,8 +49,11 @@ export default function TasteOverview({
         </div>
       )}
 
-      {/* Observed-behavior evidence (stated vs observed, #2156) */}
-      <ObservedTasteEvidence />
+      {/* What the user chose, beside what the user listens to and watches */}
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+        <TasteChoices />
+        <ObservedTasteEvidence />
+      </div>
 
       {/* Section Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">

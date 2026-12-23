@@ -242,6 +242,7 @@ export const getRecentBehavioralFeedback = (contentType, limit = 20, options) =>
 
 // Digital Twin - Taste Questionnaire
 export const getTasteProfile = (options) => request('/digital-twin/taste', options);
+export const getTasteReactions = (options) => request('/digital-twin/taste/reactions', options);
 export const getTasteNextQuestion = (section, options = {}) => request(`/digital-twin/taste/${encodeURIComponent(section)}/next`, options);
 export const skipTasteFollowUp = (section, questionId, options = {}) => request(`/digital-twin/taste/${encodeURIComponent(section)}/skip`, {
   method: 'POST',
