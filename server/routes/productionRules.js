@@ -16,7 +16,7 @@ import { countTakeReasons, ruleSuggestions } from '../services/productionRules/s
 const router = Router();
 
 // The rules, each with how many takes were turned down for its reason; the videos and films that render
-// without them (`music-video:<id>`, `film:<work id>`); and the rules his own reasons suggest.
+// without them (`music-video:<id>`, `film:<work id>`); and the rules that reasons on takes suggest.
 router.get('/', asyncHandler(async (_req, res) => {
   const [data, counts] = await Promise.all([loadProductionRules(), countTakeReasons()]);
   res.json({

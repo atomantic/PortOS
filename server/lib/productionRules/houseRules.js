@@ -1,9 +1,9 @@
 /**
- * House rules: the owner's reusable prompt lines, which of them reach a shot, and their merge between his machines. Browser-safe.
+ * House rules: the owner's reusable prompt lines, which of them reach a shot, and their merge between the owner's machines. Browser-safe.
  *
  * The store holds `{ rules, dismissed, projects }`:
  *   rules      `[{ id, text, appliesTo, tags, enabled, source: { by, reason }, createdAt, updatedAt, deletedAt? }]`
- *   dismissed  `{ [reason]: iso }`, the suggestions he does not want again
+ *   dismissed  `{ [reason]: iso }`, the suggestions not wanted again
  *   projects   `{ 'music-video:<id>' | 'film:<work id>': { off, updatedAt } }`, the videos that render without rules
  */
 import { compareNewerWins } from '../lwwTimestamp.js';
