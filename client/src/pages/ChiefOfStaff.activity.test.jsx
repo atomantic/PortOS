@@ -861,12 +861,12 @@ describe('ChiefOfStaff active-agent snapshot readiness', () => {
     api.getCosAgents.mockResolvedValue([agent]);
     renderPageAt('agents');
     expect(await screen.findByText('Example active work')).toBeInTheDocument();
-    expect(screen.getAllByRole('status', { name: 'Loading CoS status' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('status', { name: 'Loading Chief of Staff status' }).length).toBeGreaterThan(0);
     expect(screen.queryByText('Sleeping')).toBeNull();
     expect(screen.queryByText('Stopped')).toBeNull();
     expect(screen.queryByRole('button', { name: /Start.*agent/ })).toBeNull();
     await act(async () => resolveStatus({ running, config, stats: {} }));
-    expect(screen.queryByRole('status', { name: 'Loading CoS status' })).toBeNull();
+    expect(screen.queryByRole('status', { name: 'Loading Chief of Staff status' })).toBeNull();
     expect(screen.getAllByRole('button', { name: running ? /Stop.*agent/ : /Start.*agent/ }).length).toBeGreaterThan(0);
   });
 
@@ -874,10 +874,10 @@ describe('ChiefOfStaff active-agent snapshot readiness', () => {
     api.getCosStatus.mockRejectedValueOnce(new Error('Unavailable'));
     api.getCosAgents.mockResolvedValue([agent]);
     await renderSettledAt('agents');
-    expect(await screen.findByText('Could not load CoS status.')).toBeInTheDocument();
+    expect(await screen.findByText('Could not load Chief of Staff status.')).toBeInTheDocument();
     expect(screen.getByText('Example active work')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Start.*agent/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry CoS status' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry Chief of Staff status' }));
     expect((await screen.findAllByRole('button', { name: 'Start Chief of Staff agent' })).length).toBeGreaterThan(0);
   });
 

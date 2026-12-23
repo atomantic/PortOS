@@ -102,18 +102,18 @@ describe('Dashboard first paint', () => {
     expect(await screen.findByRole('button', { name: 'Dashboard layout: Mine' })).toBeInTheDocument();
     expect(api.getDeathClock).not.toHaveBeenCalled();
     expect(api.getMeatspaceLoggingStats).not.toHaveBeenCalled();
-    expect(screen.queryByRole('heading', { name: 'Meatspace Time Remaining' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Estimated Time Remaining' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Health Logging' })).not.toBeInTheDocument();
 
     act(() => publishInstanceFeatures([{ id: 'health', enabled: true }]));
-    expect(await screen.findByRole('heading', { name: 'Meatspace Time Remaining' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Estimated Time Remaining' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Health Logging' })).toBeInTheDocument();
     expect(api.getDeathClock).toHaveBeenCalledTimes(1);
     expect(api.getMeatspaceLoggingStats).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByTitle('Reorder, move and resize widgets'));
     act(() => publishInstanceFeatures(disabled));
-    expect(screen.queryByRole('heading', { name: 'Meatspace Time Remaining' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Estimated Time Remaining' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Health Logging' })).not.toBeInTheDocument();
     await act(async () => { socket.emit('meatspace:death-clock:changed'); });
     expect(api.getDeathClock).toHaveBeenCalledTimes(1);
