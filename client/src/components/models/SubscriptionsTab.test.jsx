@@ -6,7 +6,7 @@ vi.mock('../../services/socket', async () => {
 afterEach(() => vi.useRealTimers());
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getSubscriptions: vi.fn(),
@@ -279,5 +279,41 @@ describe('SubscriptionsTab', () => {
     api.getSubscriptions.mockResolvedValue({ families: [], costs: {}, tiers: {} });
     renderTab();
     expect(await screen.findByText(/No subscriptions to manage/i)).toBeInTheDocument();
+  });
+});
+
+describe('leaving with unsaved plan edits', () => {
+  const renderInApp = () => render(
+    <MemoryRouter initialEntries={['/models/subscriptions']}>
+      <Link to="/models/status">Status</Link>
+      <Routes>
+        <Route path="/models/subscriptions" element={<SubscriptionsTab />} />
+        <Route path="*" element={<p>Status page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  it('keeps the draft through a period change, then asks before leaving and saves nothing on Discard', async () => {
+    renderInApp();
+    const tier = await screen.findByLabelText('Plan tier for Codex');
+    fireEvent.change(tier, { target: { value: 'Pro' } });
+    fireEvent.click(screen.getByRole('button', { name: '30 days' }));
+    await waitFor(() => expect(api.getUsage).toHaveBeenLastCalledWith({ period: '30d' }, { silent: true }));
+    expect(tier).toHaveValue('Pro');
+    expect(screen.queryByRole('button', { name: 'Keep editing' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Status' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Status page')).toBeInTheDocument();
+    expect(api.updateSubscriptions).not.toHaveBeenCalled();
+  });
+
+  it('explains a price it cannot save and counts it as unsaved', async () => {
+    renderInApp();
+    const cost = await screen.findByLabelText('Monthly cost for Codex');
+    fireEvent.change(cost, { target: { value: '-5' } });
+    expect(cost).toHaveAccessibleDescription('Enter a price of 0 or more.');
+    fireEvent.click(screen.getByRole('link', { name: 'Status' }));
+    expect(await screen.findByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
   });
 });

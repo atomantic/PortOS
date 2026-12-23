@@ -4,7 +4,9 @@ import toast from '../ui/Toast';
 import { getProviders, getProviderFallbacks, saveProviderFallbacks } from '../../services/apiProviders.js';
 import ListLoadError from '../ui/ListLoadError';
 import PageSkeleton from '../ui/PageSkeleton';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import ProviderModelSelector from '../ProviderModelSelector';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { uuidv4 } from '../../lib/uuid.js';
 
 /**
@@ -24,6 +26,7 @@ export default function ProviderFallbacks() {
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const leaveGuard = useUnsavedChangesGuard(dirty);
 
   // A failed read stays an error with Retry: rendering it as an empty list
   // would read as "no fallback list" over a configured chain.
@@ -83,6 +86,14 @@ export default function ProviderFallbacks() {
         failed, wrapping from the last back to the first. The same preset can appear several times with different
         models. With an empty list, each preset&apos;s own fallback setting applies.
       </p>
+
+      <UnsavedChangesConfirm
+        guard={leaveGuard}
+        when={!saving}
+        question="Leave without saving the fallback list?"
+        label="Discard unsaved changes to the fallback list"
+        onDiscard={leaveGuard.proceed}
+      />
 
       {entries.length === 0 && (
         <div className="rounded border border-dashed border-port-border p-6 text-center text-sm text-gray-400">

@@ -8,6 +8,8 @@ import ProviderModelSelector from '../ProviderModelSelector';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import DraftNumber from '../ui/DraftNumber';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import ActorPresetsEditor, { actorPresetsValid } from './ActorPresetsEditor.jsx';
 import { isUntrustedContentProvider, selectUntrustedContentProvider } from '../../../../server/lib/untrustedContentSelection.js';
 import {
@@ -78,6 +80,8 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
       ? { ...current, defaults: rest }
       : { ...current, sources: { ...current.sources, [source]: rest } });
   };
+  const dirty = Boolean(config) && JSON.stringify(config) !== saved;
+  const leaveGuard = useUnsavedChangesGuard(dirty);
   // A preset exists for a managed app only once it is stored: adding one edits this form.
   const presetsUnsaved = Boolean(config) && JSON.stringify(config.actorPresets || []) !== JSON.stringify(JSON.parse(saved).actorPresets || []);
   const save = () => {
@@ -200,8 +204,16 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
               </div>
             </details>
           </fieldset>
-          <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={saving || JSON.stringify(config) === saved || !actorPresetsValid(config.actorPresets)} className="port-studio-btn port-studio-btn-primary">{saving ? 'Saving…' : 'Save content policies'}</button>
+          <UnsavedChangesConfirm
+            guard={leaveGuard}
+            when={!saving}
+            question="Leave without saving the content policies?"
+            label="Discard unsaved content policies"
+            onDiscard={leaveGuard.proceed}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="submit" disabled={saving || !dirty || !actorPresetsValid(config.actorPresets)} className="port-studio-btn port-studio-btn-primary">{saving ? 'Saving…' : 'Save content policies'}</button>
+            {dirty && !saving && <span className="text-xs text-port-warning">Not saved yet</span>}
             {source !== 'defaults' && <button type="button" disabled={saving || !config.sources?.[source]} onClick={() => setConfig(current => {
               const sources = { ...current.sources };
               delete sources[source];
