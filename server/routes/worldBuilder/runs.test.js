@@ -9,7 +9,7 @@ import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { resolveCliEffort } from '../../lib/provider/providerModels.js';
 
-const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, items: {}, media: {}, prompt: null, queued: [], failMutate: 0, created: [] }));
+const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, items: {}, media: {}, prompt: null, queued: [], failMutate: 0, created: [], holdMutate: null }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -20,6 +20,8 @@ vi.mock('../../services/modelStore.js', async () => {
   return {
     createJsonRowStore: ({ deriveStatus }) => ({
       mutateModel: async (id, mutate) => {
+        // A slow write, held until the test releases it.
+        if (world.holdMutate) await world.holdMutate.wait(mutate);
         // A write that fails after earlier steps succeeded (a lost connection, a crash).
         if (world.failMutate > 0) { world.failMutate -= 1; throw new Error('Database unavailable'); }
         const current = live(id);
@@ -161,6 +163,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   world.queued = [];
   world.failMutate = 0;
+  world.holdMutate = null;
   world.created = [];
   world.providers = {
     api: { id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' },
@@ -583,6 +586,71 @@ describe('World Builder asset build (#25620)', () => {
     expect(runPromptThroughProvider.mock.calls.map(([args]) => args.source)).toEqual(['world-builder-build']);
     expect(lastRun()).toMatchObject({ status: 'complete' });
     expect(lastRun().attempts[0].review.note).toContain('not reviewed');
+  });
+
+  describe('admission under overlapping requests', () => {
+    const addConcepts = (keys) => {
+      for (const key of keys) {
+        world.items[key] = { id: key, name: key, type: 'object', payload: {} };
+        world.media[key] = [{ mediaKey: `${key}-front.png`, kind: 'reference', library: { view: { slot: 'front' } } }];
+        world.rows.get(ID).concepts.push({ catalogId: key, type: 'object', approved: true, modelBuildId: null });
+      }
+    };
+    const target = (catalogId) => ({ kind: 'build', target: { type: 'concept', catalogId } });
+    const runningBuilds = () => [...blender.models.values()].flatMap((m) => m.builds).filter((b) => b.status === 'running');
+    // Hold every project write from now on (the runs being recorded) until released.
+    const holdRecording = () => {
+      const held = [];
+      world.holdMutate = { wait: () => new Promise((resolve) => held.push(resolve)) };
+      return { held, releaseAll: () => { world.holdMutate = null; for (const resolve of held.splice(0)) resolve(); } };
+    };
+
+    it('admits at most two of three simultaneous builds and refuses a second build of the same concept', async () => {
+      addConcepts(['chair', 'desk']);
+      blender.holdBuild = true;
+      blender.reports = [1, 2, 3].map(() => ({ publishable: true, findings: [] }));
+      say(answer(MODEL_PY, {}));
+      const gate = holdRecording();
+      const posts = ['lamp', 'chair', 'desk', 'lamp'].map((id) => request(app).post(`${BASE}/${ID}/runs`).send(target(id)));
+      const pending = Promise.all(posts.map((p) => p.then((res) => res)));
+      await vi.waitFor(() => expect(gate.held).toHaveLength(3));
+      gate.releaseAll();
+      const results = await pending;
+      expect(results.map((r) => r.body.code ?? r.status)).toEqual([200, 200, 200, 'WORLD_BUILD_RUNNING']);
+      const statuses = Object.fromEntries(project().runs.map((r) => [r.target.catalogId, r.status]));
+      expect(statuses).toEqual({ lamp: 'running', chair: 'running', desk: 'queued' });
+      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(2));
+      for (let i = 0; i < 3; i += 1) {
+        await vi.waitFor(() => expect(runningBuilds().length).toBeGreaterThan(0));
+        expect(runningBuilds().length).toBeLessThanOrEqual(2);
+        runningBuilds()[0].finish();
+      }
+      await settled();
+      expect(project().runs.map((r) => r.status)).toEqual(['complete', 'complete', 'complete']);
+    });
+
+    it('starts a build queued while the running ones finished during its recording', async () => {
+      addConcepts(['chair', 'desk']);
+      blender.holdBuild = true;
+      blender.reports = [1, 2, 3].map(() => ({ publishable: true, findings: [] }));
+      say(answer(MODEL_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send(target('lamp'));
+      await request(app).post(`${BASE}/${ID}/runs`).send(target('chair'));
+      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(2));
+      const gate = holdRecording();
+      const third = request(app).post(`${BASE}/${ID}/runs`).send(target('desk')).then((res) => res);
+      await vi.waitFor(() => expect(gate.held).toHaveLength(1));
+      // Both running builds end while the third is still being recorded as queued.
+      world.holdMutate = null;
+      for (const build of runningBuilds()) build.finish();
+      await vi.waitFor(() => expect(project().runs.filter((r) => r.status === 'complete')).toHaveLength(2));
+      gate.releaseAll();
+      expect((await third).status).toBe(200);
+      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(1));
+      runningBuilds()[0].finish();
+      await settled();
+      expect(project().runs.find((r) => r.target.catalogId === 'desk')).toMatchObject({ status: 'complete' });
+    });
   });
 
   it('refuses a build whose reviewer cannot look at images', async () => {

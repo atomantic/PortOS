@@ -37,9 +37,22 @@ const controllers = new Map();
 const RUN_TIMEOUT_MS = 15 * 60 * 1000;
 // Builds running at once across all projects; the rest wait queued (each build runs Blender and an agent).
 export const WORLD_BUILD_CONCURRENCY = 2;
-// Queued builds in start order, and the build runs running now.
+// Queued builds in start order, and the build runs holding a slot (running, or admitted and about to run).
+// Admission decides and reserves synchronously, so overlapping requests cannot exceed the cap or build one concept twice.
 const buildQueue = [];
 const runningBuilds = new Set();
+// Queued builds admitted but still being recorded, so later requests queue behind them.
+let pendingQueued = 0;
+// `${projectId}:${catalogId}` of every build admitted and not finished, and runId → that key.
+const buildingConcepts = new Set();
+const conceptOfRun = new Map();
+
+/** Free a build's concept and slot; true when it held a slot. */
+function releaseBuild(runId) {
+  buildingConcepts.delete(conceptOfRun.get(runId));
+  conceptOfRun.delete(runId);
+  return runningBuilds.delete(runId);
+}
 const cleanError = (error) => String(error?.message || error || 'The run failed').slice(0, 2000);
 const INTERRUPTED = 'Stopped when PortOS restarted.';
 
@@ -114,10 +127,22 @@ export async function startWorldRun(projectId, input) {
   const prepared = await prepareRun(project, input);
   if (input.kind === 'build') await refuseBuild(project, input.target);
   const runId = `run-${randomUUID()}`;
+  // From here to the reservation nothing awaits: the checks and the reservation see the same state.
+  let queued = false;
+  if (input.kind === 'build') {
+    const key = `${projectId}:${input.target.catalogId}`;
+    if (buildingConcepts.has(key)) {
+      throw new ServerError('This concept is already building. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
+    }
+    buildingConcepts.add(key);
+    conceptOfRun.set(runId, key);
+    queued = runningBuilds.size >= WORLD_BUILD_CONCURRENCY || buildQueue.length + pendingQueued > 0;
+    if (queued) pendingQueued += 1;
+    else runningBuilds.add(runId);
+  }
   const controller = new AbortController();
   controllers.set(runId, controller);
   active.set(runId, projectId);
-  const queued = input.kind === 'build' && (runningBuilds.size >= WORLD_BUILD_CONCURRENCY || buildQueue.length > 0);
   let next;
   try {
     next = await mutateWorldProject(projectId, (current) => ({
@@ -142,11 +167,17 @@ export async function startWorldRun(projectId, input) {
   } catch (error) {
     controllers.delete(runId);
     active.delete(runId);
+    if (queued) pendingQueued -= 1;
+    if (releaseBuild(runId)) kickBuildQueue();
     throw error;
   }
   const job = { projectId, runId, input, prepared, controller };
-  if (queued) buildQueue.push(job);
-  else setImmediate(() => launch(job));
+  if (queued) {
+    pendingQueued -= 1;
+    buildQueue.push(job);
+    // Builds may have finished while this one was being recorded, with nothing then queued to start.
+    kickBuildQueue();
+  } else setImmediate(() => launch(job));
   return next;
 }
 
@@ -160,6 +191,10 @@ function launch({ projectId, runId, input, prepared, controller }) {
 const queuePump = createFileWriteQueue();
 const pumpBuildQueue = () => queuePump(drainBuildQueue);
 
+const kickBuildQueue = () => {
+  void pumpBuildQueue().catch((error) => console.log(`⚠️ World Builder build queue stalled: ${error.message}`));
+};
+
 async function drainBuildQueue() {
   while (runningBuilds.size < WORLD_BUILD_CONCURRENCY && buildQueue.length) {
     const job = buildQueue.shift();
@@ -167,7 +202,7 @@ async function drainBuildQueue() {
     // A queued run whose project was deleted, or that no longer reads queued, is dropped rather than started.
     const run = (await getWorldProject(job.projectId).catch(() => null))?.runs.find((r) => r.id === job.runId);
     if (job.controller.signal.aborted || run?.status !== 'queued') {
-      runningBuilds.delete(job.runId);
+      releaseBuild(job.runId);
       job.controller.abort();
       controllers.delete(job.runId);
       active.delete(job.runId);
@@ -314,9 +349,7 @@ async function executeRun(projectId, runId, input, prepared, signal) {
   } finally {
     controllers.delete(runId);
     active.delete(runId);
-    if (runningBuilds.delete(runId)) {
-      void pumpBuildQueue().catch((error) => console.log(`⚠️ World Builder build queue stalled: ${error.message}`));
-    }
+    if (releaseBuild(runId)) kickBuildQueue();
   }
 }
 
@@ -329,6 +362,7 @@ export async function cancelWorldRun(projectId, runId) {
   if (queuedAt >= 0) {
     const [job] = buildQueue.splice(queuedAt, 1);
     job.controller.abort();
+    releaseBuild(runId);
     controllers.delete(runId);
     active.delete(runId);
     await finishRun(projectId, runId, { status: 'canceled', error: null });
@@ -355,4 +389,4 @@ export async function followUpWorldRun(projectId, runId, { agent } = {}) {
   return startWorldRun(projectId, { kind: 'review', target: run.target, agent, parentRunId: run.id });
 }
 
-export const __testing = { controllers, buildQueue, runningBuilds };
+export const __testing = { controllers, buildQueue, runningBuilds, buildingConcepts };
