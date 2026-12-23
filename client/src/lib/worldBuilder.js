@@ -1,3 +1,4 @@
+/** World Builder's page helpers: its tabs and paths, when a scene run can start, and which Overview fields are edited. */
 import { boardChoiceFromRecord } from './styleSourceChoice.js';
 
 export const WORLD_PROJECT_EVENTS = ['world-project:changed'];
