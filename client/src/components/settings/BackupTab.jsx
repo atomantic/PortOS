@@ -137,7 +137,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
     // The server's atomic slice PATCH: the backup slice is replaced as a whole, never merged with a stale read.
     slicePath: 'backup',
     load: loadBackup,
-    onLoaded: ({ settings, status, statusLoadError }) => {
+    onLoaded: ({ status, statusLoadError }) => {
       patchLoadFailures({ status: statusLoadError, exclusions: statusLoadError });
       setDefaultExcludes(asArray(status?.defaultExcludes));
       setPgBackup(status?.pgBackup ?? null);
