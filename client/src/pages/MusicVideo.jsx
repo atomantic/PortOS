@@ -44,7 +44,7 @@ import { resolveStageParam, compareMusicVideoProjectsNewestFirst } from '../lib/
 import { matchesMusicVideoLibraryFilter } from '../../../server/lib/musicVideo/musicVideoSummary.js';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
-const BUNDLE_SUPPORT_NOTE = 'Preview, not a full backup. Bundles support footage, code, and document compositions. Blender films, Eidoverse scenes and code shots are not supported; rebuildable outputs are left out. Phone clips in a bundle keep the place where they were filmed.';
+const BUNDLE_SUPPORT_NOTE = 'Preview, not a full backup. Bundles support footage, code, and document compositions. Blender films, Eidoverse scenes and code shots are not supported; rebuildable outputs are left out. Phone clips keep the place where they were filmed, unless you leave it out when you export.';
 const loadProjectWorkspace = () => import('../components/musicVideo/ProjectWorkspace.jsx');
 
 // The open-project workspace (and, through it, every stage) is its own chunk, so
