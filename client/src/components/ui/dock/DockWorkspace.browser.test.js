@@ -207,6 +207,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
           },
         },
       });
+      if (pathname === '/api/production-rules') return route.fulfill({ json: { rules: [], projectsOff: [], suggestions: [] } });
       if (pathname === '/api/network-exposure/status') return route.fulfill({
         json: { scheme: 'https', httpsEnabled: true, bind: { host: '127.0.0.1', port: 5555, audience: 'loopback-only' }, cert: { mode: 'self-signed' }, loopbackMirror: { enabled: false }, setup: { complete: true } },
       });
