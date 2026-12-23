@@ -929,7 +929,7 @@ describe('taskPromptDefaults integrity snapshot', () => {
   );
 
   it('publishes claim work when a required local review is unavailable, but leaves it unmerged and silent', () => {
-    const cases = [['claim-issue', 90], ['claim-issue-gitlab', 77], ['claim-issue-jira', 37]];
+    const cases = [['claim-issue', 91], ['claim-issue-gitlab', 78], ['claim-issue-jira', 37]];
 
     for (const [key, version] of cases) {
       const current = DEFAULT_TASK_PROMPTS[key];
