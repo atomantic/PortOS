@@ -1,8 +1,8 @@
-import { lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync, symlinkSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, existsSync, readFileSync, symlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupRunTempRoot, isFocusedRun, setup } from './vitestTempRootSetup.js';
 import { admissionSkipReason } from './lib/localTestAdmission.js';
 import { killTestProcessesUnder, writeOwnerFile } from './lib/vitestStaleRunRoots.js';
@@ -10,7 +10,7 @@ import { readTestProcesses } from './lib/testOwnedProcesses.js';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal();
-  return { ...actual, lstatSync: vi.fn(actual.lstatSync) };
+  return { ...actual, lstatSync: vi.fn(actual.lstatSync), readdirSync: vi.fn(actual.readdirSync) };
 });
 
 describe('vitestTempRootSetup teardown', () => {
@@ -334,5 +334,95 @@ describe('vitestTempRootSetup teardown', () => {
     } finally {
       rmSync(sandbox, { recursive: true, force: true });
     }
+  });
+});
+
+describe('checkout data root guard', () => {
+  const originalRoot = process.env.PORTOS_TEST_TEMP_ROOT;
+  const originalExit = process.exitCode;
+  const worktree = join('data', 'cos', 'worktrees', 'agent-example');
+  let sandbox;
+
+  beforeEach(() => {
+    sandbox = mkdtempSync(join(tmpdir(), 'pvt-data-guard-'));
+    process.env.PORTOS_TEST_TEMP_ROOT = join(sandbox, 'run');
+  });
+  afterEach(() => {
+    if (originalRoot === undefined) delete process.env.PORTOS_TEST_TEMP_ROOT;
+    else process.env.PORTOS_TEST_TEMP_ROOT = originalRoot;
+    process.exitCode = originalExit;
+    vi.restoreAllMocks();
+    rmSync(sandbox, { recursive: true, force: true });
+  });
+
+  const put = (codeRoot, file, text = '{}') => {
+    const path = join(codeRoot, 'data', file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  };
+
+  /** Drive the real setup and close hook around `run`, as Vitest does around a suite. */
+  async function runAround({ checkout = worktree, env = {}, before = () => {}, run }) {
+    const codeRoot = join(sandbox, checkout);
+    mkdirSync(codeRoot, { recursive: true });
+    before(codeRoot);
+    const onClose = vi.fn();
+    await setup({ vitest: { onClose } }, { codeRoot, env });
+    run(codeRoot);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.exitCode = undefined;
+    await onClose.mock.calls[0][0]();
+    return { errors: error.mock.calls.map(([line]) => line), exitCode: process.exitCode };
+  }
+  const passed = { errors: [], exitCode: undefined };
+
+  it.each([
+    ['a CoS worktree', { checkout: worktree }],
+    ['hosted CI', { checkout: 'checkout', env: { GITHUB_ACTIONS: 'true' } }],
+  ])('fails a run that leaves a new file under data/ in %s, and names only that file', async (_label, where) => {
+    const result = await runAround({
+      ...where,
+      before: codeRoot => put(codeRoot, 'cache/kept.json'),
+      run: codeRoot => {
+        put(codeRoot, 'cache/kept.json', '{"changed":true}');
+        put(codeRoot, 'cache/leaked.json');
+      },
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toContain(join('data', 'cache', 'leaked.json'));
+    expect(result.errors[0]).not.toContain('kept.json');
+  });
+
+  it('reports a file whose data/ did not exist when the run started', async () => {
+    const result = await runAround({ run: codeRoot => put(codeRoot, 'page.html') });
+    expect(result.exitCode).toBe(1);
+    expect(result.errors[0]).toContain(join('data', 'page.html'));
+  });
+
+  it('ignores empty directories', async () => {
+    expect(await runAround({ run: codeRoot => mkdirSync(join(codeRoot, 'data', 'music', 'takes'), { recursive: true }) })).toEqual(passed);
+  });
+
+  it.each([
+    ['a primary checkout, whose live server writes there', { checkout: 'checkout' }],
+    ['a nested run, whose enclosing run owns the check', { env: { PORTOS_TEST_SLOT_HELD: '1' } }],
+  ])('does not watch %s', async (_label, where) => {
+    expect(await runAround({ ...where, run: codeRoot => put(codeRoot, 'cos/state.json') })).toEqual(passed);
+  });
+
+  it('fails closed when data/ cannot be listed after the run', async () => {
+    const result = await runAround({
+      run: codeRoot => {
+        put(codeRoot, 'cache/leaked.json');
+        const list = readdirSync.getMockImplementation();
+        readdirSync.mockImplementation((path, ...rest) => {
+          if (path === join(codeRoot, 'data')) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+          return list(path, ...rest);
+        });
+      },
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.errors[0]).toContain('EACCES');
   });
 });
