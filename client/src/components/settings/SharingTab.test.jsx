@@ -344,6 +344,9 @@ describe('SharingTab — a failed candidate fetch is not an empty catalog', () =
 
     renderSharing();
     const imagePicker = within(await screen.findByRole('group', { name: 'Allowed image models' }));
+    // The independently mounted profile form also reads settings. Wait for it
+    // before measuring whether retrying the candidate list triggers a new read.
+    await awaitEnabled(() => screen.getByLabelText('Display name'));
     const settingsReads = getSettings.mock.calls.length;
     const error = await imagePicker.findByRole('alert');
     expect(error).toHaveTextContent('Could not load local image models');
