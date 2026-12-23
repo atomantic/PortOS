@@ -47,9 +47,10 @@ function keepPostedThreads(current, archived) {
 
 /** Next record with the archived `patch` written back. `replace` is the whole-version restore. */
 export function restoreProjectRecord(project, archived, { replace = false } = {}) {
-  // An archived render has no job left to finish it, so the current status stands.
+  // An archived render has no job left to finish it, and a live one is only resumed
+  // after a restart while the record says so: either way the current status stands.
   const { status, ...rest } = archived;
-  const patch = status && status !== 'rendering' ? { ...rest, status } : rest;
+  const patch = status && status !== 'rendering' && project.status !== 'rendering' ? { ...rest, status } : rest;
   // An edit's knock-on effects first (a new song drops the caches made from the old one, new lyric
   // lines carry their markers and anchored shots), then the archived values over the result.
   const changedAudio = AUDIO_SOURCE_FIELDS.filter((key) => Object.hasOwn(patch, key) && (patch[key] ?? null) !== (project[key] ?? null));
