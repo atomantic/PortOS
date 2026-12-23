@@ -32,6 +32,7 @@ vi.mock('./cosTaskStore.js', async original => ({
 vi.mock('../swarmCleanupDelivery.js', async original => ({
   ...(await original()), verifiedCleanupSwarmTaskIds: vi.fn(async () => new Set(f.cleanupOnly)),
 }));
+vi.mock('../scheduledHandlers/index.js', () => ({ runScheduledHandler: vi.fn(async () => ({ dispatched: true })) }));
 // The install-wide `repo-sync` lane would otherwise sweep real git checkouts.
 vi.mock('./cosPreflightResolvers.js', async original => ({
   ...(await original()), resolveRepoSyncBlock: vi.fn(async () => ({ skip: false, block: '' })),
@@ -44,6 +45,7 @@ const { queueEligibleImprovementTasks, generateIdleReviewTask } = await import('
 const { getCosTasks } = await import('./cosTaskStore.js');
 const { queueDependentsOfFinishedTask } = await import('./cosJobScheduler.js');
 const taskSchedule = await import('../taskSchedule.js');
+const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
 const { invalidateCache, updateAppTaskTypeOverride } = await import('../apps.js');
 
 const APP = 'example-app';
@@ -439,5 +441,33 @@ describe('"Run after" outside the queue pass', () => {
     const claim = hasActiveTask => taskSchedule.claimProgrammaticCron('quality-audit-batch', Date.now(), { hasActiveTask });
     expect(await claim(() => true)).toBeNull();
     expect(await claim(() => false)).not.toBeNull();
+  });
+
+  it('dispatches due programmatic handlers beside an app task once their dependency has finished', async () => {
+    const afterReplan = { ...daily(8), runAfter: ['do-replan'] };
+    install({
+      'do-replan': { ...daily(7), runAfter: [] }, 'feature-ideas': { ...daily(8), runAfter: [] },
+      'quality-audit-batch': afterReplan, 'music-video-autopilot': afterReplan,
+    }, {}, ['do-replan', 'feature-ideas']);
+    await tick('01T07:00');
+    await finish('do-replan', '01T07:30');
+    runScheduledHandler.mockClear();
+
+    await tick('01T08:00');
+
+    expect(runScheduledHandler.mock.calls.map(([run]) => run.taskType).sort())
+      .toEqual(['music-video-autopilot', 'quality-audit-batch']);
+    expect(active()).toEqual(['feature-ideas']);
+  });
+
+  it('claims a claim-issue batch slot only once the dependency has finished', async () => {
+    install({
+      'do-replan': { ...daily(7), runAfter: [] },
+      'claim-issue': { ...daily(8), runAfter: ['do-replan'], taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } },
+    });
+    at('01T08:00');
+    const claim = hasActiveTask => taskSchedule.claimIssueBatchCron(APP, Date.now(), { hasActiveTask });
+    expect(await claim(() => true)).toBe(false);
+    expect(await claim(() => false)).toBe(true);
   });
 });

@@ -179,6 +179,7 @@ describe('emitOnDemandEmpty', () => {
     ['manual', { shouldRun: false, reason: 'on-demand-only' }, null],
     ['disabled app', { shouldRun: false, reason: 'disabled-for-app' }, null],
     ['disabled task', { shouldRun: false, reason: 'disabled' }, null],
+    ['running dependency', { shouldRun: false, reason: 'waiting-on-dependencies' }, null],
     ['app cron', { shouldRun: false, reason: 'cron-cooldown', nextRunAt: '2999-01-02T00:00:00Z' }, '2999-01-02T00:00:00Z'],
   ])('emits only the actual automatic retry for %s', async (_name, readiness, expected) => {
     const shouldRunTask = vi.fn(async () => readiness);

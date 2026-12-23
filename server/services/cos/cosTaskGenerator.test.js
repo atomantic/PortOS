@@ -906,6 +906,7 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
     const now = Date.parse('2026-11-29T12:00:00.000Z');
     const taskMetadata = { musicVideoAutopilot: { autoApprove: ['art', 'proof'] } };
     const claimMusicVideoAutopilotCron = vi.fn(async () => ({ taskMetadata }));
+    const hasActiveTask = () => false;
     const generateTask = vi.fn();
     const persistTask = vi.fn();
     runScheduledHandler.mockResolvedValueOnce({ dispatched: true, summary: 'Started video' });
@@ -917,12 +918,13 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
       now,
       state: { config: {} },
       taskSchedule: { INSTALL_WIDE_TASK_TYPES: new Set(), claimMusicVideoAutopilotCron },
+      hasActiveTask,
       existingTaskTypes: new Set(),
       blockedTaskTypes: new Map(),
       generateTask,
       persistTask,
     })).toBe(0);
-    expect(claimMusicVideoAutopilotCron).toHaveBeenCalledExactlyOnceWith(now, { hasActiveTask: undefined });
+    expect(claimMusicVideoAutopilotCron).toHaveBeenCalledExactlyOnceWith(now, { hasActiveTask });
     expect(runScheduledHandler).toHaveBeenCalledExactlyOnceWith({ taskType: 'music-video-autopilot', params: taskMetadata });
     expect(generateTask).not.toHaveBeenCalled();
     expect(persistTask).not.toHaveBeenCalled();
@@ -933,14 +935,16 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
     const taskMetadata = { qualityAuditBatch: { appId: 'app-1', auditDepth: 'deep', mode: 'file-issues', selection: 'all' } };
     const config = { taskMetadata, providerId: 'codex', model: 'gpt-5', effort: 'high' };
     const claimProgrammaticCron = vi.fn(async () => config);
+    const hasActiveTask = () => false;
     const generateTask = vi.fn();
     runScheduledHandler.mockResolvedValueOnce({ dispatched: true, summary: 'Started batch' });
     await queueDueInstallWideImprovementTasks({
       dueTasks: [{ taskType: 'quality-audit-batch', reason: 'cron-due' }],
       now, state: { config: {} }, taskSchedule: { INSTALL_WIDE_TASK_TYPES: new Set(), claimProgrammaticCron },
+      hasActiveTask,
       existingTaskTypes: new Set(), blockedTaskTypes: new Map(), generateTask,
     });
-    expect(claimProgrammaticCron).toHaveBeenCalledExactlyOnceWith('quality-audit-batch', now, { hasActiveTask: undefined });
+    expect(claimProgrammaticCron).toHaveBeenCalledExactlyOnceWith('quality-audit-batch', now, { hasActiveTask });
     expect(runScheduledHandler).toHaveBeenCalledExactlyOnceWith({
       taskType: 'quality-audit-batch', params: taskMetadata,
       job: { providerId: 'codex', model: 'gpt-5', effort: 'high', executionOptions: undefined },
