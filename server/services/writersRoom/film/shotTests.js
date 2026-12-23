@@ -14,6 +14,7 @@ import { atomicWrite, PATHS, readJSONFile } from '../../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import { filmShotCamera } from '../../../lib/film/camera/filmCameraSetups.js';
 import { filmDefaultTake } from '../../../lib/film/filmScript.js';
+import { cleanShotFinishing } from '../../../lib/film/shotFinishing.js';
 import {
   buildShotTestSpec, currentShotTestResult, evaluateShotTest, planShotTestRoute, shotTestBasis, shotTestEvidenceFor, staleShotTests, suggestShotTest,
 } from '../../../lib/shotTest/shotTest.js';
@@ -57,13 +58,15 @@ async function loadScript(workId, input) {
   return { manifest, active, plan, cast };
 }
 
-/** Everything a shot's result depends on: camera, references, motion (the composed prompt), model, timing, a clip's start still and continuity facts. */
+/** Everything a shot's result depends on: camera, references, motion (the composed prompt), model, timing, speed and reverse, a clip's start still and continuity facts. */
 async function shotBasisInputs(script, shot, { route, lane = null, mode = null, model = null, reference = null }) {
   // A motion reference starts from no still, so it depends on its own files instead.
   const clip = route === 'clip' && !reference;
   const composed = composeFilmShot(script.manifest, script.active, shot, { ...script.cast, clip });
   const continuity = await continuityForRender({ kind: 'film', id: script.manifest.id, draftId: script.active.id, shotId: shot.sceneId });
+  const { speedFps, reverse } = cleanShotFinishing(script.active.finishing?.shots?.[shot.sceneId]) ?? {};
   return {
+    speedFps, reverse,
     still: clip ? filmDefaultTake(shot, { kind: 'still' })?.filename : null,
     continuity: continuity?.chips.length ? continuityFactsHash(continuity.chips) : null,
     camera: filmShotCamera(script.active.finishing, shot.sceneId), references: composed.referenceFiles || [], motion: composed.prompt,

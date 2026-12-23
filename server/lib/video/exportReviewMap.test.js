@@ -1,9 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { mapSourceSpan, musicVideoEditMap } from './exportReviewMap.js';
+import { editHolds, editQuietRanges, mapSourceSpan, musicVideoEditMap, videoTimelineEditMap } from './exportReviewMap.js';
 
 // A Music Video cut's section plan (render/renderFfmpegArgs.js `planMusicVideoSections`): song-time
 // sections, each a clip with its playback window on its own (possibly retimed) stream.
 const section = (c, startSec, endSec) => ({ c, startSec, endSec });
+
+// A resolved Video Timeline segment (videoTimeline/local.js): `duration` is the output length.
+const clip = (index, name, extra) => ({ type: 'clip', index, clipId: name, videoPath: `/v/${name}.mp4`, hasAudio: true, ...extra });
+
+describe('videoTimelineEditMap', () => {
+  it('maps retimed segments by their speed and reports a reversed one ambiguous', () => {
+    const map = videoTimelineEditMap({ segments: [
+      clip(0, 'slow', { speedFps: -12, inSec: 0, outSec: 2, duration: 4 }),
+      clip(1, 'fast', { speedFps: 24, inSec: 0, outSec: 8, duration: 4 }),
+      clip(2, 'back', { reverse: true, inSec: 0, outSec: 2, duration: 2 }),
+    ] });
+    // Half speed fills its 4 s from 2 s of take: no held frame and no silence.
+    expect(editHolds(map)).toEqual([]);
+    expect(editQuietRanges(map)).toEqual([]);
+    expect(mapSourceSpan(map, { takeFile: 'fast.mp4', startSec: 3, endSec: 4 }).ranges[0]).toMatchObject({ startSec: 5.5, endSec: 6 });
+    expect(mapSourceSpan(map, { takeFile: 'back.mp4', startSec: 0, endSec: 1 }).status).toBe('ambiguous');
+  });
+});
 
 describe('musicVideoEditMap', () => {
   it('maps a retimed, trimmed clip after a cold open and in a changed order', () => {
