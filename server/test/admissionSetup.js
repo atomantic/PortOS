@@ -8,9 +8,12 @@ import { join } from 'node:path';
 // Register teardown in setup (not inside a lazy mock factory); resetModules can
 // otherwise create a journal after the file's teardown hooks were collected.
 const coordinatorTestRoots = [];
-afterAll(() => {
+afterAll(async () => {
   for (const entry of coordinatorTestRoots.splice(0)) {
     entry.closed = true;
+    // A write still in flight would recreate the journal after its removal. Transactions
+    // run in order, so this one, refused because the entry is closed, settles after them.
+    await entry.maintenance?.admitAsync('test-teardown').catch(() => {});
     entry.io.rmSync(entry.root, { recursive: true, force: true });
   }
 });
@@ -21,10 +24,11 @@ vi.mock('../lib/maintenanceAdmission.js', async (importOriginal) => {
   const root = io.mkdtempSync(join(tmpdir(), 'maintenance-workflow-'));
   const entry = { io, root, closed: false };
   coordinatorTestRoots.push(entry);
-  return { ...actual, maintenance: actual.createMaintenanceAdmission(root, { io, makeId: randomUUID, assertWrite: path => {
+  entry.maintenance = actual.createMaintenanceAdmission(root, { io, makeId: randomUUID, assertWrite: path => {
     // Domain suites mock fs/UUIDs wholesale. Keep the journal private and real.
     if (entry.closed || path !== join(root, 'workflow-maintenance')) throw new Error('Unexpected maintenance test path');
-  } }) };
+  } });
+  return { ...actual, maintenance: entry.maintenance };
 });
 
 // Publication admission remains real, but never shares ownership with the install

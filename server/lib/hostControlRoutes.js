@@ -255,6 +255,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/voice/public': 'open',
   // Host git repositories, live PTY sessions and host paths.
   '/api/workspace-contexts': 'operator',
+  '/api/world-builder': 'open',
   '/api/writers-room': 'open',
   // Private integration data (#23413).
   '/api/x': 'operator',

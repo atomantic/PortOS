@@ -10,6 +10,7 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { blenderShotFrameRange, normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
+import { readBlenderTool } from '../blenderWorkspace/toolState.js';
 import { blenderMediaPath, blenderRendersDir, blenderSrcDir, blenderWorkspaceDir, blenderWorkspaceLabel, readBlenderJson } from './workspace.js';
 import { hashBlenderSources } from './hashing.js';
 import { blenderFilmProblems, readBlenderManifest } from './manifest.js';
@@ -21,20 +22,7 @@ export const BLENDER_NEEDS_TRUSTED_LOCAL = 'A Blender film renders on the GPU an
 
 export const blenderCutsFile = (owner) => join(blenderRendersDir(owner), 'cuts', 'cuts.json');
 
-/** `{ ready, reason, executionMode, engine, version }` from the execution lane's last check. */
-async function blenderToolState() {
-  const { getCodeAnimationExecution } = await import('../codeAnimation/execution.js');
-  const execution = await getCodeAnimationExecution();
-  const trusted = execution.executionMode === 'trusted-local';
-  const lane = execution.lanes.blender;
-  return {
-    ready: trusted && lane.ready === true,
-    reason: trusted ? lane.reason || null : BLENDER_NEEDS_TRUSTED_LOCAL,
-    executionMode: execution.executionMode,
-    engine: execution.tools.blender.engine,
-    version: execution.probe?.tools?.blender?.version || null,
-  };
-}
+const blenderToolState = () => readBlenderTool(BLENDER_NEEDS_TRUSTED_LOCAL);
 
 function manifestState(manifest, { settings, sceneMap }, timeline, sources) {
   if (!manifest) return null;

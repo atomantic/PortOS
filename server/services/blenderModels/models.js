@@ -17,6 +17,7 @@ import { assertInsideWithoutSymlinks, blenderRefusal } from '../blenderWorkspace
 import {
   deleteSourceFile, presentSourceFiles, readSourceText, resolveSourceFile, walkSourceTree, writeSourceText,
 } from '../blenderWorkspace/sourceTree.js';
+import { readBlenderTool } from '../blenderWorkspace/toolState.js';
 import { hashSourceEntries } from '../blenderWorkspace/treeHash.js';
 import { BLENDER_MODEL_NEEDS_TRUSTED_LOCAL } from './driver.js';
 import { presentBlenderModelReferences } from './references.js';
@@ -38,19 +39,7 @@ export async function requireBlenderModel(id) {
   return model;
 }
 
-/** `{ ready, reason, executionMode, version }` from the Blender execution lane's last check. */
-async function blenderToolState() {
-  const { getCodeAnimationExecution } = await import('../codeAnimation/execution.js');
-  const execution = await getCodeAnimationExecution();
-  const trusted = execution.executionMode === 'trusted-local';
-  const lane = execution.lanes.blender;
-  return {
-    ready: trusted && lane.ready === true,
-    reason: trusted ? lane.reason || null : BLENDER_MODEL_NEEDS_TRUSTED_LOCAL,
-    executionMode: execution.executionMode,
-    version: execution.probe?.tools?.blender?.version || null,
-  };
-}
+const blenderToolState = () => readBlenderTool(BLENDER_MODEL_NEEDS_TRUSTED_LOCAL);
 
 /** A record with what this machine holds for it: the workspace, the tool and the build jobs. */
 export async function getBlenderModelState(id) {

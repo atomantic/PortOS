@@ -1,8 +1,8 @@
 /**
- * Shared PostgreSQL JSON-row store for 3D model records.
+ * Shared PostgreSQL JSON-row store for 3D model and World Project records.
  *
  * Each row keeps the full record in `data` JSONB, with name/status/timestamps/deleted
- * mirrored as columns for list queries and audit triggers. The two domain db modules
+ * mirrored as columns for list queries and audit triggers. The domain db modules
  * build one store each and keep only what really differs (record defaults, recovery).
  */
 
@@ -12,7 +12,7 @@ import { toPgJson } from '../lib/pgJson.js';
 import { modelLifecycleEvents } from './modelLifecycleEvents.js';
 
 // `table` is interpolated into SQL, so it must come from this fixed list.
-const ALLOWED_TABLES = new Set(['threejs_models', 'image_to_3d_models', 'blender_models']);
+const ALLOWED_TABLES = new Set(['threejs_models', 'image_to_3d_models', 'blender_models', 'world_projects']);
 
 export const rowToModel = (row) => row?.data ?? null;
 

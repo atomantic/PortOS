@@ -556,8 +556,10 @@ describe('MindTab', () => {
 
     expect(await screen.findByRole('heading', { name: 'Memory reflection' })).toBeInTheDocument();
     expect(api.getPersistentMindContext).toHaveBeenCalledTimes(1);
-    // The reflection panel's heading renders before its fetch effect runs.
-    await vi.waitFor(() => expect(api.getPersistentMindReflection).toHaveBeenCalledTimes(1));
+    // The heading renders before the panel's read settles. Wait for the result here and
+    // below, or a slow read updates state outside act.
+    expect(await screen.findByText('No eligible memory awaiting reflection.')).toBeInTheDocument();
+    expect(api.getPersistentMindReflection).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('tab', { name: 'Memories' }));
     expect(await screen.findByRole('heading', { name: 'Curated memories' })).toBeInTheDocument();
@@ -568,6 +570,7 @@ describe('MindTab', () => {
     await user.click(screen.getByRole('tab', { name: 'Context' }));
     expect(await screen.findByRole('heading', { name: 'Memory reflection' })).toBeInTheDocument();
     expect(document.querySelectorAll('#mind-reflection-heading')).toHaveLength(1);
+    expect(await screen.findByText('No eligible memory awaiting reflection.')).toBeInTheDocument();
     expect(api.getPersistentMindContext).toHaveBeenCalledTimes(1);
   });
 

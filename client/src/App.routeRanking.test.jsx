@@ -34,6 +34,7 @@ import RoundsRoutes from './routes/RoundsRoutes';
 import SongbookRoutes from './routes/SongbookRoutes';
 import ThreeDRoutes from './routes/ThreeDRoutes';
 import UniversesRoutes from './routes/UniversesRoutes';
+import WorldBuilderRoutes from './routes/WorldBuilderRoutes';
 
 // Each domain module mounted from App.jsx as `<Route path="<prefix>/*" />`. The
 // ranking below is asserted over the whole flattened table, so every module's
@@ -53,6 +54,7 @@ const DOMAIN_MODULES = {
   '3d': ThreeDRoutes,
   rounds: RoundsRoutes,
   songbook: SongbookRoutes,
+  'world-builder': WorldBuilderRoutes,
 };
 const mountedPrefixes = [];
 

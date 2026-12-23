@@ -8,7 +8,7 @@
  */
 
 import { describeRecurrence } from '../../lib/cronHelpers.js';
-import { BOARD_FOLLOW_UNIVERSE, BOARD_NONE } from '../../lib/styleSourceChoice.js';
+import { BOARD_FOLLOW_UNIVERSE, BOARD_NONE, boardChoiceFromRecord, boardIdFromChoice } from '../../lib/styleSourceChoice.js';
 
 // The brief field caps are the server's own (server/lib/creative/creativeBriefLimits.js),
 // used here as the inputs' `maxLength`.
@@ -237,16 +237,6 @@ export function generationToPayload(ability, generation) {
 // follows the universe's linked board, '' means no board, any other string
 // names one.
 export { BOARD_FOLLOW_UNIVERSE, BOARD_NONE };
-
-function boardChoiceFromRecord(moodBoardId) {
-  if (moodBoardId == null) return BOARD_FOLLOW_UNIVERSE;
-  return moodBoardId === '' ? BOARD_NONE : moodBoardId;
-}
-
-function boardIdFromChoice(choice) {
-  if (choice === BOARD_FOLLOW_UNIVERSE) return null;
-  return choice === BOARD_NONE ? '' : choice;
-}
 
 // Human-readable cadence summary for the list card + detail header.
 export function describeSchedule(schedule) {

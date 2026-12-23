@@ -44,7 +44,8 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `dawSessions/` | Local DAW arrangements, storage backends, imports from the music library, and the DAW-to-Suno loop. |
 | `autonomousJobs/` | Autonomous job handlers, state, and run notes. |
 | `blenderModels/` | Blender model generation, baking, review views, and records. |
-| `blenderWorkspace/` | Blender workspace workers, source trees, and job containment. |
+| `blenderWorkspace/` | Blender workspace workers, source trees, job containment, and readiness. |
+| `worldBuilder/` | World Builder project records and their copied universe and mood board style. |
 | `bootstrap/` | Storage, service and scheduler startup phases and graceful shutdown. |
 | `catalogUserTypes/` | Custom catalog types and their persistence. |
 | `codeAnimation/` | Code animation projects, assets, render acceptance, and events. |

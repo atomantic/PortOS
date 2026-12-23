@@ -34,6 +34,11 @@ export const CREATIVE_SOCKET_CONTRACTS = {
     payloadSchema: { type: 'object', properties: { id: { type: 'string' }, kind: { type: 'string', enum: ['poster'] } }, required: ['id'], additionalProperties: false },
 
   },
+  'world-project:changed': {
+    direction: 'server-to-client',
+    summary: 'A World Builder project was created, changed or deleted; refetch it.',
+    payloadSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+  },
   'tabletop:changed': {
     direction: 'server-to-client',
     summary: 'A tabletop game record was created, saved or deleted (including a render filed onto a component from any client); refetch it.',
