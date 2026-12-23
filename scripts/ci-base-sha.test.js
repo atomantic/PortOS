@@ -379,9 +379,9 @@ describe('ci.yml node_modules restore/save separation', () => {
     // Linux arm64 has one installer, the SuperCollider arm64 leg.
     expect(saveCacheSetting(raw['supercollider-live'], 'setup-server')).toBe("${{ matrix.arch == 'arm64' }}");
 
-    // Linux client: only client shard 1 writes; client-build, lint and browser only restore.
+    // Linux client: only client shard 1 writes; lint (combined Lint & build) and browser only restore.
     expect(saveCacheSetting(raw.client, 'setup-client')).toBe('${{ matrix.shard == 1 }}');
-    expect(saveCacheSetting(raw['client-build'], 'setup-client')).toBeNull();
+    expect(raw['client-build']).toBeUndefined();
     expect(saveCacheSetting(raw.lint, 'setup-client')).toBeNull();
     expect(saveCacheSetting(raw.browser, 'setup-client')).toBeNull();
 

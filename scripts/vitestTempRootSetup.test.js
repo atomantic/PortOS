@@ -335,6 +335,31 @@ describe('vitestTempRootSetup teardown', () => {
       rmSync(sandbox, { recursive: true, force: true });
     }
   });
+
+  it('warns without failing exit code only when PORTOS_TEMP_LEAK_WARN_ONLY=1', () => {
+    const prevWarnOnly = process.env.PORTOS_TEMP_LEAK_WARN_ONLY;
+    try {
+      process.env.PORTOS_TEMP_LEAK_WARN_ONLY = '1';
+      const warnOnly = runTeardown((root) => {
+        mkdirSync(join(root, 'fixture-pr-Abc123'));
+        writeFileSync(join(root, 'fixture-pr-Abc123', 'data.json'), '{}');
+      });
+      expect(warnOnly.exitCode).toBeUndefined();
+      expect(warnOnly.errors).toEqual([]);
+      expect(warnOnly.warnings.some((line) => line.includes('warn-only on pull_request'))).toBe(true);
+
+      delete process.env.PORTOS_TEMP_LEAK_WARN_ONLY;
+      const enforced = runTeardown((root) => {
+        mkdirSync(join(root, 'fixture-pr-enforced-Abc123'));
+        writeFileSync(join(root, 'fixture-pr-enforced-Abc123', 'data.json'), '{}');
+      });
+      expect(enforced.exitCode).toBe(1);
+      expect(enforced.errors).toHaveLength(1);
+    } finally {
+      if (prevWarnOnly === undefined) delete process.env.PORTOS_TEMP_LEAK_WARN_ONLY;
+      else process.env.PORTOS_TEMP_LEAK_WARN_ONLY = prevWarnOnly;
+    }
+  });
 });
 
 describe('checkout data root guard', () => {

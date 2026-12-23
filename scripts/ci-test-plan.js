@@ -91,14 +91,18 @@ function snapshotPushPlan({ gatedBaseSha, gatedChangedFiles, trackedFiles = [] }
  */
 export function buildCiTestPlan(changedFiles, options = {}) {
   const snapshotScoped = isGeneratedSnapshotPush(options);
+  const rawTier = options.ciTier ?? null;
+  // Release version bumps and explicit full runs always certify the complete matrix.
+  const ciTier = options.releaseVersionChanged ? 'full' : rawTier;
+  const effectiveOptions = { ...options, ciTier };
   const plan = snapshotScoped
-    ? snapshotPushPlan(options)
-    : buildSuitePlan(changedFiles, options);
+    ? snapshotPushPlan(effectiveOptions)
+    : buildSuitePlan(changedFiles, effectiveOptions);
   const {
     forceFull = false, linuxContainmentInputs = null, supercolliderLiveInputs = null,
     dockerContainmentLiveInputs = null, serverReach = null, clientReach = null, trackedFiles = [],
-    gatedChangedFiles = null, gatedDependencyChanges = {},
-  } = options;
+    gatedChangedFiles = null, gatedDependencyChanges = {}, dbLiveRestoreInputs = [],
+  } = effectiveOptions;
   const gatedFull = forceFull && Array.isArray(gatedChangedFiles);
   const gateFiles = gatedFull ? uniqueSorted(gatedChangedFiles.filter(Boolean)) : plan.changedFiles;
   // Forced full without a known green base: every gated job runs.
@@ -109,6 +113,70 @@ export function buildCiTestPlan(changedFiles, options = {}) {
   const reachNotes = { server: reachNote('server', serverReach), client: reachNote('client', clientReach) };
   const suiteReasons = Object.fromEntries(Object.entries(plan.suiteReasons).map(([suite, reason]) => [suite,
     reachNotes[suite] ? `${reason}; ${reachNotes[suite]}` : reason]));
+
+  // Tiered CI placement (docs/TESTING_STRATEGY.md):
+  // - `pr`: fast PR gate — no server/client real-Chromium browser suites, no
+  //   native/container/Node-minimum jobs, direct-path DB gating only, and
+  //   stylistic client guards deferred to main/schedule.
+  // - `push`: post-merge main verification — full server + 2-shard happy-dom
+  //   client + lint/build + merged test-memo seeding, direct-path DB only, and
+  //   browser/native/container coverage left to schedule/release.
+  // - `full` (schedule, dispatch, release, workflow_call): complete matrix.
+  if (ciTier === 'pr' || (ciTier === 'push' && !snapshotScoped)) {
+    const dbTests = new Set(resolveDbTestFiles(trackedFiles));
+    const dbFiles = ciTier === 'push'
+      ? (Array.isArray(gatedChangedFiles) ? uniqueSorted(gatedChangedFiles.filter(Boolean)) : null)
+      : plan.changedFiles;
+    const directDb = dbFiles === null
+      || dbFiles.some((path) => DB_RISK_RULES.some((rule) => rule.test(path))
+        || dbTests.has(path)
+        || (dbLiveRestoreInputs === null || dbLiveRestoreInputs.includes(path)));
+    const directDbLiveRestore = dbFiles === null
+      || dbFiles.some((path) => DB_RISK_RULES.some((rule) => rule.test(path))
+        || (dbLiveRestoreInputs === null || dbLiveRestoreInputs.includes(path)));
+    const prClient = ciTier === 'pr' && plan.client.mode !== 'full' && plan.client.mode !== 'skip'
+      ? {
+        ...plan.client,
+        files: plan.client.files.filter((path) => !/^client\/src\/test\/guards\/(?:a11y|ui)\.guard\.test\.js$/.test(path)
+          && !isClientBrowserSuite(path)),
+      }
+      : plan.client;
+    const nextClient = prClient.mode === 'files' && prClient.files.length === 0 ? skippedRunner() : prClient;
+    const basePlan = {
+      ...plan,
+      client: nextClient,
+      skipClientBrowser: true,
+      browserFiles: [],
+      db: directDb,
+      dbLiveRestore: directDbLiveRestore,
+      windows: false,
+      windowsFiles: [],
+      windowsNote: ciTier === 'pr'
+        ? 'deferred to schedule and release (docs/TESTING_STRATEGY.md)'
+        : 'deferred to schedule and release on ordinary main pushes (docs/TESTING_STRATEGY.md)',
+    };
+    const finalized = finishPlan(basePlan, {
+      ...effectiveOptions,
+      skipClientBrowser: true,
+    });
+    return {
+      ...finalized,
+      suiteReasons: {
+        ...finalized.suiteReasons,
+        server: reachNotes.server ? `${finalized.suiteReasons.server}; ${reachNotes.server}` : finalized.suiteReasons.server,
+        client: reachNotes.client ? `${finalized.suiteReasons.client}; ${reachNotes.client}` : finalized.suiteReasons.client,
+      },
+      nativeGated: ciTier === 'push',
+      releaseVersionChanged: Boolean(options.releaseVersionChanged),
+      snapshotScoped,
+      linuxContainment: false,
+      supercolliderLive: false,
+      dockerContainmentLive: false,
+      macosNative: false,
+      nodeMinimum: false,
+    };
+  }
+
   let gatedWindows = {};
   if (gatedFull) {
     const { windows, windowsNote } = windowsSelectionFor(gateFiles, gatedDependencyChanges);
@@ -149,6 +217,7 @@ function buildSuitePlan(changedFiles, {
   // clientBrowserSuiteReach(): the real-Chromium client suites the change
   // reaches; 4–7 fan out to 2 shards and 8+ to the full client matrix.
   clientBrowserReach = null,
+  ciTier = null,
   forceFull = false,
   forceFullReason = 'full CI requested',
   browserProfile,
@@ -177,7 +246,7 @@ function buildSuitePlan(changedFiles, {
 
   const effectiveBrowserProfile = browserProfile ?? (forceFull ? 'full' : 'smoke');
   const { earlyPlan, relevant } = selectEarlySuitePlan(changed, trackedSet, {
-    forceFull, forceFullReason, appRouteOnly, dependencyChanges, browserProfile: effectiveBrowserProfile,
+    ciTier, forceFull, forceFullReason, appRouteOnly, dependencyChanges, browserProfile: effectiveBrowserProfile,
   });
   if (earlyPlan) return earlyPlan;
 
@@ -188,8 +257,9 @@ function buildSuitePlan(changedFiles, {
   if (missingFixtureOwners.length > 0) {
     return fullPlan(changed, `fixture owner not tracked: ${missingFixtureOwners[0]}`, { appRouteOnly, trackedSet, browserProfile: effectiveBrowserProfile });
   }
-  if (executable.length > MAX_CHANGED_CODE_FILES) {
-    return fullPlan(changed, `wide change (${executable.length} executable files)`, { appRouteOnly, trackedSet, windowsRelevant: false, browserProfile: effectiveBrowserProfile });
+  const executableSources = executable.filter((path) => !isTestFile(path));
+  if (executableSources.length > MAX_CHANGED_CODE_FILES) {
+    return fullPlan(changed, `wide change (${executableSources.length} executable source files)`, { appRouteOnly, trackedSet, windowsRelevant: false, browserProfile: effectiveBrowserProfile });
   }
 
   // `changed` includes deleted paths (diff-filter ACMRD), but a deleted test
@@ -257,7 +327,7 @@ function buildSuitePlan(changedFiles, {
 }
 
 function selectEarlySuitePlan(changed, trackedSet, {
-  forceFull, forceFullReason, appRouteOnly, dependencyChanges, browserProfile,
+  ciTier, forceFull, forceFullReason, appRouteOnly, dependencyChanges, browserProfile,
 }) {
   // Full validation widens the primary jobs; Windows still proves only its
   // supported native boundary, including scheduled and release validation.
@@ -271,15 +341,42 @@ function selectEarlySuitePlan(changed, trackedSet, {
   const { fullTriggers, windowsNote } = fullTriggersFor(changed, dependencyChanges);
   const fullTrigger = fullTriggers.at(0);
   const appCompositionChanged = changed.includes('client/src/App.jsx') && !appRouteOnly;
+  const relevant = changed.filter((path) => !isDocumentationOnly(path) && !isGeneratedData(path));
   if (appCompositionChanged || fullTrigger) {
     const reason = appCompositionChanged
       ? 'client composition root changed: client/src/App.jsx'
       : `${fullTrigger.reason}: ${fullTrigger.path}`;
+    // On ordinary PRs, a client-only full trigger (App.jsx, client vite/vitest
+    // config, or client package manifest) runs full client + lint + build
+    // without escalating to server, DB, browser or native jobs (docs/TESTING_STRATEGY.md).
+    const clientOnlyFull = ciTier === 'pr'
+      && relevant.length > 0
+      && relevant.every((path) => path.startsWith('client/'))
+      && !fullTriggers.some((trigger) => trigger.windowsRelevant);
+    if (clientOnlyFull) {
+      const lintFiles = changed.filter((path) => isLintSurface(path) && trackedSet.has(path));
+      return {
+        earlyPlan: finishPlan({
+          full: false,
+          reason,
+          changedFiles: changed,
+          server: skippedRunner(),
+          client: { mode: 'full', files: [], sources: [] },
+          browserFiles: [],
+          db: false,
+          dbLiveRestore: false,
+          lint: lintFiles.length > 0 ? { mode: 'files', files: lintFiles } : { mode: 'full', files: [] },
+          build: true,
+          smoke: false,
+          windows: false,
+          windowsFiles: [],
+        }, { appRouteOnly, browserProfile, skipClientBrowser: true }),
+      };
+    }
     const windowsRelevant = fullTriggers.some((trigger) => trigger.windowsRelevant);
     return { earlyPlan: fullPlan(changed, reason, { appRouteOnly, trackedSet, windowsRelevant, windowsNote, browserProfile }) };
   }
 
-  const relevant = changed.filter((path) => !isDocumentationOnly(path) && !isGeneratedData(path));
   if (relevant.length > 0) return { relevant };
 
   const dataOnly = changed.length > 0 && changed.every(isGeneratedData);
@@ -460,9 +557,10 @@ const finishPlan = (plan, options = {}) => {
       ...(plan.client.mode === 'related' ? options.clientBrowserReach?.suites ?? [] : []),
     ]).size,
   };
+  const skipClientBrowser = Boolean(options.skipClientBrowser || plan.skipClientBrowser);
   const linuxShards = (runner) => {
     const reach = runner === 'server' ? options.serverRelatedCount ?? reachSelected.server : reachSelected.client;
-    const count = runnerShardCount(runner, plan[runner], reach, browserSuites[runner]);
+    const count = runnerShardCount(runner, plan[runner], reach, browserSuites[runner], { skipClientBrowser });
     return shardIndexes(count > 1 ? 'full' : plan[runner].mode, count);
   };
   const browserSuitesSelected = plan.browserFiles.length;
@@ -530,6 +628,8 @@ async function pruneBrowserShardsMain() {
 async function main() {
   if (process.argv.includes('--prune-browser-shards')) return pruneBrowserShardsMain();
   const requestedFull = process.env.CI_FORCE_FULL === 'true';
+  const rawEventTier = process.env.CI_EVENT_TIER || '';
+  const ciTier = ['pr', 'push', 'full'].includes(rawEventTier) ? rawEventTier : null;
   // A pull-request checkout is GitHub's merge ref; its first parent is the
   // base used for this exact plan. Non-PR full runs need no PR diff base.
   const base = process.env.CI_BASE_SHA;
@@ -564,6 +664,7 @@ async function main() {
   });
   const options = {
     trackedFiles,
+    ciTier,
     forceFull,
     forceFullReason,
     browserProfile,

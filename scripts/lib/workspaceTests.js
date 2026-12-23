@@ -74,6 +74,23 @@ export function browserOwnerExcludes({ env = process.env } = {}) {
     ? [...BROWSER_SUITES, ...HARDWARE_BROWSER_SUITES].map(path => path.slice('server/'.length)) : [];
 }
 
+/**
+ * Real-Chromium client suites (`src/**\/*.browser.test.{js,jsx}`) run on
+ * scheduled, release and local runs. Ordinary PR and push runs set
+ * `PORTOS_CI_SKIP_CLIENT_BROWSER=1` so the client matrix stays on fast
+ * happy-dom shards (docs/TESTING_STRATEGY.md).
+ */
+export function clientBrowserExcludes({ env = process.env } = {}) {
+  return env.PORTOS_CI_SKIP_CLIENT_BROWSER === '1'
+    ? ['src/**/*.browser.test.{js,jsx}'] : [];
+}
+
+/** Explicit client selectors must respect the same browser exclusion as workspace discovery. */
+export function clientTestSelectors(files, env = process.env) {
+  if (env.PORTOS_CI_SKIP_CLIENT_BROWSER !== '1') return files;
+  return files.filter((path) => !/\.browser\.test\.[cm]?[jt]sx?$/i.test(path));
+}
+
 /** Native contracts are collected only on the hosts where their launcher runs. */
 export function nativeServerExcludes({ platform = process.platform } = {}) {
   return platform === 'win32' ? ['lib/detachedSpawn.posix.test.js'] : ['lib/detachedSpawn.win32.test.js'];
@@ -105,7 +122,7 @@ export const workspaceOf = (scope) => TEST_SCOPES[scope]?.workspace ?? scope;
 export function workspaceTestGlobs(workspace, options = {}) {
   if (workspace === 'db') return { include: [...DB_TEST_INCLUDE], exclude: ['**/node_modules/**', '../lib/slashdo/**'] };
   if (workspace === 'server') return { include: [...SERVER_TEST_INCLUDE], exclude: [...SERVER_TEST_EXCLUDE, ...browserOwnerExcludes(options), ...nativeServerExcludes(options)] };
-  if (workspace === 'client') return { include: [...CLIENT_TEST_INCLUDE], exclude: [...CLIENT_TEST_EXCLUDE] };
+  if (workspace === 'client') return { include: [...CLIENT_TEST_INCLUDE], exclude: [...CLIENT_TEST_EXCLUDE, ...clientBrowserExcludes(options)] };
   throw new Error(`Unknown workspace: ${workspace}`);
 }
 

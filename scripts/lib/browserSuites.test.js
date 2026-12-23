@@ -119,7 +119,6 @@ describe('browser shard ownership', () => {
 const MEASURED_SECONDS = {
   'server/lib/film/filmLook.browser.test.js': ['capture', 30.8],
   'server/lib/film/filmLookGpu.browser.test.js': ['capture', 122.0],
-  'server/lib/musicVideo/musicVideoTitleCard.browser.test.js': ['capture', 2.5],
   'server/routes/autofixerUi.browser.test.js': ['parallel', 4.0],
   'server/routes/catalogGreyboxViewer.browser.test.js': ['capture', 30.6],
   'server/routes/film/filmDevelopment.browser.test.js': ['parallel', 3.6],
@@ -154,9 +153,6 @@ const MEASURED_SECONDS = {
   'server/services/musicVideo/filmLookFinish.browser.test.js': ['parallel', 94.4],
   'server/services/musicVideo/lyrics/lyricPlaythrough.browser.test.js': ['parallel', 2.8],
   'server/services/musicVideo/overlayTextService.browser.test.js': ['capture', 12.4],
-  'server/services/musicVideo/publish/linkedin.browser.test.js': ['parallel', 2.8],
-  'server/services/musicVideo/publish/sunoHook.browser.test.js': ['capture', 20.3],
-  'server/services/musicVideo/publish/x.browser.test.js': ['parallel', 16.1],
   'server/services/videoGen/falExtension.browser.test.js': ['parallel', 4.0],
   'server/services/videoGen/realesrganUpscale.browser.test.js': ['parallel', 4.0],
   'server/services/videoTimeline/local.filmLook.browser.test.js': ['parallel', 5.0],

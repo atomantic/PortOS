@@ -6,6 +6,7 @@ import {
   getAlwaysRunTests,
   isLintSurface,
   isRouteOnlyAppDiff,
+  MAX_CHANGED_CODE_FILES,
   SLASHDO_GITLINK_PATH,
   sourceReferencePattern,
   splitByRunner,
@@ -1163,12 +1164,18 @@ describe('CI test impact planner', () => {
     expect(unmappedExecutable.full).toBe(true);
     expect(unmappedExecutable.reason).toMatch(/unmapped executable/);
 
-    const wide = buildCiTestPlan(
-      Array.from({ length: 31 }, (_, i) => `server/services/feature${i}.js`),
-      { trackedFiles: TRACKED },
-    );
+    const wideFiles = Array.from({ length: MAX_CHANGED_CODE_FILES + 1 }, (_, i) => `server/services/feature${i}.js`);
+    const wide = buildCiTestPlan(wideFiles, { trackedFiles: [...TRACKED, ...wideFiles] });
     expect(wide.full).toBe(true);
     expect(wide.reason).toMatch(/wide change/);
+
+    // Colocated tests do not count toward MAX_CHANGED_CODE_FILES.
+    const sourcesAndTests = [
+      ...Array.from({ length: 40 }, (_, i) => `server/services/feature${i}.js`),
+      ...Array.from({ length: 70 }, (_, i) => `server/services/feature${i}.test.js`),
+    ];
+    const notWide = buildCiTestPlan(sourcesAndTests, { trackedFiles: [...TRACKED, ...sourcesAndTests] });
+    expect(notWide.full).toBe(false);
   });
 
   it('routes CI pipeline scripts to the complete suite', () => {

@@ -8,7 +8,6 @@
 const BROWSER_SUITE_OWNERS = {
   'server/lib/film/filmLook.browser.test.js': 1,
   'server/lib/film/filmLookGpu.browser.test.js': 1,
-  'server/lib/musicVideo/musicVideoTitleCard.browser.test.js': 1,
   'server/routes/catalogGreyboxViewer.browser.test.js': 2,
   'server/routes/musicVideoProductionReview.browser.test.js': 2,
   'server/routes/musicVideoRichAuthoring.browser.test.js': 2,
@@ -36,9 +35,6 @@ const BROWSER_SUITE_OWNERS = {
   'server/services/musicVideo/documentTemplates/shared/lyricType.browser.test.js': 1,
   'server/services/musicVideo/documentTemplates/shared/toonWorld.browser.test.js': 2,
   'server/services/musicVideo/lyrics/lyricPlaythrough.browser.test.js': 1,
-  'server/services/musicVideo/publish/linkedin.browser.test.js': 2,
-  'server/services/musicVideo/publish/x.browser.test.js': 1,
-  'server/services/musicVideo/publish/sunoHook.browser.test.js': 2,
   'server/routes/manualUpdateRecovery.browser.test.js': 1,
   'server/routes/autofixerUi.browser.test.js': 1,
   'server/services/musicVideo/overlayTextService.browser.test.js': 2,
@@ -65,7 +61,6 @@ export const FULL_BROWSER_SHARD_COUNT = 7;
 const FOUR_SHARD_OWNERS = {
   'server/lib/film/filmLook.browser.test.js': 2,
   'server/lib/film/filmLookGpu.browser.test.js': 3,
-  'server/lib/musicVideo/musicVideoTitleCard.browser.test.js': 4,
   'server/routes/catalogGreyboxViewer.browser.test.js': 4,
   'server/routes/musicVideoProductionReview.browser.test.js': 4,
   'server/routes/musicVideoRichAuthoring.browser.test.js': 2,
@@ -93,9 +88,6 @@ const FOUR_SHARD_OWNERS = {
   'server/services/musicVideo/documentTemplates/shared/lyricType.browser.test.js': 2,
   'server/services/musicVideo/documentTemplates/shared/toonWorld.browser.test.js': 4,
   'server/services/musicVideo/lyrics/lyricPlaythrough.browser.test.js': 3,
-  'server/services/musicVideo/publish/linkedin.browser.test.js': 4,
-  'server/services/musicVideo/publish/x.browser.test.js': 3,
-  'server/services/musicVideo/publish/sunoHook.browser.test.js': 1,
   'server/routes/manualUpdateRecovery.browser.test.js': 1,
   'server/routes/autofixerUi.browser.test.js': 1,
   'server/services/musicVideo/overlayTextService.browser.test.js': 4,
@@ -119,7 +111,6 @@ const FOUR_SHARD_OWNERS = {
 const FULL_SHARD_OWNERS = {
   'server/lib/film/filmLook.browser.test.js': 7,
   'server/lib/film/filmLookGpu.browser.test.js': 3,
-  'server/lib/musicVideo/musicVideoTitleCard.browser.test.js': 6,
   'server/routes/catalogGreyboxViewer.browser.test.js': 2,
   'server/routes/musicVideoProductionReview.browser.test.js': 4,
   'server/routes/musicVideoRichAuthoring.browser.test.js': 5,
@@ -147,9 +138,6 @@ const FULL_SHARD_OWNERS = {
   'server/services/musicVideo/documentTemplates/shared/lyricType.browser.test.js': 4,
   'server/services/musicVideo/documentTemplates/shared/toonWorld.browser.test.js': 4,
   'server/services/musicVideo/lyrics/lyricPlaythrough.browser.test.js': 3,
-  'server/services/musicVideo/publish/linkedin.browser.test.js': 6,
-  'server/services/musicVideo/publish/x.browser.test.js': 2,
-  'server/services/musicVideo/publish/sunoHook.browser.test.js': 4,
   'server/routes/manualUpdateRecovery.browser.test.js': 7,
   'server/routes/autofixerUi.browser.test.js': 2,
   'server/services/musicVideo/overlayTextService.browser.test.js': 5,
@@ -174,11 +162,9 @@ const TWO_SHARD_SMOKE_OVERRIDES = {
 // moved suites need a second full-run memo partition.
 const SEVEN_SHARD_SMOKE_OVERRIDES = {
   'server/lib/film/filmLookGpu.browser.test.js': 5,
-  'server/lib/musicVideo/musicVideoTitleCard.browser.test.js': 1,
   'server/routes/musicVideoProductionReview.browser.test.js': 5,
   'server/services/codeAnimation/poster.realBrowser.test.js': 6,
   'server/services/musicVideo/composition/documentRenderTemplates.browser.test.js': 4,
-  'server/services/musicVideo/publish/sunoHook.browser.test.js': 6,
 };
 
 /**

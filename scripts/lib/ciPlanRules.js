@@ -39,7 +39,7 @@ export const PROMPT_STAGE_GUARD = 'scripts/generate-prompt-stage-call-sites.test
 // the lint runner without unloading the planner.
 export const isLintSurface = (path) => CLIENT_LINT_RE.test(path) || SERVER_LINT_RE.test(path) || selectShellFiles([path]).length > 0;
 const EXECUTABLE_RE = /\.(?:cjs|css|html|js|jsx|json|mjs|sql|ts|tsx|ya?ml)$/i;
-export const MAX_CHANGED_CODE_FILES = 30;
+export const MAX_CHANGED_CODE_FILES = 100;
 
 // Python sidecar scripts (`scripts/ml/generate_ltx2.py`, …). Vitest's import graph
 // cannot reach into them, but their contracts are pinned by suites that read

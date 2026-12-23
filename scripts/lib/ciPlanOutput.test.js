@@ -8,6 +8,7 @@ import {
   formatPlanSummary,
   githubPlanOutput,
   FULL_SUITE_SHARDS,
+  PR_CLIENT_SHARDS,
   CLIENT_BROWSER_FANOUT_SUITES,
   CLIENT_BROWSER_FULL_FANOUT_SUITES,
   CLIENT_BROWSER_STEPPED_SHARDS,
@@ -77,6 +78,9 @@ it('uses a stepped 2-shard client matrix for 4–7 browser suites and full 6 sha
   expect(runnerShardCount('client', { mode: 'files', files: [] }, 0, 4)).toBe(2);
   expect(runnerShardCount('client', { mode: 'files', files: [] }, 0, 7)).toBe(2);
   expect(runnerShardCount('client', { mode: 'files', files: [] }, 0, 8)).toBe(6);
+  expect(runnerShardCount('client', { mode: 'full', files: [] }, 0, 0, { skipClientBrowser: true })).toBe(PR_CLIENT_SHARDS);
+  expect(runnerShardCount('client', { mode: 'files', files: [] }, 0, 8, { skipClientBrowser: true })).toBe(1);
+  expect(runnerShardCount('client', { mode: 'related', files: [] }, CLIENT_FANOUT_TEST_FILES + 1, 8, { skipClientBrowser: true })).toBe(PR_CLIENT_SHARDS);
   expect(runnerShardCount('client', { mode: 'related', files: [] }, CLIENT_FANOUT_TEST_FILES, 7)).toBe(2);
   expect(runnerShardCount('client', { mode: 'related', files: [] }, CLIENT_FANOUT_TEST_FILES + 1, 4)).toBe(6);
   expect(runnerShardCount('client', { mode: 'skip', files: [] }, 0, 10)).toBe(1);
@@ -115,7 +119,7 @@ describe('CI plan shard selection', () => {
 
   it.each([
     [0, 1, [1]], [1, 1, [1]], [2, 2, [1, 2]], [3, 2, [1, 2]],
-    [4, 4, [2, 3, 4]], [6, 4, [2, 3, 4]], [7, 7, [1, 2, 5, 7]],
+    [4, 4, [2, 3, 4]], [6, 4, [2, 3, 4]], [7, 7, [2, 5, 7]],
   ])('chooses non-empty browser runners for %i selected suites while keeping partition count %i', (suiteCount, shardCount, shards) => {
     const browserFiles = BROWSER_SUITES.slice(0, suiteCount);
     const plan = buildCiTestPlan(browserFiles, { trackedFiles: [...TRACKED, ...BROWSER_SUITES] });
