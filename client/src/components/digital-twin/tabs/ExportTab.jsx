@@ -13,6 +13,7 @@ import { getDigitalTwinDocuments, getDigitalTwinExportFormats, exportDigitalTwin
 import toast from '../../ui/Toast';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { downloadBlob } from '../../../lib/downloadBlob';
+import useCopied from '../../../hooks/useCopied';
 import { formatCount } from '../../../lib/formatters';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
@@ -40,7 +41,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
 
   // Export result
   const [exportResult, setExportResult] = useState(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopied();
   // 'individual' returns { files } with no single `content`.
   const isIndividual = exportResult?.format === 'individual';
 
@@ -92,11 +93,7 @@ export default function ExportTab({ onRefresh: _onRefresh }) {
       ? exportResult.content
       : JSON.stringify(exportResult.content, null, 2);
 
-    const ok = await copyToClipboard(content, 'Copied to clipboard');
-    if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    await copy(content, true, 'Copied to clipboard');
   };
 
   const downloadFile = () => {

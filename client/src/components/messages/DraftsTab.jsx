@@ -19,7 +19,8 @@ import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { formatDateTime } from '../../lib/formatters';
-import { copyToClipboard } from '../../lib/clipboard.js';
+import useCopied from '../../hooks/useCopied';
+import InlineStatus from '../ui/InlineStatus';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 
@@ -125,7 +126,7 @@ export default function DraftsTab({ accounts }) {
   const approvingRef = useRef(new Set());
   const [approvingIds, setApprovingIds] = useState(new Set());
   const draftsRequestRef = useRef(0);
-  const [copiedId, setCopiedId] = useState(null);
+  const [copiedId, copy] = useCopied();
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState(EMPTY_EDIT_FORM);
   // Snapshot taken when Edit opens: a background refresh of the draft must not
@@ -139,15 +140,6 @@ export default function DraftsTab({ accounts }) {
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const [showSent, setShowSent] = useState(false);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
-
-  const handleCopy = async (draft) => {
-    // null → suppress the helper's success toast (we show a "Copied" checkmark);
-    // the helper still owns the single failure toast.
-    const ok = await copyToClipboard(draft.body || '', null);
-    if (!ok) return;
-    setCopiedId(draft.id);
-    setTimeout(() => setCopiedId((prev) => (prev === draft.id ? null : prev)), 1500);
-  };
 
   const fetchDrafts = useCallback(async () => {
     const request = ++draftsRequestRef.current;
@@ -450,13 +442,14 @@ export default function DraftsTab({ accounts }) {
                 {draft.sendVia === 'review' ? 'Review only' : "Sending from this account isn't supported yet — copy the draft"}
               </span>
               <button
-                onClick={() => handleCopy(draft)}
+                onClick={() => copy(draft.body || '', draft.id)}
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-accent transition-colors"
                 title="Copy message"
                 aria-label="Copy message"
               >
                 {copiedId === draft.id ? <Check size={16} /> : <Copy size={16} />}
               </button>
+              <InlineStatus icon={null} className="sr-only">{copiedId === draft.id ? 'Copied to clipboard' : ''}</InlineStatus>
             </>
           )}
           {isRetainedOptOut(draft) && (
