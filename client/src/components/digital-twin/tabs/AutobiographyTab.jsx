@@ -343,8 +343,6 @@ export default function AutobiographyTab({ onRefresh }) {
       setEditContent('');
       setConfirmingEditCancel(false);
       setStories(prev => prev.map(s => (s.id === storyId ? { ...s, ...result } : s)));
-      // The "Go Deeper" panel's questions were written for the old text.
-      setFollowUps(prev => (prev?.storyId === storyId && prev.prompts ? null : prev));
       refreshStats();
     }
   };
@@ -410,6 +408,11 @@ export default function AutobiographyTab({ onRefresh }) {
   // The settings panel needs loaded config, so the toggle's expanded state
   // follows the panel's presence rather than the raw click state.
   const configPanelOpen = showConfig && !!config;
+  // "Go Deeper" drops questions written for text that has since changed; the
+  // story card still lists them, labelled.
+  const followUpStory = stories.find(s => s.id === followUps?.storyId);
+  const followUpsOutdated = !!followUps?.prompts && !!followUpStory
+    && predatesEdit(followUpStory, followUpStory.followUpsGeneratedAt);
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -581,7 +584,7 @@ export default function AutobiographyTab({ onRefresh }) {
       )}
 
       {/* Follow-up Suggestions (shown after saving a story) */}
-      {followUps && !writing && (
+      {followUps && !followUpsOutdated && !writing && (
         <div className="bg-port-card border border-amber-500/30 rounded-lg p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
