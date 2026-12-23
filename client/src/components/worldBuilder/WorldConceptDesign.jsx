@@ -34,8 +34,7 @@ function Proposal({ project, run, proposal, index, busy, onSave }) {
  * proposes new people, objects and places. Saving one creates its catalog item
  * and adds it to this world; its views and maps are made on its 3D tab.
  */
-export default function WorldConceptDesign({ project, onSaved }) {
-  const [brief, setBrief] = useState('');
+export default function WorldConceptDesign({ project, brief, setBrief, onSaved }) {
   const [conceptType, setConceptType] = useState('');
   const [override, setOverride] = useState(null);
   const [preview, setPreview] = useState(null);

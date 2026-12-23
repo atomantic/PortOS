@@ -32,8 +32,11 @@ function WorldProjectPage({ id }) {
   const navigate = useNavigate();
   const tab = useValidTab(WORLD_BUILDER_TABS, 'overview');
   const { data: project, error, loading, refetch, updateData } = useModelLifecycle(id, getWorldProject, { events: WORLD_PROJECT_EVENTS });
-  // Unsaved Overview edits live here so they survive a tab switch.
+  // Unsaved edits live here so they survive a tab switch: Overview's fields, Direct's shots and lights, and each agent brief.
   const [draft, setDraft] = useState({});
+  const [direction, setDirection] = useState(null);
+  const [briefs, setBriefs] = useState({ concept: '', animate: '', direct: '' });
+  const briefProps = (kind) => ({ brief: briefs[kind], setBrief: (text) => setBriefs((current) => ({ ...current, [kind]: text })) });
   useRecordTitle(project?.name);
   const back = <Link to="/world-builder" className="port-btn port-btn-secondary"><ArrowLeft size={14} aria-hidden="true" /> All projects</Link>;
 
@@ -62,13 +65,13 @@ function WorldProjectPage({ id }) {
         {holds
           ? <EmptyState icon={ICONS[tab]} title={`${label} is not available yet`} message={`This tab will hold ${holds}.`} messageClassName="max-w-md" />
           : tab === 'concepts'
-            ? <WorldConceptsTab project={project} onSaved={updateData} />
+            ? <WorldConceptsTab project={project} {...briefProps('concept')} onSaved={updateData} />
             : tab === 'runs'
             ? <WorldRunsTab project={project} onSaved={updateData} />
             : tab === 'scene'
-            ? <WorldSceneTab project={project} onSaved={updateData} />
+            ? <WorldSceneTab project={project} {...briefProps('animate')} onSaved={updateData} />
             : tab === 'direct'
-            ? <WorldDirectTab project={project} onSaved={updateData} />
+            ? <WorldDirectTab project={project} draft={direction} setDraft={setDirection} {...briefProps('direct')} onSaved={updateData} />
             : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={updateData} />}
       </TabPanel>
     </PageLayout>

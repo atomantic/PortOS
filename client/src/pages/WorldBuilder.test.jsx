@@ -495,6 +495,33 @@ describe('World Project workspace', () => {
       expect(shotCount()).toBe(0);
     });
 
+    it('keeps unsaved shots and the three briefs across tab switches, and drops them in another world', async () => {
+      const typeBrief = async (tab, box, text) => {
+        await userEvent.click(screen.getByRole('tab', { name: tab }));
+        await userEvent.type(await screen.findByRole('textbox', { name: box }), text);
+      };
+      await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
+      await userEvent.type(screen.getByRole('textbox', { name: 'Direction' }), 'Push in at dusk.');
+      await typeBrief('Scene', 'What happens', 'She sits.');
+      await typeBrief('Concepts', 'Brief', 'A porter.');
+      await userEvent.click(screen.getByRole('tab', { name: 'Direct' }));
+      expect(await screen.findByRole('button', { name: 'Remove Shot 1' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save direction' })).toBeEnabled();
+      expect(screen.getByRole('textbox', { name: 'Direction' })).toHaveValue('Push in at dusk.');
+      await userEvent.click(screen.getByRole('tab', { name: 'Scene' }));
+      expect(await screen.findByRole('textbox', { name: 'What happens' })).toHaveValue('She sits.');
+      await userEvent.click(screen.getByRole('tab', { name: 'Concepts' }));
+      expect(await screen.findByRole('textbox', { name: 'Brief' })).toHaveValue('A porter.');
+
+      api.listWorldProjects.mockResolvedValue([project({ id: 'world-2', name: 'Workshop' })]);
+      await userEvent.click(screen.getByRole('link', { name: 'All projects' }));
+      await userEvent.click(await screen.findByRole('link', { name: /Workshop/ }));
+      await userEvent.click(await screen.findByRole('tab', { name: 'Direct' }));
+      await screen.findByRole('button', { name: 'Add a shot' });
+      expect(shotCount()).toBe(0);
+      expect(screen.getByRole('textbox', { name: 'Direction' })).toHaveValue('');
+    });
+
     it('saves once more when only the rest of the scene changed since it was read', async () => {
       await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
       api.saveWorldDirection.mockRejectedValueOnce(refusal).mockResolvedValueOnce(saved('rev-3', shotOne));
