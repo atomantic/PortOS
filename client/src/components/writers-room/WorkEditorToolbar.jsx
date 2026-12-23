@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from '../../lib/router/index.js';
 import {
   BookOpen, Clapperboard, Clock, Columns3, ExternalLink, FileSignature, Film, GitCommit, History, Loader2,
@@ -6,6 +7,7 @@ import {
 } from '../icons';
 import useDismissablePopover from '../../hooks/useDismissablePopover';
 import useMounted from '../../hooks/useMounted';
+import usePopoverPosition from '../../hooks/usePopoverPosition';
 import { promoteWritersRoomWorkToPipeline } from '../../services/apiWritersRoom';
 import { modKey } from '../../lib/platform';
 import toast from '../ui/Toast';
@@ -34,7 +36,16 @@ export default function WorkEditorToolbar({
   const [overflowOpen, setOverflowOpen] = useState(false);
   const overflowRef = useRef(null);
   const overflowTriggerRef = useRef(null);
-  useDismissablePopover(overflowOpen, () => setOverflowOpen(false), { triggerRef: overflowTriggerRef, ref: overflowRef });
+  // Portaled to <body> so an overflow-hidden ancestor cannot clip it; capped to
+  // the real space below/above the trigger so a phone scrolls the menu instead.
+  const { popoverRef: overflowMenuRef, style: overflowStyle } = usePopoverPosition({
+    open: overflowOpen, anchorRef: overflowTriggerRef, position: 'below', align: 'end', width: 240, gap: 4, constrainHeight: true,
+  });
+  // The portaled menu is outside the wrapper in the DOM, so it counts as inside too;
+  // otherwise a press on an entry would close the menu before the entry runs.
+  useDismissablePopover(overflowOpen, () => setOverflowOpen(false), {
+    triggerRef: overflowTriggerRef, ref: [overflowRef, overflowMenuRef],
+  });
 
   const handlePromoteToPipeline = async () => {
     if (dirty) {
@@ -152,8 +163,18 @@ export default function WorkEditorToolbar({
         >
           <MoreHorizontal size={14} />
         </button>
-        {overflowOpen && (
-          <div className="absolute right-0 top-full mt-1 z-30 w-60 rounded-md border border-port-border bg-port-card shadow-xl py-1 text-xs">
+        {overflowOpen && createPortal(
+          <div
+            ref={overflowMenuRef}
+            style={{
+              left: overflowStyle?.left ?? '8px',
+              top: overflowStyle?.top ?? '8px',
+              width: overflowStyle?.width ?? '240px',
+              maxHeight: overflowStyle?.maxHeight,
+              visibility: overflowStyle ? 'visible' : 'hidden',
+            }}
+            className="fixed z-30 overflow-y-auto rounded-md border border-port-border bg-port-card shadow-xl py-1 text-xs"
+          >
             <MenuSection label="AI">
               <MenuItem icon={Clapperboard} label="Run Adapt (rebuild storyboard)" running={runningKind === ANALYSIS_KIND.SCRIPT} disabled={needsSavedDraft} title={analysisTitle} onClick={closeOverflowAnd(() => runAnalysis(ANALYSIS_KIND.SCRIPT))} />
               <MenuItem icon={Users} label="Refresh characters" running={runningKind === ANALYSIS_KIND.CHARACTERS} disabled={needsSavedDraft} title={analysisTitle} onClick={closeOverflowAnd(() => runAnalysis(ANALYSIS_KIND.CHARACTERS))} />
@@ -191,7 +212,8 @@ export default function WorkEditorToolbar({
                 />
               )}
             </MenuSection>
-          </div>
+          </div>,
+          document.body,
         )}
       </div>
     </div>

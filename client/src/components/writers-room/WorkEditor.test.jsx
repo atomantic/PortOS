@@ -357,6 +357,43 @@ describe('Writers Room focused writing', () => {
 });
 
 // #9738: async Format / Polish results must not clobber newer local edits.
+describe('WorkEditor Work menu on a phone (390 x 664)', () => {
+  // The menu is portaled to <body> and capped to the real space below its
+  // trigger, so a short phone viewport scrolls the menu instead of clipping it.
+  it('caps the menu height to the space left below the trigger and scrolls inside it', async () => {
+    const prevHeight = window.innerHeight;
+    window.innerHeight = 664;
+    try {
+      await renderEditor();
+      const menuButton = screen.getByLabelText('Work menu');
+      // Trigger 50px from the top: below space = 664 - 50 - 4 (gap) - 8 (padding) = 602px.
+      menuButton.getBoundingClientRect = () => ({ top: 10, bottom: 50, left: 300, right: 340, width: 40, height: 40, x: 300, y: 10, toJSON() {} });
+      await act(async () => { fireEvent.click(menuButton); });
+
+      const menu = screen.getByRole('button', { name: 'Versions' }).closest('.overflow-y-auto');
+      expect(menu).not.toBeNull();
+      expect(menu.style.maxHeight).toBe('602px');
+      expect(menu.className).toContain('overflow-y-auto');
+    } finally {
+      window.innerHeight = prevHeight;
+    }
+  });
+
+  it('runs the last entry instead of treating the press as an outside click', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    await user.click(screen.getByLabelText('Work menu'));
+    const before = localStorage.getItem('wr.readingTheme');
+
+    // The last entry in the View section toggles the reading theme.
+    const last = screen.getByRole('button', { name: /reading theme/i });
+    await user.click(last);
+
+    expect(localStorage.getItem('wr.readingTheme')).not.toBe(before);
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+  });
+});
+
 describe('WorkEditor async buffer ownership (#9738)', () => {
   const deferred = () => {
     let resolve;
