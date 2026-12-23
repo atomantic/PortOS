@@ -30,7 +30,7 @@ describe('Image Gen live progress ownership', () => {
 
   it('follows the external queue id and cancels only that job', async () => {
     cancelImageGen.mockClear();
-    state.listMediaJobs.mockResolvedValue([{ id: otherId, status: 'queued' }]);
+    state.listQueueMediaJobs.mockResolvedValue([{ id: otherId, status: 'queued' }]);
     state.generateImage.mockResolvedValueOnce({ jobId: renderId });
     await startExternal();
     await waitFor(() => expect(lastEventSource()?.url).toBe(`/api/image-gen/${renderId}/events`));
