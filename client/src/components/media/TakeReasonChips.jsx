@@ -5,9 +5,9 @@ export const takeReasonsText = (reasons) => normalizeTakeReasons(reasons).map((i
 
 /**
  * Why a take was rejected or marked bad: optional chips, saved with each press.
- * A press keeps the focus where it is, so a note field open beside the chips stays open.
+ * A press keeps the focus where it is, so a note field open beside the chips (`children`) stays open.
  */
-export default function TakeReasonChips({ reasons = [], onChange, disabled = false, label = 'Why?', className = '' }) {
+export default function TakeReasonChips({ reasons = [], onChange, disabled = false, label = 'Why?', className = '', children = null }) {
   return (
     <div role="group" aria-label={label} className={`flex flex-wrap items-center gap-1 ${className}`}>
       <span className="text-[11px] text-port-text-muted" aria-hidden="true">{label}</span>
@@ -22,6 +22,7 @@ export default function TakeReasonChips({ reasons = [], onChange, disabled = fal
           </button>
         );
       })}
+      {children}
     </div>
   );
 }
