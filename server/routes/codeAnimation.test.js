@@ -122,6 +122,11 @@ const makeApp = () => {
   return app;
 };
 
+// A job's terminal status is readable before its change event fires. Wait for
+// the event, or it lands late in this test's assertions or the next test's.
+const expectChangeEmitted = (id, status) => expect(emitCodeAnimationChanged.mock.results.map(({ value }) => value))
+  .toContainEqual(expect.objectContaining({ id, status }));
+
 describe('ASCII image-loop preset', () => {
   it('uses the composition queue without contacting a model for a valid upload', async () => {
     const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#27b4c1' } }).png().toBuffer();
@@ -733,7 +738,7 @@ describe('POST /api/code-animation/prompt', () => {
     expect(started.body.input.styleGrammarId).toBe('blueprint-draft');
     expect(codeAnimationRecords.get(started.body.id).input.styleGrammarId).toBe('blueprint-draft');
     expect(runPromptThroughProvider.mock.calls[0][0].prompt).toContain('Film style grammar: Blueprint draft');
-    await vi.waitFor(() => expect(codeAnimationRecords.get(started.body.id).status).toBe('completed'));
+    await vi.waitFor(() => expectChangeEmitted(started.body.id, 'completed'));
   });
 
   it('rejects a missing brief, a stray upload, and an unknown universe', async () => {
@@ -828,6 +833,7 @@ describe('POST /api/code-animation/generate', () => {
     await vi.waitFor(async () => {
       job = (await request(app).get(`/api/code-animation/generate/${id}`)).body;
       expect(job.status).not.toBe('running');
+      expectChangeEmitted(id, job.status);
     });
     return job;
   };
