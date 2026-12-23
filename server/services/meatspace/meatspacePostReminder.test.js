@@ -145,6 +145,39 @@ describe('firePostReminderIfIncomplete', () => {
     expect(addNotification).toHaveBeenCalledTimes(1);
   });
 
+  it('does not nag once a training entry has been completed today', async () => {
+    getAllTrainingEntries.mockResolvedValue([
+      { date: '2026-07-01', timestamp: '2026-07-01T08:30:00.000Z', module: 'memory', drillType: 'memory-practice' }
+    ]);
+
+    await firePostReminderIfIncomplete();
+
+    expect(addNotification).not.toHaveBeenCalled();
+  });
+
+  it('nags when training entries are only from a different local day', async () => {
+    getAllTrainingEntries.mockResolvedValue([
+      { date: '2026-06-30', timestamp: '2026-06-30T20:00:00.000Z', module: 'morse', drillType: 'morse-copy' }
+    ]);
+
+    await firePostReminderIfIncomplete();
+
+    expect(addNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it('suppresses reminders for an evening training run matching today in the user local timezone', async () => {
+    // 2026-07-02T04:00:00.000Z is 21:00 on 2026-07-01 in America/Los_Angeles.
+    vi.setSystemTime(new Date('2026-07-02T04:30:00.000Z'));
+    getUserTimezone.mockResolvedValue('America/Los_Angeles');
+    getAllTrainingEntries.mockResolvedValue([
+      { date: '2026-07-02', timestamp: '2026-07-02T04:00:00.000Z', module: 'learn', drillType: 'learn-cards' }
+    ]);
+
+    await firePostReminderIfIncomplete();
+
+    expect(addNotification).not.toHaveBeenCalled();
+  });
+
   // Regression: sessions are day-bucketed server-side by a raw-UTC
   // `session.date` string, which for any negative-offset zone rolls over hours
   // before local midnight. The completeness check must derive the local day

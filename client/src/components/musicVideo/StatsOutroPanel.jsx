@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
 import { Scissors } from '../icons';
+import useFieldDraft from '../../hooks/useFieldDraft.js';
 import { STATS_OUTRO_DEFAULTS, STATS_OUTRO_LIMITS, STATS_OUTRO_LINES, normalizeStatsOutro } from '../../../../server/lib/musicVideo/musicVideoStatsOutro.js';
 
 // Lengths offered for the scene, in seconds (inside STATS_OUTRO_LIMITS).
@@ -9,14 +9,13 @@ const FIELD = 'min-h-[44px] rounded border border-port-border bg-port-bg px-2 py
 
 /** One heading line: edited in place, saved when it loses focus. Empty leaves the line out. */
 function HeadingField({ id, label, value, onCommit }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => { setDraft(value); }, [value]);
+  const draft = useFieldDraft(value, (text) => { if (text.trim() !== value) onCommit(text.trim()); });
   return (
     <div className="min-w-0">
       <label htmlFor={id} className="mb-0.5 block text-xs text-port-text-muted">{label}</label>
-      <input id={id} type="text" value={draft} maxLength={STATS_OUTRO_LIMITS.textMax} placeholder="Optional"
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => { if (draft.trim() !== value) onCommit(draft.trim()); }}
+      <input id={id} type="text" value={draft.value} maxLength={STATS_OUTRO_LIMITS.textMax} placeholder="Optional"
+        onChange={draft.onChange}
+        onBlur={draft.onBlur}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
         className={`${FIELD} w-full`} />
     </div>

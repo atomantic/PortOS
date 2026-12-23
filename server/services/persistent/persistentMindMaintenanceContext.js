@@ -28,24 +28,51 @@ function scopedRecovery(receipt, appIds) {
   return totals;
 }
 
+// Dispositions from developmentWatchdog.js that the maintainer must act on. Other open work is owned
+// elsewhere (actively-owned, recently-active, waiting-for-ci-review, draft, external-claim, ...).
+const PR_NEEDS_ACTION = new Set(['idle', 'unknown', 'blocked']);
+const ISSUE_NEEDS_ACTION = new Set(['eligible', 'blocked']);
+const FULL_APP_LIMIT = 10;
+const RANK = { action: 0, unverified: 1, open: 2, quiet: 3 };
+// Unknown is not quiet: an incomplete scan or a blocker keeps an app out of quietApps.
+const appRank = app => {
+  if ((app.pullRequests || []).some(pr => PR_NEEDS_ACTION.has(pr.disposition))
+    || (app.issues || []).some(issue => ISSUE_NEEDS_ACTION.has(issue.disposition))) return RANK.action;
+  if (app.complete !== true || (app.blockers || []).length) return RANK.unverified;
+  if ((app.pullRequests || []).length || (app.issues || []).length) return RANK.open;
+  return RANK.quiet;
+};
+const byAppId = (a, b) => (a.appId < b.appId ? -1 : a.appId > b.appId ? 1 : 0);
+
 function watchdogProjection(receipt, appIds, now) {
   if (!receipt) return unavailable();
-  const apps = (receipt.apps || []).filter(app => appIds.includes(app.appId));
-  const truncated = apps.length > 10
-    || apps.some(app => (app.pullRequests || []).filter(pr => ['idle', 'unknown', 'blocked'].includes(pr.disposition)).length > 5);
+  const received = new Map((receipt.apps || []).filter(app => appIds.includes(app.appId)).map(app => [app.appId, app]));
+  const missing = appIds.filter(appId => !received.has(appId));
+  // Order depends only on dispositions and app IDs, never on observation times, so the fingerprint is stable.
+  const rows = [...received.values(), ...missing.map(appId => ({ appId, complete: false, blockers: ['no-receipt-entry'], pullRequests: [], issues: [] }))]
+    .sort((a, b) => appRank(a) - appRank(b) || byAppId(a, b));
+  const quietApps = rows.filter(app => appRank(app) === RANK.quiet).map(app => app.appId);
+  const open = rows.filter(app => appRank(app) !== RANK.quiet);
+  const full = open.slice(0, FULL_APP_LIMIT);
+  const leftOutApps = open.slice(FULL_APP_LIMIT).map(app => app.appId);
+  const truncated = leftOutApps.length > 0
+    || full.some(app => (app.pullRequests || []).filter(pr => PR_NEEDS_ACTION.has(pr.disposition)).length > 5);
   const recovery = scopedRecovery(receipt, appIds);
   return {
     state: 'available', observedAt: receipt.checkedAt, ageMinutes: Math.max(0, Math.round((now - Date.parse(receipt.checkedAt)) / 60000)),
     receiptId: receipt.id,
-    partial: !receipt.complete || apps.length !== appIds.length || truncated || !recovery,
+    partial: !receipt.complete || missing.length > 0 || truncated || !recovery,
     blockers: (receipt.blockers || []).map(value => typeof value === 'string' ? value : value.reason).slice(0, 10),
-    apps: apps.slice(0, 10).map(app => ({ appId: app.appId, complete: app.complete,
+    apps: full.map(app => ({ appId: app.appId, complete: app.complete,
       blockers: app.blockers, pullRequests: counts(app.pullRequests || []), issues: counts(app.issues || []),
       candidateSelectionLimited: app.candidateSelectionLimited === true,
-      unresolved: (app.pullRequests || []).filter(pr => ['idle', 'unknown', 'blocked'].includes(pr.disposition))
+      unresolved: (app.pullRequests || []).filter(pr => PR_NEEDS_ACTION.has(pr.disposition))
         .slice(0, 5).map(pr => ({ number: pr.number, state: pr.disposition,
           observedAgeMs: Number.isFinite(Date.parse(pr.firstObservedAt)) ? Math.max(0, now - Date.parse(pr.firstObservedAt)) : null })),
     })),
+    quietApps,
+    leftOutCount: leftOutApps.length,
+    leftOutApps,
     truncated,
     recovery,
     recoveryFollowUps: recovery?.total ?? null,

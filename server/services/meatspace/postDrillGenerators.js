@@ -9,7 +9,7 @@ import { generateCognitiveDrill } from './meatspacePostCognitive.js';
 // adaptive signal in meatspacePostAdaptive.js reads `byDrill['mental-math:<type>']`.
 export const MATH_MODULE = 'mental-math';
 
-export function generateDoublingChain(startValue, steps = 8) {
+export function generateDoublingChain(startValue, steps = 8, level = null) {
   const start = startValue ?? (Math.floor(Math.random() * 7) + 3); // 3-9
   const questions = [];
   let current = start;
@@ -18,10 +18,12 @@ export function generateDoublingChain(startValue, steps = 8) {
     questions.push({ prompt: `${current} x 2`, expected: next });
     current = next;
   }
-  return { type: 'doubling-chain', config: { startValue: start, steps }, questions };
+  const config = { startValue: start, steps };
+  if (Number.isInteger(level)) config.level = level;
+  return { type: 'doubling-chain', config, questions };
 }
 
-export function generateSerialSubtraction(start, subtrahend = 7, steps = 10, startRange) {
+export function generateSerialSubtraction(start, subtrahend = 7, steps = 10, startRange, level = null) {
   let startVal = start;
   if (startVal == null && Array.isArray(startRange) && startRange.length === 2) {
     const [lo, hi] = startRange;
@@ -35,7 +37,9 @@ export function generateSerialSubtraction(start, subtrahend = 7, steps = 10, sta
     questions.push({ prompt: `${current} - ${subtrahend}`, expected: next });
     current = next;
   }
-  return { type: 'serial-subtraction', config: { startValue: startVal, subtrahend, steps }, questions };
+  const config = { startValue: startVal, subtrahend, steps };
+  if (Number.isInteger(level)) config.level = level;
+  return { type: 'serial-subtraction', config, questions };
 }
 
 // Random integer in [min, max], inclusive.
@@ -129,7 +133,7 @@ function estimationSubtractionPair() {
   return [hi, between(100, hi - MIN_ESTIMATION_DIFFERENCE)];
 }
 
-export function generateEstimation(count = 5, tolerancePct) {
+export function generateEstimation(count = 5, tolerancePct, level = null) {
   const ops = ['+', '-', 'x'];
   const questions = [];
   for (let i = 0; i < count; i++) {
@@ -140,21 +144,22 @@ export function generateEstimation(count = 5, tolerancePct) {
   }
   const config = { count };
   if (tolerancePct != null) config.tolerancePct = tolerancePct;
+  if (Number.isInteger(level)) config.level = level;
   return { type: 'estimation', config, questions };
 }
 
 export function generateDrill(type, config = {}) {
   switch (type) {
     case 'doubling-chain':
-      return generateDoublingChain(config.startValue, config.steps);
+      return generateDoublingChain(config.startValue, config.steps, config.level);
     case 'serial-subtraction':
-      return generateSerialSubtraction(config.startValue, config.subtrahend, config.steps, config.startRange);
+      return generateSerialSubtraction(config.startValue, config.subtrahend, config.steps, config.startRange, config.level);
     case 'multiplication':
       return generateMultiplication(config.count, config.maxDigits, config.factors, config.level);
     case 'powers':
       return generatePowers(config.bases, config.maxExponent, config.count, config.level, config.review);
     case 'estimation':
-      return generateEstimation(config.count, config.tolerancePct);
+      return generateEstimation(config.count, config.tolerancePct, config.level);
     case APPLIED_NUMERACY_DRILL_TYPE:
       return generateAppliedNumeracyDrill({
         ...config,

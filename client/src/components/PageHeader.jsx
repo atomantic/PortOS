@@ -12,6 +12,7 @@
 //   iconColor  — Tailwind color class for the icon (default `text-port-accent`;
 //                MeatSpace passes `text-port-error`)
 //   title      — string or ReactNode, the page name
+//   titleTooltip — optional hover text for the title (a compact string title is its own)
 //   subtitle   — optional descriptive tagline (hidden below `sm` to save space)
 //   actions    — optional ReactNode rendered right-aligned on the title row
 //                (counts, badges, `.port-btn` / `.port-btn-primary` /
@@ -29,6 +30,7 @@ export default function PageHeader({
   icon: Icon,
   iconColor = 'text-port-accent',
   title,
+  titleTooltip,
   subtitle,
   actions,
   compact = false,
@@ -50,7 +52,7 @@ export default function PageHeader({
           {leading}
           {Icon && <Icon className={`${iconSize} shrink-0 ${iconColor}`} aria-hidden="true" />}
           <div className={compact ? 'min-w-0 flex items-baseline gap-2' : 'min-w-0'}>
-            <h1 className={titleCls} title={typeof title === 'string' && compact ? title : undefined}>{title}</h1>
+            <h1 className={titleCls} title={titleTooltip ?? (typeof title === 'string' && compact ? title : undefined)}>{title}</h1>
             {subtitle && (
               <p className={compact
                 ? 'hidden xl:block text-xs text-port-text-muted leading-tight truncate'

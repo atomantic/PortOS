@@ -104,7 +104,7 @@ export default function ShotFilmLook({ project, scene, onChange, fieldId, scopeL
         <span className="w-10 text-right text-xs tabular-nums">{shakeShown === 0 ? 'Off' : `${formatCount(Math.round(shakeShown * 100))}%`}</span>
         <span className="text-[11px] text-port-text-muted">{shakeSource}</span>
       </div>
-      {project.composition?.mode === 'document' && <TemplateEffectsControls project={project} scene={scene} onCommit={onChange} />}
+      {project.composition?.mode === 'document' && <TemplateEffectsControls key={scene.sceneId} project={project} scene={scene} onCommit={onChange} />}
       {tuning && (
         // This shot's own look, slider by slider, on its still: subtle fixes
         // (a little haze on one clean shot) without a whole preset.

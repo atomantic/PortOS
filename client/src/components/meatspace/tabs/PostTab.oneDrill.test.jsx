@@ -89,7 +89,7 @@ beforeEach(() => {
   api.submitPostSession.mockImplementation(async (body) => ({ ...body, id: 'saved-run', score: 100 }));
   api.getPostRecommendations.mockImplementation(async () => ({
     recommendations: api.recommendations,
-    ...(api.recentPractice ? { recentPractice: api.recentPractice } : {}),
+    recentPractice: api.recentPractice,
   }));
 });
 
@@ -114,6 +114,7 @@ describe('PostTab one-tap drill', () => {
   });
 
   it('opens a drill practiced before without its how-to card, on a browser that never showed it', async () => {
+    api.config = { ...api.config, mentalMath: { enabled: false } };
     api.sessions = [daysAgo(3, 'stroop')];
     api.recommendations = [{ id: 'a', drillType: 'stroop' }];
     await open();
@@ -242,9 +243,9 @@ describe('PostTab one-tap drill', () => {
       api.sessions = [daysAgo(1, 'stroop')];
       api.reps = [{ skillId: 'powers:2', label: 'Powers of 2', type: 'powers', config: { count: 5, review: true, reviewSkillId: 'powers:2' } }];
     }, 'powers'],
-    ['a non-recent drill over a recently practiced one', () => {
-      api.sessions = [daysAgo(1, 'multiplication')];
-      api.recentPractice = { dayKey: null, drillTypes: ['multiplication'], memoryItemIds: [] };
+    ['the drill not practiced lately, however often the others were', () => {
+      api.sessions = [daysAgo(20, 'stroop'), ...[...Array(5)].map(() => daysAgo(1, 'multiplication', 'powers'))];
+      api.recentPractice = { dayKey: '2026-05-06', drillTypes: ['multiplication', 'powers'], memoryItemIds: [] };
     }, 'stroop'],
     ['the first recommended drill without history', () => {
       api.recommendations = [{ id: 'a', drillType: 'compound-chain' }, { id: 'b', drillType: 'powers' }, { id: 'default:full-post' }];
