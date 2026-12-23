@@ -98,6 +98,13 @@ describe('quotaBurnStore repeated scheduled skips', () => {
     expect(runs[1]).toMatchObject({ dispatched: true, summary: 'burned' });
   });
 
+  it('treats a ticking reset countdown as the same skip and shows the latest one', async () => {
+    await recordQuotaBurnRun({ ...skip, reason: 'grok: resets in 30h' });
+    await recordQuotaBurnRun({ ...skip, reason: 'grok: resets in 29h' });
+
+    expect(await getQuotaBurnRuns()).toEqual([expect.objectContaining({ reason: 'grok: resets in 29h', count: 2 })]);
+  });
+
   it('keeps manual runs and changed reasons as their own rows', async () => {
     await recordQuotaBurnRun(skip);
     await recordQuotaBurnRun({ ...skip, reason: 'other' });
