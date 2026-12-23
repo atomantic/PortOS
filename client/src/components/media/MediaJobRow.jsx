@@ -1,4 +1,6 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
+import Pill from '../ui/Pill';
+import { jobStatusTone } from '../../lib/jobStatusTone.js';
 import { useState, useEffect } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil, ChevronsUp } from '../icons';
@@ -23,14 +25,6 @@ import ContinuationDetails from '../videoGen/ContinuationDetails';
 import EditRetryForm from './EditRetryForm';
 import VideoRetryForm from './VideoRetryForm';
 import { codexEffortOf } from './retryOverrides';
-
-const STATUS_BADGE = {
-  queued: 'bg-port-border text-port-text-muted',
-  running: 'bg-port-accent/30 text-port-accent',
-  completed: 'bg-port-success/30 text-port-success',
-  failed: 'bg-port-error/30 text-port-error',
-  canceled: 'bg-port-warning/30 text-port-warning',
-};
 
 // One-line training summary in place of the (absent) prompt: who's training,
 // the LoRA rank, and the step budget.
@@ -308,7 +302,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <span className={`text-xs px-2 py-0.5 rounded ${STATUS_BADGE[job.status] || ''}`}>{job.hold ? 'held' : job.status}</span>
+          <Pill tone={jobStatusTone(job.status)} bordered={false}>{job.hold ? 'held' : job.status}</Pill>
           {job.cancelRequested && (
             <span className="text-xs text-port-warning" title="Cancellation requested — waiting for worker">cancelling…</span>
           )}
@@ -317,7 +311,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
               type="button"
               onClick={() => runJobAction(onRunNow)}
               disabled={acting}
-              className="pointer-coarse:min-h-11 pointer-coarse:px-3 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-warning hover:border-port-warning/50 disabled:opacity-50"
+              className="pointer-coarse:min-h-11 pointer-coarse:px-3 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-port-text hover:text-port-warning hover:border-port-warning/50 disabled:opacity-50"
               title="Run now — start in parallel with currently-running jobs (bypasses the configured codex parallel limit for this one job)"
             >
               <Zap className="w-3 h-3" />
@@ -329,7 +323,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
               type="button"
               onClick={() => runJobAction(onRunNext)}
               disabled={acting}
-              className="pointer-coarse:min-h-11 pointer-coarse:px-3 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-accent hover:border-port-accent/50 disabled:opacity-50"
+              className="pointer-coarse:min-h-11 pointer-coarse:px-3 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-port-text hover:text-port-accent hover:border-port-accent/50 disabled:opacity-50"
               title="Run next — move to the front of this lane, behind whatever is running. Holds and quiet hours still apply."
             >
               <ChevronsUp className="w-3 h-3" />
@@ -353,7 +347,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
               type="button"
               disabled={acting}
               onClick={() => setEditing((s) => !s)}
-              className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-2 py-1 bg-port-bg border rounded text-xs ${editing ? 'border-port-accent/60 text-port-accent' : 'border-port-border text-gray-500 hover:text-gray-300 hover:border-port-border'} disabled:opacity-50`}
+              className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-2 py-1 bg-port-bg border rounded text-xs ${editing ? 'border-port-accent/60 text-port-accent' : 'border-port-border text-port-text-muted hover:text-port-text hover:border-port-border'} disabled:opacity-50`}
               title="Edit prompt / config, then retry"
               aria-label="Edit and retry"
               aria-expanded={editing}
@@ -366,7 +360,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
               type="button"
               disabled={acting}
               onClick={() => submitRetry(null)}
-              className="pointer-coarse:min-h-11 pointer-coarse:px-3 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-300 hover:text-port-accent hover:border-port-accent/50 disabled:opacity-50"
+              className="pointer-coarse:min-h-11 pointer-coarse:px-3 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-port-text hover:text-port-accent hover:border-port-accent/50 disabled:opacity-50"
               title="Re-queue this job with the same params"
             >
               <RotateCw className="w-3 h-3" />
@@ -386,7 +380,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
               <button
                 type="button"
                 onClick={() => requestDelete(job.id)}
-                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-500 hover:text-port-error hover:border-port-error/50"
+                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-port-text-muted hover:text-port-error hover:border-port-error/50"
                 title="Remove this row from the history"
                 aria-label="Delete from history"
               >
