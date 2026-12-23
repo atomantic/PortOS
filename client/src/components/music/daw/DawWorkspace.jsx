@@ -270,12 +270,12 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
 
   const openTrackPanel = useCallback((trackId) => {
     if (trackId) setTrackOverrideId(trackId);
-    dock.focusPanel('track');
+    dock.showPanel('track');
   }, [dock]);
 
   const openCodeForLane = useCallback((laneId, synthTrack = null) => {
     setSelection({ laneId, clipId: null, synthTrack });
-    dock.focusPanel('code');
+    dock.showPanel('code');
   }, [dock]);
 
   const selectAndFocus = useCallback((next) => {
@@ -692,6 +692,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
     <DockWorkspace
       layout={dock.layout}
       onLayoutChange={dock.setLayout}
+      panelRequest={dock.panelRequest}
       panels={panels}
       ariaLabel="DAW workspace"
       className="flex-1 min-h-0"
@@ -782,7 +783,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
                 activePresetId={dock.activePresetId}
                 panels={DAW_PANEL_META}
                 onApplyPreset={dock.applyPreset}
-                onFocusPanel={dock.focusPanel}
+                onFocusPanel={dock.showPanel}
                 onResetLayout={dock.resetLayout}
                 label="DAW workspace layout"
               />
@@ -795,7 +796,7 @@ export default function DawWorkspace({ sessionId = null, initialPanel = null }) 
               activePresetId={dock.activePresetId}
               panels={DAW_PANEL_META}
               onApplyPreset={dock.applyPreset}
-              onFocusPanel={dock.focusPanel}
+              onFocusPanel={dock.showPanel}
               onResetLayout={dock.resetLayout}
               label="DAW workspace layout"
             />
