@@ -2,10 +2,11 @@ import CollectionPrimaryControl from '../components/media/CollectionPrimaryContr
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, Link } from '../lib/router/index.js';
-import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDriveDownload, Inbox, LayoutGrid, Lock, Pencil, Star } from '../components/icons';
+import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDrive, HardDriveDownload, Inbox, LayoutGrid, Lock, Pencil, Star } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
 import toast from '../components/ui/Toast';
+import OverflowMenu from '../components/ui/OverflowMenu';
 import MediaLibraryGrid from '../components/media/MediaLibraryGrid';
 import MediaPreview from '../components/media/MediaPreview';
 import VideoUpscaleDrawer from '../components/media/VideoUpscaleDrawer';
@@ -112,6 +113,7 @@ function MediaCollectionDetailContent() {
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState(new Map());
   const [galleryView, setGalleryView] = useState(() => safeReadStorage(COLLECTION_GALLERY_KEY) === '1');
+  const [storageOpen, setStorageOpen] = useState(false);
   const toggleGalleryView = useCallback(() => {
     setGalleryView((prev) => {
       const next = !prev;
@@ -427,11 +429,15 @@ function MediaCollectionDetailContent() {
                 </button>
               </>
             )}
+            <OverflowMenu
+              label="Collection actions"
+              items={[{ id: 'storage', label: 'Storage', icon: HardDrive, checked: storageOpen, onSelect: () => setStorageOpen((open) => !open) }]}
+            />
           </>
         ) : undefined}
       />
 
-      <CollectionPrimaryControl collectionId={id} oneShot={isUnsorted} />
+      <CollectionPrimaryControl collectionId={id} oneShot={isUnsorted} open={storageOpen} />
 
       <MediaBatchImport key={id} collectionId={isUnsorted ? undefined : id} onImported={(item, updated) => {
         if (updated) setCollection(previous => {

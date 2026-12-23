@@ -10,6 +10,7 @@ vi.mock('../../services/socket', () => ({
   },
 }));
 vi.mock('../ui/Toast');
+vi.mock('../../services/apiAppShell.js', async (load) => ({ ...await load(), getMaintenanceStatus: vi.fn(async () => ({ state: 'normal', blockers: [] })) }));
 // The shared Blender setup reads its own API; here it only needs to be present.
 vi.mock('../codeAnimation/ProductionContainment', () => ({ default: ({ onExecutionChange }) => <div data-testid="blender-setup">Blender setup<button type="button" onClick={() => onExecutionChange({ executionMode: 'trusted-local', lanes: { blender: { ready: true } } })}>Report ready Blender</button></div> }));
 vi.mock('../../services/apiMusicVideo.js', () => ({
@@ -45,6 +46,7 @@ vi.mock('../../services/apiMusicVideo.js', () => ({
 import BlenderFilmPanel from './BlenderFilmPanel.jsx';
 import useMusicVideoBlender from '../../hooks/useMusicVideoBlender.js';
 import toast from '../ui/Toast';
+import { getMaintenanceStatus } from '../../services/apiAppShell.js';
 import { musicVideoFilmApi, trustImportedMusicVideoBlenderSource } from '../../services/apiMusicVideo.js';
 const {
   assembleMusicVideoBlenderCut, cancelMusicVideoBlenderJob, clearMusicVideoBlenderFrames, createMusicVideoBlenderWorkspace, getMusicVideoBlender, getMusicVideoBlenderFile,
@@ -622,6 +624,24 @@ describe('BlenderFilmPanel: cut', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Go to Final render/ }));
     expect(board.goToStage).toHaveBeenCalledWith('review', 'mv-final-video');
+  });
+});
+
+describe('BlenderFilmPanel: a maintenance hold', () => {
+  it('says why queued shots wait, on every tab, until the hold ends', async () => {
+    const shot = (id, status) => ({ id: `job-${id}`, kind: 'render', shotId: id, quality: 'final', status, startedAt: '2026-10-01T12:00:00.000Z' });
+    getMusicVideoBlender.mockResolvedValue(blenderFilmState({ jobs: [shot('s010', 'running'), shot('s020', 'queued'), shot('s030', 'queued')] }));
+    getMaintenanceStatus.mockResolvedValue({ state: 'draining', blockers: [{ kind: 'composition' }] });
+    await renderPanel();
+    expect(await screen.findByText(/Maintenance is holding new renders. The waiting shots keep their place and start on their own when it ends./)).toBeInTheDocument();
+    expect(screen.getByText('1 job at work')).toBeInTheDocument();
+    expect(screen.getByText('2 shots waiting')).toBeInTheDocument();
+    expect(screen.getByText('Waiting 2')).toBeInTheDocument();
+    openTab(/Jobs/);
+    expect(screen.getByRole('link', { name: 'View maintenance' })).toHaveAttribute('href', '/settings/general');
+
+    await push('maintenance:readiness', { state: 'normal', blockerCount: 0 });
+    expect(screen.queryByText(/Maintenance is holding new renders/)).not.toBeInTheDocument();
   });
 });
 

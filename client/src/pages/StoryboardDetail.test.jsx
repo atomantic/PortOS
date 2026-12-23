@@ -79,12 +79,12 @@ vi.mock('../services/apiCatalog.js', () => ({
   listCatalogIngredientsByIds: vi.fn(() => Promise.resolve([])),
 }));
 const socketMock = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn() }));
-vi.mock('../services/apiBrainThreads.js', () => ({ listThreads: vi.fn().mockResolvedValue({ threads: [] }), attachToThread: vi.fn(), developIdea: vi.fn() }));
 vi.mock('../services/socket', () => ({ default: socketMock }));
 vi.mock('../components/imageGen/GalleryImagePicker', () => ({ default: () => null }));
 vi.mock('../components/IngredientPicker', () => ({ default: () => null }));
 vi.mock('../components/musicVideo/MusicVideoLlmPicker', () => ({ default: () => null }));
 vi.mock('../components/imageGen/RecordRenderPinRow', () => ({ default: () => null }));
+vi.mock('../components/threads/RecordThreadsStrip', () => ({ default: () => null }));
 const clipboard = vi.hoisted(() => ({ copyToClipboard: vi.fn() }));
 vi.mock('../lib/clipboard', () => clipboard);
 vi.mock('../components/ui/Toast');

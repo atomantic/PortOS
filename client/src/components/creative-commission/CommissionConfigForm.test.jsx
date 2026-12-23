@@ -9,6 +9,12 @@ const api = vi.hoisted(() => ({
   listMusicEngines: vi.fn(), getProviders: vi.fn(), getSketchWriter: vi.fn(), getSettings: vi.fn(),
   listImageModels: vi.fn(), listVideoModels: vi.fn(),
   listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(),
+  getCatalogIngredientCards: vi.fn(), listCatalogIngredients: vi.fn(),
+}));
+vi.mock('../../services/apiCatalog.js', () => ({
+  getCatalogIngredientCards: api.getCatalogIngredientCards,
+  listCatalogIngredients: api.listCatalogIngredients,
+  listCatalogIngredientsForRef: vi.fn(async () => []),
 }));
 vi.mock('../../services/apiMusic.js', () => ({ listMusicEngines: api.listMusicEngines }));
 vi.mock('../../services/apiCreativeCommission.js', () => ({ getSketchWriter: api.getSketchWriter }));
@@ -276,5 +282,33 @@ describe('CommissionConfigForm sketch set', () => {
 
     fireEvent.change(screen.getByLabelText('Texts'), { target: { value: '4' } });
     expect(validateForm(latest)).toBe('Choose 1 to 8 sketches in total');
+  });
+});
+
+describe('CommissionConfigForm catalog entries', () => {
+  it('names stored entries, marks a deleted one, and adds and removes up to the limit', async () => {
+    const stored = ['ing-1', 'ing-2', 'ing-3', 'ing-4', 'ing-5', 'ing-6', 'gone'];
+    api.getCatalogIngredientCards.mockResolvedValue(stored.slice(0, 6).map((id) => ({ id, name: `Entry ${id}`, payload: {} })));
+    api.listCatalogIngredients.mockResolvedValue({ items: [{ id: 'new-1', name: 'Lighthouse', type: 'place', payload: {} }, { id: 'new-2', name: 'Keeper', type: 'character', payload: {} }] });
+    let saved;
+    function SeedHarness() {
+      const [form, setForm] = useState(toForm({ brief: { intent: 'x', seedRefs: stored } }));
+      saved = toPayload(form).brief.seedRefs;
+      return <CommissionConfigForm form={form} patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))} saving={false} onSave={() => {}} />;
+    }
+    render(<SeedHarness />);
+    expect(await screen.findByText('Entry ing-1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Missing entry (gone)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add entries' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Keeper' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Lighthouse' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Selected' }));
+    expect(saved.slice(0, 6)).toEqual(stored.slice(0, 6));
+    expect(saved.slice(6).sort()).toEqual(['new-1', 'new-2']);
+    expect(saved).toHaveLength(8);
+    expect(screen.getByRole('button', { name: 'Add entries' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Keeper' }));
+    expect(saved).not.toContain('new-2');
+    expect(screen.getByRole('button', { name: 'Add entries' })).toBeEnabled();
   });
 });

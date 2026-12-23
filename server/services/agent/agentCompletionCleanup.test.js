@@ -37,7 +37,6 @@ vi.mock('../git/prs.js', () => ({ generatePRDescription: vi.fn(), suggestPRTitle
 vi.mock('../codeReview.js', () => ({ resolveReviewLoopOptions: vi.fn().mockResolvedValue({}) }));
 vi.mock('./agentWorktreeCleanup.js', () => ({
   cleanupAgentWorktree: vi.fn().mockResolvedValue([]),
-  spawnMergeRecoveryTask: vi.fn().mockResolvedValue({ id: 'recovery-1' }),
   releaseRetryHold: vi.fn().mockResolvedValue({}),
 }));
 vi.mock('../notifications.js', () => ({
@@ -53,7 +52,7 @@ import { updateTask, addTask, reviveBlockedTask } from '../cos/cosTaskStore.js';
 import { getAgent } from '../cos/cosAgentLifecycle.js';
 import { checkStagePrecondition } from '../cos/cosImprovementTasks.js';
 import { emitLog } from '../cos/cosEvents.js';
-import { cleanupAgentWorktree, releaseRetryHold, spawnMergeRecoveryTask } from './agentWorktreeCleanup.js';
+import { cleanupAgentWorktree, releaseRetryHold } from './agentWorktreeCleanup.js';
 import { resolveReviewLoopOptions } from '../codeReview.js';
 import { promptOpensOwnPr } from '../promptSections/completion.js';
 import { createPrReviewerDefaultStages } from '../taskScheduleRegistry.js';
@@ -939,22 +938,13 @@ describe.each(['runner', 'spawner'])('%s completion side effects', (path) => {
     expect(handleCreativeDirectorCompletion.mock.invocationCallOrder[0]).toBeLessThan(cleanupAgentWorktree.mock.invocationCallOrder[0]);
   });
 
-  it('retains cleanup warnings without spawning a second recovery when the original task owns recovery', async () => {
-    const warnings = ['Worktree preserved pending its original recovery owner'];
-    getAgent.mockResolvedValue({ id: 'a1', status: 'completed', result: { success: false, deliveryRecoveryOwned: true }, metadata: {} });
-    cleanupAgentWorktree.mockResolvedValueOnce(warnings);
-    await complete({}, false);
-    expect(spawnMergeRecoveryTask).not.toHaveBeenCalled();
-    expect(updateAgent).toHaveBeenCalledWith('a1', { result: { success: false, deliveryRecoveryOwned: true, warnings } });
-  });
-
-  it('preserves the result and publishes cleanup warnings with a recovery task', async () => {
+  it('shows cleanup warnings on the run and starts no other task', async () => {
     const warnings = ['Merge failed: resolve example conflict'];
     cleanupAgentWorktree.mockResolvedValueOnce(warnings);
     await complete({ appName: 'Example App' });
     expect(updateAgent).toHaveBeenCalledWith('a1', { result: { success: true, warnings } });
     expect(addNotification).not.toHaveBeenCalled();
-    expect(spawnMergeRecoveryTask).toHaveBeenCalledWith(warnings, 'a1', expect.objectContaining({ id: 't' }), 'Example App', '/example/repo');
+    expect(addTask).not.toHaveBeenCalled();
   });
 
   // Only the TUI spawner used to delete it, so every direct-CLI and

@@ -122,6 +122,19 @@ describe('startPortosSelfUpdate — refresh mode', () => {
       { automatic: true, localHead, forceCleanWorkspaces: ['server'] });
   });
 
+  it('hands an exact update commit to the launcher and refuses anything else', async () => {
+    updateChecker.getUpdateStatus.mockResolvedValue(inSyncStatus());
+    for (const targetCommit of ['', 'main', '--upload-pack=example', 'a'.repeat(39), `${'a'.repeat(40)}\n`, null]) {
+      await expect(startPortosSelfUpdate({ io, mode: 'refresh', targetCommit }))
+        .rejects.toMatchObject({ code: 'INVALID_TARGET_COMMIT' });
+    }
+    expect(launchUpdate).not.toHaveBeenCalled();
+
+    await startPortosSelfUpdate({ io, mode: 'refresh', targetCommit: 'a'.repeat(40) });
+    expect(launchUpdate).toHaveBeenCalledExactlyOnceWith('v1.26.0', expect.any(Function),
+      expect.objectContaining({ targetCommit: 'a'.repeat(40) }));
+  });
+
   it('mirrors every step to the caller as well as the portos:update:step bus', async () => {
     // App Management renders the run in its own `app:update:step` frames, so
     // the launcher has to feed both sinks — otherwise the Git tab's progress

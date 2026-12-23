@@ -21,7 +21,7 @@ import { existsSync } from 'fs';
 import { isRepo, notGitRepoMessage } from '../services/git/status.js';
 import { addTask, approveTask, challengeTask, deleteTask, findTaskWithSource, getAllTasks, getTaskById, getTaskView, reorderTasks, resolveTaskChallenge, resolveTaskChallengeWithRecheck, updateTask } from '../services/cos/cosTaskStore.js';
 import { evaluateTasks } from '../services/cos/cosTaskGenerator.js';
-import { forceSpawnTask } from '../services/cos/cos.js';
+import { forceSpawnTask, isPaused, isRunning } from '../services/cos/cos.js';
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
 import { enhanceTaskPrompt } from '../services/taskEnhancer.js';
 import { buildIssueReplanTask, buildJiraTicketTask } from '../services/cos/cosTaskClaimWork.js';
@@ -538,7 +538,8 @@ router.put('/tasks/:id', asyncHandler(async (req, res) => {
 
   const result = await updateTask(id, updates, type);
   if (result?.error) {
-    throw new ServerError(result.error, { status: 404, code: 'NOT_FOUND' });
+    const refused = result.code === 'TASK_UPDATE_REFUSED';
+    throw new ServerError(result.error, { status: refused ? 409 : 404, code: refused ? result.code : 'NOT_FOUND' });
   }
 
   // An edit is not an idempotent retry — two saves of the same field are two
@@ -645,8 +646,16 @@ router.post('/tasks/:id/challenge/resolve', asyncHandler(async (req, res) => {
 
 // POST /api/cos/evaluate - Force task evaluation
 router.post('/evaluate', asyncHandler(async (req, res) => {
+  if (!isRunning()) {
+    throw new ServerError('Chief of Staff is stopped. Start it to run tasks.', { status: 409, code: 'COS_NOT_RUNNING' });
+  }
+  const paused = await isPaused();
   await evaluateTasks();
-  res.json({ success: true, message: 'Evaluation triggered' });
+  res.json({
+    success: true,
+    paused,
+    message: paused ? 'Chief of Staff is paused. Only Run Now requests were checked.' : 'Evaluation triggered',
+  });
 }));
 
 // POST /api/cos/tasks/:id/spawn - Force-spawn a pending task

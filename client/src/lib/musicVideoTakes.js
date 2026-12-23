@@ -78,6 +78,9 @@ export function takeProvenance(take) {
 // (server/services/musicVideo/takes.js) will write, applied before the reply so
 // the buttons answer at once. The reply replaces them with the saved scene.
 
+// The server's rule: a take that is wanted again keeps no reasons.
+const restoredTake = (take) => ({ ...take, status: 'candidate', ...(take.reasons?.length ? { reasons: [] } : {}) });
+
 /**
  * Scene patch for Use: the take fills its slot, a rejected take comes back as a
  * candidate, and a sequence take brings its in-point (the server's own rule).
@@ -87,17 +90,18 @@ export function selectTakePatch(scene, take) {
   return {
     ...sequenceTakeSelectionPatch(scene, take),
     [TAKE_SLOT[take.kind]]: take.assetId,
-    takes: takes.map((t) => (t.takeId === take.takeId && t.status === 'rejected' ? { ...t, status: 'candidate' } : t)),
+    takes: takes.map((t) => (t.takeId === take.takeId && t.status === 'rejected' ? restoredTake(t) : t)),
   };
 }
 
-/** Scene patch for Reject/Restore and notes; rejecting the selected take clears its slot. */
-export function reviewTakePatch(scene, take, { status, note } = {}) {
+/** Scene patch for Reject/Restore, reasons and notes; rejecting the selected take clears its slot. */
+export function reviewTakePatch(scene, take, { status, note, reasons } = {}) {
   const takes = Array.isArray(scene?.takes) ? scene.takes : [];
   const field = TAKE_SLOT[take.kind];
   const updated = {
-    ...take,
+    ...(status === 'candidate' ? restoredTake(take) : take),
     ...(status !== undefined ? { status } : {}),
+    ...(reasons !== undefined ? { reasons } : {}),
     ...(note !== undefined ? { note: note && note.trim() ? note.trim().slice(0, 1000) : null } : {}),
   };
   return {
@@ -118,7 +122,7 @@ export function markTakeAssetMarks(assetMarks, take, mark) {
 /**
  * The control a take decision waits on, the key of useMusicVideoTakes `pending` (#16306): pressing it again
  * before its reply sends nothing. Use and Reject of one take stay separate controls, so a Reject right after
- * Use still queues behind it. A note is not a control: it follows its Reject on the chain and is always sent.
+ * Use still queues behind it. A note or a reason is not a control: it follows its Reject on the chain and is always sent.
  */
 export const takeControl = {
   select: (scene, take) => `select:${scene.sceneId}:${take.takeId}`,
@@ -130,7 +134,7 @@ export const takeControl = {
   rejectUnused: (scene) => `reject-unused:${scene.sceneId}`,
   move: (scene, take) => `move:${scene.sceneId}:${take.takeId}`,
 };
-/** The control a review waits on, or null for a note alone. */
+/** The control a review waits on, or null for a note or reasons alone. */
 export const reviewTakeControl = (scene, take, review) => (review.acknowledgeRenderQuality ? takeControl.acknowledge(scene, take)
   : review.confirmFrame ? takeControl.confirm(scene, take)
     : review.acceptCharacterReferences ? takeControl.acceptCharacters(scene, take)

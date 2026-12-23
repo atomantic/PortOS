@@ -11,6 +11,8 @@ import {
   actOnFilmReferenceRun, getFilmReferenceOptions, listFilmReferenceModels, previewFilmReferenceTake, submitFilmReferenceTake, submitFilmShotTest,
 } from '../../../services/apiFilm.js';
 import GalleryImagePicker from '../../imageGen/GalleryImagePicker.jsx';
+import HouseRulesToggle, { withoutHouseRules } from '../../media/HouseRulesToggle.jsx';
+import SentPromptPanel from '../../media/SentPromptPanel.jsx';
 import MediaImage from '../../MediaImage.jsx';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import toast from '../../ui/Toast';
@@ -112,8 +114,7 @@ function Preview({ preview }) {
       </ul>
       {preview.facts.length > 0 && <div className="text-xs"><p className="font-medium">Continuity facts in effect</p><ul className="list-disc pl-5">{preview.facts.map((fact) => <li key={fact.id}>{fact.label}: {fact.text}</li>)}</ul></div>}
       {preview.omissions.length > 0 && <div className="text-xs text-port-warning"><p className="font-medium">Not included</p><ul className="list-disc pl-5">{preview.omissions.map((item) => <li key={item.reason}>{item.reason}</li>)}</ul></div>}
-      <p className="text-xs font-medium">Exact prompt sent</p>
-      <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-port-bg p-2 text-xs">{preview.effectivePrompt}</pre>
+      <div className="text-xs"><SentPromptPanel prompt={preview.prompt} sentPrompt={preview.effectivePrompt} additions={withoutHouseRules(preview.promptAdditions)} initiallyExpanded alwaysShowFull /></div>
     </section>
   );
 }
@@ -148,6 +149,7 @@ function ReferenceForm({ workId, shotId, initialSource, data, cut, onRuns, onFil
   const [asTest, setAsTest] = useState(false);
   const [condition, setCondition] = useState('');
   const [preview, setPreview] = useState(null);
+  const [rulesOn, setRulesOn] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(null);
   const model = live?.models.find((item) => item.id === modelId);
@@ -156,6 +158,7 @@ function ReferenceForm({ workId, shotId, initialSource, data, cut, onRuns, onFil
   const reference = {
     source, model: modelId, prompt, duration: settings.duration, audio: settings.audio === true, images: images.map((item) => (item.name === undefined ? item : { ...item, name: item.name.trim() })),
     ...(settings.ratio ? { ratio: settings.ratio } : {}), ...(settings.resolution ? { resolution: settings.resolution } : {}),
+    ...(rulesOn ? {} : { houseRules: false }),
   };
   const key = JSON.stringify([reference, data.draft]);
   const current = preview?.key === key ? preview.result : null;
@@ -185,6 +188,7 @@ function ReferenceForm({ workId, shotId, initialSource, data, cut, onRuns, onFil
         : await submitFilmReferenceTake(workId, shotId, { ...data.draft, ...approved }, silent);
       onRuns([...data.runs, sent.run]);
       setPreview(null);
+      setRulesOn(true);
       toast.success('Sent to Runway. Check it here when it is ready.');
     });
   };
@@ -225,7 +229,7 @@ function ReferenceForm({ workId, shotId, initialSource, data, cut, onRuns, onFil
       <label htmlFor={`${fieldId}-prompt`} className="block space-y-1">
         <span className="font-medium">Prompt</span>
         <LimitedTextarea id={`${fieldId}-prompt`} className={field} rows={5} value={prompt} limit={model?.promptLimit ?? 8000} disabled={pending} onChange={(event) => setPrompt(event.target.value)} />
-        <span className="block text-xs text-port-text-muted">PortOS adds what each reference is for and the continuity facts in effect. The preview shows the full text.</span>
+        <span className="block text-xs text-port-text-muted">PortOS adds what each reference is for, your house rules and the continuity facts in effect. The preview shows the full text.</span>
       </label>
       <label htmlFor={`${fieldId}-test`} className="flex min-h-11 items-center gap-2"><input id={`${fieldId}-test`} type="checkbox" checked={asTest} disabled={pending} onChange={(event) => setAsTest(event.target.checked)} />Record this as a shot test</label>
       {asTest && (
@@ -234,6 +238,7 @@ function ReferenceForm({ workId, shotId, initialSource, data, cut, onRuns, onFil
           <span className="block text-xs text-port-text-muted">Record the result under Test this shot first. It goes out of date if any input here changes.</span></label>
       )}
       {current && <Preview preview={current} />}
+      <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={current?.promptAdditions ?? null} refused={Boolean(error)} disabled={pending} />
       {current?.blockers.map((item) => <p key={item.code} role="status" className="text-port-warning">{item.message}</p>)}
       {error && <p role="alert" className="text-port-error">{error}</p>}
       <div className="flex flex-wrap gap-2">

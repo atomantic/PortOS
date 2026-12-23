@@ -5,9 +5,9 @@ import { addCosTask } from '../../services/apiAgents.js';
 import ProgressBar from '../ui/ProgressBar.jsx';
 
 const STATUS_COLORS = {
-  active: 'bg-port-accent text-port-accent',
-  completed: 'bg-port-success text-port-success',
-  paused: 'bg-port-warning text-port-warning',
+  active: 'bg-port-accent/20 text-port-accent',
+  completed: 'bg-port-success/20 text-port-success',
+  paused: 'bg-port-warning/20 text-port-warning',
 };
 
 export default function GsdProjectHeader({ project, appId, repoPath, onRefresh }) {
@@ -41,11 +41,11 @@ export default function GsdProjectHeader({ project, appId, repoPath, onRefresh }
 
   return (
     <div className="bg-port-card border border-port-border rounded-lg p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1 basis-60">
           <div className="flex items-center gap-3 mb-2">
             <h3 className="text-lg font-semibold text-port-text truncate">{projectName}</h3>
-            <span className={`px-2 py-0.5 rounded-full text-xs font-medium bg-opacity-20 ${statusStyle}`}>
+            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusStyle}`}>
               {milestoneStatus}
             </span>
           </div>

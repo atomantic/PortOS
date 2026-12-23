@@ -187,8 +187,8 @@ function mergedOwnershipHold({ branch, checkoutPath, nowMs = Date.now(), facts }
  *    recheck follows admission;
  * 4. completion-policy holds (review obligations, human handoffs);
  * 5. merged retirement only: the branch's actual holder and merge evidence at
- *    its current head, so a completion audit that knows only the branch name
- *    cannot retire a checkout that moved;
+ *    its current head, so a caller that knows only the branch name cannot
+ *    retire a checkout that moved;
  * 6. the checkout's protection gate (live agent, lock, location, claim grace),
  *    then its content: unreadable status holds, real dirt holds unless a merged
  *    PR at this exact head made it disposable;
@@ -567,26 +567,6 @@ export function decidePendingMergeReceipt({ release, expectedHeadSha, facts }) {
   const exact = forge.prHead === expectedHeadSha;
   if (!exact && forge.scopeProof !== 'ancestor-of-delivered-head') return holdOn('receipt-pr-head-changed');
   return { admit: { delivery: exact ? 'exact' : 'contained' } };
-}
-
-/**
- * Whether a checkout is a merged delivery recovery retires (read-only): every
- * commit on the default branch with a clean tree, or a PR merged at exactly
- * this head, or merged work with nothing uncommitted. `clean` and `ancestry`
- * are read up front; the forge (`facts.delivery`: exact, contained, none, or
- * null unreadable) only when local evidence is not enough.
- *
- * @returns {{ need: 'delivery' } | { merged: boolean|null }}
- */
-export function decideMergedDelivery({ clean, ancestry, facts }) {
-  if (ancestry && clean) return { merged: true };
-  const { delivery } = facts;
-  if (delivery === undefined) return { need: 'delivery' };
-  if (delivery === 'exact') return { merged: true };
-  if (delivery === null) return { merged: null };
-  if (!ancestry && delivery === 'none') return { merged: false };
-  // Merged work, but uncommitted files are only disposable at the exact head.
-  return { merged: clean };
 }
 
 /**

@@ -12,6 +12,7 @@ vi.mock('../../../services/apiRunwayCatalog.js', async (importOriginal) => ({ ..
 vi.mock('../../../hooks/useVideoFileSrc.js', () => ({ useVideoFileSrc: () => ({}) }));
 vi.mock('../shot/BeatTimeline.jsx', () => ({ default: () => null }));
 vi.mock('../ContactSheetButton.jsx', () => ({ default: () => null }));
+vi.mock('../../media/HouseRulesLine.jsx', () => ({ default: () => null }));
 vi.mock('../TreatmentPanel.jsx', () => ({ default: () => null, treatmentSummary: () => '' }));
 vi.mock('../ProjectActionGroups.jsx', () => ({ PlanActions: () => null }));
 vi.mock('../../../services/apiMusicVideo.js', async (load) => ({ ...await load(),

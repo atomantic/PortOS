@@ -7,6 +7,13 @@ description: Drive a Film (a screenplay with timed shots, stills, clips, soundtr
 
 Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../portos-api/SKILL.md)). A film is a Writers Room work of kind `screenplay`; `:id` is the work id and `:draftId` a draft version id. `GET /api/writers-room/works/:id` returns the manifest plus `activeDraftBody`; the active draft's `id` and `contentHash` there are what every later call echoes. Stills, clips and voices spend quota or money, so run each stage only when asked, and preview before queueing.
 
+## House rules
+
+Read the house rules first; add a rule here instead of in your own notes. `GET`, `POST` and `PATCH /api/production-rules` work as in [the Music Video skill](../portos-music-video/SKILL.md#house-rules). In a Film:
+
+- `promptAdditions` in every stills and clips preview has the rules as one `house-rules` entry. Send `"houseRules": false` in a preview and its queue call to leave them out once, or `PUT /api/production-rules/projects/film/:id` with `{"off":true}` for the whole film.
+- A rejected take says why with tags at the end of its label: `[[TAKE file.png | Wide try #extra-people | rejected]]`.
+
 ## Stage order
 
 Work top to bottom: check facts, try one risky shot, then batch. The checks are advice, not gates. The operator may skip a pilot test or keep a take you flagged; say what is unchecked and carry on. [The courier walkthrough](courier-walkthrough.md) applies steps 3 to 8 and 13 to three shots.
@@ -119,7 +126,7 @@ Open the frame and look at it before you use it anywhere else: as a start still,
 | `[[SHOT <id> <N>s \| direction]]` | A timed shot; `<id>` is `[\w-]`, unique; `N` is 0.1 to 3600 seconds (3 decimals). A scene with no SHOT note gets one provisional 8 s shot that cannot hold takes |
 | `[[SOUND <text>]]` | Sound cue for the shot |
 | `[[CHAPTER <id> \| title]]` | Chapter boundary; `<id>` is lowercase letters, digits and hyphens |
-| `[[TAKE <file> \| label \| approved or rejected]]` | A gallery file filed under the SHOT above it. Label and review are optional |
+| `[[TAKE <file> \| label \| approved or rejected]]` | A gallery file filed under the SHOT above it. Label and review are optional. A rejected take may say why with tags at the end of its label: `#extra-people`, `#wrong-face-or-outfit`, `#wrong-direction`, `#talking-mouth`, `#wrong-era-or-look`, `#broken-motion` |
 | `NAME` line then speech | Dialogue; `(V.O.)` in the name makes it narration |
 
 Any other `[[...]]` note, a repeated id or a bad review word is a note issue, and stills and clips refuse a script that has one. **The server writes `[[TAKE]]` lines into the saved script** when a render finishes, even after you read it. Always re-read before saving and merge your changes into the current body, never overwrite it with an older copy, or you erase takes.
@@ -138,10 +145,11 @@ Stills, clips and Image/Video Gen handoffs add the facts in effect for the shot 
 
 ## Known traps
 
+- `DRAFT_TEXT_PENDING` (409), or `activeDraftTextPending: true` on `GET .../works/:id`: the script's latest text has not arrived from the operator's other machine, and `activeDraftBody` is the older text or empty. Do not edit it. Wait, or ask the operator; `"replacePendingText": true` on `PUT .../draft` replaces the newer text everywhere, so send it only when they say so.
 - `DRAFT_CONFLICT` (409) on `PUT .../draft`; `FILM_STILLS_STALE` (409) on a batch whose `expectedContentHash` no longer matches the saved script. Re-read, then retry with the new hash.
 - Soundtrack, finishing and previz saves send `baseRevision` (`null` when the draft has none) and answer 409 when it is stale. Adopt the revision that won, then re-apply your edit. Previz also sends `baseContentHash` and uses `PREVIZ_CONFLICT`, `PREVIZ_DRAFT_CONFLICT` and `PREVIZ_SHOT_ID_REQUIRED`.
 - A shot may carry a repair pin. Before rerendering it, `POST /api/writers-room/works/:id/film/shots/:shotId/take-repair-pin/compare` with `{ proposed }` and read `diff.flagged` and `mediaStatus`; record checks at `.../take-repair-pin/checks`. Never move the pin to the newest take yourself.
-- A render for a shot that left the script, or whose draft is not in the active draft's lineage, is not filed; it stays in Media History. `retry-failed` lists such shots as `changed`; queue them again from the batch.
+- A render for a shot that left the script, or whose draft is not in the active draft's lineage, is not filed; it stays in Media History. One that finishes while the script's text is pending is filed when that text arrives. `retry-failed` lists such shots as `changed`; queue them again from the batch.
 - Paid renderers (fal, Runway, Higgsfield, Google, Grok) need the operator's choice of provider and model. Do not pick one for them, and do not queue a batch that was not asked for.
 - Grok clips are 6, 10 or 15 s. A shot longer than 15 s cannot be covered by one Grok clip and is skipped; split the shot.
 - Stills use the film's frame format and attach matched characters' reference sheets; do not hand-compose that.

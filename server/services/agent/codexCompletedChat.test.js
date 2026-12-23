@@ -17,7 +17,6 @@ const root = { id, cwd, source: 'exec', preview: codexArchivePrompt(binding, 'Ex
 const different = { ...root, id: token, preview: 'An unrelated chat in the same checkout' };
 const branch = 'claim/issue-42';
 const prUrl = 'https://github.com/example/repo/pull/42';
-const proof = { branch, status: 'verified', prUrl, committedIntegrationVerified: true, reason: 'already-absent-merged' };
 
 const requestFor = (rows, readThread = root, nextCursor = null) => vi.fn(async method => {
   if (method === 'thread/list') return { data: rows, nextCursor };
@@ -83,13 +82,13 @@ describe('PortOS Codex chat archive', () => {
     expect(request).not.toHaveBeenCalledWith('thread/archive', expect.anything());
   });
 
-  it('requires independently verified merges on every bound claim branch', () => {
-    const agent = { metadata: { claimBranches: [branch], cleanupOutcomes: { a: proof } } };
-    expect(hasVerifiedCodexMerge(agent)).toBe(true);
-    expect(hasVerifiedCodexMerge({ metadata: { ...agent.metadata, cleanupOutcomes: { a: { ...proof, reason: 'already-absent-integrated' } } } })).toBe(false);
-    expect(hasVerifiedCodexMerge({ metadata: { ...agent.metadata, claimBranches: [branch, 'claim/issue-43'] } })).toBe(false);
-    const result = { verified: true, observed: { prState: 'OPEN', prUrl } };
-    expect(hasVerifiedCodexMerge({ metadata: { claimBranches: [branch] } }, result)).toBe(false);
+  it('requires finished cleanup and a merged pull request for every branch of the run', () => {
+    const metadata = { claimBranches: [branch], completionCleanup: { status: 'completed' }, mergedPullRequests: [{ branch, url: prUrl }] };
+    expect(hasVerifiedCodexMerge({ metadata })).toBe(true);
+    for (const change of [{ completionCleanup: { status: 'pending' } }, { mergedPullRequests: undefined },
+      { claimBranches: [branch, 'claim/issue-43'] }, { worktreeBranch: 'cos/task-example' }, { claimBranches: [] }]) {
+      expect(hasVerifiedCodexMerge({ metadata: { ...metadata, ...change } })).toBe(false);
+    }
   });
 
   it('only permits an inactive, successful run on the same install with completed task state', () => {

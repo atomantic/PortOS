@@ -5,7 +5,7 @@ import { lstat, realpath, mkdtemp, rm, stat, link, unlink, open } from 'fs/promi
 import { join, sep } from 'path';
 import { spawnDetached } from '../../lib/detachedSpawn.js';
 import { PATHS, ensureDir } from '../../lib/fileUtils.js';
-import { safeUnder, findFfmpeg, probeVideoDuration, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
+import { safeUnder, findFfmpeg, probeVideoDuration, probeVideoStreamInfo, STRIP_METADATA_ARGS } from '../../lib/ffmpeg.js';
 import { safeChildProcessEnv } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { holdsBackupAssetPublication, withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
@@ -232,7 +232,7 @@ export async function runSharingCopy({ jobId, sharingProjectId, renderHistoryId,
       reportStage('Analyzing sharing encode (pass 1 of 2)');
       await encode(bin, [...input, ...video, '-pass', '1', '-an', '-f', 'null', '-y', process.platform === 'win32' ? 'NUL' : '/dev/null'], run);
       reportStage('Encoding sharing copy (pass 2 of 2)');
-      await encode(bin, [...input, '-map', '0:a:0?', ...video, '-pass', '2', '-c:a', 'aac', '-b:a', '128k', '-map_metadata', '-1', '-fs', '104000000', '-movflags', '+faststart', '-y', encoded], run);
+      await encode(bin, [...input, '-map', '0:a:0?', ...video, '-pass', '2', '-c:a', 'aac', '-b:a', '128k', ...STRIP_METADATA_ARGS, '-fs', '104000000', '-movflags', '+faststart', '-y', encoded], run);
       const bytes = (await stat(encoded)).size;
       if (bytes < SHARING_COPY_MAX_BYTES) break;
       bitrate = Math.floor(bitrate * 90_000_000 / bytes);

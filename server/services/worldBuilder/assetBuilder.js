@@ -21,9 +21,9 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { ServerError } from '../../lib/errorHandler.js';
-import { VIEW_SLOTS } from '../../lib/catalog/catalogSurfaceMaps.js';
+import { REFERENCE_SLOTS, REFERENCE_SLOT_LABELS } from '../../lib/catalog/catalogSurfaceMaps.js';
 import { MAX_BUILD_ATTEMPTS, MAX_REVIEW_ROUNDS, findingsBrief, parseModelerAnswer } from '../../lib/worldBuilder/worldBuilderRuns.js';
-import { conceptContext, subjectLines } from './reviewLoop.js';
+import { conceptContext, sheetLines, subjectLines } from './reviewLoop.js';
 
 const STARTER_MODEL = fileURLToPath(new URL('../blenderModels/py/starter/model.py', import.meta.url));
 // Candidates per view and map type the modeler is shown, newest first.
@@ -54,7 +54,8 @@ export async function buildModelerPrompt(context, { previous = null } = {}) {
   const lines = [
     'You are the modeler for a 3D world. Build this subject as a Blender model.',
     ...subjectLines(context),
-    `Views with an image: ${VIEW_SLOTS.filter((slot) => context.views[slot]).join(', ')}.`,
+    `Views with an image: ${REFERENCE_SLOTS.filter((slot) => context.views[slot]).map((slot) => REFERENCE_SLOT_LABELS[slot]).join(', ')}.`,
+    ...sheetLines(context),
     'Attached images, in order:',
     ...context.images.map((image, index) => `${index + 1}. ${image.label} [${image.mediaKey}]`),
     '',
@@ -75,7 +76,7 @@ export async function buildModelerPrompt(context, { previous = null } = {}) {
       'Previous model.py:', '```python', previous.modelPy.trim(), '```', 'Fix every error and keep what was right.');
   }
   lines.push('', 'Answer with the whole model.py in one ```python fence, then a ```json fence:',
-    '{"mapsUsed":{"front":{"depth":"<file of the candidate you used, or null>","normals":"…","mask":"…"},"side":{…},"back":{…}},"notes":"<one or two sentences on what you chose and why>"}');
+    '{"mapsUsed":{"front":{"depth":"<file of the candidate you used, or null>","normals":"…","mask":"…"},"side":{…},"back":{…},"sheet":{…}},"notes":"<one or two sentences on what you chose and why>"}');
   return lines.filter((line) => line !== '').join('\n');
 }
 
@@ -209,7 +210,7 @@ export async function saveModelToCatalog(item, views, modelId, buildId, extra = 
     import('../blenderModels/models.js'), import('../catalog/catalogMedia.js'),
   ]);
   const { absolute } = await getBlenderModelBuildFile(modelId, buildId, 'model.glb');
-  const builtFrom = Object.fromEntries(VIEW_SLOTS.filter((slot) => views[slot]).map((slot) => [slot, views[slot].mediaKey]));
+  const builtFrom = Object.fromEntries(REFERENCE_SLOTS.filter((slot) => views[slot]).map((slot) => [slot, views[slot].mediaKey]));
   const slug = String(item.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'model';
   const media = await uploadIngredientMediaFile({
     ingredientId: item.id, dataBase64: (await readFile(absolute)).toString('base64'),

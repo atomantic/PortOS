@@ -14,6 +14,7 @@ import * as alcoholService from '../services/meatspace/meatspaceAlcohol.js';
 import * as nicotineService from '../services/meatspace/meatspaceNicotine.js';
 import * as healthService from '../services/meatspace/meatspaceHealth.js';
 import { getGoals } from '../services/identity.js';
+import { goalTimeline } from '../lib/goalTimeline.js';
 import { verifyMortalLoomStore } from '../services/mortalLoomSchema.js';
 
 const router = Router();
@@ -138,9 +139,10 @@ router.get('/export/mortalloom', asyncHandler(async (req, res) => {
 
   const GOAL_STATUS_MAP = { active: 'active', paused: 'paused', completed: 'completed', abandoned: 'abandoned', archived: 'completed' };
   const goals = (goalsData?.goals || []).map(goal => {
+    const createdDate = goalTimeline(goal).createdAt?.slice(0, 10) ?? null;
     const rawCheckIns = (goal.checkIns || []).map(ci => ({
       id: crypto.randomUUID(),
-      date: ci.date?.slice(0, 10) ?? ci.timestamp?.slice(0, 10) ?? goal.createdAt?.slice(0, 10),
+      date: ci.date?.slice(0, 10) ?? ci.timestamp?.slice(0, 10) ?? createdDate,
       progressPct: ci.value ?? ci.progressPct ?? 0,
       note: ci.note ?? '',
     }));
@@ -166,12 +168,14 @@ router.get('/export/mortalloom', asyncHandler(async (req, res) => {
       id: crypto.randomUUID(),
       title: goal.title,
       notes: goal.description ?? '',
-      createdDate: goal.createdAt?.slice(0, 10) ?? null,
+      createdDate,
       targetDate: goal.targetDate?.slice(0, 10) ?? null,
       completedDate: status === 'completed' ? (goal.updatedAt?.slice(0, 10) ?? null) : null,
       checkIns,
       milestones,
-      checkInIntervalDays: 7,
+      checkInIntervalDays: goal.checkInIntervalDays ?? 7,
+      mutedSignals: goal.mutedSignals ?? [],
+      deferredUntil: goal.deferredUntil ?? null,
       status,
       priority,
     };

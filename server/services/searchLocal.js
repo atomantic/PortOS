@@ -256,7 +256,7 @@ const SOURCES = [
     },
     title: (r) => r.title,
     fields: () => [],
-    url: (r) => `/brain/ideas?${new URLSearchParams({ view: 'workbench', draft: r.id })}`
+    url: (r) => `/brain/ideas?${new URLSearchParams({ view: 'workbench', sketch: r.id })}`
   },
   {
     id: 'goals', label: 'Goals', icon: 'Target', type: 'goal',

@@ -1016,11 +1016,12 @@ describe('resetOrphanedTasks — latest run outcome (#12057)', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it.each([false, true])('leaves durable cleanup handoffs to verification during boot=%s', async bootRecovery => {
+  it.each([false, true])('completes a task an older version held for its checkout cleanup (boot=%s)', async bootRecovery => {
     taskStore.getAllTasks.mockResolvedValue({ user: { grouped: { in_progress: [{ id: taskId,
       status: 'in_progress', metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: latest.id } }] } }, cos: { grouped: {} } });
     await resetOrphanedTasks({ bootRecovery });
-    expect(taskStore.updateTask).not.toHaveBeenCalled();
+    expect(taskStore.updateTask).toHaveBeenCalledExactlyOnceWith(taskId, expect.objectContaining({ status: 'completed',
+      metadata: expect.objectContaining({ deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined }) }), 'user');
     expect(agentManagement.handleOrphanedTask).not.toHaveBeenCalled();
   });
 

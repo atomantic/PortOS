@@ -55,7 +55,7 @@ export default function CreateWikiPage({ vaultId, folders, defaultFolder, onClos
   };
 
   return (
-    <Modal open onClose={close} ariaLabelledBy={`${id}-heading`} initialFocusRef={titleInput}>
+    <Modal open onClose={close} ariaLabelledBy={`${id}-heading`} initialFocusRef={titleInput} panelClassName="bg-port-card border border-port-border rounded-xl shadow-2xl">
       <form onSubmit={submit} className="space-y-4 p-4">
         <h2 id={`${id}-heading`} className="text-lg font-semibold text-white">{titleLabel}</h2>
         <FormField

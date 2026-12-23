@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Loader2, Music, Play, Plus, Save, Square } from '../../icons';
 import toast from '../../ui/Toast';
+import useFieldDraft from '../../../hooks/useFieldDraft';
 import useMounted from '../../../hooks/useMounted';
 import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatTimecode } from '../../../lib/formatters';
@@ -62,7 +63,7 @@ function SynthStatus({ lane, live }) {
 
 function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onChange, onApplySource, onSelectTrack, onSavedTrack }) {
   const source = lane.synthSource ?? '';
-  const [draft, setDraft] = useState(source);
+  const { value: draft, onChange: editDraft, onBlur: commit, isDirty: dirty } = useFieldDraft(source, (synthSource) => onChange({ synthSource }));
   const [saving, setSaving] = useState(false);
   const editorRef = useRef(null);
   const mountedRef = useMounted();
@@ -70,18 +71,12 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
   const score = live?.validated?.engineScore ?? null;
   const trackNames = useMemo(() => (score?.tracks ?? []).map((track) => track.name), [score]);
 
-  useEffect(() => { setDraft(source); }, [source]);
-
   // Clicking a track in the Arrangement scrolls & selects its declaration in the code editor.
   useEffect(() => {
     if (!focusTrack || !editorRef.current) return;
     const section = findStudioSections(draft, trackNames).find((item) => item.name === focusTrack);
     if (section) selectErrorLine(editorRef.current, section.startLine + 1);
   }, [focusTrack]);
-
-  const commit = () => {
-    if (draft !== source) onChange({ synthSource: draft });
-  };
 
   const locateTrack = (name) => {
     onSelectTrack?.(name);
@@ -128,7 +123,6 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
     }
   };
 
-  const dirty = draft !== source;
   const meter = useMemo(() => {
     const synth = engine?.liveSynth?.(lane.id);
     return synth ? () => synth.trackPeaks?.() : null;
@@ -179,7 +173,7 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
           editorRef={editorRef}
           id={`daw-code-${lane.id}`}
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={editDraft}
           onBlur={commit}
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
@@ -235,7 +229,7 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
   const source = lane.codeSource ?? '';
   const inert = Boolean(session.importedCodeInert);
   const { trackId, ensure } = useLaneTrack(session, lane);
-  const [draft, setDraft] = useState(source);
+  const { value: draft, onChange: editDraft, onBlur: commit, isDirty: dirty, reset: resetDraft } = useFieldDraft(source, (codeSource) => onChange({ codeSource }));
   const [seconds, setSeconds] = useState(String(TAKE_SEC.DEFAULT));
   const [frameMounted, setFrameMounted] = useState(false);
   const [frameReady, setFrameReady] = useState(false);
@@ -249,12 +243,6 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
   const recordingIdRef = useRef(0);
   const pendingRef = useRef(null);
   const queuedActionRef = useRef(null);
-
-  useEffect(() => { setDraft(source); }, [source]);
-
-  const commit = () => {
-    if (draft !== source) onChange({ codeSource: draft });
-  };
 
   useEffect(() => {
     if (inert) return undefined;
@@ -362,13 +350,13 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
       <div>
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <label htmlFor={`daw-code-${lane.id}`} className={LABEL_CLASS}>{lang.label} code</label>
-          <ApplyCodeButton dirty={draft !== source} onApply={commit} />
+          <ApplyCodeButton dirty={dirty} onApply={commit} />
         </div>
         <StudioEditor
           editorRef={editorRef}
           id={`daw-code-${lane.id}`}
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={editDraft}
           onBlur={commit}
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
@@ -401,7 +389,7 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
                   disabled={inert || saving}
                   onChange={(event) => {
                     const next = setStrudelLayerGain(draft, layer.index, Number(event.target.value));
-                    setDraft(next);
+                    resetDraft();
                     onChange({ codeSource: next });
                     if (frameState === 'playing') post({ type: 'play', code: next });
                   }}

@@ -637,7 +637,7 @@ describe('gallery route and view', () => {
     expect(screen.getByTestId('grid')).toHaveAttribute('data-estimate-extra', '0');
     for (const name of ['Stitch', 'Verify Images', 'Hosting']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(screen.queryByText(/import/i)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Gallery', pressed: true })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gallery' })).toBeNull();
     expect(screen.getByRole('button', { name: 'On this machine' })).toBeInTheDocument();
     fireEvent.click(tile);
     expect(await screen.findByRole('dialog')).toHaveTextContent('Picture 0');
@@ -648,6 +648,7 @@ describe('gallery route and view', () => {
     open();
     await screen.findByRole('button', { name: 'Picture 0' });
     expect(screen.getByRole('button', { name: 'Gallery', pressed: false })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^(Image|Video)$/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Stitch' })).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Grid density' })).toBeNull();
   });
@@ -662,13 +663,12 @@ describe('gallery route and view', () => {
     expect(screen.getByRole('button', { name: 'Stitch' })).toBeInTheDocument();
   });
 
-  it('does not overwrite the History view preference when toggling on the Gallery route', async () => {
+  it('leaves the History view preference alone on the Gallery route', async () => {
     rows = rows.slice(0, 2);
     localStorage.setItem('portos:mediaHistoryGalleryView', '1');
     open('/media/gallery', { galleryRoute: true });
     await screen.findByRole('button', { name: 'Preview image: Picture 0' });
-    fireEvent.click(screen.getByRole('button', { name: 'Gallery', pressed: true }));
-    expect(await screen.findByRole('button', { name: 'Stitch' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gallery' })).toBeNull();
     expect(localStorage.getItem('portos:mediaHistoryGalleryView')).toBe('1');
   });
 
