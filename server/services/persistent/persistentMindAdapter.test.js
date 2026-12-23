@@ -1327,6 +1327,17 @@ it('completes a self-directed turn with a public working note and null reply', a
   expect(Date.parse(result.selfWake.notBefore) - Date.now()).toBeLessThanOrEqual(60 * 60_000);
 });
 
+it('hands a tool call the same wake that was offered to play, which is how a move is matched to its offer', async () => {
+  mock.root.config.persistentMindCapabilities = { createTasks: true };
+  mock.runPrompt
+    .mockResolvedValueOnce({ text: JSON.stringify({ toolCalls: [{ requestId: 'play-1', name: 'creative.sketch', arguments: {} }] }) })
+    .mockResolvedValueOnce({ text: '{}' });
+  await createPersistentMindTurnAdapter().run({ ...profile, turnId: 'play', wake: { kind: 'self' }, context: { text: 'Continuity' }, recordCapabilityEvent: vi.fn(async () => true) });
+  const offered = vi.mocked(readPersistentMindWakeSignalsPrompt).mock.calls[0][1].wake;
+  expect(offered).toEqual({ kind: 'self' });
+  expect(mock.executeToolCall.mock.calls[0][0].context.wake).toBe(offered);
+});
+
 describe('work that comes before an offer to play', () => {
   const failure = { disposition: 'investigate', recovery: 'not-observed' };
   const available = (...rows) => ({ status: 'available', rows });

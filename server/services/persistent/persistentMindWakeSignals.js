@@ -137,10 +137,10 @@ PortOS queued these for your decision. Each item stays here, oldest first, until
 ${sections.join('\n\n')}`;
 }
 
-async function readCreativePlayOffer(mediaPolicy) {
+async function readCreativePlayOffer(mediaPolicy, wake) {
   try {
     const { buildCreativePlayPrompt } = await import('./persistentMindCreativePlay.js');
-    return await buildCreativePlayPrompt(mediaPolicy);
+    return await buildCreativePlayPrompt(mediaPolicy, wake);
   } catch (error) {
     console.log(`⚠️ Creative play is left out of this wake: ${error?.message || error}`);
     return '';
@@ -148,7 +148,7 @@ async function readCreativePlayOffer(mediaPolicy) {
 }
 
 /** One wake's queued-signals section: reads every signal and renders the enabled ones. */
-export async function readPersistentMindWakeSignalsPrompt(root, { workWaiting, onSuggestedTools } = {}) {
+export async function readPersistentMindWakeSignalsPrompt(root, { wake, workWaiting, onSuggestedTools } = {}) {
   const [signals, usage] = await Promise.all([
     readPersistentMindWakeSignals(root, { workWaiting }),
     readPersistentMindQuotaPrompt(root).catch(() => '# Provider usage observations\nThe local usage snapshot is unavailable. Do not infer permission from it.'),
@@ -168,7 +168,7 @@ export async function readPersistentMindWakeSignalsPrompt(root, { workWaiting, o
     ? `# Research drafts
 Standalone drafts: ${mediaPolicy.standalone ? 'enabled' : 'off'}. Operator-approved hosted routes: ${describe(hosted)}. Review-first routes: ${describe(review)}. Disabled routes: ${describe(off)}. Use review=true for an explicit proposal on a non-disabled route without spending credits or quota. A saved X post must use x-saved.render and its account must also allow unattended hosted drafts before spending. Use original prompts, not private source material. Never assume approval for a different backend.`
     : '';
-  const offer = signals.find(({ id }) => id === 'creative-play').total > 0 ? await readCreativePlayOffer(mediaPolicy) : '';
+  const offer = signals.find(({ id }) => id === 'creative-play').total > 0 ? await readCreativePlayOffer(mediaPolicy, wake) : '';
   if (offer) onSuggestedTools?.(['creative.sketch', 'creative.ask-taste']);
   return [buildPersistentMindWakeSignalsPrompt(signals), media, usage, offer].filter(Boolean).join('\n\n');
 }

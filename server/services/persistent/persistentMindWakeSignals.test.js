@@ -137,8 +137,10 @@ describe('persistent mind wake signals', () => {
     });
 
     it('offers it with its two tools on a wake where nothing waits', async () => {
-      expect(await wake(playing())).toEqual({ prompt: `${everyWake}\n\n# Room to play`, tools: ['creative.sketch', 'creative.ask-taste'] });
+      const quiet = { kind: 'self' };
+      expect(await wake(playing(), { wake: quiet })).toEqual({ prompt: `${everyWake}\n\n# Room to play`, tools: ['creative.sketch', 'creative.ask-taste'] });
       expect(play.readCreativePlay).toHaveBeenCalledWith({ enabled: true, timesPerDay: 3 });
+      expect(play.buildCreativePlayPrompt.mock.calls[0][1]).toBe(quiet);
       expect((await readPersistentMindWakeSignals(playing()))[1]).toMatchObject({ total: 1, usedToday: 1, hold: null });
     });
 
