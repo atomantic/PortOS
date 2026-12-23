@@ -118,10 +118,10 @@ export default function RuntimeInstallModal({
   );
 
   useEffect(() => { setConfirmingCancel(false); }, [url]);
-  const cancelRef = useSwapFocus(confirmingCancel && installRunning);
 
   const hasStages = stages?.length > 0;
   const installRunning = streamStarted && !done && !error;
+  const cancelRef = useSwapFocus(confirmingCancel && installRunning);
 
   const performClose = () => {
     close();
