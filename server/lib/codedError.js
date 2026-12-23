@@ -20,6 +20,7 @@ export const codedError = (message, code, status) =>
 export const codedErrorFor = (statusByCode) => (message, code) => codedError(message, code, statusByCode[code]);
 
 export const nullIfMissing = (notFoundCode) => (error) => {
-  if (error?.code === notFoundCode) return null;
+  // The truthiness check keeps an undefined code from matching every uncoded error.
+  if (notFoundCode && error?.code === notFoundCode) return null;
   throw error;
 };
