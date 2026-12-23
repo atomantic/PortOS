@@ -176,9 +176,12 @@ export async function getQuotaBurnRuns() {
 
 const isScheduledSkip = (entry) => entry?.trigger === 'scheduled' && entry.dispatched === false;
 
+/** The hours-to-reset countdown ticks down on its own; it does not make a skip a new event. */
+const skipKey = (reason) => String(reason).replace(/resets in \d+h/g, 'resets in Nh');
+
 /** True when `entry` only restates the scheduled skip already at the top of the log. */
 const repeatsSkip = (previous, entry) => isScheduledSkip(entry) && isScheduledSkip(previous)
-  && previous.reason === entry.reason && previous.familyId === entry.familyId;
+  && skipKey(previous.reason) === skipKey(entry.reason) && previous.familyId === entry.familyId;
 
 /**
  * Append one run-log entry (newest first). Records SKIPS too: "why did nothing burn last night"
@@ -192,7 +195,7 @@ export async function recordQuotaBurnRun(entry) {
     const now = new Date().toISOString();
     const [previous, ...older] = runs;
     const next = repeatsSkip(previous, entry)
-      ? [{ ...previous, count: (previous.count || 1) + 1, lastAt: now }, ...older]
+      ? [{ ...previous, reason: entry.reason, count: (previous.count || 1) + 1, lastAt: now }, ...older]
       : [{ at: now, ...entry }, ...runs].slice(0, RUN_LOG_LIMIT);
     await atomicWrite(runLogFile(), { runs: next });
     notifyQuotaBurnChanged();
