@@ -41,7 +41,7 @@ export default function MoodBoardPinWall({ items, playingItemId, extractingItemI
   const markAnalyzed = someUnanalyzed(items);
 
   return (
-    <ul ref={listRef} className="flex flex-wrap items-start" style={{ gap: PIN_GAP }}>
+    <ul ref={listRef} role="list" className="flex flex-wrap items-start" style={{ gap: PIN_GAP }}>
       {items.map((item, index) => (
         <MoodBoardItemCard
           key={item.id}

@@ -383,7 +383,7 @@ function MoodBoardEditor({ id }) {
       <MoodBoardDesignDemo board={board} open={demoOpen} onOpen={openDemo} onBoardChange={setBoard} />
 
       <div className={`grid items-start gap-5 ${railOpen ? 'grid-cols-[minmax(0,1fr)_24rem]' : 'grid-cols-1'}`}>
-        <section aria-label="Mood board items" className="min-w-0">
+        <section aria-label="Mood board items" tabIndex={-1} className="min-w-0">
           {items.length === 0 ? (
             <div className="flex min-h-64 flex-col items-center justify-center gap-4 rounded-md border border-dashed border-port-border p-6 text-center text-sm text-port-text-muted">
               <p>No items yet. Pin an image, a video or a note to get started.</p>
