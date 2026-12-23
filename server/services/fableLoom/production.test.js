@@ -187,7 +187,6 @@ describe('fableLoom production service', () => {
       defaultWidth: 1024,
       defaultHeight: 576,
       defaultFrames: 16,
-      defaultFps: 24,
       steps: 30,
       guidance: 4,
       revision: 'video-revision-1',
@@ -410,7 +409,29 @@ describe('fableLoom production service', () => {
       settingsMocks.getSettings.mockResolvedValue(usable('fal'));
       await startEpisodeProductionBatch('loom-1', 'ep-1', { ...clipOnly, videoModel: 'video-model' });
       await vi.waitFor(() => expect(clipJob()).toBeTruthy());
-      expect(clipJob().params).toMatchObject({ mode: 'image', modelId: 'video-model' });
+      expect(clipJob().params).toMatchObject({ mode: 'image', modelId: 'video-model', numFrames: 16, fps: 24 });
+    });
+
+    it.each([
+      ['local', 10, 241 / 24, { numFrames: 241, fps: 24 }],
+      ['grok', 8, 10, { duration: 10 }],
+      ['fal', 8, 10, { duration: 10 }],
+      ['reactor', 5, 5.167, { seconds: 5.167 }],
+      ['runway', 10, 10, { duration: 10 }],
+      ['higgsfield', 10, 10, { duration: 10 }],
+      ['google', 5, 6, { duration: 6 }],
+      ['google', 10, 8, { duration: 8 }],
+      ['vivix', 10, 10, { duration: 10 }],
+      ['gemini', 8, 10, {}],
+    ])('plans and queues the %s clip that covers a %i s shot', async (mode, shotSeconds, seconds, length) => {
+      const loom = await records.getLoom();
+      loom.episodes[0].nodes[0].shot = { durationSeconds: shotSeconds };
+      settingsMocks.getSettings.mockResolvedValue(usable(mode));
+      const plan = await planEpisodeProduction('loom-1', 'ep-1');
+      expect(plan.plannedAssets.find((asset) => asset.id === 'asset-node-1-video-entry').clip).toEqual({ shotSeconds, seconds });
+      await startEpisodeProductionBatch('loom-1', 'ep-1', clipOnly);
+      await vi.waitFor(() => expect(clipJob()).toBeTruthy());
+      expect(clipJob().params).toMatchObject({ mode: mode === 'local' ? 'image' : mode, ...length });
     });
   });
 

@@ -63,6 +63,7 @@ export default function LoomSceneMedia({
   onAutomateFalVideo,
   onAttachVideo,
   onCancelFalVideo,
+  clipLabel = null,
   compact = false,
   generationDisabled = false,
   generationDisabledReason = '',
@@ -146,6 +147,7 @@ export default function LoomSceneMedia({
         generationDisabledReason={generationDisabledReason}
         onGenerateImage={onGenerateImage}
         onGenerateVideo={onGenerateVideo}
+        clipLabel={clipLabel}
         onAutomateFalVideo={onAutomateFalVideo}
         falActive={falActive}
         freeToolDisabled={freeToolDisabled}
@@ -154,6 +156,8 @@ export default function LoomSceneMedia({
         onAttachVideo={onAttachVideo}
         setVideoPickerOpen={setVideoPickerOpen}
       />
+
+      {!compact && clipLabel && <p className="text-xs text-port-text-muted">Generate video: {clipLabel}</p>}
 
       <SceneMediaNotices
         node={node}
@@ -194,7 +198,7 @@ function SceneMediaPreviewStatus({ compact, activeLabel, noticeJob, noticeLabel,
 
 function SceneMediaActions({
   node, compact, imageActive, videoActive, videoJob, generationDisabled,
-  generationDisabledReason, onGenerateImage, onGenerateVideo, onAutomateFalVideo, falActive,
+  generationDisabledReason, onGenerateImage, onGenerateVideo, clipLabel, onAutomateFalVideo, falActive,
   freeToolDisabled, freeToolDisabledReason, onCancelFalVideo, onAttachVideo,
   setVideoPickerOpen,
 }) {
@@ -226,7 +230,7 @@ function SceneMediaActions({
         type="button"
         onClick={() => onGenerateVideo?.(node)}
         disabled={videoActive || generationDisabled || !onGenerateVideo}
-        title={generationDisabledReason || (node.videoHistoryId ? 'Regenerate scene video' : 'Generate scene video')}
+        title={generationDisabledReason || `${node.videoHistoryId ? 'Regenerate scene video' : 'Generate scene video'}${clipLabel ? `: ${clipLabel}` : ''}`}
         className={buttonClass}
       >
         {videoActive ? <Loader2 size={compact ? 13 : 12} className="animate-spin" /> : <Video size={compact ? 13 : 12} />}
