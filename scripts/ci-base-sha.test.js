@@ -479,6 +479,8 @@ describe('ci.yml seeded checkout (#25504)', () => {
     const [, steps] = writers[0];
     const day = steps.find((step) => step.includes('id: git-seed-day'));
     expect(day).toContain("if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)\n");
+    // The other two steps inherit the gate through the day output; the guard
+    // suite requires a save step to spell it out.
     for (const step of steps.filter(isRepositoryCache)) expect(step).toContain("steps.git-seed-day.outputs.day != ''");
   });
 

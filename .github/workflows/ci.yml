@@ -540,7 +540,7 @@ jobs:
           key: git-seed-v1-${{ runner.os }}-${{ steps.git-seed-day.outputs.day }}
           lookup-only: true
       - name: Save today's cached repository
-        if: steps.git-seed-day.outputs.day != '' && steps.git-seed.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.git-seed-day.outputs.day != '' && steps.git-seed.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
