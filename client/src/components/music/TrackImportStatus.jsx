@@ -1,5 +1,4 @@
 // What a song-link import is doing now, or why it did not finish.
-import { Loader2 } from '../icons';
 import { JobStage } from '../ui/JobProgress.jsx';
 
 /**
@@ -10,11 +9,8 @@ export default function TrackImportStatus({ job, className = 'text-xs', children
   if (job.active) {
     return (
       <p className={`flex items-start gap-1.5 text-port-text-muted ${className}`}>
-        <Loader2 size={14} className="mt-px shrink-0 animate-spin" aria-hidden="true" />
-        <span className="min-w-0">
-          <JobStage icon={null} label={`${job.message || (job.percent ? 'Importing the audio' : 'Starting the import')}…`} />
-          {!job.message && job.percent > 0 && ` ${job.percent}%`}
-        </span>
+        <JobStage iconSize={14} className="min-w-0 gap-1.5" label={`${job.message || (job.percent ? 'Importing the audio' : 'Starting the import')}…`} />
+        {!job.message && job.percent > 0 && <span>{job.percent}%</span>}
       </p>
     );
   }
