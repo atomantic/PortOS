@@ -7,7 +7,7 @@ import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { itemKey, parseKey } from '../lib/mediaItemKey.js';
 import { listJobs } from './mediaJobQueue/state.js';
-import { deleteCollection, filmCollectionId, listCollections } from './mediaCollections.js';
+import { listCollections } from './mediaCollections.js';
 import { collectionItems, fileCollectionMedia, fileOwnedMedia, imageItem, jobCollectionItems, jobCollectionSources, videoItem } from './mediaCollectionRules.js';
 
 async function inventory() {
@@ -120,24 +120,6 @@ const recordItems = { moodBoard: boardImages, musicVideo: musicVideoItems, write
 
 const ownerKey = (source, id) => `${source}:${id}`;
 
-// Each cut of a film used to file its renders in a collection of its own. Retire the ones that hold nothing the
-// film's collection does not. One the user named or filled with something else stays.
-async function retireFilmCutCollections(projects) {
-  const live = new Map((await listCollections()).map(collection => [collection.id, collection]));
-  let retired = 0;
-  for (const { id, source } of projects) {
-    if (source?.kind !== 'film') continue;
-    const old = live.get(`timeline-${id}`);
-    const film = live.get(filmCollectionId(source.workId));
-    if (!old?.name.startsWith('Timeline: ') || !film) continue;
-    const held = new Set(film.items.map(itemKey));
-    if (!old.items.every(item => held.has(itemKey(item)))) continue;
-    await deleteCollection(old.id);
-    retired += 1;
-  }
-  return retired;
-}
-
 async function organize() {
   // Fold each Creative Commission job's per-run collections into one first, so
   // the filing pass below routes every run's renders into the job collection.
@@ -201,7 +183,6 @@ async function organize() {
       console.error(`❌ Auto-organize collection for ${source} ${owner.id} failed: ${error.message}`);
     }
   }
-  result.mergedCollections += await retireFilmCutCollections(sources.timeline);
   // Catalog references: each record's images go to its universes' collections
   // and to its type's library collection (Cast, Environments, Objects).
   const { fileCatalogImages } = await import('./catalog/catalogUniverseFiling.js');

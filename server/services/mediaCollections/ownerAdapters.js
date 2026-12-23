@@ -410,8 +410,7 @@ export const findOrCreateTimelineCollection = ({ id, name }) => findOrCreateFixe
 });
 
 // Every cut of one film files its renders here, whichever Video Timeline made them.
-export const filmCollectionId = (workId) => `film-${workId}`;
-export const findOrCreateFilmCollection = ({ id, title }) => findOrCreateFixedCollection(filmCollectionId(id), {
+export const findOrCreateFilmCollection = ({ id, title }) => findOrCreateFixedCollection(`film-${id}`, {
   name: `Film: ${title}`.slice(0, NAME_MAX_LENGTH),
   description: 'Videos exported from the cuts of this film.',
 });

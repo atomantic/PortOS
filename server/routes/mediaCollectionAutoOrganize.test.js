@@ -122,27 +122,20 @@ it('repairs deck, mood board, project, universe and series collections idempoten
   expect((await collections.getCollection('deck-deck-a')).updatedAt).toBe(deck.updatedAt);
 });
 
-it('leaves a film one collection, and keeps an old one that holds something else or that the user named', async () => {
+it('files the renders of all cuts of a film in one collection and leaves the collections those cuts had alone', async () => {
   const cut = id => ({ id, name: `Example Film · ${id}`, source: { kind: 'film', workId: 'wr-work-a' } });
-  fixtures.timelines = [cut('cut-a'), cut('cut-b'), cut('cut-c'), cut('cut-d'), { id: 'own', name: 'Holiday' }];
+  fixtures.timelines = [cut('cut-a'), cut('cut-b'), { id: 'own', name: 'Holiday' }];
   fixtures.renders = fixtures.timelines.map(({ id }) => ({ id: `render-${id}`, filename: `${id}.mp4`, timelineProjectId: id }));
   // What installs hold from before: one collection per cut.
-  for (const { id, name } of fixtures.timelines) {
+  const earlier = await Promise.all(fixtures.timelines.map(async ({ id, name }) => {
     const { id: collectionId } = await collections.findOrCreateTimelineCollection({ id, name });
-    await collections.addItem(collectionId, { kind: 'video', ref: `render-${id}` });
-  }
-  await collections.addItem('timeline-cut-c', { kind: 'image', ref: 'poster.png' });
-  await collections.updateCollection('timeline-cut-d', { name: 'For the review' });
+    return collections.addItem(collectionId, { kind: 'video', ref: `render-${id}` });
+  }));
 
-  const { status, body } = await organize();
-  expect(status).toBe(200);
-  expect(body.mergedCollections).toBe(2);
-  const live = (await collections.listCollections()).map(collection => collection.id);
-  expect(live).not.toContain('timeline-cut-a');
-  expect(live).not.toContain('timeline-cut-b');
-  expect(live).toEqual(expect.arrayContaining(['timeline-cut-c', 'timeline-cut-d', 'timeline-own']));
+  expect((await organize()).body).toMatchObject({ added: 2, failedCollections: 0, mergedCollections: 0 });
   const film = await collections.getCollection('film-wr-work-a');
   expect(film.name).toBe('Film: Example Film');
-  expect(refs(film)).toEqual(['render-cut-a', 'render-cut-b', 'render-cut-c', 'render-cut-d']);
-  expect((await organize()).body).toMatchObject({ added: 0, mergedCollections: 0, failedCollections: 0 });
+  expect(refs(film)).toEqual(['render-cut-a', 'render-cut-b']);
+  for (const { id, updatedAt } of earlier) expect((await collections.getCollection(id)).updatedAt).toBe(updatedAt);
+  expect((await organize()).body).toMatchObject({ added: 0, failedCollections: 0 });
 });
