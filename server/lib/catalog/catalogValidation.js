@@ -390,6 +390,11 @@ export const catalogMediaAttachSchema = z.object({
   caption: z.string().trim().max(2_000).optional().nullable(),
 }).strict();
 
+// Which catalog records hold one library image (the media menu's catalog links).
+export const catalogImageHoldersQuerySchema = z.object({
+  mediaKey: z.string().trim().min(1).max(512),
+}).strict();
+
 // Casting reference library patch (#casting-reference-library). Identifies a
 // live media row by (mediaKey, kind) and merges any of variant/tags/guide/likeness.
 export const catalogMediaLibraryVariantSchema = z.object({
@@ -424,6 +429,14 @@ export const catalogSurfaceMapSchema = z.object({
   kind: z.enum(['portrait', 'reference']),
   type: z.enum(SURFACE_MAP_TYPES),
   mode: z.string().trim().min(1).max(40),
+}).strict();
+
+// An image already in the library filed as a candidate map of one of the record's images.
+export const catalogExistingSurfaceMapSchema = z.object({
+  mediaKey: z.string().trim().min(1).max(512),
+  kind: z.enum(['portrait', 'reference']).optional(),
+  type: z.enum(SURFACE_MAP_TYPES),
+  mapKey: z.string().trim().min(1).max(512),
 }).strict();
 
 // One view image made from the record's front view (or cover image); `mode` omitted uses the catalog default.

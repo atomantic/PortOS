@@ -1,5 +1,6 @@
 // Catalog source for GalleryImagePicker: search/filter ingredients, then pick one of the
 // ingredient's portrait, reference or sheet images. `onPick({ filename, label })` fires per image.
+// With `onPickIngredient(ingredient)` a click picks the catalog item itself instead.
 
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Search } from '../icons';
@@ -38,7 +39,7 @@ function IngredientImages({ ingredient, excluded, onBack, onPick }) {
   );
 }
 
-export default function CatalogPickerPane({ excluded, onPick }) {
+export default function CatalogPickerPane({ excluded, onPick, onPickIngredient }) {
   const [searchInput, setSearchInput] = useState('');
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
@@ -93,7 +94,7 @@ export default function CatalogPickerPane({ excluded, onPick }) {
             const snippet = payloadSnippet(it.payload, it.type, 140);
             return (
               <li key={it.id}>
-                <button type="button" onClick={() => setIngredient(it)}
+                <button type="button" onClick={() => (onPickIngredient ? onPickIngredient(it) : setIngredient(it))}
                   className="w-full text-left p-3 rounded border border-port-border bg-port-bg/40 hover:border-port-accent transition-colors">
                   <span className="flex items-start justify-between gap-2">
                     <span className="text-sm font-medium text-white truncate">{it.name || '(untitled)'}</span>

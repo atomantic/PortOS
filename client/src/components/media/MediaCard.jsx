@@ -1,5 +1,5 @@
-import { memo, useId, useRef, useState } from 'react';
-import { Trash2, Download, Film, Image as ImageIcon, Sparkles, Eye, EyeOff, Maximize2, Smartphone, Wand2, Star, MessageSquare, Pencil, Box, Timer, ThumbsUp, ThumbsDown, Copy, FolderPlus, LayoutGrid } from '../icons';
+import { memo, Suspense, useId, useRef, useState } from 'react';
+import { Trash2, Download, Film, Image as ImageIcon, Sparkles, Eye, EyeOff, Maximize2, Smartphone, Wand2, Star, MessageSquare, Pencil, Box, Timer, ThumbsUp, ThumbsDown, Copy, FolderPlus, LayoutGrid, Layers, Library } from '../icons';
 import MediaImage from '../MediaImage';
 import AddToCollectionMenu from './AddToCollectionMenu';
 import MediaHostsChip from './MediaHostsChip';
@@ -15,6 +15,9 @@ import { formatBytes, formatDurationMs } from '../../lib/formatters';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 import { tileAriaLabel } from './tileAriaLabel';
+import { lazyWithReload } from '../../lib/lazyWithReload';
+
+const ImageCatalogMapsDialog = lazyWithReload(() => import('./ImageCatalogMapsDialog'));
 
 const PRIMARY_BTN = 'min-h-[44px] min-w-0 flex-1 px-2.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5';
 
@@ -46,7 +49,7 @@ function PrimaryCardAction({ tone, icon: Icon, label, title, ariaLabel, onClick 
 // ('menu') so no action is defined twice.
 export function buildCreateActions(item, isVideo, {
   onRemix, onSendToImage, onSendToVideo, onSendTo3d, onAnnotate,
-  onContinue, onFinish, finishTitle, onUpscale, onMakeVertical, onToggleVerticalPicker,
+  onContinue, onFinish, finishTitle, onUpscale, onMakeVertical, onToggleVerticalPicker, onOpenCatalogMaps,
 }) {
   return [
     !isVideo && onRemix && {
@@ -70,6 +73,16 @@ export function buildCreateActions(item, isVideo, {
       key: '3d', placement: 'menu', group: 'Create', icon: Box, label: 'Send to 3D',
       title: 'Send this image to the 3D page to generate a mesh',
       onClick: () => onSendTo3d(item),
+    },
+    !isVideo && onOpenCatalogMaps && {
+      key: 'depth-map', placement: 'menu', group: 'Create', icon: Layers, label: 'Create depth map…',
+      title: 'Make a depth map from this image with Depth Anything or an image model',
+      onClick: () => onOpenCatalogMaps('depth'),
+    },
+    !isVideo && onOpenCatalogMaps && {
+      key: 'normal-map', placement: 'menu', group: 'Create', icon: Layers, label: 'Create normal map…',
+      title: 'Make a normal map from this image with an image model',
+      onClick: () => onOpenCatalogMaps('normals'),
     },
     !isVideo && onAnnotate && {
       key: 'draw', placement: 'menu', group: 'Create', icon: Pencil, label: 'Annotate image',
@@ -95,7 +108,7 @@ export function buildCreateActions(item, isVideo, {
 }
 
 function buildReferenceAndFileActions(item, {
-  refCopy, showCollectionMenu, showMoodBoardMenu, canPinMoodBoard,
+  refCopy, showCollectionMenu, showMoodBoardMenu, canPinMoodBoard, onOpenCatalogMaps,
   onOpenCollection, onOpenMoodBoard, onToggleHidden, canDelete, onArmDelete,
 }) {
   return [
@@ -106,6 +119,11 @@ function buildReferenceAndFileActions(item, {
     refCopy.canCopyUrl && {
       key: 'copy-url', placement: 'menu', group: 'Reference', icon: Copy, label: 'Copy URL',
       disabled: refCopy.working, onClick: () => refCopy.copy('URL'),
+    },
+    onOpenCatalogMaps && {
+      key: 'catalog', placement: 'menu', group: 'Reference', icon: Library, label: 'Catalog item…',
+      title: 'See or change the catalog items that hold this image, and its 3D maps',
+      onClick: () => onOpenCatalogMaps('catalog'),
     },
     showCollectionMenu && {
       key: 'collection', placement: 'menu', group: 'File', icon: FolderPlus, label: 'Add to collection',
@@ -318,6 +336,8 @@ function MediaCard({
   hideActions = false,
   showCollectionMenu = true,
   showMoodBoardMenu = true,
+  // Catalog links and depth/normal maps for a local image (#25731).
+  showCatalogMaps = true,
   starred = false,
   rating = null,
   hasNote = false,
@@ -339,6 +359,8 @@ function MediaCard({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pickingVertical, setPickingVertical] = useState(false);
   const [activePicker, setActivePicker] = useState(null);
+  const [catalogMapsFocus, setCatalogMapsFocus] = useState(null);
+  const onOpenCatalogMaps = showCatalogMaps && !isVideo && item.filename ? setCatalogMapsFocus : undefined;
   const overflowTriggerRef = useRef(null);
   const selectionOrderId = useId();
   const pendingDelete = Boolean(item.pendingDelete);
@@ -351,12 +373,14 @@ function MediaCard({
       onRemix, onSendToImage, onSendToVideo, onSendTo3d, onAnnotate,
       onContinue, onFinish, finishTitle, onUpscale, onMakeVertical,
       onToggleVerticalPicker: () => setPickingVertical((open) => !open),
+      onOpenCatalogMaps,
     }),
     ...buildReferenceAndFileActions(item, {
       refCopy,
       showCollectionMenu,
       showMoodBoardMenu,
       canPinMoodBoard,
+      onOpenCatalogMaps,
       onOpenCollection: () => setActivePicker('collection'),
       onOpenMoodBoard: () => setActivePicker('mood-board'),
       onToggleHidden,
@@ -456,6 +480,11 @@ function MediaCard({
             open={activePicker === 'mood-board'}
             onOpenChange={(open) => setActivePicker(open ? 'mood-board' : null)}
           />
+        )}
+        {!hideActions && catalogMapsFocus && (
+          <Suspense fallback={null}>
+            <ImageCatalogMapsDialog item={item} focus={catalogMapsFocus} onClose={() => setCatalogMapsFocus(null)} />
+          </Suspense>
         )}
       </div>
     </div>

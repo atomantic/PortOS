@@ -366,3 +366,46 @@ export async function findMediaOwnersByKeys(mediaKeys, { preferIds = [] } = {}) 
   );
   return new Map(rows.map((row) => [row.media_key, { ingredientId: row.id, name: row.name, type: row.type, preferredId: row.preferred_id ?? null }]));
 }
+
+// One library image's place in the catalog, for the media menu: `records` are
+// the live records holding it as itself (not as a map made from another), each
+// with the surface maps made from it there (#25639), `[{ ingredientId, name,
+// type, kind, maps: [{ mediaKey, type, source, check }] }]`; `mapOf` are the
+// records where it is itself a map, `[{ ingredientId, name, type, mapType,
+// sourceKey }]`. Newest first; merged records answer as their canonical record.
+export async function listRecordsHoldingImage(mediaKey) {
+  const identity = canonicalIngredientMapping('m.ingredient_id');
+  const { rows } = await query(
+    `SELECT i.id, i.name, i.type, m.kind, m.role, m.media_key, m.library
+       FROM catalog_ingredient_media m
+       ${identity.joins}
+       JOIN catalog_ingredients i ON i.id = ${identity.id} AND i.deleted = false
+      WHERE m.deleted = false AND m.kind IN ('portrait', 'reference')
+        AND (m.media_key = $1 OR (m.role LIKE 'map:%' AND m.library->'derivedFrom'->>'mediaKey' = $1))
+      ORDER BY m.created_at DESC, m.media_key`,
+    [mediaKey],
+  );
+  const isMap = (row) => typeof row.role === 'string' && row.role.startsWith('map:');
+  const records = new Map();
+  const mapOf = [];
+  for (const row of rows) {
+    if (row.media_key !== mediaKey) continue;
+    if (isMap(row)) {
+      const library = normalizeLibrary(row.library);
+      if (library.map) mapOf.push({ ingredientId: row.id, name: row.name, type: row.type, mapType: library.map.type, sourceKey: library.derivedFrom?.mediaKey ?? null });
+      continue;
+    }
+    const held = records.get(row.id);
+    // A record holding the image twice answers with its portrait row, the one its pages lead with.
+    if (!held) records.set(row.id, { ingredientId: row.id, name: row.name, type: row.type, kind: row.kind, maps: [] });
+    else if (row.kind === 'portrait') held.kind = 'portrait';
+  }
+  for (const row of rows) {
+    const record = records.get(row.id);
+    if (!record || row.media_key === mediaKey || !isMap(row)) continue;
+    const library = normalizeLibrary(row.library);
+    if (!library.map) continue;
+    record.maps.push({ mediaKey: row.media_key, type: library.map.type, source: library.map.source ?? null, check: library.map.check ?? null });
+  }
+  return { records: [...records.values()], mapOf };
+}
