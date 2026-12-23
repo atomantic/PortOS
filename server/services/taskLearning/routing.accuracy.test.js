@@ -22,6 +22,10 @@ import { readFile } from 'fs/promises';
 import { clearLearningCache } from './store.js';
 import { summarizeRoutingAccuracy, getTaskTypeConfidence, summarizeConfidenceLevels } from './routing.js';
 
+const adviceFor = (overrides) => Object.fromEntries(
+  summarizeRoutingAccuracy(makeLearningData(overrides)).matrix.map((entry) => [entry.taskType, entry.suggestion])
+);
+
 describe('TaskLearning - summarizeRoutingAccuracy', () => {
   it('should return routing accuracy matrix with misroutes', () => {
     const data = makeLearningData({
@@ -112,8 +116,6 @@ describe('TaskLearning - summarizeRoutingAccuracy', () => {
           light: { succeeded: 2, failed: 0 }, // too few attempts
           default: { succeeded: 1, failed: 2 } // 33%
         },
-        // Legacy `high` resolves to `heavy`, which is misrouted today: never both.
-        'legacy-conflict': { high: { succeeded: 3, failed: 0 }, heavy: { succeeded: 0, failed: 3 } },
         'external/untyped': { light: { succeeded: 9, failed: 0 } },
         'ultra-only': { ultra: { succeeded: 20, failed: 0 } }
       }
@@ -121,9 +123,56 @@ describe('TaskLearning - summarizeRoutingAccuracy', () => {
     const byType = Object.fromEntries(summarizeRoutingAccuracy(data).matrix.map((entry) => [entry.taskType, entry]));
 
     expect(byType['user-task'].suggestion).toMatchObject({ tier: 'medium', avoidTiers: ['default'] });
-    expect(byType['legacy-conflict'].suggestion).toMatchObject({ tier: null, avoidTiers: ['heavy'] });
     expect(byType['external/untyped'].suggestion).toBeUndefined();
     expect(byType['ultra-only'].suggestion).toBeUndefined();
+  });
+
+  it('names the best 60%+ tier beside a misroute, and none when the best other tier is at 50%', () => {
+    const cell = (succeeded, total) => ({ succeeded, failed: total - succeeded });
+    const byType = adviceFor({
+      routingAccuracy: {
+        alternative: { light: cell(2, 10), medium: cell(7, 10) },
+        'too-weak': { light: cell(2, 10), medium: cell(5, 10) }
+      }
+    });
+    expect(byType.alternative).toMatchObject({ tier: 'medium', avoidTiers: ['light'] });
+    expect(byType['too-weak']).toMatchObject({ tier: null, avoidTiers: ['light'] });
+  });
+
+  // The #2617 recovery gate: all-time rates have no recency window of their own.
+  it('drops a stale avoid once the task type recovers, keeping it while the tier failed recently', () => {
+    const ring = (length) => Array.from({ length }, () => ({ t: new Date().toISOString(), s: true }));
+    const failedAt = (ageDays) => ({ 'tool-error': { recent: [{
+      taskType: 'x', modelTier: 'default', recordedAt: new Date(Date.now() - ageDays * 86400000).toISOString()
+    }] } });
+    const advice = (window, failureSignatures = {}) => adviceFor({
+      byTaskType: { x: { completed: 90, succeeded: 30, failed: 60, successRate: 33, recentOutcomes: ring(window) } },
+      routingAccuracy: { x: { default: { succeeded: 30, failed: 60 } } },
+      failureSignatures
+    }).x;
+
+    expect(advice(30)).toBeUndefined();
+    expect(advice(30, failedAt(60))).toBeUndefined();
+    expect(advice(30, failedAt(1))).toMatchObject({ tier: null, avoidTiers: ['default'] });
+    expect(advice(4)).toMatchObject({ avoidTiers: ['default'] }); // window too thin to trust
+  });
+
+  it('sums retired tier names into the tier they resolve to before applying thresholds', () => {
+    const byType = adviceFor({
+      routingAccuracy: { x: { high: { succeeded: 0, failed: 5 }, heavy: { succeeded: 50, failed: 0 } } }
+    });
+    expect(byType.x).toMatchObject({ tier: 'heavy', avoidTiers: [] });
+  });
+
+  it('lists a misrouted Ultra under avoid and never advises the local-only tiers', () => {
+    const byType = adviceFor({
+      routingAccuracy: {
+        'bad-ultra': { ultra: { succeeded: 0, failed: 5 } },
+        'local-only': { minimal: { succeeded: 9, failed: 0 }, low: { succeeded: 0, failed: 9 } }
+      }
+    });
+    expect(byType['bad-ultra']).toMatchObject({ tier: null, avoidTiers: ['ultra'] });
+    expect(byType['local-only']).toBeUndefined();
   });
 
   it('advises only pinnable tiers: retired thinking-level names map to their tier, user-specified never appears', () => {

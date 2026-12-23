@@ -8,7 +8,7 @@
  * these mutate the store.
  */
 
-import { loadLearningData, isSandboxedTaskType, computeEffectiveSuccessRate, isSkipCandidate } from './store.js';
+import { loadLearningData, isSandboxedTaskType, computeEffectiveSuccessRate, isSkipCandidate, DEFAULT_WINDOW_MAX_AGE_MS, ENVIRONMENTAL_ERROR_CATEGORIES } from './store.js';
 
 /**
  * A recorded tier name → the tier a user can actually pin today, or null.
@@ -27,29 +27,69 @@ const advisoryTier = (tier) => (Object.hasOwn(ADVISORY_TIERS, tier) ? ADVISORY_T
 /** Tiers advice may recommend, cheapest first. Ultra is an explicit capability request, never a learned upgrade. */
 const SUGGESTABLE_TIERS = ['light', 'default', 'medium', 'heavy'];
 
-/** Success rate (%) a tier needs to be suggested, and the rate below which it is avoided (a misroute). */
+/** Success rate (%) a tier needs to be suggested outright, and the rate below which it is avoided (a misroute). */
 const HIGH_SUCCESS_THRESHOLD = 80;
 const MISROUTE_THRESHOLD = 40;
-/** A tier needs this many attempts on a task type before either threshold applies. */
+/** The lower bar for naming an alternative when another tier is misrouted and none clears the high one. */
+const ALTERNATIVE_SUCCESS_THRESHOLD = 60;
+/** A tier needs this many attempts on a task type before any threshold applies. */
 const MIN_TIER_ATTEMPTS = 3;
 
 const isMisroute = ({ successRate, total }) => total >= MIN_TIER_ATTEMPTS && successRate < MISROUTE_THRESHOLD;
 
+/** Matrix cells summed under the pinnable tier they resolve to, so a retired name never contradicts its current one. */
+function pinnableResults(tiers) {
+  const sums = new Map();
+  for (const { tier, succeeded, total } of tiers) {
+    const name = advisoryTier(tier);
+    if (!name) continue;
+    const sum = sums.get(name) ?? { succeeded: 0, total: 0 };
+    sums.set(name, { succeeded: sum.succeeded + succeeded, total: sum.total + total });
+  }
+  return [...sums]
+    .map(([tier, { succeeded, total }]) => ({ tier, total, successRate: Math.round((succeeded / total) * 100) }))
+    .filter(t => t.total >= MIN_TIER_ATTEMPTS);
+}
+
 /**
- * The tier advice for one matrix row: the cheapest pinnable tier with enough
- * success, plus the misrouted ones to avoid. ADVISORY ONLY (#8149) — dispatch
- * never reads it. Returns null when history says neither.
+ * True when all-time misroute rates are stale (#2617): the task type's recent
+ * window is healthy and none of `avoidTiers` has a failure sample inside it.
+ * The task-wide ring names no tier, so the failure samples supply that half.
  */
-function tierAdvice(tiers) {
-  const avoidTiers = [...new Set(tiers.filter(isMisroute).map(t => advisoryTier(t.tier)).filter(Boolean))];
-  const proven = new Set(tiers
-    .filter(t => t.total >= MIN_TIER_ATTEMPTS && t.successRate >= HIGH_SUCCESS_THRESHOLD)
-    .map(t => advisoryTier(t.tier)));
-  const tier = SUGGESTABLE_TIERS.find(name => proven.has(name) && !avoidTiers.includes(name)) ?? null;
-  if (!tier && avoidTiers.length === 0) return null;
-  const reason = tier
-    ? `Lightest tier with at least ${HIGH_SUCCESS_THRESHOLD}% success over ${MIN_TIER_ATTEMPTS}+ runs`
-    : `Under ${MISROUTE_THRESHOLD}% success over ${MIN_TIER_ATTEMPTS}+ runs`;
+function hasRecovered(data, taskType, avoidTiers) {
+  const { source, successRate } = computeEffectiveSuccessRate(data.byTaskType?.[taskType]);
+  if (source !== 'windowed' || successRate < ALTERNATIVE_SUCCESS_THRESHOLD) return false;
+  const cutoff = Date.now() - DEFAULT_WINDOW_MAX_AGE_MS;
+  return !Object.entries(data.failureSignatures || {}).some(([category, bucket]) =>
+    // An outage says nothing about the tier (#2618).
+    !ENVIRONMENTAL_ERROR_CATEGORIES.has(category) && (bucket?.recent || []).some(sample =>
+      sample?.taskType === taskType
+      && avoidTiers.includes(advisoryTier(sample.modelTier))
+      && Date.parse(sample.recordedAt) >= cutoff));
+}
+
+/**
+ * The tier advice for one matrix row: the cheapest proven pinnable tier (or,
+ * beside a misroute, the best passable one) plus the misrouted ones to avoid.
+ * ADVISORY ONLY (#8149) — dispatch never reads it. Returns null when history
+ * says neither.
+ */
+function tierAdvice(data, { taskType, tiers }) {
+  const results = pinnableResults(tiers);
+  const avoidTiers = results.filter(isMisroute).map(t => t.tier);
+  const candidates = SUGGESTABLE_TIERS.map(name => results.find(t => t.tier === name)).filter(Boolean);
+  let tier = candidates.find(t => t.successRate >= HIGH_SUCCESS_THRESHOLD)?.tier ?? null;
+  let reason = `Lightest tier with at least ${HIGH_SUCCESS_THRESHOLD}% success over ${MIN_TIER_ATTEMPTS}+ runs`;
+  if (!tier) {
+    if (avoidTiers.length === 0 || hasRecovered(data, taskType, avoidTiers)) return null;
+    // Stable sort: equal rates keep the cheapest-first order.
+    tier = candidates
+      .filter(t => t.successRate >= ALTERNATIVE_SUCCESS_THRESHOLD)
+      .sort((a, b) => b.successRate - a.successRate)[0]?.tier ?? null;
+    reason = tier
+      ? `Best tier with at least ${ALTERNATIVE_SUCCESS_THRESHOLD}% success over ${MIN_TIER_ATTEMPTS}+ runs`
+      : `Under ${MISROUTE_THRESHOLD}% success over ${MIN_TIER_ATTEMPTS}+ runs`;
+  }
   return { tier, avoidTiers, reason };
 }
 
@@ -132,7 +172,7 @@ export function summarizeRoutingAccuracy(data) {
   // user to pin on the task or schedule if they agree. The sandboxed
   // `external/untyped` bucket aggregates unrelated work (#2333), so gets none.
   for (const entry of matrix) {
-    const suggestion = isSandboxedTaskType(entry.taskType) ? null : tierAdvice(entry.tiers);
+    const suggestion = isSandboxedTaskType(entry.taskType) ? null : tierAdvice(data, entry);
     if (suggestion) entry.suggestion = suggestion;
   }
 
