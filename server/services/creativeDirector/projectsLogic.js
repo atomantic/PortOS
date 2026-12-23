@@ -438,7 +438,8 @@ export function applyProjectPatch(project, patch) {
   if (project.workspace === 'video' && 'voiceOverLines' in patch && !isDeepStrictEqual(project.voiceOverLines || [], next.voiceOverLines)) {
     next.videoWorkRevision = (project.videoWorkRevision || 0) + 1;
     Object.assign(next, invalidateVideoCuts(project));
-    if (project.status === 'complete') next.status = 'paused';
+    // `next`, so a patch that also sets the status (a conflict restore) keeps a non-complete one.
+    if (next.status === 'complete') next.status = 'paused';
   }
   // A local status change (start, resume, pause, a step this machine ran) takes
   // over the run state that `peerReplica` held back from boot recovery.
@@ -486,10 +487,11 @@ export function restoreProjectRecord(project, patch) {
     // Taking over a peer replica releases the sender's in-flight scenes, whichever copy is kept.
     next.treatment = (project.peerReplica && releasePeerRunState({ treatment: archived }).treatment) || archived;
   }
-  // Cuts made from the overwritten treatment do not show the returned one.
-  if (project.workspace === 'video' && Object.hasOwn(changed, 'treatment') && next.videoWorkRevision === project.videoWorkRevision) {
+  // Cuts made from the overwritten treatment or plan do not show the returned one.
+  if (project.workspace === 'video' && ['treatment', 'plan'].some((key) => Object.hasOwn(changed, key)) && next.videoWorkRevision === project.videoWorkRevision) {
     next.videoWorkRevision = (project.videoWorkRevision || 0) + 1;
     Object.assign(next, invalidateVideoCuts(project));
+    if (next.status === 'complete') next.status = 'paused';
   }
   return next;
 }
