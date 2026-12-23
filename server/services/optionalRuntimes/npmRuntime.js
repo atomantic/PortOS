@@ -19,6 +19,7 @@ const RUNTIMES = {
   whatsapp: { label: 'WhatsApp', group: 'message-bridges' },
   'signal-snapshot': { label: 'Signal Desktop snapshot', group: 'optional-runtimes' },
   'remote-desktop': { label: 'Remote Desktop viewer', group: 'optional-runtimes' },
+  stitch: { label: 'Stitch CLI', group: 'optional-runtimes' },
 };
 // The SDK stub is source data here. It becomes executable only in the
 // staged project with its own lock and node_modules, not in this checkout.

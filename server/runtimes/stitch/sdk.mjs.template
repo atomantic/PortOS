@@ -1,0 +1,6 @@
+// The Stitch CLI runs as a child process with its own arguments; PortOS never imports its code.
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+
+const require = createRequire(import.meta.url);
+export const stitchCliPath = join(dirname(require.resolve('@google/stitch/package.json')), 'dist', 'stitch.js');

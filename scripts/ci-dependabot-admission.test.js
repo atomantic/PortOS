@@ -105,6 +105,7 @@ describe('Dependabot admission helpers', () => {
       'server',
       'server/runtimes/remote-desktop',
       'server/runtimes/signal-snapshot',
+      'server/runtimes/stitch',
       'server/runtimes/telegram',
       'server/runtimes/whatsapp',
     ]);

@@ -41,5 +41,17 @@ A disabled feature reports `disabled` and an unreadable store reports
 `unavailable`; neither is zero activity. Nothing is persisted: the report is
 derived from the POST and creative-commission stores on every read.
 
+## Optional Stitch Loop reporting
+
 External reporting stays opt-in and outbound only. PortOS never exposes the
 report through a public endpoint; see the security model in `AGENTS.md`.
+
+The `stitch-loop` instance feature (Settings › Features, off by default, per
+install) sends this same report once a day to a Google Stitch Loop workspace
+(`server/services/portosMetrics/stitchReporting.js`). Save the workspace id on
+Insights › PortOS Metrics. The first send downloads the pinned Stitch CLI
+(`server/runtimes/stitch`) into PortOS's private tools folder; an install with
+the feature off never downloads, spawns or sends anything. One rolling Stitch
+context (`dataSource: portos-metrics`) is created once and then edited in place.
+Sign in once on that machine with `npx @google/stitch login`, or set
+`STITCH_API_KEY` in the PortOS environment; PortOS stores no Stitch credential.

@@ -4,6 +4,7 @@ import { Minus, RefreshCw, TrendingDown, TrendingUp } from '../icons';
 import { getPortosMetrics } from '../../services/apiSystem.js';
 import { formatCount, formatPercent, timeAgo } from '../../lib/formatters';
 import ListLoadError from '../ui/ListLoadError';
+import StitchReportingCard from './StitchReportingCard';
 
 const pct = (value) => formatPercent(value, { decimals: 0 });
 
@@ -156,6 +157,9 @@ export default function PortosMetricsTab() {
       </Section>
       <Section title="Creative feedback">
         <CreativeMetrics creative={report.creativeCommissions} />
+      </Section>
+      <Section title="External reporting">
+        <StitchReportingCard />
       </Section>
     </div>
   );

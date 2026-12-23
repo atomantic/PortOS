@@ -47,6 +47,13 @@ export const INSTANCE_FEATURES = Object.freeze([
     defaultEnabled: true,
   }),
   Object.freeze({
+    id: 'stitch-loop',
+    label: 'Stitch Loop reporting',
+    description: 'Send the aggregate PortOS Metrics report (counts and scores only) once a day to your Google Stitch Loop workspace, so its improvement loops can measure PortOS use. Downloads the Stitch CLI on first send.',
+    // Outbound reporting to a third-party service: never on unless the owner turns it on for this install.
+    defaultEnabled: false,
+  }),
+  Object.freeze({
     id: 'datadog',
     label: 'DataDog',
     description: 'Error monitoring dashboards for apps wired to a DataDog instance.',

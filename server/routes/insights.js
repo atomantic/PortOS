@@ -19,6 +19,9 @@
  *
  * PortOS Metrics:
  *   GET  /api/insights/portos-metrics          — aggregate-only product metrics report
+ *   GET  /api/insights/portos-metrics/stitch   — optional Stitch Loop reporting status
+ *   PUT  /api/insights/portos-metrics/stitch   — save or clear the Stitch workspace id
+ *   POST /api/insights/portos-metrics/stitch/send — send (or dry-run) the report now
  */
 
 import { Router } from '../lib/http/index.js';
@@ -28,6 +31,8 @@ import {
   scorecardComputeSchema,
   scorecardSettingsSchema,
   scorecardRulesSchema,
+  stitchSendSchema,
+  stitchWorkspaceSchema,
 } from '../lib/insightsValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
@@ -41,6 +46,27 @@ const router = Router();
 router.get('/portos-metrics', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   res.json(await getPortosMetricsReport());
+}));
+
+// Stitch Loop reporting: off-by-default instance feature, loaded lazily so the
+// base routes never import the CLI runtime.
+const stitchReporting = () => import('../services/portosMetrics/stitchReporting.js');
+
+router.get('/portos-metrics/stitch', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await (await stitchReporting()).getStitchReportingStatus());
+}));
+
+router.put('/portos-metrics/stitch', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { workspaceId } = validateRequest(stitchWorkspaceSchema, req.body ?? {});
+  res.json(await (await stitchReporting()).saveStitchWorkspace(workspaceId));
+}));
+
+router.post('/portos-metrics/stitch/send', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { dryRun = false } = validateRequest(stitchSendSchema, req.body ?? {});
+  res.json(await (await stitchReporting()).sendStitchReport({ dryRun, reason: dryRun ? 'dry-run' : 'manual' }));
 }));
 
 // GET /api/insights/genome-health

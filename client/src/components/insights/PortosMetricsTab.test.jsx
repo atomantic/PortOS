@@ -4,7 +4,12 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { getPortosMetrics } from '../../services/apiSystem.js';
 import PortosMetricsTab from './PortosMetricsTab.jsx';
 
-vi.mock('../../services/apiSystem.js', () => ({ getPortosMetrics: vi.fn() }));
+vi.mock('../../services/apiSystem.js', () => ({
+  getPortosMetrics: vi.fn(),
+  getStitchReporting: vi.fn(async () => ({ enabled: false })),
+  saveStitchWorkspace: vi.fn(),
+  sendStitchReport: vi.fn(),
+}));
 
 const report = (post) => ({
   schema: 'portos.metrics',
