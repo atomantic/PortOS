@@ -32,6 +32,7 @@ import { updateAuthor } from './authors/index.js';
 import { updateArtist } from './artists/index.js';
 import { updateAlbum } from './albums/index.js';
 import { updateTrack } from './tracks/index.js';
+import { LIVE_ID_LISTERS } from './sharing/liveRecordIds.js';
 import { codedError } from '../lib/codedError.js';
 import { isSafeRecordId } from '../lib/zodCompat.js';
 
@@ -56,10 +57,42 @@ const pick = (obj, fields, kind) => {
 
 const store = () => conflictJournalStore();
 
+// Kinds whose journal id lives inside another kind's record: a bible is keyed by
+// its work id, a draft body by `workId/draftId`.
+const WORK_OWNED_KINDS = new Set(['writersRoomCharacters', 'writersRoomPlaces', 'writersRoomObjects', WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND]);
+
+// Flag pending entries whose record is deleted. A kind that cannot be checked
+// (unknown, or its listing failed) is left unflagged: unknown is not missing.
+async function flagMissingRecords(entries) {
+  const listings = new Map(); // listed kind → Promise<Set<id> | null>
+  const liveIds = (kind) => {
+    if (!listings.has(kind)) {
+      listings.set(kind, Promise.resolve()
+        .then(LIVE_ID_LISTERS[kind])
+        .then((ids) => new Set(ids))
+        .catch((err) => {
+          console.log(`🪢 conflictJournal: could not list ${kind} records, leaving them unflagged: ${err.message}`);
+          return null;
+        }));
+    }
+    return listings.get(kind);
+  };
+  return Promise.all(entries.map(async (entry) => {
+    if (entry.status !== 'pending') return entry;
+    const workOwned = WORK_OWNED_KINDS.has(entry.recordKind);
+    const kind = workOwned ? 'writersRoomWork' : entry.recordKind;
+    if (!Object.hasOwn(LIVE_ID_LISTERS, kind)) return entry;
+    const ids = await liveIds(kind);
+    const id = workOwned ? String(entry.recordId).split('/')[0] : entry.recordId;
+    return ids && !ids.has(id) ? { ...entry, recordMissing: true } : entry;
+  }));
+}
+
 export async function listConflicts({ status = null } = {}) {
   const all = await store().loadAll();
   const filtered = status ? all.filter((e) => e.status === status) : all;
-  return filtered.map(withCurrentDiff).sort((a, b) => (b.detectedAt || '').localeCompare(a.detectedAt || ''));
+  const sorted = filtered.map(withCurrentDiff).sort((a, b) => (b.detectedAt || '').localeCompare(a.detectedAt || ''));
+  return flagMissingRecords(sorted);
 }
 
 export async function getConflict(id) {
