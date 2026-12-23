@@ -38,11 +38,12 @@ describe('buildOrchestrationDoctrineSection', () => {
     expect(section).toContain('this run’s own provider and model');
   });
 
-  it('states that the reasoning rung is passed through rather than rounded', () => {
+  it('presents the reasoning rung as guidance, promising nothing PortOS does not do', () => {
     const section = buildOrchestrationDoctrineSection(task({
       orchestrationMode: 'orchestrated',
       orchestrationProfile: { implementer: { model: 'haiku' } },
     }));
-    expect(section).toMatch(/never rounded/);
+    expect(section).toContain('PortOS does not read the `REASONING` line: it is guidance for the lane and does not set the lane’s model effort.');
+    expect(section).not.toMatch(/passed through|rejected/);
   });
 });

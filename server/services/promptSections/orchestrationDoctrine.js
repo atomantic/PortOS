@@ -7,10 +7,9 @@
  * only the spec text — so a spec that omits any of the six parts is a lane that
  * has to guess, and guessing is what makes cheap-model delegation fail.
  *
- * The section is the whole delivery mechanism for the per-step reasoning rung:
- * PortOS cannot intercept an agent's own sub-agent dispatch, so the contract is
- * stated here and the architect writes `REASONING: <rung>` into each spec for
- * the lane it dispatches. PortOS never reads that line back.
+ * PortOS cannot intercept an agent's own sub-agent dispatch, and never reads the
+ * `REASONING: <rung>` line back, so the doctrine must present it as guidance and
+ * promise no effect on the lane.
  *
  * Renders '' for every `direct`-mode task, which is every task by default.
  */
@@ -58,7 +57,7 @@ export function buildOrchestrationDoctrineSection(task) {
     '',
     ...SPEC_PARTS.map(part => `- \`${part.label}:\` — ${part.description}`),
     '',
-    `Write each part on its own line, labeled exactly as above. The \`${SPEC_PARTS[SPEC_PARTS.length - 1].label}\` rung is passed through to the lane unchanged — it is never rounded to a level the lane happens to support, so name a rung from the list or the step is rejected rather than quietly downgraded.`,
+    `Write each part on its own line, labeled exactly as above. PortOS does not read the \`${SPEC_PARTS[SPEC_PARTS.length - 1].label}\` line: it is guidance for the lane and does not set the lane’s model effort. If your delegation tool takes an effort setting, set it there too.`,
     '',
     '**Integrate deliberately.** A returned unit is done when its own `VERIFICATION` command passes. Run it yourself before you build on the unit; do not take the lane’s word for it.',
   ].join('\n');
