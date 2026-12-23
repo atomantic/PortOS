@@ -15,6 +15,11 @@ describe('filmShotSourceWindow', () => {
     expect(at({ speedFps: -12, clipStartSec: 1 })).toMatchObject({ rate: 0.5, endSec: 3, lastFrameSec: 2.958 });
   });
 
+  it('keeps a window under one source frame at its start offset', () => {
+    const window = filmShotSourceWindow({ startSec: 0, endSec: 0.1 }, { clipStartSec: 1, speedFps: -18 }, { durationSec: 30, fps: 24 });
+    expect(window).toMatchObject({ firstFrameSec: 1, lastFrameSec: 1 });
+  });
+
   it('plays a reversed window from its far end back to the offset', () => {
     expect(at({ reverse: true, clipStartSec: 2 })).toMatchObject({ reversed: true, firstFrameSec: 5.958, lastFrameSec: 2 });
   });

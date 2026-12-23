@@ -17,9 +17,11 @@ export function filmShotSourceWindow(shot, finishing, { durationSec, fps } = {})
   const rate = clipSpeedRate({ speedFps });
   const requiredEndSec = round3(clipStartSec + (shot.endSec - shot.startSec) * rate);
   const endSec = durationSec > 0 ? Math.min(requiredEndSec, durationSec) : requiredEndSec;
-  const farSec = Math.max(0, endSec - 1 / (fps > 0 ? fps : 24));
-  const near = round3(Math.min(clipStartSec, farSec));
-  const far = round3(farSec);
+  const frameSec = 1 / (fps > 0 ? fps : 24);
+  const nearSec = durationSec > 0 ? Math.min(clipStartSec, Math.max(0, durationSec - frameSec)) : clipStartSec;
+  // A window under one source frame shows that one frame, never one from before the start.
+  const near = round3(nearSec);
+  const far = round3(Math.max(nearSec, endSec - frameSec));
   return {
     startSec: durationSec > 0 ? Math.min(clipStartSec, durationSec) : clipStartSec,
     endSec, requiredEndSec, rate, reversed: reverse,
