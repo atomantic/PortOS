@@ -226,7 +226,7 @@ describe.skipIf(!rsyncAvailable)('file restore while PortOS starts', { timeout: 
     expect(readLive('settings.json')).toEqual({ theme: 'live' });
     expect(readFileSync(live('notes/note.md'), 'utf8')).toBe('live note');
     const result = readResult();
-    expect(result).toMatchObject({ outcome: 'failed', partial: false });
+    expect(result).toMatchObject({ outcome: 'failed', partial: code === 'BACKUP_RESTORE_REQUEST_UNREADABLE' });
     if (code) expect(result.code).toBe(code);
     expect(existsSync(requestPath())).toBe(false);
   });

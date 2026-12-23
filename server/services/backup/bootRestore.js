@@ -67,7 +67,7 @@ export async function applyWaitingFileRestore() {
   } catch (error) {
     result = {
       outcome: 'failed', snapshotId: request?.snapshotId ?? null, subdirFilter: request?.subdirFilter ?? null,
-      error: describeFailure(error), code: error.code ?? null, partial: Boolean(error.partial) || (request?.attempts ?? 0) > 0,
+      error: describeFailure(error), code: error.code ?? null, partial: !request || Boolean(error.partial) || request.attempts > 0,
     };
     console.error(`❌ File restore failed: ${result.error}`);
   }
