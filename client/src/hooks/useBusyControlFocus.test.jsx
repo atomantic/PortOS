@@ -66,6 +66,19 @@ it('leaves focus on the control the user moved to while the job ran', async () =
   expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
 });
 
+it('leaves the keyboard with the page when the page used a key while the job ran', async () => {
+  const user = userEvent.setup();
+  const play = (event) => { if (event.target === document.body && event.key === ' ') event.preventDefault(); };
+  window.addEventListener('keydown', play);
+  render(<Page />);
+  await press(user);
+  await user.keyboard(' ');
+  await finish();
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(document.body).toHaveFocus();
+  window.removeEventListener('keydown', play);
+});
+
 it('does nothing when the button is gone at the end, also when another button is swapped later', async () => {
   const user = userEvent.setup();
   render(<Page vanishes />);
