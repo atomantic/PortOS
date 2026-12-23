@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { enabledRules, liveRules, mergeProductionRules } from './houseRules.js';
+import { enabledRules, liveRules, mergeProductionRules, withoutAddedHouseRules } from './houseRules.js';
 
 const at = (n) => `2026-01-0${n}T00:00:00.000Z`;
 const rule = (id, over) => ({ id, text: `Rule ${id}`, appliesTo: 'both', tags: [], enabled: true, source: { by: 'owner', reason: null }, createdAt: at(1), updatedAt: at(1), ...over });
@@ -28,4 +28,12 @@ it('merges to the same rules on both machines, keeping deletes, switches and dis
 it('gives a render only the enabled rules for its kind', () => {
   const store = data({ rules: [rule('still', { appliesTo: 'still' }), rule('clip', { appliesTo: 'clip' }), rule('both'), rule('off', { enabled: false }), rule('gone', { deletedAt: at(2) })] });
   expect(enabledRules(store, 'clip').map(({ id }) => id)).toEqual(['clip', 'both']);
+});
+
+// Uniquely catches a Remix that keeps last month's wording of a rule beside today's.
+it('takes the added rules, and nothing else, out of a sent prompt', () => {
+  const added = { id: 'house-rules', label: 'House rules', text: 'Costs $& more.\nNobody speaks.' };
+  expect(withoutAddedHouseRules(`A pier.\n\n${added.text}\n\nContinues the last shot.`, [added])).toBe('A pier.\n\nContinues the last shot.');
+  expect(withoutAddedHouseRules('A pier. Nobody speaks.', [added])).toBe('A pier. Nobody speaks.');
+  expect(withoutAddedHouseRules('A pier.', undefined)).toBe('A pier.');
 });

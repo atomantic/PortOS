@@ -26,6 +26,12 @@ export const leavesOutSpeech = (rule) => rule.tags.includes(SILENT_TAG);
 /** The enabled rules for one `kind` of render, `'still'` or `'clip'`. */
 export const enabledRules = (data, kind) => liveRules(data).filter((rule) => rule.enabled && (rule.appliesTo === 'both' || rule.appliesTo === kind));
 
+/** A sent prompt without the rules PortOS added to it, so a take made from another take gets the rules as they are now. */
+export function withoutAddedHouseRules(prompt, promptAdditions) {
+  const added = Array.isArray(promptAdditions) ? promptAdditions.find((item) => item?.id === HOUSE_RULES_ADDITION_ID)?.text : null;
+  return added && typeof prompt === 'string' ? prompt.replace(`\n\n${added}`, () => '') : prompt;
+}
+
 /** The newer of two records by `updatedAt`; equal stamps settle the same way on both machines. */
 function newer(local, remote) {
   if (!local) return remote;
