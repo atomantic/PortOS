@@ -23,7 +23,7 @@ const SCHEDULE_PATH = 'cos/task-schedule.json';
 const NOTIFICATIONS_PATH = 'notifications.json';
 export const OWNED_OUTPUT_PATHS = [ITEMS_PATH, SCHEDULE_PATH, NOTIFICATIONS_PATH];
 
-const MIGRATION = '509-retire-goal-fidelity-review';
+const MIGRATION = '510-retire-goal-fidelity-review';
 const HOLD_CATEGORY = 'goal-fidelity-rethink';
 const LOCAL_BACKENDS = ['lmstudio', 'ollama', 'mtplx'];
 const LEDGER_FIELDS = ['consecutiveFailures', 'lastFailureAt', 'lastErrorCategory', 'failureParkedAt', 'failureParkReason', 'failureParkFixCommit'];
