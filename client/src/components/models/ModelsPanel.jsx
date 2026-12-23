@@ -168,7 +168,7 @@ export default function ModelsPanel({ report, loading, initializing = false, loa
           ))}
           {unlisted.length > 0 && (
             <Banner className="mt-4" tone="warning" icon={AlertTriangle}>
-              PortOS could not read {labelsOf(unlisted)}. Models stored there may be missing from this list and from the total.
+              PortOS could not read {labelsOf(unlisted)}. Models stored there may be missing from this list and from the total. If the folder is on an external drive, connect it and rescan.
             </Banner>
           )}
           {stopped.length > 0 && (

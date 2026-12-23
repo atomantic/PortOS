@@ -37,11 +37,12 @@ export default function LocalLlmInstalledModels({
   );
 
   const knownBytes = models.reduce((sum, model) => sum + (Number.isFinite(model.size) ? model.size : 0), 0);
+  const total = `${models.every((model) => Number.isFinite(model.size)) ? '' : 'at least '}${formatBytes(knownBytes)}`;
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h3 className="text-xs font-medium text-port-text-muted">Installed on {localLlmBackendLabel(backend)} ({models.length}){knownBytes > 0 ? ` · ${formatBytes(knownBytes)}` : ''}</h3>
+        <h3 className="text-xs font-medium text-port-text-muted">Installed on {localLlmBackendLabel(backend)} ({models.length}){knownBytes > 0 ? ` · ${total}` : ''}</h3>
         {compareTargets.length === 0 && models.length > 1 && (
           <span className="text-xs text-port-text-muted">Tick models to compare them</span>
         )}
