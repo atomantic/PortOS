@@ -70,10 +70,16 @@ export default function GitActionsBar({
     if (result?.success) {
       toast.success(`Pushed ${result.pushed} branch${result.pushed === 1 ? '' : 'es'}`);
     } else if (result) {
-      const failedNames = Object.entries(result.results || {})
-        .filter(([, v]) => !v.success)
-        .map(([name]) => name);
-      toast.error(`Push failed for: ${failedNames.join(', ')}`);
+      const branches = Object.entries(result.results || {});
+      const names = (matches) => branches.filter(([, v]) => matches(v)).map(([name]) => name).join(', ');
+      const parts = [
+        ['Push failed for', names(v => !v.success && !v.timedOut && !v.notAttempted)],
+        ['Push timed out for', names(v => v.timedOut)],
+        ['Not attempted', names(v => v.notAttempted)],
+        // Only worth repeating when the run stopped early.
+        ...(branches.some(([, v]) => v.timedOut) ? [['Pushed', names(v => v.success)]] : []),
+      ];
+      toast.error(parts.filter(([, list]) => list).map(([label, list]) => `${label}: ${list}`).join('. '));
     }
     await loadGitInfo();
   };
