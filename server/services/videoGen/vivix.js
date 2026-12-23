@@ -225,8 +225,7 @@ async function runVivixVideo(job, jobId, {
 
 /** Save the delivered A1 take: an MP4 as bytes, an HLS playlist remuxed into the job's stage. */
 async function fetchAvatarTake({ entry, url, stageOutput }) {
-  const deadline = Date.now() + VIVIX_DOWNLOAD_TIMEOUT_MS;
-  const read = (from) => runner.download(entry, from, { timeoutMs: deadline - Date.now(), label: 'Vivix avatar video' });
+  const read = (from) => runner.download(entry, from, { timeoutMs: VIVIX_DOWNLOAD_TIMEOUT_MS, label: 'Vivix avatar video' });
   if (!/\.m3u8$/i.test(new URL(url).pathname)) return { buffer: await read(url) };
   const bin = await findFfmpeg();
   if (!bin) throw new ServerError('ffmpeg is required to save a streamed Vivix avatar take', { status: 503, code: 'FFMPEG_MISSING' });

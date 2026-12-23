@@ -96,6 +96,8 @@ export function normalizeHostedFailure(error, { prompts = [] } = {}) {
   if (typeof text !== 'string' || !text.trim()) return null;
   for (const prompt of prompts.filter((p) => typeof p === 'string' && p)) text = text.replaceAll(prompt, '[prompt]');
   text = text.slice(-MAX_TAIL_BYTES).replace(/\x1b\[[0-9;]*m/g, '');
+  // `withAccountHint` names the provider's own request id, which has no common shape to recognize below.
+  text = text.replace(/\blook for \S+ in your\b/, 'look for [id] in your');
   const kind = hostedClass(text);
   if (!kind) return null;
   const scrubbed = scrubCause(text)

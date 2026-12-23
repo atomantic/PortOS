@@ -13,16 +13,17 @@ describe('pollRemoteJob', () => {
   const MINUTE = 60_000;
   const startPoll = (fetchStatus, overrides = {}) => {
     vi.useFakeTimers();
-    const entry = createRemoteJobEntry();
+    const entry = createRemoteJobEntry({ requestId: 'request-7' });
     const onAbandon = vi.fn();
     const poll = pollRemoteJob({
-      entry, deadline: Date.now() + 20 * MINUTE, timeoutMs: 20 * MINUTE, pollIntervalMs: 5000,
+      entry, deadline: Date.now() + 20 * MINUTE, timeoutMs: 20 * MINUTE, pollIntervalMs: 5000, readTimeoutMs: 15_000,
       maxStatusRetries: 2, providerName: 'Example', fetchStatus, onAbandon,
       interpretStatus: status => (status === 'done' ? { outcome: 'completed', outputUrl: 'https://example.com/out.mp4' } : undefined),
       ...overrides,
     });
     return { entry, onAbandon, poll };
   };
+  const inAccount = '. This render may be billed: look for request-7 in your Example account before you render it again';
   const offline = () => Promise.reject(new TypeError('fetch failed'));
   const answered = (status) => Promise.reject(Object.assign(new Error(`HTTP ${status}`), { upstreamStatus: status }));
 
@@ -40,7 +41,7 @@ describe('pollRemoteJob', () => {
     const { entry, onAbandon, poll } = startPoll(fetchStatus);
     await vi.advanceTimersByTimeAsync(10_000);
     await expect(poll).resolves.toEqual({
-      outcome: 'failed', reason: `Example status checks failed 3 times in a row: HTTP ${status}`,
+      outcome: 'failed', reason: `Example status checks failed 3 times in a row: HTTP ${status}${inAccount}`,
     });
     expect(fetchStatus).toHaveBeenCalledTimes(3);
     expect(onAbandon).toHaveBeenCalledExactlyOnceWith(entry);
@@ -57,11 +58,11 @@ describe('pollRemoteJob', () => {
     await expect(poll).resolves.toMatchObject({ outcome: 'completed' });
   });
 
-  it('fails once at the deadline of a longer outage, naming the last read error', async () => {
+  it('fails once at the deadline of a longer outage, naming the last read error and where to look', async () => {
     const { entry, onAbandon, poll } = startPoll(vi.fn(offline));
     await vi.advanceTimersByTimeAsync(21 * MINUTE);
     await expect(poll).resolves.toEqual({
-      outcome: 'failed', reason: 'Example did not finish within 1200s; last status error: fetch failed',
+      outcome: 'failed', reason: `Example did not finish within 1200s; last status error: fetch failed${inAccount}`,
     });
     expect(onAbandon).toHaveBeenCalledExactlyOnceWith(entry);
   });
@@ -84,6 +85,22 @@ describe('pollRemoteJob', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     await expect(poll).resolves.toMatchObject({ outcome: 'completed' });
     expect(onAbandon).not.toHaveBeenCalled();
+  });
+
+  it('keeps waiting after the computer slept past the deadline in the middle of a read', async () => {
+    const fetchStatus = vi.fn()
+      .mockImplementationOnce(async () => { vi.setSystemTime(Date.now() + 60 * MINUTE); return offline(); })
+      .mockResolvedValue('done');
+    const { poll } = startPoll(fetchStatus);
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(poll).resolves.toMatchObject({ outcome: 'completed' });
+  });
+
+  it('gives reads that hang until their own limit no extra time', async () => {
+    const hang = () => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('timed out')), 15_000));
+    const { poll } = startPoll(vi.fn(hang));
+    await vi.advanceTimersByTimeAsync(21 * MINUTE);
+    await expect(poll).resolves.toMatchObject({ outcome: 'failed' });
   });
 });
 

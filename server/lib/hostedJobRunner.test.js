@@ -53,10 +53,18 @@ describe('downloading a finished paid render', () => {
     expect(outcome.elapsedMs).toBeLessThanOrEqual(60_000);
   });
 
-  it.each([[503, 3], [404, 1]])('reports HTTP %i after %i request(s)', async (status, requests) => {
+  it('starts over with its whole budget after the computer slept through a transfer', async () => {
+    const fetch = vi.fn(async () => new Response('clip')).mockImplementationOnce(async () => {
+      vi.setSystemTime(Date.now() + 60 * 60_000);
+      return dropped();
+    });
+    expect(await settle(fetch)).toMatchObject({ result: 'clip', requests: 2 });
+  });
+
+  it.each([[503, 10], [404, 1]])('reports HTTP %i after %i request(s)', async (status, requests) => {
     const canceled = vi.fn();
     const fetch = vi.fn(async () => new Response(new ReadableStream({ cancel: canceled }), { status }));
-    expect(await settle(fetch)).toMatchObject({ result: `Example video download failed: HTTP ${status}`, requests });
+    expect(await settle(fetch, 10 * 60_000)).toMatchObject({ result: `Example video download failed: HTTP ${status}`, requests });
     expect(canceled).toHaveBeenCalledTimes(requests);
   });
 

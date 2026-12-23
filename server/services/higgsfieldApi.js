@@ -189,7 +189,7 @@ export async function awaitHiggsfieldRequest({
 }) {
   return pollRemoteJob({
     entry, deadline, timeoutMs, pollIntervalMs, providerName: 'Higgsfield',
-    maxStatusRetries: HIGGSFIELD_MAX_STATUS_RETRIES,
+    readTimeoutMs: HIGGSFIELD_POLL_TIMEOUT_MS, maxStatusRetries: HIGGSFIELD_MAX_STATUS_RETRIES,
     fetchStatus: () => getHiggsfieldStatus({ apiKey, statusUrl }),
     interpretStatus: status => {
       const state = status?.status;

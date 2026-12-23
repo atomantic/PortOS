@@ -169,7 +169,7 @@ export async function awaitVivixVideoJob({
 }) {
   return pollRemoteJob({
     entry, deadline, timeoutMs, pollIntervalMs, providerName: 'Vivix',
-    maxStatusRetries: VIVIX_MAX_STATUS_RETRIES,
+    readTimeoutMs: VIVIX_POLL_TIMEOUT_MS, maxStatusRetries: VIVIX_MAX_STATUS_RETRIES,
     fetchStatus: () => vivixGet({ apiKey, path: `/v1/videos/jobs/${encodeURIComponent(jobId)}` }),
     interpretStatus: (job) => {
       if (job?.status === 'succeeded') {
@@ -218,7 +218,7 @@ export async function awaitVivixAvatarJob({
 }) {
   return pollRemoteJob({
     entry, deadline, timeoutMs, pollIntervalMs, providerName: 'Vivix',
-    maxStatusRetries: VIVIX_MAX_STATUS_RETRIES,
+    readTimeoutMs: VIVIX_POLL_TIMEOUT_MS, maxStatusRetries: VIVIX_MAX_STATUS_RETRIES,
     // An empty `items` means the task is not written yet: keep polling.
     fetchStatus: async () => (await vivixGet({ apiKey, path: `/v1/videos/generations/${encodeURIComponent(videoId)}` }))?.items?.[0] ?? { status: 'queued' },
     interpretStatus: (task) => {
