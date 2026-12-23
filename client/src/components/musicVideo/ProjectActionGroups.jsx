@@ -14,6 +14,7 @@ import { isLayeredComposition, isSelfDrawnLayer, sceneRenderReady, sceneVisualLa
 import { compositionDraft, RENDER_STYLES } from './compositionDraft.js';
 import { isFinalRenderCurrent, projectServicesSummary } from '../../lib/musicVideoStages.js';
 import { scenesWaitingForFrame, videoBatchPreview, videosButtonLabel } from '../../lib/musicVideoBatchPlan.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 /**
  * The board-level actions the old single toolbar carried, split by the step
@@ -46,6 +47,7 @@ export function AnalyzeAction({ project, busy, onAnalyze }) {
 
 /** Transcribe the track to MIDI (an advanced audio tool). */
 export function MidiAction({ project, midi, midiBound }) {
+  const swapRef = useSwapFocus(midiBound);
   const noAudio = noAudioOf(project);
   if (midiBound && midi.context !== project.id) {
     return <p role="status" className="text-xs text-port-text-muted">MIDI transcription running…</p>;
@@ -58,7 +60,7 @@ export function MidiAction({ project, midi, midiBound }) {
         </p>
       )}
       {midiBound ? (
-        <button onClick={midi.cancel} title="Cancel MIDI transcription"
+        <button ref={swapRef} onClick={midi.cancel} title="Cancel MIDI transcription"
           className="flex items-center gap-1 bg-port-warning/20 text-port-warning border border-port-border rounded px-2 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0">
           <Activity size={15} className="animate-spin" /> {midi.stageLabel} · Cancel
         </button>
@@ -71,7 +73,7 @@ export function MidiAction({ project, midi, midiBound }) {
             className="bg-port-bg border border-port-border rounded px-1.5 py-1.5 text-sm capitalize min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50">
             {MUSCRIPTOR_MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
           </select>
-          <button onClick={() => midi.start(project.id)}
+          <button ref={swapRef} onClick={() => midi.start(project.id)}
             disabled={midi.active || noAudio}
             title={noAudio
               ? 'Link a track first'

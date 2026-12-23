@@ -6,7 +6,7 @@ import { resolveCosTaskChallenge, approveCosTask } from '../../../services/apiAg
 import useTaskItemEditor from './useTaskItemEditor.js';
 import useTaskQueueActions from './useTaskQueueActions.js';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
-import useReturnFocusOnExit from '../../../hooks/useReturnFocusOnExit';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import Modal from '../../ui/Modal';
 import { estimateCosDuration } from '../../../lib/cosDurationEstimate';
 import RelaunchAgentModal from './RelaunchAgentModal';
@@ -75,9 +75,8 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
     taskModel, taskProvider, taskEffort, editData, setEditData, isConfirmingDiscard,
     handleConfirmDiscard, cancelDiscardConfirm, handleSave, handleCancelEdit,
   } = useTaskItemEditor({ task, taskSource, providers, instances, onEditingChange, onDirtyChange, onRefresh });
-  const editButtonRef = useRef(null);
   // Save and Cancel unmount the editor that held focus; hand it back to the remounted Edit button.
-  useReturnFocusOnExit(editing, editButtonRef);
+  const editButtonRef = useSwapFocus(editing);
   const [showBlockedModal, setShowBlockedModal] = useState(false);
   const [relaunching, setRelaunching] = useState(false);
   const [blockedReason, setBlockedReason] = useState('');

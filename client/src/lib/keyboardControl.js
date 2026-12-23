@@ -1,0 +1,91 @@
+/**
+ * Remembers which control the keyboard is on, so focus can come back when that control is disabled or replaced.
+ *
+ * A browser then drops focus to <body> and the next Tab starts at the top of the page. A mouse press clears the memory:
+ * a mouse user keeps Space and the arrows for the page. Components use `useBusyControlFocus` and `useSwapFocus`.
+ */
+
+import { focusGroup } from './a11yKeyboard.js';
+
+const CONTROLS = 'button, input, select, textarea, a[href], [tabindex]';
+
+let control = null;
+let byPointer = false;
+// The control that took a replaced one's place while a key was down.
+let arrived = null;
+let observer = null;
+let users = 0;
+
+const nothingFocused = () => !document.activeElement || document.activeElement === document.body;
+const isDisabled = (element) => element.matches(':disabled');
+
+function remember(element) {
+  if (element === control) return;
+  observer.disconnect();
+  control = element?.matches?.(CONTROLS) ? element : null;
+  // A fieldset disables its controls without an attribute on them.
+  for (let node = control; node; node = node.parentElement?.closest('fieldset')) {
+    observer.observe(node, { attributes: true, attributeFilter: ['disabled'] });
+  }
+}
+
+function returnFocus() {
+  // Gone and nothing took its place in the same change: a later control has no claim to it.
+  if (!control?.isConnected) remember(null);
+  else if (!isDisabled(control) && nothingFocused()) control.focus({ preventScroll: true });
+}
+
+function onKeyboard() {
+  byPointer = false;
+  if (!nothingFocused()) remember(document.activeElement);
+}
+
+const listeners = {
+  pointerdown: () => { byPointer = true; remember(null); },
+  keydown: (event) => {
+    // A held Enter pressed the control that went away. It must not press the one that arrived.
+    if (event.repeat && event.key === 'Enter' && event.target === arrived) event.preventDefault();
+    if (!event.repeat) arrived = null;
+    onKeyboard();
+  },
+  // Assistive technology clicks the focused control without a press.
+  click: (event) => { if (event.detail === 0 && event.target.contains(document.activeElement)) onKeyboard(); },
+  focusin: (event) => { if (!byPointer) remember(event.target); },
+  focusout: () => {
+    const left = control;
+    // Wait for the control to be gone: a removed one says so before it leaves. Only a disabled one is still waited for.
+    queueMicrotask(() => {
+      if (!left || control !== left || document.activeElement === left) return;
+      if (left.isConnected && isDisabled(left)) observer.observe(document, { childList: true, subtree: true });
+      else remember(null);
+    });
+  },
+};
+
+/** Start remembering; returns the function that stops. Several callers share one set of listeners. */
+export function keepKeyboardControl() {
+  users += 1;
+  if (users === 1) {
+    byPointer = false;
+    observer = new MutationObserver(returnFocus);
+    for (const [type, listener] of Object.entries(listeners)) document.addEventListener(type, listener, true);
+  }
+  return () => {
+    users -= 1;
+    if (users) return;
+    remember(null);
+    for (const [type, listener] of Object.entries(listeners)) document.removeEventListener(type, listener, true);
+  };
+}
+
+/** Give the keyboard's place to `target` when the control that had it was removed from there, and nothing else took focus. */
+export function takeKeyboardPlace(target) {
+  if (!target || !control || control.isConnected || !nothingFocused()) return;
+  if (isDisabled(target)) {
+    remember(target);
+    return;
+  }
+  if (target.tabIndex < 0) focusGroup(target);
+  else target.focus({ preventScroll: true });
+  arrived = target;
+}

@@ -14,6 +14,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import CronInput from '../CronInput';
 import ProviderModelSelector from '../ProviderModelSelector';
 import toast from '../ui/Toast';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 /**
  * Scheduled Series Autopilot setup (#2174).
@@ -36,6 +37,7 @@ export default function SeriesAutopilotSchedule({ series, providers = [], active
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingCron, setEditingCron] = useState(false);
+  const cronRef = useSwapFocus(editingCron);
 
   // The persisted schedule entry for THIS series (null when none configured).
   const [entry, setEntry] = useState(null);
@@ -180,6 +182,7 @@ export default function SeriesAutopilotSchedule({ series, providers = [], active
               <>
                 <span className="text-gray-200">{hasCron ? describeCron(entry.cron) : 'not set'}</span>
                 <button
+                  ref={cronRef}
                   type="button"
                   onClick={() => setEditingCron(true)}
                   className="px-2 py-0.5 rounded border border-port-border bg-port-bg text-gray-300 hover:border-port-accent/40 hover:text-white"

@@ -21,6 +21,7 @@ import RecipeLibrary from './RecipeLibrary';
 import RecipeNodeCard, { NODE_ICONS } from './RecipeNodeCard';
 import { takeSrc } from './storyboardArt';
 import DrawPanelButton from './DrawPanelButton';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const labelClass = 'block text-[11px] text-gray-500 mb-0.5';
 const selectClass = 'min-h-[44px] w-full bg-port-bg border border-port-border rounded px-2 text-sm text-white';
@@ -104,6 +105,7 @@ export default function PanelMakeTab({ board, found, sketchNonce, handlers }) {
   const [runningId, setRunningId] = useState(null);
   const [pickingRefsFor, setPickingRefsFor] = useState(null);
   const [adding, setAdding] = useState(false);
+  const addNodeRef = useSwapFocus(adding);
   const [confirmReset, setConfirmReset] = useState(false);
   const [searchParams, updateParams] = useUrlParams();
   const canvas = searchParams.get('makeView') === 'canvas';
@@ -394,7 +396,7 @@ export default function PanelMakeTab({ board, found, sketchNonce, handlers }) {
       ) : order.map(nodeCard)}
       </TabPanel>
       {adding ? (
-        <div className="rounded-xl border border-dashed border-port-border p-2">
+        <div ref={addNodeRef} role="group" aria-label="Add a node" className="rounded-xl border border-dashed border-port-border p-2">
           <p className="text-[11px] text-gray-500 mb-1">Add a node</p>
           <div className="grid grid-cols-2 gap-1.5">
             {ADDABLE.map((item) => {
@@ -409,7 +411,7 @@ export default function PanelMakeTab({ board, found, sketchNonce, handlers }) {
           </div>
         </div>
       ) : (
-        <button type="button" onClick={() => setAdding(true)} disabled={recipe.nodes.length >= RECIPE_LIMITS.nodes} className={actionButton}>
+        <button ref={addNodeRef} type="button" onClick={() => setAdding(true)} disabled={recipe.nodes.length >= RECIPE_LIMITS.nodes} className={actionButton}>
           <Plus size={16} aria-hidden="true" /> Node
         </button>
       )}

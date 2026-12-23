@@ -18,6 +18,7 @@ import { asFableLoomRenderPreferences, asFableLoomRenderSettings } from '../../.
 import LoomRenderFormatControls from './LoomRenderFormatControls';
 import { LoomAssetProgressList, LoomAssetProvenanceList } from './LoomAssetProgressList';
 import InlineStatus from '../ui/InlineStatus';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 /**
  * FableLoom render orchestration panel.
@@ -470,10 +471,12 @@ function ProductionBatchControls({
   assetScope, savingRenderFormat, activeBatchRun, cancelBatch, cancelingBatch, startBatch,
   startingBatch, resumeBatch, resumingBatch, canStart,
 }) {
+  const swapRef = useSwapFocus(activeBatchRun?.status === 'in_progress');
   return (
     <div className="pt-1 flex items-center gap-2">
       {activeBatchRun?.status === 'in_progress' ? (
         <button
+          ref={swapRef}
           type="button"
           onClick={cancelBatch}
           disabled={cancelingBatch}
@@ -485,6 +488,7 @@ function ProductionBatchControls({
       ) : (
         <>
           <button
+            ref={swapRef}
             type="button"
             onClick={startBatch}
             disabled={startingBatch || resumingBatch || savingRenderFormat || !canStart}

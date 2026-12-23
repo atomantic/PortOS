@@ -21,6 +21,7 @@ import {
   trackLyricExportUrl,
 } from '../../services/apiTracks.js';
 import { GHOST_BTN } from './designerStyles';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const EXPORT_FORMATS = [['lrc', 'LRC'], ['srt', 'SRT'], ['vtt', 'VTT']];
 const STAGE_LABELS = {
@@ -66,6 +67,7 @@ export default function TrackSyncedLyricsPanel({ trackId, audioFilename, hasLyri
     lostConnectionMessage: 'Lost connection to the lyric alignment',
     startErrorFallback: 'Failed to start lyric alignment',
   });
+  const swapRef = useSwapFocus(job.active);
 
   const cues = lyricCues?.cues ?? [];
   const timed = cues.some((cue) => typeof cue.startSec === 'number');
@@ -102,10 +104,10 @@ export default function TrackSyncedLyricsPanel({ trackId, audioFilename, hasLyri
         <span className="block text-xs uppercase tracking-wider text-gray-500">Synced lyrics</span>
         <div className="flex items-center gap-2 flex-wrap">
           {job.active ? (
-            <JobProgress className="text-xs text-gray-400" label={STAGE_LABELS[job.stage] || 'Aligning'} percent={job.percent || null}
+            <JobProgress cancelRef={swapRef} className="text-xs text-gray-400" label={STAGE_LABELS[job.stage] || 'Aligning'} percent={job.percent || null}
               barLabel="Lyric alignment progress" onCancel={job.cancel} cancelClassName={GHOST_BTN} />
           ) : (
-            <button type="button" onClick={() => job.start()} disabled={!hasLyrics} className={GHOST_BTN}
+            <button ref={swapRef} type="button" onClick={() => job.start()} disabled={!hasLyrics} className={GHOST_BTN}
               title={hasLyrics ? 'Time each lyric line and word against this take' : 'Add lyrics to the track and save it first'}>
               {timed ? 'Re-align lyrics' : 'Align lyrics'}
             </button>

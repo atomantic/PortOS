@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import { encodeMidiFile } from '../../../../../server/lib/midiFile.js';
 import { readStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import {
   analyzeTrack, checkTrackMix, getTrack, getTrackIntel, getTrackLyricCues, listTrackStems, saveTrackLyricCues, separateTrackStems, startTrackLyricAlign,
 } from '../../../services/apiTracks.js';
-import { fetchTrackMidiBytes, getTrackMidi } from '../../../services/apiTrackMidi.js';
+import { fetchTrackMidiBytes, getTrackMidi, transcribeTrackMidi } from '../../../services/apiTrackMidi.js';
 import { createMusicVideoFromTrack } from '../../../services/apiMusicVideoProjects.js';
 import { intelTargetOf } from './dawIntel.js';
 import DawIntelPanel from './DawIntelPanel';
@@ -145,6 +146,44 @@ describe('DawIntelPanel', () => {
     const next = applied(edit, await importTake());
     expect(next.lanes[0].muted).toBe(true);
     expect(next.lanes[1].clips[0]).toMatchObject({ startSec: 2, durationSec: 20, outSec: 20 });
+  });
+
+  it.each([
+    ['Split into Stems', 'Cancel stem separation', '/api/tracks/stems/separate/job-1/events'],
+    ['Transcribe to MIDI', 'Cancel midi transcription', '/api/tracks/transcribe-midi/job-1/events'],
+    ['Align Lyrics', 'Cancel lyric alignment', '/api/tracks/lyrics/align/job-1/events'],
+  ])('keeps the keyboard on %s, its Cancel and back, and takes no focus from anywhere else (#25938)', async (start, cancel, events) => {
+    const user = userEvent.setup();
+    mockTrack({ withCache: false });
+    for (const begin of [separateTrackStems, transcribeTrackMidi, startTrackLyricAlign]) begin.mockResolvedValue({ jobId: 'job-1' });
+    const view = render(<Harness />);
+    const startButton = () => screen.findByRole('button', { name: start });
+    const cancelButton = () => screen.findByRole('button', { name: cancel });
+    const end = async () => {
+      frames[events] = { type: 'error', error: 'Stopped' };
+      view.rerender(<Harness />);
+      await startButton();
+      delete frames[events];
+    };
+
+    (await startButton()).focus();
+    await user.keyboard('{Enter}');
+    expect(await cancelButton()).toHaveFocus();
+    await end();
+    expect(await startButton()).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    await cancelButton();
+    screen.getByRole('button', { name: 'Create Music Video' }).focus();
+    const elsewhere = document.activeElement;
+    await end();
+    expect(elsewhere).toHaveFocus();
+
+    await user.click(await startButton());
+    await cancelButton();
+    expect(document.body).toHaveFocus();
+    await end();
+    expect(document.body).toHaveFocus();
   });
 
   it('announces each stage of a job once while its percent moves on a named bar (#25936)', async () => {

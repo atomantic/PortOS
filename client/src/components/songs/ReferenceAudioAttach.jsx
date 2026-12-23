@@ -26,6 +26,7 @@ import MidiVisualization from './MidiVisualization.jsx';
 import { startMemoRecording, arrayBufferToBase64 } from '../../lib/audioRecorder';
 import { formatBytes } from '../../lib/formatters';
 import { MUSCRIPTOR_MODELS, DEFAULT_MUSCRIPTOR_MODEL } from '../../lib/muscriptorModels.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // Client-side guard for the base64-JSON upload path: the server body limit is
 // 55 MB and base64 inflates ~4/3, so cap the raw file well under that.
@@ -79,6 +80,8 @@ export default function ReferenceAudioAttach({ reference, onUpdate, roundId }) {
       toast.success('MIDI transcribed — Save the song to keep it');
     },
   });
+  const downloadSwapRef = useSwapFocus(audioImport.active);
+  const midiSwapRef = useSwapFocus(midiJob.active);
 
   // Never leave the mic open on unmount (deferred-work cleanup rule).
   useEffect(() => () => { handleRef.current?.cancel(); }, []);
@@ -162,7 +165,7 @@ export default function ReferenceAudioAttach({ reference, onUpdate, roundId }) {
         ) : midiJob.active ? (
           <span className="flex items-center gap-1.5 px-2 py-1 text-xs rounded-lg border border-port-border text-gray-300">
             <InlineStatus iconSize={13} className="gap-1.5">{midiJob.stageLabel}</InlineStatus>
-            <button type="button" onClick={midiJob.cancel} title="Cancel MIDI transcription" aria-label="Cancel MIDI transcription" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-1 text-gray-400 hover:text-port-error">
+            <button ref={midiSwapRef} type="button" onClick={midiJob.cancel} title="Cancel MIDI transcription" aria-label="Cancel MIDI transcription" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-1 text-gray-400 hover:text-port-error">
               <X size={13} />
             </button>
           </span>
@@ -178,6 +181,7 @@ export default function ReferenceAudioAttach({ reference, onUpdate, roundId }) {
               {MUSCRIPTOR_MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
             <button
+              ref={midiSwapRef}
               type="button"
               onClick={() => midiJob.start(reference.audioFilename)}
               title={`Transcribe this audio to MIDI with MuScriptor (${midiModel} model, local — installs automatically on first use)`}
@@ -248,13 +252,14 @@ export default function ReferenceAudioAttach({ reference, onUpdate, roundId }) {
         {downloading ? (
           <span className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border border-port-border text-gray-300">
             <JobStage iconSize={14} className="gap-1.5" label={downloadLabel} />
-            <button type="button" onClick={audioImport.cancel} title="Cancel download" aria-label="Cancel download" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-1 text-gray-400 hover:text-port-error">
+            <button ref={downloadSwapRef} type="button" onClick={audioImport.cancel} title="Cancel download" aria-label="Cancel download" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-1 text-gray-400 hover:text-port-error">
               <X size={13} />
             </button>
           </span>
         ) : (
           <div className="flex items-center gap-1">
             <input
+              ref={downloadSwapRef}
               type="url"
               value={url}
               onChange={(e) => setUrl(e.target.value)}

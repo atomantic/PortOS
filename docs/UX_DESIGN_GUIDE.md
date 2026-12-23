@@ -119,6 +119,11 @@ A button or field may disable itself while it works. `useBusyControlFocus`,
 mounted once in `App`, gives it keyboard focus back when it is enabled again,
 so a component needs no code for that.
 
+When a control is replaced by another (Start by Cancel, Edit by a form, Delete
+by a confirm), put the ref from `useSwapFocus(state)` on what each state shows.
+Keyboard focus follows the swap. A mouse press leaves nothing focused, and
+focus the user moved elsewhere stays there.
+
 ## List deletion and reading position
 
 Keep the populated list and scroll container mounted. After server

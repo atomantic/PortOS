@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { passPointerFocusProps } from '../lib/a11yKeyboard.js';
 import useBusyControlFocus from './useBusyControlFocus.js';
+import useSwapFocus from './useSwapFocus.js';
 
 let finish;
 
@@ -20,6 +21,11 @@ function Page({ vanishes = false, surface }) {
       <button type="button">Next</button>
     </div>
   );
+}
+
+function Swap({ running }) {
+  const ref = useSwapFocus(running);
+  return running ? <p>Running</p> : <button ref={ref} type="button">Start</button>;
 }
 
 // A browser drops focus to <body> when the focused control becomes disabled, and says so with a focusout from it. The test DOM keeps it there.
@@ -60,11 +66,14 @@ it('leaves focus on the control the user moved to while the job ran', async () =
   expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
 });
 
-it('does nothing when the button is gone at the end', async () => {
+it('does nothing when the button is gone at the end, also when another button is swapped later', async () => {
   const user = userEvent.setup();
   render(<Page vanishes />);
+  const later = render(<Swap running />);
   await press(user);
   await finish();
+  expect(document.body).toHaveFocus();
+  later.rerender(<Swap running={false} />);
   expect(document.body).toHaveFocus();
 });
 

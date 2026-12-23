@@ -20,6 +20,7 @@ import { bounceDawSession, cancelDawBounce, dawBounceEventsUrl } from '../../../
 import { listTrackSummaries, trackAudioUrl } from '../../../services/apiTracks.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
 import { bounceSynthScores } from './dawBounceScores.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const FORMATS = [['wav', 'WAV (24-bit)'], ['flac', 'FLAC'], ['mp3', 'MP3 (320k)']];
 
@@ -55,6 +56,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
   }, [open, options.destination, tracks]);
 
   const running = !!job && !result && !error;
+  const swapRef = useSwapFocus(running);
   const { latest, closed } = useSseProgress(job ? dawBounceEventsUrl(job.jobId) : null, { enabled: running });
   useEffect(() => {
     if (!latest) return;
@@ -190,9 +192,9 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
 
       <div className="mt-4 flex justify-end gap-2">
         {running ? (
-          <button type="button" className={GHOST_BTN} onClick={cancel}>Cancel bounce</button>
+          <button key="cancel" ref={swapRef} type="button" className={GHOST_BTN} onClick={cancel}>Cancel bounce</button>
         ) : (
-          <button type="button" className={GHOST_BTN} onClick={close}>{result ? 'Done' : 'Close'}</button>
+          <button key="close" ref={swapRef} type="button" className={GHOST_BTN} onClick={close}>{result ? 'Done' : 'Close'}</button>
         )}
         {!running && (
           <button type="button" className={PRIMARY_BTN} disabled={starting || invalid} onClick={start}>

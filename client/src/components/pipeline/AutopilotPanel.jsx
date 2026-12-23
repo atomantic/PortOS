@@ -8,11 +8,13 @@ import CanonReadinessPanel from './CanonReadinessPanel';
 import SeriesAutopilotSchedule from './SeriesAutopilotSchedule';
 import useAutopilotRunOptions from './useAutopilotRunOptions';
 import useAutopilotStageRoutes from './useAutopilotStageRoutes';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export default function AutopilotPanel({ series, session }) {
   const seriesId = series?.id;
   const [showOpts, setShowOpts] = useState(false);
   const { active, starting, canceling, pausing, start, cancel, pause, feed } = session;
+  const swapRef = useSwapFocus(active);
   const {
     providers, activeProviderId, productionScope, setProductionScope, collectRouteOverrides, runRouteFields, stageRouteFields,
   } = useAutopilotStageRoutes(series);
@@ -54,6 +56,7 @@ export default function AutopilotPanel({ series, session }) {
                 <Sliders size={12} /> Options
               </button>
               <button
+                ref={swapRef}
                 type="button"
                 onClick={startRun}
                 disabled={starting}
@@ -66,6 +69,7 @@ export default function AutopilotPanel({ series, session }) {
           ) : (
             <>
               <button
+                ref={swapRef}
                 type="button"
                 onClick={pause}
                 disabled={pausing || canceling}

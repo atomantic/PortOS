@@ -3,6 +3,7 @@ import { beforeAll, describe, it, expect, onTestFailed, vi } from 'vitest';
 import { createTestPhaseDiagnostics } from '../../../lib/testPhaseDiagnostics.js';
 import { PROJECT_WITH_CLIP, PROJECT_NO_CLIP, pushSocket, MV_ROUTES, renderMV, selectProject, openSettings, openProjectMenu, chooseProjectAction, LocationProbe, installMusicVideoPageHooks } from '../test/musicVideoPageMocks.jsx';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from '../lib/router/index.js';
 import { listMusicVideoProjects, listMusicVideoProjectSummaries, listMusicVideoProjectVersions, cloneMusicVideoProject, renderMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene, deleteMusicVideoProject, getMusicVideoProject, resumeMusicVideoRevision, cancelMusicVideoRevision } from '../services/apiMusicVideo.js';
 import { listTrackSummaries, listTracks } from '../services/apiTracks.js';
@@ -292,6 +293,26 @@ describe('MusicVideo version title', () => {
     await act(async () => { fireEvent.click(save); fireEvent.click(save); });
     expect(updateMusicVideoProject).toHaveBeenCalledTimes(1);
     await screen.findByText('Title Renamed', { selector: 'h2' });
+  });
+
+  it('returns the keyboard to the menu that holds Rename after Escape, Cancel and Save (#25938)', async () => {
+    const user = userEvent.setup();
+    updateMusicVideoProject.mockImplementation(async (_id, patch) => ({ ...PROJECT_WITH_CLIP, ...patch }));
+    await openProject(PROJECT_WITH_CLIP);
+    const actions = () => screen.getByRole('button', { name: 'Project actions' });
+    for (const leave of [
+      () => user.keyboard('{Escape}'),
+      async () => { await user.tab(); await user.tab(); await user.keyboard('{Enter}'); },
+      () => user.keyboard(' again{Enter}'),
+    ]) {
+      actions().focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename v1' })).toHaveFocus());
+      await user.keyboard('{Enter}');
+      expect(screen.getByLabelText('Project title')).toHaveFocus();
+      await leave();
+      await waitFor(() => expect(actions()).toHaveFocus());
+    }
   });
 });
 
