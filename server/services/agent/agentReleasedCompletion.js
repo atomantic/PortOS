@@ -13,11 +13,11 @@ const cleanupPending = agent => agent?.status === 'completed' && agent.metadata?
 export const deliveredBranches = ({ claimBranches, worktreeBranch } = {}) =>
   [...new Set([...(claimBranches || []), worktreeBranch].filter(Boolean))];
 
-/** Ask the forge which of the run's pull requests merged, and keep the answer on its record. */
+/** Ask the forge which of the run's pull requests merged, and keep the answer on its record. True when one has. */
 async function recordMergedPullRequests(agent) {
   const { metadata: meta, startedAt } = agent;
   const repo = meta.sourceWorkspace || meta.workspacePath;
-  if (agent.result?.executionSuccess !== true || !repo) return;
+  if (agent.result?.executionSuccess !== true || !repo) return false;
   const known = meta.mergedPullRequests || [];
   const { probePrForBranch } = await import('../prProbe.js');
   const merged = [];
@@ -29,16 +29,16 @@ async function recordMergedPullRequests(agent) {
       merged.push({ branch, url: pr.prUrl, head: pr.prHead, mergedAt: pr.mergedAt });
     }
   }
-  if (!merged.length) return;
+  if (!merged.length) return known.length > 0;
   const { updateCompletionReceipt } = await import('../cos/cosCompletionReceipts.js');
   await updateCompletionReceipt(agent.id, (metadata, current) => (current.startedAt === startedAt
     ? { ...metadata, mergedPullRequests: [...known, ...merged] } : metadata));
+  return true;
 }
 
 /**
  * Replay cleanup that was held while the run was alive, note which of its pull
- * requests merged, and archive its finished Codex chat. One attempt per call:
- * a branch that still stays behind belongs to the next branch reconcile.
+ * requests merged, and archive its finished Codex chat. One attempt per call.
  */
 export function finishReleasedCompletion(agentId) {
   // The caller can inherit the finished spawn's closed Git lifetime.
@@ -67,16 +67,19 @@ export async function finishFollowUpSource(task) {
   if (isTruthyMeta(reviewLoopFollowUp) && sourceAgentId) await finishReleasedCompletion(sourceAgentId);
 }
 
-/** After a restart no process holds the runs it left behind, so each pending cleanup
- * gets its one replay. A run older than the live history belongs to branch reconcile.
+/** Give each pending cleanup in the live history one replay. After a restart no process
+ * holds those runs. `mergedOnly` is for the periodic pass: it replays only a run whose
+ * pull request has merged, so nothing else is attempted again and again.
  */
-export async function finishPendingCompletions(blockedReason) {
+export async function finishPendingCompletions(blockedReason, { mergedOnly = false } = {}) {
   const { loadState } = await import('../cos/cosState.js');
   const pending = Object.values((await loadState()).agents).filter(cleanupPending);
   let checked = 0;
-  for (const { id } of pending) {
+  for (const agent of pending) {
+    const { id } = agent;
     const skipReason = await blockedReason();
     if (skipReason) return { checked, skipReason };
+    if (mergedOnly && !await recordMergedPullRequests(agent).catch(() => false)) continue;
     await finishReleasedCompletion(id)
       .catch(error => emitLog('warn', `Completion cleanup deferred for ${id}: ${error.message}`, { agentId: id }));
     checked++;

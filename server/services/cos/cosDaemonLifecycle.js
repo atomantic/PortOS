@@ -224,6 +224,9 @@ async function bootDaemon(state) {
       if (sweep && (sweep.merged || sweep.escalated || sweep.timedOut)) {
         emitLog('info', `🤖 Pending merges: ${sweep.merged} merged, ${sweep.escalated} escalated, ${sweep.timedOut} timed out`);
       }
+      // A pull request can also merge elsewhere, by hand or by the forge.
+      await resumeDeferredCompletions({ mergedOnly: true })
+        .catch(err => console.warn(`⚠️ Completion cleanup after a merge deferred: ${err.message}`));
     },
     metadata: { description: 'CoS pending merge-only PR drain' }
   });
@@ -272,16 +275,16 @@ async function bootDaemon(state) {
   });
 }
 
-/** Replay each pending completion cleanup once after a restart or maintenance.
- * This never starts a paused/stopped daemon.
+/** Replay each pending completion cleanup once: after a restart or maintenance, and
+ * (`mergedOnly`) when its pull request has merged since. Never starts a paused/stopped daemon.
  */
-export async function resumeDeferredCompletions() {
+export async function resumeDeferredCompletions(options) {
   if (maintenance.held()) return { checked: 0, skipReason: 'maintenance-held' };
   const reason = await pendingMergeSweepBlocked();
   if (reason) return { checked: 0, skipReason: reason };
   const { finishPendingCompletions } = await import('../agent/agentReleasedCompletion.js');
   return finishPendingCompletions(async () => maintenance.held()
-    ? 'maintenance-held' : pendingMergeSweepBlocked());
+    ? 'maintenance-held' : pendingMergeSweepBlocked(), options);
 }
 
 // Null when a pending-merge sweep may merge, else the skip reason.

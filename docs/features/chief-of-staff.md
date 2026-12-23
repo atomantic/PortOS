@@ -42,7 +42,7 @@ The configured delivery mode can leave a PR open, require review or merge when g
 
 Retirement follows confirmed delivery and ownership checks. CoS reconciles the exact claim branch and checkout, preserving dirty, untracked, uniquely owned or uncertain content. A remote branch disappearing is not evidence of local worktree retirement. Keep live owners and open work intact. A cleanup-only failure preserves the PR evidence and identifies the retained target for supported recovery.
 
-Cleanup runs once when an agent completes. A step that could not finish, for example because the agent still used its checkout, is saved as pending and runs again when the agent's process exits, when its queued pull request merges, when its review follow-up completes and when CoS starts. PortOS does not check the repository again after that. A branch or checkout that is still left is picked up by the next scheduled branch reconcile.
+Cleanup runs once when an agent completes. A step that could not finish, for example because the agent still used its checkout or its pull request was still open, is saved as pending and runs again when the agent's process exits, when its review follow-up completes and when CoS starts. While CoS auto-run is on, PortOS also asks every 30 minutes whether the pull request of a pending run has merged, and finishes the cleanup when it has. A repeated cleanup never opens a second pull request or queues a second follow-up. Runs older than the live run history are not tried again: run branch reconcile for a branch or checkout that is still left.
 
 ## Claim branch ownership
 

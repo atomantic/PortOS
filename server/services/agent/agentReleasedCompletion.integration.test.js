@@ -82,6 +82,7 @@ describe('a completed run after its process released the checkout', () => {
     for (let round = 0; round < 2; round++) {
       await finishReleasedCompletion(id);
       for (const [task] of [...addTask.mock.calls]) await finishFollowUpSource(task);
+      await finishPendingCompletions(async () => null, { mergedOnly: true });
       await finishPendingCompletions(async () => null);
     }
   };
@@ -173,6 +174,16 @@ describe('a completed run after its process released the checkout', () => {
     expect(addTask).toHaveBeenCalledTimes(followUps);
     expect(await git(['rev-parse', `refs/heads/${branch}`])).toBe(head);
     expect(run().result.warnings).not.toEqual([]);
+  });
+
+  it('finishes a run in the periodic pass only once its pull request has merged', async () => {
+    await complete('claim', { before: () => { fixture.pull = pullRequest('OPEN'); } });
+    expect(await finishPendingCompletions(async () => null, { mergedOnly: true })).toEqual({ checked: 0 });
+    expect(run().result.warnings).toEqual([expect.stringContaining(`${fixture.pull.prUrl} is still open`)]);
+    await merge();
+    expect(await finishPendingCompletions(async () => null, { mergedOnly: true })).toEqual({ checked: 1 });
+    expect(existsSync(checkout)).toBe(false);
+    expect(run().metadata.mergedPullRequests).toEqual([expect.objectContaining({ branch, head })]);
   });
 
   it('starts no cleanup while the daemon is paused', async () => {
