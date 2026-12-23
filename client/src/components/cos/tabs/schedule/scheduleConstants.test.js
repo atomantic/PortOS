@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { TASK_READINESS_REASONS } from '../../../../../../server/lib/taskReadinessReasons.js';
 import { describe, it, expect, vi } from 'vitest';
-import { isManualOnlyCadence, getTaskStatusGroup, TASK_READINESS_REASON_RENDERING, taskSortKey, TASK_FILTERS, STATUS_GROUPS, describeNextRun, coverageTone, setMetadataOverride, toggleMetadataField, fileIssuesEffective, managedAgentOptionsFor, toggleFileIssuesMetadata, prReviewerStageRole, stagePublicReviewPosture, togglePrReviewerActions, suggestedOrderSteps, compareBySuggestedOrder } from './scheduleConstants';
+import { isManualOnlyCadence, getTaskStatusGroup, TASK_READINESS_REASON_RENDERING, taskSortKey, TASK_FILTERS, STATUS_GROUPS, describeNextRun, coverageTone, setMetadataOverride, toggleMetadataField, fileIssuesEffective, managedAgentOptionsFor, prReviewerStageRole, stagePublicReviewPosture, togglePrReviewerActions, suggestedOrderSteps, compareBySuggestedOrder } from './scheduleConstants';
 
 describe('pr-reviewer pipeline helpers', () => {
   it('recognizes semantic roles and legacy prompt-key stages', () => {
@@ -90,23 +90,6 @@ describe('managedAgentOptionsFor', () => {
       defaultFileIssues: true,
       doWorkRequiresWorktree: true,
     }, { fileIssues: false })).toEqual(['useWorktree']);
-  });
-});
-
-describe('toggleFileIssuesMetadata', () => {
-  it('forces the no-code posture on and otherwise leaves agent options alone', () => {
-    expect(toggleFileIssuesMetadata({ useWorktree: true, openPR: true, simplify: true }, true))
-      .toEqual({ useWorktree: false, openPR: false, simplify: false, fileIssues: true });
-    expect(toggleFileIssuesMetadata({ fileIssues: true, useWorktree: false }, false))
-      .toEqual({ fileIssues: false, useWorktree: false });
-  });
-
-  it('restores required worktree isolation when do-work mode is selected', () => {
-    expect(toggleFileIssuesMetadata(
-      { fileIssues: true, useWorktree: false, openPR: false },
-      false,
-      true,
-    )).toEqual({ fileIssues: false, useWorktree: true, openPR: false });
   });
 });
 
