@@ -3,10 +3,11 @@ import {
   getIsoWeekNumber,
   getIsoWeekYear,
   getWeekId,
+  getWeekIdForDay,
   isoWeekParts,
   isoWeeksInYear,
   parseWeekId,
-  weekStartFromWeekId,
+  weekDatesFromWeekId,
 } from './isoWeek.js';
 
 // Local-calendar dates: the week id is a local-day concept, so build the
@@ -94,25 +95,24 @@ describe('parseWeekId', () => {
   });
 });
 
-describe('weekStartFromWeekId', () => {
-  it('returns the local-midnight Monday of the named week', () => {
-    expect(weekStartFromWeekId('2026-W12')).toEqual(on(2026, 3, 16));
-    expect(weekStartFromWeekId('2026-W15')).toEqual(on(2026, 4, 6));
+describe('weekDatesFromWeekId', () => {
+  it('names the Monday and Sunday of the week', () => {
+    expect(weekDatesFromWeekId('2026-W12')).toEqual({ weekStart: '2026-03-16', weekEnd: '2026-03-22' });
+    // Week 1 can start in the previous December.
+    expect(weekDatesFromWeekId('2026-W01')).toEqual({ weekStart: '2025-12-29', weekEnd: '2026-01-04' });
   });
 
-  it('lands on the December Monday when week 1 belongs to the next year', () => {
-    expect(weekStartFromWeekId('2026-W01')).toEqual(on(2025, 12, 29));
-  });
-
-  it('round-trips through getWeekId for ordinary, leap-week, and year-boundary ids', () => {
+  it('round-trips through getWeekIdForDay for ordinary, leap-week, and year-boundary ids', () => {
     for (const id of ['2025-W01', '2025-W52', '2026-W01', '2026-W15', '2026-W53']) {
-      expect(getWeekId(weekStartFromWeekId(id))).toBe(id);
+      const { weekStart, weekEnd } = weekDatesFromWeekId(id);
+      expect(getWeekIdForDay(weekStart)).toBe(id);
+      expect(getWeekIdForDay(weekEnd)).toBe(id);
     }
   });
 
-  it('returns null for the same garbage parseWeekId rejects', () => {
-    for (const bad of ['', '2026', '2026-W00', '2026-W54', null, undefined]) {
-      expect(weekStartFromWeekId(bad)).toBeNull();
+  it('returns null for an id that names no week', () => {
+    for (const bad of ['', '2026', '2026-W00', '2026-W54', '2025-W53', null, undefined]) {
+      expect(weekDatesFromWeekId(bad)).toBeNull();
     }
   });
 });
