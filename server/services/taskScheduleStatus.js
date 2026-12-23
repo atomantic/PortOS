@@ -24,11 +24,10 @@ import {
   isProgrammaticScheduledTaskType
 } from './taskScheduleRegistry.js';
 import { loadSchedule } from './taskScheduleStore.js';
-import { TASK_READINESS_REASON } from '../lib/taskReadinessReasons.js';
-import { requiresManagedAppTarget } from '../lib/taskTargetScope.js';
+import { requiresInstallWideTarget, requiresManagedAppTarget } from '../lib/taskTargetScope.js';
 import { getTaskDataInputCatalog } from '../lib/taskDataInputCatalog.js';
 import { normalizeSuggestedAfter } from '../lib/scheduleRunOrder.js';
-import { aggregatePerpetualParks, aggregatePerpetualStall } from './taskSchedulePerpetual.js';
+import { aggregatePerpetualParks, aggregatePerpetualStall, parkedUntilMs } from './taskSchedulePerpetual.js';
 import { createFeatureGate, shouldRunTask, getAvailableOnDemandRequests } from './taskScheduleEvaluator.js';
 
 // This uses the shipped task's own defaults, including the metadata presets
@@ -381,21 +380,23 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
       taskStatus.defaultFileIssues = true;
     }
 
-    // The global readiness check cannot see per-app parks. Use the same
-    // rollup as upcoming eligibility to show the enabled scopes' recheck.
+    // The global readiness check cannot see per-app parks. Roll up the enabled
+    // scopes, and take each recheck time from the readiness check.
     if (interval.perpetual) {
       const overrideByApp = new Map(activeApps.map((app, i) => [app.id, allOverrides[i][taskType]]));
       const { automaticAppIds, manualOnly } = perpetualAutomation(taskType, interval, enabledAppIds, id => overrideByApp.get(id));
       // With no automatic scope, still report why the last manual drain parked.
       const parks = aggregatePerpetualParks(execution, Date.now(),
         perpetualScopes(taskType, manualOnly ? enabledAppIds : automaticAppIds));
+      const recheckTimes = manualOnly ? [] : await mapWithConcurrency(parks.parkedScopes, 8, async ({ appId, until }) =>
+        Date.parse((await shouldRunTask(taskType, appId, readinessOptions)).nextRunAt) || until);
       // Named apart from the `perpetual` BOOLEAN this config carries: the flag
       // says the task drains, this says what its drain is doing right now.
       taskStatus.perpetualStatus = {
         globalParked: parks.globalParked,
         parkedAppCount: parks.parkedAppCount,
         trackedAppCount: parks.trackedAppCount,
-        nextRecheckAt: manualOnly || parks.soonestParkAt === null ? null : new Date(parks.soonestParkAt).toISOString(),
+        nextRecheckAt: recheckTimes.length ? new Date(Math.min(...recheckTimes)).toISOString() : null,
         ...(manualOnly && { manualOnly }),
         parkReason: parks.parkReason,
         ...(parks.parkCounts != null && { parkCounts: parks.parkCounts }),
@@ -425,24 +426,6 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
   return status;
 }
 
-/**
- * Aggregate a perpetual task's park records into a single upcoming-eligibility
- * verdict for getUpcomingTasks.
- *
- * Use the same runnable scopes as the Schedule card so the daemon wakes
- * at the earliest relevant recheck. Returns:
- *   - null                                    → no tracked scope (caller keeps its existing eligibility)
- *   - { status:'ready', eligibleAt:now }      → some tracked scope is due now (unparked or park elapsed)
- *   - { status:'scheduled', eligibleAt:<ms> } → every tracked scope parked; soonest recheck
- */
-function perpetualUpcomingEligibility(execution, now, scopes) {
-  const parks = aggregatePerpetualParks(execution, now, scopes);
-  if (parks.trackedCount === 0) return null;
-  return parks.anyDueNow
-    ? { status: 'ready', eligibleAt: now }
-    : { status: 'scheduled', eligibleAt: parks.soonestParkAt };
-}
-
 export async function getUpcomingTasks(limit = 10) {
   const [schedule, hasActiveTask] = await Promise.all([loadSchedule(), loadActiveTypeCheck()]);
   const now = Date.now();
@@ -470,81 +453,45 @@ export async function getUpcomingTasks(limit = 10) {
     if (!(await featureEnabled(interval))) continue;
     if (getTaskTypeInvocation(taskType).visibility === 'hidden') continue;
 
-    const check = await shouldRunTask(taskType, null, readinessOptions);
     const execution = schedule.executions[`task:${taskType}`] || { lastRun: null, count: 0 };
 
-    // `shouldRunTask(taskType, appId)` resolves the same effective cadence used
-    // by the queue path, including an app's raw cron override and its own last
-    // run. A due app makes the task ready; otherwise the soonest app boundary
-    // is the wake-up deadline. This also handles a globally on-demand task that
-    // has no global candidate but is cron-scheduled for one managed app.
-    // An inheriting app rides the global `check` above; only an app stating its
-    // OWN cron adds a boundary the global cadence cannot see.
-    const scheduledApps = appsWithOwnCron(taskType, interval, activeApps, activeAppOverrides)
+    // An inheriting app rides the global check; only an app stating its OWN cron
+    // adds a clock the global cadence cannot see. This also covers a globally
+    // on-demand task that one managed app schedules.
+    let scopeApps = appsWithOwnCron(taskType, interval, activeApps, activeAppOverrides)
       .map(candidate => candidate.app);
-    const appChecks = scheduledApps.length > 0
-      ? await mapWithConcurrency(scheduledApps, 8, (app) =>
-        shouldRunTask(taskType, app.id, readinessOptions))
-      : [];
-    const appReady = appChecks.some(appCheck => appCheck?.shouldRun);
-    const futureAppTimes = appChecks.map(appCheck => Date.parse(appCheck?.nextRunAt))
-      .filter(time => Number.isFinite(time) && time > now);
-    const nextAppAt = futureAppTimes.length ? Math.min(...futureAppTimes) : null;
-    const appUpcoming = appReady
-      ? { status: 'ready', eligibleAt: now }
-      : nextAppAt !== null ? { status: 'scheduled', eligibleAt: nextAppAt } : null;
-    const futureTimes = [Date.parse(check.nextRunAt), nextAppAt]
-      .filter(time => Number.isFinite(time) && time > now);
-    const nextScheduledAt = futureTimes.length ? Math.min(...futureTimes) : null;
+    let includeGlobalCheck = true;
 
-    // On-demand tasks have no wall-clock position — unless they are perpetual,
-    // whose park/recheck boundary IS the schedule the daemon must wake on, or
-    // an enabled managed app supplies a scheduled override.
-    if (interval.type === INTERVAL_TYPES.ON_DEMAND && (!interval.perpetual || interval.autoStart === false) && !appUpcoming) continue;
-
-    let eligibleAt = null;
-    let taskStatus = null;
-
-    if (check.shouldRun) {
-      eligibleAt = now;
-      taskStatus = 'ready';
-    } else if (check.nextRunAt) {
-      eligibleAt = new Date(check.nextRunAt).getTime();
-      taskStatus = 'scheduled';
-    }
-
-    if (appUpcoming) {
-      if (appUpcoming.status === 'ready') {
-        taskStatus = 'ready';
-        eligibleAt = now;
-      } else if (taskStatus !== 'ready' && (eligibleAt === null || appUpcoming.eligibleAt < eligibleAt)) {
-        taskStatus = 'scheduled';
-        eligibleAt = appUpcoming.eligibleAt;
-      }
-    }
-
-    // No global or per-app wall-clock candidate (for example a plain
-    // on-demand task, or a task blocked by a weekday/dependency gate) has no
-    // place in an upcoming schedule preview.
-    if (!taskStatus) continue;
-
-    // Perpetual tasks park per-app, so the global `check` above can't see the
-    // recheck boundary — re-derive status/eligibility from the park records so
-    // scheduleNextImprovementCheck wakes the daemon AT the next recheck (e.g. 9am)
-    // instead of only on the ≤1h fallback poll. See perpetualUpcomingEligibility.
-    // A park that elapsed on a weekend does not make a weekday-only task ready.
-    if (interval.perpetual && check.reason !== TASK_READINESS_REASON.WEEKDAY_ONLY) {
+    // Perpetual tasks park and drain per app, so ask about every app the
+    // scheduler starts by itself.
+    if (interval.perpetual) {
       const overrideByApp = new Map(activeApps.map((app, i) => [app.id, activeAppOverrides[i]?.[taskType]]));
       const enabledAppIds = new Set([...overrideByApp.keys()].filter(id => isEnabledForApp(overrideByApp.get(id))));
       const { automaticAppIds, manualOnly } = perpetualAutomation(taskType, interval, enabledAppIds, id => overrideByApp.get(id));
       // Every app is manual: nothing here is going to run by itself.
       if (manualOnly) continue;
-      const perpetual = perpetualUpcomingEligibility(execution, now, perpetualScopes(taskType, automaticAppIds));
-      if (perpetual) {
-        taskStatus = perpetual.status;
-        eligibleAt = perpetual.eligibleAt;
-      }
+      scopeApps = requiresInstallWideTarget(taskType) ? [] : activeApps.filter(app => automaticAppIds.has(app.id));
+      // Apart from install-wide types, nothing is queued without an app once
+      // apps exist; an own global park still counts where one can apply.
+      includeGlobalCheck = scopeApps.length === 0 || INSTALL_WIDE_TASK_TYPES.has(taskType)
+        || (perpetualScopes(taskType, automaticAppIds).includeGlobal && parkedUntilMs(execution) > 0);
     }
+
+    // `shouldRunTask` resolves the same cadence and gates as the queue path. Any
+    // due scope makes the task ready; the soonest future time across all scopes
+    // is still reported so the daemon wakes for it.
+    const checks = await mapWithConcurrency(
+      [...(includeGlobalCheck ? [null] : []), ...scopeApps.map(app => app.id)], 8,
+      appId => shouldRunTask(taskType, appId, readinessOptions));
+    const futureTimes = checks.map(check => Date.parse(check.nextRunAt))
+      .filter(time => Number.isFinite(time) && time > now);
+    const nextScheduledAt = futureTimes.length ? Math.min(...futureTimes) : null;
+    const ready = checks.some(check => check.shouldRun);
+    // No due or wall-clock candidate (a plain on-demand task, or one blocked by
+    // a weekday or dependency gate) has no place in an upcoming preview.
+    if (!ready && nextScheduledAt === null) continue;
+    const taskStatus = ready ? 'ready' : 'scheduled';
+    const eligibleAt = ready ? now : nextScheduledAt;
 
     upcoming.push({
       taskType,
