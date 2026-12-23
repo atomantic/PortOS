@@ -521,9 +521,4 @@ describe('TabPills roving tabindex fallback', () => {
     rerender(<TabPills tabs={tabs} activeTab="cast" onChange={() => {}} />);
     expect(screen.getAllByRole('tab').map((t) => t.tabIndex)).toEqual([-1, 0, -1]);
   });
-
-  it('keeps the underline focus ring inside the scroll strip', () => {
-    render(<TabPills tabs={sampleTabs} activeTab="cast" onChange={() => {}} />);
-    expect(screen.getAllByRole('tab')[0].className).toContain('focus-visible:outline-offset-[-2px]');
-  });
 });

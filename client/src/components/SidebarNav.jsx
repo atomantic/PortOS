@@ -848,7 +848,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
           transition-all duration-300 ease-in-out
           ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
           ${collapsed ? 'lg:w-16' : 'lg:w-64'}
-          w-64 short-viewport:overflow-y-auto
+          w-64 short-viewport:overflow-y-auto [&_:focus-visible]:-outline-offset-2!
         `}
       >
         {/* Header with logo and collapse toggle */}
