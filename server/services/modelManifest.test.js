@@ -154,6 +154,22 @@ describe('reconciliation against a scan', () => {
     expect((await getModelManifest()).models).toHaveLength(3);
   });
 
+  it('lists the same models after a scan that found a stopped or disabled backend', async () => {
+    await recordModelInstall(localModelInventoryRow({ backend: 'ollama', modelId: 'qwen3:8b' }));
+    await reconcileModelManifest([
+      localModelInventoryRow({ backend: 'ollama', modelId: 'qwen3:8b', deletable: false }),
+      localModelInventoryRow({ backend: 'ollama', modelId: 'other:1b', deletable: false }),
+      localModelInventoryRow({ backend: 'lmstudio', modelId: 'example/model' }),
+    ], { sourceErrors: ['ollama-backend', 'huggingface'], disabledSources: ['lmstudio'] });
+
+    const manifest = await getModelManifest();
+    expect(manifest.models.map((model) => model.id).sort()).toEqual(['lmstudio:example/model', 'ollama:other:1b', 'ollama:qwen3:8b']);
+    // The stopped backend said nothing reliable about a row PortOS already had.
+    expect(manifest.models.find((model) => model.id === 'ollama:qwen3:8b')).toMatchObject({ source: 'install', action: expect.any(Object) });
+    // The next visit reads this record, so it still has to name the folder nobody could list.
+    expect(manifest.unlisted).toEqual(['huggingface']);
+  });
+
   it('ignores a row whose on-disk folder the scan could not verify', async () => {
     await reconcileModelManifest([hfRow({ inventoryUnknown: true })], {});
     expect((await getModelManifest()).models).toEqual([]);

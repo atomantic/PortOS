@@ -54,6 +54,22 @@ const BACKEND_PREFIX = {
 };
 
 /**
+ * The backends whose downloaded models a scan could not list, from its `sourceErrors`.
+ *
+ * Only a failed LISTING counts. A stopped Ollama or a failed residency probe leaves the models
+ * on disk readable, so those errors do not make the inventory incomplete.
+ *
+ * @param {Object} [options]
+ * @param {Array<string>} [options.sourceErrors]
+ * @param {Array<string>} [options.disabledSources] Backends the user turned off
+ * @returns {Array<string>} Entries of MODEL_INVENTORY_BACKENDS
+ */
+export const unlistedInventoryBackends = ({ sourceErrors = [], disabledSources = [] } = {}) => MODEL_INVENTORY_BACKENDS.filter((backend) => (
+  !disabledSources.includes(backend)
+  && sourceErrors.includes({ lora: 'loras', ollama: 'ollama-inventory', lmstudio: 'lmstudio-inventory' }[backend] || backend)
+));
+
+/**
  * The inventory id for a model, or null when the backend or key is not usable.
  *
  * Returning null rather than throwing is deliberate: the callers are recording a

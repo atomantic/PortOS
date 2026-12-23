@@ -46,6 +46,8 @@ import {
 
 const REQUEST_LIMIT = 4000;
 
+const DISK_USAGE_LABELS = { models: 'Hugging Face models', loras: 'LoRAs', images: 'Generated images', videos: 'Generated videos', total: 'Total' };
+
 const DESTRUCTIVE_BTN = 'px-3 py-1.5 text-xs bg-port-error/20 hover:bg-port-error/40 text-port-error rounded disabled:opacity-50 flex items-center gap-1';
 
 /**
@@ -505,14 +507,17 @@ export default function MediaModels() {
   return (
     <ModelScanProvider>
     <div className="space-y-6">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {Object.entries(data.diskUsage || {}).map(([key, value]) => (
           <div key={key} className="bg-port-card border border-port-border rounded-xl p-4">
-            <div className="text-xs text-gray-400 capitalize">{key}</div>
-            <div className="text-lg font-semibold text-white">{value}</div>
+            <div className="text-xs text-port-text-muted">{DISK_USAGE_LABELS[key] || key}</div>
+            <div className="text-lg font-semibold text-port-text">{value}</div>
           </div>
         ))}
       </div>
+      <p className="text-xs text-port-text-muted">
+        This page covers image and video models. <Link to="/models/status" className="text-port-accent hover:underline">Status</Link> lists every downloaded model, language models included.
+      </p>
 
       {/* Model catalog — every pickable model, with its on-disk footprint and
           both of its deletes (weights / entry) on the row itself. Kept ABOVE
