@@ -5,7 +5,9 @@ import { PROJECT_WITH_CLIP, providerModelsState, PROJECT_NO_CLIP, PROJECT_ANALYZ
 import { MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
-import { importMusicVideoBundle, trustImportedMusicVideoSource, createMusicVideoProject, startAutonomousMusicVideo, listMusicVideoProjects, listMusicVideoProjectVersions, planMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, getMusicVideoProject, approveMusicVideoCastAndSets, stopMusicVideoProduction, buildMusicVideoPublishKit } from '../services/apiMusicVideo.js';
+import { checkMusicVideoBundle, importMusicVideoBundle, trustImportedMusicVideoSource, createMusicVideoProject, startAutonomousMusicVideo, listMusicVideoProjects, listMusicVideoProjectVersions, planMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, getMusicVideoProject, approveMusicVideoCastAndSets, stopMusicVideoProduction, buildMusicVideoPublishKit } from '../services/apiMusicVideo.js';
+import { developIdea } from '../services/apiBrainThreads.js';
+import { getIdeaSuggestions } from '../services/apiBrainIdeas.js';
 import { listTrackSummaries } from '../services/apiTracks.js';
 vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }) }));
 
@@ -593,6 +595,24 @@ describe('MusicVideo deep-linking and drawer URL routing (#10168)', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Autonomous music video' })).toBeInTheDocument();
   });
 
+  it('starts a video from an idea: its text is in the form to edit, and the new project is linked to it', async () => {
+    const idea = { source: { kind: 'brain.idea', id: 'idea-1' }, title: 'Moon garden', text: 'A garden that only grows at night.', excerpt: 'A garden', createdAt: '2026-01-01T00:00:00.000Z' };
+    getIdeaSuggestions.mockResolvedValue({ ideas: [idea] });
+    createMusicVideoProject.mockResolvedValueOnce({ ...PROJECT_NO_CLIP, id: 'mv-idea', name: idea.title, trackId: null });
+    render(<MemoryRouter initialEntries={['/music-video?new=project']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start from an idea' }));
+    fireEvent.click(screen.getByRole('button', { name: /Moon garden/ }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Moon garden');
+    const concept = screen.getByLabelText(/^Concept, from your idea/);
+    expect(concept).toHaveValue(idea.text);
+    expect(createMusicVideoProject).not.toHaveBeenCalled();
+    fireEvent.change(concept, { target: { value: 'A garden that only grows at noon.' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create autopilot project' })));
+    expect(createMusicVideoProject.mock.calls.at(-1)[0]).toMatchObject({ name: 'Moon garden', concept: { prompt: 'A garden that only grows at noon.' } });
+    expect(developIdea).toHaveBeenCalledWith(idea.source, 'music-video', { targetId: 'mv-idea' });
+    getIdeaSuggestions.mockResolvedValue({ ideas: [] });
+  });
+
   it.each([
     { drawer: 'project', open: 'New project', title: 'New music video', input: 'Name', submit: 'Create autopilot project' },
     { drawer: 'autonomous', open: 'Autonomous', title: 'Autonomous music video', input: 'Prompt', submit: 'Start autonomous video' },
@@ -744,11 +764,35 @@ describe('Music Video native bundles', () => {
     await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/music-video/mv-imported'));
   });
 
+  it('explains what a bundle can contain when an import fails', async () => {
+    listMusicVideoProjects.mockResolvedValue([]);
+    importMusicVideoBundle.mockRejectedValue(new Error('Bundle is missing project.json.'));
+    render(<MemoryRouter initialEntries={['/music-video']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+    const input = await screen.findByLabelText('Import project bundle');
+    fireEvent.change(input, { target: { files: [new File(['bundle'], 'bad.zip', { type: 'application/zip' })] } });
+    const message = await screen.findByText('Bundle is missing project.json.');
+    expect(message.textContent).not.toMatch(/\.\./);
+    expect(screen.getByText(/Bundles support footage, code, and document compositions/)).toBeInTheDocument();
+    expect(screen.getByText(/Blender films, Eidoverse scenes and code shots are not supported/)).toBeInTheDocument();
+    expect(screen.getByTestId('loc')).toHaveTextContent('/music-video');
+  });
+
+  it('keeps the filter row as the first line under the header and shows no support note there', async () => {
+    listMusicVideoProjects.mockResolvedValue([]);
+    render(<MemoryRouter initialEntries={['/music-video']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+    const filter = await screen.findByRole('group', { name: 'Filter projects by status' });
+    expect(screen.queryByText(/Preview, not a full backup/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Import project bundle').closest('label')).toHaveAttribute('title', expect.stringMatching(/Preview, not a full backup/));
+    expect(filter).toBeInTheDocument();
+  });
+
   it('offers the streaming export on the selected project', async () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
     getMusicVideoProject.mockResolvedValue(PROJECT_WITH_CLIP);
     render(<MemoryRouter initialEntries={['/music-video/mv-1/board']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
-    expect(await screen.findByRole('link', { name: 'Export project bundle (preview)' })).toHaveAttribute('href', '/api/music-video/mv-1/bundle-stream');
+    checkMusicVideoBundle.mockResolvedValue({ ok: true, omitted: ['Excerpt renders'] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Export project bundle (preview)' }));
+    expect(await screen.findByRole('link', { name: 'Download bundle' })).toHaveAttribute('href', '/api/music-video/mv-1/bundle-stream');
   });
 });
 

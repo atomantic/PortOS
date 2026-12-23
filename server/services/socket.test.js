@@ -541,13 +541,9 @@ describe('socket.js — initSocket', () => {
     ]);
     io.emitted.length = 0;
     dispatch('record:changed', { type: 'links', id: 'remote-link' });
-    const lastDailyDigestError = { at: '2026-01-01T00:00:00Z', code: 'RUN_FAILED', message: 'Unavailable' };
-    dispatch('meta:changed', { defaultProvider: 'example', lastDailyDigestError });
+    dispatch('meta:changed', { defaultProvider: 'example' });
     expect(io.emitted).toContainEqual(['brain:links:changed', { id: 'remote-link' }]);
-    expect(io.emitted).toContainEqual(['brain:changed', {
-      type: 'meta',
-      scheduleStatus: { lastDailyDigest: null, lastWeeklyReview: null, lastDailyDigestError, lastWeeklyReviewError: null },
-    }]);
+    expect(io.emitted).toContainEqual(['brain:changed', { type: 'meta' }]);
   });
 
   it('keeps Brain thread, classification and Review Hub bodies behind their HTTP reads (#23736)', () => {
@@ -650,6 +646,7 @@ describe('socket.js — initSocket', () => {
     emitRecordDeleted('moodBoard', 'board-example');
     emitRecordUpdated('fableLoom', 'loom-example');
     emitRecordInvalidated('storySession', 'stb-example');
+    emitRecordInvalidated('dawSession', 'daw-example');
     // Kinds with a documented reason for no client channel are not forwarded.
     emitRecordUpdated('commissionFeedback', 'fb-example');
     expect(io.emitted.some(([, payload]) => payload?.id === 'fb-example')).toBe(false);

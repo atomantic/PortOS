@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useRef, useCallback, useId, useSyncExtern
 import { longestParentMatch } from '../lib/navWorkingSet.js';
 import { getRecordTitles, subscribeRecordTitles } from '../lib/recordTitles.js';
 import DefaultModelWidget from './models/DefaultModelWidget';
-import { NavLink, useLocation } from '../lib/router/index.js';
+import { Link, NavLink, useLocation } from '../lib/router/index.js';
 import {
   Brain, CalendarDays, CheckCircle, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Cpu, Crown,
   ExternalLink, Fingerprint, Heart, LayoutDashboard, MessagesSquare, Navigation, Package, Pin,
@@ -158,13 +158,13 @@ function PinButton({ label, pinned, onTogglePin }) {
 // `compact` is the dense style for dynamic record rows (one per series /
 // universe / music video), which can run long: smaller type, tighter leading.
 // Coarse pointers keep the 44px touch target.
-function WorkingSetRow({ entry, pinned, onTogglePin, onNavigate, navigationState, isActive, compact = false }) {
+function WorkingSetRow({ entry, pinned, onTogglePin, onNavigate, navigationState, isActive, announced = true, compact = false }) {
   const Icon = entry.icon;
   return (
     <div className="group relative mx-2 min-w-0 min-h-[44px] pointer-fine:lg:min-h-0">
-      <NavLink
+      <Link
         to={entry.path}
-        end={entry.end}
+        aria-current={isActive && announced ? 'page' : undefined}
         onClick={onNavigate}
         state={navigationState}
         title={entry.caption ? `${entry.title || entry.label} · ${entry.caption}` : entry.title || entry.label}
@@ -184,7 +184,7 @@ function WorkingSetRow({ entry, pinned, onTogglePin, onNavigate, navigationState
           {entry.label}
           {entry.caption && <span className="block text-[10px] leading-tight text-gray-500 truncate">{entry.caption}</span>}
         </span>
-      </NavLink>
+      </Link>
       <div className="absolute right-0 top-0 bottom-0 flex items-center">
         <PinButton label={entry.label} pinned={pinned} onTogglePin={onTogglePin} />
       </div>
@@ -503,14 +503,15 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
       const current = exact(path) ? path : (migrateStoredPath?.(path) ?? path);
       const direct = exact(current);
       if (direct) {
-        return duplicateLabels.has(direct.label) && direct.section ? { ...direct, caption: direct.section } : direct;
+        return duplicateLabels.has(direct.label) && direct.section !== direct.label ? { ...direct, caption: direct.section } : direct;
       }
       // A record page (`/mood-boards/<id>`) has no row of its own: show it under its
       // parent page's icon, named by the stored record title when its page published one.
       const parent = longestParentMatch(current, navEntries);
       if (!parent) return null;
-      const title = recordTitles[current];
-      return { ...parent, path: current, end: false, label: title || parent.label, caption: title ? parent.label : undefined };
+      // The parent of a step or shot can be the record's own row, which already carries the same name.
+      const label = recordTitles[current] || parent.label;
+      return { ...parent, path: current, end: false, label, caption: label === parent.label ? undefined : parent.label };
     },
     [navEntryByPath, manifestEntryByPath, migrateStoredPath, navEntries, duplicateLabels, recordTitles],
   );
@@ -571,7 +572,32 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
     return pathWithinRow(location.pathname, path);
   };
 
-  const isWorkingSetActive = ({ path, end }) => {
+  // The page on screen belongs to one row of a section: the deepest one that contains it. A parent
+  // whose nested list is closed stands in for the row it hides.
+  const currentRowPath = (item, isNestedOpen = () => true) => {
+    let current = null;
+    for (const child of item.children || []) {
+      if (!child.to) continue;
+      const nested = isNestedOpen(child) ? child.grandChildren || [] : [];
+      for (const path of [
+        ...((child.end ? location.pathname === child.to : isActive(child.to)) ? [child.to] : []),
+        ...nested.filter((gc) => pathWithinPrefix(location.pathname, gc.activePathPrefix || gc.to)).map((gc) => gc.to),
+      ]) {
+        if (!current || path.length > current.length) current = path;
+      }
+    }
+    return current;
+  };
+  const pageRowPath = resolvedNavItems.map((item) => currentRowPath(item)).reduce((a, b) => ((b?.length || 0) > (a?.length || 0) ? b : a), null);
+
+  const isNestedListOpen = (child) => expandedSubSections[child.to] !== false;
+  // One row is announced as the open page. A pin of that page keeps its highlight, but its own row wins while it shows.
+  const pageRowShows = !sidebarCollapsed && resolvedNavItems.some((item) => (item.single
+    ? item.to && isActive(item.to)
+    : expandedSections[item.label] && currentRowPath(item, isNestedListOpen)));
+  const isPinActive = ({ path, end }) => {
+    // A saved parent page is not the open page while a row below it is.
+    if (pageRowPath && pageRowPath !== path && pathWithinPrefix(pageRowPath, path)) return false;
     if (end) return location.pathname === path;
     // Saved landing tabs still represent their manifest destinations.
     if (SIDEBAR_WORKSPACES[path.split('/')[1]]?.to === path) return pathWithinPrefix(location.pathname, path);
@@ -588,7 +614,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
         (child.to && isActive(child.to)) ||
         (Array.isArray(child.grandChildren) && child.grandChildren.some(gc => {
           const prefix = gc.activePathPrefix || gc.to;
-          return location.pathname === prefix || location.pathname.startsWith(prefix + '/');
+          return pathWithinPrefix(location.pathname, prefix);
         }))
       );
     }
@@ -657,7 +683,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
       || (item.children && item.children.find(c => c.to)?.to)
       || null;
 
-    const SectionRow = defaultChildPath ? NavLink : 'button';
+    const SectionRow = defaultChildPath ? Link : 'button';
     const activateSection = (event) => {
       if (defaultChildPath && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
       if (!defaultChildPath || (item.children?.length && !expandedSections[item.label] && !sidebarCollapsed)) {
@@ -667,6 +693,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
     };
 
     const sectionActive = isSectionActive(item);
+    const currentPath = expandedSections[item.label] && !sidebarCollapsed ? currentRowPath(item, isNestedListOpen) : null;
     const sectionRowClasses = `flex items-center min-h-[44px] lg:min-h-0 pointer-coarse:min-h-11 gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
       sectionActive
         ? 'bg-port-accent/10 text-port-accent'
@@ -697,23 +724,20 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
           </a>
         );
       }
-      const childActive = child.end
-        ? location.pathname === child.to
-        : isActive(child.to);
       const grandChildren = Array.isArray(child.grandChildren) ? child.grandChildren : [];
-      const grandChildrenExpanded = expandedSubSections[child.to] !== false;
+      const grandChildrenExpanded = isNestedListOpen(child);
       const childIsPinned = isPinned(child.to);
       return (
         <div key={child.to} className="min-w-0">
           <div className="flex items-center min-w-0">
             <div className="min-w-0 flex-1">
               <WorkingSetRow
-                entry={{ path: child.to, label: child.label, icon: ChildIcon, end: child.end }}
+                entry={{ path: child.to, label: child.label, icon: ChildIcon }}
                 pinned={childIsPinned}
                 onTogglePin={() => (childIsPinned ? unpin(child.to) : pin(child.to))}
                 onNavigate={closeMobileNav}
                 navigationState={mobileNavState}
-                isActive={childActive}
+                isActive={child.to === currentPath}
               />
             </div>
             {grandChildren.length > 0 && (
@@ -730,33 +754,24 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
           </div>
           {grandChildren.length > 0 && grandChildrenExpanded && (
             <div className="ml-6 mt-0.5 mb-1 border-l border-port-border/50 pl-2 min-w-0">
-              {grandChildren.map((gc) => {
-                // Prefer the explicit prefix (e.g. `/pipeline/issues/<id>`)
-                // so the row stays highlighted across stage tabs — the
-                // `to` link points at a specific default stage but the
-                // user may navigate to siblings.
-                const prefix = gc.activePathPrefix || gc.to;
-                const gcActive = location.pathname === prefix
-                  || location.pathname.startsWith(prefix + '/');
-                return (
-                  <WorkingSetRow
-                    key={gc.to}
-                    entry={{
-                      path: gc.to,
-                      label: gc.label,
-                      title: gc.title,
-                      icon: gc.icon,
-                      iconClassName: gc.iconClassName,
-                    }}
-                    pinned={isPinned(gc.to)}
-                    onTogglePin={() => (isPinned(gc.to) ? unpin(gc.to) : pin(gc.to))}
-                    onNavigate={closeMobileNav}
-                    navigationState={mobileNavState}
-                    isActive={gcActive}
-                    compact={gc.compact}
-                  />
-                );
-              })}
+              {grandChildren.map((gc) => (
+                <WorkingSetRow
+                  key={gc.to}
+                  entry={{
+                    path: gc.to,
+                    label: gc.label,
+                    title: gc.title,
+                    icon: gc.icon,
+                    iconClassName: gc.iconClassName,
+                  }}
+                  pinned={isPinned(gc.to)}
+                  onTogglePin={() => (isPinned(gc.to) ? unpin(gc.to) : pin(gc.to))}
+                  onNavigate={closeMobileNav}
+                  navigationState={mobileNavState}
+                  isActive={gc.to === currentPath}
+                  compact={gc.compact}
+                />
+              ))}
             </div>
           )}
         </div>
@@ -775,7 +790,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
           onBlur={hasChildrenForFlyout ? scheduleCloseFlyout : undefined}
         >
           <SectionRow
-            {...(defaultChildPath ? { to: defaultChildPath, state: mobileNavState, end: true } : { type: 'button' })}
+            {...(defaultChildPath ? { to: defaultChildPath, state: mobileNavState } : { type: 'button' })}
             onClick={activateSection}
             className={`flex-1 min-w-0 ${sectionRowClasses} ${sidebarCollapsed ? 'lg:justify-center lg:px-2' : 'justify-between'}`}
             title={sidebarCollapsed ? item.label : undefined}
@@ -783,7 +798,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
             aria-controls={hasChildrenForFlyout && flyoutSection === item.label ? flyoutId : undefined}
             onKeyDown={hasChildrenForFlyout ? (e) => handleSectionKeyDown(e, item.label) : undefined}
             aria-expanded={hasChildrenForFlyout ? flyoutSection === item.label : undefined}
-            aria-current={!defaultChildPath && sectionActive ? 'true' : undefined}
+            aria-current={!sectionActive || currentPath ? undefined : location.pathname === defaultChildPath ? 'page' : 'true'}
           >
             <div className="flex items-center gap-3 min-w-0">
               <Icon size={20} className="shrink-0" />
@@ -848,7 +863,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
           transition-all duration-300 ease-in-out
           ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
           ${collapsed ? 'lg:w-16' : 'lg:w-64'}
-          w-64 short-viewport:overflow-y-auto
+          w-64 short-viewport:overflow-y-auto [&_:focus-visible]:-outline-offset-2!
         `}
       >
         {/* Header with logo and collapse toggle */}
@@ -901,7 +916,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
                 <div className="mb-2" data-testid="pinned-section">
                   <div className="px-4 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Pinned</div>
                   {pinned.map((entry) => (
-                    <WorkingSetRow key={`pin-${entry.path}`} entry={entry} pinned onTogglePin={() => unpin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} isActive={isWorkingSetActive(entry)} />
+                    <WorkingSetRow key={`pin-${entry.path}`} entry={entry} pinned onTogglePin={() => unpin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} isActive={isPinActive(entry)} announced={!pageRowShows} />
                   ))}
                 </div>
               )}
@@ -909,7 +924,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
                 <div className="mb-2" data-testid="recent-section">
                   <div className="px-4 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Recent</div>
                   {recent.map((entry) => (
-                    <WorkingSetRow key={`recent-${entry.path}`} entry={entry} pinned={false} onTogglePin={() => pin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} isActive={isWorkingSetActive(entry)} />
+                    <WorkingSetRow key={`recent-${entry.path}`} entry={entry} pinned={false} onTogglePin={() => pin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} />
                   ))}
                 </div>
               )}
@@ -973,7 +988,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
           onDismiss={dismissFlyout}
           scheduleCloseFlyout={scheduleCloseFlyout}
           cancelCloseFlyout={cancelCloseFlyout}
-          isActive={isActive}
+          isActive={(path) => path === currentRowPath(flyoutItem)}
           renderPin={({ to, label }) => (
             <PinButton label={label} pinned={isPinned(to)} onTogglePin={() => (isPinned(to) ? unpin(to) : pin(to))} />
           )}

@@ -289,8 +289,9 @@ describe('TaskAddForm layout ordering', () => {
   });
 
   it('renders upload controls in compact mode when expanded', async () => {
-    render(<TaskAddForm providers={[]} apps={[{ id: 'portos', name: 'PortOS' }]} onTaskAdded={vi.fn()} compact defaultExpanded />);
+    render(<TaskAddForm providers={[]} apps={[{ id: 'portos', name: 'PortOS' }]} onTaskAdded={vi.fn()} compact />);
     await act(async () => {});
+    await userEvent.click(screen.getByRole('button', { name: 'More options' }));
 
     expect(screen.getByLabelText('Attach screenshots')).toBeInTheDocument();
     expect(screen.getByLabelText('Attach files')).toBeInTheDocument();

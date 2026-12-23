@@ -9,9 +9,10 @@
  * only lists downloads the catalog doesn't cover.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render as renderView, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, render as renderView, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 import MediaModels from './MediaModels';
+import { formatBytes } from '../lib/formatters.js';
 import {
   setMediaModelEnabled,
   requestMediaModelSupport,
@@ -22,6 +23,7 @@ import {
 } from '../services/apiImageVideo.js';
 
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
+const figure = (label) => screen.getByText(label, { selector: 'dt' }).nextSibling.textContent;
 
 const { textEncoderDownloadId, textEncoderDownloads } = vi.hoisted(() => {
   const prefix = '__text_encoder_option__:';
@@ -163,6 +165,42 @@ describe('MediaModels catalog/cache join', () => {
     // The row drops back to "not downloaded" without a refetch.
     await waitFor(() => expect(listCachedModels).toHaveBeenCalledTimes(1));
     expect(screen.queryByText('12 GB')).not.toBeInTheDocument();
+  });
+
+  it('lowers the disk figures by what a delete freed', async () => {
+    listCachedModels.mockResolvedValue({ ...CACHE_RESPONSE, diskUsage: { models: 69e9, loras: 0, images: 1e9, videos: null } });
+    deleteCachedModel.mockResolvedValue({ ok: true, freedSharedBytes: 0 });
+    render(<MediaModels />);
+    const modelCard = (await screen.findByText('12 GB')).closest('.bg-port-bg');
+    expect(figure('Total')).toBe(`at least ${formatBytes(70e9)}`);
+    expect(figure('Generated videos')).toBe('Not measured');
+    fireEvent.click(within(modelCard).getByRole('button', { name: /Delete weights/ }));
+    fireEvent.click(within(modelCard).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(figure('Hugging Face cache')).toBe(formatBytes(57e9)));
+    expect(figure('Total')).toBe(`at least ${formatBytes(58e9)}`);
+  });
+
+  it('never calls models absent before the disk is read or when its cache cannot be read', async () => {
+    let finishRead;
+    listCachedModels.mockReturnValue(new Promise((resolve) => { finishRead = resolve; }));
+    render(<MediaModels />);
+    await screen.findByText('Example Video Model');
+    expect(figure('Total')).toBe('Measuring…');
+    expect(screen.queryByText(/weights not downloaded|Nothing here|Drop/)).not.toBeInTheDocument();
+
+    await act(async () => finishRead({ ...CACHE_RESPONSE, models: [], diskUsage: { models: null, loras: 0, images: 0, videos: 0 } }));
+    expect(screen.getByText(/could not read the Hugging Face cache, so/)).toBeInTheDocument();
+    expect(screen.queryByText(/weights not downloaded|Nothing here/)).not.toBeInTheDocument();
+  });
+
+  it('shows a failed catalog read as an error, not as an empty catalog', async () => {
+    listMediaModelRegistry.mockRejectedValueOnce(new Error('Offline'));
+    render(<MediaModels />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the model catalog');
+    expect(screen.queryByText(/No models in the catalog yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Text Encoder')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Example Video Model')).toBeInTheDocument();
   });
 
   it('lists only cache dirs with no catalog entry under "Other cached weights"', async () => {

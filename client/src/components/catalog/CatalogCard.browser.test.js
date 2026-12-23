@@ -42,14 +42,15 @@ describe.skipIf(!chrome)('Catalog card selection target geometry (#13926)', () =
               import { MemoryRouter, useLocation } from '/src/lib/router/index.js';
               import CatalogCard from '/src/components/catalog/CatalogCard.jsx';
               import '/src/index.css';
+              const kind = new URLSearchParams(location.search).get('type') || 'character';
               function Fixture(){
                 const [selected, setSelected] = React.useState(false);
-                const location = useLocation();
+                const route = useLocation();
                 const type = () => ({label:'Character', badgeColor:'border-gray-500'});
                 return React.createElement(React.Fragment, null,
-                  React.createElement(CatalogCard, {ingredient:{id:'fixture-1',name:'Synthetic Card',type:'character',payload:{},tags:[]},getType:type,selected,onToggleSelect:()=>setSelected(value=>!value),armed:false,onArm:()=>{},onCancelArm:()=>{},onConfirmDelete:()=>{}}),
+                  React.createElement(CatalogCard, {ingredient:{id:'fixture-1',name:'Synthetic Card',type:kind,payload:{},tags:[]},getType:type,selected,onToggleSelect:()=>setSelected(value=>!value),armed:false,onArm:()=>{},onCancelArm:()=>{},onConfirmDelete:()=>{}}),
                   React.createElement('output', {'data-testid':'selected'}, String(selected)),
-                  React.createElement('output', {'data-testid':'location'}, location.pathname));
+                  React.createElement('output', {'data-testid':'location'}, route.pathname));
               }
               createRoot(document.getElementById('root')).render(React.createElement(MemoryRouter, {initialEntries:['/catalog']}, React.createElement(Fixture)));`;
           },
@@ -66,11 +67,12 @@ describe.skipIf(!chrome)('Catalog card selection target geometry (#13926)', () =
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close());
 
-  it.each([360, 768])('keeps the full 44px selection target separate at %i px', async width => {
+  // A character is a picture card; an idea with no picture keeps the row form.
+  it.each([[360, 'character'], [768, 'character'], [360, 'idea'], [768, 'idea']])('keeps the full 44px selection target separate at %i px (%s)', async (width, type) => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 800 }, hasTouch: width < 640 });
     page.setDefaultTimeout(5000);
     try {
-      await page.goto(`${fixture.origin}catalog-card-test`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${fixture.origin}catalog-card-test?type=${type}`, { waitUntil: 'domcontentloaded' });
       const checkbox = page.getByRole('checkbox', { name: 'Select Synthetic Card' });
       const deleteButton = page.getByRole('button', { name: 'Delete Synthetic Card' });
       await checkbox.waitFor();
@@ -87,7 +89,8 @@ describe.skipIf(!chrome)('Catalog card selection target geometry (#13926)', () =
       expect(geometry.target.width).toBe(44);
       expect(geometry.target.height).toBe(44);
       expect(geometry.edgeHit).toBe(true);
-      expect(geometry.title.left).toBeGreaterThanOrEqual(geometry.target.right);
+      if (type === 'idea') expect(geometry.title.left).toBeGreaterThanOrEqual(geometry.target.right);
+      else expect(geometry.title.top).toBeGreaterThanOrEqual(geometry.target.bottom);
       expect(geometry.target.right).toBeLessThanOrEqual(geometry.delete.left);
       expect(geometry.check.width).toBe(20);
       expect(geometry.check.height).toBe(20);

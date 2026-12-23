@@ -15,6 +15,9 @@
  * and `fixedLengthSec` (the film's length) join the brief, and `resolveTrackId`
  * creates the soundtrack track on the first save.
  *
+ * `allowParts` offers the SuperCollider part mixer. A host that needs a single
+ * stereo cue (Film, Code Animation) leaves it off.
+ *
  * PortOS Synth, the score language, ships demo songs (the demo buttons, the
  * studio's library, or `initialLanguage` with `loadDemo`) so the engine can be
  * heard without an AI provider.
@@ -95,7 +98,7 @@ export default function CodePanel({
   scene = '', fixedLengthSec = null, draftKey = null, resolveTrackId = null,
   initialLanguage = null, defaultLanguage = null, loadDemo = false, onDemoLoaded = null, onLanguageChange = null,
   storageKey = CODE_KEY, layout = 'panel', starter = null, briefField = null, briefOverLimit = false, onSongLoaded = null,
-  remixSong = null, onRemixLoaded = null, songLink = null, midiTrack = null, codeActions = null, renderTrackPicker = null, newTrackRequest = null,
+  remixSong = null, onRemixLoaded = null, songLink = null, midiTrack = null, allowParts = false, codeActions = null, renderTrackPicker = null, newTrackRequest = null,
 }) {
   // 'studio' is the full-width Code tab: the AI row sits above the code, the song
   // library replaces the demo buttons and the explanatory copy is dropped.
@@ -240,7 +243,7 @@ export default function CodePanel({
       transport={<CodePanelTransport {...{ studio, lengthField, trackId, resolveTrackId, code, description, title, disabled,
         onRendered, frame, language, lang, hasCode, score, visual, onFocusLane, editorRef, busy, loadDemoSong,
         take, locked, writing, takeLength, loadedSong: loadedSongRef.current, serverRendered, isScoreEngine,
-        guidance, setGuidance, midiTrack }} />}
+        guidance, setGuidance, midiTrack, allowParts }} />}
     />
   );
 }

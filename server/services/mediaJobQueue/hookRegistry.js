@@ -9,15 +9,20 @@ import { requireMediaJobTerminalHooks } from '../bootHookRegistry.js';
 export function createMediaJobHookLoader(registrations) {
   const active = registrations ?? requireMediaJobTerminalHooks();
   const pending = new Map();
-  return job => Promise.all(active.filter(([matches]) => matches(job)).map(([, load]) => {
-    if (!pending.has(load)) {
-      pending.set(load, Promise.resolve().then(load).catch(error => {
-        pending.delete(load);
-        throw Object.assign(new Error(`Media job terminal hook could not load: ${error.message}`, { cause: error }), {
-          code: 'MEDIA_JOB_HOOK_LOAD_FAILED',
-        });
-      }));
-    }
-    return pending.get(load);
-  }));
+  return async (job) => {
+    // Settles every matching listener before reporting one that failed, so the caller knows the others are ready.
+    const results = await Promise.allSettled(active.filter(([matches]) => matches(job)).map(([, load]) => {
+      if (!pending.has(load)) {
+        pending.set(load, Promise.resolve().then(load).catch(error => {
+          pending.delete(load);
+          throw Object.assign(new Error(`Media job terminal hook could not load: ${error.message}`, { cause: error }), {
+            code: 'MEDIA_JOB_HOOK_LOAD_FAILED',
+          });
+        }));
+      }
+      return pending.get(load);
+    }));
+    const failed = results.find(({ status }) => status === 'rejected');
+    if (failed) throw failed.reason;
+  };
 }

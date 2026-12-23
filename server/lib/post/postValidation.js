@@ -8,7 +8,8 @@ import { MORSE_DRILL_TYPES, MORSE_MODE_IDS } from '../morseModes.js';
 import { CACHEABLE_TYPES, COGNITIVE_DRILL_TYPES, LEARN_DRILL_TYPES, LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from './postDrillTypes.js';
 import { validateCognitivePair } from './postCognitiveConfig.js';
 import { TOPIC_IDS } from './postTopics.js';
-import { LEARN_LIMITS } from './postLearnCards.js';
+import { LEARN_COLOR, LEARN_LIMITS } from './postLearnCards.js';
+import { memoryLineText } from './postMemoryText.js';
 import { HHMM_STRICT_RE } from '../timezone.js';
 import { POST_LLM_MAX_SEMANTIC_CANDIDATES, postLlmEvaluationSchema, postLlmGeneratorProvenanceSchema } from './postLlmContracts.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
@@ -95,6 +96,8 @@ const questionResultSchema = z.object({
   element: masteryKeySchema.nullable().optional(),
   // Learn drill questions only: the card this answer belongs to.
   cardId: z.string().min(1).max(200).optional(),
+  // The swatch shown with the prompt, so a result can show it again.
+  color: z.string().regex(LEARN_COLOR).optional(),
   // An answer given after a hint never counts as first-attempt recall.
   hintUsed: z.boolean().optional()
 });
@@ -569,9 +572,13 @@ export const postDrillCacheFillSchema = z.object({
 // =============================================================================
 
 const memoryLineSchema = z.object({
-  text: z.string().min(1),
+  // Blank ends a chunk.
+  text: z.string(),
   elements: z.array(z.string()).optional(),
 });
+
+const memoryLinesSchema = z.array(z.union([z.string(), memoryLineSchema]))
+  .refine(lines => lines.some(line => memoryLineText(line).trim()), 'Add at least one line of text');
 
 const memoryChunkSchema = z.object({
   // Practice submits this id as a mastery key, so it takes the same check.
@@ -593,15 +600,17 @@ export const memoryScheduleSchema = z.object({
 export const memoryItemCreateSchema = z.object({
   title: z.string().min(1).max(200),
   type: z.enum(['song', 'poem', 'speech', 'sequence', 'text']).optional().default('text'),
-  lines: z.array(z.union([z.string(), memoryLineSchema])).min(1),
+  lines: memoryLinesSchema,
   chunks: z.array(memoryChunkSchema).optional(),
   schedule: memoryScheduleSchema.optional(),
+  // The music track whose lyrics these are.
+  trackId: z.string().trim().min(1).max(128).optional(),
 });
 
 export const memoryItemUpdateSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   type: z.enum(['song', 'poem', 'speech', 'sequence', 'text']).optional(),
-  lines: z.array(z.union([z.string(), memoryLineSchema])).optional(),
+  lines: memoryLinesSchema.optional(),
   chunks: z.array(memoryChunkSchema).optional(),
   schedule: memoryScheduleSchema.optional(),
   mastery: z.object({
@@ -679,7 +688,11 @@ export const memoryMasteryAttestationSchema = z.object({
 const learnTextSchema = z.string().trim().min(1).max(LEARN_LIMITS.textChars);
 
 export const learnCardsAddSchema = z.object({
-  cards: z.array(z.object({ prompt: learnTextSchema, answer: learnTextSchema })).min(1).max(LEARN_LIMITS.cardsPerDeck),
+  cards: z.array(z.object({
+    prompt: learnTextSchema,
+    answer: learnTextSchema,
+    color: z.string().regex(LEARN_COLOR).optional(),
+  })).min(1).max(LEARN_LIMITS.cardsPerDeck),
 });
 
 export const learnDeckCreateSchema = learnCardsAddSchema.extend({
@@ -737,10 +750,12 @@ export const morseLevelUpdateSchema = z.object({
   }).optional(),
 });
 
-// Daily-prompt funnel step. `started` is attributed server-side; `completed` is recorded by the submit routes.
+// Daily-prompt funnel step. `started` optionally names its opening surface so
+// an unawaited `opened` call cannot race ahead of it; `completed` is recorded
+// by the submit routes.
 export const postFunnelStepSchema = z.union([
   z.strictObject({ step: z.enum(['shown', 'opened']), surface: z.enum(POST_PROMPT_SURFACES) }),
-  z.strictObject({ step: z.literal('started') }),
+  z.strictObject({ step: z.literal('started'), surface: z.enum(POST_PROMPT_SURFACES).optional() }),
 ]);
 
 // =============================================================================

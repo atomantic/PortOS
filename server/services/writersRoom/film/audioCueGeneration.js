@@ -117,11 +117,15 @@ export function previewFilmCue(workId, draftId, input) {
     // The estimate comes from Runway's estimator for these exact arguments; a missing or failed estimate stays unknown.
     const estimate = () => previewRunwayCreative(creativeRequest(candidate))
       .then(result => result?.credits ?? null).catch(() => null);
-    const save = (extra) => queueWorkWrite(workId, async () => {
-      const { work, draft: latest } = await readDraft(workId, draftId, snapshot);
-      if (latest.audioCue?.candidate) throw invalid('Another audio candidate already exists.', 409);
-      return writeCandidate(work, latest, { ...candidate, credits: await estimate(), ...extra });
-    });
+    const save = async (extra) => {
+      // Read before the queue: every save of this film waits behind it, and Runway can take its time to answer.
+      const credits = await estimate();
+      return queueWorkWrite(workId, async () => {
+        const { work, draft: latest } = await readDraft(workId, draftId, snapshot);
+        if (latest.audioCue?.candidate) throw invalid('Another audio candidate already exists.', 409);
+        return writeCandidate(work, latest, { ...candidate, credits, ...extra });
+      });
+    };
     if (!sync) return save({});
     return withFilmCueReference(workId, cutSnapshot(draftId, snapshot), rangeOf(candidate), draft.finishing?.frame, candidate.picture, async referenceFile => {
       if (referenceFile.size > bounds.maxBytes) throw invalid('The prepared reference exceeds the model upload limit. Shorten the range.');

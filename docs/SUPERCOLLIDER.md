@@ -39,12 +39,12 @@ A source checksum mismatch stops the build.
 
 ## Render and save
 
-1. Pick **SuperCollider** in the Music Designer Code engine and enter
-   or generate the source. Its last expression must be a pattern such
-   as `Pbind` or `Ppar`. In Music → Code, give a new track an optional title
-   before saving its first take. Code writing does not start a render or create
-   a library entry. If the result exceeds the editor's source limit, download
-   the complete generated source instead; the current draft is unchanged.
+1. In **Music → Generate → Render**, choose **Code** and **SuperCollider**,
+   then enter or generate the source. Its last expression must be a pattern
+   such as `Pbind` or `Ppar`. You can give the track a title before saving its
+   first take. Writing code does not start a render. If the result exceeds the
+   editor's source limit, download the complete generated source instead; the
+   current draft is unchanged.
 2. Set **Tempo (BPM)** between 40 and 240 (default 120). Select 4–300
    whole seconds and choose **Render preview**. The wrapper seeds the
    interpreter, scores at the session tempo and renders 48 kHz stereo.
@@ -57,9 +57,11 @@ A source checksum mismatch stops the build.
 
 ## Mix and export separate parts
 
-In **Music → Code**, open the saved take and choose **Open part mixer**.
-SuperCollider renders the top-level `Ppar` as synchronized stereo pairs. Each
-part has a waveform, a level fader, mute and solo. A source comment like
+In **Music → Generate → Render**, with **Code** chosen and the SuperCollider
+source in the editor, choose **Open part mixer**. Music Designer has no saved-take
+picker, so the mixer works on the code in the editor. SuperCollider renders
+the top-level `Ppar` as synchronized stereo pairs. Each part has a waveform, a
+level fader, mute and solo. A source comment like
 `// PortOS parts: Pad, Bass, Drums` names the parts in order; otherwise
 they are numbered. This supports 2–12 independent parts routed by the host;
 scores with custom output buses or no top-level `Ppar` can still play as
@@ -71,6 +73,8 @@ number of parts puts it over budget.
 - **Bounce Mix as Take** saves the current fader, mute and solo settings as a
   stereo Track take. FFmpeg sums the parts and limits the output peak to
   about −1.5 dBFS. The take keeps the mix settings with its render provenance.
+  Saving it opens the track in the DAW and closes the mixer, so export the
+  stems first if you want both.
 - **Export Part Stems to Library** writes each original stereo pair as a
   48 kHz, 32-bit float WAV. Audition or download the stems from the mixer, or
   select them from the music library. Every stem shares the mixer's time

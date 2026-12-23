@@ -536,7 +536,7 @@ describe('imageGen/fal — generateImage', () => {
     expect(event).toMatchObject({
       type: 'failed',
       mode: 'fal',
-      error: expect.stringMatching(/^fal\.ai download failed:/),
+      error: expect.stringMatching(/^fal\.ai download failed:.*This render may be billed: look for \S+ in your fal\.ai account/),
     });
   });
 

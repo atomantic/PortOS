@@ -387,7 +387,7 @@ function OutOfSyncCard({
   }
   if (installState.staleDeps?.stale) {
     const ws = (installState.staleDeps.workspaces || []).filter(w => w.stale).map(w => w.name);
-    installIssues.push(`Dependencies are out of date${ws.length ? ` (${ws.join(', ')})` : ''} — run update.sh to npm install.`);
+    installIssues.push(`Dependencies are out of date${ws.length ? ` (${ws.join(', ')})` : ''} — they need to be reinstalled.`);
   }
   if (installState.staleBuild === true) {
     installIssues.push('The served client build is older than the UI source — a rebuild is needed.');

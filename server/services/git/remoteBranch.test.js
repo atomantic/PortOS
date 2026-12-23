@@ -51,7 +51,14 @@ describe('deleteRemoteBranchAtHead', () => {
     expect(await deleteRemoteBranchAtHead(sandbox.repo, branch, head)).toBeNull();
     expect(await remoteRef()).toBe('');
     expect(calls('push')).toHaveLength(1);
-    expect(calls('push')[0][0]).toEqual(['push', '--no-follow-tags', `--force-with-lease=${ref}:${head}`, '--', 'origin', `:${ref}`]);
+    expect(calls('push')[0][0]).toEqual(['push', '--no-verify', '--no-follow-tags', `--force-with-lease=${ref}:${head}`, '--', 'origin', `:${ref}`]);
+  });
+
+  it('deletes past a pre-push hook that refuses, since a deletion gives it nothing to check', async () => {
+    await writeFile(join(sandbox.repo, '.git', 'hooks', 'pre-push'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    await git(['config', 'core.hooksPath', join(sandbox.repo, '.git', 'hooks')]);
+    expect(await deleteRemoteBranchAtHead(sandbox.repo, branch, head)).toBeNull();
+    expect(remoteRef()).toBe('');
   });
 
   it('passes Git configuration and environment to every branch cleanup command', async () => {

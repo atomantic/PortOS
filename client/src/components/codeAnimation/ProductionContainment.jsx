@@ -5,7 +5,7 @@ import { findCodeAnimationBlender, getCodeAnimationExecution, probeCodeAnimation
 import { formatCount } from '../../lib/formatters';
 
 const buttonClass = 'inline-flex min-h-[44px] items-center justify-center rounded border border-port-border px-3 py-2 text-sm hover:border-port-accent disabled:opacity-50';
-const actionClass = 'inline-flex min-h-[44px] items-center justify-center rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-port-on-accent hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-port-accent disabled:opacity-40';
+const actionClass = 'inline-flex min-h-[44px] items-center justify-center rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-port-on-accent hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent disabled:opacity-40';
 
 /** Machine-level contained-execution status: fail-closed readiness, operator tool path, on-demand check. */
 export default function ProductionContainment({ rendererKind = null, inline = false, onExecutionChange, refreshKey = 0, openRequest = 0, locked = false }) {

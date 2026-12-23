@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import useRunMediaJobNext from '../../hooks/useRunMediaJobNext.js';
 import { formatCount, plural } from '../../lib/formatters.js';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import toast from '../ui/Toast';
 
@@ -37,26 +38,32 @@ export function useBatchQueueActions({ noun, done, cancel, retry, onQueued }) {
   return { busy, confirmCancel, setConfirmCancel, cancelQueued, retryFailed };
 }
 
-/** `rendering` is the set of shots with a queued or running job, `failedCount` how many shots a retry would re-queue. */
-export function BatchQueueStrip({ noun, rendering, failedCount, queue }) {
+/**
+ * `rendering` is the set of shots with a queued or running job, `failedCount` how many shots a retry would re-queue.
+ * `practiceOffer` puts the one-minute drill link beside the strip, outside its live region.
+ */
+export function BatchQueueStrip({ noun, rendering, failedCount, queue, practiceOffer = false }) {
   if (rendering.size === 0 && failedCount === 0) return null;
   const { busy, confirmCancel, setConfirmCancel, cancelQueued, retryFailed } = queue;
   return (
-    <div role="status" aria-label={`${noun === 'still' ? 'Stills' : 'Clips'} in the queue`} className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-text-muted">
-      <span className="min-w-0 break-words">
-        {[rendering.size > 0 && `${formatCount(rendering.size)} rendering`, failedCount > 0 && `${formatCount(failedCount)} failed`].filter(Boolean).join(' · ')}
-      </span>
-      {failedCount > 0 && (
-        <button type="button" className="port-studio-btn" disabled={busy !== null} onClick={retryFailed}>
-          {busy === 'retry' ? 'Retrying…' : 'Retry failed'}
-        </button>
-      )}
-      {confirmCancel ? (
-        <ConfirmButtonPair prompt={`Cancel the queued ${noun}s (${formatCount(rendering.size)} rendering or waiting)?`} confirmText="Cancel queued" cancelText="Keep" tone="warning" largeTouchTargets
-          onConfirm={cancelQueued} onCancel={() => setConfirmCancel(false)} />
-      ) : rendering.size > 0 && (
-        <button type="button" className="port-studio-btn text-port-warning" disabled={busy !== null} onClick={() => setConfirmCancel(true)}>Cancel queued</button>
-      )}
+    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2">
+      <div role="status" aria-label={`${noun === 'still' ? 'Stills' : 'Clips'} in the queue`} className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-text-muted">
+        <span className="min-w-0 break-words">
+          {[rendering.size > 0 && `${formatCount(rendering.size)} rendering`, failedCount > 0 && `${formatCount(failedCount)} failed`].filter(Boolean).join(' · ')}
+        </span>
+        {failedCount > 0 && (
+          <button type="button" className="port-studio-btn" disabled={busy !== null} onClick={retryFailed}>
+            {busy === 'retry' ? 'Retrying…' : 'Retry failed'}
+          </button>
+        )}
+        {confirmCancel ? (
+          <ConfirmButtonPair prompt={`Cancel the queued ${noun}s (${formatCount(rendering.size)} rendering or waiting)?`} confirmText="Cancel queued" cancelText="Keep" tone="warning" largeTouchTargets
+            onConfirm={cancelQueued} onCancel={() => setConfirmCancel(false)} />
+        ) : rendering.size > 0 && (
+          <button type="button" className="port-studio-btn text-port-warning" disabled={busy !== null} onClick={() => setConfirmCancel(true)}>Cancel queued</button>
+        )}
+      </div>
+      {practiceOffer && <RenderPracticeOffer />}
     </div>
   );
 }

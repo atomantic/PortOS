@@ -18,9 +18,9 @@ import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
 import { readFile } from 'fs/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
+import { isConnectionFailure, isTransientReadStatus, readHostedResult } from '../lib/provider/remoteResultRead.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { markUnbilledSubmitRejection } from '../lib/provider/providerFailureEvidence.js';
-import { describeFetchError } from '../lib/fetchErrorChain.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { retryWithBackoff } from '../lib/retryWithBackoff.js';
 import { stripImageMetadataPreservingOrientation } from '../lib/image/imageClean.js';
@@ -31,11 +31,9 @@ export const FAL_QUEUE_BASE = 'https://queue.fal.run';
 export const FAL_SUBMIT_TIMEOUT_MS = 30_000;
 export const FAL_POLL_TIMEOUT_MS = 15_000;
 export const FAL_POLL_INTERVAL_MS = 3000;
-// A transient status-fetch failure (network blip, fal.ai 5xx) gets this many
-// additional attempts — on the same FAL_POLL_INTERVAL_MS cadence, never
-// resubmitting the paid generation — before the run is abandoned (#8340).
+// A status read fal.ai refuses for good (401, 404) gets this many additional
+// attempts before the run is abandoned (#8340); an outage waits for the deadline.
 export const FAL_MAX_STATUS_RETRIES = 2;
-const FAL_MAX_READ_RETRIES = 2;
 
 /**
  * Resolve the fal.ai API key: settings override, else the `FAL_KEY` env var
@@ -69,14 +67,6 @@ const FAL_UPLOAD_TIMEOUT_MS = 60_000;
 export const FAL_MAX_UPLOAD_RETRIES = 2;
 const FILE_EXTENSIONS = { 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'image/jpeg': 'jpg', 'video/quicktime': 'mov' };
 
-function isTransientUploadError(err, status = 0) {
-  if (status === 408 || status === 429 || (status >= 500 && status <= 599)) return true;
-  if (!err) return false;
-  if (err.name === 'AbortError' || err.name === 'TimeoutError') return true;
-  const desc = describeFetchError(err);
-  return /ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EAI_AGAIN|UND_ERR_(SOCKET|CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT)|fetch failed|network error|socket hang up/i.test(desc);
-}
-
 /**
  * Host a `data:` URI on fal.ai's CDN and return its https URL, for the models
  * that download their inputs rather than reading them inline (OmniHuman v1.5
@@ -94,7 +84,7 @@ export async function hostFalDataUri({ apiKey, dataUri, fileName, signal, maxRet
   // A non-OK status carries its own verdict (`falTransient`); anything else falls back to the error text.
   const uploadHttpError = (message, status) => Object.assign(
     new ServerError(message, { status: 502, code: 'FAL_UPLOAD_FAILED' }),
-    { falTransient: isTransientUploadError(null, status) },
+    { falTransient: isTransientReadStatus(status) },
   );
 
   return retryWithBackoff(async () => {
@@ -144,11 +134,11 @@ export async function hostFalDataUri({ apiKey, dataUri, fileName, signal, maxRet
     attempts: maxRetries + 1,
     baseMs: 500,
     signal,
-    retryIf: (err) => err?.falTransient ?? isTransientUploadError(err),
+    retryIf: (err) => err?.falTransient ?? isConnectionFailure(err),
   });
 }
 
-export const createFalRequestEntry = (apiKey, signal) => createRemoteJobEntry({ apiKey, cancelUrl: null, canceledRemote: false }, signal);
+export const createFalRequestEntry = (apiKey, signal) => createRemoteJobEntry({ apiKey, requestId: null, cancelUrl: null, canceledRemote: false }, signal);
 
 export async function cancelFalRequest(entry) {
   if (!entry?.cancelUrl || !entry.apiKey) return;
@@ -230,7 +220,7 @@ async function pollFalStatus({ statusUrl, apiKey }) {
   }, FAL_POLL_TIMEOUT_MS);
   if (!res.ok) {
     await res.body?.cancel?.().catch(() => {});
-    throw new ServerError(`fal.ai status check failed: HTTP ${res.status}`, { status: 502, code: 'FAL_STATUS_FAILED' });
+    throw Object.assign(new ServerError(`fal.ai status check failed: HTTP ${res.status}`, { status: 502, code: 'FAL_STATUS_FAILED' }), { upstreamStatus: res.status });
   }
   return res.json();
 }
@@ -257,14 +247,15 @@ export async function awaitFalCompletion({
   let waitingForRender = queueTimeoutMs !== undefined;
   return pollRemoteJob({
     entry, timeoutMs, deadline: waitingForRender ? Date.now() + queueTimeoutMs : singleDeadline,
-    providerName: 'fal.ai', pollIntervalMs: FAL_POLL_INTERVAL_MS, maxStatusRetries: FAL_MAX_STATUS_RETRIES,
+    providerName: 'fal.ai', pollIntervalMs: FAL_POLL_INTERVAL_MS,
+    readTimeoutMs: FAL_POLL_TIMEOUT_MS, maxStatusRetries: FAL_MAX_STATUS_RETRIES,
     fetchStatus: () => pollFalStatus({ statusUrl, apiKey }),
     interpretStatus: status => {
-      if (status.status === 'COMPLETED') return { outcome: 'completed' };
-      if (status.status === 'ERROR') return { outcome: 'failed', reason: `fal.ai render failed: ${status.error || 'unknown error'}` };
+      if (status?.status === 'COMPLETED') return { outcome: 'completed' };
+      if (status?.status === 'ERROR') return { outcome: 'failed', reason: `fal.ai render failed: ${status.error || 'unknown error'}` };
     },
     onRunning: status => {
-      if (!waitingForRender || status.status !== 'IN_PROGRESS') return;
+      if (!waitingForRender || status?.status !== 'IN_PROGRESS') return;
       waitingForRender = false;
       return Date.now() + timeoutMs;
     },
@@ -276,7 +267,7 @@ export async function awaitFalCompletion({
       return aborted && result.outcome === 'completed' ? { outcome: 'canceled' } : result;
     },
     onPoll,
-    onStatus: status => onStatus(status.status),
+    onStatus: status => onStatus(status?.status),
     timeoutReason: () => {
       const budgetSeconds = Math.round((waitingForRender ? queueTimeoutMs : timeoutMs) / 1000);
       return waitingForRender
@@ -301,35 +292,30 @@ async function falErrorDetail(response) {
   return reason.replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 
-const isTransientFalReadError = (err) => err.transientRead ?? (err.name === 'AbortError' || err.name === 'TimeoutError' ||
-  /ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EAI_AGAIN|UND_ERR_(SOCKET|CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT)|fetch failed|network error|socket hang up/i.test(describeFetchError(err)));
-
 /**
  * Read the result of an already-paid render — the `response_url` JSON, or
- * (with `binary: true`) an output file's bytes. Retries only transient reads,
- * including body consumption; schema/JSON errors and permanent HTTP failures
- * must not enter this loop. `apiKey` is omitted for CDN downloads, which are
- * public URLs.
+ * (with `binary: true`) an output file's bytes, repeated by `readHostedResult`
+ * for up to `timeoutMs`. Schema/JSON errors and permanent HTTP failures are final.
+ * `apiKey` is omitted for CDN downloads, which are public URLs.
  */
-export async function readCompletedFalResult(url, { apiKey, signal, deadline, binary = false, binaryTimeoutMs, label }) {
+export async function readCompletedFalResult(url, { apiKey, signal, timeoutMs, binary = false, label }) {
   const what = label || (binary ? 'download' : 'result retrieval');
-  return retryWithBackoff(async () => {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) throw new Error('fal.ai retrieval deadline exceeded');
+  return readHostedResult(async (remaining) => {
     let response;
     try {
       response = await fetchWithTimeout(url, {
         ...(apiKey ? { headers: { Authorization: `Key ${assertHeaderSafeKey(apiKey, 'fal.ai')}` } } : {}),
         signal,
-      }, Math.min(remaining, binary ? binaryTimeoutMs : FAL_POLL_TIMEOUT_MS));
+      }, binary ? remaining : Math.min(remaining, FAL_POLL_TIMEOUT_MS));
       if (!response.ok) {
-        const transientRead = response.status === 408 || response.status === 429 || (response.status >= 500 && response.status <= 599);
+        const transientRead = isTransientReadStatus(response.status);
         // A permanent failure on the result read is how fal reports a job that
         // failed on its side (a 422 with a `detail` naming the input or policy
         // violation). Keep that reason — without it the job just says "HTTP 422".
         const detail = !transientRead && !binary ? await falErrorDetail(response) : '';
         const error = new Error(`fal.ai ${what} failed: HTTP ${response.status}${detail ? ` — ${detail}` : ''}`);
         error.transientRead = transientRead;
+        error.renderFailed = !binary && response.status === 422;
         throw error;
       }
       const value = await (binary ? response.arrayBuffer() : response.json());
@@ -343,12 +329,5 @@ export async function readCompletedFalResult(url, { apiKey, signal, deadline, bi
       if (err instanceof SyntaxError) throw new Error('fal.ai did not return valid result JSON');
       throw err;
     }
-  }, {
-    attempts: FAL_MAX_READ_RETRIES + 1,
-    baseMs: 500,
-    signal,
-    retryIf: isTransientFalReadError,
-    // Never sleep past the retrieval deadline; the next attempt then reports it.
-    delayFn: (attempt) => Math.min(500 * (2 ** attempt), Math.max(0, deadline - Date.now())),
-  });
+  }, { signal, timeoutMs, label: `fal.ai ${what}` });
 }

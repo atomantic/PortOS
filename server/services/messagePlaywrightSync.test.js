@@ -534,3 +534,14 @@ it('preserves unknown Teams read state when replaying a cached full body', async
   expect(io.emit.mock.calls.map(([event]) => event)).toEqual(['messages:sync:progress']);
   expect(JSON.stringify(io.emit.mock.calls)).not.toContain(cached.bodyText);
 });
+
+it('keeps the first-seen time of a row that shows no date, so a later sync does not make it new activity (#25713)', async () => {
+  findOrOpenPage.mockResolvedValue({ url: 'https://teams.microsoft.com/' });
+  isAuthPage.mockReturnValue(false);
+  tryReadFile.mockResolvedValue('{}');
+  evaluateOnPage.mockResolvedValue([{ from: 'Example Sender', subject: '', preview: 'Example preview', date: '', isUnread: null }]);
+  const sync = async cache => (await syncPlaywright({ id: 'example-account', type: 'teams' }, { messages: cache })).messages;
+  const [first] = await sync([]);
+  expect(Date.parse(first.date)).toBeGreaterThan(0);
+  expect(await sync([{ ...first, date: '2026-01-01T12:00:00.000Z' }])).toEqual([expect.objectContaining({ externalId: first.externalId, date: '2026-01-01T12:00:00.000Z' })]);
+});

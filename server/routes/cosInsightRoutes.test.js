@@ -21,10 +21,6 @@ vi.mock('../services/cos/cosReports.js', () => ({
   getRecentTasks: vi.fn()
 }));
 
-vi.mock('../services/taskLearning.js', () => ({
-  getLearningInsights: vi.fn()
-}));
-
 vi.mock('../services/cos/cosActivityCalendar.js', () => ({
   getActivityCalendar: vi.fn()
 }));
@@ -66,7 +62,6 @@ import { getAllTasks } from '../services/cos/cosTaskStore.js';
 import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonitor.js';
 import { getPendingAgentFeedbackCount } from '../services/cos/cosAgentFeedback.js';
 import { getRecentTasks, getTodayActivity } from '../services/cos/cosReports.js';
-import * as taskLearning from '../services/taskLearning.js';
 import { getActivityCalendar } from '../services/cos/cosActivityCalendar.js';
 import * as goalProgress from '../services/goalProgress.js';
 import * as decisionLog from '../services/decisionLog.js';
@@ -147,7 +142,6 @@ describe('CoS Insight Routes', () => {
 
     beforeEach(() => {
       getAllTasks.mockResolvedValue({ user: null, cos: null });
-      taskLearning.getLearningInsights.mockResolvedValue(null);
       getHealthStatus.mockResolvedValue({ issues: [] });
     });
 
@@ -307,7 +301,6 @@ describe('CoS Insight Routes', () => {
       ['remote caller with cachedHealth=1', '192.0.2.10', '?cachedHealth=1'],
     ])('always reads persisted health without running PM2 sweeps (%s)', async (_label, address, query) => {
       getAllTasks.mockResolvedValue({ user: null, cos: null });
-      taskLearning.getLearningInsights.mockResolvedValue(null);
       getHealthStatus.mockResolvedValue({ issues: [] });
       const response = await request(address ? appFor(address) : app).get(`/api/cos/actionable-insights${query}`);
       expect(response.status).toBe(200);
@@ -353,7 +346,6 @@ describe('CoS Insight Routes', () => {
         user: { grouped: { pending: [{ id: 't1', description: 'Task' }], blocked: [] } },
         cos: { awaitingApproval: [{ id: 'a1', description: 'Approve me' }], grouped: { pending: [], blocked: [] } }
       });
-      taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [] });
       getPendingAgentFeedbackCount.mockResolvedValue(2);
 
       const response = await request(app).get('/api/cos/actionable-insights');
@@ -378,7 +370,6 @@ describe('CoS Insight Routes', () => {
         user: { grouped: { pending: [], blocked: [] } },
         cos: { awaitingApproval: [], grouped: { pending: [], blocked: [] } }
       });
-      taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [] });
       getPendingAgentFeedbackCount.mockResolvedValue(0);
       peekIdleLeftoverBranches.mockReturnValueOnce([{
         appId: 'app-acme', appName: 'Acme', leftoverCount: 3, states: { NEEDS_PR: 3 },
@@ -411,7 +402,6 @@ describe('CoS Insight Routes', () => {
         user: { grouped: { pending: [], blocked: [] } },
         cos: { awaitingApproval: [], grouped: { pending: [], blocked: [] } }
       });
-      taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [] });
       getPendingAgentFeedbackCount.mockResolvedValue(0);
       peekIdleLeftoverBranches.mockReturnValueOnce([
         { appId: 'app-acme', appName: 'Acme', leftoverCount: 4, states: { NEEDS_PR: 4 }, branches: [], lastUserReconcileAt: null, agentsIdle: true },
@@ -431,7 +421,6 @@ describe('CoS Insight Routes', () => {
     // muted `medium` priority as a memory warning.
     it('raises the health insight to critical for an error-type issue', async () => {
       getAllTasks.mockResolvedValue({ user: null, cos: null });
-      taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [] });
       getPendingAgentFeedbackCount.mockResolvedValue(0);
       getHealthStatus.mockResolvedValue({
         issues: [
@@ -455,7 +444,6 @@ describe('CoS Insight Routes', () => {
 
     it('keeps a warning-only health check at medium priority', async () => {
       getAllTasks.mockResolvedValue({ user: null, cos: null });
-      taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [] });
       getPendingAgentFeedbackCount.mockResolvedValue(0);
       getHealthStatus.mockResolvedValue({
         issues: [{ type: 'warning', category: 'memory', message: 'High memory usage in: example-app (900MB)' }]
@@ -481,7 +469,7 @@ describe('CoS Insight Routes', () => {
         user: { grouped: { pending: [], blocked: [{ id: 'b1', description: 'Blocked task' }] } },
         cos: { awaitingApproval: [{ id: 'a1', description: 'Approve me' }], grouped: { pending: [], blocked: [] } }
       });
-      taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [{ type: 'flaky' }] });
+      peekIdleLeftoverBranches.mockReturnValueOnce([{ appId: 'app-acme', appName: 'Acme', leftoverCount: 1 }]);
       getPendingAgentFeedbackCount.mockResolvedValue(2);
       notifications.getNotifications.mockResolvedValue([{ type: 'briefing_ready' }]);
       getHealthStatus.mockResolvedValue({
@@ -494,12 +482,11 @@ describe('CoS Insight Routes', () => {
       // Six insights were built, so a demoted critical would have been sliced off.
       expect(response.body.totalCount).toBe(6);
       expect(response.body.insights[0]).toMatchObject({ type: 'health', priority: 'critical' });
-      expect(response.body.insights.map(i => i.priority)).toEqual(['critical', 'high', 'high', 'medium', 'low']);
+      expect(response.body.insights.map(i => i.priority)).toEqual(['critical', 'high', 'high', 'medium', 'medium']);
     });
 
     it('keeps health observation failure visible when parallel calls fail', async () => {
       getAllTasks.mockRejectedValue(new Error('fail'));
-      taskLearning.getLearningInsights.mockRejectedValue(new Error('fail'));
       getHealthStatus.mockRejectedValue(new Error('fail'));
 
       const response = await request(app).get('/api/cos/actionable-insights');
@@ -513,7 +500,6 @@ describe('CoS Insight Routes', () => {
 
     it.each(['', '?cachedHealth=1'])('retains other insights while health is unavailable on %s', async query => {
       getAllTasks.mockResolvedValue({ user: null, cos: { awaitingApproval: [{ id: 'a1', description: 'Example approval' }] } });
-      taskLearning.getLearningInsights.mockResolvedValue(null);
       runHealthCheck.mockRejectedValue(new Error('private failure details'));
       getHealthStatus.mockRejectedValue(new Error('private failure details'));
 

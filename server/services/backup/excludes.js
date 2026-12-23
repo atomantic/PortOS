@@ -27,6 +27,7 @@ const MACHINE_LOCAL_PATHS = Object.freeze([
   { path: 'openclaw', kind: 'directory', reason: 'Machine-local credentials of the retired OpenClaw integration' },
   // Restore keeps the local login even after the Social Agents feature was retired.
   { path: 'agents/accounts.json', reason: 'Machine-local agent platform credentials — never export credentials', atomicTemp: true, tempReason: 'Unpublished agent platform credential writes' },
+  { path: 'digital-twin/taste-memory-run.json', reason: 'Machine-local record of the last aesthetic memory run, with its prompt', atomicTemp: true },
   { path: 'homebrew-checkpoints', kind: 'directory', reason: 'Machine-local PostgreSQL rollback dump for Homebrew upgrades' },
   { path: 'backup-admission', kind: 'directory', reason: 'Machine-local publication ownership and snapshot fences' },
   { path: 'cos/agents/.branch-policy-revision', suffixGlob: true, reason: 'Machine-local archive policy index revision' },

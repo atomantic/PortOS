@@ -152,7 +152,7 @@ export const CATEGORIES = {
   'images': { label: 'Images', description: 'Uploaded and generated images — delete individually; gallery, pipeline, and collection records point at these files', archivable: true, deletable: true, purgeScope: 'items' },
   // Not only derived output: the goal scorecard's hand-authored rule overrides
   // and its settings live here too, and nothing regenerates them.
-  'insights': { label: 'Insights', description: 'Goal scorecard rule overrides and settings, plus the derived scorecard, themes and narrative', archivable: true, deletable: false },
+  'insights': { label: 'Insights', description: 'Goal scorecard rule overrides and settings, plus the derived scorecard and narrative', archivable: true, deletable: false },
   // Project-specific jev heads plus the corpora and cached embeddings behind
   // them.
   //

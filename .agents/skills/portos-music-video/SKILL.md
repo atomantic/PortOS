@@ -5,7 +5,7 @@ description: Drive a footage Music Video (plan, stills, review, Cast & Sets, cli
 
 # Making a footage Music Video through the API
 
-Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../portos-api/SKILL.md)). `:id` is the project id and `:sceneId` a shot's id. Read `GET /api/music-video/:id` after a step to see the board. Provider calls spend quota, so run each stage only when asked.
+Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../portos-api/SKILL.md)). `:id` is the project id and `:sceneId` a shot's id. Read `GET /api/music-video/:id` after a step to see the board. A take its shot does not use has `promptOmitted: true` there; read its prompt at `GET /api/music-video/:id/scenes/:sceneId/takes`, or every prompt with `?view=full`. Provider calls spend quota, so run each stage only when asked.
 
 ## Stage order
 

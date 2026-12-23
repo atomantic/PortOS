@@ -2,11 +2,12 @@ import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'rea
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { useNavigate, useParams, useLocation, useSearchParams } from '../../../lib/router/index.js';
 import { getMemoryBackendStatus } from '../../../services/apiMemory.js';
-import { Plus, X, Search, AlertTriangle } from '../../icons';
+import { Plus, X, Search, AlertTriangle, NotebookPen } from '../../icons';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 import { MEMORY_TABS, DESTINATIONS } from '../constants';
 import BrailleSpinner from '../../BrailleSpinner';
+import ToggleChip from '../../ui/ToggleChip';
 import CollapsibleListItem from '../../ui/CollapsibleListItem';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
@@ -15,6 +16,7 @@ import useMounted from '../../../hooks/useMounted';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { listThreads } from '../../../services/apiBrainThreads.js';
+import { getIdeaMatches } from '../../../services/apiBrainIdeas.js';
 import useCoalescedRead from '../../../hooks/useCoalescedRead';
 import useLatestRequest from '../../../hooks/useLatestRequest';
 import MemoryRecordForm from './memory/MemoryRecordForm';
@@ -27,6 +29,10 @@ export { transcriptTeaser } from './memory/memoryRecordApi.js';
 const MemoryEditModal = lazyWithReload(() => import('../../cos/tabs/MemoryEditModal.jsx'));
 
 const THREAD_EVENTS = ['brain:threads:changed'];
+const IDEA_MATCH_EVENTS = ['brain:threads:changed', 'brain:changed'];
+// Proposed "this idea became that project" matches, one read for every card. A new or answered idea changes them.
+const fetchIdeaMatches = () => getIdeaMatches({ silent: true }).then(({ matches }) => new Map(matches.map((match) => [match.ideaId, match])));
+const changesIdeaMatches = (payload, event) => event !== 'brain:changed' || payload?.type === 'ideas';
 // One read of every idea-referencing thread, indexed by idea id, replaces a per-card request.
 const fetchIdeaThreads = () => listThreads({ refKind: 'brain.idea', resolve: 'links' }, { silent: true }).then((res) => {
   const byIdea = new Map();
@@ -64,6 +70,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
   const navigate = useNavigate();
   const { recordType, recordId } = useParams();
   const location = useLocation();
+  const [params, setParams] = useSearchParams();
   const basePath = fixedType ? '/brain/ideas' : '/brain/memory';
   const closeReader = () => navigate(basePath + location.search);
   const [activeType, setActiveType] = useState(fixedType || recordType || 'memories');
@@ -105,6 +112,8 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
   const [statusFilter, setStatusFilter] = useState('');
   const currentStatusFilter = useRef(statusFilter);
   currentStatusFilter.current = statusFilter;
+  // Imported conversations that hold a long text of the user's own. In the URL, so a reload or Back keeps it.
+  const yourWriting = activeType === 'memories' && params.get('writing') === '1';
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [backendStatus, setBackendStatus] = useState(null);
@@ -136,6 +145,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
       cursor,
       search: debouncedSearch || undefined,
       status: statusFilter || undefined,
+      ...(yourWriting ? { yourWriting } : {}),
       limit: 25,
       silent: true,
       signal
@@ -149,7 +159,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
       total: res.total ?? unarchived.length,
       nextCursor: res.nextCursor ?? null
     };
-  }, [activeType, debouncedSearch, statusFilter]);
+  }, [activeType, debouncedSearch, statusFilter, yourWriting]);
 
   const paged = usePagedCollection(fetchPage);
   const records = useMemo(() => {
@@ -248,7 +258,9 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
       toast.success('Saved');
       if (session.id === selectedRecordId.current) setDetailResult({ id: session.id, type: session.type, record: result });
       if (editSession.current === session) cancelEdit();
-      if (currentStatusFilter.current && result.status !== currentStatusFilter.current) paged.removeItem(session.id);
+      // An idea with no stored status is active, as the server filter reads it.
+      const savedStatus = result.status || (session.type === 'ideas' ? 'active' : result.status);
+      if (currentStatusFilter.current && savedStatus !== currentStatusFilter.current) paged.removeItem(session.id);
       else paged.setItems(items => items.map(item => item.id === session.id ? result : item));
       onRefresh?.();
     }
@@ -352,6 +364,8 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
 
   const { data: ideaThreads } = useSocketResource(fetchIdeaThreads, { events: THREAD_EVENTS, enabled: activeType === 'ideas' });
 
+  const { data: ideaMatches } = useSocketResource(fetchIdeaMatches, { events: IDEA_MATCH_EVENTS, matchesEvent: changesIdeaMatches, enabled: activeType === 'ideas' });
+
   const renderRecord = (record) => (
     editingId === record.id && recordId !== record.id
       ? <MemoryRecordEditPanel key={record.id} type={activeType} record={record} edit={editState} />
@@ -371,6 +385,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
           onCancelDelete={cancelDelete}
           onDelete={handleDelete}
           developedThreads={ideaThreads?.get(record.id)}
+          ideaMatch={ideaMatches?.get(record.id)}
         />
       )
   );
@@ -430,6 +445,21 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
           <Plus size={16} />
           Add
         </button>
+
+        {activeType === 'memories' && (
+          <ToggleChip
+            id="memory-your-writing"
+            label="Your writing"
+            hint="Only imported conversations with a long text you wrote"
+            Icon={NotebookPen}
+            checked={yourWriting}
+            onToggle={() => setParams((prev) => {
+              const next = new URLSearchParams(prev);
+              if (yourWriting) next.delete('writing'); else next.set('writing', '1');
+              return next;
+            }, { replace: true })}
+          />
+        )}
 
         {/* Status filter for projects/ideas/admin */}
         {(activeType === 'projects' || activeType === 'ideas' || activeType === 'admin') && (
@@ -523,6 +553,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
             <p className="text-gray-500 text-center py-8">
               {searchQuery
                 ? `No matches for "${searchQuery}"`
+                : yourWriting ? 'No imported conversation with a long text of yours on this machine. The full conversations stay on the machine that imported them.'
                 : `No ${DESTINATIONS[activeType]?.label?.toLowerCase() || 'records'} yet. Add one or capture thoughts in the Inbox.`}
             </p>
           ) : (

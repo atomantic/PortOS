@@ -72,7 +72,7 @@ describe('classifyHfMediaModel — strict refusal', () => {
       model: hf({ files: ['model.safetensors'], tags: ['wan'] }),
       kind: 'image',
       runner: 'qwen',
-    })).toThrow(/needs a dedicated venv/);
+    })).toThrow(/built-in Wan 2\.2 models in Video Gen/);
   });
 
   it('refuses a LoRA adapter repo (belongs in the LoRA manager, not base models)', () => {

@@ -10,6 +10,7 @@ import {
   mergeScheduleAdvance,
   scheduleOrDefault,
 } from '../../../lib/spacedRepetition.js';
+import { isRecallMatch } from '../../../lib/post/postMemoryText.js';
 
 // =============================================================================
 // SPACED-REPETITION SCHEDULER (SM-2 inspired)
@@ -254,10 +255,6 @@ export function isMemoryItemDue(item, now = new Date()) {
   return isScheduleDue(item?.schedule, now);
 }
 
-function normalizeFillBlankValue(value) {
-  return String(value ?? '').toLowerCase().trim();
-}
-
 /**
  * Expand the indexed answer list introduced for multi-blank recall into the
  * per-blank attempts used by mastery and scheduling. A legacy scalar question
@@ -278,7 +275,7 @@ export function expandMemoryQuestionResults(questions = []) {
           : undefined
       );
       const correct = typeof expected === 'string'
-        ? answered !== null && normalizeFillBlankValue(answered) === normalizeFillBlankValue(expected)
+        ? isRecallMatch(answered, expected)
         : Boolean(answer?.correct);
       return {
         ...question,

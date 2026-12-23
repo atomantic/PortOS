@@ -22,7 +22,7 @@ import { REVISION_SOURCES } from './catalogTypes.js';
 export const catalogGreyboxDraftSchema = z.object({
   // Sent as written: validated for content, never trimmed or otherwise rewritten.
   instruction: z.string().max(GREYBOX_INSTRUCTION_MAX).refine((v) => v.trim().length > 0, 'instruction is required'),
-  providerId: z.string().trim().max(128).optional().default(''),
+  providerId: z.string().trim().max(200).optional().default(''),
   model: z.string().trim().max(256).optional().default(''),
   effort: z.preprocess(emptyToNull, z.enum(EFFORT_LEVELS).nullable().optional()).transform((v) => v || ''),
   useCurrent: z.boolean().optional().default(true),

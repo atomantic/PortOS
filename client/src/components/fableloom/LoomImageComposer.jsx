@@ -20,7 +20,7 @@ export default function LoomImageComposer({
     if (result) onClose();
   });
   return (
-    <Modal open onClose={onClose} size="lg" ariaLabel="Render scene image">
+    <Modal open onClose={onClose} size="lg" ariaLabel="Render scene image" panelClassName="bg-port-card border border-port-border rounded-xl shadow-2xl">
       <div className="space-y-4 p-4">
         <h2 className="text-lg font-semibold">Render scene image</h2>
         <label htmlFor="loom-image-composer-prompt" className={labelClass}>Scene image prompt</label>

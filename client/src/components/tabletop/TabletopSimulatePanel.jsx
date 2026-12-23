@@ -4,6 +4,7 @@
  * Runs in the browser in small slices between paints (a yield, not a poll),
  * so a long run keeps the page responsive and can be stopped. The previous
  * run's win rates stay beside the new ones so a rules tweak can be compared.
+ * The page holds the setup and results (`simulation`), so they are still here after that tweak on the Rules tab.
  * Match `i` uses seed `seed + i`; the Play tab replays any of them.
  */
 
@@ -12,6 +13,7 @@ import { AlertTriangle, FlaskConical, Pause } from '../icons';
 import { createTabletopSimulation, TABLETOP_BOT_LABELS, TABLETOP_BOTS, TABLETOP_LIMITS, TABLETOP_SIM_LIMITS } from '../../lib/tabletop.js';
 import useMounted from '../../hooks/useMounted.js';
 import DraftNumber from '../ui/DraftNumber';
+import { pluralize } from '../../lib/textUtils.js';
 import { NoEngine, playerRange, useTabletopEngine } from './TabletopPlayPanel.jsx';
 
 const SLICE_MATCHES = 10;
@@ -20,22 +22,27 @@ const pct = (n) => `${Math.round(n * 1000) / 10}%`;
 const num = (n) => (Math.round(n * 10) / 10).toString();
 const yieldToPaint = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
-export default function TabletopSimulatePanel({ game }) {
+/** The Simulate tab before its first run; `players: null` is the game's minimum. */
+export const newTabletopSimulation = () => ({
+  players: null,
+  matches: TABLETOP_SIM_LIMITS.DEFAULT_MATCHES,
+  seed: 1,
+  seats: Array(TABLETOP_LIMITS.PLAYERS_MAX).fill(TABLETOP_BOTS[1]),
+  result: null,
+  previous: null,
+});
+
+export default function TabletopSimulatePanel({ game, simulation }) {
   const { engine, problem } = useTabletopEngine(game);
   const range = playerRange(game);
-  const [players, setPlayers] = useState(range.min);
-  const [matches, setMatches] = useState(TABLETOP_SIM_LIMITS.DEFAULT_MATCHES);
-  const [seed, setSeed] = useState(1);
-  const [seats, setSeats] = useState(() => Array(TABLETOP_LIMITS.PLAYERS_MAX).fill(TABLETOP_BOTS[1]));
+  const { players, matches, seed, seats, result, previous, update } = simulation;
   const [progress, setProgress] = useState(null);
-  const [result, setResult] = useState(null);
-  const [previous, setPrevious] = useState(null);
   const [error, setError] = useState(null);
   const stopRef = useRef(false);
   // Synchronous lock: a second click can arrive before React swaps in the Stop button.
   const runningRef = useRef(false);
   const mountedRef = useMounted();
-  const playerCount = Math.min(range.max, Math.max(range.min, players));
+  const playerCount = Math.min(range.max, Math.max(range.min, players ?? range.min));
 
   const simulate = async () => {
     setError(null);
@@ -49,8 +56,6 @@ export default function TabletopSimulatePanel({ game }) {
       setError(err.message);
       return;
     }
-    setPrevious(result);
-    setResult(null);
     setProgress({ completed: 0, total: sim.total });
     for (;;) {
       if (!mountedRef.current) return;
@@ -61,7 +66,7 @@ export default function TabletopSimulatePanel({ game }) {
       await yieldToPaint();
     }
     if (!mountedRef.current) return;
-    setResult(sim.result());
+    update({ previous: result, result: sim.result() });
     setProgress(null);
   };
 
@@ -84,19 +89,19 @@ export default function TabletopSimulatePanel({ game }) {
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <label htmlFor="tabletop-sim-players" className="mb-1 block text-xs text-gray-400">Players</label>
-            <select id="tabletop-sim-players" value={playerCount} onChange={(e) => setPlayers(Number(e.target.value))} disabled={running} className={INPUT}>
+            <select id="tabletop-sim-players" value={playerCount} onChange={(e) => update({ players: Number(e.target.value) })} disabled={running} className={INPUT}>
               {Array.from({ length: range.max - range.min + 1 }, (_, i) => range.min + i).map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </div>
           <div>
             <label htmlFor="tabletop-sim-matches" className="mb-1 block text-xs text-gray-400">Matches</label>
-            <DraftNumber value={matches} min={1} max={TABLETOP_SIM_LIMITS.MATCHES_MAX} integer onCommit={setMatches}>
+            <DraftNumber value={matches} min={1} max={TABLETOP_SIM_LIMITS.MATCHES_MAX} integer onCommit={(next) => update({ matches: next })}>
               {(field) => <input id="tabletop-sim-matches" type="number" disabled={running} className={INPUT} {...field} />}
             </DraftNumber>
           </div>
           <div>
             <label htmlFor="tabletop-sim-seed" className="mb-1 block text-xs text-gray-400">First seed</label>
-            <DraftNumber value={seed} min={1} integer onCommit={setSeed}>
+            <DraftNumber value={seed} min={1} integer onCommit={(next) => update({ seed: next })}>
               {(field) => <input id="tabletop-sim-seed" type="number" disabled={running} className={INPUT} {...field} />}
             </DraftNumber>
           </div>
@@ -109,12 +114,7 @@ export default function TabletopSimulatePanel({ game }) {
                 id={`tabletop-sim-seat-${i}`}
                 value={seats[i] || TABLETOP_BOTS[1]}
                 disabled={running}
-                onChange={(e) => setSeats((s) => {
-                  const next = s.slice();
-                  while (next.length <= i) next.push(TABLETOP_BOTS[1]);
-                  next[i] = e.target.value;
-                  return next;
-                })}
+                onChange={(e) => update((s) => ({ seats: s.seats.map((bot, at) => (at === i ? e.target.value : bot)) }))}
                 className={INPUT}
               >
                 {TABLETOP_BOTS.map((bot) => <option key={bot} value={bot}>{TABLETOP_BOT_LABELS[bot]}</option>)}
@@ -146,7 +146,7 @@ export default function TabletopSimulatePanel({ game }) {
         {error ? <p role="alert" className="text-sm text-port-error">{error}</p> : null}
       </section>
 
-      {result ? <SimulationResult result={result} previous={previous} /> : null}
+      {result && !running ? <SimulationResult result={result} previous={previous} /> : null}
     </div>
   );
 }
@@ -169,7 +169,7 @@ function SimulationResult({ result, previous }) {
 
       <section className="rounded-xl border border-port-border bg-port-card p-4" aria-label="Results">
         <p className="mb-3 text-sm text-gray-300">
-          {result.matches} matches · {num(result.avgRounds)} rounds and {num(result.avgMoves)} moves on average · {result.draws} draws · {result.stalled} stalled
+          {pluralize(result.matches, 'match', 'matches')} · {num(result.avgRounds)} rounds and {num(result.avgMoves)} moves on average · {pluralize(result.draws, 'draw')} · {result.stalled} stalled
           {result.errors ? ` · ${result.errors} failed` : ''}
         </p>
         <div className="overflow-x-auto">

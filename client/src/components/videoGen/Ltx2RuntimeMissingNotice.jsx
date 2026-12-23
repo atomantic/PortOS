@@ -1,19 +1,22 @@
+import { Link } from '../../lib/router/index.js';
+import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
+
 /**
- * "No ltx2-runtime model installed" notice, shared by every mode panel whose
- * pipeline only exists on the dgrauet/ltx2 runtime (Audio, the IC-LoRA remix
- * modes). The install instructions name specific model ids and a setup-script
- * invocation, so a copy per panel would drift the moment either changes.
+ * Notice for a mode whose model is unavailable: the machine is not an Apple
+ * Silicon Mac, the model is disabled, or (`installedOnly`) its weights are not
+ * on disk and PortOS no longer offers them (server/lib/video/videoModelOffer.js).
  *
- * `subject` names the blocked capability ("a2v", "Control") — the rest of the
- * guidance is identical regardless of which mode is asking.
+ * `subject` names the blocked mode ("Control", "Recast"); `model` names the
+ * kind of model it needs.
  */
-export default function Ltx2RuntimeMissingNotice({ subject }) {
+export default function Ltx2RuntimeMissingNotice({ subject, model, installedOnly = false }) {
   return (
     <p className="text-[11px] text-port-warning">
-      {subject} requires an ltx2-runtime model, but none are installed. Add a dgrauet entry to{' '}
-      <code>data/media-models.json</code> (or restore <code>ltx23_dgrauet_q4</code> / <code>_q8</code>{' '}
-      from the built-in defaults), then provision the runtime via{' '}
-      <code>INSTALL_LTX2=1 bash scripts/setup-image-video.sh</code>.
+      {subject} needs {model}, which runs only on Apple Silicon Macs.{' '}
+      {installedOnly
+        ? 'PortOS no longer offers this model as a new download. If its weights are already on this Mac, enable it in'
+        : 'On one, enable it in'}{' '}
+      <Link to="/models/media" className="underline">{getNavPageForPath('/models/media')?.breadcrumb || 'the media models page'}</Link>, then install its runtime from this page.
     </p>
   );
 }

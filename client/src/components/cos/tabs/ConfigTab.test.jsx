@@ -524,72 +524,40 @@ describe('domain guardrails and embeddings', () => {
 });
 
 describe('approval gates', () => {
-  it('saves confidence thresholds and a safety-kind change', async () => {
-    const approvalConfig = {
-      ...config,
-      confidenceAutoApproval: { enabled: false, highThreshold: 80, lowThreshold: 50, minSamples: 5 },
-      safetyKindApproval: { enabled: true, alwaysApproveKinds: ['content', 'outbound-message', 'publish', 'federation'] },
-    };
-    api.updateCosConfig
-      .mockResolvedValueOnce(approvalConfig)
-      .mockResolvedValueOnce({ ...approvalConfig, confidenceAutoApproval: { ...approvalConfig.confidenceAutoApproval, lowThreshold: 30 } })
-      .mockResolvedValue({ ...approvalConfig, safetyKindApproval: { alwaysApproveKinds: ['content', 'outbound-message', 'federation'] } });
-    renderConfig({
-      config: {
-        ...config,
-        confidenceAutoApproval: { enabled: true, highThreshold: 80, lowThreshold: 50, minSamples: 5 },
-        safetyKindApproval: { enabled: true, alwaysApproveKinds: ['content', 'outbound-message', 'publish', 'federation'] },
-      },
+  it('saves a safety-kind change', async () => {
+    api.updateCosConfig.mockResolvedValue({
+      ...config, safetyKindApproval: { alwaysApproveKinds: ['content', 'outbound-message'] },
     });
-    await screen.findByText('Approval gates');
-
-    expect(screen.getByRole('checkbox', { name: /Confidence gate/ })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: /^Media publication/ })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: /^Outbound messages/ })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: /^External PR/ })).not.toBeChecked();
-
-    fireEvent.click(screen.getByRole('checkbox', { name: /Confidence gate/ }));
-    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
-      { confidenceAutoApproval: { enabled: false } },
-      { silent: true },
-    ));
-
-    const low = screen.getByRole('spinbutton', { name: 'Low confidence' });
-    fireEvent.change(low, { target: { value: '30' } });
-    fireEvent.blur(low);
-    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
-      { confidenceAutoApproval: { lowThreshold: 30 } },
-      { silent: true },
-    ));
-
-    fireEvent.click(screen.getByRole('checkbox', { name: /^Media publication/ }));
-    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
-      { safetyKindApproval: { alwaysApproveKinds: ['content', 'outbound-message', 'federation'] } },
-      { silent: true },
-    ));
-  });
-
-  it('rolls a failed confidence edit back to a refreshed server value', async () => {
-    const pending = Promise.withResolvers();
-    api.updateCosConfig.mockReturnValueOnce(pending.promise);
-    const { rerender } = renderConfig({ config: { ...config, confidenceAutoApproval: { lowThreshold: 40 } } });
-    const low = screen.getByRole('spinbutton', { name: 'Low confidence' });
-
-    fireEvent.change(low, { target: { value: '30' } });
-    fireEvent.blur(low);
-    rerender(configTree({ config: { ...config, confidenceAutoApproval: { lowThreshold: 45 } } }));
-    expect(low).toHaveValue(30);
-
-    await act(async () => { pending.reject(new Error('confidence save failed')); });
-    expect(screen.getByRole('alert')).toHaveTextContent('Change those settings to retry');
-    expect(low).toHaveValue(45);
-  });
-
-  it('holds only public action by default, with the confidence gate off', async () => {
     renderConfig();
     await screen.findByText('Approval gates');
 
-    expect(screen.getByRole('checkbox', { name: /Confidence gate/ })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Media publication/ }));
+    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
+      { safetyKindApproval: { alwaysApproveKinds: ['content', 'outbound-message'] } },
+      { silent: true },
+    ));
+  });
+
+  it('rolls a failed number edit back to a refreshed server value', async () => {
+    const pending = Promise.withResolvers();
+    api.updateCosConfig.mockReturnValueOnce(pending.promise);
+    const { rerender } = renderConfig({ config: { ...config, stallNudgeIdleMinutes: 40 } });
+    const minutes = screen.getByRole('spinbutton', { name: 'Nudge a silent agent after (minutes)' });
+
+    fireEvent.change(minutes, { target: { value: '30' } });
+    fireEvent.blur(minutes);
+    rerender(configTree({ config: { ...config, stallNudgeIdleMinutes: 45 } }));
+    expect(minutes).toHaveValue(30);
+
+    await act(async () => { pending.reject(new Error('synthetic save failure')); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Change those settings to retry');
+    expect(minutes).toHaveValue(45);
+  });
+
+  it('holds only public action by default', async () => {
+    renderConfig();
+    await screen.findByText('Approval gates');
+
     expect(screen.getByRole('checkbox', { name: /Hold for approval/ })).toBeChecked();
     for (const held of [/^Public posts/, /^Outbound messages/, /^Media publication/]) {
       expect(screen.getByRole('checkbox', { name: held })).toBeChecked();

@@ -12,6 +12,7 @@ vi.mock('../services/apiCreativeCommission.js', async (importOriginal) => ({
   updateCommission: vi.fn(),
   deleteCommission: vi.fn(),
   runCommissionNow: vi.fn(),
+  getSketchWriter: async () => ({ provider: 'Example Local', model: 'small' }),
 }));
 // Keep the real form and stub only the catalog reads it needs.
 vi.mock('../services/apiProviders.js', () => ({ getProviders: async () => ({ providers: [] }) }));
@@ -128,38 +129,28 @@ describe('New Commission preset flow', () => {
     listCommissions.mockResolvedValue([]);
   });
 
-  it('opens the chooser from New Commission and saves a Daily Synth Sketch paused', async () => {
-    createCommission.mockImplementation(async (payload) => ({ ...payload, id: 'new-sketch' }));
+  it('opens the chooser from New Commission and saves a daily sketch set paused', async () => {
+    createCommission.mockImplementation(async (payload) => ({ ...payload, id: 'new-sketches' }));
     await renderPage();
 
     fireEvent.click(screen.getByRole('link', { name: 'New Commission' }));
     const drawer = within(screen.getByRole('dialog', { name: 'New Commission' }));
     expect(drawer.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument();
-    const dailySynth = drawer.getByRole('link', { name: 'Daily Synth Sketch' });
-    expect(dailySynth).toHaveAccessibleDescription(/starts paused/i);
-    fireEvent.click(dailySynth);
+    const starter = drawer.getByRole('link', { name: 'Daily sketch set' });
+    expect(starter).toHaveAccessibleDescription(/starts paused/i);
+    fireEvent.click(starter);
 
-    expect(drawer.getByLabelText('Name')).toHaveValue('Daily Synth Sketch');
-    expect(drawer.getByLabelText('Creative output')).toHaveValue('music');
+    expect(drawer.getByLabelText('Name')).toHaveValue('Morning sketches');
     expect(drawer.getByLabelText(/enabled/iu)).not.toBeChecked();
     expect(createCommission).not.toHaveBeenCalled();
-
-    const notes = drawer.getByLabelText(/listening notes/i);
-    expect(notes.value.split('\n')).toEqual([
-      expect.stringContaining('four-on-the-floor'),
-      expect.stringContaining('tape wobble'),
-      expect.stringContaining('walking out of a tunnel'),
-    ]);
-    fireEvent.change(notes, { target: { value: 'Tape hiss and a soft synth pulse' } });
     fireEvent.click(drawer.getByRole('button', { name: 'Create' }));
 
-    expect(await screen.findByRole('button', { name: /Daily Synth Sketch.*Paused/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Morning sketches.*Paused/i })).toBeInTheDocument();
     expect(createCommission).toHaveBeenCalledWith(expect.objectContaining({
-      name: 'Daily Synth Sketch',
+      name: 'Morning sketches',
       enabled: false,
-      targetAbility: 'music',
-      dailySynth: { styleNotes: ['Tape hiss and a soft synth pulse'] },
-      schedule: expect.objectContaining({ kind: 'DAILY', atLocalTime: '09:00' }),
+      sketchSet: expect.objectContaining({ counts: { image: 3, clip: 0, synth: 0, text: 1 } }),
+      schedule: expect.objectContaining({ kind: 'DAILY', atLocalTime: '06:30' }),
     }), { silent: true });
     expect(runCommissionNow).not.toHaveBeenCalled();
   });
@@ -171,15 +162,7 @@ describe('New Commission preset flow', () => {
     expect(await screen.findByLabelText('Name')).toHaveValue('');
     expect(screen.getByLabelText('Intent')).toHaveValue('');
     expect(screen.getByLabelText('Creative output')).toHaveValue('video');
-    expect(screen.queryByLabelText(/listening notes/i)).not.toBeInTheDocument();
     expect(createCommission).not.toHaveBeenCalled();
-  });
-
-  it('still opens Daily Synth Sketch directly from its original URL', async () => {
-    await renderPage('/creative-commission/new?preset=daily-synth');
-    expect(screen.getByLabelText('Name')).toHaveValue('Daily Synth Sketch');
-    expect(screen.getByLabelText(/listening notes/i)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Start from scratch' })).not.toBeInTheDocument();
   });
 
   it('falls back to choosing a preset when the URL names an unknown one', async () => {

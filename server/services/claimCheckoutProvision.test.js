@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync, realpathSync } from 'fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -18,8 +18,6 @@ let worktreesRoot;
 const claimDir = () => join(worktreesRoot, 'claim-fixture-app-appfixtu-issue-42');
 
 beforeEach(async () => {
-  // An inherited GIT_DIR and friends would aim these fixtures at a real repository.
-  for (const key of Object.keys(process.env).filter(name => name.startsWith('GIT_'))) vi.stubEnv(key, undefined);
   scratch = realpathSync(await mkdtemp(join(tmpdir(), 'portos-claim-provision-')));
   const origin = join(scratch, 'origin.git');
   repo = join(scratch, 'repo');
@@ -34,7 +32,6 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  vi.unstubAllEnvs();
   await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 

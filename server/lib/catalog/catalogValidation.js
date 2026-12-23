@@ -154,7 +154,7 @@ export const catalogScrapCreateSchema = z.object({
 export const catalogUrlIngestSchema = z.object({
   url: z.string().trim().max(4_000).url()
     .refine(isSafeIngestUrl, 'only http(s) URLs to non-loopback/non-link-local hosts are allowed'),
-  providerOverride: z.string().trim().min(1).max(120).optional(),
+  providerOverride: z.string().trim().min(1).max(200).optional(),
 }).strict();
 
 // Text-bearing file ingest. The client reads .txt/.md text locally and posts
@@ -164,7 +164,7 @@ export const catalogFileIngestSchema = z.object({
   text: z.string().min(1).max(2_000_000),
   filename: z.string().trim().min(1).max(300),
   mime: z.string().trim().min(1).max(120).optional(),
-  providerOverride: z.string().trim().min(1).max(120).optional(),
+  providerOverride: z.string().trim().min(1).max(200).optional(),
 }).strict();
 
 // Voice-memo ingest. `audioBase64` is a base64-encoded WAV the client records
@@ -176,7 +176,7 @@ export const catalogVoiceIngestSchema = z.object({
   audioBase64: z.string().min(1).max(8_000_000),
   mimeType: z.string().trim().min(1).max(64).optional(),
   title: z.string().trim().max(300).optional(),
-  providerOverride: z.string().trim().min(1).max(120).optional(),
+  providerOverride: z.string().trim().min(1).max(200).optional(),
 }).strict();
 
 // Brain-bridge ingest. Instead of pasted/fetched text, the source is an existing
@@ -192,7 +192,7 @@ export const CATALOG_BRAIN_INGEST_TYPES = Object.freeze(['ideas', 'memories', 'p
 export const catalogBrainIngestSchema = z.object({
   brainType: z.enum(CATALOG_BRAIN_INGEST_TYPES),
   brainId: z.string().trim().min(1).max(200),
-  providerOverride: z.string().trim().min(1).max(120).optional(),
+  providerOverride: z.string().trim().min(1).max(200).optional(),
 }).strict();
 
 export const catalogIngredientCreateSchema = z.object({
@@ -255,7 +255,7 @@ export const catalogStoryDraftSchema = z.object({
   storyKind: storyKind.optional(),
   storyId: z.string().trim().min(1).max(120).optional(),
   prompt: z.string().trim().min(1).max(STORY_DRAFT_LIMITS.prompt),
-  providerId: z.string().trim().max(80).optional().default(''),
+  providerId: z.string().trim().max(200).optional().default(''),
   model: z.string().trim().max(200).optional().default(''),
   effort: z.string().trim().max(32).optional().default(''),
   relations: initialRelations.optional().default([]),
@@ -390,6 +390,11 @@ export const catalogMediaAttachSchema = z.object({
   caption: z.string().trim().max(2_000).optional().nullable(),
 }).strict();
 
+// Which catalog records hold one library image (the media menu's catalog links).
+export const catalogImageHoldersQuerySchema = z.object({
+  mediaKey: z.string().trim().min(1).max(512),
+}).strict();
+
 // Casting reference library patch (#casting-reference-library). Identifies a
 // live media row by (mediaKey, kind) and merges any of variant/tags/guide/likeness.
 export const catalogMediaLibraryVariantSchema = z.object({
@@ -424,6 +429,14 @@ export const catalogSurfaceMapSchema = z.object({
   kind: z.enum(['portrait', 'reference']),
   type: z.enum(SURFACE_MAP_TYPES),
   mode: z.string().trim().min(1).max(40),
+}).strict();
+
+// An image already in the library filed as a candidate map of one of the record's images.
+export const catalogExistingSurfaceMapSchema = z.object({
+  mediaKey: z.string().trim().min(1).max(512),
+  kind: z.enum(['portrait', 'reference']).optional(),
+  type: z.enum(SURFACE_MAP_TYPES),
+  mapKey: z.string().trim().min(1).max(512),
 }).strict();
 
 // One view image made from the record's front view (or cover image); `mode` omitted uses the catalog default.
@@ -674,13 +687,13 @@ export const catalogScrapCommitSchema = z.object({
 // /scraps/:id/extract — optional provider/model override (e.g., a Brain
 // handoff carrying the user's selected local route). Empty body is valid.
 export const catalogExtractRequestSchema = z.object({
-  providerOverride: z.string().trim().min(1).max(64).optional(),
+  providerOverride: z.string().trim().min(1).max(200).optional(),
   modelOverride: z.string().trim().min(1).max(200).optional(),
 }).strict();
 
 // Babble is deliberately bounded to one provider call; never silently truncate it.
 export const catalogPruneRequestSchema = z.object({
-  providerId: z.string().trim().max(120).optional().transform((s) => (s ? s : undefined)),
+  providerId: z.string().trim().max(200).optional().transform((s) => (s ? s : undefined)),
   model: z.string().trim().max(200).optional().transform((s) => (s ? s : undefined)),
   effort: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']).optional(),
 }).strict();

@@ -140,13 +140,11 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     panelIds: FILM_PANEL_IDS,
   });
 
-  const { focusPanel } = dock;
-  const [mobileFocus, setMobileFocus] = useState(null);
-  const handleFocusPanel = useCallback((panelId) => {
+  const { showPanel } = dock;
+  const handleFocusPanel = useCallback((panelId, takeFocus) => {
     if (panelId === 'cast') setCastLoaded(true);
-    focusPanel(panelId);
-    setMobileFocus({ panelId });
-  }, [focusPanel]);
+    showPanel(panelId, takeFocus);
+  }, [showPanel]);
   useEffect(() => {
     if (showArtifacts) handleFocusPanel('development');
   }, [handleFocusPanel, showArtifacts]);
@@ -245,7 +243,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             onView={onView}
             playingShotRef={playingShotRef}
             dockLayout={dock.layout}
-            mobileFocus={mobileFocus}
+            panelRequest={dock.panelRequest}
             onDockLayoutChange={dock.setLayout}
             castLoaded={castLoaded}
             onLoadCast={() => setCastLoaded(true)}

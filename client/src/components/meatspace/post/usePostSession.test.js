@@ -1197,6 +1197,17 @@ describe('usePostSession — Learn cards', () => {
     ]);
   });
 
+  it('accepts another right spelling and submits the swatch', async () => {
+    generatePostDrill.mockResolvedValue({ ...learnDrill, questions: [{ prompt: 'Name this color', expected: 'slate gray', accept: ['slate grey'], color: '#708090', cardId: 'card-1' }] });
+    submitPostSession.mockResolvedValue({ id: 'example', score: 100, tasks: [] });
+    const hook = renderHook(() => usePostSession());
+    await start(hook);
+    act(() => { hook.result.current.submitAnswer('Slate grey'); });
+    act(() => { hook.result.current.acknowledgeAnswer(); });
+    await act(async () => { await hook.result.current.saveSession(); });
+    expect(submitPostSession.mock.calls[0][0].tasks[0].questions).toEqual([expect.objectContaining({ correct: true, color: '#708090' })]);
+  });
+
   it('does not offer a card again when the page reloads on its answer', async () => {
     submitTrainingRun.mockResolvedValue({ id: 'example' });
     const first = renderHook(() => usePostSession());

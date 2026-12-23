@@ -83,6 +83,24 @@ describe('runErrorLogTriage', () => {
     expect(tracker.created).toEqual([]);
   });
 
+  it('reads only PortOS\'s own processes, and only the last 7 days on first sight', async () => {
+    const recent = (text) => line('2026-10-20T11:00:00.000Z', text);
+    for (const name of ['portos-cos', 'portos-autofixer', 'portos-browser']) {
+      await writeFile(join(logDir, `${name}-error.log`), recent(`❌ Example fault in the ${name} worker loop`));
+    }
+    for (const name of ['portos-llama-server', 'portos-retired-example-app']) {
+      await writeFile(join(logDir, `${name}-error.log`), recent('❌ Example runtime progress written to stderr'));
+    }
+    await writeFile(logFile, line('2026-10-01T11:00:00.000Z', '❌ Example fault that stopped weeks ago')
+      + '❌ Example line that carries no time\n' + recent('❌ Example fault from yesterday'));
+
+    expect(await run({ tracker: null })).toMatchObject({ entries: 4, fingerprints: 4 });
+
+    // Later runs trust the cursor, so an untimed line counts.
+    await appendFile(logFile, '❌ Example line that carries no time\n');
+    expect(await run({ tracker: null })).toMatchObject({ entries: 1 });
+  });
+
   it('a fingerprint matching an open issue gets at most one evidence comment per day', async () => {
     const tracker = fakeTracker([{ number: 41, state: 'OPEN' }]);
     const fileInvestigation = vi.fn();

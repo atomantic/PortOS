@@ -11,7 +11,7 @@ import ProvenanceChip from '../ui/ProvenanceChip';
 //
 // `level` is a provenance taxonomy id (data-backed | inferred | experimental |
 // speculative); `explainer` / `whatWouldChange` override the per-level defaults for
-// surface-specific copy (e.g. taste themes vs. health markers).
+// surface-specific copy (e.g. health markers).
 export default function InsightCard({ title, subtitle, badge, provenance, children, sources, className = '' }) {
   return (
     <div className={`bg-port-card border border-port-border rounded-lg p-4 ${className}`}>

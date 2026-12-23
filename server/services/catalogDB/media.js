@@ -86,6 +86,33 @@ export async function attachGeneratedMedia(ingredientId, mediaKey, { kind = 'aut
   return result;
 }
 
+// File an existing image as a surface map (role `map:<type>`) of one source
+// image, decided under the ingredient lock so a concurrent plain attach or
+// another filing cannot be overwritten by the role-replacing upsert. Filing the
+// same map of the same source again is a no-op (`attached: false`); the image
+// already held as a plain image, or as a map of something else, is refused
+// (`conflict: 'held' | 'linked'`) and nothing is written.
+export async function attachSurfaceMapMedia(ingredientId, mediaKey, { role, library }, options = {}) {
+  ingredientId = await assertCatalogIdentityWritable(ingredientId, options);
+  const result = await inTransaction(options, async (client) => {
+    await lockIngredient(client, ingredientId);
+    const { rows } = await client.query(
+      `SELECT * FROM catalog_identity_read_media
+        WHERE ingredient_id = ANY(catalog_identity_member_ids($1)) AND deleted = false AND media_key = $2`,
+      [ingredientId, mediaKey],
+    );
+    const held = rows.map(rowToMedia);
+    if (held.some((m) => !String(m.role || '').startsWith('map:'))) return { conflict: 'held', attached: false };
+    const same = held.find((m) => m.role === role && m.library?.derivedFrom?.mediaKey === library.derivedFrom?.mediaKey);
+    if (same) return { media: same, attached: false };
+    if (held.length > 0) return { conflict: 'linked', attached: false };
+    const media = await insertMedia(client.query.bind(client), ingredientId, mediaKey, 'reference', { role, library });
+    return { media, attached: true };
+  });
+  if (result.attached) announceAssetsChanged(ingredientId, options.client);
+  return result;
+}
+
 async function insertMedia(runQuery, ingredientId, mediaKey, kind, options) {
   const { role = null, caption = null } = options;
   // Metadata is additive on the wire and optional at the call boundary. When
@@ -235,7 +262,7 @@ export async function listLiveMediaFileKeys() {
 // Casting reference library: merge a variant/tags/guide patch into one live
 // media row. Turning a guide ON is serialized on the owning ingredient row and
 // refused (409) past MAX_CAST_GUIDES so the render picker's cap holds.
-export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {}, { preserveExisting = false, onlyIntoEmptyViewSlot = false } = {}) {
+export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {}, { preserveExisting = false, onlyIntoEmptyViewSlot = false, onlyIfMapOf } = {}) {
   ingredientId = await assertCatalogIdentityWritable(ingredientId);
   const media = await withTransaction(async (client) => {
     await lockIngredient(client, ingredientId);
@@ -260,6 +287,10 @@ export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {
       throw err;
     }
     const prev = normalizeLibrary(row.library);
+    // A result computed for one map of one source (a map's check) must not land on a
+    // row that has since been filed against another source, source kind or map role.
+    if (onlyIfMapOf && (prev.derivedFrom?.mediaKey !== onlyIfMapOf.mediaKey || prev.derivedFrom?.kind !== onlyIfMapOf.kind
+      || row.role !== onlyIfMapOf.role)) return null;
     // A completion hook may race a user's edits after an optimistic attach.
     // Edited rows keep their whole library, including fields cleared to an
     // absent key by normalization; only the missing lineage can be filled.
@@ -365,4 +396,47 @@ export async function findMediaOwnersByKeys(mediaKeys, { preferIds = [] } = {}) 
     [keys, [...new Set(preferIds.filter((id) => typeof id === 'string' && id))]],
   );
   return new Map(rows.map((row) => [row.media_key, { ingredientId: row.id, name: row.name, type: row.type, preferredId: row.preferred_id ?? null }]));
+}
+
+// One library image's place in the catalog, for the media menu: `records` are
+// the live records holding it as itself (not as a map made from another), each
+// with the surface maps made from it there (#25639), `[{ ingredientId, name,
+// type, kind, maps: [{ mediaKey, type, source, check }] }]`; `mapOf` are the
+// records where it is itself a map, `[{ ingredientId, name, type, mapType,
+// sourceKey }]`. Newest first; merged records answer as their canonical record.
+export async function listRecordsHoldingImage(mediaKey) {
+  const identity = canonicalIngredientMapping('m.ingredient_id');
+  const { rows } = await query(
+    `SELECT i.id, i.name, i.type, m.kind, m.role, m.media_key, m.library
+       FROM catalog_ingredient_media m
+       ${identity.joins}
+       JOIN catalog_ingredients i ON i.id = ${identity.id} AND i.deleted = false
+      WHERE m.deleted = false AND m.kind IN ('portrait', 'reference')
+        AND (m.media_key = $1 OR (m.role LIKE 'map:%' AND m.library->'derivedFrom'->>'mediaKey' = $1))
+      ORDER BY m.created_at DESC, m.media_key`,
+    [mediaKey],
+  );
+  const isMap = (row) => typeof row.role === 'string' && row.role.startsWith('map:');
+  const records = new Map();
+  const mapOf = [];
+  for (const row of rows) {
+    if (row.media_key !== mediaKey) continue;
+    if (isMap(row)) {
+      const library = normalizeLibrary(row.library);
+      if (library.map) mapOf.push({ ingredientId: row.id, name: row.name, type: row.type, mapType: library.map.type, sourceKey: library.derivedFrom?.mediaKey ?? null });
+      continue;
+    }
+    const held = records.get(row.id);
+    // A record holding the image twice answers with its portrait row, the one its pages lead with.
+    if (!held) records.set(row.id, { ingredientId: row.id, name: row.name, type: row.type, kind: row.kind, maps: [] });
+    else if (row.kind === 'portrait') held.kind = 'portrait';
+  }
+  for (const row of rows) {
+    const record = records.get(row.id);
+    if (!record || row.media_key === mediaKey || !isMap(row)) continue;
+    const library = normalizeLibrary(row.library);
+    if (!library.map) continue;
+    record.maps.push({ mediaKey: row.media_key, type: library.map.type, source: library.map.source ?? null, check: library.map.check ?? null });
+  }
+  return { records: [...records.values()], mapOf };
 }

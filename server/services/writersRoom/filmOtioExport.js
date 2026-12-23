@@ -8,6 +8,7 @@ import { timelineFrameBoundaries } from '../../lib/video/videoTimelineSourceSpan
 import { buildOtioTimeline } from '../../lib/video/otioExport.js';
 import { bt709TagFilter, findFfmpeg, findFfprobe, probeFrameCount, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { withoutLocation } from '../../lib/sharing/withoutLocation.js';
 import { streamStoredZip } from '../../lib/streamingZip.js';
 import { resolveFilmCut } from './filmChapterCut.js';
 
@@ -129,6 +130,15 @@ export async function streamFilmOtioExport(workId, input, res, { signal } = {}) 
       await bakeShot(bake, path, { resolved: cut.resolved, bin: await ffmpeg('retimed, reversed or mirrored shots'), dir, signal });
       files.set(path, bake.target);
     }
+    // An uploaded take or picture keeps the place its phone recorded. The package gets a copy without it; the library file stays as it is.
+    await mapWithConcurrency([...files], 4, async ([path, target]) => {
+      const kind = /^media\/(audio|image|video)-/.exec(target)?.[1];
+      if (!kind) return;
+      const shared = await withoutLocation(path, join(dir, basename(target)), { kind, signal });
+      if (shared === path) return;
+      files.delete(path);
+      files.set(shared, target);
+    });
     async function* entries() {
       yield { name: 'timeline.otio', data: JSON.stringify(timeline, null, 2) };
       for (const [path, target] of files) yield { name: target, path };

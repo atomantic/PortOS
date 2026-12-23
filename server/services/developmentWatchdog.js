@@ -1,14 +1,15 @@
-/** Agent-free maintenance scans. Receipts live with the existing CoS runtime state. */
+/**
+ * Reads issues, pull requests and their owners in the maintainer role's repositories, as evidence for the
+ * Persistent Mind. Starts no work: issue claims start from the claim schedule and from Run now.
+ */
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { randomUUID } from 'node:crypto';
-import { loadState, saveState, withStateLock, isImprovementEnabled } from './cos/cosState.js';
+import { loadState, saveState, withStateLock } from './cos/cosState.js';
 import { normalizePersistentMindMaintainer } from '../lib/persistent/persistentMindMaintainer.js';
 import { normalizePersistentMindCapabilities } from '../lib/persistent/persistentMindCapabilities.js';
-import { getDomainMode } from '../lib/domainAutonomy.js';
 import { DEVELOPMENT_ACTIVE_STATUSES, sameDevelopmentWork } from '../lib/developmentWorkIdentity.js';
 import { safeJSONParse } from '../lib/jsonIo.js';
 import { isUpstreamOwner, UPSTREAM_OWNER } from '../lib/gitRemote.js';
-import { cosEvents } from './cos/cosEvents.js';
 import { execGit } from '../lib/execGit.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
 import { currentTaskTypeName, SELF_IMPROVEMENT_TASK_TYPES } from '../lib/scheduledTaskTypes.js';
@@ -22,8 +23,7 @@ const ownershipTask = (app, pr) => ({ metadata: { app: app.id, reviewLoopPRUrl: 
 const parseGithubJson = value => safeJSONParse(value, null, { allowArray: false });
 const forgeAccountFor = (target, app) => isUpstreamOwner(target?.fullName) ? UPSTREAM_OWNER : app.forgeAccount;
 // Claude Code sessions (desktop, CLI, cloud) push from `claude/<name>` branches
-// and drive their own PR to merge. PortOS never creates that prefix, so a
-// watchdog coordinator there would only race the live session.
+// and drive their own PR to merge. PortOS never creates that prefix.
 const EXTERNAL_AGENT_BRANCH_RE = /^claude\//;
 const PR_QUIET_WINDOW_MS = 2 * 60 * 60 * 1000;
 // Bound concurrent forge CLI lookups per scan so open PRs and follow-ups do
@@ -94,11 +94,7 @@ function mayCreateTasksForApp(state, appId) {
   return mayReadApp(state, appId) && caps.createTasks;
 }
 
-/** True when the grant, pause flag or CoS execute mode no longer permits queuing work for the app. */
-const authorityLost = (state, appId) =>
-  !mayCreateTasksForApp(state, appId) || state.paused || getDomainMode(state.config, 'cos') !== 'execute';
-
-/** Latest bounded receipt; this read never refreshes, queues or invokes a model. */
+/** The latest saved receipt, without a new scan. */
 export async function readDevelopmentWatchdogSnapshot() {
   return (await loadState()).developmentWatchdog?.latest || null;
 }
@@ -301,62 +297,14 @@ async function retireTerminalReviewFollowUps(app, row) {
   }
 }
 
-async function dispatch(app) {
-  // Refresh grant, pause and ownership through the durable queue immediately
-  // before a write. The queue's shared work-key admission is authoritative.
-  const current = await loadState();
-  if (authorityLost(current, app.id)) return { reason: 'authority-changed' };
-  const { resolveAutonomyBudget } = await import('./cos/cosTaskGenerator.js');
-  const budget = await resolveAutonomyBudget(current, Object.values(current.agents || {}).filter(a => a.status === 'running'));
-  if (budget.cosAutonomyMode !== 'execute' || budget.autonomousActionsRemaining <= 0) return { reason: 'autonomy-budget' };
-  const { getAllTasks, addTask } = await import('./cos/cosTaskStore.js');
-  const peers = await participatingPeerTasks();
-  if (peers.blockers.length) return { reason: 'peer-ownership-unknown' };
-  const agents = Object.values(current.agents || {}).filter(a => ACTIVE_AGENT_STATUSES.has(a.status));
-  const liveTasks = withActiveAgentOwnership(tasksFrom(await getAllTasks()), peers.tasks, agents);
-  const queued = liveTasks.filter(t => t.status === 'pending');
-  const project = a => (a.metadata?.app || a.metadata?.taskApp) === app.id;
-  if (agents.length + queued.length >= (current.config.maxConcurrentAgents || 1)
-    || agents.filter(project).length + queued.filter(project).length >= (current.config.maxConcurrentAgentsPerProject || current.config.maxConcurrentAgents || 1)) return { reason: 'capacity-changed' };
-  const fresh = await inspectApp(app, liveTasks);
-  if (!fresh.complete || !fresh.issues.some(row => row.disposition === 'eligible')) return { reason: 'evidence-changed' };
-  if (!isImprovementEnabled(current)) return { reason: 'improvement-disabled' };
-  const taskSchedule = await import('./taskSchedule.js');
-  // The opt-in maintainer supplies the initiation cadence, including for a
-  // manual-start perpetual drain. Reuse its continuation gate to preserve
-  // enablement, parks, failure backoff and run-after dependencies without
-  // clearing brakes or changing the operator's autoStart setting.
-  const hasActiveTask = await taskSchedule.loadActiveTypeCheck();
-  const readiness = await taskSchedule.shouldContinuePerpetualDrain('claim-issue', app.id, { hasActiveTask });
-  if (!readiness.shouldRun) return { reason: readiness.reason };
-  const requests = await taskSchedule.getOnDemandRequests();
-  if (requests.some(request => request.appId === app.id && ['claim-issue', 'claim-work'].includes(request.taskType))) return { reason: 'claim-already-requested' };
-  const candidate = { metadata: { app: app.id, claimFlow: true } };
-  const owner = liveTasks.find(task => DEVELOPMENT_ACTIVE_STATUSES.has(task.status) && sameDevelopmentWork(task, candidate));
-  if (owner) return { taskId: owner.id, duplicate: true };
-  const { prepareManagedAppImprovementTask, recordDeferredPerpetualDispatch } = await import('./cos/cosImprovementTasks.js');
-  const prepared = await prepareManagedAppImprovementTask('claim-issue', app, current);
-  if (!prepared.task) return { reason: 'claim-schedule-no-work' };
-  const finalState = await loadState();
-  if (authorityLost(finalState, app.id) || !isImprovementEnabled(finalState)) return { reason: 'authority-changed' };
-  const task = await addTask({ ...prepared.task, metadata: { ...prepared.task.metadata,
-    developmentWatchdog: true, dispatchProvenance: 'development-watchdog' } }, 'internal', { raw: true, suppressDequeue: true });
-  if (!task.duplicate) {
-    await recordDeferredPerpetualDispatch(prepared.pendingPerpetualDispatch, taskSchedule);
-    await taskSchedule.recordExecution('task:claim-issue', app.id);
-    cosEvents.emit('cos:dequeue-requested');
-  }
-  return { taskId: task.id, duplicate: !!task.duplicate };
-}
-
 /** The previous receipt while it is still within the cadence of an unchanged policy. */
-function freshCachedReceipt(state, policyKey, role, { dryRun, force }) {
+function freshCachedReceipt(state, policyKey, role) {
   const prior = state.developmentWatchdog?.latest;
-  if (dryRun || force || !prior || state.developmentWatchdog?.policyKey !== policyKey) return null;
+  if (!prior || state.developmentWatchdog?.policyKey !== policyKey) return null;
   return Date.now() - Date.parse(prior.checkedAt) < role.intervalMinutes * 60000 ? prior : null;
 }
 
-/** Local, participating-peer and live-agent ownership that capacity and dispositions are measured against. */
+/** Local, participating-peer and live-agent ownership that dispositions are measured against. */
 async function collectActiveWork(state) {
   const { getAllTasks } = await import('./cos/cosTaskStore.js');
   const taskSources = await getAllTasks();
@@ -369,11 +317,7 @@ async function collectActiveWork(state) {
     ...activeAgents.map(agent => agent.taskId),
     ...allTasks.filter(task => ['queued', 'running', 'in_progress', 'finalizing', 'paused'].includes(task.status)).map(task => task.id),
   ].filter(Boolean));
-  return {
-    tasks, allTasks, peers, activeAgents, activeAgentTaskIds,
-    localReviewTasks: taskSources.cos?.tasks || [],
-    queued: tasks.filter(task => ['pending', 'in_progress'].includes(task.status)),
-  };
+  return { tasks, allTasks, peers, activeAgentTaskIds, localReviewTasks: taskSources.cos?.tasks || [] };
 }
 
 function recoveryKind(task, metadata) {
@@ -446,63 +390,20 @@ async function inspectAppOrRecordFailure(app, work, ghScan) {
   }
 }
 
-function projectCapacity(state, appId, work, availableSlots) {
-  const projectCount = work.activeAgents.filter(a => (a.metadata?.app || a.metadata?.taskApp) === appId).length
-    + work.queued.filter(t => t.metadata?.app === appId && t.status === 'pending').length;
-  return Math.min(availableSlots, Math.max(0, (state.config.maxConcurrentAgentsPerProject || state.config.maxConcurrentAgents || 1) - projectCount));
-}
-
-/**
- * At most one unpinned issue batch: issue selection belongs to the scheduled
- * claim coordinator, one batch per repository with its configured swarm/model
- * routing. Open PRs are observed only. The agent that opened a PR, or the
- * operator's PR automations, own its review loop; the watchdog never adopts one.
- */
-function dispatchCandidates(row) {
-  return row.issues.some(issue => issue.disposition === 'eligible')
-    ? [{ kind: 'issue', number: null, disposition: 'eligible' }] : [];
-}
-
-const dispatchOutcome = outcome => !outcome.taskId ? 'deferred' : outcome.duplicate ? 'already-owned' : 'queued';
-
-async function decideDispatch(app, item, capacity, dryRun) {
-  const decision = { appId: app.id, kind: item.kind, number: item.number,
-    outcome: capacity <= 0 ? 'capacity-full' : dryRun ? 'would-queue' : 'pending' };
-  if (capacity <= 0 || dryRun) return decision;
-  let outcome;
-  try { outcome = await dispatch(app); } catch (err) { console.error(`❌ Development watchdog dispatch failed: ${err.message}`); outcome = { reason: 'dispatch-source-unavailable' }; }
-  return Object.assign(decision, outcome, { outcome: dispatchOutcome(outcome) });
-}
-
-async function dispatchEligibleItems({ app, row, capacity, dryRun, receipt, previewBlocked }) {
-  for (const item of dispatchCandidates(row)) {
-    const decision = previewBlocked
-      ? { appId: app.id, kind: item.kind, number: item.number, outcome: 'deferred', reason: 'task-grant-or-execution-unavailable' }
-      : await decideDispatch(app, item, capacity, dryRun);
-    receipt.decisions.push(decision);
-    if (capacity > 0 && ['would-queue', 'queued'].includes(decision.outcome)) { capacity--; receipt.availableSlots--; }
-  }
-}
-
 async function scanApp({ state, appId, apps, work, receipt, dryRun, ghScan }) {
   const app = apps.find(item => item.id === appId);
   if (!app || !mayReadApp(state, appId)) { receipt.apps.push(unavailableAppRow(appId)); return; }
   const row = await inspectAppOrRecordFailure(app, work, ghScan);
-  const peerOwnershipKnown = !work.peers.blockers.length;
-  if (row.complete && !dryRun && peerOwnershipKnown && mayCreateTasksForApp(state, appId)) {
+  if (row.complete && !dryRun && !work.peers.blockers.length && mayCreateTasksForApp(state, appId)) {
     await retireTerminalReviewFollowUps(app, row).catch(err => {
       console.error(`❌ Development watchdog could not retire a completed PR follow-up: ${err.message}`);
     });
   }
   receipt.apps.push(row);
-  if (!row.complete || !peerOwnershipKnown) return;
-  await dispatchEligibleItems({ app, row, capacity: projectCapacity(state, appId, work, receipt.availableSlots), dryRun, receipt, previewBlocked: dryRun && authorityLost(state, appId) });
 }
 
 async function scanMaintainedApps({ state, role, receipt, dryRun }) {
   const work = await collectActiveWork(state);
-  const pending = work.queued.filter(t => t.status === 'pending').length;
-  receipt.availableSlots = Math.max(0, (state.config.maxConcurrentAgents || 1) - work.activeAgents.length - pending);
   collectRecoveryEvidence(state, work.tasks, receipt);
   receipt.blockers.push(...work.peers.blockers);
   const { getActiveApps } = await import('./apps.js');
@@ -517,52 +418,39 @@ function stampFirstObserved(receipt, prior) {
   for (const app of receipt.apps) for (const pr of app.pullRequests) pr.firstObservedAt = firstSeen.get(`${app.appId}:${pr.number}`) || receipt.checkedAt;
 }
 
-function receiptCounts(receipt) {
-  return {
-    dispatched: receipt.decisions.filter(d => d.outcome === 'queued').length,
-    ownedSkips: receipt.apps.reduce((n, app) => n + [...app.pullRequests, ...app.issues].filter(item => ['actively-owned', 'external-claim'].includes(item.disposition)).length, 0),
-    duplicateAdmissionsPrevented: receipt.decisions.filter(d => d.duplicate).length,
-    deferred: receipt.decisions.filter(d => ['deferred', 'capacity-full'].includes(d.outcome)).length + receipt.apps.reduce((n, app) => n + app.pullRequests.filter(pr => pr.disposition === 'recently-active').length, 0),
-    deterministicActions: 0,
-    modelCalls: 0,
-  };
-}
-
 function persistReceipt(receipt, policyKey) {
   return withStateLock(async () => {
     const current = await loadState();
-    current.developmentWatchdog = { policyKey, latest: receipt, history: [...(current.developmentWatchdog?.history || []), receipt].slice(-24) };
+    current.developmentWatchdog = { policyKey, latest: receipt };
     await saveState(current);
   }, 'persistReceipt');
 }
 
-async function scan({ dryRun = false, force = false, source = 'scheduled' } = {}) {
+async function scan({ dryRun = false } = {}) {
   const state = await loadState();
   const role = normalizePersistentMindMaintainer(state.config?.persistentMindMaintainer);
   const prior = state.developmentWatchdog?.latest;
-  const policyKey = JSON.stringify([role, normalizePersistentMindCapabilities(state.config?.persistentMindCapabilities), state.paused, getDomainMode(state.config, 'cos')]);
-  const cached = freshCachedReceipt(state, policyKey, role, { dryRun, force });
+  const policyKey = JSON.stringify([role, normalizePersistentMindCapabilities(state.config?.persistentMindCapabilities)]);
+  const cached = dryRun ? null : freshCachedReceipt(state, policyKey, role);
   if (cached) return cached;
-  const receipt = { schemaVersion: 1, id: randomUUID(), checkedAt: new Date().toISOString(), source, dryRun,
-    complete: true, availableSlots: 0, blockers: [], apps: [], decisions: [], recovery: [] };
+  const receipt = { schemaVersion: 1, id: randomUUID(), checkedAt: new Date().toISOString(), dryRun,
+    complete: true, blockers: [], apps: [], recovery: [] };
   // Rehearsal may inspect the saved scope with the live role off. This view
-  // is never written, and dryRun still bypasses all dispatch/retirement.
+  // is never written, and dryRun still bypasses all retirement.
   const previewState = dryRun && !role.enabled
     ? { ...state, config: { ...state.config, persistentMindMaintainer: { ...role, enabled: true } } }
     : state;
-  if (!role.enabled && !dryRun) receipt.blockers.push('maintainer-disabled');
-  else if (!role.appIds.some(id => mayReadApp(previewState, id))) {
+  if (!role.appIds.some(id => mayReadApp(previewState, id))) {
     receipt.complete = false;
     receipt.blockers.push('no-readable-maintainer-scope');
     receipt.apps = role.appIds.map(unavailableAppRow);
   } else await scanMaintainedApps({ state: previewState, role, receipt, dryRun });
   stampFirstObserved(receipt, prior);
-  receipt.counts = receiptCounts(receipt);
-  if (!dryRun && (role.enabled || prior)) await persistReceipt(receipt, policyKey);
+  if (!dryRun && role.enabled) await persistReceipt(receipt, policyKey);
   return receipt;
 }
 
-/** All invocation paths share one scan; queue admission survives restart. Dry runs never persist. */
+/** The saved receipt while it is within the role's interval, otherwise a new scan. A dry run always scans and never saves. */
 export function runDevelopmentWatchdog(options = {}) {
   return queueScan(() => scan(options));
 }

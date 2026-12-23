@@ -399,6 +399,10 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   if (changedApiSources) {
     add('scripts/generate-prompt-stage-call-sites.test.js');
   }
+  // Reads the route tree out of App.jsx as text and requires a navigation entry for each page.
+  if (changedFiles.includes('client/src/App.jsx')) {
+    add('server/lib/navManifest.test.js');
+  }
   // The open-GET probe suite loads every mounted router from disk, so no import edge selects it (#25250).
   if (changedFiles.some((path) => /^server\/.*\.js$/.test(path))) {
     add('server/routes/openGetRouteProbes.test.js');
@@ -506,27 +510,6 @@ export const windowsSelectionFor = (changed, dependencyChanges) => {
     windows: fullTriggers.some((trigger) => trigger.windowsRelevant) || hasWindowsRiskFile(changed),
     windowsNote,
   };
-};
-
-/**
- * A route declaration or lazy page import is a safe, client-only subset of the
- * App composition root. Everything else in App.jsx can alter providers, boot
- * hooks, eager imports, or authentication boundaries and must retain the
- * complete matrix.
- *
- * This intentionally accepts only one-line Route additions/removals and
- * single-line `const PageName = lazyWithReload(() => import('./pages/...'));`
- * declarations. Unknown diff shapes (including comments, formatting, non-page
- * imports, or multiline JSX/calls) are unsafe by default, so a future route
- * style cannot silently narrow CI.
- */
-const ROUTE_LINE_RE = /^[-+]\s*<\/?Route\b.*>(?:\s*)$/;
-const LAZY_PAGE_LINE_RE = /^[-+]\s*const\s+[A-Z][A-Za-z0-9_$]*\s*=\s*lazyWithReload\(\(\s*\)\s*=>\s*import\((['"])\.\/pages\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*(?:\.(?:jsx?|tsx?))?\1\)\);?\s*$/;
-
-export const isRouteOnlyAppDiff = (diff) => {
-  if (typeof diff !== 'string' || !diff.trim()) return false;
-  const changedLines = diff.split('\n').filter((line) => /^[+-]/.test(line) && !/^(?:\+\+\+|---)/.test(line));
-  return changedLines.length > 0 && changedLines.every((line) => ROUTE_LINE_RE.test(line) || LAZY_PAGE_LINE_RE.test(line));
 };
 
 export function isSharedClientDependency(path) {

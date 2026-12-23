@@ -77,7 +77,7 @@ export default function PromptGuardHfAccessNotice({ tokenPresent, tokenSource, t
       <button
         type="button"
         onClick={() => setReplacing(true)}
-        className="mt-2 text-xs underline text-gray-400 hover:text-white"
+        className="mt-2 text-xs underline text-port-text-muted hover:text-port-text pointer-coarse:min-h-11"
       >
         Use a different token
       </button>
