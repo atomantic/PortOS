@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateCarried } from './bundleCarried.js';
+import { rebindSong, validateCarried } from './bundleCarried.js';
 import { omitFromMusicVideoBundle } from './bundleOmissions.js';
 
 const file = 'music-video/mv-example/dev/mvd-a/v1.md';
