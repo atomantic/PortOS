@@ -532,11 +532,11 @@ const PRODUCERS = [
     drillTo: '/creative-commission',
     async gather() {
       const { readNewSketches } = await import('./creativeSketches/store.js');
-      const fresh = await readNewSketches();
-      return fresh.count ? [fresh] : [];
+      const [{ count, newest_at: newestAt }, timezone] = await Promise.all([readNewSketches(), getUserTimezone()]);
+      return count ? [{ count, newestAt, day: todayInTimezone(timezone, newestAt) }] : [];
     },
-    // One quiet row for everything new. Dismissed, it stays away until another day brings something.
-    map({ count, newest_at: newestAt }) {
+    // One quiet row for everything new. Dismissed, it stays away until another of the user's days brings something.
+    map({ count, newestAt, day }) {
       return {
         id: 'ideas:new',
         title: count === 1 ? '1 new idea' : `${count} new ideas`,
@@ -545,7 +545,7 @@ const PRODUCERS = [
         severity: 'normal',
         required: false,
         isRecommendation: true,
-        occurrence: newestAt.toISOString().slice(0, 10),
+        occurrence: day,
         operations: [],
         drillTo: '/creative-commission',
         drillLabel: 'Look at them',

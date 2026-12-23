@@ -2062,10 +2062,12 @@ it('surfaces source watch changes with the matched rule, link and mark-seen oper
 it('points at everything new in the Ideas feed with one optional row, and none when nothing is new', async () => {
   const ideaRows = async () => (await buildQueue()).items.filter((item) => item.source === 'ideas');
   expect(await ideaRows()).toEqual([]);
+  // The evening of January 4 for the user: dismissed then, the row is back with the set of the next morning.
+  userTimezone.getUserTimezone.mockResolvedValue('America/Los_Angeles');
   ideasFeed.readNewSketches.mockResolvedValue({ count: 6, newest_at: new Date('2026-01-05T06:00:00Z') });
   expect(await ideaRows()).toEqual([expect.objectContaining({
     id: 'ideas:new', title: '6 new ideas', required: false, isRecommendation: true,
-    occurrence: '2026-01-05', drillTo: '/creative-commission', operations: [],
+    occurrence: '2026-01-04', drillTo: '/creative-commission', operations: [],
     triageOperations: expect.arrayContaining([expect.objectContaining({ id: 'dismiss' })]),
   })]);
 });
