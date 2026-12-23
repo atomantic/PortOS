@@ -8,8 +8,10 @@
  * reaches for the whole collection.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
+import { mkdir, mkdtemp, rm } from 'fs/promises';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import { PATHS } from '../lib/fileUtils.js';
 import { request } from '../lib/testHelper.js';
@@ -39,8 +41,13 @@ vi.mock('../services/brain/brainLinks.js', () => ({
 
 vi.mock('../services/repoCloner.js', async () => {
   const actual = await vi.importActual('../services/repoCloner.js');
-  return { isDerivedClonePath: actual.isDerivedClonePath, pullRepo: vi.fn() };
+  return { isDerivedClonePath: vi.fn(actual.isDerivedClonePath), pullRepo: vi.fn(actual.pullRepo) };
 });
+
+vi.mock('../lib/bufferedSpawn.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  bufferedSpawn: vi.fn(),
+}));
 
 vi.mock('../services/cos/cosTaskStore.js', () => ({ addTask: vi.fn() }));
 
@@ -60,6 +67,8 @@ vi.mock('../lib/openFolder.js', () => ({ openFolderInSystemExplorer: vi.fn() }))
 import * as brainStorage from '../services/brain/brainStorage.js';
 import * as brainLinks from '../services/brain/brainLinks.js';
 import { restudyRepoLink } from '../services/repoIntake.js';
+import { isDerivedClonePath } from '../services/repoCloner.js';
+import { bufferedSpawn } from '../lib/bufferedSpawn.js';
 import linkRoutes from './brainLinks.js';
 
 const buildApp = () => {
@@ -223,6 +232,42 @@ describe('POST /api/brain/links/:id/clone', () => {
     const res = await request(app).post('/api/brain/links/repo-link/clone');
 
     expect(res.status).toBe(404);
+  });
+});
+
+describe('POST /api/brain/links/:id/pull', () => {
+  let checkout;
+  beforeAll(async () => {
+    checkout = await mkdtemp(join(tmpdir(), 'portos-pull-'));
+  });
+  afterAll(() => rm(checkout, { recursive: true, force: true }));
+
+  const pull = async ({ cloned = true, git } = {}) => {
+    if (cloned) await mkdir(join(checkout, '.git'), { recursive: true });
+    else await rm(join(checkout, '.git'), { recursive: true, force: true });
+    brainStorage.getLinkById.mockResolvedValue({ id: 'repo-link', isRepo: true, localPath: checkout });
+    isDerivedClonePath.mockReturnValueOnce(true);
+    bufferedSpawn.mockResolvedValue(git);
+    return request(app).post('/api/brain/links/repo-link/pull').send({});
+  };
+
+  it.each([
+    ['a missing checkout', { cloned: false }, 409, 'NOT_CLONED'],
+    ['a pull that runs out of time', { git: { success: false, timedOut: true, stdout: '', stderr: '' } }, 504, 'GIT_TIMEOUT'],
+    ['a refused pull', { git: { success: false, code: 128, stdout: '', stderr: 'fatal: Not possible to fast-forward, aborting.' } }, 409, 'GIT_PULL_FAILED'],
+  ])('answers %s with a typed status', async (_name, options, status, code) => {
+    const res = await pull(options);
+
+    expect(res.status).toBe(status);
+    expect(res.body.code).toBe(code);
+  });
+
+  it('redacts credentials in the refusal it passes on', async () => {
+    const stderr = "fatal: unable to access 'https://user:example-secret@example.com/r.git/'";
+    const res = await pull({ git: { success: false, code: 128, stdout: '', stderr } });
+
+    expect(res.body.error).toContain('example.com/r.git/');
+    expect(res.body.error).not.toContain('example-secret');
   });
 });
 
