@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 
 import { selectModelForRole, selectModelForTask } from './agentModelSelection.js';
 
@@ -12,9 +12,7 @@ const PROVIDER = {
 const benignTask = { description: 'organize the weekly digest', taskType: 'user' };
 
 describe('selectModelForTask — no implicit tier routing (#8149)', () => {
-  beforeEach(() => vi.clearAllMocks());
-
-  it('runs an unpinned task on the provider default, whatever its history', async () => {
+  it('runs an unpinned task on the provider default', async () => {
     const result = await selectModelForTask({ ...benignTask, metadata: { analysisType: 'claim-issue' } }, PROVIDER);
     expect(result).toEqual({ model: 'default-model', tier: 'default', reason: 'provider-default' });
   });
