@@ -53,6 +53,8 @@ vi.mock('../services/codeAnimation/projectStore.js', () => ({
   getRevisionRecord: vi.fn(async () => ({ id: 'revision', files: [], manifest: { renderer: { kind: 'browser' }, audio: { kind: 'silence' } } })),
   startStageRun: vi.fn(async () => {}),
   saveStageRun: vi.fn(async () => {}),
+  startImportRecord: vi.fn(),
+  failImportRecord: vi.fn(async () => {}),
 }));
 vi.mock('../lib/nativeTrash.js', () => ({ moveToNativeTrash: vi.fn(async () => {}) }));
 vi.mock('../services/codeAnimation/poster.js', () => ({
@@ -119,7 +121,7 @@ import { maintenance } from '../lib/maintenanceAdmission.js';
 import { summarizeSystemActivity } from '../lib/systemIdle.js';
 import { enqueueJob } from '../services/mediaJobQueue/index.js';
 import { captureCodeAnimationPoster, settleCodeAnimationPoster } from '../services/codeAnimation/poster.js';
-import { saveStageRun } from '../services/codeAnimation/projectStore.js';
+import { saveStageRun, startImportRecord } from '../services/codeAnimation/projectStore.js';
 import { createBlenderJob, updateBlenderJob } from '../services/film/jobs.js';
 import routes from './codeAnimation.js';
 import { LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
@@ -301,19 +303,27 @@ describe('DELETE /api/code-animation/projects/:id', () => {
   const remove = () => request(makeApp()).delete(`/api/code-animation/projects/${id}`);
   // Each kind's own folder, and a way to start a job that runs until the returned function ends it.
   const kinds = [
-    ['film', ['code-animation', 'films', id], async () => {
+    ['film', 'a render', ['code-animation', 'films', id], async () => {
       const job = createBlenderJob({ kind: 'code-animation', id, emit: () => {} }, { kind: 'cut', quality: 'preview' });
       return () => updateBlenderJob(job, { status: 'canceled' });
     }],
-    ['package', ['code-animations', 'projects', id], async () => {
+    ['package', 'a stage run', ['code-animations', 'projects', id], async () => {
       let end;
       saveStageRun.mockReturnValue(new Promise((resolve) => { end = resolve; }));
       expect((await request(makeApp()).post(`/api/code-animation/projects/${id}/stage-runs`).send({})).status).toBe(202);
       return () => end();
     }],
+    ['package', 'an import', ['code-animations', 'projects', id], async () => {
+      let end;
+      startImportRecord.mockReturnValue(new Promise((resolve) => { end = () => resolve(false); }));
+      const { body } = await request(makeApp()).get('/api/code-animation/packages/starter/blender');
+      const importing = request(makeApp()).post(`/api/code-animation/projects/${id}/import`).send(body).then((res) => res);
+      await vi.waitFor(() => expect(startImportRecord).toHaveBeenCalled());
+      return async () => { end(); await importing; };
+    }],
   ];
 
-  it.each(kinds)('moves a %s to the Trash with its files, and refuses while one of its jobs runs', async (kind, path, startJob) => {
+  it.each(kinds)('moves a %s to the Trash with its files, and refuses during %s', async (kind, _job, path, startJob) => {
     productions.set(id, { id, kind, title: 'Example', candidateRevisionId: 'revision', budgets: {}, localSettings: {} });
     const directory = join(PATHS.data, ...path);
     mkdirSync(directory, { recursive: true });
@@ -321,7 +331,7 @@ describe('DELETE /api/code-animation/projects/:id', () => {
     const busy = await remove();
     expect([busy.status, busy.body.code]).toEqual([409, 'CODE_ANIMATION_PRODUCTION_BUSY']);
     expect(moveToNativeTrash).not.toHaveBeenCalled();
-    endJob();
+    await endJob();
 
     moveToNativeTrash.mockRejectedValueOnce(Object.assign(new Error('refused'), { code: 'TRASH_REFUSED' }));
     await vi.waitFor(async () => expect((await remove()).body.code).toBe('CODE_ANIMATION_TRASH_FAILED'));

@@ -15,7 +15,8 @@ import * as store from './projectStore.js';
 import { stageProjectFiles, readProjectFiles, sourceHashOf, ownedStorageRetained } from './projectFiles.js';
 import { activeStageRunIds, hasActiveStageRun } from './stages.js';
 
-const activeImports = new Set();
+// runId → projectId of every package import still writing its files.
+const activeImports = new Map();
 
 export async function getProductionProject(id) {
   const project = await store.getProjectRecord(id);
@@ -59,14 +60,15 @@ export async function deleteProductionProject(id) {
   const project = await getProductionProject(id);
   if (project.kind === 'film') {
     const owner = await codeAnimationFilmOwner(id);
-    const [{ activeBlenderJobs, hasBlenderSync }, { withBlenderRenderAdmission }] = await Promise.all([import('../film/jobs.js'), import('../film/queue.js')]);
-    // On the film's render queue: a render asked for meanwhile waits, then finds no film.
-    await withBlenderRenderAdmission(owner, () => {
-      if (activeBlenderJobs(owner).length || hasBlenderSync(owner)) throw productionBusy();
-      return trashProduction(id, owner.workspaceDir);
+    const [{ activeBlenderJobs, reserveBlenderSync }, { withBlenderRenderAdmission }] = await Promise.all([import('../film/jobs.js'), import('../film/queue.js')]);
+    // On the film's render queue: a render asked for meanwhile waits, then finds no film. A sync is held off the same way.
+    await withBlenderRenderAdmission(owner, async () => {
+      const release = activeBlenderJobs(owner).length ? null : reserveBlenderSync(owner);
+      if (!release) throw productionBusy();
+      await trashProduction(id, owner.workspaceDir).finally(release);
     });
   } else {
-    if (hasActiveStageRun(id)) throw productionBusy();
+    if (hasActiveStageRun(id) || [...activeImports.values()].includes(id)) throw productionBusy();
     await trashProduction(id, join(PATHS.data, 'code-animations', 'projects', id));
   }
   emitCodeAnimationChanged(id, 'deleted');
@@ -77,7 +79,7 @@ export async function deleteProductionProject(id) {
 export const listProductionProjects = page => store.pageProjectRecords(page);
 export async function getProductionHistory(id, page) {
   await getProductionProject(id);
-  await store.interruptImports(id, [...activeImports]);
+  await store.interruptImports(id, [...activeImports.keys()]);
   await store.interruptStageRuns(id, activeStageRunIds);
   return store.pageProjectHistory(id, page);
 }
@@ -89,7 +91,7 @@ export async function importProductionPackage(projectId, input) {
   const revisionId = randomUUID();
   const totalBytes = summarizeCodeAnimationPackage(pkg).totalBytes;
   let staged = false;
-  activeImports.add(runId);
+  activeImports.set(runId, projectId);
   try {
     const allowed = await store.startImportRecord(runId, projectId, {
       kind: 'package-import', packageHash: pkg.revisionHash, executed: false,
