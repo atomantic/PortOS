@@ -118,7 +118,8 @@ export default function WorldOverviewTab({ project, draft, setDraft, onSaved }) 
         </button>
         {confirming && (
           <InlineConfirmRow autoFocus aria-label={`Confirm deleting ${project.name}`}
-            question={`Delete "${project.name}"? The linked universe and mood board are kept.`}
+            question={`Delete "${project.name}"? Its running work stops.`}
+            description={`The linked universe, mood board, Catalog items and Blender models are kept${project.scene?.filmId ? ', and its scene film stays in Productions' : ''}.`}
             onConfirm={() => { setConfirming(false); remove(); }} onCancel={() => setConfirming(false)} />
         )}
       </section>

@@ -18,6 +18,7 @@ export const listCodeAnimationProjects = ({ cursor, signal, limit = 50, kind, so
   request(`/code-animation/projects?${new URLSearchParams({ limit, ...(cursor ? { cursor } : {}), ...(kind ? { kind } : {}), ...(sort ? { sort } : {}) })}`, { signal, silent: true });
 export const createCodeAnimationProject = (input, options) => request('/code-animation/projects', { method: 'POST', body: JSON.stringify(input), ...options });
 export const getCodeAnimationProject = (id, options) => request(`/code-animation/projects/${encodeURIComponent(id)}`, options);
+export const deleteCodeAnimationProject = (id, options) => request(`/code-animation/projects/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 export const updateCodeAnimationProject = (id, input, options) => request(`/code-animation/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input), ...options });
 export const importCodeAnimationPackage = (id, pkg, options) => request(`/code-animation/projects/${encodeURIComponent(id)}/import`, { method: 'POST', body: JSON.stringify(pkg), ...options });
 export const acceptCodeAnimationSource = (id, revisionId, options) => request(`/code-animation/projects/${encodeURIComponent(id)}/accept`, { method: 'POST', body: JSON.stringify({ revisionId }), ...options });

@@ -1,14 +1,19 @@
 /** Production persistence is data-only; later stages own contained execution. */
 import { randomUUID } from 'crypto';
+import { join } from 'path';
+import { PATHS } from '../../lib/paths.js';
+import { pathExists } from '../../lib/fileCore.js';
+import { moveToNativeTrash } from '../../lib/nativeTrash.js';
 import { codeAnimationPackageSchema, summarizeCodeAnimationPackage } from '../../lib/codeAnimation/package.js';
 import { codeAnimationProjectSchema, codeAnimationProjectPatchSchema } from '../../lib/codeAnimation/projects.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { emitCodeAnimationChanged } from './events.js';
+import { codeAnimationFilmOwner } from './films.js';
 import * as store from './projectStore.js';
 import { stageProjectFiles, readProjectFiles, sourceHashOf, ownedStorageRetained } from './projectFiles.js';
-import { activeStageRunIds } from './stages.js';
+import { activeStageRunIds, hasActiveStageRun } from './stages.js';
 
 const activeImports = new Set();
 
@@ -28,6 +33,45 @@ export async function patchProductionProject(id, input) {
   const project = await store.patchProjectRecord(id, validateRequest(codeAnimationProjectPatchSchema, input));
   emitCodeAnimationChanged(id);
   return project;
+}
+
+const productionBusy = () => new ServerError('A job is still running for this production. Cancel it or let it finish, then delete the production.',
+  { status: 409, code: 'CODE_ANIMATION_PRODUCTION_BUSY' });
+
+// Files and row leave together, so a backup never holds one without the other.
+const trashProduction = (id, directory) => withBackupAssetPublication(async () => {
+  if (await pathExists(directory)) {
+    await moveToNativeTrash([directory]).catch(error => {
+      throw new ServerError(`Could not move the production's files to the Trash (${error.code || error.message}). Nothing was deleted.`, {
+        status: 500, code: 'CODE_ANIMATION_TRASH_FAILED',
+      });
+    });
+  }
+  await store.deleteProjectRecord(id);
+});
+
+/**
+ * Delete a film or a package project. Its own files (source, renders, runs) go to the system Trash
+ * before the row is removed, so a refused Trash leaves it as it was. Finished videos in Media
+ * History, its soundtrack, Catalog items and Music Video copies are separate items and stay.
+ */
+export async function deleteProductionProject(id) {
+  const project = await getProductionProject(id);
+  if (project.kind === 'film') {
+    const owner = await codeAnimationFilmOwner(id);
+    const [{ activeBlenderJobs, hasBlenderSync }, { withBlenderRenderAdmission }] = await Promise.all([import('../film/jobs.js'), import('../film/queue.js')]);
+    // On the film's render queue: a render asked for meanwhile waits, then finds no film.
+    await withBlenderRenderAdmission(owner, () => {
+      if (activeBlenderJobs(owner).length || hasBlenderSync(owner)) throw productionBusy();
+      return trashProduction(id, owner.workspaceDir);
+    });
+  } else {
+    if (hasActiveStageRun(id)) throw productionBusy();
+    await trashProduction(id, join(PATHS.data, 'code-animations', 'projects', id));
+  }
+  emitCodeAnimationChanged(id, 'deleted');
+  console.log(`🗑️ Production ${id.slice(0, 8)} deleted`);
+  return { id, deleted: true };
 }
 
 export const listProductionProjects = page => store.pageProjectRecords(page);

@@ -646,6 +646,24 @@ describe('World Project workspace', () => {
     await waitFor(() => expect(screen.queryByText(/own code was edited/)).toBeNull());
   });
 
+  it('offers Make scene again once the scene film was deleted', async () => {
+    const concepts = [{ catalogId: 'desk', blenderModelId: 'bmodel-1' }];
+    const world = (filmId) => project({ concepts, conceptItems: [], runs: [], scene: { filmId, createdAt: '2026-01-01T00:00:00.000Z' } });
+    api.getWorldProject.mockResolvedValue(world('film-gone'));
+    api.getWorldScene.mockRejectedValue(Object.assign(new Error('The scene film was deleted. Make the scene again.'), { code: 'WORLD_SCENE_FILM_MISSING', status: 409 }));
+    renderAt(`/world-builder/${ID}/direct`);
+    expect(await screen.findByText(/The scene film was deleted/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Scene tab' }));
+    const make = await screen.findByRole('button', { name: 'Make scene' });
+    api.createWorldScene.mockResolvedValue(world('film-new'));
+    api.getWorldScene.mockResolvedValue({ filmId: 'film-new', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] });
+    await userEvent.click(make);
+    expect(await screen.findByRole('link', { name: 'Open the scene film' })).toHaveAttribute('href', '/code-animation/production/films/film-new');
+    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete project' }));
+    expect(screen.getByText(/its scene film stays in Productions/)).toBeInTheDocument();
+  });
+
   it('holds Make scene until a concept has a built model', async () => {
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [] }));
     api.getWorldScene.mockResolvedValue({ filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null });
