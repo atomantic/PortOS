@@ -82,15 +82,17 @@ async function applyCorrection({ from, triaged, corrected, source, accountId }) 
 }
 
 /**
- * Remove the rules a deleted mail account recorded. Rules with no `accountId` predate per-account rules; they
- * go only once no Outlook or Teams account remains (`remainingAccountCount` counts those). Other accounts' rules stay.
+ * Remove the rules a deleted mail account recorded. A rule with no `accountId` predates per-account rules; it goes
+ * once no account of its source is among `remainingTypes`, the types of the accounts that stay.
  */
-export function purgeTriageRules(accountId, { remainingAccountCount } = {}) {
+export function purgeTriageRules(accountId, { remainingTypes } = {}) {
   if (typeof accountId !== 'string' || !accountId) return Promise.resolve({ deleted: 0 });
-  const clearLegacy = remainingAccountCount === 0;
+  // A rule older than `source` could be from either kind of mailbox.
+  const isOrphan = (rule) => Array.isArray(remainingTypes) && !rule.accountId
+    && !(rule.source ? [rule.source] : TRIAGE_RULE_SOURCES).some(source => remainingTypes.includes(source));
   return queueWrite(async () => {
     const data = await loadRules();
-    const kept = data.rules.filter(rule => !(rule.accountId === accountId || (clearLegacy && !rule.accountId)));
+    const kept = data.rules.filter(rule => rule.accountId !== accountId && !isOrphan(rule));
     const deleted = data.rules.length - kept.length;
     if (deleted) {
       data.rules = kept;

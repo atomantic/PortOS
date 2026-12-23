@@ -146,7 +146,7 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
   // Derived copies (subjects, previews, participants) live in the Timeline, Tribe (#12984),
   // and machine-local decision corpora (#23353).
   // Lazy: these reach settings/DB modules that most route suites (and boot) never need.
-  const [humanActivity, { deleteAutoTouchpoints }, { purgeMessageDecisionCorpora }, { purgeTriageRules, TRIAGE_RULE_SOURCES }] = await Promise.all([
+  const [humanActivity, { deleteAutoTouchpoints }, { purgeMessageDecisionCorpora }, { purgeTriageRules }] = await Promise.all([
     import('../services/humanActivity.js'),
     import('../services/tribe.js'),
     import('../services/decisionExamples.js'),
@@ -157,9 +157,7 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
   const remainingAccounts = ((await messageAccounts.listAccounts()) ?? [])
     .filter((account) => account.id !== req.params.id);
   await purgeMessageDecisionCorpora(req.params.id, { remainingAccountCount: remainingAccounts.length });
-  // Triage rules only come from Outlook and Teams corrections, so only those accounts keep legacy rules alive.
-  const remainingMailCount = remainingAccounts.filter((account) => TRIAGE_RULE_SOURCES.includes(account.type)).length;
-  await purgeTriageRules(req.params.id, { remainingAccountCount: remainingMailCount });
+  await purgeTriageRules(req.params.id, { remainingTypes: remainingAccounts.map((account) => account.type) });
   await messageAccounts.deleteAccount(req.params.id);
   emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
   res.status(204).send();

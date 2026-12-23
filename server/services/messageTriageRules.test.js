@@ -85,33 +85,33 @@ describe('messageTriageRules account scope and erasure', () => {
     expect((await listRules()).map(r => r.accountId).sort()).toEqual([A, B].sort());
   });
 
-  it('purges only the deleted account rules while another mail account remains', async () => {
+  it('purges only the deleted account rules while another account of the same source remains', async () => {
     await recordCorrection(fix('a@example.com', A));
     await recordCorrection(fix('b@example.com', B));
     await recordCorrection({ from: 'legacy@example.com', triaged: 'archive', corrected: 'delete', source: 'outlook' });
 
-    expect(await purgeTriageRules(A, { remainingAccountCount: 1 })).toEqual({ deleted: 1 });
+    expect(await purgeTriageRules(A, { remainingTypes: ['outlook'] })).toEqual({ deleted: 1 });
     expect((await listRules()).map(r => r.senderPattern).sort()).toEqual(['b@example.com', 'legacy@example.com']);
   });
 
-  it('also purges rules with no accountId once no Outlook or Teams account remains', async () => {
+  it('also purges rules with no accountId once no account of their source remains', async () => {
     await recordCorrection(fix('a@example.com', A));
     await recordCorrection({ from: 'legacy@example.com', triaged: 'archive', corrected: 'delete', source: 'teams' });
 
-    expect(await purgeTriageRules(A, { remainingAccountCount: 0 })).toEqual({ deleted: 2 });
+    expect(await purgeTriageRules(A, { remainingTypes: ['outlook', 'gmail'] })).toEqual({ deleted: 2 });
     expect(await listRules()).toEqual([]);
   });
 
   it('does not write when nothing matches', async () => {
     await recordCorrection(fix('b@example.com', B));
     const before = fs.content;
-    expect(await purgeTriageRules(A, { remainingAccountCount: 1 })).toEqual({ deleted: 0 });
+    expect(await purgeTriageRules(A, { remainingTypes: ['outlook'] })).toEqual({ deleted: 0 });
     expect(fs.content).toBe(before);
   });
 
   it('ignores a missing account id', async () => {
     await recordCorrection(fix('b@example.com', B));
-    expect(await purgeTriageRules('', { remainingAccountCount: 0 })).toEqual({ deleted: 0 });
+    expect(await purgeTriageRules('', { remainingTypes: [] })).toEqual({ deleted: 0 });
     expect(await listRules()).toHaveLength(1);
   });
 });

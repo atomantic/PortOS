@@ -176,7 +176,7 @@ describe('mailbox deletion cleanup with isolated persisted stores', () => {
     ]) expect(response.status).toBe(409);
   });
 
-  it('erases a deleted mail account triage rules, keeps other accounts, and clears legacy rules only with no mail account left', async () => {
+  it('erases a deleted mail account triage rules, keeps other accounts, and clears legacy rules once no account of their source is left', async () => {
     const work = await accounts.createAccount({ name: 'Example work', type: 'outlook' });
     const chat = await accounts.createAccount({ name: 'Example chat', type: 'teams' });
     const rulesFile = join(PATHS.messages, 'triage-rules.json');
@@ -184,12 +184,13 @@ describe('mailbox deletion cleanup with isolated persisted stores', () => {
     await persist(rulesFile, { rules: [
       rule('work@example.com', { source: 'outlook', accountId: work.id, exampleSubject: 'Example private subject' }),
       rule('chat@example.com', { source: 'teams', accountId: chat.id }),
-      rule('legacy@example.com', { source: 'outlook' }),
+      rule('legacy-work@example.com', { source: 'outlook' }),
+      rule('legacy-chat@example.com', { source: 'teams' }),
     ] });
     const senders = async () => (await readFile(rulesFile, 'utf8').then(JSON.parse)).rules.map(r => r.senderPattern).sort();
 
     expect((await request(app).delete(`/api/messages/accounts/${work.id}`)).status).toBe(204);
-    expect(await senders()).toEqual(['chat@example.com', 'legacy@example.com']);
+    expect(await senders()).toEqual(['chat@example.com', 'legacy-chat@example.com']);
     expect(await readFile(rulesFile, 'utf8')).not.toContain('Example private subject');
 
     expect((await request(app).delete(`/api/messages/accounts/${chat.id}`)).status).toBe(204);
