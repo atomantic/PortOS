@@ -45,19 +45,29 @@ afterEach(() => {
   resumeWork.recover.mockReset().mockResolvedValue({ checked: 0 });
   resumeWork.queue.mockClear(); resumeWork.mind.mockClear();
 });
-const notifyJournalChange = async () => {
-  const previousCount = sent.length;
-  gate.notify('rename', 'state.json');
-  await vi.advanceTimersByTimeAsync(99);
-  expect(sent).toHaveLength(previousCount);
-  await vi.advanceTimersByTimeAsync(1);
-};
 
 describe('maintenance notifications', () => {
   it('keeps detailed invalidations but only pushes the coarse readiness projection when it changes', async () => {
     vi.useFakeTimers();
     bindMaintenanceIo(io);
     const maintenance = gate.admission;
+    const statusSpy = vi.spyOn(maintenance, 'statusAsync');
+    const measureDisk = vi.spyOn(maintenance, 'agentDiskPressureAsync');
+    const drainPoll = async () => {
+      // Both readiness inputs use real asynchronous filesystem I/O. The fake
+      // debounce timer fires the read, but does not await its completion.
+      await Promise.allSettled([...statusSpy.mock.results, ...measureDisk.mock.results].map(r => r.value));
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    const notifyJournalChange = async () => {
+      const previousCount = sent.length;
+      gate.notify('rename', 'state.json');
+      await vi.advanceTimersByTimeAsync(99);
+      expect(sent).toHaveLength(previousCount);
+      await vi.advanceTimersByTimeAsync(1);
+      await drainPoll();
+    };
     expect(watch).toHaveBeenCalledWith(maintenance.directory, expect.any(Function));
 
     // Normal admit/settle churn rewrites the journal but not the banner projection.
@@ -102,13 +112,7 @@ describe('maintenance notifications', () => {
 
     // External disk changes are observable even with no journal mutations.
     const journalEvents = count('maintenance:changed');
-    const statusSpy = vi.spyOn(maintenance, 'statusAsync');
-    const drainPoll = async () => {
-      await Promise.allSettled(statusSpy.mock.results.map(r => r.value));
-      await Promise.resolve();
-      await Promise.resolve();
-    };
-    const measureDisk = vi.spyOn(maintenance, 'agentDiskPressureAsync').mockResolvedValue('low');
+    measureDisk.mockResolvedValue('low');
     await vi.advanceTimersByTimeAsync(15_000);
     await vi.waitFor(() => expect(sent.at(-1)).toEqual({ name: 'maintenance:readiness', payload: { state: 'normal', blockerCount: 0, agentDiskPressure: 'low' } }));
     await drainPoll();
