@@ -25,6 +25,18 @@ describe('carried Music Video bundle entries', () => {
     expect(() => validateCarried(value)).toThrow(/Music Video/);
   });
 
+  it('leaves a separated vocal stem out and conditions on the song instead', () => {
+    const project = { id: 'mv-example', scenes: [], vocalStemFilename: 'a.wav', vocalStemMasterFilename: 'song.wav', vocalStemDerived: true, performanceConditioningSource: 'vocal-stem' };
+    expect(omitFromMusicVideoBundle(project)).toEqual({ project: { id: 'mv-example', scenes: [], performanceConditioningSource: 'master' }, omitted: ['Vocal stem (separate it from the song again)'] });
+    const uploaded = { ...project, vocalStemDerived: false };
+    expect(omitFromMusicVideoBundle(uploaded)).toEqual({ project: uploaded, omitted: [] });
+  });
+
+  it('keeps timing made from an older song out of date after the song is renamed', () => {
+    const project = { audioAnalysis: { bpm: 120, masterFilename: 'old.wav' }, lyricTimingMasterFilename: 'song.wav', vocalStemMasterFilename: 'old.wav' };
+    expect(rebindSong(project, 'song.wav', 'film-new.wav')).toEqual({ lyricTimingMasterFilename: 'film-new.wav' });
+  });
+
   it('leaves an already clean project unchanged and lists nothing', () => {
     const project = { id: 'mv-example', scenes: [], excerpts: [], productionRuns: [], publishKit: null, concept: { universeStyle: 'kept' } };
     expect(omitFromMusicVideoBundle(project)).toEqual({ project, omitted: [] });

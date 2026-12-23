@@ -119,9 +119,14 @@ async function planMusicVideoExport(id) {
   const stripped = omitFromMusicVideoBundle(source), omitted = stripped.omitted;
   let project = stripped.project;
   if (project.audioLayers !== undefined) project.audioLayers = normalizeAudioLayers(project.audioLayers);
+  const isGone = async (area, filename) => !isFilmBundleAssetName(area, filename)
+    || !await lstat(join(PATHS[area], filename)).then(info => info.isFile(), () => false);
+  if (project.vocalStemFilename && await isGone('music', project.vocalStemFilename)) {
+    project = withoutVocalStem(project);
+    omitted.push('Vocal stem (its file is missing)');
+  }
   const cover = project.publishKit?.coverArt;
-  if (cover?.filename && (!isFilmBundleAssetName('videoThumbnails', cover.filename)
-    || !await lstat(join(PATHS.videoThumbnails, cover.filename)).then(info => info.isFile(), () => false))) {
+  if (cover?.filename && await isGone('videoThumbnails', cover.filename)) {
     const { coverArt: _coverArt, ...kit } = project.publishKit;
     project.publishKit = kit;
     omitted.push('Publish kit cover art (its file is missing)');
@@ -183,7 +188,7 @@ async function planMusicVideoExport(id) {
     const info = await lstat(join(PATHS.data, ...directory.split('/'))).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
     if (!info?.isDirectory()) throw conflict('A Music Video document revision is missing');
   }
-  const version = omitted.length || soundTracks.length || devFiles.length || project.soundBed || project.audioLayers?.length
+  const version = omitted.length || soundTracks.length || devFiles.length || project.soundBed || project.audioLayers?.length || project.vocalStemFilename || project.excerpts?.length
     || project.devArtifacts?.length || project.publishKit ? 3 : hasDocumentVersions(project) ? 2 : 1;
   const manifest = { format: 'portos.music-video.bundle', version,
     ...(version === 3 ? { omitted, ...(soundTracks.length ? { soundTracks } : {}), ...(devFiles.length ? { devFiles } : {}) } : {}),
@@ -347,7 +352,7 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
       const carried = remapCarried(cleared.project, { projectId: id, trackIds: sound.trackIds, localName: (area, name) => published.get(keyOf(area, name)).filename });
       const mapped = remapDocumentDirectories(carried, documentMap);
       const omitted = [...new Set([...(plan.manifest.omitted || []), ...cleared.omitted])];
-      // Layer, sound and cover files can be removed or replaced later, so they are not pinned as retained media.
+      // Layer, stem, sound and cover files can be removed or replaced later, so they are not pinned as retained media.
       const pinned = new Set([...refs.images].map(name => keyOf('images', name)));
       for (const row of history) { pinned.add(keyOf('videos', row.filename)); if (row.thumbnail) pinned.add(keyOf('videoThumbnails', row.thumbnail)); }
       const releasable = new Set(plan.carried.media.map(ref => keyOf(ref.area, ref.filename)).filter(key => !pinned.has(key)));

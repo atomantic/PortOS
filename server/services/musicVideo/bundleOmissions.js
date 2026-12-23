@@ -48,7 +48,13 @@ export function withoutVocalStem(project) {
 
 /** Returns a copy of `project` with the left-out state cleared, and the user-facing list of what had content. */
 export function omitFromMusicVideoBundle(project) {
-  const next = { ...project }, omitted = new Set();
+  const omitted = new Set();
+  let next = { ...project };
+  // A stem the director uploaded cannot be separated from the song again, so only a separated one stays behind.
+  if (next.vocalStemFilename && next.vocalStemDerived === true) {
+    omitted.add('Vocal stem (separate it from the song again)');
+    next = withoutVocalStem(next);
+  }
   const drop = (key, label, cleared) => {
     if (next[key] === undefined) return;
     if (present(next[key])) omitted.add(label);
@@ -61,9 +67,6 @@ export function omitFromMusicVideoBundle(project) {
     next.excerpts = kept;
   }
   drop('dcpExports', 'DCP exports', []);
-  drop('vocalStemFilename', 'Vocal stem');
-  delete next.vocalStemMasterFilename;
-  delete next.vocalStemDerived;
   drop('midiTranscription', 'MIDI transcription', null);
   delete next.midiTranscriptionError;
   drop('autonomousRun', 'Finished or stopped run records');
