@@ -146,6 +146,13 @@ describe('both editors share one comparison', () => {
     expect(musicVideoCompareMedia([owner, again]).at(-1).trim).toEqual({ startSec: 3, endSec: 7 });
   });
 
+  it('trims a shot before the song to the length it plays there, and never sends less than a frame', () => {
+    const [cold] = musicVideoCompareMedia([{ sceneId: 'cold', videoHistoryId: 'a.mp4', offsetFrames: 24, preMusic: { durationSec: 3 } }]);
+    expect(cold.trim).toEqual({ startSec: 1, endSec: 4 });
+    const [slow] = filmCompareMedia([{ sceneId: 'S1', startSec: 0, endSec: 0.1, speedFps: -18, takes: [{ filename: 'a.mp4', video: true }] }]);
+    expect(slow.trim).toEqual({ startSec: 0, endSec: 0.042 });
+  });
+
   it('trims a sped-up Film shot to its whole source window', () => {
     const [film] = filmCompareMedia([{ sceneId: 'S1', startSec: 0, endSec: 2, clipStartSec: 1, speedFps: 24, takes: [{ filename: 'a.mp4', video: true }] }]);
     expect(film.trim).toEqual({ startSec: 1, endSec: 5 });
