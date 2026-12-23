@@ -1,6 +1,6 @@
 {
   "name": "portos",
-  "version": "8.3.0",
+  "version": "9.0.0",
   "private": true,
   "description": "Local dev machine App OS portal",
   "author": "Adam Eivy (@antic|@atomantic)",
@@ -64,6 +64,7 @@
     "audit:pages": "node scripts/audit/pages.js",
     "audit:endpoints": "node scripts/audit/endpoints.js",
     "audit:ci": "node scripts/audit/ci.js",
+    "audit:ci-outcomes": "node scripts/audit/ciOutcomes.js",
     "pregate": "exec node scripts/pregate.js",
     "quality:complexity": "node server/scripts/complexity-report.js",
     "quality:snapshot": "node scripts/publish-quality-snapshot.js",

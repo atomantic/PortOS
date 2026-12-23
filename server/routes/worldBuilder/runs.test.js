@@ -9,7 +9,7 @@ import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { resolveCliEffort } from '../../lib/provider/providerModels.js';
 
-const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, items: {}, media: {}, prompt: null, queued: [], failMutate: 0, created: [] }));
+const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, items: {}, media: {}, prompt: null, queued: [], failMutate: 0, created: [], holdMutate: null }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -20,6 +20,8 @@ vi.mock('../../services/modelStore.js', async () => {
   return {
     createJsonRowStore: ({ deriveStatus }) => ({
       mutateModel: async (id, mutate) => {
+        // A slow write, held until the test releases it.
+        if (world.holdMutate) await world.holdMutate.wait(mutate);
         // A write that fails after earlier steps succeeded (a lost connection, a crash).
         if (world.failMutate > 0) { world.failMutate -= 1; throw new Error('Database unavailable'); }
         const current = live(id);
@@ -64,12 +66,15 @@ vi.mock('../../services/codeAnimation/execution.js', () => ({ getCodeAnimationEx
 })) }));
 
 // Blender model doubles: a build settles on the next tick with the report the test queues.
-const blender = vi.hoisted(() => ({ models: new Map(), reports: [], uploads: [], asset: null, toolReady: true, holdStart: null, onStart: null }));
+const blender = vi.hoisted(() => ({ models: new Map(), reports: [], uploads: [], asset: null, toolReady: true, holdStart: null, onStart: null, renders: true, holdBuild: false, srcHash: 'src-1' }));
+// The hash of a model's source as it is now (a rig refuses source that is not the published build's).
+vi.mock('../../services/blenderWorkspace/treeHash.js', async (original) => ({ ...await original(), hashSourceEntries: vi.fn(async () => ({ tree: blender.hashOf?.() ?? blender.srcHash })) }));
+vi.mock('../../services/blenderWorkspace/sourceTree.js', async (original) => ({ ...await original(), walkSourceTree: vi.fn(async () => []) }));
 vi.mock('../../services/blenderModels/store.js', async () => {
   const { modelLifecycleEvents } = await import('../../services/modelLifecycleEvents.js');
   return {
     BLENDER_MODEL_CHANGED: 'blender-model:changed',
-    getModel: vi.fn(async (id) => structuredClone(blender.models.get(id) ?? null)),
+    getModel: vi.fn(async (id) => JSON.parse(JSON.stringify(blender.models.get(id) ?? null))),
     announceBlenderModel: (id) => modelLifecycleEvents.emit('blender-model:changed', { id }),
   };
 });
@@ -91,6 +96,7 @@ vi.mock('../../services/blenderModels/models.js', () => ({
     return { id };
   }),
   writeBlenderModelFile: vi.fn(async (id, path, content) => { blender.models.get(id).files[path] = content; }),
+  readBlenderModelFile: vi.fn(async (id, path) => ({ path, content: blender.models.get(id).files[path] })),
   publishBlenderModelBuild: vi.fn(async (id, buildId) => { blender.models.get(id).publishedBuildId = buildId; }),
   getBlenderModelBuildFile: vi.fn(async (id, buildId) => ({ absolute: blender.asset.absolute, buildId })),
 }));
@@ -104,12 +110,13 @@ vi.mock('../../services/blenderModels/build.js', async () => {
       model.builds.push(build);
       const report = blender.reports.shift();
       blender.onStart?.();
-      setImmediate(() => {
+      build.finish = () => {
         if (build.status !== 'running') return;
         Object.assign(build, { status: 'complete', publishable: report.publishable });
         build.report = report;
         modelLifecycleEvents.emit('blender-model:changed', { id });
-      });
+      };
+      if (!blender.holdBuild) setImmediate(build.finish);
       return { job: {}, build: { ...build } };
     }),
     cancelBlenderModelBuild: vi.fn((id, buildId) => {
@@ -121,9 +128,17 @@ vi.mock('../../services/blenderModels/build.js', async () => {
     }),
   };
 });
-vi.mock('../../services/blenderModels/review.js', () => ({
-  readBuildReport: vi.fn(async (id, buildId) => blender.models.get(id).builds.find((b) => b.id === buildId).report),
-}));
+vi.mock('../../services/blenderModels/review.js', async () => {
+  const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
+  return {
+    readBuildReport: vi.fn(async (id, buildId) => blender.models.get(id).builds.find((b) => b.id === buildId).report),
+    resolveBlenderModelReviewFile: vi.fn(async (id, buildId, name) => {
+      if (!blender.renders) throw new Refusal('That review file is not on this machine', { status: 404, code: 'NOT_FOUND' });
+      return { absolute: `/example/renders/${buildId}/${name}`, type: 'image/png' };
+    }),
+  };
+});
+vi.mock('../../services/blenderModels/jobs.js', () => ({ blenderModelJobsSettled: vi.fn(async () => {}) }));
 vi.mock('../../services/catalog/catalogMedia.js', () => ({
   uploadIngredientMediaFile: vi.fn(async (input) => { blender.uploads.push(input); return { mediaKey: 'models/lamp.glb' }; }),
 }));
@@ -152,6 +167,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   world.queued = [];
   world.failMutate = 0;
+  world.holdMutate = null;
   world.created = [];
   world.providers = {
     api: { id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' },
@@ -197,8 +213,14 @@ describe('World Builder role capability (real provider checks, no doubles)', () 
     expect(tuiReviewer.status).toBe(400);
     expect(tuiReviewer.body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     expect((await request(app).put(`${BASE}/${ID}/roles`).send({ editor: { providerId: 'opencode' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
-    // A role the stages do not run yet keeps any agent.
-    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ assembler: { providerId: 'tui' } })).status).toBe(200);
+    // The director reads the person's instruction and answers shots and lights as data, so it runs without host tools.
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ director: { providerId: 'opencode' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    // The animator reads the person's brief and answers beats as data, so it runs without host tools.
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ animator: { providerId: 'opencode' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    // The rigger rigs the model from its views, so it must see them without host tools too.
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ rigger: { providerId: 'tui' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    // The assembler lays the scene out from the environment's images, so it must see them without host tools.
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ assembler: { providerId: 'tui' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     // The modeler writes the script from the images, so it must see them without host tools.
     expect((await request(app).put(`${BASE}/${ID}/roles`).send({ modeler: { providerId: 'tui' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     expect((await request(app).put(`${BASE}/${ID}/roles`).send({ reviewer: { providerId: 'codex' } })).status).toBe(200);
@@ -400,6 +422,13 @@ describe('World Builder concept design (#25619)', () => {
 
 describe('World Builder asset build (#25620)', () => {
   const MODEL_PY = 'import bpy\n\ndef describe(ctx):\n    return {}\n\ndef build(ctx):\n    pass\n';
+  // The reviewer passes unless a test queues its verdicts; every other prompt is the modeler's.
+  const say = (modeler, reviews = []) => {
+    world.prompt = async (args) => {
+      if (args.source.endsWith('-review')) return { text: JSON.stringify(reviews.shift() ?? { verdict: 'pass', findings: [] }) };
+      return typeof modeler === 'function' ? modeler(args) : modeler;
+    };
+  };
   const answer = (code, json) => ({ text: `Here it is.\n\n\`\`\`python\n${code}\`\`\`\n\n\`\`\`json\n${JSON.stringify(json)}\n\`\`\`` });
 
   beforeEach(async () => {
@@ -409,6 +438,9 @@ describe('World Builder asset build (#25620)', () => {
     blender.toolReady = true;
     blender.holdStart = null;
     blender.onStart = null;
+    blender.hashOf = null;
+    blender.renders = true;
+    blender.holdBuild = false;
     const { mkdtemp, writeFile } = await import('node:fs/promises');
     const { join } = await import('node:path');
     const { tmpdir } = await import('node:os');
@@ -431,7 +463,7 @@ describe('World Builder asset build (#25620)', () => {
       { publishable: true, findings: [] },
     ];
     const replies = [answer(MODEL_PY, { mapsUsed: { side: { normals: 'n1.png' } }, notes: 'Used the side normals.' }), answer(MODEL_PY.replace('pass', 'return None'), { notes: 'Fixed the height.' })];
-    world.prompt = async () => replies.shift();
+    say(() => replies.shift());
 
     const started = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     expect(started.status, JSON.stringify(started.body)).toBe(200);
@@ -462,7 +494,7 @@ describe('World Builder asset build (#25620)', () => {
 
     // A rebuild continues in the same Blender model.
     blender.reports = [{ publishable: true, findings: [] }];
-    world.prompt = async () => answer(MODEL_PY, {});
+    say(answer(MODEL_PY, {}));
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     await settled();
     expect(blender.models.size).toBe(1);
@@ -471,7 +503,7 @@ describe('World Builder asset build (#25620)', () => {
 
   it('fails after the last attempt still has errors, and when the answer has no model script', async () => {
     blender.reports = [1, 2, 3].map(() => ({ publishable: false, findings: [{ severity: 'error', code: 'NO_PARTS', message: 'No parts' }] }));
-    world.prompt = async () => answer(MODEL_PY, {});
+    say(answer(MODEL_PY, {}));
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     await settled();
     expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('after 3 attempts') });
@@ -480,7 +512,7 @@ describe('World Builder asset build (#25620)', () => {
     // The workspace stays on the concept, for the next build or a hand edit.
     expect(project().concepts[0].blenderModelId).toBe([...blender.models.keys()][0]);
 
-    world.prompt = async () => ({ text: 'I cannot build that.' });
+    say({ text: 'I cannot build that.' });
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     await settled();
     expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('model.py') });
@@ -488,7 +520,7 @@ describe('World Builder asset build (#25620)', () => {
 
   it('records the views the modeler was given, so a view replaced during the build leaves the model out of date', async () => {
     blender.reports = [{ publishable: true, findings: [] }];
-    world.prompt = async () => answer(MODEL_PY, {});
+    say(answer(MODEL_PY, {}));
     blender.onStart = () => { world.media.lamp[0] = { mediaKey: 'front-new.png', kind: 'reference', library: { view: { slot: 'front' } } }; };
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     await settled();
@@ -505,7 +537,7 @@ describe('World Builder asset build (#25620)', () => {
     let releaseStart;
     blender.holdStart = new Promise((resolve) => { releaseStart = resolve; });
     blender.reports = [{ publishable: true, findings: [] }];
-    world.prompt = async () => answer(MODEL_PY, {});
+    say(answer(MODEL_PY, {}));
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
     const { startBlenderModelBuild, cancelBlenderModelBuild } = await import('../../services/blenderModels/build.js');
     await vi.waitFor(() => expect(startBlenderModelBuild).toHaveBeenCalled());
@@ -517,6 +549,173 @@ describe('World Builder asset build (#25620)', () => {
     expect(blender.models.get(modelId).publishedBuildId).toBeNull();
     expect(blender.uploads).toEqual([]);
     expect(lastRun()).toMatchObject({ status: 'canceled' });
+  });
+
+  it('has the reviewer compare renders of a clean build with the views, rebuilds on major findings, and publishes the one that passes', async () => {
+    world.rows.get(ID).roles.reviewer = { providerId: 'codex', model: 'gpt-5.5', effort: 'low' };
+    blender.reports = [{ publishable: true, findings: [] }, { publishable: true, findings: [] }];
+    const major = { verdict: 'needs-work', findings: [
+      { severity: 'major', target: 'shade', summary: 'The shade is a cylinder; the views show a cone.', suggestedFix: 'Taper it.' },
+      { severity: 'minor', target: 'base', summary: 'Slightly dark.', suggestedFix: '' },
+    ] };
+    say(answer(MODEL_PY, {}), [major, { verdict: 'pass', findings: [] }]);
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    await settled();
+
+    const calls = runPromptThroughProvider.mock.calls.map(([args]) => args);
+    expect(calls.map((c) => c.source)).toEqual(['world-builder-build', 'world-builder-build-review', 'world-builder-build', 'world-builder-build-review']);
+    const model = blender.models.get([...blender.models.keys()][0]);
+    const [first, second] = model.builds;
+    expect(calls[1]).toMatchObject({ model: 'gpt-5.5', effort: 'low', toolFree: true, allowFallback: false });
+    expect(calls[1].screenshots).toEqual(['/example/images/front.png', '/example/images/side.png',
+      ...['front', 'right', 'back', 'left', 'three-quarter'].map((view) => `/example/renders/${first.id}/${view}-textured.png`)]);
+    expect(calls[1].prompt).toContain('7. render of the model from the three-quarter');
+    expect(calls[2].prompt).toContain('[major] shade: The shade is a cylinder');
+    expect(model.publishedBuildId).toBe(second.id);
+    expect(lastRun()).toMatchObject({ status: 'complete', publishedBuildId: second.id, reviewer: { providerId: 'codex' } });
+    expect(lastRun().attempts.map((a) => a.review.verdict)).toEqual(['needs-work', 'pass']);
+  });
+
+  it('publishes the last clean build when the review rounds run out, and skips the review when nothing rendered', async () => {
+    blender.reports = [1, 2, 3].map(() => ({ publishable: true, findings: [] }));
+    const blocker = { verdict: 'needs-work', findings: [{ severity: 'blocker', target: 'whole', summary: 'Not a lamp.', suggestedFix: '' }] };
+    say(answer(MODEL_PY, {}), [blocker, blocker, blocker]);
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    await settled();
+    const model = blender.models.get([...blender.models.keys()][0]);
+    expect(model.builds).toHaveLength(3);
+    expect(model.publishedBuildId).toBe(model.builds[2].id);
+    expect(lastRun()).toMatchObject({ status: 'complete' });
+    expect(lastRun().attempts.at(-1).review.findings[0].summary).toBe('Not a lamp.');
+
+    blender.renders = false;
+    blender.reports = [{ publishable: true, findings: [] }];
+    vi.clearAllMocks();
+    say(answer(MODEL_PY, {}));
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    await settled();
+    expect(runPromptThroughProvider.mock.calls.map(([args]) => args.source)).toEqual(['world-builder-build']);
+    expect(lastRun()).toMatchObject({ status: 'complete' });
+    expect(lastRun().attempts[0].review.note).toContain('not reviewed');
+  });
+
+  describe('admission under overlapping requests', () => {
+    const addConcepts = (keys) => {
+      for (const key of keys) {
+        world.items[key] = { id: key, name: key, type: 'object', payload: {} };
+        world.media[key] = [{ mediaKey: `${key}-front.png`, kind: 'reference', library: { view: { slot: 'front' } } }];
+        world.rows.get(ID).concepts.push({ catalogId: key, type: 'object', approved: true, modelBuildId: null });
+      }
+    };
+    const target = (catalogId) => ({ kind: 'build', target: { type: 'concept', catalogId } });
+    const runningBuilds = () => [...blender.models.values()].flatMap((m) => m.builds).filter((b) => b.status === 'running');
+    // Hold every project write from now on (the runs being recorded) until released.
+    const holdRecording = () => {
+      const held = [];
+      world.holdMutate = { wait: () => new Promise((resolve) => held.push(resolve)) };
+      return { held, releaseAll: () => { world.holdMutate = null; for (const resolve of held.splice(0)) resolve(); } };
+    };
+
+    it('admits at most two of three simultaneous builds and refuses a second build of the same concept', async () => {
+      addConcepts(['chair', 'desk']);
+      blender.holdBuild = true;
+      blender.reports = [1, 2, 3].map(() => ({ publishable: true, findings: [] }));
+      say(answer(MODEL_PY, {}));
+      const gate = holdRecording();
+      const posts = ['lamp', 'chair', 'desk', 'lamp'].map((id) => request(app).post(`${BASE}/${ID}/runs`).send(target(id)));
+      const pending = Promise.all(posts.map((p) => p.then((res) => res)));
+      await vi.waitFor(() => expect(gate.held).toHaveLength(3));
+      gate.releaseAll();
+      const results = await pending;
+      expect(results.map((r) => r.body.code ?? r.status)).toEqual([200, 200, 200, 'WORLD_BUILD_RUNNING']);
+      const statuses = Object.fromEntries(project().runs.map((r) => [r.target.catalogId, r.status]));
+      expect(statuses).toEqual({ lamp: 'running', chair: 'running', desk: 'queued' });
+      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(2));
+      for (let i = 0; i < 3; i += 1) {
+        await vi.waitFor(() => expect(runningBuilds().length).toBeGreaterThan(0));
+        expect(runningBuilds().length).toBeLessThanOrEqual(2);
+        runningBuilds()[0].finish();
+      }
+      await settled();
+      expect(project().runs.map((r) => r.status)).toEqual(['complete', 'complete', 'complete']);
+    });
+
+    it('starts a build queued while the running ones finished during its recording', async () => {
+      addConcepts(['chair', 'desk']);
+      blender.holdBuild = true;
+      blender.reports = [1, 2, 3].map(() => ({ publishable: true, findings: [] }));
+      say(answer(MODEL_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send(target('lamp'));
+      await request(app).post(`${BASE}/${ID}/runs`).send(target('chair'));
+      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(2));
+      const gate = holdRecording();
+      const third = request(app).post(`${BASE}/${ID}/runs`).send(target('desk')).then((res) => res);
+      await vi.waitFor(() => expect(gate.held).toHaveLength(1));
+      // Both running builds end while the third is still being recorded as queued.
+      world.holdMutate = null;
+      for (const build of runningBuilds()) build.finish();
+      await vi.waitFor(() => expect(project().runs.filter((r) => r.status === 'complete')).toHaveLength(2));
+      gate.releaseAll();
+      expect((await third).status).toBe(200);
+      await vi.waitFor(() => expect(runningBuilds()).toHaveLength(1));
+      runningBuilds()[0].finish();
+      await settled();
+      expect(project().runs.find((r) => r.target.catalogId === 'desk')).toMatchObject({ status: 'complete' });
+    });
+  });
+
+  it('refuses a build whose reviewer cannot look at images', async () => {
+    world.rows.get(ID).roles.reviewer = { providerId: 'tui', model: null, effort: null };
+    expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    expect(project().runs).toEqual([]);
+  });
+
+  it('builds all approved concepts without an up-to-date model, two at a time, and the rest wait queued', async () => {
+    const views = (key) => [
+      { mediaKey: `${key}-front.png`, kind: 'reference', library: { view: { slot: 'front' } } },
+      { mediaKey: `${key}-side.png`, kind: 'reference', library: { view: { slot: 'side' } } },
+    ];
+    for (const key of ['chair', 'desk', 'shelf', 'rug']) {
+      world.items[key] = { id: key, name: key, type: 'object', payload: {} };
+      world.media[key] = views(key);
+      world.rows.get(ID).concepts.push({ catalogId: key, type: 'object', approved: key !== 'rug', modelBuildId: null });
+    }
+    // The shelf already has a model built from its current views.
+    world.media.shelf.push({ mediaKey: 'models/shelf.glb', kind: 'model', library: { builtFrom: { front: 'shelf-front.png', side: 'shelf-side.png' } } });
+    blender.holdBuild = true;
+    blender.reports = [1, 2, 3].map(() => ({ publishable: true, findings: [] }));
+    say(answer(MODEL_PY, {}));
+
+    const res = await request(app).post(`${BASE}/${ID}/runs/build-all`).send({});
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.buildAll).toEqual({ started: 3, skipped: [{ catalogId: 'shelf', name: 'shelf', reason: 'has an up-to-date model' }] });
+    const byTarget = () => Object.fromEntries(project().runs.map((r) => [r.target.catalogId, r.status]));
+    expect(byTarget()).toEqual({ lamp: 'running', chair: 'running', desk: 'queued' });
+    expect(project().runs.find((r) => r.target.catalogId === 'desk').startedAt).toBeNull();
+
+    // Build all again: what is running or queued is skipped, not doubled.
+    const again = await request(app).post(`${BASE}/${ID}/runs/build-all`).send({});
+    expect(again.body.buildAll.started).toBe(0);
+    expect(again.body.buildAll.skipped.map((s) => s.reason)).toEqual(['already building', 'already building', 'already building', 'has an up-to-date model']);
+
+    // A queued build can be stopped before it starts.
+    const desk = project().runs.find((r) => r.target.catalogId === 'desk');
+    await request(app).post(`${BASE}/${ID}/runs/${desk.id}/cancel`).send({});
+    expect(byTarget().desk).toBe('canceled');
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: { type: 'concept', catalogId: 'desk' } });
+    expect(byTarget().desk).toBe('queued');
+
+    // When a running build ends, the queued one starts.
+    const finishOne = async () => {
+      await vi.waitFor(() => expect([...blender.models.values()].flatMap((m) => m.builds).some((b) => b.status === 'running')).toBe(true));
+      [...blender.models.values()].flatMap((m) => m.builds).find((b) => b.status === 'running').finish();
+    };
+    await finishOne();
+    await vi.waitFor(() => expect(byTarget().desk).toBe('running'));
+    await finishOne();
+    await finishOne();
+    await settled();
+    expect(byTarget()).toEqual({ lamp: 'complete', chair: 'complete', desk: 'complete' });
   });
 
   it('refuses a build without Trusted local Blender or while the same concept is building', async () => {
@@ -531,5 +730,141 @@ describe('World Builder asset build (#25620)', () => {
     release(new Error('stopped'));
     await settled();
     expect(project().runs.filter((r) => r.kind === 'build')).toHaveLength(1);
+  });
+
+  describe('rig run (#25622)', () => {
+    const KIM_MODEL = 'bmodel-00000009-0000-4000-8000-000000000000';
+    const SIZE = { x: 0.5, y: 0.3, z: 1.7 };
+    const RIGGED_PY = MODEL_PY.replace('pass', 'pass\n\ndef pose(ctx, action, t):\n    return {}');
+    const rigReport = ({ actions = ['walk', 'sit', 'reach', 'carry'], parts = ['torso', 'hand_left', 'hand_right'], size = SIZE } = {}) => ({
+      publishable: true, findings: [],
+      describe: { sizeMeters: size, parts: parts.map((id) => ({ id })) },
+      checks: { motion: { controls: [{ id: 'elbow_r' }, { id: 'knee_l' }], actions: actions.map((id) => ({ id, error: null })) } },
+    });
+    const kim = { type: 'concept', catalogId: 'kim' };
+
+    beforeEach(() => {
+      blender.srcHash = 'src-1';
+      // The source hash follows Kim's model.py: the published one hashes as its build recorded.
+      blender.hashOf = () => (blender.models.get(KIM_MODEL)?.files['model.py'] === MODEL_PY ? 'src-1' : 'src-edited');
+      world.items.kim = { id: 'kim', name: 'Kim', type: 'character', payload: { dimensions: { heightM: 1.7 } } };
+      world.media.kim = [
+        { mediaKey: 'kim-front.png', kind: 'reference', library: { view: { slot: 'front' } } },
+        { mediaKey: 'kim-depth.png', kind: 'reference', role: 'map:depth', library: { derivedFrom: { mediaKey: 'kim-front.png' }, map: { type: 'depth', source: { mode: 'codex' }, check: { ok: true, reasons: [] } } } },
+        // A newer, unrelated model attached to the item, built from today's view.
+        { mediaKey: 'models/kim-other.glb', kind: 'model', library: { builtFrom: { front: 'kim-front.png' } } },
+        // The published model, built from a front view since replaced: the rig stays as out of date as it.
+        { mediaKey: 'models/kim.glb', kind: 'model', library: { builtFrom: { front: 'kim-front-old.png' } } },
+      ];
+      blender.models.set(KIM_MODEL, {
+        id: KIM_MODEL, name: 'Kim', files: { 'model.py': MODEL_PY }, publishedBuildId: 'build-20261201T000000Z-00000000',
+        builds: [{ id: 'build-20261201T000000Z-00000000', status: 'complete', publishable: true, srcHash: 'src-1', report: rigReport({ actions: [] }) }],
+      });
+      world.rows.get(ID).concepts.push({ catalogId: 'kim', type: 'character', approved: true, modelBuildId: 'run-old', blenderModelId: KIM_MODEL });
+      world.rows.get(ID).runs.push({ id: 'run-old', kind: 'build', status: 'complete', agent: null, startedAt: null, finishedAt: null, error: null,
+        target: kim, blenderModelId: KIM_MODEL, publishedBuildId: 'build-20261201T000000Z-00000000', modelMediaKey: 'models/kim.glb' });
+      world.rows.get(ID).roles.rigger = { providerId: 'codex', model: 'gpt-5.5', effort: 'medium' };
+    });
+
+    it('rigs the published model, sends back a rig missing a cast action, then publishes the one with every action and hand', async () => {
+      blender.reports = [rigReport({ actions: ['walk', 'sit'] }), rigReport()];
+      const replies = [answer(RIGGED_PY, { notes: 'Hinges at the joints.' }), answer(RIGGED_PY, { notes: 'Added reach and carry.' })];
+      say((args) => replies.shift() ?? args);
+
+      const started = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      expect(started.status, JSON.stringify(started.body)).toBe(200);
+      // The rigger sees the views, not the maps the shape was built from.
+      expect(started.body.runs.at(-1).images.map((i) => i.mediaKey)).toEqual(['kim-front.png']);
+      await settled();
+
+      const calls = runPromptThroughProvider.mock.calls.map(([args]) => args);
+      expect(calls.map((c) => c.source)).toEqual(['world-builder-rig', 'world-builder-rig', 'world-builder-rig-review']);
+      expect(calls[0]).toMatchObject({ model: 'gpt-5.5', effort: 'medium', toolFree: true, allowFallback: false });
+      expect(calls[0].prompt).toContain('hand_left and hand_right');
+      expect(calls[0].prompt).toContain('ids exactly walk, sit, reach, carry');
+      expect(calls[0].prompt).toContain(MODEL_PY.trim());
+      expect(calls[1].prompt).toContain('rig-actions-missing: A cast member needs the actions walk, sit, reach, carry; missing or not evaluated: reach, carry.');
+
+      const model = blender.models.get(KIM_MODEL);
+      expect(lastRun().error ?? null).toBeNull();
+      expect(model.publishedBuildId).toBe(model.builds[2].id);
+      expect(model.files['model.py']).toBe(RIGGED_PY);
+      expect(blender.uploads).toEqual([expect.objectContaining({
+        ingredientId: 'kim',
+        library: { builtFrom: { front: 'kim-front-old.png' }, motion: { controls: ['elbow_r', 'knee_l'], actions: ['walk', 'sit', 'reach', 'carry'] } },
+      })]);
+      const run = lastRun();
+      expect(run).toMatchObject({ kind: 'rig', status: 'complete', blenderModelId: KIM_MODEL, notes: 'Added reach and carry.', rigActions: ['walk', 'sit', 'reach', 'carry'] });
+      expect(run.attempts.map((a) => a.publishable)).toEqual([false, true]);
+      expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ blenderModelId: KIM_MODEL, rigRunId: run.id, rigActions: ['walk', 'sit', 'reach', 'carry'] });
+
+      // A rebuild from the views replaces the rig, so the concept is no longer rigged.
+      blender.reports = [{ publishable: true, findings: [] }];
+      say(answer(MODEL_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: kim });
+      await settled();
+      expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ rigRunId: null, rigActions: null });
+    });
+
+    it('keeps the last good model and its source when no rig builds cleanly, so Rig runs again', async () => {
+      blender.reports = [
+        rigReport({ size: { ...SIZE, z: 1.9 } }),
+        rigReport({ parts: ['torso', 'hand_right'] }),
+        { publishable: false, findings: [{ severity: 'error', code: 'sweep-overlap', message: 'forearm_r and torso pass through each other' }] },
+      ];
+      const scripts = [1, 2, 3].map((n) => answer(RIGGED_PY.replace('return {}', `return {"try": ${n}}`), {}));
+      say(() => scripts.shift());
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('The rig still had build errors after 3 attempts') });
+      expect(lastRun().attempts.map((a) => a.findings.map((f) => f.code))).toEqual([['rig-size-changed'], ['rig-hands-missing'], ['sweep-overlap']]);
+      expect(blender.models.get(KIM_MODEL).publishedBuildId).toBe('build-20261201T000000Z-00000000');
+      expect(blender.uploads).toEqual([]);
+      // The failed rig's last script is taken back out, so the workspace is the published source again.
+      expect(blender.models.get(KIM_MODEL).files['model.py']).toBe(MODEL_PY);
+      blender.reports = [rigReport()];
+      say(answer(RIGGED_PY, {}));
+      const again = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      expect(again.status, JSON.stringify(again.body)).toBe(200);
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'complete' });
+    });
+
+    it('keeps an edit a person made while the rig failed', async () => {
+      blender.reports = [1, 2, 3].map(() => ({ publishable: false, findings: [{ severity: 'error', code: 'sweep-overlap', message: 'overlap' }] }));
+      blender.onStart = () => { if (blender.reports.length === 0) blender.models.get(KIM_MODEL).files['model.py'] = 'edited by hand'; };
+      say(answer(RIGGED_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'failed' });
+      expect(blender.models.get(KIM_MODEL).files['model.py']).toBe('edited by hand');
+    });
+
+    it('leaves the rig\'s view provenance unknown when the run that published the model is gone', async () => {
+      world.rows.get(ID).runs = [];
+      blender.reports = [rigReport()];
+      say(answer(RIGGED_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      await settled();
+      expect(blender.uploads[0].library).toEqual({ builtFrom: null, motion: { controls: ['elbow_r', 'knee_l'], actions: ['walk', 'sit', 'reach', 'carry'] } });
+    });
+
+    it('refuses an environment, an unbuilt concept, a model whose source changed since publishing, and a second run on the concept', async () => {
+      world.items.hall = { id: 'hall', name: 'Hall', type: 'place', payload: {} };
+      world.rows.get(ID).concepts.push({ catalogId: 'hall', type: 'place', approved: true, modelBuildId: null });
+      const start = (target) => request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target });
+      expect((await start({ type: 'concept', catalogId: 'hall' })).body.code).toBe('WORLD_RIG_TYPE');
+      expect((await start(lamp)).body.code).toBe('WORLD_RIG_NO_MODEL');
+      blender.models.get(KIM_MODEL).files['model.py'] = 'edited by hand';
+      expect((await start(kim)).body.code).toBe('WORLD_RIG_SOURCE_CHANGED');
+      blender.models.get(KIM_MODEL).files['model.py'] = MODEL_PY;
+      let release;
+      runPromptThroughProvider.mockImplementationOnce(() => new Promise((_resolve, reject) => { release = reject; }));
+      await start(kim);
+      expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: kim })).body.code).toBe('WORLD_BUILD_RUNNING');
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+      release(new Error('stopped'));
+      await settled();
+    });
   });
 });

@@ -239,6 +239,20 @@ describe('python sidecars, external tools and machine-local state', () => {
     const product = { ...TREE, 'server/lib/a.js': `import { readFileSync } from 'node:fs';\nimport { join } from 'node:path';\nexport const a = () => readFileSync(join(__dirname, '..', '..', '${DATA}', 'settings.json'));\n` };
     expect(keyOf(product).floor.memoizable).toBe(true);
   });
+
+  // The run-wide data/ leak guard is in every suite's workspace base: refusing its listing would turn the memo off (#25683).
+  it('lets only the global-setup leak guard list the data tree, and still refuses its other machine-local reads', () => {
+    const DATA = ['da', 'ta'].join('');
+    const floorWith = (script, read) => keyOf({
+      ...TREE,
+      'server/vitest.config.js': `export default { globalSetup: [new URL('../scripts/${script}', import.meta.url).href] };\n`,
+      [`scripts/${script}`]: `import { readdirSync } from 'node:fs';\nimport { homedir } from 'node:os';\nimport { join } from 'node:path';\nexport const setup = () => readdirSync(${read});\n`,
+    }).floor;
+    const dataTree = `join(import.meta.dirname, '../${DATA}')`;
+    expect(floorWith('vitestTempRootSetup.js', dataTree).memoizable).toBe(true);
+    expect(floorWith('otherSetup.js', dataTree)).toMatchObject({ memoizable: false, reason: expect.stringContaining(`machine-local state (${DATA})`) });
+    expect(floorWith('vitestTempRootSetup.js', "join(homedir(), '.portos')")).toMatchObject({ memoizable: false, reason: expect.stringContaining('machine-local state (~)') });
+  });
 });
 
 describe('Git reached through a product module', () => {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Box, Check, Plus, Search, Trash2 } from '../icons';
+import { Bone, Box, Check, Plus, Search, Trash2 } from '../icons';
 import IngredientPicker from '../IngredientPicker';
 import WorldConceptDesign from './WorldConceptDesign';
 import FormField from '../ui/FormField';
@@ -8,7 +8,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { detailTabPath, libraryForType } from '../../lib/creativeLibraries';
 import { createCatalogIngredient } from '../../services/apiCatalog';
-import { addWorldConcept, removeWorldConcept, startWorldRun, updateWorldConcept } from '../../services/apiWorldBuilder.js';
+import { addWorldConcept, buildAllWorldConcepts, removeWorldConcept, startWorldRun, updateWorldConcept } from '../../services/apiWorldBuilder.js';
 
 const TYPES = ['character', 'object', 'place'];
 const MAP_LABELS = { depth: 'depth', normals: 'normals', mask: 'mask' };
@@ -23,7 +23,8 @@ function readiness(item) {
   return parts.join(' · ');
 }
 
-function ConceptRow({ concept, busy, building, buildBlocker, onApprove, onBuild, onRemove }) {
+function ConceptRow({ concept, busy, building, buildBlocker, onApprove, onBuild, onRig, onRemove }) {
+  // `building` is null or the build or rig run on it: `{ kind, status }`, status 'queued' or 'running'.
   const [confirming, setConfirming] = useState(false);
   const { item } = concept;
   const library = libraryForType(concept.type);
@@ -42,7 +43,7 @@ function ConceptRow({ concept, busy, building, buildBlocker, onApprove, onBuild,
         : <div className="h-14 w-14 shrink-0 rounded bg-port-bg" aria-hidden="true" />}
       <div className="min-w-0 flex-1">
         <Link to={detailTabPath(library, item.id, '3d')} className="text-sm font-medium text-port-text hover:underline">{item.name}</Link>
-        <p className="text-xs text-port-text-muted">{library?.singular} · {readiness(item)}</p>
+        <p className="text-xs text-port-text-muted">{library?.singular} · {readiness(item)}{concept.rigActions?.length ? ` · rigged: ${concept.rigActions.join(', ')}` : ''}</p>
         {concept.blenderModelId && (
           <Link to={`/3d/blender/${encodeURIComponent(concept.blenderModelId)}`} className="text-xs text-port-accent hover:underline">Open its Blender model</Link>
         )}
@@ -53,9 +54,16 @@ function ConceptRow({ concept, busy, building, buildBlocker, onApprove, onBuild,
           {concept.approved && <Check size={12} aria-hidden="true" />}{concept.approved ? 'Approved' : 'Approve'}
         </button>
         {concept.approved && (
-          <button type="button" disabled={busy || building || Boolean(buildBlocker)} onClick={onBuild} title={buildBlocker || 'The modeler builds it in Blender and saves the model on the item'}
+          <button type="button" disabled={busy || Boolean(building) || Boolean(buildBlocker)} onClick={onBuild} title={buildBlocker || 'The modeler builds it in Blender and saves the model on the item'}
             className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1">
-            <Box size={12} aria-hidden="true" />{building ? 'Building' : item.models ? 'Rebuild model' : 'Build model'}
+            <Box size={12} aria-hidden="true" />{building?.kind === 'build' ? (building.status === 'queued' ? 'Queued' : 'Building') : item.models ? 'Rebuild model' : 'Build model'}
+          </button>
+        )}
+        {concept.type !== 'place' && concept.blenderModelId && item.models > 0 && (
+          <button type="button" disabled={busy || Boolean(building) || Boolean(buildBlocker)} onClick={onRig}
+            title={buildBlocker || 'The rigger gives the model joints and the actions scenes use, then it is built and checked again'}
+            className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 inline-flex items-center gap-1">
+            <Bone size={12} aria-hidden="true" />{building?.kind === 'rig' ? (building.status === 'queued' ? 'Queued' : 'Rigging') : concept.rigActions?.length ? 'Rig again' : 'Rig'}
           </button>
         )}
         {confirming
@@ -78,7 +86,9 @@ export default function WorldConceptsTab({ project, onSaved }) {
   const [picking, setPicking] = useState(false);
   const [name, setName] = useState('');
   const items = Array.isArray(project.conceptItems) ? project.conceptItems : [];
-  const buildingIds = new Set((project.runs || []).filter((r) => r.kind === 'build' && r.status === 'running').map((r) => r.target?.catalogId));
+  const buildState = new Map((project.runs || []).filter((r) => (r.kind === 'build' || r.kind === 'rig') && (r.status === 'running' || r.status === 'queued'))
+    .map((r) => [r.target?.catalogId, { kind: r.kind, status: r.status }]));
+  const [buildAllResult, setBuildAllResult] = useState(null);
   const buildBlocker = project.tool?.ready ? null : 'Building needs Blender in Trusted local mode';
   const library = libraryForType(type);
 
@@ -118,15 +128,34 @@ export default function WorldConceptsTab({ project, onSaved }) {
         : (
           <>
           {items.some((c) => c.approved) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={busy || Boolean(buildBlocker)} title={buildBlocker || undefined}
+                onClick={() => run(async () => {
+                  const { buildAll, ...next } = await buildAllWorldConcepts(project.id, {}, { silent: true });
+                  setBuildAllResult(buildAll);
+                  return next;
+                })}>
+                <Box size={14} aria-hidden="true" /> Build all
+              </button>
+              {buildAllResult && (
+                <p role="status" className="text-xs text-port-text-muted">
+                  {buildAllResult.started ? `Started ${buildAllResult.started}.` : 'Nothing to build.'}
+                  {buildAllResult.skipped.length > 0 && ` Skipped: ${buildAllResult.skipped.map((s) => `${s.name} (${s.reason})`).join(', ')}.`}
+                </p>
+              )}
+            </div>
+          )}
+          {items.some((c) => c.approved) && (
             <p className="text-xs text-port-text-muted">
-              Build model has the modeler write a Python script from the concept's images, then runs that script in Blender on this computer with your permissions (Trusted local). It is asked not to touch files or the network, but nothing stops it, so build only concepts whose images and text you trust.
+              Build model has the modeler write a Python script from the concept's images, and Rig has the rigger add joints and actions to it; either then runs that script in Blender on this computer with your permissions (Trusted local). It is asked not to touch files or the network, but nothing stops it, so build only concepts whose images and text you trust.
             </p>
           )}
           <ul className="space-y-2" aria-label="Concepts">
             {items.map((concept) => (
-              <ConceptRow key={concept.catalogId} concept={concept} busy={busy} building={buildingIds.has(concept.catalogId)} buildBlocker={buildBlocker}
+              <ConceptRow key={concept.catalogId} concept={concept} busy={busy} building={buildState.get(concept.catalogId) || null} buildBlocker={buildBlocker}
                 onApprove={(approved) => run(() => updateWorldConcept(project.id, concept.catalogId, { approved }, { silent: true }))}
                 onBuild={() => run(() => startWorldRun(project.id, { kind: 'build', target: { type: 'concept', catalogId: concept.catalogId } }, { silent: true }))}
+                onRig={() => run(() => startWorldRun(project.id, { kind: 'rig', target: { type: 'concept', catalogId: concept.catalogId } }, { silent: true }))}
                 onRemove={() => run(() => removeWorldConcept(project.id, concept.catalogId, { silent: true }))} />
             ))}
           </ul>

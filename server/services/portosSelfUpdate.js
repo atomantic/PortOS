@@ -15,7 +15,8 @@ const TAG_PATTERN = /^v\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?$/;
 /**
  * Which run this is, and therefore what the caller is allowed to launch:
  *
- * - `release`   — update TO a newer GitHub release. Requires a known release tag.
+ * - `release`   — update TO a newer GitHub release, installing the commit its
+ *                 tag names. Requires a known release tag.
  * - `reconcile` — finish a half-updated install (issue #1779): run update.sh
  *                 even with no newer release. Gated on the install ACTUALLY
  *                 being out of sync, so a cached release tag can't force
@@ -44,9 +45,8 @@ function assertCanRun(status, mode) {
 }
 
 /**
- * The tag this run is labelled with. update.sh pulls the default branch
- * regardless of it, so outside `release` it is purely what the run is logged
- * and reported under.
+ * The tag this run is labelled with. Only `release` installs it; the other
+ * modes follow the default branch and use it for logs and reports.
  */
 function resolveTag(status, mode) {
   return mode === 'release' ? status.latestRelease.tag : `v${status.currentVersion}`;
@@ -130,7 +130,7 @@ async function startSelfUpdate({
     console.error(`❌ Update launch failed for ${tag}: ${err.message}`);
     emitToOperatorsOn(io, 'portos:update:error', { message: err.message, step: 'unknown' });
   };
-  const launch = await launchUpdate(tag, emit, { forceCleanWorkspaces, ...(localHead ? { localHead } : {}), ...(applyPm2Privacy ? { applyPm2Privacy } : {}), ...(automatic ? { automatic } : {}), ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}), ...(acknowledgePersistentMindImageBackup ? { acknowledgePersistentMindImageBackup } : {}), ...(peerExecution ? { peerExecution } : {}) }).catch(err => {
+  const launch = await launchUpdate(tag, emit, { forceCleanWorkspaces, ...(mode === 'release' && !peerExecution ? { releaseTag: tag } : {}), ...(localHead ? { localHead } : {}), ...(applyPm2Privacy ? { applyPm2Privacy } : {}), ...(automatic ? { automatic } : {}), ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}), ...(acknowledgePersistentMindImageBackup ? { acknowledgePersistentMindImageBackup } : {}), ...(peerExecution ? { peerExecution } : {}) }).catch(err => {
     reportFailure(err);
     throw err;
   });

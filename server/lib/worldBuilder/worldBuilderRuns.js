@@ -11,6 +11,8 @@
  */
 import { z } from '../schema/index.js';
 import { DIMENSION_MAX_M, SURFACE_MAP_TYPES, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
+import { MAX_SCENE_BEATS } from './sceneBeats.js';
+import { MAX_ROOM_OPENINGS, MAX_SCENE_ANCHORS, MAX_SCENE_PLACEMENTS, anchorSchema, openingSchema, placementSchema } from './sceneLayout.js';
 
 /** Catalog record types a world can hold as concepts. */
 export const WORLD_CONCEPT_TYPES = Object.freeze(['character', 'object', 'place']);
@@ -24,7 +26,7 @@ export const ROLE_FOR_RUN_KIND = Object.freeze({
 });
 
 /** The kinds a person can start today; the others arrive with their stages. */
-export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'review', 'improve']);
+export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'rig', 'assemble', 'animate', 'direct', 'review', 'improve']);
 
 // Runs kept on a project, newest last.
 export const MAX_WORLD_RUNS = 40;
@@ -86,6 +88,8 @@ export const isConceptResponse = (value) => conceptResponseSchema.safeParse(valu
 // The modeler's answer (#25620): the whole src/model.py in a ```python fence, then a
 // ```json fence naming the candidate map it used per view and map type.
 export const MAX_BUILD_ATTEMPTS = 3;
+// Rebuilds after the reviewer finds blocker or major problems in a clean build's renders.
+export const MAX_REVIEW_ROUNDS = 2;
 export const MAX_MODEL_SOURCE_BYTES = 200_000;
 const mapKey = z.string().trim().min(1).max(512).nullable().optional();
 export const modelerChoicesSchema = z.object({
@@ -111,4 +115,73 @@ export function parseModelerAnswer(text) {
     }
   }
   return { modelPy: `${modelPy}\n`, mapsUsed: choices.mapsUsed || {}, notes: choices.notes || '' };
+}
+
+// The assembler's answer (#25621): where every asset stands, the named anchors and
+// optionally the wide camera and the plain room's doors, windows and ceiling, as world.json takes them. PortOS checks it before saving.
+export const MAX_ASSEMBLE_ATTEMPTS = 3;
+export const assemblerResponseSchema = z.object({
+  placements: z.array(placementSchema).max(MAX_SCENE_PLACEMENTS),
+  anchors: z.array(anchorSchema).max(MAX_SCENE_ANCHORS),
+  camera: z.object({
+    cameraHeightM: z.number().finite().min(0).max(1000).optional(),
+    fovDeg: z.number().finite().min(1).max(179).optional(),
+  }).optional(),
+  // The plain room's doors and windows, and its ceiling; given, they replace the room's own.
+  openings: z.array(openingSchema).max(MAX_ROOM_OPENINGS).optional(),
+  ceiling: z.boolean().optional(),
+  notes: z.string().trim().max(2000).optional(),
+});
+export const isAssemblerResponse = (value) => assemblerResponseSchema.safeParse(value).success;
+
+// The animator's beats (#25622) for world.json. Each beat is checked when it is saved
+// (`saveWorldBeats`), so a malformed one goes back to the agent as a finding to fix.
+export const animatorResponseSchema = z.object({
+  beats: z.array(z.record(z.string(), z.unknown())).max(MAX_SCENE_BEATS),
+  notes: z.string().trim().max(2000).optional(),
+});
+export const isAnimatorResponse = (value) => animatorResponseSchema.safeParse(value).success;
+
+// The director's direction (#25623) for world.json, or null for the scene's own shots and lights.
+// It is checked when it is saved (`applyWorldDirection`), so a malformed one goes back as a finding.
+export const directorResponseSchema = z.object({
+  direction: z.record(z.string(), z.unknown()).nullable(),
+  notes: z.string().trim().max(2000).optional(),
+});
+export const isDirectorResponse = (value) => directorResponseSchema.safeParse(value).success;
+
+// The rigger's rig (#25622): the built model's model.py again, with controls on its moving
+// parts and named actions posing them. A cast member needs the actions scene beats are made
+// of and a part per hand to hold things with; an object declares what moves on it.
+export const CAST_ACTIONS = Object.freeze(['walk', 'sit', 'reach', 'carry']);
+export const HAND_PARTS = Object.freeze(['hand_left', 'hand_right']);
+// How far a rig may change the declared size of the model it rigs.
+const RIG_SIZE_TOLERANCE = 0.02;
+const AXES = ['x', 'y', 'z'];
+
+/**
+ * The errors a clean rig build still has for World Builder, as build findings:
+ * what a cast member or object must declare, and the size it must keep. `report`
+ * is the rig build's report and `size` the published model's declared sizeMeters.
+ */
+export function rigFindings({ type, report, size }) {
+  const findings = [];
+  const add = (code, message) => findings.push({ severity: 'error', code, message });
+  const described = report?.describe;
+  const motion = report?.checks?.motion;
+  if (!motion?.controls?.length) add('rig-no-controls', 'describe() declares no control the build could rig, so nothing on the model moves.');
+  const actions = new Set((motion?.actions || []).filter((action) => !action.error).map((action) => action.id));
+  if (type === 'character') {
+    const missing = CAST_ACTIONS.filter((id) => !actions.has(id));
+    if (missing.length) add('rig-actions-missing', `A cast member needs the actions ${CAST_ACTIONS.join(', ')}; missing or not evaluated: ${missing.join(', ')}.`);
+    const parts = new Set((described?.parts || []).map((part) => part.id));
+    const hands = HAND_PARTS.filter((id) => !parts.has(id));
+    if (hands.length) add('rig-hands-missing', `A cast member needs a part per hand, named ${HAND_PARTS.join(' and ')}; missing: ${hands.join(', ')}.`);
+  } else if (!actions.size) add('rig-actions-missing', 'Declare at least one action that uses what moves on it, such as open.');
+  const now = described?.sizeMeters;
+  const changed = size && now ? AXES.filter((axis) => Math.abs(now[axis] - size[axis]) > size[axis] * RIG_SIZE_TOLERANCE) : [];
+  if (changed.length) {
+    add('rig-size-changed', `Rigging must keep the model's size; sizeMeters changed on ${changed.join(', ')} (was ${AXES.map((a) => size[a]).join(' x ')} m).`);
+  }
+  return findings;
 }

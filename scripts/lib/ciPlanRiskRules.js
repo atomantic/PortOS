@@ -190,6 +190,14 @@ export const GENERATED_DATA_RULES = [
   /^\.quality\.json$/,
 ];
 
+// Owner of one runtime's `requirements-<name>.txt` source and its compiled lock.
+const requirementsOwner = (name, tests) => ({
+  re: new RegExp(`^scripts/ml/requirements/requirements-${name}(?:\\.lock)?\\.txt$`),
+  dir: 'scripts/ml/requirements',
+  fileRe: new RegExp(`^requirements-${name}(?:\\.lock)?\\.txt$`),
+  tests,
+});
+
 // Text snapshots are executable test inputs, but their extension is deliberately
 // outside EXECUTABLE_RE. Keep this mapping explicit rather than treating every
 // `.txt` file as a test fixture: an unmapped text artifact must still widen CI.
@@ -234,12 +242,32 @@ export const FIXTURE_OWNERS = [
     fileRe: /^setup-trellis2-mps\.sh$/,
     tests: ['scripts/ml/setup-trellis2-mps.test.js', 'server/routes/imageTo3d.test.js'],
   },
-  {
-    re: /^scripts\/ml\/requirements\/requirements-trellis2-mps(?:\.lock)?\.txt$/,
-    dir: 'scripts/ml/requirements',
-    fileRe: /^requirements-trellis2-mps(?:\.lock)?\.txt$/,
-    tests: ['scripts/ml/setup-trellis2-mps.test.js', 'server/routes/imageTo3d.test.js'],
-  },
+  // Requirements whose reader is not covered by the generic entry below. The
+  // planner takes the first match, so each lists every suite its files need.
+  // pythonLockProfiles.test.js validates the contents of each LOCK_PROFILES lock.
+  requirementsOwner('trellis2-mps', ['scripts/ml/setup-trellis2-mps.test.js', 'server/routes/imageTo3d.test.js']),
+  requirementsOwner('mkserve-mlx', ['server/services/mkserveRuntimeInstall.test.js']),
+  requirementsOwner('demucs', ['server/services/stemSeparation/demucsRuntime.test.js']),
+  requirementsOwner('avatarforcing-mps', ['server/services/voice/avatarInstall.test.js']),
+  requirementsOwner('sophon-mlx', ['server/services/voice/realtimeInstall.test.js']),
+  requirementsOwner('reactor', ['scripts/setup-reactor.test.js', 'server/services/videoGen/reactorRuntime.test.js']),
+  requirementsOwner('auk-mlx', [
+    'server/lib/pythonLockProfiles.test.js',
+    'server/lib/pythonSetup.install.test.js',
+    'server/services/voice/aukRuntime.test.js',
+  ]),
+  requirementsOwner('mtplx-mlx', ['server/lib/pythonLockProfiles.test.js', 'server/services/mtplxServerManager.test.js']),
+  requirementsOwner('conversational-gemma-converter', [
+    'server/lib/pythonLockProfiles.test.js',
+    'server/services/voice/conversationalGemmaSetup.test.js',
+  ]),
+  requirementsOwner('qwen3-tts-mlx', ['server/lib/pythonLockProfiles.test.js', 'server/services/voice/qwen3TtsInstall.test.js']),
+  requirementsOwner('uv-bootstrap', [
+    'scripts/setup-image-video.privateUv.test.js',
+    'server/lib/privateUv.test.js',
+    'server/lib/pythonLockProfiles.test.js',
+    'server/lib/pythonSetup.install.test.js',
+  ]),
   // Pip pins consumed only by an explicit Install/Repair (`setup-image-video.sh`,
   // and the FLUX.3 and lyric-alignment locks read by flux3Runtime.js and
   // lyricForcedAlign.js). The installer-contract tests exercise those installers.
@@ -253,6 +281,7 @@ export const FIXTURE_OWNERS = [
       'scripts/setup-image-video.imageAndAceStep.test.js',
       'scripts/setup-image-video.privateUv.test.js',
       'scripts/setup-image-video.videoRuntimes.test.js',
+      'server/lib/pythonLockProfiles.test.js',
       'server/lib/pythonSetup.install.test.js',
       'server/lib/pythonSetup.test.js',
       'server/services/imageGen/flux3Runtime.test.js',

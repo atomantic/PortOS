@@ -7,15 +7,16 @@ import { formatDateTime } from '../../lib/formatters';
 import {
   cancelWorldRun, composeWorldRun, followUpWorldRun, setWorldRoles, startWorldRun,
 } from '../../services/apiWorldBuilder.js';
+import { sampleText } from './reviewSample.js';
 
 const ROLES = [
   ['concept', 'Concept', 'Designs new concepts on the Concepts tab now. Runs without host tools.', 'authoringOneShot'],
   ['modeler', 'Modeler', 'Builds an approved concept into a Blender model now. Needs a provider that can look at images without host tools.', 'imageReview'],
-  ['assembler', 'Assembler', 'Places assets in the scene (with the scene stage).'],
-  ['rigger', 'Rigger', 'Rigs characters (with the rig stage).'],
-  ['animator', 'Animator', 'Animates (with the animation stage).'],
-  ['director', 'Director', 'Directs shots (with the direct stage).'],
-  ['reviewer', 'Reviewer', 'Reviews concepts and their maps now. Needs a provider that can look at images without host tools.', 'imageReview'],
+  ['assembler', 'Assembler', 'Lays out the scene on the Scene tab now: where each asset stands and the named anchors. Needs a provider that can look at images without host tools.', 'imageReview'],
+  ['rigger', 'Rigger', 'Rigs a built cast member or object now: joints on its moving parts and the actions scenes use. Needs a provider that can look at images without host tools.', 'imageReview'],
+  ['animator', 'Animator', 'Writes what the cast and props do in the scene from a brief on the Scene tab now. Runs without host tools.', 'authoringOneShot'],
+  ['director', 'Director', 'Shoots and lights the scene from an instruction on the Direct tab now. Runs without host tools.', 'authoringOneShot'],
+  ['reviewer', 'Reviewer', 'Reviews concepts and their maps, renders of each built model against its views, renders of the scene layout, and contact sheets of the scene\'s beats and shots. Needs a provider that can look at images without host tools.', 'imageReview'],
   ['editor', 'Editor', 'Acts on a review now. Runs without host tools.', 'authoringOneShot'],
 ];
 const SEVERITY_TONE = { blocker: 'text-port-error', major: 'text-port-warning', minor: 'text-port-text-muted' };
@@ -25,7 +26,12 @@ const STATUS_TONE = { running: 'text-port-accent', complete: 'text-port-success'
 const agentBody = (value) => (value?.providerId ? { providerId: value.providerId, model: value.model || null, effort: value.effort || null } : undefined);
 const agentText = (agent) => (agent ? [agent.providerId, agent.model, agent.effort && `${agent.effort} effort`].filter(Boolean).join(' · ') : 'Active provider');
 
+// Runs on the whole scene: their attempts are layouts or beat lists, reviewed in rounds.
+const SCENE_RUN_KINDS = new Set(['assemble', 'animate', 'direct']);
+const ATTEMPT_NOUN = { assemble: ['Layouts', 'Layout'], animate: ['Beat lists', 'Beats'], direct: ['Directions', 'Direction'] };
+
 function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
+  const sceneRun = SCENE_RUN_KINDS.has(run.kind);
   return (
     <li className="rounded border border-port-border p-3 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -33,24 +39,47 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
           <span className="capitalize">{run.kind}</span> · {name}
           <span className={`ml-2 text-xs ${STATUS_TONE[run.status] || ''}`}>{run.status}{run.verdict ? ` (${run.verdict === 'pass' ? 'passes' : 'needs work'})` : ''}</span>
         </p>
-        <p className="text-xs text-port-text-muted">{agentText(run.agent)} · {formatDateTime(run.startedAt)}</p>
+        <p className="text-xs text-port-text-muted">{agentText(run.agent)}{run.reviewer ? ` · reviewed by ${agentText(run.reviewer)}` : ''}{run.startedAt ? ` · ${formatDateTime(run.startedAt)}` : ''}</p>
       </div>
       {run.brief && <p className="text-xs text-port-text-muted">Brief: {run.brief}</p>}
       {Array.isArray(run.proposals) && <p className="text-xs text-port-text">Proposed: {run.proposals.map((p) => `${p.name}${p.catalogId ? ' (saved)' : ''}`).join(', ')}</p>}
       {run.error && <p role="status" className="text-xs text-port-error">{run.error}</p>}
-      {Array.isArray(run.attempts) && run.attempts.length > 0 && (
-        <ul className="space-y-1 text-xs" aria-label="Builds">{run.attempts.map((a, i) => (
-          <li key={a.buildId}>Build {i + 1}: {a.publishable ? 'no errors' : a.status === 'complete' ? `${a.findings.filter((f) => f.severity === 'error').length} error(s)` : a.status}
-            {a.findings.length > 0 && ` (${a.findings.map((f) => f.code).join(', ')})`}{a.error ? `. ${a.error}` : ''}</li>
+      {sceneRun && Array.isArray(run.attempts) && run.attempts.length > 0 && (
+        <ul className="space-y-1 text-xs" aria-label={ATTEMPT_NOUN[run.kind][0]}>{run.attempts.map((a) => (
+          <li key={`${a.round}-${a.attempt}`}>{ATTEMPT_NOUN[run.kind][1]} {a.attempt}{a.round ? ` (round ${a.round + 1})` : ''}: {a.saved ? 'passed the checks and saved' : a.changed ? 'not saved: the scene changed meanwhile, so it was asked again' : `failed the checks (${a.findings.map((f) => f.code).join(', ')})`}{a.notes ? `. ${a.notes}` : ''}</li>
         ))}</ul>
       )}
-      {run.notes && <p className="text-xs text-port-text-muted">Modeler: {run.notes}</p>}
+      {sceneRun && Array.isArray(run.reviews) && run.reviews.length > 0 && (
+        <ul className="space-y-1 text-xs" aria-label="Scene reviews">{run.reviews.map((r) => (
+          <li key={r.round}>Review {r.round + 1}: {r.verdict === 'pass' ? 'passes' : 'needs work'}{sampleText(r)}
+            {r.findings.length > 0 && (
+              <ul className="ml-4 space-y-0.5">{r.findings.map((f, j) => (
+                <li key={`${r.round}-${j}`}><span className={`font-medium ${SEVERITY_TONE[f.severity]}`}>{f.severity}</span> · {f.target}: {f.summary}</li>
+              ))}</ul>
+            )}</li>
+        ))}</ul>
+      )}
+      {!sceneRun && Array.isArray(run.attempts) && run.attempts.length > 0 && (
+        <ul className="space-y-1 text-xs" aria-label="Builds">{run.attempts.map((a, i) => (
+          <li key={a.buildId}>Build {i + 1}: {a.publishable ? 'no errors' : a.status === 'complete' ? `${a.findings.filter((f) => f.severity === 'error').length} error(s)` : a.status}
+            {a.findings.length > 0 && ` (${a.findings.map((f) => f.code).join(', ')})`}{a.error ? `. ${a.error}` : ''}
+            {a.review?.verdict && `. Review: ${a.review.verdict === 'pass' ? 'passes' : 'needs work'}`}
+            {a.review?.findings?.length > 0 && (
+              <ul className="ml-4 space-y-0.5">{a.review.findings.map((f, j) => (
+                <li key={`${a.buildId}-${j}`}><span className={`font-medium ${SEVERITY_TONE[f.severity]}`}>{f.severity}</span> · {f.target}: {f.summary}</li>
+              ))}</ul>
+            )}
+            {a.review?.note && `. ${a.review.note}`}</li>
+        ))}</ul>
+      )}
+      {run.notes && <p className="text-xs text-port-text-muted">{run.kind === 'rig' ? 'Rigger' : 'Modeler'}: {run.notes}</p>}
+      {Array.isArray(run.rigActions) && run.rigActions.length > 0 && <p className="text-xs text-port-text">Actions it can play: {run.rigActions.join(', ')}</p>}
       {run.blenderModelId && (
         <Link to={`/3d/blender/${encodeURIComponent(run.blenderModelId)}`} className="text-xs text-port-accent hover:underline">
           {run.modelMediaKey ? 'Published and saved on the item. Open the Blender model' : 'Open the Blender model'}
         </Link>
       )}
-      {Array.isArray(run.findings) && (run.findings.length
+      {!sceneRun && Array.isArray(run.findings) && (run.findings.length
         ? <ul className="space-y-1 text-xs" aria-label="Findings">{run.findings.map((f, i) => (
             <li key={`${run.id}-${i}`}><span className={`font-medium ${SEVERITY_TONE[f.severity]}`}>{f.severity}</span> · {f.target}: {f.summary}{f.suggestedFix ? ` Fix: ${f.suggestedFix}` : ''}</li>
           ))}</ul>
@@ -67,9 +96,9 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
         </details>
       )}
       <div className="flex flex-wrap gap-1">
-        {run.status === 'running' && <button type="button" className="port-btn-secondary text-xs inline-flex items-center gap-1" disabled={busy} onClick={onStop}><Square size={12} aria-hidden="true" /> Stop</button>}
+        {(run.status === 'running' || run.status === 'queued') && <button type="button" className="port-btn-secondary text-xs inline-flex items-center gap-1" disabled={busy} onClick={onStop}><Square size={12} aria-hidden="true" /> Stop</button>}
         {run.kind === 'review' && run.status === 'complete' && run.findings?.length > 0 && <button type="button" className="port-btn-secondary text-xs" disabled={busy} onClick={onImprove}>Improve</button>}
-        {run.status !== 'running' && run.target && <button type="button" className="port-btn-secondary text-xs" disabled={busy} onClick={onReviewAgain}>Review again</button>}
+        {run.status !== 'running' && run.status !== 'queued' && run.target && <button type="button" className="port-btn-secondary text-xs" disabled={busy} onClick={onReviewAgain}>Review again</button>}
       </div>
     </li>
   );
@@ -148,7 +177,7 @@ export default function WorldRunsTab({ project, onSaved }) {
         {runs.length === 0 ? <p className="text-xs text-port-text-muted">No runs yet.</p> : (
           <ul className="space-y-2">
             {runs.map((run) => (
-              <RunCard key={run.id} run={run} name={run.target ? nameOf(run.target.catalogId) : 'new concepts'} busy={busy}
+              <RunCard key={run.id} run={run} name={run.target ? nameOf(run.target.catalogId) : SCENE_RUN_KINDS.has(run.kind) ? 'the scene' : 'new concepts'} busy={busy}
                 onStop={() => act(() => cancelWorldRun(project.id, run.id, { silent: true }))}
                 onImprove={() => act(() => startWorldRun(project.id, { kind: 'improve', target: run.target, parentRunId: run.id,
                   ...(agentBody(override) ? { agent: agentBody(override) } : {}) }, { silent: true }))}

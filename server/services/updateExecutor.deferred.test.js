@@ -138,18 +138,18 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
     await expectSuccessfulCompletion(launch);
     expect(await readFile(join(root, 'request-consent'), 'utf8')).toBe('');
   });
-  it('continues a legacy browser confirmation through the real detached update with its prior acknowledgments', async () => {
+  it('continues a legacy browser confirmation through the real detached update with its prior acknowledgments and release', async () => {
     await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module', version: '0.0.0' }));
     const git = args => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
     git(['init', '--quiet']); git(['add', 'package.json']);
     git(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'Fixture']);
     mkdirSync(join(root, 'client', 'dist'), { recursive: true });
     await writeFile(join(root, 'client', 'dist', 'index.html'), 'Old UI');
-    installAdmittedUpdateFixture(root, "writeFileSync('browser-consent-applied', [process.env.PORTOS_FORCE_CLEAN_WORKSPACES, process.env.PORTOS_UPDATE_IMAGE_BACKUP_ACKNOWLEDGED].join('|'));");
+    installAdmittedUpdateFixture(root, "writeFileSync('browser-consent-applied', [process.env.PORTOS_FORCE_CLEAN_WORKSPACES, process.env.PORTOS_UPDATE_IMAGE_BACKUP_ACKNOWLEDGED, process.env.PORTOS_UPDATE_RELEASE_TAG].join('|'));");
     const request = async () => {
       const { id } = admission.deferredUpdate.request();
       await offerManualUpdateRecovery({ id, root, directory: admission.directory,
-        env: { PORTOS_FORCE_CLEAN_WORKSPACES: 'client', PORTOS_UPDATE_IMAGE_BACKUP_ACKNOWLEDGED: '1' } });
+        env: { PORTOS_FORCE_CLEAN_WORKSPACES: 'client', PORTOS_UPDATE_IMAGE_BACKUP_ACKNOWLEDGED: '1', PORTOS_UPDATE_RELEASE_TAG: 'v1.0.0' } });
       admission.deferredUpdate.finish(id, false, { errorCode: 'UPDATE_INTERRUPTION_REQUIRED' });
       return id;
     };
@@ -164,7 +164,7 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
     const id = await request();
     const continued = await continueManualUpdateRecovery({ id, root, directory: admission.directory, launch: launchUpdate });
     await expectSuccessfulCompletion(continued);
-    expect(await readFile(join(root, 'browser-consent-applied'), 'utf8')).toBe('client|1');
+    expect(await readFile(join(root, 'browser-consent-applied'), 'utf8')).toBe('client|1|v1.0.0');
     expect(admission.deferredUpdate.operation()).toBeNull();
   });
   it('keeps a late manual-consent refusal typed through detached completion and allows explicit continuation', async () => {

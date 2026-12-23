@@ -10,6 +10,17 @@ Manual updates close intake, stop PortOS before source/dependency changes and re
 
 If an older UI cannot show the continuation, open the confirmation URL printed in the waiting step on the same instance and sign in. The URL is bound to its attempt and checkout. If the old server refuses to launch fresh scripts, **Dev Tools → Code → Command** (`/devtools/runner`) in the PortOS workspace can invoke `node scripts/manual-update-recovery.mjs --request`. That uses the normal path and retains interruption consent checks.
 
+## Which commit an update installs
+
+| Update | Commit |
+|--------|--------|
+| **Update Now**, and automatic updates on the release channel | The commit the release tag names on origin |
+| Automatic updates on the main channel, **Update app**, **Reconcile Now**, runtime refreshes and the terminal entry points | `origin/main` |
+
+A release update replays local commits onto the tagged commit. If the checkout already contains that commit, it stays where it is and the update only rebuilds and restarts.
+
+A release update follows `origin/main` when origin does not carry the tag, or when the checkout has commits published on `origin/main` that the release lacks. Both happen on forks: **Sync Fork & Update** copies the branch but not its tags. The update log and the **Pulling latest changes** step say so. In that case the update can include commits merged after the release, breaking ones included. To install the release itself, push its tag to the fork first. If origin cannot be reached to look up the tag, the update stops without moving the checkout.
+
 ## Releases, origin and forks
 
 Release polling always reads upstream `atomantic/PortOS`. Use `server/lib/gitRemote.js` for upstream identity and local `remoteInfo` classification. The scripts update the local `main` branch from origin. A clean checkout can move to `main` without deleting another branch. The scripts refuse dirty checkouts and do not stash. Submodules advance to parent-pinned gitlinks only, preserving edits, untracked work and independently advanced commits.

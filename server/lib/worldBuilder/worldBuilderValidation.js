@@ -10,6 +10,7 @@ import { z } from '../schema/index.js';
 import { IMAGE_GEN_MODE, IMAGE_GEN_MODES } from '../generationModes.js';
 import { LOCAL_SURFACE_MAP_MODE } from '../catalog/catalogSurfaceMaps.js';
 import { ROLE_FOR_RUN_KIND, STARTABLE_RUN_KINDS, WORLD_CONCEPT_TYPES, WORLD_ROLES } from './worldBuilderRuns.js';
+import { directionSchema } from './sceneDirection.js';
 
 export { WORLD_CONCEPT_TYPES };
 
@@ -109,6 +110,8 @@ export const worldProjectSchema = z.looseObject({
   concepts: z.array(conceptRef).refine((list) => new Set(list.map((c) => c.catalogId)).size === list.length, 'a catalog item is in the project once'),
   assets: z.array(asset),
   scenes: z.array(scene),
+  // The world's scene film (#25621): a Code Animation film whose src/world.json holds the layout.
+  scene: z.looseObject({ filmId: id, createdAt: z.string() }).nullable().optional(),
   roles,
   runs: z.array(run),
   shots: z.array(shot),
@@ -153,14 +156,40 @@ const conceptRunInput = z.object({
   conceptType: z.enum(WORLD_CONCEPT_TYPES).optional(),
   agent: agentInput.optional(),
 }).strict();
+// An assemble run lays out the whole scene, so it names no concept.
+const assembleRunInput = z.object({
+  kind: z.literal('assemble'),
+  agent: agentInput.optional(),
+}).strict();
+// An animate run turns a brief into the scene's beats; a direct run an instruction into its shots and lights.
+const animateRunInput = z.object({
+  kind: z.enum(['animate', 'direct']),
+  brief: z.string().trim().min(1).max(WORLD_BRIEF_MAX),
+  agent: agentInput.optional(),
+}).strict();
 const targetRunInput = z.object({
-  kind: z.enum(STARTABLE_RUN_KINDS.filter((kind) => kind !== 'concept')),
+  kind: z.enum(STARTABLE_RUN_KINDS.filter((kind) => !['concept', 'assemble', 'animate', 'direct'].includes(kind))),
   target: z.object({ type: z.literal('concept'), catalogId: id }).strict(),
   agent: agentInput.optional(),
   // An improve run acts on this review's findings.
   parentRunId: id.optional(),
 }).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, 'an improve run names the review it acts on');
-export const startWorldRunSchema = z.union([conceptRunInput, targetRunInput]);
+export const startWorldRunSchema = z.union([conceptRunInput, assembleRunInput, animateRunInput, targetRunInput]);
+
+/** Build every approved concept without an up-to-date model; `agent` overrides the modeler for these runs. */
+export const buildAllWorldConceptsSchema = z.object({ agent: agentInput.optional() }).strict();
+
+/**
+ * How the scene is shot and lit (#25623): the whole direction, or null to clear it, saved onto the
+ * world.json `revision` the person edited (from the scene they read).
+ */
+export const putWorldDirectionSchema = z.object({
+  direction: directionSchema.nullable(),
+  revision: z.string().trim().min(1).max(128).optional(),
+}).strict();
+
+/** Scene actions (make, add new models, update one model) take no body. */
+export const worldSceneActionSchema = z.object({}).strict();
 
 /** A follow-up review of a finished run's target, optionally with another agent. */
 export const followUpWorldRunSchema = z.object({ agent: agentInput.optional() }).strict();

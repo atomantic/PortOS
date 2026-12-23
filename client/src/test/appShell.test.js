@@ -30,6 +30,7 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { pathWithin } from '../../../scripts/lib/pathWithin.js';
 import { readBundledCss } from './readBundledCss.js';
+import { createSwSandbox, dispatchFetch } from './swSandbox.js';
 
 const CLIENT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const html = readFileSync(join(CLIENT_ROOT, 'index.html'), 'utf8');
@@ -149,9 +150,19 @@ describe('client/public/sw.js — no dead font-host caching', () => {
     expect(sw).not.toMatch(/fonts\.gstatic\.com/);
   });
 
-  it('still caches same-origin /fonts/ in the static cache', () => {
-    // The self-hosted files ride the existing static cache (served cache-first
-    // via FONT_PATH_RE), so dropping the dedicated font cache costs nothing offline.
-    expect(sw).toMatch(/FONT_PATH_RE\s*=\s*\/\^\\\/fonts\\\//);
+  it('still caches same-origin /fonts/ in the static cache', async () => {
+    // The self-hosted files ride the existing static cache, so dropping the
+    // dedicated font cache costs nothing offline.
+    const { listeners, openCache } = createSwSandbox({ fetch: async () => new Response('x') });
+    const isStaticCached = async (path) => {
+      const url = `https://portos.example${path}`;
+      const event = dispatchFetch(listeners, url);
+      await event._responded;
+      await Promise.all(event._waits);
+      return Boolean(await openCache('portos-static-v1').match(url));
+    };
+
+    expect(await isStaticCached('/fonts/inter.woff2')).toBe(true);
+    expect(await isStaticCached('/uploads/inter.woff2')).toBe(false);
   });
 });

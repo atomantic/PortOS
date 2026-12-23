@@ -1,0 +1,144 @@
+"""The world scene in Blender: the room, its lights, every placed asset and the anchors.
+
+`build` makes the whole scene once per shot from world.json; `pose` sets the
+camera for one frame. A room with an environment model (`room.shell`) uses
+that model instead of the plain floor and walls.
+
+Each model keeps the size it was built at. The layout checks in PortOS work on
+each asset's declared `sizeMeters` (the catalog's measured size, else the
+build's declared box), which the build review already holds the model to; the
+stage only grounds each model and centers its footprint on its position.
+"""
+
+import math
+from types import SimpleNamespace
+
+import bpy
+from mathutils import Matrix, Vector
+
+from portos_film import models
+
+WALL_COLOR = (0.78, 0.76, 0.72)
+FLOOR_COLOR = (0.55, 0.5, 0.45)
+
+
+def _material(name, color, roughness=0.8):
+    made = bpy.data.materials.new(name)
+    if made.node_tree is None:
+        made.use_nodes = True
+    shader = made.node_tree.nodes.get("Principled BSDF")
+    shader.inputs["Base Color"].default_value = (*color, 1.0)
+    shader.inputs["Roughness"].default_value = roughness
+    return made
+
+
+def _box(name, size, location, material, collection):
+    """A box `size` (x, y, z) with its bottom face centered on `location`."""
+    sx, sy, sz = (value / 2.0 for value in size)
+    verts = [(x, y, z) for z in (0.0, sz * 2.0) for y in (-sy, sy) for x in (-sx, sx)]
+    faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    made = bpy.data.objects.new(name, mesh)
+    made.location = location
+    made.data.materials.append(material)
+    collection.objects.link(made)
+    return made
+
+
+def _room(room, collection):
+    """Floor and three walls, open toward -Y where the wide camera stands."""
+    width, depth, height = room["widthM"], room["depthM"], room["heightM"]
+    thick = 0.05
+    wall = _material("Wall", WALL_COLOR)
+    _box("Floor", (width, depth, thick), (0.0, 0.0, -thick), _material("Floor", FLOOR_COLOR), collection)
+    _box("Back wall", (width, thick, height), (0.0, depth / 2.0 + thick / 2.0, 0.0), wall, collection)
+    _box("Left wall", (thick, depth, height), (-width / 2.0 - thick / 2.0, 0.0, 0.0), wall, collection)
+    _box("Right wall", (thick, depth, height), (width / 2.0 + thick / 2.0, 0.0, 0.0), wall, collection)
+
+
+def _light(name, kind, energy, location, target, collection, size=None):
+    data = bpy.data.lights.new(name, kind)
+    data.energy = energy
+    if size is not None:
+        data.size = size
+    made = bpy.data.objects.new(name, data)
+    made.location = location
+    made.rotation_euler = (Vector(target) - Vector(location)).to_track_quat("-Z", "Y").to_euler()
+    collection.objects.link(made)
+    return made
+
+
+def _bounds(root):
+    """The world-space box of the meshes under `root`, as `(low, high)`; zero size when it has none."""
+    bpy.context.view_layer.update()
+    low = Vector((float("inf"),) * 3)
+    high = Vector((float("-inf"),) * 3)
+    for obj in root.children_recursive:
+        if obj.type != "MESH":
+            continue
+        for corner in obj.bound_box:
+            point = obj.matrix_world @ Vector(corner)
+            low = Vector((min(low[i], point[i]) for i in range(3)))
+            high = Vector((max(high[i], point[i]) for i in range(3)))
+    if low.x == float("inf"):
+        return Vector(root.location), Vector(root.location)
+    return low, high
+
+
+def build(ctx, data):
+    """The whole scene: sky, room or shell, lights, each placed asset and an empty per anchor."""
+    scene = bpy.context.scene
+    collection = scene.collection
+    room = data["room"]
+    world = bpy.data.worlds.new("World sky")
+    if world.node_tree is None:
+        world.use_nodes = True
+    world.node_tree.nodes.get("Background").inputs["Strength"].default_value = 0.6
+    scene.world = world
+
+    if not room.get("shell"):
+        _room(room, collection)
+    height = room["heightM"]
+    _light("Ceiling", "AREA", 120.0 * room["widthM"] * room["depthM"], (0.0, 0.0, height - 0.05), (0.0, 0.0, 0.0), collection,
+           size=max(room["widthM"], room["depthM"]) * 0.6)
+    _light("Window", "SUN", 2.0, (room["widthM"], -room["depthM"], height * 2.0), (0.0, 0.0, 0.0), collection)
+
+    placed = {}
+    for placement in data.get("placements") or []:
+        root, _actions = models.load(ctx, placement["slug"])
+        x, y, z = placement["position"]
+        # models.load grounds the model; also center its footprint on the root so the position is the
+        # footprint's center, as the layout checks assume, and keep the grounding offset under `z`.
+        # Shift the children, not the root, so the asset turns about its footprint's center.
+        low, high = _bounds(root)
+        shift = Matrix.Translation((-(low.x + high.x) / 2.0, -(low.y + high.y) / 2.0, 0.0))
+        for child in root.children:
+            child.matrix_world = shift @ child.matrix_world
+        root.location = (x, y, root.location.z + z)
+        root.rotation_euler = (0.0, 0.0, math.radians(placement.get("rotationDeg") or 0.0))
+        placed[placement["slug"]] = root
+    for anchor in data.get("anchors") or []:
+        marker = bpy.data.objects.new("anchor:%s" % anchor["id"], None)
+        marker.empty_display_type = "SINGLE_ARROW"
+        marker.empty_display_size = 0.3
+        marker.location = anchor["position"]
+        # The arrow points the way a figure standing here faces (-Y at 0 degrees).
+        marker.rotation_euler = (math.radians(-90.0), 0.0, math.radians(anchor.get("facingDeg") or 0.0))
+        collection.objects.link(marker)
+
+    camera = bpy.data.objects.new("World camera", bpy.data.cameras.new("World camera"))
+    collection.objects.link(camera)
+    scene.camera = camera
+    bpy.context.view_layer.update()
+    return SimpleNamespace(camera=camera, placed=placed)
+
+
+def pose(stage, cam):
+    stage.camera.location = cam["location"]
+    stage.camera.rotation_euler = (Vector(cam["target"]) - Vector(cam["location"])).to_track_quat("-Z", "Y").to_euler()
+    stage.camera.data.lens = cam["lens"]
+    stage.camera.data.sensor_width = 36.0
+    stage.camera.data.clip_start = 0.05
+    stage.camera.data.clip_end = cam["clipEnd"]

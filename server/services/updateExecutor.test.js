@@ -577,6 +577,20 @@ describe('executeUpdate', () => {
     );
   });
 
+  it('names the release for a pinned update and drops one inherited from the environment', async () => {
+    vi.stubEnv('PORTOS_UPDATE_RELEASE_TAG', 'v0.9.0');
+    for (const [options, expected] of [[{ releaseTag: 'v1.0.0' }, 'v1.0.0'], [{}, undefined]]) {
+      spawnDetached.mockClear();
+      const child = createMockChild();
+      spawnDetached.mockResolvedValue(child);
+      const { promise } = await startUpdate('v1.0.0', () => {}, options);
+      expect(spawnDetached.mock.calls[0][2].env.PORTOS_UPDATE_RELEASE_TAG).toBe(expected);
+      emitStep(child);
+      child.emit('close', 0);
+      await promise;
+    }
+  });
+
   // Reconcile (issue #1779) passes the stale workspaces so update.sh force-
   // reinstalls exactly those, regardless of the commit diff.
   it('passes allowlisted forceCleanWorkspaces as PORTOS_FORCE_CLEAN_WORKSPACES', async () => {

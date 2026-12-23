@@ -39,6 +39,10 @@ export const composeWorldRun = (id, input, options) => request(`/world-builder/p
 
 export const startWorldRun = (id, input, options) => request(`/world-builder/projects/${encodeURIComponent(id)}/runs`, { ...json('POST', input), ...options });
 
+/** Build every approved concept without an up-to-date model; answers the project plus `buildAll: { started, skipped }`. */
+export const buildAllWorldConcepts = (id, input, options) =>
+  request(`/world-builder/projects/${encodeURIComponent(id)}/runs/build-all`, { ...json('POST', input), ...options });
+
 export const cancelWorldRun = (id, runId, options) =>
   request(`/world-builder/projects/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/cancel`, { ...json('POST', {}), ...options });
 
@@ -48,3 +52,25 @@ export const followUpWorldRun = (id, runId, input, options) =>
 /** Save a concept proposal as a catalog item in the world; a retry resumes the same item. */
 export const saveWorldProposal = (id, runId, index, options) =>
   request(`/world-builder/projects/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/proposals/${encodeURIComponent(index)}/save`, { ...json('POST', {}), ...options });
+
+// The world's scene (#25621): a film made from the world starter, its placed assets, anchors and layout checks.
+const scenePath = (id) => `/world-builder/projects/${encodeURIComponent(id)}/scene`;
+
+export const getWorldScene = (id, options) => request(scenePath(id), options);
+
+/** Make the scene film; answers the project with `scene.filmId`. */
+export const createWorldScene = (id, options) => request(scenePath(id), { ...json('POST', {}), ...options });
+
+/** Copy in models built since; answers the scene. */
+export const addNewWorldSceneModels = (id, options) => request(`${scenePath(id)}/models`, { ...json('POST', {}), ...options });
+
+/** Re-copy one asset whose model was published again; answers the scene. */
+export const updateWorldSceneModel = (id, slug, options) =>
+  request(`${scenePath(id)}/models/${encodeURIComponent(slug)}/update`, { ...json('POST', {}), ...options });
+
+/** Save how the scene is shot and lit (null clears it) onto the world.json `revision` read; answers `{ saved, findings, scene }`. */
+export const saveWorldDirection = (id, direction, revision, options) =>
+  request(`${scenePath(id)}/direction`, { ...json('PUT', { direction, ...(revision ? { revision } : {}) }), ...options });
+
+// Replaces the scene film's starter files with the current starter, edited ones included → the scene.
+export const refreshWorldSceneStarter = (id, options) => request(`${scenePath(id)}/starter`, { ...json('POST', {}), ...options });

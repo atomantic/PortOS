@@ -1,0 +1,507 @@
+/**
+ * World scene (#25621): the World Project's environment as a Code Animation
+ * film made from the `world` starter (services/film/py/world/), so it renders,
+ * opens in Blender and is shot like any other film.
+ *
+ * Making the scene copies each built concept's published model into
+ * src/models/<slug>.glb (the film-model copy, which later surfaces
+ * `updateAvailable` when the model is published again) and writes
+ * src/world.json: the room, every asset with its real-world size, where each
+ * one stands and the named anchors (lib/worldBuilder/sceneLayout.js). Adding
+ * models built since keeps every placement, anchor and room edit already made.
+ * The project records the film's id under `scene`.
+ *
+ * Explicit actions only; machine-local, like the film and its models.
+ */
+import { createHash } from 'node:crypto';
+import { readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { ServerError } from '../../lib/errorHandler.js';
+import { viewImages } from '../../lib/catalog/catalogSurfaceMaps.js';
+import {
+  DEFAULT_CAMERA, DEFAULT_ROOM, WORLD_SCENE_FPS, WORLD_SCENE_SCHEMA, WORLD_SCENE_SECONDS, autoPlace, catalogSize, checkSceneLayout, worldSceneSchema,
+} from '../../lib/worldBuilder/sceneLayout.js';
+import { beatsSchema, planBeats } from '../../lib/worldBuilder/sceneBeats.js';
+import { checkDirection, directionSchema } from '../../lib/worldBuilder/sceneDirection.js';
+import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
+import { getIngredient } from '../catalogDB/ingredients.js';
+import { listMediaForIngredient } from '../catalogDB/media.js';
+import { getWorldProject, mutateWorldProject } from './store.js';
+import { editedWorldStarterFiles, updateWorldStarter } from './worldStarter.js';
+
+const WORLD_JSON = 'world.json';
+// world.json is read, changed and written back: one change per project at a time.
+const queueSceneWrite = createRecordWriteQueue();
+
+async function requireProject(id) {
+  const project = await getWorldProject(id);
+  if (!project) throw new ServerError('World Project not found', { status: 404, code: 'NOT_FOUND' });
+  return project;
+}
+
+const film = () => import('../codeAnimation/films.js');
+const filmModels = () => import('../film/models.js');
+const filmSources = () => import('../film/sources.js');
+
+/** The concepts with a published model, each with its catalog item, model id and real-world size. */
+async function builtConcepts(project) {
+  const [{ requireBlenderModel }, { readBuildReport }] = await Promise.all([
+    import('../blenderModels/models.js'), import('../blenderModels/review.js'),
+  ]);
+  const out = [];
+  for (const concept of project.concepts) {
+    if (!concept.blenderModelId) continue;
+    const [item, model] = await Promise.all([
+      getIngredient(concept.catalogId), requireBlenderModel(concept.blenderModelId).catch(() => null),
+    ]);
+    if (!item || !model?.publishedBuildId) continue;
+    const report = await readBuildReport(model.id, model.publishedBuildId).catch(() => null);
+    // The catalog's measured size is the real one; the build's declared box stands in without it.
+    const sizeMeters = catalogSize(item.payload?.dimensions) || report?.describe?.sizeMeters || null;
+    if (!sizeMeters) continue;
+    // What its rig can play (#25622): the actions the published build evaluated.
+    const actions = (report?.checks?.motion?.actions || []).filter((a) => !a.error).map((a) => a.id);
+    out.push({ concept, item, modelId: model.id, sizeMeters: { x: sizeMeters.x, y: sizeMeters.y, z: sizeMeters.z }, actions });
+  }
+  return out;
+}
+
+/** The room from the world's first environment concept: its size, and its front view's camera height and field of view. */
+async function roomFor(built, project, shellSlug) {
+  const place = built.find((b) => b.item.type === 'place') || null;
+  const placeConcept = place?.concept || project.concepts.find((c) => c.type === 'place');
+  const item = place?.item || (placeConcept ? await getIngredient(placeConcept.catalogId) : null);
+  const size = catalogSize(item?.payload?.dimensions) || (place ? place.sizeMeters : null);
+  const front = item ? viewImages(await listMediaForIngredient(item.id)).front : null;
+  const view = front?.library?.view || {};
+  return {
+    widthM: size?.x ?? DEFAULT_ROOM.widthM,
+    depthM: size?.y ?? DEFAULT_ROOM.depthM,
+    heightM: size?.z ?? DEFAULT_ROOM.heightM,
+    cameraHeightM: view.cameraHeightM ?? DEFAULT_CAMERA.cameraHeightM,
+    fovDeg: view.fovDeg ?? DEFAULT_CAMERA.fovDeg,
+    shell: place ? shellSlug : null,
+  };
+}
+
+/**
+ * Copy each built concept not in the film yet; returns `[{ built, slug, current }]` for every built
+ * concept. `current` is false for a copy older than the model's published build (it waits for Update),
+ * whose size and actions in world.json stay those of the copy.
+ */
+async function copyModels(owner, built, existing) {
+  const { addFilmModel, listFilmModels } = await filmModels();
+  const copies = (await listFilmModels(owner)).models;
+  const bySource = new Map(copies.filter((m) => m.kind === 'blender-model').map((m) => [m.sourceId, m.slug]));
+  const stale = new Set(copies.filter((m) => m.updateAvailable).map((m) => m.slug));
+  const out = [];
+  for (const entry of built) {
+    const known = existing.find((a) => a.catalogId === entry.item.id)?.slug || bySource.get(entry.modelId);
+    const slug = known || (await addFilmModel(owner, { kind: 'blender-model', id: entry.modelId })).model.slug;
+    out.push({ built: entry, slug, current: !known || !stale.has(slug) });
+  }
+  return out;
+}
+
+/**
+ * The room's shell once the scene's assets change, keeping the room's measured
+ * size and camera. A shell whose asset left the scene gives way to another
+ * environment asset, or to the plain walls; an environment model new to the
+ * scene becomes the shell when the room had none. A shell cleared by hand while
+ * its environment stays in the scene stays cleared.
+ */
+function reconcileShell(previous, assets) {
+  const places = assets.filter((a) => a.type === 'place');
+  const { shell } = previous.room;
+  if (shell) return assets.some((a) => a.slug === shell) ? shell : places[0]?.slug ?? null;
+  return places.find((a) => !previous.assets.some((b) => b.slug === a.slug))?.slug ?? null;
+}
+
+/** world.json for these assets, keeping the room, placements and anchors of `previous`. */
+async function worldData(project, copies, previous) {
+  const assets = copies.map(({ built, slug, current }) => {
+    // A copy not yet updated is still the model it was: keep what world.json said of it.
+    // A copy not yet updated is still the model it was: keep what world.json said of it, and
+    // claim no actions for one it never described.
+    const was = !current && previous?.assets.find((a) => a.slug === slug);
+    if (was) return was;
+    return {
+      slug, catalogId: built.item.id, name: String(built.item.name).slice(0, 200), type: built.item.type, sizeMeters: built.sizeMeters,
+      ...(current && built.actions.length ? { actions: built.actions } : {}),
+    };
+  });
+  const shell = copies.find(({ built }) => built.item.type === 'place')?.slug ?? null;
+  // An earlier asset stays while its concept is in the world (its model may be unpublished for now);
+  // one whose concept left the world leaves the layout, though its copy stays among the film's files.
+  const earlier = (previous?.assets || []).filter((a) => !assets.some((b) => b.slug === a.slug)
+    && project.concepts.some((c) => c.catalogId === a.catalogId));
+  const kept = [...earlier, ...assets];
+  const room = previous ? { ...previous.room, shell: reconcileShell(previous, kept) } : await roomFor(copies.map((c) => c.built), project, shell);
+  const anchors = previous?.anchors || [];
+  return {
+    schema: WORLD_SCENE_SCHEMA,
+    title: `${project.name} scene`.slice(0, 200),
+    room,
+    assets: kept,
+    // A newly chosen shell stands at the center, wherever it stood as an ordinary asset.
+    placements: autoPlace(room, kept, (previous?.placements || []).filter((p) => p.slug !== room.shell || room.shell === previous.room.shell)),
+    anchors,
+    // What the cast does and how the scene is shot and lit stay through model changes; the checks flag what they lose.
+    ...(previous?.beats ? { beats: previous.beats } : {}),
+    ...(previous?.direction ? { direction: previous.direction } : {}),
+  };
+}
+
+/**
+ * The world.json in the film as `{ data, revision }`: `data` checked, null when
+ * it is missing or not the current shape; `revision` a hash of its text (null
+ * when missing), so a write can tell the file changed since it was read.
+ */
+async function readWorldFile(owner) {
+  const { readBlenderFile } = await filmSources();
+  const file = await readBlenderFile(owner, WORLD_JSON).catch((error) => {
+    if (error?.status === 404) return null;
+    throw error;
+  });
+  const text = file?.content;
+  if (typeof text !== 'string') return { data: null, revision: null };
+  const revision = revisionOf(text);
+  try {
+    const parsed = worldSceneSchema.safeParse(JSON.parse(text));
+    return { data: parsed.success ? parsed.data : null, revision };
+  } catch {
+    return { data: null, revision };
+  }
+}
+
+const revisionOf = (text) => createHash('sha256').update(text).digest('hex');
+const readWorldData = async (owner) => (await readWorldFile(owner)).data;
+
+/** Write world.json; returns the written file's revision. */
+async function writeWorldData(owner, data) {
+  const { writeBlenderFile } = await filmSources();
+  const text = `${JSON.stringify(worldSceneSchema.parse(data), null, 2)}\n`;
+  await writeBlenderFile(owner, WORLD_JSON, text);
+  return revisionOf(text);
+}
+
+/** Make the world's scene film. A world that has one already, or has no built model yet, is refused. */
+export async function createWorldScene(projectId) {
+  const project = await requireProject(projectId);
+  if (project.scene?.filmId) throw new ServerError('This world already has a scene. Add new models to it instead.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
+  const built = await builtConcepts(project);
+  if (!built.length) {
+    throw new ServerError('No concept has a published model yet. Build models on the Concepts tab first.', { status: 409, code: 'WORLD_SCENE_NO_MODELS' });
+  }
+  const { createFilmProject, codeAnimationFilmOwner } = await film();
+  const record = await createFilmProject({ title: `${project.name} scene`.slice(0, 200), timeline: { durationSec: WORLD_SCENE_SECONDS, fps: WORLD_SCENE_FPS } });
+  let owner;
+  try {
+    owner = await codeAnimationFilmOwner(record.id);
+    const { scaffoldBlenderWorkspace } = await filmSources();
+    await scaffoldBlenderWorkspace(owner, 'world');
+    const copies = await copyModels(owner, built, []);
+    await writeWorldData(owner, await worldData(project, copies, null));
+    const next = await mutateWorldProject(projectId, (current) => {
+      if (current.scene?.filmId) throw new ServerError('This world already has a scene.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
+      return { ...current, scene: { filmId: record.id, createdAt: new Date().toISOString() } };
+    });
+    console.log(`🌍 Made the scene film ${record.id.slice(0, 8)} for World Project ${projectId.slice(0, 14)} with ${copies.length} model(s)`);
+    return next;
+  } catch (error) {
+    const { deleteProjectRecord } = await import('../codeAnimation/projectStore.js');
+    await Promise.all([
+      deleteProjectRecord(record.id).catch((err) => console.log(`⚠️ Rollback could not delete the scene film record ${record.id.slice(0, 8)}: ${err.message}`)),
+      owner ? rm(owner.workspaceDir, { recursive: true, force: true }).catch((err) => console.log(`⚠️ Rollback could not remove the scene film workspace ${owner.workspaceLabel}: ${err.message}`)) : Promise.resolve(),
+    ]);
+    throw error;
+  }
+}
+
+async function requireScene(project) {
+  if (!project.scene?.filmId) throw new ServerError('This world has no scene yet. Make it first.', { status: 409, code: 'WORLD_SCENE_MISSING' });
+  const { codeAnimationFilmOwner } = await film();
+  return codeAnimationFilmOwner(project.scene.filmId).catch((error) => {
+    if (error?.status === 404) throw new ServerError('The scene film was deleted. Make the scene again.', { status: 409, code: 'WORLD_SCENE_FILM_MISSING' });
+    throw error;
+  });
+}
+
+/** Copy in models built since the scene was made; every placement, anchor and room edit stays. */
+export const addNewWorldSceneModels = (projectId) => queueSceneWrite(projectId, async () => {
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
+  // A starter copy still as an earlier PortOS shipped it learns what world.json can now hold.
+  await updateWorldStarter(owner);
+  const previous = await readWorldData(owner);
+  if (!previous) {
+    throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
+  }
+  const copies = await copyModels(owner, await builtConcepts(project), previous.assets);
+  await writeWorldData(owner, await worldData(project, copies, previous));
+  return getWorldScene(projectId);
+});
+
+/** Re-copy one asset whose model was published again, and take in what the new model can play. */
+export const updateWorldSceneModel = (projectId, slug) => queueSceneWrite(projectId, async () => {
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
+  const { updateFilmModel } = await filmModels();
+  await updateFilmModel(owner, slug);
+  const previous = await readWorldData(owner);
+  if (previous) await writeWorldData(owner, await worldData(project, await copyModels(owner, await builtConcepts(project), previous.assets), previous));
+  return getWorldScene(projectId);
+});
+
+/**
+ * Save the scene's beats (#25622; the Animator writes them) when they parse and play: every actor and
+ * prop placed and rigged with the actions its beats need, anchors present,
+ * no beat starting before the same actor's last one ends. The film's timeline
+ * grows to hold them (one second after the last beat ends), never shrinks.
+ * Returns `{ saved, changed, findings, end, revision }`; nothing is written when any finding
+ * is an error, or when `signal` (a stopped run) aborted while the write waited its turn. With
+ * `expectedRevision` (the world.json an agent's answer was made from) nothing is written when the
+ * file has moved on since (`changed`), so an edit made meanwhile is never replaced unseen.
+ */
+export const saveWorldBeats = (projectId, beats, { signal, expectedRevision } = {}) => queueSceneWrite(projectId, async () => {
+  signal?.throwIfAborted();
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
+  const { data, revision: before } = await readWorldFile(owner);
+  if (!data) {
+    throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
+  }
+  if (expectedRevision !== undefined && before !== expectedRevision) return { saved: false, changed: true, findings: [], end: 0, revision: before };
+  const parsed = beatsSchema.safeParse(beats);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where = typeof issue?.path?.[0] === 'number' ? `Beat ${issue.path[0] + 1}` : 'The beats';
+    return { saved: false, changed: false, end: 0, revision: null, findings: [{ severity: 'error', code: 'BEATS_INVALID', target: 'beats', message: `${where} is not a beat world.json can hold${issue?.path?.length > 1 ? ` (${issue.path.slice(1).join('.')}: ${issue.message})` : ''}.` }] };
+  }
+  const next = { ...data, beats: parsed.data };
+  const plan = planBeats(next);
+  if (plan.findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings: plan.findings, end: plan.end, revision: null };
+  signal?.throwIfAborted();
+  const revision = await writeWorldData(owner, next);
+  const { requireFilmProject, patchFilmProject } = await film();
+  const timeline = (await requireFilmProject(project.scene.filmId)).film?.timeline;
+  const needed = Math.ceil(plan.end + 1);
+  if (timeline && needed > timeline.durationSec) {
+    await patchFilmProject(project.scene.filmId, { timeline: { ...timeline, durationSec: needed } });
+  }
+  return { saved: true, changed: false, findings: plan.findings, end: plan.end, revision };
+});
+
+/**
+ * The newest still of each of the scene film's shots, in shot order:
+ * `[{ shotId, label, absolute, path }]` (`path` under renders/, for the film's media route).
+ */
+export async function sceneStills(owner) {
+  const [{ readBlenderManifest }, { blenderMediaPath, blenderShotDir }, { blenderStillsFile }] = await Promise.all([
+    import('../film/manifest.js'), import('../film/workspace.js'), import('../film/renderIndex.js'),
+  ]);
+  const manifest = await readBlenderManifest(owner).catch(() => null);
+  const stills = [];
+  for (const shot of manifest?.shots || []) {
+    let listed;
+    try {
+      listed = JSON.parse(await readFile(blenderStillsFile(owner, shot.id), 'utf8'));
+    } catch {
+      continue;
+    }
+    // The newest still is first.
+    const newest = Array.isArray(listed) ? listed[0] : null;
+    if (typeof newest?.file !== 'string' || !/^t(?:m\d{9,}|\d{9,})\.png$/.test(newest.file)) continue;
+    const absolute = join(blenderShotDir(owner, shot.id, 'stills'), newest.file);
+    stills.push({ shotId: shot.id, label: shot.label || shot.id, absolute, path: blenderMediaPath(owner, absolute) });
+  }
+  return stills;
+}
+
+/**
+ * Bring the film's starter code up to the one that plays everything world.json can hold, so a saved
+ * direction is never ignored by a starter an earlier PortOS shipped. A starter someone edited is left
+ * as it is, and the save is refused until they refresh it on the Scene tab.
+ */
+async function requirePlayingStarter(owner) {
+  const { edited } = await updateWorldStarter(owner);
+  if (edited.length) {
+    throw new ServerError(`The scene film's own code was edited (${edited.join(', ')}), so it may not shoot or light the scene as directed. Refresh the starter on the Scene tab first.`,
+      { status: 409, code: 'WORLD_SCENE_STARTER_EDITED' });
+  }
+}
+
+/**
+ * Set how the scene is shot and lit (#25623): world.json's `direction`, or none (null), which gives the
+ * scene back its Wide, Plan and Hero shots and its first lights. Nothing else in the file changes, so no
+ * model is rebuilt. Returns `{ saved, changed, findings, revision }`: nothing is written when the
+ * direction is not in its shape or a finding about it is an error, when `signal` (a stopped run) aborted,
+ * or when world.json is no longer at `expectedRevision` (`changed`: an edit made meanwhile is never replaced unseen).
+ */
+export const applyWorldDirection = (projectId, direction, { expectedRevision, signal } = {}) => queueSceneWrite(projectId, async () => {
+  signal?.throwIfAborted();
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
+  // Upgrade first, so the revision checked below is the last read before the write.
+  await requirePlayingStarter(owner);
+  const { data, revision } = await readWorldFile(owner);
+  if (!data) {
+    throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
+  }
+  if (expectedRevision !== undefined && revision !== expectedRevision) return { saved: false, changed: true, findings: [], revision };
+  let parsed = null;
+  if (direction !== null) {
+    const result = directionSchema.safeParse(direction);
+    if (!result.success) {
+      const issue = result.error.issues[0];
+      return { saved: false, changed: false, revision: null, findings: [{ severity: 'error', code: 'DIRECTION_INVALID', target: 'direction',
+        message: `The direction is not in world.json's shape${issue ? ` (${issue.path.join('.') || 'direction'}: ${issue.message})` : ''}.` }] };
+    }
+    parsed = result.data;
+  }
+  const { direction: _previous, ...rest } = data;
+  const next = parsed ? { ...rest, direction: parsed } : rest;
+  const findings = checkDirection(next);
+  if (findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings, revision: null };
+  signal?.throwIfAborted();
+  return { saved: true, changed: false, findings, revision: await writeWorldData(owner, next) };
+});
+
+/**
+ * The person's edit of the direction on the Direct tab (`applyWorldDirection`), saved onto the world.json
+ * `expectedRevision` they read: a newer file refuses it. Returns `{ saved, findings, scene }`.
+ */
+export async function saveWorldDirection(projectId, direction, { expectedRevision } = {}) {
+  const result = await applyWorldDirection(projectId, direction, { expectedRevision });
+  if (result.changed) {
+    throw new ServerError('The scene changed since it was opened. Look at it again and redo the change.', { status: 409, code: 'WORLD_SCENE_CHANGED' });
+  }
+  return { saved: result.saved, findings: result.findings, scene: await getWorldScene(projectId) };
+}
+
+/**
+ * The scene film's stills at song times `times` (seconds), as rendered by a still job asking
+ * for those times: `[{ time, shotId, label, absolute }]` in the order asked, a time with no
+ * still left out. Each time is in exactly one shot, so its still is found by its file name.
+ */
+export async function sceneStillsAt(owner, times) {
+  const [{ readBlenderManifest }, { blenderShotDir }, { blenderStillsFile }, { blenderStillName }] = await Promise.all([
+    import('../film/manifest.js'), import('../film/workspace.js'), import('../film/renderIndex.js'), import('../film/renderJob.js'),
+  ]);
+  const manifest = await readBlenderManifest(owner).catch(() => null);
+  if (!manifest) return [];
+  const found = new Map();
+  for (const shot of manifest.shots) {
+    let listed;
+    try {
+      listed = JSON.parse(await readFile(blenderStillsFile(owner, shot.id), 'utf8'));
+    } catch {
+      continue;
+    }
+    for (const still of Array.isArray(listed) ? listed : []) {
+      if (typeof still?.file === 'string' && !found.has(still.file)) {
+        found.set(still.file, { shotId: shot.id, label: shot.label || shot.id, absolute: join(blenderShotDir(owner, shot.id, 'stills'), still.file) });
+      }
+    }
+  }
+  return times.flatMap((time) => {
+    const still = found.get(blenderStillName(Math.round(time * manifest.fps), manifest.fps));
+    return still ? [{ time, ...still }] : [];
+  });
+}
+
+/** The scene for the Scene tab: its film, each asset with its copy's state, the layout's anchors and its checks. */
+export async function getWorldScene(projectId) {
+  const project = await requireProject(projectId);
+  if (!project.scene?.filmId) return { filmId: null, assets: [], anchors: [], room: null, findings: [], renders: [], dataValid: null };
+  return sceneOf(project, await requireScene(project));
+}
+
+async function sceneOf(project, owner) {
+  const [{ listFilmModels }, { data, revision }] = await Promise.all([filmModels(), readWorldFile(owner)]);
+  const copies = new Map((await listFilmModels(owner)).models.map((m) => [m.slug, m]));
+  if (!data) return { filmId: project.scene.filmId, assets: [], anchors: [], room: null, findings: [], renders: [], dataValid: false };
+  const placed = new Map(data.placements.map((p) => [p.slug, p]));
+  return {
+    filmId: project.scene.filmId,
+    dataValid: true,
+    room: data.room,
+    assets: data.assets.map((asset) => ({
+      ...asset,
+      placement: placed.get(asset.slug) || null,
+      copied: copies.has(asset.slug),
+      updateAvailable: copies.get(asset.slug)?.updateAvailable === true,
+      sourceMissing: copies.get(asset.slug)?.sourceMissing === true,
+    })),
+    anchors: data.anchors,
+    beats: data.beats ? planBeats(data).beats : [],
+    direction: data.direction ?? null,
+    // The world.json this answer read, for an edit to be saved onto (saveWorldDirection).
+    revision,
+    findings: checkSceneLayout(data),
+    renders: (await sceneStills(owner)).map(({ shotId, label, path }) => ({ shotId, label, path })),
+    // Starter files someone edited, so the film may not build all of world.json.
+    starter: { edited: await editedWorldStarterFiles(owner) },
+  };
+}
+
+/** The scene's film owner, its checked world.json and that file's revision, for the assembler. */
+export async function readWorldScene(projectId) {
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
+  const { data, revision } = await readWorldFile(owner);
+  if (!data) {
+    throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
+  }
+  return { project, owner, data, revision };
+}
+
+/**
+ * Lay the scene out as the assembler answered: its placements and anchors, and
+ * the wide camera, doors, windows and ceiling when it gave them. The room's
+ * size, shell and assets stay.
+ * Saved only when world.json is still at `expectedRevision` (the one the
+ * answer was made from) and the layout passes every check. Returns
+ * `{ saved, changed, findings, revision }`: `changed` when the file moved on
+ * (an edit, or models added) and nothing was written. A stopped run (`signal`)
+ * writes nothing, even after waiting behind another scene change.
+ */
+export const applyWorldLayout = (projectId, layout, { expectedRevision, signal }) => queueSceneWrite(projectId, async () => {
+  signal?.throwIfAborted();
+  const { owner, data, revision } = await readWorldScene(projectId);
+  if (revision !== expectedRevision) return { saved: false, changed: true, findings: [], revision };
+  const parsed = worldSceneSchema.safeParse({
+    ...data,
+    room: {
+      ...data.room, ...(layout.camera || {}),
+      ...(layout.openings ? { openings: layout.openings } : {}), ...(layout.ceiling !== undefined ? { ceiling: layout.ceiling } : {}),
+    },
+    placements: layout.placements,
+    anchors: layout.anchors,
+  });
+  if (!parsed.success) {
+    return { saved: false, changed: false, revision, findings: [{ severity: 'error', code: 'LAYOUT_INVALID', target: 'layout', message: 'The layout is not in world.json\'s shape.' }] };
+  }
+  const findings = checkSceneLayout(parsed.data);
+  if (findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings, revision };
+  signal?.throwIfAborted();
+  // Nothing but the write itself lies between the revision read above and the new file. A film
+  // Files-tab edit is not queued here, so it can only race those few milliseconds.
+  return { saved: true, changed: false, findings, revision: await writeWorldData(owner, parsed.data) };
+});
+
+/**
+ * Before an assembly: bring unedited starter files up to date, and return the
+ * edited ones, which may not build everything world.json now holds.
+ */
+export async function readySceneStarter(projectId) {
+  const owner = await requireScene(await requireProject(projectId));
+  return (await updateWorldStarter(owner)).edited;
+}
+
+/** The person's refresh: replace every starter file in the scene film with the current starter, edited ones included. */
+export async function refreshWorldSceneStarter(projectId) {
+  const owner = await requireScene(await requireProject(projectId));
+  await updateWorldStarter(owner, { replaceEdited: true });
+  return getWorldScene(projectId);
+}

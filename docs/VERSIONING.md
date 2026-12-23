@@ -85,8 +85,9 @@ Follow this procedure when running `/do:release` for PortOS.
    The [quality snapshot](../.agents/skills/portos-ship/SKILL.md#branches-and-releases)
    is a separate development update after publication.
 
-Installs update from `main`. The release channel uses the latest published
-GitHub Release to decide when to offer the update.
+A release update installs the commit the latest published GitHub Release tags.
+Other updates follow `main`
+([which commit an update installs](SELF_UPDATE.md#which-commit-an-update-installs)).
 
 ## CI Skip
 

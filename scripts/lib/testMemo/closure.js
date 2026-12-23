@@ -1,6 +1,6 @@
 /** Gather module closures and fold mock, Git and browser use into the memo verdict. */
 
-import { fileHash } from './treeHash.js';
+import { fileHash, localState } from './treeHash.js';
 import { TEST_FIXTURE_HELPER_RE } from '../workspaceTests.js';
 import { replacedBySetup, factsFor } from './resolveFacts.js';
 import { dataTree, foldDataTree, servedFilesFor, addHandedDir } from './servedTrees.js';
@@ -19,6 +19,9 @@ const NESTED_VITEST_CONFIGS = new Set([
 ]);
 const NESTED_VITEST_FIXTURE = 'scripts/lib/vitestTempRootFixture.js';
 const COS_WORKER_BUDGET = 'scripts/lib/cosWorkerBudget.js';
+// Global setup lists data/ only to fail a run that added files there, and a
+// failed run records no verdict, so that listing is no input of a green one.
+const DATA_LEAK_GUARD = 'scripts/vitestTempRootSetup.js';
 export const COLLECTION_FIXTURE_TEST = 'scripts/perf/collectionFixture.db.test.js';
 export const COLLECTION_FIXTURE_SOURCE = 'scripts/perf/collectionFixtureSources.js';
 // Only this audited implementation maps the Git process and filesystem probes
@@ -142,7 +145,8 @@ function foldMember(a, g, rel, f, testRel, nestedConfigPolicy = false) {
   // Machine-local state (data/, the home directory) is outside every key:
   // the test and repository tooling fail closed on reading it; a product
   // module's runtime data path is redirected or mocked by its tests.
-  if (f.localReads.length && ownsTrees) g.unresolvedInputs.push(`${rel}: reads machine-local state (${f.localReads[0]})`);
+  const localRead = f.localReads.find(read => rel !== DATA_LEAK_GUARD || !localState(read));
+  if (localRead !== undefined && ownsTrees) g.unresolvedInputs.push(`${rel}: reads machine-local state (${localRead})`);
   for (const missing of f.absent) g.absent.add(missing);
   for (const [name, version] of f.packages) g.packageVersions.set(name, version);
   for (const reason of f.unresolvedEdges) g.unresolvedEdges.push(`${rel}: ${reason}`);

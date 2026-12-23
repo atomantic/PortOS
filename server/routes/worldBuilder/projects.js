@@ -7,8 +7,8 @@ import { Router } from '../../lib/http/index.js';
 import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
-  addWorldConceptSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema,
-  putWorldRolesSchema, startWorldRunSchema,
+  addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema,
+  putWorldDirectionSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
 const router = Router();
@@ -74,6 +74,13 @@ router.post('/projects/:id/runs', asyncHandler(async (req, res) => {
   await answer(res, await (await orchestrator()).startWorldRun(req.params.id, input));
 }));
 
+// Build every approved concept that has no up-to-date model (#25620); over the concurrency cap they wait queued.
+router.post('/projects/:id/runs/build-all', asyncHandler(async (req, res) => {
+  const input = validateRequest(buildAllWorldConceptsSchema, req.body ?? {});
+  const { project, started, skipped } = await (await orchestrator()).buildAllWorldConcepts(req.params.id, input);
+  res.json({ ...await (await projects()).withTool(project), buildAll: { started, skipped } });
+}));
+
 router.post('/projects/:id/runs/:runId/cancel', asyncHandler(async (req, res) => {
   await answer(res, await (await orchestrator()).cancelWorldRun(req.params.id, req.params.runId));
 }));
@@ -89,6 +96,40 @@ router.post('/projects/:id/runs/:runId/proposals/:index/save', asyncHandler(asyn
   if (!Number.isInteger(index) || index < 0) throw new ServerError('Proposal not found', { status: 404, code: 'NOT_FOUND' });
   const { saveConceptProposal } = await import('../../services/worldBuilder/conceptDesign.js');
   await answer(res, await saveConceptProposal(req.params.id, req.params.runId, index));
+}));
+
+// The world's scene (#25621): a film made from the world starter, its assets, layout checks and model updates.
+const scene = () => import('../../services/worldBuilder/sceneAssembly.js');
+
+router.get('/projects/:id/scene', asyncHandler(async (req, res) => {
+  res.json(await (await scene()).getWorldScene(req.params.id));
+}));
+
+router.post('/projects/:id/scene', asyncHandler(async (req, res) => {
+  validateRequest(worldSceneActionSchema, req.body ?? {});
+  await answer(res, await (await scene()).createWorldScene(req.params.id));
+}));
+
+router.post('/projects/:id/scene/models', asyncHandler(async (req, res) => {
+  validateRequest(worldSceneActionSchema, req.body ?? {});
+  res.json(await (await scene()).addNewWorldSceneModels(req.params.id));
+}));
+
+router.post('/projects/:id/scene/models/:slug/update', asyncHandler(async (req, res) => {
+  validateRequest(worldSceneActionSchema, req.body ?? {});
+  res.json(await (await scene()).updateWorldSceneModel(req.params.id, req.params.slug));
+}));
+
+// How the scene is shot and lit (#25623); answers `{ saved, findings, scene }`.
+router.put('/projects/:id/scene/direction', asyncHandler(async (req, res) => {
+  const { direction, revision } = validateRequest(putWorldDirectionSchema, req.body ?? {});
+  res.json(await (await scene()).saveWorldDirection(req.params.id, direction, { expectedRevision: revision }));
+}));
+
+// Replaces the scene film's starter files with the current starter, edited ones included: the person's explicit refresh.
+router.post('/projects/:id/scene/starter', asyncHandler(async (req, res) => {
+  validateRequest(worldSceneActionSchema, req.body ?? {});
+  res.json(await (await scene()).refreshWorldSceneStarter(req.params.id));
 }));
 
 router.delete('/projects/:id', asyncHandler(async (req, res) => {

@@ -46,6 +46,53 @@ Accordingly, PortOS optimizes for:
    - `main` runs them minutes after the merge, and no release ships without the complete matrix. Local `npm run pregate` still runs the sibling tests and the tests within two imports before each push.
    - `IRREVERSIBLE_RULES` in `scripts/lib/ciPlanRiskRules.js` lists the exceptions: migrations, seeds and database schema; backup, restore, deletion and the shared file writers; the updater; sign-in, host control, secrets and the screening of public content; sync with other installs; and posts, messages, approvals and spending in the owner's name. Add a path only when a bug there leaves damage that a later commit cannot repair, not because its tests failed on `main`.
 
+## How a Test Earns Its Place
+
+A test is worth its upkeep when it fails on a bug that the author and the reviewer both missed. CI outcomes show which tests do that, so test maintenance starts from them and not from missing coverage.
+
+### Label each CI failure
+
+End the commit that fixes a CI failure with one line per cause. Name a failing test file by its repo-relative path, or the job when no test failed:
+
+```text
+CI-Failure: stale-test client/src/pages/Film.test.jsx
+```
+
+On `main`, add a line for each failing file, because other pull requests' commits land beside the fix. A failure that passes on a re-run of the same commit needs no line. The report lists it apart with its cause unknown, because a race in the code does that as well as a flaky test or the runner: of the 14 flaky tests `main` reported from December 2 to 23, 2026, one had found a real race (#23628).
+
+| Label | What the failure was | What follows |
+| --- | --- | --- |
+| `bug-run` | A real bug that only running the code shows | Keep the test, in the cheapest stage that catches the bug |
+| `bug-review` | A real bug a review step would have caught | Add the step to the review instructions |
+| `bug-code` | A real bug a coding rule would have prevented | Add the rule or lint check |
+| `stale-test` | The test followed an intended change | Check the outcome instead. The second time, delete the test |
+| `bad-test` | The test was wrong or flaky | Fix it. The second time, delete it |
+| `rule` | Upkeep of a guard, registry or style limit | Generate the list from the code, or take the rule off pull requests |
+| `from-main` | The failure was already on `main` | Nothing on this branch |
+| `runner` | The runner or network failed | Nothing |
+
+`npm run audit:ci-outcomes -- --days 7` reads the failed runs, their fixes and these lines from GitHub and stores nothing. It counts each label by stage, lists the real bugs with the next step, and lists the tests that needed upkeep twice and caught nothing. Without a label it infers only what the fix settles, such as upkeep when only tests changed, and leaves every other failure unlabelled.
+
+- A new review step or coding rule replaces a test only after a reviewer who cannot see the test catches the same bug three times out of three.
+- Tests of published contracts, migrations, security and data safety stay, whatever their upkeep. Generate the lists and digests they pin.
+- A test that never fails tells the report nothing. Break the behavior it protects on purpose: if the test stays green, rewrite or delete it.
+
+### Write tests that outlive intended changes
+
+Of 130 CI failures traced from December 2 to 23, 2026, 13 were real bugs and 99 were upkeep. The rest were inherited from `main`, broken rules that a guard caught, runner trouble or untraced. What the failing test pinned decided which:
+
+| What the test pinned | Upkeep | Real bugs | Write it like this |
+| --- | --- | --- | --- |
+| Rules, registries and style limits | 22 | 0, plus 3 broken rules | Generate the list from the code. Run style limits on the schedule |
+| Button text, roles and page steps | 17 | 3 | Check the result of the action, and reach it through one shared page helper |
+| Clocks, waits and races | 14 | 0 | Fake the clock, and wait for the result a person would see |
+| Digests, whole lists and whole objects | 11 | 4 | Keep them for published contracts, migrations and seeds. Elsewhere check only the entries that matter |
+| The pull request's own new test | 11 | 0 | Run it under CI's conditions before pushing: shell, temp folders, media tools |
+| Mocks missing something new | 9 | 0 | Build the mock from the real module, or use the real service |
+| Behavior that changed on purpose | 8 | 0 | The right kind of test. This is its expected cost |
+| Internal calls, file calls and source text | 7 | 0 | Check the outcome, or turn the rule into a guard |
+| Rendered layout, database schema, build and lint | 0 | 6 | Keep |
+
 ## Re-evaluating These Decisions
 
-Revisit an exclusion only if a specific regression class recurs on `main` and causes real user disruption or data loss that outweighs the measured PR queue cost. Record any structural CI re-evaluation in [the audit ledger](internal/AUDIT_LEDGER.md).
+Revisit an exclusion only if a specific regression class recurs on `main` and causes real user disruption or data loss that outweighs the measured PR queue cost. Move the tests that caught it back to pull requests when, for a week, `npm run audit:ci-outcomes` shows more than one real bug a day past the pull request stage or `main` red more than 10% of the time. Record any structural CI re-evaluation in [the audit ledger](internal/AUDIT_LEDGER.md).
