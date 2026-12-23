@@ -131,6 +131,12 @@ export const DB_RISK_RULES = [
   /^scripts\/generate-init-db-sql(?:[./]|$)/i,
   /^scripts\/lib\/migrationFiles(?:[./]|$)/i,
   /^scripts\/lib\/dbImage(?:[./]|$)/i,
+  // DB Vitest runner config, suite selector, lock/diagnostics and CI DB-tool setup.
+  /^server\/vitest\.config\.db\.js$/i,
+  /^scripts\/lib\/dbTestFiles(?:\.test)?\.js$/i,
+  /^server\/test\/db(?:RunExclusivity|PhaseDiagnostics)(?:\.test)?\.js$/i,
+  /^\.github\/actions\/db-tools\//i,
+  /^scripts\/(?:ci-install-db-tools(?:\.sh|\.test\.js)|setup-db(?:\.test)?\.js|db\.sh|lib\/dbPgvector\.sh)$/i,
   /^docker-compose\.yml$/i,
   /^server\/lib\/databaseMaintenanceSchema(?:[./]|$)/i,
   /^server\/services\/backupDatabaseDump(?:[./]|$)/i,

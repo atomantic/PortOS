@@ -1731,6 +1731,56 @@ describe('tiered CI placement (docs/TESTING_STRATEGY.md)', () => {
     expect(plan.nativeGated).toBe(true);
   });
 
+  it('keeps DB tests enabled on pr and push tiers when DB runner config, suite selection or DB-tool setup changes', () => {
+    const dbRunnerInputs = [
+      'server/vitest.config.db.js',
+      'scripts/lib/dbTestFiles.js',
+      'server/test/dbRunExclusivity.js',
+      'server/test/dbPhaseDiagnostics.js',
+      '.github/actions/db-tools/action.yml',
+      'scripts/ci-install-db-tools.sh',
+      'scripts/setup-db.js',
+      'scripts/db.sh',
+      'scripts/lib/dbPgvector.sh',
+    ];
+    const extendedTracked = [...trackedFiles, ...dbRunnerInputs, 'server/vitest.config.js'];
+
+    for (const path of dbRunnerInputs) {
+      const prPlan = buildCiTestPlan([path], { trackedFiles: extendedTracked, ciTier: 'pr' });
+      expect(prPlan.db, `pr:${path}`).toBe(true);
+      expect(prPlan.dbLiveRestore, `pr:${path}`).toBe(true);
+      expect(prPlan.browserFiles, `pr:${path}`).toEqual([]);
+      expect(prPlan.windows, `pr:${path}`).toBe(false);
+      expect(prPlan.macosNative, `pr:${path}`).toBe(false);
+      expect(prPlan.skipClientBrowser, `pr:${path}`).toBe(true);
+
+      const pushPlan = buildCiTestPlan([], {
+        trackedFiles: extendedTracked,
+        forceFull: true,
+        ciTier: 'push',
+        gatedChangedFiles: [path],
+      });
+      expect(pushPlan.db, `push:${path}`).toBe(true);
+      expect(pushPlan.dbLiveRestore, `push:${path}`).toBe(true);
+      expect(pushPlan.browserFiles, `push:${path}`).toEqual([]);
+      expect(pushPlan.windows, `push:${path}`).toBe(false);
+    }
+
+    // Non-DB runner config edits stay fast without pulling DB tests onto ordinary PRs or pushes.
+    const serverConfigPr = buildCiTestPlan(['server/vitest.config.js'], { trackedFiles: extendedTracked, ciTier: 'pr' });
+    expect(serverConfigPr.db).toBe(false);
+    expect(serverConfigPr.dbLiveRestore).toBe(false);
+
+    const serverConfigPush = buildCiTestPlan([], {
+      trackedFiles: extendedTracked,
+      forceFull: true,
+      ciTier: 'push',
+      gatedChangedFiles: ['server/vitest.config.js'],
+    });
+    expect(serverConfigPush.db).toBe(false);
+    expect(serverConfigPush.dbLiveRestore).toBe(false);
+  });
+
   it('release version-bump PRs promote to full tier and certify the complete matrix', () => {
     const plan = buildCiTestPlan(['package.json'], {
       trackedFiles,
