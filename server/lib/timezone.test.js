@@ -49,23 +49,47 @@ describe('timezone', () => {
   })
 
   describe('getUtcOffsetMs', () => {
+    const HOUR_MS = 60 * 60 * 1000
+
     it('returns 0 for UTC', () => {
       const date = new Date('2026-03-24T12:00:00Z')
       expect(getUtcOffsetMs(date, 'UTC')).toBe(0)
     })
 
-    it('returns negative offset for US Pacific', () => {
-      // PDT is UTC-7 in March
-      const date = new Date('2026-03-24T12:00:00Z')
-      const offset = getUtcOffsetMs(date, 'America/Los_Angeles')
-      expect(offset).toBe(-7 * 60 * 60 * 1000) // -7 hours in ms
+    it('returns negative offset for US Pacific in daylight and standard time', () => {
+      // PDT is UTC-7 in March; PST is UTC-8 in January
+      expect(getUtcOffsetMs(new Date('2026-03-24T12:00:00Z'), 'America/Los_Angeles')).toBe(-7 * HOUR_MS)
+      expect(getUtcOffsetMs(new Date('2026-01-15T12:00:00Z'), 'America/Los_Angeles')).toBe(-8 * HOUR_MS)
     })
 
-    it('returns positive offset for Tokyo', () => {
-      // JST is UTC+9 always
+    it('tracks DST spring-forward and fall-back transition boundaries', () => {
+      // 2026-03-08 02:00 PST -> 03:00 PDT occurs at 10:00:00Z
+      expect(getUtcOffsetMs(new Date('2026-03-08T09:59:59Z'), 'America/Los_Angeles')).toBe(-8 * HOUR_MS)
+      expect(getUtcOffsetMs(new Date('2026-03-08T10:00:00Z'), 'America/Los_Angeles')).toBe(-7 * HOUR_MS)
+      // 2026-11-01 02:00 PDT -> 01:00 PST occurs at 09:00:00Z
+      expect(getUtcOffsetMs(new Date('2026-11-01T08:59:59Z'), 'America/Los_Angeles')).toBe(-7 * HOUR_MS)
+      expect(getUtcOffsetMs(new Date('2026-11-01T09:00:00Z'), 'America/Los_Angeles')).toBe(-8 * HOUR_MS)
+    })
+
+    it('returns positive offset for Tokyo and half-hour offset for Kolkata', () => {
       const date = new Date('2026-03-24T12:00:00Z')
-      const offset = getUtcOffsetMs(date, 'Asia/Tokyo')
-      expect(offset).toBe(9 * 60 * 60 * 1000) // +9 hours in ms
+      expect(getUtcOffsetMs(date, 'Asia/Tokyo')).toBe(9 * HOUR_MS)
+      expect(getUtcOffsetMs(date, 'Asia/Kolkata')).toBe(5.5 * HOUR_MS)
+    })
+
+    it('normalizes midnight hour 24 and handles sub-second and negative-epoch dates', () => {
+      // Local midnight in America/Los_Angeles (07:00Z in PDT) and Asia/Tokyo (15:00Z)
+      expect(getUtcOffsetMs(new Date('2026-03-25T07:00:00Z'), 'America/Los_Angeles')).toBe(-7 * HOUR_MS)
+      expect(getUtcOffsetMs(new Date('2026-03-25T15:00:00Z'), 'Asia/Tokyo')).toBe(9 * HOUR_MS)
+      // Sub-second positive and negative epochs must stay exact to the second
+      expect(getUtcOffsetMs(new Date('2026-03-24T12:00:00.999Z'), 'America/Los_Angeles')).toBe(-7 * HOUR_MS)
+      expect(getUtcOffsetMs(new Date('1969-12-31T23:59:59.500Z'), 'America/Los_Angeles')).toBe(-8 * HOUR_MS)
+    })
+
+    it('returns NaN for invalid Date inputs', () => {
+      expect(Number.isNaN(getUtcOffsetMs(new Date('invalid'), 'UTC'))).toBe(true)
+      expect(Number.isNaN(getUtcOffsetMs(new Date('invalid'), 'America/Los_Angeles'))).toBe(true)
+      expect(Number.isNaN(getUtcOffsetMs(null, 'America/Los_Angeles'))).toBe(true)
     })
   })
 

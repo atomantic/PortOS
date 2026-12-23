@@ -10,7 +10,6 @@ import { filterNavByFeatures } from '../lib/navFeatures.js';
 import { useAvatarCapabilities } from '../hooks/useAvatarCapabilities';
 import { Crown, PanelLeftOpen } from '../components/icons';
 import { TABS as GLOSSARY_TABS, WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
-import BrailleSpinner from '../components/BrailleSpinner';
 import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { TABS } from '../components/cos/constants';
@@ -75,7 +74,7 @@ const ConfigTab = lazyWithReload(TAB_LOADERS.config);
 const BriefingTab = lazyWithReload(TAB_LOADERS.briefing);
 
 function TabLoadFallback({ label }) {
-  return <div className="flex items-center justify-center py-12"><BrailleSpinner text={`Loading ${label}`} /></div>;
+  return <PageSkeleton header="none" label={`Loading ${label}`} cards={3} sidebar={false} />;
 }
 
 export default function ChiefOfStaff() {

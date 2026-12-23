@@ -4,6 +4,7 @@ import { TRACKED } from '../fixtures/ciPlanTrackedFiles.js';
 import { buildCiTestPlan, needsSlashdoSubmodule } from '../ci-test-plan.js';
 import {
   getAlwaysRunTests,
+  isLintSurface,
   isRouteOnlyAppDiff,
   SLASHDO_GITLINK_PATH,
   sourceReferencePattern,
@@ -458,6 +459,15 @@ describe('CI test impact planner', () => {
       const plan = buildCiTestPlan([path], { trackedFiles });
       expect(plan.lint.mode, path).toBe('skip');
       expect(plan.lint.files, path).toEqual([]);
+    }
+  });
+
+  it('treats owned root client/*.js files as lint surface while excluding vendored vite.reactRefreshRuntime.js', () => {
+    for (const path of ['client/vite.chunkGroups.js', 'client/vite.config.js', 'client/postcss.config.js']) {
+      expect(isLintSurface(path), path).toBe(true);
+    }
+    for (const path of ['client/vite.reactRefreshRuntime.js', 'client/dist/index.js', 'client/node_modules/pkg/index.js']) {
+      expect(isLintSurface(path), path).toBe(false);
     }
   });
 
