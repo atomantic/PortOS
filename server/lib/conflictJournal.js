@@ -356,26 +356,18 @@ export async function detectConflict({ kind, id, local, remote }) {
   return { isConflict, baseHash, localHash, remoteHash, baseUnavailable: _persistBlocked };
 }
 
-// Restorable fields whose ABSENCE from a snapshot is meaningful, mapped to the
-// value the record's update path reads as "clear it". Without the fill, restoring
-// a local record that lacked the field keeps the peer's value and reports success.
-export const ABSENT_RESTORE_VALUES = Object.freeze({
-  // `factual` is persisted only when true.
-  universe: Object.freeze({ factual: false }),
-  writersRoomWork: Object.freeze({
-    releaseUrl: '', posterFile: '', moodBoardId: null, universeId: null,
-    voiceExemplars: Object.freeze([]), voiceAntiExemplars: Object.freeze([]),
-  }),
-});
-
 // User-authored fields a restore/merge may write back, per kind. SINGLE SOURCE OF
 // TRUTH: the resolver's merge allowlist and diffSummary both use it, so the UI
 // never offers fields the resolver rejects (server-owned fields are neither).
+// A field missing here is neither shown nor restored, so every field a kind's
+// update path accepts must be listed here or named as an exception in the
+// classification guard (services/conflictJournalRestorableFields.test.js).
 export const RESTORABLE_FIELDS = Object.freeze({
   // `factual` is federated and hashed, so it must be restorable or its conflict
   // would journal a diff that can't mention it. See ABSENT_RESTORE_VALUES.
-  universe: ['name', 'starterPrompt', 'logline', 'premise', 'styleNotes', 'categories', 'compositeSheets', 'influences', 'characters', 'places', 'objects', 'factual'],
-  series: ['name', 'logline', 'premise', 'styleNotes', 'styleGuide', 'titleLogo', 'author', 'stylePromptOverride', 'stylePromptOverrideMode', 'targetFormat', 'issueCountTarget', 'arc', 'seasons'],
+  universe: ['name', 'starterPrompt', 'logline', 'premise', 'styleNotes', 'categories', 'compositeSheets', 'influences', 'characters', 'places', 'objects', 'factual', 'moodBoardId', 'visualProfile', 'styleReferences', 'locked', 'llm'],
+  // `universeId`/`writersRoomWorkId` are structural links and stay as synced.
+  series: ['name', 'logline', 'premise', 'styleNotes', 'styleGuide', 'titleLogo', 'author', 'authorId', 'stylePromptOverride', 'stylePromptOverrideMode', 'targetFormat', 'primaryManuscriptType', 'issueCountTarget', 'arc', 'seasons', 'characterArcs', 'locked', 'factCritical', 'factReference', 'exportSettings', 'editorialCheckConfig', 'severityWeights', 'blockingSeverities', 'llm'],
   // Only content scalars: `items` are union-merged; `universeId`/`seriesId` are
   // structural links, hashed for detection but not restorable.
   mediaCollection: ['name', 'description', 'coverKey'],
@@ -389,10 +381,9 @@ export const RESTORABLE_FIELDS = Object.freeze({
   // `stages` carries the bulk of the work. `number` (renumber-managed), `seriesId`
   // and `origin` are excluded; `mergeIssuePatch` accepts every field listed.
   issue: ['title', 'status', 'seasonId', 'arcPosition', 'arcRole', 'lengthProfile', 'pageTarget', 'minutesTarget', 'stages'],
-  // `treatment` carries the bulk. Excluded: structural id/createdAt/tombstone trio,
-  // derived output pointers (`collectionId`/`timelineProjectId`/`finalVideoId`)
-  // and `runs[]` render history.
-  creativeDirectorProject: ['name', 'status', 'styleSpec', 'userStory', 'treatment', 'aspectRatio', 'quality', 'modelId', 'targetDurationSeconds', 'disableAudio', 'autoAcceptScenes', 'startingImageFile'],
+  // `treatment` (or a directive project's `plan`) carries the bulk. Excluded:
+  // structural ids, derived output pointers, render history and run state.
+  creativeDirectorProject: ['name', 'status', 'styleSpec', 'userStory', 'treatment', 'aspectRatio', 'quality', 'modelId', 'targetDurationSeconds', 'disableAudio', 'autoAcceptScenes', 'startingImageFile', 'voiceOverLines', 'videoDraft', 'modelOverrides', 'renderBackend', 'cast', 'directive', 'plan'],
   // `items[]` carries the bulk; `style`/`posterImageRef` are user-triggered so must
   // be restorable. Restore routes through restoreBoard → applyBoardRestore
   // (which, unlike applyBoardPatch, accepts items).
@@ -420,9 +411,58 @@ export const RESTORABLE_FIELDS = Object.freeze({
   fableLoom: ['name', 'logline', 'premise', 'styleNotes', 'format', 'playSettings', 'renderSettings', 'seriesPlan', 'productionStatus', 'protagonistCharacterId', 'protagonistWardrobeId', 'protagonistWardrobeLocked', 'participationMode', 'audienceCommunicationMedium', 'episodes'],
   // Restored via `restoreExercise`.
   writersRoomExercise: ['workId', 'prompt', 'durationSeconds', 'startingWords', 'endingWords', 'wordsAdded', 'appendedText', 'status', 'finishedAt', 'promotedAt', 'promotedDraftVersionId'],
-  // `scenes[]` carries the bulk. Excluded: structural fields, derived
-  // `renderHistoryId` and the machine-derived `audioAnalysis` beat cache.
-  musicVideoProject: ['name', 'status', 'mode', 'trackId', 'uploadedAudioFilename', 'vocalStemFilename', 'concept', 'scenes'],
+  // `scenes[]` carries the bulk. `audioAnalysis` is here although analysis makes
+  // it: the director's song map and hand-set tempo live inside it. Excluded:
+  // structural fields, derived render pointers, render history, run state and
+  // the fields that never leave their machine (syncWire).
+  musicVideoProject: ['name', 'status', 'mode', 'trackId', 'uploadedAudioFilename', 'vocalStemFilename', 'concept', 'scenes',
+    'mediaMode', 'productionPolicy', 'performanceConditioningSource', 'visualSpec', 'styleReferences', 'videoSettings', 'automation',
+    'storySummary', 'treatment', 'cameos', 'cameras', 'colorMatch', 'routeMaps', 'previz', 'composition', 'marks', 'assetMarks', 'takeRepairPins',
+    'audioAnalysis', 'lyricOverlayEnabled', 'lyricCues', 'lyricMarkers', 'phrases', 'pacing', 'voiceOverLines', 'soundBed', 'audioLayers',
+    'filmLook', 'templateEffects', 'overscan', 'productionMedium', 'titleCard', 'statsOutro', 'creditsOutro', 'plateReviewer',
+    'storyboardId', 'storyboardReopenedAt', 'previzSkippedAt', 'storyboardSync',
+    'completion', 'finishedOutside', 'libraryArchived', 'publishKit', 'festivalPacket', 'makingOfStory'],
+});
+
+// Bookkeeping that belongs to a restorable field: written back with it, never
+// listed or picked on its own.
+export const RESTORE_COMPANIONS = Object.freeze({
+  musicVideoProject: Object.freeze({
+    scenes: Object.freeze(['wordCutBoard']),
+    lyricCues: Object.freeze(['lyricTimingMasterFilename', 'lyricAlignSource', 'lyricAlignSilentWords']),
+    vocalStemFilename: Object.freeze(['vocalStemMasterFilename', 'vocalStemDerived']),
+  }),
+});
+
+// A Music Video record omits what was never set, so restoring "no value" removes
+// the key (`undefined` is dropped on write). These three are always present.
+const MUSIC_VIDEO_ABSENT_VALUES = Object.freeze(Object.fromEntries([
+  ...RESTORABLE_FIELDS.musicVideoProject.filter((field) => !['name', 'status', 'mode'].includes(field)),
+  ...Object.values(RESTORE_COMPANIONS.musicVideoProject).flat(),
+].map((field) => [field, undefined])));
+
+// Restorable fields whose ABSENCE from a snapshot is meaningful, mapped to the
+// value the record's update path reads as "clear it". Without the fill, restoring
+// a local record that lacked the field keeps the peer's value and reports success.
+export const ABSENT_RESTORE_VALUES = Object.freeze({
+  // `factual`, `moodBoardId` and `visualProfile` are persisted only when set.
+  universe: Object.freeze({ factual: false, moodBoardId: null, visualProfile: null }),
+  series: Object.freeze({
+    authorId: null, primaryManuscriptType: null, exportSettings: null, factCritical: false, factReference: '',
+    characterArcs: Object.freeze([]), locked: Object.freeze({}), editorialCheckConfig: Object.freeze({}),
+    severityWeights: Object.freeze({}), blockingSeverities: Object.freeze({}),
+  }),
+  // No `videoDraft`: a project's workspace never changes, so only a Video
+  // project has one, and it has one from creation.
+  creativeDirectorProject: Object.freeze({
+    userStory: null, startingImageFile: null, autoAcceptScenes: false, treatment: null, directive: null, plan: null,
+    renderBackend: null, voiceOverLines: Object.freeze([]), cast: Object.freeze([]), modelOverrides: Object.freeze({}),
+  }),
+  musicVideoProject: MUSIC_VIDEO_ABSENT_VALUES,
+  writersRoomWork: Object.freeze({
+    releaseUrl: '', posterFile: '', moodBoardId: null, universeId: null,
+    voiceExemplars: Object.freeze([]), voiceAntiExemplars: Object.freeze([]),
+  }),
 });
 
 const present = (v) => v !== undefined;
@@ -512,8 +552,14 @@ const diffSummary = (kind, local, remote) => {
  * a clean shape.
  */
 export async function journalConflict({ kind, id, local, remote, source, hashes }) {
-  const localSnapshot = sanitizeRecordForWire(kind, local) ?? local;
-  const remoteSnapshot = sanitizeRecordForWire(kind, remote) ?? remote;
+  // Music Video's legacy video backend still travels but stays each machine's own,
+  // so it is left out here or `videoSettings` would list a difference no restore changes.
+  const snapshot = (record) => {
+    const wire = sanitizeRecordForWire(kind, record) ?? record;
+    return kind === 'musicVideoProject' ? stripMusicVideoLocalRenderPins(wire) : wire;
+  };
+  const localSnapshot = snapshot(local);
+  const remoteSnapshot = snapshot(remote);
   const entry = {
     id: randomUUID(),
     recordKind: kind,

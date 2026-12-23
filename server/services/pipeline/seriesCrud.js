@@ -239,7 +239,9 @@ const SERIES_PATCH_PASSTHROUGH_FIELDS = [
   'editorialCheckConfig', 'severityWeights', 'blockingSeverities',
 ];
 
-export async function updateSeries(id, patchOrMutator = {}, { updatedAt: incomingUpdatedAt = null } = {}) {
+// `replace` (conflict-journal restore-all) writes the patch's values whole: no
+// sub-field merge, and no arc-lock refusal, since the lock is part of what returns.
+export async function updateSeries(id, patchOrMutator = {}, { updatedAt: incomingUpdatedAt = null, replace = false } = {}) {
   // `patchOrMutator` overloads (mirrors updateUniverse in
   // server/services/universeBuilder/crud.js):
   //   - Plain object: patch is applied directly inside the queue (legacy).
@@ -296,7 +298,7 @@ export async function updateSeries(id, patchOrMutator = {}, { updatedAt: incomin
       patch = patchOrMutator;
     }
 
-    if (cur.locked?.arc === true && Object.hasOwn(patch, 'arc')
+    if (!replace && cur.locked?.arc === true && Object.hasOwn(patch, 'arc')
       && (patch.arc === null || Object.hasOwn(patch.arc || {}, 'seriesDesign'))
       && JSON.stringify(sanitizeSeriesDesign(patch.arc?.seriesDesign)) !== JSON.stringify(cur.arc?.seriesDesign ?? null)) {
       throw codedError('Arc is locked — unlock it before changing the series design', ERR_VALIDATION);
@@ -320,14 +322,14 @@ export async function updateSeries(id, patchOrMutator = {}, { updatedAt: incomin
     const mergedExportSettings = 'exportSettings' in patch
       ? (patch.exportSettings === null
         ? null
-        : { ...(cur.exportSettings || {}), ...(patch.exportSettings || {}) })
+        : { ...(replace ? {} : cur.exportSettings), ...(patch.exportSettings || {}) })
       : cur.exportSettings;
     const overrides = {};
     for (const key of SERIES_PATCH_PASSTHROUGH_FIELDS) if (key in patch) overrides[key] = patch[key];
     const next = sanitizeSeries({
       ...cur,
       ...overrides,
-      ...('arc' in patch ? { arc: patch.arc && !Object.hasOwn(patch.arc, 'seriesDesign') && Object.hasOwn(cur.arc || {}, 'seriesDesign')
+      ...('arc' in patch ? { arc: !replace && patch.arc && !Object.hasOwn(patch.arc, 'seriesDesign') && Object.hasOwn(cur.arc || {}, 'seriesDesign')
         ? { ...patch.arc, seriesDesign: cur.arc.seriesDesign } : patch.arc } : {}),
       // Per-series prose-export settings (#2181): per-field merge (see
       // mergedExportSettings above); `null` clears; omission preserves.
