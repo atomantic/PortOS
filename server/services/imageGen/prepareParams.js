@@ -142,6 +142,9 @@ export function selectLocalImageModelFromSettings(settings, modelId, allModels =
 // as this label, so the preview shows where the image goes without copying it.
 export const previewUploadLabel = (index) => `(uploaded image ${index + 1})`;
 
+/** The saved Python for local image renders, or null. The queue reads it again at dispatch. */
+export const localImagePythonPath = (settings) => settings.imageGen?.local?.pythonPath || null;
+
 export const localModelSupportsReferences = (model) => localImageInputLimits(model).maxReferences > 0;
 
 export function inputImageCap({ peerRouted, mode, localModel, cloudModel }) {
@@ -664,7 +667,7 @@ export async function prepareGenerateParams({ data, files, referenceImageFields,
  * @returns {{ pythonPath: string|null, selectedModel: object|undefined }}
  */
 export function resolveLocalImageModel(settings, params, modelCandidates = null) {
-  const pythonPath = settings.imageGen?.local?.pythonPath || null;
+  const pythonPath = localImagePythonPath(settings);
   // Pre-validate config: mflux models need pythonPath, FLUX.2 doesn't
   // (it uses its own bundled venv). Without this guard, the queue would
   // accept the job and only surface the failure async over SSE.

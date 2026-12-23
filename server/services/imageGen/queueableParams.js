@@ -57,6 +57,8 @@ function refuseBackend({ mode, exact }, resolvedMode, { what, message, status = 
  * @param {(modelCandidates: string[]) => object|undefined} [route.pickLocalModel] - the surface's own choice of
  *   local model, for one that reads the model's limits before it builds the job or that skips an unknown id
  * @param {{ message: string, status: number, code: string }} [route.noLocalModel] - refusal when no local model exists
+ * @param {boolean} [route.checkLocalRuntime] - false builds the job without checking that this machine can run
+ *   it, for params that are also shown as a preview; the worker still checks
  * @param {boolean} [route.savedCleaners] - false leaves the saved cleaner settings off the job
  * @param {object|null} refusal - `{ what | message, code, status, allowExternal }`: how this surface refuses a
  *   backend it cannot queue. Null skips the backend and disabled-provider checks, for a caller that made them
@@ -78,11 +80,13 @@ export async function resolveQueueableImage(settings, route, refusal) {
 }
 
 async function selectLocalModel({ settings, localModel, route, modelCandidates }, common) {
-  const { resolveLocalImageModel } = await import('./prepareParams.js');
+  const prepare = await import('./prepareParams.js');
   const chosen = localModel?.id ?? route.localModelId;
-  const { pythonPath, selectedModel } = chosen === undefined
-    ? resolveLocalImageModel(settings, { ...common, modelId: route.model || common.modelId }, modelCandidates)
-    : resolveLocalImageModel(settings, { ...common, modelId: chosen || undefined });
+  const { pythonPath, selectedModel } = route.checkLocalRuntime === false
+    ? { pythonPath: prepare.localImagePythonPath(settings), selectedModel: localModel }
+    : chosen === undefined
+      ? prepare.resolveLocalImageModel(settings, { ...common, modelId: route.model || common.modelId }, modelCandidates)
+      : prepare.resolveLocalImageModel(settings, { ...common, modelId: chosen || undefined });
   if (!selectedModel && route.noLocalModel) {
     const { message, ...options } = route.noLocalModel;
     throw new ServerError(message, options);
