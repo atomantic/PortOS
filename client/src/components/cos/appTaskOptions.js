@@ -2,7 +2,7 @@
 // click stores. The Automation tab and the Schedule page's per-app rows both use it.
 import { resolveAppTaskDelivery } from '../../../../server/lib/cos/appTaskDelivery.js';
 import { AGENT_OPTIONS } from './constants';
-import { FILE_ISSUES_MANAGED_FIELDS, fileIssuesEffective, filesIssuesOnly, managedAgentOptionsFor } from './tabs/schedule/scheduleConstants';
+import { FILE_ISSUES_MANAGED_FIELDS, fileIssuesEffective, filesIssuesOnly, managedAgentOptionsFor, managedOptionHint } from './tabs/schedule/scheduleConstants';
 
 const PARTNER = { useWorktree: 'openPR', openPR: 'useWorktree' };
 
@@ -27,6 +27,8 @@ export function appTaskOptions(config, overrideMetadata, app) {
   const inherited = taskRunOptions(config, mode, app);
   const scheduled = taskRunOptions(config, mode);
   const managed = managedAgentOptionsFor(config, overrideMetadata);
+  // A task-managed "File issues only" ignores the app's override, as the server does.
+  const fileIssuesLocked = managed.includes('fileIssues');
   const describe = ({ on, own, locked = false, fromApp = false, note = '' }) => ({
     on,
     own,
@@ -36,8 +38,9 @@ export function appTaskOptions(config, overrideMetadata, app) {
   });
   return {
     fileIssues: describe({
-      on: fileIssuesEffective(config, overrideMetadata),
-      own: overrideMetadata?.fileIssues !== undefined,
+      on: fileIssuesLocked ? fileIssuesEffective(config) : fileIssuesEffective(config, overrideMetadata),
+      own: !fileIssuesLocked && overrideMetadata?.fileIssues !== undefined,
+      locked: fileIssuesLocked,
     }),
     ...Object.fromEntries(AGENT_OPTIONS.map(({ field }) => {
       const on = run[field] === true;
@@ -51,6 +54,19 @@ export function appTaskOptions(config, overrideMetadata, app) {
       })];
     })),
   };
+}
+
+/**
+ * The visible reason some switches are fixed by the task, in the wording the Schedule
+ * uses for its managed toggles. Null when no switch is fixed.
+ */
+export function managedOptionsNote(options) {
+  const labels = [
+    ...(options.fileIssues.managed ? ['File issues only'] : []),
+    ...AGENT_OPTIONS.filter(({ field }) => options[field].managed).map(({ label }) => label),
+  ];
+  if (labels.length === 0) return null;
+  return managedOptionHint(labels.join(', '), labels.length > 1);
 }
 
 /** Flip what the app's next run does for one option. Returns null when nothing is overridden. */

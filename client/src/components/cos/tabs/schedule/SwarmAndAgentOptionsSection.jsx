@@ -3,7 +3,7 @@ import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, 
 import MetadataToggleRow from './MetadataToggleRow';
 import TaskOverrides from './TaskOverrides';
 import { taskRunOptions } from '../../appTaskOptions';
-import { fileIssuesEffective, managedAgentOptionsFor, setMetadataField } from './scheduleConstants';
+import { fileIssuesEffective, managedAgentOptionsFor, managedOptionHint, setMetadataField } from './scheduleConstants';
 
 // `onMetadataChange(field, value)` writes one taskMetadata key and `runUpdate(patch)`
 // writes a whole patch; both hold the parent's in-flight-save lock.
@@ -164,7 +164,7 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
             const enabled = run[field] === true;
             const managed = managedAgentOptionsFor(config).includes(field);
             const followsApp = !config.installWide && ['useWorktree', 'openPR'].includes(field) && typeof config.taskMetadata?.[field] !== 'boolean';
-            const lockedHint = `${label} is managed internally by this task — the agent's prompt handles it.`;
+            const lockedHint = managedOptionHint(label);
             return (
               <MetadataToggleRow
                 key={field}

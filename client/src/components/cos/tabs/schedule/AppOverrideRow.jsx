@@ -2,7 +2,7 @@ import { useState, memo } from 'react';
 import AppIcon from '../../../AppIcon';
 import CronInput from '../../../CronInput';
 import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_OPTIONS, DEPFREE_MODE_TASK_TYPES, depfreeModeOption, ISSUE_AUTHOR_FILTER_OPTIONS, ISSUE_AUTHOR_FILTER_TASK_TYPES, PR_COMPLETION_OPTIONS, pinnedPrCompletion, prCompletionOption, SWARM_COUNT_OPTIONS, SWARM_TASK_TYPES, agentOptionButtonClass } from '../../constants';
-import { appTaskOptions, toggleAppFileIssues, toggleAppTaskOption } from '../../appTaskOptions';
+import { appTaskOptions, managedOptionsNote, toggleAppFileIssues, toggleAppTaskOption } from '../../appTaskOptions';
 import AppProviderPin from '../../AppProviderPin';
 import { isCronExpression, describeCron } from '../../../../lib/cronHelpers';
 import ToggleSwitch from '../../../ToggleSwitch';
@@ -27,6 +27,8 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
   const hasCron = isCronExpression(currentInterval);
   const claimFlow = !!globalTaskMetadata?.claimFlow || ISSUE_AUTHOR_FILTER_TASK_TYPES.has(taskType);
   const options = appTaskOptions(config, override?.taskMetadata, app);
+  const managedNote = managedOptionsNote(options);
+  const managedNoteId = `managed-note-${app.id}-${taskType}`;
 
   // A per-app provider/model pin OUTRANKS the task's own provider pin at spawn,
   // for every task type (#4783) — so an app carrying one runs on a provider the
@@ -161,13 +163,14 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
         </div>
 
         <div className="flex items-center gap-1">
-          {config.fileIssuesCapable && (
+          {(config.fileIssuesCapable || options.fileIssues.managed) && (
             <button
               onClick={() => handleMetaToggle('fileIssues')}
-              disabled={updating}
+              disabled={updating || options.fileIssues.managed}
               aria-pressed={options.fileIssues.on}
               aria-label={`File issues only: ${options.fileIssues.state}`}
-              className={`text-xs px-2 py-1.5 rounded transition-colors shrink-0 min-h-[40px] min-w-[40px] border ${agentOptionButtonClass(options.fileIssues.on, options.fileIssues.own)}`}
+              aria-describedby={options.fileIssues.managed ? managedNoteId : undefined}
+              className={`text-xs px-2 py-1.5 rounded transition-colors shrink-0 min-h-[40px] min-w-[40px] border ${agentOptionButtonClass(options.fileIssues.on, options.fileIssues.own)} ${options.fileIssues.managed ? 'opacity-50 cursor-not-allowed' : ''}`}
               title={`File issues only: ${options.fileIssues.state}`}
             >
               Iss
@@ -182,6 +185,7 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
                 disabled={updating || managed}
                 aria-pressed={on}
                 aria-label={`${label}: ${state}`}
+                aria-describedby={managed ? managedNoteId : undefined}
                 className={`text-xs px-2 py-1.5 rounded transition-colors shrink-0 min-h-[40px] min-w-[40px] border ${agentOptionButtonClass(on, own)} ${managed ? 'opacity-50 cursor-not-allowed' : ''}`}
                 title={`${label}: ${state}`}
               >
@@ -189,6 +193,7 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
               </button>
             );
           })}
+          {managedNote && <p id={managedNoteId} className="w-full text-xs text-gray-500">{managedNote}</p>}
         </div>
 
         {/* Bounded so the two selects stay a row item next to the other per-app

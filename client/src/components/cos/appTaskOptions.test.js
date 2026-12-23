@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { resolveAppTaskDelivery } from '../../../../server/lib/cos/appTaskDelivery.js';
-import { appTaskOptions, toggleAppFileIssues, toggleAppTaskOption } from './appTaskOptions';
+import { PRIVATE_SECURITY_DELIVERY, PRIVATE_SECURITY_TASK_TYPE } from '../../../../server/lib/privateSecurityPolicy.js';
+import { appTaskOptions, managedOptionsNote, toggleAppFileIssues, toggleAppTaskOption } from './appTaskOptions';
 
 const CHOICES = [undefined, null, true, false];
 const pairs = (a, b) => CHOICES.flatMap((first) => CHOICES.map((second) => ({ [a]: first, [b]: second })));
@@ -60,6 +61,33 @@ describe('per-app worktree and PR', () => {
   it('ignores an override of an option the task manages, as the server does', () => {
     const claim = { managedAgentOptions: ['useWorktree', 'openPR'], taskMetadata: { useWorktree: false, openPR: false } };
     expect(appTaskOptions(claim, { useWorktree: true, openPR: true }, bothOn)).toMatchObject({ useWorktree: { on: false }, openPR: { on: false } });
+  });
+});
+
+describe('the private security assessment', () => {
+  // The server's managed list for this type, built from the policy the same way the registry does.
+  const managed = Object.keys(PRIVATE_SECURITY_DELIVERY).filter((field) => field !== 'executionProfile');
+  const config = { managedAgentOptions: managed, taskMetadata: { ...PRIVATE_SECURITY_DELIVERY } };
+  const stored = { useWorktree: true, openPR: true, simplify: true, fileIssues: true };
+
+  it('shows the policy delivery, fixed, over any stored override or app default', () => {
+    for (const own of [null, stored, { useWorktree: false }, ...pairs('useWorktree', 'openPR')]) for (const app of APPS) {
+      const options = appTaskOptions(config, own, app);
+      for (const field of ['useWorktree', 'openPR', 'simplify', 'fileIssues']) {
+        expect(options[field], `${field} ${JSON.stringify({ own, app })}`).toMatchObject({ on: PRIVATE_SECURITY_DELIVERY[field], managed: true, state: 'managed by task' });
+      }
+      expect(managedOptionsNote(options)).toMatch(/File issues only, Worktree, Open PR, Run \/simplify are managed internally by this task/);
+    }
+  });
+
+  it('matches what the server stamps at dispatch, for every schedule the task can carry', () => {
+    const { useWorktree, openPR } = appTaskOptions(config, stored, APPS[0]);
+    expect({ useWorktree: useWorktree.on, openPR: openPR.on }).toEqual({ useWorktree: false, openPR: false });
+    expect(PRIVATE_SECURITY_TASK_TYPE).toBe('private-security-assessment');
+  });
+
+  it('names no fixed switch for a task that manages none', () => {
+    expect(managedOptionsNote(appTaskOptions({ taskMetadata: { useWorktree: true } }, null, APPS[0]))).toBeNull();
   });
 });
 

@@ -441,6 +441,10 @@ export function fileIssuesEffective(config, overrideMetadata) {
 
 // When file-issues is on, worktree/PR/simplify are off for the run whatever is
 // stored (the server stamps them at dispatch), so the UI shows them off and locked.
+// Why a task fixes a switch itself. Shared by the Schedule's global toggles and the per-app rows.
+export const managedOptionHint = (label, plural = false) =>
+  `${label} ${plural ? 'are' : 'is'} managed internally by this task — the agent's prompt handles it.`;
+
 export const FILE_ISSUES_MANAGED_FIELDS = ['useWorktree', 'openPR', 'simplify'];
 
 export const filesIssuesOnly = (config, overrideMetadata) =>
