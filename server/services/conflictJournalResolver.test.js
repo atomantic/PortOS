@@ -607,11 +607,13 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
 
   it('drops the Video cuts made from the treatment it replaces', async () => {
     const { id, entryId } = await overwrittenDirector({ treatment: treatment('accepted', 'mine') }, { treatment: treatment('accepted', 'theirs') });
-    await setDirectorState(id, { workspace: 'video', status: 'paused', videoRoughCut: { jobId: 'job-1' } });
+    await setDirectorState(id, { workspace: 'video', status: 'complete', videoRoughCut: { jobId: 'job-1' } });
     await resolver.resolveConflict(entryId, { action: 'merge-fields', fields: ['treatment'] });
     const restored = await directorSvc.getProject(id);
     expect(restored.treatment.logline).toBe('mine');
     expect(restored.videoRoughCut).toBeNull();
+    // A finished project with no cut left is not finished.
+    expect(restored.status).toBe('paused');
   });
 
   it('refuses to merge shots whose media the film\'s media mode forbids', async () => {
