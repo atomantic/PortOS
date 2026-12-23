@@ -1,4 +1,4 @@
-import { beforeEach, afterEach, vi } from 'vitest';
+import { beforeEach, afterEach, expect, vi } from 'vitest';
 import { readJSONFile } from '../lib/fileUtils.js'
 import { writeFile } from 'fs/promises'
 import { parseCronToNextRun } from './eventScheduler.js'
@@ -140,6 +140,16 @@ const cronNotDueYet = () => {
   parseCronToNextRun.mockReturnValue(new Date(Date.now() + 60 * 60 * 1000))
 }
 
+// A schedule card and Upcoming Tasks must promise the same next run for a task:
+// `card` is its `getScheduleStatus` status and `row` its upcoming row, if any.
+const expectCardAgrees = (card, row) => {
+  if (!row) return expect(card.nextRunAt).toBeUndefined()
+  if (row.status === 'scheduled') return expect(card.nextRunAt).toBe(new Date(row.eligibleAt).toISOString())
+  // Ready now: a draining card carries no time, any other card a time that is not ahead.
+  expect(card.idleUntil).toBeUndefined()
+  if (card.nextRunAt) expect(Date.parse(card.nextRunAt)).toBeLessThanOrEqual(Date.now())
+}
+
 function installScheduleHooks() {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -161,5 +171,6 @@ export {
   PAUSED_SHIPPED_DRAINS,
   cronDueNow,
   cronNotDueYet,
+  expectCardAgrees,
   installScheduleHooks,
 };
