@@ -374,6 +374,20 @@ describe('Tabletop page', () => {
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'harbor-lights-print.pdf', 'application/pdf'));
   });
 
+  it('drops the Approved badge as soon as a re-render files a new image', async () => {
+    api.getTabletopGame.mockResolvedValueOnce({
+      ...baseGame,
+      components: [{ ...baseGame.components[0], imageRefs: ['first.png'], primaryImageRef: 'first.png', render: { jobId: 'job-r', status: 'running' } }],
+    });
+    renderAt('/tabletop/tabletop-1/components');
+    expect(await screen.findByText('Approved')).toBeInTheDocument();
+
+    await act(async () => { socket.emit('image-gen:completed', { generationId: 'job-r', filename: 'second.png' }); });
+
+    expect(await screen.findByText('Draft', { selector: 'button span span' })).toBeInTheDocument();
+    expect(screen.queryByText('Approved')).not.toBeInTheDocument();
+  });
+
   it('renders only the missing-art components that are not already rendering', async () => {
     const twoComponents = {
       ...baseGame,
