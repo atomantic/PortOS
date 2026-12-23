@@ -7,6 +7,7 @@
 
 import { filmShotSourceWindow } from '../../../server/lib/film/retime/shotSourceWindow.js';
 import { shotPlayedSourceWindow } from '../../../server/lib/musicVideo/musicVideoClipTrim.js';
+import { wordTimedScenes } from '../../../server/lib/musicVideo/musicVideoLayers.js';
 import { isContinuingScene, resolveSourceTake } from '../../../server/lib/musicVideo/musicVideoSourceTake.js';
 
 const dur = (scene) => (Number.isFinite(scene?.endSec) && Number.isFinite(scene?.startSec) ? Math.max(0, scene.endSec - scene.startSec) : null);
@@ -30,15 +31,17 @@ export function filmCompareMedia(scenes = []) {
 }
 
 /** Music Video shots' selected clip, else their frame. A clip is trimmed to the source window the render plays. */
-export function musicVideoCompareMedia(scenes = [], shotName = null) {
+export function musicVideoCompareMedia(scenes = [], shotName = null, { wordCutBoard = false } = {}) {
+  // A board cut on sung words plays every timed shot's saved span.
+  const timed = wordTimedScenes({ wordCutBoard }, scenes);
   return scenes.flatMap((scene, index) => {
     const label = shotName ? shotName(scene) : `Shot ${index + 1}`;
     // A returning shot plays a window of another shot's clip, never one of its own.
     const source = resolveSourceTake(scene, scenes);
     const clipId = source ? source.videoHistoryId : isContinuingScene(scene) ? null : scene.videoHistoryId;
     if (clipId) {
-      const trim = source ? shotPlayedSourceWindow(scene, source) : shotPlayedSourceWindow(scene);
-      return [{ id: `${scene.sceneId}:clip`, label: `${label} (clip)`, ref: { kind: 'video', id: clipId }, trim: trim && { startSec: trim.startSec, endSec: trim.endSec, ...(trim.fromEnd ? { fromEnd: true } : {}) } }];
+      const trim = source ? shotPlayedSourceWindow(timed[index], source) : shotPlayedSourceWindow(timed[index]);
+      return [{ id: `${scene.sceneId}:clip`, label: `${label} (clip)`, ref: { kind: 'video', id: clipId }, trim: trim && { startSec: trim.startSec, ...(trim.endSec === undefined ? {} : { endSec: trim.endSec }), ...(trim.fromEnd ? { fromEnd: true } : {}) } }];
     }
     const imageId = source?.referenceImageId || scene.referenceImageId;
     return imageId ? [{ id: `${scene.sceneId}:frame`, label: `${label} (frame)`, ref: { kind: 'image', id: imageId }, trim: null }] : [];

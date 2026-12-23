@@ -124,8 +124,9 @@ describe('POST /api/video-gen/look-compare', () => {
   });
 
   withFfmpeg('measures a one-frame window, which a held shot plays', async () => {
-    const res = await post({ source: video('flat', { trim: { startSec: 0, endSec: 0.042 } }), target: image('neutral') });
+    const res = await post({ source: video('flat', { trim: { startSec: 0, endSec: 0.042, fromEnd: true } }), target: image('neutral') });
     expect(res.body.source.status).toBe('ok');
+    expect(res.body.source.unavailable).toEqual([]);
   });
 
   withFfmpeg('answers an empty trim and an unreadable file as unavailable, never as an empty result', async () => {

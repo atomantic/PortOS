@@ -14,7 +14,7 @@ import { existsSync } from 'fs';
 import { stat } from 'fs/promises';
 import { quantizePalette } from '../../lib/image/colorPalette.js';
 import { createConcurrencyGate } from '../../lib/concurrencyGate.js';
-import { FFMPEG_FRAME_TIMEOUT_MS, findFfmpeg, probeVideoDuration, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';
+import { FFMPEG_FRAME_TIMEOUT_MS, findFfmpeg, probeVideoDuration, probeVideoGeometry, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import {
   LOOK_COMPARE_VERSION, LOOK_SAMPLE_COUNT_DEFAULT, compareToTarget, lookObservations, measureLookFrame, segmentOf, summarizeSamples,
@@ -117,7 +117,10 @@ async function measureUncached(ref, count) {
     times = Array.from({ length: count }, (_, i) => round3(window.startSec + slice * (i + 0.5)));
     cuts = (await detectVideoSceneCuts(media.path, { bin: ffmpeg })) || [];
     cuts = cuts.filter((cut) => cut > window.startSec && cut < window.endSec);
-    read = (atSec) => grabVideoFrame(ffmpeg, media.path, atSec);
+    // A seek past the last frame's timestamp decodes nothing, so a window at the very end reads that frame.
+    const geometry = await probeVideoGeometry(media.path);
+    const lastFrameSec = geometry?.numFrames > 0 && geometry.fps > 0 ? Math.floor(((geometry.numFrames - 1) / geometry.fps) * 1000) / 1000 : duration;
+    read = (atSec) => grabVideoFrame(ffmpeg, media.path, Math.min(atSec, lastFrameSec));
   }
   const measured = await Promise.all(times.map((atSec) => sampleAt(read, atSec)));
   const samples = measured.filter((s) => s.stats).map((s) => ({ ...s, segment: segmentOf(s.atSec, cuts) }));

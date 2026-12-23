@@ -119,13 +119,15 @@ describe('both editors share one comparison', () => {
   });
 
   it('trims a Music Video clip to what the shot plays: offset, speed, reverse and a returning shot', () => {
-    const shot = { startSec: 0, endSec: 2, videoHistoryId: 'a.mp4' };
+    const shot = { startSec: 0, endSec: 2, videoHistoryId: 'a.mp4', beatAligned: true };
     const list = musicVideoCompareMedia([
       { ...shot, sceneId: 'offset', offsetFrames: 48 },
       { ...shot, sceneId: 'fast', speedFps: 24, offsetFrames: 24 },
       { ...shot, sceneId: 'back', reverse: true },
       { ...shot, sceneId: 'held', offsetFrames: -24 },
-      { sceneId: 'again', startSec: 4, endSec: 6, sourceTake: { sceneId: 'offset', offsetSec: 3 } },
+      { sceneId: 'again', startSec: 4, endSec: 6, beatAligned: true, sourceTake: { sceneId: 'offset', offsetSec: 3 } },
+      // A shot that takes its length from its clip plays every frame after its offset.
+      { sceneId: 'free', startSec: 0, endSec: 2, videoHistoryId: 'a.mp4', offsetFrames: 24 },
     ]);
     expect(list.map((m) => m.trim)).toEqual([
       { startSec: 2, endSec: 4 },
@@ -133,8 +135,9 @@ describe('both editors share one comparison', () => {
       { startSec: 0, endSec: 2, fromEnd: true },
       { startSec: 0, endSec: 1 },
       { startSec: 3, endSec: 5 },
+      { startSec: 1 },
     ]);
-    expect(list.at(-1).ref).toEqual({ kind: 'video', id: 'a.mp4' });
+    expect(list.at(-2).ref).toEqual({ kind: 'video', id: 'a.mp4' });
   });
 
   it('runs an authored span past a returning window\'s out-point, as the render does', () => {
