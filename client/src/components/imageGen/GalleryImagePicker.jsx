@@ -70,6 +70,8 @@ const asText = (value) => (typeof value === 'string' && value.trim() ? value : n
 // `moodBoardId` opens the picker on the Mood Boards tab with that board selected (a record linked to a board starts there).
 export default function GalleryImagePicker({
   open, onClose, onSelect, allowUpload = false, maxBytes = Infinity, excluded = [], moodBoardId = null,
+  // `multiple` keeps the picker open: each new image is handed to `onSelect` once and shown as picked.
+  multiple = false,
 }) {
   const startSource = moodBoardId ? 'mood-boards' : 'gallery';
   const [source, setSource] = useState(startSource);
@@ -84,14 +86,23 @@ export default function GalleryImagePicker({
   // tears the picker down instead of toggling `open` — so an async upload can
   // tell whether the picker session it started in is still the current one.
   const sessionRef = useRef(0);
+  const [picked, setPicked] = useState(() => new Set());
   const handleSelectCard = useCallback((item) => {
+    if (multiple) {
+      if (!item?.filename || picked.has(item.filename)) return;
+      setPicked((prev) => new Set(prev).add(item.filename));
+      onSelect?.(item);
+      return;
+    }
     onSelect?.(item);
     onClose?.();
-  }, [onClose, onSelect]);
+  }, [multiple, picked, onClose, onSelect]);
   useEffect(() => {
     sessionRef.current += 1;
+    setPicked(new Set());
     return () => { sessionRef.current += 1; };
   }, [open]);
+  const held = multiple ? [...excluded, ...picked] : excluded;
 
   const page = useGalleryPage({ q: query, hidden: false,
     universeId: scope.startsWith(UNI_PREFIX) ? scope.slice(UNI_PREFIX.length) : undefined,
@@ -203,8 +214,8 @@ export default function GalleryImagePicker({
       ariaLabel={SOURCE_COPY[source].ariaLabel}
       sourceTabs={<TabPills tabs={SOURCE_TABS} activeTab={source} onChange={setSource} size="sm" ariaLabel="Image source" controlsIdPrefix={SOURCE_TAB_PREFIX} />}
       panelProps={{ role: 'tabpanel', id: tabPanelId(SOURCE_TAB_PREFIX, source), 'aria-labelledby': tabButtonId(SOURCE_TAB_PREFIX, source) }}
-      body={source === 'catalog' ? <CatalogPickerPane excluded={excluded} onPick={handleSourcePick} />
-        : source === 'mood-boards' ? <MoodBoardPickerPane excluded={excluded} onPick={handleSourcePick} initialBoardId={moodBoardId} /> : null}
+      body={source === 'catalog' ? <CatalogPickerPane excluded={held} onPick={handleSourcePick} />
+        : source === 'mood-boards' ? <MoodBoardPickerPane excluded={held} onPick={handleSourcePick} initialBoardId={moodBoardId} /> : null}
       searchId="gallery-picker-search"
       searchLabel="Search gallery"
       searchPlaceholder="Search prompt, model, seed, LoRA…"
@@ -226,6 +237,7 @@ export default function GalleryImagePicker({
       onLoadMore={page.loadMore}
       emptyText={query || scope || type ? 'No images match your search or filters.' : 'No images in your gallery yet.'}
       onSelect={handleSelectCard}
+      selectedKeys={multiple ? picked : null}
     />
   );
 }

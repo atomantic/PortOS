@@ -125,6 +125,19 @@ describe('GalleryImagePicker', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('with `multiple`, stays open and hands each image over once, marking it picked', async () => {
+    const onSelect = vi.fn();
+    const onClose = vi.fn();
+    render(<GalleryImagePicker open multiple onSelect={onSelect} onClose={onClose} />);
+    fireEvent.click(await screen.findByAltText('a neon sunset'));
+    fireEvent.click(screen.getByAltText('a quiet forest'));
+    fireEvent.click(screen.getByAltText('a neon sunset'));
+    expect(onSelect.mock.calls.map(([item]) => item.filename)).toEqual(['neon.png', 'forest.png']);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /a neon sunset/, pressed: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /a chrome mecha/, pressed: false })).toBeTruthy();
+  });
+
   it('shows an empty state when the gallery is empty', async () => {
     listImageGallery.mockResolvedValue([]);
     render(<GalleryImagePicker open onClose={vi.fn()} onSelect={vi.fn()} />);
