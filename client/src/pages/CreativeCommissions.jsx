@@ -257,8 +257,8 @@ export default function CreativeCommissions() {
                   className="flex-1 text-left min-w-0"
                   onClick={() => navigate(`/creative-commission/${encodeURIComponent(c.id)}`)}
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="text-port-text font-medium truncate">{c.name}</span>
+                  <div className="text-port-text font-medium break-words">{c.name}</div>
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
                     <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded ${c.enabled ? 'bg-port-success/20 text-port-success' : 'bg-port-border text-port-text-muted'}`}>
                       {c.enabled ? 'Active' : 'Paused'}
                     </span>
