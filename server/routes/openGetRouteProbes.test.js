@@ -320,19 +320,24 @@ const fixturePath = (path) => path
   .replace(/[{}]/g, '')
   .replace(/[:*][A-Za-z]+\??/g, 'fixture-id');
 
+/** Reads a path already read once, and reports the work this repeat did. */
+const repeatRead = async (get, path, wait) => {
+  const route = `GET ${path}`;
+  const repeated = meter();
+  await get(fixturePath(path));
+  await wait();
+  const unreviewed = repeated().filter((entry) => !PER_REQUEST_BY_DESIGN[route]?.includes(entry));
+  return unreviewed.length ? [`${route}: ${unreviewed.join('; ')}`] : [];
+};
+
 /** Reads each path, then reads it again and charges the repeat's work to it. */
 const readOneByOne = async (get, paths) => {
   const offenders = [];
   for (const path of paths) {
-    const route = `GET ${path}`;
     await get(fixturePath(path));
     await settle();
-    await BACKGROUND_REFRESHES[route]?.();
-    const repeated = meter();
-    await get(fixturePath(path));
-    await settle();
-    const unreviewed = repeated().filter((entry) => !PER_REQUEST_BY_DESIGN[route]?.includes(entry));
-    if (unreviewed.length) offenders.push(`${route}: ${unreviewed.join('; ')}`);
+    await BACKGROUND_REFRESHES[`GET ${path}`]?.();
+    offenders.push(...await repeatRead(get, path, settle));
   }
   return offenders;
 };
@@ -348,16 +353,22 @@ const probeRepeatedReads = async (get, paths) => {
   for (const path of paths) await BACKGROUND_REFRESHES[`GET ${path}`]?.();
   await quiet();
 
-  // A route with reviewed per-request work is checked alone, so its allowance covers no other route.
-  const byDesign = paths.filter((path) => PER_REQUEST_BY_DESIGN[`GET ${path}`]);
+  // A route with reviewed per-request work is repeated alone, so its allowance covers no other route.
+  const offenders = [];
+  const rest = [];
+  for (const path of paths) {
+    if (PER_REQUEST_BY_DESIGN[`GET ${path}`]) offenders.push(...await repeatRead(get, path, quiet));
+    else rest.push(path);
+  }
   const repeated = meter();
-  await pooled(paths.filter((path) => !byDesign.includes(path)), (path) => get(fixturePath(path)));
+  await pooled(rest, (path) => get(fixturePath(path)));
   await quiet();
   const unattributed = repeated();
-
-  const offenders = await readOneByOne(get, unattributed.length ? paths : byDesign);
-  // Work that does not recur one route at a time still failed the repeat.
-  if (unattributed.length && !offenders.length) offenders.push(`no single route repeats it: ${unattributed.join('; ')}`);
+  if (unattributed.length) {
+    const named = await readOneByOne(get, rest);
+    // Work that does not recur one route at a time still failed the repeat.
+    offenders.push(...(named.length ? named : [`no single route repeats it: ${unattributed.join('; ')}`]));
+  }
   return { unexercised, offenders };
 };
 
