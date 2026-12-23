@@ -102,6 +102,13 @@ the browser cannot export one, PortOS can still import public audio or extract
 the public video's audio in its original compressed format. Existing library
 takes are reused. An unverified or mismatched song ID stops the import.
 
+While an import runs, the page names its step and offers **Cancel**. Suno can take
+several minutes to prepare a WAV. A page step that hangs ends the browser export
+after 20 seconds. A private song waits for its turn in the PortOS Browser, a public
+one for two minutes at most, and a public link never spends a download unlock. If no
+route gives the audio, the message names the step that failed: sign in only when it
+says so, otherwise try again or download the WAV on Suno and upload it.
+
 Render placement and peer eligibility follow the
 [federated media provider guide](../FEDERATED_MEDIA_PROVIDERS.md#music-video-shot-pools-and-supplied-song-audio).
 
