@@ -76,7 +76,14 @@ beforeEach(() => {
   app.use('/api/pipeline', router);
   app.use(errorMiddleware);
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(async () => {
+  await __testing.settled();
+  // The route releases its permit after it has sent the response, and a journal write still
+  // pending at removal would recreate the directory. Transactions run in order, so this one
+  // (refused when the case left a hold) settles after every earlier write.
+  await fixture.admission.admitAsync('test-teardown').catch(() => {});
+  rmSync(root, { recursive: true, force: true });
+});
 
 describe.each(['music', 'cue'])('queued pipeline %s rendering maintenance', kind => {
   const send = () => request(app).post(endpoint(kind)).send({ prompt: 'Synthetic audio' });
