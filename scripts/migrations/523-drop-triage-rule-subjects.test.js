@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 
-import migration from './511-drop-triage-rule-subjects.js';
+import migration from './523-drop-triage-rule-subjects.js';
 
-describe('migration 511: drop stored triage rule subjects', () => {
+describe('migration 523: drop stored triage rule subjects', () => {
   let rootDir;
   const rulesPath = () => join(rootDir, 'data', 'messages', 'triage-rules.json');
   const write = (value) => {
@@ -15,7 +15,7 @@ describe('migration 511: drop stored triage rule subjects', () => {
   const read = () => JSON.parse(readFileSync(rulesPath(), 'utf8'));
 
   beforeEach(() => {
-    rootDir = mkdtempSync(join(tmpdir(), 'migration-511-'));
+    rootDir = mkdtempSync(join(tmpdir(), 'migration-523-'));
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
   afterEach(() => {
