@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Check for a local VNC server and set up remote desktop access.
+// Probe for a local VNC server; if none, print setup steps and, on macOS, open System Settings.
 
 import { createConnection } from 'node:net';
 import { platform } from 'node:os';
