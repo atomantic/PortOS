@@ -10,11 +10,11 @@
  *   node scripts/rebalance-server-shards.js [--scope server|client] [--run <id>] [--input <path>] [--from-logs] [--window <n>] [--threshold-ms <ms>] [--dry-run]
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { FULL_SUITE_SHARDS } from './lib/ciPlanOutput.js';
 import {
@@ -33,19 +33,21 @@ const timingArtifactPrefix = (scope) => `${scope}-test-timings-`;
 const JOB_NAME_LABELS = { server: 'Server', client: 'Client' };
 const USAGE = 'Usage: node scripts/rebalance-server-shards.js [--scope server|client] [--run <id>] [--input <path>] [--from-logs] [--window <n>] [--threshold-ms <ms>] [--dry-run]';
 
-function ghJson(args) {
-  const stdout = execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
-  return JSON.parse(stdout);
+const execFileAsync = promisify(execFile);
+
+/** Run `gh` and resolve its stdout; the functions below take a replacement for tests. */
+export async function runGh(args, { maxBuffer = 64 * 1024 * 1024 } = {}) {
+  const { stdout } = await execFileAsync('gh', args, { encoding: 'utf8', maxBuffer });
+  return stdout;
 }
 
-function ghText(args) {
-  return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
-}
+const ghJson = async (gh, args) => JSON.parse(await gh(args));
 
-const DEFAULT_WINDOW = 20;
+export const DEFAULT_WINDOW = 20;
 
-function findGreenMainRunsWithArtifacts(scope, limit) {
-  const { workflow_runs: runs = [] } = ghJson([
+/** The newest `limit` green full `main` runs that still hold `scope` timing artifacts. */
+export async function findGreenMainRunsWithArtifacts(scope, limit, { gh = runGh } = {}) {
+  const { workflow_runs: runs = [] } = await ghJson(gh, [
     'api', 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100',
   ]);
   const found = [];
@@ -53,7 +55,7 @@ function findGreenMainRunsWithArtifacts(scope, limit) {
     if (found.length >= limit) break;
     if (run.conclusion !== 'success') continue;
     if (!['push', 'schedule', 'workflow_dispatch'].includes(run.event)) continue;
-    const { artifacts = [] } = ghJson([
+    const { artifacts = [] } = await ghJson(gh, [
       'api', `repos/{owner}/{repo}/actions/runs/${run.id}/artifacts?per_page=100`,
     ]);
     const timingArtifacts = artifacts.filter((artifact) => !artifact.expired && artifact.name.startsWith(timingArtifactPrefix(scope)));
@@ -65,29 +67,37 @@ function findGreenMainRunsWithArtifacts(scope, limit) {
   return found;
 }
 
-function downloadRunTimings(scope, runId) {
+/** Per-file `{ file, ms }` entries from one run's `scope` timing artifacts. */
+export async function downloadRunTimings(scope, runId, { gh = runGh } = {}) {
   const scratch = mkdtempSync(join(tmpdir(), 'portos-shard-timings-'));
   try {
-    execFileSync('gh', ['run', 'download', String(runId), '--pattern', `${timingArtifactPrefix(scope)}*`, '--dir', scratch], {
-      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    await gh(['run', 'download', String(runId), '--pattern', `${timingArtifactPrefix(scope)}*`, '--dir', scratch]);
     return readTimingFilesFromDir(scratch);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-function fetchTimingsFromRunLogs(scope, runId) {
-  const { jobs = [] } = ghJson(['api', `repos/{owner}/{repo}/actions/runs/${runId}/jobs?per_page=100`]);
+async function fetchTimingsFromRunLogs(scope, runId) {
+  const { jobs = [] } = await ghJson(runGh, ['api', `repos/{owner}/{repo}/actions/runs/${runId}/jobs?per_page=100`]);
   const jobNamePattern = new RegExp(`^${JOB_NAME_LABELS[scope]} tests \\(\\d+/\\d+\\)$`);
   const shardJobs = jobs.filter((job) => jobNamePattern.test(job.name) && job.conclusion === 'success');
   if (shardJobs.length === 0) throw new Error(`No green ${JOB_NAME_LABELS[scope]} tests shard jobs found in run ${runId}.`);
   const entries = [];
   for (const job of shardJobs) {
-    const log = ghText(['run', 'view', '--job', String(job.id), '--log']);
+    const log = await runGh(['run', 'view', '--job', String(job.id), '--log']);
     entries.push(...parseVitestLogTimings(log, scope));
   }
   return normalizeTimingEntries(entries);
+}
+
+/** The inventory the generator balances: repo-relative test files and an existence check. */
+export function readShardInventory(scope, repoRoot = REPO_ROOT) {
+  // The client matrix owns its browser suites; only the server unit runner excludes the browser registry.
+  const allFiles = listWorkspaceTests(scope, { repoRoot, env: scope === 'server' ? { PORTOS_CI_BROWSER_OWNER: 'unit' } : {} })
+    .map((file) => toRepoPath(scope, file));
+  const fileExists = (rel) => existsSync(join(repoRoot, ...rel.split('/')));
+  return { repoRoot, allFiles, fileExists };
 }
 
 /**
@@ -110,7 +120,7 @@ export function buildManifestFromTimings({
   return { ...result, json: `${JSON.stringify(result.manifest, null, 2)}\n` };
 }
 
-function main() {
+async function main() {
   let values;
   try {
     ({ values } = parseArgs({
@@ -167,19 +177,21 @@ function main() {
       process.exitCode = 1;
       return;
     }
-    timings = fetchTimingsFromRunLogs(scope, values.run);
+    timings = await fetchTimingsFromRunLogs(scope, values.run);
     sourceLabel = `CI run ${values.run} logs (${timings.length} files)`;
   } else {
     let runIds = values.run ? [values.run] : [];
     if (runIds.length === 0) {
-      runIds = findGreenMainRunsWithArtifacts(scope, windowSize).map(found => String(found.runId));
+      runIds = (await findGreenMainRunsWithArtifacts(scope, windowSize)).map(found => String(found.runId));
       if (runIds.length === 0) {
         console.error(`❌ rebalance-server-shards: no green full main CI run with ${scope}-test-timings-* artifacts found. Pass --run <id> --from-logs to bootstrap from job logs, or wait for a full main run after timing uploads land.`);
         process.exitCode = 2;
         return;
       }
     }
-    timings = aggregateTimingRuns(runIds.map(id => downloadRunTimings(scope, id)));
+    const perRun = [];
+    for (const id of runIds) perRun.push(await downloadRunTimings(scope, id));
+    timings = aggregateTimingRuns(perRun);
     sourceLabel = `${runIds.length} CI run(s) timing artifacts (${timings.length} files)`;
   }
 
@@ -189,13 +201,8 @@ function main() {
     return;
   }
 
-  // The client matrix owns its browser suites; only the server unit runner excludes the browser registry.
-  const allFiles = listWorkspaceTests(scope, { repoRoot: REPO_ROOT, env: scope === 'server' ? { PORTOS_CI_BROWSER_OWNER: 'unit' } : {} })
-    .map((file) => toRepoPath(scope, file));
-  const fileExists = (rel) => existsSync(join(REPO_ROOT, ...rel.split('/')));
-
   const result = buildManifestFromTimings({
-    timings, allFiles, repoRoot: REPO_ROOT, scope, shardCount: FULL_SUITE_SHARDS[scope], thresholdMs, fileExists,
+    timings, ...readShardInventory(scope), scope, shardCount: FULL_SUITE_SHARDS[scope], thresholdMs,
   });
 
   const manifestPath = join(REPO_ROOT, MANIFEST_RELATIVE_PATHS[scope]);
@@ -208,4 +215,4 @@ function main() {
   console.log(formatShardPrediction(result));
 }
 
-if (isDirectlyInvoked(import.meta.url)) main();
+if (isDirectlyInvoked(import.meta.url)) await main();

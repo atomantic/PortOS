@@ -2,33 +2,26 @@
 /**
  * Audit recent GitHub Actions CI runs: wall time by event, job-seconds share by
  * job family, queue wait, per-shard server test step times and max/min ratio,
- * what cancelled runs cost, and the slowest ten server test files from timing
- * artifacts.
+ * what cancelled runs cost, and, per workspace, shard balance and the slowest
+ * ten test files from the timing artifacts of recent green `main` runs
+ * (independent of `--runs` and `--since`).
  *
  * Exits 0 on report; exits 1 on invalid flags; exits 2 when `gh` is unavailable
  * or unauthenticated.
  */
 
-import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
+import { mapWithConcurrency } from '../../server/lib/mapWithConcurrency.js';
 import { isDirectlyInvoked } from '../lib/directInvocation.js';
-import { readTimingFilesFromDir } from '../lib/serverShardRebalance.js';
+import { loadHeavyShardOwners } from '../lib/testMemoSharding.js';
+import {
+  DEFAULT_WINDOW, downloadRunTimings, findGreenMainRunsWithArtifacts, readShardInventory, runGh,
+} from '../rebalance-server-shards.js';
 import {
   buildCiAuditReport, CI_AUDIT_USAGE, GH_UNAVAILABLE_NEXT_STEP,
   limitRunsSince, parseCiAuditArgs, renderCiAuditMarkdown,
 } from './ciCore.js';
 
-const execFileAsync = promisify(execFile);
-const TIMING_ARTIFACT_PREFIX = 'server-test-timings-';
 const JOB_FETCH_CONCURRENCY = 6;
-
-async function runGh(args, { maxBuffer = 32 * 1024 * 1024 } = {}) {
-  const { stdout } = await execFileAsync('gh', args, { encoding: 'utf8', maxBuffer });
-  return stdout;
-}
 
 async function checkGhAuth(gh) {
   try {
@@ -81,34 +74,30 @@ async function fetchJobsForRuns(gh, runs) {
   return jobsByRunId;
 }
 
-async function fetchLatestTimingArtifacts(gh, runs) {
-  const candidates = runs.filter((run) => run?.head_branch === 'main'
-    && run?.conclusion === 'success'
-    && ['push', 'schedule', 'workflow_dispatch'].includes(run?.event));
-  for (const run of candidates) {
-    let artifacts = [];
-    try {
-      const payload = JSON.parse(await gh([
-        'api', `repos/{owner}/{repo}/actions/runs/${run.id}/artifacts?per_page=100`,
-      ]));
-      artifacts = Array.isArray(payload?.artifacts) ? payload.artifacts : [];
-    } catch {
-      continue;
-    }
-    const matched = artifacts.filter((artifact) => !artifact.expired && artifact.name.startsWith(TIMING_ARTIFACT_PREFIX));
-    if (matched.length === 0) continue;
-    const scratch = mkdtempSync(join(tmpdir(), 'portos-audit-ci-timings-'));
-    try {
-      await gh(['run', 'download', String(run.id), '--pattern', `${TIMING_ARTIFACT_PREFIX}*`, '--dir', scratch]);
-      const timingFiles = readTimingFilesFromDir(scratch);
-      if (timingFiles.length > 0) return { timingSourceRunId: run.id, timingFiles };
-    } catch {
-      continue;
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
+/**
+ * The same timing sample the rebalancer generates from: recent green `main`
+ * runs, whatever the audited `--runs` window holds. `unavailable` (could not be
+ * fetched) stays distinct from `none` (no artifacts).
+ */
+async function fetchWorkspaceTimings(gh, scope) {
+  let found;
+  try {
+    found = await findGreenMainRunsWithArtifacts(scope, DEFAULT_WINDOW, { gh });
+  } catch {
+    return { status: 'unavailable' };
   }
-  return { timingSourceRunId: null, timingFiles: [] };
+  const downloads = await mapWithConcurrency(found, JOB_FETCH_CONCURRENCY,
+    ({ runId }) => downloadRunTimings(scope, runId, { gh }).catch(() => null));
+  const failedRuns = downloads.filter((timings) => timings === null).length;
+  const timingRuns = downloads.filter((timings) => timings?.length > 0);
+  if (timingRuns.length === 0) return { status: failedRuns > 0 ? 'unavailable' : 'none' };
+  return {
+    status: 'ok',
+    timingRuns,
+    failedRuns,
+    inventory: readShardInventory(scope),
+    committedOwners: loadHeavyShardOwners({ scope, log: () => {} }),
+  };
 }
 
 /** Run the CI audit; returns `{ unverified, nextStep }` when `gh` is unusable. */
@@ -117,8 +106,11 @@ export async function runCiAudit({ runs: runLimit, since = null, gh = runGh }) {
   if (!auth.ok) return { unverified: auth.unverified, nextStep: auth.nextStep };
   const { runs, matched: sinceMatched } = limitRunsSince(await fetchCompletedRuns(gh, runLimit), since);
   const jobsByRunId = await fetchJobsForRuns(gh, runs);
-  const { timingSourceRunId, timingFiles } = await fetchLatestTimingArtifacts(gh, runs);
-  return buildCiAuditReport({ runs, jobsByRunId, timingFiles, timingSourceRunId, sinceMatched });
+  const timings = {
+    server: await fetchWorkspaceTimings(gh, 'server'),
+    client: await fetchWorkspaceTimings(gh, 'client'),
+  };
+  return buildCiAuditReport({ runs, jobsByRunId, timings, sinceMatched });
 }
 
 if (isDirectlyInvoked(import.meta.url)) {

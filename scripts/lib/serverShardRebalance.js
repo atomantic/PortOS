@@ -127,6 +127,8 @@ export function rebalanceServerShards({
   exclusiveFiles = scope === 'server' ? EXCLUSIVE_TESTS.map(file => toRepoPath('server', file)) : [],
   // Mirrors each workspace's Vitest `maxWorkers` (server 4, client/vitest.config.js 3).
   workerCount = WORKER_COUNTS[scope],
+  // The committed manifest's owners; when given, its predicted loads are returned too.
+  committedOwners = null,
 }) {
   if (!Object.hasOwn(WORKER_COUNTS, scope)) throw new Error(`scope must be server or client, got ${scope}`);
   if (!Number.isInteger(shardCount) || shardCount < 1) {
@@ -246,6 +248,10 @@ export function rebalanceServerShards({
     shardLoads[target] = combine(shardLoads[target], unit);
   }
 
+  const committedShardMs = committedOwners && Array.from({ length: shardCount }, (_, idx) => wallTime(summarizeFiles(
+    serverShardSlice(inventory, { repoRoot, scope, index: idx + 1, count: shardCount, owners: committedOwners }),
+  )));
+
   ownerEntries.sort(([a], [b]) => asciiSort(a, b));
   const owners = Object.fromEntries(ownerEntries);
 
@@ -263,6 +269,7 @@ export function rebalanceServerShards({
   return {
     manifest,
     predictedShardMs: shardLoads.map(wallTime),
+    committedShardMs,
     unpinnedShardMs: hashedLoads.map(totalWork),
     shardLoads,
     workerCount,
@@ -272,6 +279,12 @@ export function rebalanceServerShards({
   };
 }
 
+/** Slowest shard over fastest; null when a shard has no measured time. */
+export function shardRatio(shardMs) {
+  const min = Math.min(...shardMs);
+  return min > 0 ? Math.max(...shardMs) / min : null;
+}
+
 /** Format a concise human-readable summary of predicted per-shard load. */
 export function formatShardPrediction({ predictedShardMs, shardLoads, workerCount, pinnedCount, unpinnedCount, droppedMissing }) {
   const fmt = (ms) => `${(ms / 1000).toFixed(1)}s`;
@@ -279,9 +292,8 @@ export function formatShardPrediction({ predictedShardMs, shardLoads, workerCoun
     const { parallelMs, maxParallelMs, captureMs } = shardLoads[idx];
     return `  Shard ${idx + 1}: ${fmt(total)} predicted (parallel ${fmt(parallelMs)} work across ${workerCount} workers, longest ${fmt(maxParallelMs)} + capture ${fmt(captureMs)})`;
   });
-  const min = Math.min(...predictedShardMs);
-  const max = Math.max(...predictedShardMs);
-  const ratio = min > 0 ? `${(max / min).toFixed(2)}x` : 'n/a';
+  const value = shardRatio(predictedShardMs);
+  const ratio = value === null ? 'n/a' : `${value.toFixed(2)}x`;
   lines.push(`  Ratio (max/min): ${ratio} (${pinnedCount} pinned, ${unpinnedCount} hashed${droppedMissing.length ? `, ${droppedMissing.length} missing dropped` : ''})`);
   return lines.join('\n');
 }
