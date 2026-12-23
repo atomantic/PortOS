@@ -150,27 +150,36 @@ describe('audit:ci-outcomes', () => {
         run(3, 'm2', 'cancelled', { attempt: 2 }), run(4, 'm3', 'success'),
         run(5, 'b1', 'success', { branch: 'feat/b', attempt: 2 }),
         run(6, 'c1', 'success', { branch: 'feat/c', attempt: 2 }),
+        run(7, 'd1', 'success', { branch: 'feat/d', attempt: 2 }),
+        run(8, 'e1', 'success', { branch: 'feat/e', attempt: 2 }),
       ],
       firstAttempts: {
         1: { conclusion: 'failure', updated_at: at(1, 2) },
         2: { conclusion: 'failure', updated_at: at(2, 2) },
         3: { conclusion: 'failure', updated_at: at(3, 4) },
         5: { conclusion: 'action_required', updated_at: at(5, 1) },
+        7: { conclusion: 'failure', updated_at: at(7, 2) },
+        8: { conclusion: 'failure', updated_at: at(8, 2) },
       },
       jobs: {
         '1/attempts/1': [failedJob(11, 'Client tests (1/2)')],
         '2/attempts/1': [failedJob(12, 'Server tests (1/4)')],
         '3/attempts/1': [failedJob(13, 'Server tests (1/4)')],
+        '7/attempts/1': [failedJob(17, 'Server tests (1/4)', 'Set up job')],
+        '8/attempts/1': [failedJob(18, 'Server tests (1/4)')],
       },
-      logs: { 11: 'EnvironmentTeardownError', 12: logOf('services/widget.test.js'), 13: logOf('services/widget.test.js') },
+      logs: { 11: 'EnvironmentTeardownError', 12: logOf('services/widget.test.js'), 13: logOf('services/widget.test.js'), 18: logOf('services/widget.test.js') },
       pulls: { 21: { branch: 'feat/a', commits: [] } },
       merged: { 'm2...m3': [commit('m3', 'feat: next')] },
     });
     // Run 6 could not be asked for its first attempt.
-    expect(report).toMatchObject({ failures: 3, passedUnchanged: 2, unreadable: 1 });
+    expect(report).toMatchObject({ failures: 5, passedUnchanged: 4, unreadable: 1 });
+    // Passing on a re-run does not say why it failed. Only a job that broke during setup is the runner's.
     expect(report.outcomes).toEqual({
-      runner: { pr: 1, main: 0, full: 0 }, 'bad-test': { pr: 0, main: 1, full: 0 }, unlabelled: { pr: 0, main: 1, full: 0 },
+      'rerun-passed': { pr: 2, main: 1, full: 0 }, runner: { pr: 1, main: 0, full: 0 }, unlabelled: { pr: 0, main: 1, full: 0 },
     });
+    expect(report.upkeepTests).toEqual([]);
+    expect(renderCiOutcomes(report)).toContain('| Test | Times |\n| --- | --- |\n| server/services/widget.test.js | 2 |');
     // Run 3 left main red for 11 minutes, from the end of its first attempt to the next green run.
     expect(report.mainRedShare * DAY_MS).toBeCloseTo(11 * 60_000);
   });

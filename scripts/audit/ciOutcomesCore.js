@@ -19,10 +19,12 @@ export const CI_FAILURE_LABELS = Object.freeze({
 
 // Report-only outcomes, for a failure whose fix carries no label.
 const UPKEEP = 'upkeep';
+const RERUN_PASSED = 'rerun-passed';
 const UNLABELLED = 'unlabelled';
 const OUTCOMES = {
   ...CI_FAILURE_LABELS,
   [UPKEEP]: 'Test upkeep, inferred from a test-only fix',
+  [RERUN_PASSED]: 'Passed on a re-run, cause unknown',
   [UNLABELLED]: 'Not labelled',
 };
 const UPKEEP_LABELS = ['stale-test', 'bad-test', 'rule', UPKEEP];
@@ -116,7 +118,8 @@ function doubtsAbout(labels, changed) {
  * Label each failing test file, and each failed job whose log named none. `commits` hold the fix, and
  * `changed` the files they touched (null: unknown). `mixed` says they may hold other work too, so a
  * trailer counts only for the file or job it names. `unchanged` says no commit fixed it, because the
- * same run passed when run again: a test was flaky, or the runner failed.
+ * same run passed when run again. A race in the code does that as well as a flaky test, so the cause
+ * stays open and the test does not count as upkeep.
  */
 export function labelFailure({ files, jobs, commits, changed, mixed, unchanged }) {
   const targets = [...files, ...jobs];
@@ -127,9 +130,7 @@ export function labelFailure({ files, jobs, commits, changed, mixed, unchanged }
   // One label covers every file that failed with it; two leave an unnamed file open.
   const rest = given.length === 1 && !mixed ? given[0]
     : given.length ? UNLABELLED : inferLabel({ files, jobs, commits, changed, mixed });
-  const outcomes = unchanged
-    ? [...files.map((target) => ({ target, label: 'bad-test' })), ...jobs.map((target) => ({ target, label: 'runner' }))]
-    : targets.map((target) => ({ target, label: named.get(target) ?? rest }));
+  const outcomes = targets.map((target) => ({ target, label: unchanged ? RERUN_PASSED : named.get(target) ?? rest }));
   return {
     // With no failed test or job to label, only the runner broke.
     labels: outcomes.length ? [...new Set(outcomes.map(({ label }) => label))] : given.length ? given : ['runner'],
@@ -138,6 +139,8 @@ export function labelFailure({ files, jobs, commits, changed, mixed, unchanged }
     doubts: doubtsAbout(given, changed),
   };
 }
+
+const mostBy = (key) => (a, b) => b[key] - a[key] || a.file.localeCompare(b.file);
 
 const redMs = ({ reds: [run], green }, now) => (green ? Date.parse(green.updated_at) : now) - Date.parse((run.first ?? run).updated_at);
 
@@ -152,6 +155,13 @@ export function buildCiOutcomesReport({ failures, runs, unreadable, days, now })
       increment(byTest.get(target), label);
     }
   }
+  const tests = [...byTest].map(([file, counts]) => ({
+    file,
+    upkeep: UPKEEP_LABELS.reduce((sum, label) => sum + (counts.get(label) ?? 0), 0),
+    rerunPassed: counts.get(RERUN_PASSED) ?? 0,
+    unlabelled: counts.get(UNLABELLED) ?? 0,
+    bugs: [...counts].reduce((sum, [label, count]) => sum + (isBug(label) ? count : 0), 0),
+  }));
   const late = failures.filter(({ stage }) => stage !== 'pr');
   return {
     runs,
@@ -162,19 +172,14 @@ export function buildCiOutcomesReport({ failures, runs, unreadable, days, now })
     pullRequestsStoppedPerDay: failures.filter(({ source }) => source === 'pr').length / days,
     lateBugsPerDay: late.filter(({ labels }) => labels.some(isBug)).length / days,
     lateUnlabelled: late.filter(({ labels }) => labels.includes(UNLABELLED)).length,
-    // A runner outage or a flaky test says nothing about the code, so it does not count against main.
+    // Main was not broken for the next change when only the runner failed or the same commit then passed.
     mainRedShare: failures.filter((failure) => failure.source === 'main' && !passedUnchanged(failure) && failure.labels.some((label) => label !== 'runner'))
       .reduce((sum, failure) => sum + redMs(failure, now), 0) / (days * DAY_MS),
     outcomes,
     bugs: failures.flatMap(({ stage, pr, outcomes: results }) => results.filter(({ label }) => isBug(label))
       .map(({ target, label }) => ({ pr, stage, label, target }))),
-    upkeepTests: [...byTest].map(([file, counts]) => ({
-      file,
-      upkeep: UPKEEP_LABELS.reduce((sum, label) => sum + (counts.get(label) ?? 0), 0),
-      unlabelled: counts.get(UNLABELLED) ?? 0,
-      bugs: [...counts].reduce((sum, [label, count]) => sum + (isBug(label) ? count : 0), 0),
-    })).filter(({ upkeep, bugs }) => upkeep > 1 && !bugs)
-      .sort((a, b) => b.upkeep - a.upkeep || a.file.localeCompare(b.file)),
+    upkeepTests: tests.filter(({ upkeep, bugs }) => upkeep > 1 && !bugs).sort(mostBy('upkeep')),
+    intermittentTests: tests.filter(({ rerunPassed }) => rerunPassed > 1).sort(mostBy('rerunPassed')),
     doubts: failures.flatMap(({ pr, doubts }) => doubts.map((doubt) => ({ pr, ...doubt }))),
     unlabelled: failures.filter(({ labels }) => labels.includes(UNLABELLED))
       .map(({ stage, pr, reds: [{ id }], outcomes: results }) => ({ run: id, pr, stage, targets: results.map(({ target }) => target) })),
@@ -213,6 +218,9 @@ export function renderCiOutcomes(report) {
     ...section('Tests that needed upkeep twice and caught no labelled bug',
       'Make each one check a single outcome, or delete it. Keep guards and the contract, migration, security and data tests, and generate the lists they pin.',
       ['Test', 'Upkeep', 'Not labelled'], report.upkeepTests.map(({ file, upkeep, unlabelled }) => [file, upkeep, unlabelled])),
+    ...section('Tests that passed on a re-run more than once',
+      'Find the cause before you change or delete the test. A race in the code is a real bug.',
+      ['Test', 'Times'], report.intermittentTests.map(({ file, rerunPassed }) => [file, rerunPassed])),
     ...section('Labels the fix argues against', '', ['PR', 'Label', 'Why'],
       report.doubts.map(({ pr, label, why }) => [prName(pr), label, why])),
   ].join('\n\n');

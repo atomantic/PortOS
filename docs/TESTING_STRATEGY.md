@@ -54,7 +54,7 @@ End the commit that fixes a CI failure with one line per cause. Name a failing t
 CI-Failure: stale-test client/src/pages/Film.test.jsx
 ```
 
-On `main`, add a line for each failing file, because other pull requests' commits land beside the fix. A failure that passes on a re-run of the same commit needs no line: it counts as a flaky test, or as a runner failure when no test failed.
+On `main`, add a line for each failing file, because other pull requests' commits land beside the fix. A failure that passes on a re-run of the same commit needs no line. The report lists it apart with its cause unknown, because a race in the code does that as well as a flaky test or the runner: of the 14 flaky tests `main` reported from December 2 to 23, 2026, one had found a real race (#23628).
 
 | Label | What the failure was | What follows |
 | --- | --- | --- |
