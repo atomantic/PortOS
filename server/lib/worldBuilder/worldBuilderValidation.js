@@ -10,6 +10,7 @@ import { z } from '../schema/index.js';
 import { IMAGE_GEN_MODE, IMAGE_GEN_MODES } from '../generationModes.js';
 import { LOCAL_SURFACE_MAP_MODE } from '../catalog/catalogSurfaceMaps.js';
 import { ROLE_FOR_RUN_KIND, STARTABLE_RUN_KINDS, WORLD_CONCEPT_TYPES, WORLD_ROLES } from './worldBuilderRuns.js';
+import { directionSchema } from './sceneDirection.js';
 
 export { WORLD_CONCEPT_TYPES };
 
@@ -177,6 +178,15 @@ export const startWorldRunSchema = z.union([conceptRunInput, assembleRunInput, a
 
 /** Build every approved concept without an up-to-date model; `agent` overrides the modeler for these runs. */
 export const buildAllWorldConceptsSchema = z.object({ agent: agentInput.optional() }).strict();
+
+/**
+ * How the scene is shot and lit (#25623): the whole direction, or null to clear it, saved onto the
+ * world.json `revision` the person edited (from the scene they read).
+ */
+export const putWorldDirectionSchema = z.object({
+  direction: directionSchema.nullable(),
+  revision: z.string().trim().min(1).max(128).optional(),
+}).strict();
 
 /** Scene actions (make, add new models, update one model) take no body. */
 export const worldSceneActionSchema = z.object({}).strict();

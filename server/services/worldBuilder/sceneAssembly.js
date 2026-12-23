@@ -22,6 +22,7 @@ import {
   DEFAULT_CAMERA, DEFAULT_ROOM, WORLD_SCENE_FPS, WORLD_SCENE_SCHEMA, WORLD_SCENE_SECONDS, autoPlace, catalogSize, checkSceneLayout, worldSceneSchema,
 } from '../../lib/worldBuilder/sceneLayout.js';
 import { beatsSchema, planBeats } from '../../lib/worldBuilder/sceneBeats.js';
+import { checkDirection } from '../../lib/worldBuilder/sceneDirection.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
@@ -316,6 +317,31 @@ export async function sceneStills(owner) {
 }
 
 /**
+ * Save how the scene is shot and lit (#25623): world.json's `direction`, or none (null), which
+ * gives the scene back its Wide, Plan and Hero shots and its first lights. Nothing else in the file
+ * changes, so no model is rebuilt. With `expectedRevision` (the world.json the person edited) it is
+ * refused when the file has changed since. Returns `{ saved, findings, scene }`: nothing is written
+ * when a finding about the direction is an error.
+ */
+export const saveWorldDirection = (projectId, direction, { expectedRevision } = {}) => queueSceneWrite(projectId, async () => {
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
+  const { data, revision } = await readWorldFile(owner);
+  if (!data) {
+    throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
+  }
+  if (expectedRevision !== undefined && revision !== expectedRevision) {
+    throw new ServerError('The scene changed since it was opened. Look at it again and redo the change.', { status: 409, code: 'WORLD_SCENE_CHANGED' });
+  }
+  const { direction: _previous, ...rest } = data;
+  const next = direction ? { ...rest, direction } : rest;
+  const findings = checkDirection(next);
+  if (findings.some((f) => f.severity === 'error')) return { saved: false, findings, scene: await sceneOf(project, owner) };
+  await writeWorldData(owner, next);
+  return { saved: true, findings, scene: await sceneOf(project, owner) };
+});
+
+/**
  * The scene film's stills at song times `times` (seconds), as rendered by a still job asking
  * for those times: `[{ time, shotId, label, absolute }]` in the order asked, a time with no
  * still left out. Each time is in exactly one shot, so its still is found by its file name.
@@ -350,8 +376,11 @@ export async function sceneStillsAt(owner, times) {
 export async function getWorldScene(projectId) {
   const project = await requireProject(projectId);
   if (!project.scene?.filmId) return { filmId: null, assets: [], anchors: [], room: null, findings: [], renders: [], dataValid: null };
-  const owner = await requireScene(project);
-  const [{ listFilmModels }, data] = await Promise.all([filmModels(), readWorldData(owner)]);
+  return sceneOf(project, await requireScene(project));
+}
+
+async function sceneOf(project, owner) {
+  const [{ listFilmModels }, { data, revision }] = await Promise.all([filmModels(), readWorldFile(owner)]);
   const copies = new Map((await listFilmModels(owner)).models.map((m) => [m.slug, m]));
   if (!data) return { filmId: project.scene.filmId, assets: [], anchors: [], room: null, findings: [], renders: [], dataValid: false };
   const placed = new Map(data.placements.map((p) => [p.slug, p]));
@@ -368,6 +397,9 @@ export async function getWorldScene(projectId) {
     })),
     anchors: data.anchors,
     beats: data.beats ? planBeats(data).beats : [],
+    direction: data.direction ?? null,
+    // The world.json this answer read, for an edit to be saved onto (saveWorldDirection).
+    revision,
     findings: checkSceneLayout(data),
     renders: (await sceneStills(owner)).map(({ shotId, label, path }) => ({ shotId, label, path })),
     // Starter files someone edited, so the film may not build all of world.json.

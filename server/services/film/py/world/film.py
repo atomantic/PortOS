@@ -7,13 +7,15 @@ has one), every asset with
 its real-world size, where each one stands, and the named anchors that later
 stages aim at. src/models/<slug>.glb are the published asset models.
 
-    describe(ctx)               three shots tiling the timeline: Wide, Plan, Hero
+    describe(ctx)               the shots tiling the timeline: the directed ones, else Wide, Plan, Hero
     build_shot(ctx, shot)       the room, its lights and every placed asset
-    frame(ctx, shot, t, frame)  the shot's camera, and the cast and props as the beats have them, at time `t`
+    frame(ctx, shot, t, frame)  the cast and props as the beats have them at time `t`, and the shot's camera
 
 world.json's `beats` say what the cast and props do over the timeline (walk to
 an anchor, sit, pick up, read...); portos_film/actions.py poses them at each
-frame from the rigs' actions.
+frame from the rigs' actions. Its `direction` says how the scene is shot (each
+shot's framing around a subject it follows, its lens and move) and lit (a mood
+preset, its key, fill and rim, lamps on assets).
 
 The layout is data: edit world.json (by hand, or with the Assembler on the
 Scene tab) and the shots follow. kit/layout.py turns it into cameras with the
@@ -29,13 +31,17 @@ SUMMARIES = {
     "wide": "The room from its open front, at the environment's camera height and field of view.",
     "plan": "Straight down on the floor plan, every asset and anchor in view.",
     "hero": "A slow three-quarter push across the room toward its center.",
+    "medium": "A medium shot of the subject, following it.",
+    "close_up": "A close-up of the subject's face, following it.",
+    "over_shoulder": "Over one cast member's shoulder toward the subject.",
+    "dolly": "Tracking beside the subject as it moves.",
 }
 
 
 def describe(ctx):
     data = layout.load(ctx.src)
     shots = []
-    for entry in layout.shots(ctx):
+    for entry in layout.shots(ctx, data):
         shots.append({
             "id": entry["id"],
             "label": entry["label"],
@@ -54,11 +60,12 @@ def build_shot(ctx, shot):
     from kit import stage
 
     data = layout.load(ctx.src)
-    entry = next(item for item in layout.shots(ctx) if item["id"] == shot["id"])
+    entry = next(item for item in layout.shots(ctx, data) if item["id"] == shot["id"])
     current.update(stage=stage.build(ctx, data, entry["kind"]), stage_module=stage, data=data, entry={**entry, "start": shot["start"], "end": shot["end"]})
 
 
 def frame(ctx, shot, t, frame):
-    cam = layout.camera(current["data"], current["entry"], t, ctx.width / ctx.height)
-    current["stage_module"].pose(current["stage"], cam)
-    current["stage_module"].act(current["stage"], t)
+    stage = current["stage_module"]
+    now = stage.state(current["stage"], t)
+    stage.act(current["stage"], now)
+    stage.pose(current["stage"], layout.camera(current["data"], current["entry"], t, ctx.width / ctx.height, now))

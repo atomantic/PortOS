@@ -485,6 +485,39 @@ describe('World Builder scene', () => {
     expect(await readFile(join(src, 'kit', 'stage.py'), 'utf8')).toBe(await readFile(join(STARTER, 'kit/stage.py'), 'utf8'));
   });
 
+  it('saves how the scene is shot and lit without touching its layout, onto the world.json the person read', async () => {
+    await request(app).post(`${BASE}/scene`).send({});
+    const before = await worldJson();
+    const read = (await request(app).get(`${BASE}/scene`)).body;
+    expect(read).toMatchObject({ direction: null, revision: expect.any(String) });
+    const direction = {
+      lighting: { preset: 'dusk', rim: 2, practicals: [{ slug: 'desk-lamp', watts: 60 }] },
+      shots: [{ id: 'open', label: 'Opening', start: 0, framing: 'wide' }, { id: 'lamp', label: 'The lamp', start: 3, framing: 'medium', subject: 'desk-lamp', move: 'push_in' }],
+    };
+
+    const refused = await request(app).put(`${BASE}/scene/direction`).send({ direction: { shots: [{ ...direction.shots[1], subject: 'ghost' }] }, revision: read.revision });
+    expect(refused.status).toBe(200);
+    expect(refused.body).toMatchObject({ saved: false, findings: [expect.objectContaining({ code: 'DIRECTION_SHOT_ORDER' }), expect.objectContaining({ code: 'DIRECTION_UNKNOWN_ASSET' })] });
+    expect((await worldJson()).direction).toBeUndefined();
+    expect((await request(app).put(`${BASE}/scene/direction`).send({ direction: { lighting: { preset: 'disco' } } })).status).toBe(400);
+
+    const saved = await request(app).put(`${BASE}/scene/direction`).send({ direction, revision: read.revision });
+    expect(saved.body).toMatchObject({ saved: true, findings: [], scene: { direction } });
+    expect(await worldJson()).toEqual({ ...before, direction });
+    // An edit made on an older read is refused rather than replace the newer one.
+    const stale = await request(app).put(`${BASE}/scene/direction`).send({ direction: null, revision: read.revision });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe('WORLD_SCENE_CHANGED');
+    // Null clears it: the scene's own shots and lights come back.
+    expect((await request(app).put(`${BASE}/scene/direction`).send({ direction: null, revision: saved.body.scene.revision })).body.saved).toBe(true);
+    expect(await worldJson()).toEqual(before);
+    // A layout that moves the directed subject away is caught by the layout checks too.
+    await request(app).put(`${BASE}/scene/direction`).send({ direction });
+    const data = await worldJson();
+    await writeFile(join(world.root, 'film-1', 'src', 'world.json'), JSON.stringify({ ...data, placements: data.placements.filter((p) => p.slug !== 'desk-lamp') }));
+    expect((await request(app).get(`${BASE}/scene`)).body.findings.map((f) => f.code)).toContain('DIRECTION_UNKNOWN_ASSET');
+  });
+
   // An animate run tiles real images into contact sheets (sharp); a busy CI worker takes seconds for a dozen.
   const SHEET_RUN_WAIT = { timeout: 15_000 };
 

@@ -11,6 +11,7 @@
  */
 import { z } from '../schema/index.js';
 import { beatsSchema, planBeats, sceneAnchorId, sceneSlug } from './sceneBeats.js';
+import { checkDirection, directionSchema } from './sceneDirection.js';
 
 export const WORLD_SCENE_SCHEMA = 1;
 // The scene film's timeline: three shots (Wide, Plan, Hero) of three seconds each.
@@ -83,6 +84,8 @@ export const worldSceneSchema = z.object({
   anchors: z.array(anchorSchema).max(MAX_SCENE_ANCHORS),
   // What the cast and props do over the timeline (#25622).
   beats: beatsSchema.optional(),
+  // How the scene is shot and lit (#25623).
+  direction: directionSchema.optional(),
 });
 
 /** A catalog item's measured size as the model's box (width X, depth Y, height Z), or null. */
@@ -217,6 +220,7 @@ export function checkSceneLayout(data) {
   if (!room.shell) checkOpenings(room, boxes, add);
   // The beats name assets and anchors, so a layout that moves them away is caught too.
   if (data.beats?.length) findings.push(...planBeats(data).findings);
+  findings.push(...checkDirection(data));
   return findings;
 }
 

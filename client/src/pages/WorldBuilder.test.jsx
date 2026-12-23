@@ -16,6 +16,7 @@ vi.mock('../services/apiWorldBuilder.js', () => ({
   addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
   setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(), buildAllWorldConcepts: vi.fn(),
   saveWorldProposal: vi.fn(), getWorldScene: vi.fn(), createWorldScene: vi.fn(), refreshWorldSceneStarter: vi.fn(), addNewWorldSceneModels: vi.fn(), updateWorldSceneModel: vi.fn(),
+  saveWorldDirection: vi.fn(),
 }));
 vi.mock('../components/worldBuilder/WorldAgentPicker', () => ({ default: ({ label, value, onChange }) => (
   <button type="button" onClick={() => onChange({ providerId: 'example-cli', model: '', effort: 'high' })}>
@@ -371,6 +372,63 @@ describe('World Project workspace', () => {
     expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/beat 2: The book is small in frame./)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/Review 1: needs work on beats 1, 3, 4, 6, 7, 9, 10, 12 of 12/)).toBeInTheDocument();
     expect(screen.getByText(`Brief: ${brief}`)).toBeInTheDocument();
+  });
+
+  it('directs the scene: lighting by mood with a lamp, and shots framed around a subject, saved onto the revision read', async () => {
+    const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));
+    const at = (position) => ({ position, rotationDeg: 0 });
+    const read = {
+      filmId: 'film-9', dataValid: true, revision: 'rev-1', direction: null, findings: [], renders: [], beats: [],
+      room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null },
+      assets: [
+        { slug: 'reader', name: 'Reader', type: 'character', sizeMeters: { x: 0.5, y: 0.3, z: 1.7 }, placement: at([0, 0, 0]) },
+        { slug: 'desk-lamp', name: 'Desk lamp', type: 'object', sizeMeters: { x: 0.2, y: 0.2, z: 0.5 }, placement: at([1, 1, 0.75]) },
+      ],
+      anchors: [{ id: 'desk_front', label: 'At the desk', position: [0, 0, 0], facingDeg: 0, slug: null }],
+    };
+    api.getWorldScene.mockResolvedValue(read);
+    renderAt(`/world-builder/${ID}/direct`);
+    const save = await screen.findByRole('button', { name: 'Save direction' });
+    expect(save).toBeDisabled();
+    expect(screen.getByText(/the scene is shot Wide, Plan and Hero/)).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mood' }), 'warm_desk_lamp');
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'Key (× preset)' }), '0.5');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a lamp' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'On' }), 'desk-lamp');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
+    const second = within(screen.getByRole('list', { name: 'Directed shots' })).getAllByRole('listitem')[1];
+    await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Framing' }), 'close_up');
+    await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Subject' }), 'reader');
+    await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Move' }), 'push_in');
+
+    const direction = {
+      lighting: { preset: 'warm_desk_lamp', key: 0.5, practicals: [{ slug: 'desk-lamp' }] },
+      shots: [
+        { id: 'shot-1', label: 'Shot 1', start: 0, framing: 'wide' },
+        { id: 'shot-2', label: 'Shot 2', start: 2, framing: 'close_up', subject: 'reader', move: 'push_in' },
+      ],
+    };
+    // A refusal shows the problems and keeps the edits.
+    api.saveWorldDirection.mockResolvedValueOnce({ saved: false, findings: [{ severity: 'error', code: 'DIRECTION_SHOT_ORDER', target: 'shot', message: 'Shot 2 starts too soon.' }], scene: read });
+    await userEvent.click(save);
+    expect(api.saveWorldDirection).toHaveBeenCalledWith(ID, direction, 'rev-1', { silent: true });
+    expect(within(await screen.findByRole('list', { name: 'Direction problems' })).getByText('Shot 2 starts too soon.')).toBeInTheDocument();
+
+    api.saveWorldDirection.mockResolvedValueOnce({ saved: true, findings: [], scene: { ...read, revision: 'rev-2', direction } });
+    await userEvent.click(save);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save direction' })).toBeDisabled());
+    expect(screen.queryByRole('list', { name: 'Direction problems' })).toBeNull();
+    expect(within(screen.getByRole('list', { name: 'Directed shots' })).getAllByRole('listitem')).toHaveLength(2);
+
+    // Back to the scene's first lights and its own shots: the direction is cleared.
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mood' }), '');
+    for (const remove of screen.getAllByRole('button', { name: /^Remove Shot/ })) await userEvent.click(remove);
+    api.saveWorldDirection.mockResolvedValueOnce({ saved: true, findings: [], scene: { ...read, revision: 'rev-3' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save direction' }));
+    expect(api.saveWorldDirection).toHaveBeenLastCalledWith(ID, null, 'rev-2', { silent: true });
   });
 
   it('says when the scene film\'s own code was edited and refreshes the starter on request', async () => {

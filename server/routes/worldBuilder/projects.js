@@ -8,7 +8,7 @@ import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
   addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema,
-  putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
+  putWorldDirectionSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
 const router = Router();
@@ -118,6 +118,12 @@ router.post('/projects/:id/scene/models', asyncHandler(async (req, res) => {
 router.post('/projects/:id/scene/models/:slug/update', asyncHandler(async (req, res) => {
   validateRequest(worldSceneActionSchema, req.body ?? {});
   res.json(await (await scene()).updateWorldSceneModel(req.params.id, req.params.slug));
+}));
+
+// How the scene is shot and lit (#25623); answers `{ saved, findings, scene }`.
+router.put('/projects/:id/scene/direction', asyncHandler(async (req, res) => {
+  const { direction, revision } = validateRequest(putWorldDirectionSchema, req.body ?? {});
+  res.json(await (await scene()).saveWorldDirection(req.params.id, direction, { expectedRevision: revision }));
 }));
 
 // Replaces the scene film's starter files with the current starter, edited ones included: the person's explicit refresh.
