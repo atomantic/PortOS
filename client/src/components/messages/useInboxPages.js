@@ -72,16 +72,18 @@ export default function useInboxPages({ accountId, search, triage, events, match
   const loadMore = useSingleFlight(async () => {
     const offset = messages.length;
     setMore({ key: resourceKey, loading: true, error: null });
+    // Settle even after the filters changed, or returning to them shows a spinner
+    // forever. A newer filter's own request owns the state and is left alone.
+    const settle = error => setMore(previous => (previous.key === resourceKey
+      ? { key: resourceKey, loading: false, error } : previous));
     const result = await getMessageInbox({ ...queryParams(), limit: INBOX_PAGE_SIZE, offset }, { silent: true })
-      .catch((err) => {
-        if (keyRef.current === resourceKey) setMore({ key: resourceKey, loading: false, error: err });
-        return null;
-      });
-    if (!result || keyRef.current !== resourceKey) return;
+      .catch((error) => { settle(error); return null; });
+    if (!result) return;
+    settle(null);
+    if (keyRef.current !== resourceKey) return;
     const rows = appendRows(messages, result.messages || []);
     windowRef.current = { key: resourceKey, size: rows.length };
     updatePage(previous => toPage(result, appendRows(previous.messages, result.messages || [])));
-    setMore({ key: resourceKey, loading: false, error: null });
   }, () => resourceKey);
 
   return {

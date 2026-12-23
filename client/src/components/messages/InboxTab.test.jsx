@@ -672,6 +672,22 @@ describe('InboxTab paging', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry loading' }));
     expect(await screen.findByText('Showing 100 of 120')).toBeInTheDocument();
   });
+
+  it('does not strand the spinner when the filter changes while a page loads', async () => {
+    api.getMessageInbox.mockImplementation(serve(mailbox));
+    renderInbox([syncedAccount]);
+    await screen.findByText('Showing 50 of 120');
+
+    let finish;
+    api.getMessageInbox.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    loadMore();
+    const group = screen.getByRole('group', { name: 'Triage filters' });
+    await act(async () => fireEvent.click(within(group).getByRole('button', { name: /^Reply/ })));
+    await act(async () => finish(await serve(mailbox)({ offset: 50 })));
+    await act(async () => fireEvent.click(within(group).getByRole('button', { name: /^All/ })));
+
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
+  });
 });
 
 describe('fetchFullToastMessage', () => {
