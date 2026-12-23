@@ -18,38 +18,39 @@ const LEARNING_FILE = join(PATHS.cos, 'learning.json')
 /**
  * Goal category mappings - maps goal names to task type patterns
  * Each goal has keywords that match against task types, which are the ids
- * `extractTaskType` records learning statistics under.
+ * `extractTaskType` records learning statistics under. `taskTypes` names only
+ * those no keyword catches; see `goalCounts` for scheduled types without a goal.
  */
 const GOAL_MAPPINGS = {
   'Codebase Quality': {
     icon: '🔧',
     color: 'emerald',
     keywords: ['security', 'audit', 'mobile', 'responsive', 'dry', 'dead-code', 'test', 'coverage', 'console', 'lint', 'refactor'],
-    taskTypes: ['self-improve:architecture-maintainability', 'self-improve:test-quality-coverage', 'self-improve:design-usability', 'self-improve:ui-runtime-bugs', 'self-improve:security', 'self-improve:mobile-responsive', 'self-improve:code-quality', 'self-improve:test-coverage', 'self-improve:console-errors', 'self-improve:security-audit', 'app-improve:security']
+    taskTypes: []
   },
   'Self-Improvement': {
     icon: '🧠',
     color: 'purple',
     keywords: ['capability', 'improvement', 'learn', 'analysis', 'error', 'retry', 'prioritization', 'a11y', 'i18n', 'seo'],
-    taskTypes: ['self-improve:reliability-error-handling', 'self-improve:feature-ideas', 'self-improve:error-handling', 'idle-review']
+    taskTypes: ['self-improve:feature-ideas', 'idle-review']
   },
   'Documentation': {
     icon: '📚',
     color: 'blue',
     keywords: ['document', 'docs', 'readme', 'plan', 'report', 'summary', 'changelog'],
-    taskTypes: ['self-improve:documentation-content', 'self-improve:documentation', 'app-improve:documentation']
+    taskTypes: []
   },
   'User Engagement': {
     icon: '💬',
     color: 'pink',
     keywords: ['feedback', 'suggest', 'goal', 'status', 'clarify', 'user', 'engagement'],
-    taskTypes: ['user-task']
+    taskTypes: []
   },
   'System Health': {
     icon: '💚',
     color: 'green',
     keywords: ['health', 'pm2', 'memory', 'performance', 'monitor', 'alert', 'process', 'service'],
-    taskTypes: ['self-improve:performance-efficiency', 'self-improve:performance', 'self-improve:dependency-updates', 'auto-fix', 'internal-task']
+    taskTypes: ['self-improve:dependency-updates', 'auto-fix', 'internal-task']
   }
 }
 
