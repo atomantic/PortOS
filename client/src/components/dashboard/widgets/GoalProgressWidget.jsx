@@ -151,7 +151,7 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
                       <Link
                         key={area.area}
                         to={area.to}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-port-accent/15 text-port-accent text-xs hover:bg-port-accent/25 transition-colors"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-3 rounded-full bg-port-accent/15 text-port-accent text-xs hover:bg-port-accent/25 transition-colors"
                       >
                         <Icon size={11} aria-hidden="true" />
                         {area.label}
