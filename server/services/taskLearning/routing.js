@@ -35,6 +35,9 @@ const ALTERNATIVE_SUCCESS_THRESHOLD = 60;
 /** A tier needs this many attempts on a task type before any threshold applies. */
 const MIN_TIER_ATTEMPTS = 3;
 
+/** Local-only levels nothing can be pinned to; their rows are no evidence for advice either. */
+const LOCAL_ONLY_TIERS = new Set(['minimal', 'low']);
+
 const isMisroute = ({ successRate, total }) => total >= MIN_TIER_ATTEMPTS && successRate < MISROUTE_THRESHOLD;
 
 /** Matrix cells summed under the pinnable tier they resolve to, so a retired name never contradicts its current one. */
@@ -53,10 +56,10 @@ function pinnableResults(tiers) {
 
 /**
  * True when all-time misroute rates are stale (#2617): the task type's recent
- * window is healthy and none of `avoidTiers` has a failure sample inside it.
+ * window is healthy and none of `failingTiers` has a failure sample inside it.
  * The task-wide ring names no tier, so the failure samples supply that half.
  */
-function hasRecovered(data, taskType, avoidTiers) {
+function hasRecovered(data, taskType, failingTiers) {
   const { source, successRate } = computeEffectiveSuccessRate(data.byTaskType?.[taskType]);
   if (source !== 'windowed' || successRate < ALTERNATIVE_SUCCESS_THRESHOLD) return false;
   const cutoff = Date.now() - DEFAULT_WINDOW_MAX_AGE_MS;
@@ -64,7 +67,7 @@ function hasRecovered(data, taskType, avoidTiers) {
     // An outage says nothing about the tier (#2618).
     !ENVIRONMENTAL_ERROR_CATEGORIES.has(category) && (bucket?.recent || []).some(sample =>
       sample?.taskType === taskType
-      && avoidTiers.includes(advisoryTier(sample.modelTier))
+      && failingTiers.has(advisoryTier(sample.modelTier) ?? sample.modelTier)
       && Date.parse(sample.recordedAt) >= cutoff));
 }
 
@@ -80,16 +83,21 @@ function tierAdvice(data, { taskType, tiers }) {
   const candidates = SUGGESTABLE_TIERS.map(name => results.find(t => t.tier === name)).filter(Boolean);
   let tier = candidates.find(t => t.successRate >= HIGH_SUCCESS_THRESHOLD)?.tier ?? null;
   let reason = `Lightest tier with at least ${HIGH_SUCCESS_THRESHOLD}% success over ${MIN_TIER_ATTEMPTS}+ runs`;
-  if (!tier) {
-    if (avoidTiers.length === 0 || hasRecovered(data, taskType, avoidTiers)) return null;
+  // Every recorded row says how the task type is doing, including ones like
+  // `user-specified` that name no tier to suggest or avoid.
+  const evidence = tiers.filter(t => t.total >= MIN_TIER_ATTEMPTS && !LOCAL_ONLY_TIERS.has(t.tier));
+  const anyProven = evidence.some(t => t.tier !== 'ultra' && t.successRate >= HIGH_SUCCESS_THRESHOLD);
+  const failingTiers = new Set([...avoidTiers, ...evidence.filter(isMisroute).map(t => advisoryTier(t.tier) ?? t.tier)]);
+  if (!tier && !anyProven && failingTiers.size > 0) {
+    if (hasRecovered(data, taskType, failingTiers)) return null;
     // Stable sort: equal rates keep the cheapest-first order.
     tier = candidates
       .filter(t => t.successRate >= ALTERNATIVE_SUCCESS_THRESHOLD)
       .sort((a, b) => b.successRate - a.successRate)[0]?.tier ?? null;
-    reason = tier
-      ? `Best tier with at least ${ALTERNATIVE_SUCCESS_THRESHOLD}% success over ${MIN_TIER_ATTEMPTS}+ runs`
-      : `Under ${MISROUTE_THRESHOLD}% success over ${MIN_TIER_ATTEMPTS}+ runs`;
+    if (tier) reason = `Best tier with at least ${ALTERNATIVE_SUCCESS_THRESHOLD}% success over ${MIN_TIER_ATTEMPTS}+ runs`;
   }
+  if (!tier && avoidTiers.length === 0) return null;
+  if (!tier) reason = `Under ${MISROUTE_THRESHOLD}% success over ${MIN_TIER_ATTEMPTS}+ runs`;
   return { tier, avoidTiers, reason };
 }
 
