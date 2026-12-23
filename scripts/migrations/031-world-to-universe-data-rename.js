@@ -9,7 +9,7 @@
  *   → `universeRun` on media jobs.
  *
  *   The conversion shipped as a manual CLI script
- *   (`server/scripts/migrateWorldToUniverse.js`) that users had to invoke
+ *   (`migrateWorldToUniverse.js`, since removed) that users had to invoke
  *   after upgrading. Anyone who upgraded without reading release notes was
  *   left with un-migrated data — their old worlds never appeared as
  *   universes in the new UI. This auto-running migration closes that gap.
