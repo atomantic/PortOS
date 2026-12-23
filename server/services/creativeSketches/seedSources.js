@@ -38,7 +38,7 @@ async function readUnfinished() {
   ];
 }
 
-// Until the taste memory exists, what the owner has not told the taste questionnaire is what is unknown.
+// What the owner has not told the taste questionnaire is what is unknown.
 async function readTasteGaps() {
   const { getTasteProfile } = await import('../taste-questionnaire.js');
   return (await getTasteProfile()).sections.filter(({ summary }) => !summary)
