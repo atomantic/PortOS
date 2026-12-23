@@ -39,6 +39,15 @@ describe('pinSizes', () => {
     }
   });
 
+  it('puts the odd pins of a small board first, so its last row reaches the edge', () => {
+    const counts = (shapes, width, height) => rowsOf(pinSizes(shapes, width, height), width).map((row) => row.length);
+    expect(counts([1.78, 1.33, 1.33], 1136, 900)).toEqual([1, 2]);
+    expect(counts([2 / 3, 2 / 3, 2 / 3], 358, 844)).toEqual([1, 2]);
+    // A first row that would be taller than the screen, or far larger than the rest, is no better.
+    expect(counts([1, 1, 1], 1136, 900)).toEqual([2, 1]);
+    expect(counts(Array(7).fill(1.78), 1136, 900)).toEqual([3, 3, 1]);
+  });
+
   it('gives few pins large pictures and has no sizes before the wall is measured', () => {
     const area = (count) => { const [size] = pinSizes(Array(count).fill(1.5), 1136, 900); return size.width * size.height; };
     expect(area(1)).toBeGreaterThan(area(4));
