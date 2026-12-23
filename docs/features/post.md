@@ -8,6 +8,8 @@ Open **POST → Launcher** to practice mental math, memory, wordplay, verbal agi
 - **Train** gives immediate hints and feedback. Completed runs contribute to practice progress and recommendations. If the results screen reports a failed save, retry there.
 - **Benchmark** uses fixed protocols with rotating forms. Compare those runs in the benchmark trend, which keeps results scoped to the active protocol and scorer. Record sleep, caffeine and stress at launch when you want comparable conditions. Treat scores as a practice measure.
 
+**One drill** takes about a minute and starts on one tap, from the daily POST row in Today's Actions, the dashboard card, or the **One-minute drill** link beside a running Music Video or Film render. PortOS picks a due skill review, else the drill you did most in the last 90 days. It is scored like **Test** and saved by itself. After the render link, the result leads back to the page you left. The render link is hidden once today's POST is done, and hiding it lasts for the day. **More options** opens the launcher instead.
+
 Adaptive math difficulty is opt-in. Preview its changes before enabling it. While the multiplication ladder is enabled, its current rung determines multiplication difficulty. Wordplay cache fill is an explicit action and shows the selected provider and model. Daily reminders are optional.
 
 ## Learn

@@ -1,0 +1,151 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from '../../../lib/router/index.js';
+
+// `?start=one` from the prompt link to the saved result, through the real launcher,
+// session hook and drill runner. Only the HTTP wrappers are stubbed.
+
+const api = vi.hoisted(() => ({
+  config: null, sessions: [], reps: [], recommendations: [],
+  generatePostDrill: vi.fn(), submitPostSession: vi.fn(), reportPostFunnelStep: vi.fn(),
+}));
+vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: api.reportPostFunnelStep }));
+vi.mock('../../../services/apiProviders.js', () => ({ getProviders: async () => ({ activeProvider: null, providers: [] }) }));
+vi.mock('../../../services/apiSystem.js', () => ({ getSettings: async () => ({ timezone: 'UTC' }) }));
+vi.mock('../../../services/apiMeatspace.js', () => ({
+  getPostConfig: async () => api.config,
+  getPostSessions: async () => api.sessions,
+  getPostStats: async () => ({ currentStreak: 0 }),
+  getPostReviewReps: async () => ({ reps: api.reps }),
+  getPostRecommendations: async () => ({ recommendations: api.recommendations }),
+  getMemoryItems: async () => [],
+  getLearnDecks: async () => [],
+  getPostCognitiveProgress: async () => ({}),
+  getPostSession: async (id) => ({ id, date: '2026-05-06', score: 100, tasks: [] }),
+  generatePostDrill: api.generatePostDrill,
+  submitPostSession: api.submitPostSession,
+}));
+
+const PostTab = (await import('./PostTab')).default;
+await Promise.all([
+  import('../post/PostSessionResults'), import('../post/PostSessionDetail'), import('../post/PostCognitiveDrillRunner'),
+]);
+
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+function PostRoute() {
+  const { tab, subtab } = useParams();
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  return (
+    <>
+      <PostTab tab={tab} subtab={subtab} />
+      <div data-testid="loc">{pathname}{search}</div>
+      <button type="button" onClick={() => navigate(-1)}>browser back</button>
+    </>
+  );
+}
+
+const RENDER_PAGE = '/music-video/example/shots?shot=3';
+const START = `/post/launcher?${new URLSearchParams({ start: 'one', from: 'render', returnTo: RENDER_PAGE })}`;
+async function open(url = START) {
+  render(
+    <MemoryRouter initialEntries={[RENDER_PAGE, url]} initialIndex={1}>
+      <Routes>
+        <Route path="/music-video/*" element={<p>render page</p>} />
+        <Route path="/post/:tab" element={<PostRoute />} />
+        <Route path="/post/:tab/:subtab" element={<PostRoute />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await settle();
+}
+const answer = async (value) => {
+  fireEvent.change(screen.getByLabelText('Your answer'), { target: { value } });
+  fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+  await settle();
+};
+const loc = () => screen.getByTestId('loc').textContent;
+
+const daysAgo = (days, ...types) => ({ startedAt: new Date(Date.now() - days * 86400000).toISOString(), tasks: types.map((type) => ({ type })) });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+  api.config = {
+    mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: true, count: 10 }, powers: { enabled: true, count: 8 } } },
+    llmDrills: { enabled: true, drillTypes: { 'compound-chain': { enabled: true } } },
+    cognitive: { enabled: true, drillTypes: { stroop: { enabled: true, count: 20 } } },
+  };
+  api.sessions = [];
+  api.reps = [];
+  api.recommendations = [];
+  api.generatePostDrill.mockImplementation(async (type, config) => ({ type, config, questions: [{ prompt: '7 × 8', expected: 56 }], trials: [] }));
+  api.submitPostSession.mockImplementation(async (body) => ({ ...body, id: 'saved-run', score: 100 }));
+});
+
+describe('PostTab one-tap drill', () => {
+  it('goes from the link to the first question, saves by itself and leads back to the render', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    await open();
+    expect(screen.getByText('7 × 8')).toBeInTheDocument();
+    expect(api.generatePostDrill.mock.calls[0].slice(0, 2)).toEqual(['multiplication', expect.objectContaining({ count: 5 })]);
+
+    await answer('56');
+    expect(api.submitPostSession).toHaveBeenCalledTimes(1);
+    expect(api.submitPostSession.mock.calls[0][0].tasks).toHaveLength(1);
+    expect(loc()).toBe(`/post/session/saved-run?${new URLSearchParams({ returnTo: RENDER_PAGE })}`);
+    expect(screen.getByRole('link', { name: 'Back to Music Video' })).toHaveAttribute('href', RENDER_PAGE);
+    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render'], ['started']]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'browser back' }));
+    await settle();
+    expect(screen.getByText('render page')).toBeInTheDocument();
+  });
+
+  it('opens a drill practiced before without its how-to card, on a browser that never showed it', async () => {
+    api.sessions = [daysAgo(3, 'stroop')];
+    await open();
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('stroop');
+    expect(screen.queryByRole('button', { name: 'Start drill' })).toBeNull();
+  });
+
+  it('keeps the result and offers Save when saving fails', async () => {
+    api.submitPostSession.mockRejectedValueOnce(new Error('offline'));
+    await open('/post/launcher?start=one&returnTo=https://example.com/');
+    await answer('56');
+    fireEvent.click(screen.getByRole('button', { name: 'Save Session' }));
+    await settle();
+    expect(loc()).toBe('/post/session/saved-run');
+    expect(screen.queryByRole('link', { name: /^Back to/ })).toBeNull();
+  });
+
+  it('opens the launcher when no drill can run', async () => {
+    api.config = { ...api.config, mentalMath: { enabled: false }, cognitive: { enabled: false } };
+    await open();
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+    expect(loc()).toBe('/post/launcher');
+  });
+
+  it.each([
+    ['a due review before anything else', () => {
+      api.sessions = [daysAgo(1, 'stroop')];
+      api.reps = [{ skillId: 'powers:2', label: 'Powers of 2', type: 'powers', config: { count: 5, review: true, reviewSkillId: 'powers:2' } }];
+    }, 'powers'],
+    ['the drill done most in the last 90 days', () => {
+      api.sessions = [...Array(4)].map(() => daysAgo(120, 'multiplication'))
+        .concat(daysAgo(20, 'stroop', 'powers'), daysAgo(10, 'stroop'), ...[...Array(5)].map(() => daysAgo(2, 'compound-chain')));
+    }, 'stroop'],
+    ['the first recommended drill without history', () => {
+      api.recommendations = [{ id: 'a', drillType: 'compound-chain' }, { id: 'b', drillType: 'powers' }, { id: 'default:full-post' }];
+    }, 'powers'],
+    ['a drill that needs no how-to card without history', () => {
+      api.recommendations = [{ id: 'a', drillType: 'stroop' }];
+    }, 'multiplication'],
+  ])('picks %s', async (_why, arrange, type) => {
+    arrange();
+    await open();
+    expect(api.generatePostDrill.mock.calls.map(([picked]) => picked)).toEqual([type]);
+  });
+});

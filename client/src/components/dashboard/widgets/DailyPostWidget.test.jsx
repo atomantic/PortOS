@@ -37,16 +37,17 @@ describe('DailyPostWidget', () => {
   });
 
   it.each([
-    [false, '/post/launcher?from=dashboard', [['shown', 'dashboard']]],
-    [true, '/post/launcher', []],
-  ])('reports the prompt as shown only while POST is open (done: %s)', async (completedToday, href, calls) => {
+    [false, [['One drill, about a minute', '/post/launcher?start=one&from=dashboard'], ['More options', '/post/launcher?from=dashboard']], [['shown', 'dashboard']]],
+    [true, [['Open Daily Brain Training', '/post/launcher']], []],
+  ])('starts one drill, and reports the prompt as shown, only while POST is open (done: %s)', async (completedToday, links, calls) => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
     mock.getPostStats.mockResolvedValue({ completedToday, currentStreak: 2 });
     mock.getPostConfig.mockResolvedValue({});
     mock.getPostRecommendations.mockResolvedValue({ recommendations: [] });
     render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
 
-    expect(await screen.findByRole('link')).toHaveAttribute('href', href);
+    for (const [name, href] of links) expect(await screen.findByRole('link', { name })).toHaveAttribute('href', href);
+    expect(screen.getAllByRole('link')).toHaveLength(links.length);
     // The report is sent from an effect, which can run after the link is in the document.
     await waitFor(() => expect(reportPostFunnelStep.mock.calls).toEqual(calls));
   });
