@@ -61,6 +61,7 @@ import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
+import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
 
 const PROJECTS_FILE = join(PATHS.data, 'video-projects.json');
 
@@ -86,12 +87,22 @@ const validateFinishing = (finishing) => {
 };
 
 // Per-project render mutex map. Keyed by projectId so two different projects
-// can render in parallel. A reserved ID has no jobs entry until setup succeeds,
-// so conflicts include the job ID only once SSE can attach.
+// can render in parallel. A reserved ID has its jobs entry at once: probing a
+// long cut takes a while, and SSE and Cancel already work meanwhile.
 const jobs = new Map();
 const projectRenders = trackedRenderMap('video-timeline', { noun: 'video timeline render', link: (projectId) => `/media/timeline/${encodeURIComponent(projectId)}` }); // projectId → jobId
 
 export const attachSseClient = (jobId, res) => attachSse(jobs, jobId, res);
+
+/**
+ * What the editor shows about a project's renders: the running job, known only to this process, and the newest
+ * finished one. The job is read first, so a render that ends meanwhile is in one of the two.
+ */
+export async function projectRenderState(projectId) {
+  const activeRenderJobId = projectRenders.get(projectId);
+  const last = latestTimelineRenders(await loadHistory()).get(projectId);
+  return { ...(activeRenderJobId ? { activeRenderJobId } : {}), ...lastRenderOf(last) };
+}
 
 /**
  * Return the current status of a render job, or null if unknown.
@@ -694,6 +705,10 @@ export function cancelRender(jobId) {
     job.lookPass.abort();
     return true;
   }
+  if (job.starting) {
+    job.cancelRequested = true;
+    return true;
+  }
   const proc = job.process;
   if (!proc || proc.exitCode != null || proc.signalCode != null) return CANCEL_ALREADY_TERMINAL;
   // ffmpeg can handle SIGTERM itself and report an exit code with no signal.
@@ -702,6 +717,10 @@ export function cancelRender(jobId) {
   return true;
 }
 
+/**
+ * Render a project's saved cut. `refuseUnchanged` answers 409 RENDER_UNCHANGED when its newest render already shows
+ * that cut, so a second press never spends a long render by accident.
+ */
 export async function renderProject(projectId, options = {}) {
   const permit = maintenance.admit('timeline', projectId, { continuation: true, parentKinds: ['media'] });
   const jobId = randomUUID();
@@ -715,20 +734,39 @@ export async function renderProject(projectId, options = {}) {
       throw new ServerError('Render already in progress for this project', {
         status: 409,
         code: 'RENDER_IN_PROGRESS',
-        context: jobs.has(existingJobId) ? { jobId: existingJobId } : undefined,
+        context: { jobId: existingJobId },
       });
     }
+    const job = { id: jobId, projectId, status: 'running', starting: true, clients: [], process: null };
+    jobs.set(jobId, job);
     projectRenders.set(projectId, jobId);
-    return await permit.run(() => renderAdmittedProject(projectId, jobId, options, permit, releaseSlot));
+    try {
+      return await permit.run(() => renderAdmittedProject(job, options, permit, releaseSlot));
+    } catch (err) {
+      Object.assign(job, { status: job.cancelRequested ? 'canceled' : 'error', starting: false, lastError: err.message });
+      broadcastSse(job, { type: job.status, error: err.message });
+      closeJobAfterDelay(jobs, jobId);
+      throw err;
+    }
   } catch (err) {
     releaseSlot();
     throw err;
   }
 }
 
-async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permit, releaseSlot) {
+async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }, permit, releaseSlot) {
+  const { id: jobId, projectId } = job;
   const project = await getProject(projectId);
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+  const cutHash = timelineCutHash(project);
+  if (refuseUnchanged) {
+    const last = latestTimelineRenders(await loadHistory()).get(projectId);
+    if (last?.timelineCutHash === cutHash) {
+      throw new ServerError('This cut has not changed since its last render. Send { again: true } to render it again.', {
+        status: 409, code: 'RENDER_UNCHANGED', context: lastRenderOf(last),
+      });
+    }
+  }
 
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
@@ -747,16 +785,9 @@ async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permi
   // With a film look the encode takes the first half of the progress bar and the pass the rest.
   const encodeShare = lookPass ? 0.5 : 1;
 
+  if (job.cancelRequested) throw new ServerError('Render cancelled', { status: 409, code: 'RENDER_CANCELED' });
   const proc = spawn(ffmpeg, args, safeChildProcessOptions({ stdio: ['ignore', 'ignore', 'pipe'] }));
-  const job = {
-    id: jobId,
-    projectId,
-    status: 'running',
-    clients: [],
-    process: proc,
-    totalDuration,
-  };
-  jobs.set(jobId, job);
+  Object.assign(job, { process: proc, totalDuration, starting: false });
 
   for (const note of notes) console.log(`📝 Timeline render [${jobId.slice(0, 8)}]: ${note}`);
   console.log(`🎞️ Rendering timeline [${jobId.slice(0, 8)}]: project=${projectId.slice(0, 8)} segments=${timeline.segments.length} overlays=${timeline.overlays.length} beds=${timeline.audioTracks.length} duration=${totalDuration.toFixed(2)}s filmLook=${lookPass ? 'on' : 'off'}`);
@@ -846,6 +877,7 @@ async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permi
               thumbnail: thumb,
               createdAt: new Date().toISOString(),
               timelineProjectId: projectId,
+              timelineCutHash: cutHash,
               // Where each take plays in this file, for an export review (lib/video/exportReviewMap.js).
               exportEditMap: videoTimelineEditMap(timeline),
             };

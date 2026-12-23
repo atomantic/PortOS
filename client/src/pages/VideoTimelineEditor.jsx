@@ -3,11 +3,12 @@ import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/ind
 import { ArrowLeft, Loader2, Save, Settings as SettingsIcon } from '../components/icons';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
 import { arrayMove } from '../lib/dnd/index.js';
-import { formatPercent, formatTimecode } from '../lib/formatters';
+import { formatPercent, formatTimecode, timeAgo } from '../lib/formatters';
 import { canvasAspectRatio, bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
@@ -47,8 +48,8 @@ function TimelineProjectEditor({ projectId }) {
   }, [filmWorkId]);
   const { saveError, hasConflict, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender } = save;
   const { segments, overlays, audio } = lanes;
-  const { handleRender, handleCancel, starting, renderJobId, renderProgress, canceling } = useTimelineRenderJob({
-    projectId, hasSegments: segments.length > 0, flushForRender, navigate,
+  const { handleRender, handleCancel, starting, renderJobId, renderProgress, canceling, lastRender, unchanged, dismissUnchanged } = useTimelineRenderJob({
+    projectId, project, hasSegments: segments.length > 0, flushForRender,
   });
   const [showLibrary, setShowLibrary] = useState(desktopTimelineLayout);
   const inspectorRef = useRef(null);
@@ -236,7 +237,7 @@ function TimelineProjectEditor({ projectId }) {
                 </button>
                 <button
                   type="button"
-                  onClick={handleRender}
+                  onClick={() => handleRender()}
                   disabled={segments.length === 0 || !!renderJobId || starting}
                   className="flex items-center gap-2 px-3 py-1.5 bg-port-success hover:bg-port-success/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm rounded-md"
                 >
@@ -253,8 +254,25 @@ function TimelineProjectEditor({ projectId }) {
                     {canceling ? 'Canceling…' : 'Cancel render'}
                   </button>
                 )}
+                {lastRender && !renderJobId && (
+                  <Link
+                    to={`/media/history?preview=${encodeURIComponent(`video:${lastRender.historyId}`)}`}
+                    className="inline-flex items-center text-xs text-port-accent hover:underline pointer-coarse:min-h-11"
+                  >
+                    Open last render ({timeAgo(lastRender.at)})
+                  </Link>
+                )}
               </div>
             </div>
+            {unchanged && (
+              <InlineConfirmRow
+                question="This cut has not changed since its last render."
+                confirmText="Render again"
+                tone="warning"
+                onConfirm={() => handleRender({ again: true })}
+                onCancel={dismissUnchanged}
+              />
+            )}
           </>
         )}
         {/* Each side rail and gap needs to fit alongside a 480px workspace. */}

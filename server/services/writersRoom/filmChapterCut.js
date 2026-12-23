@@ -14,6 +14,7 @@ import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.js';
 import { filmCutName, isFilmCutName } from '../../lib/video/filmCutNames.js';
+import { lastRenderOf, latestTimelineRenders } from '../../lib/video/timelineRenders.js';
 import { validateSegments, validateAudio, segmentDuration, MAX_HOLD_SEC } from '../videoTimeline/segments.js';
 
 const invalid = (message, status = 422, context) => new ServerError(message, { status, code: 'FILM_CHAPTER_CUT', ...(context ? { context } : {}) });
@@ -274,15 +275,10 @@ export async function listFilmCuts(workId) {
   ]);
   await getWorkWithBody(workId);
   const [projects, history] = await Promise.all([listProjects(), loadHistory()]);
-  const lastRender = new Map();
-  for (const entry of Array.isArray(history) ? history : []) {
-    if (!entry?.timelineProjectId || !entry.id) continue;
-    const seen = lastRender.get(entry.timelineProjectId);
-    if (!seen || String(entry.createdAt) > String(seen.at)) lastRender.set(entry.timelineProjectId, { historyId: entry.id, at: entry.createdAt });
-  }
+  const renders = latestTimelineRenders(history);
   const cuts = projects.filter(project => project.source?.kind === 'film' && project.source.workId === workId);
   // The latest export review of each cut's latest render, so the cut list shows what is still open.
-  const rendered = cuts.flatMap(project => (lastRender.has(project.id) ? [lastRender.get(project.id).historyId] : []));
+  const rendered = cuts.flatMap(project => renders.get(project.id)?.id ?? []);
   const reviews = rendered.length
     ? await import('../exportReview/exportReviewService.js').then(({ exportReviewBadges }) => exportReviewBadges(rendered)).catch((error) => {
       console.warn(`⚠️ Film cut list: export reviews unreadable: ${error.message}`);
@@ -295,7 +291,7 @@ export async function listFilmCuts(workId) {
     ...(project.source.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
     ...(project.source.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
     createdAt: project.createdAt, updatedAt: project.updatedAt,
-    ...(lastRender.has(project.id) ? { lastRender: lastRender.get(project.id) } : {}),
-    ...(reviews.has(lastRender.get(project.id)?.historyId) ? { review: reviews.get(lastRender.get(project.id).historyId) } : {}),
+    ...lastRenderOf(renders.get(project.id)),
+    ...(reviews.has(renders.get(project.id)?.id) ? { review: reviews.get(renders.get(project.id).id) } : {}),
   }));
 }
