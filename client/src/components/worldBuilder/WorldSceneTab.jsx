@@ -20,6 +20,9 @@ const plainShell = (room) => {
   return parts.length ? ` with ${parts.join(', ')}` : '';
 };
 const BRIEF_LIMIT = 2000;
+// A review of a long scene sees a sample of its beats; say which.
+const sampled = (coverage) => (coverage && coverage.beatCount > coverage.beatsShown.length
+  ? ` on beats ${coverage.beatsShown.join(', ')} of ${coverage.beatCount}` : '');
 const placeText = (p) => (p ? `at ${p.position.map((n) => Number(n.toFixed(2))).join(', ')}${p.rotationDeg ? `, turned ${p.rotationDeg}°` : ''}` : 'not placed');
 
 /**
@@ -196,7 +199,7 @@ export default function WorldSceneTab({ project, onSaved }) {
             {animating ? 'Animating the scene now.'
               : lastAnimate.status === 'failed' ? `The last animation failed: ${lastAnimate.error}`
                 : lastAnimate.status === 'canceled' ? 'The last animation was stopped.'
-                  : `Last animated ${lastAnimate.verdict === 'pass' ? 'and passed review' : 'with review findings'}.`}{' '}
+                  : `Last animated ${lastAnimate.verdict === 'pass' ? 'and passed review' : 'with review findings'}${sampled(lastAnimate.coverage)}.`}{' '}
             <Link to={runsPath} className="text-port-accent hover:underline">See it on the Runs tab</Link>
           </p>
         )}

@@ -255,26 +255,29 @@ export const updateWorldSceneModel = (projectId, slug) => queueSceneWrite(projec
  * prop placed and rigged with the actions its beats need, anchors present,
  * no beat starting before the same actor's last one ends. The film's timeline
  * grows to hold them (one second after the last beat ends), never shrinks.
- * Returns `{ saved, findings, end, revision }`; nothing is written when any finding is an
- * error, or when `signal` (a stopped run) aborted while the write waited its turn.
+ * Returns `{ saved, changed, findings, end, revision }`; nothing is written when any finding
+ * is an error, or when `signal` (a stopped run) aborted while the write waited its turn. With
+ * `expectedRevision` (the world.json an agent's answer was made from) nothing is written when the
+ * file has moved on since (`changed`), so an edit made meanwhile is never replaced unseen.
  */
-export const saveWorldBeats = (projectId, beats, { signal } = {}) => queueSceneWrite(projectId, async () => {
+export const saveWorldBeats = (projectId, beats, { signal, expectedRevision } = {}) => queueSceneWrite(projectId, async () => {
   signal?.throwIfAborted();
   const project = await requireProject(projectId);
   const owner = await requireScene(project);
-  const data = await readWorldData(owner);
+  const { data, revision: before } = await readWorldFile(owner);
   if (!data) {
     throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
   }
+  if (expectedRevision !== undefined && before !== expectedRevision) return { saved: false, changed: true, findings: [], end: 0, revision: before };
   const parsed = beatsSchema.safeParse(beats);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const where = typeof issue?.path?.[0] === 'number' ? `Beat ${issue.path[0] + 1}` : 'The beats';
-    return { saved: false, end: 0, revision: null, findings: [{ severity: 'error', code: 'BEATS_INVALID', target: 'beats', message: `${where} is not a beat world.json can hold${issue?.path?.length > 1 ? ` (${issue.path.slice(1).join('.')}: ${issue.message})` : ''}.` }] };
+    return { saved: false, changed: false, end: 0, revision: null, findings: [{ severity: 'error', code: 'BEATS_INVALID', target: 'beats', message: `${where} is not a beat world.json can hold${issue?.path?.length > 1 ? ` (${issue.path.slice(1).join('.')}: ${issue.message})` : ''}.` }] };
   }
   const next = { ...data, beats: parsed.data };
   const plan = planBeats(next);
-  if (plan.findings.some((f) => f.severity === 'error')) return { saved: false, findings: plan.findings, end: plan.end, revision: null };
+  if (plan.findings.some((f) => f.severity === 'error')) return { saved: false, changed: false, findings: plan.findings, end: plan.end, revision: null };
   signal?.throwIfAborted();
   const revision = await writeWorldData(owner, next);
   const { requireFilmProject, patchFilmProject } = await film();
@@ -283,7 +286,7 @@ export const saveWorldBeats = (projectId, beats, { signal } = {}) => queueSceneW
   if (timeline && needed > timeline.durationSec) {
     await patchFilmProject(project.scene.filmId, { timeline: { ...timeline, durationSec: needed } });
   }
-  return { saved: true, findings: plan.findings, end: plan.end, revision };
+  return { saved: true, changed: false, findings: plan.findings, end: plan.end, revision };
 });
 
 /**

@@ -350,7 +350,8 @@ describe('World Project workspace', () => {
     const brief = 'She walks to the desk and reads.';
     const run = { id: 'run-b', kind: 'animate', status: 'complete', brief, agent: null, startedAt: null, finishedAt: null, error: null, target: null, verdict: 'needs-work',
       attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'BEAT_NOT_HOLDING' }] }, { round: 0, attempt: 2, saved: true, notes: 'Walks, then reads.', findings: [] }],
-      reviews: [{ round: 0, verdict: 'needs-work', findings: [{ severity: 'minor', target: 'beat 2', summary: 'The book is small in frame.' }] }], findings: [] };
+      reviews: [{ round: 0, verdict: 'needs-work', findings: [{ severity: 'minor', target: 'beat 2', summary: 'The book is small in frame.' }], beatsShown: [1, 3, 4, 6, 7, 9, 10, 12], beatCount: 12 }],
+      coverage: { beatsShown: [1, 3, 4, 6, 7, 9, 10, 12], beatCount: 12 }, findings: [] };
     api.startWorldRun.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [{ ...run, status: 'running', verdict: undefined, attempts: [], reviews: [] }], scene }));
     renderAt(`/world-builder/${ID}/scene`);
     const animate = await screen.findByRole('button', { name: 'Animate' });
@@ -368,6 +369,7 @@ describe('World Project workspace', () => {
     expect(within(lists).getByText(/Beats 1: failed the checks \(BEAT_NOT_HOLDING\)/)).toBeInTheDocument();
     expect(within(lists).getByText(/Beats 2: passed the checks and saved. Walks, then reads./)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/beat 2: The book is small in frame./)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/Review 1: needs work on beats 1, 3, 4, 6, 7, 9, 10, 12 of 12/)).toBeInTheDocument();
     expect(screen.getByText(`Brief: ${brief}`)).toBeInTheDocument();
   });
 

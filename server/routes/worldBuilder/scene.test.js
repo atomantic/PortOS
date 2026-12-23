@@ -12,7 +12,7 @@ import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 
-const world = vi.hoisted(() => ({ rows: new Map(), items: {}, media: {}, models: {}, root: null, films: [], deletedFilms: [], prompt: null, renders: 0, blenderReady: true, holdRead: null, held: false, onRender: null }));
+const world = vi.hoisted(() => ({ rows: new Map(), items: {}, media: {}, models: {}, root: null, films: [], deletedFilms: [], prompt: null, renders: 0, blenderReady: true, holdRead: null, held: false, onRender: null, keepTime: null }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -102,7 +102,8 @@ vi.mock('../../services/film/queue.js', async (original) => ({
       const [{ default: sharp }, { blenderStillName }] = await Promise.all([import('sharp'), import('../../services/film/renderJob.js')]);
       const dir = join(owner.workspaceDir, 'renders', SCENE_SHOTS[0].id, 'stills');
       await mkdir(dir, { recursive: true });
-      const files = [...new Set(times.map((t) => blenderStillName(Math.round(t * 24), 24)))];
+      // `keepTime` drops moments, as when a still fails to render.
+      const files = [...new Set(times.filter((t) => !world.keepTime || world.keepTime(t)).map((t) => blenderStillName(Math.round(t * 24), 24)))];
       for (const file of files) await sharp({ create: { width: 32, height: 18, channels: 3, background: '#336699' } }).png().toFile(join(dir, file));
       await writeFile(join(dir, 'stills.json'), JSON.stringify(files.map((file) => ({ file }))));
       return { jobs: [{ id: `still-${world.renders}` }] };
@@ -161,6 +162,7 @@ beforeEach(async () => {
   world.holdRead = null;
   world.held = false;
   world.onRender = null;
+  world.keepTime = null;
   world.items = {
     study: { id: 'study', name: 'Study', type: 'place', payload: { dimensions: { widthM: 4, depthM: 3, heightM: 2.6 } } },
     desk: { id: 'desk', name: 'Writing desk', type: 'object', payload: { dimensions: { widthM: 1.2, depthM: 0.6, heightM: 0.75 } } },
@@ -592,6 +594,69 @@ describe('World Builder scene', () => {
       await expect(readFile(prompts[2].screenshots[0])).rejects.toThrow();
       expect((await worldJson()).beats).toEqual(fixed);
       expect(orchestratorState.sceneRuns.size).toBe(0);
+    });
+
+    it('asks again rather than overwrite beats edited while the animator worked', async () => {
+      await saveWorldBeats('world-1', beats);
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { animator: api, reviewer: api };
+      const edited = [{ ...beats[0], speedMps: 0.6 }, ...beats.slice(1)];
+      const later = [{ kind: 'use', prop: 'desk-lamp', action: 'open', start: 0 }];
+      const answers = [
+        async () => {
+          // A person slows the first walk in the film's Files tab while the agent works on the old beats.
+          const data = await worldJson();
+          await writeFile(join(world.root, 'film-1', 'src', 'world.json'), JSON.stringify({ ...data, beats: edited }, null, 2));
+          return { text: JSON.stringify({ beats: later, notes: 'From the old beats.' }) };
+        },
+        async () => ({ text: JSON.stringify({ beats: [...edited, { ...later[0], start: 30 }] }) }),
+        async () => ({ text: JSON.stringify({ verdict: 'pass', findings: [] }) }),
+      ];
+      const prompts = [];
+      world.prompt = async (args) => { prompts.push(args); return answers.shift()(); };
+      await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'Then the lamp opens.' });
+      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
+
+      const run = world.rows.get('world-1').runs.at(-1);
+      expect(run, JSON.stringify(run)).toMatchObject({ status: 'complete', verdict: 'pass' });
+      expect(run.attempts.map((a) => [a.saved, a.changed])).toEqual([[false, true], [true, false]]);
+      // Asked again from the edited beats, which the saved answer kept.
+      expect(prompts[1].prompt).toContain('"speedMps":0.6');
+      expect((await worldJson()).beats).toEqual([...edited, { ...later[0], start: 30 }]);
+    });
+
+    it('fails rather than review a contact sheet missing one of its moments', async () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { animator: api, reviewer: api };
+      // Beat 2 (pick_up from 2 s to 3.2 s) loses its middle still.
+      world.keepTime = (t) => t !== 2.6;
+      const prompts = [];
+      world.prompt = async (args) => { prompts.push(args); return { text: JSON.stringify({ beats }) }; };
+      await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'She takes the lamp and leaves.' });
+      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
+
+      const run = world.rows.get('world-1').runs.at(-1);
+      expect(run.status).toBe('failed');
+      expect(run.error).toMatch(/Beat 2's contact sheet is missing its middle \(2\.6 s\)/);
+      expect(prompts).toHaveLength(1);
+    });
+
+    it('reviews a long scene on beats spread from first to last, and records which it saw', async () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { animator: api, reviewer: api };
+      const many = Array.from({ length: 12 }, (_, i) => ({ kind: 'use', prop: 'desk-lamp', action: 'open', start: i * 2, reverse: i % 2 === 1 }));
+      const answers = [{ text: JSON.stringify({ beats: many }) }, { text: JSON.stringify({ verdict: 'pass', findings: [] }) }];
+      const prompts = [];
+      world.prompt = async (args) => { prompts.push(args); return answers.shift(); };
+      await request(app).post(`${BASE}/runs`).send({ kind: 'animate', brief: 'The lamp opens and closes.' });
+      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0));
+
+      const shown = [1, 3, 4, 6, 7, 9, 10, 12];
+      expect(prompts[1].screenshots.map((path) => path.split('/').at(-1))).toEqual(shown.map((n) => `beat-${n}.png`));
+      expect(prompts[1].prompt).toContain(`Only beats ${shown.join(', ')} of 12 are shown`);
+      const run = world.rows.get('world-1').runs.at(-1);
+      expect(run).toMatchObject({ status: 'complete', verdict: 'pass', coverage: { beatsShown: shown, beatCount: 12 } });
+      expect(run.reviews[0]).toMatchObject({ beatsShown: shown, beatCount: 12 });
     });
 
     it('takes in what a republished model can play, and keeps the beats when models are added', async () => {

@@ -25,6 +25,10 @@ const STATUS_TONE = { running: 'text-port-accent', complete: 'text-port-success'
 const agentBody = (value) => (value?.providerId ? { providerId: value.providerId, model: value.model || null, effort: value.effort || null } : undefined);
 const agentText = (agent) => (agent ? [agent.providerId, agent.model, agent.effort && `${agent.effort} effort`].filter(Boolean).join(' · ') : 'Active provider');
 
+// A review that saw only some beats says which, so its verdict is not read as covering them all.
+const sampleText = (review) => (Array.isArray(review.beatsShown) && review.beatCount > review.beatsShown.length
+  ? ` on beats ${review.beatsShown.join(', ')} of ${review.beatCount}` : '');
+
 // Runs on the whole scene: their attempts are layouts or beat lists, reviewed in rounds.
 const SCENE_RUN_KINDS = new Set(['assemble', 'animate']);
 
@@ -49,7 +53,7 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
       )}
       {sceneRun && Array.isArray(run.reviews) && run.reviews.length > 0 && (
         <ul className="space-y-1 text-xs" aria-label="Scene reviews">{run.reviews.map((r) => (
-          <li key={r.round}>Review {r.round + 1}: {r.verdict === 'pass' ? 'passes' : 'needs work'}
+          <li key={r.round}>Review {r.round + 1}: {r.verdict === 'pass' ? 'passes' : 'needs work'}{sampleText(r)}
             {r.findings.length > 0 && (
               <ul className="ml-4 space-y-0.5">{r.findings.map((f, j) => (
                 <li key={`${r.round}-${j}`}><span className={`font-medium ${SEVERITY_TONE[f.severity]}`}>{f.severity}</span> · {f.target}: {f.summary}</li>

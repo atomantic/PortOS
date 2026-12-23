@@ -23,7 +23,9 @@ import { readWorldScene, saveWorldBeats } from './sceneAssembly.js';
 import { renderSceneStills, sceneItems, sceneLines } from './sceneAssembler.js';
 
 // Beats reviewed per round, each one sheet of three moments (the film keeps 24 stills per shot).
+// A longer list is sampled evenly from first to last beat, and the review records which it saw.
 export const MAX_BEAT_SHEETS = 8;
+const MOMENT_NAMES = ['start', 'middle', 'end'];
 // How far before a beat's end its last moment is taken, so it falls inside the beat's shot.
 const END_LEAD_SECONDS = 0.05;
 const SHEET_TILE_HEIGHT = 360;
@@ -83,8 +85,15 @@ export function buildAnimatorPrompt(context, { beatFindings = [], reviewFindings
   ].join('\n');
 }
 
-/** The reviewer prompt for contact sheets of the saved beats. */
+/** The beats a review shows: all of them, or MAX_BEAT_SHEETS spread evenly from the first to the last. */
+export function reviewedBeats(beats) {
+  if (beats.length <= MAX_BEAT_SHEETS) return beats;
+  return Array.from({ length: MAX_BEAT_SHEETS }, (_, i) => beats[Math.round((i * (beats.length - 1)) / (MAX_BEAT_SHEETS - 1))]);
+}
+
+/** The reviewer prompt for contact sheets of the saved beats (`sheets` carry the beat number each shows). */
 export function buildBeatReviewPrompt(context, beats, sheets) {
+  const shown = sheets.map((sheet) => sheet.beat);
   return [
     'You are reviewing the action of a 3D scene built in Blender.',
     ...sceneLines(context),
@@ -96,7 +105,8 @@ export function buildBeatReviewPrompt(context, beats, sheets) {
     'The attached images, in order:',
     sheets.map((sheet, i) => `Image ${i + 1}: ${sheet.label}`).join('\n'),
     '',
-    `Each image is a contact sheet of one beat: its start, middle and end, left to right, from whichever of the scene's cameras is on at that moment.${beats.length > sheets.length ? ` Only the first ${sheets.length} beats are shown.` : ''}`,
+    `Each image is a contact sheet of one beat: its start, middle and end, left to right, from whichever of the scene's cameras is on at that moment.${beats.length > sheets.length
+      ? ` Only beats ${shown.join(', ')} of ${beats.length} are shown; judge only what they show, and say in a finding when the brief cannot be checked from them.` : ''}`,
     'Check that the action does what the brief asks and reads as real people moving: figures on the floor or on the seat, facing where they go and what they use, not passing through furniture, walls or each other; a held prop in the hand, not floating or left behind; a put-down prop resting on its surface; and each action plainly visible from the camera. Name the beat in each finding\'s target, such as "beat 2".',
     'Answer with JSON only: {"verdict":"pass"|"needs-work","findings":[{"severity":"blocker"|"major"|"minor","target":"beat <n>","summary":"<what is wrong>","suggestedFix":"<what to change in the beats>"}]}. Use an empty findings list when the action is right.',
   ].join('\n');
@@ -128,19 +138,22 @@ async function writeSheet(paths, file) {
 
 /**
  * Render the moments of each beat (`beatMoments`) and tile them into one contact
- * sheet per beat in `dir`: `[{ label, path }]`, a beat with no rendered still left out.
+ * sheet per beat in `dir`: `[{ beat, label, path }]`, `beat` its number. A moment
+ * that did not render fails the run, so no sheet is ever short of its start, middle or end.
  */
 export async function renderBeatSheets(filmId, owner, signal, beats, dir) {
   const times = [...new Set(beats.flatMap(beatMoments))];
   const stills = new Map((await renderSceneStills(filmId, owner, signal, { times })).map((still) => [still.time, still]));
   const sheets = [];
   for (const beat of beats) {
-    const shown = beatMoments(beat).map((t) => stills.get(t)).filter(Boolean);
-    if (!shown.length) continue;
+    const moments = beatMoments(beat);
+    const missing = moments.flatMap((t, i) => (stills.has(t) ? [] : [`${MOMENT_NAMES[i]} (${t} s)`]));
+    if (missing.length) throw new Error(`Beat ${beat.index + 1}'s contact sheet is missing its ${missing.join(' and ')}: no still rendered there.`);
+    const shown = moments.map((t) => stills.get(t));
     const path = join(dir, `beat-${beat.index + 1}.png`);
     await writeSheet(shown.map((still) => still.absolute), path);
     const cameras = [...new Set(shown.map((still) => still.label))].join(' and ');
-    sheets.push({ label: `beat ${beat.index + 1} (${beat.kind}, ${fixed(beat.start)} to ${fixed(beat.end)} s), from the ${cameras} camera`, path });
+    sheets.push({ beat: beat.index + 1, label: `beat ${beat.index + 1} (${beat.kind}, ${fixed(beat.start)} to ${fixed(beat.end)} s), from the ${cameras} camera`, path });
   }
   return sheets;
 }
@@ -170,17 +183,20 @@ export async function runSceneAnimation({ projectId, context, ask, review, recor
         signal.throwIfAborted();
         const answer = await ask(buildAnimatorPrompt(current, { beatFindings, reviewFindings }));
         signal.throwIfAborted();
-        const result = await saveWorldBeats(projectId, answer.beats, { signal });
-        attempts.push({ round, attempt, saved: result.saved, notes: answer.notes || '', findings: result.findings });
+        // Saved only onto the world.json the answer was made from: an edit made meanwhile is never replaced.
+        const result = await saveWorldBeats(projectId, answer.beats, { signal, expectedRevision: current.revision });
+        attempts.push({ round, attempt, saved: result.saved, changed: result.changed, notes: answer.notes || '', findings: result.findings });
         await record({ attempts });
         if (result.saved) savedRevision = result.revision;
-        else beatFindings = result.findings.filter((f) => f.severity === 'error');
-        // The next ask works from the scene as it is now (a person may have moved anchors meanwhile).
+        // The scene changed under the answer: ask again from it as it is now, with nothing to fix in it yet.
+        else beatFindings = result.changed ? [] : result.findings.filter((f) => f.severity === 'error');
         current = { ...context, ...(await readWorldScene(projectId)) };
       }
       if (!savedRevision) {
         if (saved) break;
-        throw new Error(`The animator's beats kept failing the checks: ${beatFindings.map((f) => f.message).join(' ')}`.slice(0, 1500));
+        throw new Error(beatFindings.length
+          ? `The animator's beats kept failing the checks: ${beatFindings.map((f) => f.message).join(' ')}`.slice(0, 1500)
+          : 'The scene kept changing while the animator worked. Animate again once it is settled.');
       }
       saved = true;
       const unchanged = () => {
@@ -191,7 +207,7 @@ export async function runSceneAnimation({ projectId, context, ask, review, recor
       unchanged();
       const beats = planBeats(current.data).beats;
       signal.throwIfAborted();
-      const sheets = await render(context.project.scene.filmId, context.owner, signal, beats.slice(0, MAX_BEAT_SHEETS), dir);
+      const sheets = await render(context.project.scene.filmId, context.owner, signal, reviewedBeats(beats), dir);
       if (!sheets.length) throw new Error('The beats rendered no contact sheets to review.');
       current = { ...context, ...(await readWorldScene(projectId)) };
       unchanged();
@@ -199,7 +215,8 @@ export async function runSceneAnimation({ projectId, context, ask, review, recor
       signal.throwIfAborted();
       current = { ...context, ...(await readWorldScene(projectId)) };
       unchanged();
-      reviews.push({ round, verdict: verdict.verdict, findings: verdict.findings });
+      // Which beats the verdict saw: a pass on a sample is a pass on those beats, not the whole list.
+      reviews.push({ round, verdict: verdict.verdict, findings: verdict.findings, beatsShown: sheets.map((sheet) => sheet.beat), beatCount: beats.length });
       await record({ reviews });
       reviewFindings = blocking(verdict.findings);
       if (!reviewFindings.length) break;
@@ -207,5 +224,9 @@ export async function runSceneAnimation({ projectId, context, ask, review, recor
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-  return { attempts, reviews, verdict: reviews.at(-1)?.verdict ?? null, findings: reviews.at(-1)?.findings ?? [] };
+  const last = reviews.at(-1);
+  return {
+    attempts, reviews, verdict: last?.verdict ?? null, findings: last?.findings ?? [],
+    coverage: last ? { beatsShown: last.beatsShown, beatCount: last.beatCount } : null,
+  };
 }
