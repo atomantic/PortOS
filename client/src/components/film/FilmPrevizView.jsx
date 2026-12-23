@@ -1,9 +1,13 @@
 // The Stage's 3D view: the shot's blocking at the Film playhead, through its taking camera or an orbit view.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import PrevizCanvas from '../musicVideo/PrevizCanvas.jsx';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import SectionErrorBoundary from '../SectionErrorBoundary';
+import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import { aspectRatio } from '../../lib/greybox';
 import { filmPrevizFrameAt } from '../../../../server/lib/film/filmPreviz.js';
+
+// three.js loads only once 3D is turned on (#25545).
+const PrevizCanvas = lazyWithReload(() => import('../musicVideo/PrevizCanvas.jsx'));
 
 const SET_NOTES = {
   unlinked: 'is not linked to this film',
@@ -55,7 +59,11 @@ export default function FilmPrevizView({ model, setNotes, duration, position, re
             {!frame && onBuildShot && <button type="button" className="port-studio-btn" onClick={onBuildShot}>Block this shot</button>}
           </div>
         ) : (
-          <PrevizCanvas frame={frame} labelPortal={labelPortal} orbit={orbit} />
+          <SectionErrorBoundary label="3D view" variant="card">
+            <Suspense fallback={<p role="status" className="flex h-full items-center justify-center text-xs text-port-text-muted">Loading 3D view…</p>}>
+              <PrevizCanvas frame={frame} labelPortal={labelPortal} orbit={orbit} />
+            </Suspense>
+          </SectionErrorBoundary>
         )}
         {frame && (
           <p className="port-media-overlay-strong pointer-events-none absolute left-1 top-1 max-w-[90%] truncate rounded px-1 text-[10px]">
