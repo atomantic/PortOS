@@ -31,7 +31,9 @@ import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_ASPECTS } from '../lib/geminiWebVideo
 import { GENERATION_MODE_LABELS, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT, VIDEO_GEN_MODE } from '../lib/generationModes.js';
 import { buildPrompt } from './promptService.js';
 import { PORTOS_API_URL_TOKEN } from '../lib/portosUrls.js';
-import { videoShotClipOptions } from '../lib/creative/creativeDirectorVideoCompiler.js';
+import { directorChoosesLength, hostedClipLengths, videoShotClipOptions } from '../lib/creative/creativeDirectorVideoCompiler.js';
+import { FRAME_OPTIONS, frameOptionsForModel } from '../lib/video/videoFrameOptions.js';
+import { GENERATION_KEY_DEFS } from '../lib/creative/creativeCommissionSpec.js';
 
 // Shared project-block view used by both prompt stages. Defaults out
 // nullable fields to `''` so the templates' `{{#x}}`/`{{^x}}` Mustache-spec
@@ -120,13 +122,28 @@ export async function buildTreatmentPrompt(project, { videoBackend = null } = {}
   return buildPrompt('cd-treatment', view);
 }
 
+// What the planner may choose for a commission whose length is left to it: what one clip of its renderer can be.
+function chosenLengthRange(project, videoModel, { videoBackend, videoModelId }) {
+  const { min } = GENERATION_KEY_DEFS.targetDurationSeconds;
+  const presetFps = QUALITY_PRESETS[project.quality]?.fps;
+  // The render tool stops at the longest frame count, read at the quality's frame rate.
+  const max = FRAME_OPTIONS.at(-1) / presetFps;
+  const fps = videoModel?.fpsOptions?.length && !videoModel.fpsOptions.includes(presetFps) ? videoModel.fpsOptions[0] : presetFps;
+  const lengths = videoBackend && videoBackend !== VIDEO_GEN_MODE.LOCAL
+    ? hostedClipLengths({ mode: videoBackend, modelId: videoModelId })
+    : frameOptionsForModel(videoModel).map((frames) => frames / fps);
+  const usable = lengths.filter((seconds) => seconds >= min && seconds <= max).map(Math.round);
+  const [shortest, longest] = [usable[0] ?? project.targetDurationSeconds, usable.at(-1) ?? project.targetDurationSeconds];
+  return shortest === longest ? `${longest} seconds, the only length it has` : `between ${shortest} and ${longest} seconds`;
+}
+
 // CDO Phase 2 (#2184) — the planner view. `toolSpecs` is the resolved
 // getToolSpecs() output from the creative tool registry, passed IN by the
 // caller (agentBridge) rather than imported here: the registry is a services
 // module and lib must not import it (nor pull its heavy import-time tool graph
 // into every prompt build). The template iterates `tools` + renders the
 // directive brief + the current plan (present only on a re-plan).
-function buildPlanView(project, toolSpecs, videoModels, videoBackend) {
+function buildPlanView(project, toolSpecs, videoModels, { videoBackend, videoModelId }) {
   const directive = project.directive && typeof project.directive === 'object' ? project.directive : {};
   const deliverables = Array.isArray(directive.deliverables) ? directive.deliverables : [];
   const tools = (Array.isArray(toolSpecs) ? toolSpecs : []).map((s) => ({
@@ -140,15 +157,25 @@ function buildPlanView(project, toolSpecs, videoModels, videoBackend) {
   // server forces these onto every video render (see media.js
   // enforceVideoRenderPreset). `width`/`height` degrade to 0 on an unknown ratio.
   const aspect = resolveAspectDimensions(project.aspectRatio, { width: 0, height: 0 });
-  const videoModel = videoModels.find((model) => model.id === project.modelId) || null;
+  const modelId = (videoBackend === VIDEO_GEN_MODE.LOCAL && videoModelId) || project.modelId;
+  const videoModel = videoModels.find((model) => model.id === modelId) || null;
+  const choosesLength = directorChoosesLength(project);
+  const constraints = { ...directive.constraints };
+  if (choosesLength) {
+    // The form stores a length it does not show here. The planner would take it for the user's.
+    const { targetDurationSeconds: _hidden, ...generation } = constraints.generation;
+    constraints.generation = generation;
+  }
   const render = {
     aspectRatio: project.aspectRatio,
     quality: project.quality,
     width: aspect.width,
     height: aspect.height,
     targetDurationSeconds: project.targetDurationSeconds,
-    modelId: project.modelId,
-    modelName: videoModel?.name || project.modelId,
+    lengthRange: choosesLength ? chosenLengthRange(project, videoModel, { videoBackend, videoModelId }) : '',
+    hasMusicBed: constraints.targetAbility === 'music-video',
+    modelId,
+    modelName: videoModel?.name || modelId,
     supportsNegativePrompt: !VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT.includes(videoBackend) && videoModel?.supportsNegativePrompt !== false,
     modelOptionsJson: JSON.stringify({
       resolutions: videoModel?.resolutionOptions || [],
@@ -165,7 +192,7 @@ function buildPlanView(project, toolSpecs, videoModels, videoBackend) {
       goal: directive.goal || '',
       hasDeliverables: deliverables.length > 0,
       deliverables: deliverables.map((value) => ({ value })),
-      constraintsJson: JSON.stringify(directive.constraints ?? {}),
+      constraintsJson: JSON.stringify(constraints),
     },
     tools,
     hasCurrentPlan: currentSteps.length > 0,
@@ -189,13 +216,13 @@ function buildPlanView(project, toolSpecs, videoModels, videoBackend) {
   };
 }
 
-export async function buildPlanPrompt(project, { toolSpecs, videoBackend = null } = {}) {
+export async function buildPlanPrompt(project, { toolSpecs, videoBackend = null, videoModelId = null } = {}) {
   // Keep the media registry off the treatment/evaluation import path. Several
   // focused consumers intentionally mock only the PATHS keys they use; loading
   // the on-disk model catalog is specific to planning and should happen only
   // when a plan prompt is actually requested.
   const { getVideoModels } = await import('../lib/mediaModels.js');
-  const view = buildPlanView(project, toolSpecs, getVideoModels(), videoBackend);
+  const view = buildPlanView(project, toolSpecs, getVideoModels(), { videoBackend, videoModelId });
   return buildPrompt('cd-plan', view);
 }
 

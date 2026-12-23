@@ -39,6 +39,7 @@ import { MAX_REPLAN_ROUNDS, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creativ
 import { blockedStageReason, closeDeliverableStreak, exhaustedDeliverableStreak } from './deliverableGate.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { failedJobHold } from './sceneRetryPolicy.js';
+import { finishedJobResult } from './finishedJobResult.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 
 // The registry tool that runs Series Autopilot as a plan step. A long-running
@@ -608,7 +609,7 @@ function armPlanJobListener(projectId, stepId, jobId, runId, expectedProductionR
     maintenance.continueSettlement(async () => {
       if (!await finishCurrentPlanRun(projectId, stepId, runId, success ? 'completed' : 'failed', success ? undefined : `job ${job.status}`)) return;
       if (success) {
-        await patchPlanStep(projectId, stepId, { status: 'done', result: { jobId } }, expectedProductionRevision);
+        await patchPlanStep(projectId, stepId, { status: 'done', result: await finishedJobResult(job) }, expectedProductionRevision);
         await advanceAfterPlanStepSettled(projectId);
       } else {
         const hold = await planJobHold(projectId, job);

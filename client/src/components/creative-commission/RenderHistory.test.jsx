@@ -78,6 +78,18 @@ describe('RenderHistory render state', () => {
     expect(screen.getAllByRole('button', { name: 'Like this result' })).toHaveLength(3);
   });
 
+  it.each([
+    ['auto', 10, 42.4, 'Length: 42 seconds, chosen by the Creative Director'],
+    ['manual', 10, 10.04, 'Length: 10 seconds'],
+    ['manual', 60, 15.1, 'Length: 15 seconds. You set 60, but the renderer made a shorter clip.'],
+  ])('says how long the finished video plays (%s, %s set)', (durationMode, targetDurationSeconds, durationSeconds, text) => {
+    mount({ projectsById: new Map([['cd-done', {
+      id: 'cd-done', status: 'complete', targetDurationSeconds, directive: { constraints: { generation: { durationMode } } },
+      plan: { steps: [{ toolName: 'media_enqueueVideoJob', status: 'done', result: { jobId: 'job-1', durationSeconds } }] },
+    }]]) });
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
   it('shows Loading… and no removed grouping while projects load', () => {
     mount({ projectsLoading: true, projectsById: new Map() });
     expect(screen.getAllByText('Loading…').length).toBeGreaterThan(0);
