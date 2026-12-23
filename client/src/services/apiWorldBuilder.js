@@ -21,3 +21,12 @@ export const updateWorldProject = (id, patch, options) =>
 
 export const deleteWorldProject = (id, options) =>
   request(`/world-builder/projects/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
+
+// Concepts (#25638) are catalog items: each call answers with the project state.
+const conceptPath = (id, catalogId) => `/world-builder/projects/${encodeURIComponent(id)}/concepts${catalogId ? `/${encodeURIComponent(catalogId)}` : ''}`;
+
+export const addWorldConcept = (id, catalogId, options) => request(conceptPath(id), { ...json('POST', { catalogId }), ...options });
+
+export const updateWorldConcept = (id, catalogId, patch, options) => request(conceptPath(id, catalogId), { ...json('PATCH', patch), ...options });
+
+export const removeWorldConcept = (id, catalogId, options) => request(conceptPath(id, catalogId), { method: 'DELETE', ...options });

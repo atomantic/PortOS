@@ -8,6 +8,7 @@ import PageLayout from '../components/PageLayout';
 import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
+import WorldConceptsTab from '../components/worldBuilder/WorldConceptsTab.jsx';
 import WorldOverviewTab from '../components/worldBuilder/WorldOverviewTab.jsx';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import useRecordTitle from '../hooks/useRecordTitle.js';
@@ -57,7 +58,9 @@ function WorldProjectPage({ id }) {
       <TabPanel prefix="world-project-panel" tabId={tab} className="min-w-0">
         {holds
           ? <EmptyState icon={ICONS[tab]} title={`${label} is not available yet`} message={`This tab will hold ${holds}.`} messageClassName="max-w-md" />
-          : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={updateData} />}
+          : tab === 'concepts'
+            ? <WorldConceptsTab project={project} onSaved={updateData} />
+            : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={updateData} />}
       </TabPanel>
     </PageLayout>
   );

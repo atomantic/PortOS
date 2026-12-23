@@ -13,12 +13,17 @@ vi.mock('../services/socket', () => ({ default: {
 } }));
 vi.mock('../services/apiWorldBuilder.js', () => ({
   listWorldProjects: vi.fn(), createWorldProject: vi.fn(), getWorldProject: vi.fn(), updateWorldProject: vi.fn(), deleteWorldProject: vi.fn(),
+  addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
 }));
+vi.mock('../services/apiCatalog', () => ({ createCatalogIngredient: vi.fn() }));
+vi.mock('../components/IngredientPicker', () => ({ default: ({ open, type, onSelect }) => (open
+  ? <button type="button" onClick={() => onSelect({ id: `picked-${type}` })}>pick {type}</button> : null) }));
 vi.mock('../services/apiUniverseBuilder.js', () => ({
   listUniverseNames: vi.fn(async () => [{ id: 'u1', name: 'Paper City' }]), listUniverseStyles: vi.fn(async () => []),
 }));
 vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => [{ id: 'b1', name: 'Dusk' }]) }));
 import * as api from '../services/apiWorldBuilder.js';
+import { createCatalogIngredient } from '../services/apiCatalog';
 import WorldBuilderRoutes from '../routes/WorldBuilderRoutes';
 
 const ID = 'world-1';
@@ -82,9 +87,9 @@ describe('World Project workspace', () => {
     const name = await screen.findByLabelText('Name');
     await userEvent.clear(name);
     await userEvent.type(name, 'Library');
-    await userEvent.click(screen.getByRole('tab', { name: 'Concepts' }));
-    expect(location()).toBe(`/world-builder/${ID}/concepts`);
-    expect(await screen.findByText('Concepts is not available yet')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Assets' }));
+    expect(location()).toBe(`/world-builder/${ID}/assets`);
+    expect(await screen.findByText('Assets is not available yet')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
     expect(screen.getByLabelText('Name')).toHaveValue('Library');
     await userEvent.click(screen.getByRole('button', { name: 'Save details' }));
@@ -145,5 +150,42 @@ describe('World Project workspace', () => {
     api.getWorldProject.mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }));
     await changed();
     expect(await screen.findByText('This project no longer exists.')).toBeInTheDocument();
+  });
+
+  it('links a catalog item, creates a new one, approves and unlinks concepts', async () => {
+    const item = (id, name, extra = {}) => ({ id, name, type: 'object', imageKey: null, views: ['front'],
+      passingMaps: { depth: 1, normals: 0, mask: 0 }, models: 0, staleModels: 0, dimensions: null, ...extra });
+    const lamp = { catalogId: 'picked-object', type: 'object', approved: false, modelBuildId: null };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [] }));
+    api.addWorldConcept.mockResolvedValueOnce(project({ concepts: [lamp], conceptItems: [{ ...lamp, item: item('picked-object', 'Desk lamp') }] }));
+    renderAt(`/world-builder/${ID}/concepts`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Objects' }));
+    await userEvent.click(screen.getByRole('button', { name: /Add from Objects/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'pick object' }));
+    expect(api.addWorldConcept).toHaveBeenCalledWith(ID, 'picked-object', { silent: true });
+    const row = await screen.findByRole('link', { name: 'Desk lamp' });
+    expect(row).toHaveAttribute('href', '/objects/picked-object/3d');
+    expect(screen.getByText(/front view · maps: 1 depth · no measured size/)).toBeInTheDocument();
+
+    createCatalogIngredient.mockResolvedValue({ id: 'new-chair', name: 'Chair' });
+    const chair = { catalogId: 'new-chair', type: 'object', approved: false, modelBuildId: null };
+    api.addWorldConcept.mockResolvedValueOnce(project({ concepts: [lamp, chair], conceptItems: [
+      { ...lamp, item: item('picked-object', 'Desk lamp') }, { ...chair, item: item('new-chair', 'Chair', { views: [] }) }] }));
+    await userEvent.type(screen.getByLabelText('New object'), 'Chair');
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(createCatalogIngredient).toHaveBeenCalledWith({ type: 'object', name: 'Chair', tags: [], payload: {} }, { silent: true });
+    expect(api.addWorldConcept).toHaveBeenLastCalledWith(ID, 'new-chair', { silent: true });
+    expect(await screen.findByRole('link', { name: 'Chair' })).toBeInTheDocument();
+
+    api.updateWorldConcept.mockResolvedValue(project({ concepts: [{ ...lamp, approved: true }], conceptItems: [{ ...lamp, approved: true, item: item('picked-object', 'Desk lamp') }] }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]);
+    expect(api.updateWorldConcept).toHaveBeenCalledWith(ID, 'picked-object', { approved: true }, { silent: true });
+    expect(await screen.findByRole('button', { name: 'Approved' })).toHaveAttribute('aria-pressed', 'true');
+
+    api.removeWorldConcept.mockResolvedValue(project({ concepts: [], conceptItems: [] }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Desk lamp from this world' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(api.removeWorldConcept).toHaveBeenCalledWith(ID, 'picked-object', { silent: true });
+    expect(await screen.findByText(/No concepts yet/)).toBeInTheDocument();
   });
 });
