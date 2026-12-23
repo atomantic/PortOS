@@ -8,6 +8,8 @@ import {
   getPostStats,
 } from '../../../services/apiMeatspace.js';
 import { usePostSession } from '../post/usePostSession';
+import { reportPostFunnelStep } from '../../../services/apiPostFunnel.js';
+import { POST_PROMPT_SURFACES } from '../../../../../server/lib/post/postFunnel.js';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import PostSessionLauncher from '../post/PostSessionLauncher';
@@ -97,6 +99,19 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     }
   }, [tab, subtab, session.state, navigate]);
 
+  // A prompt link names its surface in `?from=`. Count the open, then drop the
+  // param so a reload or bookmark is not counted as another prompted visit.
+  useEffect(() => {
+    if (tab !== 'launcher') return;
+    const params = new URLSearchParams(location.search);
+    const from = params.get('from');
+    if (!POST_PROMPT_SURFACES.includes(from)) return;
+    reportPostFunnelStep('opened', from);
+    params.delete('from');
+    const rest = params.toString();
+    navigate(`${location.pathname}${rest ? `?${rest}` : ''}`, { replace: true });
+  }, [tab, location.pathname, location.search, navigate]);
+
   async function loadData() {
     let sessionsFailure = null;
     let configFailure = null;
@@ -124,7 +139,9 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
 
   async function handleStart(options) {
     const started = await session.startSession(options);
-    if (started) navigate('/post/session/run');
+    if (!started) return;
+    reportPostFunnelStep('started');
+    navigate('/post/session/run');
   }
 
   // The top recommendation deep-links to the page already in view — which a

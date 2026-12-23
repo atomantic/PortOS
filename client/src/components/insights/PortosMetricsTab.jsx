@@ -5,6 +5,7 @@ import { getPortosMetrics } from '../../services/apiSystem.js';
 import { formatCount, formatPercent, timeAgo } from '../../lib/formatters';
 import ListLoadError from '../ui/ListLoadError';
 import StitchReportingCard from './StitchReportingCard';
+import PostFunnel from './PostFunnel';
 
 const pct = (value) => formatPercent(value, { decimals: 0 });
 
@@ -73,6 +74,7 @@ function PostMetrics({ post, daily }) {
         <Stat label="Minutes (30 days)" value={learning?.status === 'ok' ? formatCount(learning.minutesLast30) : '—'} />
       </div>
       <DailyStrip daily={daily} />
+      <PostFunnel funnel={post.funnel} />
       {learning?.status === 'ok' ? (
         <>
           {learning.domains.length > 0 && (

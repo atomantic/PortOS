@@ -8,6 +8,8 @@ vi.mock('../services/meatspace/meatspacePostTraining.js', () => ({
   getTrainingStats: vi.fn(),
 }));
 
+vi.mock('../services/meatspace/postFunnelStore.js', () => ({ recordPostFunnelStep: vi.fn() }));
+
 import * as trainingService from '../services/meatspace/meatspacePostTraining.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import meatspacePostRoutes from './meatspacePostRoutes.js';

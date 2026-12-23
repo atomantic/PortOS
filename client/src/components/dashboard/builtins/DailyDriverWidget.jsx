@@ -12,6 +12,7 @@ import { getPostRecommendations, getPostStats } from '../../../services/apiMeats
 import { getGoalFeatureAreas } from '../../../lib/goalFeatureMap.js';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
 import WidgetUnavailable from '../WidgetUnavailable.jsx';
+import PostPromptShown from '../../meatspace/post/PostPromptShown.jsx';
 import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 // Resolve a feature-area icon NAME (kept as a string in goalFeatureMap so that
@@ -143,9 +144,10 @@ export default function DailyDriverWidget({ dashboardState }) {
           </div>
         ) : (
           <Link
-            to="/post/launcher"
+            to={completedToday ? '/post/launcher' : '/post/launcher?from=dashboard'}
             className="flex items-center gap-2 p-2 rounded-lg border border-port-border hover:border-gray-600 transition-colors"
           >
+            {!completedToday && <PostPromptShown surface="dashboard" />}
             <Brain size={16} className="text-port-accent shrink-0" />
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-white">{WORKSPACES.brainTraining.widgetTitle}</div>

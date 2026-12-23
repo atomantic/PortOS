@@ -22,7 +22,10 @@ vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
   getInstanceFeatures: mock.getInstanceFeatures,
 }));
 
+vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
+
 import DailyPostWidget from './DailyPostWidget';
+import { reportPostFunnelStep } from '../../../services/apiPostFunnel.js';
 
 describe('DailyPostWidget', () => {
   beforeEach(() => {
@@ -31,6 +34,20 @@ describe('DailyPostWidget', () => {
     mock.getInstanceFeatures.mockResolvedValue({
       features: [{ id: 'post', enabled: false }],
     });
+  });
+
+  it.each([
+    [false, '/post/launcher?from=dashboard', [['shown', 'dashboard']]],
+    [true, '/post/launcher', []],
+  ])('reports the prompt as shown only while POST is open (done: %s)', async (completedToday, href, calls) => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mock.getPostStats.mockResolvedValue({ completedToday, currentStreak: 2 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({ recommendations: [] });
+    render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+
+    expect(await screen.findByRole('link')).toHaveAttribute('href', href);
+    expect(reportPostFunnelStep.mock.calls).toEqual(calls);
   });
 
   it('offers a retry instead of a zero streak when stats fail', async () => {

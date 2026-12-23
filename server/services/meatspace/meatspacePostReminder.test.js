@@ -45,6 +45,7 @@ vi.mock('../notifications.js', () => ({
   PRIORITY_LEVELS: { LOW: 'low' }
 }));
 vi.mock('../settings.js', () => ({ settingsEvents: settingsEventEmitter }));
+vi.mock('./postFunnelStore.js', () => ({ recordPostFunnelStep: vi.fn() }));
 vi.mock('../reviewQueueDelivery.js', () => ({ claimQueueDelivery: vi.fn().mockResolvedValue({ claimed: true, generation: 0 }) }));
 
 const { schedule, cancel } = await import('../eventScheduler.js');
@@ -53,6 +54,7 @@ const { getPostConfig } = await import('./postConfig.js');
 const { getPostSessions } = await import('./postSessionHistory.js');
 const { isInstanceFeatureEnabled } = await import('../instanceFeatures.js');
 const { addNotification, getNotifications } = await import('../notifications.js');
+const { recordPostFunnelStep } = await import('./postFunnelStore.js');
 const {
   registerPostReminderSchedule,
   firePostReminderIfIncomplete,
@@ -83,8 +85,9 @@ describe('firePostReminderIfIncomplete', () => {
     expect(addNotification.mock.calls[0][0]).toMatchObject({
       type: 'daily_post_reminder',
       priority: 'low',
-      link: '/post/launcher'
+      link: '/post/launcher?from=reminder'
     });
+    expect(recordPostFunnelStep).toHaveBeenCalledWith('shown', 'reminder');
   });
 
   it('does not nag once a session has been started today', async () => {

@@ -38,8 +38,21 @@ safe for every reader:
   the `readPortos` grant, so they can judge whether a change helped.
 
 A disabled feature reports `disabled` and an unreadable store reports
-`unavailable`; neither is zero activity. Nothing is persisted: the report is
+`unavailable`; neither is zero activity. The report itself is not persisted: it is
 derived from the POST and creative-commission stores on every read.
+
+### POST prompt funnel
+
+`post.funnel` says why a POST day was missed. For each prompting surface
+(`dashboard`, `review` for the Actions queue, `reminder`) and for `direct`
+practice it gives the number of local days, in the last 7 and 30, on which the
+prompt was `shown`, the launcher `opened` from it, and practice `started` and
+`completed`, with step conversion percentages. A step counts once per surface per
+day and implies the earlier steps. `started` and `completed` are credited to
+every surface the launcher was opened from that day, so rows are not additive.
+Morse, wordplay, rhetoric and memory trainers report no separate start, so an
+abandoned run there stays at `opened`. The counts are machine-local in
+`data/meatspace/post-funnel.json`; an unreadable file reports `unavailable`.
 
 ## Optional Stitch Loop reporting
 

@@ -15,6 +15,8 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostStats: () => Promise.resolve(null),
 }));
 
+vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
+
 const stub = (id, describeProps = () => '') => (props) => (
   <div data-testid={`drill-${id}`}>{describeProps(props)}</div>
 );
@@ -73,6 +75,7 @@ vi.mock('../post/usePostSession', () => ({
 }));
 
 const PostTab = (await import('./PostTab')).default;
+const { reportPostFunnelStep } = await import('../../../services/apiPostFunnel.js');
 
 function PostRoute() {
   const { tab, subtab, mode } = useParams();
@@ -93,6 +96,7 @@ const renderAt = (path) => render(
 // tree is still mounted would land outside act.
 beforeEach(() => {
   sessionStore.set(idleSession());
+  reportPostFunnelStep.mockClear();
 });
 
 // Drain the mount-effect fetches and let a lazy import resolve and commit, all
@@ -142,5 +146,21 @@ describe('PostTab lazy drills', () => {
     await settle();
     expect(screen.getByTestId(`drill-${id}`)).toHaveTextContent(drill.type);
     expect(screen.queryByTestId('launcher')).toBeNull();
+  });
+
+  // Prompt attribution (#25481): the open is counted from `?from=`, the start
+  // when the run actually begins, and the server joins the two.
+  it('counts a prompted open once and then the started run', async () => {
+    renderAt('/post/launcher?from=reminder');
+    await settle();
+    fireEvent.click(screen.getByText('start cognitive'));
+    await settle();
+    expect(reportPostFunnelStep.mock.calls).toEqual([['opened', 'reminder'], ['started']]);
+  });
+
+  it('ignores a surface outside the allowlist', async () => {
+    renderAt('/post/launcher?from=elsewhere');
+    await settle();
+    expect(reportPostFunnelStep).not.toHaveBeenCalled();
   });
 });

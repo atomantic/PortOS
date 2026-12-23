@@ -13,6 +13,7 @@ import { POST_LLM_MAX_SEMANTIC_CANDIDATES, postLlmEvaluationSchema, postLlmGener
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { RHETORIC_DRILL_TYPES, RHETORIC_MODE_IDS, rhetoricEvaluationSchema } from './postRhetoric.js';
 import { POLLUTING_KEYS } from '../objects.js';
+import { POST_PROMPT_SURFACES } from './postFunnel.js';
 
 // Chunk ids and element names index the plain-object mastery maps in
 // meatspacePostMemory.js; `__proto__` would resolve to Object.prototype and
@@ -713,6 +714,11 @@ export const morseLevelUpdateSchema = z.object({
 
 // Scalar-only query strings for the lenient meatspace POST reads: the handlers keep their own
 // parse/clamp (garbage falls back to the default), so only a repeated key (array) is refused.
+// `started` is attributed server-side; `completed` is recorded by the submit routes.
+export const postFunnelStepSchema = z.union([
+  z.strictObject({ step: z.enum(['shown', 'opened']), surface: z.enum(POST_PROMPT_SURFACES) }),
+  z.strictObject({ step: z.literal('started') }),
+]);
 export const postDaysQuerySchema = z.object({ days: z.string().optional() });
 export const postLimitQuerySchema = z.object({ limit: z.string().optional(), offset: z.string().optional() });
 export const postSessionRangeQuerySchema = z.object({ from: z.string().optional(), to: z.string().optional() });
