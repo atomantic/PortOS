@@ -509,8 +509,11 @@ describe('World Builder asset build (#25620)', () => {
     expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('after 3 attempts') });
     expect(lastRun().attempts).toHaveLength(3);
     expect(blender.uploads).toEqual([]);
-    // The workspace stays on the concept, for the next build or a hand edit.
-    expect(project().concepts[0].blenderModelId).toBe([...blender.models.keys()][0]);
+    // The workspace stays on the concept with its last script, for the next build or a hand edit.
+    const [modelId] = [...blender.models.keys()];
+    expect(project().concepts[0].blenderModelId).toBe(modelId);
+    expect(blender.models.get(modelId).files['model.py']).toBe(MODEL_PY);
+    expect(lastRun().error).toContain('Open it in the Blender model editor');
 
     say({ text: 'I cannot build that.' });
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
@@ -846,6 +849,35 @@ describe('World Builder asset build (#25620)', () => {
       expect(again.status, JSON.stringify(again.body)).toBe(200);
       await settled();
       expect(lastRun()).toMatchObject({ status: 'complete' });
+    });
+
+    it('keeps the published model\'s source when a rebuild fails or is stopped, so the model can still be rigged', async () => {
+      const source = () => blender.models.get(KIM_MODEL).files['model.py'];
+      const start = (kind) => request(app).post(`${BASE}/${ID}/runs`).send({ kind, target: kim });
+      say(answer(MODEL_PY.replace('pass', 'return None'), {}));
+      blender.reports = [1, 2, 3].map(() => ({ publishable: false, findings: [{ severity: 'error', code: 'NO_PARTS', message: 'No parts' }] }));
+      await start('build');
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('The published model and its source were kept') });
+      expect(source()).toBe(MODEL_PY);
+
+      blender.holdBuild = true;
+      blender.reports = [{ publishable: true, findings: [] }];
+      await start('build');
+      await vi.waitFor(() => expect(blender.models.get(KIM_MODEL).builds.at(-1).status).toBe('running'));
+      expect(source()).not.toBe(MODEL_PY);
+      await request(app).post(`${BASE}/${ID}/runs/${lastRun().id}/cancel`).send({});
+      await settled();
+      expect(lastRun()).toMatchObject({ status: 'canceled' });
+      expect(source()).toBe(MODEL_PY);
+
+      blender.holdBuild = false;
+      blender.reports = [rigReport()];
+      say(answer(RIGGED_PY, {}));
+      expect((await start('rig')).status).toBe(200);
+      await settled();
+      expect(lastRun()).toMatchObject({ kind: 'rig', status: 'complete' });
+      expect(source()).toBe(RIGGED_PY);
     });
 
     it('never writes a model made elsewhere: a rig or build of a shared model works in the concept\'s own model', async () => {
