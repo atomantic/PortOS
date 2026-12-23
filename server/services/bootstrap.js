@@ -243,6 +243,7 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
           .then(({ initImageOriginStamping }) => initImageOriginStamping())
           .catch((err) => logBootstrapFailure('❌ Image origin stamping init failed', err));
       },
+      fillConversationText: async () => (await import('./brain/conversationText.js')).fillConversationText(),
       // Brain digests/reviews call an AI provider, so the scheduler arms only
       // once the server is listening and only acts when the user opted in
       // (`scheduledReviewsEnabled`).

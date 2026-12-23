@@ -421,6 +421,7 @@ export async function getEntityPage(type, options = {}) {
     offset = 0,
     includeArchived = false,
     sourceRefs,
+    textMatchRefs,
   } = options;
   const boundedLimit = Math.min(Math.max(1, limit), 100);
   const rows = await resolveRecordIndex(entitySummaryIndex, type, 0);
@@ -431,7 +432,8 @@ export async function getEntityPage(type, options = {}) {
     if (!includeArchived && summary.archived) return false;
     if (status && summary.status !== status) return false;
     if (sourceRefs && !sourceRefs.has(summary.sourceRef)) return false;
-    if (searchLower && !summary.searchableText.includes(searchLower)) return false;
+    // An imported conversation also matches by its whole archived text (conversationText.js).
+    if (searchLower && !summary.searchableText.includes(searchLower) && !textMatchRefs?.has(summary.sourceRef)) return false;
     return true;
   });
 
