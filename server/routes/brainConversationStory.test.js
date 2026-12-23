@@ -200,6 +200,13 @@ describe('importing the same export again', () => {
     }
   });
 
+  it('leaves an edited entry alone when it is so old that only its text names the revision', async () => {
+    const edited = await brainStorage.updateMemoryEntry(story.id, { sourceUpdatedAt: null, title: 'My title', content: `Mine.\n\n${story.content}` });
+    expect(await importConversations(parseExport([SALT]))).toMatchObject({ updated: 0, unchanged: 1 });
+    expect(await brainStorage.getById('memories', story.id)).toEqual(edited);
+    await brainStorage.updateMemoryEntry(story.id, { sourceUpdatedAt: story.sourceUpdatedAt, title: story.title, content: story.content });
+  });
+
   it('replaces an archive that is older than the memory, and does not call it the whole conversation', async () => {
     const { PATHS } = await import('../lib/fileUtils.js');
     const file = join(PATHS.brain, 'imports', 'chatgpt', story.sourceRef);
