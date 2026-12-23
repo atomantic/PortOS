@@ -77,10 +77,25 @@ export function droppedTakeAssets(before, after) {
  * the bad take is rejected. If no candidate take remains, the selection stays
  * and the shot is flagged `selectedTakeMarkedBad`. Bad also rejects the
  * asset's takes on every shot not using it now.
- * Pass `{ keepInUse: true }` to retain selections without fallback.
+ * Pass `{ keepInUse: true }` to retain selections without fallback, and `{ reasons }`
+ * with a bad mark to say why on every take that holds the asset.
  * Resolves `{ project, scenes, changes }`.
  */
-export function markPoolAssets(project, keys, mark, options = {}) {
+export function markPoolAssets(project, keys, mark, { reasons, ...options } = {}) {
+  const outcome = applyPoolMark(project, keys, mark, options);
+  if (mark !== 'bad' || !reasons) return outcome;
+  const bad = new Set(keys);
+  const changed = new Set(outcome.scenes.map((scene) => scene.sceneId));
+  const scenes = (outcome.project.scenes || []).map((scene) => {
+    const holds = (take) => bad.has(`${KIND_OF_SLOT[take?.kind]}:${take?.assetId}`);
+    if (!scene.takes?.some(holds)) return scene;
+    changed.add(scene.sceneId);
+    return { ...scene, takes: scene.takes.map((take) => (holds(take) ? { ...take, reasons } : take)) };
+  });
+  return { ...outcome, project: { ...outcome.project, scenes }, scenes: scenes.filter((scene) => changed.has(scene.sceneId)) };
+}
+
+function applyPoolMark(project, keys, mark, options) {
   if (Object.hasOwn(options, 'expectedMark') && keys.some((key) => (project.assetMarks?.[key] || null) !== options.expectedMark)) {
     throw new ServerError('This asset has a newer mark; Undo kept it.', { status: 409, code: 'MUSIC_VIDEO_UNDO_CONFLICT' });
   }
@@ -292,11 +307,11 @@ function buildMediaPool(project, collectionItems = [], history = new Map()) {
       fields = { ...fields, sourceImageId: null, referenceOnly: true };
     }
     // A take's details win over a bare collection row; the first shot holding it names it.
-    if (!current) byKey.set(key, { kind, assetId: ref, sceneId: null, takeStatus: null, prompt: null, sourceImageId: null, addedAt: null, ...fields });
+    if (!current) byKey.set(key, { kind, assetId: ref, sceneId: null, takeStatus: null, reasons: [], prompt: null, sourceImageId: null, addedAt: null, ...fields });
     else if (!current.sceneId && fields.sceneId) byKey.set(key, { ...current, ...fields, addedAt: current.addedAt || fields.addedAt });
   };
   for (const { kind, ref, sceneId, take } of projectTakeAssets(project)) {
-    add(kind, ref, { sceneId, takeStatus: take?.status || null, prompt: take?.prompt || null,
+    add(kind, ref, { sceneId, takeStatus: take?.status || null, reasons: take?.reasons || [], prompt: take?.prompt || null,
       sourceImageId: kind === 'video' ? takeSourceImageId(take) : null, addedAt: take?.createdAt || null });
   }
   for (const item of collectionItems) {

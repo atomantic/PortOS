@@ -24,7 +24,7 @@ vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../l
 vi.mock('../lib/paths.js', async (original) => makeProxy(await original()));
 
 const { getDecisionClassifierAvailability, resetDecisionEngineStates } = await import('./decisionEngines.js');
-const { describeEmbeddingHeads, getEmbeddingHeadStatus, resetEmbeddingHeadCache, withLiveRestore } = await import('./embeddingHeads.js');
+const { describeEmbeddingHeads, getEmbeddingHeadStatus, resetEmbeddingHeadCache } = await import('./embeddingHeads.js');
 const { resolveJevMode, runJevDecision } = await import('./jevRouter.js');
 const { jevHypotheses } = await import('../lib/jevDecisions.js');
 
@@ -106,16 +106,6 @@ describe('with an adopted head', () => {
     expect(await resolveJevMode({ jevMode: 'prefer' })).toBe('disabled');
     expect(await getDecisionClassifierAvailability()).toMatchObject({ enabled: false });
     expect(mocks.embed).not.toHaveBeenCalled();
-  });
-
-  it('stops answering once a backup restore removes the head it had cached', async () => {
-    await adopt();
-    expect(await runJevDecision({ decisionId: DECISION, premise: 'Synthetic post.' })).toMatchObject({ engine: 'embedding-head' });
-    await withLiveRestore(async (refresh) => {
-      await rm(join(headsDir, `${DECISION}.json`));
-      refresh();
-    });
-    expect(await runJevDecision({ decisionId: DECISION, premise: 'Synthetic post.' })).toMatchObject({ engine: 'jev' });
   });
 
   it('is skipped under a Jev pin', async () => {

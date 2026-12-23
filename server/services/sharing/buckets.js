@@ -37,9 +37,6 @@ export const ERR_PATH_UNUSABLE = 'SHARING_BUCKET_PATH_UNUSABLE';
 // queue would still let two snapshots overwrite each other.
 const queueRegistryWrite = createFileWriteQueue();
 
-export const withLiveRestore = (restore) => queueRegistryWrite(() => restore());
-
-
 const sanitizeBucket = (raw) => {
   if (!raw || typeof raw !== 'object') return null;
   if (!isStr(raw.id) || !raw.id) return null;
@@ -268,4 +265,3 @@ export function deleteBucket(id) {
     return { id };
   });
 }
-

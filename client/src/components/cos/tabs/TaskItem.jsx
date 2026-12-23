@@ -16,7 +16,7 @@ import TaskItemInlineEditor from './TaskItemInlineEditor.jsx';
 import TaskItemDetails from './TaskItemDetails.jsx';
 import TaskItemActions from './TaskItemActions.jsx';
 import TaskItemStatusBar, { TaskItemStatusNotices } from './TaskItemStatusBar.jsx';
-import { isDeliveryCleanupHeld, isRetryHeld } from '../../../../../server/lib/taskRetryHold.js';
+import { isRetryHeld } from '../../../../../server/lib/taskRetryHold.js';
 import { TASK_BLOCKED_WAIT_CATEGORY } from '../../../../../server/lib/taskBlockCategories.js';
 
 // Why an approval-required task is waiting on the user, keyed by the namespaced
@@ -26,8 +26,8 @@ import { TASK_BLOCKED_WAIT_CATEGORY } from '../../../../../server/lib/taskBlockC
 // — agent failures, AI-provider failures, critical crashes, repeated orphaning),
 // so the two investigation tokens below cover all of them. Other producers that
 // hold a task add their own entries here rather than a parallel field. The
-// `safety-kind:*` and `confidence:low` tokens come from the scheduled-task
-// approval decision (server: cosImprovementPolicy.resolveConfidenceApproval).
+// `safety-kind:*` tokens come from the scheduled-task
+// approval decision (server: cosImprovementPolicy.resolveTaskApproval).
 const APPROVAL_REASON_HINTS = {
   'investigation-loop:repeat-fingerprint': 'Held for you: this same failure cause was investigated within the last 24 hours and came back.',
   'investigation-loop:failure-storm': 'Held for you: this hour is nearly out of investigation budget — failures are cascading, not isolated.',
@@ -37,7 +37,8 @@ const APPROVAL_REASON_HINTS = {
   'safety-kind:publish': 'Held for you: this task publishes media to a public service.',
   'safety-kind:federation': 'Held for you: Federation is checked under Config, Approval gates.',
   'safety-kind:external-pr': 'Held for you: External PR is checked under Config, Approval gates.',
-  'confidence:low': 'Held for you: the confidence gate is on and this task type has a low success rate.'
+  // Tasks queued while the removed confidence gate was on keep this token.
+  'confidence:low': 'Held for you by the confidence gate, which has been removed. Approve it to run.'
 };
 
 export const taskRowId = (taskId, source) => `cos-task-${source}-${encodeURIComponent(taskId)}`;
@@ -50,16 +51,15 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
   // A spawning task is still persisted as 'pending' but is already running —
   // show the running glyph, not the queued clock. See spawnAgentForTask's
   // registration ordering for why the two disagree.
-  const finalizing = task.status === 'in_progress' && isDeliveryCleanupHeld(task.metadata) && agent?.status !== 'running';
   const retryCleanupActive = task.status === 'in_progress' && isRetryHeld(task.metadata)
     && agent?.taskId === task.id && Boolean(agent.deliveryActivity) && agent.status !== 'running';
-  const statusProtected = isDeliveryCleanupHeld(task.metadata) || isRetryHeld(task.metadata) || Boolean(task.metadata?.preflight?.requestId) || Boolean(unconfirmed);
+  const statusProtected = isRetryHeld(task.metadata) || Boolean(task.metadata?.preflight?.requestId) || Boolean(unconfirmed);
   const protectedReason = unconfirmed ? 'Confirm current activity before changing this task’s status.'
     : task.metadata?.preflight?.requestId ? 'Pre-agent progress is updated by the scheduler.'
       : 'Cleanup must finish or be recovered before this task can be marked complete.';
   const retryWaiting = task.status === 'blocked' && task.metadata?.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY;
-  const displayStatus = waiting || unconfirmed || retryWaiting ? 'pending' : finalizing ? 'finalizing' : spawning ? 'in_progress' : task.status;
-  const statusLabel = unconfirmed ? 'activity unconfirmed' : finalizing ? (waiting ? 'cleanup pending' : 'cleanup in progress')
+  const displayStatus = waiting || unconfirmed || retryWaiting ? 'pending' : spawning ? 'in_progress' : task.status;
+  const statusLabel = unconfirmed ? 'activity unconfirmed'
     : retryCleanupActive ? 'retry cleanup in progress' : waiting || retryWaiting ? 'waiting' : displayStatus;
   const idScope = isSystem ? 'sys' : 'user';
   // Either queue. A USER row can hold too: a row the importer had to RECOVER is
@@ -225,7 +225,7 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
         />
         <div className="flex-1 min-w-0">
           <TaskItemStatusNotices
-            task={task} agent={agent} onRefresh={onRefresh} finalizing={finalizing}
+            task={task} agent={agent}
             retryCleanupActive={retryCleanupActive} unconfirmed={unconfirmed}
             retryIdentity={retryIdentity} retryIdentityLoading={retryIdentityLoading}
             waiting={waiting} statusProtected={statusProtected} protectedReason={protectedReason}

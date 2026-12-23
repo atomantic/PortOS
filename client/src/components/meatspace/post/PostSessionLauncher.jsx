@@ -4,7 +4,9 @@ import { getPostReviewReps, getPostBenchmarkProtocol, updatePostConfig } from '.
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
 import { DOMAINS, DRILL_TO_DOMAIN } from './constants';
-import { CognitiveDrillTutorialPreview } from './CognitiveDrillTutorial';
+import {
+  CognitiveDrillTutorialPreview, hasDrillTutorial, hasSeenDrillTutorial, markDrillTutorialSeen,
+} from './CognitiveDrillTutorial';
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
 import { todayKeyInTimezone } from '../../../lib/timezone.js';
 import { normalizeQuickDurationMinutes } from '../../../lib/postQuickSession.js';
@@ -14,7 +16,7 @@ import PostDrillsSidebar from './PostDrillsSidebar';
 import usePostLauncherData from './usePostLauncherData';
 import {
   buildCleanConditions, collectLauncherDrills, buildFullSessionDrills,
-  buildLauncherQuickPlan, buildQuickSessionDrills, buildFocusDrillConfig,
+  buildLauncherQuickPlan, buildQuickSessionDrills, buildFocusDrillConfig, buildOneDrill,
 } from './postLauncherBuilders';
 
 export { INTERLEAVE_DOMAIN_ORDER, interleaveByDomain, buildCleanConditions } from './postLauncherBuilders';
@@ -35,12 +37,29 @@ function AutoStartRecommendation({ action, onConsumed, onNavigate }) {
   return <div className="text-center text-gray-400 py-12">Starting your next lesson...</div>;
 }
 
+const STARTING_ONE = <div role="status" className="text-center text-port-text-muted py-12">Starting one drill…</div>;
+
+/** Hands the picked drill (null when none can run) to `onReady` once; the page stays on the starting line until the run opens. */
+function StartOneDrill({ pick, onReady }) {
+  const startedRef = useRef(false);
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    // A drill practiced before needs no how-to card, even on a browser that never showed it.
+    if (pick?.known) markDrillTutorialSeen(pick.drill.type);
+    onReady(pick?.drill ?? null);
+  }, [pick, onReady]);
+  return STARTING_ONE;
+}
+
 export default function PostSessionLauncher({
   config,
   recentSessions,
   stats,
   statsWeek,
   onStart,
+  startOne = false,
+  onStartOne,
   autoStartRecommendationId,
   onAutoStartConsumed,
   onNavigate,
@@ -67,24 +86,29 @@ export default function PostSessionLauncher({
   const {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, recentPractice, morseWpm, todayMinutesTotal,
-    memoryItemsState, learnDueCount, cognitiveProgress,
+    memoryItemsState, learnDecksState, cognitiveProgress, drillSourcesSettled,
   } = usePostLauncherData(config, timezone);
 
+  if (startOne && !(config && drillSourcesSettled)) return STARTING_ONE;
   if (!config) {
     return <div className="text-gray-500">Loading configuration...</div>;
   }
 
   const today = todayKeyInTimezone(timezone);
 
-  const drillCatalog = collectLauncherDrills(config, reviewReps, memoryItemsState, learnDueCount);
+  const drillCatalog = collectLauncherDrills(config, reviewReps, memoryItemsState, learnDecksState);
   const {
     topicAllowed, allowedReviewReps, allEnabledDrills, enabledDomains, sessionEnabledDomains,
     domainCount, hasSessionDrills, compositionExcludesAll,
   } = drillCatalog;
+  if (startOne) {
+    const needsHowTo = (type) => hasDrillTutorial(type) && !hasSeenDrillTutorial(type);
+    return <StartOneDrill pick={buildOneDrill(drillCatalog, { recentSessions, recommendations, recentPractice, needsHowTo })} onReady={onStartOne} />;
+  }
   const quickPlan = buildLauncherQuickPlan(drillCatalog, { recommendations, quickDurationMin, recentSessions, recentPractice });
 
   function handleStart() {
-    const drillConfigs = buildFullSessionDrills(drillCatalog);
+    const drillConfigs = buildFullSessionDrills({ ...drillCatalog, allowedReviewReps });
     onStart({ drills: drillConfigs, conditions: buildCleanConditions(conditions), training: mode === 'train' });
   }
 
@@ -301,13 +325,13 @@ export default function PostSessionLauncher({
           />
 
           {/* Maintenance-review nudge (issue #2096) — mastered skills due for a
-              refresh, mixed into the next Quick session as labeled review reps. */}
+              refresh, mixed into the next Quick or Full POST session as labeled review reps. */}
           {allowedReviewReps.length > 0 && (
             <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-port-warning/10 border border-port-warning/30 text-sm text-port-warning">
               <Target size={16} className="mt-0.5 shrink-0" />
               <span>
                 {allowedReviewReps.length} skill{allowedReviewReps.length > 1 ? 's' : ''} due for a maintenance rep
-                {' '}— a Quick session will mix {allowedReviewReps.length > 1 ? 'them' : 'it'} in: {allowedReviewReps.slice(0, 2).map(r => r.label).join(', ')}
+                {' '}— a Quick or Full POST session will mix {allowedReviewReps.length > 1 ? 'them' : 'it'} in: {allowedReviewReps.slice(0, 2).map(r => r.label).join(', ')}
               </span>
             </div>
           )}

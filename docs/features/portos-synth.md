@@ -62,7 +62,7 @@ Use **Master automation** to draw a fade or record it during playback. Apply the
 
 ## Develop a phrase
 
-Open a saved take, including a Daily Synth Sketch, and loop a passage. Choose **Favorite loop** under **Favorite passages**. The browser holds up to twelve favorites. **Develop** opens the selected bars as a new arrangement, leaving the original take alone. The source patterns remain available. Append or duplicate sections to build a longer piece.
+Open a saved take, including a tune from a daily sketch set, and loop a passage. Choose **Favorite loop** under **Favorite passages**. The browser holds up to twelve favorites. **Develop** opens the selected bars as a new arrangement, leaving the original take alone. The source patterns remain available. Append or duplicate sections to build a longer piece.
 
 In **Composer**, pick a foundation, motif, arrangement or mix pass. Each click on **Revise code** requests one pass from the chosen model. Try “Answer the two-bar hook an octave lower, then leave a beat of silence.” Lock the bass and drums, select a lane, or restrict changes to the active loop. The direction sliders stay automatic until moved. Expand **Revision input** to inspect what the model will receive.
 

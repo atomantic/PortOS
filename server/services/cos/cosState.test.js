@@ -306,192 +306,6 @@ describe('config recovery', () => {
   });
 });
 
-// Warm-process regression: queued writes must use the restored pre-images.
-describe('live CoS restore boundary', () => {
-  it('drains older writes and merges queued mutations over restored files', async () => {
-    writeConfig({ persistentMindPrompt: { instructions: 'Before restore' } });
-    writeState({ agents: {}, stats: { tasksCompleted: 2 } });
-    const store = await freshModule();
-    const staleState = { ...(await store.loadState()) };
-    const staleConfig = { ...(await store.loadConfig()) };
-    const changed = vi.fn();
-    (await import('./cosEvents.js')).cosEvents.once('config:changed', changed);
-    let finishOldWrite;
-    const oldWriteGate = new Promise(resolve => { finishOldWrite = resolve; });
-    const oldWrite = store.withStateLock(async () => {
-      const state = await store.loadState();
-      await oldWriteGate;
-      state.stats.tasksCompleted = 3;
-      await store.saveState(state);
-    });
-    let finishTransfer;
-    let transferStarted;
-    const started = new Promise(resolve => { transferStarted = resolve; });
-    const transferGate = new Promise(resolve => { finishTransfer = resolve; });
-    const restore = store.withLiveCosRestore(async () => {
-      expect(readJson(STATE_PATH).stats.tasksCompleted).toBe(3);
-      writeConfig({ persistentMindPrompt: { instructions: 'Restored instructions' } });
-      writeState({ agents: {}, stats: { tasksCompleted: 42 } });
-      transferStarted();
-      await transferGate;
-      return 'restored';
-    });
-    finishOldWrite();
-    await oldWrite;
-    await started;
-    const configWrite = store.withConfigLock(async () => {
-      await store.saveConfig({ ...(await store.loadConfig()), maxConcurrentAgents: 7 });
-    });
-    const stateWrite = store.withStateLock(async () => {
-      const state = await store.loadState();
-      state.stats.tasksFailed = 1;
-      await store.saveState(state);
-    });
-    finishTransfer();
-    await expect(restore).resolves.toBe('restored');
-    await Promise.all([configWrite, stateWrite]);
-    expect((await store.getConfig()).persistentMindPrompt.instructions).toBe('Restored instructions');
-    expect(readJson(CONFIG_PATH)).toMatchObject({ maxConcurrentAgents: 7, persistentMindPrompt: { instructions: 'Restored instructions' } });
-    expect(readJson(STATE_PATH).stats).toMatchObject({ tasksCompleted: 42, tasksFailed: 1 });
-    await expect(store.withStateLock(() => store.saveState(staleState))).rejects.toMatchObject({ code: 'COS_RESTORE_STALE_WRITE' });
-    await expect(store.withConfigLock(() => store.saveConfig(staleConfig))).rejects.toMatchObject({ code: 'COS_RESTORE_STALE_WRITE' });
-    expect(changed).toHaveBeenCalledWith(expect.objectContaining({ persistentMindPrompt: expect.objectContaining({ instructions: 'Restored instructions' }) }));
-  });
-
-  it.each([false, true])('reloads a warm archive index after transfer (partial failure: %s)', async fails => {
-    writeState({ agents: {} });
-    const store = await freshModule();
-    const index = await import('./cosAgentIndex.js');
-    const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBoundary.js');
-    const indexPath = join(COS_DIR, 'agents', 'index.json');
-    mkdirSync(join(COS_DIR, 'agents'), { recursive: true });
-    writeFileSync(indexPath, JSON.stringify({ 'agent-example': '2026-01-01' }));
-    await index.loadAgentIndex();
-    expect(index.getAgentDir('agent-example')).toBe(join(COS_DIR, 'agents', '2026-01-01', 'agent-example'));
-    const release = await acquireBackupSnapshotCut();
-    try {
-      const transfer = store.withLiveCosRestore(async () => {
-        writeFileSync(indexPath, JSON.stringify({ 'agent-example': '2026-02-02' }));
-        if (fails) throw new Error('partial transfer');
-      });
-      if (fails) await expect(transfer).rejects.toThrow('partial transfer');
-      else await transfer;
-      expect(index.getAgentDir('agent-example')).toBe(join(COS_DIR, 'agents', '2026-02-02', 'agent-example'));
-      expect((await index.loadAgentIndex()).get('agent-example')).toBe('2026-02-02');
-    } finally { release(); }
-  });
-
-  it('lets an archive publication queued behind restore use the restored index', async () => {
-    writeState({ agents: {} });
-    const store = await freshModule();
-    const index = await import('./cosAgentIndex.js');
-    const { acquireBackupSnapshotCut, withBackupAssetPublication } = await import('../../lib/backupSnapshotBoundary.js');
-    const indexPath = join(COS_DIR, 'agents', 'index.json');
-    mkdirSync(join(COS_DIR, 'agents'), { recursive: true });
-    writeFileSync(indexPath, JSON.stringify({ 'agent-old': '2026-01-01' }));
-    await index.loadAgentIndex();
-    const release = await acquireBackupSnapshotCut();
-    let entered = false;
-    const writer = withBackupAssetPublication(async () => {
-      entered = true;
-      return index.addAgentArchivesToIndex([{ agentId: 'agent-new', date: '2026-03-03' }]);
-    });
-    try {
-      await store.withLiveCosRestore(async () => {
-        writeFileSync(indexPath, JSON.stringify({ 'agent-restored': '2026-02-02' }));
-      });
-      expect(entered).toBe(false);
-    } finally { release(); }
-    await writer;
-    expect(readJson(indexPath)).toEqual({ 'agent-restored': '2026-02-02', 'agent-new': '2026-03-03' });
-  });
-
-  it('clears a removed index without running migration behind the restore cut', async () => {
-    writeState({ agents: {} });
-    const store = await freshModule();
-    const index = await import('./cosAgentIndex.js');
-    const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBoundary.js');
-    const indexPath = join(COS_DIR, 'agents', 'index.json');
-    mkdirSync(join(COS_DIR, 'agents'), { recursive: true });
-    writeFileSync(indexPath, JSON.stringify({ 'agent-example': '2026-01-01' }));
-    await index.loadAgentIndex();
-    const release = await acquireBackupSnapshotCut();
-    try {
-      await store.withLiveCosRestore(async () => { rmSync(indexPath); });
-      expect(existsSync(indexPath)).toBe(false);
-      expect(index.getAgentDir('agent-example')).toBe(join(COS_DIR, 'agents', 'agent-example'));
-    } finally { release(); }
-    expect((await index.loadAgentIndex()).size).toBe(0);
-    expect(existsSync(indexPath)).toBe(true);
-  });
-
-  it('reloads partial transfer results while preserving the transfer failure', async () => {
-    writeConfig({ persistentMindPrompt: { instructions: 'Old' } });
-    writeState({ agents: {} });
-    const store = await freshModule();
-    await store.loadState();
-    const failure = new Error('rsync failed');
-    await expect(store.withLiveCosRestore(async () => {
-      writeConfig({ persistentMindPrompt: { instructions: 'Partial restore' } });
-      throw failure;
-    })).rejects.toBe(failure);
-    await store.withConfigLock(async () => store.saveConfig({ ...(await store.loadConfig()), maxConcurrentAgents: 8 }));
-    expect(readJson(CONFIG_PATH).persistentMindPrompt.instructions).toBe('Partial restore');
-  });
-
-  // A pre-#6182 snapshot keeps its config in state.json and ships no
-  // config.json, so the live config.json is newer than the restore point.
-  it.each([
-    { name: 'first restore', liveSlice: null, landed: true, legacy: true, expected: 7, parked: true },
-    { name: 'repeat restore', liveSlice: { maxConcurrentAgents: 7 }, landed: true, legacy: true, expected: 7, parked: true },
-    // 339 can leave a config-first copy in both files; a failed transfer installed nothing.
-    { name: 'failed transfer over a matching live slice', liveSlice: { maxConcurrentAgents: 7 }, landed: false, legacy: true, expected: 3, parked: false },
-    { name: 'snapshot has config.json', liveSlice: null, landed: true, legacy: false, expected: 5, parked: false },
-  ])('restores the snapshot config over a newer config.json: $name', async ({ liveSlice, landed, legacy, expected, parked }) => {
-    writeConfig({ maxConcurrentAgents: 3 });
-    writeState(liveSlice ? { agents: {}, config: liveSlice } : { agents: {} });
-    const store = await freshModule();
-    const restore = store.withLiveCosRestore(async () => {
-      if (!landed) throw new Error('rsync failed');
-      if (!legacy) writeConfig({ maxConcurrentAgents: 5 });
-      writeState({ agents: {}, config: { maxConcurrentAgents: 7 } });
-    }, { snapshotLegacyConfig: legacy ? { maxConcurrentAgents: 7 } : null });
-    if (landed) await restore;
-    else await expect(restore).rejects.toThrow('rsync failed');
-    expect((await store.getConfig()).maxConcurrentAgents).toBe(expected);
-    expect(readJson(CONFIG_PATH).maxConcurrentAgents).toBe(expected);
-    const aside = readdirSync(COS_DIR).filter(f => f.startsWith('config.pre-restore-'));
-    expect(aside).toHaveLength(parked ? 1 : 0);
-    if (parked) expect(readJson(join(COS_DIR, aside[0]))).toEqual({ maxConcurrentAgents: 3 });
-  });
-
-  it.each([
-    { running: true, agents: {} },
-    { agents: { example: { status: 'running' } } },
-    { agents: { example: { status: 'paused' } } },
-    { agents: {}, persistentMind: { started: true } },
-    { agents: {}, persistentMind: { activeTurn: { id: 'example-turn' } } },
-  ])('refuses unsafe ownership before transferring: %j', async ({ agents, ...state }) => {
-    writeState(state);
-    const store = await freshModule();
-    await seedAgents(agents);
-    const transfer = vi.fn();
-    await expect(store.withLiveCosRestore(transfer)).rejects.toMatchObject({ code: 'COS_RESTORE_BUSY' });
-    expect(transfer).not.toHaveBeenCalled();
-    expect(readJson(STATE_PATH)).toEqual(state);
-    expect(await storedAgents()).toEqual(agents);
-  });
-
-  it('refuses unreadable runtime records without overwriting them', async () => {
-    writeFileSync(STATE_PATH, '{broken');
-    const store = await freshModule();
-    const transfer = vi.fn();
-    await expect(store.withLiveCosRestore(transfer)).rejects.toMatchObject({ code: 'COS_RESTORE_BUSY' });
-    expect(transfer).not.toHaveBeenCalled();
-    expect(readFileSync(STATE_PATH, 'utf8')).toBe('{broken');
-  });
-});
-
 // #12329: a slow state operation must separate durable-write stages and
 // event-loop lag, logging only bounded numbers.
 describe('state operation slow diagnostics', () => {
@@ -738,5 +552,23 @@ describe('agent migration boot gate', () => {
     const store = await freshModule();
     await seedAgents(legacy);
     expect((await store.loadState()).agents).toEqual(legacy);
+  });
+});
+
+describe('after a live database restore', () => {
+  it('refuses a state read before the restore, serves the restored records, and still saves settings', async () => {
+    writeConfig({ maxConcurrentAgents: 3 });
+    const store = await freshModule();
+    await seedAgents({ before: { status: 'completed' } });
+    const stale = { ...(await store.loadState()) };
+
+    await seedAgents({ restored: { status: 'completed' } });
+    await store.invalidateCosStateAfterDbRestore();
+
+    await expect(store.withStateLock(() => store.saveState(stale))).rejects.toMatchObject({ code: 'COS_RESTORE_STALE_WRITE' });
+    expect(Object.keys((await store.loadState()).agents)).toEqual(['restored']);
+    // config.json is a file: a database restore does not replace it.
+    await store.withConfigLock(async () => store.saveConfig({ ...(await store.loadConfig()), maxConcurrentAgents: 7 }));
+    expect(readJson(CONFIG_PATH).maxConcurrentAgents).toBe(7);
   });
 });

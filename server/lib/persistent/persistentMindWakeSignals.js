@@ -1,9 +1,10 @@
 /**
- * Settings for the Persistent Mind's queued wake signals: data PortOS gathers
- * on its own and hands the mind on every wake. Pure.
+ * Settings for the Persistent Mind's wake signals: data PortOS gathers on its
+ * own and hands the mind on a wake. Pure.
  *
- * A wake signal is a queue of items waiting for the mind (for example newly
- * saved X posts). Each signal can be switched off or capped per install;
+ * `x-saved` is a queue of items waiting for the mind (newly saved X posts).
+ * `creative-play` is an offer for a wake with nothing waiting, and is off until
+ * the user turns it on. Each signal can be switched off or capped per install;
  * switching one off only stops it reaching the prompt, it never deletes the
  * queued items. Saving these settings never starts inference.
  */
@@ -13,18 +14,27 @@ import { mindMediaPolicySchema, mergeMindMediaPolicy, normalizeMindMediaPolicy }
 
 export const PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION = 1;
 
-/** Every signal the wake can carry, in prompt order. */
-export const PERSISTENT_MIND_WAKE_SIGNAL_IDS = Object.freeze(['x-saved']);
-
 export const PERSISTENT_MIND_WAKE_SIGNAL_LIMITS = Object.freeze({
   minItems: 1,
   maxItems: 30,
   defaultItems: 10,
 });
 
-const signalSettingsSchema = z.object({
+// Each signal has a switch and one number: how many items a wake shows, or how often a day it may happen.
+const SIGNALS = Object.freeze({
+  'x-saved': {
+    enabled: true, number: 'maxItems', min: PERSISTENT_MIND_WAKE_SIGNAL_LIMITS.minItems,
+    max: PERSISTENT_MIND_WAKE_SIGNAL_LIMITS.maxItems, fallback: PERSISTENT_MIND_WAKE_SIGNAL_LIMITS.defaultItems,
+  },
+  'creative-play': { enabled: false, number: 'timesPerDay', min: 1, max: 6, fallback: 2 },
+});
+
+/** Every signal the wake can carry, in prompt order. */
+export const PERSISTENT_MIND_WAKE_SIGNAL_IDS = Object.freeze(Object.keys(SIGNALS));
+
+const signalSettingsSchema = ({ number, min, max }) => z.object({
   enabled: z.boolean().optional(),
-  maxItems: z.number().int().min(PERSISTENT_MIND_WAKE_SIGNAL_LIMITS.minItems).max(PERSISTENT_MIND_WAKE_SIGNAL_LIMITS.maxItems).optional(),
+  [number]: z.number().int().min(min).max(max).optional(),
 }).strict();
 
 const percent = z.number().int().min(1).max(100);
@@ -40,10 +50,8 @@ export const persistentMindWakeSignalsSchema = z.object({
   includeProviderUsage: z.boolean().optional(),
   mediaPolicy: mindMediaPolicySchema.optional(),
   grokVideoRule: grokVideoRuleSchema.optional(),
-  signals: z.object(Object.fromEntries(PERSISTENT_MIND_WAKE_SIGNAL_IDS.map((id) => [id, signalSettingsSchema.optional()]))).strict().optional(),
+  signals: z.object(Object.fromEntries(Object.entries(SIGNALS).map(([id, signal]) => [id, signalSettingsSchema(signal).optional()]))).strict().optional(),
 }).strict();
-
-const defaultSignal = () => ({ enabled: true, maxItems: PERSISTENT_MIND_WAKE_SIGNAL_LIMITS.defaultItems });
 
 export function createDefaultPersistentMindWakeSignals() {
   return {
@@ -51,31 +59,30 @@ export function createDefaultPersistentMindWakeSignals() {
     includeProviderUsage: false,
     mediaPolicy: normalizeMindMediaPolicy(),
     grokVideoRule: { ...DEFAULT_GROK_VIDEO_RULE },
-    signals: Object.fromEntries(PERSISTENT_MIND_WAKE_SIGNAL_IDS.map((id) => [id, defaultSignal()])),
+    signals: normalizeSignals({}),
   };
 }
 
 const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
-function normalizeSignal(raw) {
-  const fallback = defaultSignal();
-  const source = isRecord(raw) ? raw : {};
-  const { minItems, maxItems } = PERSISTENT_MIND_WAKE_SIGNAL_LIMITS;
-  return {
-    enabled: typeof source.enabled === 'boolean' ? source.enabled : fallback.enabled,
-    maxItems: Number.isInteger(source.maxItems) ? Math.min(maxItems, Math.max(minItems, source.maxItems)) : fallback.maxItems,
-  };
+function normalizeSignals(raw) {
+  return Object.fromEntries(Object.entries(SIGNALS).map(([id, { enabled, number, min, max, fallback }]) => {
+    const source = isRecord(raw[id]) ? raw[id] : {};
+    return [id, {
+      enabled: typeof source.enabled === 'boolean' ? source.enabled : enabled,
+      [number]: Number.isInteger(source[number]) ? Math.min(max, Math.max(min, source[number])) : fallback,
+    }];
+  }));
 }
 
 export function normalizePersistentMindWakeSignals(raw) {
-  const signals = isRecord(raw) && isRecord(raw.signals) ? raw.signals : {};
   const rule = grokVideoRuleSchema.safeParse(raw?.grokVideoRule || {});
   return {
     schemaVersion: PERSISTENT_MIND_WAKE_SIGNALS_SCHEMA_VERSION,
     grokVideoRule: { ...DEFAULT_GROK_VIDEO_RULE, ...(rule.success ? rule.data : {}) },
     includeProviderUsage: raw?.includeProviderUsage === true,
     mediaPolicy: normalizeMindMediaPolicy(raw?.mediaPolicy),
-    signals: Object.fromEntries(PERSISTENT_MIND_WAKE_SIGNAL_IDS.map((id) => [id, normalizeSignal(signals[id])])),
+    signals: normalizeSignals(isRecord(raw?.signals) ? raw.signals : {}),
   };
 }
 

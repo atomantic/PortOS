@@ -33,6 +33,11 @@ const WORKTREE_ADD_RETRY_DELAY_MS = 250;
 // stale-lock sweep delete a live checkout's lock — the test below pins it.
 export const WORKTREE_ADD_TIMEOUT_MS = 10 * 60 * 1000;
 
+// `git push` waits for the repository's own pre-push hook, which can run a
+// whole test gate. At the limit the hook's processes stop with git; left alone
+// they would run on, and a retry would start them again.
+export const GIT_PUSH_OPTIONS = Object.freeze({ timeout: 10 * 60 * 1000, processGroup: true });
+
 /**
  * True when a git error message indicates lock/contention on the worktree or
  * index lock (as opposed to a genuine, non-retryable failure like a bad ref,

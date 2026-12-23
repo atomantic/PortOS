@@ -25,6 +25,7 @@ import { basename, dirname, join, relative, isAbsolute, resolve } from 'path';
 import { dirSize, rmGuarded } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { MODEL_STORE_BACKENDS } from '../lib/modelInventory.js';
+import { assertDriveConnected } from '../lib/mediaModels/driveConnection.js';
 import { recordModelUninstall } from './modelManifest.js';
 
 export const XET_LOG_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -353,13 +354,15 @@ const SCANNERS = {
 export const isModelStoreBackend = (backend) => Object.hasOwn(SCANNERS, backend);
 
 /**
- * Scan one store. Rejects on an unreadable root; a missing root is `totalBytes: 0`.
+ * Scan one store. Rejects on an unreadable root or one whose drive is not connected; a root nobody
+ * created is `totalBytes: 0`.
  *
  * @param {string} backend One of `MODEL_STORE_BACKENDS`
  * @returns {Promise<{ items: Array<Object>, totalBytes: number }>}
  */
 export async function listModelStore(backend) {
   if (!isModelStoreBackend(backend)) throw new ServerError('Unknown model store', { status: 400, code: 'VALIDATION_ERROR' });
+  await assertDriveConnected((await rootFor(backend)).path);
   const items = (await SCANNERS[backend]()).sort((a, b) => b.size - a.size);
   return { items, totalBytes: items.reduce((sum, entry) => sum + entry.size, 0) };
 }

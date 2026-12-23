@@ -22,13 +22,9 @@ const defaultData = () => ({
 });
 
 // Holds user flags and secret assignments, not just remote repo data. The
-// store's serialized `mutate` owns every read-modify-write, and its
-// `withLiveRestore` is registered in the live restore owner registry so a live restore
-// invalidates the cache before queued mutations run.
+// store's serialized `mutate` owns every read-modify-write.
 const store = createCachedStore(REPOS_FILE, defaultData(), { context: 'github' });
 const load = () => store.load();
-
-export const withLiveRestore = (restore) => store.withLiveRestore(restore);
 
 /** Test seam — drops the short-lived persisted-data cache. */
 export const __resetGitHubDataCache = () => store.invalidateCache();

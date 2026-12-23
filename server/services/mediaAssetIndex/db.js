@@ -326,6 +326,21 @@ export async function listImagePrompts(refs) {
   return new Map(rows.map(({ ref, prompt }) => [ref, prompt]));
 }
 
+/** The first `maxChars` of the prompt and the creation time of each indexed image or video, by media key. */
+export async function listAssetPrompts(mediaKeys, maxChars) {
+  const { rows } = await query(`SELECT media_key, created_at,
+    CASE WHEN jsonb_typeof(data->'prompt') = 'string' THEN left(data->>'prompt', $2) END AS prompt
+    FROM media_assets WHERE media_key = ANY($1::text[])`, [mediaKeys, maxChars]);
+  return new Map(rows.map((row) => [row.media_key, { prompt: row.prompt, createdAt: new Date(row.created_at).toISOString() }]));
+}
+
+/** The model recorded for each of these images and videos made since `since`, by media key; null when none was recorded. */
+export async function listAssetModels(mediaKeys, since) {
+  const { rows } = await query(`SELECT media_key, COALESCE(NULLIF(data->>'modelId', ''), NULLIF(data->>'model', '')) AS model
+    FROM media_assets WHERE media_key = ANY($1::text[]) AND created_at >= $2`, [mediaKeys, since]);
+  return new Map(rows.map((row) => [row.media_key, row.model]));
+}
+
 /** Prompt-only library picker search. Exclude filed images before taking the page. */
 export async function searchImagePrompts(words, limit, excludedRefs = []) {
   // PostgreSQL JSONB cannot contain a NUL, and text parameters reject it too.

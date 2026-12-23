@@ -11,7 +11,7 @@ The owner should be able to explain a wake without reading its whole prompt.
   Operations briefing for a decision-focused report, or Continuous play for
   Eidoverse work. Instance operator prioritizes available evidence about
   agents, automations, managed software and Eidoverse; it does not enable the
-  maintainer watchdog, add new evidence or grant access. A playbook changes
+  maintainer role, add new evidence or grant access. A playbook changes
   instructions, not authority.
 - **Identity** owns the operator's instructions. **Inspect context** shows
   observed runtime state, context budget, exact input, and memory provenance.
@@ -31,9 +31,11 @@ The owner should be able to explain a wake without reading its whole prompt.
 - **Wake inputs** shows what each wake receives. Queued wake signals (such as
   saved X posts whose triage the Mind owns) list what is waiting, oldest
   first, and update live; each can be switched off or capped per wake, which
-  only stops it reaching the prompt. Below them is every other input a wake
-  carries, with whether it is on and which control changes it. Signal
-  providers live in `server/services/persistent/persistentMindWakeSignals.js`.
+  only stops it reaching the prompt.
+  [Creative play](features/persistent-mind-continuous-play.md#creative-play)
+  is an offer for a quiet wake and is off until you turn it on. Below them is
+  every other input a wake carries, with whether it is on and which control
+  changes it. Signal providers live in `server/services/persistent/persistentMindWakeSignals.js`.
 - In **Context → Role & playbook → Development maintainer**, choose **Select
   and allow all** to cover every available repository in the list. Uncheck
   any exceptions and choose **Save maintainer settings**. Saving adds missing
@@ -45,10 +47,10 @@ The owner should be able to explain a wake without reading its whole prompt.
   Use the individual switches there to revoke access.
 - To evaluate a maintainer, save the app scope while the role is off, review
   permissions in Tools, and choose **Rehearse maintenance**.
-  This checks the saved scope through the existing watchdog without
-  writing its history, dispatching a task, or running a model. Candidates
-  can still be held by admission checks at execution time.
-- Enable the role only when the owner wants the existing watchdog to run.
+  This reads issues and pull requests in the saved scope without saving the
+  result or running a model.
+- Enable the role only when the owner wants Mind to check those repositories
+  on its wakes. The role never starts issue claims.
   Saving a playbook is not the same as enabling the role or starting a wake.
   Task scheduling, branch reconciliation, credentials, and PR review and
   merge gates stay in the systems that already own them.
@@ -61,7 +63,7 @@ relevant Mind grants. Mind can choose to import visual references into an
 existing mood board or use **X Inspiration**. A new import adds a notification
 linking to the board. If account drafts and the Local render route are allowed,
 Mind can queue an original image or short video. Completed renders go to
-**Research** and produce a **Review Hub** item. Provider permissions, paid
+**Research** and to the ideas on **Create → Creative Commissions**. Provider permissions, paid
 render review policy, and quote/content screening still apply.
 
 Wakes no longer stop after a fixed number of semantic calls or tool rounds.

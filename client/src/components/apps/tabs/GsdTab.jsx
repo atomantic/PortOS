@@ -80,7 +80,7 @@ function GsdSetupGuide({ gsd, appId, repoPath, onRefresh }) {
           <div className="flex items-center gap-3">
             <Compass size={24} className="text-port-accent" />
             <div>
-              <h3 className="text-lg font-semibold text-white">GSD Project Setup</h3>
+              <h2 className="text-lg font-semibold text-white">GSD Project Setup</h2>
               <p className="text-sm text-gray-500">Follow the steps below to initialize GSD project tracking</p>
             </div>
           </div>
@@ -285,7 +285,8 @@ export default function GsdTab({ appId, repoPath }) {
     fetchData();
   }, [fetchData]);
 
-  if (loading) {
+  // A refresh keeps the project on screen: the documents panel may hold typed text.
+  if (loading && !project) {
     return <BrailleSpinner text="Loading GSD project" />;
   }
 
@@ -342,6 +343,7 @@ export default function GsdTab({ appId, repoPath }) {
         appId={appId}
         selectedDoc={selectedDoc}
         onSelectDoc={setSelectedDoc}
+        reloadKey={project}
       />
     </div>
   );

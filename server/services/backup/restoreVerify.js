@@ -1,14 +1,15 @@
 /**
- * Restore preflight checks, snapshot scope verification and the transfer-only federation identity fence.
+ * Restore preflight checks, snapshot scope verification and the federation identity fence.
  */
 
 import { walkTree } from '../../lib/walkTree.js';
 import { lstat, readdir, realpath, stat } from 'fs/promises';
 import { basename, dirname, join, isAbsolute } from 'path';
+import { awaitWithAbort, withAbortTimeout } from '../../lib/abortTimeout.js';
 import { PATHS, readJSONFileStrict, safeJSONParse, sha256File, sha256Text } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { createPeerExecutionAuthority } from '../../lib/peer/peerExecutionAuthority.js';
 import { isSafeSubdirFilter } from '../../lib/sharedSchemas.js';
-import { resetInstanceIdCache } from '../instanceIdentity.js';
 import { MANIFEST_ABSENT, legacyDbMetadataDomains, legacyDbMetadataMessage, usesFileEscapeHatch } from './snapshots.js';
 import { IDENTITY_FILE, RESTORE_CREDENTIAL_FILES, isIdentityPath, isOsMetadataFile, isRestorePreservedPath, restoreScopeTouchesDirectory } from './excludes.js';
 import { hashSnapshotLink, manifestDataEntries, snapshotRelativePath } from './manifest.js';
@@ -203,6 +204,8 @@ export async function verifySnapshotFiles(snapshotDir, srcDir, snapshotId, subdi
     ?? [...credentials.keys()].find(entry => !dataPaths.has(entry));
   if (unmanifested) throw snapshotFileIntegrityError(snapshotId, unmanifested);
 
+  // A network drive that is gone can leave a read without an answer for ever.
+  const fileDeadlineMs = restoreIdleTimeoutMs(largestFileBytes);
   for (const { name, filePath, expectedHash, kind } of selected) {
     if (RESTORE_CREDENTIAL_FILES.includes(name)) {
       // Verify the exact buffer the private writer will publish.
@@ -213,7 +216,11 @@ export async function verifySnapshotFiles(snapshotDir, srcDir, snapshotId, subdi
     if (snapshotPaths.get(name) !== (kind === 'link' ? 'link' : 'file')) {
       throw snapshotFileIntegrityError(snapshotId);
     }
-    const actualHash = await (kind === 'link' ? hashSnapshotLink(filePath) : sha256File(filePath)).catch(() => null);
+    const actualHash = await withAbortTimeout(fileDeadlineMs, signal =>
+      awaitWithAbort(kind === 'link' ? hashSnapshotLink(filePath) : sha256File(filePath, { signal }), signal)).catch(error => {
+      if (error.name === 'TimeoutError') throw new ServerError('The backup destination stopped answering while the snapshot was checked.', { status: 503, code: 'BACKUP_DESTINATION_STALLED' });
+      return null;
+    });
     if (!actualHash || actualHash !== expectedHash) {
       throw snapshotFileIntegrityError(snapshotId);
     }
@@ -262,27 +269,14 @@ export async function snapshotFilterSpelling(srcDir, filter) {
 }
 
 /**
- * Peer-execution identity fence: shorter-lived than the domain owners. It wraps
- * ONLY the file transfer, never reconciliation, and only when this restore
- * installs instances.json (resolveIdentityRestore). The decision was made
- * before verification, so it is re-checked here under the identity writer lock:
- * a live identity written since then (first pairing, ensureSelf) must not be
- * overwritten without adoption. The memoized instance id is dropped even after
- * a partial transfer, so the process never stamps an id the file no longer holds.
+ * Install instances.json only while the decision about it still holds, and only
+ * after the execution grants of the old identity are revoked (resolveIdentityRestore
+ * decided before verification, which can take minutes).
  */
 export async function transferWithIdentityFence({ installsIdentity, assertIdentityUnchanged, transferFiles }) {
-  if (!installsIdentity) return transferFiles();
-  const [{ withPeerExecutionIdentityRestore }, { resetSelfInstanceIdCache }] = await Promise.all([
-    import('../peer/peerExecutionRuntime.js'),
-    import('../../lib/peer/peerHttpClient.js'),
-  ]);
-  return withPeerExecutionIdentityRestore(async () => {
+  if (installsIdentity) {
     await assertIdentityUnchanged();
-    try {
-      return await transferFiles();
-    } finally {
-      resetInstanceIdCache();
-      resetSelfInstanceIdCache();
-    }
-  });
+    createPeerExecutionAuthority(PATHS.data).invalidate();
+  }
+  return transferFiles();
 }

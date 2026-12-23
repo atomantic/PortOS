@@ -22,6 +22,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useCoalescedRead from '../../../hooks/useCoalescedRead';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatBytes } from '../../../lib/formatters';
 import { withUnlistedOption } from '../../../lib/withUnlistedOption';
 import ArtistPicker from '../ArtistPicker';
@@ -379,7 +380,8 @@ export default function DawTrackDetailsPanel({
         <button
           type="button"
           className="port-studio-btn port-studio-btn-primary"
-          onClick={() => {
+          onClick={(event) => {
+            focusGroup(event.currentTarget.closest('[role="tabpanel"]'));
             setForm(emptyForm(sessionTitle));
             setCreating(true);
           }}
@@ -490,7 +492,7 @@ export default function DawTrackDetailsPanel({
               confirmText="Delete"
               ariaLabel="Confirm delete track"
               tone="error"
-              onConfirm={() => confirmDelete(handleDelete)}
+              onConfirm={(event) => { focusGroup(event.currentTarget.closest('[role="tabpanel"]')); confirmDelete(handleDelete); }}
               onCancel={cancelDelete}
             />
           ) : (
@@ -544,7 +546,7 @@ export default function DawTrackDetailsPanel({
       </div>
 
       {persisted && (
-        <div className="space-y-2 border-t border-port-border/60 pt-2">
+        <div role="group" aria-label="Takes" className="space-y-2 border-t border-port-border/60 pt-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-port-text-muted">
               Takes{renders.length ? ` (${renders.length})` : ''}
@@ -556,7 +558,7 @@ export default function DawTrackDetailsPanel({
               <FilePickerButton accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac" onChange={handleSunoExport} disabled={uploading || saving} ariaLabel="Import Suno export audio" className="port-studio-btn text-xs">
                 <FileMusic className="h-3 w-3" /> Suno
               </FilePickerButton>
-              <button type="button" onClick={openLibrary} disabled={uploading || libraryLoading} className="port-studio-btn text-xs">
+              <button type="button" aria-expanded={libraryOpen} onClick={openLibrary} disabled={uploading || libraryLoading} className="port-studio-btn text-xs">
                 {libraryLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Library className="h-3 w-3" />} Library
               </button>
             </div>
@@ -574,7 +576,7 @@ export default function DawTrackDetailsPanel({
                 <ul className="divide-y divide-port-border">
                   {library.map((item) => (
                     <li key={item.filename}>
-                      <button type="button" onClick={() => attachFromLibrary(item.filename)}
+                      <button type="button" onClick={(event) => { focusGroup(event.currentTarget.closest('[role="group"]')); attachFromLibrary(item.filename); }}
                         className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-gray-300 hover:bg-port-card">
                         <Music2 className="h-3 w-3 shrink-0 text-gray-500" />
                         <span className="min-w-0 flex-1 truncate">{item.label || item.filename}</span>

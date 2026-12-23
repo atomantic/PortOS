@@ -151,14 +151,6 @@ it('only runs and reports the programmatic request once across both engine snaps
   expect(eventsFor('schedule:on-demand-handled')).toHaveLength(1);
 });
 
-it('runs the opted-in maintenance handler independently of the Improve toggle', async () => {
-  await drainProgrammaticOnDemandRequests({
-    taskScheduleMod, requests: [request('development-watchdog')],
-    schedule: { tasks: { 'development-watchdog': { enabled: true } } }, state: improvementOff,
-  });
-  expect(runScheduledHandler).toHaveBeenCalledWith(expect.objectContaining({ taskType: 'development-watchdog' }));
-});
-
 describe('emitOnDemandEmpty', () => {
   const stubMod = { getPerpetualParkInfo: async () => null };
 
@@ -352,6 +344,24 @@ describe('emitOnDemandEmpty', () => {
           note: expect.stringContaining('before an agent started'),
         }),
       }), 'internal', { raw: true, suppressDequeue: true });
+    } finally {
+      persist.mockRestore();
+    }
+  });
+
+  it('records why one pull request could not be read, not general setup advice', async () => {
+    const persist = vi.spyOn(taskStore, 'addTask').mockResolvedValue({ id: 'diagnostic' });
+    try {
+      const detail = 'Pull request #42 could not be read: its diff is empty.';
+      await emitOnDemandEmpty({
+        taskScheduleMod: stubMod,
+        request: { id: 'req-unreadable', taskType: 'pr-reviewer', targetPullRequest: 42 },
+        targetApp: { id: 'app-1', name: 'Example App' },
+        skip: { gate: 'security-preflight', reason: 'security-scan-empty-diff', detail },
+      });
+      const { note } = persist.mock.calls[0][0].metadata;
+      expect(note).toContain(detail);
+      expect(note).not.toContain('repository connection');
     } finally {
       persist.mockRestore();
     }

@@ -17,6 +17,7 @@ import {
 } from '../../lib/post/postFunnel.js';
 import { ymdShift } from '../../lib/post/postStreak.js';
 import { userLocalToday } from '../userTimezone.js';
+import { getPostConfig } from './postConfig.js';
 
 const funnelFile = () => join(PATHS.meatspace, 'post-funnel.json');
 const queueWrite = createFileWriteQueue();
@@ -27,10 +28,23 @@ async function loadDays() {
   return ok && isPlainObject(value?.days) ? value.days : null;
 }
 
-export async function readPostFunnel(today) {
-  const days = await loadDays();
+async function readReminderStatus() {
+  try {
+    const config = await getPostConfig();
+    return config?.reminder?.enabled ? 'ok' : 'disabled';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+export async function readPostFunnel(today, { activeDates = [] } = {}) {
+  const [days, reminderStatus] = await Promise.all([loadDays(), readReminderStatus()]);
   if (!days) return { status: 'unavailable', reason: 'post-funnel-read-failed' };
-  return { status: 'ok', unit: 'days', surfaces: summarizePostFunnel(days, today) };
+  return {
+    status: 'ok',
+    unit: 'days',
+    surfaces: summarizePostFunnel(days, today, { reminderStatus, activeDates }),
+  };
 }
 
 /** Never rejects: a measurement failure must not break practice or a reminder. */

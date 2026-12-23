@@ -4,9 +4,9 @@
  * ledger, and one for a film (tagged `filmShot`) in that film's (`film:<workId>`, #24999), whether a shot card, the generic Video Gen / Image Gen routes, an agent test or a
  * plate rendered it, and whether or not it ever becomes a take (#16506).
  *
- * A render that fails or is canceled after a billed-on-submit lane (Higgsfield, Google) accepted
- * the request was still charged: it is recorded with its `outcome` and the job's stored estimate
- * (#24697).
+ * A render that fails or is canceled after a billed-on-submit lane (Higgsfield, Google, Vivix) accepted
+ * the request was still charged, and so was one a restart interrupted: it is recorded with its
+ * `outcome` and the job's stored estimate (#24697).
  *
  * Best-effort bookkeeping: a failure is logged, never thrown. Mounted once at server boot; it
  * only listens.
@@ -16,7 +16,7 @@ import { mediaJobEvents } from './mediaJobQueue/index.js';
 import { isMeteredProjectRender, recordCompletedRender } from './musicVideo/render/renderSpend.js';
 
 const inFlight = new Set();
-const TERMINAL_EVENTS = ['completed', 'failed', 'canceled'];
+const TERMINAL_EVENTS = ['completed', 'failed', 'canceled', 'restartFailed'];
 let handler = null;
 
 export function initMusicVideoRenderSpendHook() {

@@ -1,15 +1,15 @@
-/** Confidence approval, stage preconditions and worktree delivery policy shared by CoS improvement task generators. */
+/** Task approval, stage preconditions and worktree delivery policy shared by CoS improvement task generators. */
 
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { PIPELINE_STAGE_BEHAVIOR_FLAGS } from '../../lib/cos/cosTaskMetadata.js';
 import { emitLog } from './cosEvents.js';
-import { getTaskTypeConfidence } from '../taskLearning.js';
 import { classifySafetyKind, requiresSafetyApproval, NO_SIGNATURE_BASIS } from '../taskLearning/safetyKind.js';
 import { observePublicActionSignal } from './cosPublicActionSignal.js';
 import { resolveAppPrCompletion } from '../../lib/prDisposition.js';
 import { applyStageExecution } from '../../lib/pipeline/pipelineStageExecution.js';
-import { isTruthyMeta, isFalsyMeta } from '../../lib/metadataFlags.js';
+import { isTruthyMeta } from '../../lib/metadataFlags.js';
+import { resolveAppTaskDelivery } from '../../lib/cos/appTaskDelivery.js';
 
 export function isConfiguredApprovalRequired(metadata) {
   return metadata?.requireApproval === true;
@@ -23,13 +23,13 @@ export function isConfiguredApprovalRequired(metadata) {
  *      public as the user: a public post, an email or message from the user's
  *      account, public media publication (ETHOS §4). Releases, federation and
  *      forge activity are not held unless the operator adds those kinds.
- *   3. The confidence gate, only when the operator turned it on. It holds a
- *      task type whose success rate is below the low threshold.
+ *
+ * A task type's track record never holds it.
  *
  * Returns { autoApproved, approvalRequired, safetyKind, approvalReason? } ready
  * to spread into task objects. `approvalReason` says which gate held the task.
  */
-export async function resolveConfidenceApproval(state, taskTypeKey, logLabel, metadata = {}) {
+export async function resolveTaskApproval(state, taskTypeKey, logLabel, metadata = {}) {
   const safety = classifySafetyKind({ taskTypeKey, metadata });
   const safetyConfig = state?.config?.safetyKindApproval ?? {};
 
@@ -61,28 +61,12 @@ export async function resolveConfidenceApproval(state, taskTypeKey, logLabel, me
     await observePublicActionSignal({ taskTypeKey, taskType: metadata?.analysisType });
   }
 
-  // Off unless the stored value says on, matching DEFAULT_CONFIG: a missing or
-  // partial object must not arm a gate the operator never enabled.
-  const config = state?.config?.confidenceAutoApproval ?? {};
-  if (config.enabled !== true) {
-    return { autoApproved: true, approvalRequired: false, safetyKind: safety.kind };
-  }
-
-  const confidence = await getTaskTypeConfidence(taskTypeKey, config);
-  if (!confidence.autoApprove) {
-    emitLog('info', `🔒 ${logLabel} requires approval (${confidence.reason})`, {}, '[Confidence]');
-  }
-  return {
-    autoApproved: confidence.autoApprove,
-    approvalRequired: !confidence.autoApprove,
-    safetyKind: safety.kind,
-    ...(confidence.autoApprove ? {} : { approvalReason: `confidence:${confidence.tier}` })
-  };
+  return { autoApproved: true, approvalRequired: false, safetyKind: safety.kind };
 }
 
 /**
  * Clicking Run (or a refill of that run) is the user's one click. The
- * safety-kind and confidence gates hold UNATTENDED queue-path work — they must
+ * safety-kind gate holds UNATTENDED queue-path work — it must
  * not re-hold a task the user just asked to run, or "Run Now" lands in
  * awaiting-approve and never auto-spawns (Priority 2 only picks AUTO tasks;
  * force-spawn refuses APPROVAL tasks).
@@ -169,51 +153,13 @@ export function initializePipelineMetadata(metadata) {
   applyStageExecution(metadata, stage0, { taskDefaults });
 }
 
-// Apply app-level worktree/PR defaults only when not already set by task-type metadata.
-// openPR is applied first since it implies useWorktree — this prevents defaultUseWorktree: false
-// from blocking defaultOpenPR: true when both are app-level defaults.
+// Settle the task's worktree and PR from its own choice and the app's defaults.
 export function applyAppWorktreeDefault(metadata, app) {
-  const taskTypeDisabledWorktree = isFalsyMeta(metadata.useWorktree);
-
-  // Apply defaultOpenPR first (since openPR implies useWorktree)
-  if (metadata.openPR === undefined) {
-    if (app.defaultOpenPR === true && !taskTypeDisabledWorktree) {
-      metadata.openPR = true;
-      metadata.useWorktree = true; // openPR implies useWorktree
-    } else if (app.defaultOpenPR === false || taskTypeDisabledWorktree) {
-      metadata.openPR = false;
-    } else if ((app.defaultUseWorktree === true || isTruthyMeta(metadata.useWorktree)) && app.defaultOpenPR !== false) {
-      metadata.openPR = true;
-      metadata.useWorktree = true;
-    }
-  }
-
-  // Apply defaultUseWorktree (only if not already set by task-type or openPR above)
-  if (metadata.useWorktree === undefined) {
-    // openPR implies useWorktree — don't let app default override explicit openPR: true
-    const explicitOpenPR = isTruthyMeta(metadata.openPR);
-    if (explicitOpenPR) {
-      metadata.useWorktree = true;
-    } else if (app.defaultUseWorktree === true) {
-      metadata.useWorktree = true;
-    } else if (app.defaultUseWorktree === false) {
-      metadata.useWorktree = false;
-    }
-  }
-
-  // Final invariant: openPR implies useWorktree (normalize in both directions)
-  const finalOpenPR = isTruthyMeta(metadata.openPR);
-  const finalWorktreeOff = isFalsyMeta(metadata.useWorktree);
-  if (finalOpenPR && finalWorktreeOff) {
-    // openPR wins — force useWorktree on
-    metadata.useWorktree = true;
-  } else if (finalWorktreeOff) {
-    metadata.openPR = false;
-  }
+  Object.assign(metadata, resolveAppTaskDelivery(metadata, app));
 
   // Pin the policy on new PR tasks so later app-default changes cannot change
   // a running task's authority. Stored legacy tasks are resolved separately.
-  if ((finalOpenPR || isTruthyMeta(metadata.claimFlow)) && metadata.prCompletion === undefined) {
+  if ((isTruthyMeta(metadata.openPR) || isTruthyMeta(metadata.claimFlow)) && metadata.prCompletion === undefined) {
     metadata.prCompletion = resolveAppPrCompletion(app, metadata);
   }
 }

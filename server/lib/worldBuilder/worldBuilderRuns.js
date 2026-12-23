@@ -10,7 +10,7 @@
  * catalog (#25619).
  */
 import { z } from '../schema/index.js';
-import { DIMENSION_MAX_M, SURFACE_MAP_TYPES, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
+import { DIMENSION_MAX_M, REFERENCE_SLOTS, SURFACE_MAP_TYPES, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
 import { MAX_SCENE_BEATS } from './sceneBeats.js';
 import { MAX_ROOM_OPENINGS, MAX_SCENE_ANCHORS, MAX_SCENE_PLACEMENTS, anchorSchema, openingSchema, placementSchema } from './sceneLayout.js';
 
@@ -28,9 +28,20 @@ export const ROLE_FOR_RUN_KIND = Object.freeze({
 /** The kinds a person can start today; the others arrive with their stages. */
 export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'rig', 'assemble', 'animate', 'direct', 'review', 'improve']);
 
-// Runs kept on a project, newest last.
+// Runs kept on a project, newest last. A queued or running one is never dropped: its record is how it starts, stops and reports.
 export const MAX_WORLD_RUNS = 40;
-export const trimWorldRuns = (runs) => runs.slice(-MAX_WORLD_RUNS);
+// Design runs kept on top of those while one of their proposals is not saved to the catalog, newest first.
+export const MAX_UNSAVED_DESIGN_RUNS = 20;
+const hasUnsavedProposal = (run) => run.kind === 'concept' && (run.proposals || []).some((proposal) => !proposal.catalogId);
+export function trimWorldRuns(runs) {
+  const held = new Set(runs.filter(hasUnsavedProposal).slice(-MAX_UNSAVED_DESIGN_RUNS));
+  let excess = runs.length - held.size - MAX_WORLD_RUNS;
+  return runs.filter((run) => {
+    if (excess <= 0 || held.has(run) || run.status === 'queued' || run.status === 'running') return true;
+    excess -= 1;
+    return false;
+  });
+}
 
 export const FINDING_SEVERITIES = Object.freeze(['blocker', 'major', 'minor']);
 const findingSchema = z.object({
@@ -47,7 +58,7 @@ export const reviewResponseSchema = z.object({
 
 const makeMapAction = z.object({
   action: z.literal('make-map'),
-  slot: z.enum(VIEW_SLOTS),
+  slot: z.enum(REFERENCE_SLOTS),
   type: z.enum(SURFACE_MAP_TYPES),
   reason: z.string().trim().max(500),
 });
@@ -93,7 +104,7 @@ export const MAX_REVIEW_ROUNDS = 2;
 export const MAX_MODEL_SOURCE_BYTES = 200_000;
 const mapKey = z.string().trim().min(1).max(512).nullable().optional();
 export const modelerChoicesSchema = z.object({
-  mapsUsed: z.partialRecord(z.enum(VIEW_SLOTS), z.object({ depth: mapKey, normals: mapKey, mask: mapKey })).optional(),
+  mapsUsed: z.partialRecord(z.enum(REFERENCE_SLOTS), z.object({ depth: mapKey, normals: mapKey, mask: mapKey })).optional(),
   notes: z.string().trim().max(2000).optional(),
 });
 

@@ -4,9 +4,10 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import DevelopAsMenu from './DevelopAsMenu';
 import DevelopedAsLinks from './DevelopedAsLinks';
 import toast from '../ui/Toast';
-import { developIdea, listThreads } from '../../services/apiBrainThreads.js';
+import { showBoardUndoToast } from '../ui/BoardUndoToast';
+import { developIdea, listThreads, undevelopIdea } from '../../services/apiBrainThreads.js';
 
-vi.mock('../../services/apiBrainThreads.js', () => ({ developIdea: vi.fn(), listThreads: vi.fn() }));
+vi.mock('../../services/apiBrainThreads.js', () => ({ developIdea: vi.fn(), listThreads: vi.fn(), undevelopIdea: vi.fn() }));
 vi.mock('../../services/apiWritersRoom.js', () => ({ listWritersRoomWorks: vi.fn(async () => ({ items: [{ id: 'w1', title: 'Lighthouse Film' }] })) }));
 vi.mock('../../services/apiMusicVideoProjects.js', () => ({ listMusicVideoProjectPicker: vi.fn(async () => ({ items: [{ id: 'm1', name: 'Lighthouse MV' }] })) }));
 vi.mock('../../services/apiStoryboards.js', () => ({ listStoryboards: vi.fn(async () => { throw new Error('down'); }) }));
@@ -16,6 +17,7 @@ vi.mock('../../services/socket', () => ({ default: socketMock }));
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/router/index.js', async (orig) => ({ ...(await orig()), useNavigate: () => navigate }));
 vi.mock('../ui/Toast');
+vi.mock('../ui/BoardUndoToast', () => ({ showBoardUndoToast: vi.fn() }));
 
 const wrap = (ui) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
@@ -53,7 +55,7 @@ describe('DevelopAsMenu', () => {
     developIdea.mockResolvedValue({ target: { openPath: '/film/w1' } });
     wrap(<DevelopAsMenu source={{ kind: 'brain.idea', id: 'idea-1' }} />);
     fireEvent.click(screen.getByRole('button', { name: /Develop as/ }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Link to an existing project/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Link to a project/ }));
     fireEvent.focus(await screen.findByRole('combobox'));
     expect(await screen.findByText('Lighthouse MV')).toBeInTheDocument();
     expect(screen.getByText(/1 project list failed to load/)).toBeInTheDocument();
@@ -63,9 +65,19 @@ describe('DevelopAsMenu', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('offers the targets a sketch asks for, in that order', async () => {
+    developIdea.mockResolvedValue({ target: { openPath: '/mood-boards/mb-1' } });
+    wrap(<DevelopAsMenu source={{ kind: 'creative.sketch', id: 's-1' }} targets={['mood-board', 'catalog-idea', 'track']} />);
+    fireEvent.click(screen.getByRole('button', { name: /Develop as/ }));
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Mood board', 'Catalog idea', 'Track', 'Link to a project…']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mood board' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/mood-boards/mb-1'));
+    expect(developIdea).toHaveBeenCalledWith({ kind: 'creative.sketch', id: 's-1' }, 'mood-board');
+  });
+
   it('uses a caller label and reports when the seed text was cut', async () => {
     developIdea.mockResolvedValue({ target: { openPath: '/music-video/mv-1/setup' }, truncated: { field: 'concept.prompt', limit: 8000, length: 9500 } });
-    wrap(<DevelopAsMenu source={{ kind: 'brain.workbench-draft', id: 'draft-1' }} label="Develop this draft as…" />);
+    wrap(<DevelopAsMenu source={{ kind: 'creative.sketch', id: 'draft-1' }} label="Develop this draft as…" />);
     fireEvent.click(screen.getByRole('button', { name: 'Develop this draft as…' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: /Music Video/ }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/music-video/mv-1/setup'));
@@ -102,6 +114,18 @@ describe('DevelopedAsLinks', () => {
     wrap(<DevelopedAsLinks kind="brain.idea" id="idea-1" />);
     expect(await screen.findByRole('link', { name: 'Lighthouse' })).toHaveAttribute('href', '/film/w1');
     expect(listThreads.mock.calls[0][0]).not.toHaveProperty('status');
+  });
+
+  it('unlinks a wrong project, and links it again on Undo', async () => {
+    undevelopIdea.mockResolvedValue({ unlinked: true });
+    developIdea.mockResolvedValue({ thread: {} });
+    const source = { kind: 'catalog.ingredient', id: 'c1' };
+    wrap(<DevelopedAsLinks kind={source.kind} id={source.id} threads={[{ id: 't', refs: [{ kind: 'work', id: 'w1', label: 'Lighthouse' }] }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink Lighthouse' }));
+    await waitFor(() => expect(showBoardUndoToast).toHaveBeenCalledOnce());
+    expect(undevelopIdea).toHaveBeenCalledExactlyOnceWith(source, { kind: 'work', id: 'w1' });
+    expect(await showBoardUndoToast.mock.calls[0][1]()).toBe(true);
+    expect(developIdea).toHaveBeenCalledWith(source, 'screenplay', { targetId: 'w1' });
   });
 
   it('renders supplied threads without issuing its own request', () => {

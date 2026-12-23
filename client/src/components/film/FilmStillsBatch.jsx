@@ -8,7 +8,9 @@ import { hasUsableFilmPicture } from '../../lib/filmScript.js';
 import { formatUsd, plural } from '../../lib/formatters.js';
 import { modeLabel } from '../../lib/imageGenBackends';
 import { cancelQueuedFilmStills, previewFilmStills, queueFilmStills, retryFailedFilmStills } from '../../services/apiFilm';
+import { useHouseRulesRevision } from '../../hooks/useHouseRulesRevision';
 import RecordRenderPinRow from '../imageGen/RecordRenderPinRow';
+import HouseRulesToggle from '../media/HouseRulesToggle.jsx';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
 import { BatchQueueStrip, BatchWaitingList, useBatchQueueActions } from './FilmBatchQueue.jsx';
@@ -57,12 +59,14 @@ function StillRow({ shot, onOpenShot }) {
  * `rendering` is the set of shots with a queued or running still, `waiting` the `{ jobId, shotId }` still queued, `failed` the failed stills by shot id
  * (from `useFilmShotJobs`) and `loadError` why that list could not be read.
  */
-export default function FilmStillsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, waiting = NO_WAITING, failed = NO_FAILED, loadError = null }) {
+export default function FilmStillsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, waiting = NO_WAITING, failed = NO_FAILED, loadError = null, practiceOffer = false }) {
   const [open, setOpen] = useState(null);
   const [picked, setPicked] = useState(() => new Set());
   const [pin, setPin] = useState(NO_PIN);
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
   const [submitting, setSubmitting] = useState(false);
+  const [rulesOn, setRulesOn] = useState(true);
+  const rulesRevision = useHouseRulesRevision();
   const eligible = useMemo(() => scenes.filter((shot) => stableIds.has(shot.sceneId)), [scenes, stableIds]);
   const missingCount = eligible.filter((shot) => !hasUsableFilmPicture(shot) && !rendering.has(shot.sceneId)).length;
   const failedShots = useMemo(() => failedStillShots(scenes, rendering, failed), [scenes, rendering, failed]);
@@ -72,7 +76,8 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
     draftVersionId: revision.id, expectedContentHash: revision.contentHash,
     ...(shotKey ? { shotIds: shotKey.split('\n') } : {}),
     ...(pin.imageMode ? { mode: pin.imageMode, model: pin.imageModelId } : {}),
-  } : null), [revision?.id, revision?.contentHash, shotKey, pin.imageMode, pin.imageModelId]);
+    ...(rulesOn ? {} : { houseRules: false }),
+  } : null), [revision?.id, revision?.contentHash, shotKey, pin.imageMode, pin.imageModelId, rulesOn]);
   const wantsPreview = Boolean(open && !blocked && input && (open === 'missing' || shotKey));
 
   useEffect(() => {
@@ -86,9 +91,9 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
       .then((data) => { if (current) setPreview({ status: 'ready', data, error: null }); })
       .catch((error) => { if (current) setPreview({ status: 'error', data: null, error: error.message || 'Could not prepare the stills' }); });
     return () => { current = false; };
-  }, [wantsPreview, workId, input]);
+  }, [wantsPreview, workId, input, rulesRevision]);
 
-  const close = () => { setOpen(null); setPicked(new Set()); };
+  const close = () => { setOpen(null); setPicked(new Set()); setRulesOn(true); };
   const submit = async () => {
     if (submitting || preview.status !== 'ready' || !preview.data.count) return;
     setSubmitting(true);
@@ -133,7 +138,7 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
         </button>
       </div>
       {loadError && <p role="alert" className="mt-1 text-[11px] text-port-error">Could not read the stills in the render queue: {loadError}</p>}
-      <BatchQueueStrip noun="still" rendering={rendering} failedCount={failedShots.size} queue={queue} />
+      <BatchQueueStrip noun="still" rendering={rendering} failedCount={failedShots.size} queue={queue} practiceOffer={practiceOffer} />
       <BatchWaitingList noun="still" waiting={waiting} scenes={scenes} />
       {blocked && <p className="mt-1 text-[11px] text-port-text-muted">{blocked}</p>}
       {open && !blocked && (
@@ -172,6 +177,8 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
             </p>
           )}
           {preview.error && <p role="alert" className="text-xs text-port-error">{preview.error}</p>}
+          <HouseRulesToggle on={rulesOn} onChange={setRulesOn} perShot refused={Boolean(preview.error)}
+            additions={data ? data.shots.flatMap((shot) => shot.promptAdditions ?? []) : null} />
           <div className="flex flex-wrap gap-1.5">
             <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={!data?.count || submitting} onClick={submit}>
               {submitting ? 'Queueing…' : data?.count ? `Render ${plural(data.count, 'still')}` : 'Render'}

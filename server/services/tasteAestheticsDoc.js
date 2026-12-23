@@ -6,6 +6,7 @@ import { readFile, unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { atomicWrite, PATHS } from '../lib/fileUtils.js';
+import { MEMORY_HEADINGS, renderedLines, renderTasteMemory } from '../lib/digitalTwin/tasteMemory.js';
 import { TASTE_SECTIONS, resolveQuestionText } from '../lib/digitalTwin/tasteSections.js';
 import { loadMeta, saveMeta, withMetaLock } from './digitalTwin/digital-twin-meta.js';
 import { ensureDocumentInMeta } from './digitalTwin/digital-twin-helpers.js';
@@ -15,7 +16,7 @@ const AESTHETICS_DOC = 'AESTHETICS.md';
 
 // Peer sync replaces a document body whose peer stamp is strictly newer, so every
 // AESTHETICS.md write must stamp its meta entry in the same meta-locked section.
-// Callers hold the backup lease outside the taste queue, matching live restore
+// Callers hold the backup lease outside the taste queue
 // (lock order: backup lease → taste queue → meta lock; sync takes the taste
 // queue outside the meta lock).
 //
@@ -25,10 +26,13 @@ const AESTHETICS_DOC = 'AESTHETICS.md';
 // stays on the persisted record because loadMeta returns that object and
 // saveMeta replaces it only after the write lands. A retry then appends the
 // already-saved answer once onto the restored document.
+// A write that returns UNCHANGED leaves the stamp alone, so two machines that hold the same text stop there.
+const UNCHANGED = Symbol('unchanged');
 const publishAestheticsDoc = (write) => withMetaLock(async () => {
   const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
   const previousContent = await readAestheticsBytes(targetPath);
   const wrote = await write();
+  if (wrote === UNCHANGED) return;
   try {
     const meta = structuredClone(await loadMeta());
     ensureDocumentInMeta(meta, AESTHETICS_DOC, 'Aesthetic Preferences', 'creative');
@@ -103,27 +107,49 @@ async function appendToAestheticsFile(sectionId, config, questionText, answer) {
   return true;
 }
 
-export const writeAestheticsDocument = (...args) => publishAestheticsDoc(() => writeAestheticsFile(...args));
+const TITLE = '# Aesthetic Preferences';
+// Only the heading and its list: text the user put below the list stays.
+const MEMORY_SECTION = new RegExp(`^(${Object.values(MEMORY_HEADINGS).join('|')})\\n\\n((?:- .*(?:\\n|$))+)\\n*`, 'gm');
+// Versions before the aesthetic memory put a generated summary above the answers, between these exact lines.
+const RETIRED_SUMMARY = /^## Taste Profile Summary\n[\s\S]*?^---\n\n(?=## Detailed Responses$)/m;
 
-async function writeAestheticsFile(profileSummary, completedSections) {
+/** `document` without the lines PortOS wrote for `memories`, and the lines the user added to those lists. */
+function takeOutMemory(document, memories) {
+  const written = renderedLines(memories);
+  const own = { like: [], dislike: [] };
+  const rest = document.replace(MEMORY_SECTION, (section, heading, list) => {
+    const lines = list.split('\n').filter(Boolean);
+    const added = lines.filter((line) => !written.has(line));
+    // A list without a line of PortOS is a section of the user that happens to have this heading.
+    if (added.length === lines.length) return section;
+    own[heading === MEMORY_HEADINGS.like ? 'like' : 'dislike'].push(...added);
+    return '';
+  });
+  return { rest, own };
+}
+
+/**
+ * Put the memory's likes and dislikes first in AESTHETICS.md. The rest of an existing document stays as it is,
+ * because the user can edit it. `earlier` are the memories the present document can have been written from.
+ * A missing document is created with `completedSections`, or not at all without them.
+ */
+export const writeAestheticsMemory = (memory, { earlier = [], completedSections = null } = {}) => publishAestheticsDoc(async () => {
   const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
-
-  let content = '# Aesthetic Preferences\n\n';
-  content += '## Taste Profile Summary\n\n';
-  content += profileSummary + '\n\n';
-  content += '---\n\n';
-  content += '## Detailed Responses\n\n';
-
-  for (const [sectionId, data] of completedSections) {
-    // A section synced from a newer PortOS version has no local definition.
-    content += `### ${TASTE_SECTIONS[sectionId]?.label || sectionId}\n\n`;
-
-    for (const r of data.responses) {
-      content += `**Q: ${resolveQuestionText(sectionId, r)}**\n\n`;
-      content += `${r.answer}\n\n`;
-    }
-  }
-
+  const current = (await readAestheticsBytes(targetPath))?.toString('utf-8') ?? null;
+  if (current === null && !completedSections) return UNCHANGED;
+  const { rest: document, own } = takeOutMemory(current ?? renderAnswers(completedSections), [memory, ...earlier]);
+  const likes = renderTasteMemory(memory, { own });
+  let rest = document.replace(new RegExp(`^${TITLE}\\n+`), '');
+  if (likes) rest = rest.replace(RETIRED_SUMMARY, '');
+  const content = `${[TITLE, likes, rest.trim()].filter(Boolean).join('\n\n')}\n\n`;
+  if (content === (current ?? `${TITLE}\n\n`)) return UNCHANGED;
   await atomicWrite(targetPath, content, { mode: 0o600, dirMode: 0o700 });
   return true;
-}
+});
+
+// The layout `appendToAestheticsFile` extends.
+const renderAnswers = (completedSections) => completedSections.map(([sectionId, { responses }]) => [
+  // A section synced from a newer PortOS version has no local definition.
+  `## ${TASTE_SECTIONS[sectionId]?.label || sectionId}`,
+  ...responses.map((response) => `### ${resolveQuestionText(sectionId, response)}\n\n${response.answer}`),
+].join('\n\n')).join('\n\n');

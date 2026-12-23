@@ -123,6 +123,6 @@ export const cleanupSchema = z.object({
   confirmation: z.literal('CLEAR'),
 }).strict();
 
-export const watchdogRunSchema = z.object({ dryRun: z.boolean().optional() }).strict();
+export const watchdogRunSchema = z.object({ dryRun: z.literal(true) }).strict();
 
 export const grokVideoRulePreviewSchema = z.object({}).strict();

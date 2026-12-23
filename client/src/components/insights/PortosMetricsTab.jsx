@@ -60,6 +60,8 @@ function PostMetrics({ post, daily }) {
     return <p className="text-sm text-port-warning">POST history could not be read ({post.reason}). This is not zero activity.</p>;
   }
   const learning = post.learning;
+  const memoryUnavailable = learning?.memory?.status === 'unavailable';
+  const skillRetentionUnavailable = learning?.skillRetention?.status === 'unavailable';
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -94,11 +96,33 @@ function PostMetrics({ post, daily }) {
             </Section>
           )}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <Stat label="Memory items" value={formatCount(learning.memory.items, { fallback: '0' })} hint={`${formatCount(learning.memory.due, { fallback: '0' })} due`} />
-            <Stat label="Memory mastery" value={pct(learning.memory.averageMasteryPct)} />
-            <Stat label="Skill retention" value={pct(learning.skillRetentionPct)} />
-            <Stat label="Delayed recall (30 days)" value={pct(learning.memory.delayedRecallPct)} hint="First try on due items" />
+            <Stat
+              label="Memory items"
+              value={memoryUnavailable ? '—' : formatCount(learning.memory?.items, { fallback: '0' })}
+              hint={memoryUnavailable ? 'Unavailable' : `${formatCount(learning.memory?.due, { fallback: '0' })} due`}
+            />
+            <Stat
+              label="Memory mastery"
+              value={memoryUnavailable ? '—' : pct(learning.memory?.averageMasteryPct)}
+              hint={memoryUnavailable ? 'Unavailable' : undefined}
+            />
+            <Stat
+              label="Skill retention"
+              value={skillRetentionUnavailable ? '—' : pct(learning.skillRetention?.retentionPct ?? learning.skillRetentionPct)}
+              hint={skillRetentionUnavailable ? 'Unavailable' : undefined}
+            />
+            <Stat
+              label="Delayed recall (30 days)"
+              value={memoryUnavailable ? '—' : pct(learning.memory?.delayedRecallPct)}
+              hint={memoryUnavailable ? 'Unavailable' : 'First try on due items'}
+            />
           </div>
+          {memoryUnavailable && (
+            <p className="text-sm text-port-warning">Memory items could not be read. This is not zero progress.</p>
+          )}
+          {skillRetentionUnavailable && (
+            <p className="text-sm text-port-warning">Skill retention could not be read. This is not zero progress.</p>
+          )}
           <NewMaterial learn={learning.newMaterial} />
         </>
       ) : (
@@ -166,7 +190,7 @@ export default function PortosMetricsTab() {
           type="button"
           onClick={load}
           disabled={loading}
-          className="port-btn-secondary inline-flex items-center gap-1 text-xs shrink-0"
+          className="port-btn port-btn-secondary text-xs shrink-0"
           title={`Updated ${timeAgo(report.generatedAt)}`}
         >
           <RefreshCw size={14} aria-hidden="true" className={loading ? 'animate-spin' : ''} />

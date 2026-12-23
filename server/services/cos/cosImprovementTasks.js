@@ -38,8 +38,8 @@ import { finishPreflightCard, cardIdForRequest, reportPreflightStep } from '../p
 import { listProviders } from '../provider/providers.js';
 import { recordDeferredPerpetualDispatch } from './cosPerpetualDrain.js';
 import { resolveTaskInputHook, prepareManagedAppImprovementTask } from './cosManagedAppPreparation.js';
-import { resolveConfidenceApproval, applyOnDemandConsent, stampApprovalReason } from './cosImprovementPolicy.js';
-import { createActiveTypeCheck, improvementQueuePauseUntil, improvementTaskType, isActiveTaskStatus, refillWaitsForCleanup } from './cosImprovementQueuePolicy.js';
+import { resolveTaskApproval, applyOnDemandConsent, stampApprovalReason } from './cosImprovementPolicy.js';
+import { createActiveTypeCheck, improvementQueuePauseUntil, improvementTaskType, isActiveTaskStatus } from './cosImprovementQueuePolicy.js';
 import { settleClosedBlockedClaims, settleClosedWithheldReviews, settleDueBlockedCoordinators } from './cosBlockedImprovementTasks.js';
 
 export { shouldParkUnchangedPerpetualWork, recordDeferredPerpetualDispatch, PERPETUAL_TRANSIENT_ESCALATION_THRESHOLD } from './cosPerpetualDrain.js';
@@ -545,7 +545,6 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
  */
 export async function generateSelfImprovementTaskForType(taskType, state, options = {}) {
   const { providerOverride = null, targetModels = null } = options;
-  if (taskType === 'development-watchdog') return null;
   const taskSchedule = await import('../taskSchedule.js');
   const { getTaskPrompt } = await import('../taskPromptService.js');
   const interval = await taskSchedule.getTaskInterval(taskType);
@@ -672,7 +671,7 @@ export async function generateSelfImprovementTaskForType(taskType, state, option
     description = description.replace(/\{repoSyncReport\}/g, () => repoSync.block);
   }
 
-  const approval = await resolveConfidenceApproval(state, `self-improve:${taskType}`, `Task self-improve:${taskType}`, metadata);
+  const approval = await resolveTaskApproval(state, `self-improve:${taskType}`, `Task self-improve:${taskType}`, metadata);
   stampApprovalReason(metadata, approval);
 
   // Self-improvement tasks do not pass through the managed-app prompt renderer,
@@ -718,8 +717,7 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
 
   // First, check for any on-demand task requests for this app
   const onDemandRequests = await taskSchedule.getOnDemandRequests();
-  const { tasks: openTasks = [] } = onDemandRequests.length > 0 ? await getCosTasks() : {};
-  const appRequests = onDemandRequests.filter(r => r.appId === app.id && !refillWaitsForCleanup(r, openTasks, { ignoreTaskId }));
+  const appRequests = onDemandRequests.filter(r => r.appId === app.id);
 
   let nextType;
   let selectionReason;

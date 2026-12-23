@@ -10,6 +10,8 @@ const scene = (sceneId, startSec) => ({
 });
 
 vi.mock('../../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
+vi.mock('../media/HouseRulesLine.jsx', () => ({ default: () => null }));
+vi.mock('../meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => <i data-testid="practice-offer" /> }));
 
 function renderRail(posters, extra = {}) {
   const scenes = extra.scenes ?? [scene('door', 0), scene('table', 4)];
@@ -37,6 +39,18 @@ describe('FilmShotsPanel clip failures', () => {
     const failed = new Map([['table', { status: 'failed', shotId: 'table', error: 'provider said no' }]]);
     renderRail(new Map(), { clips: { workId: 'wr-1', revision: null, stableIds: new Set(), blocked: 'Save first.', rendering: new Set(), failed, onQueued: vi.fn() } });
     expect(screen.getByText('Clip failed')).toHaveAttribute('title', 'provider said no');
+  });
+});
+
+describe('FilmShotsPanel practice link', () => {
+  const batch = (rendering) => ({ workId: 'wr-1', revision: null, stableIds: new Set(), blocked: 'Save first.', rendering, failed: new Map(), onQueued: vi.fn() });
+
+  it('offers one link however many batches are rendering, outside the live status, and none while idle', () => {
+    const { unmount } = renderRail(new Map(), { rendering: new Set(['door']), stills: batch(), clips: batch(new Set(['table'])) });
+    expect(screen.getByTestId('practice-offer').closest('[role="status"]')).toBeNull();
+    unmount();
+    renderRail(new Map(), { rendering: new Set(), stills: batch(), clips: batch(new Set()) });
+    expect(screen.queryByTestId('practice-offer')).toBeNull();
   });
 });
 

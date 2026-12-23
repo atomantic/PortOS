@@ -60,6 +60,10 @@ export const restoreRequestSchema = z.object({
   adoptIdentity: z.boolean().optional().default(false)
 });
 
+export const fileRestoreParamsSchema = z.object({
+  id: z.string().uuid(),
+}).strict();
+
 export const restoreDbRequestSchema = z.object({
   snapshotId: z.string().min(1),
   source: snapshotSourceSchema.optional(),

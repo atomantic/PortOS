@@ -13,6 +13,7 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 `server/services/writersRoom/local.js` owns every write. All writes to one work run through `queueWorkWrite`, so overlapping saves are serialized.
 
 - **Body saves** check the active draft id and `contentHash` against the base the client edited. A mismatch throws `DRAFT_CONFLICT` (HTTP 409).
+- **Pending text.** Peer sync merges a draft's row before it downloads the draft's file. `readActiveDraftText` compares the file with the row's `contentHash`; while they differ, body writes throw `DRAFT_TEXT_PENDING` (HTTP 409) or return `{ status: 'text-pending' }`, and `onceDraftTextArrives` retries a take or sprint in memory. `getWorkForEditor` adds `activeDraftTextPending: true` and reports the hash of the text it sends. Restoring a draft from Sync conflicts writes without this check.
 - **Slot saves** (`saveDraftSoundtrack`, `saveDraftFinishing`, `saveDraftPreviz`) compare `baseRevision` with the stored slot revision and throw a 409 when they differ. Previz also compares `baseContentHash`. A 409 drops the edit and calls the hook's `onConflict`, so the caller can adopt the revision that won.
 - Routes: `PUT /api/writers-room/works/:id/versions/:draftId/{soundtrack,finishing,previz}` in `server/routes/film/filmWork.js` (mounted by `server/routes/writersRoom.js`).
 

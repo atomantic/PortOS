@@ -6,6 +6,7 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
+  getTasteReactions: vi.fn(async () => ({ reactions: [], sources: [] })),
   getTasteProfile: vi.fn(),
   getTasteNextQuestion: vi.fn(),
   getTasteSectionResponses: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock('../../../services/apiProviders.js', () => ({
 vi.mock('../../../services/socket', () => ({ default: { connected: false, on: vi.fn(), off: vi.fn() } }));
 vi.mock('../../ui/Toast');
 vi.mock('../ObservedTasteEvidence', () => ({ default: () => null }));
+vi.mock('./TasteMemory', () => ({ default: () => null }));
 vi.mock('../../cos/MarkdownOutput', () => ({ default: ({ content }) => <div>{content}</div> }));
 vi.mock('../TwinProviderPicker.jsx', () => ({
   default: ({ providers }) => <div data-testid="provider-picker">{providers.map(p => p.name).join(',')}</div>,

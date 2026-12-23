@@ -10,7 +10,7 @@ import { replaceByMetadata, getNotifications, removeNotification, NOTIFICATION_T
 import { normalizeEligibilityFacts } from '../modelAbuseGuard.js';
 import { screenedPullRequestFingerprintMatches } from '../../lib/prReviewContent.js';
 import { classifyChecks } from '../../lib/pullRequestReadiness.js';
-import { sameLogin, isOpenIssue, runGh, runJson, apiArgs, readPullRequest, readBehindBy, updatePullRequestBranch } from './forgeClient.js';
+import { sameLogin, isOpenIssue, runGh, runJson, apiArgs, readPullRequest, readDiff, readBehindBy, updatePullRequestBranch } from './forgeClient.js';
 import { readState, persistState, approvalEntries, approvalStatePatch } from './state.js';
 import { createHandbackTracker, handbackStatePatch, applyPullRequestHandback } from './handbackAndVolunteers.js';
 
@@ -169,7 +169,7 @@ export async function processPendingApprovals(app, ctx) {
       drops.record(pr.number, 'a new head commit replaced the approved one');
       continue;
     }
-    const approvedDiff = await runGh(['pr', 'diff', String(pr.number), '--repo', ctx.repoSpec], ctx).catch(() => null);
+    const approvedDiff = await readDiff(ctx, pr.number);
     if (
       typeof approvedDiff !== 'string'
       || approvedDiff.length > MAX_DIFF_CHARS
@@ -378,7 +378,7 @@ export async function assessCurrentPullRequest(ctx, pr, diff) {
   return assessPullRequestForAction({
     pr, diff, repoFullName: ctx.repoFullName,
     readPr: () => readPullRequest(ctx, pr.number),
-    readDiff: () => runGh(['pr', 'diff', String(pr.number), '--repo', ctx.repoSpec], ctx).catch(() => null),
+    readDiff: () => readDiff(ctx, pr.number),
     readIssue: (number) => runJson(apiArgs(ctx, `repos/${ctx.repoFullName}/issues/${number}`), ctx),
   }).catch(() => ({ ok: false }));
 }

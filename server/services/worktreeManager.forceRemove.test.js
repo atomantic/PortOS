@@ -30,8 +30,6 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('forceRemoveWorktreeDir', () => {
   let n = 0;
 
   beforeAll(async () => {
-    // An inherited GIT_DIR and friends would aim these fixtures at a real repository.
-    for (const key of Object.keys(process.env).filter(name => name.startsWith('GIT_'))) vi.stubEnv(key, undefined);
     safePath = realpathSync(await mkdtemp(join(tmpdir(), 'portos-force-remove-')));
     await materializeGitRepo(safePath, { identity: { email: 'test@example.com', name: 'Test' } });
     repo = (await execGit(['rev-parse', '--show-toplevel'], safePath)).stdout.trim() || safePath;
@@ -44,7 +42,6 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('forceRemoveWorktreeDir', () => {
     await resetGitWorktreeSandbox(repo, initialHead, safePath);
   });
   afterAll(async () => {
-    vi.unstubAllEnvs();
     await rm(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 

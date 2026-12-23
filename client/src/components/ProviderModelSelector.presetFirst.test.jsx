@@ -217,6 +217,12 @@ describe('ProviderModelSelector — preset-first', () => {
     expect(screen.queryByRole('option', { name: 'Custom combination…' })).toBeNull();
   });
 
+  it("lists a combination's own models when the caller still passes another provider's", async () => {
+    renderSelector({ selectedProviderId: 'codex.cli@openai', availableModels: ['qwen'] });
+    await waitFor(() => expect(screen.getByRole('option', { name: 'gpt-5' })).toBeInTheDocument());
+    expect(screen.queryByRole('option', { name: 'qwen' })).toBeNull();
+  });
+
   it('omits the Custom group entirely on a preset-only surface (compose={false})', () => {
     renderSelector({ compose: false });
     expect(optgroupLabels(providerSelect())).not.toContain('Custom');

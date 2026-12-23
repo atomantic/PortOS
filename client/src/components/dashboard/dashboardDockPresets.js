@@ -9,7 +9,7 @@ const PROFILES = {
     ] },
     { id: 'today', width: 34, decks: [
       [36, ['actions', 'daily-actions', 'review-hub', 'proactive-alerts']],
-      [64, ['upcoming-tasks', 'today-agenda', 'daily-driver', 'daily-post', 'goal-progress', 'tribe-care', 'feeds', 'death-clock', 'meatspace-streak']],
+      [64, ['upcoming-tasks', 'today-agenda', 'daily-post', 'goal-progress', 'tribe-care', 'feeds', 'death-clock', 'meatspace-streak']],
     ] },
     { id: 'status', width: 29, decks: [
       [35, ['active-processing', 'cos', 'while-away', 'decision-log']],
@@ -19,7 +19,7 @@ const PROFILES = {
   'morning-review': [
     { id: 'today', width: 46, decks: [
       [43, ['actions', 'daily-actions', 'review-hub', 'proactive-alerts']],
-      [57, ['daily-driver', 'daily-post', 'goal-progress', 'death-clock']],
+      [57, ['daily-post', 'goal-progress', 'death-clock']],
     ] },
     { id: 'agenda', width: 54, decks: [
       [100, ['upcoming-tasks', 'today-agenda', 'on-this-day']],

@@ -63,11 +63,3 @@ export function applyFeedbackMerge(mergeFn, readLocal = path => readJSONFile(pat
     return true;
   });
 }
-
-export function invalidateCache() {
-  cacheGeneration += 1;
-  feedbackCache = null;
-}
-
-/** Hold mutations through live backup transfer and cache reconciliation. */
-export const withLiveRestore = (restore) => queueFeedbackWrite(() => restore(invalidateCache));

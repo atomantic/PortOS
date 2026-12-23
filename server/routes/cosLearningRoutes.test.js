@@ -4,22 +4,15 @@ import { request } from '../lib/testHelper.js';
 import learningRoutes from './cosLearningRoutes.js';
 
 vi.mock('../services/taskLearning.js', () => ({
-  getLearningInsights: vi.fn(),
   getAllTaskDurations: vi.fn(),
   backfillFromHistory: vi.fn(),
   resetTaskTypeLearning: vi.fn(),
-  getLearningSummary: vi.fn(),
-  getRecentInsights: vi.fn(),
-  recordLearningInsight: vi.fn(),
-  dismissRecommendation: vi.fn(),
-  restoreRecommendation: vi.fn(),
-  clearDismissedRecommendations: vi.fn()
+  getLearningSummary: vi.fn()
 }));
 
 vi.mock('../services/taskLearning/store.js', async (importOriginal) => ({
   ...await importOriginal(),
-  loadLearningData: vi.fn(),
-  loadDismissedRecommendations: vi.fn()
+  loadLearningData: vi.fn()
 }));
 vi.mock('../services/cos/cosAgentFeedback.js', () => ({ getFeedbackStats: vi.fn() }));
 vi.mock('../services/reviewerVerdicts.js', () => ({ getReviewerVerdictStats: vi.fn() }));
@@ -31,16 +24,11 @@ vi.mock('../services/weeklyDigest.js', () => ({
   generateWeeklyDigest: vi.fn()
 }));
 
-vi.mock('../services/cos/cosState.js', () => ({
-  loadState: vi.fn().mockResolvedValue({ config: { confidenceAutoApproval: {} } })
-}));
-
 import * as taskLearning from '../services/taskLearning.js';
 import * as weeklyDigest from '../services/weeklyDigest.js';
 
-import { loadLearningData, loadDismissedRecommendations } from '../services/taskLearning/store.js';
+import { loadLearningData } from '../services/taskLearning/store.js';
 import { getFeedbackStats } from '../services/cos/cosAgentFeedback.js';
-import { loadState } from '../services/cos/cosState.js';
 import { getReviewerVerdictStats } from '../services/reviewerVerdicts.js';
 
 describe('CoS Learning Routes', () => {
@@ -55,52 +43,30 @@ describe('CoS Learning Routes', () => {
 
   describe('GET /api/cos/learning/dashboard', () => {
     const task = { completed: 8, succeeded: 1, failed: 7, successRate: 13, avgDurationMs: 60000, totalDurationMs: 480000 };
-    const dismissals = {
-      'example-old': { dismissedAt: '2026-01-01T00:00:00Z' },
-      'example-new': { dismissedAt: '2026-01-02T00:00:00Z' }
-    };
 
     beforeEach(() => {
       loadLearningData.mockResolvedValue({
+        lastUpdated: '2026-01-03T00:00:00.000Z',
         totals: task,
         byTaskType: { deploy: task },
-        byModelTier: {},
         errorPatterns: {},
-        routingAccuracy: { deploy: { light: { succeeded: 1, failed: 7 } } },
       });
-      loadDismissedRecommendations.mockResolvedValue(dismissals);
-      loadState.mockResolvedValue({ config: { confidenceAutoApproval: { highThreshold: 95 } } });
       getFeedbackStats.mockResolvedValue({ total: 1, positive: 1 });
       getReviewerVerdictStats.mockResolvedValue({ runs: 1, reports: 1 });
     });
 
-    it('projects the complete dashboard from one learning read and one dismissal read', async () => {
+    it('projects the totals, one row per task type, feedback and verdicts from one learning read', async () => {
       const response = await request(app).get('/api/cos/learning/dashboard');
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual({
-        learning: expect.objectContaining({ totals: expect.objectContaining({ completed: 8, successRate: 13 }), recommendations: expect.any(Array) }),
-        performance: expect.objectContaining({ needsAttention: [expect.objectContaining({ taskType: 'deploy' })] }),
-        skipped: {
-          advisoryOnly: true,
-          lowSuccessCount: 1,
-          skippedCount: 1,
-          skippedTypes: [expect.objectContaining({ taskType: 'deploy' })],
-          message: expect.stringContaining('does not pause scheduling'),
-        },
-        durations: expect.objectContaining({ deploy: expect.objectContaining({ avgDurationMs: 60000 }), _overall: expect.any(Object) }),
-        routing: expect.objectContaining({ matrix: [expect.objectContaining({ taskType: 'deploy' })] }),
-        confidence: expect.objectContaining({ thresholds: expect.objectContaining({ highThreshold: 95 }), summary: expect.objectContaining({ low: 1 }) }),
+        lastUpdated: '2026-01-03T00:00:00.000Z',
+        totals: { completed: 8, succeeded: 1, failed: 7, successRate: 13, avgDurationMin: 1 },
+        tasks: [expect.objectContaining({ taskType: 'deploy', completed: 8, successRate: 13, avgDurationMs: 60000, maxDurationMs: null, lastFailure: null })],
         feedback: { total: 1, positive: 1 },
-        dismissed: [
-          { id: 'example-new', ...dismissals['example-new'] },
-          { id: 'example-old', ...dismissals['example-old'] },
-        ],
         reviewerVerdicts: { runs: 1, reports: 1 },
       });
       expect(loadLearningData).toHaveBeenCalledTimes(1);
-      expect(loadDismissedRecommendations).toHaveBeenCalledTimes(1);
-      expect(loadState).toHaveBeenCalledTimes(1);
       expect(getFeedbackStats).toHaveBeenCalledTimes(1);
       expect(getReviewerVerdictStats).toHaveBeenCalledTimes(1);
     });
@@ -112,7 +78,7 @@ describe('CoS Learning Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body.reviewerVerdicts).toBeNull();
-      expect(response.body.learning.totals.completed).toBe(8);
+      expect(response.body.totals.completed).toBe(8);
       expect(response.body.feedback.total).toBe(1);
     });
   });
@@ -148,91 +114,6 @@ describe('CoS Learning Routes', () => {
       const response = await request(app).post('/api/cos/learning/reset/unknown');
 
       expect(response.status).toBe(404);
-    });
-  });
-
-  describe('GET /api/cos/learning/insights', () => {
-    it('should return recent insights with default limit', async () => {
-      taskLearning.getRecentInsights.mockResolvedValue([{ message: 'insight 1' }]);
-
-      const response = await request(app).get('/api/cos/learning/insights');
-
-      expect(response.status).toBe(200);
-      expect(response.body.count).toBe(1);
-      expect(taskLearning.getRecentInsights).toHaveBeenCalledWith(10);
-    });
-
-    it('should respect custom limit', async () => {
-      taskLearning.getRecentInsights.mockResolvedValue([]);
-
-      const response = await request(app).get('/api/cos/learning/insights?limit=5');
-
-      expect(response.status).toBe(200);
-      expect(taskLearning.getRecentInsights).toHaveBeenCalledWith(5);
-    });
-  });
-
-  describe('POST /api/cos/learning/insights', () => {
-    it('should record a learning insight', async () => {
-      taskLearning.recordLearningInsight.mockResolvedValue({ id: 'i1', message: 'test' });
-
-      const response = await request(app)
-        .post('/api/cos/learning/insights')
-        .send({ message: 'test insight', type: 'discovery' });
-
-      expect(response.status).toBe(200);
-      expect(response.body.success).toBe(true);
-    });
-
-    it('should return 400 if message is missing', async () => {
-      const response = await request(app)
-        .post('/api/cos/learning/insights')
-        .send({ type: 'observation' });
-
-      expect(response.status).toBe(400);
-    });
-  });
-
-  describe('POST /api/cos/learning/recommendations/dismiss', () => {
-    it('should dismiss a recommendation by id and snapshot', async () => {
-      taskLearning.dismissRecommendation.mockResolvedValue({ id: 'error-pattern:unknown', dismissed: true });
-
-      const response = await request(app)
-        .post('/api/cos/learning/recommendations/dismiss')
-        .send({ id: 'error-pattern:unknown', snapshot: { kind: 'count', value: 74 } });
-
-      expect(response.status).toBe(200);
-      expect(response.body.dismissed).toBe(true);
-      expect(taskLearning.dismissRecommendation).toHaveBeenCalledWith('error-pattern:unknown', { kind: 'count', value: 74 });
-    });
-
-    it('should return 400 when id is missing', async () => {
-      const response = await request(app)
-        .post('/api/cos/learning/recommendations/dismiss')
-        .send({});
-
-      expect(response.status).toBe(400);
-    });
-  });
-
-  describe('POST /api/cos/learning/recommendations/restore', () => {
-    it('should restore a dismissed recommendation', async () => {
-      taskLearning.restoreRecommendation.mockResolvedValue({ id: 'error-pattern:unknown', restored: true });
-
-      const response = await request(app)
-        .post('/api/cos/learning/recommendations/restore')
-        .send({ id: 'error-pattern:unknown' });
-
-      expect(response.status).toBe(200);
-      expect(taskLearning.restoreRecommendation.mock.calls[0][0]).toBe('error-pattern:unknown');
-    });
-
-    it('should return 400 when id is missing', async () => {
-      const response = await request(app)
-        .post('/api/cos/learning/recommendations/restore')
-        .send({});
-
-      expect(response.status).toBe(400);
     });
   });
 

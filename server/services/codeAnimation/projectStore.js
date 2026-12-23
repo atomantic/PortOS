@@ -60,6 +60,12 @@ const summaryColumns = `id, title, ${KIND_SQL} AS kind, accepted_revision_id AS 
   candidate_revision_id AS "candidateRevisionId", created_at AS "createdAt", updated_at AS "updatedAt",
   data->'acceptedOutput' IS NOT NULL AS finished, data->'acceptedOutput'->>'acceptedAt' AS "finishedAt"`;
 
+/** Every film's id, oldest first. */
+export async function listFilmProjectIds() {
+  const { rows } = await query(`SELECT id FROM code_animation_projects WHERE ${KIND_SQL} = 'film' ORDER BY created_at, id`);
+  return rows.map(({ id }) => id);
+}
+
 // Most recently edited first, for a "what is in flight" read. Keyset paging is by creation time, so this
 // sort is a bounded head (`limit` rows plus the filtered total) and never carries a cursor.
 async function pageRecentProjectRecords({ limit, kind }) {

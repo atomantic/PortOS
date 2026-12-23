@@ -13,6 +13,7 @@
  *                  true (user hit "Add Selected").
  *   type         — optional `'character' | 'place' | ...` to scope the search.
  *   multi        — checkbox-mode toggle; defaults to single-click select.
+ *   maxSelected  — optional; how many may be checked at once in `multi` mode.
  *   excludeIds   — ids to hide from the result list (already-attached set).
  *   preferUniverseId — optional; that universe's Catalog entries are listed first (a film's linked universe).
  *   refKind/refId — currently unused by this component, but accepted so
@@ -32,6 +33,7 @@ import ListLoadError from './ui/ListLoadError';
 import InfiniteScrollFooter from './ui/InfiniteScrollFooter';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import InlineStatus from './ui/InlineStatus';
+import OwnershipNote from './catalog/OwnershipNote';
 
 // Type chip color comes from the shared registry. Snippet uses the registry's
 // per-type fallback chain at a slightly longer cap for the picker rows.
@@ -43,6 +45,7 @@ export default function IngredientPicker({
   onSelect,
   type,
   multi = false,
+  maxSelected = Number.POSITIVE_INFINITY,
   excludeIds = [],
   preferUniverseId = null,
 }) {
@@ -204,6 +207,7 @@ export default function IngredientPicker({
                           id={checkboxId}
                           type="checkbox"
                           checked={checked}
+                          disabled={!checked && selectedIds.size >= maxSelected}
                           onChange={() => toggleSelected(it.id)}
                           className="accent-port-accent"
                           aria-label={`Select ${it.name || it.id}`}
@@ -220,7 +224,8 @@ export default function IngredientPicker({
                   {snippet(it.payload, it.type) && (
                     <span className="text-xs text-gray-400 line-clamp-2">{snippet(it.payload, it.type)}</span>
                   )}
-                  <span className="block text-xs text-gray-500">{it.owningUniverse ? `Universe: ${it.owningUniverse.name}` : 'Ownership needs review'}{usageSummary(it.usage) ? ` · ${usageSummary(it.usage)}` : ''}</span>
+                  <OwnershipNote ingredient={it} className="text-xs" />
+                  {usageSummary(it.usage) && <span className="block text-xs text-port-text-muted">{usageSummary(it.usage)}</span>}
                   {Array.isArray(it.tags) && it.tags.length > 0 && (
                     <span className="flex flex-wrap gap-1 mt-1.5">
                       {it.tags.slice(0, 5).map((tag) => (
@@ -257,7 +262,7 @@ export default function IngredientPicker({
 
       {multi && (
         <div className="p-4 border-t border-port-border flex items-center justify-between flex-shrink-0">
-          <span className="text-xs text-gray-400">{selectedIds.size} selected</span>
+          <span className="text-xs text-gray-400">{selectedIds.size} selected{Number.isFinite(maxSelected) ? ` of up to ${maxSelected}` : ''}</span>
           <div className="flex items-center gap-2">
             <button
               type="button"

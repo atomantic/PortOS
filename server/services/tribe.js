@@ -888,6 +888,13 @@ export async function autoLogTouchpoints(candidates = []) {
          SELECT 1 FROM tribe_touchpoint_suppressions s
          WHERE s.person_id = input.person_id AND s.dedupe_hash = md5(input.dedupe_key)
        )
+       -- What the user erased from this Timeline source stays erased (#25713).
+       -- Message rows carry their account type in the channel, as in deleteAutoTouchpoints.
+       AND NOT EXISTS (
+         SELECT 1 FROM human_activity_sync_floors f
+         WHERE f.source = CASE WHEN input.source = 'message' THEN LOWER(input.channel) ELSE input.source END
+           AND input.happened_at < f.floor
+       )
        ORDER BY input.person_id, input.dedupe_key, input.position
        ON CONFLICT (person_id, dedupe_key) WHERE dedupe_key IS NOT NULL
        DO NOTHING RETURNING id, person_id`,

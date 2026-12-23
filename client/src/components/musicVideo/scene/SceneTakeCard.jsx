@@ -12,6 +12,7 @@ import OverflowMenu from '../../ui/OverflowMenu.jsx';
 import SceneTakeWarnings, { plateVerdict, SceneTakeVerdict, SceneTakeVerdictIssues } from './SceneTakeWarnings.jsx';
 import TakeExtend, { useTakeExtendModel } from './TakeExtend.jsx';
 import ClipTravelBadge from '../../media/ClipTravelBadge.jsx';
+import { takeReasonsText } from '../../media/TakeReasonChips.jsx';
 
 async function videoTakeUrl(take) {
   const record = await getVideoHistoryItem(take.assetId, { silent: true });
@@ -112,7 +113,7 @@ export function buildTakeActions({
       tone: bad ? 'danger' : 'default',
       disabled: busy || savingMark,
       title: bad ? 'Clear the bad mark' : 'Mark this file bad, to clean up when the project is done. It is also rejected on every shot not using it, and stays counted in the stats.',
-      onClick: () => onMark(take, bad ? null : 'bad'),
+      onClick: () => { onMark(take, bad ? null : 'bad'); if (!bad) openNote(take); },
     },
     take.takeId && onCheck && frameTake && !rejected && {
       key: 'check', placement: 'menu', group: 'Review',
@@ -220,31 +221,11 @@ function TakeMovePicker({ take, scene, move, busy, savingMove }) {
   );
 }
 
-function TakeNoteInput({ take, scene, notes }) {
-  const { noteDraft, setNoteDraft, noteInputRef, saveNote } = notes;
-  const noteInputId = `mv-take-note-${scene.sceneId}-${take.takeId}`;
-  return (
-    <div>
-      <label htmlFor={noteInputId} className="sr-only">Take note</label>
-      <input
-        ref={noteInputRef}
-        id={noteInputId}
-        value={noteDraft}
-        maxLength={1000}
-        onChange={(e) => setNoteDraft(e.target.value)}
-        onBlur={() => saveNote(take)}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-        placeholder="What to change next time"
-        className="w-full bg-port-bg border border-port-border rounded px-1 py-0.5 text-[11px] min-h-[44px] pointer-fine:sm:min-h-0"
-      />
-    </div>
-  );
-}
-
 export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kind, thumbClass, isSelected, busy, saving, playback, verdict: verdictState, notes, move, actions, travel = null }) {
   const { openVerdict, setOpenVerdict } = verdictState;
   const { onOpenPreview, onReview, marks, checking } = actions;
   const { noteFor, openNote } = notes;
+  // Its note and reasons are open in the row under the takes; the outline says whose they are.
   const editingNote = noteFor !== null && noteFor === take.takeId;
   const { moveFor, setMoveFor, moveTargets } = move;
   const { copyPointer, setPlayingId } = playback;
@@ -267,6 +248,7 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
     resolveUrl: kind === 'video' ? () => videoTakeUrl(take) : null,
   });
   const bad = marks?.[takePreviewKey(take)] === 'bad';
+  const judged = rejected || bad;
   const captured = makingOf ? findCapturedMakingOfItem(makingOf.story, kind === 'video' ? 'video' : 'image', take.assetId) : null;
   const takeChecking = Boolean(take.takeId && checking?.has(take.takeId));
   const savingDecision = Boolean(
@@ -306,7 +288,7 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
   const outdated = revision && revision !== guide.placeRevision;
 
   return (
-    <li className={`${thumbClass} space-y-1`}
+    <li className={`${thumbClass} space-y-1 ${editingNote ? 'rounded outline outline-offset-2 outline-port-warning' : ''}`}
       onPointerDownCapture={(event) => { copyPointer.current = Boolean(event.target.closest('[data-asset-copy-trigger], [aria-haspopup="menu"]')); }}
       onPointerUpCapture={() => { if (copyPointer.current) setTimeout(() => { copyPointer.current = false; }, 0); }}
       onPointerCancelCapture={() => { copyPointer.current = false; }}
@@ -345,6 +327,9 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
           onTrim={travel.onTrim && take.takeId ? (range) => travel.onTrim(take, range) : null} />
       )}
       {verdictOpen && <SceneTakeVerdictIssues verdict={verdict} />}
+      {judged && !editingNote && take.reasons?.length > 0 && (
+        <p className="text-[10px] text-port-warning break-words">{takeReasonsText(take.reasons)}</p>
+      )}
       {take.note && !editingNote && (
         <p className="text-[10px] text-port-warning break-words">{take.note}</p>
       )}
@@ -364,7 +349,6 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
       <AssetReferenceFeedback status={refCopy.status} manual={refCopy.manual} onDismiss={refCopy.dismiss} />
       <SceneTakeWarnings scene={scene} take={take} project={project} frameTake={frameTake} isSelected={isSelected} onReview={onReview} busy={busy} saving={saving} />
       {movable && moveFor === take.takeId && <TakeMovePicker take={take} scene={scene} move={move} busy={busy} savingMove={savingMove} />}
-      {editingNote && <TakeNoteInput take={take} scene={scene} notes={notes} />}
     </li>
   );
 }

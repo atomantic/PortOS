@@ -162,6 +162,34 @@ describe('hosted video runner contract', () => {
     });
   });
 
+  it('tells the queue once, before the job ends, that the provider accepted the request', async () => {
+    const jobId = 'accepted';
+    const submitted = vi.fn(() => { expect(completed).not.toHaveBeenCalled(); });
+    videoGenEvents.on('submitted', submitted);
+    try {
+      await start(jobId, ({ markSubmitted, publish }) => {
+        markSubmitted();
+        return publish();
+      }).settled;
+    } finally {
+      videoGenEvents.off('submitted', submitted);
+    }
+    expect(submitted).toHaveBeenCalledExactlyOnceWith({ generationId: jobId, remoteSubmittedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
+    expect(completed).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['task', { taskId: 'task-7' }, 'task-7'],
+    ['operation', { operationName: 'models/example-video/operations/op-9' }, 'op-9'],
+  ])('names the %s of a finished render that could not be saved', async (kind, ids, shown) => {
+    const jobId = `unsaved-${kind}`;
+    await start(jobId, ({ entry }) => {
+      Object.assign(entry, ids, { remoteTerminal: true });
+      throw new Error('download failed: HTTP 503');
+    }).settled;
+    expectFailed(jobId, `Example video generation failed: download failed: HTTP 503. This render may be billed: look for ${shown} in your Example account before you render it again`);
+  });
+
   it('refuses anonymous cancellation while two requests remain active', async () => {
     const finish = Promise.withResolvers();
     const work = async ({ finishFailure }) => {
@@ -292,19 +320,6 @@ describe('hosted video runner contract', () => {
     await expect(readFile(job.outputPath)).rejects.toMatchObject(missing);
     expect(await loadHistory()).toEqual([]);
     expectFailed(jobId, 'Canceled');
-  });
-
-  it('cancels the unread response stream on an unsuccessful download', async () => {
-    const cancelBody = vi.fn();
-    const stream = new ReadableStream({ cancel: cancelBody });
-    const fetch = vi.fn(async () => new Response(stream, { status: 503 }));
-    vi.stubGlobal('fetch', fetch);
-
-    await expect(runner.download({ controller: new AbortController() }, 'https://example.com/video.mp4', {
-      timeoutMs: 1000, label: 'Example video',
-    })).rejects.toThrow('Example video download failed: HTTP 503');
-    expect(cancelBody).toHaveBeenCalledOnce();
-    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it('abandons a pre-commit failure and removes the unpublished output and staged input', async () => {

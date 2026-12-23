@@ -42,8 +42,8 @@ export function trimSectionTrailingComments(lines, startLine, endLine) {
 const sameWindows = (a, b) => !!a && !!b && a.length === b.length
   && a.every((pair, index) => Math.abs(pair[0] - b[index][0]) < 1e-6 && Math.abs(pair[1] - b[index][1]) < 1e-6);
 
-// The room a window has: from the end of the one before it to the start of the one after.
-const roomFor = (windows, index, bars) => {
+/** The room a window has: `[low, high]`, from the end of the one before it to the start of the one after. */
+export const trackWindowRoom = (windows, index, bars) => {
   let low = 0;
   let high = bars;
   windows.forEach(([from, to], at) => {
@@ -62,7 +62,7 @@ const roomFor = (windows, index, bars) => {
 export function dragTrackWindow(windows, index, mode, deltaBars, bars) {
   const current = windows[index];
   if (!current || !Number.isFinite(deltaBars)) return windows;
-  const [low, high] = roomFor(windows, index, bars);
+  const [low, high] = trackWindowRoom(windows, index, bars);
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   let [from, to] = current;
   if (mode === 'move') {

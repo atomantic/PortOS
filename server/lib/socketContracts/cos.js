@@ -91,8 +91,8 @@ export const COS_SOCKET_CONTRACTS = {
   },
   'cos:scheduler:changed': {
     direction: 'server-to-client',
-    summary: 'Invalidate upcoming tasks after scheduler registration, cancellation or execution.',
-    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+    summary: 'Invalidate upcoming tasks after scheduler registration, cancellation or execution. `id` names the scheduled event.',
+    payloadSchema: { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: false },
   },
   'cos:storage:changed': {
     direction: 'server-to-client',

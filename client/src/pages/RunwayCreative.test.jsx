@@ -350,6 +350,61 @@ describe('Runway Creative task list', () => {
   });
 });
 
+describe('Runway Creative retrieval of a task this browser does not list', () => {
+  const row = (taskId, fields = {}) => ({ id: `runway-creative:${taskId}`, taskId, kind: 'video', model: 'gen-4.5', status: 'submitted', credits: 40, at: '2026-12-01T00:00:00.000Z', ...fields });
+  const mockUsage = (recent, replies = {}) => api.mockImplementation(async (path) => ({
+    status: { connected: true, credits: { used: 40, count: 1, unquoted: 0, refunded: 0, unconfirmed: 0, recent } }, ...replies,
+  })[path.split('/').at(-1)]);
+  const retrieves = () => screen.queryAllByRole('button', { name: /^Retrieve / });
+
+  it('lists, checks and saves a generation whose submit response was lost, without submitting again', async () => {
+    mockUsage([row('lost-task')], {
+      models: { catalog: { status: 'ready' }, models: { video: [{ id: 'gen-4.5', label: 'Gen-4.5' }] } },
+      task: { status: 'ready' }, import: { key: 'video:saved' },
+    });
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: /^Retrieve gen-4\.5 video/ }));
+    expect(retrieves()).toHaveLength(0);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check status' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to Media History' }));
+    expect(await screen.findByRole('link', { name: 'Open result' })).toBeInTheDocument();
+    expect(JSON.parse(api.mock.calls.find(([path]) => path.endsWith('/import'))[1].body)).toEqual({ id: 'lost-task', kind: 'video', model: 'gen-4.5' });
+    expect(api.mock.calls.some(([path]) => path.endsWith('/generate'))).toBe(false);
+  });
+
+  it('saves retrieved audio without a prompt', async () => {
+    mockUsage([row('lost-audio', { kind: 'audio', model: 'seed-audio-1.5' })], {
+      task: { status: 'ready', outputs: [{ index: 0, label: 'Voice' }] }, import: { trackId: 'track-voice', filename: 'voice.wav' },
+    });
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: /^Retrieve / }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check status' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save Voice to Music Tracks' }));
+    expect(await screen.findByLabelText('Voice')).toHaveAttribute('src', '/data/music/voice.wav');
+    expect(JSON.parse(api.mock.calls.find(([path]) => path.endsWith('/import'))[1].body)).toEqual({ id: 'lost-audio', kind: 'audio', model: 'seed-audio-1.5', outputIndex: 0 });
+  });
+
+  it('offers it only for a retrievable task that is not on the page already', async () => {
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{ ...task, id: 'listed-task', status: 'running' }]));
+    mockUsage([
+      row('listed-task'), row('refused-task', { status: 'refunded' }), row('unknown-task', { status: 'unconfirmed' }),
+      { ...row('film'), taskId: undefined }, row('finished-task', { status: 'succeeded' }),
+    ]);
+    page();
+    await screen.findByText('Recent generations');
+    expect(retrieves()).toHaveLength(1);
+  });
+
+  it('refuses when every slot holds an unsaved result', async () => {
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify(Array.from({ length: 20 }, (_, i) => ({ id: `ready-${i}`, kind: 'video', status: 'ready' }))));
+    mockUsage([row('lost-task')]);
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: /^Retrieve / }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('All 20 Runway results are still unsaved');
+    expect(JSON.parse(localStorage.getItem('portos-runway-creative-tasks'))).toHaveLength(20);
+  });
+});
+
 describe('Runway Creative still framing and references', () => {
   const seedream = { id: 'seedream-5-pro', label: 'Seedream 5.0 Pro', ratios: ['1:1', '16:9'], references: { min: 1, max: 2, mimeTypes: ['image/png'] } };
   const plain = { id: 'gen-4-image', label: 'Gen-4 Image' };

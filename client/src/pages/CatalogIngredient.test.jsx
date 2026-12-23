@@ -175,7 +175,7 @@ describe('CatalogIngredient — character sheet', () => {
     await renderPage();
 
     const heading = await screen.findByRole('heading', { name: longName });
-    expect(heading.getAttribute('title')).toBe(longName);
+    expect(heading.getAttribute('title')).toBe(`${longName}\ncat-chr-1`);
   });
 
   it('requires confirmation before detaching media', async () => {

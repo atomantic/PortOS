@@ -180,9 +180,9 @@ export default function SpriteCatalog({
         const Icon = GROUP_ICONS[g.key] || Package;
         return (
           <section key={g.key}>
-            <h3 className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-gray-500 mb-2">
+            <h2 className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-gray-500 mb-2">
               <Icon className="w-3.5 h-3.5" /> {g.label} ({g.records.length})
-            </h3>
+            </h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
               {g.records.map((r) => (
                 <CatalogCard

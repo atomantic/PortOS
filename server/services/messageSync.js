@@ -16,7 +16,6 @@ import { access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS, readJSONFileStrict, safeDate, safeJSONParse, UUID_RE, tryReadFile, unreadableStoreError } from '../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { createFileWorkFence } from '../lib/fileWriteQueue.js';
 import { getAccount, listAccounts, updateSyncStatus, markSentIngested, updateSendAsAliases } from './messageAccounts.js';
 import { defaultSyncModeForAccountType, isBridgeAccountType, MESSAGE_ACCOUNT_TRANSPORT, MESSAGE_TRIAGE_FILTERS, SLACK_MEMBER_ID_PATTERN, syncModesForAccountType } from '../lib/messageTransport.js';
 import { getLocalParts } from '../lib/timezone.js';
@@ -43,24 +42,8 @@ const syncLocks = new Map();
 const accountWriteQueue = createKeyCachedQueue();
 const summarySnapshots = createBoundedStateMap({ maxSize: 8 });
 const summaryReads = new Map();
-// Live restore drains every account's cache writers before replacing files. Publication
-// admission is the OUTER hold so a writer parked behind a backup cut is not counted as
-// active work the restore would wait on.
-const cacheFence = createFileWorkFence();
 function queueAccountWrite(accountId, work) {
-  return withBackupAssetPublication(() => cacheFence.run(() => accountWriteQueue(accountId, work)));
-}
-
-/** Hold all cache writers out while a live restore replaces `messages/cache`, then drop cached summaries. */
-export function withLiveRestore(restore) {
-  return cacheFence.exclusive(async () => {
-    try {
-      return await restore();
-    } finally {
-      summarySnapshots.clear();
-      for (const pending of summaryReads.values()) pending.generation++;
-    }
-  });
+  return withBackupAssetPublication(() => accountWriteQueue(accountId, work));
 }
 
 const MESSAGE_SEARCH_FIELDS = ['subject', 'from.name', 'from.email', 'bodyText'];
@@ -360,6 +343,8 @@ export async function syncAccount(accountId, io, options = {}) {
   // `getAccount` is in flight must not pass `has()` and start another full sync.
   // Early refusals and thrown reads release it in the `finally` below.
   syncLocks.set(accountId, true);
+  // Announced after the lock is released, so a sync started on this event is not refused as a duplicate.
+  let announceEnd = null;
   try {
     const account = await getAccount(accountId);
     if (!account) return { error: 'Account not found' };
@@ -468,6 +453,14 @@ export async function syncAccount(accountId, io, options = {}) {
       // Legacy arrays and bounded/partial successes still merge, but never prune.
       const beforePrune = cache.messages.length;
       if (isBlocked) cache.messages = cache.messages.filter(row => !isBlocked(row));
+      // Disappearing messages an earlier version stored (#25712): drop the cached row and its event.
+      const expired = new Set(providerResult?.expiredExternalIds);
+      if (expired.size) {
+        cache.messages = cache.messages.filter(row => !expired.has(row.externalId));
+        const { deleteEventsByDedupeKey } = await import('./humanActivity.js');
+        await deleteEventsByDedupeKey(account.type, [...expired].map(id => `msg:${account.id}:${id}`)).catch(err =>
+          console.error(`🗓️  Disappearing-message cleanup failed for account ${accountId}, retrying next sync: ${messageLogError(err)}`));
+      }
       if (mode === 'full' && providerStatus === 'success' && providerResult?.inboxComplete === true) {
         const fetchedIds = new Set(newMessages.filter(m => m.externalId).map(m => m.externalId));
         cache.messages = cache.messages.filter(m => !m.externalId || fetchedIds.has(m.externalId));
@@ -553,10 +546,10 @@ export async function syncAccount(accountId, io, options = {}) {
           console.error(`🤝 Sent-ingest watermark failed for account ${accountId}: ${messageLogError(err)}`));
       }
 
-      emitToOperatorsOn(io, 'messages:sync:completed', { accountId, newMessages: uniqueNew.length, pruned, status: providerStatus, ...providerReason });
-      if (providerStatus === 'success') {
-        emitToOperatorsOn(io, 'messages:changed', {});
-      }
+      announceEnd = () => {
+        emitToOperatorsOn(io, 'messages:sync:completed', { accountId, newMessages: uniqueNew.length, pruned, status: providerStatus, ...providerReason });
+        if (providerStatus === 'success') emitToOperatorsOn(io, 'messages:changed', {});
+      };
       console.log(`📧 Sync complete for account ${account.id}: ${uniqueNew.length} new, ${pruned} pruned, status=${providerStatus}`);
 
       return { newMessages: uniqueNew.length, pruned, total: cache.messages.length, status: providerStatus, ...providerReason };
@@ -571,13 +564,14 @@ export async function syncAccount(accountId, io, options = {}) {
       await updateSyncStatus(accountId, 'error').catch((statusError) => {
         console.error(`📧 Sync error status write failed for account ${accountId}: ${messageLogError(statusError)}`);
       });
-      emitToOperatorsOn(io, 'messages:sync:failed', { accountId, error: error.message });
+      announceEnd = () => emitToOperatorsOn(io, 'messages:sync:failed', { accountId, error: error.message });
       return { error: error.message, status: 502 };
     });
 
     return result;
   } finally {
     syncLocks.delete(accountId);
+    announceEnd?.();
   }
 }
 
@@ -773,6 +767,8 @@ export async function logMessageTouchpoints(account, messages = []) {
   };
   const candidates = [];
   for (const message of messages) {
+    // No usable date, no contact day. Stamping it "now" would log it again every day, and after an erase (#25713).
+    if (!safeDate(message.date)) continue;
     const participants = isBridgeAccountType(account.type)
       ? chatBridgeCounterparts(message) : [message.from, ...(message.to || []), ...(message.cc || [])];
     const identities = participants
@@ -786,13 +782,12 @@ export async function logMessageTouchpoints(account, messages = []) {
         return Boolean(email || identity.name || identity.phone);
       });
     if (identities.length === 0) continue;
-    const when = message.date || new Date().toISOString();
-    const day = localDay(when);
+    const day = localDay(message.date);
     const threadKey = message.threadId || message.id;
     candidates.push({
       identities,
       source: 'message',
-      happenedAt: when,
+      happenedAt: message.date,
       channel: account?.type || 'Message',
       summary: message.subject || 'Message touchpoint',
       dedupeKey: `msg:${account?.id}:${threadKey}:${day}`,
@@ -842,7 +837,7 @@ export async function recordMessageActivity(account, messages = []) {
     candidates = messageActivityCandidates(account, messages);
   }
   if (candidates.length === 0) return { recorded: 0, skipped: 0 };
-  return recordEvents(candidates);
+  return recordEvents(candidates, { fromSync: true });
 }
 
 // One-shot repair of activity rows recorded BEFORE this account's send-as aliases

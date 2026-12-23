@@ -191,6 +191,12 @@ changes which installed bundle is selected; it does not copy or delete the
 models, cache or settings. Compatibility with a previously computed prefix
 still depends on the model, engine and settings.
 
+oMLX trusts every caller on this machine, and a web page open in a browser here
+is one. On **Start**, PortOS therefore removes the `*` default from
+`server.cors_origins` in `state/settings.json` and, if no key is set, adds a
+generated `auth.api_key`. The dashboard asks for that key. Inference needs none.
+An origin list or a key that you set yourself is kept.
+
 
 ## Rapid-MLX on Apple Silicon
 [Rapid-MLX](https://github.com/raullenchai/Rapid-MLX) is an operator-started

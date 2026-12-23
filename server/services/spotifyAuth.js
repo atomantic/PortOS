@@ -126,21 +126,6 @@ async function ensureAuthDir() {
   await ensureSecureDir(AUTH_DIR);
 }
 
-/**
- * Live restore of `spotify/`: holds the auth lock for the transfer, then
- * advances the generation so in-flight refreshes and OAuth states from before
- * the restore are rejected.
- */
-export function withLiveRestore(restore) {
-  return withAuthLock(async () => {
-    try {
-      return await restore();
-    } finally {
-      advanceAuthGeneration();
-    }
-  });
-}
-
 export async function getCredentials() {
   await ensureAuthDir();
   const raw = await tryReadFile(CREDENTIALS_FILE);
@@ -172,7 +157,8 @@ async function saveTokens(tokens) {
 }
 
 // Runs under the auth lock, before publishing a new grant or completing disconnect.
-async function eraseSpotifyAccountData() {
+// `allowResync` is for an account switch: the new account's recent plays still sync.
+async function eraseSpotifyAccountData({ allowResync = false } = {}) {
   for (const path of [PLAYLISTS_FILE, SPOTIFY_LIKED_SONGS_FILE, SPOTIFY_SYNC_STATE_FILE, LEGACY_CACHE_FILE]) {
     await rm(path, { force: true });
   }
@@ -180,7 +166,7 @@ async function eraseSpotifyAccountData() {
     if (error?.code !== 'ENOENT' && error?.code !== 'ENOTEMPTY') throw error;
   });
   const { eraseEvents } = await import('./humanActivity.js');
-  return eraseEvents({ source: 'spotify' });
+  return eraseEvents({ source: 'spotify', allowResync });
 }
 
 export async function clearAuth() {
@@ -292,7 +278,7 @@ export async function handleCallback({ code, state, error }) {
   return withAuthLock(async () => {
     if (generation !== authGeneration) return { error: INVALID_OAUTH_STATE_MESSAGE };
     if (previousTokens && previousAccountId !== accountId) {
-      await eraseSpotifyAccountData();
+      await eraseSpotifyAccountData({ allowResync: true });
     } else {
       // Reauthorize the saved library against the new grant's scopes.
       await rm(SPOTIFY_LIKED_SONGS_FILE, { force: true });

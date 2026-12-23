@@ -247,4 +247,13 @@ describe('PostDrillRunner Learn cards', () => {
     expect(screen.getAllByText(/Alpha/)).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Next' })).toBeInTheDocument();
   });
+
+  it('shows a card color before and after the answer without naming it', () => {
+    const color = '#008080';
+    const { rerender } = render(<PostDrillRunner session={session({ currentDrill: { type: 'learn-cards', selfPaced: true, questions: [{ prompt: 'Name this color', expected: 'teal', color, cardId: 'card-1' }] } })} />);
+    expect(screen.getByRole('img', { name: 'Color #008080' })).toHaveStyle({ backgroundColor: color });
+    expect(screen.queryByText(/teal/)).toBeNull();
+    rerender(<PostDrillRunner session={session({ lastAnswer: { prompt: 'Name this color', expected: 'teal', answered: null, correct: false, color } })} />);
+    expect(screen.getByRole('img', { name: 'Color #008080' })).toBeInTheDocument();
+  });
 });
