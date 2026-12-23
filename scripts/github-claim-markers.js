@@ -1,3 +1,4 @@
+// Read and reconcile GitHub issue claim markers (assignees and the in-progress label).
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { CONTRIBUTOR_LABELS, IN_PROGRESS_LABEL } from '../server/lib/dispatchLabels.js';

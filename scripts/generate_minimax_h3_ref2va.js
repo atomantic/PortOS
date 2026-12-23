@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Render a MiniMax H3 reference-to-video-with-audio clip in segments and cross-fade them.
 
 import { spawn } from 'child_process';
 import { mkdtemp, rm } from 'fs/promises';

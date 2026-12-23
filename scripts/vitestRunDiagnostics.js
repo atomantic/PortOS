@@ -1,3 +1,4 @@
+// Vitest reporter that persists suite hook and run-level errors for CI diagnostics.
 import { diagnosticTestFile, persistTestDiagnostic, suiteErrorText, SUITE_ERROR_LIMIT } from './ci-test-diagnostics.js';
 
 // Vitest JSON can omit suite hook errors and run-level errors. Capture those

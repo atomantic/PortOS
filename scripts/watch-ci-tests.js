@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Run CI tests under a watchdog that collects evidence and terminates a hung run.
 
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';

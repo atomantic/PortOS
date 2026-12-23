@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Fail setup when the installed Git lacks the `merge-tree` support PortOS needs.
 import { assertGitMergeTree } from '../lib/gitMergeTree.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 

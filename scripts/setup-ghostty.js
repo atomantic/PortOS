@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Install the PortOS Ghostty themes and shell integration (`npm run setup:ghostty`).
 import { existsSync, mkdirSync, cpSync, readFileSync, appendFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';

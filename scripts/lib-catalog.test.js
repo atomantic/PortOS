@@ -170,7 +170,7 @@ it.each(['--help', '-h'])('prints usage for %s and exits 0', async (flag) => {
   const help = await execCli(flag);
   expect(help.status, help.stderr).toBe(0);
   expect(help.stdout).toMatch(/^Usage:/);
-  for (const mode of ['--routes', '--nav', '--area', '--dir', '--all']) expect(help.stdout).toContain(mode);
+  for (const mode of ['--routes', '--nav', '--scripts', '--area', '--dir', '--all']) expect(help.stdout).toContain(mode);
 });
 
 describe('repository discovery from the CLI', () => {
@@ -295,6 +295,32 @@ describe('repository discovery from the CLI', () => {
     const unknown = await run('--area', 'sharing');
     expect(unknown.stdout).toContain('story-studio —');
     expect(unknown.stdout).toContain('sync —');
+  });
+
+  it.each(['Quota Burn', '/devtools/quota-burn'])('prints the whole area for the page %s', async (query) => {
+    const result = await run('--area', query);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/^models-ai — .+\nNav:\n/);
+    expect(result.stdout).toContain('\nCode globs:\n');
+  });
+
+  it('lists candidates for a nav label that several areas share', async () => {
+    const result = await run('--area', 'Config');
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('messages — ');
+    expect(result.stdout).toContain('brain — ');
+    expect(result.stdout).not.toContain('Code globs:');
+  });
+
+  it.each([
+    [['prompt', 'hashes'], 'scripts/regen-shipped-prompt-hashes.js'],
+    [['worktree'], 'scripts/link-worktree-deps.js'],
+    [['init-db'], 'scripts/generate-init-db-sql.js'],
+    [['eval:agent-context'], 'scripts/agent-context-eval.js'],
+  ])('finds the script for --scripts %s', async (terms, path) => {
+    const result = await run('--scripts', ...terms);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(new RegExp(`^${path} — .+`, 'm'));
   });
 
   it('reports feature ownership counts for tracked directories', async () => {

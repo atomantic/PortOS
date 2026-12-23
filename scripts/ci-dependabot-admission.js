@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+// Decides whether a Dependabot pull request's CI run may be admitted.
+//
 // GitHub permits workflow reruns only to repository writers and preserves the
 // original SHA/ref AND token restrictions. Do not replace this with a label:
 // labels survive synchronize events and would approve unreviewed future code.

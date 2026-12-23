@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Plan, then apply, a backfill of image render usage into the accounting ledger.
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { isDirectlyInvoked } from '../lib/directInvocation.js';

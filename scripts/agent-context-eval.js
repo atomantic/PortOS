@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Evaluate the agent instruction context against its fixture (`npm run eval:agent-context`).
 
 import { readFile } from 'fs/promises';
 import { resolve } from 'path';

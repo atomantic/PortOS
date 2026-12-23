@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Command-line entry point for the agent-free resilience assay (#7460, part
- * of epic #7453). Runs a candidate Eidoverse world contribution through
+ * Command-line entry point for the agent-free Eidoverse resilience assay.
+ *
+ * Part of #7460 (epic #7453). Runs a candidate Eidoverse world contribution through
  * `runResilienceAssay()` (server/services/eidoverse/eidoverseResilienceAssay.js) and
  * prints a readable pass/fail per disturbance scenario.
  *

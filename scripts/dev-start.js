@@ -1,3 +1,4 @@
+// `npm run dev`: start the PortOS PM2 apps in development mode and tail their logs.
 import { execFileSync, spawn } from 'child_process';
 import { constants } from 'os';
 import { join } from 'path';

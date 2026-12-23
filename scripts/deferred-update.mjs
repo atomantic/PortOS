@@ -1,3 +1,4 @@
+// `npm run update`: admit and run the self-update through the maintenance journal.
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';

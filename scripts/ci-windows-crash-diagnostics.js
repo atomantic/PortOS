@@ -1,3 +1,4 @@
+// Report bounded Windows native crash evidence for a CI test run.
 import { fileURLToPath } from 'node:url';
 import { bufferedSpawn } from '../server/lib/bufferedSpawn.js';
 import { writeStepSummary } from './lib/githubOutput.js';

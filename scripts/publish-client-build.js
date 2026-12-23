@@ -1,6 +1,8 @@
 /**
  * Build the client away from the served dist directory, then publish it with
- * index.html last. The old index and its content-hashed assets stay usable
+ * index.html last.
+ *
+ * The old index and its content-hashed assets stay usable
  * throughout a build, including when Vite fails after it starts rendering.
  */
 import { spawn } from 'node:child_process';

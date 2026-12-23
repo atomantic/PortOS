@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Generate the two shipped provider samples —
- * `server/lib/aiToolkit/defaults/providers.sample.json` and
+ * Generate the two shipped provider sample files from one table of provider tuples.
+ *
+ * Writes `server/lib/aiToolkit/defaults/providers.sample.json` and
  * `data.reference/providers.json` — from one table of
  * `(harnessId, method, serviceDefinition)` tuples (#7576, deferred from #7565,
  * part of epic #7561).

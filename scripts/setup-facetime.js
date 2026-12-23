@@ -1,3 +1,4 @@
+// Set up the macOS FaceTime call helpers and, if the user agrees, BlackHole audio devices.
 import { existsSync, mkdirSync, renameSync, rmSync } from 'fs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

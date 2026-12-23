@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Print the URL(s) the user should open to reach PortOS, gated on the same
- * cert detection the server uses (`hasTailscaleCert` from
+ * Print the URL(s) the user should open to reach PortOS.
+ *
+ * Gated on the same cert detection the server uses (`hasTailscaleCert` from
  * lib/tailscale-https.js — checks file presence AND PEM parseability).
  * Called from setup.sh's final banner so we never advertise an HTTPS URL the
  * server isn't actually serving (e.g. corrupt cert files would let the server

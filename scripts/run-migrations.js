@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// `npm run migrations`: apply pending data migrations.
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { runMigrations } from './lib/fileMigrationRunner.js';
 

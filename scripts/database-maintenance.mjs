@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// Operator interface for the admission boundary. This does NOT transfer data,
+// Operator interface for the database maintenance admission boundary.
+//
+// This does NOT transfer data,
 // stop existing writers, change mode, or authorize invoking db.sh migrate.
 // Transfer, mode commit and restart run only inside the owned internal worker.
 // `recover` relaunches that worker for the SAME recorded operation after its

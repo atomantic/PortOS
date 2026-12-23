@@ -2,7 +2,9 @@
 
 /**
  * Lightweight local pre-push validation: lint/format, structural invariants
- * and directly owned tests. Hosted CI keeps its broad impact plan.
+ * and directly owned tests.
+ *
+ * Hosted CI keeps its broad impact plan.
  * `--full` opts into that CI plan locally, including selected resource suites.
  * `--guards-only` runs just the structural checks.
  * A passing run requires a stable working tree. Cancellation settles every

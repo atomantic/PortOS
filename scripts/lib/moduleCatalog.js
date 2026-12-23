@@ -21,6 +21,11 @@ export const isCatalogModuleFile = (name) => /\.jsx?$/.test(name)
   && !/^__.*Fixture\.jsx?$/.test(name)
   && !/^_.*Mocks\.jsx?$/.test(name);
 
+// Operator scripts that `lib-catalog --scripts` indexes (top level of each, not their subfolders).
+export const SCRIPT_CATALOG_DIRS = Object.freeze(['scripts', 'scripts/ops']);
+export const isCatalogScriptFile = (name) => /\.(?:js|mjs|sh|ps1)$/.test(name)
+  && !/\.(?:test|testFixtures)\.(?:js|mjs|sh|ps1)$/.test(name);
+
 export const SUMMARY_MAX = 200;
 
 // Lines that may precede the header without being it: shebangs, tool
@@ -73,16 +78,35 @@ export function leadingCommentLines(source) {
   return null;
 }
 
-/** The header's first paragraph, whitespace-collapsed; '' when there is none. */
-export function moduleSummary(source) {
-  const text = leadingCommentLines(source);
-  if (!text) return '';
+/** A script's header lines: `#` comments (or a `<# #>` block) for shell and PowerShell, JavaScript comments otherwise. */
+export function scriptHeaderLines(name, source) {
+  if (!/\.(?:sh|ps1)$/.test(name)) return leadingCommentLines(source) ?? [];
+  const lines = source.replace(/^\uFEFF/, '').split(/\r?\n/);
+  let i = 0;
+  while (i < lines.length && (!lines[i].trim() || lines[i].startsWith('#!'))) i++;
+  if (lines[i]?.startsWith('<#')) {
+    const block = lines.slice(i).join('\n');
+    return block.slice(2, block.indexOf('#>')).split('\n').map((line) => line.trim()).filter((line) => !/^\.[A-Z]+$/.test(line));
+  }
+  const out = [];
+  for (; i < lines.length && lines[i].startsWith('#'); i++) {
+    if (!lines[i].startsWith('#Requires')) out.push(lines[i].replace(/^# ?/, ''));
+  }
+  return out;
+}
+
+function firstParagraph(text) {
   let i = 0;
   while (i < text.length && !text[i].trim()) i++;
   const para = [];
   for (; i < text.length && text[i].trim() && !/^@\w/.test(text[i].trim()); i++) para.push(text[i].trim());
   return para.join(' ').replace(/\s+/g, ' ').trim();
 }
+
+/** The header's first paragraph, whitespace-collapsed; '' when there is none. */
+export const moduleSummary = (source) => firstParagraph(leadingCommentLines(source) ?? []);
+
+export const scriptSummary = (name, source) => firstParagraph(scriptHeaderLines(name, source));
 
 /** Top-level names a module exports, in source order. */
 export function exportedNames(source) {

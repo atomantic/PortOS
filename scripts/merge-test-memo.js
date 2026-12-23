@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Merge restored test-memo shard lineages into a single memo directory:
+ * Merge restored test-memo shard lineages into a single memo directory.
+ *
  * `node scripts/merge-test-memo.js [--prune] <target> [source...]`.
  * A source that was not restored (no cache yet) is simply absent. With
  * `--prune`, bounds the merged store with `pruneMemoStore` (dropping expired

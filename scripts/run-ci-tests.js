@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Run the CI test plan for a workspace, with test memo, sharding and guard budgets.
 
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

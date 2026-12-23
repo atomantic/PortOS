@@ -1,3 +1,4 @@
+// Print the work linked to one GitHub issue, for claim checks.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readGithubLinkedWork } from '../server/lib/issueClaimEvidence.js';

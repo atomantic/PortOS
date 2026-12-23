@@ -1,3 +1,4 @@
+// Request or continue a manual update attempt after an interrupted self-update.
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';

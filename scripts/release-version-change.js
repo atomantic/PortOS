@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Report whether the root package version changed between two commits, to trigger a release.
 
 import { execFileSync } from 'node:child_process';
 import { isDirectlyInvoked } from './lib/directInvocation.js';

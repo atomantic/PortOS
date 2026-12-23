@@ -1,6 +1,8 @@
 /**
  * Hosted (linux/amd64) acquisition of the pinned actionlint, driven by the
- * pins in scripts/lib/actionlint.js so one edit updates CI and the local probe.
+ * pins in scripts/lib/actionlint.js.
+ *
+ * One edit to the pins updates CI and the local probe.
  * Transient download failures are retried with backoff; the archive's SHA-256
  * is verified before anything is extracted.
  */

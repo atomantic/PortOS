@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * portos-acp — an Agent Client Protocol (ACP) stdio adapter that lets ACP
- * editors (Zed, VS Code, JetBrains, Neovim) talk to this machine's PortOS:
- * Ask Yourself (`--mode ask`, the default) or the resident Persistent Mind
+ * editors (Zed, VS Code, JetBrains, Neovim) talk to this machine's PortOS.
+ *
+ * It serves Ask Yourself (`--mode ask`, the default) or the resident Persistent Mind
  * (`--mode mind`). Setup and editor snippets: docs/ACP.md.
  *
  *   node scripts/portos-acp.js                 # serve ACP on stdin/stdout

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * Mark the churny data/ subdirectories (worktrees, archives, profiles) with
- * .metadata_never_index (macOS); user media stays indexed. Current macOS ignores the
+ * .metadata_never_index (macOS); user media stays indexed.
+ *
+ * Current macOS ignores the
  * marker on regular folders, so the reliable fix is the Search Privacy entry the
  * System Resources → Storage Spotlight check points at. Idempotent; also runs from
  * setup-data.js so fresh installs and updates get it. Opt out with

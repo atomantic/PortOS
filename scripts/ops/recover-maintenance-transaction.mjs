@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Recover a stranded maintenance journal transaction behind an owned recovery fence.
 import * as fs from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';

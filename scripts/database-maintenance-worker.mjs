@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Internal worker that runs a recorded database cutover; not an operator command.
+//
 // Fixed internal worker entrypoint. No command, endpoint, environment, or
 // control-directory arguments are accepted. It quiesces every owned writer,
 // transfers the RECORDED operation (source dump → one target transaction),
