@@ -482,6 +482,16 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     return { id, entryId: await journal('musicVideoProject', mine, theirs) };
   };
 
+  it('lists what an entry journaled before the field was restorable differs in', async () => {
+    const entryId = await seedEntry('mv-old', { id: 'mv-old', filmLook: { grain: 0.4 } }, 'musicVideoProject');
+    const entry = await cj.conflictJournalStore().loadOne(entryId);
+    // As stored by the older diff, which did not know `filmLook`.
+    await cj.conflictJournalStore().saveOne(entryId, { ...entry, remoteSnapshot: { id: 'mv-old', filmLook: { grain: 0.9 } }, diffSummary: [] });
+    expect(await differing(entryId)).toEqual(['filmLook']);
+    const listed = (await resolver.listConflicts()).find((row) => row.id === entryId);
+    expect(listed.diffSummary.map((d) => d.field)).toEqual(['filmLook']);
+  });
+
   it('lists a Music Video lyric and film look difference and restores both', async () => {
     const { id, entryId } = await overwrittenFilm(
       { lyricCues: [cue('my line')], filmLook: { grain: 0.4 } },

@@ -552,18 +552,27 @@ const diffSummary = (kind, local, remote) => {
   return out;
 };
 
+// Music Video's legacy video backend still travels but stays each machine's own,
+// so it is left out or `videoSettings` would list a difference no restore changes.
+const comparable = (kind, record) => (kind === 'musicVideoProject' ? stripMusicVideoLocalRenderPins(record) : record);
+
+/**
+ * The entry with its diff read from the stored snapshots: the one saved with it
+ * misses any field that became restorable after it was journaled.
+ */
+export function withCurrentDiff(entry) {
+  const { recordKind: kind, localSnapshot, remoteSnapshot } = entry;
+  if (!RESTORABLE_FIELDS[kind] || !localSnapshot || !remoteSnapshot) return entry;
+  return { ...entry, diffSummary: diffSummary(kind, comparable(kind, localSnapshot), comparable(kind, remoteSnapshot)) };
+}
+
 /**
  * Archive a losing local version. Writes a `pending` journal entry; returns its
  * id. Snapshots are stored in sanitized wire form so a later restore re-applies
  * a clean shape.
  */
 export async function journalConflict({ kind, id, local, remote, source, hashes }) {
-  // Music Video's legacy video backend still travels but stays each machine's own,
-  // so it is left out here or `videoSettings` would list a difference no restore changes.
-  const snapshot = (record) => {
-    const wire = sanitizeRecordForWire(kind, record) ?? record;
-    return kind === 'musicVideoProject' ? stripMusicVideoLocalRenderPins(wire) : wire;
-  };
+  const snapshot = (record) => comparable(kind, sanitizeRecordForWire(kind, record) ?? record);
   const localSnapshot = snapshot(local);
   const remoteSnapshot = snapshot(remote);
   const entry = {

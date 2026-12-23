@@ -14,7 +14,7 @@
  */
 
 import { existsSync } from 'fs';
-import { ABSENT_RESTORE_VALUES, conflictJournalStore, RESTORABLE_FIELDS, RESTORE_COMPANIONS, WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND } from '../lib/conflictJournal.js';
+import { ABSENT_RESTORE_VALUES, conflictJournalStore, RESTORABLE_FIELDS, RESTORE_COMPANIONS, withCurrentDiff, WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND } from '../lib/conflictJournal.js';
 import { updateUniverse, ERR_NOT_FOUND as UNIVERSE_NOT_FOUND } from './universeBuilder.js';
 import { updateSeries, ERR_NOT_FOUND as SERIES_NOT_FOUND, ERR_VALIDATION as SERIES_INVALID } from './pipeline/series.js';
 import { updateCollection, getCollection, ERR_NOT_FOUND as COLLECTION_NOT_FOUND } from './mediaCollections.js';
@@ -59,13 +59,13 @@ const store = () => conflictJournalStore();
 export async function listConflicts({ status = null } = {}) {
   const all = await store().loadAll();
   const filtered = status ? all.filter((e) => e.status === status) : all;
-  return [...filtered].sort((a, b) => (b.detectedAt || '').localeCompare(a.detectedAt || ''));
+  return filtered.map(withCurrentDiff).sort((a, b) => (b.detectedAt || '').localeCompare(a.detectedAt || ''));
 }
 
 export async function getConflict(id) {
   const entry = await store().loadOne(id);
   if (!entry) throw codedError(`Conflict entry not found: ${id}`, ERR_NOT_FOUND);
-  return entry;
+  return withCurrentDiff(entry);
 }
 
 const goneError = (kind) => codedError(`The ${kind} this conflict targets no longer exists — discard the entry.`, ERR_TARGET_GONE);
