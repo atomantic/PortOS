@@ -6,7 +6,7 @@ import { GeneralTab } from '../components/settings/GeneralTab';
 import SettingsTabsHeader, { TABS } from '../components/settings/SettingsTabsHeader';
 import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import { lazyWithReload } from '../lib/lazyWithReload';
-import BrailleSpinner from '../components/BrailleSpinner';
+import PageSkeleton from '../components/ui/PageSkeleton';
 
 // GeneralTab stays static as the default tab; every other tab is fetched on first visit.
 const ApiAccessTab = lazyWithReload(() => import('../components/settings/ApiAccessTab').then(m => ({ default: m.ApiAccessTab })));
@@ -79,7 +79,7 @@ export default function Settings() {
           label={TABS.find(({ id }) => id === activeTab)?.label || activeTab}
           resetKey={activeTab}
         >
-          <Suspense fallback={<BrailleSpinner text="Loading tab" />}>
+          <Suspense fallback={<PageSkeleton header="none" label="Loading settings tab" cards={3} sidebar={false} />}>
             {renderTabContent()}
           </Suspense>
         </SectionErrorBoundary>

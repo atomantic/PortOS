@@ -5,6 +5,7 @@ import { ArrowUpCircle, ChevronRight, Package, RefreshCw, ShieldCheck } from '..
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
 import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import LoadFailedState from '../ui/LoadFailedState';
 import HomebrewUpgrades from './HomebrewUpgrades';
 import SoftwareAutoMaintenancePanel from './SoftwareAutoMaintenancePanel';
@@ -400,7 +401,7 @@ export default function SoftwareTab() {
   };
 
   if (loading && !data) {
-    return <div className="flex items-center gap-2 p-4 text-sm text-gray-400"><BrailleSpinner /> Reading installed software…</div>;
+    return <PageSkeleton header="none" label="Loading installed software" layout="grid" cards={4} sidebar={false} />;
   }
   if (error && !data) {
     return <LoadFailedState title="Could not read installed software" onRetry={refetch} />;

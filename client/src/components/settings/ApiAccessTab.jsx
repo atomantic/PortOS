@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Bot, Globe, Lock, Unlock, Copy, RefreshCw, ExternalLink } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
+import PageSkeleton from '../ui/PageSkeleton';
 import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
@@ -135,7 +136,7 @@ export function ApiAccessTab() {
     actions: { ...agentContext.actions, [action]: checked },
   });
 
-  if (state === 'loading') return <BrailleSpinner text="Loading API access settings" />;
+  if (state === 'loading') return <PageSkeleton header="none" label="Loading API access settings" cards={3} sidebar={false} />;
   // Both editors save complete settings slices. Defaults are safe only after
   // a successful read confirms the slices are absent, never after a failed read.
   if (state === 'load-failed') return <ListLoadError what="API access settings" error={loadError} onRetry={retry} />;
