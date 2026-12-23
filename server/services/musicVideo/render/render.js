@@ -433,11 +433,23 @@ export async function recoverStuckMusicVideoRenders() {
 const MAX_RENDER_RESUMES = 2;
 const RENDER_RESUME_DELAY_MS = 15_000;
 
+/** A maintenance hold can outlast the boot. A render to resume waits for its end instead of failing. */
+const maintenanceEnd = () => new Promise((resolve) => {
+  const check = () => {
+    if (maintenance.held()) return;
+    maintenance.events.off('changed', check);
+    resolve();
+  };
+  maintenance.events.on('changed', check);
+  check();
+});
+
 function scheduleRenderResumes(resumes) {
   // After boot settles (maintenance admission, the media lane): the render
   // admits like any other.
   setTimeout(async () => {
     for (const { projectId, attempt } of resumes) {
+      await maintenanceEnd();
       try {
         const { jobId } = await renderMusicVideo(projectId, { resumable: true, resumeAttempt: attempt });
         console.log(`🎬 Music Video boot recovery: resumed the final render of ${projectId.slice(0, 8)} [${jobId.slice(0, 8)}] from its cached shots`);
