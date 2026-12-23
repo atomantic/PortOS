@@ -279,8 +279,9 @@ export const yourWritingQuerySchema = entityQuerySchema.extend({ yourWriting: z.
 // POST /api/brain/memories/:id/story — open the chosen messages of an imported conversation in the Writers Room.
 export const conversationStorySchema = z.object({
   messageIds: z.array(z.string().min(1).max(200)).min(1).max(10_000),
-  // Start another work from a conversation that already has one.
-  another: z.boolean().optional().default(false),
+  // The works the user already saw for this conversation and wants a further one beside. A linked work that is
+  // not named here is opened instead, so a repeated request does not create a second copy.
+  besides: z.array(z.string().min(1).max(200)).max(1000).optional().default([]),
 }).strict();
 
 // =============================================================================

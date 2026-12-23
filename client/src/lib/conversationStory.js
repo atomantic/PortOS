@@ -1,8 +1,8 @@
 /**
  * Which messages of an imported conversation are probably the story.
  *
- * `storyMessages(messages)` adds a word count and marks earlier versions; `writingOf(rows, role)` picks one side's
- * writing; `defaultStorySide(rows)` says whose writing to offer first.
+ * `storyMessages(messages)` adds a word count and marks texts that are there twice; `writingOf(rows, role)` picks one
+ * side's writing; `defaultStorySide(rows)` says whose writing to offer first.
  */
 
 import { OWN_WRITING_MIN_WORDS } from '../../../server/lib/chatgptText.js';
@@ -21,28 +21,42 @@ const phrasesOf = (text) => {
   return phrases;
 };
 
-/** A long message is an earlier version when a later long message of the same side repeats most of it. */
+// Most of the shorter text is in the longer one.
+const overlap = (a, b) => {
+  const [short, long] = a.size < b.size ? [a, b] : [b, a];
+  let shared = 0;
+  for (const phrase of short) if (long.has(phrase)) shared += 1;
+  return shared * 2 > short.size;
+};
+
+/**
+ * Two long messages of one side that share most of their text are one text, and only one of them is the story:
+ * `repeats: 'later'` marks an earlier version of a later message, `repeats: 'earlier'` a passage (less than
+ * half as long) quoted from an earlier one.
+ */
 export function storyMessages(messages) {
-  const rows = messages.map((message) => ({ ...message, words: countWords(message.text), earlierVersion: false }));
+  const rows = messages.map((message) => ({ ...message, words: countWords(message.text), repeats: null }));
   for (const role of ['user', 'assistant']) {
     const later = [];
     for (const row of rows.filter((r) => r.role === role && isLong(r)).reverse()) {
       const phrases = phrasesOf(row.text);
-      row.earlierVersion = later.some((other) => {
-        let shared = 0;
-        for (const phrase of phrases) if (other.has(phrase)) shared += 1;
-        return shared * 2 > phrases.size;
-      });
-      later.push(phrases);
+      for (const other of later) {
+        const passage = other.phrases.size * 2 < phrases.size;
+        if (passage ? other.row.repeats : row.repeats) continue;
+        if (!overlap(phrases, other.phrases)) continue;
+        if (passage) other.row.repeats = 'earlier';
+        else row.repeats = 'later';
+      }
+      later.push({ row, phrases });
     }
   }
   return rows;
 }
 
-/** The ids of one side's long messages without earlier versions, or all of that side's when none is long. */
+/** The ids of one side's long messages, each text once, or all of that side's when none is long. */
 export function writingOf(rows, role) {
   const all = rows.filter((row) => row.role === role);
-  const long = all.filter((row) => isLong(row) && !row.earlierVersion);
+  const long = all.filter((row) => isLong(row) && !row.repeats);
   return (long.length ? long : all).map((row) => row.id);
 }
 

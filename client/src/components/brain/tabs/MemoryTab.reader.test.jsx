@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import MemoryTab from './MemoryTab';
 import { listThreads } from '../../../services/apiBrainThreads.js';
+import toast from '../../ui/Toast';
 
 const api = vi.hoisted(() => ({
   getBrainMemories: vi.fn(), getBrainMemory: vi.fn().mockResolvedValue(null),
@@ -28,6 +29,7 @@ vi.mock('../../../services/apiBrain', () => api);
 // Idea cards look up the threads that developed them.
 vi.mock('../../../services/apiBrainThreads.js', () => ({ listThreads: vi.fn().mockResolvedValue({ threads: [] }), attachToThread: vi.fn(), developIdea: vi.fn() }));
 vi.mock('../../../services/socket', () => ({ default: socketMock }));
+vi.mock('../../ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 function Location() { return <output data-testid="location">{useLocation().pathname}</output>; }
 function mount(path = '/brain/memory', fixedType = null) {
@@ -200,13 +202,38 @@ describe('Brain memory reader', () => {
 
       expect(checked()).toEqual([expect.stringContaining('You · 1,200 words')]);
       expect(screen.getByText(/an earlier version of a later message/)).toBeTruthy();
-      expect(screen.getByText('1,200 words in 1 message')).toBeTruthy();
+      expect(screen.getByText('1,200 words in 1 message by you. Not chosen: 2 more by you, 305 words.')).toBeTruthy();
 
       fireEvent.click(screen.getByRole('checkbox', { name: /Here is the new version/ }));
       fireEvent.click(within(screen.getByRole('region', { name: 'Choose the story' })).getByRole('button', { name: 'Open in Writers Room' }));
 
       await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/brain/opened/wr-work-1'));
-      expect(api.openConversationStory).toHaveBeenCalledWith('import-1', { messageIds: ['m3', 'm4'], another: false }, { silent: true });
+      expect(api.openConversationStory).toHaveBeenCalledWith('import-1', { messageIds: ['m3', 'm4'], besides: [] }, { silent: true });
+    });
+
+    it('chooses the whole story, not a passage of it that was pasted again later', async () => {
+      const story = text('mist', 3000);
+      await openPicker([
+        { id: 'm1', role: 'user', text: story },
+        { id: 'm2', role: 'assistant', text: 'Which part?' },
+        { id: 'm3', role: 'user', text: `This part: ${story.split(' ').slice(500, 800).join(' ')}` },
+      ]);
+      expect(checked()).toEqual([expect.stringContaining('You · 3,000 words')]);
+      expect(screen.getByText(/repeats a part of an earlier message/)).toBeTruthy();
+      expect(screen.getByText('3,000 words in 1 message by you. Not chosen: 1 more by you, 302 words.')).toBeTruthy();
+    });
+
+    it('names the works it already has when the user starts another, and says when one was opened instead', async () => {
+      api.openConversationStory.mockResolvedValue({ created: false, openPath: '/brain/opened/wr-work-2', work: { id: 'wr-work-2', title: 'Second clock' } });
+      api.getBrainMemories.mockResolvedValue([memory]);
+      api.getChatgptArchive.mockImplementation((_ref, options) => Promise.resolve(options?.preview ? { images: [] } : { transcript: 'All of it', messages: [{ id: 'm1', role: 'user', text: FIRST }] }));
+      listThreads.mockResolvedValue({ threads: [{ id: 't', status: 'open', refs: [{ kind: 'brain.memory', id: 'import-1' }, { kind: 'work', id: 'wr-work-1', label: 'The Salt Clock' }] }] });
+      mount('/brain/memory/memories/import-1');
+      fireEvent.click(await screen.findByRole('button', { name: 'Start another work' }));
+      fireEvent.click(within(screen.getByRole('region', { name: 'Choose the story' })).getByRole('button', { name: 'Open in Writers Room' }));
+      await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/brain/opened/wr-work-2'));
+      expect(api.openConversationStory).toHaveBeenLastCalledWith('import-1', { messageIds: ['m1'], besides: ['wr-work-1'] }, { silent: true });
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining('already has a work'));
     });
 
     it('offers ChatGPT\'s text when ChatGPT told the story', async () => {

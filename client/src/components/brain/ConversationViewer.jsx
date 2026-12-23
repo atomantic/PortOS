@@ -49,7 +49,7 @@ export default function ConversationViewer({ record, onClose, onEdit, onSendToCa
     events: THREAD_EVENTS, resourceKey: record?.id, enabled: record?.source === 'chatgpt-import',
   });
   const hasWork = works?.length > 0;
-  // Set while the messages are chosen. `another` is fixed when the choice begins, by what the reader showed then.
+  // Set while the messages are chosen: the works the reader showed when the choice began.
   const [choosing, setChoosing] = useState(null);
 
   if (!record) return null;
@@ -150,7 +150,7 @@ export default function ConversationViewer({ record, onClose, onEdit, onSendToCa
             </p>
           )}
           {messages && (
-            <button type="button" onClick={() => setChoosing({ another: hasWork })} className={`port-btn ${hasWork ? 'port-btn-secondary' : 'port-btn-tint'}`}>
+            <button type="button" onClick={() => setChoosing((works ?? []).map((work) => work.id))} className={`port-btn ${hasWork ? 'port-btn-secondary' : 'port-btn-tint'}`}>
               <NotebookPen size={14} aria-hidden="true" /> {hasWork ? 'Start another work' : 'Open in Writers Room'}
             </button>
           )}
@@ -161,7 +161,7 @@ export default function ConversationViewer({ record, onClose, onEdit, onSendToCa
         <ConversationStoryPicker
           memoryId={record.id}
           messages={messages}
-          another={choosing.another}
+          besides={choosing}
           onCancel={() => setChoosing(null)}
         />
       ) : (
