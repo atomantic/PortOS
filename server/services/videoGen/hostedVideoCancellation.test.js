@@ -36,7 +36,7 @@ vi.mock('../googleCloudApi.js', () => ({
   createGoogleOperationEntry: () => ({ controller: new AbortController() }),
   resolveGoogleConfig: () => ({ projectId: 'example-project' }),
   googleExpressModeRefusal: () => null,
-  submitGoogleOperation: async () => 'operation',
+  submitGoogleOperation: async (_config, _modelId, _body, { onAccepted }) => { onAccepted(); return 'operation'; },
   awaitGoogleOperation: async () => ({ outcome: 'completed', response: { videos: [{ bytesBase64Encoded: 'YQ==' }] } }),
   abandonGoogleOperation: vi.fn(),
   googleFilteredReason: vi.fn(),

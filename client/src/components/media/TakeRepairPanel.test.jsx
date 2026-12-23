@@ -128,4 +128,16 @@ describe('take repair pin in Music Video Compare takes (#25126)', () => {
     expect(within(panel).getByRole('form', { name: 'Check Take 4 against the baseline' })).toBeInTheDocument();
     expect(within(panel).queryByText('Full image (outside the corrected region)')).toBeNull();
   });
+
+  // Without the mark the server cannot tell a prompt the open project left out from one never recorded (#25799).
+  it('tells the server which take came without its prompt', async () => {
+    const takes = [clipTake(1), clipTake(2, { promptOmitted: true })];
+    const scene = { sceneId: 's-1', startSec: 0, endSec: 4, videoHistoryId: 'clip-1.mp4', takes };
+    render(<SceneTakeCompareModal project={{ id: 'mv-1', scenes: [scene], videoSettings: {} }} scene={scene} videoTakes={takes} songUrl={null}
+      preMusic={false} aspect="16:9" onClose={vi.fn()} onSelect={null} busy={false} />);
+    const keep = (slot) => within(screen.getByRole('region', { name: `Take ${slot}` })).getByRole('button', { name: 'Keep from this take' });
+    await waitFor(() => expect(keep('B')).toBeEnabled());
+    await act(async () => { fireEvent.click(keep('B')); });
+    expect(store.pins['s-1']).toMatchObject({ media: { id: 'clip-2.mp4' }, request: { promptOmitted: true } });
+  });
 });

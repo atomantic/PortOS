@@ -3,20 +3,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 import NotificationDropdown from './NotificationDropdown';
+import { Toaster } from './ui/Toast';
 import ReviewHubCard from './dashboard/widgets/ReviewHubCard';
 import DailyActionsWidget from './dashboard/widgets/DailyActionsWidget';
 import ProactiveAlertsWidget from './dashboard/widgets/ProactiveAlertsWidget';
 import { __resetActionQueue } from '../hooks/useActionQueue';
 import { ACTION_QUEUE_CHANGED } from '../constants/events';
 
-const mock = vi.hoisted(() => ({ getReviewQueue: vi.fn(), on: vi.fn(), off: vi.fn() }));
+const mock = vi.hoisted(() => ({ getReviewQueue: vi.fn(), resolveReviewQueueItem: vi.fn(), triageReviewQueueItem: vi.fn(), on: vi.fn(), off: vi.fn() }));
 vi.mock('../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
-vi.mock('../services/apiReview.js', () => ({ getReviewQueue: mock.getReviewQueue }));
+vi.mock('../services/apiReview.js', () => ({ getReviewQueue: mock.getReviewQueue, resolveReviewQueueItem: mock.resolveReviewQueueItem, triageReviewQueueItem: mock.triageReviewQueueItem }));
 vi.mock('../services/socket', () => ({ onSocketReconnect: () => vi.fn(), default: { on: mock.on, off: mock.off } }));
 
 const required = { id: 'health:disk', source: 'health', required: true, title: 'Disk needs attention', reason: 'Free space is low' };
 const requiredThread = { id: 'thread:follow-up', source: 'thread', required: true, title: 'Thread needs follow-up', reason: 'A reply is waiting' };
-const optional = { id: 'product:daily-post', source: 'product', required: false, isRecommendation: true, title: 'Daily POST', reason: 'Practice today' };
+const optional = { id: 'product:daily-post', source: 'product', required: false, isRecommendation: true, title: 'Daily POST', reason: 'Practice today', drillTo: '/post/launcher?start=one&from=review', drillLabel: 'One drill, about a minute' };
 const envelope = (items = [required, requiredThread, optional], partial = false) => ({ items, partial, sources: {} });
 
 function Surfaces() {
@@ -62,6 +63,53 @@ describe('canonical action previews', () => {
     expect(within(panel).queryByRole('list', { name: 'Required' })).not.toBeInTheDocument();
   });
 
+  it('answers the Brain question in the bell with one click, without counting it on the badge', async () => {
+    const question = {
+      id: 'brain-question:project:p1', source: 'brain-question', required: false, isRecommendation: true,
+      title: 'Still working on “Harbor”?', summary: 'Untouched for 90 days.', drillTo: '/brain/memory/projects/p1', drillLabel: 'Open it',
+      operations: [{ id: 'keep', label: 'Keep', available: true }, { id: 'done', label: 'Done', available: true }],
+    };
+    mock.getReviewQueue.mockResolvedValue(envelope([question]));
+    mock.resolveReviewQueueItem.mockResolvedValue({ resolved: true });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Notifications (no action items)' }));
+    const card = await within(screen.getByRole('dialog', { name: 'Notifications' })).findByRole('group', { name: question.title });
+    expect(within(card).getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '/brain/memory/projects/p1');
+    fireEvent.click(within(card).getByRole('button', { name: 'Keep' }));
+    await waitFor(() => expect(card).not.toBeInTheDocument());
+    expect(mock.resolveReviewQueueItem).toHaveBeenCalledExactlyOnceWith('brain-question:project:p1', { operation: 'keep' });
+
+    // The dashboard's copy of the same question: "Not now" puts it off for four weeks.
+    mock.triageReviewQueueItem.mockResolvedValue({});
+    fireEvent.click(screen.getByRole('button', { name: 'Not now', hidden: true }));
+    await waitFor(() => expect(screen.queryByText(question.title)).not.toBeInTheDocument());
+    const [id, { operation, snoozedUntil }] = mock.triageReviewQueueItem.mock.calls[0];
+    expect([id, operation, Math.round((Date.parse(snoozedUntil) - Date.now()) / 86_400_000)]).toEqual([question.id, 'snooze', 28]);
+  });
+
+  it('shows an idea question with the same buttons in the bell and on the dashboard, and offers Undo after Drop', async () => {
+    const question = {
+      id: 'brain-question:idea:brain.idea:i1', source: 'brain-question', required: false, isRecommendation: true,
+      title: 'Make something from “Paper boats”?', summary: '', drillTo: '/brain/ideas/ideas/i1', drillLabel: 'Open it',
+      operations: [{ id: 'drop', label: 'Drop', available: true }],
+    };
+    mock.getReviewQueue.mockResolvedValue(envelope([question]));
+    mock.resolveReviewQueueItem.mockResolvedValue({ resolved: true });
+    render(<MemoryRouter><Surfaces /><Toaster /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Notifications (no action items)' }));
+    const cards = await screen.findAllByRole('group', { name: question.title, hidden: true });
+    expect(cards.length).toBeGreaterThan(1);
+    for (const card of cards) {
+      const buttons = [...card.querySelectorAll('a, button')];
+      expect(buttons.map((button) => button.textContent)).toEqual(['Develop as…', 'Not now', 'Open it', 'Drop']);
+      expect(buttons.filter((button) => button.className.includes('port-btn-tint'))).toEqual([buttons[0]]);
+    }
+    fireEvent.click(within(cards[0]).getByRole('button', { name: 'Drop', hidden: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo', hidden: true }));
+    await waitFor(() => expect(mock.resolveReviewQueueItem).toHaveBeenLastCalledWith(question.id, { operation: 'undo-drop' }));
+    await waitFor(() => expect(screen.getAllByRole('group', { name: question.title, hidden: true })).toHaveLength(cards.length));
+  });
+
   it('shares IDs and required counts across the bell and saved widgets; history controls cannot complete actions', async () => {
     show();
     const bell = await screen.findByRole('button', { name: 'Notifications (2 required actions)' });
@@ -86,7 +134,8 @@ describe('canonical action previews', () => {
     }
     expect(screen.getAllByRole('link', { name: /Thread needs follow-up/, hidden: true })).toHaveLength(2);
     expect(screen.getAllByRole('link', { name: /Disk needs attention/, hidden: true })).toHaveLength(3);
-    expect(screen.getAllByRole('link', { name: /Daily POST/, hidden: true })).toHaveLength(4);
+    const dailyPost = screen.getAllByRole('link', { name: 'Daily POST One drill, about a minute', hidden: true });
+    expect(dailyPost.map((link) => link.getAttribute('href'))).toEqual(Array(4).fill('/post/launcher?start=one&from=review'));
     fireEvent.click(within(panel).getByRole('button', { name: 'Mark all notifications as read' }));
     expect(bell).toHaveAccessibleName('Notifications (2 required actions)');
     expect(within(panel).queryByText('An event')).not.toBeInTheDocument();
@@ -164,6 +213,71 @@ describe('canonical action previews', () => {
     expect(within(notice).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(within(notice).getByRole('link', { name: 'View source details' })).toHaveAttribute('href', '/review?view=today');
     expect(within(screen.getByRole('region', { name: 'Daily recommendations' })).getByText('No recommendations today.')).toBeInTheDocument();
+  });
+
+  it('reserves a preview slot for product:daily-post in summary and standard modes when higher-severity optional items fill the queue', async () => {
+    const creativeItems = Array.from({ length: 5 }, (_, index) => ({
+      id: `product:creative-feedback:c${index + 1}:r${index + 1}`,
+      source: 'product',
+      required: false,
+      isRecommendation: true,
+      severity: 'high',
+      title: `Creative feedback overdue: Render ${index + 1}`,
+      reason: 'Awaiting your rating',
+    }));
+    mock.getReviewQueue.mockResolvedValue(envelope([required, ...creativeItems, optional]));
+    show();
+
+    const daily = await screen.findByRole('region', { name: 'Daily recommendations' });
+    const dailyRows = within(daily).getAllByRole('listitem');
+    expect(dailyRows).toHaveLength(3);
+    expect(dailyRows.map((row) => row.getAttribute('data-action-id'))).toEqual([
+      creativeItems[0].id,
+      creativeItems[1].id,
+      'product:daily-post',
+    ]);
+    expect(within(daily).getByRole('link', { name: 'Daily POST One drill, about a minute' }))
+      .toHaveAttribute('href', '/post/launcher?start=one&from=review');
+
+    const actions = screen.getByRole('region', { name: 'Actions' });
+    const lists = within(actions).getAllByRole('list');
+    expect(lists.map((list) => list.getAttribute('aria-label'))).toEqual(['Required', 'Optional recommendations']);
+    const optionalRows = within(lists[1]).getAllByRole('listitem');
+    expect(optionalRows).toHaveLength(5);
+    expect(optionalRows.map((row) => row.getAttribute('data-action-id'))).toEqual([
+      creativeItems[0].id,
+      creativeItems[1].id,
+      creativeItems[2].id,
+      creativeItems[3].id,
+      'product:daily-post',
+    ]);
+  });
+
+  it('uses all summary and standard optional slots when product:daily-post is absent', async () => {
+    const creativeItems = Array.from({ length: 5 }, (_, index) => ({
+      id: `product:creative-feedback:c${index + 1}:r${index + 1}`,
+      source: 'product',
+      required: false,
+      isRecommendation: true,
+      severity: 'high',
+      title: `Creative feedback overdue: Render ${index + 1}`,
+      reason: 'Awaiting your rating',
+    }));
+    mock.getReviewQueue.mockResolvedValue(envelope(creativeItems));
+    show();
+
+    const daily = await screen.findByRole('region', { name: 'Daily recommendations' });
+    const dailyRows = within(daily).getAllByRole('listitem');
+    expect(dailyRows.map((row) => row.getAttribute('data-action-id'))).toEqual(
+      creativeItems.slice(0, 3).map((item) => item.id),
+    );
+    expect(within(daily).queryByText('Daily POST')).not.toBeInTheDocument();
+
+    const actions = screen.getByRole('region', { name: 'Actions' });
+    const optionalRows = within(within(actions).getByRole('list', { name: 'Optional recommendations' })).getAllByRole('listitem');
+    expect(optionalRows.map((row) => row.getAttribute('data-action-id'))).toEqual(
+      creativeItems.map((item) => item.id),
+    );
   });
 
   it('drops an older response when completion invalidates a pending read', async () => {

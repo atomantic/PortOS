@@ -194,6 +194,13 @@ export async function listBoardNames() {
   return result.rows.map((row) => ({ id: row.id, name: row.name || '' }));
 }
 
+/** Live boards with a composed style, as `{ id, name, prompt, negativePrompt }`, without items. */
+export async function listStyledBoards() {
+  const { rows } = await query(`SELECT id, name, data#>>'{style,prompt}' AS prompt, data#>>'{style,negativePrompt}' AS "negativePrompt"
+    FROM mood_boards WHERE deleted = FALSE AND data#>>'{style,prompt}' <> '' ORDER BY id`);
+  return rows;
+}
+
 /** Live boards as `{ id, name, description }`, newest first — the fields ⌘K search matches, without items. */
 export async function listBoardSearchRows() {
   const result = await query(`SELECT id, name, data->>'description' AS description FROM mood_boards WHERE deleted = FALSE ORDER BY updated_at DESC, id ASC`);

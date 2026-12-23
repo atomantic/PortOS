@@ -4,6 +4,7 @@ import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import useMounted from '../../../hooks/useMounted';
+import { focusGroup } from '../../../lib/a11yKeyboard';
 import { downloadBlob } from '../../../lib/downloadBlob.js';
 import { CodePanelWriter, useCodeWriter } from '../CodePanelWriter';
 import { FIELD_CLASS, GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
@@ -14,7 +15,7 @@ export default function DawLaneCodeWriter(props) {
   // null before first use; collapsing does not discard a draft or an in-flight request.
   const [opened, setOpened] = useState(null);
   return (
-    <section className="rounded border border-port-border p-2">
+    <section aria-label="AI code editor" className="rounded border border-port-border p-2">
       <button type="button" className={GHOST_BTN} aria-expanded={!!opened} onClick={() => setOpened(!opened)}>AI code editor</button>
       {opened !== null && <div hidden={!opened}><LaneWriter {...props} /></div>}
     </section>
@@ -46,6 +47,10 @@ function LaneWriter({ language, source, bpm, meter, durationSec, maxLength, onAp
   const stale = !!proposal && proposal.base !== source;
   const tooLong = !!proposal && isTextOverLimit(proposal.code, maxLength);
   const locked = disabled || !!writing;
+  const leave = (event) => {
+    focusGroup(event.currentTarget.closest('section'));
+    setProposal(null);
+  };
   return (
     <div className="mt-2 space-y-2">
       <CodePanelWriter {...{
@@ -66,9 +71,9 @@ function LaneWriter({ language, source, bpm, meter, durationSec, maxLength, onAp
           <textarea aria-label="Proposed lane source" className={FIELD_CLASS} readOnly rows={8} value={proposal.code} />
           <div className="flex flex-wrap gap-2">
             <button type="button" className={PRIMARY_BTN} disabled={locked || stale || tooLong || proposal.code === source}
-              onClick={() => { onApply(proposal.code, proposal.base); setProposal(null); }}>Apply to lane</button>
+              onClick={(event) => { leave(event); onApply(proposal.code, proposal.base); }}>Apply to lane</button>
             <button type="button" className={GHOST_BTN} onClick={() => downloadBlob(proposal.code, language === 'supercollider' ? 'lane.scd' : 'lane.js', 'text/plain')}>Download proposal</button>
-            <button type="button" className={GHOST_BTN} disabled={!!writing} onClick={() => setProposal(null)}>Discard proposal</button>
+            <button type="button" className={GHOST_BTN} disabled={!!writing} onClick={leave}>Discard proposal</button>
           </div>
         </div>
       )}

@@ -15,7 +15,8 @@ export function whatsappMessageBatch(items) {
     const group = groupJid.test(chatId);
     if ((!directJid.test(chatId) && !group) || !id) continue;
     const content = item.message;
-    if (!content || content.ephemeralMessage || content.viewOnceMessage) continue;
+    // History items carry the disappearing timer here, outside the message content.
+    if (!content || item.ephemeralDuration > 0 || content.ephemeralMessage || content.viewOnceMessage) continue;
     const media = content.imageMessage ?? content.videoMessage ?? content.documentMessage ?? content.audioMessage ?? content.stickerMessage;
     if (media?.viewOnce || content.extendedTextMessage?.contextInfo?.expiration || media?.contextInfo?.expiration) continue;
     const bodyText = content.conversation || content.extendedTextMessage?.text || media?.caption || (media ? '[Attachment]' : '');

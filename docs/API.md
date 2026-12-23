@@ -122,7 +122,9 @@ five of those items as `{ id, type, imageUrl, mediaKey, caption }`. It carries n
 taste, style or item bodies; `view=full` returns full boards. `GET /api/mood-boards/pins?mediaKey=<key>` or
 `?imageUrl=<url>` returns `{ id, name, pinnedItemId }` for every board, where
 `pinnedItemId` is the item that asset is pinned as, or `null`. A `mediaKey` takes
-precedence, so an asset pinned only by URL is found with `imageUrl`.
+precedence, so an asset pinned only by URL is found with `imageUrl`. `GET
+/api/mood-boards/:id` returns one full board and adds `width` and `height` to each
+item whose picture is on this machine. Sizes are read from the files, not stored.
 
 ## Operator workspace status
 

@@ -5,9 +5,19 @@ import {
   signalActivityCandidate,
   signalActivityCandidates,
   signalTouchpointCandidates,
+  isEphemeralSignalRow,
 } from './signalSync.js';
 
 describe('signalSync pure helpers', () => {
+  describe('isEphemeralSignalRow', () => {
+    it.each([{ expireTimer: 3600 }, { isViewOnce: 1 }, { isErased: 1 }])('flags %j', (row) => {
+      expect(isEphemeralSignalRow(row)).toBe(true);
+    });
+    it.each([{}, { expireTimer: null, isViewOnce: 0, isErased: 0 }])('keeps %j', (row) => {
+      expect(isEphemeralSignalRow(row)).toBe(false);
+    });
+  });
+
   describe('signalTimestampToDate', () => {
     it('converts a millisecond epoch value', () => {
       const ms = Date.UTC(2024, 5, 1, 12, 0, 0);

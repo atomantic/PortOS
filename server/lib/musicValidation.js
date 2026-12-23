@@ -30,7 +30,7 @@ const blankToUndefined = (s) => {
 // block, not a document.
 const designerPickerShape = {
   ...musicDesignerFields,
-  providerId: z.string().max(128).optional().transform(blankToUndefined),
+  providerId: z.string().max(200).optional().transform(blankToUndefined),
   model: z.string().max(256).optional().transform(blankToUndefined),
   effort: z.string().max(64).optional().transform(blankToUndefined),
 };

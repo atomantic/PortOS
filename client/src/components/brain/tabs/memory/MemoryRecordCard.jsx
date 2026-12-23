@@ -3,6 +3,7 @@ import { Edit2, Trash2, Save, CheckCircle2, Library, MessageSquareText, Target }
 import AddToThreadButton from '../../../threads/AddToThreadButton';
 import DevelopAsMenu from '../../../threads/DevelopAsMenu';
 import DevelopedAsLinks from '../../../threads/DevelopedAsLinks';
+import IdeaMatchLine from '../../../threads/IdeaMatchLine';
 import { createGoal } from '../../../../services/apiGoals.js';
 import toast from '../../../ui/Toast';
 import Banner from '../../../ui/Banner';
@@ -12,7 +13,7 @@ import CopyableId from '../../../ui/CopyableId';
 import { DevelopIdeaButton } from '../../IdeaWorkbench';
 import MemoryImagePreview from '../../MemoryImagePreview';
 import { PROJECT_STATUS_COLORS, IDEA_STATUS_COLORS, ADMIN_STATUS_COLORS } from '../../constants';
-import { timeAgo, formatDateNumeric } from '../../../../lib/formatters';
+import { timeAgo, formatCount, formatDateNumeric } from '../../../../lib/formatters';
 import MemoryRecordForm from './MemoryRecordForm';
 import { transcriptTeaser } from './memoryRecordApi.js';
 
@@ -56,7 +57,7 @@ const THREAD_KINDS = {
 
 export default function MemoryRecordCard({
   type, record, isSelected, basePath, search, confirmingDelete,
-  onMarkDone, onSendToCatalog, onEdit, onRequestDelete, onCancelDelete, onDelete, developedThreads,
+  onMarkDone, onSendToCatalog, onEdit, onRequestDelete, onCancelDelete, onDelete, developedThreads, ideaMatch,
 }) {
   const navigate = useNavigate();
   return (
@@ -123,6 +124,7 @@ export default function MemoryRecordCard({
                 <DevelopIdeaButton idea={record} onQueued={id => navigate(`/brain/ideas?view=workbench&draft=${encodeURIComponent(id)}`)} />
               </div>
               <DevelopedAsLinks kind="brain.idea" id={record.id} threads={developedThreads || []} />
+              {ideaMatch && <IdeaMatchLine key={ideaMatch.project.id} match={ideaMatch} />}
             </>
           )}
 
@@ -163,7 +165,7 @@ export default function MemoryRecordCard({
                 className="mt-1 w-full text-left rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent"
                 aria-label={`Read ${record.title || 'memory'}`}
               >
-                <span className="block text-sm text-gray-400 line-clamp-3 break-words">{transcriptTeaser(record.content)}</span>
+                <span className="text-sm text-gray-400 line-clamp-3 break-words">{transcriptTeaser(record.content)}</span>
                 <MemoryImagePreview record={record} />
                 <span className="mt-2 inline-flex min-h-[44px] items-center gap-1 text-xs text-port-accent">
                   <MessageSquareText size={13} aria-hidden="true" /> Read full entry
@@ -190,6 +192,7 @@ export default function MemoryRecordCard({
                 // the honest "Updated {import time}" rather than mislabeling it.
                 ? `Conversation ${timeAgo(record.sourceUpdatedAt || record.sourceCreatedAt)}`
                 : `Updated ${timeAgo(record.updatedAt)}`}
+              {record.longestMessageWords > 0 && ` · your longest message: ${formatCount(record.longestMessageWords)} words`}
             </p>
             <CopyableId id={record.id} />
           </div>

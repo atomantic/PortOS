@@ -32,7 +32,7 @@ const PROVIDERS = [
 ];
 vi.mock('./provider/providers.js', () => ({
   getProviderById: vi.fn(async (id) => PROVIDERS.find((provider) => provider.id === id) || null),
-  getAllProviders: vi.fn(async () => PROVIDERS),
+  getAllProviders: vi.fn(async () => ({ providers: PROVIDERS })),
 }));
 // The REAL resolver over that registry, not a hand-rolled stand-in: the whole
 // point of these cases is which pins the shared gate accepts, and a double would

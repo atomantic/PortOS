@@ -33,8 +33,6 @@ import { tmpdir } from 'os';
 import { basename, extname, join } from 'path';
 import { ensureDir, PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { withAbortTimeout } from '../../lib/abortTimeout.js';
-import { anyAbortSignal } from '../../lib/requestAbort.js';
 import {
   FAL_DEFAULT_IMAGE_VIDEO_MODEL,
   FAL_DEFAULT_TEXT_VIDEO_MODEL,
@@ -515,6 +513,7 @@ async function runFalVideo(job, jobId, {
     const submitted = await submitFalRequest({ apiKey, modelId, body, signal });
     markSubmitted();
     entry.cancelUrl = submitted.cancel_url;
+    entry.requestId = submitted.request_id;
     meta.falRequestId = submitted.request_id;
     const responseUrl = submitted.response_url;
 
@@ -531,19 +530,15 @@ async function runFalVideo(job, jobId, {
     if (polled.outcome === 'canceled') return finishFailure('Canceled');
     if (polled.outcome === 'failed') return finishFailure(polled.reason);
 
-    const buffer = await withAbortTimeout(FAL_DOWNLOAD_TIMEOUT_MS, async (timeoutSignal) => {
-      const downloadSignal = anyAbortSignal([timeoutSignal, signal]);
-      const retrievalDeadline = Date.now() + FAL_DOWNLOAD_TIMEOUT_MS;
-      const result = await readCompletedFalResult(responseUrl, { apiKey, signal: downloadSignal, deadline: retrievalDeadline });
-      const videoUrl = result?.video?.url || result?.video_url || result?.output?.video?.url;
-      if (typeof videoUrl !== 'string' || !videoUrl.trim()) {
-        throw new Error('fal.ai completed but returned no video URL');
-      }
-      emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
-      return Buffer.from(await readCompletedFalResult(videoUrl, {
-        signal: downloadSignal, deadline: retrievalDeadline, binary: true, binaryTimeoutMs: FAL_DOWNLOAD_TIMEOUT_MS, label: 'video download',
-      }));
-    });
+    const result = await readCompletedFalResult(responseUrl, { apiKey, signal, timeoutMs: FAL_DOWNLOAD_TIMEOUT_MS });
+    const outputUrl = result?.video?.url || result?.video_url || result?.output?.video?.url;
+    if (typeof outputUrl !== 'string' || !outputUrl.trim()) {
+      throw new Error('fal.ai completed but returned no video URL');
+    }
+    emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
+    const buffer = Buffer.from(await readCompletedFalResult(outputUrl, {
+      signal, timeoutMs: FAL_DOWNLOAD_TIMEOUT_MS, binary: true, label: 'video download',
+    }));
     if (entry.aborted) return finishFailure('Canceled');
     // fal reports no frame count, so the measured length is also what a
     // performance take's edit points index.

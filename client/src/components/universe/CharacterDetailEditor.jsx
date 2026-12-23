@@ -215,7 +215,7 @@ export default function CharacterDetailEditor({ draftMode = 'blur', ...props }) 
 }
 
 function CharacterDetailForm({ entry, universeId = null, onPatch, onExpand, expanding = false, disabled = false, actionsDisabled = false,
-  characters = [], portrait = null, identityControls = null, primaryActions = null, storyExtra = null, navigationId = null, onPageChange = null,
+  characters = [], portrait = null, identityControls = null, portraitActions = null, storyExtra = null, navigationId = null, onPageChange = null,
   contextLoading = false, saveHint = 'Edits save when you leave a field', videoDescriptionLimit = null, children }) {
   const [activePage, setActivePage] = useDrawerTab(`castSheet-${navigationId || entry?.id}`, 'attributes', SHEET_PAGE_IDS);
   // Keep visited pages mounted so pending list rows and local voice drafts survive
@@ -244,44 +244,41 @@ function CharacterDetailForm({ entry, universeId = null, onPatch, onExpand, expa
 
   return (
     <div className="space-y-3">
-      {(universeId || onExpand) && <div className="flex flex-wrap items-center justify-end gap-2">
-        {universeId && (<Link
-        to={`/voices?${new URLSearchParams({ universeId, characterId: entry.id })}`}
-        className="inline-flex items-center gap-1 text-xs text-port-accent hover:underline"
-      >
-        <Mic size={14} /> Create or assign a voice in Voice Studio
-      </Link>)}
-        {onExpand ? (
-          <button type="button" onClick={onExpand} disabled={expanding || disabled || actionsDisabled}
-            className="inline-flex min-h-[40px] items-center gap-1.5 px-3 py-2 text-xs rounded border border-port-accent/40 bg-port-accent/10 text-port-accent hover:bg-port-accent/20 disabled:opacity-40"
-            title={`Fill blank fields on ${entry.name} via one LLM call. Populated fields are preserved.`}>
-            {expanding ? <Loader2 size={14} className="animate-spin" /> : <WandSparkles size={14} />}
-            AI: expand character
-          </button>
-        ) : null}
-      </div>}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_240px] items-start">
-        <div className="min-w-0 rounded-lg border border-port-border bg-port-card p-3 space-y-3 lg:col-start-1 lg:row-start-1">
-          {renderFields([SECTIONS.find(section => section.key === 'visualIdentity').fields[0]])}
-          {primaryActions}
-        </div>
-        <aside className="min-w-0 space-y-3 lg:col-start-2 lg:row-start-1 lg:row-span-2" aria-label={`${entry.name} identity`}>
-          <div className={`rounded-lg border border-port-accent/30 bg-port-accent/5 p-3 lg:p-4 grid gap-3 ${portrait ? 'grid-cols-[80px_minmax(0,1fr)] lg:grid-cols-1' : 'grid-cols-1'}`}>
-            {portrait ? <div className="flex justify-center">{portrait}</div> : null}
-            <div className="space-y-3">
-              <div className="lg:text-center">
-                {(disabled || saveHint) && <p className="text-xs text-gray-500">{disabled ? 'Read-only character' : saveHint}</p>}
-              </div>
-              {identityControls}
-              {renderFields([...SECTIONS[0].fields.slice(0, 2)])}
-              <DraftField field={{ ...HEIGHT_FIELD, placeholder: heightPlaceholder(entry.age) }} value={characterHeightStat(entry)}
-                onCommit={(value) => patchField('stats', withHeightStat(entry.stats, value))} disabled={disabled} idPrefix={entry.id} />
-              {renderFields([SECTIONS[0].fields[2], SECTIONS[0].fields.find(field => field.name === 'role')])}
-            </div>
+      {/* The aside is first in the DOM so the portrait leads on narrow screens. */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_minmax(0,1fr)] items-start">
+        <aside className="min-w-0 space-y-3" aria-label={`${entry.name} identity`}>
+          {portrait}
+          {portraitActions}
+          <div className="rounded-lg border border-port-accent/30 bg-port-accent/5 p-3 lg:p-4 space-y-3">
+            {(disabled || saveHint) && <p className="text-xs text-port-text-muted">{disabled ? 'Read-only character' : saveHint}</p>}
+            {identityControls}
+            {renderFields([...SECTIONS[0].fields.slice(0, 2)])}
+            <DraftField field={{ ...HEIGHT_FIELD, placeholder: heightPlaceholder(entry.age) }} value={characterHeightStat(entry)}
+              onCommit={(value) => patchField('stats', withHeightStat(entry.stats, value))} disabled={disabled} idPrefix={entry.id} />
+            {renderFields([SECTIONS[0].fields[2], SECTIONS[0].fields.find(field => field.name === 'role')])}
           </div>
           {listSection('stats')}
         </aside>
-        <div className="min-w-0 space-y-3 lg:col-start-1 lg:row-start-2">
+        <div className="min-w-0 space-y-3">
+          {(universeId || onExpand) && <div className="flex flex-wrap items-center justify-end gap-2">
+            {universeId && (<Link
+            to={`/voices?${new URLSearchParams({ universeId, characterId: entry.id })}`}
+            className="inline-flex items-center gap-1 text-xs text-port-accent hover:underline"
+          >
+            <Mic size={14} /> Create or assign a voice in Voice Studio
+          </Link>)}
+            {onExpand ? (
+              <button type="button" onClick={onExpand} disabled={expanding || disabled || actionsDisabled}
+                className="inline-flex min-h-[40px] items-center gap-1.5 px-3 py-2 text-xs rounded border border-port-accent/40 bg-port-accent/10 text-port-accent hover:bg-port-accent/20 disabled:opacity-40"
+                title={`Fill blank fields on ${entry.name} via one LLM call. Populated fields are preserved.`}>
+                {expanding ? <Loader2 size={14} className="animate-spin" /> : <WandSparkles size={14} />}
+                AI: expand character
+              </button>
+            ) : null}
+          </div>}
+          <div className="rounded-lg border border-port-border bg-port-card p-3">
+            {renderFields([SECTIONS.find(section => section.key === 'visualIdentity').fields[0]])}
+          </div>
           <TabPills tabs={SHEET_PAGES} activeTab={activePage} onChange={setActivePage}
             variant="pills" size="sm" mobileCompact ariaLabel={`${entry.name} sheet page`} controlsIdPrefix={`${entry.id}-sheet`} />
           {SHEET_PAGES.map((page) => (

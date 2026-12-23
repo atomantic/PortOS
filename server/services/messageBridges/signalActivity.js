@@ -23,7 +23,7 @@ export async function recordSignalBridgeActivity(accountId, rows) {
   const [{ recordEvents }, { autoLogTouchpoints }, timezone] = await Promise.all([
     import('../humanActivity.js'), import('../tribe.js'), getUserTimezone(),
   ]);
-  await recordEvents(signalActivityCandidates(messages).map(event => ({ ...event, accountId })));
+  await recordEvents(signalActivityCandidates(messages).map(event => ({ ...event, accountId })), { fromSync: true });
   await autoLogTouchpoints(signalTouchpointCandidates(messages, timezone).map(touchpoint => ({
     ...touchpoint,
     dedupeKey: `msg:${accountId}:${touchpoint.dedupeKey}`,

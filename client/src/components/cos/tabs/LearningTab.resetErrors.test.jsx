@@ -21,14 +21,12 @@ const NOT_FOUND = 'Task type "example-task" not found in learning data';
 
 beforeEach(() => {
   api.getCosLearningDashboard.mockResolvedValue({
-    learning: { totals: { completed: 12, succeeded: 10, failed: 2, successRate: 83 }, recommendations: [] },
-    performance: { topPerformers: [], needsAttention: [] },
-    skipped: { skippedCount: 1, skippedTypes: [{ taskType: 'example-task', successRate: 10, attempts: 5 }] },
-    durations: {},
-    routing: { matrix: [] },
-    confidence: {},
+    totals: { completed: 12, succeeded: 10, failed: 2, successRate: 83, avgDurationMin: 1 },
+    tasks: [{
+      taskType: 'example-task', completed: 5, succeeded: 1, failed: 4, successRate: 20, rateSource: 'lifetime',
+      lastCompleted: new Date().toISOString(), lastFailure: null, errors: [],
+    }],
     feedback: { total: 0 },
-    dismissed: [],
   });
   api.getReviewerVerdictStats.mockResolvedValue({ runs: 0, reports: 0, byReviewer: [], bySize: [] });
 });

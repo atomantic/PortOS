@@ -96,23 +96,6 @@ export const cosConfigSchema = z.object({
   completedAgentRetentionMs: z.number().int().min(0).optional(),
   embeddingProviderId: z.string().optional(),
   embeddingModel: z.string().optional(),
-  // Optional confidence gate, off by default. Partial objects are field-merged
-  // in updateConfig(); when both thresholds are in this patch, low must not
-  // exceed high (the merge also checks stored siblings).
-  confidenceAutoApproval: z.object({
-    enabled: z.boolean().optional(),
-    highThreshold: z.number().int().min(0).max(100).optional(),
-    lowThreshold: z.number().int().min(0).max(100).optional(),
-    minSamples: z.number().int().min(1).optional(),
-  }).strict().superRefine((value, ctx) => {
-    if (value.lowThreshold != null && value.highThreshold != null && value.lowThreshold > value.highThreshold) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['lowThreshold'],
-        message: 'lowThreshold must be less than or equal to highThreshold',
-      });
-    }
-  }).optional(),
   // Safety-kind gate (#2440): which outward kinds wait for the user's approval.
   // updateConfig() field-merges the object; alwaysApproveKinds, when present,
   // replaces the list.

@@ -38,7 +38,7 @@ import { finishPreflightCard, cardIdForRequest, reportPreflightStep } from '../p
 import { listProviders } from '../provider/providers.js';
 import { recordDeferredPerpetualDispatch } from './cosPerpetualDrain.js';
 import { resolveTaskInputHook, prepareManagedAppImprovementTask } from './cosManagedAppPreparation.js';
-import { resolveConfidenceApproval, applyOnDemandConsent, stampApprovalReason } from './cosImprovementPolicy.js';
+import { resolveTaskApproval, applyOnDemandConsent, stampApprovalReason } from './cosImprovementPolicy.js';
 import { createActiveTypeCheck, improvementQueuePauseUntil, improvementTaskType, isActiveTaskStatus, refillWaitsForCleanup } from './cosImprovementQueuePolicy.js';
 import { settleClosedBlockedClaims, settleClosedWithheldReviews, settleDueBlockedCoordinators } from './cosBlockedImprovementTasks.js';
 
@@ -545,7 +545,6 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
  */
 export async function generateSelfImprovementTaskForType(taskType, state, options = {}) {
   const { providerOverride = null, targetModels = null } = options;
-  if (taskType === 'development-watchdog') return null;
   const taskSchedule = await import('../taskSchedule.js');
   const { getTaskPrompt } = await import('../taskPromptService.js');
   const interval = await taskSchedule.getTaskInterval(taskType);
@@ -672,7 +671,7 @@ export async function generateSelfImprovementTaskForType(taskType, state, option
     description = description.replace(/\{repoSyncReport\}/g, () => repoSync.block);
   }
 
-  const approval = await resolveConfidenceApproval(state, `self-improve:${taskType}`, `Task self-improve:${taskType}`, metadata);
+  const approval = await resolveTaskApproval(state, `self-improve:${taskType}`, `Task self-improve:${taskType}`, metadata);
   stampApprovalReason(metadata, approval);
 
   // Self-improvement tasks do not pass through the managed-app prompt renderer,

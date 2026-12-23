@@ -2,7 +2,7 @@ import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextar
 import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useSearchParams, useLocation, Link } from '../lib/router/index.js';
-import { ArrowLeft, Download, ImageIcon, LayoutGrid, Palette, Plus, Save, Sparkles } from '../components/icons';
+import { ArrowLeft, Download, ImageIcon, LayoutGrid, Palette, Plus, Save, Sparkles, X } from '../components/icons';
 import Drawer from '../components/Drawer';
 import MediaImage from '../components/MediaImage';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -13,7 +13,7 @@ import { PromptFromMediaModal } from '../components/media/PromptFromMedia';
 import MediaLightbox from '../components/media/MediaLightbox';
 import MoodBoardAddPanel from '../components/moodBoard/MoodBoardAddPanel';
 import MoodBoardImportPanel from '../components/moodBoard/MoodBoardImportPanel';
-import MoodBoardItemCard from '../components/moodBoard/MoodBoardItemCard';
+import MoodBoardPinWall, { someUnanalyzed } from '../components/moodBoard/MoodBoardPinWall';
 import SavedAnalysisCard from '../components/moodBoard/SavedAnalysisCard';
 import MoodBoardGeneratePanel from '../components/moodBoard/MoodBoardGeneratePanel';
 import MoodBoardUsedBy from '../components/moodBoard/MoodBoardUsedBy';
@@ -24,7 +24,6 @@ import VideoFramePicker from '../components/moodBoard/VideoFramePicker';
 import useMoodBoardData from '../components/moodBoard/useMoodBoardData';
 import usePreviewRoute from '../hooks/usePreviewRoute';
 import useContainerWidth from '../hooks/useContainerWidth';
-import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { moodBoardItemSrc, moodBoardItemVideoSrc, moodBoardItemAnalysisSource, moodBoardPosterSrc } from '../lib/moodBoardItemSrc';
 import { moodBoardItemPrompt, isMoodBoardItemAnalyzed } from '../lib/moodBoardAnalysis';
 import { formatCount } from '../lib/formatters';
@@ -35,8 +34,8 @@ import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 const DESCRIPTION_LIMIT = 5000;
 
 const NO_ITEMS = [];
-// Board tools share one panel: a side rail on wide boards, a sheet on phones.
-// The open tool is `?tool=` so it is linkable; the last one used is remembered.
+// Board tools stay closed until asked for: a side rail on wide boards, a sheet on phones.
+// The open tool is `?tool=`, so it is linkable.
 const BOARD_TOOLS = [
   { id: 'add', label: 'Add', icon: Plus },
   { id: 'import', label: 'Import', icon: Download },
@@ -45,8 +44,7 @@ const BOARD_TOOLS = [
   { id: 'collage', label: 'Collage', icon: LayoutGrid },
 ];
 const BOARD_TOOL_IDS = BOARD_TOOLS.map((t) => t.id);
-const BOARD_TOOL_STORAGE_KEY = 'portos.moodBoard.tool';
-// Matches `@4xl/board` (56rem), where the rail column appears.
+// Wide enough for the tools in the header and the rail beside the pins.
 const WIDE_BOARD_PX = 896;
 
 export default function MoodBoardDetail() {
@@ -57,11 +55,38 @@ export default function MoodBoardDetail() {
 }
 
 
-function BoardToolSurface({ wide, sheetOpen, onClose, children }) {
+// One labelled row of tools, in the header on wide boards and pinned above the pins on phones.
+// Both bars reach into `<main>`'s padding, which sticky positions are measured from.
+function BoardToolRow({ wide, openTool, onSelect, navRef }) {
+  return (
+    <nav ref={navRef} aria-label="Board tools" className={wide ? 'flex shrink-0 items-center gap-1' : 'sticky -top-4 z-20 -mx-4 flex border-y border-port-border bg-port-card/95 px-2 md:-top-6 md:-mx-6'}>
+      {BOARD_TOOLS.map(({ id, label, icon: Icon }) => {
+        const open = openTool === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            data-tool={id}
+            aria-expanded={open}
+            onClick={() => onSelect(id)}
+            className={wide
+              ? `inline-flex min-h-[40px] pointer-coarse:min-h-11 items-center gap-1.5 rounded px-2.5 text-sm ${open ? 'bg-port-accent/15 text-port-accent' : 'text-port-text-muted hover:bg-port-card hover:text-port-text'}`
+              : 'flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] text-port-text-muted hover:text-port-text'}
+          >
+            <Icon className={wide ? 'h-4 w-4' : 'h-5 w-5'} aria-hidden="true" />
+            {label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+function BoardToolSurface({ title, railOpen, sheetOpen, onCloseRail, onCloseSheet, children }) {
   const railRef = useRef(null);
   const drawerRef = useRef(null);
   // The portal target stays stable so drafts, uploads and generations survive
-  // closing the drawer or moving the tools between the drawer and the rail.
+  // closing the tools or moving them between the drawer and the rail.
   const [host] = useState(() => typeof document === 'undefined' ? null : document.createElement('div'));
 
   useLayoutEffect(() => {
@@ -73,12 +98,18 @@ function BoardToolSurface({ wide, sheetOpen, onClose, children }) {
     <>
       <aside
         aria-label="Board tools"
-        hidden={!wide}
-        className="min-w-0 sticky top-0 max-h-[calc(100dvh-2rem)] overflow-y-auto"
+        hidden={!railOpen}
+        className="sticky top-12 max-h-[calc(100dvh-6rem)] min-w-0 overflow-y-auto"
       >
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-port-text">{title}</h2>
+          <button type="button" onClick={onCloseRail} aria-label="Close board tools" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-port-text-muted hover:text-port-text">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
         <div ref={railRef}>{host ? null : children}</div>
       </aside>
-      <Drawer open={sheetOpen} onClose={onClose} title="Board tools" closeLabel="Close board tools" placement="bottom">
+      <Drawer open={sheetOpen} onClose={onCloseSheet} title="Board tools" closeLabel="Close board tools" placement="bottom">
         <div ref={drawerRef} />
       </Drawer>
       {host ? createPortal(children, host) : null}
@@ -97,16 +128,14 @@ function MoodBoardEditor({ id }) {
   } = useMoodBoardData(id);
   useRecordTitle(board?.name);
   const [styleDirty, setStyleDirty] = useState(false);
-  const guard = useUnsavedChangesGuard(metaDirty || styleDirty);
+  const [pinDrafts, setPinDrafts] = useState(0);
+  const countPinDrafts = (change) => setPinDrafts((count) => count + change);
+  const guard = useUnsavedChangesGuard(metaDirty || styleDirty || pinDrafts > 0);
 
   const [replacePrompt, setReplacePrompt] = useState(false);
-  const [confirmingItemId, setConfirmingItemId] = useState(null);
-  const removeItemTriggerRef = useRef(null);
-  const cancelItemRemoval = () => {
-    setConfirmingItemId(null);
-    removeItemTriggerRef.current?.focus();
-  };
-
+  const [editingName, setEditingName] = useState(false);
+  const nameFieldRef = useRef(null);
+  useEffect(() => { if (editingName) nameFieldRef.current?.select(); }, [editingName]);
   const [playingItemId, setPlayingItemId] = useState(null);
 
   // Per-item prompt-from-media analysis (#4188 Phase 3). Track the item by id
@@ -129,18 +158,15 @@ function MoodBoardEditor({ id }) {
   const wide = rootWidth ? rootWidth >= WIDE_BOARD_PX : (typeof window === 'undefined' || window.innerWidth >= 1024);
   const toolParam = searchParams.get('tool');
   const urlTool = BOARD_TOOL_IDS.includes(toolParam) ? toolParam : null;
-  const [lastTool, setLastTool] = useState(() => {
-    const saved = safeReadStorage(BOARD_TOOL_STORAGE_KEY);
-    return BOARD_TOOL_IDS.includes(saved) ? saved : 'add';
-  });
-  const activeTool = urlTool || lastTool;
+  const activeTool = urlTool || 'add';
   // The sheet is open only on the history entry the phone tool row pushed, so
   // a `?tool=` written by the desktop rail (or a shared link) never pops it
   // open, and closing it is always one step back.
   const location = useLocation();
   const sheetEntry = Boolean(location.state?.boardToolSheet);
   const sheetOpen = !wide && Boolean(urlTool) && sheetEntry;
-  const toolsVisible = wide || sheetOpen;
+  const railOpen = wide && Boolean(urlTool);
+  const toolsVisible = railOpen || sheetOpen;
   // Mount each tool panel only when first revealed (on desktop rail or opened
   // phone sheet), then keep it mounted so drafts and uploads survive switching.
   const [visitedTools, setVisitedTools] = useState(() => new Set());
@@ -149,18 +175,34 @@ function MoodBoardEditor({ id }) {
     setVisitedTools((prev) => new Set(prev).add(activeTool));
   }, [toolsVisible, activeTool, visitedTools]);
   const selectTool = useCallback((tool) => {
-    setLastTool(tool);
-    safeWriteStorage(BOARD_TOOL_STORAGE_KEY, tool);
     const opening = !wide && !sheetOpen;
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      next.set('tool', tool);
+      if (tool) next.set('tool', tool); else next.delete('tool');
       return next;
     }, opening
-      ? { state: { boardToolSheet: true } }
+      // Always its own entry: closing goes one step back, which would leave the page if this one were reused.
+      ? { replace: false, state: { boardToolSheet: true } }
       : { replace: true, state: sheetOpen ? { boardToolSheet: true } : undefined });
   }, [setSearchParams, wide, sheetOpen]);
   const closeSheet = useCallback(() => navigate(-1), [navigate]);
+  const toolRowRef = useRef(null);
+  const closeRail = () => {
+    toolRowRef.current?.querySelector(`[data-tool="${activeTool}"]`)?.focus();
+    selectTool(null);
+  };
+  // A board with nothing on it opens ready to add the first picture. On a phone
+  // the empty message offers the same tool, so no sheet covers the page unasked.
+  // In a layout effect, so it cannot land after an early click on another tool.
+  const offeredAddRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!board || offeredAddRef.current) return;
+    offeredAddRef.current = true;
+    if (wide && !urlTool && !board.items?.length) selectTool('add');
+  }, [board, wide, urlTool, selectTool]);
+
+  const [demoOpen, setDemoOpen] = useState(false);
+  const openDemo = useCallback(() => setDemoOpen(true), []);
 
   const items = Array.isArray(board?.items) ? board.items : NO_ITEMS;
 
@@ -205,14 +247,6 @@ function MoodBoardEditor({ id }) {
     const target = previewables.find((item) => item.id === itemId);
     if (target) setPreview(target);
   };
-  const requestRemoveItem = (itemId, trigger) => {
-    removeItemTriggerRef.current = trigger;
-    setConfirmingItemId(itemId);
-  };
-  const removeItem = (itemId) => {
-    setConfirmingItemId(null);
-    return handleRemoveItem(itemId);
-  };
   const addItem = (item) => {
     setBoard((prev) => prev ? {
       ...prev,
@@ -222,7 +256,7 @@ function MoodBoardEditor({ id }) {
 
   if (loading) {
     return (
-      <div className="max-w-7xl mx-auto">
+      <div className="min-w-0">
         <PageSkeleton
           label="Loading mood board"
           titleWidthClass="w-56"
@@ -253,6 +287,7 @@ function MoodBoardEditor({ id }) {
   }
 
   const analyzedCount = items.filter(isMoodBoardItemAnalyzed).length;
+  const analyzedNote = !analyzedCount ? '' : someUnanalyzed(items) ? ` · ${formatCount(analyzedCount)} analyzed` : ' · all analyzed';
   const posterSrc = moodBoardPosterSrc(board);
 
   const renderToolPanel = (toolId) => {
@@ -267,55 +302,77 @@ function MoodBoardEditor({ id }) {
   };
 
   return (
-    <div ref={rootRef} className="@container/board min-w-0 max-w-7xl mx-auto space-y-4">
-      {/* One compact header: the pins start right below it. */}
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="sr-only">{board.name || 'Mood board'}</h1>
+    <div ref={rootRef} className="min-w-0 space-y-3">
+      {/* One compact header: the pins start right below it. On wide boards it stays in reach while they scroll. */}
+      <header className={`flex flex-wrap items-center gap-x-3 gap-y-2 ${wide ? 'sticky -top-4 z-20 -mx-4 -mt-4 border-b border-port-border bg-port-card/95 px-4 py-1.5 md:-top-6 md:-mx-6 md:-mt-6 md:px-6' : ''}`}>
         <button
           type="button"
           onClick={() => navigate('/mood-boards')}
           aria-label="Back to boards"
-          className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center rounded text-gray-400 hover:text-white transition-colors"
+          className="-ml-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-port-text-muted transition-colors hover:text-port-text"
         >
-          <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </button>
         <button
           type="button"
           onClick={() => selectTool('style')}
           aria-label="Board style and poster"
-          className="w-11 h-11 shrink-0 rounded overflow-hidden border border-port-border bg-port-bg flex items-center justify-center text-gray-600"
+          className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded border border-port-border bg-port-bg text-port-text-muted"
         >
           {posterSrc
-            ? <MediaImage thumbnail src={posterSrc} alt="" className="w-full h-full object-cover" />
-            : <ImageIcon className="w-5 h-5" aria-hidden="true" />}
+            ? <MediaImage thumbnail src={posterSrc} alt="" className="h-full w-full object-cover" />
+            : <ImageIcon className="h-5 w-5" aria-hidden="true" />}
         </button>
         <div className="min-w-0 flex-[1_1_14rem]">
-          <label htmlFor="board-name" className="sr-only">Name</label>
-          <input
-            id="board-name"
-            type="text"
-            value={name}
-            maxLength={200}
-            onChange={(e) => setName(e.target.value)}
-            className="block w-full bg-transparent border border-transparent hover:border-port-border focus:border-port-accent rounded px-1.5 py-0.5 -ml-1.5 text-lg font-semibold text-white outline-none"
-          />
-          <p className="text-xs text-gray-400">
-            {formatCount(items.length)} item{items.length === 1 ? '' : 's'} · {formatCount(analyzedCount)} analyzed
-          </p>
+          <h1 className="sr-only">{board.name || 'Mood board'}</h1>
+          {editingName || nameDirty ? (
+            <input
+              ref={nameFieldRef}
+              type="text"
+              aria-label="Name"
+              value={name}
+              maxLength={200}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => setEditingName(false)}
+              className="-my-px -ml-1.5 block w-full rounded border border-port-border px-1.5 text-lg font-semibold text-port-text outline-none focus:border-port-accent focus-visible:-outline-offset-2!"
+            />
+          ) : (
+            <button
+              type="button"
+              title="Rename board"
+              aria-label={`Rename ${board.name || 'Mood board'}`}
+              onClick={() => setEditingName(true)}
+              className="block max-w-full truncate rounded text-left text-lg font-semibold text-port-text hover:text-port-accent"
+            >
+              {board.name || 'Mood board'}
+            </button>
+          )}
+          <div className="flex flex-wrap items-center gap-x-3 text-xs text-port-text-muted">
+            <p>
+              {formatCount(items.length)} item{items.length === 1 ? '' : 's'}
+              {analyzedNote}
+            </p>
+            {board.taste?.demoHtml ? (
+              <button type="button" aria-expanded={demoOpen} aria-controls="board-design-demo" onClick={() => setDemoOpen(!demoOpen)} className="text-port-accent hover:underline pointer-coarse:-my-3.5 pointer-coarse:min-h-11">
+                {demoOpen ? 'Hide design demo' : 'Design demo'}
+              </button>
+            ) : null}
+            <MoodBoardUsedBy boardId={id} />
+          </div>
         </div>
-        {nameDirty || (savingMeta && !descriptionDirty) ? (
+        {wide ? <BoardToolRow wide navRef={toolRowRef} openTool={railOpen ? activeTool : null} onSelect={(tool) => selectTool(railOpen && tool === activeTool ? null : tool)} /> : null}
+        {/* The Board prompt has its own Save beside it; with the tools closed, this one covers it. */}
+        {nameDirty || (descriptionDirty && !toolsVisible) || (savingMeta && !descriptionDirty) ? (
           <button
             type="button"
             onClick={handleSaveMeta}
             disabled={savingMeta || isTextOverLimit(description, DESCRIPTION_LIMIT)}
-            className="port-btn port-btn-primary min-h-[40px] flex gap-1.5"
+            className="port-btn port-btn-primary flex min-h-[40px] gap-1.5"
           >
-            <Save className="w-4 h-4" aria-hidden="true" /> Save
+            <Save className="h-4 w-4" aria-hidden="true" /> Save
           </button>
         ) : null}
       </header>
-
-      <MoodBoardUsedBy boardId={id} />
 
       <UnsavedChangesConfirm
         guard={guard}
@@ -323,59 +380,42 @@ function MoodBoardEditor({ id }) {
         onDiscard={guard.proceed}
       />
 
-      {!wide ? (
-        // Phones reach every tool from one row that stays put while pins scroll.
-        <nav aria-label="Board tools" className="sticky top-0 z-20 -mx-1 flex bg-port-bg/95 border-b border-port-border">
-          {BOARD_TOOLS.map(({ id: toolId, label, icon: Icon }) => (
-            <button
-              key={toolId}
-              type="button"
-              onClick={() => selectTool(toolId)}
-              className="flex-1 min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-[11px] text-gray-400 hover:text-white"
-            >
-              <Icon className="w-5 h-5" aria-hidden="true" />
-              {label}
-            </button>
-          ))}
-        </nav>
-      ) : null}
+      {!wide ? <BoardToolRow openTool={sheetOpen ? activeTool : null} onSelect={selectTool} /> : null}
 
-      <MoodBoardDesignDemo board={board} onBoardChange={setBoard} />
+      <MoodBoardDesignDemo board={board} open={demoOpen} onOpen={openDemo} onBoardChange={setBoard} />
 
-      <div className="grid grid-cols-1 @4xl/board:grid-cols-[minmax(0,1fr)_24rem] gap-6 items-start">
-        <section aria-label="Mood board items" className="min-w-0 space-y-3">
+      <div className={`grid items-start gap-5 ${railOpen ? 'grid-cols-[minmax(0,1fr)_24rem]' : 'grid-cols-1'}`}>
+        <section aria-label="Mood board items" tabIndex={-1} className="min-w-0">
           {items.length === 0 ? (
-            <div className="text-gray-400 text-sm py-12 text-center border border-dashed border-port-border rounded">
-              No items yet. Pin an image or note to get started.
+            <div className="flex min-h-64 flex-col items-center justify-center gap-4 rounded-md border border-dashed border-port-border p-6 text-center text-sm text-port-text-muted">
+              <p>No items yet. Pin an image, a video or a note to get started.</p>
+              {toolsVisible ? null : (
+                <button type="button" onClick={() => selectTool('add')} className="port-btn port-btn-primary min-h-[44px] flex gap-1.5">
+                  <Plus className="h-4 w-4" aria-hidden="true" /> Add to board
+                </button>
+              )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))]">
-              {items.map((item, index) => (
-                <MoodBoardItemCard
-                  key={item.id}
-                  item={item}
-                  position={index + 1}
-                  playing={playingItemId === item.id}
-                  confirmingRemoval={confirmingItemId === item.id}
-                  extracting={extractingItemId === item.id}
-                  rendering={renderingItemId === item.id}
-                  onPlay={setPlayingItemId}
-                  onPreview={openPreview}
-                  onUpdateText={handleUpdateItemText}
-                  onRequestRemove={requestRemoveItem}
-                  onRemove={removeItem}
-                  onCancelRemove={cancelItemRemoval}
-                  onExtractFrames={handleExtractFrames}
-                  onPickFrames={setPickingFramesItemId}
-                  onRender={handleRenderItem}
-                  onAnalyze={setAnalyzeItemId}
-                />
-              ))}
-            </div>
+            <MoodBoardPinWall
+              items={items}
+              playingItemId={playingItemId}
+              extractingItemId={extractingItemId}
+              renderingItemId={renderingItemId}
+              leaveGuard={guard}
+              onDraftChange={countPinDrafts}
+              onPlay={setPlayingItemId}
+              onPreview={openPreview}
+              onUpdateText={handleUpdateItemText}
+              onRemove={handleRemoveItem}
+              onExtractFrames={handleExtractFrames}
+              onPickFrames={setPickingFramesItemId}
+              onRender={handleRenderItem}
+              onAnalyze={setAnalyzeItemId}
+            />
           )}
         </section>
 
-        <BoardToolSurface wide={wide} sheetOpen={sheetOpen} onClose={closeSheet}>
+        <BoardToolSurface title={BOARD_TOOLS.find((tool) => tool.id === activeTool).label} railOpen={railOpen} sheetOpen={sheetOpen} onCloseRail={closeRail} onCloseSheet={closeSheet}>
           <div className="space-y-3">
             {/* The board-wide prompt is long prose, so it gets a real multi-line
                 field beside the tools rather than a line in the header. */}
@@ -428,23 +468,26 @@ function MoodBoardEditor({ id }) {
                 </div>
               ) : null}
             </details>
-            <TabPills
-              variant="pills"
-              size="xs"
-              stretch
-              mobileCompact
-              showActiveMobileLabel={false}
-              tabs={BOARD_TOOLS}
-              activeTab={activeTool}
-              onChange={selectTool}
-              ariaLabel="Board tool"
-              controlsIdPrefix="board-tool"
-            />
+            {/* The sheet covers the phone tool row, so it carries its own. */}
+            {wide ? null : (
+              <TabPills
+                variant="pills"
+                size="xs"
+                stretch
+                mobileCompact
+                showActiveMobileLabel={false}
+                tabs={BOARD_TOOLS}
+                activeTab={activeTool}
+                onChange={selectTool}
+                ariaLabel="Board tool"
+                controlsIdPrefix="board-tool"
+              />
+            )}
             {BOARD_TOOLS.map(({ id: toolId }) => {
               const isCurrent = activeTool === toolId;
               const mounted = (toolsVisible && isCurrent) || visitedTools.has(toolId);
               return (
-                <div key={toolId} id={`board-tool-${toolId}`} role="tabpanel" aria-labelledby={tabButtonId('board-tool', toolId)} hidden={!isCurrent}>
+                <div key={toolId} id={`board-tool-${toolId}`} {...(wide ? {} : { role: 'tabpanel', 'aria-labelledby': tabButtonId('board-tool', toolId) })} hidden={!isCurrent}>
                   {mounted ? renderToolPanel(toolId) : null}
                 </div>
               );
@@ -492,6 +535,9 @@ function MoodBoardEditor({ id }) {
           busy={extractingItemId === pickingFramesItem.id}
           onAdd={async (times) => {
             if (await handleAddPickedFrames(pickingFramesItem.id, times)) setPickingFramesItemId(null);
+          }}
+          onExtract={async (count) => {
+            if (await handleExtractFrames(pickingFramesItem.id, count)) setPickingFramesItemId(null);
           }}
           onClose={() => setPickingFramesItemId(null)}
         />

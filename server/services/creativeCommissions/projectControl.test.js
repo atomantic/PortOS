@@ -14,10 +14,6 @@ vi.mock('./store.js', () => ({
   sanitizeCommission: (raw) => raw,
 }));
 
-const getProviderByIdMock = vi.fn(async (id) => ({ id, type: 'tui' }));
-vi.mock('../provider/providers.js', () => ({ getProviderById: (...a) => getProviderByIdMock(...a) }));
-vi.mock('../../lib/aiToolkit/constants.js', () => ({ PROVIDER_TYPES: { CLI: 'cli', TUI: 'tui', API: 'api' } }));
-
 const listProjectsByCommissionIdMock = vi.fn(async () => []);
 const getProjectsByIdsMock = vi.fn(async () => []);
 const updateProjectMock = vi.fn(async () => ({}));
@@ -76,7 +72,6 @@ const project = (over = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getProviderByIdMock.mockImplementation(async (id) => ({ id, type: 'tui' }));
   readRawMock.mockResolvedValue(null);
   listIdsMock.mockResolvedValue([]);
   listProjectsByCommissionIdMock.mockResolvedValue([]);
@@ -115,7 +110,6 @@ describe('commissionStagePin', () => {
   it('inherits the default when nothing is pinned', async () => {
     readRawMock.mockResolvedValue(commission({ assignment: {} }));
     expect(await commissionStagePin('commission-1')).toBeNull();
-    expect(getProviderByIdMock).not.toHaveBeenCalled();
   });
 
   it('omits the model when only a provider is pinned — never ships model:null into task metadata', async () => {
@@ -126,22 +120,6 @@ describe('commissionStagePin', () => {
   it('inherits the default for an unknown commission', async () => {
     readRawMock.mockResolvedValue(null);
     expect(await commissionStagePin('commission-gone')).toBeNull();
-  });
-
-  it.each([
-    ['an api-type provider (no agent harness)', { id: 'gpt-4o', type: 'api' }],
-    ['a removed provider', null],
-    ['a disabled provider', { id: 'lmstudio-tui', type: 'tui', enabled: false }],
-  ])('drops the pin for %s', async (_label, provider) => {
-    readRawMock.mockResolvedValue(commission());
-    getProviderByIdMock.mockResolvedValue(provider);
-    expect(await commissionStagePin('commission-1')).toBeNull();
-  });
-
-  it('fails open when provider resolution throws', async () => {
-    readRawMock.mockResolvedValue(commission());
-    getProviderByIdMock.mockRejectedValue(new Error('toolkit hiccup'));
-    expect(await commissionStagePin('commission-1')).toBeNull();
   });
 });
 

@@ -156,7 +156,7 @@ describe('runSync cursor/persistence contract', () => {
     release();
     const [a, b] = await Promise.all([first, second]);
     expect(a).toBe(b); // same result object — the pass ran once
-    expect(recordEventsMock).toHaveBeenCalledTimes(1);
+    expect(recordEventsMock).toHaveBeenCalledExactlyOnceWith(expect.any(Array), { fromSync: true });
   });
 });
 

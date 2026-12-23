@@ -20,10 +20,11 @@
  * down through `check.config` (global) and `seriesConfig` (the selected series'
  * override for this check, when a series is selected).
  */
-import { memo, useEffect, useState } from 'react';
+import { memo, useState } from 'react';
 import { ChevronDown, ChevronRight, Loader2, Pencil, Sliders, Trash2 } from '../../icons';
 import ToggleSwitch from '../../ToggleSwitch';
 import CheckKindBadge from './CheckKindBadge';
+import useBaselineDraft from '../../../hooks/useBaselineDraft';
 import { SEVERITY_BADGE_CLASSES, checkMaturity } from '../../../lib/editorialChecks';
 
 const SEVERITY_LEVELS = ['high', 'medium', 'low'];
@@ -90,14 +91,11 @@ function CheckMaturityStrip({ stats, pending = false }) {
   );
 }
 
-function ConfigField({ checkId, field, value, disabled, onCommit, resetNonce = 0 }) {
+// The draft stays on screen while the page saves it, then follows the saved value.
+function ConfigField({ checkId, field, value, disabled, onCommit }) {
   const inputId = `cfg-${checkId}-${field.key}`;
-  const [draft, setDraft] = useState(value);
-  // Re-seed when the committed value changes underneath us (e.g. save resolved),
-  // OR when `resetNonce` bumps — used to revert the draft to the persisted value
-  // after a failed save, so the input never lingers on an unsaved threshold the
-  // runner won't use.
-  useEffect(() => { setDraft(value); }, [value, resetNonce]);
+  const { draft: { value: draft }, setDraft: setFields } = useBaselineDraft({ value });
+  const setDraft = (next) => setFields({ value: next });
 
   if (field.type === 'boolean') {
     return (
@@ -291,12 +289,14 @@ function EditorialCheckCard({
                   // with the global form's (`cfg-<checkId>-<key>`). `domBase` already
                   // folds in the section scope (#1628) so a fanned dual-scope check
                   // stays unique here too.
-                  key={field.key}
+                  // A failed save bumps the nonce, and another series is another record:
+                  // both drop the draft, so the input never lingers on a threshold the
+                  // runner won't use.
+                  key={`${seriesId}:${seriesResetNonce}:${field.key}`}
                   checkId={`series-${domBase}`}
                   field={field}
                   value={seriesConfig?.[field.key] ?? check.config?.[field.key]}
                   disabled={seriesSaving}
-                  resetNonce={seriesResetNonce}
                   // Send ONLY the changed key — the page merges it onto the freshest
                   // server-confirmed map, so a rapid second field edit (built before the
                   // first save lands) can't drop the first via a stale full-config snapshot.

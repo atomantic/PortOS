@@ -85,7 +85,7 @@ export function stageGroupKeyFor(key, config) {
 /**
  * The lowercased searchable string for one stage. Title and description are
  * what the issue asks for; the raw key rides along so a user who knows the
- * stage id (`brain-daily-digest`) can type it directly.
+ * stage id (`brain-classifier`) can type it directly.
  */
 export function stageHaystack(key, config) {
   return `${config?.name || ''} ${config?.description || ''} ${key || ''}`.toLowerCase();

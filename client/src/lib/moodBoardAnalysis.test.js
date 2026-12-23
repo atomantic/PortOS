@@ -8,7 +8,6 @@ import {
   boardPosterRenderCfg,
   isMoodBoardItemAnalyzed,
   moodBoardAnalysisFromResult,
-  moodBoardItemHasPrompt,
   moodBoardItemPrompt,
   posterStyleKey,
 } from './moodBoardAnalysis';
@@ -78,7 +77,6 @@ describe('moodBoardItemPrompt and helpers', () => {
       analysis: { prompt: 'analyzed prompt detail' },
     };
     expect(isMoodBoardItemAnalyzed(item)).toBe(true);
-    expect(moodBoardItemHasPrompt(item)).toBe(true);
     expect(moodBoardItemPrompt(item)).toBe('analyzed prompt detail');
   });
 
@@ -90,7 +88,6 @@ describe('moodBoardItemPrompt and helpers', () => {
       prompt: 'explicit prompt',
     };
     expect(isMoodBoardItemAnalyzed(item)).toBe(false);
-    expect(moodBoardItemHasPrompt(item)).toBe(true);
     expect(moodBoardItemPrompt(item)).toBe('explicit prompt');
   });
 
@@ -102,7 +99,6 @@ describe('moodBoardItemPrompt and helpers', () => {
       caption: 'gallery prompt stored in caption',
     };
     expect(isMoodBoardItemAnalyzed(galleryImage)).toBe(false);
-    expect(moodBoardItemHasPrompt(galleryImage)).toBe(true);
     expect(moodBoardItemPrompt(galleryImage)).toBe('gallery prompt stored in caption');
   });
 
@@ -120,7 +116,6 @@ describe('moodBoardItemPrompt and helpers', () => {
       caption: 'cute cat photo',
     };
     expect(isMoodBoardItemAnalyzed(pin)).toBe(false);
-    expect(moodBoardItemHasPrompt(pin)).toBe(false);
     expect(moodBoardItemPrompt(pin)).toBe('');
   });
 });

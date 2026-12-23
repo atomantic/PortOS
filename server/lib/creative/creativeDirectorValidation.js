@@ -98,7 +98,7 @@ export const creativeDirectorDirectiveSchema = z.object({
 // project record (round-trips through the JSONB `data` column verbatim), so it
 // needs no schema-version bump for federation.
 export const creativeDirectorStagePinSchema = z.object({
-  providerId: z.string().max(120).nullable().optional(),
+  providerId: z.string().max(200).nullable().optional(),
   model: z.string().max(200).nullable().optional(),
   effort: z.preprocess(emptyToUndefined, z.enum(EFFORT_LEVELS).nullable().optional()),
 }).strict();
@@ -164,7 +164,7 @@ export const creativeDirectorVideoDraftSchema = z.object({
     mode: z.enum(['silent', 'native', 'imported', 'generated']).default('native'),
     trackId: z.string().max(120).optional(),
     prompt: z.string().trim().max(1000).optional(),
-    providerId: z.string().max(120).optional(),
+    providerId: z.string().max(200).optional(),
     model: z.string().max(200).optional(),
   }).strict().default({ mode: 'native' }),
   reviewPolicy: z.enum(['review', 'autonomous']).default('review'),
@@ -173,7 +173,7 @@ export const creativeDirectorVideoDraftSchema = z.object({
 }).strict();
 
 export const creativeDirectorCompositionGenerateSchema = z.object({
-  providerId: z.string().min(1).max(120),
+  providerId: z.string().min(1).max(200),
   model: z.string().min(1).max(200),
   filmLook: filmLookSchema.nullable().optional(),
   shotLooks: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,80}$/), filmLookSchema).optional()
@@ -515,7 +515,7 @@ export const IMPORTER_PROSE_EXCERPT_MAX = 400_000;
 // LLM only consumes the head, so the schema is intentionally minimal.
 export const importerClassifySchema = z.object({
   source: importerSourceField,
-  providerOverride: z.preprocess(emptyToUndefined, z.string().trim().max(120).optional()),
+  providerOverride: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
   // Pinned model id for the chosen provider; '' from the UI ("Default model")
   // coerces to undefined so runStagedLLM falls back to the stage/provider
   // default model.
@@ -529,7 +529,7 @@ export const importerAnalyzeSchema = z.object({
   source: importerSourceField,
   // UI sends `''` for "no override picked"; coerce to undefined so the
   // server's `await getProviderById(undefined)` short-circuit kicks in.
-  providerOverride: z.preprocess(emptyToUndefined, z.string().trim().max(120).optional()),
+  providerOverride: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
   // Pinned model id for the chosen provider; '' from the UI ("Default model")
   // coerces to undefined so runStagedLLM falls back to the stage/provider
   // default model.
@@ -547,7 +547,7 @@ export const importerRetryIssuesSchema = z.object({
   source: importerSourceField,
   seriesName: z.string().trim().max(200).optional(),
   arcSummary: z.string().max(8000).optional(),
-  providerOverride: z.preprocess(emptyToUndefined, z.string().trim().max(120).optional()),
+  providerOverride: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
   modelOverride: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
   targetIssueCount: z.number().int().min(1).max(50).optional(),
 }).strict();

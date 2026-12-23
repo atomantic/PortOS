@@ -1,5 +1,6 @@
 /**
- * "Run next": move one waiting job to the head of its own swim lane.
+ * Where a waiting job stands in its own swim lane: a creative sketch behind every
+ * other job, and "Run next", which moves one job to the head.
  *
  * Only the order changes. Dispatch still walks the queue front to back and
  * still honours lane limits, holds, schedules and GPU quiet hours, so the
@@ -16,6 +17,23 @@ import { wakeWorker } from './scheduler.js';
 export const RUN_NEXT_NOT_FOUND = 'NOT_FOUND';
 export const RUN_NEXT_NOT_QUEUED = 'JOB_NOT_QUEUED';
 export const RUN_NEXT_ORDERED = 'JOB_IN_ORDERED_SEQUENCE';
+
+// A scheduled sketch set renders with nobody waiting for it.
+const isSketch = (job) => Boolean(job.params?.creativeSketch);
+
+/** Add a new job: a sketch goes last, any other job ahead of the sketches that wait in its lane. */
+export function placeInLine(job) {
+  const lane = jobSwimlane(job);
+  const mine = queue.filter((entry) => jobSwimlane(entry) === lane);
+  const lastOther = mine.findLastIndex((entry) => !isSketch(entry));
+  const next = isSketch(job) ? null : mine[lastOther + 1];
+  if (!next) {
+    queue.push(job);
+    return;
+  }
+  queue.splice(queue.indexOf(next), 0, job);
+  recomputeQueuePositions();
+}
 
 // A Director shot conditioned on the previous shot's frame belongs to an
 // ordered sequence: its place in line is part of the production plan.

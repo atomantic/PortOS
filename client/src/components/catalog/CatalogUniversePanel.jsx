@@ -155,8 +155,8 @@ export default function CatalogUniversePanel({ ingredient, context, onContextCha
     <button type="button" onClick={() => setDetailsOpen(true)} aria-haspopup="dialog" aria-expanded={detailsOpen} aria-label={`Universe: ${ownerSummary}`} title={`Universe: ${ownerSummary}`}
       className="inline-flex min-h-11 w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-port-border px-2 py-2 text-sm text-gray-300 hover:border-port-accent/40 hover:text-white sm:w-auto sm:max-w-56 sm:px-3">
       <Globe size={14} className="shrink-0" aria-hidden="true" />
-      {!owner && <span className="text-port-warning sm:hidden" aria-hidden="true">!</span>}
-      <span className={`hidden truncate sm:block ${owner ? '' : 'text-port-warning'}`}>Universe: {ownerSummary}</span>
+      {context?.status === 'conflict' && <span className="text-port-warning sm:hidden" aria-hidden="true">!</span>}
+      <span className={`hidden truncate sm:block ${context?.status === 'conflict' ? 'text-port-warning' : ''}`}>Universe: {ownerSummary}</span>
     </button>
     <Modal open={detailsOpen} onClose={closeDetails} usePortal ariaLabel="Universe ownership and usage" size="lg">
     <section className="rounded-lg border border-port-border bg-port-card p-4 space-y-3 min-w-0">
@@ -168,7 +168,7 @@ export default function CatalogUniversePanel({ ingredient, context, onContextCha
         <div className="min-w-0 text-sm">
           <span className="font-semibold text-white">Owning universe</span>
           {owner ? <Link to={threadRefUrl('universe', owner.refId)} className="ml-2 text-port-accent hover:underline break-words">{owner.refName || owner.refId}</Link>
-            : <span className="ml-2 text-port-warning">{context?.status === 'conflict' ? 'Conflicting owners — review required' : 'Ownership needs review'}</span>}
+            : <span className={`ml-2 ${context?.status === 'conflict' ? 'text-port-warning' : 'text-port-text-muted'}`}>{context?.status === 'conflict' ? 'Conflicting owners — review required' : 'Ownership needs review'}</span>}
         </div>
         <button type="button" onClick={() => open ? closeFork() : setOpen(true)} aria-expanded={open} disabled={busy} className="min-h-11 rounded border border-port-border px-3 py-2 text-xs text-port-accent hover:bg-port-accent/10 disabled:opacity-40">{open ? 'Close fork controls' : owner || readOnly ? 'Fork / experiment with redesign…' : 'Resolve ownership / fork…'}</button>
       </div>

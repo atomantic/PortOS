@@ -16,13 +16,24 @@ describe('Git mutation refusals', () => {
     execGit.mockResolvedValue({
       exitCode: 1,
       stdout: 'ignored',
-      stderr: `\x1b[31merror:\x1b[0m failed to push to https://user:fake-token@example.com/project\n  ${'x'.repeat(2048)}`
+      stderr: `\x1b[31merror:\x1b[0m failed to read https://user:fake-token@example.com/project\n  ${'x'.repeat(2048)}`
     });
-    const error = await run().catch(error => error);
-    expect(error).toMatchObject({ status: 409, code: 'GIT_PUSH_FAILED', exitCode: 1 });
+    const error = await execGitMutation(['checkout', 'main'], repo, 'GIT_CHECKOUT_FAILED').catch(error => error);
+    expect(error).toMatchObject({ status: 409, code: 'GIT_CHECKOUT_FAILED', exitCode: 1 });
     expect(error.message).toHaveLength(1024);
-    expect(error.message).toMatch(/^error: failed to push to https:\/\/\*\*\*@example\.com\/project x+$/);
-    expect(execGit).toHaveBeenCalledWith(['push'], repo, { ignoreExitCode: true });
+    expect(error.message).toMatch(/^error: failed to read https:\/\/\*\*\*@example\.com\/project x+$/);
+    expect(execGit).toHaveBeenCalledWith(['checkout', 'main'], repo, { ignoreExitCode: true });
+  });
+
+  it('keeps the end of a refused push, where the reason is, with credentials redacted', async () => {
+    execGit.mockResolvedValue({
+      exitCode: 1,
+      stdout: `${'x'.repeat(2048)}\n2 tests failed`,
+      stderr: "error: failed to push some refs to 'https://user:fake-token@example.com/project'"
+    });
+    const { message } = await run().catch(error => error);
+    expect(message).toHaveLength(1024);
+    expect(message).toMatch(/^x+ 2 tests failed error: failed to push some refs to 'https:\/\/\*\*\*@example\.com\/project'$/);
   });
 
   it('uses the exit code when Git emitted no diagnostic', async () => {

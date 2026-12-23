@@ -21,7 +21,7 @@ import { getQuotaBurnInFlight, recordQuotaBurnInFlight } from '../quotaBurnStore
 import { BIBLE_FIELD, BIBLE_KIND, BIBLE_KINDS } from '../../lib/story/storyBible.js';
 import { bibleEntryCompleteness, normalizeDescribeDepth } from '../../lib/universe/universeBibleCompleteness.js';
 import { collectUniverseBacklog } from './universeBacklog.js';
-import { noProviderReason, resolveBurnProvider } from './providerPick.js';
+import { resolveBurnStepProvider } from './providerPick.js';
 
 /**
  * Scope value → canon kinds, derived from `BIBLE_FIELD` (`BIBLE_DESCRIBE_SCOPES`
@@ -87,8 +87,8 @@ async function collect(params, inFlight = new Set()) {
 export async function resolveDescribeProvider({ job, family } = {}) {
   if (!family?.id) return { providerId: job?.providerId || null };
   // Headless one-shot prompts, not a watchable agent session — see `providerForFamily`.
-  const provider = await resolveBurnProvider({ job, family, prefer: 'cli' });
-  return provider ? { providerId: provider.id } : { providerId: null, reason: noProviderReason(family) };
+  const { provider, error } = await resolveBurnStepProvider({ job, family, prefer: 'cli' });
+  return provider ? { providerId: provider.id } : { providerId: null, reason: error };
 }
 
 /** How a run reports the provider it used when nothing was pinned. */

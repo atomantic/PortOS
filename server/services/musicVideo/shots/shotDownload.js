@@ -8,7 +8,8 @@ import { isPreMusicShot } from '../../../lib/musicVideo/musicVideoColdOpen.js';
 import { scenePlayableClipId } from '../../../lib/musicVideo/musicVideoSourceTake.js';
 import { assertSongAudioCurrent } from '../../../lib/musicVideo/musicVideoSongAudio.js';
 import { musicVideoAspect, musicVideoRenderCanvas } from '../../../lib/musicVideo/musicVideoAspect.js';
-import { shotDownloadBasis } from '../../../lib/musicVideo/musicVideoShotDownloadBasis.js';
+import { safeJSONParse } from '../../../lib/jsonIo.js';
+import { matchesShotDownloadBasis } from '../../../lib/musicVideo/musicVideoShotDownloadBasis.js';
 import { requireProject } from '../requireProject.js';
 import { buildMusicVideoFfmpegArgs, resolveMasterAudioPath, resolveSceneClips } from '../render/render.js';
 import { assertCurrentPerformanceTakes } from '../performanceShot.js';
@@ -18,7 +19,7 @@ export async function renderShotDownload(projectId, sceneId, signal, expectedBas
   const project = await requireProject(projectId);
   const scene = project.scenes?.find((item) => item.sceneId === sceneId);
   if (!scene) throw new ServerError('Shot not found', { status: 404, code: 'NOT_FOUND' });
-  if (expectedBasis != null && expectedBasis !== shotDownloadBasis(project, scene)) throw new ServerError('Shot settings changed or were not saved. Save them and prepare the clip again.', { status: 409, code: 'SHOT_CHANGED' });
+  if (expectedBasis != null && !matchesShotDownloadBasis(safeJSONParse(expectedBasis), project, scene)) throw new ServerError('Shot settings changed or were not saved. Save them and prepare the clip again.', { status: 409, code: 'SHOT_CHANGED' });
   if (isPreMusicShot(scene) || !Number.isFinite(scene.startSec) || scene.startSec < 0 || !Number.isFinite(scene.endSec) || scene.endSec <= scene.startSec) {
     throw new ServerError('Set a song start and end for this shot before downloading it', { status: 422, code: 'SHOT_UNTIMED' });
   }

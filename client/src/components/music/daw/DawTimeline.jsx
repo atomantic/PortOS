@@ -1,29 +1,75 @@
 /**
  * DawTimeline — the zoomable multi-track arrangement.
  *
- * A bar ruler (click or arrow keys to seek, drag to set the loop range) over one row per
- * lane: a sticky header with the lane's mute/solo, level and pan, and a track
+ * A bar ruler (click or arrow keys to seek, drag to set the loop range, which the
+ * corner beside it also sets by bar number) over one row per lane: a sticky header with the lane's mute/solo, level and pan, and a track
  * of clips (`DawClipTrack`). Every drag previews locally and commits one edit
  * on release, so each gesture is one undo step.
  */
 
-import { useEffect, useRef, useState } from 'react';
-import { Code2, Trash2, X } from '../../icons';
-import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
+import { useEffect, useReducer, useRef, useState } from 'react';
+import { Code2, X } from '../../icons';
 import { studioColor } from '../studio/studioCode';
 import { barSeconds, mapLane, snapSeconds, synthTrackMixOf, updateSynthTrackMix } from './dawArrangement.js';
 import { synthBufferKey } from './dawAudioEngine.js';
 import DawClipTrack from './DawClipTrack';
-import DawLaneHeader from './DawLaneHeader';
+import DawLaneHeader, { RemoveLane } from './DawLaneHeader';
 import DawSynthTrackRow from './DawSynthTrackRow';
 
 export const HEADER_WIDTH_REM = 14;
 const DRAG_SLOP_PX = 3;
+const LOOP_BARS = 4;
+// The timeline clips a focus ring drawn outside its own edges.
+const INSET_RING = 'focus-visible:-outline-offset-2!';
+// Bar lines are stored rounded to a sample, so a range that sits on one can read a hair past it.
+const BAR_SLOP = 1e-3;
+const barCount = (seconds, bar) => Math.max(1, Math.ceil(seconds / bar - BAR_SLOP));
 
-function Ruler({ session, seconds, pxPerSec, snap, position, onSeek, onLoop }) {
-  const [drag, setDrag] = useState(null); // { from, to, moved }
+/** The loop range by bar number, for anyone who does not drag the ruler. Changing one end leaves the other where it is. */
+function LoopControls({ session, seconds, engine, onEdit }) {
+  const range = session.loopRange;
   const bar = barSeconds(session);
-  const bars = Math.ceil(seconds / bar);
+  const bars = barCount(seconds, bar);
+  const first = range ? Math.floor(range.startSec / bar + BAR_SLOP) + 1 : null;
+  const last = range ? Math.max(first, Math.ceil(range.endSec / bar - BAR_SLOP)) : null;
+  const barLine = (index) => snapSeconds(index * bar, session, 'bar');
+  const setLoop = (loopRange) => onEdit((current) => ({ ...current, loopRange }));
+  const loopFromPlayhead = () => {
+    const start = Math.min(bars - 1, Math.floor((engine?.position() ?? 0) / bar + BAR_SLOP));
+    setLoop({ startSec: barLine(start), endSec: barLine(Math.min(bars, start + LOOP_BARS)) });
+  };
+  const setFirst = (value) => setLoop({ startSec: barLine(value - 1), endSec: value > last ? barLine(value) : range.endSec });
+  const setLast = (value) => setLoop({ startSec: value < first ? barLine(value - 1) : range.startSec, endSec: barLine(value) });
+  const barSelect = (label, value, onChange) => (
+    <select aria-label={label} title={`${label} of the loop`} value={value} onChange={(event) => onChange(Number(event.target.value))}
+      className="min-h-6 min-w-0 rounded border border-port-border bg-port-bg px-0.5 text-[10px] text-port-text hover:border-port-accent pointer-coarse:min-h-11">
+      {Array.from({ length: Math.max(bars, last) }, (_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
+    </select>
+  );
+  return (
+    <>
+      {range && (
+        <span className="mr-auto flex min-w-0 items-center gap-0.5 text-[10px] text-port-text-muted">
+          {barSelect('First bar', first, setFirst)}<span aria-hidden="true">–</span>{barSelect('Last bar', last, setLast)}
+        </span>
+      )}
+      <button type="button" className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-port-border px-1.5 text-[10px] text-gray-300 hover:border-port-accent pointer-coarse:min-h-11"
+        aria-label={range ? 'Clear loop' : undefined} title={range ? undefined : `Loop ${LOOP_BARS} bars from the playhead`}
+        onClick={range ? () => setLoop(null) : loopFromPlayhead}>
+        {range && <X className="h-3 w-3" />} Loop
+      </button>
+    </>
+  );
+}
+
+function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop }) {
+  const [drag, setDrag] = useState(null); // { from, to, moved }
+  // The song moves without re-rendering, so the value is read again when the ruler takes focus.
+  const [, refresh] = useReducer((count) => count + 1, 0);
+  const bar = barSeconds(session);
+  const bars = barCount(seconds, bar);
+  const position = engine?.position() ?? 0;
+  const barAt = (at) => Math.min(bars - 1, Math.floor(at / bar + 1e-9));
   const labelEvery = [1, 2, 4, 8, 16, 32, 64].find((step) => step * bar * pxPerSec >= 36) ?? 128;
   const timeAt = (event) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -33,8 +79,8 @@ function Ruler({ session, seconds, pxPerSec, snap, position, onSeek, onLoop }) {
   return (
     <div
       role="slider" tabIndex={0} aria-label="Timeline ruler" aria-valuemin={0} aria-valuemax={Math.round(seconds)}
-      aria-valuenow={Math.round(position)} aria-valuetext={`Bar ${Math.floor(position / bar) + 1}`}
-      className="relative h-7 cursor-pointer touch-none border-b border-port-border bg-port-bg"
+      aria-valuenow={Math.round(position)} aria-valuetext={`Bar ${barAt(position) + 1}`}
+      className={`relative min-h-7 cursor-pointer touch-none border-b border-port-border bg-port-bg ${INSET_RING}`}
       style={{ width: seconds * pxPerSec }}
       onPointerDown={(event) => {
         if (event.button > 0) return;
@@ -59,15 +105,13 @@ function Ruler({ session, seconds, pxPerSec, snap, position, onSeek, onLoop }) {
         if (endSec > startSec) onLoop({ startSec, endSec });
       }}
       onPointerCancel={() => setDrag(null)}
+      onFocus={refresh}
       onKeyDown={(event) => {
-        if (event.key === 'Home') {
-          event.preventDefault();
-          onSeek(0);
-        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-          event.preventDefault();
-          const step = event.key === 'ArrowRight' ? 1 : -1;
-          onSeek(Math.min(seconds, Math.max(0, (Math.floor(position / bar + 1e-9) + step) * bar)));
-        }
+        const at = barAt(engine?.position() ?? 0);
+        const target = { Home: 0, End: bars - 1, ArrowLeft: at - 1, ArrowRight: at + 1 }[event.key];
+        if (target === undefined) return;
+        event.preventDefault();
+        onSeek(Math.min(bars - 1, Math.max(0, target)) * bar);
       }}
     >
       {loop && (
@@ -103,16 +147,15 @@ function Playhead({ engine, playing, pxPerSec, revision }) {
 }
 
 function SynthGroupHeader({ lane, score, session, width, headerWidthRem, selected, onSelect, onOpenCode, onEdit }) {
-  const [confirming, setConfirming] = useState(false);
   const mix = synthTrackMixOf(lane);
   const hasIntensity = score.tracks.some((track) => typeof track.intensity === 'number');
   const change = (fields) => onEdit((current) => mapLane(current, lane.id, () => fields));
   return (
-    <div className="flex border-b border-port-border bg-port-card/70" data-lane-id={lane.id}>
+    <div className="flex border-b border-port-border bg-port-card/70">
       <div className={`sticky left-0 z-10 flex shrink-0 items-center gap-1.5 border-r border-port-border px-2 py-1 ${selected ? 'bg-port-accent/15' : 'bg-port-card/90'}`}
         style={{ width: `${headerWidthRem}rem` }}>
         <button type="button" className="min-w-0 flex-1 truncate text-left text-[11px] font-semibold text-white hover:text-port-accent"
-          title={`Select ${lane.name} Synth group`} onClick={onSelect}>
+          title={`Select ${lane.name} Synth group`} aria-pressed={selected} onClick={onSelect}>
           {lane.name}
         </button>
         <span className="shrink-0 font-mono text-[10px] text-port-text-muted">{score.tracks.length} tracks</span>
@@ -122,23 +165,10 @@ function SynthGroupHeader({ lane, score, session, width, headerWidthRem, selecte
             <Code2 className="h-3 w-3" />
           </button>
         )}
-        {session.lanes.length > 1 && (confirming ? (
-          <ConfirmButtonPair prompt="" confirmText="Remove" tone="error" ariaLabel={`Confirm remove ${lane.name}`}
-            onConfirm={() => {
-              setConfirming(false);
-              onEdit((current) => ({
-                ...current,
-                lanes: current.lanes.filter((other) => other.id !== lane.id)
-                  .map((other) => (other.duckByLaneId === lane.id ? { ...other, duckByLaneId: null, duckAmount: 0 } : other)),
-              }));
-            }}
-            onCancel={() => setConfirming(false)} />
-        ) : (
-          <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-            aria-label={`Remove ${lane.name}`} onClick={() => setConfirming(true)}>
-            <Trash2 className="h-3 w-3" />
-          </button>
-        ))}
+        {session.lanes.length > 1 && (
+          <RemoveLane lane={lane} onEdit={onEdit}
+            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11" />
+        )}
       </div>
       <div className="flex shrink-0 items-center gap-3 px-2 py-1 text-[11px] text-port-text-muted" style={{ width }}>
         <span>PortOS Synth · {Math.round(score.bpm)} BPM · {score.bars} bars</span>
@@ -185,14 +215,9 @@ export default function DawTimeline({
           <div className="sticky left-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-r border-port-border bg-port-card px-2"
             style={{ width: `${HEADER_WIDTH_REM}rem` }}>
             <span className="text-[10px] uppercase tracking-wider text-gray-500">Bars</span>
-            {session.loopRange && (
-              <button type="button" className="inline-flex min-h-7 items-center gap-1 rounded border border-port-border px-1.5 text-[10px] text-gray-300 hover:border-port-accent pointer-coarse:min-h-11"
-                onClick={() => onEdit((current) => ({ ...current, loopRange: null }))}>
-                <X className="h-3 w-3" /> Loop
-              </button>
-            )}
+            <LoopControls session={session} seconds={seconds} engine={engine} onEdit={onEdit} />
           </div>
-          <Ruler session={session} seconds={seconds} pxPerSec={pxPerSec} snap={snap} position={engine?.position() ?? 0} onSeek={onSeek}
+          <Ruler session={session} seconds={seconds} pxPerSec={pxPerSec} snap={snap} engine={engine} onSeek={onSeek}
             onLoop={(loopRange) => onEdit((current) => ({ ...current, loopRange }))} />
         </div>
         {session.lanes.length === 0 ? (
@@ -203,7 +228,7 @@ export default function DawTimeline({
             const synthSource = sources[synthBufferKey(lane.id)];
             const allTrackNames = synthScore.tracks.map((track) => track.name);
             return (
-              <div key={lane.id} data-synth-group={lane.id}>
+              <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane className={INSET_RING}>
                 <SynthGroupHeader
                   lane={lane}
                   score={synthScore}
@@ -239,7 +264,7 @@ export default function DawTimeline({
             );
           }
           return (
-            <div key={lane.id} className="flex border-b border-port-border last:border-b-0" data-lane-id={lane.id}>
+            <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane className={`flex border-b border-port-border last:border-b-0 ${INSET_RING}`}>
               <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
                 <DawLaneHeader lane={lane} color={lane.color || studioColor(index)} engine={engine} playing={playing} groups={session.groups}
                   selected={selection?.laneId === lane.id} onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })} onEdit={onEdit} />

@@ -143,6 +143,8 @@ export async function syncPlaywright(account, cache, io, options = {}) {
   // Phase 2: Click into each conversation to get full body + thread messages
   // Only fetch detail for messages we haven't already cached with full body
   const fullMessages = cache.messages.filter(m => m.externalId && m.bodyFull);
+  // A row that shows no date keeps the time it was first seen, so it is not new activity on every sync.
+  const firstSeen = new Map(cache.messages.map(m => [m.externalId, m.date]));
   const messages = [];
   let detailsFetched = 0;
 
@@ -158,7 +160,7 @@ export async function syncPlaywright(account, cache, io, options = {}) {
     subject: msg.subject || '',
     bodyText: msg.preview || '',
     bodyFull: false,
-    date: msg.date || new Date().toISOString(),
+    date: msg.date || firstSeen.get(extId) || new Date().toISOString(),
     // `isUnread: null` = the provider cannot measure read state (Teams): record it as
     // unknown rather than manufacturing a read message.
     isRead: msg.isUnread === null ? null : !(msg.isUnread ?? false),

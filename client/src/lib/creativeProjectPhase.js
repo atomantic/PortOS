@@ -1,9 +1,8 @@
 /**
- * One phase vocabulary over Music Video, Film, Creative Director, Pipeline issues, Code Animation films and
- * Story Builder stories.
+ * One phase vocabulary over every creative suite's projects, for the dashboard's Continue card.
  *
- * Each suite keeps its own statuses; this maps them to `waiting-on-you |
- * active | done | parked` for the dashboard.
+ * Each suite keeps its own statuses; this maps them to `waiting-on-you | active | done | parked`. It also orders
+ * the projects and finds the page each one was left on (`creativeResumePath`).
  */
 
 import { MUSIC_VIDEO_STAGES } from './musicVideoStageProgress.js';
@@ -11,6 +10,8 @@ import { STEPS, isStorySessionComplete } from './storyBuilderSteps.js';
 import { isThreadOverdue, threadNextLine } from './brainThreads.js';
 import { canonicalThreadRefKind, threadRefUrl } from './threadRefKinds.js';
 import { filmLibrarySummary } from './filmLibrarySummary.js';
+import { RECENT_KEY, recentNavIdentity } from './navWorkingSet.js';
+import { safeReadJsonStorage } from './safeStorage.js';
 
 export const CREATIVE_SUITES = Object.freeze({
   'music-video': 'Music Video',
@@ -20,6 +21,8 @@ export const CREATIVE_SUITES = Object.freeze({
   'code-animation': 'Code Animation',
   'story-builder': 'Story Builder',
   storyboard: 'Storyboard',
+  'mood-board': 'Mood board',
+  daw: 'Music',
 });
 
 /** What each source's list holds, for "Could not load ..." copy. */
@@ -31,10 +34,12 @@ export const CREATIVE_SOURCE_LISTS = Object.freeze({
   'code-animation': 'Code Animation films',
   'story-builder': 'Story Builder stories',
   storyboard: 'Storyboards',
+  'mood-board': 'Mood boards',
+  daw: 'DAW projects',
 });
 
-/** The Brain thread ref kind each source's records are attached under (`server/lib/threadRefKinds.js`). */
-export const CREATIVE_THREAD_KINDS = Object.freeze({
+/** The Brain thread ref kind each source's records are attached under (`server/lib/threadRefKinds.js`); mood boards and DAW projects have none. */
+const CREATIVE_THREAD_KINDS = Object.freeze({
   'music-video': 'music-video',
   film: 'work',
   'creative-director': 'creative-director',
@@ -63,8 +68,8 @@ export function creativeProjectPhase(suite, project) {
     if (project?.status === 'shipped') return 'done';
     return project?.status === 'needs-review' ? 'waiting-on-you' : 'active';
   }
-  // A storyboard has no status: it is in flight until the user removes it.
-  if (suite === 'storyboard') return 'active';
+  // These have no status: each is in flight until the user removes it.
+  if (['storyboard', 'mood-board', 'daw'].includes(suite)) return 'active';
   // A film has no status of its own: it is in flight until the user removes it, or until its accepted final is edited away from.
   if (suite === 'code-animation') return project?.finished === true && !editedSinceFinish(project) ? 'done' : 'active';
   if (suite === 'story-builder') {
@@ -105,10 +110,46 @@ export function creativeProjectPath(suite, project) {
   if (suite === 'code-animation') return threadRefUrl('code-animation-film', project.id);
   if (suite === 'story-builder') return threadRefUrl('story-builder', project.id);
   if (suite === 'storyboard') return threadRefUrl('storyboard', project.id);
+  if (suite === 'mood-board') return `/mood-boards/${id}`;
+  if (suite === 'daw') return `/music/daw/${id}`;
   if (suite === 'film') return `/film/${id}`;
   if (suite === 'creative-director') return `/creative-director/${id}/overview`;
   const stage = MUSIC_VIDEO_STAGES.some((s) => s.id === project.stage) ? `/${project.stage}` : '';
   return `/music-video/${id}${stage}`;
+}
+
+/** Where this browser was last: the sidebar's Recent paths, newest first, and the Film workspace's last shot. */
+export function readCreativeVisits() {
+  const recent = safeReadJsonStorage(RECENT_KEY, []);
+  return {
+    recent: Array.isArray(recent) ? recent.filter((path) => typeof path === 'string') : [],
+    lastShot: safeReadJsonStorage('film.lastShot', null),
+  };
+}
+
+const recordIdentity = (suite, project) => recentNavIdentity(creativeProjectPath(suite, project));
+
+const visitIndex = (suite, project, visits) => {
+  const identity = recordIdentity(suite, project);
+  return visits.recent.findIndex((path) => recentNavIdentity(path) === identity);
+};
+
+/** Whether Recent names a record of this kind that `projects` does not hold, such as an old board opened but not edited. */
+export function missesVisit(suite, projects, visits) {
+  const route = recordIdentity(suite, { id: '-' }).slice(0, -1);
+  const held = new Set(projects.map((project) => recordIdentity(suite, project)));
+  return visits.recent.map(recentNavIdentity).some((identity) => identity.startsWith(route) && !held.has(identity));
+}
+
+/** The page this project was last left on: its stage, shot or tab in Recent, else the project's own page. */
+export function creativeResumePath(suite, project, visits) {
+  const visited = visits.recent[visitIndex(suite, project, visits)];
+  const { work, draft, shot } = visits.lastShot || {};
+  // The Film board keeps its shot out of Recent, so the saved shot wins unless the script was the last page.
+  if (suite === 'film' && shot && work === project.id && draft === project.activeDraftVersionId && !visited?.includes('/script')) {
+    return `/film/${encodeURIComponent(project.id)}/shot/${encodeURIComponent(shot)}`;
+  }
+  return visited || creativeProjectPath(suite, project);
 }
 
 const timeOf = (project) => Date.parse(project?.updatedAt) || 0;
@@ -138,10 +179,12 @@ export const threadForProject = (index, suite, project) => index?.get(threadKey(
 export const creativeNextStepText = (thread) => threadNextLine(thread) || thread?.title || '';
 
 const pinned = (row) => (row.thread?.pinned === true ? 1 : 0);
+const newestFirst = (a, b) => timeOf(b.project) - timeOf(a.project);
 
 /**
- * Rows for the dashboard: done and parked projects dropped, then rows that need the user first (an overdue
- * thread, then a phase waiting on them), then pinned threads, then newest update first. `threads` is the `indexThreadsByRecord` index.
+ * Rows for the dashboard: done and parked projects dropped, pinned threads first, then the newest update.
+ * `waiting` marks a row that needs the user (its phase, or an overdue thread) and does not move it.
+ * `threads` is the `indexThreadsByRecord` index.
  */
 export function buildCreativeRows(sources, threads = null, now = Date.now()) {
   const rows = [];
@@ -150,11 +193,33 @@ export function buildCreativeRows(sources, threads = null, now = Date.now()) {
       const phase = creativeProjectPhase(suite, project);
       if (phase === 'done' || phase === 'parked') continue;
       const thread = threadForProject(threads, suite, project);
-      const overdue = thread ? isThreadOverdue(thread, now) : false;
-      rows.push({ suite, project, phase, thread, overdue, waiting: overdue || phase === 'waiting-on-you' });
+      rows.push({ suite, project, thread, waiting: phase === 'waiting-on-you' || isThreadOverdue(thread, now) });
     }
   }
-  return rows.sort((a, b) => b.waiting - a.waiting || b.overdue - a.overdue || pinned(b) - pinned(a) || timeOf(b.project) - timeOf(a.project));
+  return rows.sort((a, b) => pinned(b) - pinned(a) || newestFirst(a, b));
+}
+
+/**
+ * The `count` rows to show first, in their own order. One kind takes at most `perKind` of them while other kinds
+ * have rows left, so a run of quick sketches cannot fill the page. Pinned rows always count and are never held back.
+ */
+export function pickFirstRows(rows, count, perKind) {
+  const taken = {};
+  const [first, held] = [[], []];
+  for (const row of rows) {
+    const used = taken[row.suite] || 0;
+    if (!pinned(row) && used >= perKind) held.push(row);
+    else { taken[row.suite] = used + 1; first.push(row); }
+  }
+  const shown = new Set([...first, ...held].slice(0, count));
+  return rows.filter((row) => shown.has(row));
+}
+
+/** The row to continue with: the one opened most recently in this browser, else the newest update. */
+export function pickContinueRow(rows, visits) {
+  const visited = rows.map((row) => ({ row, at: visitIndex(row.suite, row.project, visits) })).filter(({ at }) => at >= 0);
+  if (visited.length > 0) return visited.reduce((best, item) => (item.at < best.at ? item : best)).row;
+  return rows.toSorted(newestFirst)[0] || null;
 }
 
 /** A Film row's poster and progress line from its saved summary; null for a work without one. */

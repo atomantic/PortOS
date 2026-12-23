@@ -260,6 +260,14 @@ const musicVideoPoolAssetSchema = z.object({
   if (!parsed.success) ctx.addIssue({ code: 'custom', path: ['assetId'], message: parsed.error.issues[0].message });
 });
 
+/**
+ * `?view=full` on a project read: every take's prompt too, which the open project leaves out for takes no shot uses.
+ * Other keys are ignored, as this read always did for existing agents and scripts.
+ */
+export const musicVideoProjectReadQuerySchema = z.object({
+  view: z.literal('full').optional(),
+});
+
 /** `?edit=1` on a project PATCH: the tab asks for the board edit result instead of the project. */
 export const musicVideoProjectPatchQuerySchema = z.object({
   edit: z.literal('1').optional(),
@@ -425,7 +433,7 @@ export const musicVideoTreatmentUpdateSchema = z.object({
 export const musicVideoTreatmentCompileSchema = z.object({
   baseRevision: z.number().int().min(0),
   useAi: z.boolean().optional(),
-  providerId: z.string().max(64).optional(),
+  providerId: z.string().max(200).optional(),
   model: z.string().max(200).optional(),
 }).strict();
 
@@ -749,7 +757,7 @@ export const musicVideoPacingRecutSchema = z.object({ revision: z.string().regex
 // builder) so a caller can pin a specific provider instead of the active one.
 export const musicVideoPlanRequestSchema = z.object({
   seedPrompts: z.boolean().optional(),
-  providerId: z.string().max(64).optional(),
+  providerId: z.string().max(200).optional(),
   model: z.string().max(200).optional(),
   effort: z.enum(EFFORT_LEVELS).optional(),
   // Required once the board has scenes (409 PLAN_MODE_REQUIRED otherwise).

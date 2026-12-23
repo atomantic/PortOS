@@ -281,7 +281,7 @@ export const expandSchema = z.object({
   premise: z.string().trim().max(PREMISE_MAX).optional(),
   styleNotes: z.string().trim().max(STYLE_NOTES_MAX).optional(),
   locked: lockedSchema.optional(),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 
@@ -292,7 +292,7 @@ export const promoteVariationSchema = z.object({
   category: z.string().trim().min(1).max(WORLD_CATEGORY_KEY_MAX),
   label: z.string().trim().min(1).max(VARIATION_LABEL_MAX),
   targetKind: z.enum(BIBLE_KEYS).optional(),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 
@@ -300,7 +300,7 @@ export const promoteVariationSchema = z.object({
 // `kind: 'other'` bucket on the universe. Provider/model are optional;
 // the service falls back to the active provider when omitted.
 export const autoSortSchema = z.object({
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 
@@ -313,7 +313,7 @@ export const generateVariationsSchema = z.object({
   logline: z.string().trim().max(LOGLINE_MAX).optional().default(''),
   premise: z.string().trim().max(PREMISE_MAX).optional().default(''),
   styleNotes: z.string().trim().max(STYLE_NOTES_MAX).optional().default(''),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 
@@ -342,7 +342,7 @@ export const refinePromptsSchema = z.object({
   // palette/lighting/mood into influences + styleNotes. Resolved to an absolute
   // path in the handler before reaching the service.
   image: z.string().trim().min(1).max(300).optional(),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   // Whitespace-only model → undefined so the refiner's defaultModel /
   // models[0] fallback kicks in instead of a blank string reaching the
   // provider. Mirrors how /api/media-jobs/refine-prompt handles it.
@@ -366,7 +366,7 @@ export const universeMergeAIResolveSchema = z.object({
   survivorId: z.string().trim().min(1).max(128),
   loserId: z.string().trim().min(1).max(128),
   fields: z.array(z.string().trim().min(1).max(64)).min(1).max(20),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 }).refine((b) => b.survivorId !== b.loserId, { message: 'survivor and loser must differ' });
 
@@ -377,7 +377,7 @@ export const analyzeStyleReferenceSchema = z.object({
   styleNotes: z.string().trim().max(STYLE_NOTES_MAX).optional().default(''),
   influences: influencesSchema.optional().default({ embrace: [], avoid: [] }),
   locked: lockedSchema.optional().default({}),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 
@@ -424,11 +424,11 @@ export const extractCanonSchema = z.object({
   corpus: z.string().trim().min(1).max(200_000),
   kinds: z.array(z.enum(BIBLE_KINDS)).max(BIBLE_KINDS.length).optional(),
   parallel: z.boolean().optional(),
-  providerOverride: z.string().trim().max(64).optional(),
+  providerOverride: z.string().trim().max(200).optional(),
 });
 
 export const refineCharSchema = z.object({
-  providerId: z.string().trim().max(64).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(128).optional(),
 });
 
@@ -438,7 +438,7 @@ export const refineCharSchema = z.object({
 // deliberately different answers, so the schema must not default it to [].
 export const castScopeSchema = z.object({
   characterIds: z.array(z.string().trim().min(1).max(120)).max(500).optional(),
-  providerId: z.string().trim().max(64).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(128).optional(),
 });
 
@@ -550,7 +550,7 @@ export const describeFromImagesSchema = z.object({
   name: z.string().trim().max(BIBLE_LIMITS.NAME_MAX).optional(),
   context: z.string().trim().max(2000).optional(),
   images: z.array(imageSourceSchema).min(1).max(VISION_MAX_IMAGES),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 
@@ -558,7 +558,7 @@ export const expandFromImagesSchema = z.object({
   name: z.string().trim().max(BIBLE_LIMITS.NAME_MAX).optional(),
   context: z.string().trim().max(2000).optional(),
   images: z.array(imageSourceSchema).min(1).max(VISION_EXPAND_MAX_IMAGES),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 
@@ -566,7 +566,7 @@ export const correctFromImageSchema = z.object({
   image: z.string().trim().min(1).max(300),
   name: z.string().trim().max(BIBLE_LIMITS.NAME_MAX).optional(),
   context: z.string().trim().max(2000).optional(),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 

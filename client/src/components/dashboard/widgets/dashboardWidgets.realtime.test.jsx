@@ -27,6 +27,11 @@ vi.mock('../../../services/apiAgents.js', () => ({
   getCosActivityCalendar: api.getCosActivityCalendar,
   getCosDecisionSummary: api.getCosDecisionSummary,
 }));
+// GoalProgressWidget reads the instance feature list for its related-page links.
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: vi.fn(() => Promise.resolve({ features: [] })),
+}));
 vi.mock('../../ui/Toast');
 import GoalProgressWidget from './GoalProgressWidget';
 import UpcomingTasksWidget from './UpcomingTasksWidget';

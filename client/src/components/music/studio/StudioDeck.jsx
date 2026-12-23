@@ -21,6 +21,9 @@
  * The ruler then counts seconds, and a `live` lane is redrawn every frame
  * from a peaks array its owner keeps writing into.
  *
+ * A host that also moves the song itself (the DAW's timeline) counts those moves
+ * in `positionRevision`, so a stopped or paused readout follows them.
+ *
  * The three cards are direct children of a `display: contents` root so the
  * host grid can place them around the editor (transport above it on a
  * phone, the whole deck beside it on a wide screen).
@@ -67,7 +70,7 @@ function Stat({ label, name, children }) {
   return (
     <div className="min-w-0">
       <div className={STAT_LABEL}>{label}</div>
-      <div aria-label={name} className="truncate font-mono text-sm tabular-nums text-gray-200">{children}</div>
+      <div role="group" aria-label={name} className="truncate font-mono text-sm tabular-nums text-gray-200">{children}</div>
     </div>
   );
 }
@@ -95,7 +98,7 @@ function LaneCanvas({ peaks, events, seconds, color, live = false }) {
     observer.observe(canvas);
     return () => observer.disconnect();
   }, [peaks, events, seconds, color, live]);
-  return <canvas ref={canvasRef} className="block h-full w-full" />;
+  return <canvas ref={canvasRef} role="presentation" className="block h-full w-full" />;
 }
 
 const DRAG_SLOP_PX = 4;
@@ -237,7 +240,7 @@ function Spectrum({ analyser, active }) {
         <div className="relative w-2 flex-1 overflow-hidden rounded-full bg-port-border">
           <span ref={meterRef} className="absolute inset-x-0 bottom-0 rounded-full bg-port-accent" style={{ height: '0%' }} />
         </div>
-        <span ref={dbRef} aria-label="Output level in decibels" className="font-mono text-[10px] tabular-nums text-gray-400">-∞</span>
+        <span ref={dbRef} role="group" aria-label="Output level in decibels" className="font-mono text-[10px] tabular-nums text-gray-400">-∞</span>
       </div>
     </div>
   );
@@ -290,6 +293,7 @@ export default function StudioDeck({
   onLoop = null,
   compact = false,
   hideLanes = false,
+  positionRevision = 0,
 }) {
   const preview = useMemo(() => {
     const read = readScorePreview(score);
@@ -350,6 +354,7 @@ export default function StudioDeck({
   const controlsRef = useRef(controls);
   controlsRef.current = controls;
   const lanesRef = useRef(null);
+  const playRef = useRef(null);
 
   useEffect(() => {
     if (!playing) return undefined;
@@ -375,6 +380,10 @@ export default function StudioDeck({
   useEffect(() => {
     if (!playing && !paused) setClock(clockOf(controlsRef.current));
   }, [playing, paused]);
+
+  useEffect(() => {
+    if (positionRevision) setClock(clockOf(controlsRef.current));
+  }, [positionRevision]);
 
   const timeAt = (index) => barTime(preview, index);
   const seekTo = (seconds) => {
@@ -419,6 +428,9 @@ export default function StudioDeck({
     if (event.key === 'Home') {
       event.preventDefault();
       seekTo(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      seekTo(timeAt(preview.barCount - 1));
     } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault();
       seekOneBar(event.key === 'ArrowRight' ? 1 : -1);
@@ -467,6 +479,7 @@ export default function StudioDeck({
       'aria-valuemin': 0,
       'aria-valuemax': Math.max(0, preview.barCount - 1),
       'aria-valuenow': bar,
+      'aria-valuetext': preview.timed ? formatDurationSec(timeAt(bar)) : `Bar ${bar + 1}`,
       tabIndex: 0,
       onClick: seekFromEvent,
       onKeyDown: onSeekKeyDown,
@@ -493,24 +506,28 @@ export default function StudioDeck({
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <div aria-label="Elapsed time" className={`font-mono ${compact ? 'text-xl' : 'text-3xl'} leading-none tabular-nums text-white`}>
+            <div role="group" aria-label="Elapsed time" className={`font-mono ${compact ? 'text-xl' : 'text-3xl'} leading-none tabular-nums text-white`}>
               {formatTimecode(clock.position)}
             </div>
-            <div aria-label="Current bar" className="mt-0.5 font-mono text-[11px] tabular-nums text-gray-400">
+            <div role="group" aria-label="Current bar" className="mt-0.5 font-mono text-[11px] tabular-nums text-gray-400">
               {preview.timed ? `of ${formatDurationSec(preview.seconds)}` : `Bar ${preview.readable ? `${String(bar + 1).padStart(2, '0')}.${beat}` : '—'}`}
             </div>
           </div>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => controls?.stop?.()}
+              onClick={(event) => {
+                controls?.stop?.();
+                // Stopping disables this button: a keyboard press moves on to Play.
+                if (event.detail === 0) playRef.current?.focus();
+              }}
               disabled={canStop === null ? !playing && !paused && !busy : !canStop}
               className={compact ? 'port-studio-btn' : GHOST_BTN}
             >
               <Square className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
               <span>Stop</span>
             </button>
-            <button type="button" onClick={togglePlay} disabled={busy || !canPlay} className={compact ? 'port-studio-btn port-studio-btn-primary' : `${PRIMARY_BTN} min-w-[6.5rem]`}>
+            <button ref={playRef} type="button" onClick={togglePlay} disabled={busy || !canPlay} className={compact ? 'port-studio-btn port-studio-btn-primary' : `${PRIMARY_BTN} min-w-[6.5rem]`}>
               {busy ? <Loader2 className={compact ? 'h-3.5 w-3.5 animate-spin' : 'h-4 w-4 animate-spin'} /> : playing && controls?.pause ? <Pause className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} /> : <Play className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />}
               <span>{busy ? 'Loading…' : playing ? playingLabel : 'Play'}</span>
             </button>

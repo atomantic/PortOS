@@ -796,7 +796,7 @@ describe('Messages chat bridge routes', () => {
     for (const { id } of accounts) {
       expect(recordEvents).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({
         accountId: id, metadata: expect.objectContaining({ chatScope: id + ':' + history.key.remoteJid }),
-      })]));
+      })]), { fromSync: true });
     }
     const row = (await inbox(work.id))[0];
     const draft = await request(app).post('/api/messages/drafts').send({ accountId: work.id, replyToMessageId: row.id, body: 'Example reply' });
@@ -904,7 +904,7 @@ describe('Messages chat bridge routes', () => {
     const { recordEvents } = await import('../services/humanActivity.js');
     const { autoLogTouchpoints } = await import('../services/tribe.js');
     await vi.waitFor(() => {
-      expect(recordEvents).toHaveBeenCalledWith([expect.objectContaining({ source: 'signal', accountId: work, kind: 'message.received' })]);
+      expect(recordEvents).toHaveBeenCalledWith([expect.objectContaining({ source: 'signal', accountId: work, kind: 'message.received' })], { fromSync: true });
       expect(autoLogTouchpoints).toHaveBeenCalledWith([expect.objectContaining({ source: 'signal', channel: 'Signal' })]);
     });
 

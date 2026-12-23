@@ -89,6 +89,11 @@ describe.skipIf(!runDb)('media asset index DB round-trip', () => {
     expect(await db.listImagePrompts([withPrompt, withoutPrompt, absent])).toEqual(new Map([
       [withPrompt, prompt], [withoutPrompt, null],
     ]));
+    expect(await db.listAssetPrompts([`image:${withPrompt}`, `image:${withoutPrompt}`, `video:${absent}`, 'image:never.png'], 12)).toEqual(new Map([
+      [`image:${withPrompt}`, { prompt: 'a lighthouse', createdAt }],
+      [`image:${withoutPrompt}`, { prompt: null, createdAt }],
+      [`video:${absent}`, { prompt: 'a lighthouse', createdAt }],
+    ]));
   });
 
   it('upserts, lists, and removes an asset (lossless data)', async () => {

@@ -248,10 +248,6 @@ export async function init() {
   cosEvents.on('config:changed', () => {
     if (isDaemonRunning()) {
       scheduleDequeue();
-      // Standing role/grant changes reconcile immediately; the watchdog's
-      // persisted policy fingerprint coalesces unrelated config updates.
-      import('../developmentWatchdog.js').then(({ runDevelopmentWatchdog }) => runDevelopmentWatchdog({ source: 'configuration' }))
-        .catch(err => console.error(`❌ Development watchdog configuration reconciliation failed: ${err.message}`));
     }
   });
 

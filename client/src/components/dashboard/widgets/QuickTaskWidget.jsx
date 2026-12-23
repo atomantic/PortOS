@@ -16,7 +16,7 @@ export default function QuickTaskWidget() {
 
   // Tiles render with overflow-hidden + a fixed pixel height (h * ROW_HEIGHT)
   // — fill the cell and let the form area scroll if the user shrank the
-  // tile below the expanded form's natural height.
+  // tile below the form's natural height.
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-4 h-full flex flex-col min-h-0">
       <div className="flex items-center justify-between mb-3 shrink-0">
@@ -33,7 +33,7 @@ export default function QuickTaskWidget() {
           <ListLoadError what="apps" error={appsList.error} onRetry={appsList.retry} className={providersList.state === 'error' ? 'mt-2' : ''} />
         )}
         {providersList.state !== 'error' && appsList.state !== 'error' && (
-          <TaskAddForm providers={providersList.items} apps={appsList.items} onTaskAdded={() => {}} compact defaultExpanded />
+          <TaskAddForm providers={providersList.items} apps={appsList.items} onTaskAdded={() => {}} compact />
         )}
       </div>
     </div>

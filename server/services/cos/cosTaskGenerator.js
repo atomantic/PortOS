@@ -535,11 +535,11 @@ export async function admitPendingUserTasks({ pendingUserTasks, instanceId }, ad
  * Explicit evaluation pass: boot, `POST /api/cos/evaluate` and orphan recovery.
  *
  * Runs the batch-only housekeeping (evaluation stamp, pending-merge sweep,
- * development watchdog, legacy forge reconciliation, cooldown expiry, blocked
- * settlements), then hands every spawn decision to `dequeueNextTask` — the ONE
- * spawn engine (#23955). Delegating after the sweeps means admission reads the
- * tasks the sweeps just revived and the agent pool as it stands now, and every
- * pre-spawn gate (maintenance hold, host shutdown, runner outage, local-endpoint
+ * legacy forge reconciliation, cooldown expiry, blocked settlements), then
+ * hands every spawn decision to `dequeueNextTask` — the ONE spawn engine
+ * (#23955). Delegating after the sweeps means admission reads the tasks the
+ * sweeps just revived and the agent pool as it stands now, and every pre-spawn
+ * gate (maintenance hold, host shutdown, runner outage, local-endpoint
  * capacity) applies here exactly as it does to event-driven cycles.
  *
  * The evaluation-only extras ride on `dequeueNextTask`'s options:
@@ -582,11 +582,6 @@ export async function evaluateTasks(options) {
     if (sweep.merged || sweep.escalated || sweep.timedOut) {
       emitLog('info', `🤖 Pending merges: ${sweep.merged} merged, ${sweep.escalated} escalated, ${sweep.timedOut} timed out`);
     }
-  }
-
-  if (state.config.persistentMindMaintainer?.enabled) {
-    const { runDevelopmentWatchdog } = await import('../developmentWatchdog.js');
-    await runDevelopmentWatchdog().catch(err => console.error(`❌ Development watchdog failed: ${err.message}`));
   }
 
   if (!paused && getDomainMode(state.config, 'cos') === 'execute') {

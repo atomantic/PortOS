@@ -234,7 +234,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
           ))}
         </fieldset>
         {playbook.mode === 'instance-operator' && <p className="mt-3 text-xs text-port-text-muted">
-          This role sets priorities. Choose responsibilities below to add evidence. The maintenance watchdog and tool grants are separate.
+          This role sets priorities. Choose responsibilities below to add evidence. The Development maintainer role and tool grants are separate.
         </p>}
         <details className="mt-3 rounded-lg border border-port-border p-3" open={playbook.customInstructions ? true : undefined}>
           <summary className="cursor-pointer text-sm text-port-text">Advanced: extra playbook notes</summary>

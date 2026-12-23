@@ -13,29 +13,12 @@ import * as brainStorage from './brainStorage.js';
 import { isLiveBrainRecord } from './storage/liveRecord.js';
 import { getBrainProjections } from './brainSearchIndex.js';
 import { getUserTimezone } from '../userTimezone.js';
-import { stripMarkdownEmphasis } from '../../lib/markdownText.js';
+import { snippetOf } from '../../lib/markdownText.js';
 import { todayInTimezone } from '../../lib/timezone.js';
-
-const SNIPPET_MAX = 160;
 
 // Rows within the same year group in narrative order: the day's journal first,
 // then captured memories, then ideas.
 const TYPE_RANK = { journal: 0, memory: 1, idea: 2 };
-
-/**
- * Collapse a markdown-ish body to one line of preview text.
- */
-export function snippetOf(text, max = SNIPPET_MAX) {
-  if (typeof text !== 'string') return '';
-  const flat = stripMarkdownEmphasis(
-    text.replace(/```[\s\S]*?```/g, ' ').replace(/!\[/g, '['),
-  )
-    .replace(/^[#>\-\s]+/gm, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (flat.length <= max) return flat;
-  return `${flat.slice(0, max - 1).trimEnd()}…`;
-}
 
 const yearOf = (isoDate) => Number(isoDate.slice(0, 4));
 

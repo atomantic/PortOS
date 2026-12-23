@@ -168,24 +168,8 @@ export const triggerCosJobSchema = z.object({
 });
 
 // =============================================================================
-// COS LEARNING SCHEMAS
+// COS DIGEST SCHEMAS
 // =============================================================================
-
-export const recordLearningInsightSchema = z.object({
-  type: z.string().optional(),
-  message: z.string().min(1),
-  taskType: z.string().optional(),
-  context: z.record(z.unknown()).optional(),
-});
-
-export const dismissRecommendationSchema = z.object({
-  id: z.string().min(1),
-  snapshot: z.unknown().optional(),
-});
-
-export const restoreRecommendationSchema = z.object({
-  id: z.string().min(1),
-});
 
 // weekId becomes the digest filename (`<weekId>.json`), so it must be exactly an ISO week id.
 export const generateWeeklyDigestSchema = z.object({

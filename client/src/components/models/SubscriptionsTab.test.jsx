@@ -6,7 +6,7 @@ vi.mock('../../services/socket', async () => {
 afterEach(() => vi.useRealTimers());
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getSubscriptions: vi.fn(),
@@ -158,6 +158,20 @@ describe('SubscriptionsTab', () => {
     expect(api.getProviderUsage).toHaveBeenLastCalledWith({ refresh: false });
   });
 
+  it('shows that a quota refresh runs, and keeps the meters when it fails', async () => {
+    renderTab();
+    await screen.findByText('Weekly');
+    const { promise, reject } = Promise.withResolvers();
+    api.getProviderUsage.mockReturnValueOnce(promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh quota' }));
+    expect(screen.getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+    await act(async () => reject(new Error('offline')));
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh quota');
+    expect(screen.getByText('Weekly')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
   it('renders one row per plan with its tier, price, spend and quota', async () => {
     renderTab();
     expect(await screen.findByText('Claude Code')).toBeInTheDocument();
@@ -173,7 +187,7 @@ describe('SubscriptionsTab', () => {
   it('states that it never touches provider billing', async () => {
     renderTab();
     await screen.findByText('Claude Code');
-    expect(screen.getByText(/does not change, pause or cancel anything with the provider/i)).toBeInTheDocument();
+    expect(screen.getByText(/only stops this install from sending work to it/i)).toBeInTheDocument();
   });
 
   it('toggles a subscription through the family endpoint and re-reads the rows', async () => {
@@ -279,5 +293,55 @@ describe('SubscriptionsTab', () => {
     api.getSubscriptions.mockResolvedValue({ families: [], costs: {}, tiers: {} });
     renderTab();
     expect(await screen.findByText(/No subscriptions to manage/i)).toBeInTheDocument();
+  });
+});
+
+describe('leaving with unsaved plan edits', () => {
+  const renderInApp = () => render(
+    <MemoryRouter initialEntries={['/models/subscriptions']}>
+      <Link to="/models/status">Status</Link>
+      <Routes>
+        <Route path="/models/subscriptions" element={<SubscriptionsTab />} />
+        <Route path="*" element={<p>Status page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  it('keeps the draft through a period change, then asks before leaving and saves nothing on Discard', async () => {
+    renderInApp();
+    const tier = await screen.findByLabelText('Plan tier for Codex');
+    fireEvent.change(tier, { target: { value: 'Pro' } });
+    fireEvent.click(screen.getByRole('button', { name: '30 days' }));
+    await waitFor(() => expect(api.getUsage).toHaveBeenLastCalledWith({ period: '30d' }, { silent: true }));
+    expect(tier).toHaveValue('Pro');
+    expect(screen.queryByRole('button', { name: 'Keep editing' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Status' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Status page')).toBeInTheDocument();
+    expect(api.updateSubscriptions).not.toHaveBeenCalled();
+  });
+
+  it('keeps what was typed while the save ran', async () => {
+    renderInApp();
+    const tier = await screen.findByLabelText('Plan tier for Codex');
+    const { promise, resolve } = Promise.withResolvers();
+    api.updateSubscriptions.mockReturnValueOnce(promise);
+    fireEvent.change(tier, { target: { value: 'Pro' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the Codex plan' }));
+    fireEvent.change(tier, { target: { value: 'Pro Plus' } });
+    const { families } = await api.getSubscriptions.mock.results[0].value;
+    await act(async () => resolve({ families: families.map((row) => (row.label === 'Codex' ? { ...row, planTier: 'Pro' } : row)) }));
+    expect(tier).toHaveValue('Pro Plus');
+    expect(screen.getByRole('button', { name: 'Save the Codex plan' })).toBeEnabled();
+  });
+
+  it('explains a price it cannot save and counts it as unsaved', async () => {
+    renderInApp();
+    const cost = await screen.findByLabelText('Monthly cost for Codex');
+    fireEvent.change(cost, { target: { value: '-5' } });
+    expect(cost).toHaveAccessibleDescription('Enter a price of 0 or more.');
+    fireEvent.click(screen.getByRole('link', { name: 'Status' }));
+    expect(await screen.findByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
   });
 });

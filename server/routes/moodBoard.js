@@ -59,6 +59,7 @@ import {
   renderBoardItem,
 } from '../services/moodBoard/index.js';
 
+import { withPinSizes } from '../services/moodBoard/pinSizes.js';
 import { getGenerateJob, startGenerateJob } from '../services/moodBoard/generateMore.js';
 
 const router = Router();
@@ -104,7 +105,7 @@ router.get('/:id/usages', asyncHandler(async (req, res) => {
 router.get('/:id', asyncHandler(async (req, res) => {
   const board = await getBoard(req.params.id);
   if (!board) throw new ServerError('Mood board not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(board);
+  res.json(await withPinSizes(board));
 }));
 
 router.post('/', asyncHandler(async (req, res) => {

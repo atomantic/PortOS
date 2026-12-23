@@ -46,8 +46,9 @@ export function buildIdeaDraftPrompt(draft, priorOutput = null) {
 
 /** Refuse a revision now, with the size and limit, when the copied request would fail again at its night slot. */
 export async function assertRevisionFits(draftId, feedback) {
-  const { readDraft } = await import('./ideaWorkbenchStore.js');
-  const draft = await readDraft(draftId);
+  const { readSketch } = await import('../creativeSketches/store.js');
+  const draft = await readSketch(draftId);
+  if (!draft.request.idea) return; // Not an idea draft: decideSketch refuses the revision.
   assertPromptFits(buildIdeaDraftPrompt({ ...draft, feedback }, draft.output));
 }
 
@@ -71,16 +72,8 @@ export async function queueBrainIdeaDraft(ideaId, input) {
   if (!idea) throw new ServerError('Brain idea not found.', { status: 404, code: 'NOT_FOUND' });
   const selectable = (await listIdeaDraftProviders()).some(provider => provider.id === input.providerId && provider.models.includes(input.model));
   if (!selectable) throw new ServerError('Choose an available API provider and model before queuing.', { status: 400, code: 'IDEA_DRAFT_PROVIDER' });
-  const { queueDraft } = await import('./ideaWorkbenchStore.js');
-  return queueDraft(idea, input);
-}
-
-export async function signalIdeaDraftReview() {
-  const [{ invalidateQueueSnapshots }, { reviewEvents }] = await Promise.all([
-    import('../reviewQueueSnapshots.js'), import('../reviewEvents.js'),
-  ]);
-  invalidateQueueSnapshots();
-  reviewEvents.emit('queue:changed');
+  const { queueIdeaDraft } = await import('../creativeSketches/store.js');
+  return queueIdeaDraft(idea, input);
 }
 
 let running = false;
@@ -94,14 +87,13 @@ export async function checkIdeaWorkbench(now = new Date()) {
   try {
     const [{ maintenance }, { getDomainAutonomyMode }, { getDomainBudgetStatus, recordDomainUsage }, store] =
       await Promise.all([import('../../lib/maintenanceAdmission.js'), import('../cos/cosState.js'),
-        import('../domainUsage.js'), import('./ideaWorkbenchStore.js')]);
+        import('../domainUsage.js'), import('../creativeSketches/store.js')]);
     if (maintenance.held() || await getDomainAutonomyMode('brain') !== 'execute'
       || !(await getDomainBudgetStatus('brain')).withinBudget) return;
     const day = todayInTimezone(timezone, now);
     await maintenance.run('provider', 'Nightly idea draft', async () => {
-      const expired = await store.markExpiredDrafts(day);
+      await store.markExpiredDrafts(day);
       const draft = await store.claimNightlyDraft(day);
-      if (expired) await signalIdeaDraftReview();
       if (!draft) return;
       const { providerId, model } = draft.request;
       let startedAt;
@@ -111,7 +103,7 @@ export async function checkIdeaWorkbench(now = new Date()) {
         if (!provider?.enabled || provider.type !== 'api' || !applyModelAccess(provider).models?.includes(model)) {
           throw new ServerError('Draft provider or model is no longer available.', { code: 'IDEA_DRAFT_PROVIDER' });
         }
-        const prior = draft.parent_id ? await store.readDraft(draft.parent_id) : null;
+        const prior = draft.parent_id ? await store.readSketch(draft.parent_id) : null;
         const prompt = buildIdeaDraftPrompt(draft, prior?.output);
         assertPromptFits(prompt);
         if (!await store.updateRunningPrompt(draft.id, prompt)) return;
@@ -120,9 +112,9 @@ export async function checkIdeaWorkbench(now = new Date()) {
         const { text } = await runPromptThroughProvider({ provider, model, prompt,
           source: draftRunSource(draft.request.kind), toolFree: true, allowFallback: false, reportFailure: false });
         if (typeof text !== 'string' || !text.trim()) throw new ServerError('The draft provider returned no text.', { code: 'IDEA_DRAFT_NO_TEXT' });
-        await store.settleDraft(draft.id, 'ready', text);
+        await store.settleSketch(draft.id, { status: 'ready', output: text });
       } catch (err) {
-        await store.settleDraft(draft.id, 'failed', null, failureReasonFor(err));
+        await store.settleSketch(draft.id, { status: 'failed', failureReason: failureReasonFor(err) });
         const code = err.code ?? err.name;
         const detail = `${code}: ${String(err.message).replace(/\s+/g, ' ').slice(0, 300)}`;
         if (HANDLED_CODES.has(err.code)) console.log(`🧠 Idea Workbench draft held: ${detail}`);
@@ -130,7 +122,6 @@ export async function checkIdeaWorkbench(now = new Date()) {
       } finally {
         if (startedAt) await recordDomainUsage('brain', { actions: 1, ms: Date.now() - startedAt })
           .catch(err => console.error(`❌ Idea Workbench usage record failed: ${err.code ?? err.name}`));
-        await signalIdeaDraftReview();
       }
     });
   } finally {

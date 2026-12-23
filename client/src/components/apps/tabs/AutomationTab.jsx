@@ -260,7 +260,7 @@ export default function AutomationTab({ appId, appName }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4 min-w-0">
           <div className="min-w-0">
-            <h3 className="text-lg font-semibold text-white">Scheduled Task Options</h3>
+            <h2 className="text-lg font-semibold text-white">Scheduled Task Options</h2>
             <p className="text-sm text-gray-500 max-w-3xl">
               Each toggle turns that CoS scheduled task on or off for this app. The controls beside it are optional —
               leave one on <em>Inherit</em> and it follows the global schedule defaults.

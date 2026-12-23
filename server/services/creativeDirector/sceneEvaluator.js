@@ -19,7 +19,8 @@
  * When no vision-capable API provider is configured/available (or the vision
  * call fails), it falls back to the original Opus-agent path
  * (`enqueueEvaluateTask`), so installs without a local vision model keep
- * working exactly as before.
+ * working. A picked evaluation provider that is gone pauses the project instead
+ * when no local vision model can stand in.
  */
 
 import { existsSync } from 'fs';
@@ -34,9 +35,10 @@ import { runPromptThroughProvider, assertVisionRunUsedImages } from '../promptRu
 import { buildEvaluateVisionPrompt, CD_MAX_SCENE_RETRIES } from '../creativeDirectorPrompts.js';
 import { getSettings } from '../settings.js';
 import { getProviderById } from '../provider/providers.js';
+import { resolvePickedProvider } from '../provider/pickedProvider.js';
 import { listVisionModels } from '../localLlm.js';
 import { addItem } from '../mediaCollections.js';
-import { updateScene, recordRun, updateRun, getProject } from './local.js';
+import { updateScene, updateProject, recordRun, updateRun, getProject } from './local.js';
 import { resolveStagePin } from './projectsLogic.js';
 import { enqueueEvaluateTask } from './agentBridge.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
@@ -104,7 +106,7 @@ export function parseVisionVerdict(text) {
  *   2. Auto — the first installed local (Ollama/LM Studio) vision-capable model.
  *
  * @param {object} [project] the CD project, for its per-project override.
- * @returns {Promise<{ provider: object, model: string|undefined }|null>} null
+ * @returns {Promise<{ provider: object, model: string|undefined, providerNote?: string }|null>} null
  *   when nothing suitable is configured (caller falls back to the agent).
  */
 export async function resolveVisionEvalTarget(project) {
@@ -117,10 +119,7 @@ export async function resolveVisionEvalTarget(project) {
   }
   // An API provider is usable only if it exists and is enabled — vision runs
   // through the api-only chat path, so a CLI/TUI provider can't serve it.
-  const usableApiProvider = async (id) => {
-    const p = await getProviderById(id).catch(() => null);
-    return p && p.type === 'api' && p.enabled !== false ? p : null;
-  };
+  const usableApiProvider = (id) => resolvePickedProvider(id, (p) => p.type === 'api').catch(() => null);
 
   const settings = await getSettings().catch(() => ({}));
   const assigned = resolveStagePin('evaluation', project, settings);
@@ -129,7 +128,7 @@ export async function resolveVisionEvalTarget(project) {
     const provider = await usableApiProvider(assigned.providerId);
     if (provider) return { provider, model: assigned.model || undefined };
     // A stale/invalid pin shouldn't silently downgrade to Opus — fall through
-    // to auto-resolution so a healthy local VLM is still preferred.
+    // to auto-resolution so a healthy local VLM is still preferred. The run says so.
   }
 
   // Scan ALL local vision candidates, not just the first: the first entry may
@@ -140,7 +139,13 @@ export async function resolveVisionEvalTarget(project) {
   for (const m of visionModels) {
     if (!LOCAL_VISION_BACKENDS.has(m.backend)) continue;
     const provider = await usableApiProvider(m.providerId);
-    if (provider) return { provider, model: m.id };
+    if (provider) {
+      return {
+        provider,
+        model: m.id,
+        ...(assigned.providerId ? { providerNote: `Scene evaluation provider "${assigned.providerId}" is not an enabled API provider, so the local vision model ${m.id} judged this scene. Change it in Models.` } : {}),
+      };
+    }
   }
   return null;
 }
@@ -173,13 +178,13 @@ function collectFramePaths(scene) {
  *
  * @returns {Promise<
  *   | { ok: true, verdict: object, llm: { provider: string, model: string|null }, runId: string }
- *   | { ok: false, fallbackToAgent: true, reason: string }
+ *   | { ok: false, fallbackToAgent: true, reason: string, noProvider?: true }
  * >}
  */
 export async function evaluateSceneWithVision(project, scene) {
   const target = await resolveVisionEvalTarget(project);
   if (!target) {
-    return { ok: false, fallbackToAgent: true, reason: 'no vision-capable API provider configured' };
+    return { ok: false, fallbackToAgent: true, noProvider: true, reason: 'no vision-capable API provider configured' };
   }
 
   const frames = collectFramePaths(scene);
@@ -204,6 +209,7 @@ export async function evaluateSceneWithVision(project, scene) {
     via: 'vision',
     provider: target.provider.id,
     model: target.model || null,
+    ...(target.providerNote ? { providerNote: target.providerNote } : {}),
   }).catch((err) => console.log(`⚠️ CD vision recordRun(running) failed: ${err.message}`));
 
   try {
@@ -413,12 +419,23 @@ async function runSceneEvaluation(project, scene) {
     }
   }
 
+  // Blank means "the coding agent judges when no local vision model can". A provider picked for this work is never
+  // replaced by the coding agent unnoticed: gone, it stops the project; failed, the agent's run says so.
+  const { providerId } = resolveStagePin('evaluation', project, await getSettings().catch(() => ({})));
+  if (providerId && result.noProvider) {
+    const failureReason = `Scene evaluation provider "${providerId}" is not an enabled API provider and no local vision model is installed. Pick another one in Models on the project or in AI Assignments. Then press Resume.`;
+    console.log(`⏸️ CD project ${project.id} paused: ${failureReason}`);
+    await updateProject(project.id, { status: 'paused', failureReason })
+      .catch((err) => console.error(`❌ CD pause failed for ${project.id}: ${err.message}`));
+    return null;
+  }
+  const providerNote = providerId ? `Scene evaluation provider "${providerId}" could not judge this scene (${result.reason}), so the default coding agent did.` : null;
   console.log(`🎬 CD scene ${scene.sceneId} evaluation via agent (${result.reason})`);
   // Honor the never-throws contract: enqueueEvaluateTask can reject on a disk /
   // prompt-build failure, and this runs off a media-job event listener whose
   // floating promise would surface as an unhandledRejection (fatal on modern
   // Node). The scene stays 'evaluating' on failure, so a later resume retries.
-  return enqueueEvaluateTask(project, scene).catch((err) => {
+  return enqueueEvaluateTask(project, scene, { providerNote }).catch((err) => {
     console.error(`❌ CD agent-eval enqueue failed for scene ${scene.sceneId}: ${err.message}`);
     return null;
   });

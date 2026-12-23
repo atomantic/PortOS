@@ -14,7 +14,7 @@ import { formatCount } from '../../lib/formatters';
 import ExistingProjectPicker from './ExistingProjectPicker';
 import { developIdea } from '../../services/apiBrainThreads.js';
 
-export default function DevelopAsMenu({ source, label = 'Develop as…', className = '', triggerClassName = '' }) {
+export default function DevelopAsMenu({ source, label = 'Develop as…', className = '', triggerClassName = '', showLabel = false }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
 
@@ -48,6 +48,7 @@ export default function DevelopAsMenu({ source, label = 'Develop as…', classNa
       label={label}
       className={className}
       triggerClassName={triggerClassName}
+      showLabel={showLabel}
       items={[
         { id: 'screenplay', label: 'Screenplay', icon: Film, disabled: busy, onSelect: () => develop('screenplay') },
         { id: 'music-video', label: 'Music Video', icon: Clapperboard, disabled: busy, onSelect: () => develop('music-video') },

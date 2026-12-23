@@ -20,10 +20,8 @@
  * surfaces both side-by-side and flags divergence, which is signal, not error.
  *
  * Aggregation is deterministic and LLM-free — safe to run incrementally after
- * each source sync or on a daily rollup tick with no user consent (no provider
- * calls). The ONLY provider call is `interpretConsumption()`, invoked strictly
- * from an explicit user-action route (the "what does my consumption say about
- * me" button), per AGENTS.md's AI-provider policy (no cold-bootstrap calls).
+ * each source sync or on a daily rollup tick with no user consent: this module
+ * makes no provider call.
  */
 
 import { join } from 'path';
@@ -32,18 +30,13 @@ import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { query, ensureSchema } from '../lib/db.js';
 import { getLocalParts } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
-import { getProviderById } from './provider/providers.js';
-import { runPromptThroughProvider } from './promptRunner.js';
-import { isToolFreeOneShotProvider } from '../lib/provider/providerOneShotArgs.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { fenceBlock, UNTRUSTED_REFERENCE_NOTICE } from '../lib/promptFencing.js';
 
 const DIR = PATHS.digitalTwin;
 const TASTE_OBSERVED_FILE = join(DIR, 'taste-observed.json');
 
 // One queue per observed-evidence file for every read-modify-write (local
-// aggregate, interpretation, peer-sync merge). Held only around read+write —
-// never across DB fetches or provider calls.
+// aggregate, peer-sync merge). Held only around read+write, never across DB
+// fetches.
 const queueTasteObservedWrite = createFileWriteQueue();
 const queueChronotypeObservedWrite = createFileWriteQueue();
 const CHRONOTYPE_OBSERVED_FILE = join(DIR, 'chronotype-observed.json');
@@ -522,14 +515,9 @@ export async function getObservedEvidence() {
   };
 }
 
-// ---------------------------------------------------------------------------
-// LLM interpretation — EXPLICIT USER ACTION ONLY (per AI-provider policy).
-// Never called from boot, a scheduler, or a sync hook.
-// ---------------------------------------------------------------------------
-
-// Render the observed evidence into a compact deterministic brief for the LLM —
-// numbers only, no raw event bodies (privacy) and no invented interpretation.
-export function buildConsumptionBrief(taste, chronotype) {
+// Render the observed evidence into a compact deterministic brief for the
+// aesthetic memory's learning run: numbers only, no raw event bodies (privacy).
+export function buildConsumptionBrief(taste) {
   const lines = [];
   const fmtTop = (list) => (Array.isArray(list) && list.length
     ? list.map((x) => `${x.name} (${x.count})`).join(', ')
@@ -546,100 +534,5 @@ export function buildConsumptionBrief(taste, chronotype) {
     lines.push(`  Top channels: ${fmtTop(month.watch?.topChannels)}.`);
     if (month.watch?.topTopics?.length) lines.push(`  Top topics: ${fmtTop(month.watch.topTopics)}.`);
   }
-  if (chronotype) {
-    lines.push(`Observed chronotype: ${chronotype.observedType || 'unknown'} (activity center-of-mass hour ${chronotype.centerHour ?? 'n/a'}, ${chronotype.sampleSize || 0} events).`);
-    const pk = chronotype.peakHours || {};
-    lines.push(`  Peak hours — messages: ${pk.messages ?? 'n/a'}, media: ${pk.media ?? 'n/a'}, overall: ${pk.overall ?? 'n/a'}.`);
-  }
   return lines.join('\n');
-}
-
-const CONSUMPTION_BRIEF_MAX_CHARS = 16000;
-
-export function buildInterpretationPrompt(brief) {
-  const fencedBrief = fenceBlock('Consumption summary', brief, CONSUMPTION_BRIEF_MAX_CHARS)
-    || 'Consumption summary:\n```text\n(no summary lines)\n```';
-  return [
-    'Below is a factual, anonymized summary of my recent media consumption and daily-activity timing, derived from my own listening/watching history.',
-    'Reflect back what this pattern suggests about my tastes, interests, and daily rhythm. Write 3–5 short first-person sentences ("My ...", "I tend to ..."). Ground every claim in the numbers below — do NOT invent artists, genres, or facts not present. No heading, no preamble, no disclaimers.',
-    UNTRUSTED_REFERENCE_NOTICE,
-    '',
-    fencedBrief,
-  ].join('\n');
-}
-
-/**
- * Generate an AI interpretation of the observed evidence and persist it into
- * `taste-observed.json` under `interpretation`. EXPLICIT user action only — the
- * route handler is the sole caller, gated behind a UI button that names the
- * provider/model. Throws when no evidence exists yet, the provider is missing,
- * or the provider cannot run tool-free (422); the provider call itself never
- * falls back to another provider and catches runner errors to raise a friendly
- * error.
- */
-export async function interpretConsumption({ providerId, model } = {}) {
-  const taste = await getTasteEvidence();
-  const chronotype = await getChronotypeEvidence();
-  if (!taste && !chronotype) {
-    throw new Error('No observed evidence yet — recompute the rollups first.');
-  }
-  const provider = await getProviderById(providerId).catch(() => null);
-  if (!provider || !provider.enabled) {
-    throw new Error('Selected AI provider is not available. Configure one in AI Providers.');
-  }
-  // The consumption brief quotes untrusted external artist/channel/topic names
-  // and carries private behavioral history, so it may only run on the chosen
-  // tool-free provider without falling back to another provider.
-  if (!isToolFreeOneShotProvider(provider)) {
-    throw new ServerError(
-      `Provider "${provider.name || provider.id}" cannot run tool-free for consumption interpretation. Choose an API provider or a tool-free CLI.`,
-      { status: 422, code: 'PROVIDER_MODE_NOT_PERMITTED' },
-    );
-  }
-  const brief = buildConsumptionBrief(taste, chronotype);
-  const chosenModel = model || provider.defaultModel;
-  // Headless run — a CLI provider shouldn't persist a session transcript.
-  const providerForCall = provider.headlessArgs?.length
-    ? { ...provider, args: [...(provider.args || []), ...provider.headlessArgs] }
-    : provider;
-  const result = await runPromptThroughProvider({
-    provider: providerForCall,
-    prompt: buildInterpretationPrompt(brief),
-    source: 'twin-enrichment-interpret',
-    model: chosenModel,
-    toolFree: true,
-    allowFallback: false,
-    // Same provider only: a saved model the provider no longer lists is retried on another listed one.
-    allowModelCorrection: true,
-  }).catch((err) => {
-    console.error(`🧭 Twin interpretation failed: ${err.message}`);
-    return null;
-  });
-  const text = (result?.text || '').trim();
-  if (!text) throw new Error('The AI provider returned no interpretation. Try again or pick another provider.');
-
-  // Persist the EFFECTIVE provider/model that actually ran — same-provider
-  // model correction may select another listed model on the chosen provider.
-  // Fall back to the requested values if the runner didn't surface them.
-  const ranProvider = result.provider || provider;
-  const interpretation = {
-    text,
-    provider: ranProvider.id || provider.id,
-    providerName: ranProvider.name || ranProvider.id || provider.name || provider.id,
-    model: result.model ?? chosenModel ?? null,
-    usedFallback: Boolean(result.usedFallback),
-    generatedAt: new Date().toISOString(),
-  };
-  // Re-read immediately before the write: the provider call above can take many
-  // seconds, during which a sync-hook or the daily scheduler may have rewritten
-  // this file with fresh rollup numbers. Overlay the interpretation onto the
-  // LATEST record, not the pre-call snapshot, so we don't roll the numbers back.
-  await queueTasteObservedWrite(async () => {
-    const current = await getTasteEvidence();
-    const merged = { ...(current || { source: 'observed', derivedAt: interpretation.generatedAt }), interpretation };
-    await ensureDir(DIR, { mode: 0o700 });
-    await atomicWrite(TASTE_OBSERVED_FILE, merged, { mode: 0o600, dirMode: 0o700 });
-  });
-  console.log(`🧭 Twin interpretation generated via ${interpretation.providerName} (${text.length} chars)`);
-  return interpretation;
 }

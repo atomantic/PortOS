@@ -187,7 +187,8 @@ describe('runSync recently-played pagination', () => {
     });
 
     expect(mocks.fetchWithTimeout.mock.calls.map(([url]) => url.href)).toEqual([firstPageUrl, olderPageUrl]);
-    const [events] = mocks.recordEvents.mock.calls[0];
+    const [events, options] = mocks.recordEvents.mock.calls[0];
+    expect(options).toEqual({ fromSync: true });
     expect(events.map(({ happenedAt }) => happenedAt)).toEqual(
       [...firstPageItems, oldestEligible].map(({ played_at }) => played_at),
     );

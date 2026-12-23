@@ -113,7 +113,7 @@ export const persistentMindRollupSchema = z.object({
     toEventId: z.string().min(1).max(128),
   }).strict(),
   provenance: z.object({
-    providerId: z.string().max(128).nullable(),
+    providerId: z.string().max(200).nullable(),
     model: z.string().max(500).nullable(),
     promptVersion: z.number().int().positive(),
     createdAt: z.string().datetime(),

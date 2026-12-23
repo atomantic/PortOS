@@ -336,7 +336,7 @@ async function doRunSync({ saveResult }) {
   const candidates = youtubeWatchCandidates(extracted.entries, { today, timezone });
 
   let persistFailed = false;
-  const recordResult = await recordEvents(candidates).catch((err) => {
+  const recordResult = await recordEvents(candidates, { fromSync: true }).catch((err) => {
     console.error(`❌ YouTube activity record failed: ${err?.message || err}`);
     persistFailed = true;
     return { recorded: 0, skipped: candidates.length };

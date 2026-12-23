@@ -8,6 +8,8 @@
 import { Router } from '../lib/http/index.js';
 import * as brainService from '../services/brain/brain.js';
 import * as brainStorage from '../services/brain/brainStorage.js';
+import { openConversationStory } from '../services/brain/conversationStory.js';
+import { listOwnWriting } from '../services/chatgptImport.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { partialWithoutDefaults } from '../lib/zodCompat.js';
@@ -18,6 +20,8 @@ import {
   adminInputSchema,
   memoryInputSchema,
   entityQuerySchema,
+  yourWritingQuerySchema,
+  conversationStorySchema,
   entityLegacyListQuerySchema
 } from '../lib/brainValidation.js';
 import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
@@ -239,6 +243,12 @@ router.delete('/admin/:id', asyncHandler(async (req, res) => {
 // =============================================================================
 
 router.get('/memories', asyncHandler(async (req, res) => {
+  if (req.query.yourWriting !== undefined) {
+    const query = validateRequest(yourWritingQuerySchema, req.query);
+    const words = await listOwnWriting();
+    const page = await brainStorage.getEntityPage('memories', { ...query, sourceRefs: words });
+    return res.json({ ...page, items: page.items.map((item) => ({ ...item, longestMessageWords: words.get(item.sourceRef) })) });
+  }
   await handleEntityList(req, res, {
     type: 'memories',
     fetchLegacy: () => brainStorage.getMemoryEntries(),
@@ -254,6 +264,12 @@ router.get('/memories/:id', asyncHandler(async (req, res) => {
     throw new ServerError('Memory not found', { status: 404, code: 'NOT_FOUND' });
   }
   res.json(memory);
+}));
+
+// Opens the chosen messages of an imported conversation as a Writers Room work, or answers 200 with the work it already has.
+router.post('/memories/:id/story', asyncHandler(async (req, res) => {
+  const opened = await openConversationStory(req.params.id, validateRequest(conversationStorySchema, req.body));
+  res.status(opened.created ? 201 : 200).json(opened);
 }));
 
 router.post('/memories', asyncHandler(async (req, res) => {

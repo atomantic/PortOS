@@ -109,3 +109,12 @@ it('compares all runs by tokens and limits the cost view to models with known AP
   expect(screen.getByTestId('xaxis')).toHaveAttribute('data-label', 'Estimated API equivalent per 1,000 runs');
   expect(screen.getByText('~$0.20')).toBeTruthy();
 });
+
+it('shows a failed load as an error with Retry, not as a machine without providers or runs', async () => {
+  api.getModelPerformanceBenchmarks.mockRejectedValueOnce(new Error('offline'));
+  render(<PortosModelBenchmarkPanel />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+  expect(screen.queryByText(/No enabled subscription|No PortOS benchmark runs/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByTestId('scatter-Codex')).toBeTruthy();
+});

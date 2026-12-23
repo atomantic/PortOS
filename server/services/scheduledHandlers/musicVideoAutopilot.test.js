@@ -4,10 +4,16 @@ const ideas = [];
 const projects = [];
 const startAutonomousVideo = vi.fn();
 const loadSchedule = vi.fn();
+const linked = { developed: new Set(), lookMade: [] };
 vi.mock('../taskScheduleStore.js', () => ({ loadSchedule }));
 vi.mock('../brain/brainStorage.js', () => ({ getIdeas: async () => ideas }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjects: async () => projects }));
 vi.mock('../musicVideo/autonomous/autonomousService.js', () => ({ startAutonomousVideo }));
+vi.mock('../brain/ideaProjects.js', () => ({
+  ideaKey: (kind, id) => `${kind}:${id}`,
+  developedIdeaKeys: async () => linked.developed,
+  proposeIdeaMatches: async () => linked.lookMade,
+}));
 
 const { countPending, run } = await import('./musicVideoAutopilot.js');
 
@@ -19,8 +25,10 @@ beforeEach(() => {
   projects.length = 0;
   startAutonomousVideo.mockReset();
   loadSchedule.mockReset();
+  linked.developed = new Set();
+  linked.lookMade = [];
   loadSchedule.mockResolvedValue({ tasks: {} });
-  startAutonomousVideo.mockImplementation(async () => ({ project: { name: 'Made' } }));
+  startAutonomousVideo.mockImplementation(async () => ({ project: { id: 'mv-made', name: 'Made' } }));
 });
 
 describe('music-video-autopilot scheduled handler', () => {
@@ -81,7 +89,15 @@ describe('music-video-autopilot scheduled handler', () => {
     expect(startAutonomousVideo).toHaveBeenCalledOnce();
   });
 
-  it('skips ideas an earlier run is using or finished, but not ones whose run failed or was canceled', async () => {
+  it('never picks an idea a thread or an unanswered match says is made', async () => {
+    ideas.push(idea('linked', '2026-01-01T00:00:00.000Z'), idea('looks-made', '2026-01-02T00:00:00.000Z'), idea('free', '2026-01-03T00:00:00.000Z'));
+    linked.developed.add('brain.idea:linked');
+    linked.lookMade = [{ ideaId: 'looks-made' }];
+    await run({ params: {} });
+    expect(startAutonomousVideo.mock.calls[0][0].origin.ideaId).toBe('free');
+  });
+
+  it('skips ideas an earlier run is using or finished, even from before runs were linked', async () => {
     ideas.push(idea('a', '2026-01-01T00:00:00.000Z'), idea('b', '2026-01-02T00:00:00.000Z'), idea('c', '2026-01-03T00:00:00.000Z'));
     projects.push(project('A', 'completed', 'a'), project('B', 'failed', 'b'));
     await run({ params: {} });
