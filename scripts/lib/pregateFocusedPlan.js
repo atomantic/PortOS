@@ -281,10 +281,7 @@ async function textReaders(changed, files, readText, prefilter) {
 // tokenizer: one pass over the client tree, and a specifier in a comment only widens the result.
 const RELATIVE_SPECIFIER_RE = /(?:\bfrom|\bimport)\s*\(?\s*(['"`])(\.[^'"`\n]*)\1/g;
 
-/**
- * The pages that import any of `sources`, directly or through other client modules.
- * Empty past PAGE_OWNER_CAP pages: a widely shared module has no owning page.
- */
+/** For each of `sources`, the pages that import it, directly or through other client modules. */
 async function pagesReaching(sources, modules, readText) {
   const known = new Set(modules);
   const importers = new Map();
@@ -296,11 +293,12 @@ async function pagesReaching(sources, modules, readText) {
       }
     }
   });
-  const reached = new Set(sources);
-  // A Set iterates entries added during the loop, so this walks the whole upward closure.
-  for (const path of reached) importers.get(path)?.forEach(file => { reached.add(file); });
-  const pages = [...reached].filter(path => PAGE_MODULE.test(path));
-  return pages.length > PAGE_OWNER_CAP ? [] : pages;
+  return sources.map(source => {
+    const reached = new Set([source]);
+    // A Set iterates entries added during the loop, so this walks the whole upward closure.
+    for (const path of reached) importers.get(path)?.forEach(file => { reached.add(file); });
+    return [...reached].filter(path => PAGE_MODULE.test(path));
+  });
 }
 
 /**
@@ -423,11 +421,16 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
     for (const [source, tests] of found) addCapped(source, tests, 'text');
   }
   const pageSources = changedSources.filter(isClientSource);
-  const pages = pageSources.length
+  const reachedPages = pageSources.length
     ? await pagesReaching(pageSources, trackedFiles.filter(isClientSource), readText)
     : [];
-  const pageOwned = path => pages.some(page => path.startsWith(`${page.replace(MODULE_FILE, '')}.`));
-  unitTests.forEach(test => { if (pageOwned(test)) focused.add(test); });
+  const suiteOfAny = (pages, path) => pages.some(page => path.startsWith(`${page.replace(MODULE_FILE, '')}.`));
+  // Unit suites cost a run, so the cap covers the whole change; browser suites are only listed,
+  // so each component keeps its owning page even beside a widely shared one.
+  const allPages = [...new Set(reachedPages.flat())];
+  const runPages = allPages.length <= PAGE_OWNER_CAP ? allPages : [];
+  unitTests.forEach(test => { if (suiteOfAny(runPages, test)) focused.add(test); });
+  const owningPages = reachedPages.filter(pages => pages.length <= PAGE_OWNER_CAP).flat();
   const unrun = [...capDropped].filter(test => !focused.has(test));
   if (unrun.length <= OVERFLOW_RUN_LIMIT) {
     unrun.forEach(test => { focused.add(test); });
@@ -438,7 +441,7 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
   const sameStem = path => changedSources.some(source => path.startsWith(`${source.replace(MODULE_FILE, '')}.`));
   local.clientBrowser = {
     edited: clientBrowserSuites.filter(path => changed.has(path)),
-    related: clientBrowserSuites.filter(path => !changed.has(path) && (sameStem(path) || pageOwned(path))),
+    related: clientBrowserSuites.filter(path => !changed.has(path) && (sameStem(path) || suiteOfAny(owningPages, path))),
   };
   // A structural guard check runs only inside its runner (#16996): the Vitest configs
   // exclude its directory, so a changed or source-reading check selects the runner.
