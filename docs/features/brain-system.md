@@ -64,15 +64,17 @@ Ready drafts appear in **Ideas → Workbench** and, with the pictures, clips and
 tunes that commissions and Mind made, at the top of **Create → Creative
 Commissions**. Like or dislike a draft there, or open it to add a note, see the
 exact input, keep it, park it, or queue a revision with feedback. A new version
-takes the place of the one before it, which stays one click away. Your likes,
+takes the place of the one before it, which stays one click away. An idea whose
+render or draft failed is listed below its day with the reason. Your likes,
 dislikes and notes become part of your [taste memory](./digital-twin.md);
 feedback on a revision changes only that revision.
 
 An open sketch has **Develop as…**: a Screenplay, Music Video, Storyboard, Story Builder story, mood board, track or
 Catalog idea, best match first. It copies the sketch's title and text, with no model call, and carries its media: a
 picture is pinned to the mood board, becomes a reference of the Music Video or Storyboard, the poster of the film and
-the portrait of the Catalog idea; a tune becomes the song of the Music Video and opens as the track it already is. The
-mood board a sketch started from becomes the project's mood board. The sketch is kept, and it and the new record are
+the portrait of the Catalog idea; a clip is pinned to the mood board and waits with the unused footage of the Music
+Video; a tune becomes the song of the Music Video and opens as the track it already is. The mood board a sketch started
+from becomes the project's mood board. Media you deleted is left out. The sketch is kept, and it and the new record are
 linked by a thread. A draft of a Brain idea links to that idea's thread, so the idea and the draft both show
 "Developed as". **Develop as…** on the idea card starts from the original one-liner
 and notes instead. A Music Video concept and a track hold 8,000 characters, a mood board
