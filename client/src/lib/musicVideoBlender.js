@@ -12,6 +12,7 @@
  * are imported from `server/lib/musicVideo/musicVideoBlender.js`, the one definition.
  */
 import { formatCount, formatTimecode } from './formatters.js';
+import { jobStatusTone } from './jobStatusTone.js';
 import {
   MUSIC_VIDEO_BLENDER_MOTION_REFERENCE_LIMITS, MUSIC_VIDEO_BLENDER_SETTING_LIMITS, MUSIC_VIDEO_BLENDER_SOURCE_PATH, MUSIC_VIDEO_BLENDER_TEXT_EXTENSIONS,
   blenderEffectiveOptions, blenderOptionValueProblem, blenderRenderWanted, blenderShotsReady, summarizeBlenderShots,
@@ -205,18 +206,6 @@ export function blenderShadowNote(render) {
 /** Whether the render overflowed a pool at the size a re-render would use, so another render alone cannot fix it. */
 export const blenderShadowsRepeated = (render) => Boolean(render?.staleReasons?.includes('shadows')) && render.shadowPoolMb >= 1024;
 
-const STATUS_VIEW = {
-  none: { text: 'none', tone: 'muted' },
-  queued: { text: 'queued', tone: 'accent' },
-  rendering: { text: 'rendering', tone: 'accent' },
-  encoding: { text: 'encoding', tone: 'accent' },
-  done: { text: 'done', tone: 'success' },
-  stale: { text: 'stale', tone: 'warning' },
-  partial: { text: 'partial', tone: 'warning' },
-  failed: { text: 'failed', tone: 'error' },
-  canceled: { text: 'canceled', tone: 'muted' },
-};
-
 /**
  * One shot's render at one quality (`'preview'` | `'final'`), as the list and
  * the buttons read it: `{ status, text, tone, percent, job, render, detail }`.
@@ -227,7 +216,7 @@ export function blenderShotRenderStatus(state, shotId, quality) {
   const jobs = (state?.jobs || []).filter((job) => job.kind === 'render' && job.shotId === shotId && job.quality === quality);
   const render = state?.renders?.[shotId]?.[quality] || null;
   const job = jobs.find(isBlenderJobActive) || null;
-  const view = (status, extra = {}) => ({ status, ...STATUS_VIEW[status], percent: null, job, render, detail: null, ...extra });
+  const view = (status, extra = {}) => ({ status, text: status, tone: jobStatusTone(status), percent: null, job, render, detail: null, ...extra });
   if (job) {
     if (job.status === 'queued') return view('queued');
     if (job.status === 'encoding') return view('encoding');
