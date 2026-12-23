@@ -42,6 +42,7 @@ export {
   probeVideoGeometryResult,
   verifyVideoPlayable,
   mediaNamesLocation,
+  PLACE_TEXT,
   probeMediaTags,
 } from './ffmpeg/probe.js';
 export {
