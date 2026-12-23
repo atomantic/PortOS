@@ -29,24 +29,37 @@ const PRIOR_CODEX_MODEL_CATALOGS = [
 const ANTIGRAVITY_MODEL_KEYS = ['defaultModel', 'lightModel', 'mediumModel', 'heavyModel'];
 export const ANTIGRAVITY_MODEL_DEFAULTS = {
   defaultModel: 'gemini-4-neon-medium',
-  lightModel: 'gemini-3.8-flash-medium',
+  lightModel: 'gemini-helium-medium',
   mediumModel: 'gemini-4-neon-medium',
   heavyModel: 'gemini-4-neon-high',
   ultraModel: 'gemini-4-neon-xhigh',
 };
+// Tier pins earlier seeds shipped that agy has since retired. PortOS chose them, so PortOS
+// re-points them; a retired pin with any other value is the user's and is only surfaced.
+const RETIRED_ANTIGRAVITY_TIER_PINS = { lightModel: 'gemini-3.8-flash-medium' };
 const ANTIGRAVITY_MODELS = [
   'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
   'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low',
-  'gemini-4-argon-medium', 'gemini-4-argon-high', 'gemini-4-argon-low',
+  'gemini-helium-high', 'gemini-helium-xhigh', 'gemini-helium-medium', 'gemini-helium-low',
   'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low',
-  'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon',
-  'gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low',
+  'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator',
   'claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high',
   'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high',
-  'gpt-oss-120b-medium',
 ];
 export const ANTIGRAVITY_MODEL_CATALOG = [ANTIGRAVITY_CONFIGURED_DEFAULT, ...ANTIGRAVITY_MODELS];
 const PRIOR_ANTIGRAVITY_MODEL_CATALOGS = [
+  [
+    ANTIGRAVITY_CONFIGURED_DEFAULT,
+    'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
+    'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low',
+    'gemini-4-argon-medium', 'gemini-4-argon-high', 'gemini-4-argon-low',
+    'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low',
+    'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon',
+    'gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low',
+    'claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high',
+    'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high',
+    'gpt-oss-120b-medium',
+  ],
   [
     ANTIGRAVITY_CONFIGURED_DEFAULT,
     'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
@@ -215,6 +228,18 @@ function upgradeAntigravityTierPins(provider, { populateMissing }) {
   }
 }
 
+function repointRetiredAntigravityTierPins(provider) {
+  if (!Array.isArray(provider.models)) return false;
+  let changed = false;
+  for (const [key, retired] of Object.entries(RETIRED_ANTIGRAVITY_TIER_PINS)) {
+    const target = ANTIGRAVITY_MODEL_DEFAULTS[key];
+    if (provider[key] !== retired || provider.models.includes(retired) || !provider.models.includes(target)) continue;
+    provider[key] = target;
+    changed = true;
+  }
+  return changed;
+}
+
 function migrateAntigravityModelCatalog(data) {
   if (!data?.providers) return false;
   let changed = false;
@@ -226,10 +251,13 @@ function migrateAntigravityModelCatalog(data) {
       && provider.models.length === 1
       && provider.models[0] === ANTIGRAVITY_CONFIGURED_DEFAULT;
     const isPriorSeededList = matchesAnyExactCatalog(provider.models, PRIOR_ANTIGRAVITY_MODEL_CATALOGS);
-    if (!isSentinelOnly && !isPriorSeededList) continue;
-    provider.models = [...ANTIGRAVITY_MODEL_CATALOG];
-    upgradeAntigravityTierPins(provider, { populateMissing: isSentinelOnly });
-    changed = true;
+    if (isSentinelOnly || isPriorSeededList) {
+      provider.models = [...ANTIGRAVITY_MODEL_CATALOG];
+      upgradeAntigravityTierPins(provider, { populateMissing: isSentinelOnly });
+      changed = true;
+    }
+    // Also reached by a live-refreshed catalog, which matches no shipped list.
+    if (repointRetiredAntigravityTierPins(provider)) changed = true;
   }
   return changed;
 }

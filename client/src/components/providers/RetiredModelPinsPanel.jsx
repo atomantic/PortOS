@@ -35,8 +35,9 @@ const pinLabel = (pin) => {
  *
  * A vendor retires a model id, the install's catalog refresh picks that up, and
  * every stored pin still naming it rots silently until a render or a scheduled
- * run dies with a raw vendor error. PortOS re-points only the ONE pin it owns
- * (`AGY_IMAGEGEN_DEFAULT_MODEL`, #7314); a pin the USER chose can only be
+ * run dies with a raw vendor error. PortOS re-points only the pins it shipped
+ * (`AGY_IMAGEGEN_DEFAULT_MODEL`, #7314, and the toolkit's
+ * `RETIRED_ANTIGRAVITY_TIER_PINS`); a pin the USER chose can only be
  * surfaced, because substituting it would render something different under the
  * chosen model's name and bury the vendor's own "unknown model" error.
  *

@@ -39,7 +39,7 @@ describe('provider sample generator', () => {
     expect(providers.grok.contextWindow).toBe(500000);
   });
 
-  it('offers Gemini 4 Neon, Carbon, and concrete tier defaults on Antigravity presets while retaining Argon and configured-default', () => {
+  it('offers Gemini 4 Neon, Carbon, Helium, and concrete tier defaults on Antigravity presets while retaining configured-default', () => {
     for (const variant of ['sample', 'reference']) {
       const providers = buildProviders(variant);
       for (const id of ['antigravity-cli', 'antigravity-tui']) {
@@ -47,14 +47,14 @@ describe('provider sample generator', () => {
           'antigravity-configured-default',
           'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
           'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low',
-          'gemini-4-argon-medium', 'gemini-4-argon-high', 'gemini-4-argon-low',
+          'gemini-helium-high', 'gemini-helium-xhigh', 'gemini-helium-medium', 'gemini-helium-low',
           'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low',
-          'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon',
+          'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator',
         ]));
         expect(providers[id].models).not.toContain('gemini-pro-orchestrator-g1-pro');
         expect(providers[id]).toMatchObject({
           defaultModel: 'gemini-4-neon-medium',
-          lightModel: 'gemini-3.8-flash-medium',
+          lightModel: 'gemini-helium-medium',
           mediumModel: 'gemini-4-neon-medium',
           heavyModel: 'gemini-4-neon-high',
           ultraModel: 'gemini-4-neon-xhigh',

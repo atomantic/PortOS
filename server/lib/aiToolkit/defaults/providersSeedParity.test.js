@@ -100,14 +100,14 @@ describe('provider seed parity — data.reference ↔ aiToolkit sample', () => {
         }
         if (id === 'antigravity-cli' || id === 'antigravity-tui') {
           expect(provider.models, `${seedName}.${id} diverged from the Antigravity migration catalog`).toEqual(ANTIGRAVITY_MODEL_CATALOG);
-          expect(provider.models, `${seedName}.${id} lost Gemini 4 Argon`).toContain('gemini-4-argon-medium');
-          expect(provider.models, `${seedName}.${id} missing Gemini 4 Carbon / Neon / Orchestrator`).toEqual(expect.arrayContaining([
+          expect(provider.models, `${seedName}.${id} missing Gemini 4 Carbon / Neon / Helium / Orchestrator`).toEqual(expect.arrayContaining([
             'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
             'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low',
+            'gemini-helium-high', 'gemini-helium-xhigh', 'gemini-helium-medium', 'gemini-helium-low',
             'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low',
-            'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon',
+            'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator',
           ]));
-          expect(provider.models).not.toContain('gemini-pro-orchestrator-g1-pro');
+          expect(provider.models.filter((id) => /argon|flash|gpt-oss|g1-pro/.test(id)), `${seedName}.${id} ships a model agy retired`).toEqual([]);
         }
       }
     }

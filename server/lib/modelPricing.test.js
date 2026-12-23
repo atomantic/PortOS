@@ -494,6 +494,14 @@ describe('Antigravity Imagen rates', () => {
     expect(r.outputPer1M).toBe(0);
   });
 
+  it.each([
+    ['gemini-helium-medium', 'gemini-helium', 1.5, 7.5],
+    ['gemini-4-hydrogen-low', 'gemini-4-hydrogen', 1.5, 7.5],
+    ['gemini-4-neon-xhigh', 'gemini-4-neon', 3, 15],
+  ])('prices the shipped tier %s at its own family rate', (id, rateModel, inputPer1M, outputPer1M) => {
+    expect(resolveModelRates('antigravity-cli', id)).toMatchObject({ rateModel, inputPer1M, outputPer1M, matched: 'family' });
+  });
+
   it('resolves gemini-3.8-flash exact and family variants', () => {
     const exact = resolveModelRates('antigravity-cli', 'gemini-3.8-flash');
     expect(exact).toMatchObject({ rateModel: 'gemini-3.8-flash', inputPer1M: 1.5, outputPer1M: 9.0, matched: 'exact' });

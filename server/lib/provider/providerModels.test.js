@@ -450,6 +450,12 @@ describe('providerModels', () => {
       ])).toBe('gemini-3.8-flash-low');
     });
 
+    // Neon is listed first at twice the price, so listing order alone would pick it.
+    it('prefers helium over an earlier-listed costlier family once flash is gone', () => {
+      expect(pickAntigravityRelayModel(['gemini-4-neon-low', 'gemini-helium-high', 'gemini-helium-low'])).toBe('gemini-helium-low');
+      expect(pickAntigravityRelayModel(['gemini-helium-low', 'gemini-3.8-flash-low'])).toBe('gemini-3.8-flash-low');
+    });
+
     it('falls back to any weakest tier, then to any flash model', () => {
       expect(pickAntigravityRelayModel(['gemini-3.1-pro-high', 'gemini-3.1-pro-low'])).toBe('gemini-3.1-pro-low');
       expect(pickAntigravityRelayModel(['claude-sonnet-4-6', 'gemini-flash-experimental'])).toBe('gemini-flash-experimental');
@@ -840,11 +846,10 @@ describe('providerModels', () => {
         'gemini-4-carbon-medium',
         'gemini-4-carbon-high',
         'gemini-4-carbon-low',
-        'gemini-4-argon-medium',
+        'gemini-helium-medium',
         'gemini-4-hydrogen-xhigh',
         'gemini-pro-orchestrator-neon',
         'gemini-pro-orchestrator',
-        'gemini-pro-orchestrator-argon',
       ]));
       expect(agyModels).not.toContain('gemini-pro-orchestrator-g1-pro');
       expect(filterSelectableModels(agyModels)).toEqual(
@@ -860,7 +865,7 @@ describe('providerModels', () => {
       expect(effortLevelsForProvider(agy, 'gemini-pro-orchestrator')).toBeNull();
       expect(resolveCliEffort('xhigh', agy, 'gemini-4-neon')).toBe('xhigh');
       expect(resolveCliModel(agy.defaultModel)).toBe('gemini-4-neon-medium');
-      expect(resolveCliModel(agy.lightModel)).toBe('gemini-3.8-flash-medium');
+      expect(resolveCliModel(agy.lightModel)).toBe('gemini-helium-medium');
       expect(resolveCliModel(agy.heavyModel)).toBe('gemini-4-neon-high');
       expect(resolveCliModel(agy.ultraModel)).toBe('gemini-4-neon-xhigh');
     });

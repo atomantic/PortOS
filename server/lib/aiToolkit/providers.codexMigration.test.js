@@ -524,11 +524,10 @@ describe('Codex provider auto-migration', () => {
       expect(antigravity.models).toContain('gemini-4-neon-medium');
       expect(antigravity.models).toContain('gemini-4-hydrogen-xhigh');
       expect(antigravity.models).toContain('gemini-pro-orchestrator-neon');
-      expect(antigravity.models).toContain('gemini-4-argon-medium');
-      expect(antigravity.models).toContain('gemini-3.8-flash-high');
+      expect(antigravity.models).toContain('gemini-helium-medium');
       expect(antigravity.models).toContain('claude-sonnet-5-5-high');
       expect(antigravity.defaultModel).toBe('gemini-4-neon-medium');
-      expect(antigravity.lightModel).toBe('gemini-3.8-flash-medium');
+      expect(antigravity.lightModel).toBe('gemini-helium-medium');
       expect(antigravity.mediumModel).toBe('gemini-4-neon-medium');
       expect(antigravity.heavyModel).toBe('gemini-4-neon-high');
       expect(antigravity.ultraModel).toBe('gemini-4-neon-xhigh');
@@ -567,12 +566,10 @@ describe('Codex provider auto-migration', () => {
 
       const antigravity = await providerService.getProviderById('antigravity-cli');
       expect(antigravity.models).toContain('gemini-4-neon-medium');
-      expect(antigravity.models).toContain('gemini-3.8-flash-high');
-      expect(antigravity.models).toContain('gemini-3.8-flash-medium');
-      expect(antigravity.models).toContain('gemini-3.8-flash-low');
+      expect(antigravity.models).toContain('gemini-helium-medium');
       expect(antigravity.models).not.toContain('gemini-3.6-flash-high');
       expect(antigravity.defaultModel).toBe('gemini-4-neon-medium');
-      expect(antigravity.lightModel).toBe('gemini-3.8-flash-medium');
+      expect(antigravity.lightModel).toBe('gemini-helium-medium');
       expect(antigravity.ultraModel).toBe('gemini-4-neon-xhigh');
     });
 
@@ -612,12 +609,10 @@ describe('Codex provider auto-migration', () => {
 
       const antigravity = await providerService.getProviderById('antigravity-cli');
       expect(antigravity.models).toContain('gemini-4-neon-medium');
-      expect(antigravity.models).toContain('gemini-3.8-flash-high');
-      expect(antigravity.models).toContain('gemini-3.8-flash-medium');
-      expect(antigravity.models).toContain('gemini-3.8-flash-low');
+      expect(antigravity.models).toContain('gemini-helium-medium');
       expect(antigravity.models).not.toContain('gemini-3.7-flash-high');
       expect(antigravity.defaultModel).toBe('gemini-4-neon-medium');
-      expect(antigravity.lightModel).toBe('gemini-3.8-flash-medium');
+      expect(antigravity.lightModel).toBe('gemini-helium-medium');
       expect(antigravity.ultraModel).toBe('gemini-4-neon-xhigh');
     });
 
@@ -635,7 +630,7 @@ describe('Codex provider auto-migration', () => {
         },
       });
       const provider = await providerService.getProviderById(id);
-      expect(provider.models).toEqual(['antigravity-configured-default', 'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low', 'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low', 'gemini-4-argon-medium', 'gemini-4-argon-high', 'gemini-4-argon-low', 'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon', 'gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low', 'claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high', 'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high', 'gpt-oss-120b-medium']);
+      expect(provider.models).toEqual(['antigravity-configured-default', 'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low', 'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low', 'gemini-helium-high', 'gemini-helium-xhigh', 'gemini-helium-medium', 'gemini-helium-low', 'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high', 'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high']);
       expect(provider.defaultModel).toBe('claude-opus-4-6-thinking');
       expect(provider.lightModel).toBe('gemini-3.8-flash-low');
       // Reading again keeps the migrated list stable.
@@ -656,7 +651,7 @@ describe('Codex provider auto-migration', () => {
         },
       });
       const provider = await providerService.getProviderById(id);
-      expect(provider.models).toEqual(['antigravity-configured-default', 'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low', 'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low', 'gemini-4-argon-medium', 'gemini-4-argon-high', 'gemini-4-argon-low', 'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon', 'gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low', 'claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high', 'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high', 'gpt-oss-120b-medium']);
+      expect(provider.models).toEqual(['antigravity-configured-default', 'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low', 'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low', 'gemini-helium-high', 'gemini-helium-xhigh', 'gemini-helium-medium', 'gemini-helium-low', 'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high', 'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high']);
       expect(provider.defaultModel).toBe('claude-opus-5-5-medium');
       expect(provider.lightModel).toBe('gemini-3.8-flash-low');
       expect((await providerService.getProviderById(id)).models).toEqual(provider.models);
@@ -683,10 +678,10 @@ describe('Codex provider auto-migration', () => {
       expect(provider.models).toContain('gemini-4-hydrogen-xhigh');
       expect(provider.models).toContain('gemini-pro-orchestrator-neon');
       expect(provider.models).toContain('gemini-pro-orchestrator');
-      expect(provider.models).toContain('gemini-pro-orchestrator-argon');
+      expect(provider.models).not.toContain('gemini-pro-orchestrator-argon');
       expect(provider.models).not.toContain('gemini-pro-orchestrator-g1-pro');
       expect(provider.defaultModel).toBe('gemini-4-argon-high');
-      expect(provider.lightModel).toBe('gemini-3.8-flash-medium');
+      expect(provider.lightModel).toBe('gemini-helium-medium');
       expect(provider.mediumModel).toBe('gemini-4-neon-medium');
       expect(provider.heavyModel).toBe('gemini-4-neon-high');
       expect(provider.ultraModel).toBe('gemini-4-neon-xhigh');
@@ -722,7 +717,7 @@ describe('Codex provider auto-migration', () => {
       expect(provider.models).toEqual(expect.arrayContaining([
         'antigravity-configured-default',
         'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low',
-        'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon', 'gemini-pro-orchestrator-neon',
+        'gemini-pro-orchestrator', 'gemini-pro-orchestrator-neon',
       ]));
       expect(provider.models).not.toContain('gemini-pro-orchestrator-g1-pro');
       expect(provider.defaultModel).toBe('gemini-4-neon-high');
@@ -730,6 +725,61 @@ describe('Codex provider auto-migration', () => {
       expect(provider.mediumModel).toBe('gemini-4-neon-medium');
       expect(provider.heavyModel).toBe('gemini-4-argon-high');
       expect(provider.ultraModel).toBe('gemini-4-neon-xhigh');
+    });
+
+    const FLASH_ERA_SEED = [
+      'antigravity-configured-default',
+      'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
+      'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low',
+      'gemini-4-argon-medium', 'gemini-4-argon-high', 'gemini-4-argon-low',
+      'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low',
+      'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon',
+      'gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low',
+      'claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high',
+      'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high',
+      'gpt-oss-120b-medium',
+    ];
+    const loadAntigravity = async (type, overrides) => {
+      const id = `antigravity-${type}`;
+      await writeProvidersFile({
+        activeProvider: id,
+        providers: {
+          [id]: {
+            id, name: 'Antigravity', type, command: 'agy', contextWindow: 1048576,
+            defaultModel: 'gemini-4-neon-medium', lightModel: 'gemini-3.8-flash-medium',
+            mediumModel: 'gemini-4-neon-medium', heavyModel: 'gemini-4-neon-high', ultraModel: 'gemini-4-neon-xhigh',
+            ...overrides,
+          },
+        },
+      });
+      return providerService.getProviderById(id);
+    };
+
+    it.each(['cli', 'tui'])('moves an untouched Gemini 3.8 Flash-era Antigravity %s seed to the current catalog and light pin', async (type) => {
+      const provider = await loadAntigravity(type, { models: FLASH_ERA_SEED });
+      expect(provider.models).toEqual(['antigravity-configured-default', 'gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low', 'gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-carbon-low', 'gemini-helium-high', 'gemini-helium-xhigh', 'gemini-helium-medium', 'gemini-helium-low', 'gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'claude-opus-5-5-low', 'claude-opus-5-5-medium', 'claude-opus-5-5-high', 'claude-sonnet-5-5-low', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-high']);
+      expect(provider).toMatchObject({
+        defaultModel: 'gemini-4-neon-medium', lightModel: 'gemini-helium-medium', mediumModel: 'gemini-4-neon-medium',
+        heavyModel: 'gemini-4-neon-high', ultraModel: 'gemini-4-neon-xhigh',
+      });
+    });
+
+    it('re-points the retired shipped light pin on a live-refreshed catalog without touching that catalog', async () => {
+      const models = ['antigravity-configured-default', 'gemini-4-neon-medium', 'gemini-helium-medium'];
+      const provider = await loadAntigravity('cli', { models, heavyModel: 'gemini-4-argon-high' });
+      expect(provider.models).toEqual(models);
+      expect(provider.lightModel).toBe('gemini-helium-medium');
+      // A retired pin PortOS never shipped is the user's own choice.
+      expect(provider.heavyModel).toBe('gemini-4-argon-high');
+    });
+
+    it.each([
+      ['the catalog still lists it', ['gemini-3.8-flash-medium', 'gemini-helium-medium']],
+      ['the replacement is not listed', ['gemini-4-neon-medium']],
+    ])('keeps the shipped light pin while %s', async (_case, models) => {
+      const provider = await loadAntigravity('cli', { models });
+      expect(provider.models).toEqual(models);
+      expect(provider.lightModel).toBe('gemini-3.8-flash-medium');
     });
 
     // A failed `agy models` probe must be distinguishable from a real fetch.
