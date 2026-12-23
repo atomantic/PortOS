@@ -961,7 +961,7 @@ describe('CoS Job Routes', () => {
 
       expect(response.status).toBe(409);
       expect(response.body).toMatchObject({
-        error: 'No available agent slots (1/1)',
+        error: 'No available agent slots (1/1). The task stays in the queue.',
         code: 'JOB_SPAWN_REFUSED',
         context: { taskId: 'task-4', status: 'pending' }
       });
