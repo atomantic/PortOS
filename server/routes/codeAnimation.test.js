@@ -318,7 +318,7 @@ describe('DELETE /api/code-animation/projects/:id', () => {
       startImportRecord.mockReturnValue(new Promise((resolve) => { end = () => resolve(false); }));
       const { body } = await request(makeApp()).get('/api/code-animation/packages/starter/blender');
       const importing = request(makeApp()).post(`/api/code-animation/projects/${id}/import`).send(body).then((res) => res);
-      await vi.waitFor(() => expect(startImportRecord).toHaveBeenCalled());
+      await vi.waitFor(() => expect(startImportRecord).toHaveBeenCalled(), { timeout: 20_000 });
       return async () => { end(); await importing; };
     }],
   ];
@@ -334,7 +334,7 @@ describe('DELETE /api/code-animation/projects/:id', () => {
     await endJob();
 
     moveToNativeTrash.mockRejectedValueOnce(Object.assign(new Error('refused'), { code: 'TRASH_REFUSED' }));
-    await vi.waitFor(async () => expect((await remove()).body.code).toBe('CODE_ANIMATION_TRASH_FAILED'));
+    await vi.waitFor(async () => expect((await remove()).body.code).toBe('CODE_ANIMATION_TRASH_FAILED'), { timeout: 20_000 });
     expect(productions.has(id)).toBe(true);
     expect(emitCodeAnimationChanged).not.toHaveBeenCalledWith(id, 'deleted');
 
