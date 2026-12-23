@@ -94,6 +94,16 @@ it('asks before it renders an unchanged cut again', async () => {
   expect(result.current).toMatchObject({ unchanged: false, renderJobId: 'job-2' });
 });
 
+it('drops the question about an unchanged cut when an edit is saved', async () => {
+  renderTimelineProject.mockRejectedValueOnce(Object.assign(new Error('Unchanged'), { code: 'RENDER_UNCHANGED', context: { lastRender: { historyId: 'done', at: '2026-01-01T00:00:00.000Z' } } }));
+  const options = { projectId: 'timeline-1', project: { id: 'timeline-1', updatedAt: 'one' }, hasSegments: true, flushForRender: async () => true };
+  const { result, rerender } = renderHook((props) => useTimelineRenderJob(props), { initialProps: options });
+  await act(() => result.current.handleRender());
+  expect(result.current.unchanged).toBe(true);
+  rerender({ ...options, project: { id: 'timeline-1', updatedAt: 'two' } });
+  expect(result.current.unchanged).toBe(false);
+});
+
 it('reattaches to an existing render and lets the stream settle a cancel race', async () => {
   renderTimelineProject.mockRejectedValue(Object.assign(new Error('Running'), {
     code: 'RENDER_IN_PROGRESS', context: { jobId: 'existing' },

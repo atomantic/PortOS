@@ -384,9 +384,17 @@ describe('timeline render jobs', () => {
         .toHaveAttribute('href', '/media/history?preview=' + encodeURIComponent('video:rendered-clip'));
 
       const lastRender = { historyId: 'rendered-clip', at: new Date().toISOString() };
-      api.renderTimelineProject.mockRejectedValueOnce(Object.assign(new Error('Unchanged'), { code: 'RENDER_UNCHANGED', context: { lastRender } }));
-      fireEvent.click(screen.getByRole('button', { name: 'Render' }));
-      fireEvent.click(await screen.findByRole('button', { name: 'Render again' }));
+      const refused = Object.assign(new Error('Unchanged'), { code: 'RENDER_UNCHANGED', context: { lastRender } });
+      api.renderTimelineProject.mockRejectedValueOnce(refused).mockRejectedValueOnce(refused);
+      const question = async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Render' }));
+        return screen.findByRole('group', { name: 'This cut has not changed since its last render.' });
+      };
+      expect(await question()).toHaveFocus();
+      fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Render' })).toHaveFocus());
+      await question();
+      fireEvent.click(screen.getByRole('button', { name: 'Render again' }));
       await waitFor(() => expect(api.renderTimelineProject).toHaveBeenLastCalledWith('p1', { again: true }, { silent: true }));
       expect(toastError).not.toHaveBeenCalled();
     } finally {
