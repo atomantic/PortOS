@@ -194,6 +194,6 @@ export async function saveGpuCleanToGallery(jobId) {
   }
   const { saveUploadedGalleryImage } = await import('./local.js');
   const saved = await saveUploadedGalleryImage(result.data.toString('base64'));
-  console.log(`💾 Saved GPU clean result to gallery: ${saved.filename} (from job ${jobId.slice(0, 8)})`);
+  console.log(`💾 Saved GPU clean result to gallery (from job ${jobId.slice(0, 8)})`);
   return saved;
 }
