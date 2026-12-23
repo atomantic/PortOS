@@ -316,7 +316,7 @@ export async function drainOnDemandRequests(ctx, adapter) {
 
     if (!isImprovementEnabled(state)) {
       await dropRequest(queuedRequest, apps, taskScheduleMod, 'warn', 'improvement-disabled',
-        'Improvement is turned off for this install. Turn it on in Config → Improve, then run this again.');
+        'Improvement is turned off for this install. Turn on Improvement tasks in Chief of Staff → Config, then run this again.');
       continue;
     }
 

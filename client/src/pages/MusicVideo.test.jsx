@@ -122,9 +122,10 @@ describe('MusicVideo project status filter', () => {
     );
     await screen.findByRole('heading', { name: 'Zulu' });
     const select = screen.getByLabelText('Sort');
-    expect(select).toHaveValue('created');
+    expect(select).toHaveValue('updated');
     expect(screen.getByTestId('search')).toHaveTextContent(/^$/);
-    expect(listMusicVideoProjectSummaries.mock.calls.every(([args]) => args.sort === undefined)).toBe(true);
+    // The library always asks for its order; 'updated' is the default and is left out of the URL.
+    expect(listMusicVideoProjectSummaries.mock.calls.every(([args]) => args.sort === 'updated')).toBe(true);
 
     fireEvent.change(select, { target: { value: 'name' } });
     await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('?sort=name'));
@@ -132,8 +133,26 @@ describe('MusicVideo project status filter', () => {
     await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent).slice(0, 2)).toEqual(['Alpha', 'Zulu']));
 
     fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'created' } });
-    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('?sort=created'));
+    await waitFor(() => expect(listMusicVideoProjectSummaries).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'created' }), expect.anything()));
     await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent).slice(0, 2)).toEqual(['Zulu', 'Alpha']));
+
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'updated' } });
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
+  });
+
+  it('still honours an old ?sort=created link', async () => {
+    listMusicVideoProjects.mockResolvedValue([PROJECT_NO_CLIP]);
+    listMusicVideoProjectSummaries.mockResolvedValue({ items: [PROJECT_NO_CLIP], total: 1, nextCursor: null });
+    render(
+      <MemoryRouter initialEntries={['/music-video?sort=created']}>
+        <SearchProbe />
+        {MV_ROUTES}
+      </MemoryRouter>,
+    );
+    expect(await screen.findByLabelText('Sort')).toHaveValue('created');
+    await waitFor(() => expect(listMusicVideoProjectSummaries).toHaveBeenCalledWith(expect.objectContaining({ sort: 'created' }), expect.anything()));
+    expect(screen.getByTestId('search')).toHaveTextContent('?sort=created');
   });
 
   it('shows archived versions only in Archive and notices a restore from another tab', async () => {
@@ -322,7 +341,7 @@ describe('MusicVideo project status filter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
     expect(await screen.findByRole('heading', { name: 'Working' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Finished' })).toBeInTheDocument();
-    fireEvent.click(within(screen.getByTestId('mv-project-card-mv-2')).getByRole('button', { name: 'Open Finished' }));
+    fireEvent.click(within(screen.getByTestId('mv-project-card-mv-2')).getByRole('link', { name: /Finished/ }));
     await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/music-video/mv-2'));
     expect(updateMusicVideoProject).not.toHaveBeenCalled();
   });
@@ -523,7 +542,7 @@ describe('MusicVideo main page project cards', () => {
     renderMV();
 
     const card = await screen.findByTestId(`mv-project-card-${PROJECT_WITH_CLIP.id}`);
-    const openBtn = within(card).getByRole('button', { name: `Open ${PROJECT_WITH_CLIP.name}` });
+    const openBtn = within(card).getByRole('link', { name: new RegExp(PROJECT_WITH_CLIP.name) });
 
     await act(async () => {
       fireEvent.click(openBtn);
@@ -538,7 +557,8 @@ describe('MusicVideo main page project cards', () => {
     renderMV();
     const card = await screen.findByTestId(`mv-project-card-${PROJECT_WITH_CLIP.id}`);
     await act(async () => {
-      fireEvent.click(within(card).getByRole('button', { name: `Rename v1 of ${PROJECT_WITH_CLIP.name}` }));
+      fireEvent.click(within(card).getByRole('button', { name: `More actions for ${PROJECT_WITH_CLIP.name}` }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
     });
     const input = await screen.findByLabelText('Project title');
     expect(input).toHaveValue(PROJECT_WITH_CLIP.name);
@@ -561,23 +581,20 @@ describe('MusicVideo main page project cards', () => {
   });
 
   it('handles forking a project directly from its card', async () => {
-    cloneMusicVideoProject.mockResolvedValueOnce({
-      ...PROJECT_WITH_CLIP,
-      id: 'mv-cloned-1',
-      name: 'Neon Run (v2)',
-      version: 2,
-    });
+    // The clone stays in flight so the busy menu item can be observed.
+    cloneMusicVideoProject.mockReturnValueOnce(new Promise(() => {}));
     listMusicVideoProjects.mockResolvedValueOnce([PROJECT_WITH_CLIP]);
     renderMV();
 
     const card = await screen.findByTestId(`mv-project-card-${PROJECT_WITH_CLIP.id}`);
-
-    const forkBtn = within(card).getByRole('button', { name: /Fork/i });
-    await act(async () => {
-      fireEvent.click(forkBtn);
-      fireEvent.click(forkBtn);
-    });
+    const openMenu = () => fireEvent.click(within(card).getByRole('button', { name: `More actions for ${PROJECT_WITH_CLIP.name}` }));
+    openMenu();
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Fork' }));
     expect(cloneMusicVideoProject).toHaveBeenCalledExactlyOnceWith(PROJECT_WITH_CLIP.id, {}, { silent: true });
+    // The fork is in flight: the menu still offers it, busy and disabled, so a second pick cannot start another copy.
+    openMenu();
+    expect(await screen.findByRole('menuitem', { name: 'Forking…' })).toBeDisabled();
+    expect(cloneMusicVideoProject).toHaveBeenCalledTimes(1);
   });
 
   const openArchive = (projects) => {
@@ -665,12 +682,13 @@ describe('MusicVideo main page project cards', () => {
     });
   });
 
-  it('organizes project cards with the newest one first', async () => {
+  it('keeps the server order of the library cards', async () => {
     const older = { ...PROJECT_WITH_CLIP, id: 'mv-old', name: 'Older Video', createdAt: '2026-09-01T00:00:00.000Z' };
     const middle = { ...PROJECT_NO_CLIP, id: 'mv-mid', name: 'Middle Video', createdAt: '2026-09-15T00:00:00.000Z' };
     const newest = { ...PROJECT_WITH_CLIP, id: 'mv-new', name: 'Newest Video', createdAt: '2026-10-01T00:00:00.000Z' };
 
-    listMusicVideoProjects.mockResolvedValueOnce([older, middle, newest]);
+    // The server returns the page in the requested order; the client does not re-sort it.
+    listMusicVideoProjects.mockResolvedValueOnce([newest, middle, older]);
     renderMV();
 
     const grid = await screen.findByTestId('mv-project-grid');
@@ -679,5 +697,28 @@ describe('MusicVideo main page project cards', () => {
     expect(cards[0]).toHaveAttribute('data-testid', 'mv-project-card-mv-new');
     expect(cards[1]).toHaveAttribute('data-testid', 'mv-project-card-mv-mid');
     expect(cards[2]).toHaveAttribute('data-testid', 'mv-project-card-mv-old');
+  });
+});
+
+describe('MusicVideo forked project card (#25822)', () => {
+  const version = (id, number, updatedAt) => ({
+    id, name: 'Forked', version: number, rootProjectId: 'fk1', createdAt: '2026-10-01T00:00:00Z', updatedAt,
+    stage: 'board', status: 'ready', runStatus: null, poster: null, preview: { kind: 'none', label: 'No render yet' },
+    spend: { spentUsd: 0, capUsd: null }, sceneCount: 1, shotSummary: '1 scene',
+  });
+  // v1 is the root and was edited last; v3 has the highest number and is the oldest edit.
+  const items = [version('fk3', 3, '2026-10-02T00:00:00Z'), version('fk2', 2, '2026-10-05T00:00:00Z'), version('fk1', 1, '2026-10-09T00:00:00Z')];
+
+  it('shows the version edited last and steps by version number from there', async () => {
+    listMusicVideoProjectSummaries.mockResolvedValue({ items, total: items.length, nextCursor: null });
+    render(<MemoryRouter initialEntries={['/music-video']}>{MV_ROUTES}</MemoryRouter>);
+    const card = await screen.findByTestId('mv-project-card-fk1');
+    expect(within(card).getByText('v1 of 3')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Older version of Forked' })).toBeDisabled();
+    fireEvent.click(within(card).getByRole('button', { name: 'Newer version of Forked' }));
+    expect(await within(card).findByText('v2 of 3')).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Newer version of Forked' }));
+    expect(await within(card).findByText('v3 of 3')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Newer version of Forked' })).toBeDisabled();
   });
 });

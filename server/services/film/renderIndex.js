@@ -73,6 +73,9 @@ export const blenderFramePattern = (quality) => `frame_%06d.${frameExtension(qua
 export const blenderHandleFramePattern = (side, quality) => `handle_${side}_%06d.${frameExtension(quality)}`;
 export const blenderStillsFile = (owner, shotId) => join(blenderShotDir(owner, shotId, 'stills'), 'stills.json');
 export const blenderSheetsFile = (owner, shotId) => join(blenderShotDir(owner, shotId, 'sheets'), 'sheets.json');
+// A list can come from someone else's film bundle, so a name is used as a path only when it is one PortOS writes.
+export const isListedStill = (still) => typeof still?.file === 'string' && /^t(?:m\d{9,}|\d{9,})\.png$/.test(still.file);
+export const isListedSheet = (sheet) => typeof sheet?.file === 'string' && /^sheet--?\d+--?\d+-e\d+\.jpg$/.test(sheet.file);
 export const blenderSheetName = (firstFrame, lastFrame, every) => `sheet-${firstFrame}-${lastFrame}-e${every}.jpg`;
 
 /** How many of the frames `[startFrame, endFrame)` are on disk. */
@@ -177,7 +180,7 @@ async function readStills(owner, shot, { shotHash, optionsHash, songHashes, file
   const listed = await readBlenderJson(blenderStillsFile(owner, shot.id), []);
   const stills = [];
   for (const still of Array.isArray(listed) ? listed : []) {
-    if (typeof still?.file !== 'string' || !/^t(?:m\d{9,}|\d{9,})\.png$/.test(still.file)) continue;
+    if (!isListedStill(still)) continue;
     const absolute = join(blenderShotDir(owner, shot.id, 'stills'), still.file);
     if (!(await isFile(absolute))) continue;
     const thumbnail = blenderStillThumbnail(absolute);
@@ -201,13 +204,11 @@ export async function isBlenderRenderCurrent(owner, shot, quality, current) {
   return staleReasons(meta, range, handleRanges, current).length === 0 ? meta : null;
 }
 
-const SHEET_FILE = /^sheet--?\d+--?\d+-e\d+\.jpg$/;
-
 async function readSheets(owner, shot, { shotHash, optionsHash, songHashes, files }) {
   const listed = await readBlenderJson(blenderSheetsFile(owner, shot.id), []);
   const sheets = [];
   for (const sheet of Array.isArray(listed) ? listed : []) {
-    if (typeof sheet?.file !== 'string' || !SHEET_FILE.test(sheet.file)) continue;
+    if (!isListedSheet(sheet)) continue;
     const absolute = join(blenderShotDir(owner, shot.id, 'sheets'), sheet.file);
     if (!(await isFile(absolute))) continue;
     sheets.push({

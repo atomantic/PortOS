@@ -44,7 +44,7 @@ import { resolveStageParam, compareMusicVideoProjectsNewestFirst } from '../lib/
 import { matchesMusicVideoLibraryFilter } from '../../../server/lib/musicVideo/musicVideoSummary.js';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
-const BUNDLE_SUPPORT_NOTE = 'Preview, not a full backup. Bundles support footage, code, and document compositions. Blender films, Eidoverse scenes and code shots are not supported; rebuildable outputs are left out. Phone clips in a bundle keep the place where they were filmed.';
+const BUNDLE_SUPPORT_NOTE = 'Preview, not a full backup. Bundles support footage, code, and document compositions. Blender films, Eidoverse scenes and code shots are not supported; rebuildable outputs are left out. Phone clips keep the place where they were filmed, unless you leave it out when you export.';
 const loadProjectWorkspace = () => import('../components/musicVideo/ProjectWorkspace.jsx');
 
 // The open-project workspace (and, through it, every stage) is its own chunk, so
@@ -76,7 +76,7 @@ function formatProjectPickerLabel(project, versioned) {
 const loadTracks = () => listTrackSummaries({ silent: true });
 const loadUniverses = () => listUniverseNames({ silent: true });
 const MUSIC_VIDEO_STATUS_FILTERS = [['all', 'All'], ['completed', 'Completed'], ['in-progress', 'In Progress'], ['archived', 'Archive']];
-// Values match the server's summary `sort`; 'created' is its default order and is never written to the URL.
+// Values match the server's summary `sort`; 'updated' is the library default and is never written to the URL.
 const MUSIC_VIDEO_SORTS = [['updated', 'Last updated'], ['name', 'Name'], ['created', 'Created']];
 
 export default function MusicVideo() {
@@ -154,12 +154,12 @@ export default function MusicVideo() {
     if (value === 'in-progress') next.delete('status'); else next.set('status', value);
     return next;
   }, { replace: true });
-  // The sort lives in the URL (?sort=) too; absent means created-first, the order before the control existed.
+  // The sort lives in the URL (?sort=) too; absent means last updated, the library's default.
   const requestedSort = searchParams.get('sort');
-  const sort = MUSIC_VIDEO_SORTS.some(([value]) => value === requestedSort) ? requestedSort : 'created';
+  const sort = MUSIC_VIDEO_SORTS.some(([value]) => value === requestedSort) ? requestedSort : 'updated';
   const setSort = (value) => setSearchParams((prev) => {
     const next = new URLSearchParams(prev);
-    if (value === 'created') next.delete('sort'); else next.set('sort', value);
+    if (value === 'updated') next.delete('sort'); else next.set('sort', value);
     return next;
   }, { replace: true });
   // The name query is searched server-side before paging; typing debounces so each keystroke is not a request.
@@ -176,7 +176,7 @@ export default function MusicVideo() {
   );
   const summaries = usePagedCollection(fetchSummariesPage, { enabled: summariesWanted || !!stageOnlyParam });
   const fetchIndexPage = useCallback(
-    ({ cursor, signal }) => listMusicVideoProjectSummaries({ cursor, limit: 30, statusFilter, q: serverQuery || undefined, sort: sort === 'created' ? undefined : sort }, { signal, silent: true }),
+    ({ cursor, signal }) => listMusicVideoProjectSummaries({ cursor, limit: 30, statusFilter, q: serverQuery || undefined, sort }, { signal, silent: true }),
     [statusFilter, serverQuery, sort],
   );
   const indexSummaries = usePagedCollection(fetchIndexPage, { enabled: !selectedId && !stageOnlyParam });
@@ -629,7 +629,7 @@ export default function MusicVideo() {
           <p>{bundleImportError}</p>
           <p>{BUNDLE_SUPPORT_NOTE}</p>
         </Banner>}
-        {selected?.bundleImport && <Banner tone="warning" size="md" title="Imported project" className="mb-4">
+        {selected?.bundleImport && <Banner tone="warning" size="md" title="Imported project" className="mb-5 md:mb-8">
           {(selected.bundleImport.notes || []).map(note => <p key={note}>{note}</p>)}
           {(selected.bundleImport.catalogReport || []).some(item => item.metadataMismatch || item.referenceMismatch) && <p>A reused Catalog item differs from the source. Review its references before rendering again.</p>}
         </Banner>}

@@ -46,7 +46,7 @@ export async function drainProgrammaticOnDemandRequests({ taskScheduleMod, reque
     const taskConfig = schedule?.tasks?.[request.taskType];
     handled.add(request.id);
     if (!isImprovementEnabled(state)) {
-      emitLog('warn', `On-demand request dropped — improvement is disabled (Config → Improve)`, { requestId: request.id, taskType: request.taskType });
+      emitLog('warn', `On-demand request dropped — improvement is disabled (Chief of Staff → Config → Improvement tasks)`, { requestId: request.id, taskType: request.taskType });
       await taskScheduleMod.clearOnDemandRequest(request.id);
       continue;
     }

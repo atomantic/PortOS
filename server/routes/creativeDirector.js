@@ -13,7 +13,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { resolveGalleryImage } from '../lib/fileUtils.js';
 import { logFailureWithStack } from '../lib/failureLogging.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { creativeDirectorCompositionGenerateSchema, creativeDirectorCompositionVersionSchema, creativeDirectorProjectCreateSchema, creativeDirectorProjectUpdateSchema, creativeDirectorTreatmentSchema, creativeDirectorVideoReviewActionSchema, creativeDirectorVideoStartSchema, creativeDirectorPlanSchema, creativeDirectorPlanStepActionSchema, creativeDirectorDirectiveSchema, creativeDirectorSceneUpdateSchema, creativeDirectorAutoCastApplySchema, creativeDirectorProjectQuerySchema, creativeDirectorProjectSlimQuerySchema, creativeDirectorToolsQuerySchema } from '../lib/creative/creativeDirectorValidation.js';
+import { creativeDirectorCompositionGenerateSchema, creativeDirectorCompositionVersionSchema, creativeDirectorProjectCreateSchema, creativeDirectorProjectUpdateSchema, creativeDirectorTreatmentSchema, creativeDirectorVideoReviewActionSchema, creativeDirectorVideoStartSchema, creativeDirectorPlanSchema, creativeDirectorPlanStepActionSchema, creativeDirectorDirectiveSchema, creativeDirectorSceneActionSchema, creativeDirectorSceneUpdateSchema, creativeDirectorAutoCastApplySchema, creativeDirectorProjectQuerySchema, creativeDirectorProjectSlimQuerySchema, creativeDirectorToolsQuerySchema } from '../lib/creative/creativeDirectorValidation.js';
 import {
   listProjects,
   listProjectSummaries,
@@ -35,6 +35,8 @@ import { startCreativeDirectorProject, advanceAfterSceneSettled } from '../servi
 import { createSmokeTestProject } from '../services/creativeDirector/smokeTest.js';
 import { stopProject } from '../services/creativeDirector/stopProject.js';
 import { resolveCreativeDirectorProjectCommand } from '../services/creativeDirector/projectCommands.js';
+import { answerHeldScene, holdRejectedClip } from '../services/creativeDirector/sceneHolds.js';
+import { isHeldScene, resumeBlockedByHeldScenes } from '../lib/creative/creativeDirectorHeldScenes.js';
 
 import { getCommissionPlanError, getAllCreativeToolMetadata, getProjectBudgetStatus } from '../services/creative/toolRegistry.js';
 import { advanceAfterPlanStepSettled } from '../services/creativeDirector/planAdvance.js';
@@ -420,6 +422,17 @@ router.patch('/:id/scene/:sceneId', asyncHandler(async (req, res) => {
   if (project?.workspace === 'video' && data.expectedWorkRevision === undefined) {
     throw new ServerError('Include the displayed shot work revision with this update.', { status: 409, code: 'VIDEO_WORK_STALE' });
   }
+  const current = project?.workspace === 'video' ? null : project?.treatment?.scenes?.find((s) => s.sceneId === req.params.sceneId);
+  // Only the user's click on Render again may pay for a held scene a second time.
+  if (data.status === 'pending' && isHeldScene(current)) {
+    throw new ServerError(`${current.renderHold.reason} Choose Render again or Skip this scene.`, { status: 409, code: 'SCENE_NEEDS_DECISION' });
+  }
+  const rejected = current?.status === 'evaluating' && (data.status === 'pending' || data.status === 'failed');
+  if (rejected && await holdRejectedClip(project, current, data)) {
+    // The agent's own completion re-fires the advance loop.
+    const held = (await getProject(req.params.id))?.treatment?.scenes?.find((s) => s.sceneId === req.params.sceneId);
+    return res.json(held);
+  }
   const updated = await updateScene(req.params.id, req.params.sceneId, data);
   if (data.status === 'accepted' || data.status === 'failed') {
     // Fire-and-forget — agent or user just settled a scene; nudge the
@@ -427,6 +440,14 @@ router.patch('/:id/scene/:sceneId', asyncHandler(async (req, res) => {
     advanceAfterSceneSettled(req.params.id).catch((e) => logFailureWithStack(`❌ CD scene advance failed for ${req.params.id}`, e));
   }
   res.json(updated);
+}));
+
+// User-callable: answer a scene that waits for a decision because another render
+// may be billed: render it again, skip it, or use the clip the picture check rejected.
+router.post('/:id/scene/:sceneId/action', asyncHandler(async (req, res) => {
+  const { action } = validateRequest(creativeDirectorSceneActionSchema, req.body);
+  assertVideoDispatchAvailable(await getProject(req.params.id));
+  res.json(await answerHeldScene(req.params.id, req.params.sceneId, action));
 }));
 
 router.get('/:id/execution', asyncHandler(async (req, res) => {
@@ -441,10 +462,15 @@ async function runProjectCommand(project, event) {
   const command = resolveCreativeDirectorProjectCommand(project, event);
   if (command.outcome === 'reject') throw new ServerError(command.message, { status: command.httpStatus, code: command.code });
   if (command.outcome !== 'apply') return command;
+  // Resuming would only pause again on the same scene, so say what it waits for.
+  const waitingFor = project.status === 'paused' ? resumeBlockedByHeldScenes(project) : null;
+  if (command.advance && waitingFor) {
+    throw new ServerError(`${waitingFor} Choose Render again or Skip this scene in Segments.`, { status: 409, code: 'SCENE_NEEDS_DECISION' });
+  }
   if (command.resetFailedScenes) {
-    // A single failed scene would otherwise leave Start a no-op.
+    // A single failed scene would otherwise leave Start a no-op. A held one keeps waiting for the user.
     for (const s of project.treatment?.scenes || []) {
-      if (s.status === 'failed') await updateScene(project.id, s.sceneId, { status: 'pending', retryCount: 0 });
+      if (s.status === 'failed' && !isHeldScene(s)) await updateScene(project.id, s.sceneId, { status: 'pending', retryCount: 0 });
     }
   }
   if (command.patch) await updateProject(project.id, command.patch);

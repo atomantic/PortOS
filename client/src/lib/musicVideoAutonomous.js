@@ -16,10 +16,13 @@ import { llmStagesDraftFrom, llmStagesFromDraft } from './musicVideoAutomation.j
 
 import {
   autonomousAttentionLink, describeAutonomousWait,
+  AUTONOMOUS_MAINTENANCE_STEP,
   AUTONOMOUS_DEFAULT_LIMITS, AUTONOMOUS_DEFAULT_TOOLS, AUTONOMOUS_LIVE_STATUSES, AUTONOMOUS_SONG_SOURCES, AUTONOMOUS_STAGES,
   ORCHESTRATOR_CHECKPOINTS, SUNO_MODEL_PATTERN,
   normalizeLocalMusicOptions, normalizeOrchestrator,
 } from '../../../server/lib/musicVideo/musicVideoAutonomous.js';
+
+export { AUTONOMOUS_MAINTENANCE_STEP };
 
 export const AUTONOMOUS_SONG_SOURCE_LABELS = Object.freeze({
   suno: 'Suno (PortOS Browser)',
@@ -155,10 +158,13 @@ export function autonomousRequestFromDraft(draft, { providerId, model, effort } 
 /** One display row per stage of a run: its label, state and (when failed) the error. */
 export function autonomousStageRows(run) {
   if (!run) return [];
+  // Only a live run in this server process still waits out a hold (stop, cancel and a restart end it).
+  const waits = run.status === 'running' && !run.interrupted;
   return AUTONOMOUS_STAGES.map((stage) => {
     const state = run.stages?.[stage.id] || {};
     const current = run.stage === stage.id;
-    return { id: stage.id, label: stage.label, status: state.status || 'pending', current, error: state.error || null, step: state.step || null };
+    const step = state.step === AUTONOMOUS_MAINTENANCE_STEP && !waits ? null : state.step || null;
+    return { id: stage.id, label: stage.label, status: state.status || 'pending', current, error: state.error || null, step };
   });
 }
 
@@ -193,7 +199,7 @@ export const AUTONOMOUS_LYRICS_STEP_LABELS = Object.freeze({
 export const AUTONOMOUS_SONG_STEP_LABELS = Object.freeze({
   opening: 'Opening Suno in the PortOS Browser',
   generating: 'Generating the song on Suno',
-  exporting: 'Exporting the M4A',
+  exporting: 'Exporting the WAV',
   validating: 'Validating the audio',
   importing: 'Importing into the music library',
   'pick-take': 'Waiting for you to pick the song to download',
