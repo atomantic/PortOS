@@ -38,6 +38,7 @@ import { TestCell } from './ModelTestCell.jsx';
 import CapabilityBadges from '../models/CapabilityBadges.jsx';
 import useUrlParams from '../../hooks/useUrlParams';
 import useMounted from '../../hooks/useMounted';
+import { formatDurationMs } from '../../lib/formatters';
 import {
   runModelCapabilityTest,
   deleteModelCapabilityTest,
@@ -108,30 +109,31 @@ const taskTest = (tests, task) => (task?.testIds || [])
   .map((id) => tests.find((test) => test.id === id))
   .find(Boolean) || null;
 
-// A structural pass is the primary evidence. When several models tie, prefer
-// an explicit specialization in the installed model id before falling back to
-// a stable name sort; this keeps a coding-specialist or fiction-tuned model
-// from losing to an unrelated model merely because its name sorts later.
-const specializationScore = (taskId, model) => {
-  const id = String(model?.modelId || '').toLowerCase();
-  if (taskId === 'coding') return /coder|code/.test(id) ? 2 : 0;
-  if (taskId === 'writing') return /fable|fiction|writer|story/.test(id) ? 2 : 0;
-  if (taskId === 'rhetoric') return /writer|story|reason|instruct/.test(id) ? 2 : 0;
-  return 0;
+const MAX_TIED_PICKS = 3;
+
+// The order inside a tie: fewer tool calls when both report them, then the shorter run, then the name.
+const byEffort = (a, b) => {
+  const [left, right] = [a.slot.result, b.slot.result];
+  const difference = (x, y) => (Number.isFinite(x) && Number.isFinite(y) ? x - y : 0);
+  return difference(left.detail?.toolCalls, right.detail?.toolCalls)
+    || difference(left.elapsedMs, right.elapsedMs)
+    || String(a.model.modelId).localeCompare(String(b.model.modelId));
 };
 
+/** Every model that shares the best measured result of a task. A failed check is never a pick. */
 const bestForTask = (models, tests, task) => {
-  if (!task || task.id === 'all') return null;
-  const candidates = (models || []).flatMap((model) => {
-    const test = taskTest(tests, task);
-    const slot = test && model.tests?.find((entry) => entry.testId === test.id);
+  const test = taskTest(tests, task);
+  const candidates = (test ? models : []).flatMap((model) => {
+    const slot = model.tests?.find((entry) => entry.testId === test.id);
     const score = taskScore(task.id, slot?.result);
-    return score === null ? [] : [{ model, test, slot, score }];
+    return score === null ? [] : [{ model, test, slot, score, rank: verdictRank[slot.result.verdict] }];
   });
-  return candidates.sort((a, b) => b.score - a.score
-    || (verdictRank[b.slot.result.verdict] - verdictRank[a.slot.result.verdict])
-    || (specializationScore(task.id, b.model) - specializationScore(task.id, a.model))
-    || String(a.model.modelId).localeCompare(String(b.model.modelId)))[0] || null;
+  const passed = candidates.filter((entry) => entry.rank > 0);
+  const [top] = [...passed].sort((a, b) => b.score - a.score || b.rank - a.rank);
+  return {
+    picks: passed.filter((entry) => entry.score === top.score && entry.rank === top.rank).sort(byEffort),
+    measured: candidates.length,
+  };
 };
 
 // ---- small shared bits ------------------------------------------------------
@@ -158,45 +160,66 @@ function RunAllButton({ model, tests, disabled, onReview }) {
   );
 }
 
+function TaskPick({ pick, tied, disabled, onOpen }) {
+  const { model, test, slot } = pick;
+  const { summary, elapsedMs } = slot.result;
+  return (
+    <div className="space-y-1.5">
+      <div className="text-sm font-semibold text-port-text font-mono break-words">{model.modelId}</div>
+      <div className="text-xs text-port-text-muted">
+        {model.runtimeLabel} · {summary}{tied && Number.isFinite(elapsedMs) && ` · ${formatDurationMs(elapsedMs)}`}
+      </div>
+      <button
+        type="button"
+        onClick={() => onOpen(model.backend, model.modelId, test.id)}
+        disabled={disabled}
+        aria-label={tied ? `Read the result of ${model.modelId}` : undefined}
+        className="px-2 py-1 pointer-coarse:min-h-11 rounded border border-port-border text-xs text-port-accent hover:border-port-accent disabled:opacity-50"
+      >
+        Read the result
+      </button>
+    </div>
+  );
+}
+
 function CapabilityRecommendations({ report, onOpen, stale, disabled }) {
   const tests = report?.tests || [];
   const models = report?.models || [];
   const tasks = TASK_FILTERS.filter((task) => task.id !== 'all');
   return (
     <div className="bg-port-bg border border-port-accent/30 rounded-lg p-3 space-y-2">
-      <div className="flex items-center gap-1.5 text-sm text-white">
+      <div className="flex items-center gap-1.5 text-sm text-port-text">
         <Trophy size={14} className="text-port-accent" />
         <h3 className="font-semibold">Evidence-based task picks</h3>
       </div>
-      <details className="text-[11px]">
-        <summary className="cursor-pointer text-gray-400">How picks are chosen</summary>
-        <p className="text-gray-400 leading-snug pt-1">
-          Recorded checks only. These leaders are task-specific, not a generic model rank. Unmeasured models are left out; the
-          writing result is a structural screen, so open the saved scene before choosing a voice. Tied
-          structural results favor an explicitly task-specialized model name.
+      <details className="text-xs">
+        <summary className="cursor-pointer text-port-text-muted">How picks are chosen</summary>
+        <p className="max-w-3xl text-port-text-muted leading-snug pt-1">
+          Only recorded checks count, and each task has its own pick. A model without a check, or with a failed one, is left out.
+          Models with the same result are all listed: fewer tool calls first, then the shorter run. The writing
+          check measures structure only, so open the saved scene before you choose a voice.
         </p>
       </details>
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {tasks.map((task) => {
-          const winner = bestForTask(models, tests, task);
+          const { picks, measured } = bestForTask(models, tests, task);
+          const tied = picks.length > 1;
           return (
-            <div key={task.id} className="bg-port-card border border-port-border/70 rounded p-2 space-y-1.5">
-              <div className="text-[10px] uppercase tracking-wide text-gray-400">Best {task.label.toLowerCase()} evidence</div>
-              {winner ? (
-                <>
-                  <div className="text-sm font-semibold text-white font-mono break-all">{winner.model.modelId}</div>
-                  <div className="text-[11px] text-gray-300">{winner.model.runtimeLabel} · {winner.slot.result.summary}</div>
-                  <button
-                    type="button"
-                    onClick={() => onOpen(winner.model.backend, winner.model.modelId, winner.test.id)}
-                    disabled={disabled}
-                    className="px-2 py-1 pointer-coarse:min-h-11 rounded border border-port-border text-[10px] text-port-accent hover:border-port-accent disabled:opacity-50"
-                  >
-                    Read the result
-                  </button>
-                </>
-              ) : !stale && (
-                <span className="text-[11px] text-gray-400 italic">No ranked result yet</span>
+            <div key={task.id} className="bg-port-card border border-port-border/70 rounded p-3 space-y-2">
+              <div className="text-xs text-port-text-muted">Best {task.label.toLowerCase()} evidence</div>
+              {tied && (
+                <p className="text-sm text-port-text">
+                  {picks.length} models {picks[0].rank === verdictRank.passed ? 'passed' : 'passed in part'}
+                </p>
+              )}
+              {picks.slice(0, MAX_TIED_PICKS).map((pick) => (
+                <TaskPick key={modelKey(pick.model.backend, pick.model.modelId)} pick={pick} tied={tied} disabled={disabled} onOpen={onOpen} />
+              ))}
+              {picks.length > MAX_TIED_PICKS && (
+                <p className="text-xs text-port-text-muted">and {picks.length - MAX_TIED_PICKS} more in the table</p>
+              )}
+              {picks.length === 0 && !stale && (
+                <p className="text-xs text-port-text-muted">{measured ? 'No model has passed yet' : 'Not tested yet'}</p>
               )}
             </div>
           );
