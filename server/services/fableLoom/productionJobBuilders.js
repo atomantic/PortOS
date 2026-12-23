@@ -10,10 +10,12 @@ import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js'
 import { imageJob, resolveQueueableImage } from '../imageGen/queueableParams.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 import { maxInputImages, resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
+import { hostedVideoConditioningModel } from '../../lib/generationModes.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { getSettings } from '../settings.js';
 import { DEFAULT_NUM_FRAMES, defaultVideoModelId, resolveVideoModel } from '../videoGen/local.js';
-import { validateReactorRequest } from '../videoGen/reactor.js';
+import { videoBackendJobParams } from '../videoGen/backendPin.js';
+import { REACTOR_MODEL_ID, validateReactorRequest } from '../videoGen/reactor.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { fableLoomImageCapabilities, fableLoomVideoCapabilities } from './visualConditioning.js';
 import { findEpisode } from './records.js';
@@ -138,21 +140,6 @@ function localImageFields({ settings, localModel, conditioned, replayInputs, sha
   };
 }
 
-// Cloud video lanes carry no model pick of their own: the capability compiler sees
-// a fixed lane id. Grok renders image-to-video only.
-const CLOUD_VIDEO_CAPABILITY_MODELS = Object.freeze({
-  [VIDEO_GEN_MODE.FAL]: { id: 'fal-video', supportedModes: ['text', 'image'] },
-  [VIDEO_GEN_MODE.REACTOR]: { id: 'reactor-video', supportedModes: ['text', 'image'] },
-  [VIDEO_GEN_MODE.RUNWAY]: { id: 'runway-video', supportedModes: ['text', 'image'] },
-  [VIDEO_GEN_MODE.GROK]: { id: 'grok-video', supportedModes: ['image'] },
-});
-
-function videoCapabilityModel(backend, localModel) {
-  if (backend === VIDEO_GEN_MODE.LOCAL) return localModel;
-  const lane = CLOUD_VIDEO_CAPABILITY_MODELS[backend] || CLOUD_VIDEO_CAPABILITY_MODELS[VIDEO_GEN_MODE.GROK];
-  return { id: lane.id, supportedModes: [...lane.supportedModes] };
-}
-
 function videoPromptFields(conditioned, asset) {
   return {
     prompt: conditioned?.prompt || asset.prompt,
@@ -199,105 +186,73 @@ function localVideoJob({ run, asset, settings, model, conditioned, sourceImagePa
   };
 }
 
-async function reactorVideoJob({ run, asset, capability, conditioned, sourceImagePath, replayParameters }) {
-  const loom = await loadRunLoom(run);
-  const node = findEpisode(loom, run.episodeId)?.nodes.find((candidate) => candidate.id === asset.nodeId);
-  // The compiler owns prompt compaction; never truncate dialogue at this boundary.
-  const request = validateReactorRequest({
-    prompt: conditioned?.prompt || asset.prompt,
-    ...(conditioned?.promptAdditions?.length ? { promptAdditions: conditioned.promptAdditions } : {}),
-    seconds: replayParameters.seconds ?? node?.shot?.durationSeconds ?? 6,
-    seed: replayParameters.seed,
-  });
-  return {
-    kind: 'video', provider: VIDEO_GEN_MODE.REACTOR, modelId: 'reactor:fast-h3',
-    modelRevision: capability.modelRevision || null,
-    params: {
-      mode: VIDEO_GEN_MODE.REACTOR, videoMode: sourceImagePath ? 'image' : 'text',
-      ...request, sourceImagePath,
+// Hosted lanes with one fixed model; the others render on their catalog default, recorded by their worker.
+const HOSTED_VIDEO_MODEL_IDS = Object.freeze({
+  [VIDEO_GEN_MODE.GROK]: 'grok-imagegen',
+  [VIDEO_GEN_MODE.REACTOR]: `reactor:${REACTOR_MODEL_ID}`,
+});
+
+function hostedVideoJob({
+  run, asset, backend, settings, conditioned, sourceImagePath, geometry, durationSeconds, replayParameters,
+}) {
+  const params = {
+    ...videoBackendJobParams(settings, { mode: backend }, {
+      ...videoPromptFields(conditioned, asset),
+      ...geometryFields(geometry),
+      sourceImagePath,
       ...jobProvenanceFields(run, asset, conditioned),
-    },
+    }, { durationSeconds }),
+    // Grok's configured aspect ratio must not replace the loom's format.
+    ...geometryFields(geometry),
+    ...replayParameters,
+  };
+  // The compiler owns prompt compaction; never truncate dialogue at this boundary.
+  if (backend === VIDEO_GEN_MODE.REACTOR) Object.assign(params, validateReactorRequest(params));
+  return {
+    kind: 'video', provider: backend, modelId: HOSTED_VIDEO_MODEL_IDS[backend] || null, modelRevision: null, params,
   };
 }
 
-// fal, Runway and Grok share one job shape; they differ only in the model id,
-// provider parameters, and whether the lane takes explicit render geometry.
-function cloudVideoJob({
-  backend, mode, modelId, providerParams, geometry, run, asset, capability, conditioned,
-  sourceImagePath, replayParameters,
-}) {
-  return {
-    kind: 'video',
-    provider: backend,
-    modelId,
-    modelRevision: capability.modelRevision || null,
-    params: {
-      mode,
-      videoMode: sourceImagePath ? 'image' : 'text',
-      ...providerParams,
-      ...videoPromptFields(conditioned, asset),
-      ...(geometry ? geometryFields(geometry) : {}),
-      ...replayParameters,
-      sourceImagePath,
-      ...jobProvenanceFields(run, asset, conditioned),
-    },
-  };
+function localVideoModel(settings, render, recordedConditioning) {
+  const modelId = recordedConditioning?.capability?.modelId
+    || render.videoModel
+    || settings.videoGen?.defaultModelId
+    || defaultVideoModelId();
+  const model = resolveVideoModel(modelId);
+  if (!model) {
+    throw new ServerError(`Unknown video model: ${modelId}`, { status: 400, code: 'VIDEO_GEN_UNKNOWN_MODEL' });
+  }
+  return model;
+}
+
+async function shotSeconds(run, asset) {
+  const loom = await loadRunLoom(run);
+  return findEpisode(loom, run.episodeId)?.nodes.find((node) => node.id === asset.nodeId)?.shot?.durationSeconds;
 }
 
 async function prepareVideoJob(run, asset) {
   const settings = await getSettings();
   const recordedConditioning = await loadRecordedConditioning(run, asset);
   const backend = resolveVideoBackend(settings, run.render, recordedConditioning);
-  const requestedModelId = recordedConditioning?.capability?.modelId
-    || run.render.videoModel
-    || settings.videoGen?.defaultModelId
-    || defaultVideoModelId();
-  const model = resolveVideoModel(requestedModelId);
-  if (backend === VIDEO_GEN_MODE.LOCAL && !model) {
-    throw new ServerError(`Unknown video model: ${requestedModelId}`, {
-      status: 400,
-      code: 'VIDEO_GEN_UNKNOWN_MODEL',
-    });
-  }
-  const capability = fableLoomVideoCapabilities({ backend, model: videoCapabilityModel(backend, model) });
+  const model = backend === VIDEO_GEN_MODE.LOCAL
+    ? localVideoModel(settings, run.render, recordedConditioning)
+    : hostedVideoConditioningModel(backend);
+  const capability = fableLoomVideoCapabilities({ backend, model });
   const requestedSourceImagePath = imageInputForNode(run, asset);
   const conditioned = await conditionRequest(run, asset, 'video', capability, requestedSourceImagePath);
   if (run.mode === 'exact_inputs') assertExactConditioning(recordedConditioning, conditioned?.visualConditioning);
   const job = {
     run,
     asset,
-    capability,
+    settings,
     conditioned,
     sourceImagePath: conditioned ? conditioned.sourceImagePath : requestedSourceImagePath,
+    geometry: renderGeometry(run, recordedConditioning),
     replayParameters: exactRenderParameters(run, recordedConditioning),
   };
-  const geometry = renderGeometry(run, recordedConditioning);
-
-  if (backend === VIDEO_GEN_MODE.LOCAL) return localVideoJob({ ...job, settings, model, geometry });
-  if (backend === VIDEO_GEN_MODE.REACTOR) return reactorVideoJob(job);
-  if (backend === VIDEO_GEN_MODE.FAL) {
-    return cloudVideoJob({
-      ...job, backend, mode: VIDEO_GEN_MODE.FAL, modelId: recordedConditioning?.capability?.modelId || null,
-    });
-  }
-  if (backend === VIDEO_GEN_MODE.RUNWAY) {
-    // As with fal, the model is the lane's catalog default: a cloud video backend carries no model pick here.
-    return cloudVideoJob({ ...job, backend, mode: VIDEO_GEN_MODE.RUNWAY, modelId: null, geometry });
-  }
-
-  const cloud = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
-    mode: IMAGE_GEN_MODE.GROK,
-    needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
-    model: recordedConditioning?.capability?.modelId || null,
-  }).cloud;
-  if (!cloud?.enabled) {
-    throw cloud?.disabledError || new ServerError('Grok video is disabled.', {
-      status: 400,
-      code: 'GROK_VIDEO_DISABLED',
-    });
-  }
-  return cloudVideoJob({
-    ...job, backend, mode: VIDEO_GEN_MODE.GROK, modelId: cloud.modelId, providerParams: cloud.providerParams, geometry,
+  if (backend === VIDEO_GEN_MODE.LOCAL) return localVideoJob({ ...job, model });
+  return hostedVideoJob({
+    ...job, backend, durationSeconds: backend === VIDEO_GEN_MODE.REACTOR ? await shotSeconds(run, asset) : undefined,
   });
 }
 

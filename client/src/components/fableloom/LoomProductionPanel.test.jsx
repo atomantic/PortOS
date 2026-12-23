@@ -230,6 +230,19 @@ describe('LoomProductionPanel', () => {
     expect(startLoomEpisodeProductionBatch).not.toHaveBeenCalled();
   });
 
+  it('names the video provider and lets an unusable one block clips, not storyboard images', async () => {
+    const issue = 'The selected Vivix video backend is unavailable.';
+    planLoomEpisodeProduction.mockResolvedValue({ ...samplePlan, videoIssues: [issue], renderOptions: { videoMode: 'vivix' } });
+    render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />);
+
+    expect(await screen.findByText('Generate Storyboard Images')).toBeEnabled();
+    expect(screen.queryByText(issue)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Production target:'), { target: { value: 'all' } });
+    expect(screen.getByText(issue)).toBeInTheDocument();
+    expect(screen.getByText('Clips render on Vivix')).toBeInTheDocument();
+    expect(screen.getByText('Start Batch Production')).toBeDisabled();
+  });
+
   it('explains which portrait assets will be regenerated in the selected format', async () => {
     planLoomEpisodeProduction.mockResolvedValueOnce({
       ...samplePlan,

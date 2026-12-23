@@ -347,11 +347,14 @@ export async function startEpisodeProductionBatch(loomId, episodeId, options = {
   const render = plan.renderOptions;
   const targetAssets = selectAssets(plan, { assetTypes, nodeIds });
   const blockedAssets = targetAssets.filter((asset) => asset.status === 'blocked');
-  if (blockedAssets.length > 0 || plan.exactInputIssues.length > 0 || plan.planningIssues.length > 0) {
+  const planningIssues = targetAssets.some((asset) => asset.type.startsWith('video_'))
+    ? [...plan.planningIssues, ...plan.videoIssues]
+    : plan.planningIssues;
+  if (blockedAssets.length > 0 || plan.exactInputIssues.length > 0 || planningIssues.length > 0) {
     throw new ServerError(
       plan.mode === 'exact_inputs'
         ? 'Exact-input reproduction refused: recorded assets or revisions are missing or mismatched.'
-        : 'Production batch is not ready: resolve the reported asset and continuity blockers first.',
+        : `Production batch is not ready: ${planningIssues.join(' ') || 'resolve the reported asset blockers first.'}`,
       {
         status: 409,
         code: plan.mode === 'exact_inputs' ? 'EXACT_INPUTS_REFUSED' : 'PRODUCTION_NOT_READY',
@@ -359,7 +362,7 @@ export async function startEpisodeProductionBatch(loomId, episodeId, options = {
           details: {
             blockedAssetCount: blockedAssets.length,
             exactInputIssueCount: plan.exactInputIssues.length,
-            planningIssueCount: plan.planningIssues.length,
+            planningIssueCount: planningIssues.length,
           },
         },
       },

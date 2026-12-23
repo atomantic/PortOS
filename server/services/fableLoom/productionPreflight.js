@@ -12,6 +12,7 @@ import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { getSettings } from '../settings.js';
 import { listVideoModels } from '../videoGen/local.js';
 import { loadHistory as loadVideoHistory } from '../videoGen/history.js';
+import { videoBackendIssue } from '../videoGen/backendPin.js';
 import { VIDEO_GEN_MODE, VIDEO_GEN_MODES } from '../videoGen/modes.js';
 import {
   asFableLoomRenderPreferences,
@@ -29,6 +30,7 @@ import { getLoom, findEpisode } from './records.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
   normalizedRenderOptions,
+  requestedVideoBackend,
   unverifiableCanonMessage,
 } from './productionConditioning.js';
 
@@ -191,8 +193,8 @@ async function collectExactInputIssues(episode, settings) {
   return issues;
 }
 
-/** Planning issues for the requested render backends/models this machine cannot run. */
-function renderEnvironmentIssues(render, settings) {
+/** Planning issues for the requested image backend or model this machine cannot run. */
+function imageEnvironmentIssues(render, settings) {
   const issues = [];
   if (render.imageMode && render.imageMode !== IMAGE_GEN_MODE.LOCAL) {
     const imageProvider = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
@@ -208,17 +210,17 @@ function renderEnvironmentIssues(render, settings) {
       issues.push(`Image model "${imageModelId}" is not available on this machine.`);
     }
   }
-  if (render.videoMode === VIDEO_GEN_MODE.GROK
-    && settings.imageGen?.grok?.enabled !== true) {
-    issues.push('Grok video is disabled in Media Gen Settings.');
-  }
-  if (render.videoMode === VIDEO_GEN_MODE.LOCAL || render.videoModel) {
-    const videoModelId = render.videoModel || settings.videoGen?.defaultModelId;
-    if (videoModelId && !listVideoModels().some((model) => model.id === videoModelId)) {
-      issues.push(`Video model "${videoModelId}" is not available on this machine.`);
-    }
-  }
   return issues;
+}
+
+/** Why the plan's video backend or local model cannot run here. Only a batch that renders video is blocked by these. */
+function videoEnvironmentIssues(render, settings) {
+  const backendIssue = videoBackendIssue(settings, render.videoMode);
+  if (backendIssue) return [backendIssue];
+  const modelId = render.videoMode === VIDEO_GEN_MODE.LOCAL && (render.videoModel || settings.videoGen?.defaultModelId);
+  return modelId && !listVideoModels().some((model) => model.id === modelId)
+    ? [`Video model "${modelId}" is not available on this machine.`]
+    : [];
 }
 
 /** Plan production assets and topological execution for an episode. */
@@ -250,6 +252,10 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
     ...normalizedRenderOptions(options),
     ...asFableLoomRenderSettings(loom.renderSettings),
   };
+  const settings = await getSettings();
+  // Named here, not at each clip, so a changed default cannot move a started batch to another provider.
+  // An exact replay takes its backend from the recording.
+  if (mode !== 'exact_inputs') render.videoMode = requestedVideoBackend(settings, render);
   await flagRenderFormatMismatches(plan, episode, render);
   const episodeOrderReadiness = inspectEpisodeProductionOrder(loom, episode);
   plan.episodeOrderReadiness = episodeOrderReadiness;
@@ -261,12 +267,13 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   for (const issue of seriesStoryReadiness.issues.filter((candidate) => candidate.severity === 'error')) {
     plan.planningIssues.push(`Story arc: ${issue.message}`);
   }
-  const settings = await getSettings();
   if (plan.mode === 'exact_inputs') plan.exactInputIssues.push(...await collectExactInputIssues(episode, settings));
-  plan.planningIssues.push(...renderEnvironmentIssues(render, settings));
+  plan.planningIssues.push(...imageEnvironmentIssues(render, settings));
+  plan.videoIssues = render.videoMode ? videoEnvironmentIssues(render, settings) : [];
   plan.isFullyReady = plan.blockedAssetsCount === 0
     && plan.exactInputIssues.length === 0
-    && plan.planningIssues.length === 0;
+    && plan.planningIssues.length === 0
+    && plan.videoIssues.length === 0;
   return {
     ...plan,
     renderOptions: render,
