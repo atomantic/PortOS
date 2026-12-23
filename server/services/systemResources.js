@@ -36,6 +36,7 @@ import {
   modelInventoryId,
   modelStoreInventoryRow,
   MODEL_STORE_BACKENDS,
+  unlistedInventoryBackends,
 } from '../lib/modelInventory.js';
 import { getModelManifest, reconcileModelManifest } from './modelManifest.js';
 import { registerDbRestoreCacheReset } from './backup/dbRestoreCacheResets.js';
@@ -84,6 +85,10 @@ const sumKnownBytes = (values) => {
   const known = values.filter(Number.isFinite);
   return known.length > 0 ? sumBytes(known) : null;
 };
+
+const modelRowBytes = (rows, backend) => sumKnownBytes(
+  rows.filter((row) => row.backend === backend).map((row) => row.sizeBytes),
+);
 
 const backendState = (value) => (value == null ? 'unavailable' : 'ready');
 
@@ -521,12 +526,16 @@ export async function buildSystemResourceReport() {
     byKind: capacity.byKind,
   };
   const agentQueue = agentQueueSummary(cosTasks, cosStatus, cosAgents);
+  // A folder that could not be measured still has listed models with sizes of their own. Use those,
+  // so the total does not shrink below the rows it sums up.
+  const ollamaModelBytes = ollamaBytes ?? modelRowBytes(downloadedModels, 'ollama');
+  const lmStudioModelBytes = lmStudioBytes ?? modelRowBytes(downloadedModels, 'lmstudio');
   const modelBytes = sumKnownBytes([
     hf?.totalBytes,
     loraStorage?.totalBytes,
     ...MODEL_STORES.map(({ backend }) => stores[backend]?.totalBytes),
-    ollamaBytes,
-    lmStudioBytes,
+    ollamaModelBytes,
+    lmStudioModelBytes,
   ]);
   const storageAreas = [
     {
@@ -648,12 +657,13 @@ export async function buildSystemResourceReport() {
     models: {
       downloaded: downloadedModels,
       loaded: loadedModels,
+      unlisted: unlistedInventoryBackends({ sourceErrors, disabledSources }),
       totals: {
         huggingface: finiteOrNull(hf?.totalBytes),
         loras: finiteOrNull(loraStorage?.totalBytes),
         ...Object.fromEntries(MODEL_STORES.map(({ backend, total }) => [total, finiteOrNull(stores[backend]?.totalBytes)])),
-        ollama: finiteOrNull(ollamaBytes),
-        lmstudio: finiteOrNull(lmStudioBytes),
+        ollama: finiteOrNull(ollamaModelBytes),
+        lmstudio: finiteOrNull(lmStudioModelBytes),
         all: modelBytes,
       },
     },
@@ -721,18 +731,13 @@ export function getSystemResourceReport({ force = false } = {}) {
  * report, whose scan is the most expensive walk of them all.
  *
  * `reconciledAt: null` means no scan has ever reconciled this install — the page
- * shows its "run the inventory" prompt rather than claiming an empty machine.
+ * then runs one, because the record only holds models PortOS downloaded itself.
  *
  * @returns {Promise<Object>} Partial report: `{ inventorySource: 'manifest', … }`
  */
 export async function getTrackedModelInventory() {
   const manifest = await getModelManifest();
   const downloaded = manifest.models;
-  // `sumKnownBytes` already answers null for a list with no finite sizes, which
-  // covers a backend with no tracked rows at all.
-  const backendTotal = (backend) => sumKnownBytes(
-    downloaded.filter((model) => model.backend === backend).map((model) => model.sizeBytes),
-  );
   return {
     inventorySource: 'manifest',
     generatedAt: manifest.reconciledAt,
@@ -740,12 +745,13 @@ export async function getTrackedModelInventory() {
     models: {
       downloaded,
       loaded: [],
+      unlisted: manifest.unlisted,
       totals: {
-        huggingface: backendTotal('huggingface'),
-        loras: backendTotal('lora'),
-        ...Object.fromEntries(MODEL_STORES.map(({ backend, total }) => [total, backendTotal(backend)])),
-        ollama: backendTotal('ollama'),
-        lmstudio: backendTotal('lmstudio'),
+        huggingface: modelRowBytes(downloaded, 'huggingface'),
+        loras: modelRowBytes(downloaded, 'lora'),
+        ...Object.fromEntries(MODEL_STORES.map(({ backend, total }) => [total, modelRowBytes(downloaded, backend)])),
+        ollama: modelRowBytes(downloaded, 'ollama'),
+        lmstudio: modelRowBytes(downloaded, 'lmstudio'),
         all: sumKnownBytes(downloaded.map((model) => model.sizeBytes)),
       },
     },

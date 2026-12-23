@@ -32,11 +32,12 @@ import {
   MODEL_STORE_BACKENDS,
   modelInventoryId,
   presentInventoryRow,
+  unlistedInventoryBackends,
 } from '../lib/modelInventory.js';
 
 const MODEL_MANIFEST_SCHEMA_VERSION = 1;
 
-const EMPTY_MANIFEST = { schemaVersion: MODEL_MANIFEST_SCHEMA_VERSION, reconciledAt: null, models: {} };
+const EMPTY_MANIFEST = { schemaVersion: MODEL_MANIFEST_SCHEMA_VERSION, reconciledAt: null, unlisted: [], models: {} };
 
 /**
  * The shared single-JSON-document store: one write tail, a short read cache, and a STRICT load.
@@ -66,6 +67,7 @@ export const resetModelManifestCache = () => store?.invalidateCache();
 // missing or wrong-typed member reads as its empty form rather than throwing.
 const normalize = (raw) => ({
   reconciledAt: typeof raw?.reconciledAt === 'string' ? raw.reconciledAt : null,
+  unlisted: Array.isArray(raw?.unlisted) ? raw.unlisted : [],
   models: raw?.models && typeof raw.models === 'object' && !Array.isArray(raw.models) ? raw.models : {},
 });
 
@@ -116,9 +118,10 @@ function storedEntry(row, { installedAt, source }) {
 
 /**
  * The manifest as the API and Status page consume it: rows sorted largest first, matching the
- * scan's ordering.
+ * scan's ordering. `unlisted` names the backends the last scan could not list, so a page can say
+ * their models are missing.
  *
- * @returns {Promise<{ reconciledAt: string|null, models: Array<Object> }>}
+ * @returns {Promise<{ reconciledAt: string|null, unlisted: Array<string>, models: Array<Object> }>}
  */
 export async function getModelManifest() {
   const manifest = normalize(await manifestStore().load());
@@ -126,7 +129,7 @@ export async function getModelManifest() {
     .filter((entry) => entry && typeof entry === 'object' && typeof entry.id === 'string')
     .map(presentInventoryRow)
     .sort((a, b) => (b.sizeBytes || 0) - (a.sizeBytes || 0));
-  return { reconciledAt: manifest.reconciledAt, models };
+  return { reconciledAt: manifest.reconciledAt, unlisted: manifest.unlisted, models };
 }
 
 /**
@@ -211,8 +214,9 @@ export function trustedInventoryBackends({ sourceErrors = [], disabledSources = 
 
 /**
  * Fold a real disk scan back into the manifest: adopt rows PortOS never saw installed and drop
- * rows whose files are gone, both scoped to the backends the scan could see (see
- * `trustedInventoryBackends`).
+ * rows whose files are gone. Dropping and rewriting are scoped to the backends the scan could see
+ * (see `trustedInventoryBackends`). A row verified on disk is adopted even while its backend is
+ * stopped or disabled, or the next visit would list fewer models than the scan just did.
  *
  * @param {Array<Object>} downloadedModels Rows from the system-resource scan
  * @param {Object} [options]
@@ -228,7 +232,7 @@ export function reconcileModelManifest(downloadedModels, { sourceErrors = [], di
     // as a tracked install NOR counted as absent when pruning. Filtering it out of `scanned` alone
     // handles only the first (the pruning loop would read a listed model as deleted); `unverified`
     // keeps the second: seen, not corroborated, so the existing row stands.
-    const reported = (downloadedModels || []).filter((row) => trusted.has(row.backend));
+    const reported = downloadedModels || [];
     const scanned = new Map(reported.filter((row) => !row.inventoryUnknown).map((row) => [row.id, row]));
     const unverified = new Set(reported.filter((row) => row.inventoryUnknown).map((row) => row.id));
 
@@ -241,6 +245,7 @@ export function reconcileModelManifest(downloadedModels, { sourceErrors = [], di
     let added = 0;
     for (const [id, row] of scanned) {
       const previous = models[id];
+      if (previous && !trusted.has(row.backend)) continue;
       if (!previous) added += 1;
       // A row PortOS installed keeps its real install date and provenance; one the scan found
       // first is dated "when we first looked" (`source: 'scan'`) so the page doesn't claim an old
@@ -253,7 +258,11 @@ export function reconcileModelManifest(downloadedModels, { sourceErrors = [], di
 
     if (added || removed) console.log(`📓 Model manifest reconciled: +${added} / -${removed} (${[...trusted].join(', ') || 'no trusted backends'})`);
     return {
-      document: { reconciledAt: now, models },
+      document: {
+        reconciledAt: now,
+        unlisted: unlistedInventoryBackends({ sourceErrors, disabledSources }),
+        models,
+      },
       value: { reconciledAt: now, added, removed, trusted: [...trusted] },
     };
   }, null);
