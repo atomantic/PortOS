@@ -132,6 +132,40 @@ describe('Learn decks', () => {
   });
 });
 
+describe('Learn starter decks', () => {
+  const starters = `${POST}/learn/starters`;
+
+  it('installs none, then adds a chosen one once and keeps its progress', async () => {
+    const shipped = (await request(app).get(starters)).body;
+    expect(shipped.map(starter => starter.id)).toEqual(['color-names', 'intervals-and-chords', 'key-signatures']);
+    expect((await request(app).get(`${POST}/learn/decks`)).body).toEqual([]);
+
+    const added = await request(app).post(`${starters}/color-names`);
+    expect(added.status).toBe(201);
+    expect(added.body).toMatchObject({ starterId: 'color-names', cardCount: shipped[0].cardCount, dueCount: shipped[0].cardCount });
+    await recall({ 'Name this color': added.body.cards[0].answer }, { count: 1 });
+
+    const again = await request(app).post(`${starters}/color-names`);
+    expect(again.body).toMatchObject({ id: added.body.id, dueCount: shipped[0].cardCount - 1 });
+    expect((await request(app).get(`${POST}/learn/decks`)).body).toHaveLength(1);
+    expect((await request(app).post(`${starters}/unknown`)).status).toBe(404);
+  });
+
+  it('serves the swatch, accepts another right spelling and stores the swatch with the result', async () => {
+    await createDeck([{ prompt: 'Name this color', answer: 'teal', color: '#008080' }]);
+    const served = (await drill()).body.questions[0];
+    expect(served).toMatchObject({ color: '#008080', expected: 'teal' });
+    const { questions } = (await train({ questions: [{ ...answered([served], { 'Name this color': 'Teal' })[0], color: served.color }] })).body.attempts[0];
+    expect(questions).toEqual([expect.objectContaining({ correct: true, color: '#008080' })]);
+    expect((await request(app).post(`${POST}/learn/decks`).send({ title: 'x', cards: [{ prompt: 'a', answer: 'b', color: 'teal' }] })).status).toBe(400);
+
+    const { cards } = (await request(app).post(`${starters}/key-signatures`)).body;
+    const flat = cards.find(card => card.answer === 'B♭ major');
+    expect((await recall({ [flat.prompt]: 'Bb' }, { count: 20 })).questions.filter(question => question.correct))
+      .toEqual([expect.objectContaining({ cardId: flat.id })]);
+  });
+});
+
 describe('Learn scheduling and scoring', () => {
   it('brings a recalled card back after 1, 3, 7, 30 and 90 days, then retires it', async () => {
     await createDeck([CARDS[0]]);
@@ -264,6 +298,73 @@ describe('learning outcome in the PortOS Metrics report', () => {
     expect(learning.status).toBe('ok');
     expect(learning.newMaterial).toEqual({ status: 'unavailable', reason: 'learn-cards-read-failed' });
     expect((await request(app).get(`${POST}/recommendations`)).status).toBe(200);
+  });
+});
+
+describe('memory items made from a track', () => {
+  const items = `${POST}/memory-items`;
+  const verse = ['Paper boats go home', 'Rain on the slate'];
+  const hook = ['Hold the rope', 'Hold the light'];
+  const create = (lines, extra) => request(app).post(items).send({ title: 'Example song', type: 'song', trackId: 'track-1', lines, ...extra });
+  const chunks = ({ content }) => content.chunks.map(({ lineRange: [start, end] }) => content.lines.slice(start, end + 1).map(line => line.text));
+  const drillLines = async (item, type) => (await request(app).post(`${POST}/drill`).send({ type, config: { count: 20, memoryItemId: item.id } })).body.questions;
+
+  it('makes one item per track with a chunk for each section', async () => {
+    const first = await create([...verse, '', ...hook]);
+    expect(first.status).toBe(201);
+    expect(first.body.trackId).toBe('track-1');
+    expect(chunks(first.body)).toEqual([verse, hook]);
+    expect((await create(['Something else', 'entirely'])).body.id).toBe(first.body.id);
+    expect((await request(app).get(items)).body.filter(item => item.trackId === 'track-1')).toHaveLength(1);
+  });
+
+  it('accepts blank lines from the Memory Builder form', async () => {
+    const lines = [...verse, '', ...hook].map(text => ({ text }));
+    const response = await create(lines, { trackId: undefined });
+    expect(response.status).toBe(201);
+    expect(chunks(response.body)).toEqual([verse, hook]);
+  });
+
+  it('updates the text, keeps progress on unchanged sections and brings the item back', async () => {
+    const { body: item } = await create([...verse, '', ...hook]);
+    await request(app).post(`${items}/${item.id}/practice`).send({ mode: 'sequence', chunkId: item.content.chunks[1].id, results: [{ correct: true }] });
+    await request(app).post(`${items}/${item.id}/attest-mastery`).send({ acknowledged: true });
+    const update = (lines) => request(app).put(`${items}/${item.id}`).send({ lines });
+
+    const same = (await update([...verse, '', 'Hold the rope!', 'hold the light'])).body;
+    expect(same.mastery.retention.status).toBe('attested');
+
+    const bridge = ['A new line to learn', 'Another one'];
+    const changed = (await update([...bridge, '', ...hook])).body;
+    expect(chunks(changed)).toEqual([bridge, hook]);
+    expect(changed.mastery.chunks).toEqual({ [changed.content.chunks[1].id]: expect.objectContaining({ correct: 1 }) });
+    expect(changed.mastery.retention.status).toBe('learning');
+    expect(Date.parse(changed.schedule.nextReview)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('asks only what has one right answer', async () => {
+    const { body: item } = await create([...hook, ...verse, ...hook, 'Go — home now', 'Go', 'Go']);
+    // "Hold the light" and "Go" are followed by different lines in different places.
+    expect((await drillLines(item, 'memory-sequence')).map(question => [question.prompt, question.expected]).sort()).toEqual([
+      ['Go — home now', 'Go'],
+      ['Hold the rope', 'Hold the light'],
+      ['Paper boats go home', 'Rain on the slate'],
+      ['Rain on the slate', 'Hold the rope'],
+    ]);
+    const blanks = await drillLines(item, 'memory-fill-blank');
+    expect(blanks.map(question => question.fullText).sort()).toEqual(['Go — home now', 'Hold the light', 'Hold the rope', ...verse]);
+    expect(blanks.flatMap(question => question.answers.map(answer => answer.word))).not.toContain('—');
+  });
+
+  it('marks a right word right whatever its punctuation', async () => {
+    const { body: item } = await create(['“Hold the (rope),” don’t let go!', 'Rain']);
+    const words = { 'hold': '“Hold', 'rope': '(rope),”', "don't": 'don’t', 'Go': 'go!' };
+    const answers = Object.entries(words).map(([value, expected], index) => ({ index, value, expected }));
+    const session = await request(app).post(`${POST}/sessions`).send({
+      id: randomUUID(), cadence: 'daily', modules: ['memory'],
+      tasks: [{ module: 'memory', type: 'memory-fill-blank', memoryItemId: item.id, questions: [{ prompt: 'x', expected: 'x', answered: answers, responseMs: 1 }], score: 100, totalMs: 1 }],
+    });
+    expect(session.body.tasks[0].questions[0]).toMatchObject({ correct: true });
   });
 });
 

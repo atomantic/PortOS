@@ -146,8 +146,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/instances/peers/discoveries',
     // docs/features/tailcat-peers.md: inspect devices without the management snapshot.
     'GET /api/instances/peers/tailcat/devices',
-    // docs/features/post.md: edit an existing Post memory item.
-    'PUT /api/meatspace/post/memory-items/:id',
     // Manual health records entered through the API or an agent: no page has a form for them, and panels
     // otherwise arrive through the Apple Health and MortalLoom imports. #22716 repaired the blood route as
     // that API contract (flat numeric analytes).

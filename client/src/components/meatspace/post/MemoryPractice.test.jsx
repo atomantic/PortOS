@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { awaitEnabled } from '../../../test/enabledBarrier.js';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import MemoryPractice, {
   fuzzyMatch,
   generateHint,
@@ -24,6 +25,8 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getMemoryItem,
   attestMemoryMastery,
 }));
+const { getTrack } = vi.hoisted(() => ({ getTrack: vi.fn() }));
+vi.mock('../../../services/apiTracks.js', () => ({ getTrack, trackAudioUrl: name => `/data/music/${name}` }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -88,6 +91,11 @@ describe('fuzzyMatch', () => {
   it('fails when word overlap is well below the threshold', () => {
     expect(fuzzyMatch('completely different text', 'the quick brown fox jumps')).toBe(false);
   });
+
+  it('counts each typed word once, so one repeat is not the whole line', () => {
+    expect(fuzzyMatch('la', 'la la la la')).toBe(false);
+    expect(fuzzyMatch('la la la la', 'La la la, la!')).toBe(true);
+  });
 });
 
 describe('checkFillBlank', () => {
@@ -99,6 +107,10 @@ describe('checkFillBlank', () => {
   it('trims whitespace around each comma-separated answer', () => {
     const result = checkFillBlank('  fire ,  water  , earth ', ['fire', 'water', 'earth']);
     expect(result.correct).toBe(true);
+  });
+
+  it('ignores the punctuation around a hidden word', () => {
+    expect(checkFillBlank("room, don't, light", ['room?', 'don’t', '(light)']).correct).toBe(true);
   });
 
   it('marks incorrect when a word is wrong', () => {
@@ -563,5 +575,43 @@ describe('MemoryPractice deep-link load errors', () => {
     fireEvent.click(screen.getByText('Retry'));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(getMemoryItem).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('MemoryPractice on a track\'s lyrics', () => {
+  const item = {
+    id: 'example-memory', title: 'Example Song', trackId: 'track-1',
+    content: {
+      lines: ['Paper boats', 'Rain on slate', 'Hold the rope', 'Hold the light'].map(text => ({ text })),
+      chunks: [{ id: 'chunk-1', label: 'Part 1', lineRange: [0, 1] }, { id: 'chunk-2', label: 'Part 2', lineRange: [2, 3] }],
+    },
+  };
+  const show = (props) => render(
+    <MemoryRouter><MemoryPractice itemId={item.id} item={item} mode={null} onSelectMode={() => {}} onExitMode={() => {}} onBack={() => {}} {...props} /></MemoryRouter>
+  );
+
+  it('plays the track, except while a recall check is due', async () => {
+    getTrack.mockResolvedValue({ id: 'track-1', title: 'Example Song', audioFilename: 'example.mp3' });
+    const { unmount } = show();
+    expect(await screen.findByLabelText('Play Example Song')).toHaveAttribute('src', '/data/music/example.mp3');
+    unmount();
+    getTrack.mockClear();
+    const due = { ...item, mastery: { chunks: {}, elements: {}, retention: { status: 'mastered', spotCheckAt: '2020-01-01T00:00:00.000Z' } } };
+    show({ item: due });
+    expect(await screen.findByText(/A recall check is due/)).toBeInTheDocument();
+    expect(getTrack).not.toHaveBeenCalled();
+  });
+
+  it('counts each answer toward the section its line is in', async () => {
+    show({ mode: 'sequence' });
+    for (const answer of ['rain on slate', 'hold the rope', 'hold the light']) {
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: answer } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+      fireEvent.click(screen.getByRole('button', { name: /Next|Finish/ }));
+    }
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+    const [, payload] = submitMemoryPractice.mock.calls[0];
+    expect(payload.chunkId).toBeNull();
+    expect(payload.results.map(({ correct, chunkId }) => [correct, chunkId])).toEqual([[true, 'chunk-1'], [true, 'chunk-1'], [true, 'chunk-2']]);
   });
 });
