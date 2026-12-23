@@ -154,6 +154,9 @@ export const createBodySchema = z.object({
 
 const PATCHABLE_KEYS = ['name', 'clips', 'segments', 'overlays', 'audio', 'finishing'];
 
+// `again` renders a cut that has not changed since its last render.
+export const renderBodySchema = z.object({ again: z.boolean().optional() });
+
 export const updateBodySchema = z.object({
   name: z.string().min(1).max(TIMELINE_NAME_MAX).optional(),
   // `clips` is the v1 video lane. Still accepted so an older client (or an

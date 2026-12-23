@@ -345,7 +345,7 @@ describe('route and refresh ownership', () => {
 });
 
 describe('timeline render jobs', () => {
-  it('shows progress, returns to Render after cancellation, and opens the next completed clip', async () => {
+  it('shows progress, returns to Render after cancellation, and stays in the editor when a render finishes', async () => {
     api.project = project({ segments: [clipSegment] });
     api.renderTimelineProject.mockResolvedValueOnce({ jobId: 'j1' }).mockResolvedValueOnce({ jobId: 'j2' });
     MockEventSource.reset();
@@ -373,9 +373,21 @@ describe('timeline render jobs', () => {
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel render' })); });
       await waitFor(() => expect(api.cancelTimelineRender).toHaveBeenLastCalledWith('j2', expect.anything()));
 
+      const name = screen.getByRole('textbox', { name: 'Project name' });
+      name.focus();
+      fireEvent.change(name, { target: { value: 'Half a na' } });
       act(() => lastEventSource().emit({ type: 'complete', result: { id: 'rendered-clip' } }));
-      expect(await screen.findByText('Media History')).toBeInTheDocument();
-      expect(router.state.location.search).toBe('?preview=' + encodeURIComponent('video:rendered-clip'));
+      expect(router.state.location.pathname).toBe('/media/timeline/p1');
+      expect(name).toHaveFocus();
+      expect(name).toHaveValue('Half a na');
+      expect(screen.getByRole('link', { name: 'Open last render (just now)' }))
+        .toHaveAttribute('href', '/media/history?preview=' + encodeURIComponent('video:rendered-clip'));
+
+      const lastRender = { historyId: 'rendered-clip', at: new Date().toISOString() };
+      api.renderTimelineProject.mockRejectedValueOnce(Object.assign(new Error('Unchanged'), { code: 'RENDER_UNCHANGED', context: { lastRender } }));
+      fireEvent.click(screen.getByRole('button', { name: 'Render' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Render again' }));
+      await waitFor(() => expect(api.renderTimelineProject).toHaveBeenLastCalledWith('p1', { again: true }, { silent: true }));
       expect(toastError).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
