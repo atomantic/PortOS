@@ -256,23 +256,8 @@ describe('DraftsTab interrupted delivery', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Sent (1)' }));
     expect(screen.getByText('sent')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
     expect(sendMessageDraft).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1]);
-    fireEvent.click(screen.getByTitle('Delete draft'));
-    await waitFor(() => expect(screen.queryByText('Example d2')).not.toBeInTheDocument());
-    expect(deleteMessageDraft).toHaveBeenCalledWith('d2');
-  });
-
-  it('keeps an open editor visible when a refresh reports its draft sent', async () => {
-    getMessageDrafts.mockResolvedValueOnce([draft('d1', 'approved')]).mockResolvedValue([draft('d1', 'sent')]);
-    render(<DraftsTab accounts={[]} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Body' }), { target: { value: 'Unsaved text' } });
-    await act(async () => { socketMock.handlers.get('messages:draft:sent').forEach(fn => fn()); });
-    expect(screen.getByRole('textbox', { name: 'Body' })).toHaveValue('Unsaved text');
-    expect(screen.queryByRole('button', { name: 'Sent (1)' })).not.toBeInTheDocument();
   });
 });
 
@@ -742,8 +727,23 @@ describe('DraftsTab withdrawing and clearing drafts', () => {
     fireEvent.click(withdrawFirst);
     expect(updateMessageDraft).toHaveBeenCalledWith('d1', { status: 'draft' });
     expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Send' })).toHaveLength(1);
     expect(sendMessageDraft).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1]);
+    fireEvent.click(screen.getByTitle('Delete draft'));
+    await waitFor(() => expect(screen.queryByText('Example d2')).not.toBeInTheDocument());
+    expect(deleteMessageDraft).toHaveBeenCalledWith('d2');
+  });
+
+  it('keeps an open editor visible when a refresh reports its draft sent', async () => {
+    getMessageDrafts.mockResolvedValueOnce([draft('d1', 'approved')]).mockResolvedValue([draft('d1', 'sent')]);
+    render(<DraftsTab accounts={[]} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Body' }), { target: { value: 'Unsaved text' } });
+    await act(async () => { socketMock.handlers.get('messages:draft:sent').forEach(fn => fn()); });
+    expect(screen.getByRole('textbox', { name: 'Body' })).toHaveValue('Unsaved text');
+    expect(screen.queryByRole('button', { name: 'Sent (1)' })).not.toBeInTheDocument();
   });
 
   it('keeps sent drafts collapsed, deletable except a tracked opt-out request', async () => {
