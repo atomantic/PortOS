@@ -30,8 +30,16 @@ import { tuningGridFor } from '../lib/localModelTuning.js';
 
 // Let the detached loop run to completion. The sweep deliberately does NOT
 // return a promise for its own queue (the HTTP handler must return immediately),
-// so a test has to drain the microtask queue instead.
-const settle = async () => { for (let i = 0; i < 50; i += 1) await Promise.resolve(); };
+// and its `finally` awaits async maintenance `permit.finish()` I/O before
+// marking `settled = true`.
+const settle = async ({ expectSettled = true } = {}) => {
+  if (expectSettled) {
+    await vi.waitFor(() => expect(getSweepStatus().settled).toBe(true));
+    return;
+  }
+  for (let i = 0; i < 50; i += 1) await Promise.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+};
 
 const report = ({ unassessed = [], assessments = [], uninstalled = [] } = {}) => ({
   unassessed, assessments, uninstalled,
@@ -678,8 +686,8 @@ describe('startSweep — the tuning dimension', () => {
     cancelSweep();
     expect(changes.at(-1)).toMatchObject({ status: 'cancelled', settled: false, cancelRequested: true });
     releaseRun({ cancelled: true });
-    await settle();
-    expect(restoreLaunchState).toHaveBeenCalled();
+    await vi.waitFor(() => expect(restoreLaunchState).toHaveBeenCalled());
+    await settle({ expectSettled: false });
     expect(changes.at(-1).settled).toBe(false);
     releaseRestore({ restored: true });
     await settle();

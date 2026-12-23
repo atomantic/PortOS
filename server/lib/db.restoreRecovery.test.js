@@ -244,6 +244,7 @@ describe('restore recovery admission', () => {
       await vi.waitFor(() => expect(query('SELECT ordinary')).rejects.toMatchObject({ code: 'DATABASE_MAINTENANCE' }));
       await vi.advanceTimersByTimeAsync(120_000);
       vi.useRealTimers();
+      await recovery;
       expect(outcome).toMatchObject({ status: 'rejected', reason: { code: 'DATABASE_RESTORE_BUSY', status: 409 } });
       expect(databaseRestoreRecovery.read()).toEqual(record);
       expect(reconcileMediaAssets).not.toHaveBeenCalled();
