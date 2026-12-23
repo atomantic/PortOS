@@ -62,14 +62,14 @@ function NumberField({ label, value, onCommit, min, max, step = 0.1, placeholder
  * around a subject it follows) and lit (a mood preset, its key, fill and rim,
  * lamps on assets), saved in world.json's `direction`. Nothing here rebuilds a
  * model; the scene film renders the result.
+ *
+ * `draft` holds the unsaved edits, or null: `{ from, lighting, shots }`, `from`
+ * the stored direction they started from.
  */
-export default function WorldDirectTab({ project, onSaved }) {
+export default function WorldDirectTab({ project, draft, setDraft, brief, setBrief, onSaved }) {
   const filmId = project.scene?.filmId || null;
   const { data: scene, error, refetch, updateData } = useWorldScene(project);
-  // The unsaved edits, or null: `{ from, lighting, shots }`, `from` the stored direction they started from.
-  const [draft, setDraft] = useState(null);
   const [findings, setFindings] = useState([]);
-  const [brief, setBrief] = useState('');
   const lastDirect = (project.runs || []).filter((run) => run.kind === 'direct').at(-1) || null;
   const directing = lastDirect?.status === 'running' || lastDirect?.status === 'queued';
   // Assemble, Animate and Direct each rewrite world.json and render the film, one at a time.
@@ -91,7 +91,8 @@ export default function WorldDirectTab({ project, onSaved }) {
     if (!result) return;
     setFindings(result.findings || []);
     updateData(result.scene, { reconcilePending: true });
-    if (result.saved) setDraft(null);
+    // Edits made since on a tab opened again meanwhile stay, now started from what was saved.
+    if (result.saved) setDraft((current) => (current === draft ? null : current && { ...current, from: result.scene.direction }));
   }, { errorMessage: 'Could not save the direction' });
   const [direct, startingDirect] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'direct', brief: brief.trim() }, { silent: true })),
     { errorMessage: 'Could not start directing the scene' });

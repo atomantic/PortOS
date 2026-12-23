@@ -93,7 +93,7 @@ function ConceptRow({ concept, busy, building, buildBlocker, published, onApprov
  * linked, designed by the concept agent (#25619), approved and built into a
  * Blender model by the modeler (#25620), or unlinked.
  */
-export default function WorldConceptsTab({ project, onSaved }) {
+export default function WorldConceptsTab({ project, brief, setBrief, onSaved }) {
   const [type, setType] = useState('character');
   const [picking, setPicking] = useState(false);
   const [name, setName] = useState('');
@@ -137,7 +137,7 @@ export default function WorldConceptsTab({ project, onSaved }) {
           </button>
         </form>
       </div>
-      <WorldConceptDesign project={project} onSaved={onSaved} />
+      <WorldConceptDesign project={project} brief={brief} setBrief={setBrief} onSaved={onSaved} />
       {items.length === 0
         ? <p className="text-sm text-port-text-muted">No concepts yet. Add cast, objects and environments from the catalog, or create new ones. Each one gets its views, depth and normal maps, mask, size and model on its 3D tab.</p>
         : (

@@ -31,7 +31,7 @@ const placeText = (p) => (p ? `at ${p.position.map((n) => Number(n.toFixed(2))).
  * starter, holding each built concept's model, the room and the named anchors
  * in its world.json. Renders, Blender and the files live on the film's page.
  */
-export default function WorldSceneTab({ project, onSaved }) {
+export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
   const [scene, setScene] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const filmId = project.scene?.filmId || null;
@@ -52,7 +52,6 @@ export default function WorldSceneTab({ project, onSaved }) {
   const [assemble, starting] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'assemble' }, { silent: true })),
     { errorMessage: 'Could not start assembling the scene' });
   const lastAssemble = (project.runs || []).filter((run) => run.kind === 'assemble').at(-1) || null;
-  const [brief, setBrief] = useState('');
   const [animate, startingAnimate] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'animate', brief: brief.trim() }, { silent: true })),
     { errorMessage: 'Could not start animating the scene' });
   const lastAnimate = (project.runs || []).filter((run) => run.kind === 'animate').at(-1) || null;
