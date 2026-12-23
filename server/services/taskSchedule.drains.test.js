@@ -1808,13 +1808,13 @@ describe('shown times match what the queue path dispatches', () => {
     })
     const slot = '2026-01-05T15:00:00.000Z'
     // The global verdict alone would promise 14:00.
-    expect(await shouldRunTask('do-release', null)).toMatchObject({ nextRunAt: '2026-01-05T14:00:00.000Z' })
+    expect(await shouldRunTask('do-release', null, { hasActiveTask: () => false })).toMatchObject({ nextRunAt: '2026-01-05T14:00:00.000Z' })
     expect(await upcomingOf('do-release')).toMatchObject({ eligibleAt: at(slot) })
     const status = await statusOf('do-release')
     expect(status).toMatchObject({ reason: 'cron-cooldown', nextRunAt: slot })
     expect(status.idleUntil).toBeUndefined()
     // The status a settings save returns is the same one.
-    const verdict = await shouldRunTask('do-release', null)
+    const verdict = await shouldRunTask('do-release', null, { hasActiveTask: () => false })
     expect(await viewedScheduleStatus('do-release', task, verdict, { hasActiveTask: () => false })).toEqual(status)
   })
 
