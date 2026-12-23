@@ -109,6 +109,8 @@ export const worldProjectSchema = z.looseObject({
   concepts: z.array(conceptRef).refine((list) => new Set(list.map((c) => c.catalogId)).size === list.length, 'a catalog item is in the project once'),
   assets: z.array(asset),
   scenes: z.array(scene),
+  // The world's scene film (#25621): a Code Animation film whose src/world.json holds the layout.
+  scene: z.looseObject({ filmId: id, createdAt: z.string() }).nullable().optional(),
   roles,
   runs: z.array(run),
   shots: z.array(shot),
@@ -164,6 +166,9 @@ export const startWorldRunSchema = z.union([conceptRunInput, targetRunInput]);
 
 /** Build every approved concept without an up-to-date model; `agent` overrides the modeler for these runs. */
 export const buildAllWorldConceptsSchema = z.object({ agent: agentInput.optional() }).strict();
+
+/** Scene actions (make, add new models, update one model) take no body. */
+export const worldSceneActionSchema = z.object({}).strict();
 
 /** A follow-up review of a finished run's target, optionally with another agent. */
 export const followUpWorldRunSchema = z.object({ agent: agentInput.optional() }).strict();

@@ -1,0 +1,184 @@
+/**
+ * World scene layout (#25621): what src/world.json in a world's scene film
+ * holds, how new assets are placed, and the checks a layout must pass. Pure.
+ *
+ * world.json is data, not code: the room, each asset with its real-world size,
+ * where each asset stands, and the named anchors later stages aim at. The
+ * scene film's kit reads it in Blender; PortOS, the Assembler agent and a
+ * person edit it. Coordinates are meters, Z up, the room's floor at Z = 0 and
+ * centered on X = Y = 0, its open front toward -Y (where the wide camera stands).
+ * `rotationDeg` turns an asset about Z; 0 keeps the model's own front at -Y.
+ */
+import { z } from '../schema/index.js';
+
+export const WORLD_SCENE_SCHEMA = 1;
+// The scene film's timeline: three shots (Wide, Plan, Hero) of three seconds each.
+export const WORLD_SCENE_FPS = 24;
+export const WORLD_SCENE_SECONDS = 9;
+export const DEFAULT_ROOM = Object.freeze({ widthM: 6, depthM: 5, heightM: 2.8 });
+// The wide camera when the environment gives none: standing eye height, a normal lens.
+export const DEFAULT_CAMERA = Object.freeze({ cameraHeightM: 1.6, fovDeg: 50 });
+// How far an asset may sit off the floor or the asset under it before it reads as floating or buried.
+export const GROUND_TOLERANCE_M = 0.02;
+// Overlap below this depth on any axis is contact, not a collision.
+export const OVERLAP_TOLERANCE_M = 0.02;
+const GAP_M = 0.3;
+
+const meters = z.number().finite().positive().max(1000);
+const coordinate = z.number().finite().min(-1000).max(1000);
+const slug = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/);
+const anchorId = z.string().regex(/^[a-z0-9][a-z0-9_]{0,63}$/);
+const size = z.object({ x: meters, y: meters, z: meters });
+
+export const worldSceneSchema = z.object({
+  schema: z.literal(WORLD_SCENE_SCHEMA),
+  title: z.string().max(200),
+  room: z.object({
+    widthM: meters, depthM: meters, heightM: meters,
+    cameraHeightM: z.number().finite().min(0).max(1000),
+    fovDeg: z.number().finite().min(1).max(179),
+    // An environment concept's own model standing in for the procedural walls, when it has one.
+    shell: slug.nullable(),
+  }),
+  assets: z.array(z.object({
+    slug, catalogId: z.string().max(128), name: z.string().max(200),
+    type: z.enum(['character', 'object', 'place']), sizeMeters: size,
+  })).max(200),
+  placements: z.array(z.object({
+    slug, position: z.tuple([coordinate, coordinate, coordinate]), rotationDeg: z.number().finite().min(-360).max(360),
+  })).max(200),
+  anchors: z.array(z.object({
+    id: anchorId, label: z.string().max(120),
+    position: z.tuple([coordinate, coordinate, coordinate]),
+    // The way a figure standing here faces, about Z; 0 faces -Y.
+    facingDeg: z.number().finite().min(-360).max(360),
+    // The asset the anchor belongs to, when it is one's interaction point.
+    slug: slug.nullable(),
+  })).max(400),
+});
+
+/** A catalog item's measured size as the model's box (width X, depth Y, height Z), or null. */
+export function catalogSize(dimensions) {
+  if (!dimensions?.widthM || !dimensions?.depthM || !dimensions?.heightM) return null;
+  return { x: dimensions.widthM, y: dimensions.depthM, z: dimensions.heightM };
+}
+
+/** The asset's footprint and height once turned: an axis-aligned box `{ min:[x,y,z], max:[x,y,z] }`. */
+export function placedBox(asset, placement) {
+  const turn = (placement.rotationDeg * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(turn));
+  const sin = Math.abs(Math.sin(turn));
+  const halfX = (asset.sizeMeters.x * cos + asset.sizeMeters.y * sin) / 2;
+  const halfY = (asset.sizeMeters.x * sin + asset.sizeMeters.y * cos) / 2;
+  const [x, y, zz] = placement.position;
+  return { min: [x - halfX, y - halfY, zz], max: [x + halfX, y + halfY, zz + asset.sizeMeters.z] };
+}
+
+const overlapDepth = (a, b, axis) => Math.min(a.max[axis], b.max[axis]) - Math.max(a.min[axis], b.min[axis]);
+
+/**
+ * Where a new asset of footprint `w` by `d` can stand clear of `taken` boxes:
+ * the first free spot scanning rows from the back wall forward, left to right.
+ * Candidate edges are the walls and the edges of what already stands. Null when
+ * nothing fits inside the room.
+ */
+function freeSpot(room, taken, w, d) {
+  const left = -room.widthM / 2 + GAP_M;
+  const right = room.widthM / 2 - GAP_M;
+  const back = room.depthM / 2 - GAP_M;
+  const front = -room.depthM / 2 + GAP_M;
+  const xs = [left, ...taken.map((b) => b.max[0] + GAP_M)].filter((x) => x >= left - 1e-9 && x + w <= right + 1e-9).sort((a, b) => a - b);
+  const ys = [back, ...taken.map((b) => b.min[1] - GAP_M)].filter((y) => y <= back + 1e-9 && y - d >= front - 1e-9).sort((a, b) => b - a);
+  for (const y of ys) {
+    for (const x of xs) {
+      const box = { min: [x, y - d], max: [x + w, y] };
+      const clear = taken.every((t) => overlapDepth(box, t, 0) <= 1e-9 || overlapDepth(box, t, 1) <= 1e-9);
+      if (clear) return [x + w / 2, y - d / 2];
+    }
+  }
+  return null;
+}
+
+/**
+ * Place every asset that has no placement yet, keeping the placements already
+ * made. A new asset stands on the floor at the first free spot from the back
+ * wall forward, left to right, clear of everything already placed (by its
+ * turned footprint). The environment's shell, when it has one, stands at the
+ * center. An asset with no room left goes in front of the room, where the
+ * layout checks report it. Returns the placements in asset order.
+ */
+export function autoPlace(room, assets, placements = []) {
+  const bySlug = new Map(assets.map((a) => [a.slug, a]));
+  const kept = new Map(placements.filter((p) => bySlug.has(p.slug)).map((p) => [p.slug, p]));
+  const taken = [...kept.values()].filter((p) => p.slug !== room.shell).map((p) => placedBox(bySlug.get(p.slug), p));
+  const round = (n) => Number(n.toFixed(3));
+  return assets.map((asset) => {
+    if (kept.has(asset.slug)) return kept.get(asset.slug);
+    if (asset.slug === room.shell) return { slug: asset.slug, position: [0, 0, 0], rotationDeg: 0 };
+    const spot = freeSpot(room, taken, asset.sizeMeters.x, asset.sizeMeters.y)
+      || [0, Math.min(-room.depthM / 2, ...taken.map((b) => b.min[1])) - GAP_M - asset.sizeMeters.y / 2];
+    const placement = { slug: asset.slug, position: [round(spot[0]), round(spot[1]), 0], rotationDeg: 0 };
+    taken.push(placedBox(asset, placement));
+    return placement;
+  });
+}
+
+/**
+ * What is wrong with a layout, as findings `{ severity, code, target, message }`
+ * (error or warning). Checks every asset is placed once, stands on the floor or
+ * on another asset, stays inside the room and does not pass through another
+ * asset, and that anchors are inside the room and name placed assets.
+ */
+export function checkSceneLayout(data) {
+  const findings = [];
+  const add = (severity, code, target, message) => findings.push({ severity, code, target, message });
+  const { room } = data;
+  const assets = new Map(data.assets.map((a) => [a.slug, a]));
+  const seen = new Set();
+  const boxes = [];
+  for (const placement of data.placements) {
+    const asset = assets.get(placement.slug);
+    if (!asset) { add('error', 'UNKNOWN_ASSET', placement.slug, `A placement names ${placement.slug}, which is not in the scene.`); continue; }
+    if (seen.has(placement.slug)) { add('error', 'PLACED_TWICE', placement.slug, `${asset.name} is placed more than once.`); continue; }
+    seen.add(placement.slug);
+    if (placement.slug !== room.shell) boxes.push({ asset, box: placedBox(asset, placement) });
+  }
+  for (const asset of data.assets) {
+    if (!seen.has(asset.slug)) add('error', 'NOT_PLACED', asset.slug, `${asset.name} is in the scene but not placed.`);
+  }
+  const halfW = room.widthM / 2;
+  const halfD = room.depthM / 2;
+  for (const { asset, box } of boxes) {
+    const outside = box.min[0] < -halfW - OVERLAP_TOLERANCE_M || box.max[0] > halfW + OVERLAP_TOLERANCE_M
+      || box.min[1] < -halfD - OVERLAP_TOLERANCE_M || box.max[1] > halfD + OVERLAP_TOLERANCE_M || box.max[2] > room.heightM + OVERLAP_TOLERANCE_M;
+    if (outside) add('error', 'OUT_OF_ROOM', asset.slug, `${asset.name} reaches outside the room.`);
+    const bottom = box.min[2];
+    if (bottom < -GROUND_TOLERANCE_M) add('error', 'BURIED', asset.slug, `${asset.name} sinks ${(-bottom).toFixed(2)} m into the floor.`);
+    else if (bottom > GROUND_TOLERANCE_M) {
+      // Resting on another asset is fine: something under its footprint must end where it begins.
+      const resting = boxes.some((other) => other.box !== box && Math.abs(other.box.max[2] - bottom) <= GROUND_TOLERANCE_M
+        && overlapDepth(box, other.box, 0) > 0 && overlapDepth(box, other.box, 1) > 0);
+      if (!resting) add('error', 'FLOATING', asset.slug, `${asset.name} floats ${bottom.toFixed(2)} m above the floor with nothing under it.`);
+    }
+  }
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const a = boxes[i];
+      const b = boxes[j];
+      if ([0, 1, 2].every((axis) => overlapDepth(a.box, b.box, axis) > OVERLAP_TOLERANCE_M)) {
+        add('error', 'OVERLAP', `${a.asset.slug}+${b.asset.slug}`, `${a.asset.name} and ${b.asset.name} pass through each other.`);
+      }
+    }
+  }
+  const anchorIds = new Set();
+  for (const anchor of data.anchors) {
+    if (anchorIds.has(anchor.id)) add('error', 'ANCHOR_TWICE', anchor.id, `The anchor ${anchor.id} is declared twice.`);
+    anchorIds.add(anchor.id);
+    const [x, y, zz] = anchor.position;
+    if (Math.abs(x) > halfW || Math.abs(y) > halfD || zz < -GROUND_TOLERANCE_M || zz > room.heightM) {
+      add('error', 'ANCHOR_OUT_OF_ROOM', anchor.id, `The anchor ${anchor.id} is outside the room.`);
+    }
+    if (anchor.slug && !seen.has(anchor.slug)) add('warning', 'ANCHOR_ASSET_MISSING', anchor.id, `The anchor ${anchor.id} belongs to ${anchor.slug}, which is not placed.`);
+  }
+  return findings;
+}

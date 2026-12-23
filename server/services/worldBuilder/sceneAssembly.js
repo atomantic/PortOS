@@ -1,0 +1,239 @@
+/**
+ * World scene (#25621): the World Project's environment as a Code Animation
+ * film made from the `world` starter (services/film/py/world/), so it renders,
+ * opens in Blender and is shot like any other film.
+ *
+ * Making the scene copies each built concept's published model into
+ * src/models/<slug>.glb (the film-model copy, which later surfaces
+ * `updateAvailable` when the model is published again) and writes
+ * src/world.json: the room, every asset with its real-world size, where each
+ * one stands and the named anchors (lib/worldBuilder/sceneLayout.js). Adding
+ * models built since keeps every placement, anchor and room edit already made.
+ * The project records the film's id under `scene`.
+ *
+ * Explicit actions only; machine-local, like the film and its models.
+ */
+import { rm } from 'node:fs/promises';
+import { ServerError } from '../../lib/errorHandler.js';
+import { viewImages } from '../../lib/catalog/catalogSurfaceMaps.js';
+import {
+  DEFAULT_CAMERA, DEFAULT_ROOM, WORLD_SCENE_FPS, WORLD_SCENE_SCHEMA, WORLD_SCENE_SECONDS, autoPlace, catalogSize, checkSceneLayout, worldSceneSchema,
+} from '../../lib/worldBuilder/sceneLayout.js';
+import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
+import { getIngredient } from '../catalogDB/ingredients.js';
+import { listMediaForIngredient } from '../catalogDB/media.js';
+import { getWorldProject, mutateWorldProject } from './store.js';
+
+const WORLD_JSON = 'world.json';
+// world.json is read, changed and written back: one change per project at a time.
+const queueSceneWrite = createRecordWriteQueue();
+
+async function requireProject(id) {
+  const project = await getWorldProject(id);
+  if (!project) throw new ServerError('World Project not found', { status: 404, code: 'NOT_FOUND' });
+  return project;
+}
+
+const film = () => import('../codeAnimation/films.js');
+const filmModels = () => import('../film/models.js');
+const filmSources = () => import('../film/sources.js');
+
+/** The concepts with a published model, each with its catalog item, model id and real-world size. */
+async function builtConcepts(project) {
+  const [{ requireBlenderModel }, { readBuildReport }] = await Promise.all([
+    import('../blenderModels/models.js'), import('../blenderModels/review.js'),
+  ]);
+  const out = [];
+  for (const concept of project.concepts) {
+    if (!concept.blenderModelId) continue;
+    const [item, model] = await Promise.all([
+      getIngredient(concept.catalogId), requireBlenderModel(concept.blenderModelId).catch(() => null),
+    ]);
+    if (!item || !model?.publishedBuildId) continue;
+    const report = await readBuildReport(model.id, model.publishedBuildId).catch(() => null);
+    // The catalog's measured size is the real one; the build's declared box stands in without it.
+    const sizeMeters = catalogSize(item.payload?.dimensions) || report?.describe?.sizeMeters || null;
+    if (!sizeMeters) continue;
+    out.push({ concept, item, modelId: model.id, sizeMeters: { x: sizeMeters.x, y: sizeMeters.y, z: sizeMeters.z } });
+  }
+  return out;
+}
+
+/** The room from the world's first environment concept: its size, and its front view's camera height and field of view. */
+async function roomFor(built, project, shellSlug) {
+  const place = built.find((b) => b.item.type === 'place') || null;
+  const placeConcept = place?.concept || project.concepts.find((c) => c.type === 'place');
+  const item = place?.item || (placeConcept ? await getIngredient(placeConcept.catalogId) : null);
+  const size = catalogSize(item?.payload?.dimensions) || (place ? place.sizeMeters : null);
+  const front = item ? viewImages(await listMediaForIngredient(item.id)).front : null;
+  const view = front?.library?.view || {};
+  return {
+    widthM: size?.x ?? DEFAULT_ROOM.widthM,
+    depthM: size?.y ?? DEFAULT_ROOM.depthM,
+    heightM: size?.z ?? DEFAULT_ROOM.heightM,
+    cameraHeightM: view.cameraHeightM ?? DEFAULT_CAMERA.cameraHeightM,
+    fovDeg: view.fovDeg ?? DEFAULT_CAMERA.fovDeg,
+    shell: place ? shellSlug : null,
+  };
+}
+
+/** Copy each built concept not in the film yet; returns `[{ built, slug }]` for every built concept. */
+async function copyModels(owner, built, existing) {
+  const { addFilmModel, listFilmModels } = await filmModels();
+  const bySource = new Map((await listFilmModels(owner)).models.filter((m) => m.kind === 'blender-model').map((m) => [m.sourceId, m.slug]));
+  const out = [];
+  for (const entry of built) {
+    const known = existing.find((a) => a.catalogId === entry.item.id)?.slug || bySource.get(entry.modelId);
+    const slug = known || (await addFilmModel(owner, { kind: 'blender-model', id: entry.modelId })).model.slug;
+    out.push({ built: entry, slug });
+  }
+  return out;
+}
+
+/**
+ * The room's shell once the scene's assets change, keeping the room's measured
+ * size and camera. A shell whose asset left the scene gives way to another
+ * environment asset, or to the plain walls; an environment model new to the
+ * scene becomes the shell when the room had none. A shell cleared by hand while
+ * its environment stays in the scene stays cleared.
+ */
+function reconcileShell(previous, assets) {
+  const places = assets.filter((a) => a.type === 'place');
+  const { shell } = previous.room;
+  if (shell) return assets.some((a) => a.slug === shell) ? shell : places[0]?.slug ?? null;
+  return places.find((a) => !previous.assets.some((b) => b.slug === a.slug))?.slug ?? null;
+}
+
+/** world.json for these assets, keeping the room, placements and anchors of `previous`. */
+async function worldData(project, copies, previous) {
+  const assets = copies.map(({ built, slug }) => ({
+    slug, catalogId: built.item.id, name: String(built.item.name).slice(0, 200), type: built.item.type, sizeMeters: built.sizeMeters,
+  }));
+  const shell = copies.find(({ built }) => built.item.type === 'place')?.slug ?? null;
+  // An earlier asset stays while its concept is in the world (its model may be unpublished for now);
+  // one whose concept left the world leaves the layout, though its copy stays among the film's files.
+  const earlier = (previous?.assets || []).filter((a) => !assets.some((b) => b.slug === a.slug)
+    && project.concepts.some((c) => c.catalogId === a.catalogId));
+  const kept = [...earlier, ...assets];
+  const room = previous ? { ...previous.room, shell: reconcileShell(previous, kept) } : await roomFor(copies.map((c) => c.built), project, shell);
+  const anchors = previous?.anchors || [];
+  return {
+    schema: WORLD_SCENE_SCHEMA,
+    title: `${project.name} scene`.slice(0, 200),
+    room,
+    assets: kept,
+    // A newly chosen shell stands at the center, wherever it stood as an ordinary asset.
+    placements: autoPlace(room, kept, (previous?.placements || []).filter((p) => p.slug !== room.shell || room.shell === previous.room.shell)),
+    anchors,
+  };
+}
+
+/** The world.json in the film, checked; null when it is missing or not the current shape. */
+async function readWorldData(owner) {
+  const { readBlenderFile } = await filmSources();
+  const file = await readBlenderFile(owner, WORLD_JSON).catch((error) => {
+    if (error?.status === 404) return null;
+    throw error;
+  });
+  const text = file?.content;
+  if (typeof text !== 'string') return null;
+  try {
+    const parsed = worldSceneSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeWorldData(owner, data) {
+  const { writeBlenderFile } = await filmSources();
+  await writeBlenderFile(owner, WORLD_JSON, `${JSON.stringify(worldSceneSchema.parse(data), null, 2)}\n`);
+}
+
+/** Make the world's scene film. A world that has one already, or has no built model yet, is refused. */
+export async function createWorldScene(projectId) {
+  const project = await requireProject(projectId);
+  if (project.scene?.filmId) throw new ServerError('This world already has a scene. Add new models to it instead.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
+  const built = await builtConcepts(project);
+  if (!built.length) {
+    throw new ServerError('No concept has a published model yet. Build models on the Concepts tab first.', { status: 409, code: 'WORLD_SCENE_NO_MODELS' });
+  }
+  const { createFilmProject, codeAnimationFilmOwner } = await film();
+  const record = await createFilmProject({ title: `${project.name} scene`.slice(0, 200), timeline: { durationSec: WORLD_SCENE_SECONDS, fps: WORLD_SCENE_FPS } });
+  let owner;
+  try {
+    owner = await codeAnimationFilmOwner(record.id);
+    const { scaffoldBlenderWorkspace } = await filmSources();
+    await scaffoldBlenderWorkspace(owner, 'world');
+    const copies = await copyModels(owner, built, []);
+    await writeWorldData(owner, await worldData(project, copies, null));
+    const next = await mutateWorldProject(projectId, (current) => {
+      if (current.scene?.filmId) throw new ServerError('This world already has a scene.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
+      return { ...current, scene: { filmId: record.id, createdAt: new Date().toISOString() } };
+    });
+    console.log(`🌍 Made the scene film ${record.id.slice(0, 8)} for World Project ${projectId.slice(0, 14)} with ${copies.length} model(s)`);
+    return next;
+  } catch (error) {
+    const { deleteProjectRecord } = await import('../codeAnimation/projectStore.js');
+    await Promise.all([
+      deleteProjectRecord(record.id).catch((err) => console.log(`⚠️ Rollback could not delete the scene film record ${record.id.slice(0, 8)}: ${err.message}`)),
+      owner ? rm(owner.workspaceDir, { recursive: true, force: true }).catch((err) => console.log(`⚠️ Rollback could not remove the scene film workspace ${owner.workspaceLabel}: ${err.message}`)) : Promise.resolve(),
+    ]);
+    throw error;
+  }
+}
+
+async function requireScene(project) {
+  if (!project.scene?.filmId) throw new ServerError('This world has no scene yet. Make it first.', { status: 409, code: 'WORLD_SCENE_MISSING' });
+  const { codeAnimationFilmOwner } = await film();
+  return codeAnimationFilmOwner(project.scene.filmId).catch((error) => {
+    if (error?.status === 404) throw new ServerError('The scene film was deleted. Make the scene again.', { status: 409, code: 'WORLD_SCENE_FILM_MISSING' });
+    throw error;
+  });
+}
+
+/** Copy in models built since the scene was made; every placement, anchor and room edit stays. */
+export const addNewWorldSceneModels = (projectId) => queueSceneWrite(projectId, async () => {
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
+  const previous = await readWorldData(owner);
+  if (!previous) {
+    throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
+  }
+  const copies = await copyModels(owner, await builtConcepts(project), previous.assets);
+  await writeWorldData(owner, await worldData(project, copies, previous));
+  return getWorldScene(projectId);
+});
+
+/** Re-copy one asset whose model was published again. */
+export async function updateWorldSceneModel(projectId, slug) {
+  const owner = await requireScene(await requireProject(projectId));
+  const { updateFilmModel } = await filmModels();
+  await updateFilmModel(owner, slug);
+  return getWorldScene(projectId);
+}
+
+/** The scene for the Scene tab: its film, each asset with its copy's state, the layout's anchors and its checks. */
+export async function getWorldScene(projectId) {
+  const project = await requireProject(projectId);
+  if (!project.scene?.filmId) return { filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null };
+  const owner = await requireScene(project);
+  const [{ listFilmModels }, data] = await Promise.all([filmModels(), readWorldData(owner)]);
+  const copies = new Map((await listFilmModels(owner)).models.map((m) => [m.slug, m]));
+  if (!data) return { filmId: project.scene.filmId, assets: [], anchors: [], room: null, findings: [], dataValid: false };
+  const placed = new Map(data.placements.map((p) => [p.slug, p]));
+  return {
+    filmId: project.scene.filmId,
+    dataValid: true,
+    room: data.room,
+    assets: data.assets.map((asset) => ({
+      ...asset,
+      placement: placed.get(asset.slug) || null,
+      copied: copies.has(asset.slug),
+      updateAvailable: copies.get(asset.slug)?.updateAvailable === true,
+      sourceMissing: copies.get(asset.slug)?.sourceMissing === true,
+    })),
+    anchors: data.anchors,
+    findings: checkSceneLayout(data),
+  };
+}

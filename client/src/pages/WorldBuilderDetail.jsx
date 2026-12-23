@@ -11,6 +11,7 @@ import TabPills, { TabPanel } from '../components/ui/TabPills';
 import WorldConceptsTab from '../components/worldBuilder/WorldConceptsTab.jsx';
 import WorldOverviewTab from '../components/worldBuilder/WorldOverviewTab.jsx';
 import WorldRunsTab from '../components/worldBuilder/WorldRunsTab.jsx';
+import WorldSceneTab from '../components/worldBuilder/WorldSceneTab.jsx';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 import { useValidTab } from '../hooks/useValidTab';
@@ -63,6 +64,8 @@ function WorldProjectPage({ id }) {
             ? <WorldConceptsTab project={project} onSaved={updateData} />
             : tab === 'runs'
             ? <WorldRunsTab project={project} onSaved={updateData} />
+            : tab === 'scene'
+            ? <WorldSceneTab project={project} onSaved={updateData} />
             : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={updateData} />}
       </TabPanel>
     </PageLayout>

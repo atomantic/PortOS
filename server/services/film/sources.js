@@ -16,6 +16,7 @@ import { assertInsideWithoutSymlinks, blenderRefusal, blenderSourceDirs, blender
 const STARTER_DIRS = Object.freeze({
   film: fileURLToPath(new URL('./py/starter/', import.meta.url)),
   showcase: fileURLToPath(new URL('./py/showcase/', import.meta.url)),
+  world: fileURLToPath(new URL('./py/world/', import.meta.url)),
 });
 
 /** Every film source file, sorted by path: `{ path, absolute, bytes, mtimeMs, kind }`. */
@@ -56,7 +57,8 @@ async function starterFiles(starter, prefix = '') {
 /**
  * Copy the shipped starter film into src/. Refuses once the workspace has a
  * film.py; a file the author already placed is never overwritten. `starter` is
- * `film` (the song starter) or `showcase` (the model showcase, py/showcase/).
+ * `film` (the song starter), `showcase` (the model showcase, py/showcase/) or
+ * `world` (a World Builder scene, py/world/).
  */
 export async function scaffoldBlenderWorkspace(owner, starter = 'film') {
   const src = blenderSrcDir(owner);

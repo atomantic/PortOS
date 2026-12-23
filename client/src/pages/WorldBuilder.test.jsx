@@ -15,7 +15,7 @@ vi.mock('../services/apiWorldBuilder.js', () => ({
   listWorldProjects: vi.fn(), createWorldProject: vi.fn(), getWorldProject: vi.fn(), updateWorldProject: vi.fn(), deleteWorldProject: vi.fn(),
   addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
   setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(), buildAllWorldConcepts: vi.fn(),
-  saveWorldProposal: vi.fn(),
+  saveWorldProposal: vi.fn(), getWorldScene: vi.fn(), createWorldScene: vi.fn(), addNewWorldSceneModels: vi.fn(), updateWorldSceneModel: vi.fn(),
 }));
 vi.mock('../components/worldBuilder/WorldAgentPicker', () => ({ default: ({ label, value, onChange }) => (
   <button type="button" onClick={() => onChange({ providerId: 'example-cli', model: '', effort: 'high' })}>
@@ -61,6 +61,7 @@ beforeEach(() => {
   api.listWorldProjects.mockResolvedValue([project()]);
   api.getWorldProject.mockResolvedValue(project());
   api.updateWorldProject.mockImplementation(async (_id, patch) => project(patch));
+  api.getWorldScene.mockResolvedValue({ filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null });
 });
 
 describe('World Builder list', () => {
@@ -255,6 +256,45 @@ describe('World Project workspace', () => {
     expect(await screen.findByText('Started 2. Skipped: Shelf (has an up-to-date model).')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Building' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Queued' })).toBeDisabled();
+  });
+
+  it('makes the scene once a concept has a model, then lists its assets, checks and anchors and updates a republished model', async () => {
+    const concepts = [{ catalogId: 'desk', type: 'object', approved: true, modelBuildId: 'run-1', blenderModelId: 'bmodel-1' }];
+    api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [], runs: [] }));
+    api.getWorldScene.mockResolvedValue({ filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null });
+    api.createWorldScene.mockResolvedValue(project({ concepts, conceptItems: [], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
+    const room = { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null };
+    const desk = { slug: 'writing-desk', catalogId: 'desk', name: 'Writing desk', type: 'object', sizeMeters: { x: 1.2, y: 0.6, z: 0.75 },
+      placement: { slug: 'writing-desk', position: [0, 1, 0], rotationDeg: 0 }, copied: true, updateAvailable: true, sourceMissing: false };
+    const scene = { filmId: 'film-9', dataValid: true, room, assets: [desk],
+      anchors: [{ id: 'desk_chair', label: 'Desk chair', position: [0, 0.4, 0], facingDeg: 180, slug: 'writing-desk' }],
+      findings: [{ severity: 'error', code: 'FLOATING', target: 'writing-desk', message: 'Writing desk floats 0.10 m above the floor with nothing under it.' }] };
+    renderAt(`/world-builder/${ID}/scene`);
+    api.getWorldScene.mockResolvedValue(scene);
+    await userEvent.click(await screen.findByRole('button', { name: 'Make scene' }));
+    expect(api.createWorldScene).toHaveBeenCalledWith(ID, { silent: true });
+    expect(await screen.findByRole('link', { name: 'Open the scene film' })).toHaveAttribute('href', '/code-animation/production/films/film-9');
+    expect(await screen.findByText(/Room 4 m wide, 3 m deep, 2.6 m high, plain walls/)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Layout problems' })).getByText(/floats 0.10 m/)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Scene anchors' })).getByText('desk_chair')).toBeInTheDocument();
+
+    api.updateWorldSceneModel.mockResolvedValue({ ...scene, assets: [{ ...desk, updateAvailable: false }], findings: [] });
+    await userEvent.click(screen.getByRole('button', { name: 'Update model' }));
+    expect(api.updateWorldSceneModel).toHaveBeenCalledWith(ID, 'writing-desk', { silent: true });
+    expect(await screen.findByText(/Every asset is placed, grounded/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update model' })).toBeNull();
+
+    api.addNewWorldSceneModels.mockResolvedValue(scene);
+    await userEvent.click(screen.getByRole('button', { name: 'Add new models' }));
+    expect(api.addNewWorldSceneModels).toHaveBeenCalledWith(ID, { silent: true });
+  });
+
+  it('holds Make scene until a concept has a built model', async () => {
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [] }));
+    api.getWorldScene.mockResolvedValue({ filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null });
+    renderAt(`/world-builder/${ID}/scene`);
+    expect(await screen.findByRole('button', { name: 'Make scene' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Concepts tab' })).toHaveAttribute('href', `/world-builder/${ID}/concepts`);
   });
 
   it('holds the build until Blender is ready in Trusted local mode', async () => {
