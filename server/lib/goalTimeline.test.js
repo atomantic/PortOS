@@ -10,12 +10,12 @@ describe('goalTimeline', () => {
         { date: '2026-03-01', progressPct: 35 },
         { date: '2026-02-01', progressPct: 0 },
         { date: '2026-04-01', note: 'no number' },
-        { date: '2026-05-01', actualProgress: 90 },
+        { id: 'ci-example', date: '2026-05-01', actualProgress: 90, note: 'assessed by PortOS' },
       ],
     })).toEqual({
       createdAt: '2026-01-01',
       points: [{ date: '2026-02-01', value: 0 }, { date: '2026-03-01', value: 35 }],
-      lastProgressAt: '2026-03-01T12:00:00.000Z',
+      lastUpdateAt: '2026-04-01',
     });
   });
 
@@ -25,7 +25,7 @@ describe('goalTimeline', () => {
       createdDate: '2026-01-01',
       progressHistory: [{ value: 5 }, { date: 'soon', value: 6 }, null],
       checkIns: [{ date: '2026-02-01', progressPct: null }, { date: '', progressPct: 7 }],
-    })).toEqual({ createdAt: '2026-01-01', points: [], lastProgressAt: null });
-    expect(goalTimeline({})).toEqual({ createdAt: null, points: [], lastProgressAt: null });
+    })).toEqual({ createdAt: '2026-01-01', points: [], lastUpdateAt: null });
+    expect(goalTimeline({})).toEqual({ createdAt: null, points: [], lastUpdateAt: null });
   });
 });

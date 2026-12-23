@@ -368,6 +368,21 @@ describe('proactive alert sources — stalled goals', () => {
     expect(later.metadata.goalIds).toEqual(['c']);
     expect(later.occurrence).toBe('2026-06-01T12:00:00.000Z');
   });
+
+  it('keeps a goal quiet that was resolved before the goals shared one alert', async () => {
+    setProcesses();
+    mock.goals = ['old:one', 'b'].map(id => ({ id, title: `Example ${id}`, status: 'active', createdDate: '2020-01-01' }));
+    mock.resolutions = [{ actionKey: 'health.resolved:goal_stall:old%3Aone', occurrence: '2026-06-01T12:00:00.000Z', revision: 'old', dismissed: true }];
+    expect((await stallAlerts()).map(alert => alert.metadata.goalIds)).toEqual([['b']]);
+  });
+
+  it('counts a companion-app note without a number as an update', async () => {
+    mock.resolutions = [];
+    setProcesses();
+    const today = new Date().toISOString().slice(0, 10);
+    mock.goals = [{ id: 'a', title: 'Example', status: 'active', createdDate: '2020-01-01', checkIns: [{ id: 'EXAMPLE', date: today, note: 'Slow week' }] }];
+    expect(await stallAlerts()).toEqual([]);
+  });
 });
 
 

@@ -36,21 +36,24 @@ function alertId(condition, resource) {
 /**
  * One alert for every stalled goal, since goals tracked together tend to cross
  * the limit together. A goal that was already stalled when the user marked the
- * alert resolved stays quiet until it moves and stalls again.
+ * alert resolved stays quiet until it moves and stalls again. So does one
+ * resolved under its own id, from before the goals shared an alert.
  */
-async function checkGoalStalls(resolvedAt) {
+async function checkGoalStalls(resolutions) {
   const goalsData = await getGoals().catch(() => null);
   if (!goalsData?.goals?.length) return [];
 
   const now = Date.now();
-  const resolvedMs = resolvedAt ? Date.parse(resolvedAt) : 0;
+  const resolvedMs = (id) => Date.parse(resolutions.get(id)?.at ?? 0);
+  const sharedMs = resolvedMs(GOAL_STALL_ID);
   const stalled = [];
 
   for (const goal of goalsData.goals) {
     if (goal.status !== 'active' || goal.parentId) continue;
 
     const { lastUpdate, stalledAt } = goalStall(goal);
-    if (stalledAt === null || stalledAt > now || stalledAt <= resolvedMs) continue;
+    if (stalledAt === null || stalledAt > now) continue;
+    if (stalledAt <= Math.max(sharedMs, resolvedMs(`goal_stall:${encodeURIComponent(goal.id)}`))) continue;
     stalled.push({ goal, lastUpdate, daysSince: Math.floor((now - Date.parse(lastUpdate)) / 86400000) });
   }
   if (!stalled.length) return [];
@@ -246,7 +249,7 @@ export async function generateNonProductAlerts() {
   }
   const performance = await getPerformanceSummary({ sinceByTaskType, since: learningSince }).catch(() => null);
   const [goalAlerts, successAlerts, systemAlerts, tribeAlerts, unansweredAlerts] = await Promise.all([
-    checkGoalStalls(resolutions.get(GOAL_STALL_ID)?.at),
+    checkGoalStalls(resolutions),
     checkSuccessRates(performance),
     checkSystemHealth(),
     checkTribeCadence(),
