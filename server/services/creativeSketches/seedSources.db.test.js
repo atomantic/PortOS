@@ -29,11 +29,18 @@ const UPDATED = '2026-01-01T00:00:00.000Z';
 const PREFIX = 'seed-source-';
 
 describe.runIf(runDb)('readSeedCandidates', () => {
+  const removeSeeds = async () => {
+    for (const table of ['mood_boards', 'music_video_projects', 'catalog_ingredients']) await query(`DELETE FROM ${table} WHERE id LIKE $1`, [`${PREFIX}%`]);
+  };
   beforeEach(async () => {
     await ensureSchema();
-    for (const table of ['mood_boards', 'music_video_projects', 'catalog_ingredients']) await query(`DELETE FROM ${table} WHERE id LIKE $1`, [`${PREFIX}%`]);
+    await removeSeeds();
   });
-  afterAll(() => close());
+  // Later files read the whole table, so nothing may stay behind.
+  afterAll(async () => {
+    await removeSeeds();
+    await close();
+  });
 
   it('reads styled boards, unused ideas, unfinished work and taste gaps, and leaves out what is deleted or done', async () => {
     const board = (id, data, deleted = false) => query('INSERT INTO mood_boards (id, name, data, deleted) VALUES ($1, $1, $2::jsonb, $3)', [PREFIX + id, toPgJson(data), deleted]);
