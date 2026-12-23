@@ -25,7 +25,8 @@ import {
 const ACTION_KINDS = new Set(['draft_post', 'draft_comment', 'publish_post', 'publish_comment', 'open_browser', 'territory_setting']);
 const READ_TRANSPORTS = new Set(['browser', 'api']);
 const DEFAULT_READ_TRANSPORT = 'browser';
-const ACTION_STATES = new Set(['draft', 'pending_review', 'approved', 'executing', 'completed', 'failed', 'rejected']);
+// The only states a review request can set; `pending_review` re-submits an expired approval.
+const REVIEW_STATES = new Set(['pending_review', 'approved', 'rejected']);
 const INJECTION_PATTERNS = [
   /ignore (?:all |any |the )?(?:previous|prior|system) instructions/i,
   /(?:reveal|print|show) (?:your |the )?(?:system prompt|hidden instructions|credentials)/i,
@@ -123,6 +124,7 @@ const accountView = (row) => ({
   apiKeyConfigured: Boolean(row.api_key_configured),
   lastSyncAt: row.last_sync_at,
   lastError: row.last_error || '',
+  lastErrorAt: row.last_error_at ?? null,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -367,9 +369,13 @@ export const inspectUntrustedContent = (text) => {
   };
 };
 
+// `analysisPending` marks content that is due for automatic analysis. It stays set
+// until a policy verdict lands for that content, so a run that threw is retried.
+// Ingest only ever sets it: rows stored before the column existed stay FALSE, and
+// an upgrade never analyzes the back catalogue.
 export async function ingestItem({
   accountId, territoryId = null, remoteId, kind, authorName = '', title = '', body = '', sourceUrl = '', imageUrls = [],
-  remoteCreatedAt = null, remoteUpdatedAt = null,
+  remoteCreatedAt = null, remoteUpdatedAt = null, analysisPending = false,
 }) {
   const content = boundedContent({ title, body });
   const safeImageUrls = [...new Set((Array.isArray(imageUrls) ? imageUrls : []).map(boundedImageUrl).filter(Boolean))].slice(0, 12);
@@ -380,16 +386,17 @@ export async function ingestItem({
   const legacyHash = legacyItemContentHash(content);
   const result = await mapPgConstraintErrors(() => query(
     `INSERT INTO stacker_news_items
-     (id,account_id,territory_id,remote_id,kind,author_name,title,body,source_url,image_urls,content_hash,remote_created_at,remote_updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+     (id,account_id,territory_id,remote_id,kind,author_name,title,body,source_url,image_urls,content_hash,remote_created_at,remote_updated_at,analysis_pending)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$15)
      ON CONFLICT (account_id,remote_id) DO UPDATE SET territory_id=EXCLUDED.territory_id,kind=EXCLUDED.kind,
        author_name=EXCLUDED.author_name,title=EXCLUDED.title,body=EXCLUDED.body,source_url=EXCLUDED.source_url,
        image_urls=EXCLUDED.image_urls,content_hash=EXCLUDED.content_hash,remote_created_at=EXCLUDED.remote_created_at,
        remote_updated_at=EXCLUDED.remote_updated_at,
        received_at=CASE WHEN stacker_news_items.content_hash IN (EXCLUDED.content_hash, $14)
          THEN stacker_news_items.received_at ELSE NOW() END,
+       analysis_pending=stacker_news_items.analysis_pending OR EXCLUDED.analysis_pending,
        updated_at=NOW() RETURNING *`,
-    [randomUUID(), accountId, territoryId, String(remoteId), kind, authorName, content.title, content.body, sourceUrl, safeImageUrls, contentHash, remoteCreatedAt, remoteUpdatedAt, legacyHash],
+    [randomUUID(), accountId, territoryId, String(remoteId), kind, authorName, content.title, content.body, sourceUrl, safeImageUrls, contentHash, remoteCreatedAt, remoteUpdatedAt, legacyHash, analysisPending],
   ), ITEM_CONSTRAINT_MESSAGES);
   return itemView(result.rows[0]);
 }
@@ -479,6 +486,8 @@ async function persistAnalysis({ item, stage, provider, model = '', status = 'co
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
     [id, item.id, stage, provider, model, status, item.content_hash, rulesHash, POLICY_VERSION, result],
   );
+  // The policy row is the verdict, so this content no longer awaits analysis.
+  if (stage === 'policy') await query('UPDATE stacker_news_items SET analysis_pending=FALSE WHERE id=$1 AND content_hash=$2', [item.id, item.content_hash]);
   return id;
 }
 
@@ -625,67 +634,102 @@ async function syncAccountUnlocked(accountId, { force = false } = {}) {
   if (!me?.name || me.name.toLowerCase() !== account.username.toLowerCase()) {
     throw new ServerError(`${transport === 'api' ? 'API key' : 'Pinned browser'} identity @${me?.name || 'unknown'} does not match configured account`, { status: 409 });
   }
-  let ingested = 0;
-  let analyzed = 0;
-  for (const territory of territories) {
-    const monitored = territory.monitoringEnabled ?? account.monitoring_enabled;
-    if (!force && !monitored) continue;
-    const remote = (await read('sub', { name: territory.slug }))?.sub;
-    // BOTH IDs must be present: `String(null) === String(null)` would otherwise
-    // certify ownership from two absences, and the browser identity extractor's
-    // profile-link fallback legitimately has no user ID. Ownership evidence
-    // gates territory-settings execution, so it fails closed.
-    const ownershipVerified = Boolean(remote && remote.userId != null && me.id != null && String(remote.userId) === String(me.id));
-    const refreshed = await query(
-      'UPDATE stacker_news_territories SET remote_settings=$2,remote_refreshed_at=NOW(),updated_at=NOW() WHERE id=$1 AND slug=$3',
-      [territory.id, { ...(remote || {}), ownershipVerified }, territory.slug],
-    );
-    // A rename/delete while the provider was responding invalidates this read.
-    // Discard this stale evidence and skip its item fetch.
-    if (refreshed.rowCount === 0) continue;
-    let cursor = null;
-    const seenCursors = new Set();
-    const syncItemLimit = normalizeSyncItemLimit(account.sync_item_limit);
-    let fetchedForTerritory = 0;
-    for (let pageNumber = 0; pageNumber < 5 && fetchedForTerritory < syncItemLimit; pageNumber += 1) {
-      const remaining = syncItemLimit - fetchedForTerritory;
-      const page = (await read('items', { sub: territory.slug, cursor, limit: remaining }))?.items;
-      const remoteItems = [...(page?.items || [])].sort(compareRemoteItems).slice(0, remaining);
-      for (const remoteItem of remoteItems) {
-        const imageUrls = imageUrlsForItem({ body: remoteItem.text || '', url: remoteItem.url || '' });
-        const nextContent = { title: remoteItem.title || '', body: remoteItem.text || '', imageUrls };
-        const previous = await query('SELECT content_hash FROM stacker_news_items WHERE account_id=$1 AND remote_id=$2', [accountId, String(remoteItem.id)]);
-        const storedHash = previous.rows[0]?.content_hash;
-        // A row we have never seen has no stored hash — that is new, not unchanged.
-        const changed = storedHash === undefined || !contentHashMatches(storedHash, nextContent);
-        const item = await ingestItem({
-          accountId,
-          territoryId: territory.id,
-          remoteId: remoteItem.id,
-          kind: remoteItem.parentId ? 'comment' : 'post',
-          authorName: remoteItem.user?.name || '',
-          title: remoteItem.title || '',
-          body: remoteItem.text || '',
-          sourceUrl: `https://stacker.news/items/${encodeURIComponent(String(remoteItem.id))}`,
-          imageUrls,
-          remoteCreatedAt: remoteItem.createdAt || null,
-          remoteUpdatedAt: remoteItem.updatedAt || null,
-        });
-        ingested += 1;
-        if (account.analysis_enabled && changed) {
-          await analyzeItem(item.id);
-          analyzed += 1;
-        }
-        fetchedForTerritory += 1;
-      }
-      const nextCursor = page?.cursor || null;
-      if (!nextCursor || seenCursors.has(nextCursor) || !remoteItems.length) break;
-      seenCursors.add(nextCursor);
-      cursor = nextCursor;
-    }
+  const monitored = territories.filter((territory) => force || (territory.monitoringEnabled ?? account.monitoring_enabled));
+  const progress = { ingested: 0, analyzed: 0, analysisFailures: [] };
+  const failedCommunities = [];
+  for (const territory of monitored) {
+    // One unreadable community must not starve the ones after it.
+    const failure = await syncTerritory({ account, territory, me, read, progress }).then(() => null, (error) => error);
+    if (failure) failedCommunities.push({ slug: territory.slug, message: failureMessage(failure), status: failure.status });
   }
-  await query("UPDATE stacker_news_accounts SET last_sync_at=NOW(),last_error='',updated_at=NOW() WHERE id=$1", [accountId]);
-  return { skipped: false, transport, username: me.name, territories: territories.length, ingested, analyzed, newestItemLimit: normalizeSyncItemLimit(account.sync_item_limit) };
+  const { ingested, analyzed, analysisFailures } = progress;
+  const errorSummary = syncFailureSummary({ failedCommunities, attempted: monitored.length, analysisFailures });
+  // Nothing was readable: reject, and leave `last_sync_at` at the last run that read something.
+  if (monitored.length && failedCommunities.length === monitored.length) {
+    throw new ServerError(errorSummary, { status: failedCommunities[0].status || 502 });
+  }
+  await query(
+    'UPDATE stacker_news_accounts SET last_sync_at=NOW(),last_error=$2,last_error_at=CASE WHEN $3 THEN NOW() ELSE NULL END,updated_at=NOW() WHERE id=$1',
+    [accountId, errorSummary, Boolean(errorSummary)],
+  );
+  // Counts and community slugs only: remote error text stays out of the log.
+  if (errorSummary) console.warn(`⚠️ Stacker News sync for account ${accountId}: ${failedCommunities.length}/${monitored.length} communities failed${failedCommunities.map(({ slug }) => ` ~${slug}`).join('')}, ${analysisFailures.length} analysis failure(s)`);
+  return {
+    skipped: false, transport, username: me.name, territories: territories.length, ingested, analyzed,
+    newestItemLimit: normalizeSyncItemLimit(account.sync_item_limit),
+    failedCommunities: failedCommunities.map(({ slug }) => slug), error: errorSummary,
+  };
+}
+
+const failureMessage = (error) => String(error?.message || 'Unknown error').replace(/\s+/g, ' ').slice(0, 300);
+
+const syncFailureSummary = ({ failedCommunities, attempted, analysisFailures }) => [
+  failedCommunities.length
+    ? `${failedCommunities.length} of ${attempted} communities failed: ${failedCommunities.map(({ slug, message }) => `~${slug} (${message})`).join('; ')}`
+    : '',
+  analysisFailures.length
+    ? `Analysis failed for ${analysisFailures.length} item(s), which a later sync retries: ${analysisFailures[0]}`
+    : '',
+].filter(Boolean).join('. ').slice(0, 2_000);
+
+// Reads one community's settings and newest items, counting into `progress` as it
+// goes so work done before a failed page is still reported.
+async function syncTerritory({ account, territory, me, read, progress }) {
+  const remote = (await read('sub', { name: territory.slug }))?.sub;
+  // BOTH IDs must be present: `String(null) === String(null)` would otherwise
+  // certify ownership from two absences, and the browser identity extractor's
+  // profile-link fallback legitimately has no user ID. Ownership evidence
+  // gates territory-settings execution, so it fails closed.
+  const ownershipVerified = Boolean(remote && remote.userId != null && me.id != null && String(remote.userId) === String(me.id));
+  const refreshed = await query(
+    'UPDATE stacker_news_territories SET remote_settings=$2,remote_refreshed_at=NOW(),updated_at=NOW() WHERE id=$1 AND slug=$3',
+    [territory.id, { ...(remote || {}), ownershipVerified }, territory.slug],
+  );
+  // A rename/delete while the provider was responding invalidates this read.
+  // Discard this stale evidence and skip its item fetch.
+  if (refreshed.rowCount === 0) return;
+  let cursor = null;
+  const seenCursors = new Set();
+  const syncItemLimit = normalizeSyncItemLimit(account.sync_item_limit);
+  let fetchedForTerritory = 0;
+  for (let pageNumber = 0; pageNumber < 5 && fetchedForTerritory < syncItemLimit; pageNumber += 1) {
+    const remaining = syncItemLimit - fetchedForTerritory;
+    const page = (await read('items', { sub: territory.slug, cursor, limit: remaining }))?.items;
+    const remoteItems = [...(page?.items || [])].sort(compareRemoteItems).slice(0, remaining);
+    for (const remoteItem of remoteItems) {
+      const imageUrls = imageUrlsForItem({ body: remoteItem.text || '', url: remoteItem.url || '' });
+      const nextContent = { title: remoteItem.title || '', body: remoteItem.text || '', imageUrls };
+      const previous = await query('SELECT content_hash,analysis_pending FROM stacker_news_items WHERE account_id=$1 AND remote_id=$2', [account.id, String(remoteItem.id)]);
+      const storedHash = previous.rows[0]?.content_hash;
+      // A row we have never seen has no stored hash — that is new, not unchanged.
+      const changed = storedHash === undefined || !contentHashMatches(storedHash, nextContent);
+      const item = await ingestItem({
+        accountId: account.id,
+        territoryId: territory.id,
+        remoteId: remoteItem.id,
+        kind: remoteItem.parentId ? 'comment' : 'post',
+        authorName: remoteItem.user?.name || '',
+        title: remoteItem.title || '',
+        body: remoteItem.text || '',
+        sourceUrl: `https://stacker.news/items/${encodeURIComponent(String(remoteItem.id))}`,
+        imageUrls,
+        remoteCreatedAt: remoteItem.createdAt || null,
+        remoteUpdatedAt: remoteItem.updatedAt || null,
+        analysisPending: Boolean(account.analysis_enabled && changed),
+      });
+      progress.ingested += 1;
+      if (account.analysis_enabled && (changed || previous.rows[0]?.analysis_pending === true)) {
+        const failure = await analyzeItem(item.id).then(() => null, (error) => error);
+        if (failure) progress.analysisFailures.push(failureMessage(failure));
+        else progress.analyzed += 1;
+      }
+      fetchedForTerritory += 1;
+    }
+    const nextCursor = page?.cursor || null;
+    if (!nextCursor || seenCursors.has(nextCursor) || !remoteItems.length) break;
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
 }
 
 export async function syncAccount(accountId, options = {}) {
@@ -698,7 +742,8 @@ export async function syncAccount(accountId, options = {}) {
   }
   const run = syncAccountUnlocked(accountId, options)
     .catch(async (error) => {
-      await query('UPDATE stacker_news_accounts SET last_error=$2,updated_at=NOW() WHERE id=$1', [accountId, error.message.slice(0, 2_000)]).catch(() => {});
+      // Never store '' for a failure: an empty `last_error` reads as a clean run.
+      await query('UPDATE stacker_news_accounts SET last_error=$2,last_error_at=NOW(),updated_at=NOW() WHERE id=$1', [accountId, String(error?.message || 'Sync failed').slice(0, 2_000)]).catch(() => {});
       throw error;
     })
     .finally(() => syncLocks.delete(accountId));
@@ -827,15 +872,22 @@ export async function listPendingReviewActions({ limit = 50 } = {}) {
   return result.rows.map((row) => ({ ...actionView(row), accountLabel: row.account_label, itemTitle: row.item_title || '' }));
 }
 
+// A pending action is approved or rejected. The only way back is an approval too
+// old to execute, which returns to `pending_review` and needs a new approval. An
+// `approved` row never started executing (the claim moves it to `executing` and
+// nothing moves it back), so this can never publish the same action twice.
 export async function updateActionState(id, state, reviewNote = '') {
-  if (!ACTION_STATES.has(state) || !['approved', 'rejected'].includes(state)) throw new Error('Only approval or rejection is allowed from review');
+  if (!REVIEW_STATES.has(state)) throw new Error('Unsupported Stacker News review state');
+  const resubmit = state === 'pending_review';
+  const fromState = resubmit ? 'approved' : 'pending_review';
+  const onlyExpired = resubmit ? ` AND (approved_at IS NULL OR approved_at < NOW() - ($5 * interval '1 millisecond'))` : '';
   const row = await withTransaction(async (client) => {
     const result = await client.query(
-      `UPDATE stacker_news_actions SET state=$2,review_note=$3,approved_at=CASE WHEN $2='approved' THEN NOW() ELSE approved_at END,updated_at=NOW()
-       WHERE id=$1 AND state='pending_review' RETURNING *`,
-      [id, state, reviewNote],
+      `UPDATE stacker_news_actions SET state=$2,review_note=$3,approved_at=CASE WHEN $2='approved' THEN NOW() WHEN $2='pending_review' THEN NULL ELSE approved_at END,updated_at=NOW()
+       WHERE id=$1 AND state=$4${onlyExpired} RETURNING *`,
+      [id, state, reviewNote, fromState, ...(resubmit ? [ACTION_MAX_AGE_MS] : [])],
     );
-    if (result.rows[0]) await eventInsert(client, id, 'pending_review', state, reviewNote || `Human ${state}`);
+    if (result.rows[0]) await eventInsert(client, id, fromState, state, reviewNote || (resubmit ? 'Expired approval returned to review' : `Human ${state}`));
     else if (!(await client.query('SELECT 1 FROM stacker_news_actions WHERE id=$1', [id])).rows[0]) {
       throw new ServerError('Stacker News action not found', { status: 404 });
     }
@@ -888,7 +940,7 @@ export async function executeApprovedAction(id) {
   const action = result.rows[0];
   if (!action) throw new ServerError('Stacker News action not found', { status: 404 });
   if (action.state !== 'approved') return null;
-  if (!action.approved_at || Date.now() - new Date(action.approved_at).getTime() > ACTION_MAX_AGE_MS) throw new ServerError('Approval is stale; create and review a fresh action', { status: 409 });
+  if (!action.approved_at || Date.now() - new Date(action.approved_at).getTime() > ACTION_MAX_AGE_MS) throw new ServerError('Approval is stale; re-submit it for review', { status: 409 });
   const { account, item, territory } = await actionContext({
     accountId: action.account_id,
     itemId: action.item_id,

@@ -31,7 +31,7 @@ vi.mock('../integrations/stackerNews/index.js', () => ({
   executeStackerNewsOperation: vi.fn(), executeStackerNewsBrowserRead: vi.fn(), stackerNewsCapabilities: {},
 }));
 
-const { createAccount, createTerritory, deleteAccount, getAccount, ingestItem, listItems, listTerritories, setAnalysisFeedback, syncAccount, updateAccount, updateTerritory } = await import('./stackerNews.js');
+const { createAccount, createAction, createTerritory, deleteAccount, getAccount, ingestItem, listItems, listTerritories, setAnalysisFeedback, syncAccount, updateAccount, updateActionState, updateTerritory } = await import('./stackerNews.js');
 const health = await checkHealth().catch(() => ({ connected: false }));
 const ready = requireDbOrSkip('stackerNews.db.test', health.connected, 'test database unavailable');
 let accountId;
@@ -131,6 +131,46 @@ describe.skipIf(!ready)('Stacker News configuration integrity', () => {
       expect((await query(`SELECT 1 FROM ${table} WHERE ${column}=$1`, [account.id])).rowCount).toBe(0);
     }
     expect((await query('SELECT 1 FROM stacker_news_analyses WHERE id=$1', [policyId])).rowCount).toBe(0);
+  });
+
+  it('returns only an expired approval to review', async () => {
+    const item = await ingestItem({ accountId, remoteId: 'approval-1', kind: 'post', title: 'Example', body: 'Example body' });
+    const { id } = await createAction({ accountId, itemId: item.id, kind: 'draft_comment', payload: { body: 'Example reply' } });
+    // Only an approval can be re-submitted, and only an old one.
+    expect(await updateActionState(id, 'pending_review')).toBeNull();
+    expect(await updateActionState(id, 'approved')).toMatchObject({ state: 'approved' });
+    expect(await updateActionState(id, 'pending_review')).toBeNull();
+    await query("UPDATE stacker_news_actions SET approved_at=NOW() - INTERVAL '25 hours' WHERE id=$1", [id]);
+    expect(await updateActionState(id, 'pending_review')).toMatchObject({ state: 'pending_review', approvedAt: null });
+    expect(await updateActionState(id, 'approved')).toMatchObject({ state: 'approved' });
+  });
+
+  it('keeps an item pending analysis across a later unchanged ingest', async () => {
+    const stored = (remoteId) => query('SELECT analysis_pending FROM stacker_news_items WHERE account_id=$1 AND remote_id=$2', [accountId, remoteId])
+      .then((result) => result.rows[0].analysis_pending);
+    const post = { accountId, remoteId: 'pending-1', kind: 'post', title: 'Example', body: 'Example body' };
+    await ingestItem(post);
+    expect(await stored('pending-1')).toBe(false);
+    await ingestItem({ ...post, body: 'Edited body', analysisPending: true });
+    await ingestItem({ ...post, body: 'Edited body' });
+    expect(await stored('pending-1')).toBe(true);
+  });
+
+  it('records when a sync failed and clears it on the next clean run', async () => {
+    executeStackerNewsBrowserRead.mockResolvedValue({ me: null });
+    await expect(syncAccount(accountId, { force: true })).rejects.toThrow('does not match configured account');
+    const failed = await getAccount(accountId);
+    expect(failed.lastError).toContain('does not match configured account');
+    expect(failed.lastErrorAt).toBeInstanceOf(Date);
+
+    const { username } = failed;
+    executeStackerNewsBrowserRead.mockImplementation(async (name) => {
+      if (name === 'me') return { me: { id: 'example-owner', name: username } };
+      if (name === 'sub') return { sub: { userId: 'example-owner' } };
+      return { items: { cursor: null, items: [] } };
+    });
+    await syncAccount(accountId, { force: true });
+    expect(await getAccount(accountId)).toMatchObject({ lastError: '', lastErrorAt: null, lastSyncAt: expect.any(Date) });
   });
 
   it('discards provider data fetched for a territory renamed during sync', async () => {

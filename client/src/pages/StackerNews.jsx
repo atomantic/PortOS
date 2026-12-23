@@ -31,7 +31,7 @@ import useDrawerTab from '../hooks/useDrawerTab';
 import useLocalModels from '../hooks/useLocalModels';
 import useVisionModelIds from '../hooks/useVisionModelIds';
 import { useValidTab } from '../hooks/useValidTab';
-import { formatCount, timeAgo } from '../lib/formatters';
+import { formatCount, formatDateTime, timeAgo } from '../lib/formatters';
 import { visionLocalModelFilter } from '../lib/localModelHeuristics';
 
 // Stacker News analysis is hard-wired to Ollama (every call site is
@@ -82,6 +82,16 @@ const emptyAccount = { label: '', username: '', apiKey: '', clearApiKey: false, 
 const emptyTerritory = { slug: '', label: '', isOwned: false, monitoringEnabled: '', inheritAccountRules: true, guidance: '', tone: '', allowedThemes: '', disallowedThemes: '', escalationCues: '' };
 const emptyDraft = { kind: 'publish_comment', itemId: '', territoryId: '', title: '', body: '', destination: 'item', intent: 'inspect' };
 const stackerNewsItemUrl = (remoteId) => remoteId ? `https://stacker.news/items/${encodeURIComponent(String(remoteId))}` : '';
+// Mirrors ACTION_MAX_AGE_MS and ACTION_EXECUTION_TIMEOUT_MS in
+// server/services/stackerNews.js; the server stays authoritative.
+const APPROVAL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const EXECUTION_TIMEOUT_MS = 60 * 60 * 1000;
+const olderThan = (timestamp, maxAgeMs) => !timestamp || Date.now() - new Date(timestamp).getTime() > maxAgeMs;
+const isApprovalExpired = (action) => action.state === 'approved' && olderThan(action.approvedAt, APPROVAL_MAX_AGE_MS);
+const isInterrupted = (action) => action.state === 'executing' && olderThan(action.updatedAt, EXECUTION_TIMEOUT_MS);
+// An expired or interrupted action cannot run, so it does not block queueing another.
+const isActiveAction = (action) => ['pending_review', 'approved', 'executing'].includes(action.state)
+  && !isApprovalExpired(action) && !isInterrupted(action);
 const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
 const buttonClass = 'port-btn port-btn-primary';
 const secondaryButton = 'rounded border border-port-border px-3 py-2 text-sm text-gray-200 disabled:opacity-50';
@@ -384,6 +394,8 @@ export default function StackerNews() {
   const syncNow = () => selected && finish('sync', syncStackerNewsAccount(selected.id, { silent: true }), (result) => {
     if (result.skipped) {
       setNotice(result.reason === 'monitoring_disabled' ? 'Sync skipped because monitoring is disabled.' : 'Sync was skipped.');
+    } else if (result.error) {
+      setError(`Sync finished with failures (${result.ingested} item(s) checked, ${result.analyzed} analyzed). ${result.error}`);
     } else {
       setNotice(`Sync complete via ${result.transport === 'api' ? 'the API key' : 'the pinned browser'}: ${result.ingested} newest item(s) checked, ${result.analyzed} analyzed (cap ${result.newestItemLimit || selected.syncItemLimit || 30} per community).`);
     }
@@ -477,7 +489,7 @@ export default function StackerNews() {
     || (item.latestAnalysis?.stage === 'policy' ? item.latestAnalysis.result : null);
   const activeItemIntent = (item, intent) => visibleActions.some((action) => action.itemId === item.id
     && (action.payload?.intent || 'inspect') === intent
-    && ['pending_review', 'approved', 'executing'].includes(action.state));
+    && isActiveAction(action));
   const itemNeedsAttention = (item) => {
     const policy = analysisForItem(item);
     return !policy || ['review', 'escalate'].includes(policy.decision);
@@ -498,7 +510,7 @@ export default function StackerNews() {
           <div className="rounded border border-port-border bg-port-card p-3"><div className="text-xs uppercase tracking-wide text-gray-500">Needs attention</div><div className="mt-1 text-2xl font-semibold text-port-warning">{resourceReady('items') ? formatCount(attentionCount) : '—'}</div><div className="text-xs text-gray-400">Unanalyzed, review, or escalated</div></div>
           <div className="rounded border border-port-border bg-port-card p-3"><div className="text-xs uppercase tracking-wide text-gray-500">Image posts</div><div className="mt-1 text-2xl font-semibold text-white">{resourceReady('items') ? formatCount(imageCount) : '—'}</div><div className="text-xs text-gray-400">Ollama vision is {selected.visionModel ? 'configured' : 'not configured'}</div></div>
         </section>
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded border border-port-border bg-port-card p-3 text-sm"><div><span className="font-medium text-white">Automation:</span> <span className="text-gray-300">{selected.monitoringEnabled ? `syncs every ${selected.monitoringIntervalMinutes} minutes` : 'scheduled sync is off'}</span><span className="text-gray-500"> · </span><span className="text-gray-300">{selected.analysisEnabled ? 'new items are analyzed automatically' : 'analysis runs only when requested'}</span><span className="text-gray-500"> · </span><span className="text-gray-300">cap {selected.syncItemLimit || 30} per community</span></div><button className={secondaryButton} onClick={() => navigate(`${accountPath(selected.id, 'accounts')}?snAccount=edit&snAccountTab=monitoring`)}>Configure automation</button></section>
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded border border-port-border bg-port-card p-3 text-sm"><div><span className="font-medium text-white">Automation:</span> <span className="text-gray-300">{selected.monitoringEnabled ? `syncs every ${selected.monitoringIntervalMinutes} minutes` : 'scheduled sync is off'}</span><span className="text-gray-500"> · </span><span className="text-gray-300">{selected.analysisEnabled ? 'new items are analyzed automatically' : 'analysis runs only when requested'}</span><span className="text-gray-500"> · </span><span className="text-gray-300">cap {selected.syncItemLimit || 30} per community</span><SyncStatus account={selected} /></div><button className={secondaryButton} onClick={() => navigate(`${accountPath(selected.id, 'accounts')}?snAccount=edit&snAccountTab=monitoring`)}>Configure automation</button></section>
         <div className="grid gap-3 xl:grid-cols-2">
           <section className="rounded border border-port-border bg-port-card p-4">
             <div className="flex items-center justify-between gap-2"><div><h2 className="font-semibold text-white">Approval queue for {scope}</h2><p className="mt-1 text-sm text-gray-400">Human approval comes before every reply, zap, or moderation handoff.</p></div><span className="rounded-full bg-port-bg px-2 py-1 text-xs text-gray-300">{resourceReady('actions') ? `${formatCount(waitingActions.length)} waiting` : 'Unavailable'}</span></div>
@@ -510,7 +522,9 @@ export default function StackerNews() {
                   <div className="mt-1 text-xs text-gray-400">Reviewed target: @{action.reviewedTarget?.username || selected.username}{action.reviewedTarget?.territorySlug ? ` · ${action.reviewedTarget.territorySlug}` : ''}{action.reviewedTarget?.remoteItemId ? ` · item ${action.reviewedTarget.remoteItemId}` : ''}</div>
                   <div className="mt-1 font-mono text-[11px] text-gray-500">content {action.sourceContentHash?.slice(0, 10) || 'n/a'} · rules {action.rulesHash?.slice(0, 10) || 'n/a'} · {action.policyVersion}</div>
                   {action.state === 'pending_review' && <div className="mt-2 flex gap-2"><button className={buttonClass} disabled={busy === `review-${action.id}`} data-voice-guard="exclude" onClick={() => reviewAction(action, 'approved')}>Approve</button><button className={secondaryButton} onClick={() => reviewAction(action, 'rejected')}>Reject</button></div>}
-                  {action.state === 'approved' && <button className={`${buttonClass} mt-2`} disabled={busy === `execute-${action.id}`} data-voice-guard="exclude" onClick={() => executeAction(action)}>Open verified handoff</button>}
+                  {action.state === 'approved' && (isApprovalExpired(action)
+                    ? <div className="mt-2 flex flex-wrap items-center gap-2"><span className="text-xs text-port-warning">Approval expired</span><button type="button" className={secondaryButton} disabled={busy === `review-${action.id}`} onClick={() => reviewAction(action, 'pending_review')}>Re-submit for review</button></div>
+                    : <button className={`${buttonClass} mt-2`} disabled={busy === `execute-${action.id}`} data-voice-guard="exclude" onClick={() => executeAction(action)}>Open verified handoff</button>)}
                 </div>
               ))}
               {resourceReady('actions') && !waitingActions.length && <p className="text-sm text-gray-500">No actions are waiting for {scope}. Use the newest-item buttons to queue a reply, zap, or moderation handoff.</p>}
@@ -577,7 +591,7 @@ export default function StackerNews() {
     <div className="grid gap-3 lg:grid-cols-2">
       <section className="rounded border border-port-border bg-port-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold text-white">Accounts</h2><button type="button" className={buttonClass} onClick={() => openAccountForm('new')}>Add account</button></div>
-        <div className="mt-3 space-y-2">{accountRead.status === 'loading' && renderReadStatus('accounts')}{accounts.map((account) => <button key={account.id} className={`block w-full rounded border p-3 text-left ${account.id === selected?.id ? 'border-port-accent' : 'border-port-border'}`} onClick={() => navigate(accountPath(account.id, 'accounts'))}><div className="flex justify-between gap-2"><span className="font-medium text-white">{account.label}</span><span className="text-xs text-gray-400">{account.apiKeyConfigured ? 'Key protected' : 'No key'}</span></div><div className="mt-1 text-sm text-gray-400">@{account.username} · {account.monitoringEnabled ? `every ${account.monitoringIntervalMinutes}m · newest ${account.syncItemLimit || 30}/community` : 'monitoring off'}</div></button>)}{accountRead.status === 'ready' && !accounts.length && <p className="text-sm text-gray-500">No accounts configured.</p>}</div>
+        <div className="mt-3 space-y-2">{accountRead.status === 'loading' && renderReadStatus('accounts')}{accounts.map((account) => <button key={account.id} className={`block w-full rounded border p-3 text-left ${account.id === selected?.id ? 'border-port-accent' : 'border-port-border'}`} onClick={() => navigate(accountPath(account.id, 'accounts'))}><div className="flex justify-between gap-2"><span className="font-medium text-white">{account.label}</span><span className="text-xs text-gray-400">{account.apiKeyConfigured ? 'Key protected' : 'No key'}</span></div><div className="mt-1 text-sm text-gray-400">@{account.username} · {account.monitoringEnabled ? `every ${account.monitoringIntervalMinutes}m · newest ${account.syncItemLimit || 30}/community` : 'monitoring off'}</div><SyncStatus account={account} /></button>)}{accountRead.status === 'ready' && !accounts.length && <p className="text-sm text-gray-500">No accounts configured.</p>}</div>
       </section>
       {selected ? (
         <section className="rounded border border-port-border bg-port-card p-4">
@@ -643,7 +657,18 @@ export default function StackerNews() {
 
   if (accountRead.status === 'loading' && !accounts.length) return <PageSkeleton header="bar" label="Loading Stacker News" tabs={TABS.length} cards={3} />;
   const notFound = accountRead.status === 'ready' && accountId && !selected;
-  return <div className="flex h-full min-h-0 flex-col"><PageHeader icon={Newspaper} title="Stacker News" subtitle="Review-gated multi-account community stewardship" actions={accountSwitcher} /><TabPills tabs={TABS} activeTab={activeTab} onChange={(nextTab) => selected ? navigate(accountPath(selected.id, nextTab)) : navigate('/stacker-news')} ariaLabel="Stacker News sections" controlsIdPrefix="stacker-panel" /><TabPanel prefix="stacker-panel" tabId={activeTab} className="flex-1 overflow-auto p-4">{accountRead.status === 'error' && renderReadStatus('accounts')}{error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error}</div>}{notice && <div className="mb-3 rounded border border-port-border p-3 text-sm text-gray-200">{notice}</div>}{notFound && <div role="status" className="mb-3 rounded border border-port-error p-4 text-sm text-port-error">This Stacker News account was not found. <button className="underline" onClick={() => navigate('/stacker-news')}>Return to accounts.</button></div>}{activeTab === 'review' && selected && renderReview()}{activeTab === 'territory' && selected && renderTerritory()}{activeTab === 'drafts' && selected && renderDrafts()}{activeTab === 'activity' && selected && <section className="rounded border border-port-border bg-port-card p-4"><h2 className="font-semibold text-white">Action ledger for {scope}</h2><div className="mt-3 space-y-2">{renderReadStatus('actions')}{visibleActions.map((action) => <div key={action.id} className="rounded border border-port-border p-3 text-sm text-gray-300"><div>{action.kind.replaceAll('_', ' ')} · {action.state}</div>{action.error && <div role="status" className="mt-1 text-port-error">{action.error}</div>}{action.result?.handoffOpened && <div className="mt-1 text-gray-400">Fixed browser handoff opened.</div>}</div>)}{resourceReady('actions') && !visibleActions.length && <p className="text-sm text-gray-500">No actions recorded for {scope}.</p>}</div></section>}{activeTab === 'accounts' && renderAccounts()}</TabPanel>{accountDrawer}</div>;
+  return <div className="flex h-full min-h-0 flex-col"><PageHeader icon={Newspaper} title="Stacker News" subtitle="Review-gated multi-account community stewardship" actions={accountSwitcher} /><TabPills tabs={TABS} activeTab={activeTab} onChange={(nextTab) => selected ? navigate(accountPath(selected.id, nextTab)) : navigate('/stacker-news')} ariaLabel="Stacker News sections" controlsIdPrefix="stacker-panel" /><TabPanel prefix="stacker-panel" tabId={activeTab} className="flex-1 overflow-auto p-4">{accountRead.status === 'error' && renderReadStatus('accounts')}{error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error}</div>}{notice && <div className="mb-3 rounded border border-port-border p-3 text-sm text-gray-200">{notice}</div>}{notFound && <div role="status" className="mb-3 rounded border border-port-error p-4 text-sm text-port-error">This Stacker News account was not found. <button className="underline" onClick={() => navigate('/stacker-news')}>Return to accounts.</button></div>}{activeTab === 'review' && selected && renderReview()}{activeTab === 'territory' && selected && renderTerritory()}{activeTab === 'drafts' && selected && renderDrafts()}{activeTab === 'activity' && selected && <section className="rounded border border-port-border bg-port-card p-4"><h2 className="font-semibold text-white">Action ledger for {scope}</h2><div className="mt-3 space-y-2">{renderReadStatus('actions')}{visibleActions.map((action) => <div key={action.id} className="rounded border border-port-border p-3 text-sm text-gray-300"><div>{action.kind.replaceAll('_', ' ')} · {action.state}</div>{isApprovalExpired(action) && <div className="mt-1 text-port-warning">Approval expired. Re-submit it from the triage queue.</div>}{isInterrupted(action) && <div className="mt-1 text-port-warning">Interrupted before completion. Check Stacker News before queueing it again.</div>}{action.error &&<div role="status" className="mt-1 text-port-error">{action.error}</div>}{action.result?.handoffOpened && <div className="mt-1 text-gray-400">Fixed browser handoff opened.</div>}</div>)}{resourceReady('actions') && !visibleActions.length && <p className="text-sm text-gray-500">No actions recorded for {scope}.</p>}</div></section>}{activeTab === 'accounts' && renderAccounts()}</TabPanel>{accountDrawer}</div>;
+}
+
+// A failed sync must not read as a quiet community: show when it last ran and why it
+// failed. Spans only, because the account card is a button.
+function SyncStatus({ account }) {
+  return (
+    <span className="mt-1 block text-xs">
+      <span className="block text-port-text-muted">Last sync: {account.lastSyncAt ? formatDateTime(account.lastSyncAt) : 'never'}</span>
+      {account.lastError && <span className="block break-words text-port-error">Sync failed{account.lastErrorAt ? ` ${formatDateTime(account.lastErrorAt)}` : ''}: {account.lastError}</span>}
+    </span>
+  );
 }
 
 function Field({ id, label, children }) {
