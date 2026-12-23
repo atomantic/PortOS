@@ -52,6 +52,12 @@ export const SERVER_TEST_EXCLUDE = Object.freeze([
   ...DB_TEST_INCLUDE,
 ]);
 
+/**
+ * A helper holding (part of) a suite's fixture: what it renders or serves counts
+ * as the importing suite's own, for the test memo and for shard sizing.
+ */
+export const TEST_FIXTURE_HELPER_RE = /(?:\.fixture|\.testFixtures)\.[cm]?[jt]sx?$/;
+
 export const CLIENT_TEST_INCLUDE = Object.freeze(['src/**/*.{test,spec}.{js,jsx}']);
 /** Client guard checks run only inside their runner (`src/test/guards/<subject>.guard.test.js`, #16996). */
 export const CLIENT_TEST_EXCLUDE = Object.freeze(['**/node_modules/**', '**/.git/**', 'src/test/guards/*/**']);

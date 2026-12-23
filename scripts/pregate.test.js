@@ -370,6 +370,25 @@ describe('pregate hidden-content invocation', () => {
     expect(snapshot()).toEqual(before);
   });
 
+  it('lists the selected page suites and client browser suites in plan-only mode (#25554, #25555)', () => {
+    write('client/src/components/film/Shot.jsx', '');
+    write('client/src/pages/Film.jsx', "import Shot from '../components/film/Shot';\n");
+    for (const path of ['Film.shot.test.jsx', 'Film.browser.test.js', 'Other.browser.test.js']) write(`client/src/pages/${path}`, 'export {};\n');
+    git('add', '--all');
+    git('commit', '-qm', 'film fixture');
+    write('client/src/components/film/Shot.jsx', 'export default null;\n');
+    write('client/src/pages/Other.browser.test.js', 'export const edited = true;\n');
+    const result = spawnSync(process.execPath, ['scripts/pregate.js', '--base', 'HEAD', '--plan-only', '--skip-lint'], {
+      cwd: fixture.root, encoding: 'utf8', env: { ...process.env, CHROME_PATH: process.execPath },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).not.toContain('none selected');
+    expect(result.stdout).toContain('Client browser suites: 2 matched');
+    expect(result.stdout).toContain('vitest run --configLoader native src/pages/Film.browser.test.js');
+    expect(result.stdout).toMatch(/• client tests: [^\n]*\n {4}client\/src\/pages\/Film\.shot\.test\.jsx\n/);
+    expect(result.stdout).toMatch(/• edited client browser suites: [^\n]*\n {4}client\/src\/pages\/Other\.browser\.test\.js\n/);
+  });
+
   it('lists the mandatory scan in plan-only mode without scanning hidden content', () => {
     write('docs/new note.md', hidden);
     const before = snapshot();

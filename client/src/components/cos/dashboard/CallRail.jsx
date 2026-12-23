@@ -21,6 +21,7 @@ function StandbyPortrait({ channel, dimmed }) {
     <div className="relative aspect-[4/5] w-20 shrink-0 overflow-hidden rounded-xl border border-port-border bg-port-bg cos-wide:w-full [@media(max-height:500px)]:hidden">
       <AvatarPortrait
         filename={channel?.avatar}
+        cover
         alt={channel?.label ? `Channel ${channel.index + 1}, ${channel.label}` : 'Chief of Staff'}
         className={`size-full object-cover object-[50%_22%] ${dimmed ? 'opacity-50 grayscale' : ''}`}
       />

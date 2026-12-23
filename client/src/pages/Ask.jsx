@@ -239,7 +239,7 @@ function PromoteBar({ conversationId, turn, goals, goalsState, goalsError, retry
           icon={Target}
           savedRef={saved.goal}
           pending={false}
-          href={`/digital-twin/goals?id=${encodeURIComponent(saved.goal.targetId)}`}
+          href={`/goals/list/${encodeURIComponent(saved.goal.targetId)}`}
         />
       ) : (
         <GoalPicker
@@ -396,6 +396,11 @@ const Turn = memo(function Turn({ turn, sources, context, conversationId, goals,
           </button>
         )}
         {!isUser && turnContext && <div className="mt-2"><HistoryChip context={turnContext} /></div>}
+        {!isUser && turnContext?.googleCalendarExcluded && (
+          <InlineStatus icon={AlertTriangle} spin={false} className="mt-2 text-xs text-port-warning">
+            Google Calendar was not searched. Google Workspace AI access requires a separate Google-approved connector; open Calendar to check those events.
+          </InlineStatus>
+        )}
         {!isUser && turnSources.length > 0 && (
           <div className="mt-3 pt-3 border-t border-port-border flex flex-wrap gap-1.5">
             {turnSources.map((s, i) => <SourceChip key={s.id} source={s} index={i} />)}

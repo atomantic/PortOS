@@ -26,6 +26,7 @@ import {
 } from '../../../../../server/lib/musicVideo/musicVideoPreviz.js';
 import { PREVIZ_CAMERA_STYLES, PREVIZ_PAWN_COLORS, PREVIZ_VEHICLES_MAX, VEHICLE_DEFAULT_METERS_PER_MIN, VEHICLE_SPEED_MAX_METERS_PER_MIN } from '../../../../../server/lib/musicVideo/musicVideoPrevizLimits.js';
 import InlineStatus from '../../ui/InlineStatus';
+import DraftNumber from '../../ui/DraftNumber';
 
 export const PREVIZ_ANCHOR = 'mv-previz';
 const selectCls = 'min-h-[44px] min-w-0 max-w-full rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-port-text pointer-fine:sm:min-h-0';
@@ -90,11 +91,10 @@ function Vehicles({ project, objects, onChange }) {
                   {colorOptions}
                 </select>
                 <label htmlFor={`mv-previz-vehicle-speed-${subject.id}`} className="text-port-text-muted">Speed (m/min)</label>
-                <input id={`mv-previz-vehicle-speed-${subject.id}`} type="number" min="1" max={VEHICLE_SPEED_MAX_METERS_PER_MIN} step="10" inputMode="numeric" className={`${selectCls} w-20`} value={entry.speedMetersPerMin}
-                  onChange={(event) => {
-                    const speed = Number(event.target.value);
-                    if (Number.isFinite(speed) && speed >= 1 && speed <= VEHICLE_SPEED_MAX_METERS_PER_MIN) setVehicles(vehicles.map((vehicle) => (vehicle.subjectId === subject.id ? { ...vehicle, speedMetersPerMin: speed } : vehicle)));
-                  }} />
+                <DraftNumber value={entry.speedMetersPerMin} min={1} max={VEHICLE_SPEED_MAX_METERS_PER_MIN}
+                  onCommit={(speed) => setVehicles(vehicles.map((vehicle) => (vehicle.subjectId === subject.id ? { ...vehicle, speedMetersPerMin: speed } : vehicle)))}>
+                  {(field) => <input id={`mv-previz-vehicle-speed-${subject.id}`} type="number" step="10" inputMode="numeric" className={`${selectCls} w-20`} {...field} />}
+                </DraftNumber>
               </>
             )}
           </li>

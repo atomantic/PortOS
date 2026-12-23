@@ -14,7 +14,8 @@ import { createRecordStoreBackendSelector } from '../../lib/pgFileFacade.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { LIBRARY_SAMPLE_FORMATS } from '../../lib/songSynth/songSynthSample.js';
-import { ANALYSIS_VERSION, analyzeAudioFileWithPcm, buildManualAnalysisFromCached } from '../../lib/audioAnalysis.js';
+import { ANALYSIS_VERSION, analyzeAudioFileWithPcm, buildManualAnalysisFromCached, decodeAudioToPcm } from '../../lib/audioAnalysis.js';
+import { measureMix } from '../../lib/mixCheck.js';
 import { applyEditedSections } from '../../lib/musicVideo/musicVideoSections.js';
 import { emitRecordInvalidated } from '../sharing/recordEvents.js';
 import { getTrack } from '../tracks/index.js';
@@ -54,6 +55,30 @@ async function load({ trackId, audioFilename, path }) {
 
 /** The library audio behind a track's active take (or `renderId`), or a 404. */
 export const resolveTrackAudio = resolveAudio;
+
+const MIX_CHECK_RATE = 48000;
+// One decode at a time: a long take is tens of megabytes of float PCM.
+const mixChecks = createSingleFlight({ exclusive: true });
+
+/**
+ * Meter a take like a mastering engineer: loudness, true peak, spectral
+ * balance, stereo and low-end mono, and (with the session `bpm`) the loudness
+ * of every eight bars. Measured fresh each time; nothing is cached.
+ */
+export async function checkTrackMix(trackId, renderId, { bpm, beats } = {}) {
+  const audio = await resolveAudio(trackId, renderId);
+  const inputFormat = LIBRARY_SAMPLE_FORMATS[extname(audio.audioFilename).slice(1).toLowerCase()];
+  if (!inputFormat) throw missing();
+  return mixChecks(`${audio.path}:${bpm ?? ''}:${beats ?? ''}`, async () => {
+    const decoded = await decodeAudioToPcm(audio.path, { channels: 2, sampleRate: MIX_CHECK_RATE, maxDurationSec: 600, inputFormat });
+    if (!decoded?.samples?.length) throw new ServerError('Could not decode track audio with FFmpeg.', { status: 422, code: 'TRACK_DECODE_FAILED' });
+    const frames = decoded.samples.length >> 1;
+    const left = new Float32Array(frames);
+    const right = new Float32Array(frames);
+    for (let i = 0; i < frames; i += 1) { left[i] = decoded.samples[i * 2]; right[i] = decoded.samples[i * 2 + 1]; }
+    return { trackId, renderId: renderId ?? null, audioFilename: audio.audioFilename, ...measureMix(left, right, MIX_CHECK_RATE, { bpm, beats }) };
+  });
+}
 
 export async function getTrackIntel(trackId, renderId) {
   return (await load(await resolveAudio(trackId, renderId))).cached;

@@ -14,7 +14,7 @@
  * implementation; none of their code is used.
  */
 
-export const SONG_SYNTH_VERSION = '1.14.0';
+export const SONG_SYNTH_VERSION = '1.15.0';
 
 export const SONG_SYNTH_LIMITS = Object.freeze({
   // Bound the expanded grid, including silent bars, just like note expansion.
@@ -433,6 +433,8 @@ export const SONG_SYNTH_BUS_CONTROLS = Object.freeze({
   duck: numberControl(0, 1),
   duckrelease: numberControl(0.01, 2),
   transient: numberControl(-1, 1),
+  gatedverb: numberControl(0, 1),
+  gatetime: numberControl(0.04, 1),
   cut: numberControl(0, 16),
 });
 

@@ -55,18 +55,18 @@ function TrackProjectLoader({ trackId, renderId = null, focusPanel = null }) {
     : <p role="status" className="p-4 text-sm text-port-text-muted">Opening music project in DAW…</p>;
 }
 
-// The newest sketch of this language is reused while it is still the starter: no edit has bumped
-// updatedAt, it has one lane, and that lane holds the default content. Visits must not pile up
-// empty "… sketch" projects.
-async function findUntouchedCodeSketch(language) {
+// The newest matching project is reused while it is still the starter: no edit has bumped
+// updatedAt, it has one lane, and that lane holds the expected content. Visits must not pile up
+// empty "… sketch" or demo projects.
+async function findUntouchedCodeSketch(language, { lane: expected = newCodeLane(language, 120), title } = {}) {
   const sessions = await listDawSessions({ silent: true });
   const newest = sessions
-    .filter((session) => session.kinds?.includes(language))
+    .filter((session) => session.kinds?.includes(language) && (!title || session.title === title))
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))[0];
   if (!newest || newest.laneCount !== 1 || newest.createdAt !== newest.updatedAt) return null;
   const session = await getDawSession(newest.id, { silent: true });
   if (session.lanes?.length !== 1) return null;
-  const { id: _starterId, ...starter } = newCodeLane(language, 120);
+  const { id: _starterId, ...starter } = expected;
   const { id: _laneId, ...lane } = session.lanes[0];
   const isStarter = Object.keys(starter).every((key) => JSON.stringify(lane[key]) === JSON.stringify(starter[key]));
   return isStarter ? newest.id : null;
@@ -98,7 +98,10 @@ function CodeRouteLoader({ languageParam }) {
       if (demo && LANGUAGES.synth.demo) {
         const { title, song } = LANGUAGES.synth.demo;
         const bpm = synthSourceBpm(song) || 120;
-        const created = await createDawSession({ title, bpm, lanes: [newLane('synth', title, { synthSource: song })] }, { silent: true });
+        const lane = newLane('synth', title, { synthSource: song });
+        const untouched = await findUntouchedCodeSketch('synth', { lane, title });
+        if (untouched) return untouched;
+        const created = await createDawSession({ title, bpm, lanes: [lane] }, { silent: true });
         return created.id;
       }
       if (starterInput) {

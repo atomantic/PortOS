@@ -160,6 +160,23 @@ export function ghRemedy(status, { hostname = null } = {}) {
 // host-keying prWatcher's self-login cache already needs.
 const healthProbes = createSingleFlight();
 const ghHealthCache = new Map();
+// Successful `api user` results only, so signing in shows on the next read.
+const authStatusProbes = createSingleFlight();
+const ghAuthStatusCache = new Map();
+
+// Keeps the newest verdict: a failure drops the entry instead of being stored.
+function rememberGitHubAuthStatus(key, status) {
+  const now = Date.now();
+  for (const [cacheKey, entry] of ghAuthStatusCache) {
+    if ((now - entry.at) >= GH_HEALTH_TTL_MS) ghAuthStatusCache.delete(cacheKey);
+  }
+  if (status.authenticated) ghAuthStatusCache.set(key, { status, at: now });
+  else ghAuthStatusCache.delete(key);
+}
+
+// The credential and config fields that change which account `gh` answers as.
+const ghProbeCacheKey = (host, env) => JSON.stringify([ghCredentialCacheKey(host, env), env.GH_CONFIG_DIR,
+  env.HOME, env.XDG_CONFIG_HOME, env.PATH]);
 
 function probeGh(timeoutMs, hostname, env = null) {
   return new Promise((resolve) => {
@@ -216,8 +233,7 @@ export async function checkGhHealth({ force = false, timeoutMs = GH_PROBE_TIMEOU
       checkedAt: new Date(now).toISOString()
     };
   }
-  const key = JSON.stringify([ghCredentialCacheKey(host, probeEnv), probeEnv.GH_CONFIG_DIR,
-    probeEnv.HOME, probeEnv.XDG_CONFIG_HOME, probeEnv.PATH]);
+  const key = ghProbeCacheKey(host, probeEnv);
   const cached = ghHealthCache.get(key);
   if (!force && cached && (now - cached.at) < GH_HEALTH_TTL_MS) return cached.health;
 
@@ -252,8 +268,23 @@ export async function checkGhHealth({ force = false, timeoutMs = GH_PROBE_TIMEOU
  * and lists the account's own personal/org repos, not a per-project managed
  * host. Do not thread an enterprise hostname through here without also
  * reworking that UI.
+ *
+ * A successful result is cached for a minute. Use `getPinnedGitHubAuth` when
+ * the answer gates a write.
  */
 export async function getGitHubAuthStatus({ env = process.env } = {}) {
+  const key = ghProbeCacheKey(GITHUB_HOST, env);
+  const cached = ghAuthStatusCache.get(key);
+  if (cached && (Date.now() - cached.at) < GH_HEALTH_TTL_MS) return { ...cached.status };
+  const status = await authStatusProbes.run(key, async () => {
+    const probed = await probeGitHubAuthStatus(env);
+    rememberGitHubAuthStatus(key, probed);
+    return probed;
+  });
+  return { ...status };
+}
+
+async function probeGitHubAuthStatus(env) {
   const credentialSource = githubCredentialSource(env);
   const attempt = await execGh(
     ['api', 'user', '--hostname', GITHUB_HOST, '--jq', '.login'],
@@ -282,9 +313,10 @@ export async function getGitHubAuthStatus({ env = process.env } = {}) {
 export async function getPinnedGitHubAuth() {
   const baseEnv = { ...process.env };
   const environmentToken = githubEnvironmentToken(baseEnv);
-  const status = await getGitHubAuthStatus({
-    env: environmentToken ? githubPinnedEnv(environmentToken, baseEnv) : baseEnv,
-  });
+  // Always probes: a cached account must not choose the credential for a write.
+  const status = await probeGitHubAuthStatus(environmentToken ? githubPinnedEnv(environmentToken, baseEnv) : baseEnv);
+  // So the read that follows a sync reports the account this probe saw.
+  rememberGitHubAuthStatus(ghProbeCacheKey(GITHUB_HOST, baseEnv), status);
   if (!status.authenticated || !status.login) return status;
 
   const token = environmentToken || await execGh([
@@ -312,6 +344,7 @@ export async function getPinnedGitHubAuth() {
 /** Test seam — drops the memoized probe results. */
 export function __resetGhHealthCache() {
   ghHealthCache.clear();
+  ghAuthStatusCache.clear();
 }
 
 /**

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Zap } from '../../icons';
 import { nanoAvailability } from '../../../services/browserLlm';
 import FormField from '../../ui/FormField';
+import DraftNumber from '../../ui/DraftNumber';
 
 // On-device (Gemini Nano) availability → [label, text tone, dot tone].
 const NANO_STATUS_UI = {
@@ -111,34 +112,20 @@ export default function VoiceFastPathSection({ fastPathCfg, sttEngine, patch, in
                 </p>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <FormField label="Temperature" hint="0 = deterministic, higher = more varied. Default 0.7.">
-                  <input
-                    type="number"
-                    min="0"
-                    max="2"
-                    step="0.1"
-                    value={fastPathCfg.browser?.temperature ?? 0.7}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      patch('llm.fastPath.browser.temperature', Number.isFinite(v) ? Math.min(2, Math.max(0, v)) : 0.7);
-                    }}
-                    className={inputCls}
-                  />
-                </FormField>
-                <FormField label="Top-K" hint="Sampling breadth. Default 3.">
-                  <input
-                    type="number"
-                    min="1"
-                    max="128"
-                    step="1"
-                    value={fastPathCfg.browser?.topK ?? 3}
-                    onChange={(e) => {
-                      const v = parseInt(e.target.value, 10);
-                      patch('llm.fastPath.browser.topK', Number.isFinite(v) ? Math.min(128, Math.max(1, v)) : 3);
-                    }}
-                    className={inputCls}
-                  />
-                </FormField>
+                <DraftNumber value={fastPathCfg.browser?.temperature ?? 0.7} min={0} max={2} onCommit={(v) => patch('llm.fastPath.browser.temperature', v)}>
+                  {(field) => (
+                    <FormField label="Temperature" hint="0 = deterministic, higher = more varied. Default 0.7.">
+                      <input type="number" step="0.1" {...field} className={inputCls} />
+                    </FormField>
+                  )}
+                </DraftNumber>
+                <DraftNumber value={fastPathCfg.browser?.topK ?? 3} min={1} max={128} integer onCommit={(v) => patch('llm.fastPath.browser.topK', v)}>
+                  {(field) => (
+                    <FormField label="Top-K" hint="Sampling breadth. Default 3.">
+                      <input type="number" step="1" {...field} className={inputCls} />
+                    </FormField>
+                  )}
+                </DraftNumber>
               </div>
             </div>
           )}

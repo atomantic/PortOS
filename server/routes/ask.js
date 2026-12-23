@@ -237,7 +237,11 @@ async function streamAnswer(res, { body, provider, conversation, userTurn, signa
         assistantSources = evt.sources;
         await send('sources', { sources: evt.sources });
       } else if (evt.type === 'context') {
-        assistantContext = { turnsSent: evt.turnsSent, turnsOmitted: evt.turnsOmitted };
+        assistantContext = {
+          turnsSent: evt.turnsSent,
+          turnsOmitted: evt.turnsOmitted,
+          ...(evt.googleCalendarExcluded ? { googleCalendarExcluded: true } : {}),
+        };
         await send('context', assistantContext);
       } else if (evt.type === 'delta') {
         assistantChunks.push(evt.text);

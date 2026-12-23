@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,7 +66,7 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       },
       viteConfig: temp => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: ['src/components/musicVideo/scene/SceneCard.jsx'], include: ['react', 'react-dom/client'] },
+        optimizeDeps: { entries: ['src/components/musicVideo/scene/SceneCard.jsx'], include: ['react', 'react-dom', 'react-dom/client'] },
         plugins: [react(), {
           name: 'shot-editor-layout-fixture',
           resolveId(id) { if (id === '/shot-editor-fixture.jsx') return '\0shot-editor-fixture.jsx'; },
@@ -75,16 +75,16 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
             return `
               import React from 'react';
               import { createRoot } from 'react-dom/client';
+              import { flushSync } from 'react-dom';
               import SceneCard from '/src/components/musicVideo/scene/SceneCard.jsx';
               import Drawer from '/src/components/Drawer.jsx';
               import '/src/index.css';
               const h = React.createElement;
               const params = new URLSearchParams(location.search);
-              const width = Number(params.get('width'));
               const longPrompt = Array.from({ length: 26 }, (_, i) => 'Frame direction line ' + (i + 1)).join('\\n');
               const models = [{ id: 'synthetic-long-model', name: 'An exceptionally long local video rendering model name for layout validation',
                 runtime: 'ltx25', supportedModes: ['image'] }];
-              function Fixture() {
+              function Fixture({ width }) {
                 const [scene, setScene] = React.useState({ sceneId: 'layout', order: 0, startSec: 0, endSec: 4, referenceImageId: 'synthetic.png',
                   visualIntent: 'Synthetic direction', framePrompt: longPrompt, endFramePrompt: longPrompt,
                   ...(params.has('compare') ? { startSec: 0.25, endSec: 1.75, loop: false, videoHistoryId: 'picked', takes: [
@@ -108,8 +108,19 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
                     onEditLocal: (_id, patch) => setScene(current => ({ ...current, ...patch })), onSave: () => {} } }));
                 return params.has('drawer') ? h(Drawer, { open: true, showHeader: false, title: 'Shot editor', onClose: () => {} }, card) : card;
               }
-              createRoot(document.getElementById('root')).render(
-                h(Fixture));
+              // showShotCard() swaps in a newly mounted card at another container width
+              // without reloading the page, so the module graph is fetched only once.
+              function Mount() {
+                const [mount, setMount] = React.useState({ key: 0, width: Number(params.get('width')) });
+                window.showShotCard = width => {
+                  // The card remembers the last render choice; every row starts without one.
+                  localStorage.clear();
+                  sessionStorage.clear();
+                  flushSync(() => setMount(({ key }) => ({ key: key + 1, width })));
+                };
+                return h(Fixture, { key: mount.key, width: mount.width });
+              }
+              createRoot(document.getElementById('root')).render(h(Mount));
             `;
           },
           configureServer(vite) {
@@ -419,14 +430,36 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
     }
   }, 30000);
 
-  it.each([
-    [320, 320], [390, 390], [768, 768], [820, 820], [900, 900], [1024, 1024], [1280, 1280], [1440, 1440],
-    [1440, 240], [1440, 320], [1440, 480], [1440, 820],
-  ])('keeps renderer controls inside the shot column at viewport %i and container %i', async (viewportWidth, containerWidth) => {
-    const page = await fixture.browser.newPage({ viewport: { width: viewportWidth, height: 1000 } });
-    await isolateFixturePage(page, fixture.origin);
-    try {
-      await page.goto(`${fixture.origin}shot-editor-test?width=${containerWidth}`);
+  describe('renderer controls', () => {
+    // One loaded page serves every size; each row mounts its own card. A failed
+    // row discards the page, so the next one starts from a clean load.
+    let shared;
+    const sharedPage = async () => {
+      if (shared && !shared.isClosed()) return shared;
+      const page = await fixture.browser.newPage();
+      try {
+        await isolateFixturePage(page, fixture.origin);
+        await page.goto(`${fixture.origin}shot-editor-test?width=320`);
+        // React renders after `load`; the hook exists once the first card mounts.
+        await page.waitForFunction(() => window.showShotCard);
+      } catch (error) {
+        await page.close();
+        throw error;
+      }
+      // Cached only once loaded, so a failed load is retried by the next row.
+      shared = page;
+      return shared;
+    };
+    afterAll(() => shared?.close());
+
+    it.each([
+      [320, 320], [390, 390], [768, 768], [820, 820], [900, 900], [1024, 1024], [1280, 1280], [1440, 1440],
+      [1440, 240], [1440, 320], [1440, 480], [1440, 820],
+    ])('keeps renderer controls inside the shot column at viewport %i and container %i', async (viewportWidth, containerWidth) => {
+      const page = await sharedPage();
+      onTestFailed(() => page.close());
+      await page.setViewportSize({ width: viewportWidth, height: 1000 });
+      await page.evaluate(width => { window.scrollTo(0, 0); window.showShotCard(width); }, containerWidth);
       const renderer = page.getByRole('region', { name: 'Render' }).getByLabel('Render on');
       await page.locator('#mv-scene-layout-frame-render').waitFor({ state: 'hidden' });
       await renderer.waitFor();
@@ -463,8 +496,6 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
           expect(overlapsDirection, control.id).toBe(false);
         }
       }
-    } finally {
-      await page.close();
-    }
-  }, 60000);
+    }, 60000);
+  });
 });

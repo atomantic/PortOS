@@ -1,11 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
-import react from '../../../vite.react.js';
-import { chromium } from 'playwright-core';
-import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../../test/browserFixture.js';
+import { BROWSER_FIXTURE_STARTUP_MS } from '../../test/browserFixture.js';
+import { startLightboxFixture } from '../../test/lightbox.testFixtures.js';
 import { resolveTestChrome } from '../../../../scripts/lib/testChrome.js';
 
 const chrome = resolveTestChrome();
@@ -50,124 +46,13 @@ async function nativeFocusReader(page) {
   };
 }
 
-// Vitest reports a timeout only as "Test timed out in 60000ms". The clock names
-// the phase in flight and what each finished phase cost (#12657); phase names
-// are a fixed set, so the line stays bounded.
-function phaseClock() {
-  const finished = new Map();
-  const startedAt = performance.now();
-  let current = null;
-  return {
-    async run(name, work) {
-      current = { name, at: performance.now() };
-      try {
-        return await work();
-      } finally {
-        const prior = finished.get(name) ?? { count: 0, ms: 0 };
-        finished.set(name, { count: prior.count + 1, ms: prior.ms + performance.now() - current.at });
-        current = null;
-      }
-    },
-    describe() {
-      const done = [...finished].map(([name, { count, ms }]) => `${name} ${count}x ${Math.round(ms)}ms`).join(', ');
-      const running = current ? `; in flight: ${current.name} ${Math.round(performance.now() - current.at)}ms` : '';
-      return `${Math.round(performance.now() - startedAt)}ms elapsed${running}; finished: ${done || 'none'}`;
-    },
-  };
-}
-
-// Counts only, never URLs or messages. The fixture is static (watcher and HMR
-// off, #12230), so one navigation and no reload, page error or failing request
-// is the baseline; the client's routine "[vite] connecting/connected" lines are
-// not counted.
-function countPageEvents(page) {
-  const seen = { navigations: 0, pageErrors: 0, viteReloads: 0, httpErrors: 0 };
-  page.on('framenavigated', frame => { if (frame === page.mainFrame()) seen.navigations += 1; });
-  page.on('pageerror', () => { seen.pageErrors += 1; });
-  page.on('console', message => { if (/^\[vite\] (page reload|hot updated|server connection lost)/.test(message.text())) seen.viteReloads += 1; });
-  page.on('response', response => { if (response.status() >= 400) seen.httpErrors += 1; });
-  return () => Object.entries(seen).map(([name, count]) => `${name}=${count}`).join(' ');
-}
-
-const REACHABLE_VIEWPORTS = [[360, 640], [390, 667], [360, 800], [768, 1024], [1440, 900]];
-
 describe.skipIf(!chrome)('MediaLightbox native video keyboard controls', () => {
   let browser;
   let fixture;
   let origin;
   beforeAll(async () => {
     // Each startup phase is bounded and cleaned up inside the hook (#10543).
-    fixture = await startBrowserFixture({ name: 'lightbox-chrome', createServer, chromium,
-      launchOptions: { executablePath: chrome, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required'] }, viteConfig: temp => ({
-      cacheDir: join(temp, 'vite'),
-      // Pre-bundle only what this fixture renders, not the whole app's graph.
-      optimizeDeps: { entries: ['src/components/media/MediaLightbox.jsx'], include: ['react', 'react-dom/client'] },
-      configFile: false,
-      root: fileURLToPath(new URL('../../..', import.meta.url)),
-      plugins: [react(), {
-        name: 'lightbox-browser-fixture',
-        resolveId(id) { if (id === '/lightbox-fixture.jsx') return '\0lightbox-fixture.jsx'; },
-        load(id) {
-          if (id.endsWith('/src/services/socket.js')) return 'export default { on() {}, off() {} };';
-          if (id !== '\0lightbox-fixture.jsx') return;
-          return `
-            import React, { useState } from 'react';
-            import { createRoot } from 'react-dom/client';
-            import MediaLightbox from '/src/components/media/MediaLightbox.jsx';
-            import MediaCard from '/src/components/media/MediaCard.jsx';
-            import clip from '/src/test/fixtures/lightbox-controls.webm?url';
-            import '/src/index.css';
-            import '/src/styles/themes/day.css';
-            import { getTheme } from '/src/themes/portosThemes.js';
-            const theme = getTheme(new URLSearchParams(location.search).get('theme') || 'classic-midnight');
-            for (const [key, value] of Object.entries({ ...theme.colors, ...theme.tokens })) document.documentElement.style.setProperty(key, value);
-            document.documentElement.dataset.portTheme = theme.id;
-            document.documentElement.dataset.portThemeFamily = theme.family;
-            document.documentElement.dataset.portThemeMode = theme.mode;
-            const canvas = document.createElement('canvas');
-            canvas.width = 640; canvas.height = 360;
-            const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#547fa2'; ctx.fillRect(0, 0, 640, 360);
-            const image = canvas.toDataURL();
-            function Fixture() {
-              const [item, setItem] = useState(null);
-              const [index, setIndex] = useState(0);
-              const video = { id: 'synthetic', key: 'video:synthetic', kind: 'video', filename: 'synthetic.webm', downloadUrl: clip, previewUrl: image, prompt: 'Synthetic video' };
-              const images = [0, 1].map(i => ({ key: 'image:synthetic-' + i, kind: 'image', downloadUrl: image, filename: 'synthetic-' + i + '.png', previewUrl: image, prompt: 'Synthetic image ' + i, width: 1600, height: 900, model: 'Synthetic model', seed: 123 }));
-              const noop = async () => {};
-              const showImage = i => { setIndex(i); setItem(images[i]); };
-              return React.createElement(React.Fragment, null,
-                React.createElement('button', { id: 'opener', onClick: () => setItem(video) }, 'Open video'),
-                React.createElement('div', { id: 'cards', className: 'grid grid-cols-2 md:grid-cols-4 gap-4 p-4' }, images.map(image => React.createElement(MediaCard, { key: image.key, item: image, onRemix: noop, onSendToImage: noop, onSendToVideo: noop, onSendTo3d: noop, onAnnotate: noop, onToggleStar: noop, onDelete: noop }))),
-                new URLSearchParams(location.search).has('missingPoster') && React.createElement('div', { id: 'fallback-card', style: { width: 250 } },
-                  React.createElement(MediaCard, { item: { ...video, previewUrl: '/data/video-thumbnails/unavailable.jpg' }, showCollectionMenu: false, showMoodBoardMenu: false })),
-                new URLSearchParams(location.search).has('peerImages') && ['working', 'unavailable'].map(name =>
-                  React.createElement('div', { id: name + '-image-card', key: name, style: { width: 250 } },
-                    React.createElement(MediaCard, { item: { ...images[0], filename: name + '.png', previewUrl: '/data/images/' + name + '.png', thumbnailUrl: '/data/image-thumbnails/' + name + '.webp' }, showCollectionMenu: false, showMoodBoardMenu: false }))),
-                React.createElement('button', { id: 'gallery', onClick: () => showImage(0) }, 'Open image gallery'),
-                React.createElement(MediaLightbox, { item, onClose: () => setItem(null),
-                  hasPrevious: item?.kind === 'image' && index > 0,
-                  hasNext: item?.kind === 'image' && index < 1,
-                  onPrevious: () => showImage(index - 1), onNext: () => showImage(index + 1),
-                  onPromptChange: noop, onAnnotationChange: noop, annotation: { note: 'Synthetic note' },
-                  onRemix: noop, onSendToImage: noop, onSendToVideo: noop, onSendTo3d: noop,
-                  onClean: noop, onRegenerate: noop, regenAvailable: true, onRemoveWatermark: noop,
-                  onRefine: noop, onPromptFrom: noop, onContinue: noop, onPosterChange: noop })
-              );
-            }
-            createRoot(document.getElementById('root')).render(React.createElement(Fixture));
-          `;
-        },
-        configureServer(vite) {
-          vite.middlewares.use('/lightbox-test', async (_req, res) => {
-            res.setHeader('Content-Type', 'text/html');
-            res.end(await vite.transformIndexHtml('/lightbox-test',
-              '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="/lightbox-fixture.jsx"></script>'));
-          });
-        },
-      }],
-      server: { host: '127.0.0.1', port: 0 },
-    }) });
+    fixture = await startLightboxFixture(chrome);
     ({ browser, origin } = fixture);
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close());
@@ -497,81 +382,6 @@ describe.skipIf(!chrome)('MediaLightbox native video keyboard controls', () => {
       await page.close();
     }
   }, 60000);
-
-  // This catches footer-induced body collapse using real CSS rectangles, not
-  // class names. All media and callbacks are synthetic and requests intercepted.
-  // One case per theme and viewport, like the cases around it: the combined loop
-  // held ~1,300 browser round trips in a single 60s budget, so a loaded host
-  // overran it with no single stalled phase (#12657).
-  it.each(['classic-midnight', 'kestrel-neon'].flatMap(theme => REACHABLE_VIEWPORTS.map(([width, height]) => [theme, width, height])))(
-    'keeps settings and image/video actions reachable in %s at %dx%d', async (theme, width, height) => {
-      const phases = phaseClock();
-      const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
-      const pageEvents = countPageEvents(page);
-      onTestFailed(() => console.error(`❌ lightbox ${theme} ${width}x${height} failed after ${phases.describe()}; ${pageEvents()}`));
-      try {
-        await page.route('**/api/**', route => route.fulfill({ json: { providers: [], items: [] } }));
-        await phases.run('goto', () => page.goto(`${origin}lightbox-test?theme=${theme}`));
-        for (const opener of ['#gallery', '#opener']) {
-          await phases.run('open', () => page.locator(opener).click());
-          const aside = page.locator('aside');
-          const prompt = aside.locator('#media-prompt');
-          await phases.run('fill', () => prompt.fill('Synthetic multiline prompt\nSecond invented line\nThird invented line'));
-          await phases.run('reach', async () => {
-            const scroll = aside.locator('header + div');
-            const roomy = width >= 640 && height >= 800;
-            const body = roomy ? scroll.locator(':scope > div') : scroll;
-            const bounds = await body.boundingBox();
-            expect(bounds.height, `${width}x${height} editing region`).toBeGreaterThan(120);
-            const header = await aside.locator('header').boundingBox();
-            const assertReachable = async locator => {
-              await locator.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
-              const rect = await locator.boundingBox();
-              const viewport = await body.boundingBox();
-              // Roomy footers sit outside the body scroller by design.
-              if (!(roomy && await locator.evaluate(el => !!el.closest('footer')))) {
-                expect(rect.y).toBeGreaterThanOrEqual(viewport.y - 1);
-                expect(rect.y + rect.height).toBeLessThanOrEqual(viewport.y + viewport.height + 1);
-              }
-              const close = await aside.getByRole('button', { name: 'Close', exact: true }).boundingBox();
-              expect(close.y).toBeGreaterThanOrEqual(0);
-              expect(close.y + close.height).toBeLessThanOrEqual(height);
-              expect((await aside.locator('header').boundingBox()).y).toBeCloseTo(header.y);
-              const card = await aside.evaluate(el => el.parentElement.getBoundingClientRect().toJSON());
-              expect(card.y).toBeGreaterThanOrEqual(0);
-              expect(card.bottom).toBeLessThanOrEqual(height);
-            };
-            await assertReachable(prompt);
-            await assertReachable(aside.getByRole('button', { name: 'Save prompt' }));
-            for (const control of await aside.locator('footer button, footer a, button:has-text("Save prompt")').all()) {
-              const rect = await control.boundingBox();
-              expect(rect.height).toBeGreaterThanOrEqual(44);
-              expect(rect.width).toBeGreaterThanOrEqual(44);
-            }
-            const fullScreen = page.getByRole('button', { name: 'Full screen', exact: true });
-            if (opener === '#opener') {
-              expect(await fullScreen.isVisible()).toBe(false);
-              const video = page.getByRole('dialog').locator('video');
-              expect(await video.evaluate(v => v.controls && v.playsInline && !v.controlsList.contains('nofullscreen'))).toBe(true);
-            } else {
-              const rect = await fullScreen.boundingBox();
-              expect(rect.width).toBeGreaterThanOrEqual(44);
-              expect(rect.height).toBeGreaterThanOrEqual(44);
-            }
-            await assertReachable(aside.getByRole('textbox', { name: 'Note' }));
-            for (const control of await aside.locator('footer button, footer a').all()) await assertReachable(control);
-            if (!roomy) expect(await scroll.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-          });
-          // Pointer overlap from gallery arrows is tracked independently in #10690.
-          await phases.run('dismiss', async () => {
-            await page.keyboard.press('Escape');
-            await page.getByRole('dialog').waitFor({ state: 'detached' });
-          });
-        }
-      } finally {
-        await phases.run('teardown', () => page.close());
-      }
-    }, 60000);
 
   // Real card/menu primitives catch shrinking flex targets and neighboring hits.
   it.each([[360, 800], [768, 1024], [1440, 900]])('gives touch media actions independent 44px targets at %dx%d', async (width, height) => {

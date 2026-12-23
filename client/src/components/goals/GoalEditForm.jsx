@@ -7,6 +7,7 @@ import {
 } from '../icons';
 import Pill from '../ui/Pill';
 import { FormField } from '../ui/FormField';
+import DraftNumber from '../ui/DraftNumber';
 import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_OPTIONS, MAX_TAGS } from './goalConstants';
 import { GOAL_FEATURE_AREAS, FEATURE_AREA_IDS, getGoalFeatureAreas } from '../../lib/goalFeatureMap';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
@@ -162,15 +163,22 @@ export default function GoalEditForm({
             </div>
             <div className="w-20">
               <label htmlFor="goal-session-duration" className="text-[10px] text-gray-600">Duration</label>
-              <input
-                id="goal-session-duration"
-                type="number"
-                min="15"
-                max="480"
+              <DraftNumber
                 value={form.timeBlockConfig?.sessionDurationMinutes || 60}
-                onChange={e => setForm({ ...form, timeBlockConfig: { ...(form.timeBlockConfig || { preferredDays: ['mon','wed','fri'], timeSlot: 'morning' }), sessionDurationMinutes: parseInt(e.target.value, 10) || 60 } })}
-                className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white mt-0.5"
-              />
+                min={15}
+                max={480}
+                integer
+                onCommit={minutes => setForm({ ...form, timeBlockConfig: { ...(form.timeBlockConfig || { preferredDays: ['mon','wed','fri'], timeSlot: 'morning' }), sessionDurationMinutes: minutes } })}
+              >
+                {(field) => (
+                  <input
+                    id="goal-session-duration"
+                    type="number"
+                    {...field}
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white mt-0.5"
+                  />
+                )}
+              </DraftNumber>
               <span className="text-[10px] text-gray-600">min</span>
             </div>
           </div>

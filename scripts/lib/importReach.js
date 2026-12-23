@@ -23,7 +23,7 @@ import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { MODULE_SOURCE_RE, createModuleGraph, resolveModuleCandidates } from './moduleGraph.js';
 import { isDirectlyInvoked } from './directInvocation.js';
-import { globToRegExp, toWorkspacePath, workspaceTestGlobs } from './workspaceTests.js';
+import { TEST_FIXTURE_HELPER_RE, globToRegExp, toWorkspacePath, workspaceTestGlobs } from './workspaceTests.js';
 
 const importEdgesByGraph = new WeakMap();
 const reverseEdgesByMap = new WeakMap();
@@ -183,7 +183,8 @@ const closureOver = (edges, entries) => {
  * of seconds where a happy-dom suite costs under one. A suite is reached
  * when a changed file is in its own static or dynamic import closure (the
  * fixture harness), in the closure of what its fixture renders (the `/src/…`
- * entries it names, followed over the same edges, CSS imports included), or
+ * entries it or a fixture helper it imports names, followed over the same
+ * edges, CSS imports included), or
  * is an input every render shares (`sharedInputs`: the global stylesheet,
  * theme tokens, `client/`'s own configuration and manifests) or a module one
  * of those imports. An unreadable module may hide any edge, so every suite
@@ -204,9 +205,13 @@ export function clientBrowserSuiteReach({ graph, changedFiles, sharedInputs = []
     return changedFiles.some((file) => closure.has(file));
   };
   const reached = suites.filter((suite) => {
-    let text = '';
-    try { text = read(suite) ?? ''; } catch { /* an unreadable suite renders nothing this walk can see */ }
-    const rendered = [...text.matchAll(RENDERED_ENTRY_RE)].map(([, rel]) => `client/${rel}`).filter((rel) => graph.known.has(rel));
+    // A fixture shared by two suites names the entries in its helper module.
+    const fixtures = [...closureOver(edges, [suite])].filter((path) => path === suite || TEST_FIXTURE_HELPER_RE.test(path));
+    const rendered = fixtures.flatMap((path) => {
+      let text = '';
+      try { text = read(path) ?? ''; } catch { /* an unreadable fixture renders nothing this walk can see */ }
+      return [...text.matchAll(RENDERED_ENTRY_RE)].map(([, rel]) => `client/${rel}`);
+    }).filter((rel) => graph.known.has(rel));
     return closureHits([suite, ...rendered]);
   });
   return { selected: reached.length, suites: reached };

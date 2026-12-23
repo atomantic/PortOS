@@ -239,6 +239,34 @@ describe('UNCOVERED_SUITES', () => {
   });
 });
 
+describe('client browser suites (#25554)', () => {
+  const edited = ['client/src/pages/X.browser.test.js'];
+  const related = ['client/src/pages/Y.browser.test.js'];
+  const plan = planWith({ clientBrowser: { edited, related } });
+  const options = { ...DEFAULT_OPTIONS, skipLint: true };
+  const planned = (opts, chrome) => planPregateStages(plan, { options: { ...options, ...opts }, downgraded: true, baseSha: 'base' }, { clientBrowser: chrome });
+  const stageFiles = result => result.stages.find(({ suite }) => suite === 'clientBrowser')?.files;
+
+  it('runs the edited ones, and reports them with the reason when Chrome is missing or browsers are skipped', () => {
+    const ran = planned({}, { ok: true });
+    expect(stageFiles(ran)).toEqual(edited);
+    expect(ran.uncovered.map(({ reason }) => reason).join()).not.toContain(edited[0]);
+
+    for (const [opts, chrome, why] of [[{}, { ok: false, reason: 'Chrome not found' }, 'prerequisite missing: Chrome not found'], [{ skipBrowser: true }, null, 'skipped by --skip-browser']]) {
+      const blocked = planned(opts, chrome);
+      expect(stageFiles(blocked)).toBeUndefined();
+      const entry = blocked.uncovered.find(({ suite }) => suite === 'client browser suites');
+      expect(entry.reason).toContain(`${why}: ${edited[0]}, ${related[0]}`);
+      expect(entry.remedy).toContain('vitest run --configLoader native src/pages/X.browser.test.js src/pages/Y.browser.test.js');
+    }
+  });
+
+  it('says "none selected" only when neither browser group matches', () => {
+    expect(describeBrowserSelection([], { edited: [], related }).join('\n')).not.toContain('none selected');
+    expect(describeBrowserSelection([], { edited: [], related: [] }).join('\n')).toContain('none selected');
+  });
+});
+
 describe('describeBrowserSelection', () => {
   const selected = BROWSER_SUITES.slice(0, 10);
   const fidelity = BROWSER_FIDELITY_FILES[0];

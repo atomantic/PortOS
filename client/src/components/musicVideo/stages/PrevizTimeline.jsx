@@ -6,6 +6,7 @@ import { Clapperboard, Moon, Pause, Play, Plus, RefreshCw, Trash2 } from '../../
 import { activeMusicVideoSubjects } from '../../../../../server/lib/musicVideo/musicVideoCastSelection.js';
 import toast from '../../ui/Toast';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
+import DraftNumber from '../../ui/DraftNumber';
 import WorldMap, { useWorldMapView } from '../../catalog/WorldMapView';
 import { formatCount } from '../../../lib/formatters.js';
 import { worldClockText } from '../../../../../server/lib/worldMap.js';
@@ -138,11 +139,9 @@ function BeatEditor({ project, world, timeline, beat, characters, setName, onCha
         </label>
         <label className="flex items-center gap-1" htmlFor="timeline-beat-length">
           <span className="text-port-text-muted">Minutes</span>
-          <input id="timeline-beat-length" type="number" min="1" step="1" inputMode="numeric" className={`${selectCls} w-20`} value={Math.round(span)}
-            onChange={(event) => {
-              const minutes = Math.round(Number(event.target.value));
-              if (minutes >= 1) onChange({ endMin: beat.startMin + minutes });
-            }} />
+          <DraftNumber value={Math.round(span)} min={1} onCommit={(minutes) => onChange({ endMin: beat.startMin + Math.round(minutes) })}>
+            {(field) => <input id="timeline-beat-length" type="number" step="1" inputMode="numeric" className={`${selectCls} w-20`} {...field} />}
+          </DraftNumber>
         </label>
         <button type="button" className={`${buttonCls} ml-auto`} onClick={onRemove}><Trash2 size={12} aria-hidden="true" /> Remove beat</button>
       </div>

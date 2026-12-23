@@ -1,6 +1,6 @@
 /**
  * DawIntelPanel — one-click audio intelligence for the library take the DAW selection stands for:
- * analyze (tempo, key, chords, finer waveform) and sync the session to it, split into stems as aligned
+ * analyze (tempo, key, chords, finer waveform) and sync the session to it, meter the mix, split into stems as aligned
  * lanes, route a clip through the Synth sampler or vocoder, transcribe to editable Synth lanes, align
  * lyrics, and start a Music Video from everything already cached. Results the services already hold
  * are shown as cached and reused; long jobs show their progress and can be cancelled.
@@ -48,6 +48,47 @@ function Row({ title, children }) {
     <div className="space-y-1 border-t border-port-border pt-2 first:border-t-0 first:pt-0">
       <h4 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">{title}</h4>
       <div className="flex flex-wrap items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
+const BAND_LABELS = {
+  sub: 'Sub', bass: 'Bass', upperBass: 'Upper bass', lowMids: 'Low mids', mids: 'Mids', presence: 'Presence', brilliance: 'Brilliance', air: 'Air',
+};
+const fmt = (value, unit = '') => (value === null || value === undefined ? '—' : `${value}${unit}`);
+
+// The meter readings of one take, with the notes they raise. Measured, not heard.
+function MixReport({ report }) {
+  const stats = [
+    ['Integrated', fmt(report.integratedLufs, ' LUFS')], ['Range', fmt(report.loudnessRange, ' LU')],
+    ['True peak', fmt(report.truePeakDb, ' dBTP')], ['Peak to loudness', fmt(report.peakToLoudnessDb, ' dB')],
+    ['Tilt', fmt(report.tiltDbPerOctave, ' dB/oct')], ['Correlation', fmt(report.correlation)], ['Below 120 Hz', fmt(report.lowCorrelation)],
+  ];
+  return (
+    <div className="w-full space-y-2 text-xs text-gray-300" aria-label="Mix check report">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-1">
+        {stats.map(([label, value]) => (
+          <div key={label} className="rounded border border-port-border bg-port-bg px-2 py-1">
+            <dt className="text-[10px] uppercase tracking-wider text-gray-500">{label}</dt>
+            <dd className="tabular-nums text-white">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {report.bands && (
+        <p className="tabular-nums text-gray-400">
+          Balance: {Object.entries(report.bands).map(([band, { shareDb }]) => `${BAND_LABELS[band] ?? band} ${fmt(shareDb)}`).join(' · ')} dB
+        </p>
+      )}
+      {report.sections?.length > 0 && (
+        <p className="tabular-nums text-gray-400">
+          Every 8 bars from the take's start: {report.sections.map((section) => fmt(section.lufs)).join(' → ')} LUFS
+        </p>
+      )}
+      <ul className="space-y-1">
+        {report.findings.map((note) => (
+          <li key={note.text} className={note.level === 'warn' ? 'text-port-warning' : 'text-gray-400'}>{note.text}</li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -122,6 +163,14 @@ export default function DawIntelPanel({ flush = false } = {}) {
             )}
             <button type="button" className={BTN} disabled={!intel.canSync} onClick={intel.syncSession}
               title="Set the session tempo, key and section markers from the analysis (one undoable edit)">Sync Session BPM &amp; Sections</button>
+          </Row>
+
+          <Row title="Mix check">
+            <button type="button" className={BTN} disabled={intel.checkingMix} onClick={intel.checkMix}
+              title="Meter this take like a mastering engineer: loudness, true peak, spectral balance, stereo width and low-end mono, with notes on anything outside the usual ranges">
+              {intel.checkingMix ? <Loader2 className="h-3 w-3 animate-spin" /> : null} {intel.mixCheck ? 'Check again' : 'Check Mix'}
+            </button>
+            {intel.mixCheck && <MixReport report={intel.mixCheck} />}
           </Row>
 
           <Row title="Stems">

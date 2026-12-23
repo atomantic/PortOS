@@ -1,6 +1,7 @@
 /** Gather module closures and fold mock, Git and browser use into the memo verdict. */
 
 import { fileHash } from './treeHash.js';
+import { TEST_FIXTURE_HELPER_RE } from '../workspaceTests.js';
 import { replacedBySetup, factsFor } from './resolveFacts.js';
 import { dataTree, foldDataTree, servedFilesFor, addHandedDir } from './servedTrees.js';
 
@@ -244,11 +245,9 @@ function reportVoidedTrusts(a, g) {
   }
 }
 
-const TEST_FIXTURE_HELPER = /(?:\.fixture|\.testFixtures)\.[cm]?[jt]sx?$/;
-
 export function browserFixtureOwners(testRel, members) {
   const owners = [testRel];
-  for (const rel of members) if (rel !== testRel && TEST_FIXTURE_HELPER.test(rel)) owners.push(rel);
+  for (const rel of members) if (rel !== testRel && TEST_FIXTURE_HELPER_RE.test(rel)) owners.push(rel);
   return owners;
 }
 

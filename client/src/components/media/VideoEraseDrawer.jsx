@@ -12,6 +12,7 @@ import { Loader2 } from '../icons';
 import useMounted from '../../hooks/useMounted';
 import Drawer from '../Drawer';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import DraftNumber from '../ui/DraftNumber';
 import toast from '../ui/Toast';
 import VideoMaskPainter from './VideoMaskPainter';
 
@@ -310,16 +311,17 @@ export default function VideoEraseDrawer({
             {hasMask && compositeMaskOnly && (
               <div className="flex items-center gap-1.5 text-gray-400">
                 <label htmlFor="erase-feather-px">Feather</label>
-                <input
-                  id="erase-feather-px"
-                  type="number"
-                  min={0}
-                  max={32}
-                  step={1}
-                  value={featherPx}
-                  onChange={(e) => setFeatherPx(Math.max(0, Math.min(32, Number(e.target.value) || 0)))}
-                  className="w-16 px-1.5 py-0.5 text-xs bg-port-bg border border-port-border rounded text-white"
-                />
+                <DraftNumber value={featherPx} min={0} max={32} integer onCommit={setFeatherPx}>
+                  {(field) => (
+                    <input
+                      id="erase-feather-px"
+                      type="number"
+                      step={1}
+                      {...field}
+                      className="w-16 px-1.5 py-0.5 text-xs bg-port-bg border border-port-border rounded text-white"
+                    />
+                  )}
+                </DraftNumber>
                 <span>px</span>
               </div>
             )}

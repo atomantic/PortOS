@@ -37,7 +37,9 @@ describe('Chief of Staff call rail', () => {
   it('shows the active channel portrait on standby without hosting the call console', () => {
     renderRail();
     const portrait = rail().getByRole('img', { name: 'Channel 2, Alba' });
-    expect(portrait.getAttribute('src')).toContain('alba.webp');
+    expect(portrait.getAttribute('src')).toBe('/data/image-covers/alba.webp');
+    fireEvent.error(portrait);
+    expect(portrait.getAttribute('src')).toBe('/data/images/alba.webp');
     expect(rail().getByText('CH2 · Alba')).toBeInTheDocument();
     expect(voice.useVoiceConsole).not.toHaveBeenCalled();
   });

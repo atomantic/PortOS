@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 
 const idleStreams = [];
 vi.mock('../../services/apiVoiceAvatar', () => ({
@@ -11,7 +11,6 @@ vi.mock('../../services/apiVoiceAvatar', () => ({
   })),
 }));
 vi.mock('../../services/voiceClient', () => ({ bindVoiceOutputVisualizer: () => () => {} }));
-vi.mock('../MediaImage', () => ({ default: () => null }));
 
 import VoiceCallGenerativePortrait from './VoiceCallGenerativePortrait';
 import { streamVoiceAvatarIdle } from '../../services/apiVoiceAvatar';
@@ -35,6 +34,16 @@ afterEach(() => {
 });
 
 describe('VoiceCallGenerativePortrait', () => {
+  it('requests the cover and thumbnail derivatives before the original avatar', () => {
+    const images = [];
+    vi.stubGlobal('Image', vi.fn(function ImageMock() { images.push(this); }));
+    render(<VoiceCallGenerativePortrait connecting avatarFilename="alba.png" />);
+    expect(screen.getByRole('img', { name: 'Channel avatar portrait' })).toHaveAttribute('src', '/data/image-covers/alba.webp');
+    expect(images.map((image) => image.src)).toContain('/data/image-thumbnails/alba.webp');
+    expect(images.map((image) => image.src)).not.toContain('/data/images/alba.png');
+    vi.unstubAllGlobals();
+  });
+
   it('stops neural idle while thinking, loops recent frames, and resumes after', async () => {
     const { rerender } = render(<VoiceCallGenerativePortrait running stage="listening" />);
     await waitFor(() => expect(idleStreams).toHaveLength(1));

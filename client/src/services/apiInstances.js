@@ -2,12 +2,15 @@
  * Federated instances, peers, Tailcat forwards/serve/devices, and peer-administration API wrappers.
  */
 
-import { request } from './apiCore.js';
+import { request, singleFlightRead } from './apiCore.js';
 
 // Instances (Federation)
 export const getInstances = (options) => request('/instances', options);
 // Federated instances a CoS task may be pinned to (#4520): id/name/isSelf only.
-export const getAssignableInstances = (options) => request('/instances/assignable', options);
+export const getAssignableInstances = (options = {}) => {
+  const { signal, ...shared } = options;
+  return singleFlightRead('/instances/assignable', () => request('/instances/assignable', shared), options, { signalSafe: true });
+};
 export const updateSelfInstance = (data, options = {}) => request('/instances/self', { method: 'PUT', body: JSON.stringify(data), ...options });
 export const addPeer = (data, options = {}) => request('/instances/peers', { method: 'POST', body: JSON.stringify(data), ...options });
 export const approvePendingDiscovery = (id, options = {}) => request(`/instances/peers/discoveries/${encodeURIComponent(id)}/approve`, { method: 'POST', ...options });

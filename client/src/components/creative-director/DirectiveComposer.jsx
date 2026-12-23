@@ -4,6 +4,7 @@ import ListLoadError from '../ui/ListLoadError.jsx';
 import { listUniverseNames } from '../../services/apiUniverseBuilder.js';
 import { listPipelineSeriesNames } from '../../services/apiPipeline.js';
 import { CREATIVE_DIRECTOR_GOAL_MAX, DELIVERABLE_OPTIONS } from '../../lib/creativeDirectorPlan.js';
+import DraftNumber from '../ui/DraftNumber';
 
 // Module-level so the fetcher identity is stable for useListResource.
 const rows = (data) => (Array.isArray(data) ? data : data?.items || []);
@@ -146,20 +147,18 @@ export default function DirectiveComposer({
         <label htmlFor={`${idPrefix}-budget`} className="block text-sm text-port-text-muted mb-1">
           Budget cap (autonomous actions/day — stricter of project cap and shared CoS daily cap applies; blank = shared cap only)
         </label>
-        <input
-          id={`${idPrefix}-budget`}
-          type="number"
-          min={0}
-          max={100000}
-          value={constraints.budgetCap ?? ''}
-          disabled={disabled}
-          onChange={(e) => {
-            const v = e.target.value;
-            patch({ constraints: { budgetCap: v === '' ? null : Math.max(0, Math.floor(Number(v)) || 0) } });
-          }}
-          placeholder="e.g. 50"
-          className="w-full sm:w-48 bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm disabled:opacity-50"
-        />
+        <DraftNumber value={constraints.budgetCap} min={0} max={100000} integer blankable onCommit={(cap) => patch({ constraints: { budgetCap: cap ?? null } })}>
+          {(field) => (
+            <input
+              id={`${idPrefix}-budget`}
+              type="number"
+              {...field}
+              disabled={disabled}
+              placeholder="e.g. 50"
+              className="w-full sm:w-48 bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm disabled:opacity-50"
+            />
+          )}
+        </DraftNumber>
       </div>
     </div>
   );

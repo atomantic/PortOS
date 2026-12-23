@@ -1,7 +1,8 @@
-/** Render one local Synth passage off the server's event loop, from sketch source or a browser-compiled DAW score. */
+/** Compile or render one local Synth passage off the server's event loop, from restricted source or a compiled DAW score. */
 import { once } from 'node:events';
 import { closeSync, openSync, writeSync } from 'node:fs';
 import { parentPort, workerData } from 'node:worker_threads';
+import { DAW_MAX_SECONDS } from '../daw/dawLimits.js';
 import { encodeSongSynthWav, renderSongSynth, streamSongSynthWav } from './songSynthEngine.js';
 import { checkDawSynthScore } from './songSynthDawScore.js';
 import { librarySampleKey } from './songSynthSample.js';
@@ -9,9 +10,13 @@ import { validateStudioScore } from './songSynthStudio.js';
 import { compileRestrictedSongSynth, LOCAL_SYNTH_MAX_SECONDS, LOCAL_SYNTH_SAMPLE_RATE as sampleRate } from './songSynthRestrictedSource.js';
 
 // A sketch is `{ source }`: restricted source the server compiles, returned as WAV bytes.
-// A DAW lane is `{ score, source, maxSeconds, outputPath }`: the browser's compile result,
-// streamed to a new WAV file so no length is held in memory.
-const { source, score, maxSeconds, outputPath, levels = null, intensity = 1 } = workerData;
+// A DAW lane is `{ score, source, maxSeconds, outputPath }`: its compile result, streamed
+// to a new WAV file so no length is held in memory. `{ source, compileOnly }` returns
+// that compile result for a lane the browser did not compile.
+const { source, score, compileOnly, maxSeconds, outputPath, levels = null, intensity = 1 } = workerData;
+
+// A lane's source may be eight times a sketch's, so it gets eight times the operations.
+const DAW_COMPILE_LIMITS = { maxSeconds: DAW_MAX_SECONDS, maxOperations: 8 * 4096 };
 
 function check() {
   if (score !== undefined) return checkDawSynthScore(score, source);
@@ -37,7 +42,7 @@ function renderToFile(validated) {
   }
 }
 
-try {
+async function render() {
   const checked = check();
   if (!checked.ok) throw new Error(checked.error);
   const layers = checked.score.tracks.flatMap((track) => track.layers).filter((layer) => layer.sample?.origin === 'library');
@@ -54,6 +59,11 @@ try {
     const wav = encodeSongSynthWav(left, right, sampleRate);
     parentPort.postMessage({ wav, durationSeconds: left.length / sampleRate }, [wav]);
   }
+}
+
+try {
+  if (compileOnly) parentPort.postMessage({ score: compileRestrictedSongSynth(source, DAW_COMPILE_LIMITS) });
+  else await render();
 } catch (error) {
   parentPort.postMessage({ error: String(error?.message || 'The Synth render failed.').slice(0, 400) });
 }

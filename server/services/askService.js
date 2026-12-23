@@ -12,7 +12,7 @@
  *
  * The function exported here returns an async iterable of stream events:
  *   { type: 'sources', sources: Source[] }
- *   { type: 'context', turnsSent: number, turnsOmitted: number }
+ *   { type: 'context', turnsSent: number, turnsOmitted: number, googleCalendarExcluded?: true }
  *   { type: 'delta', text: string }
  *   { type: 'done', answer: string, sources: Source[], providerId: string, model: string }
  *   { type: 'error', error: string }
@@ -102,7 +102,6 @@ const AUTOBIO_SCAN_LIMIT = 50;
 // Calendar window default + cap. ±7 days covers the ambient "what do I have
 // going on" case; the per-source cap on the result list does the rest.
 const CALENDAR_DEFAULT_DAYS = 7;
-const CALENDAR_FETCH_LIMIT = 50;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 const PERSONA_FALLBACK = `You are the user's digital twin — speak in the first person, in their voice and with their values. Be direct, specific, and practical.`;
@@ -307,13 +306,15 @@ async function retrieveGoals(queryTokens) {
   return rankAndCap(ranked, 'goal');
 }
 
-async function retrieveCalendar(queryTokens, timeWindow) {
+async function retrieveCalendar(queryTokens, timeWindow, onGoogleExcluded) {
   if (!queryTokens.length) return [];
   const now = Date.now();
   const days = Number(timeWindow?.days) || CALENDAR_DEFAULT_DAYS;
   const startDate = timeWindow?.startDate || new Date(now - days * MS_PER_DAY).toISOString();
   const endDate = timeWindow?.endDate || new Date(now + days * MS_PER_DAY).toISOString();
-  const result = await getCalendarEvents({ ...(timeWindow?.allTime ? {} : { startDate, endDate }), forModel: true, limit: CALENDAR_FETCH_LIMIT });
+  const result = await getCalendarEvents({ ...(timeWindow?.allTime ? {} : { startDate, endDate }), forModel: true, limit: Number.POSITIVE_INFINITY });
+  // The window is scored whole (the list is oldest-first); rankAndCap bounds what is sent.
+  if (result?.googleAccountsExcluded) onGoogleExcluded?.();
   const events = result?.events || [];
   const ranked = events.map((e) => {
     const text = `${e.title || ''} ${e.description || ''} ${e.location || ''}`.trim();
@@ -342,7 +343,7 @@ async function retrieveCalendar(queryTokens, timeWindow) {
 // AGGREGATION
 // =============================================================================
 
-export async function gatherSources(question, { timeWindow, maxSources = 12 } = {}) {
+export async function gatherSources(question, { timeWindow, maxSources = 12, onGoogleCalendarExcluded } = {}) {
   const queryTokens = tokenize(question);
 
   // Memory and catalog rows are each queried with the embedder that wrote them
@@ -358,7 +359,7 @@ export async function gatherSources(question, { timeWindow, maxSources = 12 } = 
     retrieveBrainNotes(question, queryTokens),
     retrieveAutobiography(queryTokens),
     retrieveGoals(queryTokens),
-    retrieveCalendar(queryTokens, timeWindow),
+    retrieveCalendar(queryTokens, timeWindow, onGoogleCalendarExcluded),
     retrieveCatalog(question, catalogEmbeddingPromise),
   ]);
 
@@ -779,8 +780,11 @@ export async function* runAsk({
   }
 
   let sources;
+  let googleCalendarExcluded = false;
   try {
-    sources = await gatherSources(question, { timeWindow, maxSources });
+    sources = await gatherSources(question, {
+      timeWindow, maxSources, onGoogleCalendarExcluded: () => { googleCalendarExcluded = true; },
+    });
   } catch (err) {
     yield { type: 'error', error: `Source retrieval failed: ${err.message}` };
     return;
@@ -832,7 +836,8 @@ export async function* runAsk({
   }
 
   if (signal?.aborted) return;
-  yield { type: 'context', turnsSent: sentHistory.length, turnsOmitted: history.length - sentHistory.length };
+  yield { type: 'context', turnsSent: sentHistory.length, turnsOmitted: history.length - sentHistory.length,
+    ...(googleCalendarExcluded ? { googleCalendarExcluded } : {}) };
 
   const startedAt = Date.now();
   console.log(`🪞 Ask start: ${provider.id}/${effectiveModel} mode=${mode} sources=${sources.length}`);

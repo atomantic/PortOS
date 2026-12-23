@@ -3,6 +3,7 @@ import { Plus, Trash2 } from '../../icons';
 import ListLoadError from '../../ui/ListLoadError';
 import { getUniverse } from '../../../services/apiUniverseBuilder.js';
 import CharacterEvolutionLens from '../../character/CharacterEvolutionLens';
+import DraftNumber from '../../ui/DraftNumber';
 import { EVOLUTION_STAGES, isDeclaredEvolution } from '../../../lib/characterEvolution.js';
 import { CHARACTER_ARC_LIMITS, TRANSITION_KINDS, TRANSITION_KIND_LABELS } from '../../../../../server/lib/seriesCharacterArc.js';
 
@@ -148,27 +149,20 @@ export default function CharacterArcsSection({ series, patchSeries }) {
                         maxLength={CHARACTER_ARC_LIMITS.TRANSITION_LABEL_MAX}
                         className="flex-1 px-2 py-1 bg-port-bg border border-port-border rounded text-white text-xs"
                       />
-                      <input
-                        aria-label="At issue"
-                        type="number"
-                        min={0}
-                        max={CHARACTER_ARC_LIMITS.ISSUE_MAX}
-                        value={Number.isFinite(t.atIssue) ? t.atIssue : ''}
-                        onChange={(e) => {
-                          const n = parseInt(e.target.value, 10);
-                          // Clamp rather than lean on the `max` attribute — on a
-                          // number input `max` only fails constraint validation
-                          // on form submit, it does NOT stop typing or pasting a
-                          // larger value. This section has no <form>, so an
-                          // unclamped 99999 would sail through to the PATCH and
-                          // fail the ISSUE_MAX Zod cap, taking the whole series
-                          // save down with it.
-                          const clamped = Math.min(Math.max(n, 0), CHARACTER_ARC_LIMITS.ISSUE_MAX);
-                          setTransition(i, j, { atIssue: Number.isFinite(n) ? clamped : null });
-                        }}
-                        placeholder="#"
-                        className="w-14 px-1.5 py-1 bg-port-bg border border-port-border rounded text-white text-xs"
-                      />
+                      {/* The committed value is clamped, not only `max`-marked: with no <form>, an
+                          over-cap number would fail the ISSUE_MAX Zod cap and reject the whole series save. */}
+                      <DraftNumber value={Number.isFinite(t.atIssue) ? t.atIssue : undefined} min={0} max={CHARACTER_ARC_LIMITS.ISSUE_MAX}
+                        integer blankable onCommit={(atIssue) => setTransition(i, j, { atIssue: atIssue ?? null })}>
+                        {(field) => (
+                          <input
+                            aria-label="At issue"
+                            type="number"
+                            {...field}
+                            placeholder="#"
+                            className="w-14 px-1.5 py-1 bg-port-bg border border-port-border rounded text-white text-xs"
+                          />
+                        )}
+                      </DraftNumber>
                       <button
                         type="button"
                         onClick={() => removeTransition(i, j)}

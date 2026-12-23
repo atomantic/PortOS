@@ -3,7 +3,7 @@
  * via `patchSettingsSlice`.
  */
 
-import { request, API_BASE, rawFetch, throwApiError } from './apiCore.js';
+import { request, API_BASE, rawFetch, throwApiError, singleFlightRead, invalidateReads } from './apiCore.js';
 import { downloadBlob } from '../lib/downloadBlob.js';
 
 const enc = encodeURIComponent;
@@ -40,14 +40,23 @@ export const getSystemHealth = (options) => request('/system/health/details', op
 export const recheckFolderAccessHealth = (options) => request('/system/health/folder-access/recheck', {
   method: 'POST', ...options,
 });
-export const getGpuQuietHours = (options) => request('/system/gpu-quiet-hours', options);
-export const saveGpuQuietHours = (schedule, options) => request('/system/gpu-quiet-hours', {
+// Concurrent mounts share one read; a write drops any read still in flight.
+export const getGpuQuietHours = (options = {}) => {
+  const { signal, ...shared } = options;
+  return singleFlightRead('/system/gpu-quiet-hours', () => request('/system/gpu-quiet-hours', shared), options, { signalSafe: true });
+};
+// Dropped before and after: the server announces the change before it answers.
+const aroundQuietHoursWrite = (write) => {
+  invalidateReads('/system/gpu-quiet-hours');
+  return write().finally(() => invalidateReads('/system/gpu-quiet-hours'));
+};
+export const saveGpuQuietHours = (schedule, options) => aroundQuietHoursWrite(() => request('/system/gpu-quiet-hours', {
   method: 'PUT', body: JSON.stringify({ schedule }), ...options,
-});
-export const reserveGpu = (reservedUntil, options) => request('/system/gpu-quiet-hours/reserve', {
+}));
+export const reserveGpu = (reservedUntil, options) => aroundQuietHoursWrite(() => request('/system/gpu-quiet-hours/reserve', {
   method: 'POST', body: JSON.stringify({ reservedUntil }), ...options,
-});
-export const resumeGpu = (options) => request('/system/gpu-quiet-hours/resume', { method: 'POST', ...options });
+}));
+export const resumeGpu = (options) => aroundQuietHoursWrite(() => request('/system/gpu-quiet-hours/resume', { method: 'POST', ...options }));
 
 export const runSystemResourceReport = (options = {}) => request('/system-resources/report', {
   method: 'POST',
