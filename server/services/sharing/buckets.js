@@ -63,8 +63,8 @@ async function writeRegistry(state) {
   await atomicWrite(REGISTRY_PATH(), state);
 }
 
-/** Validate that the bucket path is a readable+writable directory. */
-async function assertPathUsable(path) {
+/** Validate that the bucket path is a directory this install can read, and write unless `write` is false. */
+export async function assertPathUsable(path, { write = true } = {}) {
   let st;
   try {
     st = await stat(path);
@@ -75,9 +75,9 @@ async function assertPathUsable(path) {
     throw codedError(`Bucket path is not a directory: ${path}`, ERR_PATH_UNUSABLE);
   }
   try {
-    await access(path, constants.R_OK | constants.W_OK);
+    await access(path, write ? constants.R_OK | constants.W_OK : constants.R_OK);
   } catch (_err) {
-    throw codedError(`Bucket path is not writable: ${path}`, ERR_PATH_UNUSABLE);
+    throw codedError(`Bucket path is not ${write ? 'writable' : 'readable'}: ${path}`, ERR_PATH_UNUSABLE);
   }
 }
 

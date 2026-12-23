@@ -112,7 +112,7 @@ afterEach(cleanupBuckets);
     }
   });
 
-it('writes <bucket>/assets/blobs/.index.json mapping sourcePath:mtime:size:no-location → hash and invalidates on mtime change', async () => {
+it('writes <bucket>/assets/blobs/.index.json mapping sourcePath:mtime:size:no-location-2 → hash and invalidates on mtime change', async () => {
     const bucket = await buckets.createBucket({ name: 'CacheBucket', path: tempBucket, mode: 'auto-merge' });
     const sourcePath = join(tempData, 'images', 'fakeasset.png'); // seeded as pngBytes('PNGSTUB') in beforeEach
 
@@ -123,7 +123,7 @@ it('writes <bucket>/assets/blobs/.index.json mapping sourcePath:mtime:size:no-lo
     expect(existsSync(indexPath)).toBe(true);
 
     const initialStat = statSync(sourcePath);
-    const initialKey = `${sourcePath}:${initialStat.mtimeMs}:${initialStat.size}:no-location`;
+    const initialKey = `${sourcePath}:${initialStat.mtimeMs}:${initialStat.size}:no-location-2`;
     const initialHash = sha256Hex(pngBytes('PNGSTUB'));
     const idx1 = JSON.parse(readFileSync(indexPath, 'utf-8'));
     expect(idx1[initialKey]).toBe(initialHash);
@@ -141,7 +141,7 @@ it('writes <bucket>/assets/blobs/.index.json mapping sourcePath:mtime:size:no-lo
     utimesSync(sourcePath, future, future);
     await exporter.exportMedia([{ kind: 'image', ref: 'fakeasset.png' }], bucket.id);
     const touchedStat = statSync(sourcePath);
-    const touchedKey = `${sourcePath}:${touchedStat.mtimeMs}:${touchedStat.size}:no-location`;
+    const touchedKey = `${sourcePath}:${touchedStat.mtimeMs}:${touchedStat.size}:no-location-2`;
     expect(touchedKey).not.toBe(initialKey);
     const idx2 = JSON.parse(readFileSync(indexPath, 'utf-8'));
     expect(idx2[touchedKey]).toBe(initialHash);
@@ -150,7 +150,7 @@ it('writes <bucket>/assets/blobs/.index.json mapping sourcePath:mtime:size:no-lo
     writeFileSync(sourcePath, pngBytes('PNGSTUB-v2'));
     await exporter.exportMedia([{ kind: 'image', ref: 'fakeasset.png' }], bucket.id);
     const mutatedStat = statSync(sourcePath);
-    const mutatedKey = `${sourcePath}:${mutatedStat.mtimeMs}:${mutatedStat.size}:no-location`;
+    const mutatedKey = `${sourcePath}:${mutatedStat.mtimeMs}:${mutatedStat.size}:no-location-2`;
     const idx3 = JSON.parse(readFileSync(indexPath, 'utf-8'));
     expect(idx3[mutatedKey]).toBe(sha256Hex(pngBytes('PNGSTUB-v2')));
     // Mutated bytes also land in the bucket under the new hash (content-addressed).
@@ -172,8 +172,8 @@ it('parallel exports against the same bucket merge cache entries instead of clob
     const idx = JSON.parse(readFileSync(indexPath, 'utf-8'));
     const statA = statSync(join(tempData, 'images', 'parallelA.png'));
     const statB = statSync(join(tempData, 'images', 'parallelB.png'));
-    const keyA = `${join(tempData, 'images', 'parallelA.png')}:${statA.mtimeMs}:${statA.size}:no-location`;
-    const keyB = `${join(tempData, 'images', 'parallelB.png')}:${statB.mtimeMs}:${statB.size}:no-location`;
+    const keyA = `${join(tempData, 'images', 'parallelA.png')}:${statA.mtimeMs}:${statA.size}:no-location-2`;
+    const keyB = `${join(tempData, 'images', 'parallelB.png')}:${statB.mtimeMs}:${statB.size}:no-location-2`;
     expect(idx[keyA]).toBe(sha256Hex(pngBytes('PARALLEL_A')));
     expect(idx[keyB]).toBe(sha256Hex(pngBytes('PARALLEL_B')));
   });
@@ -201,7 +201,7 @@ it('retries a blob-index write after a transient failure instead of poisoning la
 
     const index = JSON.parse(readFileSync(indexPath, 'utf-8'));
     const statB = statSync(sourceB);
-    const keyB = `${sourceB}:${statB.mtimeMs}:${statB.size}:no-location`;
+    const keyB = `${sourceB}:${statB.mtimeMs}:${statB.size}:no-location-2`;
     expect(index[keyB]).toBe(sha256Hex(pngBytes('RETRY_B')));
     expect(fileUtilsMock.atomicWrite.mock.calls.filter(([path]) => String(path) === indexPath)).toHaveLength(2);
   });

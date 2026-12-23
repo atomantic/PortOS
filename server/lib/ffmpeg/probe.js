@@ -404,14 +404,14 @@ export async function probeMediaTags(mediaPath) {
 // data track or a phone's timed metadata can hold a position for every second of the clip.
 const LOCATION_TAG = /location|gps|geotag|iso6709|xyz/i;
 
-/** Whether a video or song can name the place it was recorded. A file that cannot be read counts as one that can. */
-export async function mediaMayCarryLocation(mediaPath) {
+/** Whether a video or song can name the place it was recorded: true, false, or null when it cannot be read. */
+export async function mediaNamesLocation(mediaPath) {
   const stdout = await runFfprobe([
     // Without -export_xmp a GPS position in a clip's XMP packet stays unseen, and the clip counts as clean.
     '-v', 'error', '-export_xmp', '1', '-show_entries', 'format_tags:stream_tags:stream=codec_type,codec_tag_string', '-of', 'json', mediaPath,
   ]);
   let probed;
-  try { probed = JSON.parse(stdout); } catch { return true; }
+  try { probed = JSON.parse(stdout); } catch { return null; }
   const streams = probed.streams || [];
   return [probed.format, ...streams].some(part => Object.entries(part?.tags || {}).some(([tag, value]) => LOCATION_TAG.test(tag === 'xmp' ? value : tag)))
     || streams.some(stream => !['video', 'audio'].includes(stream.codec_type) && stream.codec_tag_string !== 'tmcd');

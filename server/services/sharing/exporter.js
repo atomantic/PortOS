@@ -15,7 +15,7 @@
  * import via the `assets/{kind}/<filename>` fallback path.
  */
 
-import { join, basename } from 'path';
+import { join, basename, dirname } from 'path';
 import { readFile, stat } from 'fs/promises';
 import { existsSync } from 'fs';
 import { PATHS, ensureDir, atomicWrite, readJSONFile, sha256File, copyFileGuarded } from '../../lib/fileUtils.js';
@@ -103,6 +103,15 @@ async function loadAssetHashCache(bucketPath) {
   return isPlainObject(raw) ? raw : {};
 }
 
+/** What this install's exports put into the bucket, as `{ hash, kind, ref }`, also when no manifest names it any more. */
+export async function listIndexedAssets(bucketPath) {
+  return Object.entries(await loadAssetHashCache(bucketPath)).flatMap(([key, hash]) => {
+    const sourcePath = key.replace(/:[\d.]+:\d+(:no-location[^:]*)?$/, '');
+    const kind = Object.keys(ASSET_SOURCE_DIRS).find((name) => ASSET_SOURCE_DIRS[name] === dirname(sourcePath));
+    return kind && isHexHash(hash) ? [{ hash, kind, ref: basename(sourcePath) }] : [];
+  });
+}
+
 // Per-bucket cache-write queue — serializes the re-load → merge → atomicWrite
 // step so two concurrent exporters (e.g. `exportByKind` fanning out parallel
 // `exportSeries`) accumulate entries instead of clobbering. The shared queue
@@ -127,7 +136,7 @@ async function withAssetHashCache(bucketPath, fn) {
  * Copy a picture or video into the bucket without the place it was taken: people outside this install read the bucket.
  * Returns the blob's hash, or null when the file cannot be checked, which leaves it out.
  */
-async function copyBlobWithoutLocation(sourcePath, kind, bucketPath) {
+export async function copyBlobWithoutLocation(sourcePath, kind, bucketPath) {
   const dir = await createSharedCopyDir();
   try {
     const sharedPath = await withoutLocation(sourcePath, join(dir, basename(sourcePath)), { kind: kind === 'video' ? 'video' : 'image' }).catch((err) => {
@@ -159,8 +168,8 @@ async function copyAssetIfPresent(filename, kind, bucketPath, cache) {
     console.log(`⚠️ sharing.exporter: asset not found locally, skipping: kind=${kind}`);
     return null;
   }
-  // Blobs written before shared files lost their location keep the plain key, so each file is checked again.
-  const cacheKey = `${sourcePath}:${info.mtimeMs}:${info.size}:no-location`;
+  // Blobs from before a clip's XMP was checked too have an older key, so each file is checked again.
+  const cacheKey = `${sourcePath}:${info.mtimeMs}:${info.size}:no-location-2`;
   let hash = cache && isHexHash(cache[cacheKey]) ? cache[cacheKey] : null;
   if (!hash || !existsSync(bucketBlobPath(bucketPath, hash))) {
     hash = await copyBlobWithoutLocation(sourcePath, kind, bucketPath);
