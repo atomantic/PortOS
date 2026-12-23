@@ -16,7 +16,7 @@ import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from '../../videoGen/modes.js';
 import { videoBackendJobParams, resolveVideoBackendPin } from '../../videoGen/backendPin.js';
 import { getDefaultVideoModelId, getVideoModels } from '../../../lib/mediaModels.js';
 import { chosenLengthSeconds, directorChoosesLength, hostedClipLengths } from '../../../lib/creative/creativeDirectorVideoCompiler.js';
-import { FRAME_OPTIONS, nearestOption } from '../../../lib/video/videoFrameOptions.js';
+import { FRAME_OPTIONS, fpsForModel, nearestOption } from '../../../lib/video/videoFrameOptions.js';
 import { COST_RENDER, resolveOwner } from './shared.js';
 
 // No renderer takes a longer single clip: local models end here, and a peer refuses more than 1024 frames.
@@ -118,8 +118,7 @@ export function reconcileVideoParamsWithModel(params, project, models = getVideo
       return !best || distance < best.distance ? { option, distance } : best;
     }, null)?.option
     : null;
-  const fpsOptions = Array.isArray(model?.fpsOptions) ? model.fpsOptions.filter(Number.isFinite) : [];
-  const fps = fpsOptions.includes(locked.fps) ? locked.fps : (fpsOptions[0] || locked.fps);
+  const fps = fpsForModel(model, locked.fps);
   const requestedFrames = Math.max(1, Math.round((locked.numFrames / locked.fps) * fps));
   const numFrames = closestFrameCount(model, requestedFrames);
   const reconciled = {
@@ -129,6 +128,7 @@ export function reconcileVideoParamsWithModel(params, project, models = getVideo
     height: Number(resolution?.h) || locked.height,
     fps,
     numFrames,
+    durationSeconds: numFrames / fps,
   };
   if (model?.samplerLocked) {
     delete reconciled.steps;
