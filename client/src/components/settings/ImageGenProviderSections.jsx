@@ -30,7 +30,7 @@ import { getProviders } from '../../services/apiProviders.js';
 import {
   isLocalImageConfigured, IMAGE_GEN_MODE, FAL_IMAGE_DEFAULT_MODEL, falImageFamily, HIGGSFIELD_IMAGE_DEFAULT_MODEL, higgsfieldImageFamily,
   GOOGLE_IMAGE_DEFAULT_MODEL, googleImageFamily,
-  AGY_IMAGEGEN_IMAGE_MODEL, CODEX_IMAGEGEN_DEFAULT_EFFORT, CODEX_IMAGEGEN_DEFAULT_MODEL,
+  AGY_IMAGEGEN_DEFAULT_MODEL, AGY_IMAGEGEN_IMAGE_MODEL, CODEX_IMAGEGEN_DEFAULT_EFFORT, CODEX_IMAGEGEN_DEFAULT_MODEL,
   GROK_ASPECT_RATIOS, localModelSelectOptions, getRunwayImageModel, RUNWAY_IMAGE_DISCLOSURE,
 } from '../../lib/imageGenBackends';
 import { withUnlistedOption } from '../../lib/withUnlistedOption';
@@ -147,7 +147,7 @@ export default function ImageGenProviderSections({ mediaTab, form, parallelBound
   // server-side, so an unopened tab must not pay for a child process.
   const {
     models: agyModels,
-    presetDefault: agyPresetDefault,
+    defaultModel: agyDefaultModel,
     error: agyModelsError,
     loading: agyModelsLoading,
     refresh: refreshAgyModels,
@@ -307,7 +307,7 @@ export default function ImageGenProviderSections({ mediaTab, form, parallelBound
           parallelBounds={parallelBounds}
           toggleProvider={toggleProvider}
           agyModels={agyModels}
-          agyPresetDefault={agyPresetDefault}
+          agyDefaultModel={agyDefaultModel}
           agyModelsError={agyModelsError}
           agyModelsLoading={agyModelsLoading}
           refreshAgyModels={refreshAgyModels}
@@ -530,11 +530,11 @@ function GrokSection({ form, parallelBounds, toggleProvider }) {
   );
 }
 
-// "Preset default (<id>)" for the empty choice: renders with no agent model drive with the
-// Antigravity provider preset's default model, or agy's own default when the preset names none.
-const agyDefaultLabel = (presetDefault) => (presetDefault ? `Preset default (${presetDefault})` : 'Preset default (Agy picks)');
+// "Default (<id>)" for the empty choice: renders with no agent model drive with PortOS's cheap
+// image default, re-pointed by the server when Agy retires it.
+const agyDefaultLabel = (defaultModel) => `Default (${defaultModel || AGY_IMAGEGEN_DEFAULT_MODEL})`;
 
-function AgySection({ form, parallelBounds, toggleProvider, agyModels, agyPresetDefault, agyModelsError, agyModelsLoading, refreshAgyModels }) {
+function AgySection({ form, parallelBounds, toggleProvider, agyModels, agyDefaultModel, agyModelsError, agyModelsLoading, refreshAgyModels }) {
   const { set } = form;
   const { agyEnabled, agyPath, agyModel, agyImageParallelLimit } = form.values;
   // A saved model Agy no longer lists stays selectable, marked, so the page never hides a pin
@@ -574,7 +574,7 @@ function AgySection({ form, parallelBounds, toggleProvider, agyModels, agyPreset
                 onChange={(e) => set('agyModel', e.target.value)}
                 className={INPUT_CLASS}
               >
-                <option value="">{agyDefaultLabel(agyPresetDefault)}</option>
+                <option value="">{agyDefaultLabel(agyDefaultModel)}</option>
                 {agyModelOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
               </select>
             </FormField>
@@ -598,8 +598,8 @@ function AgySection({ form, parallelBounds, toggleProvider, agyModels, agyPreset
             {!agyModelsError && (
               <p className="text-xs text-gray-500 mt-1">
                 The agent model Agy runs the session on. It drives Agy&apos;s built-in image tool.
-                Leave it on Preset default to use the default model of the Antigravity provider in
-                Settings → Providers. Renders can pin a different agent model per queue item on the Image Gen page.
+                Leave it on Default for the cheapest Gemini tier, which is enough to issue the one image-tool
+                call. Renders can pin a different agent model per queue item on the Image Gen page.
               </p>
             )}
           </div>

@@ -179,7 +179,7 @@ router.get('/active', asyncHandler(async (_req, res) => {
 
 router.get('/agy/models', asyncHandler(async (_req, res) => {
   const settings = await getSettings();
-  res.json(await imageGen.agy.listModelsWithPresetDefault({
+  res.json(await imageGen.agy.listModelsWithDefault({
     agyPath: settings.imageGen?.agy?.agyPath,
   }));
 }));

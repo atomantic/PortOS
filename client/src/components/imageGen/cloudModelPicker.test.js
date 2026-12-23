@@ -8,18 +8,18 @@ const pick = (extra) => resolveCloudModelPicker({
 });
 
 describe('resolveCloudModelPicker — Agy default', () => {
-  it('names the preset default model when nothing is saved', () => {
-    const picker = pick({ presetDefaultsByMode: { [IMAGE_GEN_MODE.AGY]: 'gemini-b' } });
+  it('names the server default model when nothing is saved', () => {
+    const picker = pick({ liveDefaultsByMode: { [IMAGE_GEN_MODE.AGY]: 'gemini-b' } });
     expect(picker.resolvedModel).toBe('gemini-b');
     expect(picker.controlProps.cloudModelDefaultLabel).toBe('gemini-b');
   });
 
-  it('prefers the model saved in Settings over the preset default', () => {
-    const picker = pick({ savedCloudModelsByMode: { [IMAGE_GEN_MODE.AGY]: 'gemini-a' }, presetDefaultsByMode: { [IMAGE_GEN_MODE.AGY]: 'gemini-b' } });
+  it('prefers the model saved in Settings over the server default', () => {
+    const picker = pick({ savedCloudModelsByMode: { [IMAGE_GEN_MODE.AGY]: 'gemini-a' }, liveDefaultsByMode: { [IMAGE_GEN_MODE.AGY]: 'gemini-b' } });
     expect(picker.resolvedModel).toBe('gemini-a');
   });
 
-  it('falls back to the shipped pin before the preset default is known', () => {
+  it('falls back to the shipped pin before the server default is known', () => {
     expect(pick().resolvedModel).toBe(AGY_IMAGEGEN_DEFAULT_MODEL);
   });
 });
