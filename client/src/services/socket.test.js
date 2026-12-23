@@ -48,6 +48,7 @@ describe('services/socket reconnect policy (#12027)', () => {
   it('retries forever with a capped backoff instead of giving up after ten attempts', async () => {
     await loadSocket();
     expect(fake.ioOptions).toMatchObject({
+      autoConnect: true,
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelayMax: 10000,
