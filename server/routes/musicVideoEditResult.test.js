@@ -124,6 +124,7 @@ describe('takes a shot does not use open without their prompt (#25799)', () => {
     expect((await request(app).get(`${base()}/scenes/b/takes`)).body).toEqual({ takes: shotB(full).takes });
     expect((await request(app).get(`${base()}/scenes/missing/takes`)).status).toBe(404);
     expect((await request(app).get(`${base()}?view=other`)).status).toBe(400);
+    expect((await request(app).get(`${base()}?t=1`)).status).toBe(200);
 
     // Nothing else differs, take staleness included.
     const restored = { ...open, scenes: open.scenes.map((scene, i) => ({ ...scene, takes: scene.takes.map(({ promptOmitted, ...take }, j) => (
