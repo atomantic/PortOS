@@ -29,7 +29,7 @@ vi.mock('../../../hooks/useDefaultModel', async (importOriginal) => ({
 }));
 vi.mock('../../models/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => <span>Runs on pick-model</span> }));
 vi.mock('../../ui/Toast');
-vi.mock('../StoryCraftPanel', () => ({ default: () => null }));
+vi.mock('../StoryCraftPanel', () => ({ default: ({ stale }) => (stale ? <span>stale score</span> : null) }));
 
 import socket from '../../../services/socket';
 import AutobiographyTab from './AutobiographyTab';
@@ -280,5 +280,33 @@ describe('AutobiographyTab draft guards and story actions', () => {
     await user.click(screen.getByTitle('Confirm delete'));
     expect(await screen.findByText('No stories yet')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Edit/ })).toBeNull();
+  });
+
+  it('labels follow-ups and score made before an edit, and regenerates only on click', async () => {
+    getAutobiographyStories.mockResolvedValue([{
+      ...STORY,
+      followUpPrompts: ['Old question?'],
+      followUpsGeneratedAt: '2026-01-02T00:00:00.000Z',
+      evaluation: { evaluatedAt: '2026-01-02T00:00:00.000Z' },
+    }]);
+    updateAutobiographyStory.mockResolvedValue({ ...STORY, content: 'Rewritten', updatedAt: '2026-01-03T00:00:00.000Z' });
+    generateAutobiographyFollowUps.mockResolvedValue({ followUps: ['New question?'], followUpsGeneratedAt: '2026-01-04T00:00:00.000Z' });
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByText('A question?'));
+    expect(screen.queryByText('From an earlier version')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /Edit/ }));
+    await user.type(screen.getByLabelText('Edit story'), '!');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('From an earlier version')).toBeInTheDocument();
+    expect(screen.getByText('stale score')).toBeInTheDocument();
+    expect(generateAutobiographyFollowUps).not.toHaveBeenCalled();
+    expect(evaluateAutobiographyStory).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Regenerate' }));
+    expect((await screen.findAllByText('New question?')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Old question?')).toBeNull();
+    expect(screen.queryByText('From an earlier version')).toBeNull();
   });
 });
