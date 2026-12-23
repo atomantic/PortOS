@@ -1154,7 +1154,8 @@ it.skipIf(!ffmpeg)('preserves stale kit files and retires admission after a term
     expect(published.master.renderHistoryId).toBe('render-1');
     expect(published.exports.some(output => output.filename === filename)).toBe(false);
     const update = maintenance.deferredUpdate.request();
-    try { expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true); }
+    // The build's event goes out before its admission release is journalled.
+    try { await vi.waitFor(() => expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true), { timeout: 10000 }); }
     finally { maintenance.deferredUpdate.finish(update.id, false); }
   } finally { list.mockRestore(); }
 });

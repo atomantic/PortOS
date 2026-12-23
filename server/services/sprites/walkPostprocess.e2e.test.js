@@ -5,7 +5,7 @@
  * "character" over the solid key), runs the full postprocess, and asserts
  * the packed geometry contract (8 phases, 3072×384 strip, pivot/baseline)
  * plus bit-level determinism (two runs → identical artifacts). Skipped when
- * ffmpeg is unavailable (CI runners without it still cover all the pixel
+ * ffmpeg is unavailable (hosts without it still cover all the pixel
  * math in walkPostprocess.test.js).
  *
  * Parity against a real imported ElsewhereAcres production run is opt-in —

@@ -52,7 +52,7 @@ afterAll(cleanupTempDataRoots);
 // A test that makes the look pass fail leaves it passing again for the next one.
 afterEach(() => { applyFilmLookFinish.mockReset(); applyFilmLookFinish.mockResolvedValue(true); });
 
-// Runs against the installed ffmpeg; skipped where none is on PATH (Linux CI).
+// Runs against the installed ffmpeg; skipped where none is on PATH.
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); execFileSync('ffprobe', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const run = (args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...args]);
 const probe = (path, entries) => execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', entries, '-of', 'default=nw=1:nk=1', path]).toString().trim().split(/\r?\n/);
