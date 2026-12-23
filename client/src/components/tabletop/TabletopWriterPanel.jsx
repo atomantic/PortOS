@@ -33,9 +33,11 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
 
   // A preview is shown only while it still matches what Draft would send.
   const previewIsCurrent = preview && preview.kind === kind && preview.request === request.trim() && preview.updatedAt === game.updatedAt;
-  const discard = () => update({ result: null });
-  const loadRules = () => {
+  const discard = () => {
     setConfirmingLoad(false);
+    update({ result: null });
+  };
+  const loadRules = () => {
     onAdd(result);
     discard();
   };
