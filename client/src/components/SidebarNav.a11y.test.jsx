@@ -94,8 +94,11 @@ describe('SidebarNav accessibility', () => {
     ['/media/video', 'Generate Video'],
     ['/media/an-example-record', 'Media Gen'],
     ['/casting/an-example-record', 'Catalog'],
-  ])('marks one row for %s, even with its parent pinned', (path, name) => {
-    window.localStorage.setItem('portos-nav-pinned', JSON.stringify(['/devtools/history', '/models/llms']));
+    ['/models/comparison/coding', 'Comparison'],
+    ['/models/status', 'Status'],
+  ])('marks one row for %s, even with the page or its parent pinned or visited before', (path, name) => {
+    window.localStorage.setItem('portos-nav-pinned', JSON.stringify(['/devtools/history', '/models/llms', '/models/status']));
+    window.localStorage.setItem('portos-nav-recent', JSON.stringify(['/models/comparison']));
     renderNav(path);
     const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
     const current = nav.querySelectorAll('[aria-current]');

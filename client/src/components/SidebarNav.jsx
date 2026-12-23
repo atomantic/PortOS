@@ -158,13 +158,13 @@ function PinButton({ label, pinned, onTogglePin }) {
 // `compact` is the dense style for dynamic record rows (one per series /
 // universe / music video), which can run long: smaller type, tighter leading.
 // Coarse pointers keep the 44px touch target.
-function WorkingSetRow({ entry, pinned, onTogglePin, onNavigate, navigationState, isActive, compact = false }) {
+function WorkingSetRow({ entry, pinned, onTogglePin, onNavigate, navigationState, isActive, announced = true, compact = false }) {
   const Icon = entry.icon;
   return (
     <div className="group relative mx-2 min-w-0 min-h-[44px] pointer-fine:lg:min-h-0">
       <Link
         to={entry.path}
-        aria-current={isActive ? 'page' : undefined}
+        aria-current={isActive && announced ? 'page' : undefined}
         onClick={onNavigate}
         state={navigationState}
         title={entry.caption ? `${entry.title || entry.label} · ${entry.caption}` : entry.title || entry.label}
@@ -590,7 +590,12 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
   };
   const pageRowPath = resolvedNavItems.map((item) => currentRowPath(item)).reduce((a, b) => ((b?.length || 0) > (a?.length || 0) ? b : a), null);
 
-  const isWorkingSetActive = ({ path, end }) => {
+  const isNestedListOpen = (child) => expandedSubSections[child.to] !== false;
+  // One row is announced as the open page. A pin of that page keeps its highlight, but its own row wins while it shows.
+  const pageRowShows = !sidebarCollapsed && resolvedNavItems.some((item) => (item.single
+    ? item.to && isActive(item.to)
+    : expandedSections[item.label] && currentRowPath(item, isNestedListOpen)));
+  const isPinActive = ({ path, end }) => {
     // A saved parent page is not the open page while a row below it is.
     if (pageRowPath && pageRowPath !== path && pathWithinPrefix(pageRowPath, path)) return false;
     if (end) return location.pathname === path;
@@ -688,8 +693,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
     };
 
     const sectionActive = isSectionActive(item);
-    const nestedOpen = (child) => expandedSubSections[child.to] !== false;
-    const currentPath = expandedSections[item.label] && !sidebarCollapsed ? currentRowPath(item, nestedOpen) : null;
+    const currentPath = expandedSections[item.label] && !sidebarCollapsed ? currentRowPath(item, isNestedListOpen) : null;
     const sectionRowClasses = `flex items-center min-h-[44px] lg:min-h-0 pointer-coarse:min-h-11 gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
       sectionActive
         ? 'bg-port-accent/10 text-port-accent'
@@ -721,7 +725,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
         );
       }
       const grandChildren = Array.isArray(child.grandChildren) ? child.grandChildren : [];
-      const grandChildrenExpanded = nestedOpen(child);
+      const grandChildrenExpanded = isNestedListOpen(child);
       const childIsPinned = isPinned(child.to);
       return (
         <div key={child.to} className="min-w-0">
@@ -912,7 +916,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
                 <div className="mb-2" data-testid="pinned-section">
                   <div className="px-4 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Pinned</div>
                   {pinned.map((entry) => (
-                    <WorkingSetRow key={`pin-${entry.path}`} entry={entry} pinned onTogglePin={() => unpin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} isActive={isWorkingSetActive(entry)} />
+                    <WorkingSetRow key={`pin-${entry.path}`} entry={entry} pinned onTogglePin={() => unpin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} isActive={isPinActive(entry)} announced={!pageRowShows} />
                   ))}
                 </div>
               )}
@@ -920,7 +924,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
                 <div className="mb-2" data-testid="recent-section">
                   <div className="px-4 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">Recent</div>
                   {recent.map((entry) => (
-                    <WorkingSetRow key={`recent-${entry.path}`} entry={entry} pinned={false} onTogglePin={() => pin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} isActive={isWorkingSetActive(entry)} />
+                    <WorkingSetRow key={`recent-${entry.path}`} entry={entry} pinned={false} onTogglePin={() => pin(entry.path)} onNavigate={closeMobileNav} navigationState={mobileNavState} />
                   ))}
                 </div>
               )}
