@@ -460,6 +460,82 @@ describe('World Project workspace', () => {
     expect(api.saveWorldDirection).toHaveBeenLastCalledWith(ID, null, 'rev-2', { silent: true });
   });
 
+  describe('while the scene moves on under the Direct tab', () => {
+    const film = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
+    const read = (revision, direction = null) => ({ filmId: 'film-9', dataValid: true, revision, direction, findings: [], renders: [], beats: [], anchors: [],
+      room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null }, assets: [] });
+    const saved = (revision, direction) => ({ saved: true, findings: [], scene: read(revision, direction) });
+    const dusk = { lighting: { preset: 'dusk' } };
+    const mood = () => screen.getByRole('combobox', { name: 'Mood' });
+    const shotCount = () => screen.queryAllByRole('button', { name: /^Remove Shot/ }).length;
+    const saveIt = () => userEvent.click(screen.getByRole('button', { name: 'Save direction' }));
+    const refusal = Object.assign(new Error('The scene changed'), { code: 'WORLD_SCENE_CHANGED', status: 409 });
+    const shotOne = { shots: [{ id: 'shot-1', label: 'Shot 1', start: 0, framing: 'wide' }] };
+    beforeEach(async () => {
+      api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [{ id: 'run-a', kind: 'assemble', status: 'running' }], scene: film }));
+      api.getWorldScene.mockResolvedValue(read('rev-1', dusk));
+      renderAt(`/world-builder/${ID}/direct`);
+      await screen.findByRole('combobox', { name: 'Mood' });
+    });
+
+    it('keeps the edits made during an assembly and saves them onto the scene it left', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
+      api.getWorldScene.mockResolvedValue(read('rev-2', dusk));
+      await changed();
+      expect(shotCount()).toBe(1);
+      api.saveWorldDirection.mockResolvedValueOnce(saved('rev-3', { ...dusk, ...shotOne }));
+      await saveIt();
+      expect(api.saveWorldDirection).toHaveBeenCalledWith(ID, { lighting: { preset: 'dusk', practicals: [] }, ...shotOne }, 'rev-2', { silent: true });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save direction' })).toBeDisabled());
+
+      // With nothing unsaved the tab follows the scene.
+      api.getWorldScene.mockResolvedValue(read('rev-4', { lighting: { preset: 'noir' } }));
+      await changed();
+      await waitFor(() => expect(mood()).toHaveValue('noir'));
+      expect(shotCount()).toBe(0);
+    });
+
+    it('saves once more when only the rest of the scene changed since it was read', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
+      api.saveWorldDirection.mockRejectedValueOnce(refusal).mockResolvedValueOnce(saved('rev-3', shotOne));
+      api.getWorldScene.mockResolvedValue(read('rev-2', dusk));
+      await saveIt();
+      expect(api.saveWorldDirection.mock.calls.map((call) => call[2])).toEqual(['rev-1', 'rev-2']);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save direction' })).toBeDisabled());
+    });
+
+    it('asks which direction to keep when the direction itself changed, and either one can be saved', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
+      api.saveWorldDirection.mockRejectedValueOnce(refusal);
+      api.getWorldScene.mockResolvedValue(read('rev-2', { lighting: { preset: 'noir' } }));
+      await saveIt();
+      expect(await screen.findByText(/direction was changed somewhere else/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save direction' })).toBeDisabled();
+      expect(shotCount()).toBe(1);
+      await userEvent.click(screen.getByRole('button', { name: 'Keep my edits' }));
+      api.saveWorldDirection.mockResolvedValueOnce(saved('rev-3', shotOne));
+      await saveIt();
+      expect(api.saveWorldDirection).toHaveBeenLastCalledWith(ID, { lighting: { preset: 'dusk', practicals: [] }, ...shotOne }, 'rev-2', { silent: true });
+      await waitFor(() => expect(mood()).toHaveValue(''));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
+      api.getWorldScene.mockResolvedValue(read('rev-4', { lighting: { preset: 'noir' } }));
+      await changed();
+      await userEvent.click(await screen.findByRole('button', { name: 'Use the new direction' }));
+      expect(mood()).toHaveValue('noir');
+      expect(shotCount()).toBe(0);
+      expect(screen.queryByText(/direction was changed somewhere else/)).toBeNull();
+      await userEvent.selectOptions(mood(), 'studio');
+      // Undo goes back to the newest scene read, not the first one.
+      await userEvent.click(screen.getByRole('button', { name: 'Undo edits' }));
+      expect(mood()).toHaveValue('noir');
+      await userEvent.selectOptions(mood(), 'studio');
+      api.saveWorldDirection.mockResolvedValueOnce(saved('rev-5', { lighting: { preset: 'studio' } }));
+      await saveIt();
+      expect(api.saveWorldDirection).toHaveBeenLastCalledWith(ID, { lighting: { preset: 'studio', practicals: [] } }, 'rev-4', { silent: true });
+    });
+  });
+
   it('starts the director from an instruction once edits are saved, and reports its run on the Runs tab', async () => {
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));
