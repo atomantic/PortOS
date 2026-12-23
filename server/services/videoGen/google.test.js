@@ -6,7 +6,9 @@ import sharp from 'sharp';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { probeVideoGeometry } from '../../lib/ffmpeg.js';
+import { markUnbilledSubmitRejection } from '../../lib/provider/providerFailureEvidence.js';
 import { abandonGoogleOperation, awaitGoogleOperation, googleInlineImage, submitGoogleOperation } from '../googleCloudApi.js';
+import { planTransientRetry } from '../mediaJobQueue/transientRetry.js';
 import { videoGenEvents } from './events.js';
 import { attachSseClient, cancel, generateVideo, getActiveJob } from './google.js';
 import { loadHistory } from './history.js';
@@ -207,6 +209,15 @@ describe('Google Veo video generation', () => {
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: 'Google returned no video: Example safety reason' });
     expect(probeVideoGeometry).not.toHaveBeenCalled();
     expect(abandonGoogleOperation).not.toHaveBeenCalled();
+    await expectNoPublication();
+  });
+
+  it('lets the queue send a rate-limited submit again', async () => {
+    submitGoogleOperation.mockRejectedValueOnce(markUnbilledSubmitRejection(new Error('Google rejected the request: HTTP 429'), 429));
+    const job = await generateVideo({ settings, modelId, prompt: 'A lighthouse at dawn' });
+    const failed = await waitForTerminal(job.jobId);
+    expect(failed).not.toHaveProperty('remoteSubmittedAt');
+    expect(planTransientRetry({ kind: 'video', params: { mode: 'google' } }, failed, 0)).toMatchObject({ attempt: 1 });
     await expectNoPublication();
   });
 

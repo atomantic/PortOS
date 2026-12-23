@@ -26,6 +26,7 @@
 import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
 import { createSign } from 'crypto';
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { markUnbilledSubmitRejection } from '../lib/provider/providerFailureEvidence.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
@@ -170,9 +171,9 @@ function googleErrorDetail(payload) {
 
 /**
  * POST one JSON request. A lost response to a billed call marks the run
- * unsettled; a 4xx refusal does not. An unbilled read's refusal carries
- * `upstreamStatus` for the poller; a billed one never does, because the media
- * queue would read it as evidence for resending the paid request.
+ * unsettled; a 4xx refusal does not. A refusal carries Google's `upstreamStatus`.
+ * Only a billed call's 429 is also marked `notRendered`, which lets the media queue
+ * send it again: a 429 on a status read says nothing about the render already submitted.
  * `onAccepted()` runs once Google has taken the request on: it answered with success,
  * or a cancel or timeout ended the wait for an answer (Google cannot be told to stop).
  */
@@ -190,7 +191,7 @@ export async function googlePost(config, url, body, { signal, timeoutMs = GOOGLE
     if (billed && res.status >= 500) maintenance.markCurrentUnsettled();
     const detail = googleErrorDetail(payload);
     const error = new ServerError(`Google rejected the request: HTTP ${res.status}${detail ? ` — ${detail}` : ''}`, { status: 502, code: 'GOOGLE_REQUEST_FAILED' });
-    throw billed ? error : Object.assign(error, { upstreamStatus: res.status });
+    throw billed ? markUnbilledSubmitRejection(error, res.status) : Object.assign(error, { upstreamStatus: res.status });
   }
   if (!payload) {
     if (billed) maintenance.markCurrentUnsettled();

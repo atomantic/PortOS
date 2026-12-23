@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { providerFailureEvidence } from '../lib/provider/providerFailureEvidence.js';
 
 vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn() }));
 vi.mock('../lib/maintenanceAdmission.js', () => ({ maintenance: { markCurrentUnsettled: vi.fn() } }));
@@ -84,6 +85,17 @@ describe('googlePost', () => {
     expect(maintenance.markCurrentUnsettled).toHaveBeenCalledTimes(2);
     expect(fetchWithTimeout.mock.calls[0][1].headers['x-goog-api-key']).toBe('k');
   });
+});
+
+it.each([
+  ['a billed 429, which rendered nothing', 429, true, { upstreamStatus: 429, notRendered: true }],
+  ['a billed 503, which may have started work', 503, true, { upstreamStatus: 503 }],
+  ['a 429 on a status read of a render already submitted', 429, false, { upstreamStatus: 429 }],
+])('gives the media queue evidence to send again only for %s', async (_case, status, billed, evidence) => {
+  const config = resolveGoogleConfig({ videoGen: { google: { apiKey: 'k' } } });
+  fetchWithTimeout.mockResolvedValueOnce(json(status, {}));
+  const error = await googlePost(config, 'https://example.com', {}, { billed }).catch((err) => err);
+  expect(providerFailureEvidence(error)).toEqual(evidence);
 });
 
 describe('Veo operations', () => {
