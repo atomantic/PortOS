@@ -49,7 +49,6 @@ export default function StitchReportingCard() {
       .then(({ workspaces: list }) => {
         if (!live) return;
         setWorkspaces(list);
-        if (list.length === 1) setChoice((current) => current || list[0].id);
       })
       .catch((err) => { if (live) { setWorkspaces([]); setError(err?.message || 'Could not list Stitch workspaces'); } });
     return () => { live = false; };
@@ -89,7 +88,9 @@ export default function StitchReportingCard() {
   const chooseWorkspace = (id) => run('workspace', () => saveStitchWorkspace(id || null, { silent: true }));
   const listed = workspaces || [];
   const savedListed = listed.some((item) => item.id === status.workspaceId);
-  const picked = choice || status.workspaceId || '';
+  const preselected = !status.workspaceId && listed.length === 1 ? listed[0].id : '';
+  const picked = choice || status.workspaceId || preselected;
+  const unsavedChoice = Boolean(picked) && picked !== status.workspaceId;
   const showManual = signedIn && workspaces !== null && listed.length === 0;
 
   return (
@@ -156,7 +157,7 @@ export default function StitchReportingCard() {
         <button
           type="button"
           className="port-btn-secondary text-sm"
-          disabled={!status.workspaceId || !signedIn || busy !== null}
+          disabled={!status.workspaceId || !signedIn || unsavedChoice || busy !== null}
           onClick={() => run('send', () => sendStitchReport(false, { silent: true }))}
         >
           {busy === 'send' ? 'Sending…' : 'Send now'}

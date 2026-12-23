@@ -48,6 +48,7 @@ it('opens the Google sign-in in a new tab and picks up the session on return', a
   saveStitchWorkspace.mockResolvedValue(status({ workspaceId: 'ws-2' }));
   fireEvent.change(picker, { target: { value: 'ws-2' } });
   expect(saveStitchWorkspace).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Send now' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Use for daily reports' }));
   await waitFor(() => expect(saveStitchWorkspace).toHaveBeenCalledWith('ws-2', { silent: true }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send now' })).not.toBeDisabled());
@@ -68,6 +69,17 @@ it('preselects a lone workspace but saves it only on an explicit choice, then sh
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send now' })).not.toBeDisabled());
   fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('did not accept');
+});
+
+it('keeps the saved workspace selected and holds Send now while another pick is unsaved', async () => {
+  getStitchReporting.mockResolvedValue(status({ workspaceId: 'ws-2' }));
+  getStitchWorkspaces.mockResolvedValue({ workspaces: [{ id: 'ws-1', label: 'PortOS' }] });
+  renderCard();
+  const picker = await screen.findByLabelText('Stitch Loop workspace');
+  expect(picker).toHaveValue('ws-2');
+  expect(screen.getByRole('button', { name: 'Send now' })).not.toBeDisabled();
+  fireEvent.change(picker, { target: { value: 'ws-1' } });
+  expect(screen.getByRole('button', { name: 'Send now' })).toBeDisabled();
 });
 
 it('falls back to typing a workspace id when Stitch lists none, and can clear a saved key', async () => {
