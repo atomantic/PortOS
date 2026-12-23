@@ -41,7 +41,7 @@ import { guardCandidateMarkerPath } from '../lib/modelAbuseGuardCandidatePaths.j
 import { findCachedRepoFiles, getHfCacheRoot } from '../lib/hfCache.js';
 import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
-import { buildOfflinePythonEnv } from '../lib/offlinePythonRuntime.js';
+import { buildOfflinePythonEnv } from '../lib/setupScript/offlinePythonRuntime.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import { publicReviewProviderBlock, PUBLIC_REVIEW_NO_TOOL_POSTURE } from '../lib/provider/providerVendors.js';
 import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
@@ -247,7 +247,7 @@ export async function materializePublicReviewPatches({ scanKey, workspacePath, a
   return chmod(manifest, 0o444).then(() => true).catch(() => false);
 }
 
-export { buildOfflinePythonEnv as buildModelAbuseGuardEnv } from '../lib/offlinePythonRuntime.js';
+export { buildOfflinePythonEnv as buildModelAbuseGuardEnv } from '../lib/setupScript/offlinePythonRuntime.js';
 
 // Verify classification across several overlapping windows, not just imports
 // or a short sentence: both unbatched tensors and broken tokenizer overflow

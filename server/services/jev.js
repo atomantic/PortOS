@@ -47,7 +47,7 @@ import {
 } from '../lib/jev.js';
 import { PORTS } from '../lib/ports.js';
 import { createChildStopTracker } from '../lib/childStopTracker.js';
-import { buildOfflinePythonEnv } from '../lib/offlinePythonRuntime.js';
+import { buildOfflinePythonEnv } from '../lib/setupScript/offlinePythonRuntime.js';
 import { safeChildProcessOptions } from '../lib/processEnv.js';
 import { detectVenvBasePythonSync, isBasePythonSupported } from '../lib/pythonSetup.js';
 import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
@@ -123,7 +123,7 @@ const runtime = createOfflinePythonRuntime({
   onInstallFinally: () => notifyJevChanged('status'),
 });
 
-export { buildOfflinePythonEnv as buildJevEnv } from '../lib/offlinePythonRuntime.js';
+export { buildOfflinePythonEnv as buildJevEnv } from '../lib/setupScript/offlinePythonRuntime.js';
 
 /**
  * How to run Python inside the dedicated jev venv, or null when it is absent.
