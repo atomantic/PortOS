@@ -467,6 +467,45 @@ describe('ci.yml npm download caches', () => {
   });
 });
 
+describe('ci.yml seeded checkout (#25504)', () => {
+  const stepsOf = (body) => body.split(/^ {6}- /m).slice(1);
+  const jobs = Object.entries(readCiJobs()).map(([id, body]) => [id, stepsOf(body)]);
+  const isRepositoryCache = (step) => /uses: actions\/cache(\/\w+)?@/.test(step) && /^ {10}path: \.git$/m.test(step);
+  const writes = (step) => /uses: actions\/cache(\/save)?@/.test(step) && !step.includes('lookup-only: true');
+  const writers = jobs.filter(([, steps]) => steps.some((step) => isRepositoryCache(step) && writes(step)));
+
+  it('has exactly one writer, gated to default-branch non-PR runs', () => {
+    expect(writers.map(([id]) => id)).toEqual(['lint']);
+    const [, steps] = writers[0];
+    const day = steps.find((step) => step.includes('id: git-seed-day'));
+    expect(day).toContain("if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)\n");
+    for (const step of steps.filter(isRepositoryCache)) expect(step).toContain("steps.git-seed-day.outputs.day != ''");
+  });
+
+  it('saves a checkout that holds no credential, before anything else can change .git', () => {
+    const [, steps] = writers[0];
+    expect(steps[0]).toContain('uses: actions/checkout@');
+    expect(steps[0]).toContain('persist-credentials: false');
+    const save = steps.findIndex((step) => isRepositoryCache(step) && writes(step));
+    expect(steps.slice(1, save + 1).map((step) => step.split('\n')[0])).toEqual([
+      "name: Name today's cached repository",
+      "name: Look for today's cached repository",
+      "name: Save today's cached repository",
+    ]);
+  });
+
+  it('only restores in the impact job, before its checkout, and never fails it', () => {
+    const readers = jobs.filter(([, steps]) => steps.some((step) => isRepositoryCache(step) && step.includes('restore-keys:')));
+    expect(readers.map(([id]) => id)).toEqual(['impact']);
+    const [restore, checkout] = readers[0][1];
+    expect(isRepositoryCache(restore)).toBe(true);
+    expect(restore).toContain('uses: actions/cache/restore@');
+    expect(restore).toContain('continue-on-error: true');
+    expect(restore).toContain('restore-keys: git-seed-v1-${{ runner.os }}-\n');
+    expect(checkout).toContain('uses: actions/checkout@');
+  });
+});
+
 describe('ci.yml sidecar dependencies', () => {
   it('uses server dependencies for Autofixer tests and checks server syntax in the impact job', () => {
     const jobs = workflowJobs(WORKFLOW);

@@ -15,6 +15,24 @@ the impact job summary for selection and reasons.
 | Push to `main` with a root version bump | Release workflow reuses a full gate for the same tree or runs full CI before publishing |
 | Schedule or manual dispatch | Full CI (scheduled at 09:17 and 21:17 UTC) |
 
+## Seeded checkout
+
+The impact job restores a cached `.git` holding a recent `main` before
+`actions/checkout`, which then fetches only what changed since (#25504). The lint
+job writes it, at most once a day, on default-branch non-PR runs: a depth-1
+checkout with `persist-credentials: false`, about 65 MB, under
+`git-seed-v1-<os>-<UTC date>`. A run that skips the lint job writes nothing and
+the impact job restores the newest earlier entry.
+
+`actions/checkout` keeps a `.git` whose origin matches. It deletes and
+re-creates one it cannot clean, reset or read, so a miss or a corrupt entry is
+an ordinary checkout. Keep the entry depth-1: the reset then reads every object
+in it. Keep a ref on the saved commit: the fetch offers ref tips only.
+
+Measured on `ubuntu-latest` (median, 2026-12-23): checkout 12.2 s unseeded,
+3.6 s with a current entry and 5.3 s with one 696 commits old, plus 1.4 to 1.9 s
+to restore. Other jobs check out unseeded.
+
 ## Test selection
 
 `scripts/ci-test-plan.js` and `scripts/lib/ciPlan*.js` own the impact rules.
