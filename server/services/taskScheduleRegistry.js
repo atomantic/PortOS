@@ -282,10 +282,9 @@ const TASK_INTERVAL_DEFAULTS = {
   // file-issues types; dispatch stamps noCodeOutput). On-demand + enabled per
   // the AI-provider policy: a manual Run is the consent for the review's LLM
   // run, and the empty-ledger skip in its buildTaskInput hook keeps an idle
-  // install silent. Effectively on-demand-only today: the hook also skips
-  // every per-app dispatch (a per-app cadence would queue one identical
-  // global-ledger review PER app) and scheduled dispatch has no global lane
-  // for install-wide types yet — see #5629.
+  // install silent. A cadence the user picks queues it once for the whole
+  // install; the hook skips every per-app dispatch, which would queue one
+  // identical global-ledger review PER app.
   'user-action-review':  { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { fileIssues: true, useWorktree: false, openPR: false } },
   // error-log-triage (#12851) triages new stderr lines from PortOS's own PM2
   // processes. Off by default the way every shipped task is: ON_DEMAND is never
