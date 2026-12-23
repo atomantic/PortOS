@@ -26,8 +26,8 @@ const isRecommendedForCategory = (model, category) => recommendationCategoriesFo
 
 const EMPTY_CATALOG = [];
 
-export default function useLocalLlmCatalog(selected, reloadCatalogRef) {
-  const [catalogSource, setCatalogSource] = useState('recommended');
+/** Catalog search for one backend. `catalogSource` is 'recommended' or 'huggingface'. */
+export default function useLocalLlmCatalog(selected, catalogSource, reloadCatalogRef) {
   const [catalogResult, setCatalogResult] = useState({ key: null, models: [], loading: true, error: null });
   // Total unified/system memory (GB) reported by the HF search, used to caption
   // the RAM-aware quant defaults. null until the first Hugging Face search.
@@ -35,7 +35,11 @@ export default function useLocalLlmCatalog(selected, reloadCatalogRef) {
   // Per-result quant override: { [repoKey]: installId }. Empty → use each
   // result's RAM-aware default (`m.id`). Cleared whenever the catalog reloads.
   const [selectedVariants, setSelectedVariants] = useState({});
-  const [activeCategory, setActiveCategory] = useState('all');
+  // A category belongs to the list it was picked in, so another backend or source starts on All.
+  const listKey = `${selected}:${catalogSource}`;
+  const [pickedCategory, setPickedCategory] = useState({ listKey, category: 'all' });
+  const activeCategory = pickedCategory.listKey === listKey ? pickedCategory.category : 'all';
+  const setActiveCategory = (category) => setPickedCategory({ listKey, category });
   const [query, setQuery] = useState('');
   const catalogRequestId = useRef(0);
 
@@ -134,7 +138,7 @@ export default function useLocalLlmCatalog(selected, reloadCatalogRef) {
 
 
   return {
-    catalogSource, setCatalogSource, catalog, catalogLoading, catalogError, systemMemoryGb,
+    catalog, catalogLoading, catalogError, systemMemoryGb,
     selectedVariants, setSelectedVariants, activeCategory, setActiveCategory, query, setQuery,
     catalogCategories, visibleCatalogGroups, reloadCatalog,
   };

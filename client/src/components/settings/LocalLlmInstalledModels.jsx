@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { AlertTriangle, ArrowRightLeft, FlaskConical, RefreshCw, Trash2 } from '../icons';
+import { localLlmBackendLabel } from '../../lib/localLlmBackends.js';
 import { localLlmTargetKey } from '../../lib/localLlmTargetKey.js';
 import { formatBytes, formatContextLength } from '../../lib/formatters.js';
 import BrailleSpinner from '../BrailleSpinner.jsx';
@@ -35,17 +36,22 @@ export default function LocalLlmInstalledModels({
     [compareTargets],
   );
 
+  const knownBytes = models.reduce((sum, model) => sum + (Number.isFinite(model.size) ? model.size : 0), 0);
+
   return (
-    <div className="space-y-2 pt-2 border-t border-port-border/50">
+    <div className="space-y-2">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h3 className="text-xs font-medium text-gray-400">Installed on {backend === 'ollama' ? 'Ollama' : 'LM Studio'} ({models.length})</h3>
+        <h3 className="text-xs font-medium text-port-text-muted">Installed on {localLlmBackendLabel(backend)} ({models.length}){knownBytes > 0 ? ` · ${formatBytes(knownBytes)}` : ''}</h3>
+        {compareTargets.length === 0 && models.length > 1 && (
+          <span className="text-xs text-port-text-muted">Tick models to compare them</span>
+        )}
         {compareTargets.length > 0 && (
           <div className="flex items-center gap-2">
             <span className="text-xs text-gray-500">{compareTargets.length} selected</span>
             <button
               onClick={onCompare}
               disabled={compareTargets.length < 2}
-              className="px-2.5 py-1 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 flex items-center gap-1"
+              className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 flex items-center gap-1"
             >
               <ArrowRightLeft size={12} />
               Compare selected
@@ -54,7 +60,7 @@ export default function LocalLlmInstalledModels({
         )}
       </div>
       {models.length === 0 ? (
-        <p className="text-xs text-gray-500">No models installed yet.</p>
+        <p className="text-sm text-port-text-muted">No models installed yet. <Link to="/models/llms?source=recommended" className="text-port-accent hover:underline">See what PortOS recommends for this machine</Link></p>
       ) : models.map((model) => {
         const redownloadId = redownloadInstallId(model, backend);
         return (
@@ -85,7 +91,7 @@ export default function LocalLlmInstalledModels({
                 </div>
                 {(model.capabilities || []).length > 0 && (
                   <div className="flex items-center gap-1 flex-wrap mt-1">
-                    <CapabilityBadges capabilities={model.capabilities} />
+                    <CapabilityBadges capabilities={model.capabilities} showLabels />
                   </div>
                 )}
                 <div className="mt-1 flex">
@@ -94,20 +100,20 @@ export default function LocalLlmInstalledModels({
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0 justify-end flex-wrap">
-              <Link
+              {!(model.capabilities?.length === 1 && model.capabilities[0] === 'embeddings') && <Link
                 to={`/local-llm/playground?backend=${encodeURIComponent(backend)}&model=${encodeURIComponent(model.id)}`}
-                className="px-2.5 py-1 text-xs bg-port-accent-2/15 hover:bg-port-accent-2/25 text-port-accent-2 rounded flex items-center gap-1 shrink-0 no-underline"
+                className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-accent-2/15 hover:bg-port-accent-2/25 text-port-accent-2 rounded flex items-center gap-1 shrink-0 no-underline"
                 title={`Chat with ${model.name || model.id}`}
               >
                 <FlaskConical size={12} />
                 Chat
-              </Link>
+              </Link>}
               {redownloadId && (
                 <button
                   onClick={() => install(redownloadId, { force: true })}
                   disabled={busy}
                   title="Pull this build again. Updated GGUF files keep the same name, so an existing install will not refresh until you redownload."
-                  className="px-2.5 py-1 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 flex items-center gap-1 shrink-0"
+                  className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 flex items-center gap-1 shrink-0"
                   aria-label={`Redownload ${model.name || model.id}`}
                 >
                   {actionInProgress === `install-${redownloadId}` ? <BrailleSpinner /> : <RefreshCw size={12} />}
@@ -127,7 +133,7 @@ export default function LocalLlmInstalledModels({
                 <button
                   onClick={() => requestDelete(model.id)}
                   disabled={busy}
-                  className="px-2.5 py-1 text-xs bg-port-error/20 hover:bg-port-error/40 text-port-error rounded disabled:opacity-50 flex items-center gap-1 shrink-0"
+                  className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-error/20 hover:bg-port-error/40 text-port-error rounded disabled:opacity-50 flex items-center gap-1 shrink-0"
                   aria-label={`Delete ${model.name}`}
                 >
                   {actionInProgress === `delete-${model.id}` ? <BrailleSpinner /> : <Trash2 size={12} />}
