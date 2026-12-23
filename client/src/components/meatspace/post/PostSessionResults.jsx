@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import useMounted from '../../../hooks/useMounted.js';
 import { AlertCircle, Check, Loader } from '../../icons';
 import PostSessionSummary from './PostSessionSummary';
 import PostCompletionActions from './PostCompletionActions';
@@ -22,18 +23,13 @@ export default function PostSessionResults({
   const [saving, setSaving] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
   const [manualSaveError, setManualSaveError] = useState('');
-  const mountedRef = useRef(true);
+  const mountedRef = useMounted();
   const autoStartedRef = useRef(false);
   const manualActionRef = useRef(false);
   const autoNavigateRef = useRef(autoNavigate);
   autoNavigateRef.current = autoNavigate;
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
 
   const isStaleRun = (generation) => (
     !mountedRef.current

@@ -510,3 +510,66 @@ export function removeFilmNote(body, note) {
   const after = /^[ \t]/.test(body[note.end] ?? '') && /[ \t]$/.test(body.slice(lineStart, note.start)) ? body.slice(note.end).replace(/^[ \t]+/, '') : body.slice(note.end);
   return body.slice(0, note.start) + after;
 }
+
+/**
+ * Why shot `sceneId` cannot be merged with the shot on `side` ('next' | 'previous'), or null when it can.
+ * Both must be explicit shots named exactly once, in the same scene and chapter, and together at most 3600 s.
+ */
+export function filmShotMergeBlock(scenes, sceneId, side) {
+  const index = scenes.findIndex(shot => shot.sceneId === sceneId);
+  if (index < 0 || (side !== 'next' && side !== 'previous')) return 'Select a shot to merge.';
+  const other = scenes[side === 'next' ? index + 1 : index - 1];
+  if (!other) return side === 'next' ? 'This is the last shot: there is no next shot.' : 'This is the first shot: there is no previous shot.';
+  const kept = scenes[index];
+  if ([kept, other].some(shot => scenes.filter(item => item.sceneId === shot.sceneId).length !== 1)) return `Shot IDs must be unique to merge. Rename the duplicate in Script.`;
+  if (kept.estimated || other.estimated) return 'Both shots need explicit [[SHOT]] notes to merge. Add them in Script.';
+  if (kept.section !== other.section) return `Shot ${other.sceneId} is in another scene. Move it in Script first.`;
+  const [first, second] = side === 'next' ? [kept, other] : [other, kept];
+  if (!validFilmShotLength(roundMs(second.endSec - first.startSec))) return `The merged shot would run longer than ${FILM_MAX_SHOT_SEC} seconds.`;
+  return null;
+}
+
+/**
+ * Join explicit shot `sceneId` with the shot after it (`side` 'next') or before it ('previous'), the inverse of
+ * `splitFilmShot`. The kept shot keeps its ID, direction and default take, starts where the earlier shot started
+ * and runs for both lengths, so later shots keep their times. The other shot's SHOT note goes: its action,
+ * dialogue, sound and notes join the kept shot, and its TAKE notes (reviews included) follow the kept shot's own,
+ * so they become alternate takes without changing which take plays. A file both shots list is kept once.
+ * Returns `{ body, removedId }`, or null when `filmShotMergeBlock` names a reason.
+ */
+export function mergeFilmShot(body, sceneId, side) {
+  const { scenes } = filmScript(body);
+  if (filmShotMergeBlock(scenes, sceneId, side)) return null;
+  const index = scenes.findIndex(shot => shot.sceneId === sceneId);
+  const kept = scenes[index];
+  const other = scenes[side === 'next' ? index + 1 : index - 1];
+  const [first, second] = side === 'next' ? [kept, other] : [other, kept];
+  const eol = body.includes('\r\n') ? '\r\n' : '\n';
+  const lineOf = (at) => {
+    const newline = body.indexOf('\n', at);
+    return { start: body.lastIndexOf('\n', at - 1) + 1, end: newline === -1 ? body.length : newline + 1 };
+  };
+  const ranges = [first.markerStart, second.markerStart, ...first.takes.map(item => item.start), ...second.takes.map(item => item.start)]
+    .map(lineOf).sort((a, b) => a.start - b.start);
+  const regionStart = ranges[0].start;
+  const regionEnd = lineOf(filmShotEnd(body, second)).end;
+  let joined = '';
+  let at = regionStart;
+  for (const range of ranges) {
+    joined += body.slice(at, range.start);
+    at = range.end;
+  }
+  joined += body.slice(at, regionEnd);
+  const indent = lineIndent(body, kept.markerStart);
+  const filenames = new Set();
+  const takeNotes = [...kept.takes, ...other.takes]
+    .filter(item => !filenames.has(item.filename) && filenames.add(item.filename))
+    .map(item => `${indent}${body.slice(item.start, item.end)}${eol}`);
+  const marker = `${indent}${withShotLength(kept, roundMs(second.endSec - first.startSec))}${eol}`;
+  // Removing the other shot's lines can leave a run of blank lines where it began; one blank line separates blocks.
+  const rest = joined.replace(/(?:[ \t]*\r?\n){3,}/g, eol + eol).replace(/^(?:[ \t]*\r?\n)+/, '');
+  const merged = marker + takeNotes.join('') + rest;
+  // The region ended on a line break; keep the break before what follows when the merged text no longer has one.
+  const tail = body.slice(regionEnd);
+  return { body: body.slice(0, regionStart) + (tail && !/\n$/.test(merged) ? merged + eol : merged) + tail, removedId: other.sceneId };
+}
