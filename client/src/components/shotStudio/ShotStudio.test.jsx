@@ -160,6 +160,20 @@ describe('ShotClipTimingBar', () => {
     expect(onSave).toHaveBeenCalledWith(-1);
   });
 
+  it('puts the preview back when a drag is cancelled, and never reads a negative file time', () => {
+    const onSave = vi.fn();
+    const onPreview = vi.fn();
+    render(<PreviewingBar clipSec={8} shotSec={4} startSec={10} offsetFromEnd onSave={onSave} onPreview={onPreview} />);
+    expect(screen.getByText('Cut 0s → 0s')).toBeInTheDocument();
+    screen.getByTestId('clip-window-scrubber').getBoundingClientRect = () => ({ left: 0, width: 800 });
+    const handle = screen.getByTestId('clip-window-handle');
+    fireEvent(handle, new MouseEvent('pointerdown', { bubbles: true, clientX: 100 }));
+    fireEvent(handle, new MouseEvent('pointermove', { bubbles: true, clientX: 500 }));
+    fireEvent(handle, new MouseEvent('pointercancel', { bubbles: true }));
+    expect(onPreview.mock.lastCall[0]).toBe(10);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   // The track shrinks as the overhang does; the release must save the frame last previewed.
   it('saves what it previewed when a drag shortens an overhang', () => {
     const onSave = vi.fn();

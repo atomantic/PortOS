@@ -116,7 +116,7 @@ export function CutWindowScrubber({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums text-port-text-muted">
         <span>Source {roundSec(clipSec)}s ({Math.round(clipSec * fps)} fr)</span>
         {/* Read in play order, so a reversed cut counts down the file. */}
-        <span>Cut {roundSec(offsetFromEnd ? Math.min(clipSec, windowEnd) : Math.max(0, windowStart))}s → {roundSec(offsetFromEnd ? Math.max(0, windowStart) : Math.min(clipSec, windowEnd))}s</span>
+        <span>Cut {roundSec(clamp(offsetFromEnd ? windowEnd : windowStart, 0, clipSec))}s → {roundSec(clamp(offsetFromEnd ? windowStart : windowEnd, 0, clipSec))}s</span>
       </div>
       <div
         ref={trackRef}
@@ -136,7 +136,12 @@ export function CutWindowScrubber({
           onPointerDown={onWindowPointerDown}
           onPointerMove={onWindowPointerMove}
           onPointerUp={onWindowPointerUp}
-          onPointerCancel={() => { dragRef.current = null; setDraggingSec(null); }}
+          onPointerCancel={() => {
+            // Nothing is saved, so put a live preview back where the gesture began.
+            if (dragRef.current) preview(dragRef.current.originStart);
+            dragRef.current = null;
+            setDraggingSec(null);
+          }}
           className={`touch-none absolute inset-y-0.5 flex rounded-sm border border-port-accent bg-port-accent/30 ${disabled ? '' : 'cursor-grab active:cursor-grabbing'}`}
           style={{ left: `${leftPct}%`, right: `${coveredRightPct}%` }}
         />
