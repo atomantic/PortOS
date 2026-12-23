@@ -29,6 +29,11 @@ vi.mock('../services/apiHtmlPages.js', () => ({
   deleteHtmlStoryTask: vi.fn(),
   htmlPageFileUrl: (id, index) => `/api/html-pages/runs/${id}/pages/${index}/file`,
 }));
+vi.mock('../services/apiImageVideo.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  listMediaAnnotations: vi.fn(async () => ({ annotations: {} })),
+  setMediaAnnotation: vi.fn(async (key, patch) => ({ key, entry: { own: { authorName: '', starred: false, note: '', ...patch, updatedAt: '2026-11-22T12:00:00Z' }, others: [] } })),
+}));
 vi.mock('../lib/clipboard.js', () => ({ copyToClipboard: vi.fn(async () => true) }));
 vi.mock('../components/htmlPages/HtmlPreviewFrame', () => ({
   default: ({ html, title, onExpand }) => (
@@ -90,6 +95,7 @@ import { PLAYER_BRIDGE_SOURCE } from '../lib/htmlPreviewDoc';
 import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_BASELINE_V2, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, HTML_STORY_CHALLENGES } from '../../../server/lib/htmlStoryBench.js';
 import { createHtmlStoryTask, deleteHtmlPageRun, deleteHtmlStoryTask, getHtmlPageFilePath, getHtmlPageRun, listHtmlPageModels, listHtmlPageRuns, resumeHtmlPageRun, startHtmlPageRuns, updateHtmlStoryTask } from '../services/apiHtmlPages.js';
 import { copyToClipboard } from '../lib/clipboard.js';
+import { listMediaAnnotations, setMediaAnnotation } from '../services/apiImageVideo.js';
 
 const CATALOG = {
   models: [
@@ -271,6 +277,38 @@ describe('HtmlPages', () => {
     // Why a page scored low is shown under its frame, including a cut-off generation.
     expect(within(comparison).getAllByText('Failed: Complete HTML document').length).toBeGreaterThan(0);
     expect(within(comparison).getAllByText(/Stopped at the token limit/).length).toBeGreaterThan(0);
+  });
+
+  it('rates a gallery page good or bad with a note, and filters the gallery by rating', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(cb) { this.cb = cb; }
+      observe() { this.cb([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    const page = (theme) => ({ theme, passed: 6, total: 6, elapsedMs: 1000, bytes: 100, checks: [] });
+    listHtmlPageRuns.mockResolvedValue([run('r1', 'example-a:7b', { pages: [page('One'), page('Two')] })]);
+    listMediaAnnotations.mockResolvedValue({ annotations: {
+      'html-page:r1~1': { own: { authorName: '', starred: false, rating: 'bad', note: 'Too busy', updatedAt: '2026-11-22T11:00:00Z' }, others: [] },
+    } });
+    renderPage('/html-pages/gallery');
+
+    const label = 'example-a:7b — page 1';
+    fireEvent.click(await screen.findByRole('button', { name: `Good, ${label}` }));
+    await waitFor(() => expect(setMediaAnnotation).toHaveBeenCalledWith('html-page:r1~0', { rating: 'good' }, { silent: true }));
+    expect(screen.getByRole('button', { name: `Good, ${label}` })).toHaveAttribute('aria-pressed', 'true');
+    expect(listMediaAnnotations).toHaveBeenCalledWith(expect.objectContaining({ kinds: ['html-page'] }));
+
+    fireEvent.click(screen.getByRole('button', { name: `Add note, ${label}` }));
+    const note = screen.getByRole('textbox', { name: `Note, ${label}` });
+    fireEvent.change(note, { target: { value: 'Lovely motion' } });
+    fireEvent.blur(note);
+    await waitFor(() => expect(setMediaAnnotation).toHaveBeenCalledWith('html-page:r1~0', { note: 'Lovely motion' }, { silent: true }));
+
+    // The second page was rated bad on another visit.
+    expect(screen.getByRole('button', { name: 'Bad, example-a:7b — page 2' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Filter by rating' })).getByRole('button', { name: /Bad/ }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByText('1 page')).toBeInTheDocument();
   });
 
   it('shows every stored page in a gallery, newest first, with its model, time, tok/s and tokens, and filters by model', async () => {

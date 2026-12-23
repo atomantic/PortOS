@@ -10,6 +10,11 @@ vi.mock('../moodBoard/index.js', () => ({ listBoards: stores.listBoards }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: stores.listProjectFields }));
 vi.mock('../writersRoom/filmTakeUsage.js', () => ({ listFilmTakeOutcomes: stores.listFilmTakeOutcomes }));
 vi.mock('../mediaAssetIndex/db.js', () => ({ listAssetPrompts: stores.listAssetPrompts }));
+const creative = vi.hoisted(() => ({ getTrack: vi.fn(), getDawSession: vi.fn(), getRun: vi.fn(), getCodeAnimationJobRecord: vi.fn() }));
+vi.mock('../tracks/index.js', () => ({ getTrack: creative.getTrack }));
+vi.mock('../dawSessions/index.js', () => ({ getDawSession: creative.getDawSession }));
+vi.mock('../htmlPages/db.js', () => ({ getRun: creative.getRun }));
+vi.mock('../codeAnimation/jobStore.js', () => ({ getCodeAnimationJobRecord: creative.getCodeAnimationJobRecord }));
 
 const { readTasteReactions, sketchReaction, MAX_ROWS_PER_GROUP } = await import('./tasteReactions.js');
 
@@ -62,6 +67,43 @@ describe('readTasteReactions', () => {
     expect(reactions[0].link).toBe('/media/history?preview=image%3Aa.png');
     // The starred reference has no text to learn from, so it is counted only.
     expect(stateOf(sources, 'annotation').count).toBe(4);
+  });
+
+  it('reads ratings on tracks, takes, DAW projects, HTML pages and animations from their own stores', async () => {
+    const rated = (rating, note = '') => ({ own: { starred: false, rating, note, updatedAt: day(6) }, others: [] });
+    stores.listAnnotations.mockResolvedValue({
+      'track:t-1': rated('good'),
+      'track-take:t-1~r-2': rated('bad', 'Too busy in the drums'),
+      'daw-project:s-1': rated('good'),
+      'html-page:htmlpages-1~1': rated('bad'),
+      'code-animation:job-1': rated('good'),
+      'track:gone': rated('good'),
+    });
+    creative.getTrack.mockImplementation(async (id) => (id === 't-1'
+      ? { id, title: 'Night drive', prompt: 'warm synth pop', engine: 'suno', renders: [{ id: 'r-2', prompt: 'faster take', codeProvenance: { language: 'synth' } }] }
+      : null));
+    creative.getDawSession.mockResolvedValue({ id: 's-1', title: 'Sketch', lanes: [{ name: 'Bass' }] });
+    creative.getRun.mockResolvedValue({ id: 'htmlpages-1', modelId: 'm-1', themes: ['a', 'a pricing page'], pages: [{}, {}] });
+    creative.getCodeAnimationJobRecord.mockResolvedValue({ id: 'job-1', title: 'Orbit', input: { concept: 'planets circle a lamp' } });
+    const { reactions } = await readTasteReactions();
+    const rows = Object.fromEntries(reactions.map((row) => [row.key, [row.verdict, row.domain, row.subject, row.link]]));
+    expect(rows).toEqual({
+      'track:t-1': ['like', 'music', 'Night drive. warm synth pop. Engine: suno', '/music/tracks/t-1'],
+      'track-take:t-1~r-2': ['dislike', 'music', 'Night drive. faster take. Engine: synth', '/music/tracks/t-1'],
+      'daw-project:s-1': ['like', 'music', 'Sketch. Lanes: Bass', '/music/daw/s-1'],
+      'html-page:htmlpages-1~1': ['dislike', 'image', 'a pricing page. Model: m-1', '/html-pages/gallery/htmlpages-1/2'],
+      'code-animation:job-1': ['like', 'video', 'Orbit. planets circle a lamp', '/code-animation/job-1'],
+    });
+    expect(byKey(reactions, 'track-take:t-1~r-2').note).toBe('Too busy in the drums');
+    expect(stores.listAssetPrompts).not.toHaveBeenCalled();
+  });
+
+  it('keeps a rated creative item\'s note when its store cannot be read', async () => {
+    stores.listAnnotations.mockResolvedValue({ 'track:t-1': { own: { starred: false, rating: 'bad', note: 'Flat mix', updatedAt: day(6) }, others: [] } });
+    creative.getTrack.mockRejectedValue(new Error('db down'));
+    const { reactions, sources } = await readTasteReactions();
+    expect(reactions).toEqual([expect.objectContaining({ key: 'track:t-1', verdict: 'dislike', note: 'Flat mix', subject: '', link: null })]);
+    expect(stateOf(sources, 'annotation').state).toBe('ready');
   });
 
   it('reads a board as its composed look, its reference kit and its pins', async () => {

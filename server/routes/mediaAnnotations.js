@@ -1,6 +1,6 @@
 /**
  *   GET    /api/media/annotations
- *     Optional kind and up to 100 keys (repeat keys for each value). Both filters apply when supplied.
+ *     Optional kind and up to 100 keys (repeat kind or keys for each value). Both filters apply when supplied.
  *     → { annotations: { [key]: { own: { authorName, starred, note, updatedAt } | null,
  *                                  others: [{ instanceId, authorName, starred, note, updatedAt }] } } }
  *   PATCH  /api/media/annotations/bulk
@@ -10,9 +10,11 @@
  *     body: { starred?: boolean, rating?: 'good' | 'bad' | null, note?: string } — writes the local-author entry
  *     → { key, entry: { own, others } }
  *
- * Key shape: `<kind>:<ref>` where kind ∈ {image, video, image-ref} and ref has
- * no `:`. image/video match mediaCollections.js and normalize.js (`item.key`);
- * image-ref is a /data/image-refs file (see mediaAnnotationKey on the client).
+ * Key shape: `<kind>:<ref>` where kind is in ANNOTATION_KINDS (server/lib/mediaItemKey.js)
+ * and ref has no `:`. image/video match mediaCollections.js and normalize.js (`item.key`);
+ * image-ref is a /data/image-refs file (see mediaAnnotationKey on the client); the
+ * creative kinds (tracks, takes, DAW projects, HTML pages, code animations) are
+ * built by client/src/lib/creativeAnnotationKeys.js.
  */
 
 import { bulkPatchSchema, patchSchema } from '../lib/mediaAnnotationsValidation.js';

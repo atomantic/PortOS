@@ -29,6 +29,12 @@ import { LANE_KIND_LABELS } from './dawArrangement.js';
 import { newCodeLane, synthSourceBpm } from './dawLaneStarters.js';
 import { isLibraryAudioName } from './dawWav.js';
 import { useDawSessionList } from './useDawSessionList.js';
+import { useAnnotationMap } from '../../../hooks/useMediaAnnotations';
+import {
+  CREATIVE_ANNOTATION_KINDS as RATED, dawProjectAnnotationKey, trackAnnotationKey, trackTakeAnnotationKey,
+} from '../../../lib/creativeAnnotationKeys.js';
+import CreativeRating from '../../media/CreativeRating';
+import RatingFilterChips from '../../media/RatingFilterChips';
 
 const ENGINE_FILTERS = [
   { id: '', label: 'All' },
@@ -54,6 +60,19 @@ const BROWSER_TABS = [
   { id: 'bundles', label: 'Bundles' },
 ];
 
+const BROWSER_RATING_KINDS = [RATED.dawProject, RATED.track, RATED.trackTake];
+
+/** Track ids whose song or any take carries `rating` — a rated take makes its track worth finding. */
+function trackIdsRated(annotations, rating) {
+  const ids = new Set();
+  for (const [key, entry] of Object.entries(annotations)) {
+    if (entry.rating !== rating) continue;
+    if (key.startsWith(`${RATED.track}:`)) ids.add(key.slice(RATED.track.length + 1));
+    else if (key.startsWith(`${RATED.trackTake}:`)) ids.add(key.slice(RATED.trackTake.length + 1).split('~')[0]);
+  }
+  return ids;
+}
+
 const kindLabel = (kind) => LANGUAGE_LABELS[kind] || LANE_KIND_LABELS[kind] || kind;
 
 const matchesEngine = (filter, kinds) => {
@@ -62,7 +81,7 @@ const matchesEngine = (filter, kinds) => {
   return kinds.includes(filter);
 };
 
-function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake }) {
+function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake, ratings }) {
   const [state, setState] = useState({ status: 'loading', track: null, error: '' });
   useEffect(() => {
     let live = true;
@@ -85,9 +104,11 @@ function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake }) 
         const name = `${label}${render.durationSec ? ` · ${formatTimecode(render.durationSec)}` : ''}${isActive ? ' · active' : ''}`;
         return (
           <li key={render.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="min-w-0 truncate text-gray-300">
+            <span className="min-w-0 truncate text-port-text">
               {name}
             </span>
+            <CreativeRating annotationKey={trackTakeAnnotationKey(trackId, render.id)} annotations={ratings.annotations}
+              onUpdate={ratings.updateAnnotation} label={name} />
             <span className="flex items-center gap-1">
               <button type="button" className="port-studio-btn text-[11px]" aria-label={`Open in DAW, ${name}`} disabled={busy} onClick={() => onOpenTake(trackId, render.id)}>
                 Open in DAW
@@ -117,6 +138,8 @@ function BrowserBody({
   const [tab, setTab] = useState('projects');
   const [query, setQuery] = useState('');
   const [engineFilter, setEngineFilter] = useState('');
+  const [ratingFilter, setRatingFilter] = useState(null);
+  const ratings = useAnnotationMap({ kinds: BROWSER_RATING_KINDS });
   const [showNew, setShowNew] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newBpm, setNewBpm] = useState(120);
@@ -220,15 +243,18 @@ function BrowserBody({
 
   // The project page lists newest edits first; the modal keeps the server order.
   const ordered = (items) => (embedded ? [...items].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')) : items);
+  const ratedTrackIds = useMemo(() => (ratingFilter ? trackIdsRated(ratings.annotations, ratingFilter) : null), [ratings.annotations, ratingFilter]);
   const filteredSessions = useMemo(() => ordered(list.sessions.filter((session) => {
     const kinds = session.kinds ?? [];
+    if (ratingFilter && ratings.annotations[dawProjectAnnotationKey(session.id)]?.rating !== ratingFilter) return false;
     return matchesEngine(engineFilter, kinds) && matchesQuery(session.title, ...kinds.map(kindLabel));
-  })), [list.sessions, engineFilter, query, embedded]);
+  })), [list.sessions, engineFilter, query, embedded, ratingFilter, ratings.annotations]);
 
   const filteredLibrary = useMemo(() => ordered(list.library.filter((item) => {
     const kinds = item.language ? [item.language] : ['audio'];
+    if (ratedTrackIds && !ratedTrackIds.has(item.trackId)) return false;
     return matchesEngine(engineFilter, kinds) && matchesQuery(item.title, item.artist, item.language, kindLabel(item.language));
-  })), [list.library, engineFilter, query, embedded]);
+  })), [list.library, engineFilter, query, embedded, ratedTrackIds]);
 
   const listClass = embedded ? 'grid gap-2 sm:grid-cols-2 xl:grid-cols-3' : 'divide-y divide-port-border rounded-lg border border-port-border bg-port-card';
   const itemClass = embedded ? 'rounded-lg border border-port-border bg-port-card' : '';
@@ -300,12 +326,15 @@ function BrowserBody({
                 className={`rounded border px-2 py-0.5 text-[11px] transition-colors ${
                   engineFilter === filter.id
                     ? 'border-port-accent bg-port-accent/15 text-port-text'
-                    : 'border-port-border bg-port-bg text-port-text-muted hover:border-port-accent hover:text-white'
+                    : 'border-port-border bg-port-bg text-port-text-muted hover:border-port-accent hover:text-port-text'
                 }`}
               >
                 {filter.label}
               </button>
             ))}
+            <span className="flex items-center gap-1" role="group" aria-label="Filter by rating">
+              <RatingFilterChips value={ratingFilter} onChange={setRatingFilter} />
+            </span>
           </div>
         )}
       </div>
@@ -343,16 +372,18 @@ function BrowserBody({
                           >
                             <span className="flex items-center gap-2">
                               <AudioWaveform className="h-3.5 w-3.5 shrink-0 text-port-accent" aria-hidden="true" />
-                              <span className="truncate text-sm font-medium text-white">{session.title}</span>
+                              <span className="truncate text-sm font-medium text-port-text">{session.title}</span>
                               {active && <span className="rounded bg-port-accent/20 px-1.5 py-0.5 text-[10px] text-port-accent">Open</span>}
                               {(session.kinds ?? []).map((kind) => (
-                                <span key={kind} className="rounded bg-port-border px-1.5 py-0.5 text-[10px] text-gray-300">{kindLabel(kind)}</span>
+                                <span key={kind} className="rounded bg-port-border px-1.5 py-0.5 text-[10px] text-port-text">{kindLabel(kind)}</span>
                               ))}
                             </span>
                             <span className="block pl-5 text-[11px] text-port-text-muted">
                               {session.bpm ?? 120} BPM · {(session.timeSignature ?? [4, 4]).join('/')} · {session.laneCount ?? 0} {(session.laneCount ?? 0) === 1 ? 'lane' : 'lanes'}{session.updatedAt ? ` · edited ${timeAgo(session.updatedAt)}` : ''}
                             </span>
                           </button>
+                          <CreativeRating annotationKey={dawProjectAnnotationKey(session.id)} annotations={ratings.annotations}
+                            onUpdate={ratings.updateAnnotation} label={session.title} />
                           <div className="flex items-center gap-1">
                             <a
                               className="port-studio-btn text-[11px]"
@@ -400,16 +431,18 @@ function BrowserBody({
                               <span className="flex items-center gap-2">
                                 {isOpening ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-port-accent" />
                                   : item.language ? <Code2 className="h-3.5 w-3.5 shrink-0 text-port-accent" aria-hidden="true" />
-                                    : <Music className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden="true" />}
-                                <span className="truncate text-sm font-medium text-white">{item.title || 'Untitled'}</span>
+                                    : <Music className="h-3.5 w-3.5 shrink-0 text-port-text-muted" aria-hidden="true" />}
+                                <span className="truncate text-sm font-medium text-port-text">{item.title || 'Untitled'}</span>
                                 {item.language && (
-                                  <span className="rounded bg-port-border px-1.5 py-0.5 text-[10px] text-gray-300">{kindLabel(item.language)}</span>
+                                  <span className="rounded bg-port-border px-1.5 py-0.5 text-[10px] text-port-text">{kindLabel(item.language)}</span>
                                 )}
                               </span>
                               <span className="block pl-5 text-[11px] text-port-text-muted">
                                 {[item.artist, item.durationSec ? formatDurationSec(item.durationSec) : '', item.renderCount ? `${item.renderCount} ${item.renderCount === 1 ? 'take' : 'takes'}` : ''].filter(Boolean).join(' · ') || 'Open in DAW'}
                               </span>
                             </button>
+                            <CreativeRating annotationKey={trackAnnotationKey(item.trackId)} annotations={ratings.annotations}
+                              onUpdate={ratings.updateAnnotation} label={item.title || 'Untitled'} />
                             <div className="flex items-center gap-1">
                               {currentSessionId && item.audioFilename && onAddTakeToSession && (
                                 <button
@@ -443,6 +476,7 @@ function BrowserBody({
                               trackId={item.trackId}
                               hasSession={Boolean(currentSessionId && onAddTakeToSession)}
                               busy={!!busyKey}
+                              ratings={ratings}
                               onOpenTake={(trackId, renderId) => handleOpenTrack(trackId, renderId)}
                               onAddTake={(take) => runAction(`take:${take.renderId}`, async () => {
                                 await onAddTakeToSession(take);
@@ -459,7 +493,9 @@ function BrowserBody({
 
               {!filteredSessions.length && !filteredLibrary.length && (
                 <p className="rounded-lg border border-dashed border-port-border p-4 text-center text-xs text-port-text-muted">
-                  No matching projects or tracks. Create a new project above, or try one of the PortOS Synth demos.
+                  {ratingFilter
+                    ? `No ${ratingFilter === 'good' ? 'good' : 'bad'}-rated projects or tracks match.`
+                    : 'No matching projects or tracks. Create a new project above, or try one of the PortOS Synth demos.'}
                 </p>
               )}
             </>
@@ -471,7 +507,7 @@ function BrowserBody({
             {filteredDemos.map((demo) => (
               <li key={demo.id} className="flex items-center justify-between gap-2 rounded-lg border border-port-border bg-port-card p-3">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-white">{demo.title}</p>
+                  <p className="truncate text-sm font-medium text-port-text">{demo.title}</p>
                   <p className="text-[11px] text-port-text-muted">{kindLabel(demo.language)} · Built-in demo</p>
                 </div>
                 <button type="button" className="port-studio-btn port-studio-btn-primary shrink-0" aria-label={`Open ${demo.title}`} disabled={!!busyKey} onClick={() => handleOpenDemo(demo)}>
@@ -495,7 +531,7 @@ function BrowserBody({
                 const name = file.label || file.title || file.filename;
                 return (
                 <li key={file.filename} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                  <span className="min-w-0 flex-1 truncate text-gray-200" title={file.filename}>
+                  <span className="min-w-0 flex-1 truncate text-port-text" title={file.filename}>
                     {name}
                   </span>
                   <div className="flex items-center gap-1">
@@ -573,7 +609,7 @@ export default function DawProjectBrowser({
     <Modal open={open} onClose={onClose} ariaLabel="DAW projects and tracks" size="lg"
       panelClassName="rounded-lg border border-port-border bg-port-card p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-port-text">
           <FolderOpen className="h-4 w-4 text-port-accent" aria-hidden="true" /> Projects &amp; Library
         </h2>
         {currentSessionId && onCloseProject && (

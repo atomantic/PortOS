@@ -20,6 +20,7 @@ import { useSocketSubscription } from '../../hooks/useSocketSubscription';
 import toast from '../ui/Toast';
 import CodeAnimationGallery from './CodeAnimationGallery';
 
+vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({ ...await importOriginal(), listMediaAnnotations: vi.fn(async () => ({ annotations: {} })) }));
 vi.mock('../ui/Toast');
 
 const changed = (event) => socket.on.mock.calls.find(([name]) => name === 'code-animation:changed')[1](event);
@@ -89,9 +90,11 @@ describe('CodeAnimationGallery', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows loading while the first page is pending', () => {
+  it('shows loading while the first page is pending', async () => {
     listCodeAnimationJobPage.mockReturnValueOnce(new Promise(() => {}));
     render(<MemoryRouter><CodeAnimationGallery /></MemoryRouter>);
+    // Lets the ratings read settle; the page read stays pending.
+    await act(async () => {});
 
     expect(screen.getByText('Loading animations…')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();

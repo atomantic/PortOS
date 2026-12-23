@@ -20,6 +20,11 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import BenchmarkFilmGallery from './BenchmarkFilmGallery';
 import toast from '../ui/Toast';
 import { jobStatusTone } from '../../lib/jobStatusTone.js';
+import { useAnnotationMap } from '../../hooks/useMediaAnnotations';
+import { CREATIVE_ANNOTATION_KINDS, codeAnimationAnnotationKey } from '../../lib/creativeAnnotationKeys.js';
+import CreativeRating from '../media/CreativeRating';
+
+const ANIMATION_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.codeAnimation];
 
 const STATUS = {
   running: { icon: Clock3, label: 'In progress' },
@@ -48,7 +53,7 @@ function PosterPlaceholder({ item, capturing }) {
   return <ImageOff className="h-8 w-8 text-port-text-muted" aria-hidden="true" />;
 }
 
-function GalleryCard({ item, capturing, canceling, confirming, deleting, onCancel, onRequestDelete, onCancelDelete, onConfirmDelete }) {
+function GalleryCard({ item, capturing, canceling, confirming, deleting, onCancel, onRequestDelete, onCancelDelete, onConfirmDelete, ratings }) {
   const status = STATUS[item.status] || STATUS.failed;
   const StatusIcon = status.icon;
   const title = item.title || 'Untitled animation';
@@ -76,6 +81,12 @@ function GalleryCard({ item, capturing, canceling, confirming, deleting, onCance
           </div>
         </div>
       </Link>
+      {item.status === 'completed' && (
+        <div className="mt-1 flex flex-wrap items-center gap-1">
+          <CreativeRating annotationKey={codeAnimationAnnotationKey(item.id)} annotations={ratings.annotations}
+            onUpdate={ratings.updateAnnotation} label={title} />
+        </div>
+      )}
       {item.status === 'running' && (
         <button type="button" onClick={() => onCancel(item)} disabled={canceling}
           aria-label={`Cancel ${title}`}
@@ -154,6 +165,7 @@ export default function CodeAnimationGallery() {
     }
   }, [items, setItems, mounted]);
 
+  const ratings = useAnnotationMap({ kinds: ANIMATION_RATING_KINDS });
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const [canceling, setCanceling] = useState(() => new Set());
   const [deleting, setDeleting] = useState(() => new Set());
@@ -205,7 +217,7 @@ export default function CodeAnimationGallery() {
           {items.map((item) => (
             <GalleryCard key={item.id} item={item} capturing={capturing.has(item.id)}
               canceling={canceling.has(item.id)} confirming={isConfirming(item.id)} deleting={deleting.has(item.id)}
-              onCancel={handleCancel} onRequestDelete={requestDelete} onCancelDelete={cancelDelete} onConfirmDelete={handleDelete} />
+              onCancel={handleCancel} onRequestDelete={requestDelete} onCancelDelete={cancelDelete} onConfirmDelete={handleDelete} ratings={ratings} />
           ))}
         </div>
       )}

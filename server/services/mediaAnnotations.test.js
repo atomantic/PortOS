@@ -90,6 +90,15 @@ describe('mediaAnnotations service (multi-author)', () => {
     await expect(svc.setAnnotation('image:a.png', { rating: 'rejected' })).rejects.toMatchObject({ code: svc.ERR_VALIDATION });
   });
 
+  it('rates and notes the other creative outputs and lists them by kind', async () => {
+    await svc.setAnnotation('track-take:trk-1~r-2', { rating: 'bad', note: 'Drums too busy' });
+    await svc.setAnnotation('html-page:htmlpages-1~0', { rating: 'good' });
+    const takes = await svc.listAnnotations({ kind: 'track-take' });
+    expect(Object.keys(takes)).toEqual(['track-take:trk-1~r-2']);
+    expect(takes['track-take:trk-1~r-2'].own).toMatchObject({ rating: 'bad', note: 'Drums too busy' });
+    await expect(svc.setAnnotation('song:trk-1', { rating: 'good' })).rejects.toMatchObject({ code: svc.ERR_VALIDATION });
+  });
+
   it('rates a reference sheet under image-ref:, kept apart from a same-named gallery image', async () => {
     await svc.setAnnotation('image-ref:sheet.png', { rating: 'good' });
     const all = await svc.listAnnotations();

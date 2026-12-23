@@ -38,8 +38,23 @@ export const isValidKey = (key) => parseKey(key) !== null;
 
 // Annotations (star/rating/note) also cover files under /data/image-refs —
 // reference sheets and upload-only references with no gallery record — as
-// `image-ref:<file>`. Collections and mood boards keep the narrower `isValidKey`.
-export const ANNOTATION_KINDS = [...ITEM_KINDS, 'image-ref'];
+// `image-ref:<file>`, and the other creative outputs an agent makes for review
+// (CREATIVE_ANNOTATION_KINDS). Collections and mood boards keep the narrower `isValidKey`.
+export const CREATIVE_ANNOTATION_KINDS = Object.freeze({
+  // A music library track (the song as a whole): `track:<trackId>`.
+  track: 'track',
+  // One take of a track: `track-take:<trackId>~<renderId>`.
+  trackTake: 'track-take',
+  // A DAW project (arrangement session): `daw-project:<sessionId>`.
+  dawProject: 'daw-project',
+  // One generated HTML page: `html-page:<runId>~<pageIndex>`.
+  htmlPage: 'html-page',
+  // One Code Animation generation: `code-animation:<jobId>`.
+  codeAnimation: 'code-animation',
+});
+// Joins the two ids of a compound ref. Neither id format allows it, and `:` is reserved.
+export const ANNOTATION_REF_SEPARATOR = '~';
+export const ANNOTATION_KINDS = [...ITEM_KINDS, 'image-ref', ...Object.values(CREATIVE_ANNOTATION_KINDS)];
 const ANNOTATION_KIND = new Set(ANNOTATION_KINDS);
 
 const parseAnnotationKey = parseKeyOf(ANNOTATION_KIND);

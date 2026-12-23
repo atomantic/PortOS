@@ -23,7 +23,10 @@ import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useCoalescedRead from '../../../hooks/useCoalescedRead';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { focusGroup } from '../../../lib/a11yKeyboard';
-import { formatBytes } from '../../../lib/formatters';
+import { formatBytes, timeAgo } from '../../../lib/formatters';
+import { useAnnotationMap } from '../../../hooks/useMediaAnnotations';
+import { CREATIVE_ANNOTATION_KINDS, trackAnnotationKey, trackTakeAnnotationKey } from '../../../lib/creativeAnnotationKeys.js';
+import CreativeRating from '../../media/CreativeRating';
 import { withUnlistedOption } from '../../../lib/withUnlistedOption';
 import ArtistPicker from '../ArtistPicker';
 import MusicGenPanel from '../MusicGenPanel';
@@ -66,6 +69,8 @@ const initialGenMode = (track) => {
   return track?.chiptuneScore ? 'chiptune' : 'audio';
 };
 
+const TRACK_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.track, CREATIVE_ANNOTATION_KINDS.trackTake];
+
 export default function DawTrackDetailsPanel({
   trackId, sessionTitle = '', onLinkTrack, onDeletedTrack, onImportTake, onLoadCodeTake, onOpenMidiInDaw,
 }) {
@@ -81,6 +86,7 @@ export default function DawTrackDetailsPanel({
   const [loadError, setLoadError] = useState(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [form, setForm] = useState(() => emptyForm(sessionTitle));
+  const ratings = useAnnotationMap({ kinds: TRACK_RATING_KINDS });
   const [saving, setSaving] = useState(false);
   const [openingDesigner, setOpeningDesigner] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -396,7 +402,7 @@ export default function DawTrackDetailsPanel({
     <section aria-label="Track details" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-accent/30 bg-port-accent/5 p-2">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-white">Generate wizard</p>
+          <p className="text-xs font-medium text-port-text">Generate wizard</p>
           <p className="text-[11px] text-port-text-muted">Concept → Description → Lyrics → Render</p>
         </div>
         <button
@@ -410,9 +416,17 @@ export default function DawTrackDetailsPanel({
         </button>
       </div>
 
+      {persisted && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] uppercase tracking-wider text-port-text-muted">Song rating</span>
+          <CreativeRating annotationKey={trackAnnotationKey(persisted.id)} annotations={ratings.annotations}
+            onUpdate={ratings.updateAnnotation} label={persisted.title || 'this track'} />
+        </div>
+      )}
+
       {persisted && (usage?.musicVideos?.length > 0 || usage?.games?.length > 0) && (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-port-text-muted">
-          <span className="uppercase tracking-wider text-gray-500">Used in:</span>
+          <span className="uppercase tracking-wider text-port-text-muted">Used in:</span>
           {usage.musicVideos.map((video) => (
             <Link key={video.id} to={`/music-video/${encodeURIComponent(video.id)}`} className="text-port-accent hover:underline">
               Music Video “{video.name || 'Untitled'}”
@@ -432,7 +446,7 @@ export default function DawTrackDetailsPanel({
           onChange={(event) => setForm((prev) => ({ ...prev, title: event.target.value }))}
           placeholder="Track title"
           maxLength={TRACK_TITLE_MAX}
-          className="w-full rounded border border-port-border bg-port-bg px-2.5 py-1.5 text-sm text-white"
+          className="w-full rounded border border-port-border bg-port-bg px-2.5 py-1.5 text-sm text-port-text"
         />
       </Field>
       <Field compact label="Artist">
@@ -448,7 +462,7 @@ export default function DawTrackDetailsPanel({
           id="daw-track-album"
           value={form.albumId}
           onChange={(event) => setForm((prev) => ({ ...prev, albumId: event.target.value }))}
-          className="w-full rounded border border-port-border bg-port-bg px-2.5 py-1.5 text-xs text-white"
+          className="w-full rounded border border-port-border bg-port-bg px-2.5 py-1.5 text-xs text-port-text"
         >
           <option value="">— Single (no album) —</option>
           {albumOptions.map((album) => <option key={album.id} value={album.id}>{album.title}</option>)}
@@ -461,7 +475,7 @@ export default function DawTrackDetailsPanel({
           rows={2}
           limit={TRACK_PROMPT_MAX}
           placeholder="Warm fingerpicked folk, breathy vocals, tape hiss, 90 BPM."
-          className="w-full rounded border border-port-border bg-port-bg px-2.5 py-1.5 text-xs text-white"
+          className="w-full rounded border border-port-border bg-port-bg px-2.5 py-1.5 text-xs text-port-text"
         />
       </Field>
       <Field compact label="Lyrics">
@@ -471,7 +485,7 @@ export default function DawTrackDetailsPanel({
           rows={5}
           limit={TRACK_LYRICS_MAX}
           placeholder={'[verse]\n…\n[chorus]\n…'}
-          className="w-full rounded border border-port-border bg-port-bg px-2.5 py-1.5 font-mono text-xs text-white"
+          className="w-full rounded border border-port-border bg-port-bg px-2.5 py-1.5 font-mono text-xs text-port-text"
         />
       </Field>
 
@@ -511,14 +525,14 @@ export default function DawTrackDetailsPanel({
               type="button"
               onClick={() => setGenMode(mode)}
               aria-pressed={genMode === mode}
-              className={`px-2.5 py-1 ${genMode === mode ? 'bg-port-accent/20 text-port-text' : 'bg-port-bg text-gray-400 hover:text-white'}`}
+              className={`px-2.5 py-1 ${genMode === mode ? 'bg-port-accent/20 text-port-text' : 'bg-port-bg text-port-text-muted hover:text-port-text'}`}
             >
               {label}
             </button>
           ))}
         </div>
         {!persisted && genMode === 'chiptune' ? (
-          <p className="text-xs text-gray-500">Save the track first, then generate a chiptune score.</p>
+          <p className="text-xs text-port-text-muted">Save the track first, then generate a chiptune score.</p>
         ) : genMode === 'drawn' && persisted?.waveSketch ? (
           <TrackWaveformHost track={persisted} description={form.prompt} lyrics={form.lyrics} title={form.title} onTrackUpdate={applyUpdate} />
         ) : genMode === 'chiptune' ? (
@@ -571,14 +585,14 @@ export default function DawTrackDetailsPanel({
               ) : libraryError ? (
                 <div className="p-2"><ListLoadError what="music library" error={libraryError} onRetry={openLibrary} retrying={libraryLoading} /></div>
               ) : !library.length ? (
-                <p className="p-2 text-xs text-gray-500">Music library is empty.</p>
+                <p className="p-2 text-xs text-port-text-muted">Music library is empty.</p>
               ) : (
                 <ul className="divide-y divide-port-border">
                   {library.map((item) => (
                     <li key={item.filename}>
                       <button type="button" onClick={(event) => { focusGroup(event.currentTarget.closest('[role="group"]')); attachFromLibrary(item.filename); }}
-                        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-gray-300 hover:bg-port-card">
-                        <Music2 className="h-3 w-3 shrink-0 text-gray-500" />
+                        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-port-text hover:bg-port-card">
+                        <Music2 className="h-3 w-3 shrink-0 text-port-text-muted" />
                         <span className="min-w-0 flex-1 truncate">{item.label || item.filename}</span>
                       </button>
                     </li>
@@ -589,7 +603,7 @@ export default function DawTrackDetailsPanel({
           )}
 
           {renders.length === 0 ? (
-            <p className="rounded border border-dashed border-port-border p-3 text-center text-xs text-gray-500">
+            <p className="rounded border border-dashed border-port-border p-3 text-center text-xs text-port-text-muted">
               No saved takes yet. Generate above, upload audio, or attach from library.
             </p>
           ) : (
@@ -605,6 +619,10 @@ export default function DawTrackDetailsPanel({
                   onDelete={deleteRender}
                   onSendToVideo={(rr) => rr?.audioFilename && navigate(`/media/video?mode=a2v&audioFilename=${encodeURIComponent(rr.audioFilename)}`)}
                   onOpenInDaw={onImportTake && render.audioFilename ? (rr) => onImportTake({ trackId: persisted.id, renderId: rr.id }) : undefined}
+                  rating={(
+                    <div className="flex flex-wrap items-center gap-1"><CreativeRating annotationKey={trackTakeAnnotationKey(persisted.id, render.id)} annotations={ratings.annotations}
+                      onUpdate={ratings.updateAnnotation} label={`take ${render.createdAt ? timeAgo(render.createdAt) : render.id}`} /></div>
+                  )}
                 />
               ))}
             </div>
@@ -620,7 +638,7 @@ export default function DawTrackDetailsPanel({
           {midiSource && (
             <div className="space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] uppercase tracking-wider text-gray-500">MIDI transcription</span>
+                <span className="text-[11px] uppercase tracking-wider text-port-text-muted">MIDI transcription</span>
                 <Link to={`/music-video/${encodeURIComponent(midiSource.id)}`} className="text-[11px] text-port-accent hover:underline">
                   from Music Video “{midiSource.name}” →
                 </Link>
