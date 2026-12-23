@@ -10,8 +10,9 @@
 import { join } from 'path';
 import { existsSync } from 'fs';
 import { lstat } from 'fs/promises';
-import { atomicWrite, copyFileGuarded, sha256File, unlinkGuarded } from '../../lib/fileUtils.js';
+import { atomicWrite, copyFileGuarded, rmGuarded, sha256File } from '../../lib/fileUtils.js';
 import { codedError } from '../../lib/codedError.js';
+import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { createSharedCopyDir, removeSharedCopyDir } from '../../lib/sharing/sharedCopies.js';
 import { namesLocation } from '../../lib/sharing/withoutLocation.js';
@@ -97,25 +98,33 @@ async function addCleanCopy(bucketPath, { hash, kind, refs }) {
     if (await sha256File(source) !== hash) return null;
     const clean = await copyBlobWithoutLocation(source, blobKind(kind), bucketPath);
     if (!clean) return null;
+    // The old file is deleted next, so the bytes in the folder must be whole. An earlier copy can have been cut short
+    // by a full disk or a restart; without it the next run writes a new one.
+    if (await sha256File(bucketBlobPath(bucketPath, clean)) !== clean) {
+      await rmGuarded(bucketBlobPath(bucketPath, clean));
+      return null;
+    }
     const sidecar = await readBucketFile(bucketPath, bucketBlobSidecarPath(bucketPath, hash), SIDECAR_MAX_BYTES).catch(() => null);
     if (sidecar && !existsSync(bucketBlobSidecarPath(bucketPath, clean))) await atomicWrite(bucketBlobSidecarPath(bucketPath, clean), sidecar);
     return clean;
   } finally { await removeSharedCopyDir(dir); }
 }
 
+/** Another install can have deleted the same file at the same time, so a file that is gone counts as deleted. */
 async function deleteBlob(bucketPath, hash) {
   try {
-    await unlinkGuarded(bucketBlobPath(bucketPath, hash));
+    for (const path of [bucketBlobPath(bucketPath, hash), bucketBlobSidecarPath(bucketPath, hash)]) await rmGuarded(path, { force: true });
+    return true;
   } catch (err) {
     console.warn(`⚠️ sharing.locations: old file not deleted: ${err.code || 'unknown'}`);
     return false;
   }
-  await unlinkGuarded(bucketBlobSidecarPath(bucketPath, hash)).catch(() => {});
-  return true;
 }
 
+const queueReplace = createKeyCachedQueue();
+
 /** Replace the located files. `located` lists the ones that are still there, `kept` the ones another install's share names. */
-export async function replaceBucketLocations(bucketId) {
+export const replaceBucketLocations = (bucketId) => queueReplace(bucketId, async () => {
   const bucket = await getBucket(bucketId);
   await assertPathUsable(bucket.path);
   const senderInstanceId = await getInstanceId();
@@ -143,4 +152,4 @@ export async function replaceBucketLocations(bucketId) {
   }
   console.log(`🧭 sharing: bucket=${bucket.id} locations replaced=${result.replaced.length} left=${result.located.length} kept=${result.kept.length} unchecked=${unchecked.length}`);
   return result;
-}
+});

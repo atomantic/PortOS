@@ -101,6 +101,24 @@ describe('filming locations in a bucket from an earlier version', () => {
     expect(await checkBucketLocations(bucket.id)).toMatchObject({ located: [], kept: ['beach.jpg'] });
   });
 
+  it('deletes an old file only when the clean copy in the folder is whole, and answers two clicks at once', async () => {
+    const located = shareAsBefore('image', 'beach.jpg', await photo(true));
+    writeManifest('mine', [located]);
+    await replaceBucketLocations(bucket.id);
+    const { hash } = manifest('mine').assetRefs[0];
+    writeFileSync(blob(located.hash), await photo(true));
+    writeManifest('mine', [located]);
+    writeFileSync(blob(hash), 'cut short');
+    expect(await replaceBucketLocations(bucket.id)).toMatchObject({ replaced: [], located: ['beach.jpg'] });
+    expect(existsSync(blob(located.hash))).toBe(true);
+    expect(manifest('mine').assetRefs).toEqual([located]);
+
+    const [first, second] = await Promise.all([replaceBucketLocations(bucket.id), replaceBucketLocations(bucket.id)]);
+    expect(first).toMatchObject({ replaced: ['beach.jpg'], located: [], unchecked: [] });
+    expect(second).toMatchObject({ replaced: [], located: [], unchecked: [] });
+    expect(sha256Hex(readFileSync(blob(hash)))).toBe(hash);
+  });
+
   it('deletes a file that a later share of the same record left behind, also when only an archived share names it', async () => {
     const orphan = shareAsBefore('image', 'orphan.jpg', await photo(true));
     const archived = shareAsBefore('image', 'archived.jpg', await sharp(await photo(true)).keepMetadata().png().toBuffer());
