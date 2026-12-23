@@ -8,10 +8,11 @@
  * Strength says how much a row proves:
  *   3  an explicit like or dislike, a written note, how a release was received
  *   2  a star, a composed board, a pin of the user's own render, an `ingredient` mark, a kept sketch
- *   1  a take selected in a finished video, a `bad` mark, a note on a take, a pinned import
+ *   1  a take chosen over others in a finished video, a `bad` mark, a note on a take, a pinned import
  * A `bad` mark is weak because it often means a broken render, and agents set
  * marks too. A take note is weak for the same reason: most of them record which
- * draft replaced the take.
+ * draft replaced the take. The only take of a shot is no choice at all: PortOS
+ * puts the first one in the shot by itself.
  */
 import { musicVideoCompletionOverride } from '../../lib/musicVideo/musicVideoCompletion.js';
 import { trimTo } from '../../lib/textUtils.js';
@@ -76,9 +77,9 @@ async function boardRows() {
         : { ...pin, key: `${shared.group}:${item.id}`, strength: 1 };
     });
     return [
-      style?.prompt && { ...shared, key: shared.group, strength: 2, at: style.composedAt, subject: style.prompt },
+      style?.prompt && { ...shared, whole: true, key: shared.group, strength: 2, at: style.composedAt, subject: style.prompt },
       taste && {
-        ...shared, key: `${shared.group}:kit`, strength: 2, at: taste.extractedAt,
+        ...shared, whole: true, key: `${shared.group}:kit`, strength: 2, at: taste.extractedAt,
         subject: joined([taste.feels, ...(taste.rules || [])]),
         // What would break THIS look, so it stays a note on the like.
         note: taste.avoid?.length ? `Avoids: ${taste.avoid.join('; ')}` : '',
@@ -109,10 +110,18 @@ function markRows(projects) {
   });
 }
 
+/** The takes that were picked where the shot had another one of that kind. */
+function chosenTakes({ takes }) {
+  const slotOf = ({ sceneId, kind }) => `${sceneId}/${kind}`;
+  const taken = new Map();
+  for (const take of takes) taken.set(slotOf(take), (taken.get(slotOf(take)) || 0) + 1);
+  return takes.filter((take) => take.selected && taken.get(slotOf(take)) > 1);
+}
+
 function pickRows(projects) {
   return projects
     .filter((project) => musicVideoCompletionOverride(project) ?? project.status === 'complete')
-    .flatMap((project) => project.takes.filter((take) => take.selected).map((take) => mediaRow(takeKey(take), {
+    .flatMap((project) => chosenTakes(project).map((take) => mediaRow(takeKey(take), {
       ...projectGroup(project), verdict: 'picked', strength: 1,
       // A take counts as picked once the video is finished, which can be weeks after it was made.
       at: musicVideoCompletionOverride(project) ? project.completion.markedAt : null,
@@ -128,13 +137,13 @@ function releaseRows(projects) {
     .map(([platform, post]) => ({
       ...projectGroup(project), key: `release:${project.id}:${platform}`, domain: 'video',
       verdict: RECEPTION[post.reception] || 'picked', strength: 3, at: post.ratedAt || post.postedAt,
-      subject: joined([project.name, project.concept.style, project.concept.prompt]),
-      note: joined([post.reception && `Received as ${post.reception} on ${platform}`, post.notes]),
+      subject: joined([post.reception && `Received as ${post.reception} on ${platform}`, project.name, project.concept.style, project.concept.prompt]),
+      note: post.notes,
       link: `/music-video/${encodeURIComponent(project.id)}/publish`,
     })));
 }
 
-// The sketches store (#25734) is not part of this version. Connect it with:
+// The sketches store (#25734) is not part of this version, so the source is left out. Connect it with:
 //   const listSketches = async () => (await import('../creativeSketches/store.js')).listSketches({ limit: 500 });
 const listSketches = async () => null;
 
@@ -161,15 +170,19 @@ export function sketchReaction(sketch) {
 
 const sketchRows = async () => (await listSketches())?.map(sketchReaction).filter(Boolean) ?? null;
 
-const stronger = (a, b) => b.strength - a.strength || String(b.at || '').localeCompare(String(a.at || ''));
+// What a whole board looks like says more than its newest pin.
+const stronger = (a, b) => b.strength - a.strength || Boolean(b.whole) - Boolean(a.whole) || String(b.at || '').localeCompare(String(a.at || ''));
 
-/** Keep the strongest row of each media item, with the note of a weaker one when it has none. */
+/**
+ * Keep the strongest row of each media item. An equally strong one can lend it a note.
+ * A weaker one cannot: a bookkeeping note on a take must not read as the user's words about a rated clip.
+ */
 function joinDuplicates(rows) {
   const byKey = new Map();
   for (const row of [...rows].sort(stronger)) {
     const kept = byKey.get(row.key);
     if (!kept) byKey.set(row.key, { ...row });
-    else kept.note ||= row.note;
+    else if (row.strength === kept.strength) kept.note ||= row.note;
   }
   return [...byKey.values()];
 }
@@ -206,14 +219,14 @@ export async function readTasteReactions({ since = null, limit = 60 } = {}) {
     release: projects.then(releaseRows),
     sketch: sketchRows(),
   };
-  const read = await Promise.all(Object.entries(readers).map(async ([source, rows]) => {
+  const read = (await Promise.all(Object.entries(readers).map(async ([source, rows]) => {
     try {
       return { source, rows: await rows };
     } catch (err) {
       console.log(`🎨 Taste evidence: ${source} could not be read: ${err.message}`);
-      return { source, rows: null };
+      return { source, failed: true };
     }
-  }));
+  }))).filter(({ rows, failed }) => rows || failed);
 
   const after = isoTime(since);
   const inWindow = (row) => !after || (row.at ? row.at > after : false);
@@ -245,9 +258,9 @@ export async function readTasteReactions({ since = null, limit = 60 } = {}) {
   const reactions = capGroups(joinDuplicates(found))
     .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
     .slice(0, limit)
-    .map(({ key, verdict, strength, domain, source, at, subject, note, link, context }) => ({
+    .map(({ key, verdict, strength, domain, source, at, subject, note, link, context, whole }) => ({
       key, verdict, strength, domain, source, at,
-      subject: trimTo(subject, SUBJECT_MAX), note: trimTo(note, NOTE_MAX), link, context: context || null,
+      subject: trimTo(subject, SUBJECT_MAX), note: trimTo(note, NOTE_MAX), link, context: context || null, ...(whole && { whole }),
     }));
   return { reactions, sources };
 }
