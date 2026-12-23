@@ -46,7 +46,7 @@ function CutFrame({ scene, settings, edge }) {
   };
   const window = filmShotSourceWindow(scene, settings);
   return <VideoFrame src={videoUrl(take.filename)} label={label} mirrored={settings?.mirror === true}
-    at={cutFrame} need={edge === 'before' ? window.requiredEndSec : window.startSec} />;
+    at={cutFrame} need={(edge === 'before') !== window.reversed ? window.requiredEndSec : window.startSec} />;
 }
 
 /** `clips` are the shot's clip takes `[{ filename, label }]`; `run` is the finished request a take came from, if any. */

@@ -154,3 +154,13 @@ it('shows the frames a 2x shot really cuts on, on both sides', () => {
   expect(load('Last frame of A')).toBe(119);
   expect(load('First frame of B')).toBe(25);
 });
+
+it('reports a short clip on the side of a reversed shot that reads its far end', () => {
+  const shot = (sceneId) => ({ sceneId, startSec: 0, endSec: 2, takes: [{ filename: `${sceneId}.mp4`, video: true }] });
+  render(<FilmReferenceFrames source="rehearsal.mp4" clips={[{ filename: 'take.mp4', label: 'Take' }]} runs={[]} length={2} guides={[]}
+    cut={{ shotId: 'ROW', previous: null, next: shot('B'), settings: { B: { reverse: true } } }} />);
+  const video = screen.getByLabelText('First frame of B');
+  Object.defineProperty(video, 'duration', { value: 1 });
+  fireEvent.loadedMetadata(video);
+  expect(screen.getByText('This clip ends at 1 s.')).toBeInTheDocument();
+});

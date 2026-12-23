@@ -26,7 +26,8 @@ import { getHistoryItem } from '../videoGen/history.js';
 const FRAME_W = 160;
 const FRAME_H = 90;
 const FRAME_BYTES = FRAME_W * FRAME_H * 3;
-const MIN_WINDOW_SEC = 0.05;
+// Just under one frame at 24 fps: a held Music Video shot plays exactly one.
+const MIN_WINDOW_SEC = 0.04;
 const MEMO_LIMIT = 100;
 
 const frameGate = createConcurrencyGate(3);

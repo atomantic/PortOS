@@ -137,6 +137,12 @@ describe('both editors share one comparison', () => {
     expect(list.at(-1).ref).toEqual({ kind: 'video', id: 'a.mp4' });
   });
 
+  it('runs an authored span past a returning window\'s out-point, as the render does', () => {
+    const owner = { sceneId: 'owner', startSec: 0, endSec: 2, videoHistoryId: 'a.mp4' };
+    const again = { sceneId: 'again', startSec: 4, endSec: 6, beatAligned: true, speedFps: 24, sourceTake: { sceneId: 'owner', offsetSec: 3 } };
+    expect(musicVideoCompareMedia([owner, again]).at(-1).trim).toEqual({ startSec: 3, endSec: 7 });
+  });
+
   it('trims a sped-up Film shot to its whole source window', () => {
     const [film] = filmCompareMedia([{ sceneId: 'S1', startSec: 0, endSec: 2, clipStartSec: 1, speedFps: 24, takes: [{ filename: 'a.mp4', video: true }] }]);
     expect(film.trim).toEqual({ startSec: 1, endSec: 5 });

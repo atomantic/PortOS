@@ -48,7 +48,9 @@ export function shotPlayedSourceWindow(scene, edit = selectedPerformanceInstruct
   const startSec = Math.max(0, start);
   // A negative offset holds the first frame for that long before the clip runs.
   const playedSec = shotPlayedSpanSec(scene) - Math.max(0, -start);
-  const endSec = Math.min(edit?.outSec ?? Infinity, startSec + playedSec * rate);
+  // As the render fits it (renderPlan.js beatSnapClips): an authored or repaired span runs past the edit out-point.
+  const ownsSpan = sceneUsesAuthoredTiming(scene) || selectedPerformanceInstruction(scene)?.repair;
+  const endSec = Math.min(ownsSpan ? Infinity : edit?.outSec ?? Infinity, startSec + playedSec * rate);
   return {
     startSec: round3(startSec),
     // A shot that is all hold still shows one frame.
