@@ -68,14 +68,27 @@ describe('enrichment write serialization (#14159)', () => {
   });
 
   it('applies a list save after an in-flight answer instead of interleaving', async () => {
+    const firstWrite = Promise.withResolvers();
+    const releaseFirst = Promise.withResolvers();
     let stalled = false;
     state.beforeWrite = async path => {
-      if (!stalled && path.endsWith(targetDoc)) { stalled = true; await turn(); await turn(); }
+      if (!stalled && path.endsWith(targetDoc)) {
+        stalled = true;
+        firstWrite.resolve();
+        await releaseFirst.promise;
+      }
     };
     const first = answer('Q1', 'Answer one');
-    await turn();
-    await saveEnrichmentListDocument(category, '# Saved list\n', [{ title: 'A' }, { title: 'B' }]);
-    await first;
+    // The answer first resolves its provider and acquires asynchronous backup
+    // admission. Wait until it is actually writing under withMetaLock.
+    await firstWrite.promise;
+    const save = saveEnrichmentListDocument(category, '# Saved list\n', [{ title: 'A' }, { title: 'B' }]);
+    try {
+      await turn();
+    } finally {
+      releaseFirst.resolve();
+      await Promise.all([first, save]);
+    }
 
     expect(await readDoc()).toBe('# Saved list\n');
     expect((await readMeta()).enrichment.questionsAnswered[category]).toBe(2);
