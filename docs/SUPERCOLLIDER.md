@@ -59,8 +59,9 @@ A source checksum mismatch stops the build.
 
 In **Music → Generate**, with the **Code** engine and the SuperCollider source
 in the editor, choose **Open part mixer**. Music Designer has no saved-take
-picker, so the mixer works on the code in the editor. SuperCollider renders the top-level `Ppar` as synchronized stereo pairs. Each
-part has a waveform, a level fader, mute and solo. A source comment like
+picker, so the mixer works on the code in the editor. SuperCollider renders
+the top-level `Ppar` as synchronized stereo pairs. Each part has a waveform, a
+level fader, mute and solo. A source comment like
 `// PortOS parts: Pad, Bass, Drums` names the parts in order; otherwise
 they are numbered. This supports 2–12 independent parts routed by the host;
 scores with custom output buses or no top-level `Ppar` can still play as
