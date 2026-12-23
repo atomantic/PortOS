@@ -628,6 +628,17 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     expect(dispatched).not.toHaveBeenCalled();
   });
 
+  it('refuses to restore a Video replica, whose owner would never receive it', async () => {
+    const { id, entryId } = await overwrittenDirector({ treatment: treatment('accepted', 'mine') }, { treatment: treatment('accepted', 'theirs') });
+    await setDirectorState(id, { workspace: 'video', videoReplica: true, status: 'complete', finalVideoId: 'video-1', videoFinalCut: { jobId: 'job-1' } });
+    await expect(resolver.resolveConflict(entryId, { action: 'restore-all' }))
+      .rejects.toMatchObject({ status: 409, code: 'INVALID_STATE' });
+    expect(await directorSvc.getProject(id)).toMatchObject({
+      status: 'complete', finalVideoId: 'video-1', videoFinalCut: { jobId: 'job-1' }, treatment: { logline: 'theirs' },
+    });
+    expect((await resolver.getConflict(entryId)).status).toBe('pending');
+  });
+
   it('drops the Video cuts made from the treatment it replaces', async () => {
     const { id, entryId } = await overwrittenDirector({ treatment: treatment('accepted', 'mine') }, { treatment: treatment('accepted', 'theirs') });
     await setDirectorState(id, { workspace: 'video', status: 'complete', videoRoughCut: { jobId: 'job-1' } });

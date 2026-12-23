@@ -474,6 +474,11 @@ export function applyProjectPatch(project, patch) {
  * as an edit, keeping the treatment that was saved with them.
  */
 export function restoreProjectRecord(project, patch) {
+  // A Video project's owner ignores every write from a replica, so a restore here
+  // would never reach it and its next edit would overwrite this one.
+  if (project.videoReplica) {
+    throw new ServerError('This Video project belongs to another machine. Restore it there.', { status: 409, code: 'INVALID_STATE' });
+  }
   // Send only what differs: the running-Video guards refuse by key, not value.
   // An idle `status` always goes, since it is what takes a peer replica over. A
   // running one never does: boot recovery would resume it here, starting paid
