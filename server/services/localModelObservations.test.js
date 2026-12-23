@@ -1,7 +1,7 @@
 import { EventEmitter, once } from 'node:events';
 import { expect, it, vi } from 'vitest';
-import { registerModelObservationSocket } from './modelObservation.js';
-import './localModelObservations.js';
+import { invalidateModelObservation, registerModelObservationSocket } from './modelObservation.js';
+import { loadedObservation, voiceObservation } from './localModelObservations.js';
 
 const probes = vi.hoisted(() => ({
   models: vi.fn(async () => []),
@@ -18,12 +18,19 @@ it('starts each model probe on a socket subscription before any HTTP request', a
   const socket = new EventEmitter();
   socket.connected = true;
   registerModelObservationSocket(socket);
-  for (const [name, probe] of [['voice-readiness', probes.config], ['loaded-models', probes.models]]) {
+  for (const [name, probe, observation, next] of [
+    ['voice-readiness', probes.config, voiceObservation, { enabled: false, stt: { engine: 'test' }, tts: { engine: 'test' } }],
+    ['loaded-models', probes.models, loadedObservation, [{ id: 'example-model' }]],
+  ]) {
     expect(probe).not.toHaveBeenCalled();
-    const changed = once(socket, name + ':changed');
     socket.emit(name + ':subscribe');
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(1));
+    await observation.read();
+    const changed = once(socket, name + ':changed');
+    probe.mockResolvedValueOnce(next);
+    invalidateModelObservation(name);
     await changed;
-    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledTimes(2);
   }
   socket.emit('disconnect');
 });

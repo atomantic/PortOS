@@ -109,6 +109,8 @@ export function createDemandObserver({
 
     const cacheAllowed = cache && (cacheWithoutSubscribers || subscribers.size > 0);
     if (!fresh && cacheAllowed && sampled && Date.now() - sampledAt < intervalMs) {
+      // A first subscriber served from a sample read before it joined still needs polling.
+      schedule();
       return sample.ok ? Promise.resolve(sample.value) : Promise.reject(sample.error);
     }
 

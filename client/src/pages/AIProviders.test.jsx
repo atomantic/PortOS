@@ -36,6 +36,19 @@ describe('AIProviders page load error handling', () => {
     localModels.value = { ctxById: {}, installed: { ollama: null, lmstudio: null } };
   });
 
+  it('requests each provider observation once on mount', async () => {
+    api.getCodexAccount.mockResolvedValue({ readiness: { status: 'ready' } });
+    api.getCodexModels.mockResolvedValue({ models: null });
+    api.getProviders.mockResolvedValue({ activeProvider: null, providers: [
+      { id: 'codex', name: 'Codex CLI', type: 'cli', command: 'codex', enabled: true, textTransportEnabled: true },
+    ] });
+    await renderPage();
+    await waitFor(() => expect(api.getCodexModels).toHaveBeenCalled());
+    for (const read of [api.getProviders, api.getProviderStatuses, api.getProviderReadiness, api.getCodexAccount, api.getCodexModels]) {
+      expect(read).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('keeps provider status unavailable visible when the status observation fails', async () => {
     api.getProviders.mockResolvedValue({ providers: [], activeProvider: null });
     api.getProviderStatuses.mockRejectedValue(new Error('status 503'));

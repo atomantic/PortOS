@@ -18,7 +18,6 @@ export function observeModelResource(namespace, probe, intervalMs = 20_000) {
     subscribers,
     probe,
     signature: modelSignature,
-    emitInitial: true,
     cache: true,
     onChange: () => broadcastToSet(subscribers, `${namespace}:changed`, {}),
   });

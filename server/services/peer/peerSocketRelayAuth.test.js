@@ -603,15 +603,19 @@ describe('host-control socket events need operator authority (#8708)', () => {
 
   it('auth off: a local caller can subscribe to voice readiness', async () => {
     await startServer();
-    const { observeModelResource } = await import('../modelObservation.js');
+    const { observeModelResource, invalidateModelObservation } = await import('../modelObservation.js');
     const probe = vi.fn(async () => ({ enabled: true }));
-    observeModelResource('voice-readiness', probe);
+    const resource = observeModelResource('voice-readiness', probe);
     const client = connectClient({});
     await waitFor(client, 'connect');
-    const changed = waitFor(client, 'voice-readiness:changed');
     client.emit('voice-readiness:subscribe');
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(1));
+    await resource.read();
+    const changed = waitFor(client, 'voice-readiness:changed');
+    probe.mockResolvedValueOnce({ enabled: false });
+    invalidateModelObservation('voice-readiness');
     await changed;
-    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledTimes(2);
   });
 
   it('auth off: a remote caller is refused every generated-preview action except close', async () => {

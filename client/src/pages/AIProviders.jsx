@@ -304,8 +304,13 @@ export default function AIProviders() {
     if (valid) setReadiness(data.readiness);
   }, []);
 
+  // `loadData` owns the entry read. A return from the harnesses tab, which holds
+  // no subscription, has to read again.
+  const leftStatusViews = useRef(false);
+  if (activeTab === 'harnesses') leftStatusViews.current = true;
   useSocketResource(refreshStatuses, {
     namespace: 'provider-status', events: STATUS_EVENTS, enabled: activeTab !== 'harnesses',
+    immediate: leftStatusViews.current,
   });
   useSocketResource(loadReadiness, {
     namespace: 'provider-readiness', events: READINESS_EVENTS, enabled: activeTab !== 'harnesses',
