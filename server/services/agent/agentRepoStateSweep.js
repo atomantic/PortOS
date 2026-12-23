@@ -255,8 +255,6 @@ export function createRepoStateSweep({
     await replayPendingCheckoutRetirements(agents);
     if (legacyRepairs) await replayDeferredDeliverySettlements(agents);
     await resumeVerifiedFollowUpParents(agents);
-    const { reconcileCleanupThreads } = await import('../brain/brainTaskThreads.js');
-    await reconcileCleanupThreads({ dryRun: false }).catch(error => emitLog('warn', `Cleanup thread reconciliation deferred: ${error.message}`));
     if (!legacyRepairs) return;
     const { recoverLegacyDeliveryBlocks } = await import('../deliveryRecovery.js');
     await recoverLegacyDeliveryBlocks(agents);
