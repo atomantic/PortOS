@@ -193,8 +193,9 @@ async function planMusicVideoExport(id) {
 }
 
 export async function checkMusicVideoBundle(id) {
-  const { omitted } = await planMusicVideoExport(id);
-  return { ok: true, omitted };
+  const { omitted, manifest } = await planMusicVideoExport(id);
+  const sizeBytes = [...manifest.assets, ...(manifest.devFiles || [])].reduce((sum, file) => sum + file.size, 0);
+  return { ok: true, omitted, sizeBytes };
 }
 
 export async function streamMusicVideoBundle(id, res, { signal } = {}) {

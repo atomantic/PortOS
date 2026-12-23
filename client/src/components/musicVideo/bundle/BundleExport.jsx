@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Download } from '../../icons';
 import { checkMusicVideoBundle } from '../../../services/apiMusicVideo.js';
 import { useLocalStorageBool } from '../../../hooks/useLocalStorageBool.js';
+import { formatBytes } from '../../../lib/formatters.js';
 import Banner from '../../ui/Banner.jsx';
 
 const bundleHref = id => `/api/music-video/${encodeURIComponent(id)}/bundle-stream`;
@@ -25,8 +26,8 @@ export function useBundleExport(projectId) {
     setChecking(id);
     setResult(null);
     try {
-      const { omitted } = await checkMusicVideoBundle(id, { silent: true });
-      if (omitted.length) setResult({ id, omitted });
+      const { omitted, sizeBytes } = await checkMusicVideoBundle(id, { silent: true });
+      if (omitted.length) setResult({ id, omitted, sizeBytes });
       else startDownload(id);
     } catch (error) {
       setResult({ id, error: error?.message || 'Could not check the project bundle' });
@@ -61,6 +62,7 @@ export function BundleExportNotice({ bundle }) {
   return (
     <Banner tone="warning" size="md" title="The bundle leaves these out" className="mb-4" actions={dismissButton(dismiss, 'Cancel')}>
       <ul className="list-disc pl-5">{result.omitted.map(item => <li key={item}>{item}</li>)}</ul>
+      <p className="mt-2">The bundle holds about {formatBytes(result.sizeBytes)} of media. Phone clips in it keep the place where they were filmed.</p>
       <a className="port-studio-btn mt-2 inline-flex" href={bundleHref(result.id)} download>Download bundle</a>
     </Banner>
   );
