@@ -5,12 +5,6 @@
   "brain-classifier": [
     "server/services/brain/brain.js"
   ],
-  "brain-daily-digest": [
-    "server/services/brain/brain.js"
-  ],
-  "brain-weekly-review": [
-    "server/services/brain/brain.js"
-  ],
   "catalog-extract": [
     "server/lib/creative/creativeLatitude.js",
     "server/services/catalog/catalogExtractionPlan.js"

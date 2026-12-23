@@ -4,19 +4,16 @@
  * Core business logic for the Brain feature:
  * - Capture and classify thoughts
  * - Route to appropriate databases
- * - Generate daily digests and weekly reviews
  * - Handle corrections and fixes
  */
 
 import * as storage from './brainStorage.js';
 import { brainEvents } from './brainStorage.js';
-import { isLiveBrainRecord } from './storage/liveRecord.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
-import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getDomainAutonomyMode } from '../cos/cosState.js';
 import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
@@ -30,16 +27,12 @@ import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { askOwnTextDecision, measureOwnTextDecision, resolveOwnTextMode } from '../ownTextDecisions.js';
 import {
   classifierOutputSchema,
-  digestOutputSchema,
-  reviewOutputSchema,
   extractedPeopleSchema,
   extractedProjectSchema,
   extractedIdeaSchema,
   extractedAdminSchema,
   extractedMemorySchema
 } from '../../lib/brainSchemas.js';
-
-export const TOOL_FREE_REQUIRED = 'TOOL_FREE_REQUIRED';
 
 const BRAIN_DESTINATION_DECISION_ID = 'brain-destination';
 
@@ -110,24 +103,14 @@ const EXTRACTED_VALIDATORS = {
 
 /**
  * Call AI provider with a prompt.
- * `toolFree` is for prompts that embed stored Brain records (writable by any
- * caller on a password-free install): the run is pinned to a provider that can
- * disable its host tools, with no fallback to one that cannot.
  */
-async function callAI(promptStageName, variables, providerOverride, modelOverride, { toolFree = false } = {}) {
+async function callAI(promptStageName, variables, providerOverride, modelOverride) {
   const provider = providerOverride
     ? await getProviderById(providerOverride)
     : await getActiveProvider();
 
   if (!provider || !provider.enabled) {
     throw new Error('No AI provider available');
-  }
-
-  if (toolFree && !isToolFreeOneShotProvider(provider)) {
-    throw new ServerError(
-      `Brain provider '${provider.id}' cannot run without tools, so it cannot process stored Brain records unattended. Choose an API provider or a tool-free CLI (claude, grok, pi).`,
-      { status: 400, code: TOOL_FREE_REQUIRED }
-    );
   }
 
   const prompt = await buildPrompt(promptStageName, variables);
@@ -152,43 +135,12 @@ async function callAI(promptStageName, variables, providerOverride, modelOverrid
 
   const { text, model: effectiveModel } = await runPromptThroughProvider({
     provider: providerForCall, prompt, source: `brain-${promptStageName}`, model,
-    // Pin the admitted provider so runtime fallback cannot switch to one with tools. The model is
-    // not part of that contract: a saved model the provider no longer lists is corrected on the
-    // SAME provider rather than failing every scheduled digest/review.
-    ...(toolFree && { toolFree: true, allowFallback: false, allowModelCorrection: true }),
   });
   return { content: text, model: effectiveModel || model, providerId: provider.id, prompt };
 }
 
 /**
- * Parse JSON from AI response (handles markdown code blocks)
- */
-function parseJsonResponse(content, responseSchema = null, promptToStrip = '') {
-  if (!content || typeof content !== 'string') {
-    throw new Error('Empty or invalid AI response');
-  }
-
-  const shapePredicate = responseSchema
-    ? (value) => responseSchema.safeParse(value).success
-    : undefined;
-  const source = promptToStrip && content.includes(promptToStrip)
-    ? content.replace(promptToStrip, '')
-    : content;
-  const { value, lastError } = extractJson(source, {
-    // Brain prompts include fenced JSON examples. Walk all candidates so an
-    // echoed example cannot win before the actual answer.
-    skipInnerFence: true,
-    shapePredicate,
-  });
-  if (value === undefined) {
-    throw new Error(`Failed to parse AI JSON response: ${lastError?.message || 'No JSON found'}`);
-  }
-  return value;
-}
-
-/**
- * Safe version of parseJsonResponse that returns null instead of throwing.
- * Used in background classification where errors can't bubble to middleware.
+ * The classifier's JSON answer, or null when the response holds none.
  *
  * The schema is the single validation authority: it picks the matching JSON
  * candidate AND supplies the returned data. extractJson falls back to the first
@@ -727,128 +679,6 @@ async function archiveRecord(destination, id) {
   if (updateFn) {
     await updateFn(id, { archived: true });
   }
-}
-
-// The digest prompt lists every capture awaiting review; cap it explicitly so a
-// neglected queue cannot balloon the model input (#21333).
-const DAILY_DIGEST_NEEDS_REVIEW_CAP = 500;
-
-/**
- * Run daily digest
- */
-export async function runDailyDigest(providerOverride, modelOverride) {
-  const meta = await storage.loadMeta();
-
-  // Gather data for digest
-  const [activeProjects, openAdmin, allPeople, needsReviewLogs] = await Promise.all([
-    storage.getProjects({ status: 'active' }).then(rows => rows.filter(isLiveBrainRecord)),
-    storage.getAdminItems({ status: 'open' }).then(rows => rows.filter(isLiveBrainRecord)),
-    storage.getPeople().then(rows => rows.filter(isLiveBrainRecord)),
-    storage.listInboxEntries({ status: 'needs_review', limit: DAILY_DIGEST_NEEDS_REVIEW_CAP })
-  ]);
-
-  // Filter people with follow-ups
-  const peopleWithFollowUps = allPeople.filter(p => p.followUps && p.followUps.length > 0);
-
-  // Skip AI call when brain has no data (fresh instance)
-  if (!activeProjects.length && !openAdmin.length && !peopleWithFollowUps.length && !needsReviewLogs.length) {
-    console.log('🧠 Skipping daily digest: no brain data yet');
-    await storage.updateMeta({ lastDailyDigestSkippedAt: new Date().toISOString() });
-    return null;
-  }
-
-  const aiResult = await callAI(
-    'brain-daily-digest',
-    {
-      activeProjects: JSON.stringify(activeProjects),
-      openAdmin: JSON.stringify(openAdmin),
-      peopleFollowUps: JSON.stringify(peopleWithFollowUps),
-      needsReview: JSON.stringify(needsReviewLogs),
-      now: new Date().toISOString()
-    },
-    providerOverride || meta.defaultProvider,
-    modelOverride || meta.defaultModel,
-    { toolFree: true }
-  );
-
-  const parsed = parseJsonResponse(aiResult.content, digestOutputSchema, aiResult.prompt);
-  const validationResult = digestOutputSchema.safeParse(parsed);
-
-  if (!validationResult.success) {
-    throw new Error(`Invalid digest output: ${JSON.stringify(validationResult.error.issues)}`);
-  }
-
-  const digestData = validationResult.data;
-
-  // Store digest — ai.modelId reflects the resolved model so attribution stays
-  // accurate even when callAI falls back (e.g., gemini-cli → gemini-2.5-flash).
-  const digest = await storage.createDigest({
-    ...digestData,
-    ai: {
-      providerId: aiResult.providerId,
-      modelId: aiResult.model,
-      promptTemplateId: 'brain-daily-digest'
-    }
-  });
-
-  console.log(`🧠 Generated daily digest: ${digest.id}`);
-  return digest;
-}
-
-/**
- * Run weekly review
- */
-export async function runWeeklyReview(providerOverride, modelOverride) {
-  const meta = await storage.loadMeta();
-
-  // Get inbox log from last 7 days
-  const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const recentInboxLogs = await storage.listInboxEntries({ since: sevenDaysAgo });
-
-  // Get active projects
-  const activeProjects = (await storage.getProjects({ status: 'active' })).filter(isLiveBrainRecord);
-
-  // Skip AI call when brain has no data (fresh instance)
-  if (!recentInboxLogs.length && !activeProjects.length) {
-    console.log('🧠 Skipping weekly review: no brain data yet');
-    await storage.updateMeta({ lastWeeklyReview: new Date().toISOString() });
-    return null;
-  }
-
-  const aiResult = await callAI(
-    'brain-weekly-review',
-    {
-      inboxLogLast7Days: JSON.stringify(recentInboxLogs),
-      activeProjects: JSON.stringify(activeProjects),
-      now: new Date().toISOString()
-    },
-    providerOverride || meta.defaultProvider,
-    modelOverride || meta.defaultModel,
-    { toolFree: true }
-  );
-
-  const parsed = parseJsonResponse(aiResult.content, reviewOutputSchema, aiResult.prompt);
-  const validationResult = reviewOutputSchema.safeParse(parsed);
-
-  if (!validationResult.success) {
-    throw new Error(`Invalid review output: ${JSON.stringify(validationResult.error.issues)}`);
-  }
-
-  const reviewData = validationResult.data;
-
-  // Store review — ai.modelId reflects the resolved model so attribution stays
-  // accurate even when callAI falls back (e.g., gemini-cli → gemini-2.5-flash).
-  const review = await storage.createReview({
-    ...reviewData,
-    ai: {
-      providerId: aiResult.providerId,
-      modelId: aiResult.model,
-      promptTemplateId: 'brain-weekly-review'
-    }
-  });
-
-  console.log(`🧠 Generated weekly review: ${review.id}`);
-  return review;
 }
 
 /**

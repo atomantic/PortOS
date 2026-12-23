@@ -9,6 +9,7 @@ vi.mock('./apps.js', () => apps);
 const brain = { markInboxDone: vi.fn() };
 const ideaDrafts = { listSketches: vi.fn() };
 const brainStorage = { getInboxLog: vi.fn(), getThreadListRows: vi.fn(), getThreadById: vi.fn(), updateWith: vi.fn() };
+const brainQuestion = { getDailyQuestion: vi.fn(), answerQuestion: vi.fn() };
 const askConversations = { listConversations: vi.fn() };
 const cosTaskStore = { getCosApprovalView: vi.fn(), approveTask: vi.fn(), getTaskById: vi.fn() };
 const cosAgentFeedback = { getPendingAgentFeedback: vi.fn(), submitAgentFeedback: vi.fn() };
@@ -60,6 +61,7 @@ const reviewQueueTriageStore = {
 vi.mock('./brain/brain.js', () => brain);
 vi.mock('./creativeSketches/store.js', () => ideaDrafts);
 vi.mock('./brain/brainStorage.js', () => brainStorage);
+vi.mock('./brain/brainQuestion.js', () => brainQuestion);
 vi.mock('./askConversations.js', () => askConversations);
 vi.mock('./cos/cosTaskStore.js', () => cosTaskStore);
 vi.mock('./cos/cosAgentFeedback.js', () => cosAgentFeedback);
@@ -109,6 +111,7 @@ async function readQueueResponse() {
 // Default: every producer returns "nothing needs attention".
 function resetEmpty() {
   ideaDrafts.listSketches.mockResolvedValue([]);
+  brainQuestion.getDailyQuestion.mockResolvedValue(null);
   scheduleStatus.getScheduleStatus.mockResolvedValue({ tasks: {} });
   sharingWatcher.getWatcherStates.mockReturnValue(new Map());
   sharingBuckets.listBuckets.mockResolvedValue([]);
@@ -1789,6 +1792,41 @@ describe('reviewQueue.promoteAskQueueItem', () => {
     err.status = 404;
     askPromote.promoteLatestAssistantTurn.mockRejectedValue(err);
     await expect(promoteAskQueueItem('ask:conv-3', 'brain')).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('the daily Brain question', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetEmpty();
+    brainQuestion.getDailyQuestion.mockResolvedValue({
+      id: 'match:idea-1:music-video:mv-1', since: '2025-01-01T00:00:00.000Z', title: 'Did “Keeper” become “Harbor”?', summary: 'The names match',
+      link: { to: '/music-video/mv-1', label: 'Open it' }, answers: [{ id: 'link', label: 'Link' }, { id: 'not-this', label: 'Not this' }],
+    });
+  });
+
+  it('is one optional row with its answers, and an answer reaches the question by its full id', async () => {
+    const { items } = await readQueueResponse();
+    expect(items).toEqual([expect.objectContaining({
+      id: 'brain-question:match:idea-1:music-video:mv-1', required: false, isRecommendation: true, drillTo: '/music-video/mv-1', drillLabel: 'Open it',
+      operations: [{ id: 'link', label: 'Link', available: true }, { id: 'not-this', label: 'Not this', available: true }],
+    })]);
+    brainQuestion.answerQuestion.mockResolvedValue({ id: 'idea-1' });
+    const response = await request(app).post('/api/review/queue/resolve').send({ id: items[0].id, operation: 'not-this' });
+    expect(response.status).toBe(200);
+    expect(brainQuestion.answerQuestion).toHaveBeenCalledWith('match:idea-1:music-video:mv-1', 'not-this');
+  });
+
+  it('keeps the snooze of a question that left the queue, because it decides when the question returns', async () => {
+    const [item] = (await readQueueResponse()).items;
+    const snoozedUntil = new Date(Date.now() + 86_400_000).toISOString();
+    await request(app).post('/api/review/queue/triage').send({ id: item.id, operation: 'snooze', snoozedUntil });
+    const stored = reviewQueueTriageStore.upsertReviewQueueTriage.mock.calls[0][0];
+    expect(stored).toMatchObject({ actionKey: 'brain.question:match:idea-1:music-video:mv-1', occurrence: null, revision: null });
+    reviewQueueTriageStore.listReviewQueueTriage.mockResolvedValue([stored]);
+    brainQuestion.getDailyQuestion.mockResolvedValue(null);
+    await buildQueue({ query: { view: 'all' } });
+    expect(reviewQueueTriageStore.removeReviewQueueTriage).not.toHaveBeenCalled();
   });
 });
 

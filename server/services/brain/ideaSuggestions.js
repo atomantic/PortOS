@@ -26,26 +26,46 @@ const suggestion = (kind, { id, createdAt }, title, text) => ({ source: { kind, 
 const newestFirst = (a, b) => String(b.createdAt).localeCompare(String(a.createdAt));
 const rotate = (list, by) => (list.length ? [...list.slice(by % list.length), ...list.slice(0, by % list.length)] : list);
 
-/** Resolves `[{ source: { kind, id }, title, text, excerpt, createdAt }]`, at most `limit`. */
-export async function suggestIdeas({ limit = 3, q = '' } = {}) {
+// Every idea that is neither developed nor dropped, newest first per store. A dropped Catalog note carries `status: 'done'`.
+async function readOpenIdeas() {
   const [ideas, catalog, developed] = await Promise.all([
     brainStorage.getIdeas(), listIngredients({ type: 'idea', limit: CATALOG_IDEA_LIMIT, skipDecorations: true }), developedIdeaKeys(),
   ]);
   const undeveloped = ({ source }) => !developed.has(ideaKey(source.kind, source.id));
-  const fromBrain = ideas.filter(isOpenIdea).map((idea) => suggestion('brain.idea', idea, idea.title, brainIdeaText(idea))).filter(undeveloped).sort(newestFirst);
-  const fromCatalog = catalog.items.map((item) => suggestion('catalog.ingredient', item, item.name, catalogIdeaText(item))).filter(undeveloped).sort(newestFirst);
+  return {
+    ideas, developed,
+    fromBrain: ideas.filter(isOpenIdea).map((idea) => suggestion('brain.idea', idea, idea.title, brainIdeaText(idea))).filter(undeveloped).sort(newestFirst),
+    fromCatalog: catalog.items.filter(({ payload }) => payload?.status !== 'done')
+      .map((item) => suggestion('catalog.ingredient', item, item.name, catalogIdeaText(item))).filter(undeveloped).sort(newestFirst),
+  };
+}
 
+// Without the ideas that wait on a "Looks like this became" answer, and the notes that are only a title.
+async function undecidedOf({ ideas, developed, fromBrain, fromCatalog }) {
+  const likelyMade = new Set((await proposeIdeaMatches({ ideas, developed })).map(({ ideaId }) => ideaId));
+  return { fromBrain: fromBrain.filter(({ source }) => !likelyMade.has(source.id)), fromCatalog: fromCatalog.filter(({ excerpt }) => excerpt) };
+}
+
+/** Every idea worth asking about: `[{ source: { kind, id }, title, text, excerpt, createdAt }]`. */
+export async function listUndecidedIdeas() {
+  const { fromBrain, fromCatalog } = await undecidedOf(await readOpenIdeas());
+  return [...fromBrain, ...fromCatalog];
+}
+
+/** Resolves `[{ source: { kind, id }, title, text, excerpt, createdAt }]`, at most `limit`. */
+export async function suggestIdeas({ limit = 3, q = '' } = {}) {
+  const open = await readOpenIdeas();
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length) {
-    return [...fromBrain, ...fromCatalog].sort(newestFirst)
+    return [...open.fromBrain, ...open.fromCatalog].sort(newestFirst)
       .filter(({ title, text }) => words.every((word) => `${title}\n${text}`.toLowerCase().includes(word)))
       .slice(0, limit);
   }
 
-  const likelyMade = new Set((await proposeIdeaMatches({ ideas, developed })).map(({ ideaId }) => ideaId));
-  const [newest, ...older] = fromBrain.filter(({ source }) => !likelyMade.has(source.id));
+  const { fromBrain, fromCatalog } = await undecidedOf(open);
+  const [newest, ...older] = fromBrain;
   const day = Math.floor(Date.parse(await userLocalToday()) / DAY_MS);
   const [olderToday, ...moreOlder] = rotate(older, day);
-  const [catalogToday, ...moreCatalog] = rotate(fromCatalog.filter(({ excerpt }) => excerpt), day);
+  const [catalogToday, ...moreCatalog] = rotate(fromCatalog, day);
   return [newest, olderToday, catalogToday, ...moreOlder, ...moreCatalog].filter(Boolean).slice(0, limit);
 }

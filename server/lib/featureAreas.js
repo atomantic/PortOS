@@ -471,6 +471,7 @@ export const FEATURE_AREAS = Object.freeze([
     codeGlobs: [
       'server/routes/{brain,memory,notes,feeds,rapidReader,spotify,youtube,timeline,search}*',
       'server/lib/brain*',
+      'server/lib/brain/**',
       'server/lib/{memory,spaced}*',
       'server/lib/humanActivity/**',
       'server/services/{feeds,rapidReader,spotify,youtube,ytdlp,thread,obsidian,localMemory,contextMemory,idealoom}*',

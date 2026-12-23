@@ -66,12 +66,6 @@ vi.mock('./brainStorage.js', () => {
     getMemoryEntries: vi.fn(),
     getMemoryEntryById: vi.fn(),
     getThreadListRows: vi.fn(async () => []),
-    createDigest: vi.fn(),
-    createReview: vi.fn(),
-    getDigests: vi.fn(),
-    getLatestDigest: vi.fn(),
-    getReviews: vi.fn(),
-    getLatestReview: vi.fn(),
     getPersonById: vi.fn(),
     deletePerson: vi.fn(),
     getProjectById: vi.fn(),
@@ -201,19 +195,16 @@ vi.mock('../settings.js', async (importOriginal) => ({
 }));
 
 import { runPromptThroughProvider } from '../promptRunner.js';
-import { buildPrompt } from '../promptService.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import * as repoCloner from '../repoCloner.js';
 import * as storage from './brainStorage.js';
 import { deleteMemoryAssets } from '../chatgptImport.js';
 import { getProviderById } from '../provider/providers.js';
-import { BRAIN_DIGEST_ECHO_FIXTURE } from '../../test/fixtures/brainDigestEcho.js';
+import { BRAIN_CLASSIFIER_ECHO_FIXTURE } from '../../test/fixtures/brainClassifierEcho.js';
 import {
   captureThought,
   resolveReview,
   fixClassification,
-  runDailyDigest,
-  runWeeklyReview,
   retryClassification,
   markInboxDone,
   markInboxSentToCatalog,
@@ -1598,477 +1589,51 @@ describe('brain service', () => {
   });
 
   // ===========================================================================
-  // runDailyDigest
+  // The classifier's AI call (parsing, refusals, headlessArgs)
   // ===========================================================================
 
-  describe('runDailyDigest', () => {
-    it('records a no-data skip without updating the last digest', async () => {
-      storage.getProjects.mockResolvedValue([]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([]);
+  describe('classifier AI call', () => {
+    const provider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test-model' };
+    const capture = async () => {
+      const emitted = new Promise(resolve => storage.brainEvents.once('classified', resolve));
+      await captureThought('met Alice');
+      return emitted;
+    };
 
-      expect(await runDailyDigest()).toBeNull();
-
-      expect(storage.updateMeta).toHaveBeenCalledExactlyOnceWith({
-        lastDailyDigestSkippedAt: expect.any(String)
-      });
-      expect(runPromptThroughProvider).not.toHaveBeenCalled();
-      expect(storage.createDigest).not.toHaveBeenCalled();
+    beforeEach(() => {
+      storage.createInboxLog.mockImplementation(async (entry) => seedRecord('inbox', { id: 'inbox-ai', ...entry }));
+      storage.createPerson.mockResolvedValue({ id: 'person-001' });
+      getProviderById.mockResolvedValue(provider);
+      runPromptThroughProvider.mockResolvedValue({ text: BRAIN_CLASSIFIER_ECHO_FIXTURE.raw, model: 'test-model' });
     });
 
-    it('should gather data, call AI, and store digest', async () => {
-      storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
-      storage.getAdminItems.mockResolvedValue([{ id: 'a1', title: 'Task', status: 'open' }]);
-      storage.getPeople.mockResolvedValue([
-        { id: 'ppl1', name: 'Alice', followUps: ['call her'] }
-      ]);
-      storage.listInboxEntries.mockResolvedValue([]);
-
-      // Mock the AI call (callAI is internal, so we mock the provider)
-      const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
-      getProviderById.mockResolvedValue(mockProvider);
-
-      const digestResponse = {
-        digestText: 'Today is productive',
-        topActions: ['Action 1', 'Action 2'],
-        stuckThing: 'Nothing stuck',
-        smallWin: 'Tests pass'
-      };
-
-      // Mock fetch for API provider
-      runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify(digestResponse), runId: "test-run", model: "test-model" });
-
-      storage.createDigest.mockResolvedValue({ id: 'digest-001', ...digestResponse });
-
-      const result = await runDailyDigest();
-
-      expect(storage.getProjects).toHaveBeenCalledWith({ status: 'active' });
-      expect(storage.getAdminItems).toHaveBeenCalledWith({ status: 'open' });
-      expect(storage.getPeople).toHaveBeenCalled();
-      expect(storage.listInboxEntries).toHaveBeenCalledWith({ status: 'needs_review', limit: 500 });
-      expect(storage.createDigest).toHaveBeenCalledWith(expect.objectContaining({
-        digestText: 'Today is productive',
-        topActions: ['Action 1', 'Action 2']
-      }));
-      expect(result.id).toBe('digest-001');
-    });
-
-    it('should leave archived projects, admin items and people out of the digest inputs', async () => {
-      storage.getProjects.mockResolvedValue([
-        { id: 'p1', name: 'Live Project', status: 'active' },
-        { id: 'p2', name: 'Archived Project', status: 'active', archived: true },
-      ]);
-      storage.getAdminItems.mockResolvedValue([
-        { id: 'a1', title: 'Live Task', status: 'open' },
-        { id: 'a2', title: 'Archived Task', status: 'open', archived: true },
-      ]);
-      storage.getPeople.mockResolvedValue([
-        { id: 'ppl1', name: 'Alice', followUps: ['call her'] },
-        { id: 'ppl2', name: 'Archived Person', followUps: ['ghost'], archived: true },
-      ]);
-      storage.listInboxEntries.mockResolvedValue([]);
-      getProviderById.mockResolvedValue({ id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' });
-      runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify({ digestText: 'ok', topActions: [], stuckThing: 'none', smallWin: 'none' }), runId: 'test-run', model: 'test-model' });
-      storage.createDigest.mockResolvedValue({ id: 'digest-002' });
-
-      await runDailyDigest();
-
-      const vars = buildPrompt.mock.calls.at(-1)[1];
-      expect(vars.activeProjects).toContain('Live Project');
-      expect(vars.activeProjects).not.toContain('Archived Project');
-      expect(vars.openAdmin).toContain('Live Task');
-      expect(vars.openAdmin).not.toContain('Archived Task');
-      expect(vars.peopleFollowUps).toContain('Alice');
-      expect(vars.peopleFollowUps).not.toContain('Archived Person');
-    });
-
-    it('preserves the full 300-word digest with paragraph breaks', async () => {
-      storage.getProjects.mockResolvedValue([]);
-      storage.getAdminItems.mockResolvedValue([{ id: 'a1', title: 'Task', status: 'open' }]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([]);
-
-      const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
-      getProviderById.mockResolvedValue(mockProvider);
-
-      const longText = Array(3).fill(Array(100).fill('word').join(' ')).join('\n\n');
-      const digestResponse = {
-        digestText: longText,
-        topActions: ['Do stuff'],
-        stuckThing: 'Nothing',
-        smallWin: 'Yes'
-      };
-
-      runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify(digestResponse), runId: "test-run", model: "test-model" });
-
-      storage.createDigest.mockImplementation(async (data) => ({ id: 'digest-001', ...data }));
-
-      const result = await runDailyDigest();
-
-      expect(result.digestText).toBe(longText);
-    });
-
-    it('should filter people to only those with followUps', async () => {
-      storage.getProjects.mockResolvedValue([]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([
-        { id: 'p1', name: 'Alice', followUps: ['call'] },
-        { id: 'p2', name: 'Bob', followUps: [] },
-        { id: 'p3', name: 'Charlie' } // no followUps field
-      ]);
-      storage.listInboxEntries.mockResolvedValue([]);
-
-      const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
-      getProviderById.mockResolvedValue(mockProvider);
-
-      const digestResponse = {
-        digestText: 'Summary',
-        topActions: ['Act'],
-        stuckThing: 'N/A',
-        smallWin: 'Win'
-      };
-
-      runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify(digestResponse), runId: "test-run", model: "test-model" });
-
-      storage.createDigest.mockImplementation(async (data) => ({ id: 'd1', ...data }));
-
-      await runDailyDigest();
-
-      // After the central-handler migration we no longer inspect the raw
-      // request body — the storage-call assertion is what proves the filter
-      // ran. The prompt content is built inside the central handler from
-      // the variables we passed in.
-      expect(storage.getPeople).toHaveBeenCalled();
-    });
-
-    it('should throw when AI returns invalid digest format', async () => {
-      storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([]);
-
-      const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
-      getProviderById.mockResolvedValue(mockProvider);
-
-      // Return invalid format (missing required fields)
-      runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify({ wrong: 'format' }), runId: 'test-run', model: 'test-model' });
-
-      await expect(runDailyDigest()).rejects.toThrow('Invalid digest output');
-    });
-  });
-
-  // ===========================================================================
-  // runWeeklyReview
-  // ===========================================================================
-
-  describe('runWeeklyReview', () => {
-    it('should leave archived projects out of the review inputs', async () => {
-      storage.listInboxEntries.mockResolvedValue([{ id: 'inbox-003', capturedAt: new Date().toISOString(), status: 'filed' }]);
-      storage.getProjects.mockResolvedValue([
-        { id: 'p1', name: 'Live Project', status: 'active' },
-        { id: 'p2', name: 'Archived Project', status: 'active', archived: true },
-      ]);
-      getProviderById.mockResolvedValue({ id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' });
-      runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify({ reviewText: 'ok', whatHappened: [], biggestOpenLoops: [], suggestedActionsNextWeek: [], recurringTheme: 'none' }), runId: 'test-run', model: 'test-model' });
-      storage.createReview.mockResolvedValue({ id: 'review-002' });
-
-      await runWeeklyReview();
-
-      const vars = buildPrompt.mock.calls.at(-1)[1];
-      expect(vars.activeProjects).toContain('Live Project');
-      expect(vars.activeProjects).not.toContain('Archived Project');
-    });
-
-    it('should gather every capture from the last 7 days and store review', async () => {
-      // 120 captures exceed the route's 100-row page clamp; the review must
-      // still see all of them (#21333).
-      const recentLogs = Array.from({ length: 120 }, (_, i) => ({
-        id: `inbox-${i}`,
-        capturedAt: new Date().toISOString(),
-        status: 'filed'
-      }));
-
-      storage.listInboxEntries.mockResolvedValue(recentLogs);
-      storage.getProjects.mockResolvedValue([]);
-
-      const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
-      getProviderById.mockResolvedValue(mockProvider);
-
-      const reviewResponse = {
-        reviewText: 'Good week',
-        whatHappened: ['Did stuff'],
-        biggestOpenLoops: ['Loop 1'],
-        suggestedActionsNextWeek: ['Do more'],
-        recurringTheme: 'Productivity'
-      };
-
-      runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify(reviewResponse), runId: "test-run", model: "test-model" });
-
-      storage.createReview.mockResolvedValue({ id: 'review-001', ...reviewResponse });
-
-      const result = await runWeeklyReview();
-
-      const [{ since }] = storage.listInboxEntries.mock.calls.at(-1);
-      expect(Math.abs(since - (Date.now() - 7 * 24 * 60 * 60 * 1000))).toBeLessThan(60_000);
-      expect(JSON.parse(buildPrompt.mock.calls.at(-1)[1].inboxLogLast7Days)).toHaveLength(120);
-      expect(storage.getProjects).toHaveBeenCalledWith({ status: 'active' });
-      expect(storage.createReview).toHaveBeenCalledWith(expect.objectContaining({
-        reviewText: 'Good week',
-        whatHappened: ['Did stuff']
-      }));
-      expect(result.id).toBe('review-001');
-    });
-
-    it('preserves the full 300-word review with paragraph breaks', async () => {
-      storage.listInboxEntries.mockResolvedValue([{ id: 'inbox-001', capturedAt: new Date().toISOString(), status: 'filed' }]);
-      storage.getProjects.mockResolvedValue([]);
-
-      const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
-      getProviderById.mockResolvedValue(mockProvider);
-
-      const longText = Array(3).fill(Array(100).fill('word').join(' ')).join('\n\n');
-      const reviewResponse = {
-        reviewText: longText,
-        whatHappened: ['Thing'],
-        biggestOpenLoops: ['Loop'],
-        suggestedActionsNextWeek: ['Act'],
-        recurringTheme: 'Theme'
-      };
-
-      runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify(reviewResponse), runId: "test-run", model: "test-model" });
-
-      storage.createReview.mockImplementation(async (data) => ({ id: 'r1', ...data }));
-
-      const result = await runWeeklyReview();
-
-      expect(result.reviewText).toBe(longText);
-    });
-
-    it('should throw when AI returns invalid review format', async () => {
-      storage.listInboxEntries.mockResolvedValue([{ id: 'inbox-001', capturedAt: new Date().toISOString(), status: 'filed' }]);
-      storage.getProjects.mockResolvedValue([]);
-
-      const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
-      getProviderById.mockResolvedValue(mockProvider);
-
-      runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify({ bad: 'data' }), runId: 'test-run', model: 'test-model' });
-
-      await expect(runWeeklyReview()).rejects.toThrow('Invalid review output');
-    });
-  });
-
-  // ===========================================================================
-  // parseJsonResponse (tested indirectly via digest/review)
-  // ===========================================================================
-
-  describe('parseJsonResponse (indirect via AI calls)', () => {
-    it('should handle JSON wrapped in markdown code blocks', async () => {
-      storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([]);
-
-      const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
-      getProviderById.mockResolvedValue(mockProvider);
-
-      const digestResponse = {
-        digestText: 'Summary',
-        topActions: ['Act'],
-        stuckThing: 'N/A',
-        smallWin: 'Win'
-      };
-
-      // Wrap in markdown code block
-      const wrappedResponse = '```json\n' + JSON.stringify(digestResponse) + '\n```';
-
-      runPromptThroughProvider.mockResolvedValue({ text: wrappedResponse, runId: "test-run", model: "test-model" });
-
-      storage.createDigest.mockImplementation(async (data) => ({ id: 'd1', ...data }));
-
-      const result = await runDailyDigest();
-      expect(result.digestText).toBe('Summary');
-    });
-
-    it('skips an echoed schema object before the real digest response', async () => {
-      storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([]);
-
-      const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
-      getProviderById.mockResolvedValue(mockProvider);
-      runPromptThroughProvider.mockResolvedValue({
-        text: BRAIN_DIGEST_ECHO_FIXTURE.raw,
-        runId: 'test-run', model: 'test-model'
-      });
-      storage.createDigest.mockImplementation(async (data) => ({ id: 'd1', ...data }));
-
-      const result = await runDailyDigest();
-      expect(result.digestText).toBe(BRAIN_DIGEST_ECHO_FIXTURE.actual.digestText);
-    });
-
-    it('should throw on empty AI response', async () => {
-      storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([]);
-
-      const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
-      getProviderById.mockResolvedValue(mockProvider);
-
-      runPromptThroughProvider.mockResolvedValue({ text: '', runId: "test-run", model: "test-model" });
-
-      await expect(runDailyDigest()).rejects.toThrow('Empty or invalid AI response');
-    });
-  });
-
-  // ===========================================================================
-  // callAI error handling (tested indirectly)
-  // ===========================================================================
-
-  describe('callAI error handling (indirect)', () => {
-    it('should throw when no provider available', async () => {
-      storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([]);
-
-      getProviderById.mockResolvedValue(null);
-
-      await expect(runDailyDigest()).rejects.toThrow('No AI provider available');
-    });
-
-    it('should throw when provider is disabled', async () => {
-      storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([]);
-
-      getProviderById.mockResolvedValue({ id: 'lmstudio', enabled: false, type: 'api' });
-
-      await expect(runDailyDigest()).rejects.toThrow('No AI provider available');
-    });
-
-    it('should throw on API error response', async () => {
-      storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([]);
-
-      const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
-      getProviderById.mockResolvedValue(mockProvider);
-
-      // Central handler rejects on upstream API failure; the message format
-      // changed from "AI API error: 500" (old direct-fetch) to whatever the
-      // toolkit's executeApiRun surfaces. Test just asserts a rejection now.
-      runPromptThroughProvider.mockRejectedValue(new Error('AI API error: 500'));
-
-      await expect(runDailyDigest()).rejects.toThrow('AI API error: 500');
-    });
-
-    // Provider type validation lives in runPromptThroughProvider and is
-    // tested in services/promptRunner.limits.test.js.
-  });
-
-  // ===========================================================================
-  // headlessArgs — brain runs are classifier-style and must not pollute the
-  // user's Claude Code session list. brain.js appends provider.headlessArgs
-  // to a per-call provider clone before calling the central handler.
-  // Regression coverage for the migration from spawn() to runPromptThroughProvider.
-  // ===========================================================================
-
-  describe('headlessArgs preservation', () => {
-    it('appends provider.headlessArgs to the provider passed to the central handler', async () => {
-      storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([]);
-      storage.createDigest.mockImplementation(async (data) => ({ id: 'd1', ...data }));
-
-      getProviderById.mockResolvedValue({
-        id: 'claude-code',
-        enabled: true,
-        type: 'cli',
-        command: 'claude',
-        args: ['--print'],
-        headlessArgs: ['--no-session-persistence', '--disable-slash-commands'],
-        defaultModel: 'claude-opus-4-7'
-      });
-
-      runPromptThroughProvider.mockResolvedValue({
-        text: JSON.stringify({
-          digestText: 'd', topActions: ['a'], stuckThing: 's', smallWin: 'w'
-        }),
-        runId: 'r', model: 'claude-opus-4-7'
-      });
-
-      await runDailyDigest('claude-code');
-
-      const passedProvider = runPromptThroughProvider.mock.calls[0][0].provider;
-      expect(passedProvider.args).toEqual([
-        '--print', '--no-session-persistence', '--disable-slash-commands'
-      ]);
-    });
-
-    it('runs tool-free with no fallback so stored records cannot steer a tool-capable agent', async () => {
-      storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([]);
-      storage.createDigest.mockImplementation(async (data) => ({ id: 'd1', ...data }));
-      getProviderById.mockResolvedValue({ id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' });
-      runPromptThroughProvider.mockResolvedValue({
-        text: JSON.stringify({ digestText: 'd', topActions: ['a'], stuckThing: 's', smallWin: 'w' }),
-        runId: 'r', model: 'test'
-      });
-
-      await runDailyDigest('lmstudio');
-
-      expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({ toolFree: true, allowFallback: false }));
+    it('skips an echoed, fenced schema object before the real answer and passes the saved provider as is', async () => {
+      expect(await capture()).toMatchObject({ status: 'filed', destination: 'people', title: 'Alice' });
+      expect(runPromptThroughProvider.mock.calls[0][0].provider).toBe(provider);
     });
 
     it.each([
-      ['digest', () => runDailyDigest('codex-tui')],
-      ['review', () => runWeeklyReview('codex-tui')]
-    ])('refuses a provider without a tool-disable switch for the %s and starts no run', async (_name, run) => {
-      storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([{ id: 'i1', capturedAt: new Date().toISOString() }]);
-      getProviderById.mockResolvedValue({ id: 'codex-tui', enabled: true, type: 'cli', command: 'unknown-agent', args: [], defaultModel: 'm' });
-
-      await expect(run()).rejects.toMatchObject({ code: 'TOOL_FREE_REQUIRED', message: expect.stringContaining("'codex-tui'") });
-      expect(runPromptThroughProvider).not.toHaveBeenCalled();
+      ['the answer is empty', () => runPromptThroughProvider.mockResolvedValue({ text: '', model: 'test-model' }), 'AI classification failed'],
+      ['the provider call fails', () => runPromptThroughProvider.mockRejectedValue(new Error('AI API error: 500')), 'AI API error: 500'],
+      ['the provider is gone', () => getProviderById.mockResolvedValue(null), 'No AI provider available'],
+      ['the provider is disabled', () => getProviderById.mockResolvedValue({ ...provider, enabled: false }), 'No AI provider available'],
+    ])('keeps the capture for review when %s', async (_name, arrange, message) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      arrange();
+      await capture();
+      expect(storedRecord('inbox', 'inbox-ai')).toMatchObject({ status: 'needs_review', error: { message: expect.stringContaining(message) } });
     });
 
-    it('does not clone the provider when headlessArgs is empty/absent', async () => {
-      storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
-      storage.getAdminItems.mockResolvedValue([]);
-      storage.getPeople.mockResolvedValue([]);
-      storage.listInboxEntries.mockResolvedValue([]);
-      storage.createDigest.mockImplementation(async (data) => ({ id: 'd1', ...data }));
-
-      const provider = {
-        id: 'lmstudio',
-        enabled: true,
-        type: 'api',
-        endpoint: 'http://localhost:1234/v1',
-        defaultModel: 'test'
-      };
-      getProviderById.mockResolvedValue(provider);
-
-      runPromptThroughProvider.mockResolvedValue({
-        text: JSON.stringify({
-          digestText: 'd', topActions: ['a'], stuckThing: 's', smallWin: 'w'
-        }),
-        runId: 'r', model: 'test'
+    // Classifier runs must not pile up in the user's Claude Code session list.
+    it('appends provider.headlessArgs to a per-call copy of the provider', async () => {
+      getProviderById.mockResolvedValue({
+        id: 'claude-code', enabled: true, type: 'cli', command: 'claude', args: ['--print'],
+        headlessArgs: ['--no-session-persistence', '--disable-slash-commands'], defaultModel: 'test-model',
       });
-
-      await runDailyDigest('lmstudio');
-
-      const passedProvider = runPromptThroughProvider.mock.calls[0][0].provider;
-      expect(passedProvider).toBe(provider);
+      await capture();
+      expect(runPromptThroughProvider.mock.calls[0][0].provider.args).toEqual([
+        '--print', '--no-session-persistence', '--disable-slash-commands'
+      ]);
     });
   });
 

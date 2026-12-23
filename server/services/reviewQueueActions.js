@@ -9,6 +9,7 @@ import * as notifications from './notifications.js';
 import { NOTIFICATION_ACTION_POLICY } from '../lib/notificationTypes.js';
 import { ServerError } from '../lib/errorHandler.js';
 import * as reviewQueueTriageStore from './reviewQueueTriageStore.js';
+import { QUESTION_ANSWER_IDS } from '../lib/brain/questionAnswers.js';
 import { isTerminalThreadStatus } from '../lib/brainThreads.js';
 import { ACTION_KINDS, PRODUCERS_BY_SOURCE, __resetAlertsCache } from './reviewQueueProducers.js';
 import { invalidateQueueSnapshots, scheduleQueueClockInvalidation } from './reviewQueueSnapshots.js';
@@ -99,7 +100,13 @@ async function resolveSourceOwnedHold(actionSource, sourceRef) {
   return resolvedCount > 0 ? { resolved: resolvedCount } : null;
 }
 
+const answerBrainQuestion = (answer) => async (id) => {
+  const { answerQuestion } = await import('./brain/brainQuestion.js');
+  return answerQuestion(id, answer);
+};
+
 const SOURCE_ACTIONS = Object.freeze({
+  'brain-question': Object.freeze(Object.fromEntries(QUESTION_ANSWER_IDS.map((answer) => [answer, answerBrainQuestion(answer)]))),
   memory: Object.freeze({
     approve: (id) => resolveMemoryAction(id, 'approve'),
     reject: (id) => resolveMemoryAction(id, 'reject'),
