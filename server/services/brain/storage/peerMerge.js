@@ -1,6 +1,7 @@
 /** Apply peer changes and maintain Brain tombstones and record origins. */
 import { mergeIncomingLinkRecord } from '../../../lib/brainLinkLocalFields.js';
 import { parseTsMs, compareNewerWins } from '../../../lib/lwwTimestamp.js';
+import { mapWithConcurrency } from '../../../lib/mapWithConcurrency.js';
 import { getInstanceId } from '../../instanceIdentity.js';
 import {
   BRAIN_ENTITY_TYPES, brainEvents, emitRecordChanged, isTombstone, makeTombstone, storeFor,
@@ -122,7 +123,7 @@ export async function hasStoredRecord(type, id) {
 export async function listErasures(ids) {
   const store = storeFor('memories');
   const candidates = ids ?? await store.listIds();
-  const erasing = await Promise.all(candidates.map(async (id) => !!(await store.loadOne(id))?.erasing));
+  const erasing = await mapWithConcurrency(candidates, 16, async (id) => !!(await store.loadOne(id))?.erasing);
   return candidates.filter((_, i) => erasing[i]);
 }
 

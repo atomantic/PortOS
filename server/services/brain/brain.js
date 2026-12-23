@@ -829,9 +829,12 @@ export async function recoverStuckClassifications() {
   }
 }
 
-/** Delete a memory entry. An imported conversation also loses its archived transcript and the images nothing else uses. */
+/**
+ * Delete a memory entry. An imported conversation also loses its archived transcript and the images nothing
+ * else uses. The caller does not wait for that: it can stand behind a backup or an import, and is never lost.
+ */
 export async function deleteMemoryEntry(id) {
   const deleted = await storage.deleteMemoryEntry(id);
-  if (deleted) await eraseDeletedConversations([id]);
+  if (deleted) void eraseDeletedConversations([id]);
   return deleted;
 }
