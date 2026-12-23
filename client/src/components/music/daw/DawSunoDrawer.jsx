@@ -201,10 +201,9 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
       {error && <p role="alert" className="break-words text-port-error">{error}</p>}
       {!error && (notice || busy) && (
         <p className="flex items-start gap-2">
-          {importJobId && <Loader2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />}
           {notice ? <span role="status">{notice}</span>
-            : progress?.message ? <JobStage icon={null} label={`${progress.message}…`} />
-            : <JobProgress label="Working…" percent={percent} barLabel="Suno progress" icon={null} />}
+            : progress?.message ? <JobStage iconSize={16} label={`${progress.message}…`} />
+            : <JobProgress label="Working…" percent={percent} barLabel="Suno progress" icon={importJobId ? undefined : null} />}
         </p>
       )}
       {importJobId && <button type="button" className={SMALL_BTN} onClick={() => cancelTrackImport(importJobId).catch(() => {})}>Cancel import</button>}
