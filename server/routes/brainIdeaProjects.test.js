@@ -78,6 +78,13 @@ describe('Brain idea matches', () => {
     expect((await matches())[0].reason).toBe('Both names have “Glass” and “City”');
   });
 
+  it('does not take a video an autonomous run never finished for the idea it was started from', async () => {
+    state.videos = ['failed', 'stopped', 'canceled'].map((runStatus) => video(runStatus, { runStatus }));
+    expect(await matches()).toEqual([]);
+    state.videos.push(video('running', { runStatus: 'running' }));
+    expect((await matches())[0].project.id).toBe('running');
+  });
+
   it('never proposes for a done or already developed idea, until its project is gone', async () => {
     state.videos = [video('done', { status: 'complete' })];
     state.threads = [link('elsewhere')];
