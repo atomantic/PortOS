@@ -297,6 +297,24 @@ describe('videoGen/fal — generateVideo', () => {
     expect(history[0].estimatedCostUsd).toBeNull();
   });
 
+  it('deletes fal\'s copy of a published clip when the user chose to', async () => {
+    getSettingsMock.mockResolvedValue({ imageGen: { fal: { deleteAfterDownload: true } } });
+    const responseUrl = 'https://queue.fal.run/fal-ai/x/requests/req-9';
+    const deletes = [];
+    vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
+      if (opts.method === 'DELETE') { deletes.push(url); return jsonResponse({ cdn_delete_results: [] }); }
+      if (opts.method === 'POST') return jsonResponse({ request_id: 'req-9', status_url: `${responseUrl}/status`, response_url: responseUrl });
+      if (url === `${responseUrl}/status`) return jsonResponse({ status: 'COMPLETED' });
+      if (url === responseUrl) return jsonResponse({ video: { url: 'https://cdn.fal.ai/out.mp4' } });
+      if (url === 'https://cdn.fal.ai/out.mp4') return { ok: true, status: 200, arrayBuffer: async () => Uint8Array.from([1, 2, 3]).buffer };
+      throw new Error(`unexpected fetch: ${url}`);
+    }));
+    const job = await fal.generateVideo({ apiKey: 'test-key', modelId: 'fal-ai/x', prompt: 'a fox running' });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
+    await vi.waitFor(async () => expect((await loadHistory())[0]).toMatchObject({ falRequestId: 'req-9', falDeletedAt: expect.any(String) }));
+    expect(deletes).toEqual(['https://api.fal.ai/v1/models/requests/req-9/payloads']);
+  });
+
   it('derives aspect_ratio from width/height when none is supplied explicitly', async () => {
     const fetchMock = vi.fn(async (url, opts) => {
       if (url === 'https://queue.fal.run/fal-ai/x') {
@@ -552,7 +570,7 @@ describe('videoGen/fal — cancel abandoned renders (#8340)', () => {
     expect(fetchMock.mock.calls.some(([url]) => url === cancelUrl)).toBe(false);
   });
 
-  it('cancels the remote render once status retries are exhausted', async () => {
+  it('cancels the remote render once fal.ai keeps refusing the status check', async () => {
     vi.useFakeTimers();
     const requestId = 'req-exhausted';
     const statusUrl = `https://queue.fal.run/fal-ai/x/requests/${requestId}/status`;
@@ -567,7 +585,7 @@ describe('videoGen/fal — cancel abandoned renders (#8340)', () => {
       }
       if (url === statusUrl) {
         statusCalls += 1;
-        return { ok: false, status: 502, json: async () => null };
+        return { ok: false, status: 401, json: async () => null };
       }
       if (url === cancelUrl) {
         cancelCalls += 1;
@@ -759,12 +777,14 @@ describe('videoGen/fal — recover completed renders (#8564)', () => {
     expect((await loadHistory()).filter(item => item.id === job.jobId)).toHaveLength(1);
     for (const canceled of canceledBodies) expect(canceled).toHaveBeenCalledOnce();
   });
-  it.each(['result', 'video'])('limits transient %s failures to three reads', async (phase) => {
+  it.each(['result', 'video'])('gives up on a %s host that keeps answering "not now" after about a minute, and says where the render is', async (phase) => {
     installReads({ [phase]: () => failedResponse(408) });
     const job = await generate();
-    await vi.advanceTimersByTimeAsync(1500);
-    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed' });
-    expect(counts[phase]).toBe(3);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(await waitForTerminal(job.jobId)).toMatchObject({
+      type: 'failed', error: expect.stringMatching(/HTTP 408\. This render may be billed: look for completed in your fal\.ai account/),
+    });
+    expect(counts[phase]).toBe(10);
     expect(counts.submit).toBe(1);
     await expect(readFile(join(FAKE_VIDEOS_DIR, job.filename))).rejects.toMatchObject({ code: 'ENOENT' });
     for (const canceled of canceledBodies) expect(canceled).toHaveBeenCalledOnce();
@@ -781,16 +801,16 @@ describe('videoGen/fal — recover completed renders (#8564)', () => {
   it('keeps fal\'s reason when the result read reports a failed job', async () => {
     installReads({ result: () => new Response(JSON.stringify({ detail: [{ loc: ['body', 'image_url'], msg: 'Image flagged by the content checker', type: 'content_policy_violation' }] }), { status: 422 }) });
     const job = await generate();
-    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: expect.stringContaining('HTTP 422 — image_url: Image flagged by the content checker') });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: expect.stringMatching(/HTTP 422 — image_url: Image flagged by the content checker$/) });
     expect(counts).toEqual({ submit: 1, result: 1, video: 0 });
   });
-  it('shares the ten-minute budget across result timeouts, backoff and a stalled video body', async () => {
+  it('ends a stalled video body within ten minutes, after repeating a stalled result read', async () => {
     installReads({
       result: (attempt, signal) => attempt < 3 ? stalledResponse(signal) : jsonResponse({ video: { url: videoUrl } }),
       video: (_attempt, signal) => stalledResponse(signal),
     });
     const job = await generate();
-    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    await vi.advanceTimersByTimeAsync(11 * 60 * 1000);
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed' });
     expect(counts).toEqual({ submit: 1, result: 3, video: 1 });
     await expect(readFile(join(FAKE_VIDEOS_DIR, job.filename))).rejects.toMatchObject({ code: 'ENOENT' });

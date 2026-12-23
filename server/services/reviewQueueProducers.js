@@ -47,6 +47,7 @@ export const ACTION_KINDS = Object.freeze({
   'music-video': 'music-video.attention',
   schedule: 'schedule.retry',
   threads: 'brain.thread',
+  'brain-question': 'brain.question',
   todo: 'review.todo',
   history: 'review.history',
   feedback: 'cos.feedback',
@@ -292,6 +293,31 @@ const PRODUCERS = [
     },
   },
   {
+    source: 'brain-question',
+    label: 'Brain question',
+    drillTo: '/brain/question',
+    // A question put off today is not in this read; its snooze still decides when it may return.
+    preserveTriageActionKinds: [ACTION_KINDS['brain-question']],
+    async gather() {
+      const { getDailyQuestion } = await import('./brain/brainQuestion.js');
+      const question = await getDailyQuestion();
+      return question ? [question] : [];
+    },
+    map(question) {
+      return {
+        id: `brain-question:${question.id}`,
+        title: question.title,
+        summary: question.summary,
+        severity: 'normal',
+        required: false,
+        isRecommendation: true,
+        drillTo: question.link.to,
+        drillLabel: question.link.label,
+        operations: question.answers.map((answer) => ({ ...answer, available: true })),
+      };
+    },
+  },
+  {
     source: 'ask',
     label: 'Ask answers',
     drillTo: '/ask',
@@ -504,8 +530,8 @@ const PRODUCERS = [
     source: 'idea-workbench',
     label: 'Idea Workbench',
     async gather(limit) {
-      const { listDrafts } = await import('./brain/ideaWorkbenchStore.js');
-      return listDrafts(limit, ['ready', 'failed']);
+      const { listSketches } = await import('./creativeSketches/store.js');
+      return listSketches({ source: 'idea', statuses: ['ready', 'failed'], limit });
     },
     map(draft) {
       return {
@@ -706,6 +732,7 @@ const PRODUCERS = [
       const metadata = action.metadata && typeof action.metadata === 'object' && !Array.isArray(action.metadata)
         ? action.metadata
         : {};
+      const dailyPost = action.id === 'daily-post';
       return {
         id: `product:${action.id}`,
         sourceRef: action.id,
@@ -714,8 +741,9 @@ const PRODUCERS = [
         summary: action.detail || '',
         timestamp: action.timestamp || null,
         severity: ['critical', 'high', 'medium', 'normal'].includes(action.severity) ? action.severity : 'normal',
-        // Lets the POST prompt funnel tell this surface apart.
-        drillTo: action.id === 'daily-post' ? `${action.link}?from=review` : action.link || '/review',
+        // Starts one drill at once; `from` lets the POST prompt funnel tell this surface apart.
+        drillTo: dailyPost ? `${action.link}?start=one&from=review` : action.link || '/review',
+        ...(dailyPost ? { drillLabel: 'One drill, about a minute' } : {}),
         nextAction: 'Open',
         required: false,
         isRecommendation: true,

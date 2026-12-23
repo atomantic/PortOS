@@ -115,7 +115,7 @@ export default function ModelDisclosure({
 
   return (
     <details className="bg-port-card border border-port-border rounded-xl overflow-hidden">
-      <summary className="cursor-pointer list-none px-3 py-2 text-[11px] text-gray-400 flex flex-wrap items-center gap-x-2 gap-y-1 hover:text-gray-200">
+      <summary className="rounded-[inherit] cursor-pointer list-none px-3 py-2 text-[11px] text-gray-400 flex flex-wrap items-center gap-x-2 gap-y-1 hover:text-gray-200">
         {hosted
           ? <Cloud className="w-3.5 h-3.5 shrink-0 text-port-warning" aria-hidden="true" />
           : <Server className="w-3.5 h-3.5 shrink-0 text-port-success" aria-hidden="true" />}

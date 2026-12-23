@@ -385,7 +385,7 @@ export default function AiAssignmentsTab() {
             <div className="text-sm text-gray-300 py-2">{draft.model || 'Default'}</div>
             {toolIncapable && (
               <ToolUseWarning model={effectiveModel} isProviderDefault={!draft.model} className="mt-1.5">
-                <Link to="/models/llms" className="underline hover:text-port-warning/80">Browse models</Link>.
+                <Link to="/models/llms?source=recommended" className="underline hover:text-port-warning/80">Browse models</Link>.
               </ToolUseWarning>
             )}
           </>
@@ -468,7 +468,7 @@ export default function AiAssignmentsTab() {
         )}
         {toolIncapable && (
           <ToolUseWarning model={effectiveModel} isProviderDefault={!draft.model} className="mt-1.5">
-            <Link to="/models/llms" className="underline hover:text-port-warning/80">Browse models</Link>.
+            <Link to="/models/llms?source=recommended" className="underline hover:text-port-warning/80">Browse models</Link>.
           </ToolUseWarning>
         )}
       </>

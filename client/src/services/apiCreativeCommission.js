@@ -17,6 +17,9 @@ export const listCommissions = (options = {}, page) => request(`/creative-commis
 export const getCommission = (id, options = {}) =>
   request(`/creative-commission/${encodeURIComponent(id)}`, options);
 
+/** The local model that writes a sketch set without a model of its own: `{ provider, model }`, or `{ reason }` when there is none. */
+export const getSketchWriter = (options = {}) => request('/creative-commission/sketch-writer', options);
+
 export const createCommission = (data, options = {}) => request('/creative-commission', {
   method: 'POST',
   body: JSON.stringify(data),

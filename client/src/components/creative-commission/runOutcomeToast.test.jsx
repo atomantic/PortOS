@@ -75,16 +75,16 @@ describe('toastRunOutcome', () => {
     expect(toastMock).not.toHaveBeenCalled();
   });
 
-  it('shows the saved Synth sketch rather than a failure if only its history write was lost', () => {
+  it('says the sketches were made rather than a failure if only their history write was lost', () => {
     toastRunOutcome({
       status: 'completed',
-      trackId: 'track-example',
+      sketchIds: ['sketch-example'],
       historyWarning: { code: 'run-history-unavailable', outcome: 'completed' },
     }, 'unused');
     renderWarningToast();
     expect(toastMock.error).not.toHaveBeenCalled();
-    expect(screen.getByText(/sketch was saved to music/iu)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /open the synth sketch/iu })).toHaveAttribute('href', '/music/daw/track/track-example');
+    expect(screen.getByText(/sketches were made/iu)).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('reports a skip reason and a failure error unchanged', () => {

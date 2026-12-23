@@ -9,6 +9,7 @@ import {
   submitTrainingEntry,
 } from '../../../services/apiMeatspace.js';
 import { enabledApiProviderFilter } from '../../../lib/providers/providerTypes';
+import { parseProviderRef } from '../../../lib/providers/providerRef';
 import useProviderModels from '../../../hooks/useProviderModels';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import Modal from '../../ui/Modal';
@@ -145,11 +146,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
   // pre-filling a valid saved default.
   useEffect(() => {
     if (!pendingMode || !providers.length) return;
-    const savedProviderId = config?.llmDrills?.providerId || '';
-    if (providers.some(p => p.id === savedProviderId)) {
-      setFillProviderId(savedProviderId);
-      setFillModel(config?.llmDrills?.model || '');
-    }
+    preselectSavedFill();
   }, [providers, pendingMode]);
 
   const providerId = config?.llmDrills?.providerId || null;
@@ -251,6 +248,14 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
     }
   }
 
+  // The saved default, if the modal can offer it: a listed API provider or an API combination.
+  function preselectSavedFill() {
+    const saved = config?.llmDrills?.providerId || '';
+    const selectable = providers.some(p => p.id === saved) || parseProviderRef(saved)?.method === 'api';
+    setFillProviderId(selectable ? saved : '');
+    setFillModel(selectable ? (config?.llmDrills?.model || '') : '');
+  }
+
   // Grid click: a cold+unprimed mode opens the consent modal ON the grid
   // (naming the provider) before navigating; a warm/primed mode navigates
   // straight to its `/post/wordplay/:mode` URL, where the effect above
@@ -258,10 +263,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
   function handleModeSelect(modeId) {
     const isCold = cacheStatus?.[modeId]?.cold ?? true;
     if (isCold && !primedModes.has(modeId)) {
-      const savedProviderId = config?.llmDrills?.providerId || '';
-      const savedIsSelectable = providers.some(p => p.id === savedProviderId);
-      setFillProviderId(savedIsSelectable ? savedProviderId : '');
-      setFillModel(savedIsSelectable ? (config?.llmDrills?.model || '') : '');
+      preselectSavedFill();
       setPendingMode(modeId);
       return;
     }
@@ -280,10 +282,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
       // <select> holding a value with no matching <option> — appearing blank
       // while silently carrying that provider through if the user just clicks
       // "Fill Cache & Play" without noticing.
-      const savedProviderId = config?.llmDrills?.providerId || '';
-      const savedIsSelectable = providers.some(p => p.id === savedProviderId);
-      setFillProviderId(savedIsSelectable ? savedProviderId : '');
-      setFillModel(savedIsSelectable ? (config?.llmDrills?.model || '') : '');
+      preselectSavedFill();
       setPendingMode(modeId);
       return;
     }
@@ -745,6 +744,7 @@ function CacheFillConsentModal({
 
         <ProviderModelSelector
           providers={providers}
+          composeMethods={['api']}
           selectedProviderId={fillProviderId}
           selectedModel={fillModel}
           availableModels={fillModels}

@@ -6,6 +6,7 @@ import { LEARN_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_LABELS } from './constants
 import { powersBreakdownFromPrompt } from '../../../lib/powersBreakdown.js';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import EstimationPrecision from './EstimationPrecision';
+import ColorSwatch from './ColorSwatch';
 
 // Answer-input copy for the drill types that need their own wording. Types not
 // listed here (including every text/memory drill) take the default.
@@ -111,8 +112,6 @@ export default function PostDrillRunner({ session }) {
 
   // Auto-focus input on question change
   useEffect(() => {
-    setInputValue('');
-    setBlankValues({});
     inputRef.current?.focus();
   }, [currentQuestionIndex, currentDrillIndex]);
 
@@ -138,6 +137,13 @@ export default function PostDrillRunner({ session }) {
     if (selfPaced && lastAnswer) verdictRef.current?.focus();
   }, [selfPaced, lastAnswer]);
 
+  // Leaving a question clears its answer in the same update. An effect on the next
+  // question would run late and keep the old text in front of fast typing.
+  const clearAnswer = useCallback(() => {
+    setInputValue('');
+    setBlankValues({});
+  }, []);
+
   const handleSubmit = useCallback((e) => {
     e.preventDefault();
     if (isFillBlankQuestion) {
@@ -147,11 +153,13 @@ export default function PostDrillRunner({ session }) {
       }));
       if (!values.some(entry => entry.value != null)) return;
       submitAnswer(values);
+      clearAnswer();
       return;
     }
     if (inputValue.trim() === '') return;
     submitAnswer(inputValue.trim());
-  }, [blankValues, inputValue, isFillBlankQuestion, question, submitAnswer]);
+    clearAnswer();
+  }, [clearAnswer, blankValues, inputValue, isFillBlankQuestion, question, submitAnswer]);
 
   if (state === 'loading') {
     return (
@@ -196,6 +204,7 @@ export default function PostDrillRunner({ session }) {
         {/* Focus lands here on submit (a non-button, so the still-down Enter cannot activate Next) and the polite region announces the verdict. */}
         <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="text-center py-8 outline-none">
           <div className={`${isLearnDrill ? 'text-lg break-words whitespace-pre-wrap' : 'text-2xl font-mono'} text-gray-400 mb-4`}>{lastAnswer.prompt}</div>
+          {lastAnswer.color && <ColorSwatch color={lastAnswer.color} className="mb-4 h-24 w-48" />}
           {lastAnswer.correct ? (
             <div className="flex flex-col items-center gap-2">
               <CheckCircle size={48} className="text-port-success" />
@@ -312,6 +321,7 @@ export default function PostDrillRunner({ session }) {
         <div className={`${promptClass} text-white`}>
           {question?.prompt}
         </div>
+        {question?.color && <ColorSwatch color={question.color} className="mt-4 h-32 w-64 max-w-full" />}
         {isEstimation && (
           <EstimationPrecision tolerancePct={currentDrill.config?.tolerancePct} className="mt-3 text-sm text-gray-400" />
         )}
@@ -361,7 +371,7 @@ export default function PostDrillRunner({ session }) {
           disabled={isFillBlankQuestion
             ? !Object.values(blankValues).some(value => value.trim() !== '')
             : inputValue.trim() === ''}
-          className={`px-6 py-3 ${isTraining ? 'bg-port-accent-2 hover:bg-port-accent-2/80 text-port-on-accent-2' : 'bg-port-accent hover:bg-port-accent/80 text-port-on-accent'} disabled:opacity-50 font-medium rounded-lg transition-colors`}
+          className={`w-full px-6 py-3 ${isTraining ? 'bg-port-accent-2 hover:bg-port-accent-2/80 text-port-on-accent-2' : 'bg-port-accent hover:bg-port-accent/80 text-port-on-accent'} disabled:opacity-50 font-medium rounded-lg transition-colors`}
         >
           Enter
         </button>
@@ -370,7 +380,7 @@ export default function PostDrillRunner({ session }) {
       {/* Skip */}
       <div className="text-center">
         <button
-          onClick={skipQuestion}
+          onClick={() => { skipQuestion(); clearAnswer(); }}
           className={`text-sm text-gray-500 hover:text-gray-300 transition-colors ${isLearnDrill ? 'min-h-11 px-4' : ''}`}
         >
           {isLearnDrill ? 'Show the answer' : 'Skip'}

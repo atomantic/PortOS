@@ -402,10 +402,10 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'creative-director', label: 'Creative director',
     navPathPrefixes: ['/creative-director', '/creative-commission'],
     codeGlobs: [
-      'server/routes/{creativeDirector,creativeCommissions}*',
+      'server/routes/{creativeDirector,creativeCommissions,creativeSketches}*',
       'server/lib/creative/**',
       'server/services/creative*',
-      'server/services/{creativeDirector,creativeCommissions,creative}/**',
+      'server/services/{creativeDirector,creativeCommissions,creativeSketches,creative}/**',
       'client/src/pages/Creative*',
       'client/src/components/{creative-director,creative-commission,creative}/**',
       'client/src/lib/creative*',
@@ -471,6 +471,7 @@ export const FEATURE_AREAS = Object.freeze([
     codeGlobs: [
       'server/routes/{brain,memory,notes,feeds,rapidReader,spotify,youtube,timeline,search}*',
       'server/lib/brain*',
+      'server/lib/brain/**',
       'server/lib/{memory,spaced}*',
       'server/lib/humanActivity/**',
       'server/services/{feeds,rapidReader,spotify,youtube,ytdlp,thread,obsidian,localMemory,contextMemory,idealoom}*',

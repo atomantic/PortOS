@@ -1,322 +1,233 @@
-import LimitedTextarea from '../ui/LimitedTextarea.jsx';
-import { useState } from 'react';
-import { Link } from '../../lib/router/index.js';
-import { Clapperboard, ExternalLink, Film, GalleryHorizontal, ImageIcon, Paintbrush, Play, ScanEye, Sparkles, Trash2, Wand2 } from '../icons';
-import DraftNumber from '../ui/DraftNumber';
-import InlineConfirmRow from '../ui/InlineConfirmRow';
-import MediaImage from '../MediaImage';
-import { moodBoardItemSrc, moodBoardItemVideoSrc, moodBoardItemAnalysisSource } from '../../lib/moodBoardItemSrc';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  isMoodBoardItemAnalyzed, moodBoardItemHasPrompt, moodBoardItemPrompt, moodBoardItemSendLinks,
-} from '../../lib/moodBoardAnalysis';
+  Clapperboard, ExternalLink, FileText, Film, GalleryHorizontal, ImageIcon, Paintbrush, Pencil, Play, ScanEye, Trash2, Wand2,
+} from '../icons';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
+import OverflowMenu from '../ui/OverflowMenu';
+import MediaImage from '../MediaImage';
+import MoodBoardPinPrompt from './MoodBoardPinPrompt';
+import usePinDraft from './usePinDraft';
+import { moodBoardItemSrc, moodBoardItemVideoSrc, moodBoardItemAnalysisSource } from '../../lib/moodBoardItemSrc';
+import { isMoodBoardItemAnalyzed, moodBoardItemPrompt, moodBoardItemSendLinks } from '../../lib/moodBoardAnalysis';
 import { isMoodBoardPromptCaption } from '../../../../server/lib/moodBoardStyleContext.js';
 import { isHttpUrl } from '../../lib/urlNormalize';
 
-function MoodBoardItemTextField({ item, displayText, isAnalyzed, hasPrompt, onUpdate }) {
-  const [draft, setDraft] = useState(displayText);
+const CAPTION_LIMIT = 10000;
+const QUICK_FRAMES = 4;
+// The gallery thumbnail's short side is 512 px; a picture shown larger than about that uses the 1920 px cover, so it stays sharp.
+const THUMBNAIL_REACH = 576;
 
+const focusWithoutScroll = (element) => element?.focus({ preventScroll: true });
+
+function PinCaptionField({ caption, onSave, onDraftChange, onClose, returnFocusRef }) {
+  const fieldRef = useRef(null);
+  const discardRef = useRef(false);
+  const { draft, setDraft, saving, leave } = usePinDraft({ text: caption, onSave, onClose, onDraftChange });
+  useEffect(() => { focusWithoutScroll(fieldRef.current); }, []);
   return (
-    <LimitedTextarea autoSize
-      aria-label={isAnalyzed ? 'Analyzed prompt' : hasPrompt ? 'Item prompt' : 'Item caption'}
+    <LimitedTextarea
+      autoSize
+      ref={fieldRef}
+      aria-label="Item caption"
       value={draft}
-      title={displayText}
-      placeholder={hasPrompt ? 'Add a prompt…' : 'Add a caption…'}
-      limit={isAnalyzed ? 8000 : item.prompt ? 16000 : 10000}
+      placeholder="Add a caption…"
+      limit={CAPTION_LIMIT}
       rows={1}
+      readOnly={saving}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={(event) => {
-        const next = event.target.value.trim();
-        if (next !== displayText) onUpdate(item, next);
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        discardRef.current = true;
+        focusWithoutScroll(returnFocusRef.current);
+        onClose();
       }}
-      className="min-w-0 w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-gray-300 focus:border-port-accent outline-none"
+      onBlur={() => { if (!discardRef.current) leave(); }}
+      className="mt-1 block w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-port-text outline-none focus:border-port-accent"
     />
   );
 }
 
-export default function MoodBoardItemCard({
-  item, position, playing, confirmingRemoval, extracting, rendering,
-  onPlay, onPreview, onUpdateText, onRequestRemove, onRemove, onCancelRemove,
-  onExtractFrames, onPickFrames, onRender, onAnalyze,
-}) {
-  const [frameCount, setFrameCount] = useState(4);
-  const mediaType = item.type === 'text' ? 'note' : item.type;
-  const caption = item.caption?.trim().replace(/\s+/g, ' ');
-  const shortCaption = caption?.length > 60 ? `${caption.slice(0, 59)}…` : caption;
-  const itemName = shortCaption ? `${mediaType} ${position} (${shortCaption})` : `${mediaType} ${position}`;
-  const src = moodBoardItemSrc(item);
-  const videoSrc = moodBoardItemVideoSrc(item);
-  const analysisSource = moodBoardItemAnalysisSource(item);
-  const isAnalyzed = isMoodBoardItemAnalyzed(item);
-  const hasPrompt = moodBoardItemHasPrompt(item);
-  const promptText = moodBoardItemPrompt(item);
-  const displayText = promptText || item.caption || '';
-  const userCaption = isMoodBoardPromptCaption(item) ? '' : item.caption?.trim();
-  const sendLinks = moodBoardItemSendLinks(item);
-  const textField = (
-    <MoodBoardItemTextField
-      key={`${item.id}-${displayText}`}
-      item={item}
-      displayText={displayText}
-      isAnalyzed={isAnalyzed}
-      hasPrompt={hasPrompt}
-      onUpdate={onUpdateText}
-    />
-  );
+/** A note's text. One that is longer than its place in the row fades at the end, scrolls, and takes keyboard focus. */
+function PinNote({ text, name }) {
+  const ref = useRef(null);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => { setScrolls(ref.current.scrollHeight > ref.current.clientHeight + 1); });
   return (
-    <div className="min-w-0 bg-port-card border border-port-border rounded-md overflow-hidden flex flex-col">
-      <div className="relative w-full aspect-square bg-port-bg">
-        {item.type === 'video' && videoSrc ? (
-          playing ? (
-            // reference clips have no caption track
-            <video aria-label="Mood board video"
-              src={videoSrc}
-              poster={src || undefined}
-              controls
-              autoPlay
-              playsInline
-              className="w-full h-full object-cover bg-black"
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => onPlay(item.id)}
-              aria-label={`Play ${itemName}`}
-              className="relative w-full h-full bg-port-bg text-gray-600 group block"
-            >
-              {src ? (
-                <img
-                  src={src}
-                  alt={displayText}
-                  loading="lazy"
-                  className="w-full h-full object-cover"
-                  onError={(e) => {
-                    // A synced board can carry a poster URL whose file
-                    // only exists on the sending machine (a downloaded
-                    // video's thumbnail is named `<id>.jpg`, not
-                    // `<filename-stem>.jpg`). The receiver regenerates
-                    // the stem-named poster when it pulls the video, so
-                    // fall back to that derived name on a 404.
-                    const fallback = moodBoardItemSrc({ ...item, imageUrl: null });
-                    if (fallback && e.currentTarget.getAttribute('src') !== fallback) {
-                      e.currentTarget.src = fallback;
-                    }
-                  }}
-                />
-              ) : (
-                <span className="w-full h-full flex items-center justify-center">
-                  <Film className="w-8 h-8" aria-hidden="true" />
-                </span>
-              )}
-              <span className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-80 group-hover:opacity-100 transition-opacity">
-                <Play className="w-8 h-8 text-white drop-shadow" aria-hidden="true" />
-              </span>
-            </button>
-          )
-        ) : item.type === 'image' || item.type === 'video' ? (
-          src ? (
-            <button
-              type="button"
-              onClick={() => onPreview(item.id)}
-              aria-label={`Preview ${itemName}`}
-              className="min-h-11 min-w-11 block w-full h-full cursor-zoom-in"
-            >
-              <MediaImage thumbnail src={src} alt={displayText} loading="lazy" className="w-full h-full object-cover bg-port-bg" />
-            </button>
-          ) : (
-            <div className="w-full h-full flex items-center justify-center bg-port-bg text-gray-600">
-              <ImageIcon className="w-8 h-8" aria-hidden="true" />
-            </div>
-          )
-        ) : (
-          <div className="w-full h-full p-3 overflow-y-auto bg-port-bg text-sm text-gray-200 whitespace-pre-wrap">
-            {item.text}
-          </div>
-        )}
-
-        {item.type === 'text' && item.render?.status === 'queued' ? (
-          <div
-            data-testid="item-rendering"
-            className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 port-media-overlay py-1.5 text-xs"
-          >
-            <Paintbrush className="w-3.5 h-3.5 animate-pulse" aria-hidden="true" /> Rendering…
-          </div>
-        ) : null}
-
-        {/* Status indicator: whether it has been analyzed (or already has a prompt) */}
-        {(isAnalyzed || hasPrompt) && (
-          <div className="absolute top-1.5 right-1.5 flex flex-col items-end gap-1 pointer-events-none z-10">
-            {isAnalyzed ? (
-              <span
-                data-testid="item-indicator-analyzed"
-                className="pointer-events-auto text-[10px] font-medium px-1.5 py-0.5 rounded bg-port-accent/90 text-port-on-accent shadow-sm flex items-center gap-1 backdrop-blur-sm"
-                title="Analyzed with image-to-prompt"
-              >
-                <ScanEye className="w-3 h-3" aria-hidden="true" />
-                Analyzed
-              </span>
-            ) : (
-              <span
-                data-testid="item-indicator-prompt"
-                className="pointer-events-auto text-[10px] font-medium px-1.5 py-0.5 rounded bg-port-success/90 text-white shadow-sm flex items-center gap-1 backdrop-blur-sm"
-                title="Already has a prompt"
-              >
-                <Sparkles className="w-3 h-3" aria-hidden="true" />
-                Prompt
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-      <div className="min-w-0 p-2 sm:p-3 flex flex-col gap-2">
-        <div className="min-w-0 flex items-center gap-2">
-          <span className="text-[10px] font-medium text-gray-400 flex items-center gap-1">
-            {isAnalyzed ? (
-              <span className="text-port-accent flex items-center gap-0.5">
-                <ScanEye className="w-3 h-3" aria-hidden="true" /> Analyzed prompt
-              </span>
-            ) : hasPrompt ? (
-              <span className="text-port-success flex items-center gap-0.5">
-                <Sparkles className="w-3 h-3" aria-hidden="true" /> Prompt
-              </span>
-            ) : (
-              <span>Caption</span>
-            )}
-          </span>
-          {promptText && userCaption !== promptText ? (
-            <span
-              className="text-[10px] text-gray-500 truncate max-w-[120px]"
-              title={userCaption ? `Caption: ${userCaption}` : `Default caption: ${promptText}`}
-            >
-              {userCaption || 'Default caption'}
-            </span>
-          ) : null}
-          <button
-            type="button"
-            onClick={(event) => onRequestRemove(item.id, event.currentTarget)}
-            title="Remove item"
-            aria-label={`Remove ${itemName}`}
-            className="min-h-[44px] min-w-[44px] shrink-0 ml-auto -my-2.5 inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-error transition-colors"
-          >
-            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        </div>
-        {confirmingRemoval ? (
-          <InlineConfirmRow
-            question="Remove this item?"
-            stacked
-            autoFocus
-            role="group"
-            aria-label="Remove this mood board item?"
-            confirmText="Remove"
-            onConfirm={() => onRemove(item.id)}
-            onCancel={onCancelRemove}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') return;
-              event.stopPropagation();
-              onCancelRemove();
-            }}
-          />
-        ) : null}
-        {hasPrompt ? (
-          <details className="min-w-0">
-            <summary className="cursor-pointer rounded border border-port-border px-2 py-1.5 text-xs text-gray-400 hover:text-gray-200 focus-visible:outline focus-visible:outline-port-accent">
-              Prompt text
-            </summary>
-            <div className="mt-2">
-              {textField}
-            </div>
-          </details>
-        ) : (
-          textField
-        )}
-        {item.source ? (
-          <span className="min-w-0 text-[10px] text-gray-500 truncate" title={item.source}>{item.source.replace(/^https?:\/\//i, '')}</span>
-        ) : null}
-        {item.type === 'text' && item.render?.status === 'failed' ? (
-          <span className="min-w-0 text-[10px] text-port-error break-words">
-            Render failed{item.render.error ? `: ${item.render.error}` : ''}
-          </span>
-        ) : null}
-        <div className="flex flex-wrap items-center justify-end gap-1">
-          {isHttpUrl(item.source) ? (
-            <a
-              href={item.source}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={item.source}
-              className="min-h-[44px] inline-flex items-center justify-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-400 hover:text-white hover:border-port-accent focus-visible:outline-2 focus-visible:outline-port-accent transition-colors"
-            >
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-              Visit source
-            </a>
-          ) : null}
-          {/* Keep the frame count with its extraction action when wrapping. */}
-          {videoSrc ? (
-            <span className="inline-flex shrink-0 items-center gap-1 mr-auto">
-              <DraftNumber integer min={1} max={24} value={frameCount} onCommit={setFrameCount}>
-                {(field) => <input type="number" aria-label={`Frames to extract from ${itemName}`} className="w-14 min-h-[44px] bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-xs outline-none focus:border-port-accent" {...field} />}
-              </DraftNumber>
-              <button
-                type="button"
-                onClick={() => onExtractFrames(item.id, frameCount)}
-                disabled={extracting}
-                title={`Extract ${frameCount} frame${frameCount === 1 ? '' : 's'} and add to board`}
-                aria-label={`Extract frames to board from ${itemName}`}
-                className="min-h-[44px] min-w-[44px] shrink-0 inline-flex items-center justify-center p-1 text-gray-500 hover:text-white disabled:opacity-50 transition-colors"
-              >
-                <Clapperboard className={`w-3.5 h-3.5 ${extracting ? 'animate-pulse' : ''}`} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onPickFrames(item.id)}
-                title="Pick frames on a timeline and add them to the board"
-                aria-label={`Pick frames from ${itemName}`}
-                className="min-h-[44px] min-w-[44px] shrink-0 inline-flex items-center justify-center p-1 text-gray-500 hover:text-white transition-colors"
-              >
-                <GalleryHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            </span>
-          ) : null}
-          {item.type === 'text' ? (
-            <button
-              type="button"
-              onClick={() => onRender(item.id)}
-              disabled={rendering || item.render?.status === 'queued'}
-              title="Render this note as an image on the default image backend"
-              className="min-h-[44px] shrink-0 inline-flex items-center gap-1.5 px-2 mr-auto text-xs text-gray-300 hover:text-white disabled:opacity-50 transition-colors"
-            >
-              <Paintbrush className={`w-3.5 h-3.5 ${rendering ? 'animate-pulse' : ''}`} aria-hidden="true" />
-              {item.render?.status === 'queued' ? 'Rendering…' : 'Render'}
-            </button>
-          ) : null}
-          {[
-            ['textToImage', ImageIcon, 'Text to image with this prompt'],
-            ['imageToImage', Wand2, 'Send to image-to-image'],
-            ['video', Film, sendLinks.imageToImage ? 'Send to video' : 'Text to video with this prompt'],
-          ].map(([key, Icon, label]) => (sendLinks[key] ? (
-            <Link
-              key={key}
-              to={sendLinks[key]}
-              title={label}
-              aria-label={`${label} for ${itemName}`}
-              className="min-h-[44px] min-w-[44px] shrink-0 inline-flex items-center justify-center p-1 text-gray-500 hover:text-white transition-colors"
-            >
-              <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-            </Link>
-          ) : null))}
-          {analysisSource ? (
-            <button
-              type="button"
-              onClick={() => onAnalyze(item.id)}
-              title={item.analysis ? 'View prompt from media' : 'Prompt from media'}
-              aria-label={`${item.analysis ? 'View prompt from media' : 'Prompt from media'} for ${itemName}`}
-              className={`min-h-[44px] min-w-[44px] shrink-0 inline-flex items-center justify-center p-1 transition-colors ${item.analysis ? 'text-port-accent hover:text-port-accent/80' : 'text-gray-500 hover:text-white'}`}
-            >
-              <ScanEye className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-      </div>
+    // The floated gap keeps the first line clear of the menu button.
+    <div
+      ref={ref}
+      {...(scrolls ? { role: 'group', 'aria-label': name, tabIndex: 0 } : {})}
+      className={`min-h-0 overflow-y-auto whitespace-pre-wrap p-3 text-sm text-port-text before:float-right before:h-5 before:w-7 before:content-[''] focus-visible:-outline-offset-2! ${scrolls ? 'pb-8 [mask-image:linear-gradient(#000_calc(100%-2rem),transparent)]' : ''}`}
+    >
+      {text}
     </div>
   );
 }
+
+function PinStatus({ children }) {
+  return (
+    <div role="status" className="port-media-overlay absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 py-1.5 text-xs">
+      <Paintbrush className="h-3.5 w-3.5 animate-pulse" aria-hidden="true" /> {children}
+    </div>
+  );
+}
+
+function MoodBoardItemCard({
+  item, position, width, height, markAnalyzed, playing, extracting, rendering, leaveGuard, onShape, onDraftChange,
+  onPlay, onPreview, onUpdateText, onRemove, onExtractFrames, onPickFrames, onRender, onAnalyze,
+}) {
+  const [editing, setEditing] = useState(null); // 'caption' | 'prompt' | 'remove'
+  const pinRef = useRef(null);
+  const menuRef = useRef(null);
+  const removing = editing === 'remove';
+  const close = () => setEditing(null);
+
+  const src = moodBoardItemSrc(item);
+  const videoSrc = moodBoardItemVideoSrc(item);
+  const analyzed = isMoodBoardItemAnalyzed(item);
+  // Older pins keep a copy of their prompt as the caption; that is not a caption of its own.
+  const caption = isMoodBoardPromptCaption(item) ? '' : item.caption?.trim() || '';
+  const prompt = analyzed || item.prompt?.trim() ? moodBoardItemPrompt(item) : '';
+  const isNote = item.type === 'text';
+  const queued = isNote && item.render?.status === 'queued';
+
+  // Says what the pin shows: its caption, else the start of the prompt that describes the picture.
+  const about = (caption || (isNote ? item.text : prompt) || '').trim().replace(/\s+/g, ' ');
+  const shortAbout = about.length > 60 ? `${about.slice(0, 59)}…` : about;
+  const itemName = `${isNote ? 'note' : item.type} ${position}${shortAbout ? ` (${shortAbout})` : ''}`;
+
+  const sendLinks = moodBoardItemSendLinks(item);
+  const actions = [
+    { id: 'caption', label: caption ? 'Edit caption' : 'Add caption', icon: Pencil, onSelect: () => setEditing('caption') },
+    prompt && { id: 'prompt', label: 'Prompt text', icon: FileText, onSelect: () => setEditing('prompt') },
+    isNote && { id: 'render', label: queued ? 'Rendering…' : 'Render as image', icon: Paintbrush, disabled: rendering || queued, onSelect: () => onRender(item.id) },
+    sendLinks.textToImage && { id: 'text-to-image', label: 'Text to image', icon: ImageIcon, to: sendLinks.textToImage },
+    sendLinks.imageToImage && { id: 'image-to-image', label: 'Image to image', icon: Wand2, to: sendLinks.imageToImage },
+    sendLinks.video && { id: 'video', label: sendLinks.imageToImage ? 'Send to video' : 'Text to video', icon: Film, to: sendLinks.video },
+    moodBoardItemAnalysisSource(item) && { id: 'analyze', label: 'Prompt from media', icon: ScanEye, onSelect: () => onAnalyze(item.id) },
+    videoSrc && { id: 'extract', label: `Extract ${QUICK_FRAMES} frames`, icon: Clapperboard, disabled: extracting, onSelect: () => onExtractFrames(item.id, QUICK_FRAMES) },
+    videoSrc && { id: 'pick', label: 'Pick frames…', icon: GalleryHorizontal, onSelect: () => onPickFrames(item.id) },
+    isHttpUrl(item.source) && { id: 'source', label: 'Visit source', icon: ExternalLink, href: item.source, external: true, title: item.source },
+    { id: 'remove', label: 'Remove', icon: Trash2, tone: 'danger', onSelect: () => setEditing('remove') },
+  ].filter(Boolean);
+
+  const remove = async () => {
+    close();
+    if (!await onRemove(item.id)) return;
+    const pin = pinRef.current;
+    // Someone who has moved on keeps their place.
+    if (!pin || (document.activeElement !== document.body && !pin.contains(document.activeElement))) return;
+    // The pin after this one, else the one before it, else the empty board.
+    focusWithoutScroll((pin.nextElementSibling ?? pin.previousElementSibling)?.querySelector('button') ?? pin.closest('section'));
+  };
+
+  const shortSide = width ? Math.min(width, height) * window.devicePixelRatio : 0;
+  const picture = (
+    <MediaImage
+      thumbnail={shortSide <= THUMBNAIL_REACH}
+      cover={shortSide > THUMBNAIL_REACH}
+      src={src || undefined}
+      // A synced video's poster can carry the sender's file name; this machine made `<stem>.jpg`.
+      fallbackSrc={videoSrc ? moodBoardItemSrc({ ...item, imageUrl: null }) : undefined}
+      fallbackVideoSrc={videoSrc || undefined}
+      alt={prompt || caption}
+      loading="lazy"
+      onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => {
+        if (naturalWidth && naturalHeight) onShape(src, naturalWidth / naturalHeight);
+      }}
+      className="h-full w-full object-contain"
+    />
+  );
+
+  return (
+    <li ref={pinRef} className="group @container/pin min-w-0 [&_button]:scroll-my-20" style={{ width }}>
+      {/* A picture fills its place in the row; a note is as tall as its text, up to that height or about six lines. */}
+      <div className="relative flex flex-col overflow-hidden rounded-md bg-port-card" style={isNote ? { minHeight: 88, maxHeight: Math.max(height ?? 0, 160) } : { height }}>
+        {/* Nothing under the remove question can be seen, so nothing there takes focus. */}
+        <div className={removing ? 'invisible contents' : 'contents'}>
+          {isNote ? (
+            <PinNote text={item.text} name={itemName} />
+          ) : playing && videoSrc ? (
+            // reference clips have no caption track
+            <video ref={focusWithoutScroll} aria-label="Mood board video" src={videoSrc} poster={src || undefined} controls autoPlay playsInline className="h-full w-full bg-black object-contain" />
+          ) : videoSrc ? (
+            <button type="button" onClick={() => onPlay(item.id)} aria-label={`Play ${itemName}`} className="relative block h-full min-h-11 w-full min-w-11 focus-visible:-outline-offset-2!">
+              {picture}
+              <span className="port-media-overlay absolute left-1/2 top-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full">
+                <Play className="ml-0.5 h-4 w-4" aria-hidden="true" />
+              </span>
+            </button>
+          ) : src ? (
+            <button type="button" onClick={() => onPreview(item.id)} aria-label={`Preview ${itemName}`} className="block h-full min-h-11 w-full min-w-11 cursor-zoom-in focus-visible:-outline-offset-2!">
+              {picture}
+            </button>
+          ) : (
+            <div className="flex h-full min-h-24 items-center justify-center text-port-text-muted"><ImageIcon className="h-8 w-8" aria-hidden="true" /></div>
+          )}
+
+          {analyzed && markAnalyzed ? (
+            <span role="img" aria-label="Analyzed" title="Analyzed" data-testid="item-indicator-analyzed" className="port-media-overlay pointer-events-none absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full">
+              <ScanEye className="h-3 w-3" aria-hidden="true" />
+            </span>
+          ) : null}
+          {queued ? <PinStatus>Rendering…</PinStatus> : extracting ? <PinStatus>Extracting frames…</PinStatus> : null}
+
+          <div className="absolute right-0 top-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 has-[[aria-expanded=true]]:opacity-100">
+            <OverflowMenu
+              label={`Actions for ${itemName}`}
+              items={actions}
+              triggerRef={menuRef}
+              triggerClassName="relative isolate flex h-11 w-11 items-center justify-center text-port-text before:absolute before:inset-2.5 before:-z-10 before:rounded-full before:bg-port-card/85 hover:before:bg-port-card pointer-fine:before:inset-2 focus-visible:-outline-offset-2!"
+            />
+          </div>
+        </div>
+
+        {removing ? (
+          <div className="absolute inset-0 z-10 flex items-center justify-center overflow-y-auto bg-port-card p-1 @max-[6rem]/pin:p-0">
+            <InlineConfirmRow
+              question="Remove this item?"
+              stacked
+              autoFocus
+              dismissOnEscape
+              returnFocusRef={menuRef}
+              aria-label="Remove this mood board item?"
+              confirmText="Remove"
+              onConfirm={remove}
+              onCancel={close}
+              className="w-full max-w-52 text-center [&>div]:grid-cols-1 @[11rem]/pin:[&>div]:grid-cols-2 @max-[8rem]/pin:p-1 @max-[8rem]/pin:[&_button]:px-0"
+            />
+          </div>
+        ) : null}
+      </div>
+
+      {editing === 'caption' ? (
+        <PinCaptionField caption={caption} onSave={(text) => onUpdateText(item, 'caption', text)} onDraftChange={onDraftChange} onClose={close} returnFocusRef={menuRef} />
+      ) : caption ? (
+        // The menu's "Edit caption" is the keyboard path, so the wall keeps two tab stops per pin.
+        <button type="button" tabIndex={-1} title={caption} onClick={() => setEditing('caption')} className="mt-1 block w-full px-0.5 text-left text-xs leading-4 text-port-text-muted hover:text-port-text">
+          <span className="line-clamp-2 break-words">{caption}</span>
+        </button>
+      ) : null}
+      {isNote && item.render?.status === 'failed' ? (
+        <details className="mt-1 text-xs text-port-error">
+          <summary className="cursor-pointer">Render failed</summary>
+          <p className="break-words">{item.render.error || 'No reason was reported.'}</p>
+        </details>
+      ) : null}
+      {editing === 'prompt' ? (
+        <MoodBoardPinPrompt
+          prompt={prompt}
+          analyzed={analyzed}
+          leaveGuard={leaveGuard}
+          onSave={(text) => onUpdateText(item, 'prompt', text)}
+          onDraftChange={onDraftChange}
+          onClose={close}
+        />
+      ) : null}
+    </li>
+  );
+}
+
+export default memo(MoodBoardItemCard);

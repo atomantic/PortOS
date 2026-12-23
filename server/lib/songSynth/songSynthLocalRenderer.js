@@ -109,7 +109,7 @@ async function runWorker(workerData, { signal, onProgress, accept, task = 'rende
   }
 }
 
-/** Compile and render a Daily Synth Sketch's restricted source, at most 90 seconds, as WAV bytes. */
+/** Compile and render a sketched tune's restricted source, at most 90 seconds, as WAV bytes. */
 export async function renderLocalSongSynth(source, { signal } = {}) {
   if (typeof source !== 'string' || !source.trim() || Buffer.byteLength(source) > LOCAL_SYNTH_MAX_SOURCE_BYTES) {
     throw new Error(`Provide PortOS Synth source up to ${LOCAL_SYNTH_MAX_SOURCE_BYTES / 1024} KiB.`);

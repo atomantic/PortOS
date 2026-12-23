@@ -37,6 +37,7 @@ export default function usePostLauncherData(config, timezone) {
   // until a skill is mastered and its review interval elapses; a load failure
   // silently degrades to a plain Quick session.
   const [reviewReps, setReviewReps] = useState([]);
+  const [reviewRepsLoaded, setReviewRepsLoaded] = useState(false);
   // A failed read must not look like "no reviews due": the Quick session and the
   // skill-review rows both depend on it.
   const [reviewRepsError, setReviewRepsError] = useState(null);
@@ -62,15 +63,17 @@ export default function usePostLauncherData(config, timezone) {
   // list and fail closed until the item pool is known (issue #3254).
   const [memoryItemsState, setMemoryItemsState] = useState({ status: 'loading', items: [] });
 
-  // Learn cards due now. Zero until known: a failed read only leaves Learn out of
-  // the composed session, and the Learn page reports the failure itself.
-  const [learnDueCount, setLearnDueCount] = useState(0);
+  // Keep loading/error distinct from a confirmed zero-deck list so a failed
+  // read never shows the cold-start setup prompt (and still leaves Learn out
+  // of composed sessions; the Learn page reports the failure itself).
+  const [learnDecksState, setLearnDecksState] = useState({ status: 'loading', deckCount: null, dueCount: 0 });
 
   const loadReviewReps = useCallback(() => {
     setReviewRepsError(null);
     getPostReviewReps(5, { silent: true })
       .then(r => setReviewReps(r?.reps || []))
-      .catch(err => setReviewRepsError(err instanceof Error ? err : new Error('Request failed')));
+      .catch(err => setReviewRepsError(err instanceof Error ? err : new Error('Request failed')))
+      .finally(() => setReviewRepsLoaded(true));
   }, []);
 
   useEffect(() => {
@@ -92,8 +95,18 @@ export default function usePostLauncherData(config, timezone) {
       .then(items => { if (active) setMemoryItemsState({ status: 'ready', items: Array.isArray(items) ? items : [] }); })
       .catch(() => { if (active) setMemoryItemsState({ status: 'error', items: [] }); });
     getLearnDecks({ silent: true })
-      .then(decks => { if (active) setLearnDueCount(countDueCards(decks)); })
-      .catch(err => console.warn('⚠️ Failed to load Learn cards: ' + err.message));
+      .then(decks => {
+        if (!active) return;
+        if (!Array.isArray(decks)) {
+          setLearnDecksState({ status: 'error', deckCount: null, dueCount: 0 });
+          return;
+        }
+        setLearnDecksState({ status: 'ready', deckCount: decks.length, dueCount: countDueCards(decks) });
+      })
+      .catch(err => {
+        console.warn('⚠️ Failed to load Learn cards: ' + err.message);
+        if (active) setLearnDecksState({ status: 'error', deckCount: null, dueCount: 0 });
+      });
     return () => { active = false; };
   }, [loadReviewReps]);
 
@@ -157,6 +170,8 @@ export default function usePostLauncherData(config, timezone) {
   return {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, recentPractice, morseWpm, todayMinutesTotal,
-    memoryItemsState, learnDueCount, cognitiveProgress,
+    memoryItemsState, learnDecksState, learnDueCount: learnDecksState.dueCount, cognitiveProgress,
+    // Everything a one-tap start chooses from has answered, even if with an error.
+    drillSourcesSettled: reviewRepsLoaded && recommendationsLoaded && learnDecksState.status !== 'loading' && memoryItemsState.status !== 'loading',
   };
 }

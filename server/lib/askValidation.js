@@ -14,7 +14,7 @@ export const askBodySchema = z.object({
   requestId: idSchema.optional(),
   question: z.string().trim().min(1).max(4000),
   mode: z.enum([...VALID_MODES]).optional().default('ask'),
-  providerId: z.string().min(1).max(100).optional(),
+  providerId: z.string().min(1).max(200).optional(),
   model: z.string().min(1).max(200).optional(),
   maxSources: z.number().int().min(1).max(50).optional().default(12),
   timeWindow: z.object({

@@ -272,7 +272,7 @@ function claimPublication(forge, { review, leaveOpen, draft }) {
     : '`glab mr view --output json` reports `draft: true`';
   return `## Phase 6 — Publish and validate
 
-Before pushing, validate final HEAD per repo docs. PortOS: \`npm run pregate && git push origin claim/issue-\${NUM}\`. On failure or changed HEAD, rerun. Other repos follow docs.
+Before pushing, validate final HEAD per repo docs. PortOS: where \`git config core.hooksPath\` prints \`.githooks\`, the push runs the gate, so wait for it to finish; elsewhere \`npm run pregate && git push origin claim/issue-\${NUM}\`. On failure or changed HEAD, rerun. Other repos follow docs.
 
 Push \`claim/issue-\${NUM}\`, verify upstream is current, open the ${change} with ${create}. Use \`Closes #\${NUM}\` (or \`Refs #\${NUM}\` plus Remaining for partial work); verify the trailer.${draft ? ` Verify ${draftCheck}; if not, preserve the claim and report failure.` : ''} This flow does NOT touch PLAN.md.
 

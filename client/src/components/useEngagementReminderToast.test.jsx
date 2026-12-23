@@ -36,8 +36,8 @@ describe('useEngagementReminderToast', () => {
         source: 'product',
         occurrence: '2026-08-24',
         type: 'post_engagement',
-        title: 'Daily POST is waiting',
-        detail: 'No POST activity today.',
+        title: 'Daily POST',
+        detail: 'A short brain exercise.',
         link: '/post/launcher',
         featureId: 'post',
         featureLabel: 'POST',
@@ -51,11 +51,11 @@ describe('useEngagementReminderToast', () => {
     cleanup();
   });
 
-  it('keeps the action link and offers a per-instance disable button', async () => {
+  it('links the POST reminder CTA directly to a one-tap drill and offers a per-instance disable button', async () => {
     render(<MemoryRouter><Harness /><Toaster /></MemoryRouter>);
 
     const link = await screen.findByRole('link', { name: 'Open action' });
-    expect(link).toHaveAttribute('href', '/review/product%3Adaily-post?view=today');
+    expect(link).toHaveAttribute('href', '/post/launcher?start=one&from=reminder');
     expect(screen.getByRole('button', { name: 'Disable on this instance' })).toBeInTheDocument();
   });
 
@@ -68,7 +68,7 @@ describe('useEngagementReminderToast', () => {
     await waitFor(() => expect(mock.updateInstanceFeature).toHaveBeenCalledWith('post', false, { silent: true }));
     await waitFor(() => expect(featureChanged).toHaveBeenCalledTimes(1));
     expect(featureChanged.mock.calls[0][0].detail).toEqual({ featureId: 'post', enabled: false });
-    expect(screen.queryByText('Daily POST is waiting')).toBeNull();
+    expect(screen.queryByText('Daily POST')).toBeNull();
     expect(await screen.findByText('POST disabled on this instance')).toBeInTheDocument();
     window.removeEventListener(INSTANCE_FEATURES_CHANGED, featureChanged);
   });
@@ -94,8 +94,8 @@ describe('useEngagementReminderToast', () => {
         source: 'product',
         occurrence: '2026-08-25',
         type: 'post_engagement',
-        title: 'Daily POST is waiting',
-        detail: 'No POST activity today.',
+        title: 'Daily POST',
+        detail: 'A short brain exercise.',
         link: '/post/launcher',
         featureId: 'post',
         featureLabel: 'POST',

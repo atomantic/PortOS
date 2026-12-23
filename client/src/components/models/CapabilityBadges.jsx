@@ -31,9 +31,9 @@ export const CAPABILITY_META = {
  * an explicit "not reported" chip rather than as an empty row, because an empty
  * row reads as "this model can do nothing", which is a different and untrue
  * claim. `[]` (a runtime that answered and named none) legitimately renders
- * nothing.
+ * nothing. `showLabels` writes the names out, for a row with room for them.
  */
-export default function CapabilityBadges({ capabilities, unknownLabel = 'capabilities not reported' }) {
+export default function CapabilityBadges({ capabilities, unknownLabel = 'capabilities not reported', showLabels = false }) {
   if (!Array.isArray(capabilities)) {
     return (
       <span
@@ -50,9 +50,16 @@ export default function CapabilityBadges({ capabilities, unknownLabel = 'capabil
     // An unmapped capability still shows — the server's vocabulary can grow
     // ahead of this map, and silently dropping one would hide a real claim.
     if (!meta) {
-      return <span key={capability} className="px-1.5 py-0.5 bg-port-border/60 rounded">{capability}</span>;
+      return <span key={capability} className="px-1.5 py-0.5 text-[11px] bg-port-border/60 rounded">{capability}</span>;
     }
     const Icon = meta.Icon;
+    if (showLabels) {
+      return (
+        <span key={capability} className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] leading-none ${meta.cls}`}>
+          <Icon size={11} aria-hidden="true" /> {meta.label}
+        </span>
+      );
+    }
     return (
       <span
         key={capability}

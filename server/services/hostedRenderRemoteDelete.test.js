@@ -63,6 +63,16 @@ describe('hosted render remote delete', () => {
     expect(history[1].falDeletedAt).toBeUndefined();
   });
 
+  it.each([
+    ['runway', 'runwayTaskId', 'runwayDeletedAt', 'RUNWAY_DELETE_FAILED'],
+    ['higgsfield', 'higgsfieldRequestId', 'higgsfieldDeletedAt', 'HIGGSFIELD_DELETE_FAILED'],
+  ])('reports a delete %s refused and leaves the record unstamped', async (provider, idField, deletedField, code) => {
+    history.push({ id: 'v5', [idField]: 'remote-5' });
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 500 }));
+    await expect(deleteVideoHostedCopy(provider, 'v5', { apiKey: 'k' })).rejects.toMatchObject({ code });
+    expect(history[0]).not.toHaveProperty(deletedField);
+  });
+
   it('auto-deletes only when the provider toggle is on, and never throws', async () => {
     history.push({ id: 'v4', runwayTaskId: 'task-4' });
     expect(await autoDeleteHostedCopy('runway', 'video', 'v4')).toBe(false);

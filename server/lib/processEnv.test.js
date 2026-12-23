@@ -20,10 +20,11 @@ describe('cliProbeEnv', () => {
 });
 
 describe('softwareInstallerEnv', () => {
-  it('disables Homebrew auto-updates and implicit dependent upgrades', () => {
+  it('disables tap auto-updates and dependent upgrades but refreshes package metadata', () => {
     expect(softwareInstallerEnv({ PATH: '/usr/bin' })).toMatchObject({
       PATH: '/usr/bin',
       HOMEBREW_NO_AUTO_UPDATE: '1',
+      HOMEBREW_FORCE_API_AUTO_UPDATE: '1',
       HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1',
     });
   });

@@ -4,7 +4,7 @@ import { createWriteStream } from 'node:fs';
 import { rm, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { FFMPEG_SCAN_TIMEOUT_MS, probeFrameCount, runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { FFMPEG_SCAN_TIMEOUT_MS, STRIP_METADATA_ARGS, probeFrameCount, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
 import { streamStoredZip } from '../../lib/streamingZip.js';
@@ -21,7 +21,6 @@ const musicVideoTimelineArgs = ({ fps, segments, markers, coldOpenFrames, audioF
   }] }],
 });
 
-const STRIP_METADATA = ['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1'];
 async function renderCard(text, color, { width, height }, path) {
   const { default: sharp } = await import('sharp');
   const escaped = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().replace(/[<>&]/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[char]);
@@ -37,7 +36,7 @@ export async function encode(bin, args, dir, signal, label) {
   // Set each input's demuxer and protocol policy before its -i.
   const inputs = args.flatMap(arg => arg === '-i' ? [...OTIO_INPUT_OPTIONS, arg] : [arg]);
   const graph = await filterGraphViaFile(bin, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...inputs.slice(0, -1),
-    ...STRIP_METADATA, inputs.at(-1)], join(dir, 'graph.txt'));
+    ...STRIP_METADATA_ARGS, inputs.at(-1)], join(dir, 'graph.txt'));
   try {
     const result = await runFfmpegProcess({ bin, args: graph.args, signal, timeoutMs: FFMPEG_SCAN_TIMEOUT_MS });
     signal?.throwIfAborted();

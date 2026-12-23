@@ -168,8 +168,8 @@ async function uploadParts(urls, path, size, signal, jobId) {
   return results;
 }
 
-// Matches FAL_MAX_STATUS_RETRIES / RUNWAY_MAX_STATUS_RETRIES: a status read is idempotent, so a blip
-// must not fail a run whose credits are already spent. Other Topaz calls are never retried, and a
+// A status read is idempotent, so a blip must not fail a run whose credits are already spent. A longer
+// outage fails it but leaves the request recoverable from the queue. Other Topaz calls are never retried, and a
 // canceling run keeps its existing fail-fast confirmation path.
 const TOPAZ_MAX_STATUS_RETRIES = 2;
 const CANCEL_DURING_RETRY = Symbol('cancel-during-retry');

@@ -177,19 +177,16 @@ export function buildModelReviewPrompt(context, renders) {
 /**
  * The Blender model a build or rig writes. A concept's own model is reused, so a rebuild continues
  * there. A shared one (made by another world or in Create > 3D, #25624) is never written: the run
- * works in a model of the concept's own (`ownModelId`, kept from an earlier try), starting from
- * `seedModelPy` when given (a rig starts from the shared model's published source). The concept
+ * works in a model of the concept's own (`ownModelId`, kept from an earlier try). The concept
  * keeps using the shared model until that run publishes.
  */
-async function ensureBlenderModel(concept, item, seedModelPy = null) {
+async function ensureBlenderModel(concept, item) {
   const models = await import('../blenderModels/models.js');
   const own = concept.modelShared ? concept.ownModelId : concept.blenderModelId;
   const existing = own ? await models.requireBlenderModel(own).catch(() => null) : null;
-  const modelId = existing?.id || (await models.createBlenderModel({
+  return existing || models.createBlenderModel({
     name: item.name.slice(0, 120), description: `World Builder model of the catalog item ${item.name}`.slice(0, 300),
-  })).id;
-  if (seedModelPy !== null) await models.writeBlenderModelFile(modelId, 'model.py', seedModelPy);
-  return modelId;
+  });
 }
 
 /** The errors (and a few warnings) of a finished build, for the next attempt and the run record. */
@@ -229,11 +226,14 @@ export async function saveModelToCatalog(item, views, modelId, buildId, extra = 
  * (MAX_BUILD_ATTEMPTS in all); a clean build the reviewer finds blocker or
  * major problems in goes back too (MAX_REVIEW_ROUNDS). The last clean build
  * is published even when the review rounds run out, with its findings kept;
- * with none, nothing is published and the last good model stays.
+ * with none, nothing is published and the last good model stays, its source
+ * included. A model never published keeps its last script, to be fixed by hand.
  * A rig run (#25622) reuses the loop: `retryPrompt(previous)` writes the next
  * prompt, `checkBuild(modelId, build)` adds error findings a clean build can
- * still have, and `catalogLibrary(modelId, build)` adds fields to the saved
- * model's catalog media. Returns the run's final fields.
+ * still have, `catalogLibrary(modelId, build)` adds fields to the saved
+ * model's catalog media, and `seedModelPy` is the source a rig of a shared
+ * model starts from. Returns the run's final fields; `error` is set when the
+ * model was published but could not be saved on the catalog item.
  */
 export async function runAssetBuild({
   concept, context, prompt, ask, review, record, signal, onModel,
@@ -241,28 +241,52 @@ export async function runAssetBuild({
   checkBuild = async () => [],
   catalogLibrary = async () => ({}),
   noun = 'model',
-  restoreSource = false,
   seedModelPy = null,
 }) {
   const { startBlenderModelBuild, cancelBlenderModelBuild } = await import('../blenderModels/build.js');
   const { publishBlenderModelBuild, readBlenderModelFile, writeBlenderModelFile } = await import('../blenderModels/models.js');
-  const modelId = await ensureBlenderModel(concept, context.item, seedModelPy);
+  const { dropReplacedSource, keepReplacedSource } = await import('../blenderModels/replacedSource.js');
+  const model = await ensureBlenderModel(concept, context.item);
+  const modelId = model.id;
   await onModel(modelId);
-  // A rig starts from the published source; one that publishes nothing puts it back, so the
-  // workspace stays the published model's source. A person's edit since the last write is kept.
-  const original = restoreSource ? (await readBlenderModelFile(modelId, 'model.py')).content : null;
-  let published = false;
+  const readModelPy = () => readBlenderModelFile(modelId, 'model.py').then((file) => file.content, (error) => {
+    if (error?.status === 404) return null;
+    throw error;
+  });
+  // A published model's source, put back when this run publishes nothing: what the workspace held
+  // before this run's writes, or a person's edit made between them. Null when there is none to keep.
+  // It is also kept on disk, so a restart in the middle of the run puts it back.
+  let original = null;
   let lastWrite = null;
+  const writeModelPy = async (content) => {
+    if (model.publishedBuildId) {
+      const now = await readModelPy();
+      if (now !== lastWrite) original = now;
+      if (original !== null) await keepReplacedSource(modelId, { original, written: content, publishedBuildId: model.publishedBuildId });
+    }
+    await writeBlenderModelFile(modelId, 'model.py', content);
+    lastWrite = content;
+  };
+  // Put that source back; true when it was. A person's edit since the last write is kept.
+  const restoreSource = async () => {
+    if (original === null) return false;
+    try {
+      const unedited = await readModelPy() === lastWrite;
+      if (unedited) await writeBlenderModelFile(modelId, 'model.py', original);
+      original = null;
+      await dropReplacedSource(modelId);
+      return unedited;
+    } catch (error) {
+      console.log(`⚠️ World Builder could not restore ${modelId} model.py: ${error.message}`);
+      return false;
+    }
+  };
+  let published = false;
   try {
+    if (seedModelPy !== null) await writeModelPy(seedModelPy);
     return await buildLoop();
   } finally {
-    if (restoreSource && !published && lastWrite !== null) {
-      const now = await readBlenderModelFile(modelId, 'model.py').then((file) => file.content, () => null);
-      if (now === lastWrite) {
-        await writeBlenderModelFile(modelId, 'model.py', original)
-          .catch((error) => console.log(`⚠️ World Builder could not restore ${modelId} model.py: ${error.message}`));
-      }
-    }
+    await (published ? dropReplacedSource(modelId) : restoreSource());
   }
 
   async function buildLoop() {
@@ -277,8 +301,7 @@ export async function runAssetBuild({
       if (!answer) throw new Error('The modeler did not answer with a model.py that defines describe(ctx) and build(ctx).');
       signal.throwIfAborted();
       choice = { mapsUsed: answer.mapsUsed, notes: answer.notes };
-      await writeBlenderModelFile(modelId, 'model.py', answer.modelPy);
-      lastWrite = answer.modelPy;
+      await writeModelPy(answer.modelPy);
       const { build: started } = await startBlenderModelBuild(modelId, { quality: 'draft' });
       // Stop may have come while the build was starting: an abort listener added now would never fire.
       const stop = () => Promise.resolve().then(() => cancelBlenderModelBuild(modelId, started.id))
@@ -318,20 +341,25 @@ export async function runAssetBuild({
       nextPrompt = await retryPrompt({ modelPy: answer.modelPy, review: verdict.findings });
     }
     if (!clean) {
-      throw new ServerError(`The ${noun} still had build errors after ${MAX_BUILD_ATTEMPTS} attempts. Open it in the Blender model editor, or run it again.`,
+      const next = await restoreSource() ? 'The published model and its source were kept. Run it again.' : 'Open it in the Blender model editor, or run it again.';
+      throw new ServerError(`The ${noun} still had build errors after ${MAX_BUILD_ATTEMPTS} attempts. ${next}`,
         { status: 422, code: 'WORLD_BUILD_UNRESOLVED' });
     }
     signal.throwIfAborted();
     // A later round may have left another model.py in the workspace; put back the one being
     // published, so the workspace is the published model's source (a rig starts from it).
-    if (clean.modelPy !== lastWrite) {
-      await writeBlenderModelFile(modelId, 'model.py', clean.modelPy);
-      lastWrite = clean.modelPy;
-    }
+    if (clean.modelPy !== lastWrite) await writeModelPy(clean.modelPy);
     await publishBlenderModelBuild(modelId, clean.build.id);
+    // Published: a Stop from here on is too late, so the run finishes and the item gets the model.
     published = true;
-    signal.throwIfAborted();
-    const modelMediaKey = await saveModelToCatalog(context.item, context.views, modelId, clean.build.id, await catalogLibrary(modelId, clean.build));
-    return { attempts, ...clean.choice, blenderModelId: modelId, publishedBuildId: clean.build.id, modelMediaKey };
+    const result = { attempts, ...clean.choice, blenderModelId: modelId, publishedBuildId: clean.build.id, modelMediaKey: null, error: null };
+    try {
+      result.modelMediaKey = await saveModelToCatalog(context.item, context.views, modelId, clean.build.id, await catalogLibrary(modelId, clean.build));
+    } catch (error) {
+      // Returned, not thrown: the concept has this model now, so its ownership and rig must follow it.
+      console.log(`⚠️ World Builder published ${modelId} but could not save it on ${context.item.id}: ${error.message}`);
+      result.error = `The ${noun} was built and published, but it could not be saved on the catalog item. Run it again to save it. Reason: ${error.message}`;
+    }
+    return result;
   }
 }

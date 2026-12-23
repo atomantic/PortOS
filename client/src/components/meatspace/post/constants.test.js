@@ -226,8 +226,12 @@ describe('composedSessionDrillTypes (issue #3252)', () => {
 
     expect(composedSessionDrillTypes(memoryConfig, [
       { id: 'elements-song', content: { lines: [{ text: 'Hydrogen' }, { text: 'Helium' }] } },
-      { id: 'example-memory', content: { lines: [{ text: 'First' }, { text: 'Second' }] } },
+      { id: 'example-memory', content: { lines: [{ text: 'First example line' }, { text: 'Second' }] } },
     ])).toEqual({ memory: ['memory-fill-blank', 'memory-sequence'] });
+    // Lines too short to hide a word from would generate a drill with no questions.
+    expect(composedSessionDrillTypes(memoryConfig, [
+      { id: 'example-memory', content: { lines: [{ text: 'First' }, { text: 'Second' }] } },
+    ])).toEqual({ memory: ['memory-sequence'] });
     expect(composedSessionDrillTypes(memoryConfig, [])).toEqual({});
   });
 

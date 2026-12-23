@@ -86,11 +86,14 @@ export async function runwayCreditEntriesFor(owner, loadAssetIds) {
   return entries.filter((entry) => (entry.owner ? entry.owner === owner : entry.assetIds.some((id) => assetIds.has(id))));
 }
 
-/** This machine's total and latest generations, for the Runway Creative page. */
+/**
+ * This machine's total and latest generations, for the Runway Creative page. `taskId` lets the page
+ * retrieve a result it lost track of; a film's own takes are retrieved in the film, so they carry none.
+ */
 export async function runwayCreativeCreditUsage() {
   const entries = await list();
-  const recent = entries.slice(-RECENT_LIMIT).reverse().map(({ id, mediaKind, model, status, credits, at }) => ({
-    id, kind: mediaKind, model, status, credits: status === 'refunded' ? 0 : credits, at,
+  const recent = entries.slice(-RECENT_LIMIT).reverse().map(({ id, taskId, owner, mediaKind, model, status, credits, at }) => ({
+    id, kind: mediaKind, model, status, credits: status === 'refunded' ? 0 : credits, at, ...(taskId && !owner ? { taskId } : {}),
   }));
   return { ...summarizeRunwayCredits(entries), since: entries[0]?.at ?? null, recent };
 }

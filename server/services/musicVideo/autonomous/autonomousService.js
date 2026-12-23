@@ -95,6 +95,7 @@ import {
   RENDER_STEP,
   CAST_STEP,
   publish,
+  syncRunIdea,
   logParkedRun,
   park,
   parkReconcileFailure,
@@ -431,6 +432,8 @@ export async function startAutonomousVideo(input, { autoApproveAuthorized = fals
   });
   console.log(`🎬 Autonomous music video ${short(run.id)} started${song ? ` on the song from ${short(song.source.id)}` : ''} (${brief.tools.length} tool(s), ${brief.orchestrator ? `orchestrated by ${brief.orchestrator.providerId}` : `${brief.checkpoints.length} checkpoint(s)`}${brief.autoApprove.length ? `, auto-approve ${brief.autoApprove.join('/')}` : ''}${brief.origin.kind === 'schedule' ? ', scheduled' : ''})`);
   publish(out.project, out.run);
+  // Before the first stage: a run that fails at once must find the link it takes back.
+  await syncRunIdea(created.id, out.run);
   advanceInBackground(created.id);
   return { project: out.project, run: presentAutonomousRun(out.run) };
 }

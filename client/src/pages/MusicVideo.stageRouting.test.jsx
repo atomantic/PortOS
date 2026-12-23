@@ -6,6 +6,8 @@ import { MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 import { importMusicVideoBundle, trustImportedMusicVideoSource, createMusicVideoProject, startAutonomousMusicVideo, listMusicVideoProjects, listMusicVideoProjectVersions, planMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, getMusicVideoProject, approveMusicVideoCastAndSets, stopMusicVideoProduction, buildMusicVideoPublishKit } from '../services/apiMusicVideo.js';
+import { developIdea } from '../services/apiBrainThreads.js';
+import { getIdeaSuggestions } from '../services/apiBrainIdeas.js';
 import { listTrackSummaries } from '../services/apiTracks.js';
 vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }) }));
 
@@ -591,6 +593,24 @@ describe('MusicVideo deep-linking and drawer URL routing (#10168)', () => {
       </MemoryRouter>
     );
     expect(await screen.findByRole('heading', { level: 2, name: 'Autonomous music video' })).toBeInTheDocument();
+  });
+
+  it('starts a video from an idea: its text is in the form to edit, and the new project is linked to it', async () => {
+    const idea = { source: { kind: 'brain.idea', id: 'idea-1' }, title: 'Moon garden', text: 'A garden that only grows at night.', excerpt: 'A garden', createdAt: '2026-01-01T00:00:00.000Z' };
+    getIdeaSuggestions.mockResolvedValue({ ideas: [idea] });
+    createMusicVideoProject.mockResolvedValueOnce({ ...PROJECT_NO_CLIP, id: 'mv-idea', name: idea.title, trackId: null });
+    render(<MemoryRouter initialEntries={['/music-video?new=project']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start from an idea' }));
+    fireEvent.click(screen.getByRole('button', { name: /Moon garden/ }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Moon garden');
+    const concept = screen.getByLabelText(/^Concept, from your idea/);
+    expect(concept).toHaveValue(idea.text);
+    expect(createMusicVideoProject).not.toHaveBeenCalled();
+    fireEvent.change(concept, { target: { value: 'A garden that only grows at noon.' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create autopilot project' })));
+    expect(createMusicVideoProject.mock.calls.at(-1)[0]).toMatchObject({ name: 'Moon garden', concept: { prompt: 'A garden that only grows at noon.' } });
+    expect(developIdea).toHaveBeenCalledWith(idea.source, 'music-video', { targetId: 'mv-idea' });
+    getIdeaSuggestions.mockResolvedValue({ ideas: [] });
   });
 
   it.each([

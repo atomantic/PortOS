@@ -5,7 +5,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { listCodeSongs, newestCodeTake } from '../tracks/codeSongs.js';
 import { listTracks } from '../tracks/index.js';
 import { requireTrack } from '../tracks/requireTrack.js';
-import { patchDawSession, prepareDawSessionsBackend } from './index.js';
+import { createDawSessionIfAbsent, patchDawSession, prepareDawSessionsBackend } from './index.js';
 import { buildTrackLanes } from './importTrack.js';
 import { buildSession, sessionSummary } from './logic.js';
 
@@ -154,5 +154,5 @@ export async function openTrackProject(trackId, { renderId } = {}) {
   }
 
   const record = buildSession({ title: track.title, trackId, bpm, bars, lanes }, { id, now: new Date().toISOString() });
-  return live(await store.createIfAbsent(record));
+  return live(await createDawSessionIfAbsent(record));
 }
