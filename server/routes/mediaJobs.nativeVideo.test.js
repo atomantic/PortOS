@@ -12,6 +12,9 @@ const { auth, upstream, save, runStills } = vi.hoisted(() => ({
   runStills: vi.fn(),
 }));
 vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: upstream }));
+// The gallery clip is a stub with no readable tags; `strip` decides what the location check returns.
+const { strip } = vi.hoisted(() => ({ strip: vi.fn() }));
+vi.mock('../lib/ffmpeg.js', async original => ({ ...await original(), withoutLocationTag: strip }));
 vi.mock('../lib/fileUtils.js', async original => makePathsProxy(await original(), {
   dataRoot: () => lazyTempDataRoot('portos-native-video-'),
 }));
@@ -65,6 +68,7 @@ beforeEach(() => {
   auth.enabled = false;
   vi.clearAllMocks();
   vi.stubEnv('OPENAI_API_KEY', 'example-key');
+  strip.mockReset().mockImplementation(async path => path);
   upstream.mockReset().mockImplementation(async (url, { method }) => {
     if (url === API + '/files' && method === 'POST') return Response.json({ id: ID });
     if (url === API + '/responses' && method === 'POST') return Response.json(ANALYSIS);
@@ -135,6 +139,15 @@ describe('manual native video Prompt From Media', () => {
       { sourceKind: 'video', filename: FILE, videoId: undefined },
       expect.objectContaining({ videoPrompt: expect.any(String) }),
     );
+  });
+
+  it('uploads a clip with a filming location as a copy without it', async () => {
+    strip.mockImplementation(async (_path, outPath) => {
+      await writeFile(outPath, '0000ftypisom without a location');
+      return outPath;
+    });
+    expect((await submit()).status).toBe(200);
+    expect(await upstream.mock.calls[0][1].body.get('file').text()).toBe('0000ftypisom without a location');
   });
 
   it.each([
