@@ -6,6 +6,7 @@ Released: 2026-12-23
 
 - **Legacy API compatibility is retired.** Ten endpoints used by browser builds older than v2.141 now return 404, and eye exam lookups require the record's ID instead of its position in a list. Reload old browser tabs and update integrations that call the retired endpoints. No feature or stored user data is removed by this change.
 - **CoS Learning's failure predictor is retired.** Tier recommendations use measured routing outcomes and recent failures, and the old prediction-quality field and failure-signal fallbacks are gone. The stored prediction window is ignored and removed on the next save.
+- **CoS goal-fidelity completion review is retired.** Finished runs no longer receive this advisory diff-versus-task review, the Code Reviewers follow-up settings and Investigate findings button are removed, and its saved settings and unresolved holds are cleared. Previously recorded results still display; no data directory or database table is removed.
 - To keep the retired behavior, fork PortOS, stay on v8.3.0, and use **Update from Fork As-Is**.
 
 ## Highlights
@@ -104,6 +105,7 @@ Released: 2026-12-23
 
 - Retired the standalone legacy universe list, CoS Learning read, Mind memory update, review queue list/count/complete/dismiss/bulk-status, calendar discovery and Google sync API endpoints and eye exam position lookup used by old clients.
 - Retired the CoS Learning failure predictor and its saved prediction window; tier advice now uses observed outcomes.
+- Retired CoS goal-fidelity review on agent completion, its follow-up settings and investigation control; existing review results remain visible and obsolete holds are released.
 
 ## Full Changelog
 
