@@ -309,12 +309,15 @@ const stagedRestartFailures = [];
 
 async function deliverRestartFailures() {
   for (const job of stagedRestartFailures.splice(0)) {
+    // Its listeners load on demand, and nothing else has asked for them yet this boot. The event goes out
+    // only once, so a listener that cannot load must not keep it from the others.
+    if (prepareHooks) {
+      try { await prepareHooks(job); }
+      catch (err) { console.error(`❌ media-job [${job.id?.slice(0, 8)}] a restart failure listener could not load: ${err?.message || err}`); }
+    }
     // Outside the request lifecycle: one listener's throw must not strand the rest.
-    try {
-      // Its listeners load on demand, and nothing else has asked for them yet this boot.
-      if (prepareHooks) await prepareHooks(job);
-      mediaJobEvents.emit('restartFailed', { ...job, restartFailure: true });
-    } catch (err) { console.log(`⚠️ media-job restart failure delivery for ${job.id?.slice(0, 8)} threw: ${err?.message || err}`); }
+    try { mediaJobEvents.emit('restartFailed', { ...job, restartFailure: true }); }
+    catch (err) { console.log(`⚠️ media-job restart failure delivery for ${job.id?.slice(0, 8)} threw: ${err?.message || err}`); }
   }
 }
 
