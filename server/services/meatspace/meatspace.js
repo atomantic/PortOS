@@ -282,7 +282,7 @@ export async function updateLifestyle(updates) {
   const mlLifestyle = pickMortalLoomLifestyle(updates);
   if (mlLifestyle) await mlPatchProfileIfEnabled({ lifestyle: mlLifestyle });
 
-  return config;
+  return overlayMortalLoomProfile(config, await mlGetProfileIfEnabled());
 }
 
 /**
@@ -370,7 +370,11 @@ export async function getBirthDateStrict() {
   // so the CTA prompts "fix" rather than the friendly "set" (#2757, codex review).
   if (!ok || !isPlainObject(config)) return { birthDate: null, readable: false };
   const migrated = await migrateBirthDateFromGoals(config);
-  const { birthDate } = overlayMortalLoomProfile(migrated, await mlGetProfileIfEnabled());
+  // `undefined` = sync is on but the store is unreadable. A local date still
+  // serves (as on every other surface); with none, "unset" cannot be trusted.
+  const profile = await mlGetProfileIfEnabled({ strict: true }).catch(() => undefined);
+  if (profile === undefined && !migrated.birthDate) return { birthDate: null, readable: false };
+  const { birthDate } = overlayMortalLoomProfile(migrated, profile);
   return { birthDate, readable: true };
 }
 
