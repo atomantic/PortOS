@@ -514,7 +514,7 @@ export default function LocalLlmPlayground() {
                       ) : installedTargets.length === 0 ? (
                         <>
                           No local models installed —{' '}
-                          <Link to="/models/llms" className="text-port-accent hover:underline">install one</Link>
+                          <Link to="/models/llms?source=recommended" className="text-port-accent hover:underline">install one</Link>
                           {' '}to run a prompt.
                         </>
                       ) : 'No model selected — pick one under Models.'}

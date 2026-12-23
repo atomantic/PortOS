@@ -41,6 +41,7 @@ import useListResource from '../hooks/useListResource';
 import ListLoadError from '../components/ui/ListLoadError';
 import SearchField from '../components/ui/SearchField';
 import CatalogCard from '../components/catalog/CatalogCard';
+import { PICTURE_GRID_CLASS } from '../components/catalog/CardCover';
 import CatalogAlbumsView from '../components/catalog/CatalogAlbumsView';
 import CatalogCreateForm from '../components/catalog/CatalogCreateForm';
 import CatalogSelectionBar from '../components/catalog/CatalogSelectionBar';
@@ -835,7 +836,7 @@ export default function Catalog() {
           pageSize={PAGE_SIZE}
         />
       ) : loading ? (
-        <PageSkeleton header="none" label="Loading catalog" cards={3} sidebar={false} layout="grid" gridColsClass="sm:grid-cols-2 lg:grid-cols-3" />
+        <PageSkeleton header="none" label="Loading catalog" cards={6} sidebar={false} layout="grid" gridColsClass="grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" />
       ) : listError ? (
         <ListLoadError what="catalog ingredients" error={listError} onRetry={() => {
           loadFirstPage();
@@ -858,7 +859,7 @@ export default function Catalog() {
             Showing {items.length}{hasMore ? '+' : ''}
             {knownTotal != null ? ` of ${knownTotal}` : ''}
           </div>
-          <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <ul className={PICTURE_GRID_CLASS}>
             {items.map((it) => (
               <CatalogCard
                 key={it.id}

@@ -16,6 +16,12 @@ export const VERDICT_META = {
 export const backendLabel = (runtimes, id) =>
   runtimes?.find((r) => r.id === id)?.label || (Object.hasOwn(BACKEND_LABEL, id) ? BACKEND_LABEL[id] : id);
 
+const HARNESS_LABEL = { claude: 'Claude Code', opencode: 'OpenCode' };
+
+/** Runtime, harness and effort of one local coding preset from `GET /api/local-llm/coding-trials`. */
+export const codingPresetDetails = ({ runtime, harness, effort }) =>
+  `${backendLabel(null, runtime)} · ${HARNESS_LABEL[harness]} · ${effort ?? 'default'} effort`;
+
 // An empty field means "leave the daemon on its own default", so it is dropped
 // rather than sent as 0/false — the server applies the same rule.
 export const compactTuning = (draft) => Object.fromEntries(

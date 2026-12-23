@@ -98,7 +98,7 @@ describe('PostTab one-tap drill', () => {
     expect(api.submitPostSession.mock.calls[0][0].tasks).toHaveLength(1);
     expect(loc()).toBe(`/post/session/saved-run?${new URLSearchParams({ returnTo: RENDER_PAGE })}`);
     expect(screen.getByRole('link', { name: 'Back to Music Video' })).toHaveAttribute('href', RENDER_PAGE);
-    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render'], ['started']]);
+    expect(api.reportPostFunnelStep.mock.calls).toEqual([['opened', 'render'], ['started', 'render']]);
 
     fireEvent.click(screen.getByRole('button', { name: 'browser back' }));
     await settle();

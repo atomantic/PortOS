@@ -63,10 +63,10 @@ export default function usePostLauncherData(config, timezone) {
   // list and fail closed until the item pool is known (issue #3254).
   const [memoryItemsState, setMemoryItemsState] = useState({ status: 'loading', items: [] });
 
-  // Learn cards due now. Zero until known: a failed read only leaves Learn out of
-  // the composed session, and the Learn page reports the failure itself.
-  const [learnDueCount, setLearnDueCount] = useState(0);
-  const [learnLoaded, setLearnLoaded] = useState(false);
+  // Keep loading/error distinct from a confirmed zero-deck list so a failed
+  // read never shows the cold-start setup prompt (and still leaves Learn out
+  // of composed sessions; the Learn page reports the failure itself).
+  const [learnDecksState, setLearnDecksState] = useState({ status: 'loading', deckCount: null, dueCount: 0 });
 
   const loadReviewReps = useCallback(() => {
     setReviewRepsError(null);
@@ -95,9 +95,18 @@ export default function usePostLauncherData(config, timezone) {
       .then(items => { if (active) setMemoryItemsState({ status: 'ready', items: Array.isArray(items) ? items : [] }); })
       .catch(() => { if (active) setMemoryItemsState({ status: 'error', items: [] }); });
     getLearnDecks({ silent: true })
-      .then(decks => { if (active) setLearnDueCount(countDueCards(decks)); })
-      .catch(err => console.warn('⚠️ Failed to load Learn cards: ' + err.message))
-      .finally(() => { if (active) setLearnLoaded(true); });
+      .then(decks => {
+        if (!active) return;
+        if (!Array.isArray(decks)) {
+          setLearnDecksState({ status: 'error', deckCount: null, dueCount: 0 });
+          return;
+        }
+        setLearnDecksState({ status: 'ready', deckCount: decks.length, dueCount: countDueCards(decks) });
+      })
+      .catch(err => {
+        console.warn('⚠️ Failed to load Learn cards: ' + err.message);
+        if (active) setLearnDecksState({ status: 'error', deckCount: null, dueCount: 0 });
+      });
     return () => { active = false; };
   }, [loadReviewReps]);
 
@@ -161,8 +170,8 @@ export default function usePostLauncherData(config, timezone) {
   return {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, recentPractice, morseWpm, todayMinutesTotal,
-    memoryItemsState, learnDueCount, cognitiveProgress,
+    memoryItemsState, learnDecksState, learnDueCount: learnDecksState.dueCount, cognitiveProgress,
     // Everything a one-tap start chooses from has answered, even if with an error.
-    drillSourcesSettled: reviewRepsLoaded && recommendationsLoaded && learnLoaded && memoryItemsState.status !== 'loading',
+    drillSourcesSettled: reviewRepsLoaded && recommendationsLoaded && learnDecksState.status !== 'loading' && memoryItemsState.status !== 'loading',
   };
 }

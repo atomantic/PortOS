@@ -35,6 +35,7 @@ vi.mock('./postConfig.js', () => ({
   postConfigEvents: postConfigEventEmitter,
 }));
 vi.mock('./postSessionHistory.js', () => ({ getPostSessions: vi.fn() }));
+vi.mock('../postTrainingLogStore.js', () => ({ getAllTrainingEntries: vi.fn() }));
 vi.mock('../instanceFeatures.js', () => ({
   isInstanceFeatureEnabled: vi.fn().mockResolvedValue(true),
 }));
@@ -52,6 +53,7 @@ const { schedule, cancel } = await import('../eventScheduler.js');
 const { getUserTimezone } = await import('../userTimezone.js');
 const { getPostConfig } = await import('./postConfig.js');
 const { getPostSessions } = await import('./postSessionHistory.js');
+const { getAllTrainingEntries } = await import('../postTrainingLogStore.js');
 const { isInstanceFeatureEnabled } = await import('../instanceFeatures.js');
 const { addNotification, getNotifications } = await import('../notifications.js');
 const { recordPostFunnelStep } = await import('./meatspacePostFunnel.js');
@@ -70,6 +72,7 @@ beforeEach(() => {
   getUserTimezone.mockResolvedValue('UTC');
   getNotifications.mockResolvedValue([]);
   getPostSessions.mockResolvedValue([]);
+  getAllTrainingEntries.mockResolvedValue([]);
   getPostConfig.mockResolvedValue({ reminder: { enabled: true, time: '09:00' } });
 });
 
@@ -85,7 +88,7 @@ describe('firePostReminderIfIncomplete', () => {
     expect(addNotification.mock.calls[0][0]).toMatchObject({
       type: 'daily_post_reminder',
       priority: 'low',
-      link: '/post/launcher?from=reminder'
+      link: '/post/launcher?start=one&from=reminder'
     });
     expect(recordPostFunnelStep).toHaveBeenCalledWith('shown', 'reminder');
   });
@@ -98,6 +101,26 @@ describe('firePostReminderIfIncomplete', () => {
     expect(addNotification).not.toHaveBeenCalled();
   });
 
+  it('does not nag once a training entry exists for today in the user timezone', async () => {
+    getUserTimezone.mockResolvedValue('America/Los_Angeles');
+    // 2026-07-01T12:00:00Z is 05:00 PDT on 2026-07-01; 08:30Z is 01:30 PDT on 2026-07-01.
+    getAllTrainingEntries.mockResolvedValue([{ timestamp: '2026-07-01T08:30:00.000Z' }]);
+
+    await firePostReminderIfIncomplete();
+
+    expect(addNotification).not.toHaveBeenCalled();
+  });
+
+  it('nags when the only training entry is from yesterday in the user timezone', async () => {
+    getUserTimezone.mockResolvedValue('America/Los_Angeles');
+    // 04:00Z on July 1 is 21:00 PDT on June 30 — yesterday locally.
+    getAllTrainingEntries.mockResolvedValue([{ date: '2026-07-01', timestamp: '2026-07-01T04:00:00.000Z' }]);
+
+    await firePostReminderIfIncomplete();
+
+    expect(addNotification).toHaveBeenCalledTimes(1);
+  });
+
   it('nags when every session on record is from a different local day', async () => {
     getPostSessions.mockResolvedValue([{ startedAt: '2026-06-30T15:00:00.000Z' }]);
 
@@ -106,8 +129,16 @@ describe('firePostReminderIfIncomplete', () => {
     expect(addNotification).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores a session missing startedAt rather than crashing', async () => {
+  it('falls back to stored date when a legacy session has no timestamp instant', async () => {
     getPostSessions.mockResolvedValue([{ date: '2026-07-01' }]); // no startedAt
+
+    await firePostReminderIfIncomplete();
+
+    expect(addNotification).not.toHaveBeenCalled();
+  });
+
+  it('ignores an undatable session missing both timestamps and date rather than crashing', async () => {
+    getPostSessions.mockResolvedValue([{}]);
 
     await firePostReminderIfIncomplete();
 

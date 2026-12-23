@@ -304,11 +304,17 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
       getPostSessions(undefined, undefined, { strict: true }),
       getAllTrainingEntries({ strict: true }),
     ])
-      .then(async ([sessions, trainingEntries]) => ({
-        ...summarizePostEngagement({ sessions, trainingEntries, today, timezone }),
-        // Reading never counts a prompt as shown: the surfaces report that.
-        funnel: await readPostFunnel(today),
-      }))
+      .then(async ([sessions, trainingEntries]) => {
+        const activeDates = [...new Set([
+          ...asArray(sessions).map((record) => dateKey(record, timezone)),
+          ...asArray(trainingEntries).map((record) => dateKey(record, timezone)),
+        ].filter(Boolean))];
+        return {
+          ...summarizePostEngagement({ sessions, trainingEntries, today, timezone }),
+          // Reading never counts a prompt as shown: the surfaces report that.
+          funnel: await readPostFunnel(today, { activeDates }),
+        };
+      })
       .catch(() => null)
     : Promise.resolve(null);
 
