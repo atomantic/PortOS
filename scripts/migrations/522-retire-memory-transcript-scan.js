@@ -1,7 +1,7 @@
 /**
  * Strip the stored settings of the retired memory scan of agent transcripts (#25801).
  *
- * - `data/settings.json` `memoryClassifier` was the scan's model assignment. No validator owns the key any more, so a save that echoes it is refused.
+ * - `data/settings.json` `memoryClassifier` was the scan's model assignment. No validator owns the key any more; `PUT /api/settings` drops an echoed copy.
  * - `data/settings.json` `decisionClassifiers.modes` is a strict object over the registered decisions; a stored `memory-worth-extracting`
  *   mode makes the whole slice invalid.
  * - `data/cos/config.json` `domainAutonomy.memory` and `domainBudgets.memory` are keys of strict schemas over the autonomy domains.
