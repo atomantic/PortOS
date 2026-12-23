@@ -261,7 +261,10 @@ describe('rebalanceServerShards', () => {
     const manifest = JSON.parse(readFileSync(join(REPO_ROOT, MANIFEST_RELATIVE_PATH), 'utf8'));
     expect(manifest.version).toBe(1);
     expect(manifest.shardCount).toBe(4);
-    expect(manifest.constraints.coLocatedGroups).toEqual(DEFAULT_CO_LOCATED_GROUPS);
+    // The generator writes each group's files sorted, whatever order the definition lists them in.
+    expect(manifest.constraints.coLocatedGroups).toEqual(
+      DEFAULT_CO_LOCATED_GROUPS.map((group) => ({ ...group, files: [...group.files].sort() })),
+    );
     const venvOwners = DEFAULT_CO_LOCATED_GROUPS[0].files.map((file) => SERVER_HEAVY_SHARD_OWNERS[file]);
     expect(venvOwners[0]).toBeDefined();
     expect(new Set(venvOwners).size).toBe(1);
