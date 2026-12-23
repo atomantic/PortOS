@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, reorderFilmShot, splitFilmShot } from './filmScript.js';
+import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, reorderFilmShot, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -373,5 +373,22 @@ describe('mergeFilmShot', () => {
     expect(mergeFilmShot('[[SHOT x 3s]]\nHi.\n\nINT. LAB\n\n[[SHOT y 3s]]\nHe waits.', 'x', 'next')).toBeNull();
     expect(mergeFilmShot('[[SHOT x 3s]]\n\n[[SHOT y 1s]]\n\n[[SHOT x 1s]]', 'y', 'next')).toBeNull();
     expect(mergeFilmShot('[[SHOT x 3000s]]\nA.\n\n[[SHOT y 1000s]]\nB.', 'x', 'next')).toBeNull();
+  });
+});
+
+describe('removeFilmShot', () => {
+  const script = 'EXT. PIER\n\n[[SHOT a 4s]]\n[[TAKE a.png]]\nRain.\n\n[[SHOT b 3s]]\n[[TAKE b.mp4]]\n[[NOTE redo]]\nJO\nHi.\n\n[[SHOT c 2s]]\nA door.';
+  it('deletes the shot, its takes and text, and moves later shots up', () => {
+    const next = removeFilmShot(script, 'b');
+    expect(next).toBe('EXT. PIER\n\n[[SHOT a 4s]]\n[[TAKE a.png]]\nRain.\n\n[[SHOT c 2s]]\nA door.');
+    expect(timing(next)).toEqual([['a', 0, 4], ['c', 4, 6]]);
+    expect(removeFilmShot(script, 'c')).toBe('EXT. PIER\n\n[[SHOT a 4s]]\n[[TAKE a.png]]\nRain.\n\n[[SHOT b 3s]]\n[[TAKE b.mp4]]\n[[NOTE redo]]\nJO\nHi.');
+    expect(timing(removeFilmShot(script, 'a'))).toEqual([['b', 0, 3], ['c', 3, 5]]);
+  });
+  it('refuses provisional, unknown, duplicated and only shots', () => {
+    expect(removeFilmShot('INT. LAB\n\nHe waits.\n\n[[SHOT x 3s]]\nHi.', 'auto-1')).toBeNull();
+    expect(removeFilmShot(script, 'nope')).toBeNull();
+    expect(removeFilmShot('[[SHOT x 1s]]\n\n[[SHOT x 1s]]', 'x')).toBeNull();
+    expect(removeFilmShot('[[SHOT x 1s]]\nHi.', 'x')).toBeNull();
   });
 });

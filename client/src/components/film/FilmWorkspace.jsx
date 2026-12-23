@@ -47,7 +47,7 @@ import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.js
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { chooseFilmTake, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, mergeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
+import { chooseFilmTake, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 
@@ -557,6 +557,19 @@ export default function FilmWorkspace({
     onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot');
     toast.success(`Shot ${merged.removedId} merged into ${sceneId}. Save script to keep it.`);
   };
+  // Removing deletes the shot's note, takes and text (the files stay in the gallery); later shots move up. Undoable.
+  const removeShot = (sceneId) => {
+    const at = plan.scenes.findIndex((item) => item.sceneId === sceneId);
+    const next = removeFilmShot(bodyRef.current, sceneId);
+    if (next === null) {
+      toast.error(`Could not remove shot ${sceneId}. It needs its own [[SHOT]] note, and the film keeps at least one shot.`);
+      return;
+    }
+    onReplaceBody(next, 'Remove shot');
+    const remaining = filmScript(next).scenes;
+    const neighbour = remaining[Math.min(at, remaining.length - 1)];
+    if (neighbour) select(neighbour);
+  };
   const openPanel = (id) => onDockLayoutChange((prev) => focusDockPanel(prev, id));
   const openEffects = () => onDockLayoutChange((prev) => focusDockPanel(prev, 'effects'));
 
@@ -663,6 +676,7 @@ export default function FilmWorkspace({
           onEdit={editShot}
           onAdd={disabled ? null : addShot}
           onMerge={disabled ? null : mergeShot}
+          onRemove={disabled ? null : removeShot}
           onOpenEditor={reviewShot}
           onStudy={development.library && studyShots.length ? startStudy : null}
           rendering={stillJobs.rendering}

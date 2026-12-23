@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDurationSec, plural } from '../../lib/formatters.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
-import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Merge, Zap } from '../icons';
+import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Merge, Trash2, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
 import HouseRulesLine from '../media/HouseRulesLine.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper';
@@ -24,7 +24,7 @@ const NO_SHOTS = Object.freeze(new Set());
 const NO_FAILED_STILLS = Object.freeze(new Map());
 const NO_FAILED_CLIPS = Object.freeze(new Map());
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onMerge = null, onOpenEditor, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onMerge = null, onRemove = null, onOpenEditor, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
@@ -98,6 +98,13 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
             </button>
           );
         })}
+        {onRemove && (
+          <button type="button" className="port-studio-btn" disabled={shot.estimated || scenes.length < 2}
+            title={shot.estimated ? 'This shot has no [[SHOT]] note. Remove its text in Script.' : scenes.length < 2 ? 'The film keeps at least one shot.' : 'Delete this shot, its takes and its script text. Later shots move up. Undo brings it back.'}
+            onClick={() => onRemove(shot.sceneId)}>
+            <Trash2 size={13} aria-hidden="true" />Remove shot
+          </button>
+        )}
       </div>
       <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
       {clips && <FilmShotTests workId={clips.workId} revision={clips.revision} scenes={scenes} blocked={clips.blocked ? 'Save the script before testing a shot.' : null} />}

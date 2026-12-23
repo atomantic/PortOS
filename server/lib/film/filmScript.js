@@ -573,3 +573,22 @@ export function mergeFilmShot(body, sceneId, side) {
   const tail = body.slice(regionEnd);
   return { body: body.slice(0, regionStart) + (tail && !/\n$/.test(merged) ? merged + eol : merged) + tail, removedId: other.sceneId };
 }
+
+/**
+ * Delete explicit shot `sceneId` from the script: its SHOT note, takes, sound, notes and text, with the blank
+ * line after it. Later shots move up by its length; the take files stay in the gallery.
+ * Returns null when the shot is provisional or not exactly one shot, or it is the script's only shot.
+ */
+export function removeFilmShot(body, sceneId) {
+  const { scenes } = filmScript(body);
+  const matches = scenes.filter(shot => shot.sceneId === sceneId);
+  if (matches.length !== 1 || matches[0].estimated || scenes.length < 2) return null;
+  const [shot] = matches;
+  const start = body.lastIndexOf('\n', shot.markerStart - 1) + 1;
+  let end = filmShotEnd(body, shot);
+  const gap = /^(?:[ \t]*\r?\n)+/.exec(body.slice(end));
+  if (gap) end += gap[0].length;
+  // At the end of the script, drop the separator before the shot instead.
+  const head = end >= body.length ? body.slice(0, start).replace(/(?:\r?\n[ \t]*)+$/, '') : body.slice(0, start);
+  return head + body.slice(end);
+}

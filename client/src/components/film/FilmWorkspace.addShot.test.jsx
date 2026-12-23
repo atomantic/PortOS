@@ -106,3 +106,17 @@ describe('Film Merge shot', () => {
     expect(screen.queryByRole('button', { name: 'Merge with next' })).toBeNull();
   });
 });
+
+describe('Film Remove shot', () => {
+  it('deletes the open shot as one undoable script edit and opens the shot that took its place', () => {
+    const { onReplaceBody, onView } = mount(body);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove shot' }));
+    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT b 6s]]\nTwo.', 'Remove shot');
+    expect(onView).toHaveBeenCalledWith('b', expect.anything());
+  });
+
+  it('is disabled for the only shot', () => {
+    mount('INT. LAB\n\n[[SHOT a 4s]]\nOne.');
+    expect(screen.getByRole('button', { name: 'Remove shot' })).toBeDisabled();
+  });
+});
