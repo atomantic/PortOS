@@ -7,7 +7,10 @@
  * recorded per-file Vitest timings of the most recent green full `main` CI run.
  *
  * Usage:
- *   node scripts/rebalance-server-shards.js [--scope server|client] [--run <id>] [--input <path>] [--from-logs] [--window <n>] [--threshold-ms <ms>] [--dry-run]
+ *   node scripts/rebalance-server-shards.js [--scope server|client] [--run <id>] [--prefer-run <id>] [--input <path>] [--from-logs] [--window <n>] [--threshold-ms <ms>] [--dry-run]
+ *
+ * `--prefer-run` takes that run's duration for every file it measured and the
+ * window's p75 for the rest.
  */
 
 import { execFile } from 'node:child_process';
@@ -19,7 +22,7 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { FULL_SUITE_SHARDS } from './lib/ciPlanOutput.js';
 import {
   DEFAULT_CO_LOCATED_GROUPS, DEFAULT_THRESHOLD_MS, aggregateTimingRuns, formatShardPrediction,
-  normalizeTimingEntries, parseVitestLogTimings, readTimingFilesFromDir, rebalanceServerShards,
+  normalizeTimingEntries, overlayTimings, parseVitestLogTimings, readTimingFilesFromDir, rebalanceServerShards,
 } from './lib/serverShardRebalance.js';
 import { listWorkspaceTests, toRepoPath } from './lib/workspaceTests.js';
 
@@ -31,7 +34,7 @@ export const MANIFEST_RELATIVE_PATH = MANIFEST_RELATIVE_PATHS.server;
 const REPO_ROOT = join(import.meta.dirname, '..');
 const timingArtifactPrefix = (scope) => `${scope}-test-timings-`;
 const JOB_NAME_LABELS = { server: 'Server', client: 'Client' };
-const USAGE = 'Usage: node scripts/rebalance-server-shards.js [--scope server|client] [--run <id>] [--input <path>] [--from-logs] [--window <n>] [--threshold-ms <ms>] [--dry-run]';
+const USAGE = 'Usage: node scripts/rebalance-server-shards.js [--scope server|client] [--run <id>] [--prefer-run <id>] [--input <path>] [--from-logs] [--window <n>] [--threshold-ms <ms>] [--dry-run]';
 
 const execFileAsync = promisify(execFile);
 
@@ -127,6 +130,7 @@ async function main() {
       options: {
         scope: { type: 'string', default: 'server' },
         run: { type: 'string' },
+        'prefer-run': { type: 'string' },
         input: { type: 'string' },
         'from-logs': { type: 'boolean', default: false },
         window: { type: 'string', default: String(DEFAULT_WINDOW) },
@@ -166,6 +170,13 @@ async function main() {
     return;
   }
 
+  const preferRun = values['prefer-run'];
+  if (preferRun !== undefined && (!/^\d+$/.test(preferRun) || values.input || values['from-logs'])) {
+    console.error(`❌ rebalance-server-shards: --prefer-run takes a numeric run id and reads artifacts (no --input or --from-logs).\n${USAGE}`);
+    process.exitCode = 1;
+    return;
+  }
+
   let timings;
   let sourceLabel;
   if (values.input) {
@@ -192,7 +203,8 @@ async function main() {
     const perRun = [];
     for (const id of runIds) perRun.push(await downloadRunTimings(scope, id));
     timings = aggregateTimingRuns(perRun);
-    sourceLabel = `${runIds.length} CI run(s) timing artifacts (${timings.length} files)`;
+    if (preferRun) timings = overlayTimings(timings, await downloadRunTimings(scope, preferRun));
+    sourceLabel = `${runIds.length} CI run(s) timing artifacts${preferRun ? `, preferring run ${preferRun}` : ''} (${timings.length} files)`;
   }
 
   if (timings.length === 0) {
