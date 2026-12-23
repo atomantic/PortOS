@@ -2,7 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import { indexGraph } from './universeGraphModel';
 import {
-  applyAnchors, computeFit, hitTest, radiusFor, seedPositions, settleLayout, toWorld,
+  applyAnchors, computeFit, hitTest, radiusFor, seedPositions, settleLayout,
+  stepLayout, syncSettleBudget, toWorld,
 } from './universeGraphLayout';
 
 const nodes = (n, kind = 'character') => Array.from({ length: n }, (_, i) => ({
@@ -50,6 +51,129 @@ describe('settleLayout', () => {
 
     expect(spread(linked)).toBeLessThan(800);
     expect(spread(linked)).toBeLessThan(spread(loose));
+  });
+
+  it('is deterministic across runs for large graphs (> 64 nodes) in force, radial, and timeline layouts', () => {
+    const build = (layout) => {
+      const kinds = ['character', 'place', 'object', 'series', 'issue'];
+      const list = Array.from({ length: 90 }, (_, i) => ({
+        id: `n:${i}`, kind: kinds[i % kinds.length], name: `Node ${i}`, firstIssue: i % 12, degree: 0,
+      }));
+      const edges = Array.from({ length: 90 }, (_, i) => ({
+        source: `n:${i}`, target: `n:${(i + 1) % 90}`, type: i % 2 === 0 ? 'ally' : 'appearance',
+      }));
+      const index = indexGraph({ nodes: list, edges, totalIssues: 12 });
+      seedPositions(index.nodes);
+      applyAnchors(index.nodes, layout, { totalIssues: index.totalIssues });
+      settleLayout(index.nodes, index.edges, { layout, degree: index.degree });
+      return index.nodes.map((n) => [n.x, n.y]);
+    };
+
+    for (const layout of ['force', 'radial', 'timeline']) {
+      const first = build(layout);
+      const second = build(layout);
+      expect(first).toEqual(second);
+      expect(first.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))).toBe(true);
+    }
+  });
+
+  it('separates coincident nodes deterministically in the Barnes-Hut / spatial-grid path (> 64 nodes)', () => {
+    const makeCoincident = () => Array.from({ length: 72 }, (_, i) => ({
+      id: `c:${i}`, kind: 'character', name: `C${i}`, x: 0, y: 0, vx: 0, vy: 0, tx: null, ty: null, firstIssue: 0,
+    }));
+    const a = makeCoincident();
+    const b = makeCoincident();
+    const degree = new Map(a.map((n) => [n.id, 0]));
+    settleLayout(a, [], { degree, maxIterations: 30 });
+    settleLayout(b, [], { degree, maxIterations: 30 });
+
+    expect(a.map((n) => [n.x, n.y])).toEqual(b.map((n) => [n.x, n.y]));
+    expect(a.every((n) => Number.isFinite(n.x) && Number.isFinite(n.y))).toBe(true);
+    expect(new Set(a.map((n) => `${n.x.toFixed(3)},${n.y.toFixed(3)}`)).size).toBeGreaterThan(1);
+  });
+
+  it('pulls a spring-linked pair closer than an unlinked pair in the Barnes-Hut path (> 64 nodes)', () => {
+    const makeScene = (withEdge) => {
+      const list = Array.from({ length: 70 }, (_, i) => ({
+        id: `n:${i}`, kind: 'place', name: `P${i}`, x: (i % 10) * 60 - 270, y: Math.floor(i / 10) * 60 - 180,
+        vx: 0, vy: 0, tx: null, ty: null, firstIssue: 0,
+      }));
+      list[0].x = -450; list[0].y = 0;
+      list[1].x = 450; list[1].y = 0;
+      const edges = withEdge ? [{ source: 'n:0', target: 'n:1', type: 'ally', directed: true }] : [];
+      const index = indexGraph({ nodes: list, edges });
+      settleLayout(index.nodes, index.edges, { degree: index.degree });
+      return Math.hypot(index.nodes[0].x - index.nodes[1].x, index.nodes[0].y - index.nodes[1].y);
+    };
+
+    const linkedDist = makeScene(true);
+    const unlinkedDist = makeScene(false);
+    expect(linkedDist).toBeLessThan(unlinkedDist);
+  });
+
+  it('settles anchored radial and timeline layouts near their anchor targets for > 64 nodes', () => {
+    for (const layout of ['radial', 'timeline']) {
+      const kinds = ['character', 'place', 'object', 'issue'];
+      const list = Array.from({ length: 80 }, (_, i) => ({
+        id: `n:${i}`, kind: kinds[i % kinds.length], name: `N${i}`, firstIssue: i % 10, degree: 0,
+      }));
+      const index = indexGraph({ nodes: list, edges: [], totalIssues: 10 });
+      seedPositions(index.nodes);
+      applyAnchors(index.nodes, layout, { totalIssues: 10 });
+      const initialDrift = index.nodes.reduce((sum, n) => sum + Math.hypot(n.x - n.tx, n.y - n.ty), 0) / index.nodes.length;
+      settleLayout(index.nodes, index.edges, { layout, degree: index.degree });
+      const finalDrift = index.nodes.reduce((sum, n) => sum + Math.hypot(n.x - n.tx, n.y - n.ty), 0) / index.nodes.length;
+      expect(finalDrift).toBeLessThan(initialDrift);
+    }
+  });
+
+  it('stops early on convergence and respects maxIterations with remaining alpha handoff', () => {
+    const list = seedPositions(nodes(8));
+    const degree = new Map(list.map((n) => [n.id, 0]));
+    let fullMeta;
+    settleLayout(list, [], { degree, onComplete: (meta) => { fullMeta = meta; } });
+    expect(fullMeta.converged).toBe(true);
+    expect(fullMeta.iterations).toBeLessThan(320);
+    expect(fullMeta.alpha).toBe(0);
+
+    const capped = seedPositions(nodes(80));
+    const cappedDegree = new Map(capped.map((n) => [n.id, 0]));
+    let cappedMeta;
+    settleLayout(capped, [], { degree: cappedDegree, maxIterations: 15, onComplete: (meta) => { cappedMeta = meta; } });
+    expect(cappedMeta.iterations).toBe(15);
+    expect(cappedMeta.converged).toBe(false);
+    expect(cappedMeta.alpha).toBeGreaterThan(0);
+  });
+
+  it('handles empty, single-node, collinear, and dragId-pinned graphs with finite coordinates', () => {
+    expect(settleLayout([], [], {})).toEqual([]);
+    expect(Number.isFinite(stepLayout([], [], { alpha: 1 }))).toBe(true);
+
+    const single = [{ id: 'only', kind: 'character', name: 'Only', x: 10, y: 20, vx: 0, vy: 0, tx: null, ty: null }];
+    settleLayout(single, [], { degree: new Map([['only', 0]]) });
+    expect(Number.isFinite(single[0].x) && Number.isFinite(single[0].y)).toBe(true);
+
+    const collinear = Array.from({ length: 70 }, (_, i) => ({
+      id: `col:${i}`, kind: 'place', name: `C${i}`, x: i * 10, y: 0, vx: 0, vy: 0, tx: null, ty: null,
+    }));
+    const colDeg = new Map(collinear.map((n) => [n.id, 0]));
+    const pinnedX = collinear[5].x;
+    const pinnedY = collinear[5].y;
+    stepLayout(collinear, [], { alpha: 1, degree: colDeg, dragId: 'col:5' });
+    expect(collinear[5].vx).toBe(0);
+    expect(collinear[5].vy).toBe(0);
+    expect(collinear.every((n) => Number.isFinite(n.x) && Number.isFinite(n.y))).toBe(true);
+    // Pinned node stays put during integration (no velocity applied).
+    expect(Math.hypot(collinear[5].x - pinnedX, collinear[5].y - pinnedY)).toBeLessThan(100);
+  });
+
+  it('reduces synchronous settle budget for anchored layouts and large graphs', () => {
+    expect(syncSettleBudget(0, 'force')).toBe(0);
+    expect(syncSettleBudget(50, 'force')).toBe(320);
+    expect(syncSettleBudget(300, 'force')).toBeLessThan(320);
+    expect(syncSettleBudget(600, 'force')).toBeLessThan(syncSettleBudget(300, 'force'));
+    expect(syncSettleBudget(100, 'radial')).toBeLessThan(320);
+    expect(syncSettleBudget(400, 'timeline')).toBeLessThan(syncSettleBudget(100, 'timeline'));
   });
 });
 
