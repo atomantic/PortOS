@@ -1,4 +1,4 @@
-import { forwardRef, memo, Suspense, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { memo, Suspense, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
 import { createMesh } from '../../lib/three/assignProps.js';
@@ -238,7 +238,7 @@ function ViewApi({ apiRef, layout, shotView, focalLengthMm, aspect, captureLongE
  * moves the camera when its id or framing changes. `ref` exposes `getView()` and
  * `capture()` (PNG data URL).
  */
-const GreyboxSceneViewer = forwardRef(function GreyboxSceneViewer({ Model, clearModel, scene, aspect = '16:9', focalLengthMm = 35, shotView = null, selected = '', onSelect, onMoveAnchor, activeShot = null, modelSrc = null, captureLongEdge, fixedFrame = false, scout = false, sceneMaterials = false, showStandIns = true, onModelCameras, onExitScout, onReady, onRenderError }, ref) {
+function GreyboxSceneViewer({ Model, clearModel, scene, aspect = '16:9', focalLengthMm = 35, shotView = null, selected = '', onSelect, onMoveAnchor, activeShot = null, modelSrc = null, captureLongEdge, fixedFrame = false, scout = false, sceneMaterials = false, showStandIns = true, onModelCameras, onExitScout, onReady, onRenderError, ref }) {
   const helpersRef = useRef(null);
   const apiRef = useRef(null);
   useImperativeHandle(ref, () => ({ getView: () => apiRef.current?.getView(), capture: () => apiRef.current?.capture(), moveScout: (step) => apiRef.current?.moveScout(step) }), []);
@@ -292,6 +292,6 @@ const GreyboxSceneViewer = forwardRef(function GreyboxSceneViewer({ Model, clear
       {scout && !fixedFrame && <GreyboxScoutView apiRef={apiRef} onExit={onExitScout} />}
     </div>
   );
-});
+}
 
 export default GreyboxSceneViewer;

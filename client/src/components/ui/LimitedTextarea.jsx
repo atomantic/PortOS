@@ -1,16 +1,16 @@
 // Shows a character limit without truncating the draft, including for auto-growing and blur-commit fields.
 
-import { forwardRef, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { formatCount, plural } from '../../lib/formatters.js';
 import AutoSizeTextarea from './AutoSizeTextarea.jsx';
 import BlurCommitTextarea from './BlurCommitTextarea.jsx';
 
 export const isTextOverLimit = (value, limit) => typeof value === 'string' && Number.isFinite(limit) && value.length > limit;
 
-const LimitedTextarea = forwardRef(function LimitedTextarea({
+function LimitedTextarea({
   value, defaultValue, limit, requireLimit, autoSize, onCommit, onChange, onBlur, maxLength: _maxLength,
-  'aria-describedby': describedBy, 'aria-invalid': invalid, ...props
-}, ref) {
+  'aria-describedby': describedBy, 'aria-invalid': invalid, ref, ...props
+}) {
   const countId = useId();
   const [draft, setDraft] = useState(null);
   const text = (onCommit ? draft ?? value : value ?? draft ?? defaultValue) ?? '';
@@ -47,6 +47,6 @@ const LimitedTextarea = forwardRef(function LimitedTextarea({
       )}
     </span>
   );
-});
+}
 
 export default LimitedTextarea;

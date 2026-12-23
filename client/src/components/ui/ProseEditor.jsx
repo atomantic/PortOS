@@ -1,7 +1,5 @@
 // Edits long-form prose with value, onChange, readingTheme, and spellCheck.
 
-import { forwardRef } from 'react';
-
 // Shared prose-writing textarea — the Writers Room editing surface lifted out
 // so other prose surfaces (the pipeline prose stage) get the same reading-
 // comfortable feel: a serif face, relaxed leading, spellcheck, and a heading-
@@ -20,15 +18,16 @@ import { forwardRef } from 'react';
 
 const DEFAULT_PLACEHOLDER = 'Start writing… Use # Chapter, ## Scene, ### Beat headings to outline.';
 
-const ProseEditor = forwardRef(function ProseEditor({
+function ProseEditor({
   value,
   onChange,
   placeholder = DEFAULT_PLACEHOLDER,
   readingTheme = 'dark',
   className = '',
   spellCheck = true,
+  ref,
   ...rest
-}, ref) {
+}) {
   return (
     <textarea
       ref={ref}
@@ -45,6 +44,6 @@ const ProseEditor = forwardRef(function ProseEditor({
       {...rest}
     />
   );
-});
+}
 
 export default ProseEditor;
