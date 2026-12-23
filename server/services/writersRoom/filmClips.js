@@ -41,14 +41,44 @@ const LANE_LABELS = Object.freeze({
   local: 'Local', grok: 'Grok', fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google Veo', vivix: 'Vivix',
 });
 const round4 = value => Math.round(value * 1e4) / 1e4;
-/** The take length a new clip must cover for `shot` under the draft's finishing, and why it differs from the shot's own length. */
+/**
+ * The take length a new clip must cover for `shot` under the draft's finishing, and why it differs from the shot's own
+ * length. `renderedRate` marks a retimed shot that needs no more than its length, where a longer clip is the renderer's
+ * doing and `rendererReason` says so instead.
+ */
 function clipNeed(shot, finishing) {
   const window = filmShotSourceWindow(shot, finishing?.shots?.[shot.sceneId]);
+  const rate = window.rate === 1 ? null : `${Math.round(window.rate * 100) / 100}x`;
   const why = [
-    window.rate !== 1 ? `plays at ${Math.round(window.rate * 100) / 100}x` : null,
+    rate && `plays at ${rate}`,
     window.startSec > 0 ? `starts ${Math.round(window.startSec * 100) / 100} s into its clip` : null,
   ].filter(Boolean);
-  return { seconds: window.requiredEndSec, ...(why.length ? { lengthReason: `this shot ${why.join(' and ')}` } : {}) };
+  const seconds = window.requiredEndSec;
+  return {
+    seconds,
+    ...(why.length ? { lengthReason: `this shot ${why.join(' and ')}` } : {}),
+    ...(rate && seconds <= shot.endSec - shot.startSec + 1e-6 ? { renderedRate: rate } : {}),
+  };
+}
+
+function rendererReason(target, seconds, clipSec, rate) {
+  const kind = laneTake(target, 0.01).clipSec === clipSec ? 'shortest' : 'closest';
+  return `it is the renderer's ${kind} length for the ${seconds} s this shot needs at ${rate}`;
+}
+
+/** Whether the lane renders the identical clip for both needed lengths; false when that cannot be told. */
+export async function sameFilmClipOrder({ lane, model = null }, seconds, otherSeconds) {
+  const { getVideoModels } = await import('../../lib/mediaModels.js');
+  try {
+    const localModel = lane === VIDEO_GEN_MODE.LOCAL ? getVideoModels().find(candidate => candidate.id === model) : null;
+    const target = { lane, localModel, modelId: resolveLaneModel(lane, model, getVideoModels()) };
+    const one = laneTake(target, seconds);
+    const other = laneTake(target, otherSeconds);
+    return other.clipSec !== null && other.clipSec + 1e-6 >= otherSeconds
+      && JSON.stringify([one.fields, one.clipSec]) === JSON.stringify([other.fields, other.clipSec]);
+  } catch {
+    return false;
+  }
 }
 // Video Gen takes at most this many pixels on an edge; a larger film frame keeps its aspect at the limit.
 const MAX_CLIP_EDGE = 2048;
@@ -261,7 +291,11 @@ async function loadClipsInput(workId, input) {
   for (const shot of plan.shots) {
     const request = clipRequest(plan, shot, target, workId);
     if (request.refused) plan.skipped.push({ shotId: shot.shotId, reason: request.refused });
-    else shots.push({ ...shot, ...request });
+    else {
+      const { renderedRate, ...queued } = shot;
+      const longer = renderedRate && request.clipSec > shot.seconds + 1e-6;
+      shots.push({ ...queued, ...request, ...(longer ? { lengthReason: rendererReason(target, shot.seconds, request.clipSec, renderedRate) } : {}) });
+    }
   }
   return { plan: { ...plan, shots }, target };
 }

@@ -69,11 +69,23 @@ async function shotBasisInputs(script, shot, { route, lane = null, mode = null, 
     continuity: continuity?.chips.length ? continuityFactsHash(continuity.chips) : null,
     camera: filmShotCamera(script.active.finishing, shot.sceneId), references: composed.referenceFiles || [], motion: composed.prompt,
     ...(reference ? { reference: await (await import('./referenceTake.js')).referenceTestBasis(shot, reference) } : {}),
-    model, lane: route === 'clip' ? lane : mode, seconds: testSeconds(script, shot, clip),
+    model, lane: route === 'clip' ? lane : mode, seconds: clip ? await clipBasisSeconds(script, shot, { lane, model }) : shotLength(shot),
   };
 }
 
 const shotLength = (shot) => Math.round((shot.endSec - shot.startSec) * 1000) / 1000;
+/**
+ * The length a clip result depends on: a start offset counts only when it changes the clip that would be ordered, so
+ * trimming the take already tested does not make its result stale.
+ */
+async function clipBasisSeconds(script, shot, target) {
+  const needed = testSeconds(script, shot, true);
+  const { clipStartSec: _offset, ...untrimmed } = script.active.finishing?.shots?.[shot.sceneId] ?? {};
+  const base = filmShotSourceWindow(shot, untrimmed).requiredEndSec;
+  if (needed === base) return base;
+  const { sameFilmClipOrder } = await import('../filmClips.js');
+  return await sameFilmClipOrder(target, base, needed) ? base : needed;
+}
 /** A clip from a still is ordered at the take length its speed and start offset need (filmClips.js). */
 const testSeconds = (script, shot, clip) => (clip
   ? filmShotSourceWindow(shot, script.active.finishing?.shots?.[shot.sceneId]).requiredEndSec : shotLength(shot));
@@ -128,7 +140,7 @@ async function renderPreview(workId, input, ctx) {
     if (!input.lane) throw fail('Choose a video renderer for the clip test.', 400, 'FILM_CLIPS_LANE');
     const { previewFilmClips } = await import('../filmClips.js');
     return previewFilmClips(workId, { ...base, lane: input.lane, model: input.model ?? null, onlyApproved: false,
-      fromShot: input.shotId, toShot: input.shotId, acceptUnpriced: input.acceptUnpriced });
+      fromShot: input.shotId, toShot: input.shotId, acceptUnpriced: input.acceptUnpriced, expectedFinishingRevision: input.expectedFinishingRevision });
   }
   const { previewFilmStills } = await import('../filmStills.js');
   return previewFilmStills(workId, { ...base, shotIds: [input.shotId], mode: input.mode ?? null, model: ctx.request.model });
@@ -177,7 +189,7 @@ export async function submitFilmShotTest(workId, input) {
     if (!input.lane) throw fail('Choose a video renderer for the clip test.', 400, 'FILM_CLIPS_LANE');
     const { queueFilmClips } = await import('../filmClips.js');
     queued = await queueFilmClips(workId, { ...base, lane: input.lane, model: input.model ?? null, onlyApproved: false,
-      fromShot: input.shotId, toShot: input.shotId, acceptUnpriced: input.acceptUnpriced });
+      fromShot: input.shotId, toShot: input.shotId, acceptUnpriced: input.acceptUnpriced, expectedFinishingRevision: input.expectedFinishingRevision });
   } else {
     const { queueFilmStills } = await import('../filmStills.js');
     queued = await queueFilmStills(workId, { ...base, shotIds: [input.shotId], mode: input.mode ?? null, model: ctx.request.model });

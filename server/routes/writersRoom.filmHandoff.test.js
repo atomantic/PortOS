@@ -21,6 +21,7 @@ vi.mock('../services/instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknow
 vi.mock('../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
 
 const { default: writersRoomRoutes } = await import('./writersRoom.js');
+const { filmShotSourceWindow } = await import('../lib/film/retime/shotSourceWindow.js');
 const { resolveFilmCut } = await import('../services/writersRoom/filmChapterCut.js');
 const { buildFfmpegArgs } = await import('../services/videoTimeline/local.js');
 const { saveHistory } = await import('../services/videoGen/history.js');
@@ -122,22 +123,32 @@ describe.skipIf(!ffmpeg)('Film handoff frame of a retimed shot', () => {
     return scores.indexOf(Math.min(...scores));
   };
 
-  let source;
+  const TAKES = { long: { fps: 24, seconds: 6 }, smooth: { fps: 30, seconds: 6 }, exact: { fps: 30, seconds: 2 } };
+  const sources = {};
   beforeAll(async () => {
     await mkdir(PATHS.videos, { recursive: true });
-    const path = join(PATHS.videos, 'long.mp4');
-    await ffmpegOk(['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=6', '-pix_fmt', 'yuv420p', path]);
-    source = await grayFrames(path);
-    await saveHistory([{ id: 'long', filename: 'long.mp4', width: 320, height: 180, numFrames: 144, fps: 24 }]);
+    const history = [];
+    for (const [id, { fps, seconds }] of Object.entries(TAKES)) {
+      const path = join(PATHS.videos, `${id}.mp4`);
+      await ffmpegOk(['-f', 'lavfi', '-i', `testsrc2=size=320x180:rate=${fps}:duration=${seconds}`, '-pix_fmt', 'yuv420p', path]);
+      sources[id] = await grayFrames(path);
+      history.push({ id, filename: `${id}.mp4`, width: 320, height: 180, numFrames: fps * seconds, fps });
+    }
+    await saveHistory(history);
   });
 
   it.each([
-    ['at 2x', { clipStartSec: 0.5, speedFps: 24 }, 107],
-    ['reversed', { clipStartSec: 0.5, reverse: true }, 12],
-    ['reversed at 2x', { clipStartSec: 0.5, speedFps: 24, reverse: true }, 12],
-  ])('matches the cut\'s last frame %s', async (_label, settings, expected) => {
+    ['at 2x', 'long', { clipStartSec: 0.5, speedFps: 24 }, 107],
+    ['reversed', 'long', { clipStartSec: 0.5, reverse: true }, 12],
+    ['reversed at 2x', 'long', { clipStartSec: 0.5, speedFps: 24, reverse: true }, 12],
+    ['of a 30 fps take', 'smooth', {}, 59],
+    ['of a 30 fps take at 2x', 'smooth', { speedFps: 24 }, 119],
+    ['of a 30 fps take that ends with the shot', 'exact', {}, 59],
+  ])('matches the cut\'s last frame %s', async (_label, take, settings, expected) => {
+    const { fps } = TAKES[take];
+    const source = sources[take];
     const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Light', kind: 'screenplay' })).body;
-    await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body: RETIMED });
+    await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body: RETIMED.replace('long.mp4', `${take}.mp4`) });
     const current = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
     await request(app).put(`/api/writers-room/works/${work.id}/versions/${current.activeDraftVersionId}/finishing`)
       .send({ baseRevision: null, shots: { R1: settings } });
@@ -148,13 +159,17 @@ describe.skipIf(!ffmpeg)('Film handoff frame of a retimed shot', () => {
       target: 'film', range: { startShotId: 'R1', endShotId: 'R1' },
     });
     const cut = join(PATHS.videos, 'cut.mp4');
-    const { args } = buildFfmpegArgs({ ...resolved, canonW: 320, canonH: 180, fps: 24 }, cut, { pictureOnly: true });
+    const { args } = buildFfmpegArgs({ ...resolved, canonW: 320, canonH: 180, fps }, cut, { pictureOnly: true });
     await ffmpegOk(args);
 
     const res = await handoff(work.id, 'R2');
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const [still] = await grayFrames(join(PATHS.images, res.body.filename));
     expect(nearest(still, source)).toBe(expected);
-    expect(nearest((await grayFrames(cut)).at(-1), source)).toBe(expected);
+    const shown = await grayFrames(cut);
+    expect(nearest(shown.at(-1), source)).toBe(expected);
+    // The first frame beside the cut is the one the helper names too.
+    const window = filmShotSourceWindow({ startSec: 0, endSec: 2 }, settings, { durationSec: TAKES[take].seconds, fps });
+    expect(nearest(shown[0], source)).toBe(Math.round(window.firstFrameSec * fps));
   }, 120_000);
 });
