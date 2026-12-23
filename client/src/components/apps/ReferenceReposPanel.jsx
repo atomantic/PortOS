@@ -227,7 +227,7 @@ export default function ReferenceReposPanel({ appId, appName }) {
   return (
     <div className="space-y-3">
       <UnsavedChangesConfirm guard={guard} question="Discard your unsaved reference changes?" label="Discard unsaved reference changes" onDiscard={guard.proceed} />
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap">
         <div>
           <h2 className="text-sm font-semibold text-white flex items-center gap-2">
             <GitBranch size={14} /> Reference Repos
