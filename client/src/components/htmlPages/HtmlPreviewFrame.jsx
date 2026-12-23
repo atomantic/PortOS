@@ -62,7 +62,7 @@ export default function HtmlPreviewFrame({ html, title, sandbox = 'allow-scripts
         </button>
       </div>
       {expanded && (
-        <Modal open onClose={() => setExpanded(false)} size="3xl" usePortal ariaLabel={`${title} full size`}>
+        <Modal open onClose={() => setExpanded(false)} size="3xl" usePortal ariaLabel={`${title} full size`} panelClassName="bg-port-card border border-port-border rounded-xl shadow-2xl">
           <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="min-w-0 truncate text-sm font-medium text-white">{title}</h3>
