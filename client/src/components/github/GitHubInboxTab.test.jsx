@@ -94,6 +94,10 @@ describe('GitHubInboxTab paging and repository filter', () => {
     reason: 'comment', subjectType: 'Issue', signals: [], updatedAt: '2026-10-01T10:00:00Z',
   });
   const facets = [{ repoFullName: 'example/repo', count: 3 }, { repoFullName: 'example/other', count: 2 }];
+  // Rows here share `updatedAt`, so the server lists them by thread id, descending. A later
+  // page must continue that order, or a first-page re-read treats its rows as departed.
+  const firstPage = () => [row('3', 'example/repo', 'Repo one'), row('2', 'example/repo', 'Repo two')];
+  const laterPage = () => [row('1', 'example/repo', 'Repo three')];
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -104,8 +108,8 @@ describe('GitHubInboxTab paging and repository filter', () => {
   it('loads the next page by cursor, lists repositories outside the first page, and re-queries the server on selection', async () => {
     api.getGitHubNotifications.mockImplementation(async ({ cursor, repo }) => {
       if (repo === 'example/other') return { ...list, notifications: [row('5', 'example/other', 'Other five')], nextCursor: null, facets };
-      if (cursor === 'page-2') return { notifications: [row('3', 'example/repo', 'Repo three')], nextCursor: null };
-      return { ...list, notifications: [row('1', 'example/repo', 'Repo one'), row('2', 'example/repo', 'Repo two')], nextCursor: 'page-2', facets };
+      if (cursor === 'page-2') return { notifications: laterPage(), nextCursor: null };
+      return { ...list, notifications: firstPage(), nextCursor: 'page-2', facets };
     });
     render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
 
@@ -121,6 +125,27 @@ describe('GitHubInboxTab paging and repository filter', () => {
     await screen.findByText('Other five');
     expect(screen.queryByText('Repo one')).toBeNull();
     expect(api.getGitHubNotifications).toHaveBeenCalledWith(expect.objectContaining({ repo: 'example/other', cursor: null }), expect.anything());
+  });
+
+  it('keeps the appended page when the check on open finishes while that page is still loading', async () => {
+    const sync = deferred();
+    const nextPage = deferred();
+    api.syncGitHubNotifications.mockReturnValue(sync.promise);
+    api.getGitHubNotifications.mockImplementation(async ({ cursor }) => (cursor
+      ? nextPage.promise
+      : { ...list, notifications: firstPage(), nextCursor: 'page-2', facets }));
+    render(<MemoryRouter><GitHubInboxTab /></MemoryRouter>);
+
+    await screen.findByText('Repo one');
+    await waitFor(() => expect(api.syncGitHubNotifications).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: /Load more/ }));
+    // The check's first-page re-read queues behind the cursor read and runs right after it.
+    await act(async () => { sync.resolve([]); });
+    await act(async () => { nextPage.resolve({ notifications: laterPage(), nextCursor: null }); });
+
+    expect(api.getGitHubNotifications.mock.calls.map(([query]) => query.cursor)).toEqual([null, 'page-2', null]);
+    expect(screen.getByText('Repo three')).toBeTruthy();
+    expect(screen.getByText('Repo one')).toBeTruthy();
   });
 });
 
