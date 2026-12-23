@@ -371,11 +371,12 @@ export async function updateProject(id, patch) {
 
 /**
  * Write a conflict-journal snapshot's fields back (projectRestore.js). Unlike `updateProject` it
- * re-reads no track or style resource, which would overwrite the values being restored.
+ * re-reads no track or style resource, which would overwrite the values being restored, and writes
+ * no subject description to the shared catalog: the archived copy may be older than the catalog's.
  */
 export async function restoreProject(id, patch, options) {
   const { restoreProjectRecord } = await import('./projectRestore.js');
-  const { project } = await mutateProjectRecord(id, (current) => ({ project: restoreProjectRecord(current, patch, options) }), { includeNewLinks: true });
+  const { project } = await mutateProjectRecord(id, (current) => ({ project: restoreProjectRecord(current, patch, options) }), { skipDescriptionSync: true });
   syncCatalogLinks(id);
   return project;
 }
