@@ -546,6 +546,14 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
     expect(makingOfStory.items.map((item) => item.id)).toEqual(['item-1']);
   });
 
+  it('keeps the current status over an archived render that has no job left', async () => {
+    const { id, entryId } = await overwrittenFilm({ filmLook: { grain: 0.4 } }, { status: 'complete' });
+    const entry = await resolver.getConflict(entryId);
+    await cj.conflictJournalStore().saveOne(entryId, { ...entry, localSnapshot: { ...entry.localSnapshot, status: 'rendering' } });
+    await resolver.resolveConflict(entryId, { action: 'restore-all' });
+    expect(await videoSvc.getProject(id)).toMatchObject({ status: 'complete', filmLook: { grain: 0.4 } });
+  });
+
   it('clears on the other machine what only its copy had', async () => {
     const theirsOnly = { libraryArchived: true, festivalPacket: { version: 1 }, makingOfStory: { version: 1, items: [makingOfItem('item-1')], posts: [] } };
     const { id, entryId } = await overwrittenFilm({ filmLook: { grain: 0.4 } }, theirsOnly);
