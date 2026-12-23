@@ -137,6 +137,14 @@ describe('buildFfmpegArgs', () => {
     expect(args).toContain('pipe:2');
     expect(args[args.length - 1]).toBe('/out.mp4');
   });
+
+  it('strips source container tags as output options, after every input and before the output path', () => {
+    const { args } = buildFfmpegArgs(lane([baseClip()]), '/out.mp4');
+    const strip = args.indexOf('-map_metadata');
+    expect(strip).toBeGreaterThan(args.lastIndexOf('-i'));
+    expect(args.slice(strip, strip + 6)).toEqual(['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1']);
+    expect(strip).toBeLessThan(args.indexOf('-y'));
+  });
 });
 
 // --- Layered lanes (schemaVersion 2) -----------------------------------
