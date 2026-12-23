@@ -61,9 +61,13 @@ function historyOf(run) {
   return run.event === 'schedule' ? 'schedule' : null;
 }
 
+export const isRed = (attempt) => attempt?.conclusion === 'failure' || attempt?.conclusion === 'timed_out';
+
 /**
  * Failures: each is the consecutive red runs of one history, closed by its next green run (`green`
- * is null while it has not passed again). A cancelled run says nothing either way.
+ * is null while it has not passed again). A run is red when its first attempt failed (`first`, set on
+ * a run that was run again), also when its re-run was cancelled. A run that then passed is a failure
+ * of its own. Other cancelled runs say nothing either way.
  */
 export function findFailures(runs) {
   const failures = [];
@@ -71,24 +75,28 @@ export function findFailures(runs) {
   for (const run of [...runs].sort((a, b) => a.run_number - b.run_number)) {
     const history = historyOf(run);
     if (!history) continue;
-    if (run.conclusion === 'failure' || run.conclusion === 'timed_out') {
+    const source = history.split(' ')[0];
+    if (run.conclusion === 'success') {
+      if (open.has(history)) open.get(history).green = run;
+      open.delete(history);
+      if (isRed(run.first)) failures.push({ source, reds: [run], green: run });
+    } else if (isRed(run) || isRed(run.first)) {
       if (!open.has(history)) {
-        open.set(history, { source: history.split(' ')[0], reds: [], green: null });
+        open.set(history, { source, reds: [], green: null });
         failures.push(open.get(history));
       }
       open.get(history).reds.push(run);
-    } else if (run.conclusion === 'success' && open.has(history)) {
-      open.get(history).green = run;
-      open.delete(history);
     }
   }
   return failures;
 }
 
+/** Whether the failed run itself passed when run again, so nothing changed in between. */
+export const passedUnchanged = ({ reds: [first], green }) => green?.id === first.id;
+
 /** What a failure was when no commit says, or `unlabelled` when its fix does not settle it. */
 function inferLabel({ files, jobs, commits, changed, mixed }) {
-  if (!files.length && !jobs.length) return 'runner';
-  if (mixed || !commits?.length) return UNLABELLED;
+  if (mixed || !commits.length) return UNLABELLED;
   if (commits.every((commit) => commit.merge)) return 'from-main';
   if (!jobs.length && files.every(isGuard)) return 'rule';
   return changed?.length && changed.every(isTestOnly) ? UPKEEP : UNLABELLED;
@@ -106,27 +114,32 @@ function doubtsAbout(labels, changed) {
 
 /**
  * Label each failing test file, and each failed job whose log named none. `commits` hold the fix, and
- * `changed` the files they touched (null: unknown). `mixed` says they also hold other work, so only a
- * trailer naming the file or job counts.
+ * `changed` the files they touched (null: unknown). `mixed` says they may hold other work too, so a
+ * trailer counts only for the file or job it names. `unchanged` says no commit fixed it, because the
+ * same run passed when run again: a test was flaky, or the runner failed.
  */
-export function labelFailure({ files, jobs, commits, changed, mixed }) {
+export function labelFailure({ files, jobs, commits, changed, mixed, unchanged }) {
   const targets = [...files, ...jobs];
-  const trailers = (commits ?? []).flatMap((commit) => parseCiFailureTrailers(commit.message))
+  const trailers = commits.flatMap((commit) => parseCiFailureTrailers(commit.message))
     .filter(({ target }) => !mixed || targets.includes(target));
   const named = new Map(trailers.map(({ target, label }) => [target, label]));
   const given = [...new Set(named.values())];
   // One label covers every file that failed with it; two leave an unnamed file open.
-  const rest = given.length === 1 ? given[0]
+  const rest = given.length === 1 && !mixed ? given[0]
     : given.length ? UNLABELLED : inferLabel({ files, jobs, commits, changed, mixed });
+  const outcomes = unchanged
+    ? [...files.map((target) => ({ target, label: 'bad-test' })), ...jobs.map((target) => ({ target, label: 'runner' }))]
+    : targets.map((target) => ({ target, label: named.get(target) ?? rest }));
   return {
-    labels: given.length ? given : [rest],
+    // With no failed test or job to label, only the runner broke.
+    labels: outcomes.length ? [...new Set(outcomes.map(({ label }) => label))] : given.length ? given : ['runner'],
     byFixer: given.length > 0,
-    outcomes: targets.map((target) => ({ target, label: named.get(target) ?? rest })),
+    outcomes,
     doubts: doubtsAbout(given, changed),
   };
 }
 
-const redMs = ({ reds: [first], green }, now) => (green ? Date.parse(green.updated_at) : now) - Date.parse(first.updated_at);
+const redMs = ({ reds: [run], green }, now) => (green ? Date.parse(green.updated_at) : now) - Date.parse((run.first ?? run).updated_at);
 
 /** Aggregate failures, each carrying `stage`, `pr` and its `labelFailure` result. */
 export function buildCiOutcomesReport({ failures, runs, unreadable, days, now }) {
@@ -144,12 +157,13 @@ export function buildCiOutcomesReport({ failures, runs, unreadable, days, now })
     runs,
     unreadable,
     failures: failures.length,
+    passedUnchanged: failures.filter(passedUnchanged).length,
     labelledByFixer: failures.filter(({ byFixer }) => byFixer).length,
     pullRequestsStoppedPerDay: failures.filter(({ source }) => source === 'pr').length / days,
     lateBugsPerDay: late.filter(({ labels }) => labels.some(isBug)).length / days,
     lateUnlabelled: late.filter(({ labels }) => labels.includes(UNLABELLED)).length,
-    // A runner outage says nothing about the tests, so it does not count against main.
-    mainRedShare: failures.filter(({ source, labels }) => source === 'main' && !labels.includes('runner'))
+    // A runner outage or a flaky test says nothing about the code, so it does not count against main.
+    mainRedShare: failures.filter((failure) => failure.source === 'main' && !passedUnchanged(failure) && failure.labels.some((label) => label !== 'runner'))
       .reduce((sum, failure) => sum + redMs(failure, now), 0) / (days * DAY_MS),
     outcomes,
     bugs: failures.flatMap(({ stage, pr, outcomes: results }) => results.filter(({ label }) => isBug(label))
@@ -183,12 +197,12 @@ export function renderCiOutcomes(report) {
   ].filter(Boolean);
   const stages = Object.keys(STAGES);
   return [
-    `${report.failures} failures in ${report.runs} CI runs. The fixing commit labelled ${report.labelledByFixer} of them.`,
+    `${report.failures} failures in ${report.runs} CI runs. ${report.passedUnchanged} passed on a re-run of the same commit. Of the other ${report.failures - report.passedUnchanged}, the fixing commit labelled ${report.labelledByFixer}.`,
     [
       `- Pull requests stopped: ${report.pullRequestsStoppedPerDay.toFixed(1)} a day.`,
       `- Real bugs past the pull request stage: ${report.lateBugsPerDay.toFixed(1)} a day (limit ${MAX_LATE_BUGS_PER_DAY}). Failures there without a label: ${report.lateUnlabelled}.`,
       `- Main was red ${percent(report.mainRedShare)} of the time (limit ${percent(MAX_MAIN_RED_SHARE)}).`,
-      ...(report.unreadable ? [`- Failures left out because they could not be read: ${report.unreadable}.`] : []),
+      ...(report.unreadable ? [`- Left out because GitHub could not be read: ${report.unreadable}.`] : []),
     ].join('\n'),
     ...(overLimit.length ? [`Over the limit: ${overLimit.join(' and ')}. If a week stays over, move the tests that caught those failures back to pull requests.`] : []),
     ...section('What the failures were', '', ['Outcome', ...Object.values(STAGES)],

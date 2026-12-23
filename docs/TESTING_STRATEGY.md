@@ -54,6 +54,8 @@ End the commit that fixes a CI failure with one line per cause. Name a failing t
 CI-Failure: stale-test client/src/pages/Film.test.jsx
 ```
 
+On `main`, add a line for each failing file, because other pull requests' commits land beside the fix. A failure that passes on a re-run of the same commit needs no line: it counts as a flaky test, or as a runner failure when no test failed.
+
 | Label | What the failure was | What follows |
 | --- | --- | --- |
 | `bug-run` | A real bug that only running the code shows | Keep the test, in the cheapest stage that catches the bug |

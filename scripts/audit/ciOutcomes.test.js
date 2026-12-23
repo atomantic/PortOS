@@ -7,8 +7,8 @@ const NOW = Date.parse('2030-01-08T00:00:00Z');
 // Runs start 10 minutes apart and take 5.
 const at = (number, minutes = 0) => new Date(NOW - DAY_MS + (number * 10 + minutes) * 60_000).toISOString();
 
-const run = (number, sha, conclusion, { branch = 'main', event = branch === 'main' ? 'push' : 'pull_request', owner = 'acme' } = {}) => ({
-  id: number, run_number: number, head_sha: sha, conclusion, head_branch: branch, event,
+const run = (number, sha, conclusion, { branch = 'main', event = branch === 'main' ? 'push' : 'pull_request', owner = 'acme', attempt = 1 } = {}) => ({
+  id: number, run_number: number, run_attempt: attempt, head_sha: sha, conclusion, head_branch: branch, event,
   head_repository: { full_name: `${owner}/widgets`, owner: { login: owner } },
   created_at: at(number), updated_at: at(number, 5),
 });
@@ -17,7 +17,7 @@ const failedJob = (id, name, step = 'Run tests') => ({ id, name, conclusion: 'fa
 const logOf = (...files) => files.map((file) => `2030-01-07T00:00:00.0000000Z  FAIL  parallel  ${file} > widget > adds`).join('\n');
 
 /** A `gh api` stand-in over recorded shapes; a path nobody recorded rejects, like an expired log. */
-function fakeGh({ runs, jobs, logs = {}, pulls = {}, changed = {}, merged = {} }) {
+function fakeGh({ runs, firstAttempts = {}, jobs, logs = {}, pulls = {}, changed = {}, merged = {} }) {
   return async ([command, path]) => {
     expect(command).toBe('api');
     const route = path.replace('repos/{owner}/{repo}/', '');
@@ -26,7 +26,8 @@ function fakeGh({ runs, jobs, logs = {}, pulls = {}, changed = {}, merged = {} }
     if (route.startsWith('actions/workflows/ci.yml/runs?')) {
       const [from, to] = /created=([^&]+)/.exec(route)[1].split('..');
       answer = { workflow_runs: runs.filter((entry) => entry.created_at >= from && entry.created_at.slice(0, 19) <= to) };
-    } else if ((match = /^actions\/runs\/(\d+)\/jobs/.exec(route))) answer = jobs[match[1]] && { jobs: jobs[match[1]] };
+    } else if ((match = /^actions\/runs\/(\d+)\/attempts\/1$/.exec(route))) answer = firstAttempts[match[1]];
+    else if ((match = /^actions\/runs\/(\d+(?:\/attempts\/1)?)\/jobs/.exec(route))) answer = jobs[match[1]] && { jobs: jobs[match[1]] };
     else if ((match = /^actions\/jobs\/(\d+)\/logs$/.exec(route))) return logs[match[1]] ?? Promise.reject(new Error('gone'));
     else if ((match = /^pulls\?state=all&head=([^&]+)/.exec(route))) {
       const branch = decodeURIComponent(match[1]).split(':')[1];
@@ -115,6 +116,65 @@ describe('audit:ci-outcomes', () => {
     expect(report.outcomes).toEqual({ 'bug-run': { pr: 1, main: 0, full: 0 } });
   });
 
+  it('takes only a named label from commits that may hold more than the fix', async () => {
+    const report = await collect({
+      runs: [
+        run(1, 'm1', 'failure'), run(2, 'm2', 'success'),
+        run(3, 'b1', 'failure', { branch: 'feat/b' }),
+        run(4, 'c1', 'failure', { branch: 'feat/c' }), run(6, 'e1', 'success', { branch: 'feat/c' }),
+      ],
+      jobs: { 1: [failedJob(11, 'Server tests (1/4)')], 3: [failedJob(13, 'Client tests (1/2)')], 4: [failedJob(14, 'Client tests (1/2)')] },
+      logs: { 11: logOf('services/widget.test.js', 'services/other.test.js'), 13: logOf('src/Page.test.jsx'), 14: logOf('src/Page.test.jsx') },
+      pulls: {
+        // Still red, with a test-only commit after the failure.
+        22: { branch: 'feat/b', commits: [commit('b1', 'feat: rename'), commit('b2', 'test: follow the new label')] },
+        // Closed while red. The branch passed later under another pull request.
+        23: { branch: 'feat/c', closed_at: at(5), commits: [commit('c1', 'feat: move'), commit('c2', 'test: follow\n\nCI-Failure: bad-test client/src/Page.test.jsx')] },
+        24: { branch: 'feat/c', created_at: at(5), commits: [commit('e1', 'feat: again')] },
+      },
+      changed: { b2: ['client/src/Page.test.jsx'] },
+      merged: { 'm1...m2': [commit('m2', 'test: follow\n\nCI-Failure: stale-test server/services/widget.test.js')] },
+    });
+    expect(report.outcomes).toEqual({
+      'stale-test': { pr: 0, main: 1, full: 0 }, 'bad-test': { pr: 1, main: 0, full: 0 }, unlabelled: { pr: 1, main: 1, full: 0 },
+    });
+    expect(report.lateUnlabelled).toBe(1);
+    expect(report.unlabelled.map(({ pr }) => pr)).toEqual([null, 22]);
+  });
+
+  it('counts a first attempt that failed, whatever its re-run did', async () => {
+    const report = await collect({
+      runs: [
+        run(1, 'a1', 'success', { branch: 'feat/a', attempt: 2 }),
+        run(2, 'm1', 'success', { attempt: 2 }),
+        run(3, 'm2', 'cancelled', { attempt: 2 }), run(4, 'm3', 'success'),
+        run(5, 'b1', 'success', { branch: 'feat/b', attempt: 2 }),
+        run(6, 'c1', 'success', { branch: 'feat/c', attempt: 2 }),
+      ],
+      firstAttempts: {
+        1: { conclusion: 'failure', updated_at: at(1, 2) },
+        2: { conclusion: 'failure', updated_at: at(2, 2) },
+        3: { conclusion: 'failure', updated_at: at(3, 4) },
+        5: { conclusion: 'action_required', updated_at: at(5, 1) },
+      },
+      jobs: {
+        '1/attempts/1': [failedJob(11, 'Client tests (1/2)')],
+        '2/attempts/1': [failedJob(12, 'Server tests (1/4)')],
+        '3/attempts/1': [failedJob(13, 'Server tests (1/4)')],
+      },
+      logs: { 11: 'EnvironmentTeardownError', 12: logOf('services/widget.test.js'), 13: logOf('services/widget.test.js') },
+      pulls: { 21: { branch: 'feat/a', commits: [] } },
+      merged: { 'm2...m3': [commit('m3', 'feat: next')] },
+    });
+    // Run 6 could not be asked for its first attempt.
+    expect(report).toMatchObject({ failures: 3, passedUnchanged: 2, unreadable: 1 });
+    expect(report.outcomes).toEqual({
+      runner: { pr: 1, main: 0, full: 0 }, 'bad-test': { pr: 0, main: 1, full: 0 }, unlabelled: { pr: 0, main: 1, full: 0 },
+    });
+    // Run 3 left main red for 11 minutes, from the end of its first attempt to the next green run.
+    expect(report.mainRedShare * DAY_MS).toBeCloseTo(11 * 60_000);
+  });
+
   it('counts a failure it could not read apart from one without a label', async () => {
     const report = await collect({
       runs: [run(1, 'a1', 'failure', { branch: 'feat/a' })],
@@ -122,7 +182,7 @@ describe('audit:ci-outcomes', () => {
       pulls: { 21: { branch: 'feat/a', commits: [commit('a1', 'feat: add')] } },
     });
     expect(report).toMatchObject({ failures: 0, unreadable: 1, outcomes: {} });
-    expect(renderCiOutcomes(report)).toContain('Failures left out because they could not be read: 1.');
+    expect(renderCiOutcomes(report)).toContain('Left out because GitHub could not be read: 1.');
   });
 
   it('calls a run only the runner broke a runner failure, and a release gate a full run', async () => {
@@ -149,9 +209,11 @@ describe('audit:ci-outcomes', () => {
       run(3, 'a2', 'failure', { branch: 'fix' }), run(2, 'a1x', 'cancelled', { branch: 'fix' }),
       run(1, 'a1', 'failure', { branch: 'fix' }), run(6, 'f1', 'failure', { branch: 'fix', owner: 'fork' }),
       run(7, 'w1', 'failure', { event: 'workflow_dispatch' }),
+      // Its own flaky first attempt is not part of the failure it closes.
+      { ...run(8, 'f2', 'success', { branch: 'fix', owner: 'fork', attempt: 2 }), first: { conclusion: 'failure' } },
     ]);
     expect(failures.map(({ source, reds, green }) => [source, reds.map(({ id }) => id), green?.id ?? null]))
-      .toEqual([['pr', [1, 3], 4], ['pr', [5], null], ['pr', [6], null]]);
+      .toEqual([['pr', [1, 3], 4], ['pr', [5], null], ['pr', [6], 8], ['pr', [8], 8]]);
   });
 
   it('reads only known labels, one per line', () => {
@@ -173,6 +235,7 @@ describe('audit:ci-outcomes', () => {
     });
     const two = labelled('CI-Failure: bug-run a.test.js\nCI-Failure: rule b.test.js', ['a.js']);
     expect(two.outcomes.map(({ label }) => label)).toEqual(['bug-run', 'rule', 'unlabelled']);
+    expect(two.labels).toEqual(['bug-run', 'rule', 'unlabelled']);
     expect(two.doubts).toEqual([]);
     expect(labelled('CI-Failure: bug-run a.test.js', ['a.test.js']).doubts).toEqual([{ label: 'bug-run', why: 'The fix changed only tests' }]);
     expect(labelled('CI-Failure: stale-test a.test.js', ['a.js']).doubts).toEqual([{ label: 'stale-test', why: 'The fix changed no test' }]);
