@@ -11,7 +11,7 @@
 
 import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link } from '../lib/router/index.js';
-import { Combine, Image as ImageIcon, Film, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw, Columns } from '../components/icons';
+import { Combine, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw, Columns } from '../components/icons';
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import MediaCompareDialog from '../components/media/MediaCompareDialog';
 import { comparablePair } from '../lib/mediaSettingsDiff';
@@ -192,19 +192,12 @@ export default function MediaHistory({ galleryRoute = false }) {
     setVerifyMode(false);
   };
 
+  // Only History shows this toggle; the Gallery route is always in gallery view.
   const toggleGalleryView = useCallback(() => {
     const next = !galleryView;
-    // The Gallery route's toggle is session-local; only History owns the stored preference.
-    if (!isGalleryRoute) safeWriteStorage(HISTORY_GALLERY_KEY, next ? '1' : '0');
+    safeWriteStorage(HISTORY_GALLERY_KEY, next ? '1' : '0');
     setGalleryView(next);
-    if (next && isGalleryRoute) {
-      // The tools that own these modes are about to be hidden.
-      setStitchMode(false);
-      setSelected([]);
-      exitCompare();
-      if (verifyMode) handleCancelVerify();
-    }
-  }, [galleryView, isGalleryRoute, verifyMode, handleCancelVerify, exitCompare]);
+  }, [galleryView]);
 
   const visibleImages = useMemo(() => items.filter((it) => it.kind === 'image' && it.filename), [items]);
 
@@ -423,12 +416,6 @@ export default function MediaHistory({ galleryRoute = false }) {
                 : <><Upload className="w-3.5 h-3.5" /> Upload</>}
             </FilePickerButton>
           )}
-          <Link to="/media/image" className="flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50">
-            <ImageIcon className="w-3.5 h-3.5" /> Image
-          </Link>
-          <Link to="/media/video" className="flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50">
-            <Film className="w-3.5 h-3.5" /> Video
-          </Link>
           {showTools && (
             <>
           <button
@@ -487,19 +474,21 @@ export default function MediaHistory({ galleryRoute = false }) {
           </button>
             </>
           )}
-          <button
-            type="button"
-            aria-pressed={galleryView}
-            onClick={toggleGalleryView}
-            title={galleryView ? 'Show card metadata and actions' : 'Hide metadata and show full-bleed thumbnail grid'}
-            className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
-              galleryView
-                ? 'bg-port-accent/20 border-port-accent text-port-accent'
-                : 'border-port-border text-gray-300 hover:text-white hover:bg-port-border/50'
-            }`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" /> Gallery
-          </button>
+          {!isGalleryRoute && (
+            <button
+              type="button"
+              aria-pressed={galleryView}
+              onClick={toggleGalleryView}
+              title={galleryView ? 'Show card metadata and actions' : 'Hide metadata and show full-bleed thumbnail grid'}
+              className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
+                galleryView
+                  ? 'bg-port-accent/20 border-port-accent text-port-accent'
+                  : 'border-port-border text-gray-300 hover:text-white hover:bg-port-border/50'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" /> Gallery
+            </button>
+          )}
           {showTools && (
             <>
           <button

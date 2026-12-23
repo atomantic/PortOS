@@ -10,6 +10,8 @@ vi.mock('fs', async (importOriginal) => ({ ...(await importOriginal()), existsSy
 vi.mock('./falSourceClip.js', () => ({ verifyFalRefinementSource: async () => ({ ...geometry, identity: 'example-source' }) }));
 const take = { takeId: 'mvt-1', kind: 'video', assetId: 'clip-1', dependencies: { version: 1 } };
 let projectOverrides = {};
+let houseRules = [];
+vi.mock('../productionRules/store.js', () => ({ loadProductionRules: async () => ({ rules: houseRules, projects: {}, dismissed: {} }) }));
 vi.mock('../musicVideo/requireProject.js', () => ({
   requireProject: async () => ({ id: 'p1', ...projectOverrides, scenes: [{ sceneId: 's1', takes: [take] }] }),
 }));
@@ -63,6 +65,22 @@ describe('extendHistoryClip', () => {
       prompt: requested.prompt, mode: 'fal', extension: { direction: direction ?? 'after', sourceIdentity: 'example-source' },
       musicVideoExtend: { parentTakeId: take.takeId, direction: direction ?? 'after' }, musicVideoCostUsd: preview.estimatedCostUsd,
     });
+  });
+
+  // Catches an extended take that ignores the house rules its shot renders with, or sends them unseen (#25770).
+  it('adds the shot\'s house rules after the typed prompt, shown in the preview, unless they are left out', async () => {
+    houseRules = [{ id: 'r1', text: 'Nobody else appears.', appliesTo: 'both', tags: [], enabled: true }];
+    row.modelId = 'fal:bytedance/seedance-2.5/image-to-video';
+    const musicVideo = { projectId: 'p1', sceneId: 's1', takeId: 'mvt-1' };
+    const preview = await extendHistoryClip('clip-1', { prompt: 'She walks on', musicVideo, dryRun: true });
+    expect(preview.promptAdditions.map(({ id }) => id)).toEqual(['extension-direction', 'house-rules']);
+    expect(preview.body.prompt).toBe(`${preview.promptAdditions[0].text}\nShe walks on\n\nNobody else appears.`);
+    await extendHistoryClip('clip-1', { prompt: 'She walks on', musicVideo, reviewedPlan: preview.reviewedPlan });
+    expect(enqueueJob.mock.calls[0][0].params).toMatchObject({ prompt: 'She walks on\n\nNobody else appears.', promptAdditions: [{ id: 'house-rules', label: 'House rules', text: 'Nobody else appears.' }] });
+    for (const untouched of [{ musicVideo: { ...musicVideo, houseRules: false } }, {}]) {
+      expect((await extendHistoryClip('clip-1', { prompt: 'She walks on', dryRun: true, ...untouched })).body.prompt).not.toContain('Nobody else');
+    }
+    houseRules = [];
   });
 
   it('refuses a submitted Seedance quote when the measured source or direction changed during review', async () => {

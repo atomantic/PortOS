@@ -208,7 +208,7 @@ export default function AgentCard({ agent, providers, onPause, onKill, onDelete,
   const { transcript, runtime, prompt } = useAgentCardState({ agent, completed, inactive, initiallyExpanded, liveOutput: resolvedLiveOutput, remote, durations });
   const { expanded, setExpanded, output } = transcript;
   const { durationEstimate, duration, remainingTime, processStats, noShellReason, prefillReason, prefillLabel, progress } = runtime;
-  const cleanupTracked = agent.metadata?.cleanupOutcome || agent.result?.cleanupPending;
+  const cleanupTracked = Boolean(agent.metadata?.cleanupOutcome);
 
   return (
     <div role="group" aria-label={`Agent ${agent.id}`} className={`min-w-0 bg-port-card border rounded-lg overflow-hidden ${completed && expanded ? 'col-span-full' : ''} ${

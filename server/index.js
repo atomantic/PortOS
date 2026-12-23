@@ -176,6 +176,7 @@ const videoTimelineRoutes = createLazyRouter(() => import('./routes/videoTimelin
 const exportReviewRoutes = createLazyRouter(() => import('./routes/exportReview/exportReview.js'));
 const htmlCompositionRoutes = createLazyRouter(() => import('./routes/htmlComposition.js'));
 const continuityRoutes = createLazyRouter(() => import('./routes/continuity.js'));
+const productionRulesRoutes = createLazyRouter(() => import('./routes/productionRules.js'));
 const creativeDirectorRoutes = createLazyRouter(() => import('./routes/creativeDirector.js'));
 const creativeCommissionRoutes = createLazyRouter(() => import('./routes/creativeCommissions.js'));
 const creativeSketchRoutes = createLazyRouter(() => import('./routes/creativeSketches.js'));
@@ -475,6 +476,7 @@ app.use('/api/federation/media/v1', federatedMediaRoutes);
 app.use('/api/federation/admin/v1', peerAdministrationRoutes);
 app.use('/api/peer-administration', peerAdminOperatorRoutes);
 app.use('/api/continuity', continuityRoutes);
+app.use('/api/production-rules', productionRulesRoutes);
 app.use('/api/creative-director', creativeDirectorRoutes);
 app.use('/api/creative-commission', creativeCommissionRoutes);
 app.use('/api/creative-sketches', creativeSketchRoutes);

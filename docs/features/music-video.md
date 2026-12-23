@@ -394,6 +394,59 @@ balances, limits and setup.
 - The camera, style and **People in frame** additions come from the same composer as fal takes and appear under **Sent to the model**. Grok gives no price estimate, so the plan shows none.
 - It needs Grok enabled in Media Gen Settings.
 
+## Reject a take
+
+**Reject** on a take, **Bad** in its menu, and **Bad** in **Swap** and **Assets**
+open six reasons: extra people, wrong face or outfit, wrong direction, talking
+mouth, wrong era or look, broken motion. They are optional, save with each press
+and stay on the take beside its note. **Restore** clears them.
+
+API: `PATCH /api/music-video/:id/scenes/:sceneId/takes/:takeId` with
+`{ status: "rejected", reasons: ["talking-mouth"] }`, or
+`PATCH /api/music-video/:id/media-pool/marks` with `{ items, mark: "bad", reasons }`,
+which writes them on every take that holds the file.
+
+## House rules
+
+A house rule is one prompt line that holds for every video and film, such as
+"Nobody speaks. Mouths stay closed." The list starts empty. It belongs to you,
+not to a project, and syncs between your machines.
+
+Every enabled rule that fits the render is added after your own text as one
+**House rules** addition. **Read** opens its exact text, which is saved with the
+sent prompt. A rule applies to stills, clips or both. A rule with the `silent` tag is
+left out of a shot where someone sings or speaks. Your prompt is never changed,
+and a rule already written in it is not repeated.
+
+- One render: untick **House rules** under the prompt. The next render has them again.
+- One video or film: untick **House rules in this video** on the Board, or **House
+  rules in this film** on the Shots panel.
+
+When five rejected or bad takes over two or more videos and films have the same
+[reason](#reject-a-take), the Board and the Shots panel suggest one rule with its
+text ready. **Add** it, **Edit** the words first, or **Dismiss** it to stop
+suggesting a rule for that reason. PortOS only counts here; no model is asked.
+
+**Settings › House Rules** (`/settings/house-rules`) holds the list: switch a rule
+on or off, change its text and where it goes, add or delete one, and see how many
+takes led to it. **Keep rates** below it show how many of each model's stills and
+clips from the last 90 days a shot uses. A picture or clip counts once, even when
+several versions of a video hold it. A model with under 20 takes reads "too few".
+
+They go to every new still and clip of a shot: from its card, a batch, **Render
+sequence**, a one-take render, **Extend this clip**, and Image Gen or Video Gen
+opened from the shot. **Remix** takes the rules out of the old prompt and adds
+them as they are now. Refining a take, a one-take prompt you typed yourself,
+Creative Director runs and the pictures on Cast & Sets are sent without them.
+
+API: `GET /api/production-rules` lists `{ rules, projectsOff, suggestions }`. `POST` adds
+`{ text, appliesTo, tags, enabled }`, `PATCH /:id` changes one and `DELETE /:id`
+removes it. `PUT /projects/:kind/:id` with `{ "off": true }` switches the rules off
+for one `music-video` or `film`. `POST /suggestions/:reason/dismiss` dismisses a
+suggestion. `GET /keep-rates` returns `{ days, minimum, stills, clips, noModel }`. A
+render request takes `houseRules: false` in its card, `musicVideo` or `filmShot`
+fields.
+
 ## Compare takes
 
 Open **Compare takes** in a shot's **Clip** tab when it has two or more video

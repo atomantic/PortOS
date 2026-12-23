@@ -203,7 +203,7 @@ async function writeWorldData(owner, data) {
 /** Make the world's scene film. A world that still has one, or has no built model yet, is refused. */
 export async function createWorldScene(projectId) {
   const project = await requireProject(projectId);
-  if (await sceneFilmOwner(project)) throw new ServerError('This world already has a scene. Add new models to it instead.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
+  if (await sceneFilmOwner(project)) throw new ServerError('This world already has a scene. Use Update from concepts on its Scene tab instead.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
   const built = await builtConcepts(project);
   if (!built.length) {
     throw new ServerError('No concept has a published model yet. Build models on the Concepts tab first.', { status: 409, code: 'WORLD_SCENE_NO_MODELS' });
@@ -250,7 +250,10 @@ async function requireScene(project) {
   return owner;
 }
 
-/** Copy in models built since the scene was made; every placement, anchor and room edit stays. */
+/**
+ * Bring the scene's assets up to the world's concepts: copy in newly built models and take out
+ * assets whose concept left the world. Placements, anchors and room edits stay.
+ */
 export const addNewWorldSceneModels = (projectId) => queueSceneWrite(projectId, async () => {
   const project = await requireProject(projectId);
   const owner = await requireScene(project);
@@ -457,6 +460,7 @@ async function sceneOf(project, owner) {
     assets: data.assets.map((asset) => ({
       ...asset,
       placement: placed.get(asset.slug) || null,
+      inWorld: project.concepts.some((c) => c.catalogId === asset.catalogId),
       copied: copies.has(asset.slug),
       updateAvailable: copyBehind(copies.get(asset.slug), project.concepts.find((c) => c.catalogId === asset.catalogId)?.blenderModelId),
       sourceMissing: copies.get(asset.slug)?.sourceMissing === true,

@@ -17,24 +17,24 @@ const jsonArray = (value) => `CASE WHEN jsonb_typeof(${value}) = 'array' THEN ${
 const slotCases = Object.entries(TAKE_SLOT).map(([kind, field]) => `WHEN '${kind}' THEN s."${field}"`).join(' ');
 
 export const PROJECTIONS = {
-  // What the director marked, picked, noted and heard back about, for the taste evidence list.
+  // What the director marked, picked, noted and heard back about, for the taste evidence list and the take counts behind house rules.
   // `jsonb_to_record` opens the record once; one `data->` path per field opens it once each (8x slower here).
   tasteChoices: {
     sql: `(SELECT jsonb_build_object('id', id, 'name', name, 'status', p.status, 'completion', p.completion,
       'renderHistoryId', p."renderHistoryId", 'concept', jsonb_build_object('prompt', p.concept->'prompt', 'style', p.concept->'style'),
       'assetMarks', p."assetMarks", 'posts', p."publishKit"->'posts', 'takes', COALESCE((
         SELECT jsonb_agg(jsonb_build_object('sceneId', s."sceneId", 'kind', t.kind, 'assetId', t."assetId", 'createdAt', t."createdAt", 'note', t.note,
-          'status', t.status, 'selected', COALESCE(t."assetId" = CASE t.kind ${slotCases} END, false)))
+          'reasons', t.reasons, 'status', t.status, 'selected', COALESCE(t."assetId" = CASE t.kind ${slotCases} END, false)))
         FROM jsonb_to_recordset(${jsonArray('p.scenes')}) AS s("sceneId" text, ${Object.values(TAKE_SLOT).map((field) => `"${field}" text`).join(', ')}, takes jsonb),
-             jsonb_to_recordset(${jsonArray('s.takes')}) AS t(kind text, "assetId" text, "createdAt" text, note text, status text)
+             jsonb_to_recordset(${jsonArray('s.takes')}) AS t(kind text, "assetId" text, "createdAt" text, note text, reasons jsonb, status text)
       ), '[]'::jsonb))
       FROM jsonb_to_record(data) AS p(status text, completion jsonb, "renderHistoryId" text, concept jsonb, "assetMarks" jsonb, "publishKit" jsonb, scenes jsonb))`,
     pick: ({ id, name, status, completion, renderHistoryId, concept, assetMarks, publishKit, scenes }) => ({
       id, name: name ?? null, status: status ?? null, completion: completion ?? null, renderHistoryId: renderHistoryId ?? null,
       concept: { prompt: concept?.prompt ?? null, style: concept?.style ?? null },
       assetMarks: assetMarks ?? null, posts: publishKit?.posts ?? null,
-      takes: (scenes || []).flatMap((scene) => (scene.takes || []).map(({ kind, assetId, createdAt, note, status: takeStatus }) => ({
-        sceneId: scene.sceneId ?? null, kind, assetId, createdAt: createdAt ?? null, note: note ?? null, status: takeStatus ?? null,
+      takes: (scenes || []).flatMap((scene) => (scene.takes || []).map(({ kind, assetId, createdAt, note, reasons, status: takeStatus }) => ({
+        sceneId: scene.sceneId ?? null, kind, assetId, createdAt: createdAt ?? null, note: note ?? null, reasons: reasons ?? null, status: takeStatus ?? null,
         selected: Boolean(assetId) && scene[TAKE_SLOT[kind]] === assetId,
       }))),
     }),
@@ -48,6 +48,11 @@ export const PROJECTIONS = {
   moodBoard: {
     sql: `jsonb_build_object('id', id, 'name', name, 'moodBoardId', data#>'{visualSpec,moodBoardId}')`,
     pick: ({ id, name, visualSpec }) => ({ id, name: name ?? null, moodBoardId: visualSpec?.moodBoardId ?? null }),
+  },
+  // How a project's picture is composed, for the film engine's boot recovery.
+  compositionMode: {
+    sql: `jsonb_build_object('id', id, 'mode', data#>'{composition,mode}')`,
+    pick: ({ id, composition }) => ({ id, mode: composition?.mode ?? null }),
   },
   // What a sketch set needs to know about a video nobody finished: its concept, and whether it is done.
   unfinished: {

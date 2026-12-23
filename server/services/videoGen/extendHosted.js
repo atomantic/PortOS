@@ -12,6 +12,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { probeVideoGeometry, safeUnder } from '../../lib/ffmpeg.js';
 import { buildFalVideoRequest, falExtendModel, falExtendSourceProblem } from '../../lib/falVideoModels.js';
+import { withMusicVideoHouseRules } from '../productionRules/houseRules.js';
 import { verifyFalRefinementSource } from './falSourceClip.js';
 import { getHistoryItem } from './history.js';
 
@@ -31,14 +32,14 @@ async function assertTakeOwnsClip({ projectId, sceneId, takeId }, historyId) {
   if (!allowance.video) refuse(409, 'MUSIC_VIDEO_NO_VIDEO_TOOL', musicVideoNoVideoMessage(allowance, { remedy: true }));
   const take = scene.takes?.find((entry) => entry.takeId === takeId);
   if (take?.kind !== 'video' || take.assetId !== historyId) refuse(409, 'EXTEND_TAKE_MISMATCH', 'That take is not this clip on this shot');
-  return take;
+  return { take, scene };
 }
 
 /**
  * Plan (and with `dryRun: false`, queue) one extension of history row `historyId`.
- * `musicVideo`: `{ projectId, sceneId, takeId }`, optional.
+ * `musicVideo`: `{ projectId, sceneId, takeId, houseRules? }`, optional; the shot's house rules follow `prompt`.
  */
-export async function extendHistoryClip(historyId, { prompt, dryRun = false, musicVideo = null, direction = 'after', reviewedPlan = null } = {}) {
+export async function extendHistoryClip(historyId, { prompt: written, dryRun = false, musicVideo = null, direction = 'after', reviewedPlan = null } = {}) {
   const row = await getHistoryItem(historyId);
   if (!row) refuse(404, 'NOT_FOUND', 'Video not found');
   const model = falExtendModel(row.modelId);
@@ -55,7 +56,10 @@ export async function extendHistoryClip(historyId, { prompt, dryRun = false, mus
     const problem = falExtendSourceProblem(model, geometry || {});
     if (problem) refuse(400, 'EXTEND_SOURCE_UNSUITABLE', problem);
   }
-  const parentTake = musicVideo ? await assertTakeOwnsClip(musicVideo, historyId) : null;
+  const parent = musicVideo ? await assertTakeOwnsClip(musicVideo, historyId) : null;
+  const { prompt, promptAdditions = [] } = parent ? await withMusicVideoHouseRules({ prompt: written }, {
+    kind: 'clip', projectId: musicVideo.projectId, scene: parent.scene, off: musicVideo.houseRules === false,
+  }) : { prompt: written };
 
   let built;
   try {
@@ -67,10 +71,11 @@ export async function extendHistoryClip(historyId, { prompt, dryRun = false, mus
     if (err?.code !== 'FAL_MODEL_INPUT') throw err;
     return refuse(400, 'VALIDATION_ERROR', err.message);
   }
+  const added = [built.directionAddition, ...promptAdditions].filter(Boolean);
   const plan = {
     sourceId: historyId,
     direction,
-    ...(built.directionAddition ? { promptAdditions: [built.directionAddition] } : {}),
+    ...(added.length ? { promptAdditions: added } : {}),
     modelId: model.id,
     modelLabel: model.label,
     sourceSec: geometry.durationSec,
@@ -95,6 +100,7 @@ export async function extendHistoryClip(historyId, { prompt, dryRun = false, mus
     videoMode: 'text',
     modelId: model.id,
     prompt,
+    ...(promptAdditions.length ? { promptAdditions } : {}),
     negativePrompt: '',
     aspectRatio: built.body.aspect_ratio,
     sourceVideoPath: sourcePath,
@@ -107,7 +113,7 @@ export async function extendHistoryClip(historyId, { prompt, dryRun = false, mus
     ...(musicVideo ? {
       musicVideo: { projectId: musicVideo.projectId, sceneId: musicVideo.sceneId },
       // The child is stale against the same shot inputs its parent was made for.
-      ...(parentTake.dependencies ? { musicVideoDependencies: parentTake.dependencies } : {}),
+      ...(parent.take.dependencies ? { musicVideoDependencies: parent.take.dependencies } : {}),
       musicVideoExtend: { parentTakeId: musicVideo.takeId, sourceSec: geometry.durationSec, extensionSec: built.seconds, ...(model.bidirectionalExtension ? { direction } : {}) },
     } : {}),
     ...(Number.isFinite(built.estimatedCostUsd) ? { musicVideoCostUsd: built.estimatedCostUsd, musicVideoCostModelId: model.id } : {}),

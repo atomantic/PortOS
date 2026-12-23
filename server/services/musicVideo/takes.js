@@ -371,6 +371,9 @@ export function recordTakePlateEvidence(project, sceneId, takeId, evidence) {
   return { project: replaceScene(project, idx, next), scene: next };
 }
 
+// A take that is wanted again has no reason to be rejected. The empty list travels to a peer as "cleared" (projectRecordLogic.js).
+const restoredTake = (take) => ({ ...take, status: 'candidate', ...(take.reasons?.length ? { reasons: [] } : {}) });
+
 /** Explicitly select a take for its slot. Selecting a rejected take restores it. */
 export function selectSceneTake(project, sceneId, takeId, options = {}) {
   const { idx, scene, takes, take } = locateTake(project, sceneId, takeId);
@@ -378,7 +381,7 @@ export function selectSceneTake(project, sceneId, takeId, options = {}) {
     throw new ServerError('This shot has a newer take selection; Undo kept it.', { status: 409, code: 'MUSIC_VIDEO_UNDO_CONFLICT' });
   }
   assertMusicVideoMedia(project, take.kind, 'take selection');
-  const nextTakes = takes.map((t) => (t.takeId === takeId && t.status === 'rejected' ? { ...t, status: 'candidate' } : t));
+  const nextTakes = takes.map((t) => (t.takeId === takeId && t.status === 'rejected' ? restoredTake(t) : t));
   const next = { ...scene, takes: nextTakes, [TAKE_SLOT[take.kind]]: take.assetId };
   // A sequence take plays from its own in-point on this shot (#16128); leaving one clears it.
   const offset = sequenceTakeSelectionPatch({ ...scene, takes }, take);
@@ -510,7 +513,7 @@ export function swapSceneFrames(project, sceneId) {
   return { project: replaceScene(project, idx, next), scene: next };
 }
 
-export function reviewSceneTake(project, sceneId, takeId, { status, note, acknowledgeRenderQuality, confirmFrame, acceptCharacterReferences, reviewer }) {
+export function reviewSceneTake(project, sceneId, takeId, { status, note, reasons, acknowledgeRenderQuality, confirmFrame, acceptCharacterReferences, reviewer }) {
   const { idx, scene, takes, take } = locateTake(project, sceneId, takeId);
   // "Still matches" for an older character reference (#16473) binds to the revision the warning showed:
   // a reference that changed again since needs looking at again.
@@ -538,7 +541,7 @@ export function reviewSceneTake(project, sceneId, takeId, { status, note, acknow
     }
   }
   const updated = {
-    ...take,
+    ...(status === 'candidate' ? restoredTake(take) : take),
     ...(acknowledgeRenderQuality ? { renderQualityAcknowledgement: { ...acknowledgeRenderQuality, reviewer, at: new Date().toISOString() } } : {}),
     ...(confirmFrame ? {
       frameDependencies: captureImageFrameDependencies(project, scene, { slot: take.kind === 'endImage' ? 'end' : 'start' }),
@@ -547,6 +550,7 @@ export function reviewSceneTake(project, sceneId, takeId, { status, note, acknow
     ...(acceptCharacterReferences ? { characterReferenceAcceptance: { revision: acceptCharacterReferences.revision, reviewer, at: new Date().toISOString() } } : {}),
     ...(status !== undefined ? { status } : {}),
     ...(note !== undefined ? { note: note && note.trim() ? note.trim().slice(0, 1000) : null } : {}),
+    ...(reasons !== undefined ? { reasons } : {}),
   };
   const field = TAKE_SLOT[take.kind];
   const next = {

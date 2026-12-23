@@ -1,14 +1,17 @@
 /**
- * Creative sketch routes: list, read and rate every small creative draft PortOS made,
+ * Creative sketch routes: list, read, rate and decide on every small creative draft PortOS made,
  * whether it came from a Brain idea, a commission or the Persistent Mind.
  */
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
-import { creativeSketchIdSchema, creativeSketchListQuerySchema, creativeSketchRatingSchema } from '../lib/creative/creativeSketchValidation.js';
-import { listSketches, rateSketch, readSketch } from '../services/creativeSketches/store.js';
-import { withRevisability } from '../services/brain/ideaWorkbench.js';
+import {
+  creativeSketchDecisionSchema, creativeSketchIdSchema, creativeSketchListQuerySchema, creativeSketchRatingSchema,
+} from '../lib/creative/creativeSketchValidation.js';
+import { decideSketch, listSketches, rateSketch, readSketch } from '../services/creativeSketches/store.js';
+import { withPictureSizes } from '../services/creativeSketches/pictureSizes.js';
+import { assertRevisionFits, withRevisability } from '../services/brain/ideaWorkbench.js';
 import { assertWorkbenchOperator } from './brainIdeaWorkbench.js';
 
 const router = Router();
@@ -23,20 +26,34 @@ async function openSketch(req) {
   return sketch;
 }
 
+const forPage = sketch => sketch.source === 'idea' ? withRevisability(sketch) : sketch;
+
 router.get('/', asyncHandler(async (req, res) => {
-  const query = validateRequest(creativeSketchListQuerySchema, req.query);
+  const { status, ...query } = validateRequest(creativeSketchListQuerySchema, req.query);
   if (!query.source || query.source === 'idea') await assertWorkbenchOperator(req);
-  res.json(await listSketches(query));
+  res.json(await withPictureSizes(await listSketches({ ...query, ...(status && { statuses: status }) })));
 }));
 
 router.get('/:sketchId', asyncHandler(async (req, res) => {
-  const sketch = await openSketch(req);
-  res.json(sketch.source === 'idea' ? withRevisability(sketch) : sketch);
+  const [sized] = await withPictureSizes([await openSketch(req)]);
+  res.json(forPage(sized));
 }));
 
 router.post('/:sketchId/rating', asyncHandler(async (req, res) => {
   const { id } = await openSketch(req);
   res.json(await rateSketch(id, validateRequest(creativeSketchRatingSchema, req.body)));
+}));
+
+router.post('/:sketchId/decision', asyncHandler(async (req, res) => {
+  const { id } = await openSketch(req);
+  const decision = validateRequest(creativeSketchDecisionSchema, req.body);
+  if (decision.action === 'retry') {
+    const { retrySketch } = await import('../services/creativeSketches/sketchSet.js');
+    res.json(await retrySketch(id));
+    return;
+  }
+  if (decision.action === 'revise') await assertRevisionFits(id, decision.feedback);
+  res.json(forPage(await decideSketch(id, decision)));
 }));
 
 export default router;

@@ -27,6 +27,7 @@ import { timeAgo } from '../../lib/formatters';
 import { canRemoveCommissionRun } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete.js';
+import { sketchReaction } from '../ideas/ideaRows';
 import { RunFeedback } from './RunFeedback.jsx';
 import SketchSetRun from './SketchSetRun.jsx';
 
@@ -56,7 +57,8 @@ function renderState(run, project, projectsLoading) {
 }
 
 /**
- * `sketchesByRun` holds the newest sketches of a sketch set by run id; null while they load.
+ * `sketchesByRun` holds the newest sketches by run id; null while they load. A sketch set has several.
+ * A finished render has one for each thing it made, and none when it finished before they were kept.
  */
 export default function RenderHistory({ runs, feedback, projectsById, projectsLoading, focusRunId, onRate, onRemoveRun, sketchesByRun, onRateSketch, onSketchesLoaded }) {
   const { confirmingId, requestDelete, cancelDelete } = useConfirmDelete();
@@ -108,8 +110,9 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
   const liveRuns = orderedRuns.filter((r) => !isRemoved(r));
   const removedRuns = orderedRuns.filter(isRemoved);
   const focusIsRemoved = removedRuns.some((r) => r.id === focusRunId);
-  const renderCard = (r) => (
-    <RunCard
+  const renderCard = (r) => {
+    const made = sketchesByRun?.get(r.id);
+    return <RunCard
       key={r.id}
       run={r}
       project={r.projectId ? projectsById.get(r.projectId) : null}
@@ -117,8 +120,10 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
       projectsLoading={projectsLoading}
       current={feedbackByRun[r.id]}
       onRate={onRate}
-      sketches={r.sketchIds && (sketchesByRun ? (
-        <SketchSetRun run={r} sketches={sketchesByRun.get(r.id)} onRateSketch={onRateSketch} onSketchesLoaded={onSketchesLoaded} />
+      onlySketch={!r.sketchIds && made?.length === 1 ? made[0] : null}
+      onRateSketch={onRateSketch}
+      sketches={(r.sketchIds || made?.length > 1) && (sketchesByRun ? (
+        <SketchSetRun run={r} sketches={made} onRateSketch={onRateSketch} onSketchesLoaded={onSketchesLoaded} />
       ) : <p role="status" className="text-xs text-port-text-muted">Loading sketches…</p>)}
       removeControl={onRemoveRun && canRemoveCommissionRun(r) ? (
         confirmingId === r.id ? (
@@ -142,8 +147,8 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
           </button>
         )
       ) : null}
-    />
-  );
+    />;
+  };
 
   return (
     <div className="space-y-3">
@@ -162,7 +167,7 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
   );
 }
 
-function RunCard({ run: r, project, focused, projectsLoading, current, onRate, sketches, removeControl }) {
+function RunCard({ run: r, project, focused, projectsLoading, current, onRate, onlySketch, onRateSketch, sketches, removeControl }) {
   const state = renderState(r, project, projectsLoading);
   const preview = selectProjectPreview(project);
   const launchProblem = LAUNCH_PROBLEM_CLASS[r.status];
@@ -238,20 +243,12 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, s
 
         {removeControl}
 
-        {/* Rate/annotate — pushed to the bottom of the card so cards align.
-            Keyed on the persisted reaction's timestamp so an externally-changed
-            note (a federated rating from another machine, arriving via a refetch)
-            remounts the control and re-seeds its local note, instead of leaving a
-            stale empty field that a Save could clobber the peer's note with. */}
-        {r.projectId && onRate && (
+        {/* Rate/annotate — pushed to the bottom of the card so cards align. */}
+        {r.projectId && !sketches && onRate && (
           <div className="mt-auto pt-1">
-            <RunFeedback
-              key={current?.at || 'unrated'}
-              runId={r.id}
-              current={current}
-              onRate={onRate}
-              tasteAware={!!r.tasteRecipe}
-            />
+            {onlySketch
+              ? <RunFeedback sketch runId={onlySketch.id} name={onlySketch.title} current={sketchReaction(onlySketch)} onRate={onRateSketch} />
+              : <RunFeedback runId={r.id} current={current} onRate={onRate} tasteAware={!!r.tasteRecipe} />}
           </div>
         )}
       </div>

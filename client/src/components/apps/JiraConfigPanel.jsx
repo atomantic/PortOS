@@ -8,7 +8,10 @@ import { updateApp } from '../../services/apiApps.js';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
 import ListLoadError from '../ui/ListLoadError';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useListResource from '../../hooks/useListResource';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
+import { changedFormKeys } from './editAppPayload';
 import { INPUT_CLASS } from './constants';
 
 // A JIRA issue key like PROJ-1553 — used to tell "user typed a key to validate"
@@ -146,6 +149,8 @@ const toForm = (jira) => ({
  */
 export default function JiraConfigPanel({ app, onSaved }) {
   const [form, setForm] = useState(() => toForm(app.jira));
+  const [savedForm, setSavedForm] = useState(form);
+  const guard = useUnsavedChangesGuard(changedFormKeys(savedForm, form).length > 0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const { items: instances, state: instancesState, error: instancesError, retry: retryInstances } = useListResource(fetchJiraInstances);
@@ -323,12 +328,14 @@ export default function JiraConfigPanel({ app, onSaved }) {
     });
     setSaving(false);
     if (!updated) return;
+    setSavedForm(form);
     toast.success('JIRA configuration saved');
     onSaved?.(updated);
   };
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3 max-w-3xl">
+      <UnsavedChangesConfirm guard={guard} question="Discard your unsaved JIRA settings?" label="Discard unsaved JIRA settings" onDiscard={guard.proceed} />
       {error && (
         <div role="alert" className="p-3 bg-port-error/20 border border-port-error rounded-lg text-port-error text-sm">
           {error}

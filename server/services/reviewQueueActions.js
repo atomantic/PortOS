@@ -145,10 +145,6 @@ const SOURCE_ACTIONS = Object.freeze({
     complete: (id) => resolveSourceOwnedHold('autopilot', id),
   }),
   media: Object.freeze({
-    rate: async (renderId, input) => {
-      const { rateMindResearchRender } = await import('./persistent/persistentMindOutputFeedback.js');
-      return rateMindResearchRender(renderId, input);
-    },
     complete: async (id) => (await resolveNotificationHold('media', id)).length ? { resolved: true } : null,
   }),
   review: Object.freeze({
@@ -217,7 +213,7 @@ const TRIAGE_ACTION_KINDS_BY_SOURCE = Object.freeze({
   plan: 'plan.question',
   autopilot: 'autopilot.resume',
   content: 'content.review',
-  media: 'media.research-ready',
+  media: 'media.render-proposal',
 });
 
 async function clearQueueTriageMarkersForItem(queueItemId) {

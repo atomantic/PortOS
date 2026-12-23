@@ -61,7 +61,7 @@ relevant Mind grants. Mind can choose to import visual references into an
 existing mood board or use **X Inspiration**. A new import adds a notification
 linking to the board. If account drafts and the Local render route are allowed,
 Mind can queue an original image or short video. Completed renders go to
-**Research** and produce a **Review Hub** item. Provider permissions, paid
+**Research** and to the ideas on **Create → Creative Commissions**. Provider permissions, paid
 render review policy, and quote/content screening still apply.
 
 Wakes no longer stop after a fixed number of semantic calls or tool rounds.

@@ -5,6 +5,7 @@ import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import {
   listReferenceRepos,
   addReferenceRepo,
@@ -16,6 +17,7 @@ import {
 import { getAppWorkTracker } from '../../services/apiApps.js';
 import { formatDateTime, formatDurationMs } from '../../lib/formatters';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
+import useUnsavedEditors from '../../hooks/useUnsavedEditors';
 
 // The reference form is dense, so its labels sit a step below FormField's
 // default size rather than the config-page default.
@@ -74,7 +76,7 @@ export default function ReferenceReposPanel({ appId, appName }) {
   // rows can both spin without one row's completion clearing the other's
   // spinner. RefRow reads checking via `checkingIds.has(ref.id)`.
   const [checkingIds, setCheckingIds] = useState(() => new Set());
-  const [editingId, setEditingId] = useState(null);
+  const { guard, report } = useUnsavedEditors();
   // Resolved work tracker so the description tells the truth about WHERE
   // reference-watch records proposals — PLAN.md vs the app's issue tracker.
   // Read-only; null until loaded (falls back to the generic PLAN.md wording).
@@ -208,14 +210,14 @@ export default function ReferenceReposPanel({ appId, appName }) {
     // can re-click Save, or click Cancel to discard.
     const updated = await updateReferenceRepo(appId, ref.id, draft, { silent: true })
       .catch((e) => { toast.error(e.message || 'Update failed'); return null; });
-    if (!updated) return;
+    if (!updated) return false;
     applyRef(updated);
     // A commit list fetched from the old URL or branch must not stay
     // available to "Mark reviewed".
     if (updated.repoUrl !== ref.repoUrl || updated.branch !== ref.branch) {
       setSnapshots((prev) => { const n = { ...prev }; delete n[ref.id]; return n; });
     }
-    setEditingId(null);
+    return true;
   };
 
   if (initialLoading) {
@@ -224,7 +226,8 @@ export default function ReferenceReposPanel({ appId, appName }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
+      <UnsavedChangesConfirm guard={guard} question="Discard your unsaved reference changes?" label="Discard unsaved reference changes" onDiscard={guard.proceed} />
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-nowrap">
         <div>
           <h2 className="text-sm font-semibold text-white flex items-center gap-2">
             <GitBranch size={14} /> Reference Repos
@@ -243,7 +246,7 @@ export default function ReferenceReposPanel({ appId, appName }) {
       </div>
 
       {showAdd && (
-        <AddRefForm onSubmit={handleAdd} onCancel={() => setShowAdd(false)} />
+        <AddRefForm onSubmit={handleAdd} onCancel={() => setShowAdd(false)} onDirtyChange={report} />
       )}
 
       {fetchError && (
@@ -265,16 +268,14 @@ export default function ReferenceReposPanel({ appId, appName }) {
               reference={ref}
               snapshot={snapshotFor(ref)}
               checking={checkingIds.has(ref.id)}
-              editing={editingId === ref.id}
               onCheck={() => handleCheck(ref)}
               onMarkReviewed={() => handleMarkReviewed(ref)}
               confirmingDelete={confirmingDeleteId === ref.id}
               onDelete={() => setConfirmingDeleteId(ref.id)}
               onConfirmDelete={() => handleDelete(ref)}
               onCancelDelete={() => setConfirmingDeleteId(null)}
-              onEdit={() => setEditingId(ref.id)}
-              onCancelEdit={() => setEditingId(null)}
               onSaveEdit={(draft) => handleSaveEdit(ref, draft)}
+              onDirtyChange={report}
             />
             </CollapsibleListItem>
           ))}
@@ -309,7 +310,8 @@ function StatusBadge({ status, lastError }) {
   );
 }
 
-function RefRow({ reference, snapshot, checking, editing, confirmingDelete, onCheck, onMarkReviewed, onDelete, onConfirmDelete, onCancelDelete, onEdit, onCancelEdit, onSaveEdit }) {
+function RefRow({ reference, snapshot, checking, confirmingDelete, onCheck, onMarkReviewed, onDelete, onConfirmDelete, onCancelDelete, onSaveEdit, onDirtyChange }) {
+  const [editing, setEditing] = useState(false);
   const lastReviewedShort = reference.lastReviewedSha ? reference.lastReviewedSha.slice(0, 8) : null;
   const lastCheckedAgo = reference.lastCheckedAt ? formatDateTime(reference.lastCheckedAt) : 'never';
   const commitCount = snapshot?.commitCount;
@@ -356,7 +358,7 @@ function RefRow({ reference, snapshot, checking, editing, confirmingDelete, onCh
             </button>
           )}
           <button
-            onClick={onEdit}
+            onClick={() => setEditing(true)}
             className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-1 text-gray-400 hover:text-white rounded"
             title="Edit reference" aria-label="Edit reference"
           >
@@ -383,7 +385,8 @@ function RefRow({ reference, snapshot, checking, editing, confirmingDelete, onCh
       </div>
 
       {editing ? (
-        <EditRefForm reference={reference} onSave={onSaveEdit} onCancel={onCancelEdit} />
+        <EditRefForm reference={reference} onCancel={() => setEditing(false)} onDirtyChange={onDirtyChange}
+          onSave={async (draft) => { if (await onSaveEdit(draft)) setEditing(false); }} />
       ) : reference.notes ? (
         <div className="text-xs text-gray-400 whitespace-pre-wrap border-l-2 border-port-border pl-2">
           {reference.notes}
@@ -462,10 +465,20 @@ function RefFields({ form, setForm, autoFocusName = false }) {
   );
 }
 
+// A form's values, reporting under `id` whether they differ from what it opened with.
+function useRefForm(id, onDirtyChange, initial) {
+  const [opened] = useState(initial);
+  const [form, setForm] = useState(opened);
+  const dirty = Object.keys(opened).some((key) => form[key] !== opened[key]);
+  useEffect(() => { onDirtyChange(id, dirty); }, [id, dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange(id, false), [id, onDirtyChange]);
+  return [form, setForm];
+}
+
 // Mounted only while editing, so the draft is seeded once and a parent
 // refresh cannot clobber what the user is typing.
-function EditRefForm({ reference, onSave, onCancel }) {
-  const [form, setForm] = useState({
+function EditRefForm({ reference, onSave, onCancel, onDirtyChange }) {
+  const [form, setForm] = useRefForm(reference.id, onDirtyChange, {
     name: reference.name,
     repoUrl: reference.repoUrl,
     branch: reference.branch || 'main',
@@ -495,8 +508,8 @@ function EditRefForm({ reference, onSave, onCancel }) {
   );
 }
 
-function AddRefForm({ onSubmit, onCancel }) {
-  const [form, setForm] = useState({ name: '', repoUrl: '', branch: 'main', notes: '' });
+function AddRefForm({ onSubmit, onCancel, onDirtyChange }) {
+  const [form, setForm] = useRefForm('new', onDirtyChange, { name: '', repoUrl: '', branch: 'main', notes: '' });
   const submit = (e) => {
     e.preventDefault();
     if (!form.name.trim() || !form.repoUrl.trim()) return;

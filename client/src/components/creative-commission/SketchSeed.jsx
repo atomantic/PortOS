@@ -7,7 +7,6 @@ import CombineMoodBoards from '../moodBoard/CombineMoodBoards';
 const SEED_LABEL = { board: 'Mood board', mashup: 'Two boards mixed', idea: 'Your idea', unfinished: 'Unfinished', explore: 'Exploring' };
 
 function refUrl({ kind, id }) {
-  if (kind === 'mood-board') return `/mood-boards/${encodeURIComponent(id)}`;
   if (kind === 'taste-section') return '/digital-twin/taste';
   return threadRefUrl(kind, id, { catalogType: 'idea', workKind: 'screenplay' });
 }
@@ -30,7 +29,7 @@ export default function SketchSeed({ sketch }) {
         ))}
       </p>
       {seed.type === 'mashup' && rating === 'good' && (
-        <button type="button" onClick={() => setSaving(true)} className="port-btn port-btn-secondary self-start">Save as mood board</button>
+        <button type="button" onClick={() => setSaving(true)} className="port-btn port-btn-secondary self-start">Combine the two boards</button>
       )}
       {saving && <CombineMoodBoards boards={boards} pair={boards} onClose={() => setSaving(false)} onCreated={(board) => navigate(`/mood-boards/${board.id}`)} />}
     </>

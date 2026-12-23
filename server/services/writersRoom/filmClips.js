@@ -150,6 +150,7 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
   return {
     draftId: active.id,
     frame: frameSize(active.finishing?.frame),
+    houseRules: input.houseRules,
     skipped,
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
       ...omitReferences(composeFilmShot(work, active, shot, { characters, places, clip: true })),
@@ -271,7 +272,7 @@ function clipRequest(plan, shot, target, workId) {
     prompt: shot.prompt, ...(shot.promptAdditions.length ? { promptAdditions: shot.promptAdditions } : {}),
     ...clipSize(plan.frame),
     ...take.fields,
-    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { seconds: shot.seconds, still: shot.still, promptHash: shotPromptHash(shot) } },
+    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules, expected: { seconds: shot.seconds, still: shot.still, promptHash: shotPromptHash(shot) } },
   };
   const parsed = generateBodySchema.safeParse(body);
   if (!parsed.success) failValidation(parsed);
