@@ -14,7 +14,13 @@ vi.mock('../services/socket', () => ({ default: {
 vi.mock('../services/apiWorldBuilder.js', () => ({
   listWorldProjects: vi.fn(), createWorldProject: vi.fn(), getWorldProject: vi.fn(), updateWorldProject: vi.fn(), deleteWorldProject: vi.fn(),
   addWorldConcept: vi.fn(), updateWorldConcept: vi.fn(), removeWorldConcept: vi.fn(),
+  setWorldRoles: vi.fn(), composeWorldRun: vi.fn(), startWorldRun: vi.fn(), cancelWorldRun: vi.fn(), followUpWorldRun: vi.fn(),
 }));
+vi.mock('../components/worldBuilder/WorldAgentPicker', () => ({ default: ({ label, value, onChange }) => (
+  <button type="button" onClick={() => onChange({ providerId: 'example-cli', model: '', effort: 'high' })}>
+    {label}: {value?.providerId || 'none'}
+  </button>
+) }));
 vi.mock('../services/apiCatalog', () => ({ createCatalogIngredient: vi.fn() }));
 vi.mock('../components/IngredientPicker', () => ({ default: ({ open, type, onSelect }) => (open
   ? <button type="button" onClick={() => onSelect({ id: `picked-${type}` })}>pick {type}</button> : null) }));
@@ -187,5 +193,45 @@ describe('World Project workspace', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(api.removeWorldConcept).toHaveBeenCalledWith(ID, 'picked-object', { silent: true });
     expect(await screen.findByText(/No concepts yet/)).toBeInTheDocument();
+  });
+
+  it('assigns a role, previews and starts a review, then improves, stops and re-reviews from the history', async () => {
+    const lamp = { catalogId: 'lamp', type: 'object', approved: false, modelBuildId: null };
+    const lampItem = { ...lamp, item: { id: 'lamp', name: 'Desk lamp', type: 'object', views: ['front'], passingMaps: {}, models: 0, staleModels: 0, dimensions: null } };
+    const target = { type: 'concept', catalogId: 'lamp' };
+    const reviewRun = { id: 'run-1', kind: 'review', status: 'complete', verdict: 'needs-work', agent: { providerId: 'example-cli', model: null, effort: 'high' },
+      startedAt: '2026-01-01T00:00:00.000Z', target, prompt: 'Review this',
+      findings: [{ severity: 'blocker', target: 'side normal map', summary: 'Shows the photo.', suggestedFix: 'Make a new one.' }] };
+    const base = { concepts: [lamp], conceptItems: [lampItem], roles: {}, runs: [] };
+    api.getWorldProject.mockResolvedValue(project(base));
+    api.setWorldRoles.mockResolvedValue(project({ ...base, roles: { reviewer: { providerId: 'example-cli', model: null, effort: 'high' } } }));
+    renderAt(`/world-builder/${ID}/runs`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Reviewer: none' }));
+    expect(api.setWorldRoles).toHaveBeenCalledWith(ID, { reviewer: { providerId: 'example-cli', model: null, effort: 'high' } }, { silent: true });
+    expect(await screen.findByRole('button', { name: 'Reviewer: example-cli' })).toBeInTheDocument();
+
+    api.composeWorldRun.mockResolvedValue({ agent: { providerId: 'example-cli', model: null, effort: 'high' }, prompt: 'Review the lamp exactly', images: [{ label: 'front view', mediaKey: 'front.png' }] });
+    await userEvent.click(screen.getByRole('button', { name: 'Preview review' }));
+    expect(api.composeWorldRun).toHaveBeenCalledWith(ID, { kind: 'review', target }, { silent: true });
+    expect(await screen.findByText('Review the lamp exactly')).toBeInTheDocument();
+
+    api.startWorldRun.mockResolvedValueOnce(project({ ...base, runs: [reviewRun] }));
+    await userEvent.click(screen.getByRole('button', { name: 'Start review' }));
+    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'review', target }, { silent: true });
+    expect(await screen.findByText(/side normal map: Shows the photo/)).toBeInTheDocument();
+
+    const improveRun = { id: 'run-2', kind: 'improve', status: 'running', agent: null, startedAt: '2026-01-01T00:01:00.000Z', target, parentRunId: 'run-1' };
+    api.startWorldRun.mockResolvedValueOnce(project({ ...base, runs: [reviewRun, improveRun] }));
+    await userEvent.click(screen.getByRole('button', { name: 'Improve' }));
+    expect(api.startWorldRun).toHaveBeenLastCalledWith(ID, { kind: 'improve', target, parentRunId: 'run-1' }, { silent: true });
+
+    api.cancelWorldRun.mockResolvedValue(project({ ...base, runs: [reviewRun, { ...improveRun, status: 'canceled' }] }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    expect(api.cancelWorldRun).toHaveBeenCalledWith(ID, 'run-2', { silent: true });
+
+    api.followUpWorldRun.mockResolvedValue(project({ ...base, runs: [reviewRun, { ...improveRun, status: 'canceled' }] }));
+    await userEvent.click(screen.getByRole('button', { name: 'Agent for this run: none' }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Review again' })[1]);
+    expect(api.followUpWorldRun).toHaveBeenCalledWith(ID, 'run-1', { agent: { providerId: 'example-cli', model: null, effort: 'high' } }, { silent: true });
   });
 });

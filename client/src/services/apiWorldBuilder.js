@@ -30,3 +30,17 @@ export const addWorldConcept = (id, catalogId, options) => request(conceptPath(i
 export const updateWorldConcept = (id, catalogId, patch, options) => request(conceptPath(id, catalogId), { ...json('PATCH', patch), ...options });
 
 export const removeWorldConcept = (id, catalogId, options) => request(conceptPath(id, catalogId), { method: 'DELETE', ...options });
+
+// Roles and runs (#25618). `roles` maps a role to `{ providerId, model, effort }`, or null to clear it.
+export const setWorldRoles = (id, roles, options) => request(`/world-builder/projects/${encodeURIComponent(id)}/roles`, { ...json('PUT', roles), ...options });
+
+/** The exact prompt and images a run would send, without starting it. */
+export const composeWorldRun = (id, input, options) => request(`/world-builder/projects/${encodeURIComponent(id)}/runs/compose`, { ...json('POST', input), ...options });
+
+export const startWorldRun = (id, input, options) => request(`/world-builder/projects/${encodeURIComponent(id)}/runs`, { ...json('POST', input), ...options });
+
+export const cancelWorldRun = (id, runId, options) =>
+  request(`/world-builder/projects/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/cancel`, { ...json('POST', {}), ...options });
+
+export const followUpWorldRun = (id, runId, input, options) =>
+  request(`/world-builder/projects/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/review`, { ...json('POST', input), ...options });

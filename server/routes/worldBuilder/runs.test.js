@@ -1,0 +1,222 @@
+/**
+ * World Builder roles and review / improve runs through the real router,
+ * orchestrator and prompts. Doubled: the row store, providers, the prompt
+ * runner, catalog reads and the map queue.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import express from '../../lib/http/index.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
+import { request } from '../../lib/testHelper.js';
+import { resolveCliEffort } from '../../lib/provider/providerModels.js';
+
+const world = vi.hoisted(() => ({ rows: new Map(), providers: {}, items: {}, media: {}, prompt: null, queued: [] }));
+
+vi.mock('../../services/modelStore.js', async () => {
+  const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
+  const live = (id) => {
+    const row = world.rows.get(id);
+    return row && !row.deleted ? structuredClone(row) : null;
+  };
+  return {
+    createJsonRowStore: ({ deriveStatus }) => ({
+      mutateModel: async (id, mutate) => {
+        const current = live(id);
+        if (!current) throw new Refusal('World Project not found', { status: 404, code: 'NOT_FOUND' });
+        const next = mutate(current);
+        world.rows.set(id, { ...next, status: deriveStatus(next) });
+        return structuredClone(world.rows.get(id));
+      },
+      listModels: async () => [],
+      getModel: async (id) => live(id),
+      insertRecord: async (record) => { world.rows.set(record.id, structuredClone(record)); return record; },
+      deleteModel: vi.fn(),
+    }),
+  };
+});
+vi.mock('../../services/provider/providers.js', () => ({
+  getProviderById: vi.fn(async (id) => world.providers[id] ?? null),
+  getActiveProvider: vi.fn(async () => world.providers.api),
+}));
+vi.mock('../../services/promptRunner.js', () => ({ runPromptThroughProvider: vi.fn(async (args) => world.prompt(args)) }));
+vi.mock('../../services/catalogDB/ingredients.js', () => ({ getIngredient: vi.fn(async (id) => world.items[id] ?? null) }));
+vi.mock('../../services/catalogDB/media.js', () => ({ listMediaForIngredient: vi.fn(async (id) => world.media[id] ?? []) }));
+vi.mock('../../services/catalog/catalogSurfaceMaps.js', () => ({
+  generateCatalogSurfaceMap: vi.fn(async (id, body) => { world.queued.push({ id, ...body }); return { jobId: 'job' }; }),
+}));
+vi.mock('../../lib/pathSafety.js', async (original) => ({ ...await original(), resolveImageInputPath: (key) => (key ? `/example/images/${key}` : null) }));
+vi.mock('../../services/codeAnimation/execution.js', () => ({ getCodeAnimationExecution: vi.fn(async () => ({
+  executionMode: 'trusted-local', lanes: { blender: { ready: true } }, probe: { tools: { blender: { version: '5.3.0' } } },
+})) }));
+
+const { default: routes } = await import('./projects.js');
+const { runPromptThroughProvider } = await import('../../services/promptRunner.js');
+const { __testing } = await import('../../services/worldBuilder/orchestrator.js');
+
+const app = express();
+app.use(express.json());
+app.use('/api/world-builder', routes);
+app.use(errorMiddleware);
+
+const BASE = '/api/world-builder/projects';
+const ID = 'world-1';
+const lamp = { type: 'concept', catalogId: 'lamp' };
+const project = () => world.rows.get(ID);
+const lastRun = () => project().runs.at(-1);
+const settled = () => vi.waitFor(() => expect(__testing.controllers.size).toBe(0));
+const review = { verdict: 'needs-work', findings: [
+  { severity: 'minor', target: 'front view', summary: 'Slight crop.', suggestedFix: '' },
+  { severity: 'blocker', target: 'side normal map', summary: 'Shows the photo, not normals.', suggestedFix: 'Make a new one.' },
+] };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  world.queued = [];
+  world.providers = {
+    api: { id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' },
+    codex: { id: 'codex', name: 'Codex', type: 'cli', command: 'codex', harnessId: 'codex', enabled: true, defaultModel: 'gpt-5.5' },
+    tui: { id: 'tui', name: 'Claude Code TUI', type: 'tui', command: 'claude', enabled: true, defaultModel: 'example-model' },
+    opencode: { id: 'opencode', name: 'OpenCode', type: 'cli', command: 'opencode', enabled: true, defaultModel: 'example-local' },
+    off: { id: 'off', name: 'Off', type: 'api', enabled: false },
+  };
+  world.items = { lamp: { id: 'lamp', name: 'Desk lamp', type: 'object', payload: { dimensions: { heightM: 0.5 } } } };
+  world.media = { lamp: [
+    { mediaKey: 'front.png', kind: 'reference', library: { view: { slot: 'front' } } },
+    { mediaKey: 'side.png', kind: 'reference', library: { view: { slot: 'side' } } },
+    { mediaKey: 'n1.png', kind: 'reference', role: 'map:normals', library: { derivedFrom: { mediaKey: 'side.png' }, map: { type: 'normals', source: { mode: 'codex' }, check: { ok: true, reasons: [] } } } },
+  ] };
+  world.prompt = async () => ({ text: JSON.stringify(review) });
+  world.rows.clear();
+  world.rows.set(ID, {
+    id: ID, schemaVersion: 2, name: 'Study', description: '', depthProvider: 'gemini', status: 'idle',
+    style: { universeId: null, moodBoardId: null, styleSnapshot: null },
+    concepts: [{ catalogId: 'lamp', type: 'object', approved: false, modelBuildId: null }],
+    assets: [], scenes: [], roles: {}, runs: [], shots: [], deleted: false,
+  });
+});
+
+describe('World Builder roles', () => {
+  it('stores what will run: effort clamped to the model, cleared where there is none, and a role cleared by null', async () => {
+    const res = await request(app).put(`${BASE}/${ID}/roles`).send({
+      reviewer: { providerId: 'codex', model: 'gpt-5.5', effort: 'max' },
+      editor: { providerId: 'api', effort: 'high' },
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.roles.reviewer).toEqual({ providerId: 'codex', model: 'gpt-5.5', effort: resolveCliEffort('max', world.providers.codex, 'gpt-5.5') });
+    expect(res.body.roles.editor).toEqual({ providerId: 'api', model: null, effort: null });
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ editor: null })).body.roles).not.toHaveProperty('editor');
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ reviewer: { providerId: 'off' } })).body.code).toBe('PROVIDER_UNAVAILABLE');
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ producer: { providerId: 'api' } })).status).toBe(400);
+  });
+});
+
+describe('World Builder role capability (real provider checks, no doubles)', () => {
+  it('refuses a reviewer that cannot see images tool-free and an editor that cannot run without host tools', async () => {
+    const tuiReviewer = await request(app).put(`${BASE}/${ID}/roles`).send({ reviewer: { providerId: 'tui' } });
+    expect(tuiReviewer.status).toBe(400);
+    expect(tuiReviewer.body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ editor: { providerId: 'opencode' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    // A role the stages do not run yet keeps any agent.
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ modeler: { providerId: 'tui' } })).status).toBe(200);
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ reviewer: { providerId: 'codex' } })).status).toBe(200);
+
+    // A per-run override is held to the same rule before anything is composed or recorded.
+    const composed = await request(app).post(`${BASE}/${ID}/runs/compose`).send({ kind: 'review', target: lamp, agent: { providerId: 'tui' } });
+    expect(composed.body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    const started = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp, agent: { providerId: 'opencode' } });
+    expect(started.body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    expect(project().runs).toEqual([]);
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+  });
+});
+
+describe('World Builder runs', () => {
+  it('previews the exact review prompt, then runs it with the reviewer role, images attached and effort passed', async () => {
+    await request(app).put(`${BASE}/${ID}/roles`).send({ reviewer: { providerId: 'codex', model: 'gpt-5.5', effort: 'high' } });
+    const body = { kind: 'review', target: lamp };
+    const preview = await request(app).post(`${BASE}/${ID}/runs/compose`).send(body);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body.images.map((i) => i.mediaKey)).toEqual(['front.png', 'side.png', 'n1.png']);
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+
+    const started = await request(app).post(`${BASE}/${ID}/runs`).send(body);
+    expect(started.body.runs.at(-1)).toMatchObject({ kind: 'review', status: 'running', target: lamp, prompt: preview.body.prompt });
+    await settled();
+    const args = runPromptThroughProvider.mock.calls[0][0];
+    // Pinned to the recorded agent, with no host tools: no fallback tier may swap provider or model.
+    expect(args).toMatchObject({ prompt: preview.body.prompt, model: 'gpt-5.5', effort: 'high', toolFree: true, allowFallback: false,
+      screenshots: ['/example/images/front.png', '/example/images/side.png', '/example/images/n1.png'] });
+    expect(lastRun()).toMatchObject({ status: 'complete', verdict: 'needs-work', findings: review.findings, finishedAt: expect.any(String) });
+  });
+
+  it('hands the review findings to the editor and queues only the maps it asks for, after its answer parses', async () => {
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp });
+    await settled();
+    const reviewId = lastRun().id;
+    world.prompt = async () => ({ text: JSON.stringify({ actions: [
+      { action: 'make-map', slot: 'side', type: 'normals', reason: 'Shows the photo' },
+      { action: 'make-map', slot: 'back', type: 'depth', reason: 'No back view' },
+    ] }) });
+    const override = { providerId: 'api', model: 'other-model' };
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'improve', target: lamp, parentRunId: reviewId, agent: override });
+    await settled();
+    const editorPrompt = runPromptThroughProvider.mock.calls[1][0];
+    expect(editorPrompt).toMatchObject({ model: 'other-model', toolFree: true, allowFallback: false });
+    expect(editorPrompt.screenshots).toEqual([]);
+    // Most severe first.
+    expect(editorPrompt.prompt.indexOf('[blocker] side normal map')).toBeLessThan(editorPrompt.prompt.indexOf('[minor] front view'));
+    expect(world.queued).toEqual([{ id: 'lamp', mediaKey: 'side.png', kind: 'reference', type: 'normals', mode: 'gemini' }]);
+    expect(lastRun()).toMatchObject({ kind: 'improve', status: 'complete', parentRunId: reviewId, agent: { providerId: 'api', model: 'other-model', effort: null } });
+    expect(lastRun().actions.map((a) => a.outcome)).toEqual(['queued', 'skipped']);
+  });
+
+  it('records a malformed answer as failed and changes nothing', async () => {
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp });
+    await settled();
+    const reviewId = lastRun().id;
+    world.prompt = async () => ({ text: 'Sure, I will make some maps.' });
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'improve', target: lamp, parentRunId: reviewId });
+    await settled();
+    expect(lastRun()).toMatchObject({ status: 'failed', error: expect.stringContaining('expected format') });
+    expect(world.queued).toEqual([]);
+  });
+
+  it('cancels a run in flight and closes a run a restart cut off', async () => {
+    let release;
+    runPromptThroughProvider.mockImplementationOnce(async (args) => {
+      await args.beforeExecute({});
+      return new Promise((_resolve, reject) => { release = reject; });
+    });
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp });
+    await vi.waitFor(() => expect(runPromptThroughProvider).toHaveBeenCalled());
+    const runId = lastRun().id;
+    await request(app).post(`${BASE}/${ID}/runs/${runId}/cancel`).send({});
+    release(new Error('aborted'));
+    await settled();
+    expect(lastRun()).toMatchObject({ status: 'canceled', error: null });
+
+    world.rows.get(ID).runs.push({ ...lastRun(), id: 'run-orphan', status: 'running', finishedAt: null });
+    expect((await request(app).get(`${BASE}/${ID}`)).body.runs.at(-1)).toMatchObject({ id: 'run-orphan', status: 'failed', error: expect.stringContaining('restarted') });
+    await request(app).post(`${BASE}/${ID}/runs/run-orphan/cancel`).send({});
+    expect(lastRun()).toMatchObject({ id: 'run-orphan', status: 'canceled' });
+  });
+
+  it('follows up any finished run with a new review, with another agent', async () => {
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp });
+    await settled();
+    const first = lastRun().id;
+    await request(app).post(`${BASE}/${ID}/runs/${first}/review`).send({ agent: { providerId: 'codex', effort: 'low' } });
+    await settled();
+    expect(lastRun()).toMatchObject({ kind: 'review', parentRunId: first, status: 'complete', agent: { providerId: 'codex', effort: 'low' } });
+  });
+
+  it('refuses a run on an unlinked item, an improve without a finished review, and a concept with no views', async () => {
+    const post = (body) => request(app).post(`${BASE}/${ID}/runs`).send(body);
+    expect((await post({ kind: 'review', target: { type: 'concept', catalogId: 'other' } })).body.code).toBe('WORLD_CONCEPT_NOT_LINKED');
+    expect((await post({ kind: 'improve', target: lamp })).status).toBe(400);
+    expect((await post({ kind: 'improve', target: lamp, parentRunId: 'run-missing' })).body.code).toBe('WORLD_REVIEW_REQUIRED');
+    expect((await post({ kind: 'build', target: lamp })).status).toBe(400);
+    world.media.lamp = [];
+    expect((await post({ kind: 'review', target: lamp })).body.code).toBe('WORLD_CONCEPT_EMPTY');
+    expect(project().runs).toEqual([]);
+  });
+});

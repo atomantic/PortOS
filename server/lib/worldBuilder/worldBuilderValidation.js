@@ -9,6 +9,7 @@
 import { z } from '../schema/index.js';
 import { IMAGE_GEN_MODE, IMAGE_GEN_MODES } from '../generationModes.js';
 import { LOCAL_SURFACE_MAP_MODE } from '../catalog/catalogSurfaceMaps.js';
+import { ROLE_FOR_RUN_KIND, STARTABLE_RUN_KINDS, WORLD_ROLES } from './worldBuilderRuns.js';
 
 const id = z.string().trim().min(1).max(128);
 const name = z.string().trim().min(1).max(120);
@@ -75,19 +76,22 @@ const scene = z.looseObject({
 });
 
 const agent = z.looseObject({ providerId: id, model: z.string().nullable(), effort: z.string().nullable() });
-const roles = z.partialRecord(
-  z.enum(['concept', 'modeler', 'assembler', 'rigger', 'animator', 'director', 'reviewer', 'editor']),
-  agent,
-);
+const roles = z.partialRecord(z.enum(WORLD_ROLES), agent);
+
+// What a run works on: one linked concept for now; later stages add assets and scenes.
+const runTarget = z.looseObject({ type: z.literal('concept'), catalogId: id });
 
 const run = z.looseObject({
   id,
-  kind: z.enum(['concept', 'build', 'assemble', 'rig', 'animate', 'direct', 'review', 'improve']),
+  kind: z.enum(Object.keys(ROLE_FOR_RUN_KIND)),
   status: z.enum(['queued', 'running', 'complete', 'failed', 'canceled']),
   agent: agent.nullable(),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
   error: z.string().nullable(),
+  target: runTarget.nullable().optional(),
+  // The run this one follows up: the review an improve run acts on, or the run a review re-checks.
+  parentRunId: id.nullable().optional(),
 });
 
 const shot = z.looseObject({ id, label: name, action: z.string().max(4000), durationSeconds: z.number().finite().positive() });
@@ -125,3 +129,26 @@ export function upgradeWorldProject(record) {
     assets: (Array.isArray(record.assets) ? record.assets : []).map(({ conceptId: _concept, sizeMeters: _size, ...rest }) => ({ ...rest, catalogId: null })),
   };
 }
+
+// A role's agent as a person picks it: blank model or effort means the provider's default.
+const agentInput = z.object({
+  providerId: id,
+  model: z.string().trim().max(200).nullable().optional(),
+  effort: z.string().trim().max(40).nullable().optional(),
+}).strict();
+
+/** Roles to change: an agent assigns the role, null clears it; a role not named stays as it is. */
+export const putWorldRolesSchema = z.partialRecord(z.enum(WORLD_ROLES), agentInput.nullable())
+  .refine((patch) => Object.keys(patch).length > 0, 'nothing to change');
+
+/** Start a run. `agent` overrides the role's assigned agent for this run only. */
+export const startWorldRunSchema = z.object({
+  kind: z.enum(STARTABLE_RUN_KINDS),
+  target: z.object({ type: z.literal('concept'), catalogId: id }).strict(),
+  agent: agentInput.optional(),
+  // An improve run acts on this review's findings.
+  parentRunId: id.optional(),
+}).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, 'an improve run names the review it acts on');
+
+/** A follow-up review of a finished run's target, optionally with another agent. */
+export const followUpWorldRunSchema = z.object({ agent: agentInput.optional() }).strict();

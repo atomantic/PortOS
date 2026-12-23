@@ -13,10 +13,11 @@ import { getWorldProject, mutateWorldProject } from './store.js';
 const NEEDS_TRUSTED_LOCAL = 'World Builder runs Blender Python on this host, so it needs Blender in Trusted local mode. Switch the execution mode under Blender execution (Code Animation > Production) and run the execution check.';
 
 // A read carries this machine's Blender readiness and what each linked catalog item holds (`conceptItems`).
+// A run still marked running that this process is not running shows as stopped by the restart.
 export const withTool = async (project) => {
-  const { describeConcepts } = await import('./concepts.js');
+  const [{ describeConcepts }, { settleOrphanedRuns }] = await Promise.all([import('./concepts.js'), import('./orchestrator.js')]);
   const [tool, conceptItems] = await Promise.all([readBlenderTool(NEEDS_TRUSTED_LOCAL), describeConcepts(project)]);
-  return { ...project, tool, conceptItems };
+  return { ...project, runs: settleOrphanedRuns(project.runs), tool, conceptItems };
 };
 
 async function requireWorldProject(id) {

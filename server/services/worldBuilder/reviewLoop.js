@@ -1,0 +1,115 @@
+/**
+ * The review → improve loop for a World Builder concept (#25618).
+ *
+ * The reviewer sees the concept's view images and their candidate surface
+ * maps (attached as images, each named in the prompt) and returns structured
+ * findings. The editor reads those findings and answers with actions PortOS
+ * can carry out: queuing new candidate maps for a view on the catalog item.
+ * Prompts are built here and nowhere else, so the compose preview and the run
+ * send the same text.
+ */
+import { ServerError } from '../../lib/errorHandler.js';
+import { resolveImageInputPath } from '../../lib/pathSafety.js';
+import {
+  LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_LABELS, SURFACE_MAP_TYPES, VIEW_SLOTS, mapCandidates, normalizeDimensions, viewImages,
+} from '../../lib/catalog/catalogSurfaceMaps.js';
+import { findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
+import { getIngredient } from '../catalogDB/ingredients.js';
+import { listMediaForIngredient } from '../catalogDB/media.js';
+
+const TYPE_NOUN = { character: 'cast member', object: 'object', place: 'environment' };
+// Images attached per review: every view plus its newest candidates of each type.
+const MAPS_PER_TYPE = 2;
+
+/** The concept's catalog item, its view images and the images a reviewer is shown, in order. */
+export async function conceptContext(catalogId) {
+  const item = await getIngredient(catalogId);
+  if (!item) throw new ServerError('That catalog item no longer exists.', { status: 400, code: 'WORLD_CONCEPT_MISSING' });
+  const media = await listMediaForIngredient(item.id);
+  const views = viewImages(media);
+  const images = [];
+  for (const slot of VIEW_SLOTS) {
+    const view = views[slot];
+    if (!view) continue;
+    images.push({ label: `${slot} view`, mediaKey: view.mediaKey });
+    for (const type of SURFACE_MAP_TYPES) {
+      for (const [index, m] of mapCandidates(media, view.mediaKey, type).slice(0, MAPS_PER_TYPE).entries()) {
+        const check = m.library?.map?.check;
+        const source = m.library?.map?.source?.model || m.library?.map?.source?.mode || 'unknown model';
+        images.push({
+          label: `${slot} ${SURFACE_MAP_LABELS[type].toLowerCase()} candidate ${index + 1} (${source}; format check ${check ? (check.ok ? 'passed' : 'failed') : 'not run'})`,
+          mediaKey: m.mediaKey,
+        });
+      }
+    }
+  }
+  const attached = images.map((image) => ({ ...image, path: resolveImageInputPath(image.mediaKey) })).filter((image) => image.path);
+  if (!attached.length) {
+    throw new ServerError('This concept has no view images yet. Choose its front, side and back views on its 3D tab first.', { status: 400, code: 'WORLD_CONCEPT_EMPTY' });
+  }
+  return { item, views, images: attached };
+}
+
+function subjectLines({ item }) {
+  const dims = normalizeDimensions(item.payload?.dimensions);
+  const size = dims ? Object.entries(dims).map(([k, v]) => `${k.replace(/M$/, '')} ${v} m`).join(', ') : (item.payload?.size || 'not given');
+  return [
+    `Subject: ${item.name} (${TYPE_NOUN[item.type] || item.type}).`,
+    `Real-world size: ${size}.`,
+  ];
+}
+
+const imageList = (images) => images.map((image, i) => `Image ${i + 1}: ${image.label}`).join('\n');
+
+/** The reviewer prompt for a concept's 3D references. */
+export function buildConceptReviewPrompt(context) {
+  return [
+    'You are reviewing the 3D references for one subject that will be modeled in Blender.',
+    ...subjectLines(context),
+    'The attached images, in order:',
+    imageList(context.images),
+    '',
+    'Check that the views show the same subject at the same scale and pose, that a cast member stands in a neutral pose, and that each depth map, normal map and mask matches its view: same outline and framing, depth shading by distance only (near light, far dark), normals in the standard light-blue encoding, masks pure black and white. Name a missing view or map as a finding too.',
+    'Answer with JSON only: {"verdict":"pass"|"needs-work","findings":[{"severity":"blocker"|"major"|"minor","target":"<which view or map>","summary":"<what is wrong>","suggestedFix":"<what to do>"}]}. Use an empty findings list when everything is usable.',
+  ].join('\n');
+}
+
+/** The editor prompt: the reviewer's findings and the actions PortOS can take. */
+export function buildConceptImprovePrompt(context, findings) {
+  const filled = VIEW_SLOTS.filter((slot) => context.views[slot]);
+  return [
+    'You are improving the 3D references for one subject that will be modeled in Blender.',
+    ...subjectLines(context),
+    `Views with an image: ${filled.join(', ') || 'none'}.`,
+    'A reviewer found:',
+    findingsBrief(findings) || '(no findings)',
+    '',
+    `You can fix a finding about a depth map, normal map or mask by making a new candidate for that view; the old ones are kept. Only views with an image can get maps. Choose the fewest actions that address the findings.`,
+    'Answer with JSON only: {"actions":[{"action":"make-map","slot":"front"|"side"|"back","type":"depth"|"normals"|"mask","reason":"<the finding it fixes>"}]}. Use an empty list when no map would help.',
+  ].join('\n');
+}
+
+/**
+ * Carry out the editor's actions: queue a new candidate map per action with the
+ * project's map source. The local depth model makes depth only, so with it a
+ * normals or mask action is reported as skipped.
+ */
+export async function applyConceptActions({ catalogId, views, mapSource, actions }) {
+  const { generateCatalogSurfaceMap } = await import('../catalog/catalogSurfaceMaps.js');
+  const outcomes = [];
+  for (const action of actions) {
+    const view = views[action.slot];
+    if (!view) {
+      outcomes.push({ ...action, outcome: 'skipped', note: `There is no ${action.slot} view.` });
+      continue;
+    }
+    if (mapSource === LOCAL_SURFACE_MAP_MODE && action.type !== 'depth') {
+      outcomes.push({ ...action, outcome: 'skipped', note: 'The local depth model makes depth maps only. Choose an image model as the map source.' });
+      continue;
+    }
+    const queued = await generateCatalogSurfaceMap(catalogId, { mediaKey: view.mediaKey, kind: view.kind, type: action.type, mode: mapSource })
+      .then(() => ({ outcome: 'queued' }), (error) => ({ outcome: 'failed', note: error.message }));
+    outcomes.push({ ...action, ...queued });
+  }
+  return outcomes;
+}
