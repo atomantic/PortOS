@@ -36,6 +36,14 @@ const filmPanel = (body, extra = {}) => (
 const segmentRows = () => within(screen.getByRole('region', { name: 'Coverage plan' })).getAllByRole('listitem');
 
 describe('PlanCoveragePanel', () => {
+  it('names a retimed take as left out, with the reason', async () => {
+    const build = ({ window }) => filmCoverageInput(filmScript(BODY), window, { revision: 'r', finishing: { shots: { ask: { speedFps: 24 } } } });
+    render(<PlanCoveragePanel ranges={[{ label: 'Whole film', startSec: 0, endSec: 8 }]} onJump={vi.fn()} buildInput={build} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Plan coverage' }));
+    expect(await screen.findByText('Takes left out')).toBeTruthy();
+    expect(screen.getByText(/ask · ask\.mp4: The shot plays at another speed/)).toBeTruthy();
+  });
+
   it('shows the same timecodes and reasons the API returns for a Film range, and jumps to a shot', async () => {
     const onJump = vi.fn();
     render(filmPanel(BODY, { onJump }));
