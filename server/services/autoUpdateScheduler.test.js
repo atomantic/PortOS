@@ -19,7 +19,13 @@ const deps = vi.hoisted(() => ({
   cancel: vi.fn(),
   reconcilePending: vi.fn(),
   bootCommit: vi.fn(),
+  gh: vi.fn(),
+  origin: vi.fn(),
+  anonymous: vi.fn(),
 }));
+vi.mock('./github/github.js', () => ({ execGh: deps.gh }));
+vi.mock('../lib/gitRemote.js', () => ({ getOriginInfo: deps.origin }));
+vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: deps.anonymous }));
 vi.mock('../../scripts/lib/dependencyReconcile.js', () => ({ isDependencyReconcilePending: deps.reconcilePending }));
 
 vi.mock('../lib/fsWatcher.js', () => ({ watchPaths: deps.watch }));
@@ -49,6 +55,11 @@ vi.mock('./updateChecker.js', () => ({
 const { startAutoUpdateScheduler, runAutoUpdateTick, syncAutoUpdateSchedule, updateBaselineAt, repairDispatchDue, __resetAutoUpdateSchedulerForTests } =
   await import('./autoUpdateScheduler.js');
 
+const { __resetCiPassedCommitForTests } = await import('./ciPassedCommit.js');
+
+const GREEN = 'b'.repeat(40);
+const LOCAL_TIP = 'c'.repeat(40);
+const ciRuns = (sha) => JSON.stringify({ total_count: sha ? 1 : 0, workflow_runs: sha ? [{ head_sha: sha }] : [] });
 const HOUR = 60 * 60 * 1000;
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -58,6 +69,9 @@ const idleSnapshot = { activity: { idle: true, blockers: [] } };
 function incomingMain(args, { messages = ['fix: keep the cooldown\n'], version = '9.1.0' } = {}) {
   if (args[0] === 'log') return { exitCode: 0, stdout: messages.map(message => `${message}\x1e`).join('\n') };
   if (args[0] === 'show') return { exitCode: 0, stdout: JSON.stringify({ version }) };
+  // The green commit is on origin/main and HEAD lacks it.
+  if (args[0] === 'merge-base') return { exitCode: args[3] === 'HEAD' ? 1 : 0, stdout: '' };
+  if (args[0] === 'rev-parse') return { exitCode: 0, stdout: `${LOCAL_TIP}\n` };
   return { exitCode: 0, stdout: '' };
 }
 const readyVerdict = { ready: true, needsAgent: false, behind: 3, defaultBranch: 'main', reasons: [], repairable: [] };
@@ -88,6 +102,10 @@ beforeEach(() => {
   deps.selfUpdate.mockResolvedValue({ started: true, tag: 'v9.9.9' });
   deps.appUpdate.mockResolvedValue({ ok: true });
   deps.reconcilePending.mockReturnValue(false);
+  __resetCiPassedCommitForTests();
+  deps.origin.mockResolvedValue({ hasOrigin: true, isGithub: true, owner: 'example-owner', repo: 'example-repo' });
+  deps.gh.mockResolvedValue(ciRuns(GREEN));
+  deps.anonymous.mockRejectedValue(new Error('fetch failed'));
 });
 
 describe('automatic update dispatch', () => {
@@ -105,7 +123,7 @@ describe('automatic update dispatch', () => {
     deps.settings.mockResolvedValue({ autoUpdate: { enabled: true, channel: 'main', minIntervalHours: 6 } });
     const io = recordingOperatorIo();
     await expect(runAutoUpdateTick({ io })).resolves.toMatchObject({ ran: true, channel: 'main' });
-    expect(deps.appUpdate).toHaveBeenCalledWith({ io, appId: 'portos-default', automatic: true });
+    expect(deps.appUpdate).toHaveBeenCalledWith({ io, appId: 'portos-default', automatic: true, targetCommit: GREEN });
     expect(deps.selfUpdate).not.toHaveBeenCalled();
   });
 
@@ -338,7 +356,7 @@ describe('breaking upgrade gate', () => {
     }));
     await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'breaking-change', detail: expect.stringContaining('1 incoming commit(s)') });
     expect(deps.appUpdate).not.toHaveBeenCalled();
-    expect(deps.git).toHaveBeenCalledWith(['log', '--format=%B%x1e', 'HEAD..origin/main'], expect.any(String), { ignoreExitCode: true });
+    expect(deps.git).toHaveBeenCalledWith(['log', '--format=%B%x1e', `HEAD..${GREEN}`], expect.any(String), { ignoreExitCode: true });
   });
 
   it('stops main when origin is already on the next major version', async () => {
@@ -353,6 +371,145 @@ describe('breaking upgrade gate', () => {
     deps.git.mockImplementation(async (args) => (args[0] === 'log' ? { exitCode: 128, stdout: '' } : incomingMain(args)));
     await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'breaking-check-unavailable' });
     expect(deps.appUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('main channel installs the newest commit CI passed', () => {
+  beforeEach(() => deps.settings.mockResolvedValue({ autoUpdate: { enabled: true, channel: 'main', minIntervalHours: 6 } }));
+
+  const launched = () => deps.appUpdate.mock.calls[0]?.[0];
+  const contains = (heldByHead, onOrigin = 0) => deps.git.mockImplementation(async (args) => (args[0] === 'merge-base'
+    ? { exitCode: args[3] === 'HEAD' ? heldByHead : onOrigin, stdout: '' }
+    : incomingMain(args)));
+  const ghError = (message, fields) => Object.assign(new Error(message), fields);
+  const notFound = ghError('gh: Not Found (HTTP 404)', { ghExitCode: 1, ghStderr: 'gh: Not Found (HTTP 404)' });
+  const answer = (status, body) => ({ status, ok: status === 200, text: async () => body });
+
+  it('updates to exactly the newest successful push run on the default branch', async () => {
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: true, detail: `${GREEN.slice(0, 10)}, the newest commit CI passed` });
+    expect(launched().targetCommit).toBe(GREEN);
+    expect(deps.gh).toHaveBeenCalledWith(['api', '--hostname', 'github.com',
+      'repos/example-owner/example-repo/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1',
+    ], expect.any(Number), { backoffKey: 'auto-update-ci' });
+    expect(deps.git).toHaveBeenCalledWith(['merge-base', '--is-ancestor', GREEN, 'refs/remotes/origin/main'], expect.any(String), { ignoreExitCode: true });
+  });
+
+  it.each([[2, '2 newer commits wait for CI'], [1, '1 newer commit waits for CI']])('waits when the checkout already has that commit (%i behind)', async (behind, detail) => {
+    deps.readRepo.mockResolvedValue({ ...readyVerdict, behind });
+    contains(0);
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'waiting-for-ci', detail });
+    expect(deps.appUpdate).not.toHaveBeenCalled();
+    expect(deps.recordRuntime).toHaveBeenCalledWith({ lastSkip: expect.objectContaining({ reason: 'waiting-for-ci', detail }) });
+  });
+
+  it('repairs an out-of-sync install without moving past the checked-out commit', async () => {
+    contains(0);
+    deps.status.mockResolvedValue({ currentVersion: '9.0.0', installState: { outOfSync: true } });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: true });
+    expect(launched().targetCommit).toBe(LOCAL_TIP);
+  });
+
+  it('pins a repair run on a checkout with nothing to pull, without asking CI', async () => {
+    deps.readRepo.mockResolvedValue({ ...readyVerdict, behind: 0 });
+    deps.reconcilePending.mockReturnValue(true);
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: true });
+    expect(launched().targetCommit).toBe(LOCAL_TIP);
+    expect(deps.gh).not.toHaveBeenCalled();
+  });
+
+  it('says that CI failed when nothing newer can be installed until it passes', async () => {
+    contains(0);
+    const red = 'd'.repeat(40);
+    deps.gh.mockImplementation(async ([, , , path]) => (path.includes('status=completed')
+      ? JSON.stringify({ total_count: 1, workflow_runs: [{ head_sha: red, conclusion: 'failure' }] }) : ciRuns(GREEN)));
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({
+      ran: false, reason: 'waiting-for-ci', detail: `3 newer commits wait for CI. CI failed on ${red.slice(0, 10)}, so they wait until a newer commit passes`,
+    });
+  });
+
+  it.each([
+    ['a firewall blocks gh', ghError('gh', { ghExitCode: 1, ghStderr: 'error connecting to api.github.com: bad file descriptor' }), /outbound firewall.*allow the gh binary/],
+    ['the account may not read Actions', ghError('gh', { ghExitCode: 1, ghStderr: 'gh: Resource not accessible by personal access token (HTTP 403)' }), /may not read GitHub Actions/],
+    ['gh is missing', ghError('spawn gh ENOENT', { code: 'ENOENT' }), /Install the GitHub CLI/],
+    ['the account cannot see the repository', notFound, /not visible to the gh account/],
+  ])('names the cause and the remedy when %s', async (_, failure, remedy) => {
+    deps.gh.mockRejectedValue(failure);
+    const detail = expect.stringMatching(remedy);
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'ci-check-unavailable', detail });
+    // Later checks fail in the gh backoff, which no longer says why.
+    if (failure !== notFound) deps.gh.mockRejectedValue(ghError('backing off', { code: 'GH_BACKOFF_ACTIVE' }));
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ detail });
+    expect(deps.appUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['there is no successful push run', () => deps.gh.mockResolvedValue(ciRuns(null))],
+    ['a repository gh can see has no CI workflow', () => deps.gh.mockRejectedValueOnce(notFound).mockResolvedValue('{}')],
+    ['origin is not on GitHub', () => deps.origin.mockResolvedValue({ hasOrigin: true, isGithub: false })],
+  ])('follows origin/main when %s', async (_, arrange) => {
+    arrange();
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: true, detail: '3 commit(s) behind origin/main' });
+    expect(launched()).not.toHaveProperty('targetCommit');
+  });
+
+  it.each([
+    ['the call failed', () => deps.gh.mockRejectedValue(ghError('HTTP 502', { ghExitCode: 1, ghStderr: 'gh: Bad Gateway (HTTP 502)' }))],
+    ['gh is backing off after a signed-in failure', () => deps.gh.mockRejectedValue(ghError('backing off', { code: 'GH_BACKOFF_ACTIVE' }))],
+    ['the answer is not JSON', () => deps.gh.mockResolvedValue('<html>')],
+    ['the answer has no run list', () => deps.gh.mockResolvedValue('{}')],
+    ['the run list is empty but counts runs', () => deps.gh.mockResolvedValue('{"total_count":4,"workflow_runs":[]}')],
+    ['the commit is too short', () => deps.gh.mockResolvedValue(ciRuns('b'.repeat(39)))],
+    ['the commit looks like an option', () => deps.gh.mockResolvedValue(ciRuns('--upload-pack=example'))],
+    ['the origin remote cannot be read', () => deps.origin.mockRejectedValue(new Error('git timed out'))],
+    ['the commit is not on origin/main', () => contains(1, 1)],
+    ['the commit is unknown locally', () => contains(1, 128)],
+    ['HEAD cannot be compared', () => contains(128)],
+  ])('stands down when %s', async (_, arrange) => {
+    arrange();
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'ci-check-unavailable' });
+    expect(deps.appUpdate).not.toHaveBeenCalled();
+    expect(deps.prepareRepo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['missing', ghError('spawn gh ENOENT', { code: 'ENOENT' })],
+    ['signed out', ghError('auth', { ghExitCode: 4, ghStderr: 'To get started with GitHub CLI, please run:  gh auth login' })],
+    ['blocked by a firewall', ghError('gh', { ghExitCode: 1, ghStderr: 'dial tcp: connect: bad file descriptor' })],
+  ])('reads anonymously while gh is %s, including through the gh backoff', async (_, failure) => {
+    deps.gh.mockRejectedValueOnce(failure).mockRejectedValue(ghError('backing off', { code: 'GH_BACKOFF_ACTIVE' }));
+    deps.anonymous.mockResolvedValue(answer(200, ciRuns(GREEN)));
+    await runAutoUpdateTick({ io: {} });
+    await runAutoUpdateTick({ io: {} });
+    expect(deps.appUpdate.mock.calls.map(([call]) => call.targetCommit)).toEqual([GREEN, GREEN]);
+    expect(deps.anonymous.mock.calls[0][0]).toBe('https://api.github.com/repos/example-owner/example-repo/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1');
+    expect(deps.anonymous.mock.calls[0][1].headers).not.toHaveProperty('Authorization');
+  });
+
+  it.each([
+    ['is rate limited', () => deps.anonymous.mockResolvedValue(answer(403, '{}'))],
+    ['cannot be reached', () => deps.anonymous.mockRejectedValue(new Error('fetch failed'))],
+  ])('stands down when the anonymous read %s', async (_, arrange) => {
+    deps.gh.mockRejectedValue(ghError('spawn gh ENOENT', { code: 'ENOENT' }));
+    arrange();
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'ci-check-unavailable' });
+    expect(deps.appUpdate).not.toHaveBeenCalled();
+  });
+
+  it('follows origin/main after an anonymous 404 only when the repository is public', async () => {
+    deps.gh.mockRejectedValue(ghError('spawn gh ENOENT', { code: 'ENOENT' }));
+    deps.anonymous.mockResolvedValue(answer(404, '{}'));
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'ci-check-unavailable', detail: expect.stringContaining('without signing in') });
+    deps.anonymous.mockResolvedValueOnce(answer(404, '{}')).mockResolvedValue(answer(200, '{}'));
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: true });
+    expect(launched()).not.toHaveProperty('targetCommit');
+  });
+
+  it('is not held back by a breaking commit newer than the one CI passed', async () => {
+    deps.git.mockImplementation(async (args) => incomingMain(args, args.includes(`HEAD..${GREEN}`) || args[1] === `${GREEN}:package.json`
+      ? {}
+      : { messages: ['feat!: retire the example integration\n'], version: '10.0.0' }));
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: true });
+    expect(launched().targetCommit).toBe(GREEN);
   });
 });
 

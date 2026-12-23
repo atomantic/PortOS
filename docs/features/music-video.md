@@ -43,8 +43,11 @@ Suno and can use Music Designer engines, including Gemini's Create music through
 signed-in PortOS Browser. Production uses the chosen footage
 tools or a code renderer. Set tools, model pins and budgets at start, or configure
 them explicitly for the `music-video-autopilot` scheduled task. Use **Run Now** to
-launch a single run, or set a cron cadence under **Global defaults**. Its **Video
-settings** offer standing grants for selected production approvals or an orchestrator.
+launch a single run, or set a cron cadence under **Global defaults**. The task takes the
+oldest open Brain idea that is not developed into a project yet and links the two; it
+leaves an idea alone while the idea card asks whether it already became a project. A run that
+fails, is stopped or is canceled gives its idea back, so it shows as open again and a later run
+can take it; resuming the run links it again. The task's **Video settings** offer standing grants for selected production approvals or an orchestrator.
 Both start off. An operator session (including a delegated agent session), or a
 local connection on a password-free install, can save the grant. Clear the
 settings and save to revoke it for future runs. Review still requires evidence
@@ -606,6 +609,16 @@ in place.
 | Making-of export | Select planning artifacts and explicit rights/attribution, preview the inventory, then download a local ZIP bound to that preview's digest. Changes require a fresh preview. |
 | Festival variants | Add a festival to make a copy of the film that names it on the opening title card's extra line and as a credits line. Each renders from the approved edit into its own file and never replaces the final. Publish a current render to YouTube as Unlisted (link-only) for the submission form, or download the file. A changed final or line makes the render and its link out of date. Destinations are pluggable for password-protected screener hosts. |
 | Festival packet | Save editable credits, rights declarations and festival notes. An empty field means unknown. The packet assists submission preparation. |
+
+A phone photo or clip records where it was taken. Some drones and action
+cameras also record a position track. Finished renders, publishing-kit files
+and sharing copies leave that out. When a file still carries it, a filled
+draft, a festival upload, a share bucket and a Telegram attachment get a copy
+without it; your own file stays as it is. PortOS stops the upload when it
+cannot make or check the copy. A copy goes when its browser tab closes, or
+after about a day. A share bucket filled by an earlier version keeps the files
+it already holds until you delete them there. A project bundle keeps your
+phone clips unchanged, with the place in them.
 
 Authenticated agents may prepare private drafts and render final files within
 the configured authorization, quotas and budgets. The human reviews and

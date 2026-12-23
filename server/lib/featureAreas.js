@@ -232,7 +232,7 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'dashboard', label: 'Dashboard', navPathPrefixes: ['/', '/dashboard'],
     platformEssential: true,
     codeGlobs: [
-      'server/routes/{dashboardLayouts,dailyDriver}*',
+      'server/routes/dashboardLayouts*',
       'server/services/{activeProcessing,dashboardEvents,dashboardLayouts}*',
       'client/src/pages/Dashboard*',
       'client/src/services/apiDashboard.js',
@@ -461,6 +461,7 @@ export const FEATURE_AREAS = Object.freeze([
     codeGlobs: [
       'server/routes/{brain,memory,notes,feeds,rapidReader,spotify,youtube,timeline,search}*',
       'server/lib/brain*',
+      'server/lib/brain/**',
       'server/lib/{memory,spaced}*',
       'server/lib/humanActivity/**',
       'server/services/{feeds,rapidReader,spotify,youtube,ytdlp,thread,obsidian,localMemory,contextMemory,idealoom}*',

@@ -113,7 +113,22 @@ export function computePostStreaks(records, todayStr, timezone) {
 }
 
 /**
- * ONE unified streak across scored sessions AND the training log (Morse / memory practice): a day is active with EITHER, reusing `computePostStreaks` for identical grace-window semantics. Returns the progress-API shape (`current` / `longest` / `lastActiveDate`).
+ * Check whether any scored POST session or training entry falls on `todayStr` in `timezone`.
+ *
+ * @param {Array} sessions - scored POST sessions
+ * @param {Array} trainingEntries - training-log entries
+ * @param {string} todayStr - user's local `YYYY-MM-DD` day
+ * @param {string} [timezone] - user timezone for re-deriving record instants
+ * @returns {boolean}
+ */
+export function hasPostActivityOnDay(sessions, trainingEntries, todayStr, timezone) {
+  if (!todayStr) return false;
+  const matchesDay = (record) => recordDayKey(record, timezone) === todayStr;
+  return (sessions || []).some(matchesDay) || (trainingEntries || []).some(matchesDay);
+}
+
+/**
+ * ONE unified streak across scored sessions AND the training log (Morse / memory practice): a day is active with EITHER, reusing `computePostStreaks` for identical grace-window semantics. Returns the progress-API shape (`current` / `longest` / `lastActiveDate` / `completedToday`).
  *
  * @param {Array} sessions - scored POST sessions
  * @param {Array} trainingEntries - training-log entries
@@ -127,6 +142,6 @@ export function computeUnifiedStreak(sessions, trainingEntries, todayStr, timezo
     ...(sessions || []).map(toActivity),
     ...(trainingEntries || []).map(toActivity),
   ];
-  const { currentStreak, longestStreak, lastDate } = computePostStreaks(activity, todayStr, timezone);
-  return { current: currentStreak, longest: longestStreak, lastActiveDate: lastDate };
+  const { completedToday, currentStreak, longestStreak, lastDate } = computePostStreaks(activity, todayStr, timezone);
+  return { current: currentStreak, longest: longestStreak, lastActiveDate: lastDate, completedToday };
 }

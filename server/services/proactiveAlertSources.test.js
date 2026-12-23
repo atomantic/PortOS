@@ -299,15 +299,89 @@ describe('proactive alert sources — resource identities', () => {
     ];
     mock.memory = { used: 90, total: 100 };
     const first = await generateNonProductAlerts();
-    expect(first.map(a => a.id).sort()).toEqual([
-      'goal_stall:example%253Aone', 'goal_stall:example%3Aone'
-    ]);
+    expect(first.map(a => a.id)).toEqual(['goal_stall:all']);
     mock.goals.reverse();
     mock.goals[0].title = 'Renamed goal';
     mock.memory = { used: 99, total: 100 };
     const next = await generateNonProductAlerts();
-    expect(next.map(a => a.id).sort()).toEqual(first.map(a => a.id).sort());
+    expect(next.map(a => [a.id, a.revision])).toEqual(first.map(a => [a.id, a.revision]));
     expect(next.some(a => a.type === 'system_resource')).toBe(false);
+  });
+});
+
+
+describe('proactive alert sources — stalled goals', () => {
+  const stallAlerts = async () => (await generateNonProductAlerts()).filter(a => a.type === 'goal_stall');
+
+  it('counts companion-app goals by their check-ins and reports them in one alert', async () => {
+    mock.resolutions = [];
+    setProcesses();
+    const recent = new Date().toISOString().slice(0, 10);
+    const goal = (id, date) => ({
+      id, title: `Example ${id}`, status: 'active', createdDate: '2020-01-01',
+      progressHistory: [], checkIns: [{ date, progressPct: 10 }],
+    });
+    mock.goals = [goal('a', '2020-02-01'), goal('b', '2020-03-01'), goal('c', recent),
+      { id: 'd', title: 'Undated', status: 'active', createdDate: 'unknown' }];
+
+    const [alert, ...rest] = await stallAlerts();
+    expect(rest).toEqual([]);
+    expect(alert.detail).toBe('2 goals have had no update since 2020-03-01');
+    expect(alert.metadata.goalIds).toEqual(['a', 'b']);
+  });
+
+  it('flags a goal that has only a creation date', async () => {
+    mock.resolutions = [];
+    setProcesses();
+    mock.goals = [{ id: 'a', title: 'Example', status: 'active', createdDate: '2020-01-01' }];
+    expect(await stallAlerts()).toHaveLength(1);
+  });
+
+  it('leaves out a goal that is deferred, muted or still inside its own check-in interval', async () => {
+    mock.resolutions = [];
+    setProcesses();
+    const daysFromNow = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+    const goal = (id, extra) => ({ id, title: `Example ${id}`, status: 'active', createdDate: daysFromNow(-40), ...extra });
+    mock.goals = [
+      goal('deferred', { deferredUntil: daysFromNow(3) }),
+      goal('muted', { mutedSignals: ['Check-in overdue'] }),
+      goal('slow', { checkInIntervalDays: 60 }),
+      goal('back', { deferredUntil: daysFromNow(-3), checkInIntervalDays: 7, mutedSignals: ['Slipping past deadline'] }),
+    ];
+    expect((await stallAlerts()).map(alert => alert.metadata.goalIds)).toEqual([['back']]);
+  });
+
+  it('stays resolved when a goal moves and returns only for goals that stall later', async () => {
+    mock.resolutions = [];
+    setProcesses();
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-01T12:00:00Z') });
+    const goal = (id, createdDate) => ({ id, title: `Example ${id}`, status: 'active', createdDate, checkIns: [] });
+    mock.goals = [goal('a', '2026-01-01'), goal('b', '2026-02-01'), goal('c', '2026-05-25')];
+    await resolveHealthAlert('goal_stall:all');
+
+    mock.goals[1].checkIns.push({ date: '2026-06-01', progressPct: 20 });
+    expect(await stallAlerts()).toEqual([]);
+
+    vi.setSystemTime(new Date('2026-06-10T12:00:00Z'));
+    const [later] = await stallAlerts();
+    vi.useRealTimers();
+    expect(later.metadata.goalIds).toEqual(['c']);
+    expect(later.occurrence).toBe('2026-06-01T12:00:00.000Z');
+  });
+
+  it('keeps a goal quiet that was resolved before the goals shared one alert', async () => {
+    setProcesses();
+    mock.goals = ['old:one', 'b'].map(id => ({ id, title: `Example ${id}`, status: 'active', createdDate: '2020-01-01' }));
+    mock.resolutions = [{ actionKey: 'health.resolved:goal_stall:old%3Aone', occurrence: '2026-06-01T12:00:00.000Z', revision: 'old', dismissed: true }];
+    expect((await stallAlerts()).map(alert => alert.metadata.goalIds)).toEqual([['b']]);
+  });
+
+  it('counts a companion-app note without a number as an update', async () => {
+    mock.resolutions = [];
+    setProcesses();
+    const today = new Date().toISOString().slice(0, 10);
+    mock.goals = [{ id: 'a', title: 'Example', status: 'active', createdDate: '2020-01-01', checkIns: [{ id: 'EXAMPLE', date: today, note: 'Slow week' }] }];
+    expect(await stallAlerts()).toEqual([]);
   });
 });
 
@@ -362,7 +436,7 @@ describe('health alert resolution', () => {
 
   it('does not resurrect a stalled goal merely because another day passed', async () => {
     mock.goals = [{ id: 'example', title: 'Example goal', status: 'active', createdAt: '2020-01-01' }];
-    await resolveHealthAlert('goal_stall:example');
+    await resolveHealthAlert('goal_stall:all');
     mock.goals[0].title = 'Renamed goal';
     const alerts = await generateNonProductAlerts();
     expect(alerts.some(alert => alert.type === 'goal_stall')).toBe(false);

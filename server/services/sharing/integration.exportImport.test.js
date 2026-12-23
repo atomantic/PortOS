@@ -2,6 +2,8 @@ import { describe, it as vitestIt, expect, beforeEach, afterEach, afterAll, vi }
 import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, truncateSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { execFileSync } from 'node:child_process';
+import sharp from 'sharp';
 import { ASSET_PULL_MAX_BYTES, SIDECAR_MAX_BYTES } from './assetLimits.js';
 import { makePathsProxy, mockNoPeerSync, mockNoPeers, mockTestIdentity, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { PNG, pngBytes, sha256Hex, simulateRemoteSender, tempBuckets } from './integration.testFixtures.js';
@@ -76,6 +78,8 @@ const buckets = await import('./buckets.js');
 
 const exporter = await import('./exporter.js');
 
+const { findFfmpeg, probeMediaTags } = await import('../../lib/ffmpeg.js');
+
 const importer = await import('./importer.js');
 
 const series = await import('../pipeline/series.js');
@@ -134,6 +138,38 @@ function writeAssetManifest(assetRefs, id = 'asset-ingress') {
     }));
     return filename;
   }
+
+it('shares a video without the place it was filmed, and leaves one it cannot check out', async (context) => {
+    const ffmpeg = await findFfmpeg();
+    if (!ffmpeg) return context.skip();
+    const bucket = await buckets.createBucket({ name: 'Located video', path: tempBucket, mode: 'inbox' });
+    const source = join(tempData, 'videos', 'located.mp4');
+    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=64x64:d=0.4:r=10', '-c:v', 'libx264',
+      '-metadata', 'location=+12.3456-045.6789/', '-y', source]);
+    writeFileSync(join(tempData, 'videos', 'broken.mp4'), 'not a video');
+    const { filename } = await exporter.exportMedia([{ kind: 'video', ref: 'located.mp4' }, { kind: 'video', ref: 'broken.mp4' }], bucket.id);
+    const manifest = JSON.parse(readFileSync(join(tempBucket, 'manifests', filename), 'utf8'));
+    expect(manifest.assetRefs).toEqual([{ kind: 'video', ref: 'located.mp4', hash: expect.any(String) }]);
+    const blob = join(tempBucket, 'assets', 'blobs', manifest.assetRefs[0].hash);
+    expect(sha256Hex(readFileSync(blob))).toBe(manifest.assetRefs[0].hash);
+    expect(await probeMediaTags(source)).toHaveProperty('location');
+    expect(await probeMediaTags(blob)).not.toHaveProperty('location');
+  });
+
+it('shares a photo without the place it was taken, and leaves one it cannot check out', async () => {
+    const bucket = await buckets.createBucket({ name: 'Located photo', path: tempBucket, mode: 'inbox' });
+    const source = join(tempData, 'images', 'phone.jpg');
+    await sharp({ create: { width: 8, height: 8, channels: 3, background: 'blue' } })
+      .withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '12/1 34/1 56/1' } }).toFile(source);
+    writeFileSync(join(tempData, 'images', 'broken.jpg'), 'not a picture');
+    const { filename } = await exporter.exportMedia([{ kind: 'image', ref: 'phone.jpg' }, { kind: 'image', ref: 'broken.jpg' }], bucket.id);
+    const manifest = JSON.parse(readFileSync(join(tempBucket, 'manifests', filename), 'utf8'));
+    expect(manifest.assetRefs).toEqual([{ kind: 'image', ref: 'phone.jpg', hash: expect.any(String) }]);
+    const blob = readFileSync(join(tempBucket, 'assets', 'blobs', manifest.assetRefs[0].hash));
+    expect(sha256Hex(blob)).toBe(manifest.assetRefs[0].hash);
+    expect((await sharp(source).metadata()).exif).toBeDefined();
+    expect((await sharp(blob).metadata()).exif).toBeUndefined();
+  });
 
 for (const mode of ['auto-merge', 'inbox']) {
     it(`imports verified v1/v2 images, reference sheets and videos through ${mode}`, async () => {

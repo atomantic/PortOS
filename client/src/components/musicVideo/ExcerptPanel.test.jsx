@@ -196,3 +196,13 @@ describe('ExcerptPanel contact sheet', () => {
     expect(screen.getByRole('link', { name: 'Open full-size sheet' }).getAttribute('href')).toBe('/data/video-thumbnails/sheet-contact.png');
   });
 });
+
+it('shows the notes of an imported excerpt that came without its video', () => {
+  render(<ExcerptPanel project={documentProject} rendering={false} progress={0} excerpts={[
+    { id: 'imported', startSec: 4, endSec: 9, aspect: '16:9', status: 'complete', filename: null, notes: [{ id: 'n1', atSec: 1, note: 'The hand is wrong', verdict: 'flagged' }] },
+  ]} />);
+  const current = within(screen.getByRole('list', { name: 'Current draft and active renders' }));
+  expect(current.getByText('The hand is wrong')).toBeInTheDocument();
+  expect(current.getByText(/carried these notes without the video/)).toBeInTheDocument();
+  expect(current.queryByRole('button', { name: 'Jump to this moment' })).not.toBeInTheDocument();
+});

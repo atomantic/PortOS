@@ -2,6 +2,7 @@
 import { ServerError } from '../../../lib/errorHandler.js';
 import { fetchWithTimeout } from '../../../lib/fetchWithTimeout.js';
 import { assertHeaderSafeKey } from '../../../lib/headerSafeKey.js';
+import { findFfmpeg } from '../../../lib/ffmpeg.js';
 import { z } from '../../../lib/schema/index.js';
 import { getSettings } from '../../settings.js';
 
@@ -94,6 +95,10 @@ export async function speakWithElevenLabs({ text, voiceId, modelId }) {
     const model = (await readModels(key)).find((item) => item.id === modelId);
     if (!model) throw fail('This ElevenLabs model is not available to your account. Choose another.', 422, 'ELEVENLABS_MODEL');
     if (model.maxText && text.length > model.maxText) throw fail(`${model.label} accepts up to ${model.maxText} characters. Shorten the line.`, 422, 'ELEVENLABS_TEXT');
+    // The audio is decoded only after it is paid for, so check FFmpeg first: a missing install must not spend credits.
+    if (!await findFfmpeg()) {
+      throw fail('FFmpeg is not installed, so this read was not sent and no credits were used. Install FFmpeg in Settings → Software, then read again.', 503, 'FFMPEG_MISSING');
+    }
     const lost = () => fail('ElevenLabs did not finish responding. Check your ElevenLabs history before trying again: this read may have used credits.');
     const response = await fetchWithTimeout(`${API}/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${OUTPUT_FORMAT}`, {
       method: 'POST', headers: { 'xi-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ text, model_id: modelId }),

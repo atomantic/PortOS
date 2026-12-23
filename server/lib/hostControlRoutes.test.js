@@ -60,10 +60,10 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('POST', '/api/instances/peers/sync-categories')).toBe(false);
   });
 
-  it('gates the private Human Actions, Sharing, User Actions, Privacy and Daily Driver reads by mount', () => {
+  it('gates the private Human Actions, Sharing, User Actions and Privacy reads by mount', () => {
     for (const path of [
       '/api/human-actions', '/api/sharing/buckets', '/api/user-actions', '/api/privacy/brokers',
-      '/api/privacy/optout/schedule', '/api/daily-driver',
+      '/api/privacy/optout/schedule',
     ]) {
       expect(READ_ACCESS_BY_MOUNT[readAccessMountFor(path)], path).toBe('operator');
       expect(isHostControlRoute('GET', path), path).toBe(true);

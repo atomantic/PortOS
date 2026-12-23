@@ -1,4 +1,4 @@
-import { MessageSquare, Database, Calendar, Rss, Shield, Users, FolderKanban, Lightbulb, ClipboardList, Settings, Link2, BookOpen, Network, FileText, NotebookPen, Upload, Target, BookText, Music, Video, ListTodo, AudioLines } from '../icons';
+import { MessageSquare, MessageCircle, Database, Rss, Shield, Users, FolderKanban, Lightbulb, ClipboardList, Settings, Link2, BookOpen, Network, FileText, NotebookPen, Upload, Target, BookText, Music, Video, ListTodo, AudioLines } from '../icons';
 import { getPageNavTabs } from '../../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../../lib/pageNavTabs.js';
 
@@ -12,13 +12,13 @@ const TAB_PRESENTATION = {
   inbox: { icon: MessageSquare },
   threads: { icon: ListTodo, fullBleed: true },
   ideas: { icon: Lightbulb },
+  question: { icon: MessageCircle },
   'daily-log': { icon: NotebookPen, fullBleed: true },
   links: { icon: Link2 },
   meditation: { icon: AudioLines },
   memory: { icon: Database, fullBleed: true },
   notes: { icon: FileText, fullBleed: true },
   graph: { icon: Network, fullBleed: true },
-  digest: { icon: Calendar },
   feeds: { icon: Rss },
   trust: { icon: Shield },
   import: { icon: Upload },

@@ -52,6 +52,23 @@ describe('EditorialCheckCard', () => {
     expect(onConfigSave).toHaveBeenCalledWith('naming.dissimilar-names', { minSharedSignals: 5 });
   });
 
+  it('keeps the value being typed when the saved one changes, and otherwise shows the saved one', () => {
+    const card = (minSharedSignals) => <EditorialCheckCard check={{ ...check, config: { minSharedSignals } }} onToggle={vi.fn()} onConfigSave={vi.fn()} />;
+    const { rerender } = render(card(2));
+    fireEvent.click(screen.getByRole('button', { name: /configure/i }));
+    const input = screen.getByLabelText('Minimum shared signals to flag');
+    rerender(card(3));
+    expect(input.value).toBe('3');
+    fireEvent.change(input, { target: { value: '9' } });
+    rerender(card(4));
+    expect(input.value).toBe('9');
+    fireEvent.blur(input); // clamped to 5 and shown until the save lands
+    expect(input.value).toBe('5');
+    rerender(card(5));
+    rerender(card(1));
+    expect(input.value).toBe('1');
+  });
+
   it('does not save when the committed value is unchanged', () => {
     const onConfigSave = vi.fn();
     render(<EditorialCheckCard check={check} onToggle={vi.fn()} onConfigSave={onConfigSave} />);

@@ -7,7 +7,7 @@ import { calendarDateSchema } from './sharedSchemas.js';
 import { FEATURE_AREA_IDS } from './goalFeatureMap.js';
 
 // Per-goal feature-area override (issue #2666): an ordered list of feature-area
-// ids the Daily Driver deep-links to for this goal, overriding the category
+// ids the Goal Progress row links to for this goal, overriding the category
 // default. Absent/empty → the goal falls back to its category's default map.
 //
 // Two schemas, because create and update have different forward-compat needs
