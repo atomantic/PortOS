@@ -7,7 +7,6 @@ import SearchField from '../ui/SearchField';
 import toast from '../ui/Toast';
 import TabPills from '../ui/TabPills';
 import {
-  getMessageInbox,
   getMessageDetail,
   syncMessageAccount,
   evaluateMessages,
@@ -23,7 +22,8 @@ import AddToThreadButton from '../threads/AddToThreadButton';
 import { outcome } from '../../hooks/useAccountSyncStatus';
 import { messageReadState, partitionAccountsBySyncMode } from '../../lib/messageSyncModes';
 import LoadFailedState from '../ui/LoadFailedState';
-import { useSocketResource } from '../../hooks/useSocketResource';
+import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
+import useInboxPages, { INBOX_PAGE_SIZE } from './useInboxPages';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 const ACTION_CONFIG = {
@@ -35,7 +35,6 @@ const ACTION_CONFIG = {
 
 const ACTION_ORDER = ['reply', 'review', 'archive', 'delete'];
 const INBOX_EVENTS = ['messages:sync:completed', 'messages:changed'];
-const EMPTY_MESSAGES = [];
 
 const PRIORITY_DOT = {
   high: 'bg-port-error',
@@ -245,26 +244,22 @@ export default function InboxTab({ accounts }) {
     return () => clearTimeout(debounceRef.current);
   }, [search]);
 
-  // Cache invalidations carry no message bodies. Read the bounded, filtered
-  // summary page after a write and reconcile missed events on reconnect/tab show.
-  const readMessages = useCallback(async ({ signal }) => {
-    const params = { summary: true };
-    if (selectedAccount) params.accountId = selectedAccount;
-    if (debouncedSearch) params.search = debouncedSearch;
-    const result = await getMessageInbox(params, { silent: true, signal });
-    return result.messages || [];
-  }, [selectedAccount, debouncedSearch]);
-  const { data, loading, error, refetch: fetchMessages, updateData } = useSocketResource(readMessages, {
+  // Cache invalidations carry no message bodies. Read the filtered summary
+  // pages after a write and reconcile missed events on reconnect/tab show.
+  const {
+    messages, total, counts, loading, error, refetch: fetchMessages, updatePage,
+    hasMore, loadMore, loadingMore, moreError,
+  } = useInboxPages({
+    accountId: selectedAccount,
+    search: debouncedSearch,
+    triage: activeTab === 'all' ? '' : activeTab,
     events: INBOX_EVENTS,
-    resourceKey: JSON.stringify([selectedAccount, debouncedSearch]),
     // Cache changes can affect any account. A local sync batch owns its final
     // refresh, so only external completions for the active scope trigger a read.
     matchesEvent: (payload, event) => event === 'messages:changed'
       || (!syncing && (!selectedAccount || payload?.accountId === selectedAccount)),
   });
-  const messages = data || EMPTY_MESSAGES;
   const loadFailed = Boolean(error);
-  const setMessages = useCallback(updater => updateData(previous => updater(previous || EMPTY_MESSAGES)), [updateData]);
 
   // List rows are summaries. The selection URL is the only trigger for a full
   // body read, including when the selected message is already on this page.
@@ -358,11 +353,13 @@ export default function InboxTab({ accounts }) {
     if (skipped.length) toast.warning(`Evaluated ${pluralize(count, 'message')}; ${skipped.map(name => `${name} is not included in triage`).join('; ')}.`);
     else toast.success(`Evaluated ${pluralize(count, 'message')}`);
     // Merge evaluations into local state
-    setMessages(prev => prev.map(m => {
+    updatePage(page => ({ ...page, messages: page.messages.map(m => {
       if (m.source === 'gmail' || accountList.some(account => account.id === m.accountId && account.type === 'gmail')) return m;
       const ev = result.evaluations?.[m.id];
       return ev ? { ...m, evaluation: ev } : m;
-    }));
+    }) }));
+    // Tab membership and counts span unloaded rows, which only the server knows.
+    fetchMessages();
   };
 
   const handleQuickReply = useSingleFlight(async (msg) => {
@@ -400,7 +397,20 @@ export default function InboxTab({ accounts }) {
     setActionInProgress(null);
     if (result?.success) {
       toast.success(`Message ${action === 'archive' ? 'archived' : 'deleted'}`);
-      setMessages(prev => prev.filter(m => m.id !== msg.id));
+      updatePage(page => {
+        const messages = page.messages.filter(m => m.id !== msg.id);
+        if (messages.length === page.messages.length) return page;
+        const triage = msg.evaluation ? msg.evaluation.action : 'untriaged';
+        return {
+          messages,
+          total: page.total - 1,
+          counts: page.counts && {
+            ...page.counts,
+            all: page.counts.all - 1,
+            ...(triage in page.counts && { [triage]: page.counts[triage] - 1 }),
+          },
+        };
+      });
     }
   };
 
@@ -416,16 +426,15 @@ export default function InboxTab({ accounts }) {
     [messages, currentTab]
   );
 
-  // TabPills descriptors carry the per-filter count badge; the filter
-  // predicates themselves stay on TRIAGE_TABS for the list derivation above.
+  // Badges are the server's mailbox-wide counts; unknown counts show no badge.
   const triagePills = useMemo(
     () => TRIAGE_TABS.map((tab) => ({
       id: tab.key,
       label: tab.label,
       icon: tab.icon,
-      count: messages.filter(tab.filter).length,
+      count: counts?.[tab.key],
     })),
-    [messages]
+    [counts]
   );
 
   // Enabled accounts a sync action in the current view would run on, and which
@@ -440,9 +449,8 @@ export default function InboxTab({ accounts }) {
       : accountList;
     return latestSyncAttempt(scoped.flatMap(account => [account, attemptsById[account.id]]));
   }, [accountList, selectedAccount, attemptsById]);
-  // Search and account are applied server-side in fetchMessages, the triage tab
-  // client-side — all three narrow what the list can show, so all three make
-  // "nothing here" a filtering result rather than an empty mailbox.
+  // Search, account and triage tab all narrow what the list can show, so any of
+  // them makes "nothing here" a filtering result rather than an empty mailbox.
   const hasFilters = Boolean(debouncedSearch || selectedAccount || activeTab !== 'all');
   const clearFilters = () => {
     updateParams({ q: null, filterAccount: null, triage: null }, { replace: true });
@@ -600,7 +608,7 @@ export default function InboxTab({ accounts }) {
         />
       )}
 
-      {visibleMessages.length === 0 && !loading && !loadFailed && (
+      {visibleMessages.length === 0 && !hasMore && !loading && !loadFailed && (
         <InboxEmptyState
           accounts={accounts}
           lastAttempt={lastAttempt}
@@ -710,6 +718,22 @@ export default function InboxTab({ accounts }) {
           );
         })}
       </div>
+
+      {(hasMore || total > INBOX_PAGE_SIZE) && (
+        <div>
+          <p className="text-center text-xs text-port-text-muted">
+            Showing {messages.length} of {total}
+          </p>
+          <InfiniteScrollFooter
+            hasMore={hasMore}
+            loading={loadingMore}
+            error={moreError && 'Could not load more messages.'}
+            onLoadMore={loadMore}
+            autoLoad={false}
+            endLabel="All messages loaded"
+          />
+        </div>
+      )}
     </div>
   );
 }

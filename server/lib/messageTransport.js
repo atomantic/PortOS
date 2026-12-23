@@ -39,6 +39,9 @@ export const MESSAGE_ACCOUNT_TRANSPORT = Object.freeze({
 
 export const MESSAGE_ACCOUNT_TYPES = Object.freeze(Object.keys(MESSAGE_ACCOUNT_TRANSPORT));
 
+/** Inbox triage filters: an evaluation's recommended action, or `untriaged` for none yet. */
+export const MESSAGE_TRIAGE_FILTERS = Object.freeze(['reply', 'review', 'archive', 'delete', 'untriaged']);
+
 /** Account types that run through a PortOS-owned bridge including the local Messages.app adapter. */
 export const BRIDGE_ACCOUNT_TYPES = Object.freeze(MESSAGE_ACCOUNT_TYPES.filter(type => MESSAGE_ACCOUNT_TRANSPORT[type].bridge === true));
 
