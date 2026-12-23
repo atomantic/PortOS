@@ -18,7 +18,6 @@ import { getDigitalTwinForPrompt } from './digitalTwin/digital-twin-context.js';
 import { scheduleTimer, __resetVoiceTimers } from './voice/timers.js';
 import * as decisionLog from './decisionLog.js';
 import * as memoryClassifier from './memory/memoryClassifier.js';
-import * as feedbackStore from './feedbackStore.js';
 import * as tasteQuestionnaire from './taste-questionnaire.js';
 import * as taskLearningStore from './taskLearning/store.js';
 import * as tools from './tools.js';
@@ -668,11 +667,10 @@ describe('live file restore caches', () => {
     }
   });
 
-  it('reconciles decision log, classifier config, twin feedback/taste, learning and tools caches across live restore', async () => {
+  it('reconciles decision log, classifier config, twin taste, learning and tools caches across live restore', async () => {
     const decisionPath = join(PATHS.cos, 'decisions.json');
     const learningPath = join(PATHS.cos, 'learning.json');
     const classifierPath = join(testDataRoot(), 'memory-classifier-config.json');
-    const feedbackPath = join(PATHS.digitalTwin, 'feedback.json');
     const tastePath = join(PATHS.digitalTwin, 'taste-profile.json');
     const toolPath = join(PATHS.tools, 'tool-restored.json');
     const oldToolPath = join(PATHS.tools, 'tool-before.json');
@@ -686,7 +684,6 @@ describe('live file restore caches', () => {
 
     decisionLog.invalidateCache();
     memoryClassifier.invalidateCache();
-    feedbackStore.invalidateCache();
     tasteQuestionnaire.invalidateCache();
     taskLearningStore.clearLearningCache();
     tools.invalidateCache();
@@ -704,11 +701,6 @@ describe('live file restore caches', () => {
         totals: { completed: 1, succeeded: 1, failed: 0, totalDurationMs: 100, avgDurationMs: 100 },
       })),
       fs.writeFile(classifierPath, JSON.stringify({ enabled: true, model: 'before-model', timeout: 11111 })),
-      fs.writeFile(feedbackPath, JSON.stringify({
-        version: '1.0.0', entries: [{ id: 'fb-before', rating: 'sounds_like_me' }],
-        stats: { totalFeedback: 1, soundsLikeMe: 1, doesntSoundLikeMe: 0 },
-        documentWeightAdjustments: {}, lastCalculatedAt: null,
-      })),
       fs.writeFile(tastePath, JSON.stringify({
         version: '1.0.0', createdAt: nowIso, updatedAt: nowIso, profileSummary: 'before-summary',
         lastSessionAt: null, sections: {},
@@ -721,7 +713,6 @@ describe('live file restore caches', () => {
       // Warm every in-memory cache with pre-restore data.
       expect((await decisionLog.getDecisionSummary()).last24Hours.total).toBe(1);
       expect((await memoryClassifier.getConfig()).model).toBe('before-model');
-      expect((await feedbackStore.loadFeedback()).entries).toMatchObject([{ id: 'fb-before' }]);
       expect((await tasteQuestionnaire.getTasteProfile()).profileSummary).toBe('before-summary');
       expect((await taskLearningStore.loadLearningData()).totals.completed).toBe(1);
       expect((await tools.getTools()).map((t) => t.id)).toEqual(['tool-before']);
@@ -750,11 +741,6 @@ describe('live file restore caches', () => {
           totals: { completed: 42, succeeded: 40, failed: 2, totalDurationMs: 4200, avgDurationMs: 100 },
         })),
         fs.writeFile(classifierPath, JSON.stringify({ enabled: false, model: 'restored-model', timeout: 33333 })),
-        fs.writeFile(feedbackPath, JSON.stringify({
-          version: '1.0.0', entries: [{ id: 'fb-restored', rating: 'sounds_like_me' }],
-          stats: { totalFeedback: 1, soundsLikeMe: 1, doesntSoundLikeMe: 0 },
-          documentWeightAdjustments: {}, lastCalculatedAt: null,
-        })),
         fs.writeFile(tastePath, JSON.stringify({
           version: '1.0.0', createdAt: nowIso, updatedAt: nowIso, profileSummary: 'restored-summary',
           lastSessionAt: null, sections: {},
@@ -775,7 +761,6 @@ describe('live file restore caches', () => {
       expect(storedClassifier).toMatchObject({ enabled: false, model: 'restored-model', timeout: 22222 });
       expect((await memoryClassifier.getConfig()).model).toBe('restored-model');
 
-      expect((await feedbackStore.loadFeedback()).entries).toMatchObject([{ id: 'fb-restored' }]);
       expect((await tasteQuestionnaire.getTasteProfile()).profileSummary).toBe('restored-summary');
       expect((await taskLearningStore.loadLearningData()).totals.completed).toBe(42);
       expect(await tools.getTools()).toMatchObject([{ id: 'tool-restored', description: 'edited-after-restore' }]);
@@ -783,11 +768,27 @@ describe('live file restore caches', () => {
       clock.mockRestore();
       decisionLog.invalidateCache();
       memoryClassifier.invalidateCache();
-      feedbackStore.invalidateCache();
       tasteQuestionnaire.invalidateCache();
       taskLearningStore.clearLearningCache();
       tools.invalidateCache();
     }
+  });
+
+  it('restores an old digital-twin feedback.json with no restore owner', async () => {
+    const feedbackPath = join(PATHS.digitalTwin, 'feedback.json');
+    await fs.mkdir(PATHS.digitalTwin, { recursive: true });
+    const proc = fakeProc();
+    spawn.mockReturnValue(proc);
+    const pending = restoreSnapshot('/dest', 'snap-1', { dryRun: false });
+    await flush();
+    // Simulate rsync installing the retired file from the snapshot.
+    await fs.writeFile(feedbackPath, JSON.stringify({
+      version: '1.0.0', entries: [{ id: 'fb-old', contentType: 'test_response', contentSnippet: 'old excerpt' }],
+      stats: { totalFeedback: 1, soundsLikeMe: 1, doesntSoundLikeMe: 0 }, documentWeightAdjustments: {}, lastCalculatedAt: null,
+    }));
+    proc.emit('close', 0);
+    await expect(pending).resolves.toBeDefined();
+    expect(JSON.parse(await fs.readFile(feedbackPath, 'utf8')).entries).toMatchObject([{ id: 'fb-old' }]);
   });
 
   it('drains an in-flight taste answer write and queues a concurrent one without deadlocking live restore', async () => {

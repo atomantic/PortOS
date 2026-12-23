@@ -515,7 +515,6 @@ export const FEATURE_AREAS = Object.freeze([
   area({
     id: 'digital-twin', label: 'Digital twin and identity', navSections: ['Identity', 'Goals'],
     codeGlobs: [
-      'server/services/feedbackLoop.js',
       'server/routes/{digital-twin,identity,character,avatar,ask,insights,privacy,legacyExport}*',
       'server/routes/digital-twin/**',
       'server/lib/{digital,persona,character,avatar,privacy,identity,insights,goal}*',
