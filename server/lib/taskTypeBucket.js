@@ -5,13 +5,13 @@
  */
 import { currentTaskTypeName } from './taskTypeRenames.js';
 
-/** Sandboxed fallback type for executions the classifier can't map to a known domain (#2333). Replaces the old blind `'unknown'` sink so untyped work still feeds outcome learning + failure-signature harvesting while walled off from routing influence (`isSandboxedTaskType` consumers in routing.js): a heterogeneous grab-bag must never drive a tier suggestion or globally skip untyped work. */
+/** Sandboxed fallback type for executions the classifier can't map to a known domain (#2333). Replaces the old blind `'unknown'` sink so untyped work still feeds outcome statistics + failure-signature harvesting without passing for a real domain. */
 export const EXTERNAL_UNTYPED_TASK_TYPE = 'external/untyped';
 
 // The sandboxed fallback plus the legacy `'unknown'` sink it replaces: older installs still hold `'unknown'` buckets (and the spawn-time key in agentModelSelection.js), so it keeps the same wall.
 const SANDBOXED_TASK_TYPES = new Set([EXTERNAL_UNTYPED_TASK_TYPE, 'unknown']);
 
-/** True when a task type is a sandboxed fallback bucket (not a real learned domain); routing.js gates on this so it can't influence model-tier suggestions or the low-success list. */
+/** True when a task type is a sandboxed fallback bucket (not a real learned domain). */
 export const isSandboxedTaskType = (taskType) => SANDBOXED_TASK_TYPES.has(taskType);
 
 /** Ordered description-keyword → concrete-type rules, a last resort before the sandboxed fallback; first match wins. Whole-word/stem tests (`\b…`) so substrings can't false-positive; deliberately conservative (a wrong concrete label is worse than an honest `external/untyped`). */
@@ -22,7 +22,7 @@ const DESCRIPTION_CLASSIFIERS = [
   { type: 'test-task', re: /\b(unit test|coverage|test suite|write tests?)\b/ }
 ];
 
-/** Concrete `task.taskType` values (beyond user/internal, resolved upstream) that map to a real learned domain. Allow-listed so a high-cardinality taskType can't spawn a swarm of non-sandboxed singleton buckets that skew routing; anything else falls to description heuristics, then the sandboxed fallback. */
+/** Concrete `task.taskType` values (beyond user/internal, resolved upstream) that map to a real learned domain. Allow-listed so a high-cardinality taskType can't spawn a swarm of non-sandboxed singleton buckets; anything else falls to description heuristics, then the sandboxed fallback. */
 const KNOWN_UNSPECIALIZED_TASK_TYPES = new Set([
   'scheduled', 'test', 'architect', 'layered-intelligence', 'all'
 ]);

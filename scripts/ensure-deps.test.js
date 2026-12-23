@@ -3,8 +3,8 @@
  *
  * `cleanWorkspaceDeps` (and its `update.sh` / `update.ps1` twins) used to delete
  * `package-lock.json` whenever `git check-ignore` said the lockfile was ignored
- * — correct while the client and server locks were gitignored, dead since all
- * four workspace lockfiles became tracked. Restoring that delete would be silent
+ * — correct while the client and server locks were gitignored, dead since the
+ * workspace lockfiles became tracked. Restoring that delete would be silent
  * and dangerous: a `git pull` that changes a `package.json` would wipe the
  * committed lock and let `npm install` re-resolve transitive versions past the
  * `overrides` pins (which is how the node-tar / ws advisories are held

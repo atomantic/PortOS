@@ -344,7 +344,6 @@ export const NAV_PRESENTATION = {
   '/digital-twin/import': { icon: Upload },
   '/insights/overview': { icon: Lightbulb },
   '/insights/genome-health': { icon: Dna },
-  '/insights/taste-identity': { icon: Fingerprint },
   '/insights/cross-domain': { icon: Network },
   '/insights/goal-scorecard': { icon: Target },
   '/insights/portos-metrics': { icon: Gauge },

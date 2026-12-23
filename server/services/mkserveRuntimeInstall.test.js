@@ -8,6 +8,8 @@ vi.mock('../lib/paths.js', async (original) => makePathsProxy(await original(), 
   dataRoot: () => lazyTempDataRoot('mkserve-manager-test-'),
 }));
 vi.mock('../lib/streamingSpawn.js', () => ({ runStreamingCommand: vi.fn() }));
+// A host proxy or CA bundle would otherwise route checkpoint downloads past the stubbed `fetch` to the network.
+vi.mock('../lib/artifactHttpTransport.js', () => ({ createArtifactHttpTransport: async () => (...args) => globalThis.fetch(...args) }));
 vi.mock('../lib/downloadPreflight.js', async (original) => ({ ...await original(), assessDownloadPreflight: vi.fn() }));
 import { assessDownloadPreflight } from '../lib/downloadPreflight.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';

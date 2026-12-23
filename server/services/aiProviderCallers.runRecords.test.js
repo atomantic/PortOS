@@ -157,20 +157,17 @@ afterEach(async () => {
 afterAll(cleanup);
 
 describe('callers of callProviderAISimple leave one run and one usage session per request', () => {
-  it('insightsService: taste-identity themes', async () => {
-    const taste = await import('./taste-questionnaire.js');
-    await taste.submitAnswer('food', 'food-core-1', 'An example answer about food.');
-    vi.stubGlobal('fetch', vi.fn(async () => reply('An example food profile.')));
-    await taste.generateSectionSummary('food');
-    vi.stubGlobal('fetch', vi.fn(async () => reply('[{"title":"Example theme","narrative":"n","evidence":[],"strength":"strong"}]')));
-    await rm(runsDir, { recursive: true, force: true });
-    vi.clearAllMocks();
-    const { generateThemeAnalysis } = await import('./insightsService.js');
+  it('insightsService: cross-domain narrative, with the aesthetic memory as its taste input', async () => {
+    const { addTasteEntry } = await import('./digitalTwin/tasteMemory.js');
+    await addTasteEntry({ kind: 'like', domain: 'music', text: 'A dry, close vocal.' });
+    vi.stubGlobal('fetch', vi.fn(async () => reply('An example narrative.')));
+    const { refreshCrossDomainNarrative } = await import('./insightsService.js');
 
-    const result = await generateThemeAnalysis();
+    const result = await refreshCrossDomainNarrative();
 
-    expect(result.themes).toHaveLength(1);
-    await expectTrackedRuns({ source: 'insights-taste-themes' });
+    expect(result.text).toBe('An example narrative.');
+    expect(globalThis.fetch.mock.calls[0][1].body).toContain('- Music: A dry, close vocal.');
+    await expectTrackedRuns({ source: 'insights-narrative' });
   });
 
   it('goalCheckIn: one request per active goal, each its own run', async () => {

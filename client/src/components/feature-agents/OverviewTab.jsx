@@ -46,7 +46,7 @@ export default function OverviewTab({ agent, onStart, onPause, onResume, onStop,
       {/* Persona */}
       {agent.persona && (
         <div className="bg-port-card border border-port-border rounded-xl p-5">
-          <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider mb-3">Persona</h3>
+          <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider mb-3">Persona</h2>
           <p className="text-sm text-gray-300 whitespace-pre-wrap">{agent.persona}</p>
         </div>
       )}
@@ -55,7 +55,7 @@ export default function OverviewTab({ agent, onStart, onPause, onResume, onStop,
       <div className="bg-port-card border border-port-border rounded-xl p-5">
         <div className="flex items-center gap-2 mb-3">
           <Target size={16} className="text-port-accent" />
-          <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Goals</h3>
+          <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Goals</h2>
         </div>
         {agent.goals?.length > 0 ? (
           <ul className="space-y-2">
@@ -75,7 +75,7 @@ export default function OverviewTab({ agent, onStart, onPause, onResume, onStop,
       <div className="bg-port-card border border-port-border rounded-xl p-5">
         <div className="flex items-center gap-2 mb-3">
           <GitBranch size={16} className="text-port-accent" />
-          <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Git</h3>
+          <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Git</h2>
         </div>
         <p className="text-sm text-gray-400">
           Each new run gets its own branch and uses the app’s Workflow settings.
@@ -87,7 +87,7 @@ export default function OverviewTab({ agent, onStart, onPause, onResume, onStop,
         <div className="bg-port-card border border-port-border rounded-xl p-5">
           <div className="flex items-center gap-2 mb-3">
             <Clock size={16} className="text-port-accent" />
-            <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Recent Runs</h3>
+            <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Recent Runs</h2>
           </div>
           <div className="space-y-2">
             {agent.recentRuns.map((run, i) => (

@@ -37,6 +37,8 @@ function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, on
   const tabIndex = pane.tabs.indexOf(activePanel.id);
   const otherPanes = allPanes.filter((candidate) => candidate.id !== pane.id);
   const canSplitSelf = pane.tabs.length > 1;
+  // Enter, Space and assistive technology send detail 0: focus then follows the panel to its new place.
+  const moveTo = (target) => (event) => { onMove(activePanel.id, target, event.detail === 0); onClose(); };
   const itemCls = 'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs text-port-text hover:bg-port-border/40 pointer-coarse:min-h-11';
 
   return createPortal(
@@ -55,13 +57,13 @@ function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, on
         <div className="mb-1 border-b border-port-border/60 pb-1">
           {tabIndex > 0 && (
             <button type="button" role="menuitem" className={itemCls}
-              onClick={() => { onMove(activePanel.id, { kind: 'tab', paneId: pane.id, index: tabIndex - 1 }); onClose(); }}>
+              onClick={moveTo({ kind: 'tab', paneId: pane.id, index: tabIndex - 1 })}>
               <ArrowLeft size={13} aria-hidden="true" /> Move tab left
             </button>
           )}
           {tabIndex < pane.tabs.length - 1 && (
             <button type="button" role="menuitem" className={itemCls}
-              onClick={() => { onMove(activePanel.id, { kind: 'tab', paneId: pane.id, index: tabIndex + 2 }); onClose(); }}>
+              onClick={moveTo({ kind: 'tab', paneId: pane.id, index: tabIndex + 2 })}>
               <ArrowRight size={13} aria-hidden="true" /> Move tab right
             </button>
           )}
@@ -74,7 +76,7 @@ function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, on
             const label = panelMap.get(target.activeTab)?.title || target.id;
             return (
               <button key={target.id} type="button" role="menuitem" className={itemCls}
-                onClick={() => { onMove(activePanel.id, { kind: 'center', paneId: target.id }); onClose(); }}>
+                onClick={moveTo({ kind: 'center', paneId: target.id })}>
                 <Move size={13} aria-hidden="true" /> Into {label}
               </button>
             );
@@ -90,10 +92,7 @@ function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, on
           ...(canSplitSelf ? [['top', 'Split top', ArrowUp]] : []),
         ].map(([edge, label, Icon]) => (
           <button key={edge} type="button" role="menuitem" className={itemCls}
-            onClick={() => {
-              onMove(activePanel.id, edge === 'top' ? { kind: 'split', paneId: pane.id, edge: 'top' } : { kind: 'edge', edge });
-              onClose();
-            }}>
+            onClick={moveTo(edge === 'top' ? { kind: 'split', paneId: pane.id, edge: 'top' } : { kind: 'edge', edge })}>
             <Icon size={13} aria-hidden="true" /> {label}
           </button>
         ))}
@@ -184,7 +183,7 @@ export default function DockPaneChrome({
               className={ICON_BTN}
               aria-label={`Collapse ${activePanel?.title || 'column'}`}
               title={`Collapse ${collapseSide} rail`}
-              onClick={() => onToggleCollapse(collapseNodeId, collapseSide)}
+              onClick={(event) => onToggleCollapse(collapseNodeId, collapseSide, pane.id, event.detail === 0)}
             >
               {collapseSide === 'left'
                 ? <ChevronLeft size={14} aria-hidden="true" />

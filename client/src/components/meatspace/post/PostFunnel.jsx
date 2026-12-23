@@ -6,7 +6,7 @@ const STEPS = [
   ['started', 'Started'],
   ['completed', 'Done'],
 ];
-const SURFACE_LABELS = { dashboard: 'Dashboard', review: 'Actions', reminder: 'Reminder', direct: 'No prompt' };
+const SURFACE_LABELS = { dashboard: 'Dashboard', review: 'Actions', reminder: 'Reminder', render: 'Render', direct: 'No prompt' };
 const pct = (value) => formatPercent(value, { decimals: 0, fallback: '—' });
 
 // Days on which each step happened, per prompting surface, as "7-day / 30-day".

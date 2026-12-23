@@ -347,6 +347,12 @@ export const refineCatalogMedia = (id, body, { preview = false, ...options } = {
 // 3D tab (#25639): one candidate depth map, normal map or cutout mask for a view image.
 export const generateCatalogSurfaceMap = (id, body, { preview = false, ...options } = {}) =>
   request(`/catalog/ingredients/${enc(id)}/media/maps${preview ? '/compose' : ''}`, { method: 'POST', body: JSON.stringify(body), ...options });
+// An image already in the library filed as a candidate map of one of the record's images (#25731).
+export const attachCatalogExistingSurfaceMap = (id, body, options) =>
+  request(`/catalog/ingredients/${enc(id)}/media/maps/existing`, { method: 'POST', body: JSON.stringify(body), ...options });
+// Which records hold a library image (with the maps made from it there), and where it is itself a map.
+export const getCatalogImageHolders = (mediaKey, options) =>
+  request(`/catalog/media/holders?mediaKey=${encodeURIComponent(mediaKey)}`, options);
 // One view image made to match the front view (or, for the front, the cover image).
 export const generateCatalogView = (id, body, { preview = false, ...options } = {}) =>
   request(`/catalog/ingredients/${enc(id)}/media/views${preview ? '/compose' : ''}`, { method: 'POST', body: JSON.stringify(body), ...options });

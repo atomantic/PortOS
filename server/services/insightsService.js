@@ -2,35 +2,32 @@
  * Insights Service
  *
  * Cross-domain insights engine: correlates genome markers with blood test data
- * (rule-based), generates LLM taste-to-identity themes, and produces cross-domain
- * narrative summaries.
+ * (rule-based) and produces cross-domain narrative summaries.
  *
- * Three insight domains:
+ * Two insight domains:
  *   1. Genome-Health correlations (INS-01) — pure rule-based, no LLM
- *   2. Taste-identity themes (INS-02) — LLM generation, cached to disk
- *   3. Cross-domain narrative (INS-04) — LLM generation with diff support
+ *   2. Cross-domain narrative (INS-04) — LLM generation with diff support
  */
 
 import { join } from 'path';
-import { insightThemeSchema } from '../lib/insightsValidation.js';
-import { atomicWrite, PATHS, ensureDir, readJSONFile, unlinkGuarded } from '../lib/fileUtils.js';
+import { atomicWrite, PATHS, readJSONFile, unlinkGuarded } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { getGenomeSummary } from './genome.js';
 import { getBloodTests } from './meatspace/meatspaceHealth.js';
 import { MARKER_CATEGORIES, CURATED_MARKERS } from '../lib/curatedGenomeMarkers.js';
-import { getTasteProfile } from './taste-questionnaire.js';
+import { readTasteMemory } from './taste-questionnaire.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { getCorrelationData, hasAppleHealthData } from './appleHealthQuery.js';
 import { assertRequestFitsContext } from './promptRunner/localBudget.js';
 import { userLocalToday } from './userTimezone.js';
 import { ymdShift } from '../lib/post/postStreak.js';
+import { renderTasteMemory } from '../lib/digitalTwin/tasteMemory.js';
 import { estimateTokens } from '../lib/contextBudget.js';
-import { stripCodeFences, parseLLMJSON, callProviderAISimple } from './aiProvider.js';
+import { stripCodeFences, callProviderAISimple } from './aiProvider.js';
 
 const MARKER_BY_RSID = new Map(CURATED_MARKERS.map(m => [m.rsid, m]));
 
 const INSIGHTS_DIR = join(PATHS.data, 'insights');
-const THEMES_FILE = join(INSIGHTS_DIR, 'themes.json');
 const NARRATIVE_FILE = join(INSIGHTS_DIR, 'narrative.json');
 const queueNarrativeWrite = createFileWriteQueue();
 let narrativeEpoch = 0;
@@ -172,25 +169,23 @@ function getLatestBloodValues(tests) {
 // =============================================================================
 //
 // LLM TRIGGER CONTRACT (no-cold-bootstrap policy — see AGENTS.md "AI Provider
-// Usage Policy"). The insights source data (genome, blood tests, taste profile,
+// Usage Policy"). The insights source data (genome, blood tests, aesthetic memory,
 // Apple Health) is sensitive, so provider calls must be *explicitly* user-driven:
 //
-//   - generateThemeAnalysis (INS-02) and refreshCrossDomainNarrative (INS-04)
-//     are the ONLY functions here that call an AI provider. Each is reached solely
-//     from an explicit POST (`/api/insights/themes/refresh`,
-//     `/api/insights/narrative/refresh`) that the user triggers by clicking
-//     "Refresh" in the Insights UI (CrossDomainTab / TasteIdentityTab handleRefresh).
-//   - The read paths getThemeAnalysis / getCrossDomainNarrative are disk-only
-//     (readJSONFile → cached JSON, never a provider call), mirroring the
-//     initDrillCache/requestCacheFill split in meatspacePostDrillCache.js. The
-//     Insights page mounts by calling ONLY these read paths.
+//   - refreshCrossDomainNarrative (INS-04) is the ONLY function here that calls an
+//     AI provider. It is reached solely from POST `/api/insights/narrative/refresh`,
+//     which the user triggers by clicking "Refresh" in the Insights UI.
+//   - The read path getCrossDomainNarrative is disk-only (readJSONFile → cached
+//     JSON, never a provider call), mirroring the initDrillCache/requestCacheFill
+//     split in meatspacePostDrillCache.js. The Insights page mounts by calling
+//     ONLY the read paths.
 //   - getGenomeHealthCorrelations (INS-01) is pure rule-based (no LLM).
 //
 // Boot/init (server/index.js) mounts the router only — it must NEVER call a
 // generation function. No scheduler (taskSchedule / backupScheduler /
 // cosJobScheduler) references insights. Do not add a
 // boot-time warm-up, a background refresh, or a page-mount auto-generate — any
-// new caller of the two generation functions must be a direct user action in the
+// new caller of the generation function must be a direct user action in the
 // same request (or an explicitly user-configured scheduled automation).
 
 /**
@@ -316,119 +311,6 @@ export async function getGenomeHealthCorrelations() {
   };
 }
 
-function normalizeThemes(entries) {
-  if (!Array.isArray(entries)) return [];
-  return entries.flatMap(entry => {
-    const parsed = insightThemeSchema.safeParse(entry);
-    return parsed.success ? [parsed.data] : [];
-  });
-}
-
-/** Taste sections with a generated summary: the only input theme generation reads. */
-async function getCompletedTasteSections() {
-  const tasteProfile = await getTasteProfile();
-  return (tasteProfile?.sections ?? []).filter(s => s.summary);
-}
-
-/**
- * INS-02: Return cached taste-identity themes (no generation, disk-only).
- * Returns { available: false, reason: 'no_taste_data' } when nothing is cached and
- * no taste section is completed, else { reason: 'not_generated' } when only the
- * generation is missing.
- */
-export async function getThemeAnalysis() {
-  // Cache: explicit generation replaces themes entirely from authoritative source records.
-  const cached = await readJSONFile(THEMES_FILE, null);
-  const themes = normalizeThemes(cached?.themes);
-  if (themes.length) return { ...cached, themes, available: true };
-  if (!(await getCompletedTasteSections()).length) {
-    return { available: false, reason: 'no_taste_data' };
-  }
-  return { available: false, reason: 'not_generated' };
-}
-
-/**
- * INS-02: Generate taste-identity themes via LLM and persist to disk.
- * Reads taste profile sections, constructs prompt, parses JSON response.
- *
- * LLM CALL — user-triggered only. See the trigger-contract note above. Reached
- * solely from POST /api/insights/themes/refresh (a user "Refresh" click). Never
- * call from boot, a warm-up, or a page-mount effect.
- *
- * @param {string} [providerId] - Optional provider ID override
- * @param {string} [model] - Optional model override
- */
-export async function generateThemeAnalysis(providerId, model) {
-  const completedSections = await getCompletedTasteSections();
-  if (!completedSections.length) {
-    return { available: false, reason: 'no_taste_data' };
-  }
-
-  const provider = providerId
-    ? await getProviderById(providerId)
-    : await getActiveProvider();
-
-  if (!provider) {
-    return { available: false, reason: 'no_provider' };
-  }
-
-  const selectedModel = model ?? provider.defaultModel;
-
-  const sectionContext = completedSections
-    .map(s => `## ${s.label}\n${s.summary}`)
-    .join('\n\n');
-
-  const prompt = `You are analyzing taste preference data to identify patterns that reveal identity-level themes.
-
-The data below contains questionnaire summaries across different aesthetic and lifestyle domains.
-
-${sectionContext}
-
-Based on these preference summaries, identify 3-5 cross-domain themes that reveal this person's core aesthetic identity and values. The data indicates patterns — analyze them objectively.
-
-Respond with a JSON array only (no markdown fences, no explanation). Each element must have:
-- "title": short theme name (3-6 words)
-- "narrative": 2-3 sentence analytical description in third-person ("The data indicates...", "This pattern suggests...")
-- "evidence": array of objects with "preference" (specific preference observed), "domain" (which section), "connection" (how it connects to the theme)
-- "strength": one of "strong", "moderate", "tentative"
-
-Example format:
-[{"title":"...","narrative":"...","evidence":[{"preference":"...","domain":"...","connection":"..."}],"strength":"strong"}]`;
-
-  const result = await callProviderAISimple(provider, selectedModel, prompt, {
-    source: 'insights-taste-themes',
-    temperature: 0.4,
-    max_tokens: 2000
-  });
-
-  if (result.error) {
-    return { available: false, reason: result.error };
-  }
-
-  let parsed;
-  try {
-    parsed = parseLLMJSON(result.text);
-  } catch {
-    return { available: false, reason: 'invalid_response' };
-  }
-  const themes = normalizeThemes(Array.isArray(parsed) ? parsed : parsed?.themes);
-  if (!themes.length) {
-    return { available: false, reason: 'invalid_response' };
-  }
-
-  await ensureDir(INSIGHTS_DIR);
-  const output = {
-    themes,
-    generatedAt: new Date().toISOString(),
-    model: selectedModel
-  };
-  await atomicWrite(THEMES_FILE, output, { mode: 0o600, dirMode: 0o700 });
-
-  console.log(`🧠 Taste-identity themes generated: ${themes.length} themes`);
-
-  return { ...output, available: true };
-}
-
 /**
  * INS-04: Return cached cross-domain narrative (no generation).
  * Returns { available: false, reason: 'not_generated' } if no cache exists.
@@ -499,7 +381,7 @@ function buildAppleHealthSection(dailyData) {
 
 /**
  * INS-04: Generate cross-domain narrative via LLM with diff support.
- * Gathers genome, taste-identity, and Apple Health context; writes narrative
+ * Gathers genome, aesthetic memory, and Apple Health context; writes narrative
  * to disk preserving previousText for client-side diff.
  *
  * LLM CALL — user-triggered only. See the trigger-contract note above. Reached
@@ -528,9 +410,9 @@ export async function refreshCrossDomainNarrative(providerId, model) {
 
   // Gather context from all domains
   const today = await userLocalToday();
-  const [genomeCorrResult, themeResult, appleHealthData] = await Promise.all([
+  const [genomeCorrResult, tasteMemory, appleHealthData] = await Promise.all([
     getGenomeHealthCorrelations().catch(() => null),
-    getThemeAnalysis().catch(() => null),
+    readTasteMemory().catch(() => null),
     getCorrelationData(ymdShift(today, -90), today).catch(() => null)
   ]);
 
@@ -540,12 +422,8 @@ export async function refreshCrossDomainNarrative(providerId, model) {
   const genomeSection = buildGenomeSection(genomeCorrResult);
   if (genomeSection) contextParts.push(genomeSection);
 
-  if (themeResult?.themes?.length) {
-    const themes = themeResult.themes
-      .map(t => `- ${t.title} (${t.strength}): ${t.narrative}`)
-      .join('\n');
-    contextParts.push(`TASTE-IDENTITY THEMES:\n${themes}`);
-  }
+  const likesAndDislikes = tasteMemory && renderTasteMemory(tasteMemory);
+  if (likesAndDislikes) contextParts.push(`AESTHETIC TASTE (in the first person):\n${likesAndDislikes}`);
 
   const appleHealthSection = buildAppleHealthSection(appleHealthData?.dailyData);
   if (appleHealthSection) contextParts.push(appleHealthSection);

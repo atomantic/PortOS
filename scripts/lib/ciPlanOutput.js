@@ -100,7 +100,7 @@ export const reachCount = (report) => (Number.isFinite(report?.selected) ? repor
 // reads as a full run.
 const fanOutNote = (plan, runner) => {
   const count = plan.shards[runner].length;
-  if (plan.full || count === 1) return '';
+  if (count === 1) return '';
   const cap = runnerFanOutCap(runner);
   if (runner === 'server' && plan.serverRelatedCount > cap) return `; related selection of at least ${plan.serverRelatedCount} suites exceeds the ${cap}-file cap, sharded ${count} ways`;
   if (plan[runner].files.length > cap) return `; ${plan[runner].files.length} selected test files exceed the ${cap}-file cap, sharded ${count} ways`;
@@ -110,19 +110,17 @@ const fanOutNote = (plan, runner) => {
   return `; ${suites} real-Chromium suites selected (at least ${threshold}), sharded ${count} ways`;
 };
 
-export const suiteReasonsFor = (plan, { appRouteOnly = false } = {}) => ({
+export const suiteReasonsFor = (plan) => ({
   server: plan.server.mode === 'skip'
     ? 'skipped: no server-impacting source changed'
-    : plan.full
+    : plan.server.mode === 'full'
       ? `full matrix: ${plan.reason}`
       : `always-run cross-install and repository guards${fanOutNote(plan, 'server')}`,
   client: plan.client.mode === 'skip'
     ? 'skipped: no client-impacting source changed'
-    : appRouteOnly
-      ? `route-only client App.jsx change: related client contracts${fanOutNote(plan, 'client')}`
-      : plan.full
-        ? `full matrix: ${plan.reason}`
-        : `${plan.build ? 'client-impacting source changed' : 'client test and contract coverage selected'}${fanOutNote(plan, 'client')}`,
+    : plan.client.mode === 'full'
+      ? `full matrix: ${plan.reason}`
+      : `${plan.build ? 'client-impacting source changed' : 'client test and contract coverage selected'}${fanOutNote(plan, 'client')}`,
   browser: plan.browserFiles.length > 0
     ? (plan.full ? `full matrix: ${plan.reason}` : `${plan.browserFiles.length} cross-workspace browser suite(s) selected`)
     : 'skipped: no cross-workspace browser suite selected',

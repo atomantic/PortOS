@@ -473,6 +473,28 @@ describe('HtmlPages', () => {
     expect(await within(comparison).findAllByTestId('frame')).toHaveLength(2);
   });
 
+  it('keeps typed briefs when a later model-catalog read fails', async () => {
+    renderPage();
+    fireEvent.change(await screen.findByLabelText('Page 1'), { target: { value: 'My unsaved brief' } });
+    listHtmlPageModels.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => { for (const fn of socketHandlers.get('providers:changed')) fn({}); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load installed models');
+    expect(screen.getByLabelText('Page 1')).toHaveValue('My unsaved brief');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Page 1')).toHaveValue('My unsaved brief');
+  });
+
+  it('keeps a loaded comparison when a later read fails', async () => {
+    renderPage('/html-pages/runs?compare=r1');
+    const comparison = await screen.findByRole('region', { name: 'Comparison' });
+    await within(comparison).findAllByTestId('frame');
+    getHtmlPageRun.mockRejectedValueOnce(new Error('offline'));
+    await emitRun({ id: 'r1' });
+    expect(within(screen.getByRole('region', { name: 'Comparison' })).getAllByTestId('frame')).toHaveLength(2);
+    expect(within(screen.getByRole('region', { name: 'Comparison' })).getByRole('alert')).toHaveTextContent('selected runs');
+  });
+
   it('clears a failed comparison without editing the URL', async () => {
     getHtmlPageRun.mockRejectedValue(new Error('boom'));
     renderPage('/html-pages/runs?compare=r1');

@@ -13,7 +13,8 @@ import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosi
 // always-visible control set, so the row keeps a single primary affordance.
 // An item is `{ id, label, icon?, tone?, group?, checked? }` plus one of
 // `onSelect` (a callback, which may also take `disabled`), `to` (a router
-// route), or `href` (a direct link, optionally with `download`). A `to` item
+// route), or `href` (a direct link, optionally with `download`, or `external`
+// to open another site in a new tab). A `to` item
 // renders a real `<Link>` and an `href` item renders a real `<a>` so
 // middle-click, Save As and open-in-new-tab keep working. Navigation is never
 // conditionally unavailable here, so `to` / `href` items have no disabled
@@ -163,6 +164,7 @@ export default function OverflowMenu({
     if (item.href) {
       return (
         <a key={item.id} href={item.href} download={item.download} role="menuitem" title={item.title} className={itemClass}
+          target={item.external ? '_blank' : undefined} rel={item.external ? 'noopener noreferrer' : undefined}
           onClick={() => close(true)}>
           {content}
         </a>

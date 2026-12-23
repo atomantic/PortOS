@@ -98,6 +98,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   // Planning documents read from managed host repositories (#19495).
   '/api/creative-commission': 'open',
   '/api/creative-director': 'open',
+  // Sketches quote private notes, boards and the user's own reactions.
+  '/api/creative-sketches': 'operator',
   '/api/daily-driver': 'operator',
   '/api/dashboard/layouts': 'open',
   // Private storage inventory and raw CoS recordings (#18851).

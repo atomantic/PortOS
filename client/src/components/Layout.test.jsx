@@ -587,7 +587,8 @@ describe('Layout — record pages in Recent and Pinned', () => {
     expect(recent.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
       '/apps/portos-default/issues', '/apps/other-app', '/apps/issues',
     ]);
-    expect(recent.getAllByRole('link', { name: /PortOS/ })).toHaveLength(2);
+    // A tab's parent row is the app itself, so its name is printed once. The second app shares the label and keeps its section.
+    expect(recent.getAllByRole('link', { name: /PortOS/ }).map(link => link.textContent)).toEqual(['PortOS', 'PortOSApps']);
     expect(JSON.parse(localStorage.getItem(RECENT_KEY))).toEqual([
       '/', '/apps/portos-default/issues', '/apps/other-app', '/apps/issues',
     ]);

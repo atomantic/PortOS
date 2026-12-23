@@ -10,9 +10,9 @@
  * `GET /v1/videos/jobs/{job_id}` until `succeeded` (`video_url`) or `failed`.
  *
  * Same submit/poll rules as `higgsfieldApi.js`: a lost submit response marks the
- * run unsettled (it may still bill), and a transient status failure is retried on
- * the poll cadence without resubmitting. Vivix has no cancel endpoint, so an
- * abandoned job keeps rendering and is billed.
+ * run unsettled (it may still bill), and an outage while polling is waited out
+ * until the render deadline without resubmitting. Vivix has no cancel endpoint, so
+ * an abandoned job keeps rendering and is billed.
  */
 
 import { readFile } from 'fs/promises';
@@ -70,7 +70,7 @@ export async function vivixGet({ apiKey, path, signal, timeoutMs = VIVIX_POLL_TI
   const payload = await res.json().catch(() => null);
   if (!ok(res, payload)) {
     const detail = vivixErrorDetail(payload);
-    throw new ServerError(`Vivix ${path} failed: HTTP ${res.status}${detail ? ` — ${detail}` : ''}`, { status: 502, code: 'VIVIX_REQUEST_FAILED' });
+    throw Object.assign(new ServerError(`Vivix ${path} failed: HTTP ${res.status}${detail ? ` — ${detail}` : ''}`, { status: 502, code: 'VIVIX_REQUEST_FAILED' }), { upstreamStatus: res.status });
   }
   return payload.data;
 }
@@ -169,7 +169,7 @@ export async function awaitVivixVideoJob({
 }) {
   return pollRemoteJob({
     entry, deadline, timeoutMs, pollIntervalMs, providerName: 'Vivix',
-    maxStatusRetries: VIVIX_MAX_STATUS_RETRIES,
+    readTimeoutMs: VIVIX_POLL_TIMEOUT_MS, maxStatusRetries: VIVIX_MAX_STATUS_RETRIES,
     fetchStatus: () => vivixGet({ apiKey, path: `/v1/videos/jobs/${encodeURIComponent(jobId)}` }),
     interpretStatus: (job) => {
       if (job?.status === 'succeeded') {
@@ -218,7 +218,7 @@ export async function awaitVivixAvatarJob({
 }) {
   return pollRemoteJob({
     entry, deadline, timeoutMs, pollIntervalMs, providerName: 'Vivix',
-    maxStatusRetries: VIVIX_MAX_STATUS_RETRIES,
+    readTimeoutMs: VIVIX_POLL_TIMEOUT_MS, maxStatusRetries: VIVIX_MAX_STATUS_RETRIES,
     // An empty `items` means the task is not written yet: keep polling.
     fetchStatus: async () => (await vivixGet({ apiKey, path: `/v1/videos/generations/${encodeURIComponent(videoId)}` }))?.items?.[0] ?? { status: 'queued' },
     interpretStatus: (task) => {

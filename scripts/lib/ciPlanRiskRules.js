@@ -2,9 +2,12 @@
 
 import { DEPENDENCY_MANIFEST_RE } from './ciPlanDependencies.js';
 
+// Only what changes how code is installed, built, linted or tested. An application source is never
+// one, however many files import it: IRREVERSIBLE_RULES or DELETION_RE traces it, or `main` tests it.
+//
 // A full primary plan selects the Windows native job only when its execution
 // inputs are relevant. Dependency verdicts distinguish the workspace Windows
-// actually installs; primary-only configuration/schema changes do not need it.
+// actually installs; primary-only configuration changes do not need it.
 export const FULL_TRIGGER_RULES = [
   // ci.yml defines the windows-server job itself. The other workflows (release,
   // acceptance) never run on windows-latest.
@@ -35,19 +38,6 @@ export const FULL_TRIGGER_RULES = [
   // shapes every client build and test transform, and its refresh runtime is
   // read by path, so no import edge would select the suites that check it.
   { re: /^client\/vite\.(?:config|react|reactRefreshRuntime)\.js$/, reason: 'client build configuration changed', windowsRelevant: false },
-  { re: /^server\/index\.js$/, reason: 'server composition root changed', windowsRelevant: true },
-  // Widely imported, but pure cross-platform schema logic: no spawn, path or
-  // filesystem semantics that pinPlatform() stubs cannot cover on Linux. Only
-  // the composer (category registry and gate helpers) is a full trigger; the
-  // per-domain version slices under server/lib/schemaVersions/ take the
-  // related plan so a routine bump does not run the full matrix (#17460).
-  { re: /^server\/lib\/schemaVersions\.js$/, reason: 'shared server contract changed', windowsRelevant: false },
-  // Measured hotspot (#9999): a two-file worktreeManager change expanded through
-  // import consumers to 57 selectors and a ~941-file local run, yet counted as
-  // a "scoped" plan because MAX_TARGETED_TEST_FILES only sees explicit selectors.
-  // Own the cost honestly: a full plan, sharded in CI. It also owns cross-platform
-  // worktree lifecycle, so Windows escalates (matches WINDOWS_RISK_RULES).
-  { re: /^server\/services\/worktree(Manager\.js$|\/)/, reason: 'worktree manager source changed (broad import fanout)', windowsRelevant: true },
   // The scripts that decide what CI runs, run it, and gate the release on it.
   // A bug in any of them can make a scoped plan silently test nothing, so they
   // prove themselves against the complete suite rather than their own scope.
@@ -81,6 +71,8 @@ export const WINDOWS_RISK_RULES = [
   /^server\/services\/agentTuiSpawning(?:\/|(?:\.test)?\.js$)/,
   /^server\/services\/tuiPromptRunner(?:\.test)?\.js$/,
   /^server\/services\/releasePreflight(?:\.test)?\.js$/,
+  /^server\/index\.js$/,
+  /^server\/services\/worktree(?:Manager\.js$|\/)/,
 ];
 
 // Each entry protects the supported native boundary. No import-graph expansion:
@@ -150,13 +142,15 @@ export const DB_RISK_RULES = [
   /^scripts\/(?:init-db\.sql|migrations\/.*(?:db|postgres|catalog|privacy))/i,
 ];
 
-// Code that deletes files or rows, whatever its file is called.
-export const DELETION_RE = /\b(?:rm|rmdir|unlink)(?:Sync)?\(|\bdelete[A-Z]\w*Files?\(|\b(?:DELETE\s+FROM|TRUNCATE\s|DROP\s+(?:TABLE|COLUMN|SCHEMA|DATABASE))/;
+// Code that deletes files, rows or git work, whatever its file is called.
+export const DELETION_RE = /\b(?:rm|rmdir|unlink)(?:Sync)?\(|\bdelete[A-Z]\w*Files?\(|\b(?:DELETE\s+FROM|TRUNCATE\s|DROP\s+(?:TABLE|COLUMN|SCHEMA|DATABASE))|'(?:branch', '-D|stash', 'drop|worktree', 'remove)'/;
 
 // Sources whose damage a later commit cannot undo on an install that already ran them. A pull request runs every
 // test that reaches one of these or matches DELETION_RE; for any other source, `main` does (docs/TESTING_STRATEGY.md).
 export const IRREVERSIBLE_RULES = [
   ...DB_RISK_RULES,
+  // Checkouts that can hold unmerged work.
+  /^server\/services\/worktree(?:Manager\.js$|\/)/,
   // Stored records: migrations, shipped seeds, backup and restore, the shared file writers and what picks the records to delete.
   /^(?:server\/)?scripts\/(?:(?:db-)?migrations\/|migrate|prune|lib\/migration)/,
   /^data\.reference\//,

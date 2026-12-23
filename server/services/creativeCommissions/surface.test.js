@@ -9,7 +9,7 @@ vi.mock('../notifications.js', () => ({
   PRIORITY_LEVELS: { MEDIUM: 'medium' },
 }));
 
-const { surfaceCommissionSkip } = await import('./surface.js');
+const { surfaceCommissionBlocked } = await import('./surface.js');
 
 const commission = { id: 'commission-1', name: 'Nightly Surreal' };
 const run = { id: 'run-A', reason: 'budget' };
@@ -18,9 +18,9 @@ beforeEach(() => vi.clearAllMocks());
 
 // The brain inbox federates and commissions do not, so only the local
 // notification store is written.
-describe('surfaceCommissionSkip', () => {
+describe('surfaceCommissionBlocked', () => {
   it('links the commission and states the reason', async () => {
-    await surfaceCommissionSkip(commission, run);
+    await surfaceCommissionBlocked(commission, run);
     expect(addNotificationMock).toHaveBeenCalledWith(expect.objectContaining({
       type: 'creative_commission',
       description: 'budget',
@@ -31,6 +31,6 @@ describe('surfaceCommissionSkip', () => {
 
   it('never throws even if the notification store fails', async () => {
     addNotificationMock.mockRejectedValueOnce(new Error('notif store down'));
-    await expect(surfaceCommissionSkip(commission, run)).resolves.toBeUndefined();
+    await expect(surfaceCommissionBlocked(commission, run)).resolves.toBeUndefined();
   });
 });

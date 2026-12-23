@@ -5,7 +5,7 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { mutateProjectRecord } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
 import { musicVideoEvents } from '../events.js';
-import { withoutReviewHistory } from '../projects/withoutReviewHistory.js';
+import { openProjectView } from '../projects/openProjectView.js';
 import { applyStoryboardReviewRevision } from './productionReviewRevisions.js';
 import { productionReadiness, boardStoryboard, seedArtDraft, productionReviewBasis, productionAlignmentBasis, alignmentBasisMatches, documentStoryboardBasis, approveProductionStage, assertProductionApproval, recordProductionFeedback, resolveProductionFeedback, revertApprovedInput, anchorShotsToSungLyrics, dropStaleStoryboardRows, carryStoryboardApproval } from '../productionReview.js';
 import { sungLyricTextWithin } from '../../../lib/musicVideo/musicVideoLyricAnchors.js';
@@ -23,7 +23,7 @@ function changed(project) {
 
 export const getProductionReview = async id => {
   const project = await requireProject(id);
-  return { project: withoutReviewHistory(project), readiness: productionReadiness(project) };
+  return { project: openProjectView(project), readiness: productionReadiness(project) };
 };
 /** The archived review evidence the open-project read leaves out (#24738); empty only when none is stored. */
 export async function getProductionReviewHistory(id) {

@@ -12,12 +12,15 @@ import { ensureReady, notifyTimelineChanged } from './shared.js';
 //
 // A candidate may carry `supersedesDedupeKey`: the key an earlier version of the
 // same ingester wrote for this event (#15308). See `recordRekeyedChunk`.
-export async function recordEvents(candidates = [], { refineYoutubeWatches = false } = {}) {
+//
+// Background syncs pass `fromSync` so they cannot restore what the user erased
+// (see `dropErased`). A file import omits it: re-importing restores rows.
+export async function recordEvents(candidates = [], { refineYoutubeWatches = false, fromSync = false } = {}) {
   const entries = [];
   // Takeout can contain multiple watches of one video on the same day. Keep
   // the first candidate for each key: a Postgres upsert may target a row once.
   const seen = refineYoutubeWatches ? new Set() : null;
-  for (const candidate of candidates || []) {
+  for (const candidate of (fromSync ? await dropErased(candidates) : candidates) || []) {
     const row = normalizeCandidate(candidate);
     if (!row) continue;
     if (seen) {
@@ -63,6 +66,17 @@ export async function recordEvents(candidates = [], { refineYoutubeWatches = fal
     notifyTimelineChanged();
   }
   return { recorded, skipped };
+}
+
+// Drop one sync's candidates that happened before the user erased their source
+// (#25713). Syncs re-read whole caches and history pages, and an erased row no
+// longer conflicts with its copy there. `autoLogTouchpoints` does the same.
+async function dropErased(candidates) {
+  if (!candidates?.length) return candidates;
+  await ensureReady();
+  const { rows } = await query('SELECT floor FROM human_activity_sync_floors WHERE source = $1', [candidates[0].source]);
+  const floor = rows[0]?.floor;
+  return floor ? candidates.filter((candidate) => new Date(candidate.happenedAt) >= new Date(floor)) : candidates;
 }
 
 // Keep historical unscoped rows in place. They are evidence of a duplicate

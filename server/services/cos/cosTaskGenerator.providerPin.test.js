@@ -81,11 +81,6 @@ vi.mock('../provider/providers.js', async (importActual) => ({
   getProviderById: vi.fn(async (id) => (PROVIDER_TYPES[id] ? { id, type: PROVIDER_TYPES[id] } : null)),
 }));
 
-vi.mock('../taskLearning.js', async (importActual) => ({
-  ...(await importActual()),
-  getTaskTypeConfidence: vi.fn(async () => ({ autoApprove: true, tier: 'high', reason: 'test' })),
-}));
-
 vi.mock('../../lib/gitRemote.js', async (importActual) => ({
   ...(await importActual()),
   readOriginRemoteUrl: vi.fn(async () => null),
@@ -105,7 +100,7 @@ import { prepareManagedAppImprovementTask, generateSelfImprovementTaskForType } 
 import { resolveClaimWorkMetadata } from './cosTaskClaimWork.js';
 
 const APP = { id: 'app-1', name: 'Example App', repoPath: '/tmp/example-repo' };
-const STATE = { config: { confidenceAutoApproval: { enabled: false }, idleReviewPriority: 'MEDIUM' } };
+const STATE = { config: { idleReviewPriority: 'MEDIUM' } };
 
 // `ux` has no buildTaskInput hook — exactly the class of task type the pin used to
 // be inert for.
@@ -204,7 +199,6 @@ describe('per-app provider/model pin on a task type with no buildTaskInput hook'
   });
 });
 
-
 describe('pipeline stage provider precedence', () => {
   it('preserves the stage local route over broader schedule and app pins', async () => {
     getTaskIntervalMock.mockResolvedValue({ type: 'weekly', providerId: 'opencode-tui', model: 'broad', effort: 'high', taskMetadata: {
@@ -300,7 +294,6 @@ describe('prepareManagedAppImprovementTask skip result', () => {
     expect(prepared).toMatchObject({ task: null, pendingPerpetualDispatch: null, skip: { gate: 'install-wide-target', reason: null } });
   });
 });
-
 
 describe('claim dispatch reviewer identity preflight (#13522)', () => {
   beforeEach(() => {

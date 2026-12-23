@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { providerFailureEvidence } from '../lib/provider/providerFailureEvidence.js';
 
 vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn() }));
 vi.mock('../lib/maintenanceAdmission.js', () => ({ maintenance: { markCurrentUnsettled: vi.fn() } }));
@@ -86,6 +87,17 @@ describe('googlePost', () => {
   });
 });
 
+it.each([
+  ['a billed 429, which rendered nothing', 429, true, { upstreamStatus: 429, notRendered: true }],
+  ['a billed 503, which may have started work', 503, true, { upstreamStatus: 503 }],
+  ['a 429 on a status read of a render already submitted', 429, false, { upstreamStatus: 429 }],
+])('gives the media queue evidence to send again only for %s', async (_case, status, billed, evidence) => {
+  const config = resolveGoogleConfig({ videoGen: { google: { apiKey: 'k' } } });
+  fetchWithTimeout.mockResolvedValueOnce(json(status, {}));
+  const error = await googlePost(config, 'https://example.com', {}, { billed }).catch((err) => err);
+  expect(providerFailureEvidence(error)).toEqual(evidence);
+});
+
 describe('Veo operations', () => {
   const config = { credential: { kind: 'apiKey', apiKey: 'k' }, projectId: null, location: 'us-central1' };
 
@@ -102,6 +114,38 @@ describe('Veo operations', () => {
     expect(fetchWithTimeout.mock.calls[1][0]).toMatch(/:fetchPredictOperation$/);
     expect(JSON.parse(fetchWithTimeout.mock.calls[1][1].body)).toEqual({ operationName: 'projects/p/operations/op1' });
     expect(maintenance.markCurrentUnsettled).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an answer it cannot read', () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } }), /unreadable response/],
+    ['a success without an operation name', () => json(200, {}), /returned no operation name/],
+  ])('refuses %s to a paid submit and marks the run unsettled', async (_answer, answer, message) => {
+    fetchWithTimeout.mockResolvedValueOnce(answer());
+    await expect(submitGoogleOperation(config, 'veo-3.1-generate-001', { instances: [] })).rejects.toThrow(message);
+    expect(maintenance.markCurrentUnsettled).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['canceled before Google answered', (abort) => { abort(); throw new DOMException('aborted', 'AbortError'); }, 1],
+    ['that timed out', () => { throw new DOMException('timed out', 'TimeoutError'); }, 1],
+    ['answered without an operation name', () => json(200, {}), 1],
+    ['that Google refused', () => json(429, {}), 0],
+    ['that never reached Google', () => { throw new TypeError('fetch failed'); }, 0],
+  ])('reports a paid submit %s as accepted only when Google may have started it', async (_case, answer, accepted) => {
+    const controller = new AbortController();
+    const onAccepted = vi.fn();
+    fetchWithTimeout.mockImplementationOnce(async () => answer(() => controller.abort()));
+    await expect(submitGoogleOperation(config, 'veo-3.1-generate-001', { instances: [] }, { signal: controller.signal, onAccepted })).rejects.toThrow();
+    expect(onAccepted).toHaveBeenCalledTimes(accepted);
+  });
+
+  it('gives up on an operation read Google refuses for good', async () => {
+    fetchWithTimeout.mockResolvedValue(json(404, { error: { message: 'operation not found' } }));
+    const entry = createGoogleOperationEntry();
+    entry.operationName = 'op';
+    const out = await awaitGoogleOperation({ entry, config, modelId: 'veo-3.1-generate-001', deadline: Date.now() + 10_000, timeoutMs: 10_000, pollIntervalMs: 1 });
+    expect(out).toEqual({ outcome: 'failed', reason: expect.stringContaining('HTTP 404 — operation not found') });
+    expect(fetchWithTimeout).toHaveBeenCalledTimes(3);
   });
 
   it('marks an abandoned operation unsettled because Veo has no cancel', async () => {

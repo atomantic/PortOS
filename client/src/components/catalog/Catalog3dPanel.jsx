@@ -138,11 +138,11 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
     <div className="space-y-2 rounded border border-port-border p-2">
       <ModelInputPreview preview={preview} prompt="" />
       <div className="flex gap-1">
-        <button type="button" className="port-btn-primary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3 inline-flex items-center gap-1" disabled={busy !== null || !preview.preview}
+        <button type="button" className="port-btn port-btn-primary text-xs" disabled={busy !== null || !preview.preview}
           onClick={() => send(pendingBody)}>
           {working && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}Send
         </button>
-        <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-3" onClick={() => setPending(null)}>Cancel</button>
+        <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => setPending(null)}>Cancel</button>
       </div>
     </div>
   );
@@ -170,17 +170,17 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
           const makingView = pending?.slot === slot;
           return (
             <div key={slot} className="space-y-2 rounded border border-port-border p-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">{SLOT_LABELS[slot]} view</h3>
                 {!readOnly && (
                   <div className="flex gap-1">
-                    {canMake && <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-2" disabled={busy !== null}
+                    {canMake && <button type="button" className="port-btn port-btn-secondary text-xs px-2" disabled={busy !== null}
                       title={slot === 'front' ? 'Make a clean front view from the cover image' : 'Make this view to match the front view'}
                       onClick={() => setPending(makingView && pending.mode === chosenMode ? null : { slot, mode: chosenMode })}>Make</button>}
-                    <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-2" onClick={() => setPicking(picking === slot ? null : slot)}>
+                    <button type="button" className="port-btn port-btn-secondary text-xs px-2" onClick={() => setPicking(picking === slot ? null : slot)}>
                       {image ? 'Change' : 'Choose image'}
                     </button>
-                    {image && <button type="button" className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-2" disabled={busy !== null}
+                    {image && <button type="button" className="port-btn port-btn-secondary text-xs px-2" disabled={busy !== null}
                       onClick={() => setView(image, null)}>Clear</button>}
                   </div>
                 )}
@@ -215,10 +215,10 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                           <h4 className="text-[11px] text-port-text-muted">{SURFACE_MAP_LABELS[type]}{maps.length ? ` · ${maps.length}` : ''}</h4>
                           {!readOnly && (
                             <div className="flex gap-1">
-                              {chosenMode && <button type="button" className="port-btn-secondary text-[11px] min-h-11 pointer-fine:sm:min-h-0 px-2" disabled={busy !== null}
+                              {chosenMode && <button type="button" className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null}
                                 onClick={() => setPending(isPending && pending.mode === chosenMode ? null : { source: image, type, mode: chosenMode })}>Make</button>}
                               {type === 'depth' && <button type="button" title="Estimate depth on this machine with Depth Anything V2 Small"
-                                className="port-btn-secondary text-[11px] min-h-11 pointer-fine:sm:min-h-0 px-2 inline-flex items-center gap-1" disabled={busy !== null}
+                                className="port-btn port-btn-secondary text-[11px] px-2" disabled={busy !== null}
                                 onClick={() => send({ mediaKey: image.mediaKey, kind: image.kind, type, mode: LOCAL_SURFACE_MAP_MODE })}>
                                 {working && !isPending ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <Cpu size={11} aria-hidden="true" />}Local</button>}
                             </div>
@@ -246,7 +246,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
           <h3 className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">3D model</h3>
           {!readOnly && onUpload && (
               <FilePickerButton accept=".glb,model/gltf-binary" disabled={uploading} onChange={(e) => uploadModel(e.target.files?.[0])}
-                className="port-btn-secondary text-xs min-h-11 pointer-fine:sm:min-h-0 px-2 inline-flex items-center gap-1">
+                className="port-btn port-btn-secondary text-xs px-2">
                 {uploading && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}Upload GLB
               </FilePickerButton>
           )}

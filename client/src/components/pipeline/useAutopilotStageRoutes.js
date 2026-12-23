@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getPipelineAutopilotModelMetrics } from '../../services/apiPipeline.js';
 import { getProviders } from '../../services/apiProviders.js';
 import { resolveSeriesRunLlm } from '../../lib/providers/providerAssignments';
+import { isCompositeProviderId } from '../../lib/providers/providerRef.js';
+import useProviderCatalog from '../../hooks/useProviderCatalog.js';
 import { resolveInheritedLlmRoute } from './autopilotLlmRoute';
 
 const EMPTY_ROUTE = {};
@@ -35,7 +37,7 @@ export default function useAutopilotStageRoutes(series) {
   const [editStageLlm, setEditStageLlm] = useState(false);
   const [selectedStageLlm, setSelectedStageLlm] = useState('foundationGate');
   const [selectedStageRole, setSelectedStageRole] = useState('creative');
-  const [providers, setProviders] = useState([]);
+  const [savedProviders, setSavedProviders] = useState([]);
   const [activeProviderId, setActiveProviderId] = useState(null);
   const [modelMetrics, setModelMetrics] = useState(null);
   const [productionScope, setProductionScope] = useState('series');
@@ -73,7 +75,7 @@ export default function useAutopilotStageRoutes(series) {
     getProviders({ silent: true })
       .then((data) => {
         if (canceled) return;
-        setProviders(data?.providers || []);
+        setSavedProviders(data?.providers || []);
         setActiveProviderId(data?.activeProvider || null);
       })
       .catch(() => null); // picker degrades to the "series default" option only
@@ -105,18 +107,27 @@ export default function useAutopilotStageRoutes(series) {
     overrideProvider: providerOverride,
     activeProviderId,
   });
+  const selectedStageRoute = stageLlm?.[selectedStageLlm]?.[selectedStageRole] || EMPTY_ROUTE;
+  // Saved providers plus the custom combinations these routes name: a
+  // combination is never in the saved list.
+  const combinationIds = [...new Set([effProviderId, judgeProviderOverride, selectedStageRoute.providerOverride])]
+    .filter(isCompositeProviderId).join(' ');
+  const catalog = useProviderCatalog(!!combinationIds);
+  const providers = useMemo(
+    () => [...savedProviders, ...combinationIds.split(' ').map(catalog.resolveRef).filter(Boolean)],
+    [savedProviders, combinationIds, catalog.resolveRef],
+  );
   const runRoute = useMemo(
     () => resolveInheritedLlmRoute(providers, {
       baseProviderId: effProviderId, baseModel: effModel, baseEffort: effortOverride,
     }),
     [providers, effProviderId, effModel, effortOverride],
   );
-  // A pin naming a provider that is gone or disabled is a SOFT default server
-  // side — the run quietly falls back to the active provider. Say so rather than
-  // asserting a provider that won't run (only once the list has loaded, or a
-  // slow fetch would flash the warning on a perfectly good pin).
+  // The server stops a run whose provider is gone or disabled. Say so up front
+  // (only once the lists have loaded, or a slow fetch would flash the warning on
+  // a perfectly good pick).
   const effProvider = runRoute.provider;
-  const effProviderUnavailable = !!effProviderId && providers.length > 0
+  const effProviderUnavailable = !!effProviderId && savedProviders.length > 0 && !catalog.loading && !catalog.error
     && (!effProvider || effProvider.enabled === false);
   const providerModels = runRoute.models;
   // What the picked effort ACTUALLY runs as: the server clamps a level the
@@ -134,7 +145,6 @@ export default function useAutopilotStageRoutes(series) {
     [providers, effProviderId, effModel, effortOverride, judgeProviderOverride, judgeModelOverride, judgeEffortOverride],
   );
   const { providerId: judgeProviderId, model: judgeModel, models: judgeModels, effort: judgeEffort } = judgeRoute;
-  const selectedStageRoute = stageLlm?.[selectedStageLlm]?.[selectedStageRole] || EMPTY_ROUTE;
   const isJudgeStage = selectedStageRole === 'judge';
   const stageBaseProviderId = isJudgeStage ? judgeProviderId : effProviderId;
   const stageBaseModel = isJudgeStage ? judgeModel : effModel;

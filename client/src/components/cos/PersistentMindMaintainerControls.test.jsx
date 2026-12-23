@@ -106,12 +106,13 @@ describe('PersistentMindMaintainerControls', () => {
   it('rehearses the saved app scope without enabling the role or saving config', async () => {
     api.getPersistentMindMaintainer.mockResolvedValue({ ...initial, role: { ...initial.role, appIds: ['example'] } });
     api.previewPersistentMindMaintenance.mockResolvedValue({
-      complete: true, apps: [{ appId: 'example', complete: true, issues: [{}], pullRequests: [] }],
-      decisions: [{ appId: 'example', kind: 'issue', outcome: 'would-queue' }],
+      complete: false, blockers: [{ source: 'peer-ownership', reason: 'peer-registry-unavailable' }],
+      apps: [{ appId: 'example', complete: true, issues: [{}, {}], eligibleCount: 1, pullRequests: [{}] }],
     });
     render(<PersistentMindMaintainerControls />);
     fireEvent.click(await screen.findByRole('button', { name: 'Rehearse maintenance' }));
-    expect(await screen.findByText(/1 candidates for queueing; nothing was queued/)).toBeVisible();
+    expect(await screen.findByText('Example app: 2 issues, 1 ready to claim · 1 PR')).toBeVisible();
+    expect(screen.getByText('peer registry unavailable')).toBeVisible();
     expect(api.previewPersistentMindMaintenance).toHaveBeenCalledWith({ silent: true });
     expect(api.updateCosConfig).not.toHaveBeenCalled();
     expect(screen.getByText(/Saved role: Disabled/)).toBeVisible();

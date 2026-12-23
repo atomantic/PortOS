@@ -504,8 +504,8 @@ const PRODUCERS = [
     source: 'idea-workbench',
     label: 'Idea Workbench',
     async gather(limit) {
-      const { listDrafts } = await import('./brain/ideaWorkbenchStore.js');
-      return listDrafts(limit, ['ready', 'failed']);
+      const { listSketches } = await import('./creativeSketches/store.js');
+      return listSketches({ source: 'idea', statuses: ['ready', 'failed'], limit });
     },
     map(draft) {
       return {
@@ -706,6 +706,7 @@ const PRODUCERS = [
       const metadata = action.metadata && typeof action.metadata === 'object' && !Array.isArray(action.metadata)
         ? action.metadata
         : {};
+      const dailyPost = action.id === 'daily-post';
       return {
         id: `product:${action.id}`,
         sourceRef: action.id,
@@ -714,8 +715,9 @@ const PRODUCERS = [
         summary: action.detail || '',
         timestamp: action.timestamp || null,
         severity: ['critical', 'high', 'medium', 'normal'].includes(action.severity) ? action.severity : 'normal',
-        // Lets the POST prompt funnel tell this surface apart.
-        drillTo: action.id === 'daily-post' ? `${action.link}?from=review` : action.link || '/review',
+        // Starts one drill at once; `from` lets the POST prompt funnel tell this surface apart.
+        drillTo: dailyPost ? `${action.link}?start=one&from=review` : action.link || '/review',
+        ...(dailyPost ? { drillLabel: 'One drill, about a minute' } : {}),
         nextAction: 'Open',
         required: false,
         isRecommendation: true,

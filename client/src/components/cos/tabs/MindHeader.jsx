@@ -63,7 +63,7 @@ function MindIconAction({ label, icon: Icon, pending = false, disabled = false, 
         aria-busy={pending || undefined}
         disabled={disabled || pending}
         onClick={onClick}
-        className="flex size-9 items-center justify-center rounded-lg border border-port-border text-port-text hover:border-port-accent hover:bg-port-accent/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-port-accent disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:size-11"
+        className="flex size-9 items-center justify-center rounded-lg border border-port-border text-port-text hover:border-port-accent hover:bg-port-accent/10 focus-visible:outline-2 focus-visible:outline-port-accent disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:size-11"
       >
         {pending ? <RefreshCw size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Icon size={16} aria-hidden="true" />}
       </button>

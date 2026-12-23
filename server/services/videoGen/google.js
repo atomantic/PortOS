@@ -156,8 +156,7 @@ async function runGoogleVideo(job, jobId, {
     for (const path of referenceImagePaths) referenceImages.push((await inlineFrame(path, null)).image);
     if (entry.aborted) return finishFailure('Canceled');
     const request = buildGoogleVideoRequest({ ...spec, image: start?.image ?? null, lastImage: end?.image ?? null, referenceImages });
-    entry.operationName = await submitGoogleOperation(config, spec.modelId, request.body, { signal });
-    markSubmitted();
+    entry.operationName = await submitGoogleOperation(config, spec.modelId, request.body, { signal, onAccepted: markSubmitted });
     meta.googleOperationName = entry.operationName;
 
     emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering on Google…');

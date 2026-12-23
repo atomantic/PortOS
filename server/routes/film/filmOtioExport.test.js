@@ -41,7 +41,7 @@ const { default: router } = await import('../writersRoom.js');
 const { getProject } = await import('../../services/videoTimeline/local.js');
 const { filmOtioPlan } = await import('../../services/writersRoom/filmOtioExport.js');
 const { filmShotSourceWindow } = await import('../../lib/film/retime/shotSourceWindow.js');
-const { findFfmpeg, probeFrameCount, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
+const { findFfmpeg, probeFrameCount, probeMediaTags, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
 const { withSeekableStoredZip64 } = await import('../../lib/projectBundles/seekableStoredZip64.js');
 const app = express();
 app.use(express.json());
@@ -240,6 +240,27 @@ it('plans a baked clip of the exact timeline length for retimed, reversed and mi
   ]);
   expect(picture.markers.map(marker => [marker.name, marker.marked_range.start_time.value])).toEqual([['Shot 4: hold last frame', 192]]);
 });
+
+it.skipIf(!ffmpeg)('packages an uploaded take without the place it was filmed, and leaves the library file as it is', async () => {
+  const { base, revision } = await setup('Located Film', [], '[[CHAPTER one | One]]\nINT. ROOM\n[[SHOT a 2s]]\n[[TAKE one.mp4]]\nRun.');
+  const take = join(ROOT(), 'videos', 'one.mp4');
+  await mkdir(join(ROOT(), 'videos'), { recursive: true });
+  const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=24', '-t', '10',
+    '-pix_fmt', 'yuv420p', '-metadata', 'location=+12.3456-045.6789/', take] });
+  expect(made.ok, made.reason).toBe(true);
+  const res = await download(base, { target: 'film', draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null });
+  expect(res.status, res.body.toString().slice(0, 500)).toBe(200);
+  const archive = join(scratch, 'located.zip');
+  await writeFile(archive, res.body);
+  await withSeekableStoredZip64(archive, async reader => {
+    expect(reader.entries.map(entry => entry.name).sort()).toEqual(['media/video-1.mp4', 'timeline.otio']);
+    const path = join(scratch, 'located.mp4');
+    await writeFile(path, await reader.readSmall('media/video-1.mp4', 20 * 1024 * 1024));
+    expect(await probeMediaTags(path)).not.toHaveProperty('location');
+    expect(await probeFrameCount(path)).toBe(240);
+  });
+  expect(await probeMediaTags(take)).toHaveProperty('location');
+}, 60_000);
 
 // Small grayscale frames, so encodes of one source frame compare as nearly equal.
 const grayFrames = async (path, filter = '') => {

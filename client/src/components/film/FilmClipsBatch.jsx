@@ -52,7 +52,7 @@ function ClipRow({ shot, onOpenShot }) {
  * clip, `waiting` the `{ jobId, shotId }` still queued, `failed` the failed clips by shot id (from `useFilmShotJobs`) and `loadError` why that list could not be read.
  * `onOpenShot(shot)` selects a shot from a preview or skipped row.
  */
-export default function FilmClipsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, waiting = NO_WAITING, failed = NO_FAILED, loadError = null }) {
+export default function FilmClipsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, waiting = NO_WAITING, failed = NO_FAILED, loadError = null, practiceOffer = false }) {
   const [open, setOpen] = useState(false);
   const [lane, setLane] = useState('');
   const [model, setModel] = useState('');
@@ -155,7 +155,7 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
         </button>
       </div>
       {loadError && <p role="alert" className="mt-1 text-[11px] text-port-error">Could not read the clips in the render queue: {loadError}</p>}
-      <BatchQueueStrip noun="clip" rendering={rendering} failedCount={failedShots.size} queue={queue} />
+      <BatchQueueStrip noun="clip" rendering={rendering} failedCount={failedShots.size} queue={queue} practiceOffer={practiceOffer} />
       <BatchWaitingList noun="clip" waiting={waiting} scenes={scenes} />
       {blocked && <p className="mt-1 text-[11px] text-port-text-muted">{blocked}</p>}
       {open && !blocked && (

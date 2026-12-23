@@ -347,6 +347,7 @@ const projectEntitySummary = (record) => (record && !isTombstone(record)
   ? {
     status: record.status || null,
     archived: !!record.archived,
+    sourceRef: record.sourceRef,
     sortKey: memoryRecencyMs(record) || safeDate(record.updatedAt || record.createdAt),
     searchableText: searchText(record),
   }
@@ -408,7 +409,8 @@ export async function getLinkByUrl(url) {
 /**
  * One page of entity records (people, projects, ideas, admin, memories) with
  * stable cursor pagination, query-wide search, status filter, and compact row
- * projections for memory list items.
+ * projections for memory list items. `sourceRefs` (a Set or Map) keeps only the
+ * records imported from one of those sources.
  */
 export async function getEntityPage(type, options = {}) {
   const {
@@ -418,6 +420,7 @@ export async function getEntityPage(type, options = {}) {
     limit = 25,
     offset = 0,
     includeArchived = false,
+    sourceRefs,
   } = options;
   const boundedLimit = Math.min(Math.max(1, limit), 100);
   const rows = await resolveRecordIndex(entitySummaryIndex, type, 0);
@@ -427,6 +430,7 @@ export async function getEntityPage(type, options = {}) {
     if (!summary) return false;
     if (!includeArchived && summary.archived) return false;
     if (status && summary.status !== status) return false;
+    if (sourceRefs && !sourceRefs.has(summary.sourceRef)) return false;
     if (searchLower && !summary.searchableText.includes(searchLower)) return false;
     return true;
   });

@@ -83,13 +83,13 @@ export const manuscriptViewQuerySchema = z.object({ type: z.string().optional() 
 export const povRewriteSchema = z.object({
   povCharacterId: z.string().trim().min(1).max(120),
   sourceStage: z.enum(MANUSCRIPT_STAGE_IDS).optional(),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 
 // Reverse-outline and continuity extraction share provider overrides and a forced rerun.
 export const manuscriptAnalysisGenerateSchema = z.object({
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
   force: z.boolean().optional(),
 });

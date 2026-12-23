@@ -1,5 +1,6 @@
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
+import { Link } from '../../../lib/router/index.js';
 import { Loader2, Music, Sparkles, Trash2, Upload, Wand2 } from '../../icons';
 import { musicEngineReadinessMessage } from '../../../../../server/lib/generationModes.js';
 import {
@@ -237,7 +238,7 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
                 <p className="text-xs text-port-warning">
                   {musicEngineReadinessMessage(activeEngine, activeEngineReason)}
                   {activeEngineReason === 'runtime-unavailable' && activeEngine.installEnv ? (
-                    <> Run <code className="text-gray-300">{activeEngine.installEnv}=1 bash scripts/setup-image-video.sh</code> to install its runtime.</>
+                    <> Install its runtime from <Link to="/music/generate/render" className="underline">Music → Generate</Link>.</>
                   ) : null}
                 </p>
               ) : null}

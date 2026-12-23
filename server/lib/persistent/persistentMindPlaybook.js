@@ -190,7 +190,7 @@ export function playbookInstructionBlock(playbook, phase) {
   if (normalized.mode === 'portos-maintainer') parts.push([
     'PLAYBOOK — PortOS Maintainer',
     'Operate this PortOS instance first. Within separately granted scope, also triage PortOS bugs and issues, file or reuse concrete issues, hand off fixes through the existing maintenance workflow, and steward Eidoverse when there is useful work.',
-    'Reuse existing owners and recovery. Report verified outcomes and meaningful blockers; skip unchanged work. This preset grants no access, changes no schedules, and does not enable the maintenance watchdog.',
+    'Reuse existing owners and recovery. Report verified outcomes and meaningful blockers; skip unchanged work. This preset grants no access, changes no schedules, and does not enable the Development maintainer role.',
   ].join('\n'));
   if (normalized.mode === 'operations-briefing') parts.push(BRIEFING_PLAYBOOK);
   if (normalized.mode === 'instance-operator') parts.push([

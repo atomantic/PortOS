@@ -463,10 +463,26 @@ describe('AppDetailView fetch lifecycle', () => {
 
     getApp.mockRejectedValueOnce(new Error('Refresh failed'));
     await act(async () => emitSocket('apps:changed', { appId: 'app-2' }));
-    expect(screen.queryByText('Repository Path')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh this app');
+    expect(screen.getByText('Repository Path')).toBeInTheDocument();
     getApp.mockResolvedValueOnce({ ...APP, id: 'app-2', name: 'Recovered App' });
     await act(async () => emitSocket('apps:changed', { appId: 'app-2' }));
     expect(screen.getByRole('heading', { name: 'Recovered App' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps an open editor and its unsaved values through a failed refresh, and retries in place', async () => {
+    getApp.mockResolvedValue(APP);
+    renderDetail('/apps/app-1/overview?appTab=general');
+    const description = await screen.findByLabelText('Description');
+    fireEvent.change(description, { target: { value: 'Unsaved draft' } });
+    getApp.mockRejectedValueOnce(new Error('Refresh failed'));
+    await act(async () => emitSocket('apps:changed', { appId: APP.id }));
+    expect(screen.getByLabelText('Description')).toHaveValue('Unsaved draft');
+    // The drawer isolates the page behind it, so the alert is read past that.
+    fireEvent.click(within(screen.getByRole('alert', { hidden: true })).getByRole('button', { name: 'Retry', hidden: true }));
+    await waitFor(() => expect(screen.queryByRole('alert', { hidden: true })).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Description')).toHaveValue('Unsaved draft');
   });
 
   it('filters other-app events, preserves fleet invalidation, and coalesces to the newest refresh', async () => {

@@ -83,11 +83,15 @@ function renderCommissionStyleSource({ universe = null, board = null, images = [
  * `universeMissing` is true when the configured universe no longer exists, so
  * the directive drops it from the planner's scope instead of pointing a series
  * at a deleted universe.
+ *
+ * `lookOnly` is for a writer that gets text alone and must find its own subjects: no
+ * image list, and a board with a composed style sends that instead of its item notes,
+ * which pull new ideas back to the pinned pictures.
  */
-export async function resolveCommissionStyleSource(commission) {
+export async function resolveCommissionStyleSource(commission, { lookOnly = false } = {}) {
   const constraints = commission?.brief?.constraints || {};
   const universeId = isNonBlankStr(constraints.universeId) ? constraints.universeId : null;
-  const slots = COMMISSION_STYLE_REFERENCE_IMAGES_MAX;
+  const slots = lookOnly ? 0 : COMMISSION_STYLE_REFERENCE_IMAGES_MAX;
   const universe = universeId
     ? await orSkipMissing(`universe ${universeId}`, resolveUniverseStyleSource(universeId, { imageSlots: slots }), null)
     : null;
@@ -106,7 +110,9 @@ export async function resolveCommissionStyleSource(commission) {
   const universeMissing = !!universeId && !universe;
   if (!universe && !board && !universeMissing) return null;
   const images = [...universeImages, ...boardImages];
-  const text = renderCommissionStyleSource({ universe, board, images });
+  const look = lookOnly && isNonBlankStr(board?.stylePrompt)
+    ? { name: board.name, stylePrompt: board.stylePrompt, styleNegative: board.styleNegative } : board;
+  const text = renderCommissionStyleSource({ universe, board: look, images });
   return {
     universeId: universe ? universeId : null,
     universeName: universe?.name || null,
