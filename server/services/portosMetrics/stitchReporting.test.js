@@ -70,6 +70,7 @@ describe('sendStitchReport', () => {
     expect(state.settings[STITCH_SETTINGS_KEY].lastError).toMatch(/not signed in/);
     expect(state.settings[STITCH_SETTINGS_KEY].lastSentAt).toBeNull();
 
+    const before = JSON.stringify(state.settings);
     const dry = vi.fn(async () => ok('{}'));
     await expect(sendStitchReport({ dryRun: true, deps: deps(dry) })).resolves.toMatchObject({ dryRun: true });
     expect(dry.mock.calls[0][1]).toContain('--dry-run');
@@ -106,7 +107,6 @@ describe('configuration changes during a send', () => {
     const d = { ...deps(spawn), loadCli: vi.fn(() => gate.promise) };
     const sending = sendStitchReport({ deps: d });
     await vi.waitFor(() => expect(d.loadCli).toHaveBeenCalled());
-    const before = JSON.stringify(state.settings);
     await change();
     const afterChange = JSON.stringify(state.settings);
     gate.resolve('/runtime/stitch.js');
