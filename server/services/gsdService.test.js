@@ -34,6 +34,7 @@ describe('getGsdProject config.json', () => {
     ['an empty file', ''],
     ['a non-object', '[]'],
     ['a non-string mode', '{"mode": {}}'],
+    ['a non-string depth', '{"depth": {}}'],
   ])('flags %s and keeps phases and actions', async (_label, content) => {
     await writeConfig(content);
     const { id } = mocks.apps[0];
@@ -50,10 +51,13 @@ describe('getGsdProject config.json', () => {
     expect(await getGsdProject(mocks.apps[0].id)).toMatchObject({ config: null, configError: 'unreadable' });
   });
 
-  it('raises no flag for a missing file or an empty object', async () => {
+  it('raises no flag for a missing file, and keeps every key of a valid one', async () => {
     expect(await getGsdProject(mocks.apps[0].id)).toMatchObject({ config: null, configError: null });
-    await writeConfig('{}');
+    const config = { mode: 'yolo', depth: null, workflow: { research: true } };
+    await writeConfig(JSON.stringify(config));
     mocks.apps[0].id = `config-app-${++sequence}`;
-    expect(await getGsdProject(mocks.apps[0].id)).toMatchObject({ config: {}, configError: null });
+    const project = await getGsdProject(mocks.apps[0].id);
+    expect(project.config).toEqual(config);
+    expect(project.configError).toBeNull();
   });
 });

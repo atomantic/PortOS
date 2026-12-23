@@ -38,6 +38,9 @@ describe('GsdProjectHeader config notice', () => {
     const { rerender } = render(<GsdProjectHeader appId="example-app" project={{ configError: 'malformed' }} onRefresh={() => {}} />);
     expect(screen.getByRole('status')).toHaveTextContent('config.json is not valid');
 
+    rerender(<GsdProjectHeader appId="example-app" project={{ configError: 'unreadable' }} onRefresh={() => {}} />);
+    expect(screen.getByRole('status')).toHaveTextContent('config.json could not be read');
+
     rerender(<GsdProjectHeader appId="example-app" project={{ configError: null }} onRefresh={() => {}} />);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
