@@ -23,6 +23,8 @@ const MACHINE_LOCAL_PATHS = Object.freeze([
   { path: 'datadog.json', reason: 'Machine-local DataDog API and application keys — never export credentials', atomicTemp: true, tempReason: 'Unpublished DataDog credential writes' },
   { path: 'auth-sessions.json', reason: 'Machine-local authentication session hashes — never export active sessions', atomicTemp: true, tempReason: 'Unpublished authentication session writes' },
   { path: 'cos/.runner-auth-token', reason: 'Machine-local CoS runner bearer authentication secret — never export or restore', atomicTemp: true, tempReason: 'Unpublished CoS runner bearer token writes' },
+  // The runner keeps running over the restart of a file restore, and these are its live processes.
+  { path: 'cos/runner-state.json', reason: 'Process numbers of the agents the CoS runner of this machine runs', atomicTemp: true },
   // The retired OpenClaw integration's directory holds its runtime auth token until the user deletes it.
   { path: 'openclaw', kind: 'directory', reason: 'Machine-local credentials of the retired OpenClaw integration' },
   // Restore keeps the local login even after the Social Agents feature was retired.
