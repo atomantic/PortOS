@@ -35,7 +35,7 @@ vi.mock('../lib/workTracker.js', async (importActual) => {
   }
 })
 
-import { linkedIssueIntentFingerprint } from '../lib/modelAbuseGuard.js'
+import { detectDeterministicModelAbuseSignals, linkedIssueIntentFingerprint } from '../lib/modelAbuseGuard.js'
 import {
   listExternalOpenPullRequests,
   eligibilityRejectionContentMatches,
@@ -306,6 +306,34 @@ describe('pr-reviewer model-abuse preflight', () => {
     expect(await runPrReviewerSecurityScan({ app, detectPatchDefects: true }))
       .toMatchObject({ ok: true, passed: true })
     expect(runModelAbuseScanMock).toHaveBeenCalledTimes(3)
+  })
+
+  // gh 2.97.0+ withholds captured text with an escape byte until it is given its flag; older versions fail on that flag.
+  it.each([
+    ['asks for the flag', (flagged) => (flagged ? null : 'the diff contains terminal escape sequences; pass --allow-escape-sequences to output it anyway'), 2],
+    ['does not know the flag', (flagged) => (flagged ? 'unknown flag: --allow-escape-sequences' : null), 1],
+  ])('flags a diff that holds a terminal escape byte when gh %s', async (_label, refusal, diffReads) => {
+    routeGh({ prs: [listedPr(12, 'contributor-a', 'b'.repeat(40))] })
+    const route = execGhMock.getMockImplementation()
+    execGhMock.mockImplementation(async (args) => {
+      if (args[1] !== 'diff') return route(args)
+      const message = refusal(args.includes('--allow-escape-sequences'))
+      if (message) throw new Error(message)
+      return 'diff --git a/log.txt b/log.txt\n+\u001b[8mhidden\u001b[0m'
+    })
+    runModelAbuseScanMock.mockImplementation(async ({ content, source }) => ({
+      ...guardVerdict(false), findings: detectDeterministicModelAbuseSignals(content, { source }),
+    }))
+
+    const result = await runPrReviewerSecurityScan({ app })
+    expect(result).toMatchObject({
+      ok: true, passed: false, reviewInputs: [],
+      reports: [{ number: 12, safe: false, headRefOid: 'b'.repeat(40), securityFindings: [{ category: 'hidden-unicode' }] }],
+    })
+    // The report names the byte and never carries it.
+    expect(result.reports[0].findings).toContain('U+001B ×2')
+    expect(JSON.stringify(result)).not.toContain('\\u001b')
+    expect(execGhMock.mock.calls.filter(([args]) => args[1] === 'diff')).toHaveLength(diffReads)
   })
 
   it('fails the scan closed when a PR commit log cannot be read', async () => {

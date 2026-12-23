@@ -14,6 +14,7 @@ import { execGh, ensureForgeReachable } from './github/github.js';
 import { getSelfLogin } from './prWatcher/discovery.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
+import { readPullRequestDiff } from '../lib/github/ghRawOutput.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { githubApiHost, githubRepoSpec } from '../lib/workTracker.js';
 import { isListedPrReviewerAuthor } from '../lib/prReviewerAuthors.js';
@@ -405,7 +406,7 @@ async function fetchPullRequestCommits(number, repoSpec, runGh) {
 
 async function readPullRequestChanges(pr, target, runGh) {
   const [diff, commits] = await Promise.all([
-    runGh(['pr', 'diff', String(pr.number), '--repo', target.repoSpec]).catch(() => null),
+    readPullRequestDiff(runGh, pr.number, target.repoSpec).catch(() => null),
     fetchPullRequestCommits(pr.number, target.repoSpec, runGh),
   ]);
   return { diff, commits };
