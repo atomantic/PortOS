@@ -1835,6 +1835,20 @@ describe('shown times match what the queue path dispatches', () => {
     expect((await statusOf()).idleUntil).toBeUndefined()
   })
 
+  it.each([
+    ['its slot ties the recheck', '2026-01-05T04:00:00.000Z', {}],
+    ['its failure cooldown ends later', '2026-01-05T08:00:00.000Z', coolingUntil('2026-01-05T10:00:00Z')],
+  ])('is not draining when one app is parked and another waits: %s', async (_name, recheck, waiting) => {
+    clock('2026-01-05T03:00:00Z')
+    useApps(['app-1', 'app-2'])
+    drain({ type: 'cron', cronExpression: '0 * * * *' }, {
+      'app-1': record({ parkedUntil: recheck }), 'app-2': record(waiting)
+    })
+    const { nextRunAt, idleUntil } = await statusOf()
+    expect(idleUntil).toBe(nextRunAt)
+    expect((await upcomingOf()).eligibleAt).toBe(at(idleUntil))
+  })
+
   it('counts an app with no record as tracked, as Upcoming does', async () => {
     useApps(['app-1', 'app-2'])
     drain({}, { 'app-2': record({ parkedUntil: new Date(Date.now() + HOUR_MS).toISOString() }) })

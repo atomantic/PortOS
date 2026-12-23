@@ -107,14 +107,18 @@ function scopeChecker(taskType, options) {
 
 // When the queue path can next run a task: now if any scope is due, otherwise
 // the earliest later time of any scope. Upcoming Tasks and the schedule cards
-// both read this.
+// both read this. `waitsOutsidePark` is true when any of those later times is
+// something other than a park recheck.
 async function predictRun(scopes, checkScope, now) {
   const checks = await mapWithConcurrency(scopes, 8, checkScope);
-  const [next = null] = checks
+  const later = checks
     .map(check => ({ at: Date.parse(check.nextRunAt), reason: check.reason }))
-    .filter(candidate => candidate.at > now)
-    .sort((a, b) => a.at - b.at);
-  return { ready: checks.some(check => check.shouldRun), next };
+    .filter(candidate => candidate.at > now);
+  return {
+    ready: checks.some(check => check.shouldRun),
+    nextAt: later.length ? Math.min(...later.map(candidate => candidate.at)) : null,
+    waitsOutsidePark: later.some(candidate => candidate.reason !== TASK_READINESS_REASON.PERPETUAL_PARKED)
+  };
 }
 
 /**
@@ -123,19 +127,19 @@ async function predictRun(scopes, checkScope, now) {
  * itself, whatever the global readiness check says.
  *
  * A perpetual task that is due carries no time: its card says it is draining.
- * `idleUntil` marks one that is neither due nor running and waits for a time
- * that is not a park recheck (its first cron slot, or a failure cooldown).
+ * `idleUntil` marks one that is neither due nor running while some scope waits
+ * for something other than a park recheck (a first cron slot, or a failure
+ * cooldown).
  */
 async function statusForScopes(taskType, interval, scopes, check, { checkScope, hasActiveTask, now }) {
   if (!interval.enabled) return check;
   if (scopes.length === 0) return { shouldRun: false, reason: TASK_READINESS_REASON.ON_DEMAND_ONLY };
-  const { ready, next } = await predictRun(scopes, checkScope, now);
+  const { ready, nextAt, waitsOutsidePark } = await predictRun(scopes, checkScope, now);
   const { nextRunAt: _globalNextRunAt, ...verdict } = check;
   if (ready) return interval.perpetual ? verdict : { ...verdict, nextRunAt: new Date(now).toISOString() };
-  if (!next) return verdict;
-  const nextRunAt = new Date(next.at).toISOString();
-  const idle = interval.perpetual && next.reason !== TASK_READINESS_REASON.PERPETUAL_PARKED
-    && !hasActiveTask(taskType);
+  if (nextAt === null) return verdict;
+  const nextRunAt = new Date(nextAt).toISOString();
+  const idle = interval.perpetual && waitsOutsidePark && !hasActiveTask(taskType);
   return { ...verdict, nextRunAt, ...(idle && { idleUntil: nextRunAt }) };
 }
 
@@ -540,8 +544,7 @@ export async function getUpcomingTasks(limit = 10) {
     // soonest future time across all scopes still wakes the daemon.
     const overrideByApp = new Map(activeApps.map((app, i) => [app.id, activeAppOverrides[i]?.[taskType]]));
     const scopes = dispatchScopes(taskType, interval, activeApps, id => overrideByApp.get(id));
-    const { ready, next } = await predictRun(scopes, scopeChecker(taskType, readinessOptions), now);
-    const nextScheduledAt = next?.at ?? null;
+    const { ready, nextAt: nextScheduledAt } = await predictRun(scopes, scopeChecker(taskType, readinessOptions), now);
     // No due or wall-clock candidate (a plain on-demand task, or one blocked by
     // a weekday or dependency gate) has no place in an upcoming preview.
     if (!ready && nextScheduledAt === null) continue;
