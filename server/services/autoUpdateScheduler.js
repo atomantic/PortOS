@@ -210,27 +210,6 @@ async function standDown(reason, detail) {
 const shortSha = (sha) => sha.slice(0, 10);
 
 /**
- * Which incoming commit `main` may move to: the newest one CI passed.
- *
- * @returns {Promise<{commit: string|null} | {waiting: true} | {unknown: string}>}
- *   a null commit follows origin's default branch, because there is no CI to wait for.
- */
-async function ciTargetFor(branch) {
-  const { readCiPassedCommit } = await import('./ciPassedCommit.js'); // deferred: boot closure is capped
-  const answer = await readCiPassedCommit(branch);
-  if (answer.state === 'none') return { commit: null };
-  if (answer.state !== 'passed') return { unknown: answer.detail };
-  const ancestryOf = (ref) => execGit(['merge-base', '--is-ancestor', answer.sha, ref], PATHS.root, { ignoreExitCode: true })
-    .then((result) => result.exitCode, () => null);
-  if (await ancestryOf(`refs/remotes/origin/${branch}`) !== 0) {
-    return { unknown: `the commit CI passed (${shortSha(answer.sha)}) is not on origin/${branch}` };
-  }
-  const held = await ancestryOf('HEAD');
-  if (held === 0) return { waiting: true };
-  return held === 1 ? { commit: answer.sha } : { unknown: `could not compare ${shortSha(answer.sha)} with this checkout` };
-}
-
-/**
  * Is there anything to update TO on this channel?
  *
  * @returns {Promise<{available: boolean, detail: string, reason?: string, commit?: string|null}>}
@@ -246,7 +225,8 @@ async function updateAvailableFor(channel, status, verdict) {
   // skip a real update.
   let waiting = null;
   if (verdict.behind > 0) {
-    const target = await ciTargetFor(verdict.defaultBranch);
+    const { ciPassedTarget } = await import('./ciPassedCommit.js'); // deferred: boot closure is capped
+    const target = await ciPassedTarget(verdict.defaultBranch);
     if (target.unknown) return { available: false, reason: 'ci-check-unavailable', detail: target.unknown };
     if (!target.waiting) {
       const detail = target.commit

@@ -11,16 +11,24 @@ const injected = vi.hoisted(() => ({ repo: null, data: `${process.env.TMPDIR || 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => injected.data, extraOverrides: () => ({ root: injected.repo }) }));
 
+const ci = vi.hoisted(() => ({ origin: null, runs: null }));
+vi.mock('../lib/gitRemote.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, getOriginInfo: (...args) => (ci.origin ? Promise.resolve(ci.origin) : actual.getOriginInfo(...args)) };
+});
+vi.mock('./github/github.js', async (importOriginal) => ({ ...await importOriginal(), execGh: async () => JSON.stringify(ci.runs) }));
+
 const { ensureLatest } = await import('./git.js');
 
 // A fast-forward of the PortOS source checkout onto new lockfiles must queue a
 // dependency reconcile (#17511); a fast-forward that leaves them alone must not.
-describe.skipIf(SKIP_HEAVY_INTEGRATION)('ensureLatest dependency reconcile marker', () => {
+describe.skipIf(SKIP_HEAVY_INTEGRATION)('ensureLatest on the PortOS checkout', () => {
   let sandbox;
   afterEach(async () => {
     if (sandbox) await destroyGitSandbox(sandbox.scratch);
     sandbox = null;
     rmSync(injected.data, { recursive: true, force: true });
+    ci.origin = null;
   });
 
   const advanceOrigin = async (file, body) => {
@@ -51,5 +59,23 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('ensureLatest dependency reconcile marke
     const repo = await advanceOrigin('notes.txt', 'hello\n');
     expect(await ensureLatest(repo)).toMatchObject({ success: true });
     expect(isDependencyReconcilePending(injected.data)).toBe(false);
+  });
+
+  it('moves the PortOS checkout no further than the newest commit CI passed', async () => {
+    const repo = await advanceOrigin('notes.txt', 'hello\n');
+    const other = join(sandbox.scratch, 'other');
+    const head = async (dir) => (await execGit(['rev-parse', 'HEAD'], dir)).stdout.trim();
+    const passed = await head(other);
+    await execGit(['commit', '--allow-empty', '-m', 'not checked yet'], other);
+    await execGit(['push', 'origin', 'HEAD:main'], other);
+    ci.origin = { hasOrigin: true, isGithub: true, owner: 'example', repo: 'portos' };
+    ci.runs = { total_count: 1, workflow_runs: [{ head_sha: passed }] };
+
+    expect(await ensureLatest(repo)).toMatchObject({ success: true });
+    expect(await head(repo)).toBe(passed);
+    expect(await ensureLatest(repo)).toMatchObject({ success: true, skipped: 'waiting-for-ci' });
+    ci.runs = { message: 'unreadable' };
+    expect((await ensureLatest(repo)).skipped).toMatch(/^ci-check-unavailable/);
+    expect(await head(repo)).toBe(passed);
   });
 });
