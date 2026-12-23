@@ -140,7 +140,8 @@ function catalogScopeRules(category, exempt, priorityScope) {
   if (exempt ? !p3.length : !(p0.length || p2.length || p3.length)) return [];
   const flags = [['p0', exempt ? [] : p0], ['p2', exempt ? [] : p2], ['p3', p3]]
     .map(([tier, ids]) => (ids.length ? ` --${tier}=${ids.join(',')}` : '')).join('');
-  const command = `\`npm run audit:areas -- --inventory${exempt ? ' --keep-p3' : ''}${flags}\``;
+  // -s keeps npm's banner out of the one-line-per-file output.
+  const command = `\`npm run -s audit:areas -- --inventory${exempt ? ' --keep-p3' : ''}${flags}\``;
   if (exempt) return [`- ${DORMANT_STAYS_IN} Do not skip or down-rank them because the feature is unused. To see which files they are: ${command}`];
   return [
     `- Do not match paths to areas by hand. Run ${command}. It prints one \`tier path\` line per tracked file (P1: in no listed area); redirect or filter it to your domain.`,

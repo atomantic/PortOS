@@ -159,7 +159,9 @@ function parseOptions(args) {
     }
     if (flag === '--exclude') options.excludes.push(value);
     else if (flag === '--exclude-area') {
-      for (const id of value.split(',').filter(Boolean)) {
+      const ids = value.split(',').filter(Boolean);
+      if (!ids.length) throw new Error('--exclude-area requires a value');
+      for (const id of ids) {
         const area = getFeatureArea(id);
         if (!area) throw new Error(`Unknown feature area: ${id}`);
         options.excludes.push(...area.codeGlobs);
