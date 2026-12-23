@@ -359,6 +359,58 @@ describe('taskSchedule', () => {
         expect(claim.status).toBe('ready')
       })
 
+      it('wakes for a parked app even while another app is ready', async () => {
+        const soon = new Date(Date.now() + 20 * 60 * 1000).toISOString()
+        mockSchedule({
+          tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } },
+          executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp: {
+            'app-2': { lastRun: null, count: 0, parkedUntil: soon }
+          } } }
+        })
+        const claim = (await getUpcomingTasks(50)).find(t => t.taskType === 'claim-issue')
+        expect(claim).toMatchObject({ status: 'ready', nextScheduledAt: Date.parse(soon) })
+      })
+
+      it('shows an elapsed park outside the cron hours as scheduled for the next covered slot', async () => {
+        vi.useFakeTimers()
+        vi.setSystemTime(new Date('2026-01-05T03:00:00Z')) // Monday 03:00 (UTC wall clock below)
+        const actual = await vi.importActual('./eventScheduler.js')
+        parseCronToNextRun.mockImplementation((expr, from, _timezone, ...rest) =>
+          actual.parseCronToNextRun(expr, from, 'UTC', ...rest))
+        getLocalParts.mockImplementation(date => ({ hour: date.getUTCHours(), dayOfWeek: date.getUTCDay() }))
+        const parked = parkedUntil => ({ lastRun: null, count: 0, parkedUntil })
+        const schedule = (perApp) => mockSchedule({
+          tasks: { 'claim-issue': { type: 'cron', cronExpression: '0 9-17 * * *', perpetual: true, enabled: true } },
+          executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp } }
+        })
+        const nineAm = Date.parse('2026-01-05T09:00:00Z')
+        const elapsed = parked('2026-01-04T12:00:00Z')
+
+        schedule({ 'app-1': elapsed, 'app-2': elapsed })
+        const claim = (await getUpcomingTasks(50)).find(t => t.taskType === 'claim-issue')
+        expect(claim).toMatchObject({ status: 'scheduled', eligibleAt: nineAm })
+
+        // A park still running that ends outside the hours promises no earlier recheck.
+        const early = parked('2026-01-05T05:00:00Z')
+        schedule({ 'app-1': early, 'app-2': early })
+        const card = (await getScheduleStatus()).tasks['claim-issue'].perpetualStatus
+        expect(card.nextRecheckAt).toBe(new Date(nineAm).toISOString())
+        getLocalParts.mockImplementation(() => ({ dayOfWeek: 3 }))
+      })
+
+      it('does not report a task waiting on a pending dependency as ready', async () => {
+        cronDueNow()
+        mockSchedule({
+          tasks: {
+            'claim-issue': { type: 'on-demand', perpetual: true, enabled: true, runAfter: ['do-release'] },
+            'do-release': { type: 'cron', cronExpression: '* * * * *', enabled: true }
+          }
+        })
+        expect(await shouldRunTask('claim-issue', 'app-1')).toMatchObject({ shouldRun: false, reason: 'waiting-on-dependencies' })
+        const upcoming = await getUpcomingTasks(50)
+        expect(upcoming.find(t => t.taskType === 'claim-issue')).toBeUndefined()
+      })
+
       it('keeps the global ready default for a never-run perpetual task (no per-app records)', async () => {
         mockSchedule({ tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } } })
         const upcoming = await getUpcomingTasks(50)
@@ -1506,6 +1558,8 @@ describe('taskSchedule', () => {
 
       it('an own-parked GLOBAL record (no per-app) is a tracked scope for both', async () => {
         const future = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
+        // With enabled apps, those apps are due; the global record is the only scope here.
+        getActiveApps.mockResolvedValue([])
         mockSchedule({
           tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } },
           executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp: {}, parkedUntil: future, parkReason: 'no-actionable-issues' } }
@@ -1533,6 +1587,7 @@ describe('taskSchedule', () => {
       it('a global park is folded in alongside per-app parks when it is the soonest', async () => {
         const globalPark = new Date(Date.now() + 10 * 60 * 1000).toISOString()
         const appPark = new Date(Date.now() + 60 * 60 * 1000).toISOString()
+        getActiveApps.mockResolvedValue([{ id: 'app-1' }])
         mockSchedule({
           tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } },
           executions: { 'task:claim-issue': { lastRun: null, count: 0, parkedUntil: globalPark, parkReason: 'global-idle', perApp: {
