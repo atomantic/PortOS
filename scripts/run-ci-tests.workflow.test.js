@@ -43,13 +43,15 @@ describe('ci.yml shard wiring', () => {
     expect(cache).toContain("&& github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
     expect(cache).toContain('uses: actions/cache@');
     expect(restore.split('with:\n')[1].trim()).toBe(cache.split('with:\n')[1].trim());
-    expect(cache).toContain("hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt')");
+    expect(cache).toContain("hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt', 'scripts/ml/requirements/requirements-wan22-cuda-linux.lock.txt')");
     expect(cache).not.toContain('requirements-acestep-mlx.txt');
     expect(install).toContain('steps.ctc-venv-restore.outputs.cache-hit || steps.ctc-venv-cache.outputs.cache-hit');
-    expect(install).toContain("-I -c 'import numpy'");
+    expect(install).toContain("-I -c 'import numpy, PIL'");
     expect(install).toContain('CI_EXPECT_NUMPY_PYTHON=true');
-    expect(install).toContain('scripts/ml/requirements/requirements-lyric-align.lock.txt');
-    expect(install).toContain('ctc-numpy.lock.txt');
+    // Both packages install from hashed lock stanzas, never a bare name or pin.
+    expect(install).toContain('stanza numpy scripts/ml/requirements/requirements-lyric-align.lock.txt');
+    expect(install).toContain('stanza pillow scripts/ml/requirements/requirements-wan22-cuda-linux.lock.txt');
+    expect(install.match(/pip install/g)).toHaveLength(1);
     expect(install).toContain('--require-hashes --no-deps --only-binary :all: -r');
     expect(install).not.toContain('pip install --quiet "$pin"');
   });
