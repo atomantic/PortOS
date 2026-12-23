@@ -168,8 +168,8 @@ export async function getProject(id) {
 export const createProject = (name, lanes) => queueProjectWrite(() => createProjectNow(name, lanes));
 
 // Two cuts of one film never share a name. Read and written inside one queued write, so two cuts prepared at once differ too.
-const cutNameFor = (name, source, projects, exceptId) => (source?.kind === 'film'
-  ? uniqueFilmCutName(name, projects.filter((p) => p.source?.workId === source.workId && p.id !== exceptId).map((p) => p.name)) : name);
+const cutNameFor = (name, { workId }, projects, exceptId) => uniqueFilmCutName(name,
+  projects.filter((p) => p.source?.workId === workId && p.id !== exceptId).map((p) => p.name));
 
 // A cut tied to a film announces itself so that film's cut list updates without a read on a timer.
 const announceFilmCuts = (project) => {
@@ -186,7 +186,7 @@ async function createProjectNow(name, { segments: input, audio, finishing: finis
   const now = new Date().toISOString();
   const project = {
     id: randomUUID(),
-    name: cutNameFor(trimmed, source, projects),
+    name: source ? cutNameFor(trimmed, source, projects) : trimmed,
     createdAt: now,
     updatedAt: now,
     schemaVersion: TIMELINE_SCHEMA_VERSION,
@@ -196,7 +196,7 @@ async function createProjectNow(name, { segments: input, audio, finishing: finis
     clips: deriveLegacyClips(segments),
     ...(finishing ? { finishing } : {}),
     ...(validCanvas(canvas) ? { canvas: { width: canvas.width, height: canvas.height } } : {}),
-    ...(source ? { source } : {}),
+    ...(source ? { source: { ...source, namedByFilm: true } } : {}),
   };
   await checkAudioTrackGrowth(0, project.audio.tracks.length);
   projects.unshift(project);
@@ -236,7 +236,8 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
     const trimmed = String(patch.name).trim();
     if (!trimmed) throw new ServerError('Project name cannot be empty', { status: 400, code: 'VALIDATION_ERROR' });
     // Only Film sends a source with a name (its cut moved to another version); a name the user types is kept as typed.
-    project.name = cutNameFor(trimmed, patch.source, projects, id);
+    project.name = patch.source ? cutNameFor(trimmed, patch.source, projects, id) : trimmed;
+    if (project.source && !patch.source) project.source = { ...project.source, namedByFilm: false };
   }
   if (patch.segments != null) {
     project.segments = validateSegments(patch.segments);

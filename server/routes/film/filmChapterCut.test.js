@@ -199,10 +199,17 @@ it('names a cut after its version, numbers a second cut of it, and renames on Up
   expect([one.name, two.name].sort()).toEqual(['Named Film · Rough cut', 'Named Film · Rough cut (2)']);
   const chapter = await cut(rough, { target: 'chapter', chapterId: 'first' });
   const typed = await cut(rough, film);
-  const old = await cut(rough, film);
+  const lookalike = await cut(rough, film);
   const rename = (project, name) => request(app).patch(`/api/video-timeline/projects/${project.id}`).send({ name });
   await rename(typed, 'Cut for the review');
-  await rename(old, 'Named Film · Full film');
+  await rename(lookalike, 'Named Film · Rough cut (9)');
+  // Cuts from before the version was in the name: what Film wrote, and a number the user added to tell two apart.
+  const [older, numbered] = [await cut(rough, film), await cut(rough, film)];
+  const file = join(ROOT(), 'video-projects.json');
+  await writeFile(file, JSON.stringify((await loadProjects()).map((project) => {
+    const name = { [older.id]: 'Named Film · Full film', [numbered.id]: 'Named Film · Full film (2)' }[project.id];
+    return name ? { ...project, name, source: { ...project.source, namedByFilm: undefined } } : project;
+  })));
 
   const fine = await version('Fine cut');
   expect((await cut(fine, film)).name).toBe('Named Film · Fine cut');
@@ -212,9 +219,12 @@ it('names a cut after its version, numbers a second cut of it, and renames on Up
   };
   expect(await update(two)).toBe('Named Film · Fine cut (2)');
   expect(await update(two)).toBe('Named Film · Fine cut (2)');
-  expect(await update(old)).toBe('Named Film · Fine cut (3)');
+  expect(await update(older)).toBe('Named Film · Fine cut (3)');
   expect(await update(chapter)).toBe('Named Film · Fine cut · First');
-  expect(await update(typed)).toBe('Cut for the review');
+  for (const [project, name] of [[typed, 'Cut for the review'], [lookalike, 'Named Film · Rough cut (9)'], [numbered, 'Named Film · Full film (2)']]) {
+    expect(await update(project)).toBe(name);
+    expect(await update(project)).toBe(name);
+  }
   expect((await getProject(one.id)).name).toBe('Named Film · Rough cut' + (one.name.endsWith(')') ? ' (2)' : ''));
 });
 
