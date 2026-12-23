@@ -48,7 +48,7 @@ import {
   collectTemplateFiles, collectTree, COMPATIBLE_IMAGE_EFFECT_MODULES, documentAvailable,
   DOCUMENT_MAX_BYTES, DOCUMENT_MAX_FILES, DOCUMENT_ZIP_MAX_BYTES, engineDigest, isUpgradableLayeredEngine, LYRIC_TYPE_REF, LYRIC_TYPE_SCAN_MAX,
   refuse, requireDocument, resolveDocumentDirectory, SHARED_ROOT, STOCK_HELPERS, TEMPLATE_ROOT,
-  UPGRADABLE_IMAGE_EFFECT_MODULES, withSharedImageEffects, withSharedLyricType,
+  UPGRADABLE_IMAGE_EFFECT_MODULES, withSharedDocumentPainters, withSharedImageEffects, withSharedLyricType,
 } from './compositionDocumentRead.js';
 
 export { DOCUMENT_ZIP_MAX_BYTES, documentMimeType, readDocumentFiles } from './compositionDocumentRead.js';
@@ -74,6 +74,11 @@ const IMAGE_EFFECT_TAG = `<script type="module">
 import { imageEffectState, IMAGE_EFFECT_FOG_COLOR, photoSequenceIndex, photoSequenceLayers } from './musicVideoImageEffects.js';
 globalThis.PORTOS_MV_IMAGE_EFFECTS = { imageEffectState, IMAGE_EFFECT_FOG_COLOR, photoSequenceIndex, photoSequenceLayers };
 </script><!-- portos-allow-hidden-content: shared still-image effect curves -->
+`;
+const DOCUMENT_PAINTERS_TAG = `<!-- portos-allow-hidden-content: shared document canvas painters --><script type="module">
+import { createDocumentPainters, clamp, lerp, seg, easeOut, easeInOut, hash, frameOf, pulse, isHighEnergy, interp } from './musicVideoDocumentPainters.js';
+globalThis.PORTOS_MV_DOCUMENT_PAINTERS = { createDocumentPainters, clamp, lerp, seg, easeOut, easeInOut, hash, frameOf, pulse, isHighEnergy, interp };
+</script>
 `;
 const LYRIC_TYPE_TAGS = '<link rel="stylesheet" href="lyricType.css">\n'
   + '<script type="module" src="lyricType.js"></script><!-- portos-allow-hidden-content: the shared PortOS lyric-type module -->\n';
@@ -129,7 +134,8 @@ function withLayeredModuleTags(page) {
     .replace(/globalThis\.PORTOS_MV_IMAGE_EFFECTS = \{ imageEffectState, IMAGE_EFFECT_FOG_COLOR(?:, photoSequenceIndex)? \};/,
       'globalThis.PORTOS_MV_IMAGE_EFFECTS = { imageEffectState, IMAGE_EFFECT_FOG_COLOR, photoSequenceIndex, photoSequenceLayers };');
   const tags = (LYRIC_TYPE_REF.test(page) ? '' : LYRIC_TYPE_TAGS)
-    + (page.includes('PORTOS_MV_IMAGE_EFFECTS') ? '' : IMAGE_EFFECT_TAG);
+    + (page.includes('PORTOS_MV_IMAGE_EFFECTS') ? '' : IMAGE_EFFECT_TAG)
+    + (page.includes('PORTOS_MV_DOCUMENT_PAINTERS') ? '' : DOCUMENT_PAINTERS_TAG);
   return page.replace(LAYERED_ENGINE_TAG, () => tags + LAYERED_ENGINE_TAG);
 }
 
@@ -157,7 +163,7 @@ async function withSharedToonWorld(files) {
 
 async function storeVersionNow(projectId, inputFiles, source, { draft = false, verifyCurrent = () => {}, revisionNotes = [], revisionNote = null, owner = null } = {}) {
   assertDocumentShape(inputFiles.map((file) => file.rel));
-  const files = await withSharedToonWorld(await withSharedImageEffects(await withSharedLyricType(inputFiles)));
+  const files = await withSharedToonWorld(await withSharedDocumentPainters(await withSharedImageEffects(await withSharedLyricType(inputFiles))));
   const totalBytes = files.reduce((sum, file) => sum + (file.data?.length ?? file.size), 0);
   if (files.length > DOCUMENT_MAX_FILES || totalBytes > DOCUMENT_MAX_BYTES) {
     throw refuse('Shared document assets exceed the document file or byte limit', 'COMPOSITION_DOCUMENT_TOO_LARGE', 413);
