@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
-  claimNightlyDraft, decideSketch, insertSketches, listSketches, markExpiredDrafts, queueIdeaDraft, rateSketch, readSketch, settleSketch, updateRunningPrompt,
+  claimNightlyDraft, decideSketch, insertSketches, listSeedHistory, listSketches, markExpiredDrafts, queueIdeaDraft, rateSketch, readSketch, settleSketch, updateRunningPrompt,
 } from './store.js';
 
 const identity = vi.hoisted(() => ({ id: 'fixture-instance' }));
@@ -29,6 +29,23 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
     await query('DELETE FROM creative_sketches');
   });
   afterAll(() => close());
+
+  it('tells the seed picker where earlier sketches started and what the user said, without the failed ones', async () => {
+    const idea = source();
+    await queueIdeaDraft(idea, config);
+    const seed = { type: 'board', refs: [{ kind: 'mood-board', id: 'mb-1', label: 'Kiln' }] };
+    const base = { kind: 'image', source: 'commission', sourceId: 'commission-1', runId: 'run-1', status: 'ready' };
+    const [liked] = await insertSketches([{ ...base, title: 'A', seed }, { ...base, title: 'B' }, { ...base, title: 'C', seed, status: 'queued' }]);
+    await rateSketch(liked.id, { rating: 'good' });
+    const [, , failed] = await listSketches({ source: 'commission' }).then(rows => rows.sort((a, b) => a.title.localeCompare(b.title)));
+    await settleSketch(failed.id, { status: 'failed', failureReason: 'No renderer' });
+    const history = await listSeedHistory();
+    expect(history).toHaveLength(2);
+    expect(history).toEqual(expect.arrayContaining([
+      expect.objectContaining({ seed, rating: 'good', ratedAt: expect.any(Date), createdAt: expect.any(Date) }),
+      expect.objectContaining({ seed: { type: 'idea', refs: [{ kind: 'brain.idea', id: idea.id }] }, rating: null }),
+    ]));
+  });
 
   it('retains exact source, only claims one draft per day and revises without overwriting', async () => {
     const idea = source();

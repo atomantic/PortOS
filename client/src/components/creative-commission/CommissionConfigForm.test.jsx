@@ -240,7 +240,14 @@ describe('CommissionConfigForm sketch set', () => {
     expect(screen.getByLabelText('Clip backend')).toHaveValue('local');
     fireEvent.change(screen.getByLabelText('Clip backend'), { target: { value: 'runway' } });
     expect(screen.getByText(/bills 2 clips/)).toBeInTheDocument();
-    expect(toPayload(latest).sketchSet).toEqual({ counts: { image: 3, clip: 2, synth: 0, text: 1 }, imageMode: 'auto', clipMode: 'runway' });
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /unfinished/ }));
+    fireEvent.change(screen.getByRole('slider', { name: 'Explore: 25%' }), { target: { value: '60' } });
+    expect(toPayload(latest).sketchSet).toEqual({
+      counts: { image: 3, clip: 2, synth: 0, text: 1 }, imageMode: 'auto', clipMode: 'runway', sources: ['board', 'mashup', 'idea'], explorePercent: 60,
+    });
+    expect(latest.brief.intent).toBe('');
+    expect(validateForm(latest)).toBeNull();
 
     fireEvent.change(screen.getByLabelText('Texts'), { target: { value: '4' } });
     expect(validateForm(latest)).toBe('Choose 1 to 8 sketches in total');

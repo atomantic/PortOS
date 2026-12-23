@@ -9,8 +9,10 @@ import { resolveAspectDimensions } from '../../lib/creative/creativeDirectorPres
 import { STORYBOARD_RENDER_SIZES } from '../../lib/storyboard/storyboardRecipe.js';
 import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
 import { COMMISSION_RENDER_BACKEND_AUTO } from '../../lib/creative/creativeCommissionSpec.js';
-import { insertSketches, listEarlierSketches, setSketchJob, settleSketch } from './store.js';
-import { buildSketchSetPrompt, parseSketchSet } from './sketchPrompt.js';
+import { insertSketches, listEarlierSketches, listSeedHistory, setSketchJob, settleSketch } from './store.js';
+import { pickSeeds } from './seeds.js';
+import { readSeedCandidates } from './seedSources.js';
+import { buildSketchSetPrompt, parseSketchSet, sketchKinds } from './sketchPrompt.js';
 import { resolveSketchWriter } from './sketchWriter.js';
 
 const running = new Set();
@@ -94,9 +96,15 @@ async function makeTunes(sketches, writer) {
   for (const sketch of sketches) await makeTune(sketch, writer);
 }
 
-const saveIdeas = (items, { commission, runId, writer, sentPrompt, promptAdditions }) => insertSketches(
-  items.map(({ kind, title, premise, prompt }) => ({
+const chooseSeeds = async ({ counts, sources, explorePercent }) => {
+  const [candidates, recent] = await Promise.all([readSeedCandidates(), listSeedHistory()]);
+  return pickSeeds({ ...candidates, recent, sources, explorePercent, count: sketchKinds(counts).length });
+};
+
+const saveIdeas = (items, { commission, runId, writer, seeds, sentPrompt, promptAdditions }) => insertSketches(
+  items.map(({ kind, title, premise, prompt }, i) => ({
     kind, title, source: 'commission', sourceId: commission.id, runId, sentPrompt,
+    seed: seeds[i] && { type: seeds[i].type, refs: seeds[i].refs },
     status: { text: 'ready', synth: 'running' }[kind] ?? 'queued', output: kind === 'text' ? prompt : null,
     request: { premise, ...(kind === 'text' ? {} : { prompt }), promptAdditions, providerId: writer.provider.id, model: writer.model },
   })),
@@ -112,23 +120,25 @@ async function writeSet({ commission, charge }) {
   if (counts.clip) await assertClipBackend(settings, sketchSet.clipMode);
   const writer = await resolveSketchWriter(assignment);
 
-  const [{ resolveCommissionStyleSource }, { getActiveTwinBriefing }, { runPromptThroughProvider }] = await Promise.all([
-    import('../creativeCommissions/styleSource.js'), import('../digitalTwin/digital-twin-context.js'), import('../promptRunner.js'),
+  const [{ resolveCommissionStyleSource }, { getActiveTwinBriefing }, { runPromptThroughProvider }, { assertTextFitsKnownWindow }] = await Promise.all([
+    import('../creativeCommissions/styleSource.js'), import('../digitalTwin/digital-twin-context.js'), import('../promptRunner.js'), import('../promptRunner/windowCheck.js'),
   ]);
-  const [style, twinBriefing, earlier] = await Promise.all([
+  const [style, twinBriefing, earlier, seeds] = await Promise.all([
     resolveCommissionStyleSource(commission, { lookOnly: true }),
     getActiveTwinBriefing({ creative: true }),
     listEarlierSketches(commission.id),
+    chooseSeeds(sketchSet),
   ]);
   const frame = STORYBOARD_RENDER_SIZES[commission.generation?.aspectRatio] ?? STORYBOARD_RENDER_SIZES['16:9'];
-  const { prompt, promptAdditions } = buildSketchSetPrompt({ commission, frame, look: style?.text, twinBriefing, earlier });
+  const { prompt, promptAdditions } = buildSketchSetPrompt({ commission, frame, seeds, look: style?.text, twinBriefing, earlier });
+  await assertTextFitsKnownWindow(writer.provider, writer.model, prompt, 'The sketch prompt');
   await charge();
   const { text } = await runPromptThroughProvider({ provider: writer.provider, model: writer.model, effort: writer.effort, prompt,
     source: 'creative-sketch-set', toolFree: true, allowFallback: false });
   const items = parseSketchSet(text, counts);
 
   const runId = `run-${randomUUID()}`;
-  const sketches = await saveIdeas(items, { commission, runId, writer, sentPrompt: prompt, promptAdditions });
+  const sketches = await saveIdeas(items, { commission, runId, writer, seeds, sentPrompt: prompt, promptAdditions });
   const renders = sketches.filter(({ kind }) => kind === 'image' || kind === 'clip');
   let queued = 0;
   for (const sketch of renders) if (await queueRender({ sketch, commission, settings, frame })) queued += 1;

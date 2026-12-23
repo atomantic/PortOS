@@ -122,18 +122,20 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
         <section className="space-y-3 border-t border-port-border pt-4">
           <h3 className="text-sm font-semibold text-gray-200">Brief</h3>
           <div>
-            <label className={labelCls} htmlFor="commission-intent">Intent</label>
+            <label className={labelCls} htmlFor="commission-intent">{form.sketchSet ? 'Direction (optional)' : 'Intent'}</label>
             <LimitedTextarea
               id="commission-intent"
-              className={`${inputCls} min-h-[180px] leading-relaxed`}
+              className={`${inputCls} ${form.sketchSet ? 'min-h-[96px]' : 'min-h-[180px]'} leading-relaxed`}
               value={form.brief.intent}
               limit={COMMISSION_INTENT_MAX}
               onChange={(e) => patchForm(['brief', 'intent'], e.target.value)}
-              placeholder={INTENT_PLACEHOLDER}
+              placeholder={form.sketchSet ? 'Only things that could happen before breakfast' : INTENT_PLACEHOLDER}
             />
             <div className="flex items-start justify-between gap-3 mt-1">
               <p className="text-xs text-gray-500">
-                What to make, and the standing craft direction for how to make it.
+                {form.sketchSet
+                  ? 'Every sketch follows this, whatever it starts from.'
+                  : 'What to make, and the standing craft direction for how to make it.'}
               </p>
             </div>
           </div>
@@ -257,7 +259,7 @@ function StyleSourceSection({ styleSource, sketchSet, patchForm }) {
       <h3 className="text-sm font-semibold text-gray-200">Style source</h3>
       <p className="text-xs text-gray-500">
         {sketchSet
-          ? 'Pick a universe or mood board and every image and clip takes its palette, light and materials, not its subjects. Style notes above refine it.'
+          ? 'Pick a universe or mood board and every image and clip takes its palette, light and materials, not its subjects. One that starts from another board keeps that board’s look.'
           : 'Pick a universe or mood board and each run loads its style tags and reference images as the Creative Director’s art-direction base. Style notes above refine it.'}
       </p>
       <UniverseMoodBoardPicker
