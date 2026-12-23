@@ -22,6 +22,11 @@ export const keepReplacedSource = (id, { original, written, publishedBuildId }) 
 
 export const dropReplacedSource = (id) => rm(keptFile(id), { force: true });
 
+const readModelPy = (id) => readBlenderModelFile(id, 'model.py').then((file) => file.content, (error) => {
+  if (error?.status === 404) return null;
+  throw error;
+});
+
 /** On boot: put back what an interrupted run replaced, unless it published or a person edited the script since. */
 export async function restoreReplacedSources() {
   const names = await readdir(PATHS.blenderModels).catch((error) => {
@@ -32,9 +37,8 @@ export async function restoreReplacedSources() {
   for (const id of names.filter((name) => BLENDER_MODEL_ID.test(name))) {
     const { value: kept } = await readJSONFileStrict(keptFile(id));
     if (!kept) continue;
-    const interrupted = (await getModel(id))?.publishedBuildId === kept.publishedBuildId
-      && (await readBlenderModelFile(id, 'model.py').catch(() => null))?.content === kept.written;
-    if (interrupted) {
+    const interrupted = (await getModel(id))?.publishedBuildId === kept.publishedBuildId;
+    if (interrupted && await readModelPy(id) === kept.written) {
       await writeBlenderModelFile(id, 'model.py', kept.original);
       recovered += 1;
     }
