@@ -248,7 +248,9 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
       toast.success('Saved');
       if (session.id === selectedRecordId.current) setDetailResult({ id: session.id, type: session.type, record: result });
       if (editSession.current === session) cancelEdit();
-      if (currentStatusFilter.current && result.status !== currentStatusFilter.current) paged.removeItem(session.id);
+      // An idea with no stored status is active, as the server filter reads it.
+      const savedStatus = result.status || (session.type === 'ideas' ? 'active' : result.status);
+      if (currentStatusFilter.current && savedStatus !== currentStatusFilter.current) paged.removeItem(session.id);
       else paged.setItems(items => items.map(item => item.id === session.id ? result : item));
       onRefresh?.();
     }

@@ -870,6 +870,22 @@ describe('listLiveIds (embedding-coverage id index, issue #3508)', () => {
   });
 });
 
+describe('idea status filtering', () => {
+  it('reads an idea with no stored status as active in both list paths', async () => {
+    const bare = await brainStorage.createIdea({ title: 'Lantern kite', oneLiner: 'unfiled' });
+    const done = await brainStorage.createIdea({ title: 'Lantern raft', oneLiner: 'closed', status: 'done' });
+    const ids = (records) => records.map(record => record.id);
+
+    const active = ids(await brainStorage.getIdeas({ status: 'active' }));
+    expect(active).toContain(bare.id);
+    expect(active).not.toContain(done.id);
+    expect(ids(await brainStorage.getIdeas({ status: 'done' }))).not.toContain(bare.id);
+
+    const page = await brainStorage.getEntityPage('ideas', { status: 'active', search: 'Lantern' });
+    expect(ids(page.items)).toEqual([bare.id]);
+  });
+});
+
 describe('Brain summary projection index (issue #5438)', () => {
   const recordBodyReads = () => readJSONFile.mock.calls.filter(([path]) =>
     /[/\\]brain[/\\][^/\\]+[/\\][^/\\]+[/\\]index\.json$/.test(path)

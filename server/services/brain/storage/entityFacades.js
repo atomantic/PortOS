@@ -208,7 +208,14 @@ export const updateProject = (id, data) => update('projects', id, data);
 export const deleteProject = (id) => remove('projects', id);
 
 // Ideas
-export const getIdeas = (filters) => filters ? query('ideas', filters) : getAll('ideas');
+// Ideas filed without a `status` are active; every status filter reads them so.
+const effectiveStatus = (type, status) => status || (type === 'ideas' ? 'active' : status);
+export const getIdeas = async (filters) => {
+  if (!filters) return getAll('ideas');
+  const { status, ...rest } = filters;
+  const ideas = await query('ideas', rest);
+  return status === undefined ? ideas : ideas.filter(idea => effectiveStatus('ideas', idea.status) === status);
+};
 export const getIdeaById = (id) => getById('ideas', id);
 export const createIdea = (data) => create('ideas', data);
 export const updateIdea = (id, data) => update('ideas', id, data);
@@ -426,7 +433,7 @@ export async function getEntityPage(type, options = {}) {
   const matching = rows.filter(([, summary]) => {
     if (!summary) return false;
     if (!includeArchived && summary.archived) return false;
-    if (status && summary.status !== status) return false;
+    if (status && effectiveStatus(type, summary.status) !== status) return false;
     if (searchLower && !summary.searchableText.includes(searchLower)) return false;
     return true;
   });

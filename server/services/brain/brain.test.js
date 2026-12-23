@@ -876,6 +876,15 @@ describe('brain service', () => {
       expect(exampleStore.correctDecisionExample).not.toHaveBeenCalled();
     });
 
+    it('files an idea as active', async () => {
+      storage.getInboxLogById.mockResolvedValue({ id: 'inbox-001', status: 'needs_review', classification: {} });
+      storage.createIdea.mockResolvedValue({ id: 'idea-001' });
+
+      await resolveReview('inbox-001', 'ideas', { title: 'Lantern kite', oneLiner: 'A kite that glows' });
+
+      expect(storage.createIdea).toHaveBeenCalledWith(expect.objectContaining({ status: 'active' }));
+    });
+
     it('should merge editedExtracted with existing classification extracted', async () => {
       storage.getInboxLogById.mockResolvedValue({
         id: 'inbox-001',

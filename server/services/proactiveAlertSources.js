@@ -16,6 +16,7 @@ import { getCareSummary } from './tribe.js';
 import { findUnansweredTribeThreads } from './tribeOutreach.js';
 import { getNativeWatchHealth, nativeFileNotificationsUnavailable, nativeWatchRepairHint } from './nativeWatchHealth.js';
 import { formatBytes } from '../lib/fileCore.js';
+import { goalTimeline } from '../lib/goalTimeline.js';
 
 const STALL_THRESHOLD_DAYS = 14;
 
@@ -32,39 +33,47 @@ function alertId(condition, resource) {
   return `${condition}:${encodeURIComponent(resource)}`;
 }
 
-/** Detect goals that have stalled (no progress update in 14+ days). */
+/**
+ * Detect goals that have stalled (no progress update in 14+ days). One alert
+ * covers them all, since goals tracked together tend to cross the limit together.
+ */
 async function checkGoalStalls() {
   const goalsData = await getGoals().catch(() => null);
   if (!goalsData?.goals?.length) return [];
 
   const now = Date.now();
-  const alerts = [];
+  const stalled = [];
 
   for (const goal of goalsData.goals) {
     if (goal.status !== 'active' || goal.parentId) continue;
 
-    const lastUpdate = goal.progressHistory?.length
-      ? goal.progressHistory.reduce((a, b) => b.timestamp > a.timestamp ? b : a).timestamp
-      : goal.createdAt;
-
+    const timeline = goalTimeline(goal);
+    const lastUpdate = timeline.lastProgressAt ?? timeline.createdAt;
     if (!lastUpdate) continue;
 
-    const daysSince = Math.floor((now - new Date(lastUpdate).getTime()) / 86400000);
-    if (daysSince >= STALL_THRESHOLD_DAYS) {
-      alerts.push({
-        id: alertId('goal_stall', goal.id),
-        type: 'goal_stall',
-        severity: daysSince >= 30 ? 'high' : 'medium',
-        title: `Goal stalled: ${goal.title}`,
-        detail: `No progress in ${daysSince} days`,
-        link: '/goals',
-        metadata: { goalId: goal.id, daysSince, progress: goal.progress || 0 },
-        evidence: { goalId: goal.id, lastUpdate, progress: goal.progress || 0 },
-      });
-    }
+    const daysSince = Math.floor((now - Date.parse(lastUpdate)) / 86400000);
+    if (daysSince >= STALL_THRESHOLD_DAYS) stalled.push({ goal, lastUpdate, daysSince });
   }
+  if (!stalled.length) return [];
 
-  return alerts;
+  stalled.sort((a, b) => String(a.goal.id).localeCompare(String(b.goal.id)));
+  const [first] = stalled;
+  const single = stalled.length === 1;
+  const newest = stalled.reduce((a, b) => Date.parse(b.lastUpdate) > Date.parse(a.lastUpdate) ? b : a);
+  const longest = Math.max(...stalled.map(item => item.daysSince));
+  return [{
+    id: alertId('goal_stall', 'all'),
+    type: 'goal_stall',
+    severity: longest >= 30 ? 'high' : 'medium',
+    title: single ? `Goal stalled: ${first.goal.title}` : `${stalled.length} goals stalled`,
+    detail: single
+      ? `No progress in ${first.daysSince} days`
+      : `${stalled.length} goals have had no update since ${newest.lastUpdate.slice(0, 10)}`,
+    link: '/goals',
+    metadata: { goalIds: stalled.map(item => item.goal.id), daysSince: longest },
+    // A dismissal holds while the same goals sit at the same last update.
+    evidence: { goals: stalled.map(({ goal, lastUpdate }) => ({ goalId: goal.id, lastUpdate, progress: goal.progress || 0 })) },
+  }];
 }
 
 /**
