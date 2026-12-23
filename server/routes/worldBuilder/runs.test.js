@@ -739,6 +739,33 @@ describe('World Builder asset build (#25620)', () => {
     expect(byTarget()).toEqual({ lamp: 'complete', chair: 'complete', desk: 'complete' });
   });
 
+  it('builds every concept of a world with more of them than the runs it keeps, then goes back to the limit', async () => {
+    const ids = Array.from({ length: 44 }, (_, i) => `prop-${i}`);
+    for (const id of ids) {
+      world.items[id] = { id, name: id, type: 'object', payload: {} };
+      world.media[id] = [{ mediaKey: `${id}-front.png`, kind: 'reference', library: { view: { slot: 'front' } } }];
+      world.rows.get(ID).concepts.push({ catalogId: id, type: 'object', approved: true, modelBuildId: null });
+    }
+    const building = () => [...blender.models.values()].flatMap((m) => m.builds).filter((b) => b.status === 'running');
+    blender.holdBuild = true;
+    blender.reports = [...ids, 'lamp'].map(() => ({ publishable: true, findings: [] }));
+    say(answer(MODEL_PY, {}));
+    const res = await request(app).post(`${BASE}/${ID}/runs/build-all`).send({});
+    expect(res.body.buildAll).toEqual({ started: 45, skipped: [] });
+    expect(project().runs).toHaveLength(45);
+    blender.holdBuild = false;
+    await vi.waitFor(() => expect(building()).toHaveLength(2));
+    for (const build of building()) build.finish();
+    await vi.waitFor(() => expect(__testing.controllers.size).toBe(0), { timeout: 5000 });
+    expect(project().runs.map((r) => r.status)).toEqual(Array(45).fill('complete'));
+    expect(project().concepts.every((c) => c.blenderModelId)).toBe(true);
+
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp });
+    await settled();
+    expect(project().runs).toHaveLength(40);
+    expect(lastRun().kind).toBe('review');
+  });
+
   it('refuses a build without Trusted local Blender or while the same concept is building', async () => {
     blender.toolReady = false;
     expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp })).body.code).toBe('BLENDER_NOT_TRUSTED_LOCAL');
