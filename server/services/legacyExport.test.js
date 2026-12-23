@@ -4,8 +4,8 @@ import { Readable, Writable } from 'stream';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { PERSISTENT_MIND_ID } from '../lib/persistent/persistentMindTrajectory.js';
 
-const memoryMock = vi.hoisted(() => ({ getMemories: vi.fn(async () => ({ total: 0, memories: [] })) }));
-vi.mock('./memory/memoryBackend.js', () => memoryMock);
+const memoryMock = vi.hoisted(() => ({ getMemories: vi.fn(async () => ({ total: 0, memories: [] })), peekMemories: vi.fn(async () => []), getBrainMemoryLinks: vi.fn(async () => ({})) }));
+vi.mock('./memory/memoryBackend.js', async (original) => ({ ...(await original()), ...memoryMock }));
 // The gather step reads and seeds the digital-twin stores; keep it off the checkout's data/.
 vi.mock('../lib/paths.js', async (original) => makePathsProxy(await original(), {
   dataRoot: () => lazyTempDataRoot('legacy-export-test-'),
@@ -438,6 +438,32 @@ describe('getSectionKeys', () => {
 });
 
 describe('gatherLegacyData memories', () => {
+  it('writes whole texts, not the summaries of the list or the preview of a long imported conversation', async () => {
+    const { importConversations, parseExport } = await import('./chatgptImport.js');
+    const story = Array.from({ length: 400 }, (_, n) => `Paragraph ${n + 1} of an invented story about a lighthouse.`).join('\n\n');
+    const { results: [{ memoryId }] } = await importConversations(parseExport([{
+      id: 'lighthouse', title: 'Lighthouse', create_time: 1, update_time: 2, current_node: 'a',
+      mapping: { a: { id: 'a', parent: null, children: [], message: { id: 'a', author: { role: 'user' }, content: { content_type: 'text', parts: [story] } } } },
+    }]));
+    memoryMock.getBrainMemoryLinks.mockResolvedValueOnce({ [`memories:${memoryId}`]: 'm1' });
+    memoryMock.getMemories.mockResolvedValueOnce({ total: 2, memories: [
+      { id: 'm1', summary: 'Lighthouse…', tags: [] }, { id: 'm2', summary: 'A note…', tags: [] },
+    ] });
+    memoryMock.peekMemories.mockResolvedValueOnce([
+      { id: 'm1', content: story.slice(0, 5000) }, { id: 'm2', content: 'A note with a first line.\n\nAnd a second paragraph.' },
+    ]);
+
+    const { gatherLegacyData } = await import('./legacyExport.js');
+    const { files } = buildBundleFiles(await gatherLegacyData());
+
+    const { memories } = JSON.parse(files.find((f) => f.name === 'data/brain.json').data.toString());
+    expect(memories.find((m) => m.id === 'm1').content).toContain(story);
+    expect(memories.find((m) => m.id === 'm2').content).toBe('A note with a first line.\n\nAnd a second paragraph.');
+    const markdown = files.find((f) => f.name === 'brain/memories.md').data.toString();
+    expect(markdown).toContain('- A note with a first line.\n\n  And a second paragraph.');
+    expect(markdown).toContain('Paragraph 400 of an invented story');
+  });
+
   it('reads via memoryBackend and excludes Persistent Mind private memories', async () => {
     memoryMock.getMemories.mockResolvedValueOnce({ total: 4, memories: [
       { id: 'm1', content: 'regular', tags: ['family'] },
