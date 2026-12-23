@@ -84,6 +84,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `maintenance/` | Maintenance reservation state transitions. |
 | `mediaModels/` | Shipped media-model catalog defaults, metadata, and upgrades. |
 | `music/` | Shared music helpers, including Demucs stem modes, model plans, and output names. |
+| `notes/` | Vault note rules shared with the client, such as wikilink resolution. |
 | `pi/` | Pi provider endpoint extension. |
 | `realtime/` | Realtime client and server transport, event emitters, and wire protocol. |
 | `requestAdmission/` | In-memory request queues with bounded concurrency, priority aging, and caller-owned admission policy. |
