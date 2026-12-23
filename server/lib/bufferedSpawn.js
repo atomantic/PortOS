@@ -1,5 +1,5 @@
 /**
- * `bufferedSpawn` (non-throwing) and `bufferedSpawnOrThrow` run a child with buffered output;
+ * `bufferedSpawn` (non-throwing) and `bufferedSpawnOrThrow` spawn a child with buffered output and a timeout;
  * Process-tree helpers signal, escalate, or confirm Windows taskkill completion.
  */
 

@@ -18,6 +18,10 @@
  * `--dir client/src/components/cos` (any component folder, `client/src/pages`,
  * `server/routes` or `server/sockets`) searches one of those trees on request.
  *
+ * Filler words are ignored, a few everyday words also match their synonyms, and
+ * when fewer than `FEW_MATCHES` modules match every word, a labelled group of
+ * partial matches follows.
+ *
  *   node scripts/lib-catalog.js [term ...] [--dir <search dir>] [--all]
  *   node scripts/lib-catalog.js --routes [term ...]
  *   node scripts/lib-catalog.js --nav [term ...]
@@ -50,6 +54,13 @@ function walkDirs(base, root) {
   return [base, ...subdirs.flatMap((name) => walkDirs(`${base}/${name}`, root))];
 }
 
+// An optional `Map` shared between calls in one process (the test suite); the command line passes none.
+const remember = (cache, key, build) => {
+  if (!cache) return build();
+  if (!cache.has(key)) cache.set(key, build());
+  return cache.get(key);
+};
+
 /** Search directories covered by the shared-module summary guards. */
 export const discoverSearchDirs = (root = ROOT) => CATALOG_ROOTS.flatMap((base) => COMPONENT_CATALOG_DIRS.includes(base)
   ? (existsSync(join(root, base)) ? [base] : [])
@@ -66,13 +77,6 @@ export function catalogModuleNames(dir, root = ROOT) {
     .filter((entry) => !entry.isDirectory() && isCatalogModuleFile(entry.name))
     .map((entry) => entry.name);
 }
-
-// An optional `Map` shared between calls in one process (the test suite); the command line passes none.
-const remember = (cache, key, build) => {
-  if (!cache) return build();
-  if (!cache.has(key)) cache.set(key, build());
-  return cache.get(key);
-};
 
 /** One entry per module directly inside `dir` (repo-relative). */
 export function catalogDir(dir, root = ROOT, cache) {
@@ -115,33 +119,97 @@ const words = (text) => text
   .toLowerCase()
   .match(/[\p{L}\p{N}]+/gu) ?? [];
 
-function rankEntry(entry, needles, exactQuery) {
+// Words that say nothing about which helper is wanted.
+const FILLER_WORDS = new Set(['a', 'an', 'and', 'for', 'from', 'in', 'of', 'on', 'the', 'to', 'with']);
+
+// Ordinary words and the names the helpers actually use. Each alternative is matched as one string.
+const SYNONYM_GROUPS = [
+  { triggers: ['slugify', 'slug', 'kebab'], alternatives: ['slugify', 'slug', 'kebabcase', 'kebab'] },
+  { triggers: ['relative time', 'time ago'], alternatives: ['timeago'] },
+  { triggers: ['timeout', 'deadline'], alternatives: ['timeout', 'deadline'] },
+  { triggers: ['retry', 'backoff'], alternatives: ['retry', 'backoff'] },
+];
+
+const FEW_MATCHES = 5;
+const PARTIAL_LIMIT = 10;
+
+/** Query units: each has the typed words plus any synonym spellings that also satisfy it. */
+function queryUnits(terms) {
+  const typed = terms.flatMap((term) => term.toLowerCase().split(/\s+/)).filter(Boolean);
+  const meaningful = typed.filter((word) => !FILLER_WORDS.has(word));
+  const needles = meaningful.length ? meaningful : typed;
+  const units = [];
+  for (let i = 0; i < needles.length; i++) {
+    const pair = `${needles[i]} ${needles[i + 1]}`;
+    const phrase = SYNONYM_GROUPS.find(({ triggers }) => triggers.includes(pair));
+    const group = phrase ?? SYNONYM_GROUPS.find(({ triggers }) => triggers.includes(needles[i]));
+    const own = phrase ? pair.split(' ') : [needles[i]];
+    units.push([own, ...(group?.alternatives ?? []).filter((word) => word !== needles[i]).map((word) => [word])]);
+    if (phrase) i++;
+  }
+  return { needles, units };
+}
+
+// Tokenized once per parsed entry, so a cached catalog is not split again on each search.
+const entryTokens = new WeakMap();
+
+function tokensOf(entry) {
+  if (!entryTokens.has(entry)) {
+    const exportWords = entry.exports.map(words);
+    entryTokens.set(entry, {
+      haystack: `${entry.path} ${entry.exports.join(' ')} ${entry.header}`.toLowerCase(),
+      fileWords: words(basename(entry.path, extname(entry.path))),
+      exportWords,
+      exportTokens: new Set(exportWords.flat()),
+      summaryTokens: new Set(words(entry.summary)),
+      headerTokens: new Set(words(entry.header)),
+    });
+  }
+  return entryTokens.get(entry);
+}
+
+function rankEntry(entry, { needles, units }, exactQuery) {
   const service = Number(entry.path.startsWith('server/services/'));
-  if (!needles.length) return { entry, score: 0, exactFile: 0, summaryMatches: 0, service };
-  const haystack = `${entry.path} ${entry.exports.join(' ')} ${entry.header}`.toLowerCase();
-  if (!needles.every((needle) => haystack.includes(needle))) return null;
-  const fileName = basename(entry.path, extname(entry.path));
-  const fileWords = words(fileName);
-  const exportWords = entry.exports.map(words);
-  const nameTokens = new Set([...fileWords, ...exportWords.flat()]);
-  const summaryTokens = new Set(words(entry.summary));
-  const headerTokens = new Set(words(entry.header));
-  const scores = needles.map((needle) => {
-    if (entry.exports.some((name) => name.toLowerCase() === needle)) return 100;
-    if (nameTokens.has(needle)) return 50;
-    if (headerTokens.has(needle)) return 10;
-    return 1;
-  });
+  if (!units.length) return { entry, matched: 0, score: 0, exactFile: 0, summaryMatches: 0, service };
+  const { haystack, fileWords, exportWords, exportTokens, summaryTokens, headerTokens } = tokensOf(entry);
+  const wordScore = (word) => {
+    if (entry.exports.some((name) => name.toLowerCase() === word)) return 100;
+    if (fileWords.includes(word)) return 80;
+    if (exportTokens.has(word)) return 50;
+    if (summaryTokens.has(word)) return 30;
+    if (headerTokens.has(word)) return 10;
+    return haystack.includes(word) ? 1 : 0;
+  };
+  const scores = units.map((options) => Math.max(...options.map((option) => {
+    const each = option.map(wordScore);
+    return each.includes(0) ? 0 : each.reduce((sum, score) => sum + score, 0) / each.length;
+  })));
+  const matched = scores.filter(Boolean).length;
+  if (!matched) return null;
 
   // Treat both `formatBytes` and `format bytes` as exact export searches.
   const exactExport = exportWords.some((tokens) => tokens.join(' ') === exactQuery)
     || entry.exports.some((name) => name.toLowerCase() === exactQuery);
   return {
     entry,
+    matched,
     score: exactExport ? 100 * needles.length : scores.reduce((sum, score) => sum + score, 0),
     exactFile: Number(fileWords.join(' ') === exactQuery),
     summaryMatches: needles.filter((needle) => summaryTokens.has(needle)).length,
     service,
+  };
+}
+
+const byRank = (a, b) => a.service - b.service || b.score - a.score || b.exactFile - a.exactFile
+  || b.summaryMatches - a.summaryMatches;
+
+/** Every ranked entry that matches at least one query unit, and the unit count a full match needs. */
+function rankEntries(entries, terms) {
+  const query = queryUnits(terms);
+  const exactQuery = query.needles.join(' ');
+  return {
+    wanted: query.units.length,
+    ranked: entries.map((entry) => rankEntry(entry, query, exactQuery)).filter(Boolean),
   };
 }
 
@@ -169,19 +237,25 @@ function componentImporterCounts(entries, root, cache) {
   return counts;
 }
 
-export function searchCatalog(terms, { root = ROOT, dirs = defaultSearchDirs(root), cache } = {}) {
-  const needles = terms.flatMap((term) => term.toLowerCase().split(/\s+/)).filter(Boolean);
-  const exactQuery = needles.join(' ');
-  const matches = dirs.flatMap((dir) => catalogDir(dir, root, cache))
-    .map((entry) => rankEntry(entry, needles, exactQuery)).filter(Boolean);
-  const components = matches.map(({ entry }) => entry)
+/**
+ * Modules matching every query word, best first. `includePartial` appends entries flagged `partial`
+ * (most words matched first) when fewer than `FEW_MATCHES` match them all.
+ */
+export function searchCatalog(terms, { root = ROOT, dirs = defaultSearchDirs(root), includePartial = false, cache } = {}) {
+  const { ranked, wanted } = rankEntries(dirs.flatMap((dir) => catalogDir(dir, root, cache)), terms);
+  const full = ranked.filter(({ matched }) => matched === wanted);
+  const partial = includePartial && full.length < FEW_MATCHES ? ranked.filter(({ matched }) => matched < wanted) : [];
+  const components = [...full, ...partial].map(({ entry }) => entry)
     .filter(({ path }) => COMPONENT_CATALOG_DIRS.includes(posix.dirname(path)));
   const counts = componentImporterCounts(components, root, cache);
+  const byImporters = (a, b) => (counts.get(b.entry.path) ?? 0) - (counts.get(a.entry.path) ?? 0);
+  const withCount = ({ entry }) => (counts.has(entry.path) ? { ...entry, importers: counts.get(entry.path) } : entry);
 
-  return matches.sort((a, b) => a.service - b.service || b.score - a.score || b.exactFile - a.exactFile
-      || b.summaryMatches - a.summaryMatches
-      || (counts.get(b.entry.path) ?? 0) - (counts.get(a.entry.path) ?? 0))
-    .map(({ entry }) => counts.has(entry.path) ? { ...entry, importers: counts.get(entry.path) } : entry);
+  return [
+    ...full.sort((a, b) => byRank(a, b) || byImporters(a, b)).map(withCount),
+    ...partial.sort((a, b) => b.matched - a.matched || byRank(a, b) || byImporters(a, b))
+      .map((ranking) => ({ ...withCount(ranking), partial: true })),
+  ];
 }
 
 const DEFAULT_OTHER_EXPORTS = 8;
@@ -199,7 +273,7 @@ export function formatEntry(
     if (allExports) {
       exportsText = exports.join(', ');
     } else {
-      const needles = terms.flatMap((term) => term.toLowerCase().split(/\s+/)).filter(Boolean);
+      const needles = queryUnits(terms).units.flat(2);
       const matching = needles.length
         ? exports.filter((name) => needles.some((needle) => name.toLowerCase().includes(needle)))
         : [];
@@ -356,19 +430,25 @@ function runModuleSearch(args, { log = console.log, error = console.error, cache
     return 2;
   }
   const searched = dirs.length ? dirs : known;
-  const matches = searchCatalog(terms, { dirs: searched, cache });
-  const shown = all ? matches : matches.slice(0, 25);
+  const matches = searchCatalog(terms, { dirs: searched, includePartial: true, cache });
+  const full = matches.filter((entry) => !entry.partial);
+  const partial = matches.slice(full.length);
+  const shownFull = all ? full : full.slice(0, 25);
+  const shownPartial = all ? partial : partial.slice(0, PARTIAL_LIMIT);
+  const shown = [...shownFull, ...shownPartial];
   if (json) {
     log(JSON.stringify({ total: matches.length, entries: shown }, null, 2));
     return matches.length ? 0 : 1;
   }
-  for (const entry of shown) log(formatEntry(entry, { terms, allExports }));
+  for (const entry of shownFull) log(formatEntry(entry, { terms, allExports }));
+  if (shownPartial.length) log('partial matches (not every word):');
+  for (const entry of shownPartial) log(formatEntry(entry, { terms, allExports }));
   if (shown.length < matches.length) log(`${matches.length - shown.length} more: narrow the query or pass --all`);
   return matches.length ? 0 : 1;
 }
 
 const USAGE = `Usage:
-  lib-catalog.js [term ...] [--dir <search dir>] [--all] [--exports] [--json]   search shared modules (all terms must match)
+  lib-catalog.js [term ...] [--dir <search dir>] [--all] [--exports] [--json]   search shared modules
   lib-catalog.js --routes [term ...]                       list HTTP mounts
   lib-catalog.js --nav [term ...]                          list UI destinations
   lib-catalog.js --sockets [term ...]                      list Socket.IO events and directions
