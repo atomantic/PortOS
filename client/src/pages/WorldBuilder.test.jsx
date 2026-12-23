@@ -431,6 +431,37 @@ describe('World Project workspace', () => {
     expect(api.saveWorldDirection).toHaveBeenLastCalledWith(ID, null, 'rev-2', { silent: true });
   });
 
+  it('starts the director from an instruction once edits are saved, and reports its run on the Runs tab', async () => {
+    const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));
+    api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, revision: 'rev-1', direction: null, findings: [], renders: [], beats: [], anchors: [],
+      room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null }, assets: [] });
+    const brief = 'Warm dusk light, and push in on the desk.';
+    const run = { id: 'run-d', kind: 'direct', status: 'complete', brief, agent: null, startedAt: null, finishedAt: '2026-01-01T00:01:00.000Z', error: null, target: null, verdict: 'pass',
+      attempts: [{ round: 0, attempt: 1, saved: true, notes: 'Dusk, then a push-in.', findings: [] }],
+      reviews: [{ round: 0, verdict: 'pass', findings: [], shotsShown: [1, 2], shotCount: 2 }], coverage: { shotsShown: [1, 2], shotCount: 2 }, findings: [] };
+    api.startWorldRun.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [{ ...run, status: 'running', finishedAt: null, verdict: undefined, attempts: [], reviews: [] }], scene }));
+    renderAt(`/world-builder/${ID}/direct`);
+    const go = await screen.findByRole('button', { name: 'Direct' });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Direction' }), brief);
+    // Unsaved edits hold the director back: it works from the saved direction.
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mood' }), 'dusk');
+    expect(go).toBeDisabled();
+    expect(screen.getByText(/Save or undo your edits below first/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo edits' }));
+    expect(go).toBeEnabled();
+    await userEvent.click(go);
+    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'direct', brief }, { silent: true });
+    expect(await screen.findByText(/Directing the scene now/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Direct' })).toBeDisabled();
+
+    api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [run], scene }));
+    renderAt(`/world-builder/${ID}/runs`);
+    const lists = await screen.findByRole('list', { name: 'Directions' });
+    expect(within(lists).getByText(/Direction 1: passed the checks and saved. Dusk, then a push-in./)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/Review 1: passes/)).toBeInTheDocument();
+  });
+
   it('says when the scene film\'s own code was edited and refreshes the starter on request', async () => {
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));

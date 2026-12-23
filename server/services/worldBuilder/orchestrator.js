@@ -13,7 +13,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import {
-  ROLE_FOR_RUN_KIND, animatorResponseSchema, assemblerResponseSchema, isAnimatorResponse, conceptResponseSchema, isAssemblerResponse, editorResponseSchema, isConceptResponse, isEditorResponse, isReviewResponse,
+  ROLE_FOR_RUN_KIND, animatorResponseSchema, assemblerResponseSchema, directorResponseSchema, isAnimatorResponse, isDirectorResponse, conceptResponseSchema, isAssemblerResponse, editorResponseSchema, isConceptResponse, isEditorResponse, isReviewResponse,
   reviewResponseSchema, trimWorldRuns,
 } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { runCancellablePrompt } from '../cancellablePrompt.js';
@@ -27,6 +27,7 @@ import { buildConceptDesignPrompt, proposalRecord } from './conceptDesign.js';
 import { buildRiggerPrompt, rigBuildFindings, rigContext, rigMotion } from './rigging.js';
 import { assemblerContext, buildAssemblerPrompt, requireSceneForAssembly, runSceneAssembly } from './sceneAssembler.js';
 import { animatorContext, buildAnimatorPrompt, runSceneAnimation } from './sceneAnimator.js';
+import { buildDirectorPrompt, directorContext, runSceneDirection } from './sceneDirector.js';
 import { assertRoleCapable, resolveWorldAgent } from './roles.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
@@ -111,15 +112,15 @@ async function prepareRun(project, { kind, target, agent: override, parentRunId,
     const context = await assemblerContext(project.id);
     return { provider, agent, reviewer, context, prompt: buildAssemblerPrompt(context), screenshots: context.images.map((image) => image.path) };
   }
-  if (kind === 'animate') {
+  if (kind === 'animate' || kind === 'direct') {
     requireSceneForAssembly(project);
     const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
     assertRoleCapable(role, provider);
-    // The reviewer checks contact sheets of the saved beats against the brief.
+    // The reviewer checks contact sheets of the saved beats or shots against the brief.
     const reviewer = await resolveWorldAgent(project.roles.reviewer || null);
     assertRoleCapable('reviewer', reviewer.provider);
-    const context = await animatorContext(project.id, brief);
-    return { provider, agent, reviewer, context, prompt: buildAnimatorPrompt(context), screenshots: [] };
+    const context = kind === 'animate' ? await animatorContext(project.id, brief) : await directorContext(project.id, brief);
+    return { provider, agent, reviewer, context, prompt: kind === 'animate' ? buildAnimatorPrompt(context) : buildDirectorPrompt(context), screenshots: [] };
   }
   requireLinkedConcept(project, target);
   if (kind === 'build') {
@@ -194,7 +195,7 @@ export async function startWorldRun(projectId, input) {
         target: input.target || null,
         parentRunId: input.parentRunId || null,
         ...(input.kind === 'concept' ? { brief: input.brief, conceptType: input.conceptType || null } : {}),
-        ...(input.kind === 'animate' ? { brief: input.brief } : {}),
+        ...(input.kind === 'animate' || input.kind === 'direct' ? { brief: input.brief } : {}),
         // The exact text sent, kept with the run (unattended work records its input).
         prompt: prepared.prompt,
         images: prepared.screenshots.length ? prepared.context.images.map(({ label, mediaKey }) => ({ label, mediaKey })) : [],
@@ -295,10 +296,10 @@ async function refuseBuild(project, target) {
 }
 
 // Runs that write the scene's world.json and render its film: one at a time per world.
-const SCENE_RUN_KINDS = new Set(['assemble', 'animate']);
+const SCENE_RUN_KINDS = new Set(['assemble', 'animate', 'direct']);
 // projectId of every scene run admitted and not finished.
 const sceneRuns = new Set();
-const sceneBusy = () => new ServerError('This scene is already being assembled or animated. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
+const sceneBusy = () => new ServerError('This scene is already being assembled, animated or directed. Stop that run or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
 
 /** A scene run renders the scene film, so it needs Trusted local Blender, and one runs per world at a time. */
 async function refuseSceneRun(project) {
@@ -433,12 +434,27 @@ async function executeAnimate(projectId, runId, prepared, signal) {
   await finishRun(projectId, runId, { status: 'complete', ...result });
 }
 
+async function executeDirect(projectId, runId, prepared, signal) {
+  const result = await runSceneDirection({
+    projectId,
+    context: prepared.context,
+    ask: (prompt) => askAgent(prepared, { predicate: isDirectorResponse, schema: directorResponseSchema, source: 'world-builder-direct' }, signal, prompt),
+    review: (prompt, screenshots) => askAgent({ ...prepared.reviewer, screenshots },
+      { predicate: isReviewResponse, schema: reviewResponseSchema, source: 'world-builder-direct-review' }, signal, prompt),
+    record: (patch) => patchRun(projectId, runId, patch),
+    signal,
+  });
+  await finishRun(projectId, runId, { status: 'complete', ...result });
+}
+
 async function executeRun(projectId, runId, input, prepared, signal) {
   try {
     if (input.kind === 'assemble') {
       await executeAssemble(projectId, runId, prepared, signal);
     } else if (input.kind === 'animate') {
       await executeAnimate(projectId, runId, prepared, signal);
+    } else if (input.kind === 'direct') {
+      await executeDirect(projectId, runId, prepared, signal);
     } else if (input.kind === 'build') {
       await executeBuild(projectId, runId, input, prepared, signal);
     } else if (input.kind === 'rig') {

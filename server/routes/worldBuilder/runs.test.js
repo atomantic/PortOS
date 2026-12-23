@@ -213,8 +213,8 @@ describe('World Builder role capability (real provider checks, no doubles)', () 
     expect(tuiReviewer.status).toBe(400);
     expect(tuiReviewer.body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     expect((await request(app).put(`${BASE}/${ID}/roles`).send({ editor: { providerId: 'opencode' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
-    // A role the stages do not run yet keeps any agent.
-    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ director: { providerId: 'tui' } })).status).toBe(200);
+    // The director reads the person's instruction and answers shots and lights as data, so it runs without host tools.
+    expect((await request(app).put(`${BASE}/${ID}/roles`).send({ director: { providerId: 'opencode' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     // The animator reads the person's brief and answers beats as data, so it runs without host tools.
     expect((await request(app).put(`${BASE}/${ID}/roles`).send({ animator: { providerId: 'opencode' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     // The rigger rigs the model from its views, so it must see them without host tools too.

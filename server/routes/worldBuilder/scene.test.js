@@ -518,6 +518,41 @@ describe('World Builder scene', () => {
     expect((await request(app).get(`${BASE}/scene`)).body.findings.map((f) => f.code)).toContain('DIRECTION_UNKNOWN_ASSET');
   });
 
+  it('keeps a saved direction through Add new models and Update model', async () => {
+    await request(app).post(`${BASE}/scene`).send({});
+    const direction = { lighting: { preset: 'noir' }, shots: [{ id: 'open', label: 'Opening', start: 0, framing: 'wide', fovDeg: 40, move: 'static' }] };
+    expect((await request(app).put(`${BASE}/scene/direction`).send({ direction })).body.saved).toBe(true);
+    world.rows.get('world-1').concepts[3].blenderModelId = 'bmodel-girl';
+    await addModel('bmodel-girl', 'Reader', 'girl-v1', { x: 0.45, y: 0.3, z: 1.6 });
+    await request(app).post(`${BASE}/scene/models`).send({});
+    expect((await worldJson()).direction).toEqual(direction);
+    await writeFile(world.models['bmodel-lamp'].glb, 'lamp-v2');
+    await request(app).post(`${BASE}/scene/models/desk-lamp/update`).send({});
+    expect((await worldJson()).direction).toEqual(direction);
+  });
+
+  it('brings a starter an earlier PortOS shipped up to date before saving a direction it would ignore, and refuses over an edited one', async () => {
+    const { fileURLToPath } = await import('node:url');
+    const OLD = fileURLToPath(new URL('../../services/worldBuilder/fixtures/world-starter-2/', import.meta.url));
+    const STARTER = fileURLToPath(new URL('../../services/film/py/world/', import.meta.url));
+    const FILES = ['film.py', 'kit/layout.py', 'kit/stage.py'];
+    const src = join(world.root, 'film-1', 'src');
+    await request(app).post(`${BASE}/scene`).send({});
+    // The starter as the PortOS before direction shipped it: it would render three shots and its first lights.
+    for (const file of FILES) await writeFile(join(src, file), await readFile(join(OLD, `${file}.txt`), 'utf8'));
+    const direction = { lighting: { preset: 'dusk' } };
+    expect((await request(app).put(`${BASE}/scene/direction`).send({ direction })).body.saved).toBe(true);
+    for (const file of FILES) expect(await readFile(join(src, file), 'utf8'), file).toBe(await readFile(join(STARTER, file), 'utf8'));
+
+    const mine = `${await readFile(join(OLD, 'kit/layout.py.txt'), 'utf8')}\n# my camera tweak\n`;
+    await writeFile(join(src, 'kit', 'layout.py'), mine);
+    const refused = await request(app).put(`${BASE}/scene/direction`).send({ direction: { lighting: { preset: 'noir' } } });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('WORLD_SCENE_STARTER_EDITED');
+    expect(await readFile(join(src, 'kit', 'layout.py'), 'utf8')).toBe(mine);
+    expect((await worldJson()).direction).toEqual(direction);
+  });
+
   // An animate run tiles real images into contact sheets (sharp); a busy CI worker takes seconds for a dozen.
   const SHEET_RUN_WAIT = { timeout: 15_000 };
 
@@ -693,6 +728,47 @@ describe('World Builder scene', () => {
       const run = world.rows.get('world-1').runs.at(-1);
       expect(run).toMatchObject({ status: 'complete', verdict: 'pass', coverage: { beatsShown: shown, beatCount: 12 } });
       expect(run.reviews[0]).toMatchObject({ beatsShown: shown, beatCount: 12 });
+    });
+
+    it('directs from an instruction: retries a direction that fails the checks, reviews a sheet per shot and redoes it on major findings', async () => {
+      await saveWorldBeats('world-1', beats);
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { director: api, reviewer: api };
+      const shots = [{ id: 'open', label: 'Opening', start: 0, framing: 'wide' }, { id: 'close', label: 'Her face', start: 3, framing: 'close_up', subject: 'reader', move: 'push_in' }];
+      const first = { shots, lighting: { preset: 'dusk' } };
+      const final = { shots, lighting: { preset: 'dusk', practicals: [{ slug: 'desk-lamp', watts: 80 }] } };
+      const answers = [
+        { text: JSON.stringify({ direction: { shots: [{ ...shots[1], start: 0, subject: 'ghost' }] }, notes: 'Close on someone.' }) },
+        { text: JSON.stringify({ direction: first, notes: 'Dusk, then her face.' }) },
+        { text: JSON.stringify({ verdict: 'needs-work', findings: [{ severity: 'major', target: 'shot 2', summary: 'Her face is too dark to read.', suggestedFix: 'Light the lamp.' }] }) },
+        { text: JSON.stringify({ direction: final }) },
+        { text: JSON.stringify({ verdict: 'pass', findings: [] }) },
+      ];
+      const prompts = [];
+      world.prompt = async (args) => { prompts.push(args); return answers.shift(); };
+      const instruction = 'Dusk light, and end on her face.';
+      const preview = await request(app).post(`${BASE}/runs/compose`).send({ kind: 'direct', brief: instruction });
+      expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+      expect(preview.body.prompt).toContain(`The instruction: ${instruction}`);
+      expect(preview.body.prompt).toMatch(/timeline is \d+(\.\d+)? s long/);
+      expect(preview.body.prompt).toContain('walk_to reader desk_front');
+      const res = await request(app).post(`${BASE}/runs`).send({ kind: 'direct', brief: instruction });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      await vi.waitFor(() => expect(orchestratorState.controllers.size).toBe(0), SHEET_RUN_WAIT);
+
+      const run = world.rows.get('world-1').runs.at(-1);
+      expect(run, JSON.stringify(run)).toMatchObject({ kind: 'direct', status: 'complete', brief: instruction, verdict: 'pass', coverage: { shotsShown: [1, 2], shotCount: 2 } });
+      expect(run.prompt).toBe(preview.body.prompt);
+      expect(run.attempts.map((a) => [a.round, a.attempt, a.saved])).toEqual([[0, 1, false], [0, 2, true], [1, 1, true]]);
+      expect(run.attempts[0].findings.map((f) => f.code)).toEqual(['DIRECTION_UNKNOWN_ASSET']);
+      expect(prompts[3].prompt).toContain('Her face is too dark to read.');
+      expect(prompts[2].screenshots.map((path) => path.split('/').at(-1))).toEqual(['shot-1.png', 'shot-2.png']);
+      expect(prompts[2].prompt).toMatch(/Image 2: shot 2, Her face \(close_up, 3 to/);
+      const data = await worldJson();
+      expect(data.direction).toEqual(final);
+      // The beats and layout are as they were: direction never touches them.
+      expect(data.beats).toEqual(beats);
+      expect(orchestratorState.sceneRuns.size).toBe(0);
     });
 
     it('takes in what a republished model can play, and keeps the beats when models are added', async () => {

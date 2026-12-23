@@ -14,8 +14,8 @@ const ROLES = [
   ['assembler', 'Assembler', 'Lays out the scene on the Scene tab now: where each asset stands and the named anchors. Needs a provider that can look at images without host tools.', 'imageReview'],
   ['rigger', 'Rigger', 'Rigs a built cast member or object now: joints on its moving parts and the actions scenes use. Needs a provider that can look at images without host tools.', 'imageReview'],
   ['animator', 'Animator', 'Writes what the cast and props do in the scene from a brief on the Scene tab now. Runs without host tools.', 'authoringOneShot'],
-  ['director', 'Director', 'Directs shots (with the direct stage).'],
-  ['reviewer', 'Reviewer', 'Reviews concepts and their maps, renders of each built model against its views, renders of the scene layout, and contact sheets of the scene\'s beats. Needs a provider that can look at images without host tools.', 'imageReview'],
+  ['director', 'Director', 'Shoots and lights the scene from an instruction on the Direct tab now. Runs without host tools.', 'authoringOneShot'],
+  ['reviewer', 'Reviewer', 'Reviews concepts and their maps, renders of each built model against its views, renders of the scene layout, and contact sheets of the scene\'s beats and shots. Needs a provider that can look at images without host tools.', 'imageReview'],
   ['editor', 'Editor', 'Acts on a review now. Runs without host tools.', 'authoringOneShot'],
 ];
 const SEVERITY_TONE = { blocker: 'text-port-error', major: 'text-port-warning', minor: 'text-port-text-muted' };
@@ -26,11 +26,14 @@ const agentBody = (value) => (value?.providerId ? { providerId: value.providerId
 const agentText = (agent) => (agent ? [agent.providerId, agent.model, agent.effort && `${agent.effort} effort`].filter(Boolean).join(' · ') : 'Active provider');
 
 // A review that saw only some beats says which, so its verdict is not read as covering them all.
-const sampleText = (review) => (Array.isArray(review.beatsShown) && review.beatCount > review.beatsShown.length
-  ? ` on beats ${review.beatsShown.join(', ')} of ${review.beatCount}` : '');
+const sampleText = (review) => {
+  const [shown, count, noun] = Array.isArray(review.shotsShown) ? [review.shotsShown, review.shotCount, 'shots'] : [review.beatsShown, review.beatCount, 'beats'];
+  return Array.isArray(shown) && count > shown.length ? ` on ${noun} ${shown.join(', ')} of ${count}` : '';
+};
 
 // Runs on the whole scene: their attempts are layouts or beat lists, reviewed in rounds.
-const SCENE_RUN_KINDS = new Set(['assemble', 'animate']);
+const SCENE_RUN_KINDS = new Set(['assemble', 'animate', 'direct']);
+const ATTEMPT_NOUN = { assemble: ['Layouts', 'Layout'], animate: ['Beat lists', 'Beats'], direct: ['Directions', 'Direction'] };
 
 function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
   const sceneRun = SCENE_RUN_KINDS.has(run.kind);
@@ -47,8 +50,8 @@ function RunCard({ run, name, busy, onStop, onImprove, onReviewAgain }) {
       {Array.isArray(run.proposals) && <p className="text-xs text-port-text">Proposed: {run.proposals.map((p) => `${p.name}${p.catalogId ? ' (saved)' : ''}`).join(', ')}</p>}
       {run.error && <p role="status" className="text-xs text-port-error">{run.error}</p>}
       {sceneRun && Array.isArray(run.attempts) && run.attempts.length > 0 && (
-        <ul className="space-y-1 text-xs" aria-label={run.kind === 'animate' ? 'Beat lists' : 'Layouts'}>{run.attempts.map((a) => (
-          <li key={`${a.round}-${a.attempt}`}>{run.kind === 'animate' ? 'Beats' : 'Layout'} {a.attempt}{a.round ? ` (round ${a.round + 1})` : ''}: {a.saved ? 'passed the checks and saved' : a.changed ? 'not saved: the scene changed meanwhile, so it was asked again' : `failed the checks (${a.findings.map((f) => f.code).join(', ')})`}{a.notes ? `. ${a.notes}` : ''}</li>
+        <ul className="space-y-1 text-xs" aria-label={ATTEMPT_NOUN[run.kind][0]}>{run.attempts.map((a) => (
+          <li key={`${a.round}-${a.attempt}`}>{ATTEMPT_NOUN[run.kind][1]} {a.attempt}{a.round ? ` (round ${a.round + 1})` : ''}: {a.saved ? 'passed the checks and saved' : a.changed ? 'not saved: the scene changed meanwhile, so it was asked again' : `failed the checks (${a.findings.map((f) => f.code).join(', ')})`}{a.notes ? `. ${a.notes}` : ''}</li>
         ))}</ul>
       )}
       {sceneRun && Array.isArray(run.reviews) && run.reviews.length > 0 && (

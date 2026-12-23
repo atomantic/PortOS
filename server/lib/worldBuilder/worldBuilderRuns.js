@@ -26,7 +26,7 @@ export const ROLE_FOR_RUN_KIND = Object.freeze({
 });
 
 /** The kinds a person can start today; the others arrive with their stages. */
-export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'rig', 'assemble', 'animate', 'review', 'improve']);
+export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'build', 'rig', 'assemble', 'animate', 'direct', 'review', 'improve']);
 
 // Runs kept on a project, newest last.
 export const MAX_WORLD_RUNS = 40;
@@ -141,6 +141,14 @@ export const animatorResponseSchema = z.object({
   notes: z.string().trim().max(2000).optional(),
 });
 export const isAnimatorResponse = (value) => animatorResponseSchema.safeParse(value).success;
+
+// The director's direction (#25623) for world.json, or null for the scene's own shots and lights.
+// It is checked when it is saved (`applyWorldDirection`), so a malformed one goes back as a finding.
+export const directorResponseSchema = z.object({
+  direction: z.record(z.string(), z.unknown()).nullable(),
+  notes: z.string().trim().max(2000).optional(),
+});
+export const isDirectorResponse = (value) => directorResponseSchema.safeParse(value).success;
 
 // The rigger's rig (#25622): the built model's model.py again, with controls on its moving
 // parts and named actions posing them. A cast member needs the actions scene beats are made

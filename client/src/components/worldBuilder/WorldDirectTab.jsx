@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Plus, Save, Trash2 } from '../icons';
+import { Clapperboard, Plus, Save, Trash2 } from '../icons';
 import DraftNumber from '../ui/DraftNumber.jsx';
 import FormField from '../ui/FormField';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
-import { getWorldScene, saveWorldDirection } from '../../services/apiWorldBuilder.js';
+import { getWorldScene, saveWorldDirection, startWorldRun } from '../../services/apiWorldBuilder.js';
 
+const BRIEF_LIMIT = 2000;
 const filmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
 
 // The mood presets and shot framings the scene kit knows (server/lib/worldBuilder/sceneDirection.js).
@@ -55,7 +57,7 @@ function NumberField({ label, value, onCommit, min, max, step = 0.1, placeholder
  * lamps on assets), saved in world.json's `direction`. Nothing here rebuilds a
  * model; the scene film renders the result.
  */
-export default function WorldDirectTab({ project }) {
+export default function WorldDirectTab({ project, onSaved }) {
   const filmId = project.scene?.filmId || null;
   const [scene, setScene] = useState(null);
   const [loadError, setLoadError] = useState(null);
@@ -63,6 +65,11 @@ export default function WorldDirectTab({ project }) {
   const [shots, setShots] = useState([]);
   const [findings, setFindings] = useState([]);
   const [dirty, setDirty] = useState(false);
+  const [brief, setBrief] = useState('');
+  const lastDirect = (project.runs || []).filter((run) => run.kind === 'direct').at(-1) || null;
+  const directing = lastDirect?.status === 'running' || lastDirect?.status === 'queued';
+  // Assemble, Animate and Direct each rewrite world.json and render the film, one at a time.
+  const sceneBusy = (project.runs || []).some((run) => ['assemble', 'animate', 'direct'].includes(run.kind) && (run.status === 'running' || run.status === 'queued'));
 
   const adopt = (next) => {
     setScene(next);
@@ -70,6 +77,7 @@ export default function WorldDirectTab({ project }) {
     setShots(next.direction?.shots ?? []);
     setDirty(false);
   };
+  // Read again when a direction run finishes: it rewrote the direction.
   useEffect(() => {
     if (!filmId) return undefined;
     let current = true;
@@ -78,13 +86,15 @@ export default function WorldDirectTab({ project }) {
       .then((next) => { if (current) adopt(next); })
       .catch((error) => { if (current) setLoadError(error?.message || 'Could not read the scene'); });
     return () => { current = false; };
-  }, [project.id, filmId]);
+  }, [project.id, filmId, lastDirect?.finishedAt]);
 
   const [save, saving] = useAsyncAction(async () => {
     const result = await saveWorldDirection(project.id, directionOut(lighting, shots), scene?.revision, { silent: true });
     setFindings(result.findings || []);
     if (result.saved) adopt(result.scene);
   }, { errorMessage: 'Could not save the direction' });
+  const [direct, startingDirect] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'direct', brief: brief.trim() }, { silent: true })),
+    { errorMessage: 'Could not start directing the scene' });
 
   if (!filmId) {
     return (
@@ -109,6 +119,31 @@ export default function WorldDirectTab({ project }) {
       <p className="text-xs text-port-text-muted">
         How the scene is shot and lit. Saving changes only the scene film's world.json, so no model is rebuilt; render previews on the <Link to={filmPath(filmId)} className="text-port-accent hover:underline">scene film</Link>.
       </p>
+
+      <section aria-labelledby="world-direct-agent" className="space-y-2 rounded border border-port-border p-3">
+        <h2 id="world-direct-agent" className="text-sm font-semibold text-port-text">Direct with the director</h2>
+        <FormField label="Direction" labelClassName={labelCls}>
+          <LimitedTextarea value={brief} limit={BRIEF_LIMIT} rows={2} onChange={(event) => setBrief(event.target.value)}
+            className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
+        </FormField>
+        <button type="button" className="port-btn-secondary text-sm inline-flex items-center gap-1"
+          disabled={startingDirect || sceneBusy || dirty || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT)} onClick={() => direct()}>
+          <Clapperboard size={14} aria-hidden="true" /> Direct
+        </button>
+        <p className="text-xs text-port-text-muted">
+          {dirty ? 'Save or undo your edits below first: the director works from the saved direction.'
+            : 'The director turns what you describe into the shots and lights below, checks them, renders a contact sheet of each shot and has the reviewer check them. It needs Blender in Trusted local mode.'}
+        </p>
+        {lastDirect && (
+          <p role="status" className={`text-xs ${lastDirect.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
+            {directing ? 'Directing the scene now.'
+              : lastDirect.status === 'failed' ? `The last direction failed: ${lastDirect.error}`
+                : lastDirect.status === 'canceled' ? 'The last direction was stopped.'
+                  : `Last directed ${lastDirect.verdict === 'pass' ? 'and passed review' : 'with review findings'}.`}{' '}
+            <Link to={`/world-builder/${encodeURIComponent(project.id)}/runs`} className="text-port-accent hover:underline">See it on the Runs tab</Link>
+          </p>
+        )}
+      </section>
 
       <section aria-labelledby="world-direct-lighting" className="space-y-2 rounded border border-port-border p-3">
         <h2 id="world-direct-lighting" className="text-sm font-semibold text-port-text">Lighting</h2>
@@ -232,9 +267,14 @@ export default function WorldDirectTab({ project }) {
           </ul>
         </div>
       )}
-      <button type="button" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={saving || !dirty} onClick={() => save()}>
-        <Save size={14} aria-hidden="true" /> Save direction
-      </button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="port-btn-primary text-sm inline-flex items-center gap-1" disabled={saving || !dirty || directing} onClick={() => save()}>
+          <Save size={14} aria-hidden="true" /> Save direction
+        </button>
+        <button type="button" className="port-btn-secondary text-sm" disabled={saving || !dirty} onClick={() => { adopt(scene); setFindings([]); }}>
+          Undo edits
+        </button>
+      </div>
     </div>
   );
 }

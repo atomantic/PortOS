@@ -184,28 +184,34 @@ def camera(data, entry, t, aspect, state=None):
         if directed is not None:
             return directed
         kind = "wide"
+    # A directed shot's own lens and move; the scene's own shots (no `move`) keep their gentle drift.
+    move = entry.get("move")
+    chosen = lens_for_fov(entry["fovDeg"], aspect) if entry.get("fovDeg") else None
+    begin, finish = MOVE_SCALE.get(move or "static", (1.0, 1.0))
+    scale = begin + (finish - begin) * p
     if kind == "wide":
         eye = room["cameraHeightM"]
-        lens = lens_for_fov(room["fovDeg"], aspect)
+        lens = chosen or lens_for_fov(room["fovDeg"], aspect)
         # Stand back from the open front until the room's width fits the field of view.
         half_fov = math.atan((SENSOR_MM / 2.0) / lens)
         back = (width / 2.0) / math.tan(half_fov) if half_fov > 0 else depth
-        location = (0.0, -depth / 2.0 - back * (1.0 - 0.08 * p), eye)
+        back = back * (1.0 - 0.08 * p) if move is None else back * scale
+        location = (0.0, -depth / 2.0 - back, eye)
         target = (0.0, 0.0, eye)
     elif kind == "plan":
-        lens = 35.0
+        lens = chosen or 35.0
         half_fov = math.atan((SENSOR_MM / 2.0) / lens)
         fit = max(width, depth * aspect) / 2.0 / math.tan(half_fov)
-        location = (0.0, -0.001, height + fit * 1.1)
+        location = (0.0, -0.001, height + fit * 1.1 * scale)
         target = (0.0, 0.0, 0.0)
     else:
-        lens = 28.0
-        angle = math.radians(-40.0 + 15.0 * p)
-        radius = reach * (0.75 - 0.15 * p)
+        lens = chosen or 28.0
+        # The hero shot's push: its own (no move), held still, or run forward or back.
+        sweep = {"static": 0.0, "push_in": p, "pull_out": 1.0 - p}.get(move, p)
+        angle = math.radians(-40.0 + 15.0 * sweep)
+        radius = reach * (0.75 - 0.15 * sweep)
         location = (math.sin(angle) * radius, -math.cos(angle) * radius, min(height * 0.85, 1.0 + 0.6 * height))
         target = (0.0, 0.0, height * 0.35)
-    if entry.get("fovDeg") and entry["kind"] != "wide":
-        lens = lens_for_fov(entry["fovDeg"], aspect)
     return {"location": location, "target": target, "lens": lens, "clipEnd": reach * 10.0}
 
 

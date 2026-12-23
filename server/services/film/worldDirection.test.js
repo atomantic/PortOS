@@ -139,3 +139,37 @@ it('finds direction that cannot be shot', () => {
     'DIRECTION_UNKNOWN_ASSET',
   ]);
 });
+
+const MOVE_SCRIPT = `
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from kit import layout
+data = json.loads(sys.argv[2])
+out = {}
+for kind in ("wide", "plan", "hero"):
+    for move in (None, "static", "pull_out"):
+        for fov in (None, 30):
+            entry = {"kind": kind, "start": 0.0, "end": 4.0}
+            if move: entry["move"] = move
+            if fov: entry["fovDeg"] = fov
+            out["%s/%s/%s" % (kind, move, fov)] = [layout.camera(data, entry, t, 16 / 9) for t in (0.0, 4.0)]
+print(json.dumps(out))
+`;
+
+it('honors a directed lens and move on the whole-room framings, and keeps their own drift without one', async () => {
+  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', MOVE_SCRIPT, WORLD, JSON.stringify(beatScene())], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+  const out = JSON.parse(stdout);
+  const same = ([a, b]) => JSON.stringify(a.location) === JSON.stringify(b.location);
+  const away = ([camera]) => Math.hypot(...camera.location.map((v, i) => v - camera.target[i]));
+  const lens30 = 18 / Math.tan((15 * Math.PI) / 180);
+  for (const kind of ['wide', 'plan', 'hero']) {
+    // Without a move, the scene's own shots drift (Plan holds still); Static holds; Pull out ends farther away.
+    expect(same(out[`${kind}/static/None`]), kind).toBe(true);
+    expect(away(out[`${kind}/pull_out/None`].slice(1)), kind).toBeGreaterThan(away(out[`${kind}/pull_out/None`]));
+    expect(out[`${kind}/None/30`][0].lens, kind).toBeCloseTo(lens30, 6);
+  }
+  expect(same(out['wide/None/None'])).toBe(false);
+  expect(same(out['hero/None/None'])).toBe(false);
+  // A narrower lens on the wide shot stands farther back to fit the room's width.
+  expect(out['wide/static/30'][0].location[1]).toBeLessThan(out['wide/static/None'][0].location[1]);
+}, PY_TEST_TIMEOUT_MS);

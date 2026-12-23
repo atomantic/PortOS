@@ -68,7 +68,7 @@ function WorldProjectPage({ id }) {
             : tab === 'scene'
             ? <WorldSceneTab project={project} onSaved={updateData} />
             : tab === 'direct'
-            ? <WorldDirectTab project={project} />
+            ? <WorldDirectTab project={project} onSaved={updateData} />
             : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={updateData} />}
       </TabPanel>
     </PageLayout>

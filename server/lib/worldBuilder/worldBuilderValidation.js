@@ -161,14 +161,14 @@ const assembleRunInput = z.object({
   kind: z.literal('assemble'),
   agent: agentInput.optional(),
 }).strict();
-// An animate run turns a brief into the scene's beats.
+// An animate run turns a brief into the scene's beats; a direct run an instruction into its shots and lights.
 const animateRunInput = z.object({
-  kind: z.literal('animate'),
+  kind: z.enum(['animate', 'direct']),
   brief: z.string().trim().min(1).max(WORLD_BRIEF_MAX),
   agent: agentInput.optional(),
 }).strict();
 const targetRunInput = z.object({
-  kind: z.enum(STARTABLE_RUN_KINDS.filter((kind) => !['concept', 'assemble', 'animate'].includes(kind))),
+  kind: z.enum(STARTABLE_RUN_KINDS.filter((kind) => !['concept', 'assemble', 'animate', 'direct'].includes(kind))),
   target: z.object({ type: z.literal('concept'), catalogId: id }).strict(),
   agent: agentInput.optional(),
   // An improve run acts on this review's findings.
