@@ -1,21 +1,11 @@
 /**
- * Models → Status hosts BOTH halves of "what models does this machine have":
- * residency (loaded right now) and the downloaded-model inventory that used to
- * live at Dev Tools' `/system-resources/models` (#4728).
- *
- * The fold is only real if the inventory actually renders here — and only
- * tolerable if it does NOT scan on mount: the scan walks the Hugging Face cache,
- * `data/loras/`, Ollama and LM Studio, which is slow and wasted on a user who
- * came to unload a model.
- *
- * What the page shows INSTEAD of that scan is the manifest the server maintains
- * as models are installed and removed. These tests pin the three things that
- * makes load-bearing: the manifest renders without a scan, an unreconciled
- * install still offers the one-time scan rather than claiming an empty machine,
- * and an explicit scan still replaces what the record said.
+ * Models → Status answers "which models does this machine have" from a record the
+ * server keeps, because the scan behind it is slow. The record only holds models
+ * PortOS downloaded until one scan has verified it, so these tests pin when the
+ * page scans by itself and that it never passes a partial list for the inventory.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 const runSystemResourceReport = vi.fn();
@@ -100,7 +90,7 @@ describe('ModelStatusTab', () => {
     expect(screen.getByText('residency panel')).toBeInTheDocument();
     expect(await screen.findByText('tracked-example')).toBeInTheDocument();
     expect(runSystemResourceReport).not.toHaveBeenCalled();
-    expect(screen.getByText(/tracked, last verified/i)).toBeInTheDocument();
+    expect(screen.getByText(/Disk checked .* ago/i)).toBeInTheDocument();
     // A row PortOS installed itself reports when the weights actually landed.
     expect(screen.getByText(/installed .* ago/i)).toBeInTheDocument();
   });
@@ -120,19 +110,51 @@ describe('ModelStatusTab', () => {
     expect(screen.queryByText(/installed .* ago/i)).not.toBeInTheDocument();
   });
 
-  it('offers the one-time scan when nothing has ever been reconciled', async () => {
+  it('verifies a record no scan has checked, once, and keeps its rows on screen meanwhile', async () => {
+    let finishScan;
+    getTrackedModelInventory.mockResolvedValue({ ...MANIFEST, reconciledAt: null, generatedAt: null });
+    runSystemResourceReport.mockReturnValue(new Promise((resolve) => { finishScan = resolve; }));
     renderTab();
-    expect(await screen.findByRole('button', { name: /run model inventory/i })).toBeInTheDocument();
-    expect(runSystemResourceReport).not.toHaveBeenCalled();
+
+    expect(await screen.findByText(/only has models PortOS downloaded until the check finishes/i)).toBeInTheDocument();
+    expect(screen.getByText('tracked-example')).toBeInTheDocument();
+    expect(screen.getByText(/at least 512 B/)).toBeInTheDocument();
+
+    await act(async () => finishScan(REPORT));
+    expect(screen.getByText('example-model')).toBeInTheDocument();
+    expect(screen.queryByText('tracked-example')).not.toBeInTheDocument();
+    expect(screen.queryByText(/until the check finishes/i)).not.toBeInTheDocument();
+    expect(runSystemResourceReport).toHaveBeenCalledTimes(1);
   });
 
-  it('renders the downloaded-model inventory once the user asks for it', async () => {
+  it('says the list is incomplete when that scan fails, and lets the user run it again', async () => {
+    getTrackedModelInventory.mockResolvedValue({ ...MANIFEST, reconciledAt: null, generatedAt: null });
+    runSystemResourceReport.mockRejectedValueOnce(new Error('Scan failed')).mockResolvedValueOnce(REPORT);
+    renderTab();
+
+    expect(await screen.findByText(/This list is incomplete/i)).toBeInTheDocument();
+    expect(screen.getByText('tracked-example')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /rescan disk/i }));
+    expect(await screen.findByText('example-model')).toBeInTheDocument();
+  });
+
+  it('checks the disk before it says anything about a machine with an empty record', async () => {
     runSystemResourceReport.mockResolvedValue(REPORT);
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: /run model inventory/i }));
-    await waitFor(() => expect(runSystemResourceReport).toHaveBeenCalledWith({ silent: true }));
     expect(await screen.findByText('example-model')).toBeInTheDocument();
-    expect(screen.getByText(/downloaded model inventory/i)).toBeInTheDocument();
+    expect(runSystemResourceReport).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a failed record read as an error with Retry, not as an empty machine', async () => {
+    getTrackedModelInventory.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(MANIFEST);
+    renderTab();
+
+    const error = await screen.findByRole('alert');
+    expect(error).toHaveTextContent('Could not load the list of downloaded models');
+    expect(screen.queryByText(/No downloaded models/i)).not.toBeInTheDocument();
+    expect(runSystemResourceReport).not.toHaveBeenCalled();
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('tracked-example')).toBeInTheDocument();
   });
 
   it('replaces the tracked list with a fresh scan when the user rescans', async () => {
@@ -147,6 +169,5 @@ describe('ModelStatusTab', () => {
     // The rescan is what drops a model deleted outside PortOS — a row that
     // survived it would still offer a delete button for weights that are gone.
     expect(screen.queryByText('tracked-example')).not.toBeInTheDocument();
-    expect(screen.getByText(/· scanned .*(ago|just now)/i)).toBeInTheDocument();
   });
 });

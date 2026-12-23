@@ -1,6 +1,12 @@
 /** Aggregates POST progress, skill evidence, and progression ladder history. */
 
 import { APPLIED_NUMERACY_DRILL_TYPE, APPLIED_NUMERACY_DIFFICULTIES } from '../../lib/post/postAppliedNumeracy.js';
+import {
+  MATH_LADDER_MASTERY_DEFAULTS,
+  isMathLadderType,
+  mathLadderLevelForConfig,
+  resolveMathLadderLevel,
+} from '../../lib/post/postMathLadder.js';
 import { resolveMultiplicationLevel, MASTERY_DEFAULTS } from '../../lib/post/postMultiplicationLadder.js';
 import { POWERS_MASTERY_DEFAULTS, powersTechniqueForPair, resolvePowersLevel } from '../../lib/post/postPowersLadder.js';
 import {
@@ -27,7 +33,7 @@ import {
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { POST_BENCHMARK_PROTOCOL, benchmarkCompatibility } from './postBenchmark.js';
-import { getPostSessions, loadPostHistory } from './postSessionHistory.js';
+import { loadPostHistory } from './postSessionHistory.js';
 import {
   deriveTaskAccuracy,
   deriveTaskCompletion,
@@ -48,8 +54,11 @@ const APPLIED_NUMERACY_MASTERY = { minSamples: 3, accuracy: 0.8, completion: 0.7
  * operands, so retention can schedule a targeted rep at the earned level.
  */
 export async function getAppliedNumeracyProgress(history) {
-  const sessions = history?.sessions ?? await getPostSessions();
-  const buckets = Object.fromEntries([1, 2, 3].map(level => [level, { samples: 0, accuracy: 0, completion: 0 }]));
+  const { sessions: scoredSessions, training } = history
+    ? { sessions: history.sessions ?? [], training: history.training ?? [] }
+    : await loadPostHistory();
+  const sessions = skillEvidenceSessions(scoredSessions, training);
+  const buckets = Object.fromEntries(APPLIED_NUMERACY_DIFFICULTIES.map(level => [level, { samples: 0, accuracy: 0, completion: 0 }]));
   for (const session of sessions) {
     for (const task of session.tasks || []) {
       if (task.type !== APPLIED_NUMERACY_DRILL_TYPE) continue;
@@ -62,12 +71,13 @@ export async function getAppliedNumeracyProgress(history) {
       buckets[level].completion += completion ?? 1;
     }
   }
-  const levels = Object.entries(buckets).map(([level, bucket]) => {
+  const levels = APPLIED_NUMERACY_DIFFICULTIES.map((level) => {
+    const bucket = buckets[level];
     const samples = bucket.samples;
     const accuracy = samples ? bucket.accuracy / samples : 0;
     const completion = samples ? bucket.completion / samples : 0;
     return {
-      level: Number(level),
+      level,
       samples,
       accuracy,
       completion,
@@ -76,16 +86,26 @@ export async function getAppliedNumeracyProgress(history) {
         && completion >= APPLIED_NUMERACY_MASTERY.completion,
     };
   });
-  const reachedLevels = levels.filter(rung => rung.samples > 0).map(rung => rung.level);
-  const floorLevel = reachedLevels.length ? Math.max(...reachedLevels) : null;
-  const maxDifficulty = Math.max(...APPLIED_NUMERACY_DIFFICULTIES);
-  let level = floorLevel;
-  if (level != null) {
-    while (level < maxDifficulty && levels.find(rung => rung.level === level)?.mastered) {
-      level += 1;
-    }
-  }
-  return { level, floorLevel, levels };
+  let idx = 0;
+  while (idx < levels.length - 1 && levels[idx].mastered) idx += 1;
+  const current = levels[idx];
+  const reachedIndices = levels.map((rung, i) => (rung.samples > 0 ? i : -1)).filter(i => i >= 0);
+  const floorLevel = reachedIndices.length ? Math.max(...reachedIndices) : 0;
+  return {
+    type: APPLIED_NUMERACY_DRILL_TYPE,
+    level: idx,
+    floorLevel,
+    difficulty: current.level,
+    label: `Level ${current.level}`,
+    atHardest: idx >= levels.length - 1,
+    currentMastered: current.mastered,
+    levels,
+    thresholds: {
+      minSamples: APPLIED_NUMERACY_MASTERY.minSamples,
+      targetAccuracy: APPLIED_NUMERACY_MASTERY.accuracy,
+      minCompletion: APPLIED_NUMERACY_MASTERY.completion,
+    },
+  };
 }
 
 /**
@@ -475,6 +495,7 @@ export async function getPostProgress({ days = 90, history } = {}) {
       appliedNumeracy: {
         level: appliedNumeracyProgress.level,
         floorLevel: appliedNumeracyProgress.floorLevel,
+        difficulty: appliedNumeracyProgress.difficulty,
         levels: appliedNumeracyProgress.levels,
       },
       cognitive: cognitiveProgress,
@@ -624,6 +645,84 @@ export async function getPowersProgress(history) {
     thresholds: {
       minSamples: POWERS_MASTERY_DEFAULTS.minSamples,
       targetAccuracy: POWERS_MASTERY_DEFAULTS.targetAccuracy,
+    },
+  };
+}
+
+/**
+ * Aggregate per-rung performance for a numeric-knob math ladder
+ * (`doubling-chain`, `serial-subtraction`, `estimation`) from scored sessions
+ * and training entries. Each completion-qualified drill counts as one sample;
+ * `floorLevel` tracks the highest all-time rung reached to prevent demotion
+ * when older evidence ages out of the rolling window.
+ */
+export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MASTERY_DEFAULTS.windowDays, history) {
+  if (!isMathLadderType(type)) return { stats: {}, floorLevel: 0 };
+  const atDate = new Date();
+  const { sessions: scoredSessions, training } = history
+    ? { sessions: history.sessions ?? [], training: history.training ?? [] }
+    : await loadPostHistory();
+  const sessions = skillEvidenceSessions(scoredSessions, training);
+  const timezone = await getUserTimezone();
+  const todayStr = todayInTimezone(timezone, atDate);
+  const cutoffStr = windowDays > 0 ? ymdShift(todayStr, -windowDays) : null;
+
+  const byLevel = {};
+  let floorLevel = 0;
+  for (const session of sessions) {
+    for (const task of session.tasks || []) {
+      if (task.type !== type) continue;
+      const level = mathLadderLevelForConfig(type, task.config);
+      if (level == null) continue;
+      const acc = deriveTaskAccuracy(task);
+      const derivedComp = deriveTaskCompletion(task);
+      const comp = derivedComp == null ? 1 : derivedComp;
+      const reached = acc != null || ((task.totalCount ?? (task.questions?.length || 0)) > 0);
+      if (reached && level > floorLevel) floorLevel = level;
+      const date = recordDayKey(session, timezone);
+      if (cutoffStr && (!date || date < cutoffStr)) continue;
+      const bucket = byLevel[level] || (byLevel[level] = {
+        attempts: 0,
+        samples: 0,
+        incompleteSamples: 0,
+        accSum: 0,
+        completionSum: 0,
+      });
+      bucket.attempts += 1;
+      bucket.completionSum += comp;
+      if (acc == null || comp < MATH_LADDER_MASTERY_DEFAULTS.minCompletion) {
+        bucket.incompleteSamples += 1;
+        continue;
+      }
+      bucket.samples += 1;
+      bucket.accSum += acc;
+    }
+  }
+
+  const stats = {};
+  for (const [level, b] of Object.entries(byLevel)) {
+    stats[level] = {
+      samples: b.samples,
+      attempts: b.attempts,
+      accuracy: b.samples ? b.accSum / b.samples : 0,
+      completion: b.attempts ? b.completionSum / b.attempts : 0,
+      incompleteSamples: b.incompleteSamples,
+    };
+  }
+  return { stats, floorLevel };
+}
+
+export async function getMathLadderProgress(type, history) {
+  if (!isMathLadderType(type)) return null;
+  const { stats, floorLevel } = await getMathLadderLevelStats(type, MATH_LADDER_MASTERY_DEFAULTS.windowDays, history);
+  const progression = resolveMathLadderLevel(type, stats, {}, floorLevel);
+  return {
+    ...progression,
+    windowDays: MATH_LADDER_MASTERY_DEFAULTS.windowDays,
+    thresholds: {
+      minSamples: MATH_LADDER_MASTERY_DEFAULTS.minSamples,
+      targetAccuracy: MATH_LADDER_MASTERY_DEFAULTS.targetAccuracy,
+      minCompletion: MATH_LADDER_MASTERY_DEFAULTS.minCompletion,
     },
   };
 }

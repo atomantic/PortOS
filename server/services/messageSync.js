@@ -470,6 +470,14 @@ export async function syncAccount(accountId, io, options = {}) {
       // Legacy arrays and bounded/partial successes still merge, but never prune.
       const beforePrune = cache.messages.length;
       if (isBlocked) cache.messages = cache.messages.filter(row => !isBlocked(row));
+      // Disappearing messages an earlier version stored (#25712): drop the cached row and its event.
+      const expired = new Set(providerResult?.expiredExternalIds);
+      if (expired.size) {
+        cache.messages = cache.messages.filter(row => !expired.has(row.externalId));
+        const { deleteEventsByDedupeKey } = await import('./humanActivity.js');
+        await deleteEventsByDedupeKey(account.type, [...expired].map(id => `msg:${account.id}:${id}`)).catch(err =>
+          console.error(`🗓️  Disappearing-message cleanup failed for account ${accountId}, retrying next sync: ${messageLogError(err)}`));
+      }
       if (mode === 'full' && providerStatus === 'success' && providerResult?.inboxComplete === true) {
         const fetchedIds = new Set(newMessages.filter(m => m.externalId).map(m => m.externalId));
         cache.messages = cache.messages.filter(m => !m.externalId || fetchedIds.has(m.externalId));

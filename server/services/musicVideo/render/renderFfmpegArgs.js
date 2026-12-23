@@ -2,7 +2,7 @@
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { ServerError } from '../../../lib/errorHandler.js';
-import { BT709_CONTAINER_ARGS, H264_ENCODE_ARGS } from '../../../lib/ffmpeg.js';
+import { BT709_CONTAINER_ARGS, H264_ENCODE_ARGS, STRIP_METADATA_ARGS } from '../../../lib/ffmpeg.js';
 import { sumExpr } from '../../../lib/ffmpegExpr.js';
 import { musicVideoRenderCanvas } from '../../../lib/musicVideo/musicVideoAspect.js';
 import { cutEffectCuts } from '../../../lib/musicVideo/musicVideoCutEffects.js';
@@ -532,6 +532,7 @@ function buildSongArgs(plan, graph, { layout, audioPath, outputPath, audioDurati
     '-c:a', 'aac',
     '-b:a', '192k',
     '-shortest',
+    ...STRIP_METADATA_ARGS,
     '-movflags', '+faststart',
     '-progress', 'pipe:2',
     '-y',

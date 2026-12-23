@@ -212,6 +212,18 @@ describe('a sketch set', () => {
     expect(f.enqueue).toHaveBeenCalledTimes(2);
   });
 
+  it('names every item it asks for, and keeps a text whose kind came back in other words and without a premise', async () => {
+    const idea = (item, kind) => ({ item, kind, title: `Idea ${item}`, premise: 'It happens.', prompt: `Prompt ${item}.` });
+    const { premise: _none, ...text } = idea(3, 'short text');
+    f.reply = JSON.stringify({ items: [idea(2, 'image'), idea(1, 'image'), text] });
+    const { outcome, runs } = await runSet({ image: 2, text: 1 });
+    expect(f.run.mock.calls[0][0].prompt).toContain('{"item":2,"kind":"image","title":"...","premise":"...","prompt":"..."},{"item":3,"kind":"text",');
+    expect(f.sketches.map(({ kind, title }) => [kind, title])).toEqual([['image', 'Idea 1'], ['image', 'Idea 2'], ['text', 'Idea 3']]);
+    expect(f.sketches[2]).toMatchObject({ status: 'ready', output: 'Prompt 3.' });
+    expect(outcome.sketchIds).toHaveLength(3);
+    expect(runs[0].reason).toBeFalsy();
+  });
+
   it('tells the user once when the mornings keep failing', async () => {
     f.reply = 'Here are some ideas!';
     const { id } = await createCommission({ ...input({ image: 1 }), enabled: true });

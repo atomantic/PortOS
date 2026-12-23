@@ -749,10 +749,12 @@ export const morseLevelUpdateSchema = z.object({
   }).optional(),
 });
 
-// Daily-prompt funnel step. `started` is attributed server-side; `completed` is recorded by the submit routes.
+// Daily-prompt funnel step. `started` optionally names its opening surface so
+// an unawaited `opened` call cannot race ahead of it; `completed` is recorded
+// by the submit routes.
 export const postFunnelStepSchema = z.union([
   z.strictObject({ step: z.enum(['shown', 'opened']), surface: z.enum(POST_PROMPT_SURFACES) }),
-  z.strictObject({ step: z.literal('started') }),
+  z.strictObject({ step: z.literal('started'), surface: z.enum(POST_PROMPT_SURFACES).optional() }),
 ]);
 
 // =============================================================================

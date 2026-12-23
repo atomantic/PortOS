@@ -3,7 +3,7 @@
  * each step, the metrics report and the Layered Intelligence source.
  */
 
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../../lib/http/index.js';
@@ -33,6 +33,8 @@ vi.mock('./postProgress.js', async (importOriginal) => ({
 vi.mock('./meatspacePostTraining.js', () => ({ submitTrainingRun: vi.fn(async () => ({ id: 'run' })) }));
 
 const { isInstanceFeatureEnabled } = await import('../instanceFeatures.js');
+const { getPostSessions } = await import('./postSessionHistory.js');
+const { getAllTrainingEntries } = await import('../postTrainingLogStore.js');
 const { errorMiddleware } = await import('../../lib/errorHandler.js');
 const { default: routes } = await import('../../routes/meatspacePostRoutes.js');
 const { getPortosMetricsReport } = await import('../portosMetrics/report.js');
@@ -58,6 +60,8 @@ const counts = (shown, opened, started, completed) => ({ shown, opened, started,
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-07-10T12:00:00.000Z'), toFake: ['Date'] });
   isInstanceFeatureEnabled.mockResolvedValue(true);
+  getPostSessions.mockResolvedValue([]);
+  getAllTrainingEntries.mockResolvedValue([]);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -81,14 +85,52 @@ describe('POST prompt funnel', () => {
   });
 
   it('keeps an abandoned session at started, then credits completion to the opening surface', async () => {
+    mkdirSync(join(tempRoot, 'meatspace'), { recursive: true });
+    writeFileSync(join(tempRoot, 'meatspace', 'post-config.json'), JSON.stringify({ reminder: { enabled: true, time: '09:00' } }));
+
     await step({ step: 'opened', surface: 'reminder' });
     await step({ step: 'started' });
-    expect((await funnel()).surfaces.reminder.last7).toMatchObject(counts(1, 1, 1, 0));
+    expect((await funnel()).surfaces.reminder).toMatchObject({
+      status: 'ok',
+      last7: counts(1, 1, 1, 0),
+    });
 
     expect((await complete()).status).toBe(201);
     const { surfaces } = await funnel();
-    expect(surfaces.reminder.last7).toMatchObject(counts(1, 1, 1, 1));
+    expect(surfaces.reminder).toMatchObject({
+      status: 'ok',
+      last7: counts(1, 1, 1, 1),
+    });
     expect(surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+  });
+
+  it('credits the explicit surface when started arrives before opened', async () => {
+    expect((await step({ step: 'started', surface: 'dashboard' })).status).toBe(204);
+    expect((await step({ step: 'opened', surface: 'dashboard' })).status).toBe(204);
+
+    const { surfaces } = await funnel();
+    expect(surfaces.dashboard.last7).toMatchObject(counts(1, 1, 1, 0));
+    expect(surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+  });
+
+  it('reports surfaces.reminder as disabled when opt-in reminders are off and unavailable when config is unreadable', async () => {
+    expect((await funnel()).surfaces.reminder).toEqual({ status: 'disabled' });
+
+    mkdirSync(join(tempRoot, 'meatspace'), { recursive: true });
+    writeFileSync(join(tempRoot, 'meatspace', 'post-config.json'), '{not json');
+    expect((await funnel()).surfaces.reminder).toEqual({
+      status: 'unavailable',
+      reason: 'reminder-config-read-failed',
+    });
+  });
+
+  it('reconciles active completion dates into direct completions on read without writing post-funnel.json', async () => {
+    getPostSessions.mockResolvedValue([{ startedAt: '2026-07-10T08:00:00.000Z' }]);
+    getAllTrainingEntries.mockResolvedValue([{ timestamp: '2026-07-08T08:00:00.000Z' }]);
+
+    const { surfaces } = await funnel();
+    expect(surfaces.direct.last7).toMatchObject(counts(0, 0, 2, 2));
+    expect(existsSync(join(tempRoot, 'meatspace', 'post-funnel.json'))).toBe(false);
   });
 
   it('records unprompted practice as direct and windows older days out of the last 7', async () => {

@@ -216,22 +216,31 @@ export function applyReviewResult(entry, passed, now = new Date(), plan = SKILL_
  * Actively practicing a mastered skill (a normal, non-review session at it)
  * resets its staleness clock so it doesn't nag for a maintenance rep the user is
  * already doing. Refreshes `lastPracticedAt` and pushes `nextReviewAt` out by
- * the current stage's interval; does not count as a formal review.
+ * the current stage's interval for `fresh` skills; does not count as a formal
+ * review. When a skill is in `needs-refresh` after a failed review, normal
+ * practice updates `lastPracticedAt` without clearing `needs-refresh` or
+ * delaying the scheduled refresh retry date.
  */
 export function applyPractice(entry, now = new Date()) {
   if (entry?.status === 'permanent') return entry;
+  const nowIso = now.toISOString();
+  if (entry?.status === 'needs-refresh') {
+    return {
+      ...entry,
+      lastPracticedAt: nowIso,
+    };
+  }
   const nowMs = now.getTime();
   return {
     ...entry,
-    lastPracticedAt: now.toISOString(),
-    // Only push the clock FORWARD — never pull a due/needs-refresh review earlier.
+    lastPracticedAt: nowIso,
+    // Only push the clock FORWARD — never pull a due review earlier.
     nextReviewAt: (() => {
       const bumped = addDays(nowMs, intervalForStage(entry.reviewStage || 0));
       const cur = Date.parse(entry.nextReviewAt ?? '');
       return Number.isNaN(cur) || Date.parse(bumped) > cur ? bumped : entry.nextReviewAt;
     })(),
-    // Practicing a needs-refresh skill clears the refresh flag (they're on it).
-    status: entry.status === 'needs-refresh' ? 'fresh' : entry.status,
+    status: entry.status,
   };
 }
 

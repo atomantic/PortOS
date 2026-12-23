@@ -2,11 +2,10 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ExternalLink } from './icons';
-import { NavLink, useLocation } from '../lib/router/index.js';
+import { Link } from '../lib/router/index.js';
 import { localRowHref } from '../lib/navPresentation.js';
 
 export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0, onDismiss, scheduleCloseFlyout, cancelCloseFlyout, isActive, renderPin }) {
-  const location = useLocation();
   const ref = useRef(null);
   const [top, setTop] = useState(anchor.top);
   useLayoutEffect(() => {
@@ -70,15 +69,13 @@ export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0,
         </li>
       );
     }
-    const childActive = child.end
-      ? location.pathname === child.to
-      : isActive(child.to);
+    const childActive = isActive(child.to);
     return (
       <li key={`flyout-${child.to}`}>
         <div className="group flex min-w-0 items-center">
-          <NavLink
+          <Link
             to={child.to}
-            end={child.end}
+            aria-current={childActive ? 'page' : undefined}
             onClick={close}
             title={child.label}
             className={`flex flex-1 items-start gap-3 px-3 py-2 text-sm min-w-0 ${
@@ -89,18 +86,18 @@ export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0,
           >
             <ChildIcon size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
             <span className="min-w-0 break-words leading-snug">{child.label}</span>
-          </NavLink>
+          </Link>
           {renderPin?.(child)}
         </div>
         {child.grandChildren && child.grandChildren.length > 0 && (
           <ul className="ml-7 my-0.5 border-l border-port-border/50 pl-2">
             {child.grandChildren.map((gc) => {
-              const prefix = gc.activePathPrefix || gc.to;
-              const gcActive = location.pathname === prefix || location.pathname.startsWith(prefix + '/');
+              const gcActive = isActive(gc.to);
               return (
                 <li key={`flyout-gc-${gc.to}`} className="group flex min-w-0 items-center">
-                  <NavLink
+                  <Link
                     to={gc.to}
+                    aria-current={gcActive ? 'page' : undefined}
                     onClick={close}
                     title={gc.title || gc.label}
                     className={`min-h-[44px] flex flex-1 items-center lg:min-h-0 lg:block pointer-coarse:min-h-11 pointer-coarse:flex pointer-coarse:items-center px-2 py-1 rounded text-xs transition-colors min-w-0 break-words leading-snug ${
@@ -110,7 +107,7 @@ export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0,
                     }`}
                   >
                     {gc.label}
-                  </NavLink>
+                  </Link>
                   {renderPin?.(gc)}
                 </li>
               );
