@@ -578,6 +578,7 @@ describe('CmdKSearch dialog accessibility', () => {
     ['pipelineIssues', 'Pipeline Issues', 'Ticket', 'ticket', '/pipeline/issues/iss-1/concept'],
     ['tracks', 'Tracks', 'Music', 'music', '/music/tracks/t1'],
     ['codeAnimationFilms', 'Code Animation Films', 'FileCode2', 'file-code-corner', '/code-animation/production/films/f1/shots'],
+    ['worldProjects', 'World Builder', 'Boxes', 'boxes', '/world-builder/world-1'],
     ['goals', 'Goals', 'Target', 'target', '/goals/list/g1'],
     ['tribe', 'Tribe', 'Users', 'users', '/tribe?person=p1'],
     ['notes', 'Vault Notes', 'BookOpen', 'book-open', '/wiki/browse?vault=v1&note=wiki%2Fa.md'],

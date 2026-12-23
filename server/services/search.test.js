@@ -35,7 +35,7 @@ vi.mock('./musicVideo/projects/projects.js', () => ({
 const local = vi.hoisted(() => Object.fromEntries(
   ['works', 'universes', 'series', 'goals', 'people', 'notes', 'analysis', 'callProvider',
    'boards', 'storyboards', 'decks', 'sprites', 'rounds', 'collections', 'models', 'issues', 'tracks', 'directors', 'films', 'stories',
-   'boardRows', 'looms', 'timelines', 'blenders', 'lists', 'drafts', 'draftBody'].map((key) => [key, vi.fn()])
+   'boardRows', 'looms', 'timelines', 'blenders', 'worlds', 'lists', 'drafts', 'draftBody'].map((key) => [key, vi.fn()])
 ));
 vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorkSummaries: local.works }) }));
 vi.mock('./writersRoom/workManifest.js', () => ({ readDraftFile: local.draftBody }));
@@ -45,6 +45,7 @@ vi.mock('./moodBoard/db.js', () => ({ listBoardNames: local.boards, listBoardSea
 vi.mock('./fableLoom/records.js', () => ({ listLoomSummaries: local.looms }));
 vi.mock('./videoTimeline/local.js', () => ({ listProjects: local.timelines }));
 vi.mock('./blenderModels/store.js', () => ({ listModels: local.blenders }));
+vi.mock('./worldBuilder/store.js', () => ({ listWorldProjects: local.worlds }));
 vi.mock('./idealoomLists.js', () => ({ listLists: local.lists }));
 vi.mock('./brain/ideaWorkbenchStore.js', () => ({ listDrafts: local.drafts }));
 vi.mock('./storyboards/index.js', () => ({ listStoryboards: local.storyboards }));
@@ -202,6 +203,23 @@ describe('search service', () => {
           ['/brain/ideas?view=lists&list=li-2', 'Ember list'],
         ]],
         ['ideaWorkbench', 'Lightbulb', [['/brain/ideas?view=workbench&draft=d+%231', 'Ember draft']]],
+      ]);
+    });
+
+    it('finds World Builder projects by name or description and opens the project', async () => {
+      local.worlds.mockResolvedValue([
+        { id: 'world #1', name: 'Reading room', description: 'A quiet library' },
+        { id: 'world-2', name: 'Attic', description: 'Books by the reading lamp' },
+        { id: 'world-3', name: 'Harbor', description: '' },
+      ]);
+
+      const { sources, unavailableSources } = await fanOutSearch('READING');
+      expect(unavailableSources).toEqual([]);
+      expect(sources.map(({ id, label, icon, results }) => [id, label, icon, results.map((r) => [r.url, r.snippet])])).toEqual([
+        ['worldProjects', 'World Builder', 'Boxes', [
+          ['/world-builder/world%20%231', 'A quiet library'],
+          ['/world-builder/world-2', 'Books by the reading lamp'],
+        ]],
       ]);
     });
 

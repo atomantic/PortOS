@@ -146,6 +146,16 @@ const SOURCES = [
     url: (r) => `/3d/blender/${encodeURIComponent(r.id)}`
   },
   {
+    id: 'worldProjects', label: 'World Builder', icon: 'Boxes', type: 'world-project',
+    load: async () => {
+      const { listWorldProjects } = await import('./worldBuilder/store.js');
+      return { records: await listWorldProjects() };
+    },
+    title: (r) => r.name,
+    fields: (r) => [r.description],
+    url: (r) => `/world-builder/${encodeURIComponent(r.id)}`
+  },
+  {
     id: 'pipeline', label: 'Series Pipeline', icon: 'Layers', type: 'series',
     load: async () => {
       const { listSeriesSummaries } = await import('./pipeline/series.js');
