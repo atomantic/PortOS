@@ -14,7 +14,7 @@
 
 import { readLayoutsDoc, writeLayoutsDoc } from './_lib.js';
 
-const LABEL = 'migration 512';
+const LABEL = 'migration 513';
 const RETIRED_ID = 'daily-driver';
 const REPLACEMENT_ID = 'daily-actions';
 // The combined Actions card already lists the daily product recommendations.
