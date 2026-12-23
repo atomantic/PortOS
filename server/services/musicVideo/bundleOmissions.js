@@ -4,6 +4,7 @@
  * One pure transform serves the export (and its check) and the import, which applies it again
  * because a manifest is untrusted.
  */
+import { isDeepStrictEqual } from 'node:util';
 
 // The publish kit's written work. Posts, encodes, frames and thumbnails are rebuilt from the final render.
 const KEPT_KIT_FIELDS = new Set(['copy', 'draftedTags', 'draftOptions', 'links', 'notes', 'flyer', 'postOptions', 'skippedTargets', 'crossLinks', 'copyDraftedAt', 'copyEditedAt']);
@@ -22,6 +23,27 @@ function keptPublishKit(kit) {
   return Object.keys(kept).length ? kept : null;
 }
 
+// A draft render is rebuilt; the director's notes and verdicts on it are not.
+function keptExcerpts(excerpts) {
+  const noted = excerpts.map(excerpt => ({ ...excerpt, notes: (Array.isArray(excerpt?.notes) ? excerpt.notes : [])
+    .filter(note => typeof note?.id === 'string' && typeof note.note === 'string' && Number.isFinite(note.atSec))
+    .map(note => (['approved', 'flagged', null].includes(note.verdict) ? note : { ...note, verdict: null })) }))
+    .filter(excerpt => typeof excerpt.id === 'string' && Number.isFinite(excerpt.startSec) && Number.isFinite(excerpt.endSec) && excerpt.notes.length);
+  return noted.map(({ id, startSec, endSec, aspect = null, fade = false, sections, notes, createdAt = null, updatedAt = null }) => ({
+    id, startSec, endSec, aspect, fade, status: 'complete', jobId: null, filename: null, contactSheetFilename: null,
+    // What a flagged note needs to find its shot. The takes played are named by ids of the source install.
+    sections: Array.isArray(sections) ? sections.filter(record).map(({ sceneId = null, layer = null, startSec: from = null, endSec: to = null }) => ({ sceneId, layer, startSec: from, endSec: to })) : null,
+    notes, createdAt, updatedAt,
+  }));
+}
+
+/** The project without its vocal stem. A shot must not wait for a stem that is not there. */
+export function withoutVocalStem(project) {
+  const { vocalStemFilename: _stem, vocalStemMasterFilename: _master, vocalStemDerived: _derived, ...next } = project;
+  if (next.performanceConditioningSource) next.performanceConditioningSource = 'master';
+  return next;
+}
+
 /** Returns a copy of `project` with the left-out state cleared, and the user-facing list of what had content. */
 export function omitFromMusicVideoBundle(project) {
   const next = { ...project }, omitted = new Set();
@@ -31,7 +53,11 @@ export function omitFromMusicVideoBundle(project) {
     if (cleared === undefined) delete next[key];
     else next[key] = cleared;
   };
-  drop('excerpts', 'Excerpt renders', []);
+  if (Array.isArray(next.excerpts)) {
+    const kept = keptExcerpts(next.excerpts);
+    if (!isDeepStrictEqual(kept, next.excerpts)) omitted.add(kept.length ? 'Excerpt renders (your notes and verdicts are kept)' : 'Excerpt renders');
+    next.excerpts = kept;
+  }
   drop('dcpExports', 'DCP exports', []);
   drop('vocalStemFilename', 'Vocal stem');
   delete next.vocalStemMasterFilename;
