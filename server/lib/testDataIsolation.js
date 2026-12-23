@@ -26,35 +26,36 @@ let cachedRoots = null;
 const WORKTREE_SEGMENT = join('data', 'cos', 'worktrees');
 
 /**
- * The protected data root plus the checkout exempted from it. A CoS worktree lives at `<install>/data/cos/worktrees/<name>`, so its own (empty, git-tracked-only) `data/` is nested under the install's live
- * data tree; from there the guard must protect the real `<install>/data` while letting the suite use the worktree's scratch tree (#14074). Outside a worktree there is no exemption.
+ * The protected data roots plus the checkout exempted from them. A CoS worktree lives at `<install>/data/cos/worktrees/<name>`, so the whole checkout is nested under the install's live data tree;
+ * from there the guard must protect the real `<install>/data` while letting a suite write elsewhere in its own checkout (#14074). The worktree's own `data/` (`ownData`) stays protected: the same path
+ * is the real root in CI and a primary checkout, so exempting it hides the leak until hosted CI. Outside a worktree there is no exemption and `root` is already the checkout's own `data/`.
  * Exported for tests: the live module location cannot be varied in-process.
  *
  * @param {string} codeRoot - the executing checkout's root
- * @returns {{ root: string, exempt: string|null }}
+ * @returns {{ root: string, exempt: string|null, ownData: string|null, envFiles: string[] }}
  */
 export function _resolveGuardRoots(codeRoot) {
   const installRoot = resolveInstallRoot(codeRoot);
   if (!isWorktreeRoot(installRoot)) {
     const root = canonicalizePath(join(installRoot, 'data'));
-    return { root, exempt: null, envFiles: [join(canonicalizePath(installRoot), '.env')] };
+    return { root, exempt: null, ownData: null, envFiles: [join(canonicalizePath(installRoot), '.env')] };
   }
   const resolved = resolve(installRoot);
   const at = resolved.indexOf(`${sep}${WORKTREE_SEGMENT}${sep}`);
   const primary = at < 0 ? null : (at === 0 ? sep : resolved.slice(0, at));
   const root = canonicalizePath(join(primary ?? resolved, 'data'));
   const exempt = primary ? canonicalizePath(resolved) : null;
+  const ownData = primary ? canonicalizePath(join(resolved, 'data')) : null;
   // `.env` sits beside `data/` and holds PGPASSWORD, PRIVACY_VAULT_KEY and machine-local
   // settings (server/lib/portosEnv.js), so a suite that provisions the vault key without
-  // redirecting its path rewrites the operator's file. Unlike `data/`, the worktree's own
-  // copy is not exempt: no suite needs it, and the same suite run from a primary checkout or
-  // CI writes a real install's `.env`. Anchored to the install root, not `dirname(root)`: a
+  // redirecting its path rewrites the operator's file. Like `data/`, the worktree's own copy
+  // is not exempt: no suite needs it, and the same suite run from a primary checkout or CI
+  // writes a real install's `.env`. Anchored to the install root, not `dirname(root)`: a
   // `data/` symlinked to another volume canonicalizes away from the install.
-  return { root, exempt, envFiles: [join(canonicalizePath(primary ?? resolved), '.env'), ...(exempt ? [join(exempt, '.env')] : [])] };
+  return { root, exempt, ownData, envFiles: [join(canonicalizePath(primary ?? resolved), '.env'), ...(exempt ? [join(exempt, '.env')] : [])] };
 }
 
 const guardRoots = () => (cachedRoots ??= _resolveGuardRoots(resolveCodeRootForModule(import.meta.url)));
-const realDataRoot = () => guardRoots().root;
 
 // Memo of canonicalized DIRECTORIES: each guarded write would otherwise re-walk its path with `realpathSync` (misses go through a thrown ENOENT, ~0.9ms for a six-deep target).
 // Only successes are cached: a not-yet-created directory could still be created as a symlink.
@@ -109,19 +110,26 @@ const canonicalTargets = (target) => {
   return followed && followed !== viaAncestors ? [viaAncestors, followed] : [viaAncestors];
 };
 
+/** The protected data root `target` would land in, or null when a write there is allowed. */
+function protectedDataRootOf(target, { root, exempt, ownData }) {
+  if (typeof target !== 'string' || target === '') return null;
+  for (const candidate of canonicalTargets(target)) {
+    if (ownData && isPathAtOrInsideDir(ownData, candidate)) return ownData;
+    if (isPathAtOrInsideDir(root, candidate) && !(exempt && isPathAtOrInsideDir(exempt, candidate))) return root;
+  }
+  return null;
+}
+
 /**
- * Does `target` resolve to the real `data/` root or anything beneath it? Containment uses `isPathAtOrInsideDir` (case-folding on case-insensitive filesystems, which a hand-rolled `relative()`
- * would get wrong); relative paths and `..` climbs resolve first, and a symlinked destination is judged at BOTH landing sites (see `canonicalTargets`).
+ * Does `target` resolve to a protected `data/` root (see `_resolveGuardRoots`) or anything beneath it? Containment uses `isPathAtOrInsideDir` (case-folding on case-insensitive filesystems, which a
+ * hand-rolled `relative()` would get wrong); relative paths and `..` climbs resolve first, and a symlinked destination is judged at BOTH landing sites (see `canonicalTargets`).
  *
  * @param {string} target - path to test
+ * @param {ReturnType<typeof _resolveGuardRoots>} [roots] - the executing checkout's roots; tests pass another layout's
  * @returns {boolean}
  */
-export function isInsideRealDataRoot(target) {
-  if (typeof target !== 'string' || target === '') return false;
-  const { root, exempt } = guardRoots();
-  return canonicalTargets(target).some(
-    (candidate) => isPathAtOrInsideDir(root, candidate) && !(exempt && isPathAtOrInsideDir(exempt, candidate)),
-  );
+export function isInsideRealDataRoot(target, roots = guardRoots()) {
+  return protectedDataRootOf(target, roots) !== null;
 }
 
 /**
@@ -156,10 +164,11 @@ export function assertNotRealDataWrite(target, operation) {
         "env-path argument of server/lib/portosEnv.js's writers), or stub the value with `vi.stubEnv`.",
     );
   }
-  if (!isInsideRealDataRoot(target)) return;
+  const dataRoot = protectedDataRootOf(target, guardRoots());
+  if (!dataRoot) return;
   throw new Error(
-    `${operation} refused: this test tried to write ${target} inside the install's real data/ tree ` +
-      `(${realDataRoot()}). A test must never write into the developer's live data — see ` +
+    `${operation} refused: this test tried to write ${target} inside a real data/ tree ` +
+      `(${dataRoot}). A test must never write into a checkout's live data — see ` +
       'server/lib/testDataIsolation.js. Redirect the data root first: `createTempDataRoot()` + ' +
       "`makePathsProxy()` from server/lib/mockPathsDataRoot.js, via `vi.mock('<rel>/lib/fileUtils.js', ...)`. " +
       'If the write comes from a collaborator the suite forgot to mock (a store, a sync/federation ' +

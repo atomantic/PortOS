@@ -576,6 +576,8 @@ describe('other targets', () => {
     expect(cli).toMatchObject({ allowTools: true, toolAccess: 'full' });
     expect(gateway).toMatchObject({ allowTools: false, toolAccess: 'restricted' });
     expect(forced).toMatchObject({ allowTools: false, toolAccess: 'forced' });
+    // A run left queued would execute under the next case's mock, which writes into the cwd it is given.
+    await Promise.all([local, overridden, cli, gateway, forced].map((run) => settled(run.id)));
     delete providers.openrouter;
   });
 

@@ -10,6 +10,7 @@ import { mkdir, open, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { assertNotRealDataWrite } from '../lib/testDataIsolation.js';
 
 const MAX_RUNS = 20;
 const TEXT = 240;
@@ -44,6 +45,7 @@ function normalize(input = {}) {
 
 /** Write without creating missing parents. A removed test data root must stay removed. */
 async function writeRuns(path, runs) {
+  assertNotRealDataWrite(path, 'software history');
   const cacheDir = dirname(path);
   try {
     await mkdir(cacheDir);
