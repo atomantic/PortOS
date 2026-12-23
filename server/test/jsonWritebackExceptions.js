@@ -38,6 +38,10 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "Derived projection: an absent or corrupt file reads as empty and is backfilled from the archive metadata."
   },
   {
+    "key": "digitalTwin/tasteMemory.js :: LAST_RUN_FILE",
+    "reason": "No read-write pair: each run writes a complete new record of itself; the read only shows the last one."
+  },
+  {
     "key": "errorLogTriage.js :: stateFile",
     "reason": "No failed-read write-back: readState reads strictly (strict:true), so a corrupt store throws instead of resetting the cursors; only an absent file seeds the empty state."
   },

@@ -16,6 +16,7 @@ vi.mock('../../../services/apiProviders.js', () => ({ getProviders: vi.fn() }));
 vi.mock('../../../services/socket', () => ({ default: { connected: false, on: vi.fn(), off: vi.fn() } }));
 vi.mock('../../ui/Toast');
 vi.mock('../ObservedTasteEvidence', () => ({ default: () => null }));
+vi.mock('./TasteMemory', () => ({ default: () => null }));
 vi.mock('../../cos/MarkdownOutput', () => ({ default: ({ content }) => <div>{content}</div> }));
 vi.mock('../TwinProviderPicker.jsx', () => ({ default: () => null }));
 

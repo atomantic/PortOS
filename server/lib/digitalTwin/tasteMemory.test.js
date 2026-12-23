@@ -69,6 +69,13 @@ describe('applyMemoryOperations', () => {
     expect(memory.entries[0]).toMatchObject({ text: 'Sharper', evidence: [{ key: 'image:b' }, { key: 'image:old' }] });
     expect(memory.entries[1].deletedAt).toBe(at(9));
   });
+
+  it('never puts new words over the answers a question offers', () => {
+    const question = entry('q', { kind: 'question', text: 'Grain in stills only?', answers: [{ kind: 'like', text: 'Grain in stills.' }] });
+    const { memory, counts } = run({ ...emptyTasteMemory(), entries: [question] }, [{ op: 'update', id: 'm-q', text: 'Fast or slow cuts?', evidence: ['r2'], confidence: 1 }]);
+    expect(counts.dropped).toBe(1);
+    expect(memory.entries).toEqual([question]);
+  });
 });
 
 describe('renderTasteMemory', () => {
