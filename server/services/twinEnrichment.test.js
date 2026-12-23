@@ -322,16 +322,13 @@ describe('buildConsumptionBrief', () => {
         },
       },
     };
-    const chronotype = { observedType: 'evening', centerHour: 20, sampleSize: 40, peakHours: { messages: 21, media: 22, overall: 21 } };
-    const brief = buildConsumptionBrief(taste, chronotype);
+    const brief = buildConsumptionBrief(taste);
     expect(brief).toContain('A (3)');
     expect(brief).toContain('Chan (2)');
-    expect(brief).toContain('Observed chronotype: evening');
     expect(brief).toContain('Novelty ratio: 0.6');
   });
   it('is safe on empty/absent evidence', () => {
-    expect(() => buildConsumptionBrief(null, null)).not.toThrow();
-    expect(buildConsumptionBrief(null, null)).toBe('');
+    expect(buildConsumptionBrief(null)).toBe('');
   });
 });
 
