@@ -133,7 +133,7 @@ export function parkedUntilMs(record) {
  *   parkedAppCount   per-app records still parked in the future
  *   globalParked     the top-level record carries a park that hasn't elapsed
  *   parkedScopes     `{ appId, until }` per un-elapsed park (`appId` null: global)
- *   parkReason      first parked app's reason, else the parked global's
+ *   parkReason       first parked app's reason, else the parked global's
  *   parkCounts       first parked app's counts, else the parked global's
  *   parkSkipCauses   first parked app's skip breakdown, else the parked global's
  */
@@ -157,7 +157,7 @@ export function aggregatePerpetualParks(execution, now, { enabledAppIds, include
     parkedAppCount: parkedApps.length,
     globalParked,
     parkedScopes,
-    parkReason:firstParkedApp?.parkReason || (globalParked ? execution.parkReason : null) || null,
+    parkReason: firstParkedApp?.parkReason || (globalParked ? execution.parkReason : null) || null,
     parkCounts: parkedRecord?.parkCounts ?? null,
     parkSkipCauses: parkedRecord?.parkSkipCauses ?? null
   };
@@ -349,7 +349,7 @@ function enabledAppRecords(execution, enabledAppIds) {
  */
 export function aggregatePerpetualStall(execution, { enabledAppIds, includeGlobal }) {
   const stalledApp = enabledAppRecords(execution, enabledAppIds).find(([, rec]) => rec?.stall);
-  return stalledApp?.[1].stall ||(includeGlobal ? execution?.stall : null) || null;
+  return stalledApp?.[1].stall || (includeGlobal ? execution?.stall : null) || null;
 }
 
 /**
