@@ -334,7 +334,7 @@ export async function importToPortOS() {
     for (const key of dailyKeys) { report.added[key] = 0; report.skipped[key] = 0; }
   }
 
-  invalidateMeatspace(['overview', 'blood', 'epigenetic', 'eyes', 'body', 'alcohol', 'nicotine']);
+  invalidateMeatspace(['overview', 'blood', 'epigenetic', 'eyes', 'body', 'alcohol', 'nicotine', 'bloodPressure']);
 
   if (profile) {
     const { filled } = await meatspaceConfig.fillConfigFromMortalLoomProfile(profile);

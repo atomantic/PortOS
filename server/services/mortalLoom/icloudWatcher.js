@@ -271,7 +271,7 @@ export async function initMortalLoomStore() {
       const nextPath = active ? normalizePath(settings.mortalloom.path) : null;
       if (nextPath !== watchedPath) {
         configureStoreWatcher(settings);
-        invalidateMeatspace(['overview', 'alcohol', 'nicotine', 'body', 'blood', 'epigenetic', 'eyes', 'calendar']);
+        invalidateMeatspace(['overview', 'alcohol', 'nicotine', 'body', 'blood', 'epigenetic', 'eyes', 'calendar', 'bloodPressure']);
         dashboardEvents.emit('goals:changed');
       }
       if (!active) {

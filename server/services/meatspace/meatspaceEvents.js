@@ -10,6 +10,7 @@ const COLLECTION_RESOURCES = {
   bloodTests: ['blood'],
   epigeneticTests: ['epigenetic'],
   eyeExams: ['eyes'],
+  healthMetrics: ['bloodPressure'],
 };
 export function invalidateMeatspace(resources) {
   if (resources.length) meatspaceEvents.emit('changed', { resources: [...new Set(resources)] });
