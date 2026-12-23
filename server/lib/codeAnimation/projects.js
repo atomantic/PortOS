@@ -19,7 +19,7 @@ export const codeAnimationBudgetsSchema = z.object({
 }).strict();
 
 const localSettingsSchema = z.object({
-  providerId: z.string().max(128).nullable().default(null),
+  providerId: z.string().max(200).nullable().default(null),
   connectionId: z.string().max(128).nullable().default(null),
   mode: z.enum(['api', 'cli', 'tui']).nullable().default(null),
   model: z.string().max(256).nullable().default(null),
@@ -60,7 +60,7 @@ export const codeAnimationStageRunSchema = z.object({
   // Opt-in: ask the project's vision-capable authoring route to review the style frames.
   visualReview: z.boolean().optional(),
   audioConsent: z.boolean().default(false),
-  audioProviderId: z.string().trim().min(1).max(128).optional(),
+  audioProviderId: z.string().trim().min(1).max(200).optional(),
   audioModel: z.string().trim().min(1).max(256).optional(),
   audioBudgetUsd: z.number().positive().max(1000).optional(),
   providerPolicy: z.enum(CREATIVE_PROVIDER_POLICIES).optional(),

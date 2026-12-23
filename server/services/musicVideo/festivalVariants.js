@@ -18,6 +18,7 @@ import { existsSync } from 'node:fs';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/ffmpeg.js';
+import { removeSharedCopyDir } from '../../lib/sharing/sharedCopies.js';
 import {
   FESTIVAL_DESTINATIONS, FESTIVAL_DESTINATION_IDS, applyFestivalVariant, festivalVariantBlocker, festivalVariantFingerprint,
   festivalVariantLines, festivalVariantPublishState, festivalVariantRenderState, normalizeFestivalVariant, normalizeFestivalVariants,
@@ -136,24 +137,25 @@ const truncate = (text, max) => (text.length <= max ? text : `${text.slice(0, ma
 
 /** Upload through YouTube Studio in the PortOS Browser and save it Unlisted. */
 async function publishYoutubeUnlisted({ project, variant, videoPath }, deps) {
-  const [{ buildPublishPayload }, { resolvePublishFiles }, { youtubeAdapter }, browser] = await Promise.all([
+  const [{ buildPublishPayload }, { resolvePublishFiles, withoutFilmingLocations }, { youtubeAdapter }, browser] = await Promise.all([
     import('./publish/payloads.js'), import('./publish/files.js'), import('./publish/youtube.js'), import('./publish/browser.js'),
   ]);
   // The kit's copy, thumbnail and captions; the festival's own render as the video.
   const { video: _master, ...kit } = buildPublishPayload('youtube', project, {
     youtubeAiDisclosure: project.publishKit?.postOptions?.youtube?.youtubeAiDisclosure,
   });
-  const payload = {
+  const { payload, mediaDir } = await withoutFilmingLocations({
     ...resolvePublishFiles(kit),
     video: { path: videoPath },
     title: truncate(`${kit.title} (${variant.festival})`, 100),
     visibility: 'unlisted',
-  };
+  });
   const adapter = deps.youtubeAdapter || youtubeAdapter;
+  let page = null;
   return (deps.serialize || browser.serializeBrowserOperation)(async () => {
     const { browser: session, context } = await (deps.connect || browser.connectPortosBrowser)();
     try {
-      const page = await context.newPage();
+      page = await context.newPage();
       await page.bringToFront();
       const summary = await adapter.prepare(page, payload);
       if (summary?.visibility !== 'unlisted') throw new ServerError('YouTube did not confirm Unlisted visibility; nothing was saved', { status: 502, code: 'FESTIVAL_PUBLISH_FAILED' });
@@ -164,7 +166,11 @@ async function publishYoutubeUnlisted({ project, variant, videoPath }, deps) {
     } finally {
       await session.close().catch(() => {}); // disconnects; the PortOS Browser and the tab keep running
     }
-  }, { label: `YouTube Unlisted upload (${variant.festival})` });
+  }, { label: `YouTube Unlisted upload (${variant.festival})` }).catch(async (err) => {
+    // The tab outlives this call and can still be reading the copy, which then waits for `sharedCopyGc.js`.
+    if (!page) await removeSharedCopyDir(mediaDir);
+    throw err;
+  });
 }
 
 const PUBLISHERS = Object.freeze({ 'youtube-unlisted': publishYoutubeUnlisted });

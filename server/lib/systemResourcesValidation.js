@@ -23,7 +23,7 @@ const blankToUndefined = (value) => {
 };
 
 export const systemResourceTriageSchema = z.object({
-  providerId: z.string().trim().min(1).max(128),
+  providerId: z.string().trim().min(1).max(200),
   model: z.string().max(256).optional().transform(blankToUndefined),
   effort: z.string().max(64).optional().transform(blankToUndefined)
     .refine((value) => value === undefined || EFFORT_LEVELS.includes(value), 'Unsupported effort level'),

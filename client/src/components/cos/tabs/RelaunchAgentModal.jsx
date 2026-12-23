@@ -167,6 +167,7 @@ export default function RelaunchAgentModal({ agent, providers, providersLoaded =
 
         <ProviderModelSelector
           providers={providers || []}
+          composeMethods={['cli', 'tui']}
           selectedProviderId={formData.provider}
           selectedModel={formData.model}
           availableModels={availableModels}

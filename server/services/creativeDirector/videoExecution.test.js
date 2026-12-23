@@ -34,6 +34,7 @@ vi.mock('./completionHook.js', () => ({ startCreativeDirectorProject: vi.fn(asyn
 const { startCreativeDirectorProject } = await import('./completionHook.js');
 const { enqueueUnattendedMediaJob, hasConfiguredMediaRoute } = await import('../federatedMedia/defaultRouting.js');
 const { resolveVideoModelSelection } = await import('../videoGen/modelSelection.js');
+import { withAccountHint } from '../../lib/provider/remoteMediaJobPoll.js';
 import { getVideoExecutionPreview, startVideoExecution, enqueueVideoProductionJob, pauseVideoExecution,
   reconcileVideoExecution, reserveVideoAttempt, settleVideoAttempt, assertVideoAttemptDispatch, videoConfigurationRevision } from './videoExecution.js';
 
@@ -127,6 +128,17 @@ it('reserves before enqueue, binds one queue ID, enforces retry bounds and pause
   await startVideoExecution('example-video', await startInput({ maxClips: 2, maxRetries: 0 }));
   expect(await enqueue()).toBeNull();
   expect(state.project.videoExecution.blocker).toMatch(/retry limit/);
+  expect(enqueueUnattendedMediaJob).toHaveBeenCalledTimes(1);
+});
+
+it('asks before it renders a clip again that the provider may already have billed', async () => {
+  await startVideoExecution('example-video', await startInput());
+  const queued = await enqueue();
+  await assertVideoAttemptDispatch('example-video', queued.attemptId, { jobId: queued.jobId });
+  await pauseVideoExecution('example-video', 'Paused by the user.');
+  Object.assign(state.jobs[0], { status: 'failed', error: withAccountHint('Example download failed: HTTP 503', { requestId: 'request-7' }, 'Example') });
+  await expect(startVideoExecution('example-video', await startInput())).rejects.toMatchObject({ code: 'VIDEO_SUBMISSION_UNCERTAIN' });
+  expect(await enqueue()).toBeNull();
   expect(enqueueUnattendedMediaJob).toHaveBeenCalledTimes(1);
 });
 

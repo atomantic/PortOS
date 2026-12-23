@@ -22,9 +22,9 @@ import { isPlainObject } from '../lib/objects.js';
 import { resolveTextProvider, callProviderAISimple } from './aiProvider.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { digitalTwinEvents } from './digitalTwin/digital-twin-meta.js';
 import { TASTE_SECTIONS, findQuestionDef, resolveQuestionText } from '../lib/digitalTwin/tasteSections.js';
-import { appendToAestheticsDoc, writeAestheticsDocument } from './tasteAestheticsDoc.js';
+import { emptyTasteMemory, liveEntries } from '../lib/digitalTwin/tasteMemory.js';
+import { appendToAestheticsDoc, writeAestheticsMemory } from './tasteAestheticsDoc.js';
 
 // Existing importers read the section catalog from this module.
 export { TASTE_SECTIONS };
@@ -129,6 +129,34 @@ export function applyTasteProfileMerge(merge) {
   });
 }
 
+/** The aesthetic memory, with the entries that are kept as deleted. */
+export async function readTasteMemory() {
+  return (await loadTasteProfile()).memory || emptyTasteMemory();
+}
+
+/**
+ * Change the aesthetic memory and the likes and dislikes in AESTHETICS.md with it.
+ * `change(memory)` gets the durable memory and returns the next one; when it throws, nothing is written.
+ * The backup lease is taken outside the taste queue, the lock order live restore uses.
+ */
+export function changeTasteMemory(change) {
+  return withBackupAssetPublication(() => mutateTasteProfile(async (profile) => {
+    const before = profile.memory || emptyTasteMemory();
+    profile.memory = change(before);
+    await writeTasteProfile(profile);
+    await writeAestheticsMemory(profile.memory, { earlier: [before], completedSections: sectionsWithResponses(profile) });
+  }));
+}
+
+/**
+ * Bring AESTHETICS.md in line after a sync: the document that won may be the peer's, written from the peer's memory.
+ * `earlier` are this machine's memory before the sync and the peer's.
+ */
+export function publishMergedTasteMemory(earlier) {
+  return withBackupAssetPublication(() => mutateTasteProfile((profile) => (
+    profile.memory ? writeAestheticsMemory(profile.memory, { earlier }) : undefined)));
+}
+
 // Order-insensitive identity of a transcript's inputs: the federation merge
 // re-sorts responses by questionId, which must not read as an answer change.
 function responsesFingerprint(responses) {
@@ -139,12 +167,6 @@ function responsesFingerprint(responses) {
 
 function sectionsWithResponses(profile) {
   return Object.entries(profile.sections).filter(([, data]) => data?.responses?.length > 0);
-}
-
-function overallFingerprint(profile) {
-  return JSON.stringify(sectionsWithResponses(profile)
-    .map(([sectionId, data]) => [sectionId, responsesFingerprint(data.responses)])
-    .sort(([a], [b]) => a.localeCompare(b)));
 }
 
 function staleSummaryError(scopeLabel) {
@@ -200,7 +222,8 @@ export async function getTasteProfile() {
     completedCount,
     totalSections: sections.length,
     overallPercentage: Math.round((completedCount / sections.length) * 100),
-    profileSummary: profile.profileSummary,
+    // The generated summary of older versions, until the memory says more than it does.
+    profileSummary: liveEntries(profile.memory).length ? null : profile.profileSummary,
     lastSessionAt: profile.lastSessionAt
   };
 }
@@ -447,84 +470,6 @@ Respond with a concise profile in this exact structure:
   console.log(`🎨 Taste summary generated for ${sectionId}`);
 
   return { section: sectionId, summary };
-}
-
-/**
- * Generate an overall taste profile summary across all completed sections.
- */
-export async function generateOverallSummary(providerId, model) {
-  // Phase 1: capture the combined transcript and the fingerprint of every input.
-  const { allTranscripts, fingerprint } = await mutateTasteProfile(async (profile) => {
-    const completedSections = sectionsWithResponses(profile);
-    if (completedSections.length === 0) {
-      throw new Error('No taste responses to summarize. Complete at least one section first.');
-    }
-    return {
-      allTranscripts: completedSections.map(([sectionId, data]) =>
-        `## ${TASTE_SECTIONS[sectionId]?.label || sectionId}\n\n${buildTranscript(sectionId, data.responses)}`
-      ).join('\n\n---\n\n'),
-      fingerprint: overallFingerprint(profile)
-    };
-  });
-
-  const provider = await resolveTextProvider(providerId);
-  if (!provider) throw new Error(NO_API_PROVIDER_HINT);
-
-  const modelId = model || provider.defaultModel;
-
-  const prompt = `Analyze the following taste/preference interview responses across multiple aesthetic domains and produce a unified taste profile. Identify cross-cutting themes, contradictions, and the person's core aesthetic identity.
-
-${allTranscripts}
-
-## Output Format
-
-### Unified Taste Profile
-
-**Aesthetic Identity (2-3 sentences):**
-[A concise description of this person's overall aesthetic sensibility]
-
-**Cross-Cutting Themes:**
-- [Theme that appears across multiple domains]
-
-**Core Aesthetic Principles:**
-- [Fundamental principle 1]
-- [Fundamental principle 2]
-
-**Contradictions & Tensions:**
-- [Any interesting tensions in their preferences]
-
-**Summary Tags:**
-[5-8 descriptive tags like: "brutalist minimalist", "atmospheric storyteller", "texture-obsessed", etc.]`;
-
-  const result = await callProviderAISimple(provider, modelId, prompt, {
-    source: 'taste-summary',
-    temperature: 0.3,
-    max_tokens: 1500,
-    op: 'taste-summary:overall',
-    opLabel: 'Generating unified taste profile'
-  });
-
-  if (result.error) throw new Error(`AI analysis failed: ${result.error}`);
-
-  const summary = result.text?.trim();
-  if (!summary) throw new Error('AI returned empty summary');
-
-  // Phase 2: save only if no section's answers changed during the provider call.
-  // A stale result is rejected before either the profile or the derived
-  // AESTHETICS.md is touched. Hold the backup asset publication lease outside
-  // the taste queue so the lock order matches live restore.
-  await withBackupAssetPublication(() => mutateTasteProfile(async (profile) => {
-    if (overallFingerprint(profile) !== fingerprint) throw staleSummaryError('Some');
-    profile.profileSummary = summary;
-    await writeTasteProfile(profile);
-    // Also write to AESTHETICS.md as the definitive profile
-    await writeAestheticsDocument(summary, sectionsWithResponses(profile));
-  }));
-
-  digitalTwinEvents.emit('taste:profile-updated', { summary });
-  console.log(`🎨 Overall taste profile generated`);
-
-  return { summary };
 }
 
 /**

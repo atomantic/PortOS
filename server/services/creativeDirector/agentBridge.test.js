@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   recordRun: vi.fn(),
   updateProject: vi.fn(),
   commissionStagePin: vi.fn(),
+  resolvePickedProvider: vi.fn(),
 }));
 
 vi.mock('./videoExecution.js', () => ({ effectiveVideoProject: project => project, reserveVideoAttempt: vi.fn(async () => ({ id: 'example-attempt' })), assertVideoAttemptDispatch: vi.fn(async () => ({})), settleVideoAttempt: vi.fn(async () => {}), pauseVideoExecution: vi.fn(async () => {}) }));
@@ -33,6 +34,7 @@ vi.mock('../creativeDirectorPrompts.js', () => ({
 }));
 vi.mock('../creative/toolRegistry.js', () => ({ getToolSpecs: mocks.getToolSpecs }));
 vi.mock('../settings.js', () => ({ getSettings: mocks.getSettings }));
+vi.mock('../provider/pickedProvider.js', () => ({ resolvePickedProvider: mocks.resolvePickedProvider }));
 vi.mock('./local.js', () => ({ recordRun: mocks.recordRun, updateProject: mocks.updateProject }));
 vi.mock('../universeBuilder/crud.js', () => ({ getUniverse: vi.fn() }));
 import { settleVideoAttempt } from './videoExecution.js';
@@ -168,6 +170,28 @@ beforeEach(() => {
   mocks.addTask.mockResolvedValue();
   mocks.getSettings.mockResolvedValue({});
   mocks.commissionStagePin.mockResolvedValue(null);
+  mocks.resolvePickedProvider.mockImplementation(async (id) => ({ id, type: 'tui' }));
+});
+
+describe('a stage whose picked provider is unavailable', () => {
+  it.each([
+    ['the commission', { commissionId: 'commission-1' }, 'the commission or AI Assignments'],
+    ['the project', { commissionId: 'commission-1', modelOverrides: { plan: { providerId: 'retired' } } }, 'Models on the project'],
+    ['AI Assignments', {}, 'in AI Assignments'],
+  ])('pauses the project instead of queueing a task that can only block (picked in %s)', async (_label, fields, where) => {
+    mocks.resolvePickedProvider.mockResolvedValue(null);
+    mocks.commissionStagePin.mockResolvedValue({ providerId: 'retired' });
+    mocks.getSettings.mockResolvedValue({ creativeDirector: { plan: { providerId: 'retired' } } });
+
+    expect(await enqueuePlanTask({ ...project, ...fields })).toBeNull();
+
+    expect(mocks.addTask).not.toHaveBeenCalled();
+    expect(mocks.recordRun).not.toHaveBeenCalled();
+    const [, patch] = mocks.updateProject.mock.calls[0];
+    expect(patch.status).toBe('paused');
+    expect(patch.failureReason).toContain('"retired"');
+    expect(patch.failureReason).toContain(where);
+  });
 });
 
 describe('Creative Director agent bridge — commission-owned projects', () => {
@@ -395,6 +419,12 @@ describe('deliverable baseline stamped on the run row (#4146)', () => {
   });
 });
 
+it('records on an evaluation run why the coding agent judges the scene', async () => {
+  mocks.buildEvaluatePrompt.mockResolvedValue('evaluate context');
+  const scene = { sceneId: 's1', order: 0, intent: 'x' };
+  await enqueueEvaluateTask({ id: 'cd-1', name: 'p', treatment: { scenes: [scene] } }, scene, { providerNote: 'example note' });
+  expect(mocks.recordRun.mock.calls[0][1]).toMatchObject({ kind: 'evaluate', providerNote: 'example note' });
+});
 
 describe('cognitive effort dispatch', () => {
   it('takes the entire project, live commission, or global pin, including effort', async () => {

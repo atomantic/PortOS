@@ -10,7 +10,7 @@
 
 import {
   isTabletopCardBack, TABLETOP_COMPONENT_KIND, TABLETOP_COMPONENT_KINDS, TABLETOP_ITEM_STATUS, tabletopCardBackFor,
-  tabletopComponentSizeMm, tabletopKindLabel, tabletopRenderSize,
+  tabletopComponentSizeMm, tabletopKindPluralLabel, tabletopRenderSize,
 } from './tabletopTemplates.js';
 
 export function tabletopPrintDescription(game, { approvedOnly = false, rulebook = true } = {}) {
@@ -39,7 +39,7 @@ export function tabletopPrintDescription(game, { approvedOnly = false, rulebook 
       });
     }
     for (const { widthMm, heightMm, items } of bySize.values()) {
-      sections.push({ label: `${tabletopKindLabel(kind, game.format)}s (${widthMm} × ${heightMm} mm)`, kind, widthMm, heightMm, items });
+      sections.push({ label: `${tabletopKindPluralLabel(kind, game.format)} (${widthMm} × ${heightMm} mm)`, kind, widthMm, heightMm, items });
     }
   }
   const sectionsToPrint = rulebook ? (game?.rulebook || []).filter((s) => !approvedOnly || s.status === TABLETOP_ITEM_STATUS.APPROVED) : [];

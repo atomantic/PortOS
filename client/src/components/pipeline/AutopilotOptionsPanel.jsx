@@ -47,8 +47,8 @@ export default function AutopilotOptionsPanel({
         </p>
         {effProviderUnavailable ? (
           <p className="text-[11px] text-port-warning">
-            That provider is disabled or missing — the run falls back to{' '}
-            {providerDisplayName(providers, activeProviderId, 'the active provider')}.
+            That provider is disabled or missing, so the run falls back to{' '}
+            {providerDisplayName(providers, activeProviderId, 'the active provider')} and says so in its status.
           </p>
         ) : null}
         <div className="max-w-md">

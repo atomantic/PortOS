@@ -32,6 +32,7 @@ import ListLoadError from './ui/ListLoadError';
 import InfiniteScrollFooter from './ui/InfiniteScrollFooter';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import InlineStatus from './ui/InlineStatus';
+import OwnershipNote from './catalog/OwnershipNote';
 
 // Type chip color comes from the shared registry. Snippet uses the registry's
 // per-type fallback chain at a slightly longer cap for the picker rows.
@@ -220,7 +221,8 @@ export default function IngredientPicker({
                   {snippet(it.payload, it.type) && (
                     <span className="text-xs text-gray-400 line-clamp-2">{snippet(it.payload, it.type)}</span>
                   )}
-                  <span className="block text-xs text-gray-500">{it.owningUniverse ? `Universe: ${it.owningUniverse.name}` : 'Ownership needs review'}{usageSummary(it.usage) ? ` · ${usageSummary(it.usage)}` : ''}</span>
+                  <OwnershipNote ingredient={it} className="text-xs" />
+                  {usageSummary(it.usage) && <span className="block text-xs text-port-text-muted">{usageSummary(it.usage)}</span>}
                   {Array.isArray(it.tags) && it.tags.length > 0 && (
                     <span className="flex flex-wrap gap-1 mt-1.5">
                       {it.tags.slice(0, 5).map((tag) => (

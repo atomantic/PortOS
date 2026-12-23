@@ -28,6 +28,44 @@ describe('checkpoints', () => {
   });
 });
 
+describe('the Brain idea a scheduled run starts from', () => {
+  const source = { kind: 'brain.idea', id: 'idea-1' };
+  const video = { kind: 'music-video', id: 'mv-auto' };
+  beforeEach(() => {
+    doubles.linkIdea = vi.fn(async () => {});
+    doubles.unlinkIdea = vi.fn(async () => {});
+    service.__setAutonomousDepsForTests(doubles);
+  });
+
+  it('is linked before the first stage, open again once the run is stopped, and linked again on resume', async () => {
+    doubles.linkIdea.mockImplementationOnce(async () => { expect(calls).not.toContain('lyrics'); });
+    await service.startAutonomousVideo({ prompt: 'p', checkpoints: ['lyrics'], origin: { kind: 'schedule', ideaId: 'idea-1', ideaTitle: 'Idea' } });
+    await settled('awaiting-approval');
+    expect(doubles.linkIdea).toHaveBeenCalledExactlyOnceWith({ source, target: 'music-video', targetId: 'mv-auto' });
+    expect(doubles.unlinkIdea).not.toHaveBeenCalled();
+    await service.stopAutonomousVideo('mv-auto');
+    expect(doubles.unlinkIdea).toHaveBeenCalledExactlyOnceWith({ source, ref: video });
+    await service.resumeAutonomousVideo('mv-auto');
+    expect(doubles.linkIdea).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(calls).toContain('production'));
+  });
+
+  it('is open again when the run fails, and a Brain that cannot be written does not stop the run', async () => {
+    doubles.linkIdea.mockRejectedValueOnce(new Error('brain offline'));
+    doubles.writeLyrics.mockRejectedValueOnce(new Error('no provider'));
+    await service.startAutonomousVideo({ prompt: 'p', origin: { kind: 'schedule', ideaId: 'idea-1', ideaTitle: 'Idea' } });
+    await settled('failed');
+    await vi.waitFor(() => expect(doubles.unlinkIdea).toHaveBeenCalledExactlyOnceWith({ source, ref: video }));
+  });
+
+  it('is left alone for a run that did not start from an idea', async () => {
+    await service.startAutonomousVideo({ prompt: 'p', checkpoints: ['lyrics'] });
+    await settled('awaiting-approval');
+    await service.cancelAutonomousVideo('mv-auto');
+    expect([doubles.linkIdea, doubles.unlinkIdea].flatMap(({ mock }) => mock.calls)).toEqual([]);
+  });
+});
+
 describe('retaking the song at the song checkpoint', () => {
   it('parks on the fresh renders before any download, retakes them with edited lyrics, style and Suno options, then downloads only the picked render', async () => {
     await service.startAutonomousVideo({ prompt: 'p', checkpoints: ['song'], suno: { excludeStyles: 'metal', vocalGender: 'female' } });

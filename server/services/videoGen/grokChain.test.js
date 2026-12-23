@@ -129,50 +129,56 @@ describe('Grok duration chain', () => {
     expect(progress.events.map((event) => event.progress)).toEqual([0, 0.5, 0.97]);
   });
 
-  it('cancels the clip in flight and starts no more', async () => {
-    const failed = collect('failed', 'parent-job');
-    const clips = [];
-    const cancelClip = vi.fn((clipId) => {
-      videoGenEvents.emit('failed', { generationId: clipId, error: 'Render canceled' });
-    });
-    const renderClip = vi.fn(async (clip) => {
-      clips.push(clip);
-      expect(cancelGrokChain('parent-job', cancelClip)).toBe(true);
-    });
-    const result = await runGrokDurationChain({
-      jobId: 'parent-job', prompt: 'A walk.', chainDurations: [15, 15],
-    }, renderClip);
-    failed.stop();
+  describe.each([
+    ['cancelGrokChain', (cancelClip) => cancelGrokChain('parent-job', cancelClip), null],
+    ['cancelAllGrokChains', cancelAllGrokChains, false],
+  ])('%s', (_name, cancelChain, idle) => {
+    it('cancels the clip in flight and starts no more', async () => {
+      const failed = collect('failed', 'parent-job');
+      const clips = [];
+      const cancelClip = vi.fn((clipId) => {
+        videoGenEvents.emit('failed', { generationId: clipId, error: 'Render canceled' });
+      });
+      const renderClip = vi.fn(async (clip) => {
+        clips.push(clip);
+        expect(cancelChain(cancelClip)).toBe(true);
+        // A cancel that misses the clip leaves it rendering to the end.
+        videoGenEvents.emit('completed', { generationId: clip.jobId });
+      });
+      const result = await runGrokDurationChain({
+        jobId: 'parent-job', prompt: 'A walk.', chainDurations: [15, 15],
+      }, renderClip);
+      failed.stop();
 
-    expect(result).toBeNull();
-    expect(clips).toHaveLength(1);
-    expect(cancelClip).toHaveBeenCalledWith(clips[0].jobId);
-    expect(failed.events).toEqual([{ generationId: 'parent-job', error: 'Render canceled' }]);
-    expect(cancelGrokChain('parent-job', cancelClip)).toBeNull();
-    expect(stitchVideos).not.toHaveBeenCalled();
-  });
-
-  it('cancelAllGrokChains stops a chain that is between clips', async () => {
-    const failed = collect('failed', 'parent-job');
-    const cancelClip = vi.fn();
-    expect(cancelAllGrokChains(cancelClip)).toBe(false);
-    const renderClip = vi.fn(async (clip) => {
-      setTimeout(() => videoGenEvents.emit('completed', { generationId: clip.jobId }), 0);
+      expect(result).toBeNull();
+      expect(clips).toHaveLength(1);
+      expect(cancelClip).toHaveBeenCalledExactlyOnceWith(clips[0].jobId);
+      expect(failed.events).toEqual([{ generationId: 'parent-job', error: 'Render canceled' }]);
+      expect(cancelChain(cancelClip)).toBe(idle);
+      expect(stitchVideos).not.toHaveBeenCalled();
     });
-    extractLastFrame.mockImplementation(async () => {
-      // Between clips: no clip is rendering, so only the chain flag can stop the next one.
-      expect(cancelAllGrokChains(cancelClip)).toBe(true);
-      return { filename: 'frame.png' };
-    });
-    const result = await runGrokDurationChain({
-      jobId: 'parent-job', prompt: 'A walk.', chainDurations: [15, 15],
-    }, renderClip);
-    failed.stop();
 
-    expect(result).toBeNull();
-    expect(renderClip).toHaveBeenCalledTimes(1);
-    expect(cancelClip).not.toHaveBeenCalled();
-    expect(failed.events).toEqual([{ generationId: 'parent-job', error: 'Render canceled' }]);
-    expect(stitchVideos).not.toHaveBeenCalled();
+    it('stops a chain that is between clips', async () => {
+      const failed = collect('failed', 'parent-job');
+      const cancelClip = vi.fn();
+      const renderClip = vi.fn(async (clip) => {
+        setTimeout(() => videoGenEvents.emit('completed', { generationId: clip.jobId }), 0);
+      });
+      extractLastFrame.mockImplementation(async () => {
+        // Between clips: no clip is rendering, so only the chain flag can stop the next one.
+        expect(cancelChain(cancelClip)).toBe(true);
+        return { filename: 'frame.png' };
+      });
+      const result = await runGrokDurationChain({
+        jobId: 'parent-job', prompt: 'A walk.', chainDurations: [15, 15],
+      }, renderClip);
+      failed.stop();
+
+      expect(result).toBeNull();
+      expect(renderClip).toHaveBeenCalledTimes(1);
+      expect(cancelClip).not.toHaveBeenCalled();
+      expect(failed.events).toEqual([{ generationId: 'parent-job', error: 'Render canceled' }]);
+      expect(stitchVideos).not.toHaveBeenCalled();
+    });
   });
 });

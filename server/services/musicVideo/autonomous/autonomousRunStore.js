@@ -23,6 +23,7 @@ import { musicVideoEvents } from '../events.js';
 import { getTrack } from '../../tracks/index.js';
 import { resolveGalleryImage } from '../../../lib/pathSafety.js';
 import { supportsSourceAudioWindow } from '../../federatedMedia/sourceAudio.js';
+import { autonomousRunHoldsIdea } from '../../../lib/musicVideo/musicVideoAutonomous.js';
 
 export const mutateProjectRecord = (id, transform) => mutateRecord(id, transform, { source: 'orchestrator' });
 
@@ -109,6 +110,8 @@ const defaults = {
   cancelAutoReview: async (...args) => (await import('../production/autoReviewService.js')).cancelAutoReview(...args),
   stopAutoReview: async (...args) => (await import('../production/autoReviewService.js')).stopAutoReview(...args),
   resumeAutoReview: async (...args) => (await import('../production/autoReviewService.js')).resumeAutoReview(...args),
+  linkIdea: async (args) => (await import('../../brain/developIdea.js')).developIdea(args),
+  unlinkIdea: async (args) => (await import('../../brain/developIdea.js')).undevelopIdea(args),
   wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
 };
 export let deps = { ...defaults };
@@ -131,6 +134,20 @@ export function publish(project, run) {
   musicVideoEvents.emit('autonomous', { projectId: project.id, runId: run.id, run: presentAutonomousRun(run), project: { ...project, autonomousRun: presentAutonomousRun(run) } });
 }
 
+/**
+ * The Brain idea a run started from is linked to its video while the run is alive or done, and open
+ * again once the run failed, was stopped or was canceled. Best effort: the run does not depend on it.
+ */
+export async function syncRunIdea(projectId, run) {
+  const id = run.brief?.origin?.ideaId;
+  if (!id) return;
+  const source = { kind: 'brain.idea', id };
+  await (autonomousRunHoldsIdea(run.status)
+    ? deps.linkIdea({ source, target: 'music-video', targetId: projectId })
+    : deps.unlinkIdea({ source, ref: { kind: 'music-video', id: projectId } })
+  ).catch((err) => console.error(`❌ Autonomous music video ${short(run.id)} could not update its Brain idea: ${err.message}`));
+}
+
 /** One serialized write of the run record; `fn` returns the patch to merge. */
 export async function patchRun(projectId, fn) {
   const now = new Date().toISOString();
@@ -145,9 +162,10 @@ export async function patchRun(projectId, fn) {
       output: { ...run.output, ...(patch.output || {}) },
       updatedAt: now,
     };
-    return { project: { ...current, autonomousRun: next }, run: next };
+    return { project: { ...current, autonomousRun: next }, run: next, heldIdea: autonomousRunHoldsIdea(run.status) };
   });
   publish(out.project, out.run);
+  if (out.heldIdea !== autonomousRunHoldsIdea(out.run.status)) await syncRunIdea(projectId, out.run);
   return out;
 }
 

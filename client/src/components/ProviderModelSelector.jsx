@@ -355,7 +355,7 @@ export default function ProviderModelSelector(props) {
     ? 'flex flex-wrap items-center gap-2'
     : 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),24rem))] items-start gap-2';
   const fieldClass = compact ? 'flex-1 min-w-[min(100%,9rem)]' : 'flex-1 min-w-0';
-  const selectClass = `${SELECT_CLASS}${dense ? ' sm:min-h-8 sm:py-1 sm:text-xs' : ''}${compact ? ' pointer-coarse:min-h-11' : ''}`;
+  const selectClass = `${SELECT_CLASS}${dense ? ' sm:min-h-8 sm:py-1 sm:text-xs' : ''} pointer-coarse:min-h-11`;
   const modelLoading = compact && (loading || catalog.loading) && Boolean(onModelChange);
   const fieldStyle = { compact, fieldClass, selectClass };
   return (

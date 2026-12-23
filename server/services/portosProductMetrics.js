@@ -200,15 +200,13 @@ export function buildProductActions({ post, creativeCommissions }) {
 
   if (post?.status === 'ok' && !post.completedToday) {
     const daysSince = post.daysSinceActivity;
-    const detail = daysSince === null
-      ? 'No POST activity is recorded yet — take the daily brain exercise.'
-      : `No POST activity today${daysSince > 0 ? `; the last exercise was ${daysSince} day${daysSince === 1 ? '' : 's'} ago` : ''}.`;
     actions.push({
       id: 'daily-post',
       type: 'post_engagement',
-      severity: daysSince === null || daysSince >= 2 ? 'high' : 'medium',
-      title: 'Daily POST is waiting',
-      detail,
+      // Rest is free: days away never raise it.
+      severity: 'normal',
+      title: 'Daily POST',
+      detail: 'A short brain exercise, scored and saved like any other session.',
       link: '/post/launcher',
       featureId: 'post',
       featureLabel: 'POST',
@@ -306,11 +304,17 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
       getPostSessions(undefined, undefined, { strict: true }),
       getAllTrainingEntries({ strict: true }),
     ])
-      .then(async ([sessions, trainingEntries]) => ({
-        ...summarizePostEngagement({ sessions, trainingEntries, today, timezone }),
-        // Reading never counts a prompt as shown: the surfaces report that.
-        funnel: await readPostFunnel(today),
-      }))
+      .then(async ([sessions, trainingEntries]) => {
+        const activeDates = [...new Set([
+          ...asArray(sessions).map((record) => dateKey(record, timezone)),
+          ...asArray(trainingEntries).map((record) => dateKey(record, timezone)),
+        ].filter(Boolean))];
+        return {
+          ...summarizePostEngagement({ sessions, trainingEntries, today, timezone }),
+          // Reading never counts a prompt as shown: the surfaces report that.
+          funnel: await readPostFunnel(today, { activeDates }),
+        };
+      })
       .catch(() => null)
     : Promise.resolve(null);
 

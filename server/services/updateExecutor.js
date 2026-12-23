@@ -28,7 +28,7 @@ function verifyPeerUpdateCapability(peerExecution, digest) {
   return assertPeerExecutionCapability(peerExecution.capability, { action: 'portos.update' }, digest);
 }
 
-function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy, peerOperation, peerTarget, localHead, releaseTag }) {
+function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy, peerOperation, peerTarget, localHead, releaseTag, targetCommit }) {
   // For a reconcile (issue #1779), a bare `git pull` left stale node_modules
   // even though HEAD already advanced — so the scripts' commit-diff dependency
   // detection finds nothing to reinstall. Pass the workspaces whose deps are
@@ -55,6 +55,8 @@ function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePers
   if (localHead && !peerOperation) childEnv.PORTOS_UPDATE_LOCAL_HEAD = localHead;
   delete childEnv.PORTOS_UPDATE_RELEASE_TAG;
   if (releaseTag && !peerOperation) childEnv.PORTOS_UPDATE_RELEASE_TAG = releaseTag;
+  delete childEnv.PORTOS_UPDATE_TARGET_COMMIT;
+  if (targetCommit && !peerOperation) childEnv.PORTOS_UPDATE_TARGET_COMMIT = targetCommit;
   delete childEnv.PORTOS_DEFERRED_UPDATE_LAUNCH_ID;
   delete childEnv.PORTOS_PEER_UPDATE_OPERATION_ID;
   delete childEnv.PORTOS_PEER_UPDATE_TARGET_SHA;
@@ -92,8 +94,8 @@ function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePers
  * successful update to the target release (#6169). spawnDetached's Windows
  * supervisor handles that internally, so no option is needed here.
  *
- * The scripts pull origin/main, install `releaseTag`, or reconcile a pinned
- * local checkout, and write the resulting version to `data/update-complete.json`.
+ * The scripts pull origin/main, install `releaseTag` or `targetCommit`, or
+ * reconcile a pinned local checkout, and write the resulting version to `data/update-complete.json`.
  * The `tag` parameter only labels the log and the initial API response;
  * the true post-update version is determined by the script from package.json.
  *
@@ -102,6 +104,7 @@ function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePers
  * @param {object} [options]
  * @param {string[]} [options.forceCleanWorkspaces] - workspaces to reinstall from scratch
  * @param {string} [options.releaseTag] - install the commit this tag names on origin instead of origin/main
+ * @param {string} [options.targetCommit] - install exactly this commit of origin/main instead of its tip
  * @returns {Promise<{started: false, result: object} | {started: true, completion: Promise<object>}>}
  *   Refusal returns its recorded result; spawn failures reject. A successful
  *   launch returns separately from completion, which may outlive this server.
@@ -110,7 +113,7 @@ export const launchUpdate = (tag, emit, options = {}) => withUpdateControlLock((
 
 async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecution, acknowledgePersistentMindImageBackup = false,
   automatic = false, acknowledgeInterruption = false, applyPm2Privacy = false,
-  expectedRefusalId, localHead, releaseTag,
+  expectedRefusalId, localHead, releaseTag, targetCommit,
   admission = maintenance, supervisorAbsent = processAbsent, monitorIntervalMs = 5000,
   supervisorSnapshot = async () => (await import('./maintenanceProcessInventory.js')).snapshotMaintenanceProcesses() } = {}) {
   let ticket = null;
@@ -125,7 +128,7 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
   // revisions now, while capability ownership must still be current after the process check.
   const peer = resolvePeerUpdate(peerExecution);
   const childEnv = buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy,
-    peerOperation: peer?.operation, peerTarget: peer?.target, localHead, releaseTag });
+    peerOperation: peer?.operation, peerTarget: peer?.target, localHead, releaseTag, targetCommit });
 
   // spawnDetached launches the script outside this process's tree (POSIX
   // double-fork, Windows supervisor) so it survives the pm2 TreeKill its own

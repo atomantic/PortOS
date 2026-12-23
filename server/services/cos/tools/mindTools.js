@@ -152,7 +152,7 @@ const mindChooseNameTool = Object.freeze({
 export const maintenanceRefreshTool = Object.freeze({
   type: 'portos_tool', name: 'maintenance.refresh', version: COS_TOOL_SCHEMA_VERSION,
   providerName: 'maintenance_refresh', aliases: ['maintenance_refresh'],
-  description: 'Read bounded maintainer evidence and refresh a stale watchdog through its shared ownership-safe dispatch path. Does not force an audit or bypass cadence, grants, budgets or active work.',
+  description: 'Read bounded maintainer evidence. Rescans issues and pull requests only when the saved scan is older than the maintainer check interval. Starts no work and does not bypass grants.',
   input_schema: zodToOpenApiSchema(z.object({}).strict()), output_schema: objectOutputSchema,
   policy: { scopes: ['mind'], requiredCapabilities: ['readPortos'], sideEffect: 'write', idempotent: true, async: false, confirmation: 'none' },
   adapter: { kind: 'development-maintenance' },

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import ProviderModelSelector from '../ProviderModelSelector';
-import MaintenanceRunStatus, { maintenanceRunProgress } from '../cos/tabs/schedule/MaintenanceRunStatus';
+import MaintenanceRunStatus, { maintenanceRoutineReason, maintenanceRunProgress, maintenanceStepName } from '../cos/tabs/schedule/MaintenanceRunStatus';
 import useProviderModels from '../../hooks/useProviderModels';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount } from '../../lib/formatters';
@@ -38,10 +38,25 @@ export default function AppQualityRunner({ app, children }) {
     setError('');
   }, [app.id]);
   const picker = useProviderModels({ filter: enabledProcessProviderFilter, withEffort: true, silent: true });
-  const selectedCategories = selectQualityCategories(app.quality, selection);
-  const taskTypes = selectedCategories.map(category => category.id);
   const batchSelection = selection === 'missing' || selection === 'all' || selection === BELOW_COMPOSITE;
-  const emptySelectionMessage = selection === BELOW_COMPOSITE
+  const { data, loading, error: loadError, refetch: loadRuns, updateData: setRuns } = useSocketResource(
+    () => getMaintenanceRuns({ silent: true }).then(response => response.runs.filter(entry => entry.appId === app.id)),
+    { namespace: 'cos', events: RUN_EVENTS, resourceKey: app.id, matchesEvent: run => run?.appId === app.id },
+  );
+  const runs = data ?? [];
+  // The server refuses a second open task for the same check and stops that
+  // batch, so checks a running batch has not finished stay out of a new one.
+  const openChecks = new Set(runs.filter(run => run.status === 'running').flatMap(run => (run.steps || [])
+    .filter(step => !run.completed?.[step.id]).map(step => step.taskRef?.taskType)));
+  const matching = selectQualityCategories(app.quality, selection);
+  const openCount = matching.filter(category => openChecks.has(category.id)).length;
+  const selectedCategories = batchSelection ? matching.filter(category => !openChecks.has(category.id)) : matching;
+  const taskTypes = selectedCategories.map(category => category.id);
+  // A failed check holds its batch until its task is retried or the batch is stopped.
+  const blocked = runs.some(run => run.status === 'running' && run.active?.status === 'blocked' && run.active.taskType === selection);
+  const emptySelectionMessage = openCount
+    ? 'Every matching check is already in another batch.'
+    : selection === BELOW_COMPOSITE
     ? compositeScore == null
       ? 'No overall composite score is available, so below-score checks cannot be selected.'
       : `No applicable checks currently score below the target of ${QUALITY_HEALTHY_THRESHOLD}/100 and the overall score of ${compositeScore}/100.`
@@ -50,16 +65,14 @@ export default function AppQualityRunner({ app, children }) {
       : 'No checks need evidence. Recent unavailable assessments and categories that do not apply to this repository are excluded.';
   const runDisabledReason = busy ? null
     : app.quality?.unavailable ? 'Quality data is unavailable — refresh to retry.'
+    : !data ? 'Checks can start once runner status has loaded.'
+    : blocked ? 'This check is blocked in another batch. Retry its task, or stop that batch and run the check again.'
+    : !batchSelection && openCount ? 'This check is already running or queued.'
     : picker.loading ? 'Loading providers and models…'
     : picker.error ? 'Providers could not be loaded.'
     : (!picker.selectedProviderId || !picker.selectedModel) ? 'Select a provider and model to run checks.'
-    : !taskTypes.length ? 'No matching checks selected.'
+    : !taskTypes.length ? (batchSelection ? emptySelectionMessage : 'No matching checks selected.')
     : null;
-  const { data, loading, error: loadError, refetch: loadRuns, updateData: setRuns } = useSocketResource(
-    () => getMaintenanceRuns({ silent: true }).then(response => response.runs.filter(entry => entry.appId === app.id)),
-    { namespace: 'cos', events: RUN_EVENTS, resourceKey: app.id, matchesEvent: run => run?.appId === app.id },
-  );
-  const runs = data ?? [];
   const showArchived = params.get('qualityHistory') === 'archived';
   const visibleRuns = runs.filter(run => Boolean(run.archivedAt) === showArchived);
   const archive = async (id, archived) => {
@@ -120,7 +133,7 @@ export default function AppQualityRunner({ app, children }) {
     </label>
       <p className="text-xs text-gray-400 mt-1">{prCompletion === 'inherit' ? 'Each check uses its saved PR completion policy; fixes and quality snapshots may merge automatically.' : 'Fixes stay in draft pull requests for review. Automatic quality snapshot publication is skipped.'} This setting does not schedule additional checks or rescans.</p>
     </div>}
-    <ProviderModelSelector providers={picker.providers} selectedProviderId={picker.selectedProviderId} selectedModel={picker.selectedModel}
+    <ProviderModelSelector layout="stacked" composeMethods={['cli', 'tui']} providers={picker.providers} selectedProviderId={picker.selectedProviderId} selectedModel={picker.selectedModel}
       availableModels={picker.availableModels} onProviderChange={value => { picker.setSelectedProviderId(value); setEffort(''); }}
       onModelChange={picker.setSelectedModel} effort={effort} onEffortChange={setEffort} loading={picker.loading} disabled={busy}
       emptyProviderOption="Select a CLI/TUI provider" emptyModelOption="Select a model" includeDefaultModel highlightToolUse />
@@ -130,9 +143,10 @@ export default function AppQualityRunner({ app, children }) {
     </p>}
     <p className="text-xs text-gray-400">Batch execution: selected checks run one after another. A separately launched batch can run in parallel. {mode === 'file-issues' && 'Findings become issues; no fixes.'}</p>
     <details className="text-xs"><summary className="cursor-pointer text-port-accent">Selected checks ({taskTypes.length})</summary><p className="mt-1">{selectedCategories.map(category => category.label).join(', ') || emptySelectionMessage}</p></details>
+    {batchSelection && openCount > 0 && taskTypes.length > 0 && <p className="text-xs text-gray-400">Left out: {formatCount(openCount)} already in another batch.</p>}
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" onClick={start} disabled={busy || Boolean(runDisabledReason)}
-        className="port-btn port-btn-primary pointer-coarse:min-h-11">{taskTypes.length === 1 ? 'Run now' : `Run ${taskTypes.length} checks now`}</button>
+        className="port-btn port-btn-primary pointer-coarse:min-h-11">{taskTypes.length > 1 ? `Run ${taskTypes.length} checks now` : 'Run now'}</button>
       <button type="button" className={RUNNER_ACTION} onClick={() => setParams(previous => {
         const next = new URLSearchParams(previous);
         if (showArchived) next.delete('qualityHistory'); else next.set('qualityHistory', 'archived');
@@ -156,9 +170,9 @@ export default function AppQualityRunner({ app, children }) {
     </p>}
     {showArchived && <p className="text-xs text-gray-400">Archived history retains evidence and findings. Restoring a card does not restart its run.</p>}
     {showArchived && visibleRuns.length === 0 && !loading && !loadError && <p className="text-xs text-gray-400">No archived runs yet.</p>}
-    {visibleRuns.filter((run, index) => showArchived || (run.status !== 'completed' && (run.status === 'running' || run.auditDepth === 'deep' || index === 0))).map(run => <div key={run.id} className="space-y-2">
-      <MaintenanceRunStatus run={run} />
-      {run.reason && !(run.auditDepth === 'deep' && !run.auditWorkflow) && <p className="text-xs break-words">{run.reason} <Link className="text-port-accent underline" to="/cos/schedule">Open runner settings</Link></p>}
+    {visibleRuns.filter((run, index) => showArchived || (run.status !== 'completed' && (run.status === 'running' || run.auditDepth === 'deep' || index === 0))).map(run => <div key={run.id} className="space-y-2 border-t border-port-border pt-3">
+      <MaintenanceRunStatus run={run} stepLabel={categories.find(category => category.id === maintenanceRunProgress(run).step)?.label} hideReason />
+      {run.reason && !maintenanceRoutineReason(run) && !(run.auditDepth === 'deep' && !run.auditWorkflow) && <p className="text-xs break-words">{run.reason} <Link className="text-port-accent underline" to="/cos/schedule">Open runner settings</Link></p>}
       {run.auditDepth === 'deep' && !run.auditWorkflow && <p className="text-xs text-gray-400">Historical exhaustive audit — evidence retained; start a new Deep run above.</p>}
       {run.status !== 'running' && <button type="button" className={RUNNER_ACTION} disabled={busy} onClick={() => archive(run.id, !run.archivedAt)}>{run.archivedAt ? 'Restore run history' : 'Archive run history'}</button>}
       {run.status === 'running' && <button type="button" className={RUNNER_ACTION} disabled={busy} onClick={() => stop(run.id)}>Stop remaining checks</button>}
@@ -175,7 +189,7 @@ function QualityRunStatus({ runs, categories, loadError, error, busy, onStop, on
     const active = ['running', 'in_progress'].includes(run.active?.status) ? 1 : 0;
     const pending = Math.max(0, total - done - active);
     const state = active ? 'Active' : run.active?.status === 'blocked' ? 'Blocked' : run.active ? 'Queued' : 'Waiting';
-    const label = categories.find(category => category.id === step)?.label || step || 'Quality checks';
+    const label = categories.find(category => category.id === step)?.label || maintenanceStepName(step) || 'Quality checks';
     return { run, done, total, active, pending, state, label };
   });
   const active = batches.reduce((sum, batch) => sum + batch.active, 0);
@@ -184,7 +198,7 @@ function QualityRunStatus({ runs, categories, loadError, error, busy, onStop, on
   if (!loadError && !error && batches.length === 0) return null;
   return <section aria-label="Checks in flight" className="min-w-0 w-full border-t border-port-border pt-3 space-y-2 text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h4 className="font-medium">Checks in flight</h4>
+      <h3 className="font-medium">Checks in flight</h3>
       {batches.length > 0 && <p role="status" className="tabular-nums">{formatCount(active)} active · {formatCount(pending)} pending</p>}
     </div>
     {loadError && <p role="status">
@@ -196,15 +210,16 @@ function QualityRunStatus({ runs, categories, loadError, error, busy, onStop, on
       <button type="button" className="rounded border border-port-border px-2.5 py-1 pointer-coarse:min-h-11 text-port-accent hover:border-port-accent" onClick={onDismiss}>Dismiss</button>
     </p>}
     {batches.length > 0 && <>
-      <ul className="space-y-2" aria-label="Check batches">
+      <ul className="space-y-1" aria-label="Check batches">
         {batches.map(({ run, done, total, pending: remaining, state, label }) => <li key={run.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <div className="flex-1 min-w-0 basis-48 space-y-1">
-            <p className="break-words"><span className="font-medium">{label}</span> · {state} · {formatCount(done)}/{formatCount(total)} complete · {formatCount(remaining)} pending</p>
-            {run.reason && <p className="text-gray-400 break-words">{run.reason}</p>}
-            {run.active?.agentId && <Link className="text-port-accent underline" to={`/cos/agents/${encodeURIComponent(run.active.agentId)}`}>View active agent</Link>}
+            <p className="break-words"><span className="font-medium">{label}</span> · {state} · {formatCount(done)}/{formatCount(total)} complete · {formatCount(remaining)} pending
+              {run.active?.agentId && <> · <Link className="text-port-accent underline pointer-coarse:inline-block pointer-coarse:py-3 pointer-coarse:-my-3" to={`/cos/agents/${encodeURIComponent(run.active.agentId)}`}>View active agent</Link></>}
+            </p>
+            {run.reason && !maintenanceRoutineReason(run) && <p className="text-gray-400 break-words">{run.reason}</p>}
           </div>
-          <button type="button" disabled={busy} onClick={() => onStop(run.id)}
-            className="min-h-[44px] rounded border border-port-border px-3 text-port-accent hover:border-port-accent disabled:opacity-50">Stop remaining checks</button>
+          <button type="button" disabled={busy} onClick={() => onStop(run.id)} aria-label="Stop remaining checks"
+            className="min-h-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border px-3 text-port-accent hover:border-port-accent disabled:opacity-50">Stop<span className="hidden sm:inline"> remaining checks</span></button>
         </li>)}
       </ul>
       <p className="text-gray-400">Stopping prevents later checks. Work already queued or running can still finish.</p>

@@ -264,7 +264,8 @@ function AppDetail() {
     );
   }
 
-  if (loadError) {
+  // A failed refresh keeps the loaded app mounted, so unsaved edits survive it.
+  if (loadError && !app) {
     return (
       <div className="p-4 sm:p-6">
         <div role="alert" className="mx-auto max-w-2xl rounded-xl border border-port-error/40 bg-port-card p-6">
@@ -553,6 +554,20 @@ function AppDetail() {
         aria-label={visibleTabs.some((t) => t.id === effectiveTab) ? undefined : availableTabs.find((t) => t.id === effectiveTab)?.label}
         className="flex-1 overflow-auto p-4 sm:p-6 space-y-4"
       >
+        {loadError && (
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-port-warning/40 bg-port-warning/10 p-3 text-sm">
+            <AlertTriangle size={16} aria-hidden="true" className="shrink-0 text-port-warning" />
+            <span className="min-w-0 flex-1 basis-48 text-gray-300">Could not refresh this app — showing the last loaded details.</span>
+            <button
+              type="button"
+              onClick={refetch}
+              className="inline-flex min-h-[40px] pointer-coarse:min-h-11 items-center gap-2 rounded-lg bg-port-border px-3 py-1.5 text-xs text-white hover:bg-port-border/80"
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              Retry
+            </button>
+          </div>
+        )}
         {launchProcess && (
           <DesktopLaunchProgress
             appId={appId}

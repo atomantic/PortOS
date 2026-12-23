@@ -17,7 +17,7 @@ PortOS runs on your own computer and you open it from your phone, tablet, or lap
 
 | | |
 |---|---|
-| 🧠 **Brain** | Capture thoughts, notes, feeds, and people. AI files them and sends digests. |
+| 🧠 **Brain** | Capture thoughts, notes, feeds, and people. AI files them, and the Brain asks one short question a day. |
 | 🎬 **Create** | Write stories, build universes, make images, video, music, music videos, 3D, and games. |
 | 🤖 **Chief of Staff** | Hands work to coding agents, runs schedules, learns which model does what best. |
 | 🪞 **Identity** | A digital twin: genome, taste, writing style, goals, and a private vault. |

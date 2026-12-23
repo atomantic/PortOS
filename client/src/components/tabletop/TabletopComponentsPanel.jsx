@@ -30,7 +30,7 @@ import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 import {
   TABLETOP_COMPONENT_KIND, TABLETOP_COMPONENT_KINDS, TABLETOP_ITEM_STATUS, TABLETOP_LIMITS,
   TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN, composeTabletopRenderPrompt, tabletopComponentInFlightJobId,
-  tabletopComponentSizeMm, tabletopKindLabel,
+  tabletopComponentSizeMm, tabletopKindLabel, tabletopKindPluralLabel,
 } from '../../lib/tabletop.js';
 import {
   addTabletopComponents, deleteTabletopComponent, renderTabletopComponents, updateTabletopComponent,
@@ -47,7 +47,7 @@ function readInitialDensity() {
   return TABLETOP_GALLERY_DENSITIES.some((d) => d.id === saved) ? saved : 'medium';
 }
 
-export default function TabletopComponentsPanel({ game, setGame, mutate, onDirtyChange, discardPrompt, guardBlocked = false }) {
+export default function TabletopComponentsPanel({ game, setGame, mutate, onDirtyChange, discardPrompt, guardBlocked = false, writer, newComponent }) {
   const [params, updateParams] = useUrlParams();
   const kindParam = params.get('kind');
   const filter = FILTERS.includes(kindParam) ? kindParam : 'all';
@@ -57,9 +57,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
   const showingGallery = galleryView && !openId;
   const [densityId, setDensityId] = useState(readInitialDensity);
   const density = TABLETOP_GALLERY_DENSITIES.find((d) => d.id === densityId) || TABLETOP_GALLERY_DENSITIES[1];
-  const [newKind, setNewKind] = useState('card');
-  const [newName, setNewName] = useState('');
-  const [adding, setAdding] = useState(false);
+  const { kind: newKind, name: newName, adding, update: updateNew } = newComponent;
   const addingRef = useRef(false);
   const mounted = useMounted();
   const [rendering, setRendering] = useState(false);
@@ -182,20 +180,23 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
     toast.success(`${result.jobs.length} render${result.jobs.length === 1 ? '' : 's'} queued`);
   };
 
+  // An add or delete can finish after this tab closed: changing the query then would pull the user back here.
+  const showEditor = (id) => { if (mounted.current) updateParams({ component: id }); };
+
   const addOne = async (event) => {
     event.preventDefault();
     if (addingRef.current || !newName.trim()) return;
     addingRef.current = true;
-    setAdding(true);
+    updateNew({ adding: true });
     try {
       const next = await mutate(() => addTabletopComponents(game.id, [{ kind: newKind, name: newName.trim() }], silent));
       if (next) {
-        setNewName('');
-        updateParams({ component: next.components.at(-1).id });
+        updateNew(({ name }) => (name === newName ? { name: '' } : {}));
+        showEditor(next.components.at(-1).id);
       }
     } finally {
       addingRef.current = false;
-      if (mounted.current) setAdding(false);
+      updateNew({ adding: false });
     }
   };
 
@@ -218,7 +219,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
                 onClick={() => updateParams({ kind: kind === 'all' ? null : kind })}
                 className={`inline-flex min-h-[44px] items-center rounded-lg border px-3 text-sm ${filter === kind ? 'border-port-accent bg-port-accent/10 text-port-text' : 'border-port-border text-gray-300 hover:text-white'}`}
               >
-                {kind === 'all' ? 'All' : `${tabletopKindLabel(kind, game.format)}s`} <span className="ml-1.5 text-xs text-gray-500">{count}</span>
+                {kind === 'all' ? 'All' : tabletopKindPluralLabel(kind, game.format)} <span className="ml-1.5 text-xs text-gray-500">{count}</span>
               </button>
             );
           })}
@@ -276,14 +277,14 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
               <h2 className="text-sm font-medium text-white">Add a component</h2>
               <div className="flex flex-wrap gap-2">
                 <label htmlFor="tabletop-new-kind" className="sr-only">Kind</label>
-                <select id="tabletop-new-kind" value={newKind} onChange={(e) => setNewKind(e.target.value)} className={`${INPUT} w-auto`}>
+                <select id="tabletop-new-kind" value={newKind} onChange={(e) => updateNew({ kind: e.target.value })} className={`${INPUT} w-auto`}>
                   {TABLETOP_COMPONENT_KINDS.map((k) => <option key={k} value={k}>{tabletopKindLabel(k, game.format)}</option>)}
                 </select>
                 <label htmlFor="tabletop-new-component" className="sr-only">Name</label>
                 <input
                   id="tabletop-new-component"
                   value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
+                  onChange={(e) => updateNew({ name: e.target.value })}
                   maxLength={TABLETOP_LIMITS.COMPONENT_NAME_MAX}
                   placeholder="Storm Surge"
                   className={`${INPUT} min-w-0 flex-1`}
@@ -310,7 +311,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
               <TabletopDeckImport game={game} mutate={mutate} />
             </form>
             <TabletopWriterPanel
-              key={filter}
+              writer={writer}
               game={game}
               target="components"
               kind={filter === 'all' ? null : filter}
@@ -327,7 +328,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
               component={open}
               mutate={mutate}
               onDirtyChange={onDirtyChange}
-              onClose={() => updateParams({ component: null })}
+              onClose={() => showEditor(null)}
               onRender={() => render({ componentIds: [open.id] })}
               rendering={rendering}
             />
@@ -358,6 +359,8 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
                           patchLocal(c.id, (prev) => ({
                             imageRefs: [...prev.imageRefs.filter((f) => f !== filename), filename],
                             primaryImageRef: filename,
+                            // A new image needs a new review (mirrors `attachComponentRender`).
+                            status: prev.primaryImageRef === filename ? prev.status : TABLETOP_ITEM_STATUS.DRAFT,
                             render: { ...prev.render, status: 'completed' },
                           }));
                         }}
@@ -443,14 +446,13 @@ function draftFromComponent(component) {
 
 function ComponentEditor({ game, component, mutate, onClose, onRender, rendering, onDirtyChange }) {
   const baseline = draftFromComponent(component);
-  const [draft, setDraft] = useBaselineDraft(baseline);
+  const { draft, setDraft, saving, save } = useBaselineDraft(baseline);
   // Renders read the saved record, so unsaved edits gate Save and Render.
   const dirty = Object.keys(baseline).some((key) => String(draft[key]) !== String(baseline[key]));
   useEffect(() => {
     onDirtyChange?.(`component:${component.id}`, dirty);
     return () => onDirtyChange?.(`component:${component.id}`, false);
   }, [component.id, dirty, onDirtyChange]);
-  const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target.value }));
   const idp = `tabletop-cmp-${component.id}`;
@@ -460,32 +462,30 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
   const overLimit = isTextOverLimit(draft.text, TABLETOP_LIMITS.COMPONENT_TEXT_MAX)
     || isTextOverLimit(draft.prompt, TABLETOP_LIMITS.COMPONENT_PROMPT_MAX)
     || isTextOverLimit(draft.notes, TABLETOP_LIMITS.COMPONENT_NOTES_MAX);
-  const save = async (event) => {
+  const submit = (event) => {
     event.preventDefault();
     if (!dirty || !draft.name.trim() || !sizeOk || !quantityOk || overLimit) return;
-    setSaving(true);
-    const submitted = draft;
-    const next = await mutate(() => updateTabletopComponent(game.id, component.id, {
-      kind: draft.kind,
-      name: draft.name.trim(),
-      group: draft.group,
-      quantity: Number(draft.quantity),
-      size: { widthMm: Number(draft.widthMm), heightMm: Number(draft.heightMm) },
-      text: draft.text,
-      prompt: draft.prompt,
-      notes: draft.notes,
-      cardBack: draft.kind === TABLETOP_COMPONENT_KIND.CARD && draft.cardBack,
-    }, silent), 'Component saved');
-    setSaving(false);
-    const saved = next?.components.find((c) => c.id === component.id);
-    // Adopt the server's normalized values, unless the user kept typing mid-save.
-    if (saved) setDraft((d) => (d === submitted ? draftFromComponent(saved) : d));
+    save(async () => {
+      const next = await mutate(() => updateTabletopComponent(game.id, component.id, {
+        kind: draft.kind,
+        name: draft.name.trim(),
+        group: draft.group,
+        quantity: Number(draft.quantity),
+        size: { widthMm: Number(draft.widthMm), heightMm: Number(draft.heightMm) },
+        text: draft.text,
+        prompt: draft.prompt,
+        notes: draft.notes,
+        cardBack: draft.kind === TABLETOP_COMPONENT_KIND.CARD && draft.cardBack,
+      }, silent), 'Component saved');
+      const saved = next?.components.find((c) => c.id === component.id);
+      return saved && draftFromComponent(saved);
+    });
   };
 
   const approved = component.status === TABLETOP_ITEM_STATUS.APPROVED;
 
   return (
-    <form onSubmit={save} className="space-y-3 rounded-xl border border-port-accent/40 bg-port-card p-4" aria-label={`Edit ${component.name}`}>
+    <form onSubmit={submit} className="space-y-3 rounded-xl border border-port-accent/40 bg-port-card p-4" aria-label={`Edit ${component.name}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-semibold text-white break-words">{component.name}</h2>

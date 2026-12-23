@@ -7,7 +7,7 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import useBaselineDraft from '../../hooks/useBaselineDraft';
 import DeckLlmPinPicker from '../decks/DeckLlmPinPicker';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
@@ -39,8 +39,7 @@ function draftFrom(game) {
 
 export default function TabletopOverview({ game, mutate, onDirtyChange }) {
   const baseline = useMemo(() => draftFrom(game), [game]);
-  const [draft, setDraft] = useBaselineDraft(baseline);
-  const [saving, setSaving] = useState(false);
+  const { draft, setDraft, saving, save } = useBaselineDraft(baseline);
   const { imageCfg, backends } = useImageRenderSettings({ record: game, target: RENDER_TARGET.TABLETOP, needsInputImages: false });
   const dirty = Object.keys(baseline).some((key) => String(baseline[key]) !== String(draft[key]));
   useEffect(() => {
@@ -59,28 +58,26 @@ export default function TabletopOverview({ game, mutate, onDirtyChange }) {
   const overLimit = isTextOverLimit(draft.pitch, TABLETOP_LIMITS.PITCH_MAX)
     || isTextOverLimit(draft.theme, TABLETOP_LIMITS.STYLE_MAX)
     || isTextOverLimit(draft.artStyle, TABLETOP_LIMITS.STYLE_MAX);
-  const save = async (event) => {
+  const submit = (event) => {
     event.preventDefault();
     if (!draft.name.trim() || playersInvalid || numbersInvalid || overLimit) return;
-    setSaving(true);
-    const submitted = draft;
-    const next = await mutate(() => updateTabletopGame(game.id, {
-      name: draft.name.trim(),
-      pitch: draft.pitch,
-      theme: draft.theme,
-      artStyle: draft.artStyle,
-      players: { min: minPlayers, max: maxPlayers },
-      playTimeMinutes,
-      minAge,
-    }, silent), 'Saved');
-    setSaving(false);
-    // Adopt the server's normalized values, unless the user kept typing mid-save.
-    if (next) setDraft((d) => (d === submitted ? draftFrom(next) : d));
+    save(async () => {
+      const next = await mutate(() => updateTabletopGame(game.id, {
+        name: draft.name.trim(),
+        pitch: draft.pitch,
+        theme: draft.theme,
+        artStyle: draft.artStyle,
+        players: { min: minPlayers, max: maxPlayers },
+        playTimeMinutes,
+        minAge,
+      }, silent), 'Saved');
+      return next && draftFrom(next);
+    });
   };
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <form onSubmit={save} className="space-y-4 rounded-xl border border-port-border bg-port-card p-4">
+      <form onSubmit={submit} className="space-y-4 rounded-xl border border-port-border bg-port-card p-4">
         <div>
           <label htmlFor="tabletop-name" className="mb-1 block text-xs text-gray-400">Name</label>
           <input id="tabletop-name" value={draft.name} onChange={set('name')} maxLength={TABLETOP_LIMITS.NAME_MAX} className={INPUT} />

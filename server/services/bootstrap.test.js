@@ -208,6 +208,7 @@ const reconcileReviewIncidents = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('./reviewInfrastructureFailure.js', () => ({ reconcileReviewInfrastructureIncidents: reconcileReviewIncidents }));
 vi.mock('./seriesAutopilotScheduler.js', () => ({ startSeriesAutopilotScheduler: asyncNoop }));
 vi.mock('./creativeCommissions/scheduler.js', () => ({ startCommissionScheduler: asyncNoop }));
+vi.mock('./creativeSketches/store.js', () => ({ failInterruptedSketches: asyncNoop }));
 vi.mock('./eidoverse/eidoverseControllerRuntime.js', () => ({ startEidoverseControllerSupervisor: asyncNoop }));
 vi.mock('./imessageScheduler.js', () => ({ startImessageScheduler: asyncNoop }));
 vi.mock('./signalScheduler.js', () => ({ startSignalScheduler: asyncNoop }));
@@ -219,6 +220,7 @@ vi.mock('./xSavedScheduler.js', () => ({ startXSavedWatchScheduler: noop }));
 vi.mock('./stackerNewsScheduler.js', () => ({ reconcileStackerNewsSchedulers: asyncNoop }));
 vi.mock('./activityDigestScheduler.js', () => ({ startActivityDigestScheduler: noop }));
 vi.mock('./twinEnrichmentScheduler.js', () => ({ startTwinEnrichmentScheduler: noop }));
+vi.mock('./digitalTwin/tasteMemoryScheduler.js', () => ({ startTasteMemoryScheduler: asyncNoop }));
 vi.mock('./updateChecker.js', () => ({
   startUpdateScheduler: noop, clearStaleUpdateInProgress: asyncNoop, processUpdateMarker: asyncNoop,
 }));
@@ -227,6 +229,7 @@ vi.mock('./loops.js', () => ({ restoreLoops: asyncNoop }));
 vi.mock('./importerOrphanGc.js', () => ({ startOrphanShellGc: noop }));
 vi.mock('./imageRefsGc.js', () => ({ startImageRefsGc: noop }));
 vi.mock('./imageCleanTmpGc.js', () => ({ startImageCleanTmpGc: noop }));
+vi.mock('./sharedCopyGc.js', () => ({ startSharedCopyGc: noop }));
 vi.mock('./orphanedPartialGc.js', () => ({ startOrphanedPartialGc: noop }));
 vi.mock('./tribePurge.js', () => ({ startTribePurge: noop }));
 vi.mock('./screenshotsGc.js', () => ({ startScreenshotsGc: noop }));

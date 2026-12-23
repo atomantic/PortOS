@@ -384,7 +384,9 @@ describe('falEraseJob cancel contract and lifecycle', () => {
         maskPrompt: 'cone',
       })).toBeNull();
       expect(mocks.cancelFalRequest).not.toHaveBeenCalled();
-      expect(failed).toHaveBeenCalledWith({ generationId: 'job-erase-terminal-err', error: 'CDN download failed' });
+      expect(failed).toHaveBeenCalledWith({
+        generationId: 'job-erase-terminal-err', error: expect.stringMatching(/^CDN download failed\. This render may be billed: look for fal-erase-done-err in your fal\.ai account/),
+      });
       expect(cancel('job-erase-terminal-err')).toBe(false);
     } finally {
       videoGenEvents.off('failed', failed);

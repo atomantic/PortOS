@@ -16,14 +16,13 @@ import { tmpdir } from 'os';
 import { extname, join } from 'path';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { parseLLMJSON, resolveAPIProvider } from '../aiProvider.js';
-import { getProviderById } from '../provider/providers.js';
-import { isVisionCapableCliProvider } from '../../lib/localModelHeuristics.js';
-import { isVisionCapableCodexTuiProvider } from '../../lib/codex.js';
+import { resolvePickedProvider } from '../provider/pickedProvider.js';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/paths.js';
 import { safeUnder } from '../../lib/pathContainment.js';
 import { assertProvider, assertVisionRunUsedImages, runPromptThroughProvider } from '../promptRunner.js';
+import { readsImages } from './boardProvider.js';
 import { isDesignDemoResponse } from './designDemo.js';
 import {
   DESIGN_DEMO_CONTRACT, boardItemImagePath, measureImagePalette, normalizeTaste, paletteInstruction,
@@ -35,11 +34,7 @@ const REFERENCE_COLORS = 4;
 const MAX_PALETTE = 12;
 
 /** `attached` when the provider reads images natively, else `files` (an agent opens them). */
-function refineImageDelivery(provider) {
-  return provider?.type === 'api' || isVisionCapableCliProvider(provider) || isVisionCapableCodexTuiProvider(provider)
-    ? 'attached'
-    : 'files';
-}
+const refineImageDelivery = (provider) => (readsImages(provider) ? 'attached' : 'files');
 
 function requireDemo(board) {
   if (!board?.taste?.demoHtml) {
@@ -153,8 +148,8 @@ async function resolveRefineProvider(providerId) {
     });
     return fallback;
   }
-  const provider = await getProviderById(providerId).catch(() => null);
-  if (!provider || provider.enabled === false) {
+  const provider = await resolvePickedProvider(providerId);
+  if (!provider) {
     throw new ServerError(`Provider ${providerId} is unavailable. Enable it under ${PROVIDERS_PAGE_BREADCRUMB} or pick another.`, {
       status: 409, code: 'REFINE_PROVIDER_UNAVAILABLE',
     });

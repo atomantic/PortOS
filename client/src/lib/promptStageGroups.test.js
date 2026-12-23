@@ -37,7 +37,7 @@ describe('stageGroupLabel', () => {
 
   it('falls back to a known leading word for pre-dash names', () => {
     expect(stageGroupLabel('CoS Agent Briefing')).toBe('CoS');
-    expect(stageGroupLabel('Brain Daily Digest')).toBe('Brain');
+    expect(stageGroupLabel('Brain Classifier')).toBe('Brain');
     expect(stageGroupLabel('App Detection')).toBe('App Detection');
   });
 
@@ -63,10 +63,10 @@ describe('stageGroupLabel', () => {
 
 describe('stageHaystack', () => {
   it('covers title, description and key, lowercased', () => {
-    const h = stageHaystack('brain-daily-digest', stage('Brain Daily Digest', 'Summarize the day'));
-    expect(h).toContain('brain daily digest');
-    expect(h).toContain('summarize the day');
-    expect(h).toContain('brain-daily-digest');
+    const h = stageHaystack('brain-classifier', stage('Brain Classifier', 'File a captured thought'));
+    expect(h).toContain('brain classifier');
+    expect(h).toContain('file a captured thought');
+    expect(h).toContain('brain-classifier');
   });
 
   it('tolerates a missing config', () => {

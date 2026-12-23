@@ -233,5 +233,6 @@ it('erases Spotify account files and history on an account switch or disconnect 
   expect(disconnected.status).toBe(200);
   expect(await disconnected.json()).toEqual({ cleared: true });
   expect(await readdir(dataPath('spotify'))).toEqual(['credentials.json']);
-  expect(eraseEvents.mock.calls).toEqual(Array.from({ length: 3 }, () => [{ source: 'spotify' }]));
+  // Only the disconnect is an erasure: after a switch the new account's recent plays still sync.
+  expect(eraseEvents.mock.calls).toEqual([true, true, false].map(allowResync => [{ source: 'spotify', allowResync }]));
 });

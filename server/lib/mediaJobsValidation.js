@@ -22,7 +22,7 @@ const promptFromMediaFields = z.object({
   videoId: historyRecordIdSchema.optional(),
   targets: z.array(z.enum(['image', 'video'])).min(1).max(2)
     .refine((arr) => new Set(arr).size === arr.length, { message: 'targets must be unique' }),
-  providerId: z.string().trim().min(1).max(128),
+  providerId: z.string().trim().min(1).max(200),
   model: optionalTrimmed,
   effort: z.string().max(64).optional().transform((s) => {
     const v = (s ?? '').trim();
@@ -191,7 +191,7 @@ export function createMediaJobQueueSchemas(jobKinds, jobStatuses) {
     prompt: z.string().trim().min(1).max(8000),
     negativePrompt: z.string().trim().max(8000).optional(),
     feedback: z.string().trim().max(3000).optional(),
-    providerId: z.string().max(128).optional().transform((s) => {
+    providerId: z.string().max(200).optional().transform((s) => {
       const v = (s ?? '').trim();
       return v.length > 0 ? v : undefined;
     }),

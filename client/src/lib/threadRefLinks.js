@@ -7,7 +7,7 @@
  * build cannot resolve, keeps the stored label.
  */
 
-/** The refs of `thread` that still point at something, each with its current label. */
+/** The refs of `thread` that still point at something, each with its current label and, once resolved, its `url`. */
 export function liveThreadRefs(thread) {
   const refs = Array.isArray(thread?.refs) ? thread.refs : [];
   const resolved = Array.isArray(thread?.resolvedRefs) ? thread.resolvedRefs : [];
@@ -16,7 +16,7 @@ export function liveThreadRefs(thread) {
     const hit = resolved[index];
     if (hit?.reason === 'missing-target') return;
     const label = hit?.resolved && hit.label ? hit.label : ref.label;
-    live.push({ ...ref, label });
+    live.push({ ...ref, label, ...(hit?.resolved && hit.url ? { url: hit.url } : {}) });
   });
   return live;
 }

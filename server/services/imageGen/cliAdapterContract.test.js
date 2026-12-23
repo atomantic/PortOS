@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdir, writeFile, rm } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
-import { EventEmitter } from 'events';
+import { EventEmitter, once } from 'events';
 import { ChildProcess } from '../../lib/childProcess.js';
 import { firstSseFrame, flush, makeFakeChild, scratchEntries, sseClient } from './cliAdapter.test.fixture.js';
 
@@ -102,6 +102,10 @@ const ADAPTERS = [
   { name: 'agy', adapter: agy, scratchPrefix: 'portos-agy-', binParam: 'agyPath', nullByteReason: /Failed to spawn/ },
 ];
 
+// Settles when the adapter has removed its scratch dir. Waiting for the removal itself, not for a
+// polling limit, keeps these cases independent of how slow the disk is.
+let scratchRemoved;
+
 beforeEach(async () => {
   spawnCalls.length = 0;
   catalogProbe.detect.mockReset().mockResolvedValue(GROK_CATALOGS.unified);
@@ -113,7 +117,12 @@ beforeEach(async () => {
   await mkdir(FAKE_DATA_DIR, { recursive: true });
   await mkdir(FAKE_TMP_DIR, { recursive: true });
   fixture.admission = createMaintenanceAdmission(FAKE_DATA_DIR);
-  rmGuarded.mockReset().mockImplementation(realFiles.rmGuarded);
+  const removal = Promise.withResolvers();
+  scratchRemoved = removal.promise;
+  rmGuarded.mockReset().mockImplementation(async (...args) => {
+    await realFiles.rmGuarded(...args);
+    removal.resolve();
+  });
 });
 
 afterEach(async () => {
@@ -140,15 +149,14 @@ describe.each(ADAPTERS)('$name CLI image adapter — shared job lifecycle', ({ n
   });
 
   it('cancels during preparation before starting a render', async () => {
-    const failed = vi.fn();
+    const failed = once(imageGenEvents, 'failed');
     const completed = vi.fn();
-    imageGenEvents.on('failed', failed);
     imageGenEvents.on('completed', completed);
     const jobId = `preamble-cancel-imageGen-${name}`;
     const pending = adapter.generateImage({ prompt: 'a quiet gate', jobId });
     expect(adapter.cancel(jobId)).toBe('pending');
     await pending;
-    await vi.waitFor(() => expect(failed).toHaveBeenCalledWith(expect.objectContaining({ generationId: jobId, error: 'Canceled' })));
+    expect(await failed).toEqual([expect.objectContaining({ generationId: jobId, error: 'Canceled' })]);
     expect(completed).not.toHaveBeenCalled();
     expect(spawnCalls).toHaveLength(0);
     expect(adapter.cancel(jobId)).toBe(false);
@@ -166,7 +174,8 @@ describe.each(ADAPTERS)('$name CLI image adapter — shared job lifecycle', ({ n
       const response = Object.assign(new EventEmitter(), { writeHead: vi.fn(), write: vi.fn(), end: vi.fn() });
       expect(adapter.attachSseClient(job.jobId, response)).toBe(true);
       expect(response.write.mock.calls[0][0]).toContain('injected publication admission refusal');
-      await vi.waitFor(() => expect(existsSync(spawnCalls[0].cwd)).toBe(false));
+      await scratchRemoved;
+      expect(existsSync(spawnCalls[0].cwd)).toBe(false);
       response.emit('close');
     } finally { admissionFault.error = null; }
   });
@@ -189,7 +198,8 @@ describe.each(ADAPTERS)('$name CLI image adapter — shared job lifecycle', ({ n
       const seen = {};
       arrange(seen);
       const job = await adapter.generateImage({ prompt: 'synthetic', ...params });
-      await vi.waitFor(() => expect(scratch()).toEqual([]));
+      await scratchRemoved;
+      expect(scratch()).toEqual([]);
 
       expect(spawnCalls).toHaveLength(0);
       expect(failed).toHaveBeenCalledTimes(1);
@@ -211,14 +221,19 @@ describe.each(ADAPTERS)('$name CLI image adapter — shared job lifecycle', ({ n
     it('retains an unsettled maintenance blocker when the refused launch cannot remove its scratch dir', async () => {
       const jobId = `${name}-launch-refusal-cleanup`;
       rmGuarded.mockRejectedValueOnce(Object.assign(new Error('Cleanup denied'), { code: 'EACCES' }));
+      // Reported once the render is marked, which writes the maintenance journal first.
+      const cleanupReported = Promise.withResolvers();
+      const errorLog = vi.spyOn(console, 'error').mockImplementation((line) => {
+        if (line.includes('scratch cleanup failed: Cleanup denied')) cleanupReported.resolve();
+      });
       spawn.mockImplementationOnce(() => { throw new Error('synthetic launch refusal'); });
       const failed = vi.fn();
       imageGenEvents.on('failed', failed);
       const permit = fixture.admission.admit('image', jobId);
       await permit.run(() => adapter.generateImage({ jobId, prompt: 'synthetic' }));
       fixture.admission.begin({ reason: 'Drain renderer', owner: 'Operator' });
-      await vi.waitFor(() => expect(rmGuarded).toHaveBeenCalledTimes(1));
-      await flush();
+      await cleanupReported.promise;
+      errorLog.mockRestore();
       await permit.finish();
       expect(failed).toHaveBeenCalledTimes(1);
       expect(fixture.admission.status()).toMatchObject({
@@ -250,7 +265,8 @@ describe.each(ADAPTERS)('$name CLI image adapter — shared job lifecycle', ({ n
       child.exitCode = 0;
       child.emit('close', 0, null);
       child.emit('close', 0, null);
-      await vi.waitFor(() => expect(existsSync(cwd)).toBe(false));
+      await scratchRemoved;
+      expect(existsSync(cwd)).toBe(false);
       await flush();
       expect(failed).toHaveBeenCalledTimes(1);
       expect(failed.mock.calls[0][0].error).toMatch(/launch setup failed: synthetic stream setup failure/);

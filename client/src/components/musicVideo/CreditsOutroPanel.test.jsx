@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import CreditsOutroPanel from './CreditsOutroPanel.jsx';
+import { renderAndTypeOnMount } from '../../test/typeOnMount.jsx';
 
 vi.mock('../../services/apiMusicVideo.js', () => ({
   getMusicVideoCreditsPrefill: vi.fn(),
@@ -155,4 +156,26 @@ it('flushes a pending color edit to the original project save handler on project
   unmount();
   expect(saveB).toHaveBeenCalledTimes(1);
   expect(saveB).toHaveBeenCalledWith({ creditsOutro: expect.objectContaining({ textColor: '#abcdef' }) });
+});
+
+it('keeps a title typed as the field appears and saves it on blur', () => {
+  const save = vi.fn();
+  const title = renderAndTypeOnMount(
+    <CreditsOutroPanel project={{ id: 'movie', creditsOutro: { enabled: true, title: 'Song' } }} onEditLocal={vi.fn()} onSave={save} />,
+    'Song title', 'New song ',
+  );
+  expect(title.value).toBe('New song ');
+  fireEvent.blur(title);
+  expect(save).toHaveBeenLastCalledWith({ creditsOutro: expect.objectContaining({ title: 'New song' }) });
+});
+
+it('keeps the title being typed when the saved one changes, and otherwise shows the saved one', () => {
+  const panel = (title) => <CreditsOutroPanel project={{ id: 'movie', creditsOutro: { enabled: true, title } }} onEditLocal={vi.fn()} onSave={vi.fn()} />;
+  const { rerender } = render(panel('Song'));
+  const title = screen.getByLabelText('Song title');
+  rerender(panel('Renamed'));
+  expect(title.value).toBe('Renamed');
+  fireEvent.change(title, { target: { value: 'Mine' } });
+  rerender(panel('Renamed again'));
+  expect(title.value).toBe('Mine');
 });

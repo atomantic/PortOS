@@ -15,6 +15,7 @@ import {
 } from '../lib/hfCache.js';
 import { loadMediaModels } from '../lib/mediaModels.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
+import { assertDriveConnected, isOnMissingDrive } from '../lib/mediaModels/driveConnection.js';
 
 const buildAppModels = () => {
   const registry = loadMediaModels();
@@ -37,17 +38,34 @@ const buildAppModels = () => {
 
 const APP_MODELS = buildAppModels();
 
+/** Whether a store's folder exists. A strict read rejects when it cannot tell. */
+async function storeFolderExists(path, strict) {
+  if (!strict) return existsSync(path);
+  await assertDriveConnected(path);
+  return stat(path).then(
+    (entry) => entry.isDirectory(),
+    (err) => {
+      if (err?.code === 'ENOENT') return false;
+      throw err;
+    },
+  );
+}
+
+/** The bytes under `path`, or null when they cannot be measured. */
+async function measuredBytes(path) {
+  try {
+    await assertDriveConnected(path);
+    return await dirSize(path, { strict: true });
+  } catch (err) {
+    console.log(`⚠️ Could not measure ${path}: ${err.message}`);
+    return null;
+  }
+}
+
+/** A strict read rejects when any part is unreadable. A lenient one gives that repo a null size. */
 export async function listHfModelStorage({ strict = false } = {}) {
   const hubDir = getHfCacheRoot();
-  const hubPresent = strict
-    ? await stat(hubDir).then(
-        (entry) => entry.isDirectory(),
-        (err) => {
-          if (err?.code === 'ENOENT') return false;
-          throw err;
-        },
-      )
-    : existsSync(hubDir);
+  const hubPresent = await storeFolderExists(hubDir, strict);
   const entries = hubPresent
     ? (await readdir(hubDir)).filter((name) => name.startsWith('models--'))
     : [];
@@ -60,12 +78,12 @@ export async function listHfModelStorage({ strict = false } = {}) {
     // A model dir can be mostly links into the shared blob store; count those
     // bytes so the row reflects what deleting it frees (or at least what it uses).
     const [ownSize, linked] = await Promise.all([
-      dirSize(join(hubDir, dirName), { strict }),
+      strict ? dirSize(join(hubDir, dirName), { strict }) : measuredBytes(join(hubDir, dirName)),
       listLinkedSharedBlobs(hubDir, dirName),
     ]);
     let sharedSize = 0;
     for (const bytes of linked.values()) sharedSize += bytes;
-    const size = ownSize + sharedSize;
+    const size = ownSize == null ? null : ownSize + sharedSize;
     for (const target of linked.keys()) linkedBlobs.add(target);
     return {
       id: dirName,
@@ -74,7 +92,7 @@ export async function listHfModelStorage({ strict = false } = {}) {
       repo: `${org}/${name}`,
       label: APP_MODELS[modelKey] || null,
       size,
-      sizeHuman: formatBytes(size),
+      sizeHuman: size == null ? 'Size unknown' : formatBytes(size),
       sharedBytes: sharedSize,
     };
   });
@@ -90,21 +108,12 @@ export async function listHfModelStorage({ strict = false } = {}) {
     hubDir,
     models,
     sharedStore: { bytes: store.bytes, unreferencedBytes },
-    totalBytes: models.reduce((sum, model) => sum + model.size - model.sharedBytes, 0) + store.bytes,
+    totalBytes: models.reduce((sum, model) => sum + (model.size == null ? 0 : model.size - model.sharedBytes), 0) + store.bytes,
   };
 }
 
 export async function listLoraStorage({ strict = false } = {}) {
-  const rootPresent = strict
-    ? await stat(PATHS.loras).then(
-        (entry) => entry.isDirectory(),
-        (err) => {
-          if (err?.code === 'ENOENT') return false;
-          throw err;
-        },
-      )
-    : existsSync(PATHS.loras);
-  if (!rootPresent) return { loras: [], totalBytes: 0 };
+  if (!await storeFolderExists(PATHS.loras, strict)) return { loras: [], totalBytes: 0 };
   const loras = [];
   for (const filename of await readdir(PATHS.loras)) {
     if (!filename.endsWith('.safetensors')) continue;
@@ -123,12 +132,15 @@ export async function listLoraStorage({ strict = false } = {}) {
   };
 }
 
+/** What the Media page lists. A `diskUsage` figure is null when its folder could not be read. */
 export async function getMediaModelStorage() {
-  const [hf, loraStorage, totalImages, totalVideos] = await Promise.all([
+  const [hf, loraStorage, images, videos, hubAway, lorasAway] = await Promise.all([
     listHfModelStorage(),
     listLoraStorage(),
-    dirSize(PATHS.images),
-    dirSize(PATHS.videos),
+    measuredBytes(PATHS.images),
+    measuredBytes(PATHS.videos),
+    isOnMissingDrive(getHfCacheRoot()),
+    isOnMissingDrive(PATHS.loras),
   ]);
 
   return {
@@ -136,11 +148,10 @@ export async function getMediaModelStorage() {
     loras: loraStorage.loras,
     hubDir: hf.hubDir,
     diskUsage: {
-      models: formatBytes(hf.totalBytes),
-      loras: formatBytes(loraStorage.totalBytes),
-      images: formatBytes(totalImages),
-      videos: formatBytes(totalVideos),
-      total: formatBytes(hf.totalBytes + loraStorage.totalBytes + totalImages + totalVideos),
+      models: hubAway ? null : hf.totalBytes,
+      loras: lorasAway ? null : loraStorage.totalBytes,
+      images,
+      videos,
     },
   };
 }

@@ -130,6 +130,12 @@ describe('calendar cache integrity and live restore', () => {
   });
 });
 
+it('records synced events as sync writes, so an erased calendar stays erased (#25713)', async () => {
+  const past = { ...raw('past'), start: { dateTime: '2026-01-01T10:00:00Z' }, end: { dateTime: '2026-01-01T11:00:00Z' } };
+  await pushSyncEvents(ACCOUNT, 'a', 'a', [past], null);
+  expect(recordEvents).toHaveBeenCalledWith([expect.objectContaining({ source: 'calendar' })], { fromSync: true });
+});
+
 describe('calendar cache mutation ownership', () => {
   it('preserves simultaneous pushes and counts while another account progresses', async () => {
     const write = holdFirstWrite();

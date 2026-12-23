@@ -38,6 +38,8 @@ export default function DockLayoutMenu({
   useDismissablePopover(open, () => setOpen(false), { triggerRef, ref: [menuRef, triggerRef], event: 'pointerdown' });
 
   const closeToTrigger = () => { setOpen(false); triggerRef.current?.focus(); };
+  // Enter, Space and assistive technology send detail 0: they keep a place on the page, a pointer needs none.
+  const closeAfter = (event) => { if (event.detail === 0) closeToTrigger(); else setOpen(false); };
 
   const itemCls = 'flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-xs text-port-text hover:bg-port-border/40 pointer-coarse:min-h-11';
 
@@ -78,7 +80,7 @@ export default function DockLayoutMenu({
                   role="menuitemradio"
                   aria-checked={activePresetId === preset.id}
                   className={itemCls}
-                  onClick={() => { onApplyPreset?.(preset.id); setOpen(false); }}
+                  onClick={(event) => { onApplyPreset?.(preset.id); closeAfter(event); }}
                 >
                   <span>{preset.label}</span>
                   {activePresetId === preset.id && <Check size={13} className="text-port-accent" aria-hidden="true" />}
@@ -100,7 +102,7 @@ export default function DockLayoutMenu({
                     type="button"
                     role="menuitem"
                     className={itemCls}
-                    onClick={() => { onFocusPanel(panel.id); setOpen(false); }}
+                    onClick={(event) => { onFocusPanel(panel.id, event.detail === 0); setOpen(false); }}
                   >
                     <span className="flex items-center gap-2 truncate">
                       {Icon && <Icon size={13} className="shrink-0 opacity-75" aria-hidden="true" />}
@@ -116,7 +118,7 @@ export default function DockLayoutMenu({
             type="button"
             role="menuitem"
             className={itemCls}
-            onClick={() => { onResetLayout?.(); setOpen(false); }}
+            onClick={(event) => { onResetLayout?.(); closeAfter(event); }}
           >
             <span className="flex items-center gap-2">
               <RotateCcw size={13} aria-hidden="true" /> Reset layout

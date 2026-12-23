@@ -10,6 +10,7 @@
 import { useMemo, useState } from 'react';
 import PrintSetupPanel from '../print/PrintSetupPanel.jsx';
 import { PRINT_DEFAULTS } from '../../lib/printLayout.js';
+import { plural } from '../../lib/formatters.js';
 import { isTabletopCardBack, TABLETOP_ITEM_STATUS, tabletopPrintDescription } from '../../lib/tabletop.js';
 import { downloadTabletopPrintPdf } from '../../services/apiTabletop.js';
 
@@ -21,13 +22,21 @@ export default function TabletopPrintPanel({ game }) {
   );
   const pieces = game.components.filter((c) => !isTabletopCardBack(c));
   const unapproved = pieces.filter((c) => c.status !== TABLETOP_ITEM_STATUS.APPROVED).length;
+  // A draft back still prints behind approved cards (`tabletopPrintDescription`), so it is named on its own.
+  const backsUnapproved = settings.backs
+    ? game.components.filter((c) => isTabletopCardBack(c) && c.primaryImageRef && c.status !== TABLETOP_ITEM_STATUS.APPROVED).length
+    : 0;
   const sectionsUnapproved = game.rulebook.filter((s) => s.status !== TABLETOP_ITEM_STATUS.APPROVED).length;
   const checks = [
+    ...(backsUnapproved ? [{
+      ok: false,
+      text: `${plural(backsUnapproved, 'card back')} still in draft but printed anyway — approve in Components.`,
+    }] : []),
     {
       ok: unapproved === 0,
       text: unapproved
-        ? `${unapproved} of ${pieces.length} components are still drafts${settings.approvedOnly ? ' and are left out' : ''} — approve them in Components.`
-        : 'Every component is approved.',
+        ? `${unapproved} of ${plural(pieces.length, 'component')} still in draft${settings.approvedOnly ? ' and left out' : ''} — approve in Components.`
+        : `Every ${backsUnapproved ? 'other ' : ''}component is approved.`,
     },
     ...(settings.rulebook && game.rulebook.length ? [{
       ok: sectionsUnapproved === 0,

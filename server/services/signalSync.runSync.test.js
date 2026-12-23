@@ -9,7 +9,7 @@ import { decryptFixtureUnverified, deriveSqlcipherKeys, encryptFixtureDatabase,
 const mocks = vi.hoisted(() => ({
   root: '', snapshotDirAttempts: [], recordEvents: vi.fn(), autoLogTouchpoints: vi.fn(),
   readFile: vi.fn(), execFile: vi.fn(), listAccounts: vi.fn(), getAccount: vi.fn(), query: vi.fn(),
-  deleteEvents: vi.fn(), deleteAutoTouchpoints: vi.fn(),
+  deleteEvents: vi.fn(), deleteAutoTouchpoints: vi.fn(), deleteByKey: vi.fn(),
 }));
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -38,6 +38,7 @@ vi.mock('./settings.js', () => ({ getSettings: vi.fn(async () => ({ signal: { en
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
 vi.mock('./humanActivity.js', async importOriginal => ({
   ...await importOriginal(), recordEvents: mocks.recordEvents, deleteEvents: mocks.deleteEvents,
+  deleteEventsByDedupeKey: mocks.deleteByKey,
 }));
 vi.mock('./tribe.js', () => ({ autoLogTouchpoints: mocks.autoLogTouchpoints, deleteAutoTouchpoints: mocks.deleteAutoTouchpoints }));
 
@@ -60,7 +61,7 @@ let plaintext;
 // An empty SQLite page has no cells to relocate: changing its reserve and empty
 // content-area pointer before creating tables makes SQLite allocate all later
 // pages with the correct usable size. No external SQLCipher/Python dependency.
-function createFixture(type = 'incoming', conversationId = 'fixture-chat', addLiveRow = false, serviceId = ACI) {
+function createFixture(type = 'incoming', conversationId = 'fixture-chat', addLiveRow = false, serviceId = ACI, { ephemeral = false } = {}) {
   const path = join(mocks.root, 'fixture.sqlite');
   rmSync(path, { force: true });
   let db = new DatabaseSync(path);
@@ -82,6 +83,13 @@ function createFixture(type = 'incoming', conversationId = 'fixture-chat', addLi
     db.prepare('INSERT INTO messages(rowid, id, conversationId, type, sent_at, body) VALUES (?,?,?,?,?,?)')
       .run(9, 'desktop-live-id', conversationId, type, LIVE_AT, 'Linked delivery');
   }
+  if (ephemeral) {
+    db.exec('ALTER TABLE messages ADD COLUMN expireTimer INTEGER; ALTER TABLE messages ADD COLUMN isViewOnce INTEGER; ALTER TABLE messages ADD COLUMN isErased INTEGER');
+    // A later day, so a leaked row would add a touchpoint of its own.
+    const insert = db.prepare('INSERT INTO messages(rowid, id, conversationId, type, sent_at, body, expireTimer, isViewOnce, isErased) VALUES (?,?,?,?,?,?,?,?,?)');
+    [[3600, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((flags, index) => insert.run(
+      20 + index, `flagged-${index}`, conversationId, type, Date.UTC(2024, 5, 3, 12), 'Disappearing text', ...flags));
+  }
   expect(db.prepare('PRAGMA integrity_check').get().integrity_check).toBe('ok');
   db.close();
   return readFileSync(path);
@@ -102,6 +110,7 @@ beforeEach(() => {
   mocks.getAccount.mockReset().mockResolvedValue(null);
   mocks.deleteEvents.mockReset().mockResolvedValue({ deleted: 1 });
   mocks.deleteAutoTouchpoints.mockReset().mockResolvedValue({ touchpoints: 1, auditRows: 0 });
+  mocks.deleteByKey.mockReset().mockResolvedValue({ deleted: 3 });
   mocks.execFile.mockReset().mockImplementation((...args) => args.at(-1)(new Error('Unexpected keychain access')));
   mocks.root = createTempDataRoot('signal-auth-test-');
   mocks.snapshotDirAttempts = [];
@@ -148,7 +157,7 @@ describe('Signal authenticated snapshot ingestion', () => {
     writeFileSync(process.env.SIGNAL_DB_PATH, encrypt(createFixture(type, conversationId)));
     writeFileSync(join(mocks.root, 'signal-blocklist.json'), JSON.stringify(blocklist));
     expect(await runSync()).toMatchObject({ ok: true, recorded: 0, cursorRowid: 8 });
-    expect(mocks.recordEvents).toHaveBeenCalledWith([]);
+    expect(mocks.recordEvents).toHaveBeenCalledWith([], { fromSync: true });
     expect(mocks.autoLogTouchpoints).toHaveBeenCalledWith([]);
   });
 
@@ -171,6 +180,22 @@ describe('Signal authenticated snapshot ingestion', () => {
     expect(await runSync()).toMatchObject({ ok: true, recorded: 0, scanned: 0, cursorRowid: 8 });
     expect(mocks.recordEvents.mock.calls[1][0]).toEqual([]);
     expect((await readSyncState()).cursorRowid).toBe(8);
+  });
+
+  it('never ingests disappearing rows and deletes stored copies once, retrying after a failure', async () => {
+    writeFileSync(process.env.SIGNAL_DB_PATH, encrypt(createFixture('incoming', 'fixture-chat', false, ACI, { ephemeral: true })));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.deleteByKey.mockRejectedValueOnce(new Error('database down'));
+
+    // A failed cleanup does not block the ordinary sync.
+    expect(await runSync()).toMatchObject({ ok: true, scanned: 4, recorded: 1, cursorRowid: 22, ephemeralPurged: false });
+    expect(mocks.recordEvents.mock.calls[0][0].map(event => event.dedupeKey)).toEqual(['signal:fixture-message']);
+    expect(mocks.autoLogTouchpoints.mock.calls[0][0].map(row => row.metadata.day)).toEqual(['2024-06-01']);
+
+    expect(await runSync()).toMatchObject({ ok: true, ephemeralPurged: true });
+    expect(mocks.deleteByKey).toHaveBeenLastCalledWith('signal', ['signal:flagged-0', 'signal:flagged-1', 'signal:flagged-2']);
+    expect(await runSync()).toMatchObject({ ok: true, ephemeralPurged: true });
+    expect(mocks.deleteByKey).toHaveBeenCalledTimes(2);
   });
 
   it('imports pre-pairing Desktop history and records the live delivery only from the linked device', async () => {

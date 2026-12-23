@@ -2,6 +2,7 @@ import { afterAll, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { closeLoopbackServer, request, startLoopbackServer } from '../../lib/testHelper.js';
@@ -25,6 +26,8 @@ vi.mock('../../lib/ffmpeg.js', async importOriginal => {
   probeFrameCount: async path => (tools.noFfprobe ? null : real.probeFrameCount(path)),
   probeVideoDuration: async path => (path.endsWith('three.mp4') ? 6 : path.endsWith('short.wav') ? 3 : path.endsWith('brief.wav') ? 1 : path.endsWith('.wav') ? 20 : 10),
   hasAudioStream: async () => false,
+  // A stub has no readable tags, which a real export refuses.
+  withoutLocationTag: async (path, ...rest) => (await real.probeMediaTags(path) ? real.withoutLocationTag(path, ...rest) : path),
   };
 });
 vi.mock('../../services/videoGen/history.js', async importOriginal => ({
@@ -41,7 +44,7 @@ const { default: router } = await import('../writersRoom.js');
 const { getProject } = await import('../../services/videoTimeline/local.js');
 const { filmOtioPlan } = await import('../../services/writersRoom/filmOtioExport.js');
 const { filmShotSourceWindow } = await import('../../lib/film/retime/shotSourceWindow.js');
-const { findFfmpeg, probeFrameCount, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
+const { findFfmpeg, probeFrameCount, probeMediaTags, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
 const { withSeekableStoredZip64 } = await import('../../lib/projectBundles/seekableStoredZip64.js');
 const app = express();
 app.use(express.json());
@@ -65,6 +68,9 @@ const download = async (base, input) => {
 const body = '[[CHAPTER one | One]]\nINT. ROOM\n[[SHOT a 2s]]\n[[TAKE a.png]]\nWait.\n'
   + '[[CHAPTER two | Two]]\nEXT. FIELD\n[[SHOT b 3s]]\n[[TAKE one.mp4]]\nRun.\n[[SHOT c 1s]]\n[[TAKE two.mp4]]\nStop.';
 
+const phonePhoto = () => sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } })
+  .withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '12/1 34/1 56/1' } }).png().toBuffer();
+
 async function setup(title, files, script = body) {
   const work = (await request(app).post('/api/writers-room/works').send({ title, kind: 'screenplay' })).body;
   const base = `/api/writers-room/works/${work.id}`;
@@ -72,7 +78,7 @@ async function setup(title, files, script = body) {
   const revision = saved.body.drafts.find(draft => draft.id === saved.body.activeDraftVersionId);
   for (const [dir, name] of files) {
     await mkdir(join(ROOT(), dir), { recursive: true });
-    await writeFile(join(ROOT(), dir, name), 'fixture');
+    await writeFile(join(ROOT(), dir, name), dir === 'images' ? await phonePhoto() : 'fixture');
   }
   return { base, revision };
 }
@@ -96,6 +102,9 @@ it('exports a three-shot film as a zip of timeline.otio and media, with soundtra
     expect(reader.entries.map(entry => entry.name).sort()).toEqual([
       'media/audio-4.wav', 'media/audio-5.wav', 'media/image-1.png', 'media/video-2.mp4', 'media/video-3.mp4', 'timeline.otio',
     ].sort());
+    // The still is a phone photo: the package leaves out where it was taken.
+    expect((await sharp(join(ROOT(), 'images', 'a.png')).metadata()).exif).toBeDefined();
+    expect((await sharp(await reader.readSmall('media/image-1.png', 1024 * 1024)).metadata()).exif).toBeUndefined();
     const otio = JSON.parse((await reader.readSmall('timeline.otio', 1024 * 1024)).toString());
     expect(otio).toMatchObject({ OTIO_SCHEMA: 'Timeline.1', name: 'Example Film · Full film', tracks: { OTIO_SCHEMA: 'Stack.1' } });
     const [picture, ...audio] = otio.tracks.children;
@@ -240,6 +249,27 @@ it('plans a baked clip of the exact timeline length for retimed, reversed and mi
   ]);
   expect(picture.markers.map(marker => [marker.name, marker.marked_range.start_time.value])).toEqual([['Shot 4: hold last frame', 192]]);
 });
+
+it.skipIf(!ffmpeg)('packages an uploaded take without the place it was filmed, and leaves the library file as it is', async () => {
+  const { base, revision } = await setup('Located Film', [], '[[CHAPTER one | One]]\nINT. ROOM\n[[SHOT a 2s]]\n[[TAKE one.mp4]]\nRun.');
+  const take = join(ROOT(), 'videos', 'one.mp4');
+  await mkdir(join(ROOT(), 'videos'), { recursive: true });
+  const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=24', '-t', '10',
+    '-pix_fmt', 'yuv420p', '-metadata', 'location=+12.3456-045.6789/', take] });
+  expect(made.ok, made.reason).toBe(true);
+  const res = await download(base, { target: 'film', draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null });
+  expect(res.status, res.body.toString().slice(0, 500)).toBe(200);
+  const archive = join(scratch, 'located.zip');
+  await writeFile(archive, res.body);
+  await withSeekableStoredZip64(archive, async reader => {
+    expect(reader.entries.map(entry => entry.name).sort()).toEqual(['media/video-1.mp4', 'timeline.otio']);
+    const path = join(scratch, 'located.mp4');
+    await writeFile(path, await reader.readSmall('media/video-1.mp4', 20 * 1024 * 1024));
+    expect(await probeMediaTags(path)).not.toHaveProperty('location');
+    expect(await probeFrameCount(path)).toBe(240);
+  });
+  expect(await probeMediaTags(take)).toHaveProperty('location');
+}, 60_000);
 
 // Small grayscale frames, so encodes of one source frame compare as nearly equal.
 const grayFrames = async (path, filter = '') => {

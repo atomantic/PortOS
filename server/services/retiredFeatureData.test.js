@@ -68,6 +68,17 @@ describe('retired feature data', () => {
     expect(db.query).toHaveBeenCalledWith('DELETE FROM record_audit WHERE table_name = ANY($1::text[])', [BEEPER_TABLES]);
   });
 
+  it('removes a retired file and keeps the rest of its directory', async () => {
+    writeData('insights/themes.json', '{"themes":[]}');
+    writeData('insights/narrative.json', '{}');
+    const { features } = await listRetiredFeatureData({ db: fakeDb() });
+    expect(features.find(({ id }) => id === 'taste-themes')).toMatchObject({ present: true, dirs: [{ path: 'data/insights/themes.json' }] });
+
+    await removeRetiredFeatureData('taste-themes', { db: fakeDb() });
+    expect(existsSync(join(PATHS.data, 'insights/themes.json'))).toBe(false);
+    expect(existsSync(join(PATHS.data, 'insights/narrative.json'))).toBe(true);
+  });
+
   it('removes a file-only feature without touching the database', async () => {
     writeData('agents/accounts.json', '{"accounts":[]}');
     const db = fakeDb();

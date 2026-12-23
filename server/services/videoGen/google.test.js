@@ -6,7 +6,9 @@ import sharp from 'sharp';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { probeVideoGeometry } from '../../lib/ffmpeg.js';
+import { markUnbilledSubmitRejection } from '../../lib/provider/providerFailureEvidence.js';
 import { abandonGoogleOperation, awaitGoogleOperation, googleInlineImage, submitGoogleOperation } from '../googleCloudApi.js';
+import { planTransientRetry } from '../mediaJobQueue/transientRetry.js';
 import { videoGenEvents } from './events.js';
 import { attachSseClient, cancel, generateVideo, getActiveJob } from './google.js';
 import { loadHistory } from './history.js';
@@ -56,7 +58,10 @@ beforeEach(async () => {
   vi.clearAllMocks();
   terminalEvents.clear();
   await mkdir(PATHS.uploads, { recursive: true });
-  submitGoogleOperation.mockReset().mockResolvedValue(operationName);
+  submitGoogleOperation.mockReset().mockImplementation(async (_config, _modelId, _body, { onAccepted }) => {
+    onAccepted();
+    return operationName;
+  });
   awaitGoogleOperation.mockReset().mockResolvedValue({
     outcome: 'completed',
     response: { videos: [{ bytesBase64Encoded: videoBytes.toString('base64') }] },
@@ -146,7 +151,7 @@ describe('Google Veo video generation', () => {
         instances: [{ prompt: 'A lighthouse at dawn', image: expect.any(Object), lastFrame: expect.any(Object) }],
         parameters: { sampleCount: 1, durationSeconds: 4, aspectRatio: '16:9', resolution: '720p', seed: 0, generateAudio: false, negativePrompt: 'flicker' },
       },
-      { signal: expect.any(AbortSignal) },
+      { signal: expect.any(AbortSignal), onAccepted: expect.any(Function) },
     );
     expect(awaitGoogleOperation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       entry: expect.objectContaining({ operationName }), modelId,
@@ -207,6 +212,24 @@ describe('Google Veo video generation', () => {
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: 'Google returned no video: Example safety reason' });
     expect(probeVideoGeometry).not.toHaveBeenCalled();
     expect(abandonGoogleOperation).not.toHaveBeenCalled();
+    await expectNoPublication();
+  });
+
+  it('reports why Google failed a paid operation', async () => {
+    awaitGoogleOperation.mockResolvedValue({ outcome: 'failed', reason: 'Google render failed: quota exceeded' });
+    const job = await generateVideo({ settings, modelId, prompt: 'A lighthouse at dawn' });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({
+      type: 'failed', error: 'Google render failed: quota exceeded', remoteSubmittedAt: expect.any(String),
+    });
+    await expectNoPublication();
+  });
+
+  it('lets the queue send a rate-limited submit again', async () => {
+    submitGoogleOperation.mockRejectedValueOnce(markUnbilledSubmitRejection(new Error('Google rejected the request: HTTP 429'), 429));
+    const job = await generateVideo({ settings, modelId, prompt: 'A lighthouse at dawn' });
+    const failed = await waitForTerminal(job.jobId);
+    expect(failed).not.toHaveProperty('remoteSubmittedAt');
+    expect(planTransientRetry({ kind: 'video', params: { mode: 'google' } }, failed, 0)).toMatchObject({ attempt: 1 });
     await expectNoPublication();
   });
 

@@ -179,7 +179,7 @@ describe('catalog availability and support requests', () => {
   });
 });
 
-describe('DELETE /hf/:dirName', () => {
+describe('the Hugging Face cache', () => {
   let hub;
   let prevCache;
   beforeEach(() => {
@@ -190,6 +190,18 @@ describe('DELETE /hf/:dirName', () => {
   afterEach(() => {
     if (prevCache === undefined) delete process.env.HF_HUB_CACHE; else process.env.HF_HUB_CACHE = prevCache;
     rmSync(hub, { recursive: true, force: true });
+  });
+
+  it('reports a cache on a missing drive as not measured instead of empty', async () => {
+    const empty = await request(makeApp()).get('/api/image-video/models');
+    expect(empty.body.diskUsage.models).toBe(0);
+
+    symlinkSync(join(hub, 'unplugged'), join(hub, 'drive'), 'junction');
+    process.env.HF_HUB_CACHE = join(hub, 'drive', 'hub');
+    const away = await request(makeApp()).get('/api/image-video/models');
+    expect(away.status).toBe(200);
+    expect(away.body.models).toEqual([]);
+    expect(away.body.diskUsage.models).toBeNull();
   });
 
   // Regression: a model whose weights live in the shared blob store is only

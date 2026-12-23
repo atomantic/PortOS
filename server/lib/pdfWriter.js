@@ -35,6 +35,7 @@
  */
 
 import { deflate, deflateSync } from 'node:zlib';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { encodeWinAnsi, standardFont } from './pdfStandardFonts.js';
 import { decodePng } from './pngDecode.js';
@@ -242,7 +243,12 @@ export function createPdf() {
     }
 
     // Content streams are a few KB each, so a synchronous deflate costs less than queuing them.
-    const contents = pages.map((page) => (page.ops.length ? deflateSync(Buffer.from(page.ops.join('\n'), 'latin1')) : null));
+    // A document of thousands of pages still pauses now and then, so the server can answer.
+    const contents = [];
+    for (const page of pages) {
+      if (contents.length % 50 === 49) await yieldToEventLoop();
+      contents.push(page.ops.length ? deflateSync(Buffer.from(page.ops.join('\n'), 'latin1')) : null);
+    }
     const kids = pages.map((page, i) => {
       const n = objects.length + 1;
       const fontEntries = [...page.fonts].map((font) => `/${fontKeys.get(font)} ${ref(fontRefs.get(font))}`);
