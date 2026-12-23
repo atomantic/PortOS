@@ -27,8 +27,8 @@ export function useBundleExport(projectId) {
     setResult(null);
     try {
       const { omitted, sizeBytes } = await checkMusicVideoBundle(id, { silent: true });
-      if (omitted.length) setResult({ id, omitted, sizeBytes });
-      else startDownload(id);
+      setResult({ id, omitted, sizeBytes });
+      if (!omitted.length) startDownload(id);
     } catch (error) {
       setResult({ id, error: error?.message || 'Could not check the project bundle' });
     } finally {
@@ -59,10 +59,14 @@ export function BundleExportNotice({ bundle }) {
   if (result.error) {
     return <Banner tone="error" size="md" title="This project cannot be exported" className="mb-4" actions={dismissButton(dismiss, 'Dismiss')}><p>{result.error}</p></Banner>;
   }
+  const contents = `The bundle holds about ${formatBytes(result.sizeBytes)} of media. Phone clips in it keep the place where they were filmed.`;
+  if (!result.omitted.length) {
+    return <Banner tone="info" size="md" title="The bundle is downloading" className="mb-4" actions={dismissButton(dismiss, 'Dismiss')}><p>{contents}</p></Banner>;
+  }
   return (
     <Banner tone="warning" size="md" title="The bundle leaves these out" className="mb-4" actions={dismissButton(dismiss, 'Cancel')}>
       <ul className="list-disc pl-5">{result.omitted.map(item => <li key={item}>{item}</li>)}</ul>
-      <p className="mt-2">The bundle holds about {formatBytes(result.sizeBytes)} of media. Phone clips in it keep the place where they were filmed.</p>
+      <p className="mt-2">{contents}</p>
       <a className="port-studio-btn mt-2 inline-flex" href={bundleHref(result.id)} download>Download bundle</a>
     </Banner>
   );

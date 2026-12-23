@@ -42,11 +42,12 @@ describe('Music Video bundle export', () => {
     expect(downloads).toEqual([link.getAttribute('href')]);
   });
 
-  it('downloads at once when nothing is left out', async () => {
+  it('downloads at once when nothing is left out, and says that phone clips keep their place', async () => {
     vi.mocked(checkMusicVideoBundle).mockResolvedValue({ ok: true, omitted: [], sizeBytes: 1 });
     await open();
     fireEvent.click(exportButton());
     await waitFor(() => expect(downloads).toEqual([`/api/music-video/${PROJECT_NO_CLIP.id}/bundle-stream`]));
+    expect(screen.getByText(/Phone clips in it keep the place where they were filmed/)).toBeInTheDocument();
   });
 
   it('shows the left-out list on an imported project until it is acknowledged', async () => {
