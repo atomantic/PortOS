@@ -889,7 +889,8 @@ export async function autoLogTouchpoints(candidates = []) {
         rows.map(({ candidate }) => candidate.calendarAccountId || null),
         rows.map(({ candidate }) => candidate.calendarEventId || null),
         rows.map(({ candidate }) => candidate.dedupeKey),
-        rows.map(({ candidate }) => toPgJson(candidate.metadata || {})),
+        // Keep the day this row advances the date to, so a later delete recognizes it.
+        rows.map(({ candidate, contactDay }) => toPgJson({ ...candidate.metadata, contactDay })),
       ],
     );
 

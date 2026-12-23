@@ -90,21 +90,18 @@ function TouchpointRow({ touchpoint, mode, saving, onMode, onSave, onDelete }) {
 export default function TouchpointsPanel({ personId, onPersonChanged }) {
   const limitRef = useRef(FIRST_PAGE);
   // One row past the page tells whether there is more to load.
-  const fetchTouchpoints = useCallback(async () => {
-    const limit = limitRef.current;
-    const result = await getTribeTouchpoints(personId, limit + 1, { silent: true });
-    const list = result?.touchpoints || [];
-    setHasMore(list.length > limit);
-    return list.slice(0, limit);
-  }, [personId]);
-  const [hasMore, setHasMore] = useState(false);
-  const { items: touchpoints, state, error, retry, setItems } = useListResource(fetchTouchpoints, { enabled: !!personId, retainOnRetry: true });
+  const fetchTouchpoints = useCallback(
+    () => getTribeTouchpoints(personId, limitRef.current + 1, { silent: true }).then((result) => result?.touchpoints || []),
+    [personId],
+  );
+  const { items, state, error, retry, setItems } = useListResource(fetchTouchpoints, { enabled: !!personId, retainOnRetry: true });
   // Background syncs and "Log touch" write touchpoints; payloads without a personId touch many people.
   useSocketEvent('tribe:changed', (payload) => {
     if (personId && (!payload?.personId || payload.personId === personId)) retry();
   }, { reconcile: personId ? retry : undefined });
   const [active, setActive] = useState(null); // { id, mode: 'edit' | 'delete' }
-  const [removing, setRemoving] = useState(null);
+  // A set: a second delete can be confirmed while the first row is still collapsing.
+  const [removing, setRemoving] = useState(() => new Set());
   const [saving, setSaving] = useState(false);
 
   const write = useSingleFlight(async (request, failure) => {
@@ -148,8 +145,11 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
     const result = await write(() => deleteTribeTouchpoint(personId, touchpoint.id, { silent: true }), 'Failed to delete touchpoint');
     if (!result) return;
     setActive(null);
-    setRemoving(touchpoint.id);
+    setRemoving((current) => new Set(current).add(touchpoint.id));
   };
+
+  const hasMore = items.length > limitRef.current;
+  const touchpoints = hasMore ? items.slice(0, limitRef.current) : items;
 
   const loadMore = () => {
     limitRef.current += PAGE_STEP;
@@ -167,10 +167,10 @@ export default function TouchpointsPanel({ personId, onPersonChanged }) {
         {touchpoints.map((touchpoint) => (
           <CollapsibleListItem
             key={touchpoint.id}
-            removing={removing === touchpoint.id}
+            removing={removing.has(touchpoint.id)}
             onExited={() => {
               setItems((current) => current.filter((item) => item.id !== touchpoint.id));
-              setRemoving(null);
+              setRemoving((current) => new Set([...current].filter((id) => id !== touchpoint.id)));
             }}
           >
             <TouchpointRow
