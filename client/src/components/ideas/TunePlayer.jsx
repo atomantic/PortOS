@@ -28,7 +28,7 @@ export default function TunePlayer({ src, title, className = '' }) {
         onTimeUpdate={({ currentTarget }) => update({ time: currentTarget.currentTime })}
         onError={() => update({ playing: false, failed: true })}
       />
-      <button type="button" onClick={toggle} aria-label={`${playing ? 'Pause' : 'Play'} ${title}`} className="idea-play">
+      <button type="button" onClick={toggle} aria-label={`${playing ? 'Pause' : 'Play'} ${title}`} className="idea-play h-14 w-14">
         <Icon className={`h-6 w-6 ${playing ? '' : 'ml-0.5'}`} aria-hidden="true" />
       </button>
       {failed ? <p role="alert" className="min-w-0 text-xs">This tune cannot be played.</p> : started && (

@@ -22,7 +22,7 @@ function Reaction({ value, icon: Icon, tone, sketch, onReact }) {
       aria-label={`${name} ${sketch.title}`}
       aria-pressed={chosen}
       title={`${name} (${value === 'good' ? 'L' : 'D'})`}
-      className={`port-media-overlay-item idea-reaction ${chosen ? tone : ''} ${sketch.rating && !chosen ? 'idea-reaction-other' : ''}`}
+      className={`port-media-overlay-item idea-reaction h-9 w-9 pointer-coarse:h-11 pointer-coarse:w-11 ${chosen ? tone : ''} ${sketch.rating && !chosen ? 'idea-reaction-other' : ''}`}
     >
       <Icon className={`h-[1.125rem] w-[1.125rem] ${chosen ? 'fill-current' : ''}`} aria-hidden="true" />
     </button>
