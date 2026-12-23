@@ -360,13 +360,13 @@ export default function NotesTab() {
   // The listed notes are bounded and may be scoped to a folder, where an exact
   // filename elsewhere would lose to a listed title. Resolve over the whole
   // vault; `null` means it could not be read, which is not "no such page".
-  const loadLinkCandidates = async () => {
+  const loadLinkCandidates = async isCurrent => {
     if (hasCurrentNotes && !folderFilter && notes.length >= totalNotes) return notes;
     const collected = [];
     let page;
     do {
       page = await scanNotesVault(selectedVaultId, { limit: 1000, offset: collected.length, silent: true }).catch(() => null);
-      if (!page) return null;
+      if (!page || !isCurrent()) return null;
       collected.push(...page.notes);
     } while (page.notes.length && collected.length < page.total);
     return collected;
@@ -376,8 +376,9 @@ export default function NotesTab() {
     const scope = vaultScopeRef.current;
     const selection = selectSeqRef.current;
     const request = ++linkSeqRef.current;
-    const candidates = await loadLinkCandidates();
-    if (!isCurrentScope(scope) || selection !== selectSeqRef.current || request !== linkSeqRef.current) return;
+    const isCurrent = () => isCurrentScope(scope) && selection === selectSeqRef.current && request === linkSeqRef.current;
+    const candidates = await loadLinkCandidates(isCurrent);
+    if (!isCurrent()) return;
     if (!candidates) {
       toast.error(`Could not check the vault for “${target}”. Try again.`);
       return;
