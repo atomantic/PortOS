@@ -7,8 +7,8 @@
  * first receipt, so no seed or migration.
  *
  * Reads never scan receipts. `aggregates/` beside them is DERIVED: one compact row file per UTC day
- * (feeds the peer projection) and an `index.json` of per-day output counts and per-session first
- * output, driver-token maximum and job-identity flag (feeds the Usage totals). Receipts stay the
+ * and an `index.json` of per-day output counts and the receipt-file and damaged totals (both feed
+ * the peer projection; Usage totals are summarized from its rows). Receipts stay the
  * source of truth; a missing, unreadable or stale aggregate (its receipt-file count disagrees with the
  * directory listing, which also catches a lost cross-process update) is rebuilt from receipts on the
  * next read, so there is no seed and no migration. A damaged receipt is skipped and counted.
@@ -155,27 +155,16 @@ const indexSchema = z.object({
   version: z.literal(AGGREGATE_VERSION),
   receiptFiles: z.number().int().nonnegative(), damaged: z.number().int().nonnegative(),
   days: z.record(z.string().regex(DAY), z.number().int().positive()),
-  sessions: z.record(hashIdentity, z.object({
-    first: z.string(), driver: z.number().int().nonnegative().safe().nullable(), job: z.boolean(),
-  })),
 });
 const daySchema = z.object({ version: z.literal(AGGREGATE_VERSION), rows: z.array(z.object({
   id: hashIdentity, renderKey: hashIdentity, occurredAt: z.string(), identitySource: z.enum(['codex-session', 'portos-job']),
   driverTokens: receiptSchema.shape.driverTokens,
 })) });
 
-const emptyIndex = () => ({ version: AGGREGATE_VERSION, receiptFiles: 0, damaged: 0, days: {}, sessions: {} });
+const emptyIndex = () => ({ version: AGGREGATE_VERSION, receiptFiles: 0, damaged: 0, days: {} });
 function countInto(index, receipt) {
   const day = dayOf(receipt);
   index.days[day] = (index.days[day] || 0) + 1;
-  const session = index.sessions[receipt.renderKey] || { first: receipt.occurredAt, driver: null, job: false };
-  if (receipt.occurredAt < session.first) session.first = receipt.occurredAt;
-  const tokens = receipt.driverTokens;
-  if (tokens?.source === 'codex-cli-footer' && Number.isSafeInteger(tokens.reportedTotal)) {
-    session.driver = Math.max(session.driver ?? 0, tokens.reportedTotal);
-  }
-  session.job ||= receipt.identitySource === 'portos-job';
-  index.sessions[receipt.renderKey] = session;
 }
 
 async function receiptNames(directory) {
@@ -341,25 +330,5 @@ export function summarizeRenderReceipts(receipts, { from = null, to = null } = {
     driverTokens: driverSessionsMeasured ? { reportedTotal: driverReportedTotal, sessionsMeasured: driverSessionsMeasured } : null,
     driverSessionsUnknown: renderSessions - driverSessionsMeasured,
     imageTokens: null, imageCostUsd: null, allowanceUnits: null, conflicts,
-  };
-}
-
-export async function getImageRenderUsage({ from = null, to = null, directory } = {}) {
-  const index = await ensureRenderAggregate({ directory });
-  const inRange = day => (!from || day >= from) && (!to || day <= to);
-  const savedOutputs = Object.entries(index.days).reduce((sum, [day, count]) => sum + (inRange(day) ? count : 0), 0);
-  // Same rule as summarizeRenderReceipts: a session belongs to the day of its first output.
-  let renderSessions = 0, jobIdentitySessions = 0, driverSessionsMeasured = 0, driverReportedTotal = 0;
-  for (const session of Object.values(index.sessions)) {
-    if (!inRange(session.first.slice(0, 10))) continue;
-    renderSessions++;
-    if (session.job) jobIdentitySessions++;
-    if (session.driver !== null) { driverSessionsMeasured++; driverReportedTotal += session.driver; }
-  }
-  return {
-    scope: 'local-codex-saved-renders', renderGroups: renderSessions, codexSessions: renderSessions - jobIdentitySessions, savedOutputs, jobIdentityGroups: jobIdentitySessions,
-    driverTokens: driverSessionsMeasured ? { reportedTotal: driverReportedTotal, sessionsMeasured: driverSessionsMeasured } : null,
-    driverSessionsUnknown: renderSessions - driverSessionsMeasured,
-    imageTokens: null, imageCostUsd: null, allowanceUnits: null, conflicts: false, damaged: index.damaged,
   };
 }
