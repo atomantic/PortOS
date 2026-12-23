@@ -20,10 +20,12 @@
  */
 
 import { join } from 'path';
-import { stripChatgptCitations } from '../lib/chatgptText.js';
-import { unlink } from 'fs/promises';
+import { OWN_WRITING_MIN_WORDS, stripChatgptCitations } from '../lib/chatgptText.js';
+import { readdir, stat, unlink } from 'fs/promises';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { atomicWrite, ensureDir, PATHS, tryReadFile, safeJSONParse, safeDate } from '../lib/fileUtils.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
+import { countWords } from '../lib/textUtils.js';
 import { createMemoryEntry, updateMemoryEntry, query as queryBrain } from './brain/brainStorage.js';
 
 const MAX_MEMORY_CONTENT = 9800;
@@ -491,6 +493,34 @@ export async function importedConversationText(memory) {
   return archive?.transcript ? { text: fullContent(archive), cut: false } : { text, cut: true };
 }
 
+// Archive name → the word count of the user's longest message, valid while the file keeps its stamp.
+const longestOwnMessage = new Map();
+
+/**
+ * Archive names of the conversations that hold the user's own writing, each with the word
+ * count of their longest message. Read from the archives, not stored on the memory: a peer
+ * without the archives could not fill the field, and the Brain checksums would never match.
+ */
+export async function listOwnWriting() {
+  const names = await readdir(importRoot()).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
+  const counts = await mapWithConcurrency(names, 16, async (name) => {
+    const info = await stat(join(importRoot(), name)).catch(() => null);
+    if (!info) return [name, 0];
+    const stamp = `${info.mtimeMs}:${info.size}`;
+    if (longestOwnMessage.get(name)?.stamp !== stamp) {
+      const messages = (await readArchivedConversation(name))?.messages;
+      const words = (Array.isArray(messages) ? messages : [])
+        .reduce((most, m) => (m.role === 'user' ? Math.max(most, countWords(m.text)) : most), 0);
+      longestOwnMessage.set(name, { stamp, words });
+    }
+    return [name, longestOwnMessage.get(name).words];
+  });
+  return new Map(counts.filter(([, words]) => words > OWN_WRITING_MIN_WORDS));
+}
+
 /**
  * Create a Brain Memory entry for each summarised conversation. Conversations
  * with zero messages are skipped (they appear in ChatGPT exports as empty
@@ -538,6 +568,13 @@ export async function importConversations(parsed, options = {}) {
       && safeDate(summary.updateTime) > safeDate(existingMemory.sourceUpdatedAt);
 
     if (existingMemory && !isNewer) {
+      // The memory can be here without its archive (synced from another machine). The same
+      // revision brings the full text back; an older export must not stand in for it.
+      const sameRevision = safeDate(summary.updateTime) === safeDate(existingMemory.sourceUpdatedAt);
+      if (sameRevision && !(await readArchivedConversation(archiveName))) {
+        await withBackupAssetPublication(() => archiveConversation(summary, archiveName));
+        archived += 1;
+      }
       results.push({
         id: summary.id,
         memoryId: existingMemory.id,

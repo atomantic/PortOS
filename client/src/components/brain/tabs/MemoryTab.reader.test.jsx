@@ -6,7 +6,7 @@ import { listThreads } from '../../../services/apiBrainThreads.js';
 
 const api = vi.hoisted(() => ({
   getBrainMemories: vi.fn(), getBrainMemory: vi.fn().mockResolvedValue(null),
-  getChatgptArchive: vi.fn(), deleteBrainMemory: vi.fn(),
+  getChatgptArchive: vi.fn(), openConversationStory: vi.fn(), deleteBrainMemory: vi.fn(),
   getBrainPeople: vi.fn().mockResolvedValue([]), getBrainProjects: vi.fn().mockResolvedValue([]),
   getBrainIdeas: vi.fn().mockResolvedValue([]), getBrainAdmin: vi.fn().mockResolvedValue([]),
   getBrainProject: vi.fn().mockResolvedValue(null), getBrainIdea: vi.fn().mockResolvedValue(null),
@@ -173,6 +173,77 @@ describe('Brain memory reader', () => {
     expect(await screen.findByRole('heading', { name: 'Complete conversation' })).toBeTruthy();
     expect(await screen.findByAltText('Archive thumbnail')).toBeTruthy();
     expect(screen.getByAltText('Full image')).toBeTruthy();
+  });
+
+  describe('opening the story of an imported conversation', () => {
+    const memory = { id: 'import-1', title: 'Story: The Salt Clock', source: 'chatgpt-import', sourceRef: 'salt.json', content: 'Short preview' };
+    const text = (name, words) => Array.from({ length: words }, (_, n) => `${name}${n}`).join(' ');
+    const FIRST = text('tide', 300);
+    const openPicker = async (messages) => {
+      listThreads.mockResolvedValue({ threads: [] });
+      api.getBrainMemories.mockResolvedValue([memory]);
+      api.getChatgptArchive.mockImplementation((_ref, options) => Promise.resolve(options?.preview ? { images: [] } : { transcript: 'All of it', messages }));
+      mount('/brain/memory/memories/import-1');
+      fireEvent.click(await screen.findByRole('button', { name: 'Open in Writers Room' }));
+    };
+    const checked = () => screen.getAllByRole('checkbox', { checked: true }).filter((box) => box.id !== 'memory-your-writing')
+      .map((box) => box.closest('label').textContent);
+
+    it('offers the final version of the user\'s text, takes another choice, and goes to the work', async () => {
+      api.openConversationStory.mockResolvedValue({ created: true, openPath: '/brain/opened/wr-work-1', work: { id: 'wr-work-1', title: 'The Salt Clock' } });
+      await openPicker([
+        { id: 'm1', role: 'user', text: FIRST },
+        { id: 'm2', role: 'assistant', text: text('note', 500) },
+        { id: 'm3', role: 'user', text: 'Here is the new version' },
+        { id: 'm4', role: 'user', text: `${FIRST} ${text('harbor', 900)}` },
+      ]);
+
+      expect(checked()).toEqual([expect.stringContaining('You · 1,200 words')]);
+      expect(screen.getByText(/an earlier version of a later message/)).toBeTruthy();
+      expect(screen.getByText('1,200 words in 1 message')).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('checkbox', { name: /Here is the new version/ }));
+      fireEvent.click(within(screen.getByRole('region', { name: 'Choose the story' })).getByRole('button', { name: 'Open in Writers Room' }));
+
+      await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/brain/opened/wr-work-1'));
+      expect(api.openConversationStory).toHaveBeenCalledWith('import-1', { messageIds: ['m3', 'm4'], another: false }, { silent: true });
+    });
+
+    it('offers ChatGPT\'s text when ChatGPT told the story', async () => {
+      await openPicker([
+        { id: 'm1', role: 'user', text: 'Tell me a story about a kettle' },
+        { id: 'm2', role: 'assistant', text: text('kettle', 800) },
+        { id: 'm3', role: 'user', text: 'Go on' },
+        { id: 'm4', role: 'assistant', text: 'Shall I?' },
+      ]);
+      expect(checked()).toEqual([expect.stringContaining('ChatGPT · 800 words')]);
+      fireEvent.click(screen.getByRole('button', { name: 'Your writing' }));
+      expect(checked()).toHaveLength(2);
+      fireEvent.click(screen.getByRole('button', { name: 'None' }));
+      expect(within(screen.getByRole('region', { name: 'Choose the story' })).getByRole('button', { name: 'Open in Writers Room' })).toBeDisabled();
+    });
+
+    it('links the work this conversation already has', async () => {
+      listThreads.mockResolvedValue({ threads: [{ id: 't', status: 'done', refs: [
+        { kind: 'brain.memory', id: 'import-1', label: memory.title }, { kind: 'work', id: 'wr-work-1', label: 'Old title' }, { kind: 'work', id: 'wr-work-2', label: 'Deleted' },
+      ], resolvedRefs: [{ resolved: true, label: memory.title }, { resolved: true, label: 'The Salt Clock' }, { resolved: false, reason: 'missing-target' }] }] });
+      api.getBrainMemories.mockResolvedValue([memory]);
+      api.getChatgptArchive.mockRejectedValue(new Error('Not found'));
+      mount('/brain/memory/memories/import-1');
+      expect(await screen.findByRole('link', { name: 'The Salt Clock' })).toHaveAttribute('href', '/writers-room/works/wr-work-1');
+      expect(screen.queryByText('Deleted')).toBeNull();
+      // No archive on this machine: the link stays, but there is no text to choose from.
+      expect(screen.queryByRole('button', { name: /Writers Room|another work/ })).toBeNull();
+    });
+  });
+
+  it('asks the server for the user\'s own writing and keeps the filter in the URL', async () => {
+    api.getBrainMemories.mockResolvedValue({ items: [{ id: 'import-1', title: 'The Salt Clock', content: 'Preview', longestMessageWords: 4824 }], total: 1 });
+    mount('/brain/memory?writing=1');
+    expect(await screen.findByText(/your longest message: 4,824 words/)).toBeTruthy();
+    expect(api.getBrainMemories).toHaveBeenLastCalledWith(expect.objectContaining({ yourWriting: true }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Your writing' }));
+    await waitFor(() => expect(api.getBrainMemories.mock.lastCall[0]).not.toHaveProperty('yourWriting'));
   });
 
   it('renders saved markdown when an archive is unavailable and identifies stale record URLs', async () => {

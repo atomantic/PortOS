@@ -227,6 +227,7 @@ export const getBrainMemories = (options = {}) => {
   const params = new URLSearchParams();
   if (options.status) params.set('status', options.status);
   if (options.search) params.set('search', options.search);
+  if (options.yourWriting) params.set('yourWriting', 'true');
   setEntityCursor(params, options.cursor);
   if (options.limit) params.set('limit', options.limit);
   if (options.offset) params.set('offset', options.offset);
@@ -237,6 +238,13 @@ export const getBrainMemories = (options = {}) => {
   });
 };
 export const getBrainMemory = (id, options = {}) => request(`/brain/memories/${encodeURIComponent(id)}`, options);
+// Opens the chosen messages of an imported conversation as a Writers Room work. Without `another`, a conversation
+// that already has a work resolves to that one. Resolves `{ work: { id, title }, openPath, created }`.
+export const openConversationStory = (id, { messageIds, another = false }, options = {}) => request(`/brain/memories/${encodeURIComponent(id)}/story`, {
+  method: 'POST',
+  body: JSON.stringify({ messageIds, another }),
+  ...options
+});
 export const createBrainMemory = (data, options = {}) => request('/brain/memories', {
   method: 'POST',
   body: JSON.stringify(data),
