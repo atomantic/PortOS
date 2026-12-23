@@ -554,16 +554,8 @@ export function formatDurationSec(seconds) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-/**
- * Format a number of seconds as M:SS.ss for video-editor timecodes
- * (e.g. 95.42 → "1:35.42"). Negative or non-finite inputs render as "0:00.00".
- */
-export function formatTimecode(seconds, digits = 2) {
-  if (!Number.isFinite(seconds) || seconds < 0) return `0:00.${'0'.repeat(digits)}`;
-  const m = Math.floor(seconds / 60);
-  const s = seconds - m * 60;
-  return `${m}:${s.toFixed(digits).padStart(3 + digits, '0')}`;
-}
+/** M:SS.ss video-editor timecodes, shared with the server (e.g. 95.42 → "1:35.42"). */
+export { formatTimecode } from '../../../server/lib/primitives/timecode.js';
 
 /**
  * Format a date with a short month label (e.g., "Mar 5, 2026"); `'—'` for missing/invalid input.
