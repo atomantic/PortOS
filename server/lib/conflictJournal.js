@@ -435,11 +435,17 @@ export const RESTORE_COMPANIONS = Object.freeze({
 });
 
 // A Music Video record omits what was never set, so restoring "no value" removes
-// the key (`undefined` is dropped on write). These three are always present.
-const MUSIC_VIDEO_ABSENT_VALUES = Object.freeze(Object.fromEntries([
-  ...RESTORABLE_FIELDS.musicVideoProject.filter((field) => !['name', 'status', 'mode'].includes(field)),
-  ...Object.values(RESTORE_COMPANIONS.musicVideoProject).flat(),
-].map((field) => [field, undefined])));
+// the key (`undefined` is dropped on write). `name`, `status` and `mode` are
+// always present.
+const MUSIC_VIDEO_ABSENT_VALUES = Object.freeze({
+  ...Object.fromEntries([
+    ...RESTORABLE_FIELDS.musicVideoProject.filter((field) => !['name', 'status', 'mode'].includes(field)),
+    ...Object.values(RESTORE_COMPANIONS.musicVideoProject).flat(),
+  ].map((field) => [field, undefined])),
+  // Sync reads a missing one of these as an older sender and keeps the peer's
+  // (mergeProjectRecord), so the clear has to travel as a value.
+  libraryArchived: false, festivalPacket: null, makingOfStory: null,
+});
 
 // Restorable fields whose ABSENCE from a snapshot is meaningful, mapped to the
 // value the record's update path reads as "clear it". Without the fill, restoring
