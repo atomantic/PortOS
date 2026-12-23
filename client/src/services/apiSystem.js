@@ -45,8 +45,12 @@ export const getGpuQuietHours = (options = {}) => {
   const { signal, ...shared } = options;
   return singleFlightRead('/system/gpu-quiet-hours', () => request('/system/gpu-quiet-hours', shared), options, { signalSafe: true });
 };
-const writeGpuQuietHours = (path, options) => request(`/system/gpu-quiet-hours${path}`, options)
-  .finally(() => invalidateReads('/system/gpu-quiet-hours'));
+// Dropped before and after: the server announces the change before it answers.
+const writeGpuQuietHours = (path, options) => {
+  invalidateReads('/system/gpu-quiet-hours');
+  return request(`/system/gpu-quiet-hours${path}`, options)
+    .finally(() => invalidateReads('/system/gpu-quiet-hours'));
+};
 export const saveGpuQuietHours = (schedule, options) => writeGpuQuietHours('', {
   method: 'PUT', body: JSON.stringify({ schedule }), ...options,
 });
