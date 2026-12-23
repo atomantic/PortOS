@@ -405,6 +405,17 @@ describe('World Builder concept design (#25619)', () => {
     expect((await request(app).post(`${BASE}/${ID}/runs/${run.id}/review`).send({})).body.code).toBe('WORLD_RUN_NO_TARGET');
   });
 
+  it('keeps the newest design runs with a proposal still to save when a world passes the runs it keeps', async () => {
+    const done = (id, kind, extra) => ({ id, kind, status: 'complete', agent: null, startedAt: null, finishedAt: null, error: null, target: null, ...extra });
+    const design = (id, catalogId) => done(id, 'concept', { proposals: [{ type: 'object', name: 'Bell', catalogId: 'lamp' }, { type: 'object', name: 'Key', catalogId }] });
+    const unsaved = Array.from({ length: 21 }, (_, i) => design(`unsaved-${i}`, null));
+    const others = Array.from({ length: 45 }, (_, i) => done(`review-${i}`, 'review'));
+    world.rows.set(ID, { ...project(), runs: [...unsaved, design('saved', 'lamp'), ...others] });
+    await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'review', target: lamp });
+    await settled();
+    expect(project().runs.map((r) => r.id)).toEqual([...unsaved.slice(1), ...others.slice(-39)].map((r) => r.id).concat(lastRun().id));
+  });
+
   it('refuses a designer that cannot run without host tools, an empty brief, and an answer that is not a design', async () => {
     expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'concept', brief: 'A lobby', agent: { providerId: 'tui' } })).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
     expect((await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'concept', brief: ' ' })).status).toBe(400);
