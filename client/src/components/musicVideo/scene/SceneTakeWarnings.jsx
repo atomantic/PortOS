@@ -23,7 +23,7 @@ export function plateVerdict(scene, take, project = null) {
 export function SceneTakeVerdict({ take, verdict, verdictOpen, onToggle }) {
   if (!verdict) return null;
   return (
-    <div className="flex flex-wrap items-center gap-1 text-[10px] text-port-text-muted" title={take.originalName || take.prompt || takeProvenance(take)}>
+    <div className="flex flex-wrap items-center gap-1 text-[10px] text-port-text-muted" title={take.originalName || takeProvenance(take)}>
       {verdict.issues.length ? (
         <button type="button" onClick={onToggle} aria-expanded={verdictOpen}
           className={`rounded px-1 pointer-coarse:min-h-11 ${VERDICT_TONE[verdict.tone]}`} title="Show what the check found">

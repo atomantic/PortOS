@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const metricMocks = vi.hoisted(() => ({
   recordTaskCompletion: vi.fn(async () => {}),
-  recalculateModelTierMetrics: vi.fn(async () => {}),
 }));
 
 vi.mock('./store.js', async () => {

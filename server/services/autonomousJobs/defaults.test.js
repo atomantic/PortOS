@@ -60,7 +60,9 @@ describe('Daily Briefing shipped default', () => {
   const shipped = DEFAULT_JOBS.find(j => j.id === 'job-daily-briefing')
   const SAVE_PARAGRAPH = shipped.promptTemplate.slice(shipped.promptTemplate.indexOf('Write the briefing as markdown'))
   const OLD_ENDING = 'Write the briefing in a concise, actionable format. Save it as a CoS report. Note which tasks were created.'
+  // The retired hashes are of historical bodies, which read the since-removed insights route.
   const withOldSaveLine = (body) => body.replace(SAVE_PARAGRAPH, OLD_ENDING)
+    .replace('Review CoS learning health (GET /api/cos/learning/summary)', 'Review CoS learning insights (GET /api/cos/learning/insights)')
 
   it('names the authenticated route that saves the briefing and the date to use', () => {
     expect(shipped.promptTemplate).toContain('-X PUT {portosApiUrl}/api/cos/briefings/<date>')
@@ -83,7 +85,7 @@ describe('Daily Briefing shipped default', () => {
       '/api/cos/tasks/user',
       '/api/cos/tasks/internal',
       '/api/brain/digest/latest',
-      '/api/cos/learning/insights',
+      '/api/cos/learning/summary',
       '/api/cos/activity/today',
       '/api/cos/claude-changelog',
     ])

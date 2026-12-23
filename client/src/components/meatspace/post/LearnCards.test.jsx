@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 
 vi.mock('../../../services/apiMeatspace.js', () => ({
   getLearnDecks: vi.fn(),
+  getStarterDecks: vi.fn(),
+  addStarterDeck: vi.fn(),
   getLearnDeck: vi.fn(),
   createLearnDeck: vi.fn(),
   addLearnCards: vi.fn(),
@@ -12,8 +14,9 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
 vi.mock('../../ui/Toast');
 
 import {
-  addLearnCards, createLearnDeck, deleteLearnCard, deleteLearnDeck, getLearnDeck, getLearnDecks,
+  addLearnCards, addStarterDeck, createLearnDeck, deleteLearnCard, deleteLearnDeck, getLearnDeck, getLearnDecks, getStarterDecks,
 } from '../../../services/apiMeatspace.js';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import LearnCards from './LearnCards';
 
 const deck = (overrides = {}) => ({
@@ -27,12 +30,15 @@ const deck = (overrides = {}) => ({
 
 function renderPage(props = {}) {
   const handlers = { onOpenDeck: vi.fn(), onExitDeck: vi.fn(), onBack: vi.fn(), onPractice: vi.fn() };
-  render(<LearnCards {...handlers} {...props} />);
+  render(<MemoryRouter><LearnCards {...handlers} {...props} /></MemoryRouter>);
   return handlers;
 }
 const pasteCards = (text) => fireEvent.change(screen.getByLabelText('Cards'), { target: { value: text } });
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  getStarterDecks.mockResolvedValue([]);
+});
 
 describe('Learn deck list', () => {
   it('creates a deck from a pasted list and says which lines it leaves out', async () => {
@@ -50,6 +56,22 @@ describe('Learn deck list', () => {
       title: 'Example deck',
       cards: [{ prompt: 'Prompt one', answer: 'Alpha' }, { prompt: 'Prompt two', answer: 'Beta' }],
     });
+  });
+
+  it('adds a starter deck on request and stops offering it', async () => {
+    getLearnDecks.mockResolvedValue([]);
+    getStarterDecks.mockResolvedValue([
+      { id: 'one', title: 'Starter one', description: 'About one.', cardCount: 5 },
+      { id: 'two', title: 'Starter two', description: 'About two.', cardCount: 6 },
+    ]);
+    addStarterDeck.mockResolvedValue(deck({ title: 'Starter one', starterId: 'one', dueCount: 5 }));
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'do a one-minute drill' })).toHaveAttribute('href', '/post/launcher?start=one');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Starter one' }));
+    expect(await screen.findByText('5 due')).toBeInTheDocument();
+    expect(addStarterDeck.mock.calls[0][0]).toBe('one');
+    expect(screen.queryByRole('button', { name: 'Add Starter one' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add Starter two' })).toBeInTheDocument();
   });
 
   it('loads a chosen file and names the deck after it', async () => {

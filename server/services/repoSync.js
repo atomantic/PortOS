@@ -53,6 +53,7 @@ import { getBranch, getBranches, getDefaultBranch, getStatusPorcelain, isRepo } 
 import { fetchOrigin } from './git/fetch.js';
 import { hasBranchMergeEvidence } from './git/branchEvidence.js';
 import { findActiveAgentInWorkspace } from './git/cleanup.js';
+import { GIT_PUSH_OPTIONS } from './worktree/gitErrors.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { countWords } from '../lib/textUtils.js';
@@ -694,12 +695,12 @@ async function runStep(repoPath, step) {
   const fail = (detail) => ({ ok: false, step, detail });
   // One place that decides what "the step failed" means and how git's output is
   // summarized, so a fifth step kind can't invent a fifth answer.
-  const attempt = async (args) => {
-    const r = await execGitSafe(args, repoPath, { ignoreExitCode: true });
+  const attempt = async (args, options) => {
+    const r = await execGitSafe(args, repoPath, { ...options, ignoreExitCode: true });
     return r.exitCode === 0 ? { ok: true, step } : fail((r.stderr + r.stdout).trim().split('\n').slice(-3).join(' '));
   };
 
-  if (step.kind === 'push') return attempt(['push', step.remote, `${step.branch}:${step.remoteRef}`]);
+  if (step.kind === 'push') return attempt(['push', step.remote, `${step.branch}:${step.remoteRef}`], GIT_PUSH_OPTIONS);
   if (step.kind === 'switch-default') return attempt(['checkout', step.to]);
 
   if (step.kind === 'ff-default') {

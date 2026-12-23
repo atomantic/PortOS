@@ -104,7 +104,7 @@ export const CODE_TOOLS = [
         ? (candidate != null && !isCodeCapable(candidate)) // known pin that's API-only
         : !isCodeCapable(candidate);                        // default (incl. none) not capable
       let resolvedProvider = provider;
-      let substituted = false;
+      let swapNote = '';
       if (needsSwap) {
         const { providers = [] } = await getAllProviders().catch(() => ({ providers: [] }));
         const codeProvider = providers.find((p) => p?.enabled && isCodeCapable(p));
@@ -116,7 +116,8 @@ export const CODE_TOOLS = [
           };
         }
         resolvedProvider = codeProvider.id;
-        substituted = true;
+        const wanted = candidate?.name || candidate?.id;
+        swapNote = ` It runs on ${codeProvider.name || codeProvider.id}${wanted ? `, because ${wanted} can't run coding agents` : ''}.`;
       }
 
       const created = await addTask({
@@ -139,7 +140,7 @@ export const CODE_TOOLS = [
         // model belongs to a specific provider, so drop it when we substituted
         // a different provider than the (empty) configured one.
         ...(resolvedProvider ? { provider: resolvedProvider } : {}),
-        ...(model && !substituted ? { model } : {}),
+        ...(model && !swapNote ? { model } : {}),
       }, 'user');
 
       // addTask auto-spawns user tasks, but only while the CoS runner is up.
@@ -177,7 +178,7 @@ export const CODE_TOOLS = [
       const summary = running
         ? `Queued a coding task${appSuffix} — I'll let you know when it's done.`
         : `Queued the coding task${appSuffix}${stoppedNote}.`;
-      return { ok: true, taskId: created?.id, running, app: resolvedAppId, summary };
+      return { ok: true, taskId: created?.id, running, app: resolvedAppId, summary: summary + swapNote };
     },
   },
 

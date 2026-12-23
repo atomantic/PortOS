@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import AddToThreadButton from '../components/threads/AddToThreadButton.jsx';
+import DevelopedFromLinks from '../components/threads/DevelopedFromLinks.jsx';
 import { useParams, useNavigate, Link } from '../lib/router/index.js';
 import { NotebookPen, PanelLeftOpen, BookOpen, ChevronUp, ChevronDown } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -320,7 +321,8 @@ export default function WritersRoom() {
           )}
           {!loadingWork && activeWork && (
             <>
-              <div className={headerCollapsed ? 'hidden' : 'px-3 pt-3'}>
+              <div className={headerCollapsed ? 'hidden' : 'px-3 pt-3 space-y-2'}>
+                <DevelopedFromLinks kind="work" id={activeWork.id} />
                 <Suspense fallback={<PageLoader />}>
                   <CatalogCastPanel
                     refKind="work"

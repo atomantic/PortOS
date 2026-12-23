@@ -403,7 +403,7 @@ const codeSectionSource = z.string().min(1).max(MUSIC_VIDEO_CODE_SOURCE_MAX)
   .refine(isDeterministicCodeSource, 'section source must be deterministic and offline');
 
 const musicVideoCodeVideoSchema = z.object({
-  providerId: z.string().max(120).nullable().optional(),
+  providerId: z.string().max(200).nullable().optional(),
   model: z.string().max(200).nullable().optional(),
   generatedAt: z.string().max(40).nullable().optional(),
   sections: z.array(z.object({

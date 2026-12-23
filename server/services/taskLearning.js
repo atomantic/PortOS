@@ -1,12 +1,11 @@
 /**
  * Task Learning Service
  *
- * Tracks patterns from completed tasks to improve future task execution.
- * Learns from success/failure rates, duration patterns, and error categories
- * to provide smarter task prioritization and model selection.
+ * Keeps run statistics from completed tasks: success rates, durations and
+ * error categories.
  *
  * The implementation lives in `./taskLearning/` (split by concern: store,
- * metrics, routing, durations, insights, prompt recommendations, lifecycle).
+ * metrics, performance, durations, lifecycle).
  * This file is a stable barrel that preserves the original public API so
  * every importer of `./taskLearning.js` keeps working unchanged.
  */

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { Link, MemoryRouter, Route, Routes, useNavigate } from '../lib/router/index.js';
 
 vi.mock('../components/threads/AddToThreadButton.jsx', () => ({ default: ({ kind, id }) => <button type="button" data-testid="thread-add" data-kind={kind} data-id={id}>Add to thread</button> }));
+vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: vi.fn(async () => ({ threads: [] })) }));
 vi.mock('../services/apiWritersRoom', async (importOriginal) => ({
   ...await importOriginal(),
   listWritersRoomFolders: vi.fn(async () => []),
@@ -17,6 +18,7 @@ vi.mock('../components/CatalogCastPanel', () => ({ default: () => null }));
 
 import WritersRoom from './WritersRoom';
 import { listWritersRoomFolders, listWritersRoomWorks, getWritersRoomWork } from '../services/apiWritersRoom';
+import { listThreads } from '../services/apiBrainThreads.js';
 import { getRecordTitles } from '../lib/recordTitles.js';
 
 describe('WritersRoom empty state', () => {
@@ -139,6 +141,15 @@ describe('WritersRoom open work failures', () => {
     const button = await screen.findByTestId('thread-add');
     expect(button.dataset.kind).toBe('work');
     expect(button.dataset.id).toBe('w9');
+  });
+
+  it('links the conversation the open work came from', async () => {
+    listThreads.mockResolvedValueOnce({ threads: [{ id: 't', status: 'open', refs: [
+      { kind: 'brain.memory', id: 'mem-1', label: 'Harbor conversation' }, { kind: 'work', id: 'w9', label: 'Harbor draft' },
+    ] }] });
+    getWritersRoomWork.mockResolvedValueOnce({ id: 'w9', title: 'Harbor draft', drafts: [], activeDraftVersionId: null });
+    renderAt('/writers-room/works/w9');
+    expect(await screen.findByRole('link', { name: 'Harbor conversation' })).toHaveAttribute('href', '/brain/memory/memories/mem-1');
   });
 });
 

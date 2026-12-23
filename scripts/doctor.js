@@ -4,7 +4,7 @@
  * prerequisite (#5304).
  *
  * PortOS has a long prerequisite chain (Node/npm floors, an initialized
- * `lib/slashdo` submodule, four workspace `node_modules` trees, a reachable
+ * `lib/slashdo` submodule, two workspace `node_modules` trees, a reachable
  * Postgres with schema + pgvector, migrations applied, `data/` seeded from
  * `data.reference/`, pm2, the media toolchain, an optional TLS cert, `gh`
  * auth, the 5553–5569 port block) and until now the checks for it were

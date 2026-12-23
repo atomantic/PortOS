@@ -433,6 +433,50 @@ describe('mediaJobQueue', () => {
     expect(failed).toEqual([]);
   });
 
+  it('keeps the time a provider accepted a render across a restart and loads the spend hook before announcing the failure (#25729)', async () => {
+    stubs.generateVideo.mockImplementation(() => new Promise(() => {}));
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'local', musicVideo: { projectId: 'mv-1' } } });
+    await waitFor(() => stubs.generateVideo.mock.calls.length === 1);
+    const remoteSubmittedAt = '2026-11-16T00:00:00.000Z';
+    videoGenEvents.emit('submitted', { generationId: jobId, remoteSubmittedAt });
+    const snapshot = () => JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs.find((job) => job.id === jobId);
+    await waitFor(() => snapshot()?.remoteSubmittedAt === remoteSubmittedAt);
+    expect(snapshot().status).toBe('running');
+    const interrupted = readFileSync(join(tempDataDir, 'media-jobs.json'));
+
+    await importFresh();
+    writeFileSync(join(tempDataDir, 'media-jobs.json'), interrupted);
+    const order = [];
+    mediaJobQueue.mediaJobEvents.on('restartFailed', (job) => order.push(['restartFailed', job]));
+    await mediaJobQueue.initMediaJobQueue({ deferCompletionRecovery: true, prepareTerminalHooks: async (job) => { order.push(['hooks', job]); } });
+    mediaJobQueue.resumeMediaJobCompletions();
+    await waitFor(() => order.length === 2);
+    expect(order).toEqual([
+      ['hooks', expect.objectContaining({ id: jobId, status: 'failed', remoteSubmittedAt })],
+      ['restartFailed', expect.objectContaining({ id: jobId, status: 'failed', error: 'interrupted by restart', remoteSubmittedAt })],
+    ]);
+  });
+
+  it('announces a restart failure even when one of its listeners cannot load', async () => {
+    const id = '00000000-0000-4000-8000-0000000000a2';
+    writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({ jobs: [{
+      id, kind: 'video', status: 'running', queuedAt: '2026-04-30T10:00:00.000Z', startedAt: '2026-04-30T10:00:01.000Z', params: {},
+    }] }));
+    await importFresh();
+    const { createMediaJobHookLoader } = await import('./hookRegistry.js');
+    const heard = Promise.withResolvers();
+    const prepareTerminalHooks = createMediaJobHookLoader([
+      [() => true, async () => { throw new Error('module unavailable'); }],
+      [() => true, async () => {
+        await new Promise(setImmediate);
+        mediaJobQueue.mediaJobEvents.on('restartFailed', heard.resolve);
+      }],
+    ]);
+    await mediaJobQueue.initMediaJobQueue({ deferCompletionRecovery: true, prepareTerminalHooks });
+    mediaJobQueue.resumeMediaJobCompletions();
+    expect(await heard.promise).toMatchObject({ id, status: 'failed', error: 'interrupted by restart' });
+  });
+
   it('boot recovery (#8977): an interrupted paid fal performance render is failed, never resubmitted, and its song slice released', async () => {
     const interruptedId = '00000000-0000-4000-8000-000000000003';
     const slice = join(tempDataDir, 'uploads', 'mv-performance-example.wav');

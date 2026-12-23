@@ -55,18 +55,25 @@ export function useVivixLiveSession(viewRef) {
     if (open) await closeVivixLiveSession(open.sessionId, QUIET).catch(() => {});
   }, []);
 
+  // The session is over, whoever ended it. A take still recording is finished by `teardown` and kept.
+  const end = useCallback((reason) => {
+    if (reason) setError(reason);
+    setSpeaking(false);
+    setStatus('closed');
+    return teardown();
+  }, [teardown]);
+
   const handleServerEvent = useCallback((event) => {
     if (event.type === 'response.render.started') setSpeaking(true);
     else if (event.type === 'response.render.stopped' || event.type === 'response.done') setSpeaking(false);
     else if (event.type === 'response.output_text.done' && typeof event.text === 'string') {
       setTranscript((lines) => [...lines.slice(-49), { role: 'avatar', text: event.text }]);
     } else if (event.type === 'session.closed') {
-      setStatus('closed');
-      teardown();
+      end();
     } else if (event.type === 'error') {
       setError(event.error?.message || event.message || 'The avatar reported an error');
     }
-  }, [teardown]);
+  }, [end]);
 
   const start = useCallback(async (params) => {
     if (live.current.take) {
@@ -95,7 +102,8 @@ export function useVivixLiveSession(viewRef) {
       rtc.on(TRTC.EVENT.REMOTE_VIDEO_AVAILABLE, ({ userId, streamType }) => {
         if (userId === opened.trtc.publisherUserId) rtc.startRemoteVideo({ userId, streamType, view: viewRef.current });
       });
-      rtc.on(TRTC.EVENT.FIRST_VIDEO_FRAME, () => setStatus('live'));
+      // A frame can still arrive while an ended session leaves its room.
+      rtc.on(TRTC.EVENT.FIRST_VIDEO_FRAME, () => { if (live.current.rtc === rtc) setStatus('live'); });
       rtc.on(TRTC.EVENT.AUTOPLAY_FAILED, ({ resume }) => {
         live.current.resumeAudio = resume;
         setError('Tap the video to hear the avatar');
@@ -111,7 +119,10 @@ export function useVivixLiveSession(viewRef) {
       socket.addEventListener('message', (message) => {
         try { handleServerEvent(JSON.parse(message.data)); } catch { /* a non-JSON frame carries nothing for the studio */ }
       });
-      socket.addEventListener('close', () => { if (live.current.socket === socket) setError('The control connection closed'); });
+      // Nothing can direct the avatar without this connection, and the session bills while it is open.
+      socket.addEventListener('close', () => {
+        if (live.current.socket === socket) end('The control connection closed, so the session was ended.');
+      });
       setStatus((current) => (current === 'live' ? current : 'connecting'));
     } catch (err) {
       if (abandoned()) return;
@@ -119,15 +130,9 @@ export function useVivixLiveSession(viewRef) {
       setStatus('error');
       await teardown();
     }
-  }, [handleServerEvent, teardown, viewRef]);
+  }, [end, handleServerEvent, teardown, viewRef]);
 
-  const stop = useCallback(async () => {
-    setStatus('closing');
-    await teardown();
-    setSpeaking(false);
-    setRecording(false);
-    setStatus('closed');
-  }, [teardown]);
+  const stop = useCallback(() => end(), [end]);
 
   /** Send control events; false when the socket is not open. */
   const send = useCallback((...events) => {
@@ -198,7 +203,7 @@ export function useVivixLiveSession(viewRef) {
 
   const discardTake = useCallback(() => setTake(null), [setTake]);
 
-  // Leaving the page ends the billed session; Vivix also closes it after a minute without a viewer.
+  // Leaving the page ends the billed session; Vivix also closes it after a minute without a control connection.
   useEffect(() => () => { teardown(); }, [teardown]);
 
   return {

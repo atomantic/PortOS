@@ -28,7 +28,7 @@ vi.mock('../../services/digitalTwin/digital-twin.js', () => fnMap([
 ]));
 vi.mock('../../services/taste-questionnaire.js', () => fnMap([
   'TASTE', 'getNextQuestion', 'skipFollowUp', 'submitAnswer', 'getTasteProfile', 'getSectionResponses', 'generateSectionSummary',
-  'generateOverallSummary', 'resetSection', 'generatePersonalizedTasteQuestion',
+  'resetSection', 'generatePersonalizedTasteQuestion',
 ]));
 vi.mock('../../services/feedbackLoop.js', () => fnMap([
   'submitFeedback', 'getFeedbackStats', 'getRecentFeedback', 'recalculateWeights',

@@ -6,6 +6,7 @@
  *     builds/<buildId>/   one build's outputs, never rewritten: model.blend, model.glb,
  *                         report.json, build.log (backed up; pruned to the published
  *                         build and the newest five)
+ *     replaced-source.json  only while a World Builder run rewrites a published model: the model.py it replaced
  *     renders/            regenerable: reviews/<buildId>/ holds a build's review images (excluded from backups)
  *
  * Every path a request names is rebuilt from validated segments and re-checked

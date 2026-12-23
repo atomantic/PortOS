@@ -186,6 +186,16 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('local completed ref retirement', () => 
     expect((await execGit(['config', '--get', 'branch.done.remote'], dir, { ignoreExitCode: true })).exitCode).not.toBe(0);
   });
 
+  it('retires the local ref past a pre-push hook that refuses, since nothing is published', async () => {
+    await execGit(['branch', 'done'], dir);
+    const head = (await execGit(['rev-parse', 'done'], dir)).stdout.trim();
+    const common = (await execGit(['rev-parse', '--path-format=absolute', '--git-common-dir'], dir)).stdout.trim();
+    await writeFile(join(common, 'hooks', 'pre-push'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    await execGit(['config', 'core.hooksPath', join(common, 'hooks')], dir);
+    expect(await deleteCompletedLocalBranch(dir, 'done', head)).toBe(true);
+    expect(await refGone(dir, 'done')).toBe(true);
+  });
+
   it('deletes the ref without rewriting an included settings file', async () => {
     await execGit(['branch', 'done'], dir);
     const head = (await execGit(['rev-parse', 'done'], dir)).stdout.trim();

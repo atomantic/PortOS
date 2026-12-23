@@ -43,7 +43,7 @@ import { MAX_CONVERGENCE_ROUNDS } from './editorialValidation.js';
 
 // Arc planning and related LLM calls share provider/model override limits.
 export const providerOverrideShape = {
-  providerOverride: z.string().trim().max(80).optional(),
+  providerOverride: z.string().trim().max(200).optional(),
   modelOverride: z.string().trim().max(200).optional(),
 };
 
@@ -353,14 +353,14 @@ export const seriesMergeAIResolveSchema = z.object({
   survivorId: z.string().trim().regex(/^ser-/, 'must be a ser-<uuid> id').max(128),
   loserId: z.string().trim().regex(/^ser-/, 'must be a ser-<uuid> id').max(128),
   fields: z.array(z.string().trim().min(1).max(64)).min(1).max(20),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 }).refine((b) => b.survivorId !== b.loserId, { message: 'survivor and loser must differ' });
 
 export const seriesGenerateSchema = z.object({
   universeId: z.string().trim().min(1).max(UNIVERSE_ID_MAX),
   count: z.number().int().min(CANDIDATE_COUNT_MIN).max(CANDIDATE_COUNT_MAX).optional(),
-  providerId: z.string().trim().max(80).optional(),
+  providerId: z.string().trim().max(200).optional(),
   model: z.string().trim().max(200).optional(),
 });
 

@@ -231,31 +231,10 @@ export async function countQuotaBurnStepPending({ step, family, catalog = null }
     : { count: 1, detail: `ready to run scheduled task "${resolved.ref.taskType}" via ${picked.provider.id}` };
 }
 
-/**
- * The provider a burn will actually spend, or a refusal. Without this a step whose family
- * has no enabled CLI/TUI provider would queue on the daemon's pick and spend another
- * subscription. `providerForFamily` honors a pin WITHOUT re-checking its family, so the
- * check is made here against the resolved record (the command basename identifies a
- * family: `antigravity-cli` is `agy`; an id-substring rule strands whole families).
- *
- * Programmatic handlers don't come through here: each resolves its backend from `family`.
- * An UNFAMILIED run (only `maintenanceRun.js` makes one) has no window to misspend, and
- * `providerForFamily` still requires an ENABLED, process-capable provider.
- */
+/** The provider an agent lane will spend, or `{ error }`. Programmatic handlers resolve their own from `family`. */
 async function resolveStepProvider(effective, family) {
-  const { noProviderReason, matchesFamily, isUnfamiliedBurn, resolveBurnProvider } = await import('./scheduledHandlers/providerPick.js');
-  const provider = await resolveBurnProvider({ job: { providerId: effective.providerId }, family });
-  if (!provider) {
-    return {
-      error: effective.providerId
-        ? `pinned provider "${effective.providerId}" is not an enabled CLI/TUI provider`
-        : noProviderReason(family),
-    };
-  }
-  if (!isUnfamiliedBurn(family) && !matchesFamily(provider, family.id)) {
-    return { error: `pinned provider "${provider.id}" does not belong to the ${family.id} family` };
-  }
-  return { provider };
+  const { resolveBurnStepProvider } = await import('./scheduledHandlers/providerPick.js');
+  return resolveBurnStepProvider({ job: { providerId: effective.providerId }, family });
 }
 
 /**

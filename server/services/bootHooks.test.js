@@ -126,7 +126,7 @@ describe('boot hook registration (#17499, #18217)', () => {
     });
 
     const hooks = requireMediaJobTerminalHooks();
-    expect(hooks).toHaveLength(33);
+    expect(hooks).toHaveLength(34);
     const pipelineAudio = { issueId: 'iss-example', cue: null };
     expect(hooks.filter(([matches]) => matches({ kind: 'audio', params: { pipelineAudio } }))).toHaveLength(1);
     expect(hooks.filter(([matches]) => matches({ kind: 'image', params: { pipelineAudio } }))).toHaveLength(0);

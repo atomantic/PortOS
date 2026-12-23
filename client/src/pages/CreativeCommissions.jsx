@@ -16,7 +16,7 @@
 
 import { useMemo, useState, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from '../lib/router/index.js';
-import { CalendarClock, Plus, Sparkles, Trash2, Clock, Cpu, Pause, Play, Zap, Music } from '../components/icons';
+import { CalendarClock, Plus, Sparkles, Trash2, Clock, Cpu, Pause, Play, Zap, Images } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -32,7 +32,7 @@ import CommissionConfigForm from '../components/creative-commission/CommissionCo
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';
 import { PROJECT_STATE } from '../components/creative-commission/RenderHistory.jsx';
 import {
-  blankForm, dailySynthSketchForm, toPayload, patchFormState, validateForm, describeSchedule, describeAssignment,
+  blankForm, dailySketchSetForm, toPayload, patchFormState, validateForm, describeOutput, describeSchedule, describeWriter,
   COMMISSION_STOP_COPY,
 } from '../components/creative-commission/commissionForm.js';
 import {
@@ -48,11 +48,11 @@ const fetchCommissions = () => listCommissions({ silent: true });
 const NEW_COMMISSION_PATH = '/creative-commission/new';
 const COMMISSION_STARTERS = [
   {
-    id: 'daily-synth',
-    label: 'Daily Synth Sketch',
-    description: 'Turn your listening notes into original instrumental sketches. Starts paused.',
-    icon: Music,
-    makeForm: dailySynthSketchForm,
+    id: 'daily-sketches',
+    label: 'Daily sketch set',
+    description: 'A few small ideas to like or dislike each morning: images, a text, a clip or a tune. Starts paused.',
+    icon: Images,
+    makeForm: dailySketchSetForm,
   },
   {
     id: 'blank',
@@ -258,16 +258,16 @@ export default function CreativeCommissions() {
                   onClick={() => navigate(`/creative-commission/${encodeURIComponent(c.id)}`)}
                 >
                   <div className="text-port-text font-medium break-words">{c.name}</div>
-                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
                     <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded ${c.enabled ? 'bg-port-success/20 text-port-success' : 'bg-port-border text-port-text-muted'}`}>
                       {c.enabled ? 'Active' : 'Paused'}
                     </span>
-                    <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-port-accent/20 text-port-accent">{c.targetAbility}</span>
+                    <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-port-accent/20 text-port-accent">{describeOutput(c)}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-port-text-muted">
                     <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {describeSchedule(c.schedule)}</span>
-                    <span className="flex items-center gap-1" title={c.dailySynth ? 'Local API model that writes the Synth score' : 'AI provider that writes the treatment & plan'}>
-                      <Cpu className="w-3 h-3" /> {c.dailySynth ? 'Persistent Mind model' : describeAssignment(c.assignment)}
+                    <span className="flex items-center gap-1" title={describeWriter(c).title}>
+                      <Cpu className="w-3 h-3" /> {describeWriter(c).label}
                     </span>
                     <LastOutcome commission={c} />
                   </div>
@@ -316,7 +316,7 @@ export default function CreativeCommissions() {
           open={creating}
           onClose={closeDrawer}
           title="New Commission"
-          subtitle={starter?.id === 'daily-synth' ? starter.label : undefined}
+          subtitle={starter && starter.id !== 'blank' ? starter.label : undefined}
           closeLabel="Close new commission"
           size="md"
           closeOnEsc={!starter}

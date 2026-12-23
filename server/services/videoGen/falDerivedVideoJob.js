@@ -6,6 +6,7 @@ import { tmpdir } from 'os';
 import { extname, join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
+import { withAccountHint } from '../../lib/provider/remoteMediaJobPoll.js';
 import {
   awaitFalCompletion, cancelFalRequest, createFalRequestEntry,
   hostFalDataUri, readCompletedFalResult, resolveFalApiKey, submitFalRequest,
@@ -27,6 +28,7 @@ export function createFalDerivedVideoJob({ tempPrefix, missingKeyMessage, public
     signal.addEventListener('abort', cancelRemote, { once: true });
     const renderStartedAtMs = Date.now();
     let jobTmpDir;
+    let rendered = false;
 
     const activity = () => videoGenEvents.emit('activity', { generationId: jobId });
     const canceled = () => new ServerError(publication.cancelMessage, { status: 499, code: publication.cancelCode });
@@ -86,6 +88,7 @@ export function createFalDerivedVideoJob({ tempPrefix, missingKeyMessage, public
       }) {
         const receipt = await submitFalRequest({ apiKey, modelId, body, signal });
         entry.cancelUrl = receipt.cancel_url;
+        entry.requestId = receipt.request_id;
         assertNotAborted();
 
         const completion = await awaitFalCompletion({
@@ -102,17 +105,17 @@ export function createFalDerivedVideoJob({ tempPrefix, missingKeyMessage, public
           throw new ServerError(completion.reason || failureMessage, { status: 502, code: failureCode });
         }
 
+        rendered = true;
         onDownload();
-        const deadline = Date.now() + FAL_DOWNLOAD_TIMEOUT_MS;
         const payload = await readCompletedFalResult(receipt.response_url, {
-          apiKey, signal, deadline, label: `${providerName} result retrieval`,
+          apiKey, signal, timeoutMs: FAL_DOWNLOAD_TIMEOUT_MS, label: `${providerName} result retrieval`,
         });
         const outUrl = payload?.video?.url || payload?.output?.url || payload?.url;
         if (typeof outUrl !== 'string' || !outUrl) {
           throw new ServerError(`fal.ai ${providerName} returned no output video URL`, { status: 502, code: failureCode });
         }
         const rawBytes = await readCompletedFalResult(outUrl, {
-          signal, deadline, binary: true, binaryTimeoutMs: FAL_DOWNLOAD_TIMEOUT_MS, label: `${providerName} video download`,
+          signal, timeoutMs: FAL_DOWNLOAD_TIMEOUT_MS, binary: true, label: `${providerName} video download`,
         });
         const rawPath = join(await ensureJobTmpDir(), outputName);
         await writeFile(rawPath, Buffer.from(rawBytes), { mode: 0o600 });
@@ -142,7 +145,8 @@ export function createFalDerivedVideoJob({ tempPrefix, missingKeyMessage, public
       if (entry.cancelPromise || (entry.cancelUrl && !entry.remoteTerminal)) {
         await cancelFalRequest(entry);
       }
-      throw error;
+      if (!rendered || signal.aborted || error.renderFailed) throw error;
+      throw new ServerError(withAccountHint(error.message, entry, 'fal.ai'), { status: 502, code: error instanceof ServerError ? error.code : 'FAL_RESULT_NOT_SAVED' });
     } finally {
       signal.removeEventListener('abort', cancelRemote);
       await removeOwnedUpscaleFile(jobId, stagedPath);

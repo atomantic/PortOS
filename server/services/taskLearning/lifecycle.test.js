@@ -10,7 +10,6 @@ const agentsStore = vi.hoisted(() => ({ list: [] }));
 
 vi.mock('./metrics.js', () => ({
   recordTaskCompletion: vi.fn(async () => {}),
-  recalculateModelTierMetrics: vi.fn(async () => {}),
 }));
 vi.mock('./store.js', () => ({
   cosEvents: { on: vi.fn() },

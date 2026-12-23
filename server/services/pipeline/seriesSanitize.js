@@ -127,7 +127,7 @@ export const sanitizeSeries = (raw) => {
     : 0;
   const llm = raw.llm && typeof raw.llm === 'object'
     ? {
-      provider: trimTo(raw.llm.provider, 80) || null,
+      provider: trimTo(raw.llm.provider, 200) || null,
       model: trimTo(raw.llm.model, 200) || null,
     }
     : { provider: null, model: null };

@@ -12,8 +12,12 @@ export const recoverInterruptedImageTo3dModels = async () =>
 export const recoverInterruptedThreejsModels = async () =>
   logRecovered('Three.js model generation(s)', await recoverThreejsModels());
 
-/** A Blender model build cannot survive the PortOS process; mark it failed (nothing is rebuilt). */
+/** A Blender model build cannot survive the PortOS process: mark it failed (nothing is rebuilt) and put back the source a run was replacing. */
 export async function recoverInterruptedBlenderModels() {
-  const { recoverInterruptedBlenderModelBuilds } = await import('./blenderModels/build.js');
-  return logRecovered('Blender model build(s)', await recoverInterruptedBlenderModelBuilds());
+  const [{ recoverInterruptedBlenderModelBuilds }, { restoreReplacedSources }] = await Promise.all([
+    import('./blenderModels/build.js'), import('./blenderModels/replacedSource.js'),
+  ]);
+  const builds = logRecovered('Blender model build(s)', await recoverInterruptedBlenderModelBuilds());
+  logRecovered('Blender model source(s)', await restoreReplacedSources());
+  return builds;
 }

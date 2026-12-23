@@ -65,6 +65,7 @@ vi.mock('./brainStorage.js', () => {
     deleteMemoryEntry: vi.fn(),
     getMemoryEntries: vi.fn(),
     getMemoryEntryById: vi.fn(),
+    getThreadListRows: vi.fn(async () => []),
     createDigest: vi.fn(),
     createReview: vi.fn(),
     getDigests: vi.fn(),
@@ -2193,7 +2194,18 @@ describe('brain service', () => {
       expect(deleteMemoryAssets).toHaveBeenCalledTimes(1);
       // Survivors are full records (so cleanup can guard a shared sourceRef too),
       // and only the other chatgpt-import is passed — never the hand-written note.
-      expect(deleteMemoryAssets).toHaveBeenCalledWith(deleted, [survivor]);
+      expect(deleteMemoryAssets).toHaveBeenCalledWith(deleted, [survivor], { keepAssets: false });
+    });
+
+    it('keeps the images when a Writers Room work was opened from the conversation', async () => {
+      storage.getMemoryEntryById.mockResolvedValue({ id: 'm1', source: 'chatgpt-import', sourceRef: 'c1.json' });
+      storage.deleteMemoryEntry.mockResolvedValue(true);
+      storage.getMemoryEntries.mockResolvedValue([]);
+      storage.getThreadListRows.mockResolvedValueOnce([
+        { id: 't', status: 'done', refs: [{ kind: 'brain.memory', id: 'm1' }, { kind: 'work', id: 'wr-work-1' }] },
+      ]);
+      await deleteMemoryEntry('m1');
+      expect(deleteMemoryAssets).toHaveBeenCalledWith(expect.objectContaining({ id: 'm1' }), [], { keepAssets: true });
     });
 
     it('skips asset cleanup when the record was already gone (delete returned false)', async () => {

@@ -112,6 +112,13 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, e
         });
       }
     },
+    // A hosted provider accepted the request (hostedJobRunner.js). Saved now, because a restart ends the
+    // render without a terminal event and spend must still count it.
+    submitted: ({ remoteSubmittedAt }) => {
+      if (!canReceiveProgress(job)) return;
+      job.remoteSubmittedAt = remoteSubmittedAt;
+      persist().catch((e) => console.error(`❌ media-job [${job.id.slice(0, 8)}] submit time could not be saved: ${e.message}`));
+    },
     completed: (payload) => {
       const { remoteInputsDisposable, remoteRecoverySettlement, initImageFilename: _initImageFilename, referenceImageFilenames, ...result } = payload;
       const recordRefs = (j) => {

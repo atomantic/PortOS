@@ -11,9 +11,8 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { isTerminalThreadStatus } from '../../lib/brainThreads.js';
-import { canonicalThreadRefKind } from '../../lib/threadRefKinds.js';
 import * as brainStorage from './brainStorage.js';
+import { linkThroughThread } from './threadLinks.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { linkIngredientToRef } from '../catalogDB/refs.js';
 import { catalogReferenceRole } from '../../lib/catalog/catalogTypes.js';
@@ -22,7 +21,7 @@ import { createWork, saveDraftBody } from '../writersRoom/local.js';
 import { createProject } from '../musicVideo/projects/projects.js';
 import { createStorySession, SEED_MAX, TITLE_MAX } from '../storyBuilder/crud.js';
 import { resolveThreadRefs } from '../threadRefs.js';
-import { readDraft } from './ideaWorkbenchStore.js';
+import { readSketch } from '../creativeSketches/store.js';
 
 const TARGETS = {
   screenplay: { refKind: 'work', nextAction: 'Write the opening scene' },
@@ -46,7 +45,7 @@ const notFound = () => new ServerError('Source not found', { status: 404, code: 
 // author wrote it: one-liner (or summary) first, then notes.
 async function loadSource({ kind, id }) {
   if (kind === 'brain.workbench-draft') {
-    const draft = await readDraft(id);
+    const draft = await readSketch(id);
     if (!DRAFT_SEEDABLE.includes(draft.status) || !draft.output?.trim()) {
       throw new ServerError('Only a ready or kept draft with text can be developed.', { status: 409, code: 'IDEA_DRAFT_NOT_READY' });
     }
@@ -124,8 +123,6 @@ async function createTarget(target, { title, text, universeId, ingredient }) {
   };
 }
 
-const sameRef = (a, b) => canonicalThreadRefKind(a?.kind) === canonicalThreadRefKind(b?.kind) && a?.id === b?.id;
-
 export async function developIdea({ source, target, targetId }) {
   const loaded = await loadSource(source);
   const created = targetId ? await resolveExistingTarget(target, targetId) : await createTarget(target, loaded);
@@ -137,36 +134,13 @@ export async function developIdea({ source, target, targetId }) {
   const sourceRef = { kind: refKind, id: refId, label: clip(loaded.title, 200) || refId };
   const targetRef = { kind: TARGETS[target].refKind, id: created.id, label: clip(created.label, 200) || created.id };
 
-  const rows = await brainStorage.getThreadListRows();
-  const open = rows.find((thread) => !isTerminalThreadStatus(thread.status)
-    && Array.isArray(thread.refs) && thread.refs.some((ref) => sameRef(ref, sourceRef)));
-
-  if (open) {
-    const thread = await brainStorage.updateWith('threads', open.id, (fresh) => {
-      const refs = Array.isArray(fresh.refs) ? fresh.refs : [];
-      return refs.some((ref) => sameRef(ref, targetRef)) ? {} : { refs: [...refs, targetRef] };
-    });
-    if (thread) {
-      console.log(`🧵 Developed ${source.kind} as ${target}; added ref to thread ${thread.id}`);
-      return { thread, created: false, truncated: created.truncated, target: { ...targetRef, openPath: created.openPath } };
-    }
-  }
-
-  const thread = await brainStorage.create('threads', {
+  const { thread, created: threadCreated } = await linkThroughThread({
+    sourceRef,
+    targetRef,
     title: clip(loaded.title, 200) || refId,
-    status: 'open',
-    priority: 'normal',
+    tags: loaded.tags,
     nextAction: TARGETS[target].nextAction,
-    notes: '',
-    waitingOn: '',
-    dueAt: null,
-    tags: loaded.tags ?? [],
-    pinned: false,
-    refs: [sourceRef, targetRef],
-    source: null,
-    externalState: 'unknown',
-    closedAt: null,
   });
-  console.log(`🧵 Developed ${source.kind} as ${target}; created thread ${thread.id}`);
-  return { thread, created: true, truncated: created.truncated, target: { ...targetRef, openPath: created.openPath } };
+  console.log(`🧵 Developed ${source.kind} as ${target}; ${threadCreated ? 'created thread' : 'added ref to thread'} ${thread.id}`);
+  return { thread, created: threadCreated, truncated: created.truncated, target: { ...targetRef, openPath: created.openPath } };
 }
