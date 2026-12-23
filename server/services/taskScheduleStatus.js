@@ -24,6 +24,7 @@ import {
   isProgrammaticScheduledTaskType
 } from './taskScheduleRegistry.js';
 import { loadSchedule } from './taskScheduleStore.js';
+import { TASK_READINESS_REASON } from '../lib/taskReadinessReasons.js';
 import { requiresInstallWideTarget, requiresManagedAppTarget } from '../lib/taskTargetScope.js';
 import { getTaskDataInputCatalog } from '../lib/taskDataInputCatalog.js';
 import { normalizeSuggestedAfter } from '../lib/scheduleRunOrder.js';
@@ -388,8 +389,15 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
       // With no automatic scope, still report why the last manual drain parked.
       const parks = aggregatePerpetualParks(execution, Date.now(),
         perpetualScopes(taskType, manualOnly ? enabledAppIds : automaticAppIds));
-      const recheckTimes = manualOnly ? [] : await mapWithConcurrency(parks.parkedScopes, 8, async ({ appId, until }) =>
-        Date.parse((await shouldRunTask(taskType, appId, readinessOptions)).nextRunAt) || until);
+      const rechecks = manualOnly ? [] : await mapWithConcurrency(parks.parkedScopes, 8, async ({ appId, until }) => {
+        const { reason, nextRunAt } = await shouldRunTask(taskType, appId, readinessOptions);
+        // Nothing rechecks a failure-parked or manual scope by itself. Other
+        // gates (a weekend) name no time and only delay the park.
+        if (reason === TASK_READINESS_REASON.FAILURE_PARKED || reason === TASK_READINESS_REASON.ON_DEMAND_ONLY) return NaN;
+        if (reason === TASK_READINESS_REASON.PERPETUAL_PARKED) return Date.parse(nextRunAt);
+        return Date.parse(nextRunAt) || until;
+      });
+      const recheckTimes = rechecks.filter(Number.isFinite);
       // Named apart from the `perpetual` BOOLEAN this config carries: the flag
       // says the task drains, this says what its drain is doing right now.
       taskStatus.perpetualStatus = {
