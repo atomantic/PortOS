@@ -25,7 +25,7 @@ const SEED_CHARS = 700;
 const PREMISE_CHARS = 240;
 const TASTE_CHARS = 1500;
 const MAX_CLOSED = 10;
-const MATERIAL_CHARS = 16_000;
+const MATERIAL_CHARS = 10_000;
 const MEDIA_KIND = { image: 'image', clip: 'video' };
 const ONE = { image: 'one image', clip: 'one clip of about four seconds', text: 'one short text' };
 
@@ -57,9 +57,16 @@ export async function readCreativePlay({ timesPerDay }) {
   return { usedToday, hold };
 }
 
-const SEED_LABEL = { board: 'Mood board', mashup: 'Two mood boards', idea: "The owner's idea", unfinished: "The owner's unfinished work", explore: 'New ground' };
+// How each type of seed is named, and what the Mind does with it.
+const SEED = {
+  board: ['Mood board', 'A mood board gives light, materials, palette and mood, never the subject.'],
+  mashup: ['Two mood boards', 'Two mood boards give one new look that neither has: light, materials, palette and mood, never the subject.'],
+  idea: ["The owner's idea", 'In an idea, find the one moment that shows the whole of it.'],
+  unfinished: ["The owner's unfinished work", 'For an unfinished work, make the shot, scene or cover that makes the owner open it again.'],
+  explore: ['New ground', 'On new ground, take one strong position, so that a like or a dislike says something new.'],
+};
 
-const seedLine = (seed) => `seed ${JSON.stringify(seedNames(seed))} ${SEED_LABEL[seed.type]}: ${seed.refs
+const seedLine = (seed) => `seed ${JSON.stringify(seedNames(seed))} ${SEED[seed.type][0]}: ${seed.refs
   .map(({ label }, i) => `"${label}": ${trimToClause(seed.texts[i], SEED_CHARS)}`).join('\n  and ')}`;
 
 // One look and one subject, so the Mind can join the two.
@@ -72,6 +79,9 @@ async function chooseSeeds() {
 const asked = ({ text }) => `- ${text}`;
 const list = (heading, lines) => lines.length > 0 && [heading, ...lines].join('\n');
 
+// The wakes that carry the offer and have not used it. A Mind can name a tool it was never shown, so a call is checked here.
+const offered = new WeakSet();
+
 /** Offer `wake` one of four moves, with the seeds, taste, reactions and questions to make it from. A render the media policy refuses is not offered. */
 export async function buildCreativePlayPrompt(mediaPolicy, wake) {
   const kinds = Object.keys(ONE).filter((kind) => !MEDIA_KIND[kind] || mindMediaRule(mediaPolicy, MEDIA_KIND[kind], 'local') === 'allow');
@@ -79,32 +89,29 @@ export async function buildCreativePlayPrompt(mediaPolicy, wake) {
   const open = openQuestions(memory);
   const taste = renderTasteMemory(memory, { maxChars: TASTE_CHARS, headings: { like: 'The owner likes', dislike: 'The owner avoids' } });
   const moves = [
-    `- Make a sketch with creative.sketch: ${kinds.map((kind) => ONE[kind]).join(', or ')}. Start from a seed or from something of your own.`,
-    '- Connect two things with creative.sketch: show an idea, an unfinished work or new ground in the look of a mood board, and name both in `seed`.',
+    `- Make a sketch with creative.sketch: ${kinds.map((kind) => ONE[kind]).join(', or ')}. ${seeds.length ? 'Start from a seed or from something of your own.' : 'Start from something of your own.'}`,
+    ...(seeds.length > 1 ? ['- Connect the two seeds with creative.sketch: show the second in the look of the first, and name both in `seed`.'] : []),
     ...(open.length < MAX_OPEN_QUESTIONS ? ['- Ask with creative.ask-taste: one question about the owner\'s taste, only when the answer would change what you make next. Never one that is open or closed below, in any words.'] : []),
-    '- Do nothing. Doing nothing is a good result: nobody waits for this, and a sketch you do not care about is worth less than none. It needs no explanation.',
+    '- Do nothing. Doing nothing is a good result, and a sketch you do not care about is worth less than none. It needs no explanation.',
   ];
+  const material = fenceBlock('creative material', [
+    seeds.map(seedLine).join('\n'),
+    taste,
+    list('What the owner thought of the last sketches', ratings.map((row) => reactionLine({ ...row, premise: trimToClause(row.premise, PREMISE_CHARS) }))),
+    list('Questions that are open', open.map(asked)),
+    list('Questions that are closed', closedQuestions(memory).slice(0, MAX_CLOSED).map(asked)),
+  ].filter(Boolean).join('\n\n'), MATERIAL_CHARS);
   offered.add(wake);
   return [
     `# Room to play
-The owner turned creative play on, and no saved post or failed job waits for you. If anything else in this wake needs work, do that and leave this alone. Otherwise you may make ONE of these moves, once:
+If anything else in this wake needs work, do that and leave this alone. Otherwise you may make ONE of these moves, once:
 ${moves.join('\n')}
-What you make goes to the owner's Ideas page, and what they think of it comes back to you. Leave it there: do not announce it, do not ask for a reaction, and do not request another wake for it. A skipped or failed receipt is final for this wake.`,
-    `A mood board gives light, materials, palette and mood, never the subject; two boards give one new look that neither has. In an idea, find the one moment that shows the whole of it. For an unfinished work, make the shot, scene or cover that makes the owner open it again. On new ground, take one strong position, so that a like or a dislike says something new. The renderer never sees a seed: write everything it needs into the prompt.`,
+Do not announce what you make, do not ask for a reaction, and do not request another wake for it. A skipped or failed receipt is final for this wake.`,
+    ...(seeds.length ? [[...seeds.map(({ type }) => SEED[type][1]), 'The renderer never sees a seed: write everything it needs into the prompt.'].join(' ')] : []),
     oneSketchRules(kinds, { width: 768, height: 768 }),
-    UNTRUSTED_REFERENCE_NOTICE,
-    fenceBlock('creative material', [
-      seeds.map(seedLine).join('\n') || 'No seeds: the owner has no mood boards or ideas yet.',
-      taste,
-      list('What the owner thought of the last sketches', ratings.map((row) => reactionLine({ ...row, premise: trimToClause(row.premise, PREMISE_CHARS) }))),
-      list('Questions that are open', open.map(asked)),
-      list('Questions that are closed', closedQuestions(memory).slice(0, MAX_CLOSED).map(asked)),
-    ].filter(Boolean).join('\n\n'), MATERIAL_CHARS),
+    ...(material ? [UNTRUSTED_REFERENCE_NOTICE, material] : []),
   ].join('\n\n');
 }
-
-// The wakes that carry the offer and have not used it. A Mind can name a tool it was never shown, so a call is checked here.
-const offered = new WeakSet();
 
 async function readSettings() {
   const { getConfig } = await import('../cos/cosState.js');
