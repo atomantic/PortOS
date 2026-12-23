@@ -47,11 +47,14 @@ describe('ModelThroughputReport', () => {
     expect(screen.getByText('40.0')).toBeInTheDocument();
   });
 
-  it('shows the elapsed time for each context test beneath its rate', () => {
+  it('shows the first token, the warm-up and each context test to less than a second', () => {
     const measured = row('timed-model', {
+      meanTtftMs: 750.33, warmupMs: 1900,
       points: [point(512, 60, { totalMs: 800 }), point(4096, 40, { totalMs: 2400 })],
     });
     render(<ModelThroughputReport report={report([measured])} />);
+    expect(screen.getByText('750ms')).toBeInTheDocument();
+    expect(screen.getByText('1.9s')).toBeInTheDocument();
     expect(screen.getByText('800ms')).toBeInTheDocument();
     expect(screen.getByText('2.4s')).toBeInTheDocument();
   });

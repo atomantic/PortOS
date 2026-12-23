@@ -5,6 +5,7 @@ import { homedir } from 'os'
 import { join, basename, resolve, relative, isAbsolute, sep } from 'path'
 import { readdir, stat, copyFile, link, rm, rmdir } from 'fs/promises'
 import { dirSize, ensureDir } from '../../lib/fileUtils.js'
+import { assertDriveConnected } from '../../lib/mediaModels/driveConnection.js'
 import {
   dirIsMlx, selectPrimaryGguf, selectProjectorGguf, isShardedGguf, lmStudioPublisherRepo, quantFromGgufFilename
 } from '../../lib/localLlmDisk.js'
@@ -48,6 +49,8 @@ export async function getModelsDir() {
  */
 export async function listStoredModels() {
   const modelsDir = await getModelsDir()
+  // A chosen folder that is away must not pass for the default folder found in its place.
+  await assertDriveConnected(process.env.LM_STUDIO_MODELS_DIR || modelsDir)
   const root = await stat(modelsDir).then((entry) => entry.isDirectory(), (err) => {
     if (err?.code === 'ENOENT') return false
     throw err

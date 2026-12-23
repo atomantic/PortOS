@@ -11,7 +11,6 @@ vi.mock('../services/socket', async () => {
 vi.mock('../services/apiDashboard.js', () => ({
   getDashboardLayouts: vi.fn(),
   setActiveDashboardLayout: vi.fn(() => Promise.resolve({})),
-  getDailyDriverState: vi.fn(() => Promise.resolve(null)),
 }));
 vi.mock('../services/apiApps.js', () => ({ getApps: vi.fn(() => Promise.resolve([])) }));
 vi.mock('../services/apiSystem.js', () => ({

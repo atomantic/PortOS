@@ -38,8 +38,6 @@ const CASES = [
   ['./brainCrud.js', 'get', '/ideas?status=a&status=b'],
   ['./brainCrud.js', 'get', '/projects?status=a&status=b'],
   ['./brainDailyLog.js', 'get', '/daily-log?includeContent=1&includeContent=0'],
-  ['./brainDigest.js', 'get', '/digests?limit=1&limit=2'],
-  ['./brainDigest.js', 'get', '/reviews?limit=1&limit=2'],
   ['./brainImport.js', 'get', '/chatgpt/archive/x?preview=a&preview=b'],
   ['./brainOnThisDay.js', 'get', '/on-this-day?limit=1&limit=2'],
   ['./browser.js', 'get', '/downloads/x?attachment=1&attachment=0'],

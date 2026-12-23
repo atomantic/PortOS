@@ -3,6 +3,7 @@ import { Edit2, Trash2, Save, CheckCircle2, Library, MessageSquareText, Target }
 import AddToThreadButton from '../../../threads/AddToThreadButton';
 import DevelopAsMenu from '../../../threads/DevelopAsMenu';
 import DevelopedAsLinks from '../../../threads/DevelopedAsLinks';
+import IdeaMatchLine from '../../../threads/IdeaMatchLine';
 import { createGoal } from '../../../../services/apiGoals.js';
 import toast from '../../../ui/Toast';
 import Banner from '../../../ui/Banner';
@@ -57,7 +58,7 @@ const THREAD_KINDS = {
 
 export default function MemoryRecordCard({
   type, record, isSelected, basePath, search, confirmingDelete,
-  onMarkDone, onSendToCatalog, onEdit, onRequestDelete, onCancelDelete, onDelete, developedThreads,
+  onMarkDone, onSendToCatalog, onEdit, onRequestDelete, onCancelDelete, onDelete, developedThreads, ideaMatch,
 }) {
   const navigate = useNavigate();
   const readMemory = () => navigate(`${basePath}/memories/${encodeURIComponent(record.id)}${readerSearch(search, record.textMatch?.messageId)}`);
@@ -125,6 +126,7 @@ export default function MemoryRecordCard({
                 <DevelopIdeaButton idea={record} onQueued={id => navigate(`/brain/ideas?view=workbench&draft=${encodeURIComponent(id)}`)} />
               </div>
               <DevelopedAsLinks kind="brain.idea" id={record.id} threads={developedThreads || []} />
+              {ideaMatch && <IdeaMatchLine key={ideaMatch.project.id} match={ideaMatch} />}
             </>
           )}
 

@@ -94,27 +94,17 @@ describe('brainValidation.js', () => {
       expect(result.success).toBe(true);
       expect(result.data.version).toBe(1);
       expect(result.data.confidenceThreshold).toBe(0.6);
-      expect(result.data.dailyDigestTime).toBe('00:00');
-      expect(result.data.weeklyReviewDay).toBe('sunday');
     });
 
     it('should validate custom settings', () => {
       const settings = {
         version: 2,
         confidenceThreshold: 0.8,
-        dailyDigestTime: '08:30',
-        weeklyReviewTime: '17:00',
-        weeklyReviewDay: 'friday',
         defaultProvider: 'anthropic',
         defaultModel: 'claude-3'
       };
       const result = brainSettingsSchema.safeParse(settings);
       expect(result.success).toBe(true);
-    });
-
-    it('should reject invalid time format', () => {
-      const settings = { dailyDigestTime: '9:00' };
-      expect(brainSettingsSchema.safeParse(settings).success).toBe(false);
     });
 
     it('should reject confidenceThreshold outside 0-1', () => {

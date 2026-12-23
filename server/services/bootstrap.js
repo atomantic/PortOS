@@ -244,9 +244,8 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
           .catch((err) => logBootstrapFailure('❌ Image origin stamping init failed', err));
       },
       fillConversationText: async () => (await import('./brain/conversationText.js')).fillConversationText(),
-      // Brain digests/reviews call an AI provider, so the scheduler arms only
-      // once the server is listening and only acts when the user opted in
-      // (`scheduledReviewsEnabled`).
+      // Workbench drafts and Catalog idea reviews can call an AI provider, so these
+      // checks arm only once the server is listening; each acts only when it is on.
       startBrainScheduler: () => {
         void import('./brain/brainScheduler.js')
           .then(({ startBrainScheduler }) => startBrainScheduler())

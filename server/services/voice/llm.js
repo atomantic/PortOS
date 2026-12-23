@@ -72,6 +72,7 @@ export const resolveLlmEndpoint = async (providerId = DEFAULT_VOICE_BACKEND) => 
   // so a `provider: 'lmstudio'` install whose provider record is missing still
   // lands on LM Studio rather than being silently redirected to Ollama.
   const fallback = (LOCAL_FALLBACKS[providerId] || LOCAL_FALLBACKS[DEFAULT_VOICE_BACKEND])();
+  if (!LOCAL_FALLBACKS[providerId]) console.log(`⏭️ Voice model provider "${providerId}" is unavailable, using local ${fallback.providerName}`);
   return { apiBase: fallback.apiBase, apiKey: '', defaultModel: null, providerName: fallback.providerName };
 };
 

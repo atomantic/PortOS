@@ -2,7 +2,6 @@
 import { safeDate } from '../../../lib/fileUtils.js';
 import { linkIsRepo, normalizeRepoLinkFields } from '../../../lib/repoLinkFields.js';
 import { searchText } from '../brainSearchText.js';
-import { loadMeta } from './logStore.js';
 import {
   create, createRecordIndex, getAll, getById, isTombstone, now, query, remove,
   resolveRecordIndex, update, updateMany, updateManyWithBatchLog, updateWith,
@@ -100,9 +99,8 @@ export async function getInboxLog(options = {}) {
 }
 
 /**
- * Internal (unclamped) inbox read for server-side consumers — weekly review,
- * daily digest, Ask and voice search. getInboxPage clamps to 100 rows to bound
- * the HTTP route; internal callers that need a larger window must use this so
+ * Internal (unclamped) inbox read for server-side consumers — Ask and voice
+ * search. getInboxPage clamps to 100 rows to bound the HTTP route; internal callers that need a larger window must use this so
  * their own `limit` is honored instead of silently truncated (#21333).
  * Filters run against the summary index, so only matching bodies are read.
  *
@@ -208,7 +206,14 @@ export const updateProject = (id, data) => update('projects', id, data);
 export const deleteProject = (id) => remove('projects', id);
 
 // Ideas
-export const getIdeas = (filters) => filters ? query('ideas', filters) : getAll('ideas');
+// Ideas filed without a `status` are active; every status filter reads them so.
+const effectiveStatus = (type, status) => status || (type === 'ideas' ? 'active' : status);
+export const getIdeas = async (filters) => {
+  if (!filters) return getAll('ideas');
+  const { status, ...rest } = filters;
+  const ideas = await query('ideas', rest);
+  return status === undefined ? ideas : ideas.filter(idea => effectiveStatus('ideas', idea.status) === status);
+};
 export const getIdeaById = (id) => getById('ideas', id);
 export const createIdea = (data) => create('ideas', data);
 export const updateIdea = (id, data) => update('ideas', id, data);
@@ -430,7 +435,7 @@ export async function getEntityPage(type, options = {}) {
   const matching = rows.filter(([, summary]) => {
     if (!summary) return false;
     if (!includeArchived && summary.archived) return false;
-    if (status && summary.status !== status) return false;
+    if (status && effectiveStatus(type, summary.status) !== status) return false;
     if (sourceRefs && !sourceRefs.has(summary.sourceRef)) return false;
     // An imported conversation also matches by its whole archived text (conversationText.js).
     if (searchLower && !summary.searchableText.includes(searchLower) && !textMatchRefs?.has(summary.sourceRef)) return false;
@@ -528,11 +533,10 @@ export const deleteThread = (id) => remove('threads', id);
  */
 export async function getSummary() {
   const types = ['people', 'projects', 'ideas', 'admin', 'memories', 'buckets'];
-  const [typeRows, linkRows, inboxCounts, meta] = await Promise.all([
+  const [typeRows, linkRows, inboxCounts] = await Promise.all([
     Promise.all(types.map((type) => resolveRecordIndex(summaryIndex, type, 0))),
     resolveLinkSummaries(),
-    getInboxLogCounts(),
-    loadMeta()
+    getInboxLogCounts()
   ]);
   // Archived records are hidden everywhere else in Brain, so the header counts
   // exclude them too (summary rows carry the `archived` flag).
@@ -557,8 +561,6 @@ export async function getSummary() {
     activeIdeas: summaries.ideas.filter(i => !i.status || i.status === 'active').length,
     openAdmin: summaries.admin.filter(a => a.status === 'open').length,
     repos: links.filter(l => l.isRepo).length,
-    needsReview: inboxCounts.needs_review,
-    lastDailyDigest: meta.lastDailyDigest,
-    lastWeeklyReview: meta.lastWeeklyReview
+    needsReview: inboxCounts.needs_review
   };
 }

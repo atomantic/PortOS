@@ -342,6 +342,10 @@ async function fireCommission(commission, trigger) {
     const abilityAdapter = getAbilityAdapter(commission.targetAbility);
     if (!abilityAdapter) return skip('unknown-ability');
 
+    const { stageProviderProblem } = await import('../creativeDirector/agentBridge.js');
+    const providerProblem = await stageProviderProblem('plan', { commissionId });
+    if (providerProblem) return skip(providerProblem);
+
     const tasteResult = await resolveMusicTasteRecipe(commission);
     if (tasteResult?.status === 'unavailable') return skip(tasteResult.reason);
     startedTasteRecipe = tasteResult?.recipe || null;

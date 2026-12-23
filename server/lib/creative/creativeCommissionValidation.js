@@ -263,7 +263,7 @@ function refineGenerationForAbilityIfTargetPresent(data, ctx) {
 // (see agentBridge.js). Bounded to 120 chars like the CD project pin.
 export const creativeCommissionAssignmentSchema = z.object({
   effort: z.preprocess(v => v === '' ? undefined : v, z.enum(EFFORT_LEVELS).nullable().optional()),
-  providerId: z.string().trim().max(120).nullable().optional(),
+  providerId: z.string().trim().max(200).nullable().optional(),
   model: z.string().trim().max(120).nullable().optional(),
 });
 

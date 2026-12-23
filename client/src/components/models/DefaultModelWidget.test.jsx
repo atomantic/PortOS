@@ -9,9 +9,11 @@ vi.mock('../../services/socket', () => ({ default: {
   off: (event) => handlers.delete(event),
 } }));
 const api = vi.hoisted(() => ({ active: null }));
+const COMBINATION = 'claude.cli@example';
 const PROVIDERS = [
   { id: 'provider-a', name: 'Provider A', defaultModel: 'model-a', effort: 'medium' },
   { id: 'provider-b', name: 'Provider B', defaultModel: 'model-b' },
+  { id: 'selection-fast', name: 'Provider B Fast', defaultModel: 'model-b', executionSourceProviderId: 'provider-b' },
 ];
 vi.mock('../../services/apiDefaultModel.js', () => ({
   getActiveProvider: vi.fn(async () => api.active),
@@ -31,10 +33,11 @@ vi.mock('../../hooks/useProviderModels', async () => {
 });
 // The real selector's catalog and effort lookups are its own tests' concern.
 vi.mock('../ProviderModelSelector', () => ({
-  default: ({ providers, selectedProviderId, selectedModel, onProviderChange, onModelChange }) => (
+  default: ({ providers, selectedProviderId, selectedModel, onProviderChange, onModelChange, compose = true }) => (
     <>
       <select aria-label="Provider" value={selectedProviderId} onChange={(event) => onProviderChange(event.target.value)}>
         {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+        {(compose || selectedProviderId === COMBINATION) && <option value={COMBINATION}>Custom combination</option>}
       </select>
       <input aria-label="Model" value={selectedModel} onChange={(event) => onModelChange(event.target.value)} />
     </>
@@ -115,6 +118,56 @@ describe('DefaultModelWidget', () => {
 
     expect(setActiveProvider).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    view.unmount();
+  });
+
+  it('saves a Speed choice’s new model on its source provider, then activates the Speed record', async () => {
+    const view = render(<DefaultModelWidget />);
+    fireEvent.click(await screen.findByRole('button', { name: /system default/ }));
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'selection-fast' } });
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'model-c' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Set as system default/ }));
+    await save();
+
+    expect(updateProvider).toHaveBeenCalledWith('provider-b', { defaultModel: 'model-c' }, { silent: true });
+    expect(setActiveProvider).toHaveBeenCalledWith('selection-fast');
+    expect(vi.mocked(updateProvider).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(setActiveProvider).mock.invocationCallOrder[0]);
+    view.unmount();
+  });
+
+  it('only activates a Speed choice that keeps its provider defaults', async () => {
+    const view = render(<DefaultModelWidget />);
+    fireEvent.click(await screen.findByRole('button', { name: /system default/ }));
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'selection-fast' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Set as system default/ }));
+    await save();
+
+    expect(updateProvider).not.toHaveBeenCalled();
+    expect(setActiveProvider).toHaveBeenCalledWith('selection-fast');
+    view.unmount();
+  });
+
+  it('keeps a custom combination to this browser, and reopens on it', async () => {
+    const view = render(<DefaultModelWidget />);
+    fireEvent.click(await screen.findByRole('button', { name: /system default/ }));
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: COMBINATION } });
+    expect(screen.getByRole('checkbox', { name: /Set as system default/ })).toBeDisabled();
+    expect(screen.getByText('Save this combination as a preset to make it the system default.')).toBeInTheDocument();
+    await save();
+    expect(JSON.parse(localStorage.getItem(BROWSER_PICK_KEY))).toMatchObject({ providerId: COMBINATION });
+    expect(setActiveProvider).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /this browser/ }));
+    expect(await screen.findByLabelText('Provider')).toHaveValue(COMBINATION);
+    view.unmount();
+  });
+
+  it('does not offer a custom combination once it would be the system default', async () => {
+    const view = render(<DefaultModelWidget />);
+    fireEvent.click(await screen.findByRole('button', { name: /system default/ }));
+    expect(await screen.findByRole('option', { name: 'Custom combination' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Set as system default/ }));
+    expect(screen.queryByRole('option', { name: 'Custom combination' })).toBeNull();
     view.unmount();
   });
 

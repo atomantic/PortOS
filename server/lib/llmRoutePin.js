@@ -13,7 +13,7 @@ import { trimTo } from './textUtils.js';
 
 // Single source for the door check (`llmRoutePinSchema`) and the sanitizer.
 export const LLM_ROUTE_PIN_LIMITS = Object.freeze({
-  PROVIDER_ID_MAX: 100,
+  PROVIDER_ID_MAX: 200,
   MODEL_ID_MAX: 200,
   EFFORT_MAX: 20,
 });

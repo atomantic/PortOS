@@ -41,6 +41,16 @@ export const RETIRED_FEATURES = Object.freeze([
     dataDirs: Object.freeze(['cache/walzer-samples']),
     tables: Object.freeze([]),
   }),
+  // The Daily Driver card's first-visit and handled-today flags. Its one file sits at the
+  // top of data/, so it is listed among the data paths (removed with the same rm).
+  Object.freeze({
+    id: 'daily-driver',
+    label: 'Daily Driver',
+    retiredIn: 'v10.0.0',
+    description: 'The first-visit and handled-today flags behind the removed Daily Driver dashboard card.',
+    dataDirs: Object.freeze(['daily-driver.json']),
+    tables: Object.freeze([]),
+  }),
   Object.freeze({
     id: 'openclaw',
     label: 'OpenClaw',
@@ -55,6 +65,14 @@ export const RETIRED_FEATURES = Object.freeze([
     retiredIn: 'v10.0.0',
     description: 'Themes that a model wrote from your taste section summaries. What you like and avoid, on the Taste tab, replaces them.',
     dataDirs: Object.freeze(['insights/themes.json']),
+    tables: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: 'brain-digests',
+    label: 'Brain digests and weekly reviews',
+    retiredIn: 'v10.0.0',
+    description: 'The daily digests and weekly reviews a model wrote from your Brain, one per line as plain text. The Brain now asks one question a day instead.',
+    dataDirs: Object.freeze(['brain/digests.jsonl', 'brain/reviews.jsonl']),
     tables: Object.freeze([]),
   }),
 ]);

@@ -1,7 +1,21 @@
 /** Track catalog records in the PostgreSQL backend. */
 import { createLwwRecordDbBackend } from '../../lib/lwwRecordStore.js';
 import { query } from '../../lib/db.js';
+import { toPgJson } from '../../lib/pgJson.js';
 import { applyTrackPatch, buildTrackRecord, mergeTrackRecord, sanitizeTrack, summarizeTrack, TRACK_SEARCH_LYRICS_MAX } from './logic.js';
+
+/**
+ * Insert an imported project's track under its installation-scoped id, without replacing an existing
+ * one. False when the id already holds anything but the same live audio.
+ */
+export async function insertBundleTrack(client, { id, title, audioFilename }, timestamp) {
+  const record = buildTrackRecord({ title, audioFilename }, { id, now: timestamp });
+  const inserted = await client.query(`INSERT INTO tracks (id, title, data, created_at, updated_at, deleted, deleted_at)
+    VALUES ($1, $2, $3::jsonb, $4, $4, FALSE, NULL) ON CONFLICT (id) DO NOTHING RETURNING id`, [id, record.title, toPgJson(record), timestamp]);
+  if (inserted.rowCount === 1) return { created: true, ok: true };
+  const existing = (await client.query('SELECT data, deleted FROM tracks WHERE id = $1', [id])).rows[0];
+  return { created: false, ok: !!existing && !existing.deleted && existing.data?.audioFilename === audioFilename };
+}
 
 export const {
   list: listTracks,

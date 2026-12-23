@@ -91,7 +91,7 @@ export const persistentMindJournalEventSchema = z.object({
   // own reversal, and the panel says which it was.
   retiredBy: z.enum(['mind', 'user']).nullable(),
   provenance: z.object({
-    providerId: z.string().max(128).nullable(),
+    providerId: z.string().max(200).nullable(),
     model: z.string().max(500).nullable(),
     promptVersion: z.number().int().positive(),
     createdAt: z.string().datetime(),

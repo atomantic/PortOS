@@ -41,7 +41,7 @@ describe('MusicVideo editor page', () => {
     const heading = await screen.findByRole('heading', { level: 2, name: PROJECT.name });
     const header = within(heading.closest('header'));
     expect(header.getByRole('combobox', { name: 'Project' })).toHaveValue(PROJECT.id);
-    expect(header.getByRole('link', { name: 'Export project bundle (preview)' })).toHaveAttribute('download');
+    expect(header.getByRole('button', { name: 'Export project bundle (preview)' })).toBeEnabled();
     expect(header.getByRole('button', { name: 'Project settings' })).toBeInTheDocument();
     expect(await header.findByRole('button', { name: 'Editor layout' })).toBeInTheDocument();
     const timeline = await screen.findByRole('region', { name: 'Timeline' });

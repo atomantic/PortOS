@@ -267,6 +267,9 @@ export default function AgentCard({ agent, providers, onPause, onKill, onDelete,
           </div>
         )}
 
+        {agent.metadata?.providerNote && (
+          <p className="mb-2 text-xs text-port-warning">{agent.metadata.providerNote}</p>
+        )}
         <AgentConfigurationBadges agent={agent} providers={providers} />
         <AgentLiveActivity inactive={inactive} output={output} />
         <AgentCardBtw agent={agent} inactive={inactive} remote={remote} />

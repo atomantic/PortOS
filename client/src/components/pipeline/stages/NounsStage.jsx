@@ -41,6 +41,7 @@ import { useCanonPatch } from '../../../hooks/useCanonPatch';
 import useHydratedPreviewRoute from '../../../hooks/useHydratedPreviewRoute';
 import CanonCard from '../CanonCard';
 import ProviderModelSelector from '../../ProviderModelSelector';
+import { isCompositeProviderId } from '../../../lib/providers/providerRef.js';
 import MediaPreview from '../../media/MediaPreview';
 import { normalizeImage } from '../../media/normalize';
 import Drawer from '../../Drawer';
@@ -548,7 +549,7 @@ export default function NounsStage({ issue, series, onStageUpdate }) {
             emptyModelOption="Default model"
             alwaysShowModel
             disabled={extracting}
-            modelDisabled={extractProviderModels.length === 0}
+            modelDisabled={extractProviderModels.length === 0 && !isCompositeProviderId(extractProvider)}
             onProviderChange={(id) => { setExtractProvider(id); setExtractModel(''); }}
             onModelChange={setExtractModel}
           />

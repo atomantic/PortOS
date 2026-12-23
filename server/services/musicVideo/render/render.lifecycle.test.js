@@ -46,6 +46,7 @@ vi.mock('../../../lib/sseUtils.js', () => ({ broadcastSse: vi.fn(), attachSseCli
 vi.mock('../../../lib/ffmpeg.js', () => ({
   findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
   safeUnder: (root, name) => (name ? `${root}/${name}` : null),
+  STRIP_METADATA_ARGS: ['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1'],
   generateThumbnail: vi.fn(async (_path, jobId) => `${jobId}.jpg`),
   probeVideoDuration: vi.fn(async () => 30),
 }));

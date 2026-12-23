@@ -60,7 +60,7 @@ function normalizeCodeVideo(input) {
   }
   if (!sections.length && !input.providerId && !input.model && !input.generatedAt) return null;
   return {
-    providerId: typeof input.providerId === 'string' && input.providerId ? input.providerId.slice(0, 120) : null,
+    providerId: typeof input.providerId === 'string' && input.providerId ? input.providerId.slice(0, 200) : null,
     model: typeof input.model === 'string' && input.model ? input.model.slice(0, 200) : null,
     generatedAt: typeof input.generatedAt === 'string' && input.generatedAt ? input.generatedAt.slice(0, 40) : null,
     sections,

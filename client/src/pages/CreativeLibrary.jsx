@@ -11,10 +11,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
-import { Drama, Mountain, Package, Plus, Loader2, Sparkles, Library, Import, Clapperboard, Film, BookOpen, Wand2, UserPlus, ExternalLink, ScrollText } from '../components/icons';
+import { Drama, Mountain, Package, Plus, Loader2, Library, Import, Clapperboard, Film, BookOpen, Wand2, UserPlus, ExternalLink, ScrollText } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
-import MediaImage from '../components/MediaImage';
+import CardCover, { PICTURE_GRID_CLASS, useCardCover } from '../components/catalog/CardCover';
+import OwnershipNote from '../components/catalog/OwnershipNote';
 import CharacterCard from '../components/catalog/CharacterCard';
 import CatalogImageAction from '../components/catalog/CatalogImageAction';
 import StoryDraftDrawer from '../components/catalog/StoryDraftDrawer';
@@ -33,7 +34,7 @@ import { useCatalogTypes } from '../hooks/useCatalogTypes.jsx';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import useUrlParams from '../hooks/useUrlParams';
 import useCancelableDebounce from '../hooks/useCancelableDebounce';
-import { libraryById, ingredientPath, ingredientCoverUrl, usageSummary, CATALOG_NAV_TABS } from '../lib/creativeLibraries';
+import { libraryById, ingredientPath, usageSummary, CATALOG_NAV_TABS } from '../lib/creativeLibraries';
 import { formatCount } from '../lib/formatters';
 import { threadRefUrl } from '../lib/threadRefKinds';
 import { VideoCastLinksDisclosure } from '../components/musicVideo/cast/VideoCastLinks.jsx';
@@ -96,12 +97,8 @@ function StoryHeader({ story, library, onDraft, onAddExisting, onLinked }) {
 }
 
 function LibraryTile({ ingredient, to = ingredientPath(ingredient) }) {
-  const [generatedCover, setGeneratedCover] = useState(null);
   const name = ingredient.name || '(untitled)';
-  const persistedCover = ingredientCoverUrl(ingredient);
-  // Bridge the stale list row only until an authoritative cover/revision arrives.
-  const cover = generatedCover?.baseline === persistedCover && generatedCover?.revision === ingredient.updatedAt
-    ? generatedCover.src : persistedCover;
+  const [cover, onCover] = useCardCover(ingredient);
   const usage = usageSummary(ingredient.usage);
   return (
     <li className="min-w-0 flex flex-col bg-port-card border border-port-border rounded-lg overflow-hidden hover:border-port-accent/60">
@@ -109,21 +106,15 @@ function LibraryTile({ ingredient, to = ingredientPath(ingredient) }) {
         to={to}
         className="group flex flex-col flex-1 min-w-0"
       >
-        <div className="aspect-[3/4] w-full bg-port-bg flex items-center justify-center overflow-hidden">
-          {cover ? (
-            <MediaImage thumbnail src={cover} alt={name} className="w-full h-full object-cover" loading="lazy" />
-          ) : (
-            <Sparkles size={22} className="text-gray-600" aria-hidden="true" />
-          )}
-        </div>
+        <CardCover src={cover} alt={name} />
         <span className="flex flex-col gap-0.5 px-2.5 py-2 min-w-0">
-          <span className="text-sm text-white font-medium truncate">{name}</span>
-          <span className="text-[11px] text-gray-400 break-words">{ingredient.owningUniverse ? `Universe: ${ingredient.owningUniverse.name}` : 'Ownership needs review'}</span>
-          <span className="text-[11px] text-gray-500 truncate">{usage || 'Not used yet'}</span>
+          <span className="text-sm text-port-text font-medium truncate">{name}</span>
+          <OwnershipNote ingredient={ingredient} className="text-[11px] break-words" />
+          <span className="text-[11px] text-port-text-muted truncate">{usage || 'Not used yet'}</span>
         </span>
       </Link>
       <div className="p-2 border-t border-port-border">
-        <CatalogImageAction ingredient={ingredient} onCover={src => setGeneratedCover({ src, baseline: persistedCover, revision: ingredient.updatedAt })} />
+        <CatalogImageAction ingredient={ingredient} onCover={onCover} />
       </div>
     </li>
   );
@@ -403,7 +394,7 @@ export default function CreativeLibrary({ libraryId }) {
             {story && !urlQ ? `No ${library.label.toLowerCase()} in ${story.name} yet.` : urlQ || scope ? `No ${library.label.toLowerCase()} match this filter.` : library.empty}
           </div>
         ) : (
-          <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
+          <ul className={PICTURE_GRID_CLASS}>
             {page.items.map((it) => library.type === 'character'
               ? <CharacterCard key={it.id} ingredient={cards.cards[it.id] || it} onUpdated={cards.update} unavailable={!!cards.error || cards.missing.includes(it.id)} headingLevel={story ? 3 : 2}
                 to={`${ingredientPath(it)}?${new URLSearchParams({ returnTo: `${library.path}${searchParams.size ? `?${searchParams}` : ''}` })}`} />

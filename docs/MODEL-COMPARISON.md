@@ -1,6 +1,6 @@
 # Model Comparison
 
-Models → Comparison compares generations and peers across the install’s selectable provider inventory. Select models (search accepts comma-separated names and **Compare matching** selects the results), then toggle reasoning efforts. The chart overlays each model and effort’s newest available Artificial Analysis Intelligence Index score. It retains older results where a newer version hasn’t evaluated that configuration. Use **All scored models (no cost or speed required)** on the X axis to see scores even when the second metric is missing. Provider, model, effort, axis and height preferences persist locally. **Fit visible** tightens axes around the selected points. The linear cost scale includes free endpoints; log scale explicitly excludes zero.
+Models → Comparison compares generations and peers across the install’s selectable provider inventory. Open **Models, efforts and chart options** to select models (search accepts comma-separated names and **Compare matching** selects the results), reasoning efforts, the log scale and the chart height. Each company has one color; select companies in the legend to fade the others. The chart overlays each model and effort’s newest available Artificial Analysis Intelligence Index score. It retains older results where a newer version hasn’t evaluated that configuration. Use **All scored models (no cost or speed required)** on the X axis to see scores even when the second metric is missing. Provider, model, effort, axis and height preferences persist locally. **Fit axes to the points** tightens axes around the selected points. The linear cost scale includes free endpoints; log scale explicitly excludes zero.
 
 ## Data and methodology
 
@@ -22,7 +22,7 @@ The model overlay includes published v5.1 scores for Muse Glimmer 1.5 30B, Qwen4
 
 ## Research and persistence
 
-**Research all gaps** and **Research selected** expose the CoS on-demand research task. **Research selected** scopes the investigation strictly to models currently enabled in the comparison selector, while **Research all gaps** checks all coverage gaps across your selectable providers.
+**Research gaps** opens the CoS on-demand research task. Its scope is either all coverage gaps across your selectable providers, or only the models selected in the comparison.
 
 When the effort value guide says research is needed, **Research this model** queues a request for that model alone, including all of its supported efforts even when some are hidden by the chart filters. It uses the saved research provider and model, or the CoS default when none is saved; configure a browsing-capable agent with **Research settings**. The request may consume provider quota. Follow it in CoS Schedule: queuing a request does not mean the agent has finished, and a source may not publish every measurement.
 

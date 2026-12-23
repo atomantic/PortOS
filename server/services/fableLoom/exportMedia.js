@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { execFile } from '../../lib/childProcess.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
-import { findFfmpeg, findFfprobe, runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { findFfmpeg, findFfprobe, runFfmpegProcess, STRIP_METADATA_ARGS } from '../../lib/ffmpeg.js';
 import { atomicWrite } from '../../lib/fileCore.js';
 import { isPathInsideDir } from '../../lib/pathSafety.js';
 import { FABLELOOM_EXPORT_LIMITS } from '../../lib/fableLoom/fableLoomExport.js';
@@ -160,8 +160,7 @@ export async function prepareFableLoomExportMedia(bytes, kind, directory, option
   const bin = await findFfmpeg();
   if (!bin) throw refusal('EXPORT_FFMPEG_REQUIRED', 'Install ffmpeg and ffprobe before exporting video.');
   const inputArgs = ['-protocol_whitelist', 'file', '-f', 'mov', '-i', input];
-  const metadataArgs = ['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1'];
-  const common = ['-v', 'error', ...inputArgs, '-map', '0:v:0', '-map', '0:a:0?', ...metadataArgs];
+  const common = ['-v', 'error', ...inputArgs, '-map', '0:v:0', '-map', '0:a:0?', ...STRIP_METADATA_ARGS];
   let encoding;
   let filter;
   if (profile.id === 'source') {
@@ -185,13 +184,13 @@ export async function prepareFableLoomExportMedia(bytes, kind, directory, option
   if (profile.id !== 'source') {
     const poster = join(directory, 'poster.png');
     await encode(bin, ['-v', 'error', '-protocol_whitelist', 'file', '-i', output,
-      '-frames:v', '1', ...metadataArgs, '-threads', '1', poster], signal);
+      '-frames:v', '1', ...STRIP_METADATA_ARGS, '-threads', '1', poster], signal);
     result.poster = { bytes: await outputBytes(poster), extension: 'png', durationMs: 0 };
     if (options.includeWebm) {
       const webm = join(directory, 'clean.webm');
       // Encode from the prepared MP4 so audio and picture timing share the primary representation.
       await encode(bin, ['-v', 'error', '-protocol_whitelist', 'file', '-i', output,
-        '-map', '0:v:0', '-map', '0:a:0?', ...metadataArgs, '-c:v', 'libvpx-vp9', '-threads', '1',
+        '-map', '0:v:0', '-map', '0:a:0?', ...STRIP_METADATA_ARGS, '-c:v', 'libvpx-vp9', '-threads', '1',
         '-b:v', `${profile.videoKbps}k`, '-maxrate', `${profile.videoKbps}k`, '-bufsize', `${profile.videoKbps * 2}k`,
         '-c:a', 'libopus', '-b:a', `${profile.audioKbps}k`, '-fflags', '+bitexact',
         '-fs', String(FABLELOOM_EXPORT_LIMITS.maxAssetBytes), webm], signal);

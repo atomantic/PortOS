@@ -11,11 +11,13 @@ import { listStoryboards } from '../../services/apiStoryboards.js';
 import { listStorySessionsPage } from '../../services/apiStoryBuilder.js';
 
 const LIMIT = 200;
+// The most the works endpoint returns in one page.
+const FILM_LIMIT = 100;
 const asRows = (page) => (Array.isArray(page) ? page : Array.isArray(page?.items) ? page.items : []);
 
 // One entry per suite, in display order: `target` is the develop target kind, `name` reads a row's display name.
 const SUITES = [
-  { target: 'screenplay', label: 'Film', load: () => listWritersRoomWorks({ kind: 'screenplay', status: 'active', sort: 'recent', limit: LIMIT }, { silent: true }), name: (row) => row.title },
+  { target: 'screenplay', label: 'Film', load: () => listWritersRoomWorks({ kind: 'screenplay', status: 'active', sort: 'recent', limit: FILM_LIMIT }, { silent: true }), name: (row) => row.title },
   { target: 'music-video', label: 'Music Video', load: () => listMusicVideoProjectPicker({ limit: LIMIT }, { silent: true }), name: (row) => row.name },
   { target: 'storyboard', label: 'Storyboard', load: () => listStoryboards({ silent: true }), name: (row) => row.name },
   { target: 'story-builder', label: 'Story Builder', load: () => listStorySessionsPage({ limit: LIMIT }, { silent: true }), name: (row) => row.title },
@@ -44,7 +46,7 @@ export default function ExistingProjectPicker({ onPick, busy }) {
   }, []);
 
   return (
-    <div className="space-y-1">
+    <div className="basis-full space-y-1">
       <label htmlFor="develop-existing-project" className="sr-only">Link to an existing project</label>
       <EntityCombobox
         items={items}

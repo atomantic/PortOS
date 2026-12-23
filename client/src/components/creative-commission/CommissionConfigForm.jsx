@@ -17,6 +17,7 @@ import ProviderModelSelector from '../ProviderModelSelector';
 import { isProcessProvider } from '../../lib/providers/providerTypes';
 import { supportsToolFreeOneShot } from '../../lib/providers/providerSelection.js';
 import { getSketchWriter } from '../../services/apiCreativeCommission.js';
+import { isCompositeProviderId } from '../../lib/providers/providerRef';
 import { getProviders } from '../../services/apiProviders.js';
 import { getSettings } from '../../services/apiSystem.js';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';
@@ -596,6 +597,7 @@ function AssignmentPicker({ assignment, onChange, onEffortChange, toolFree = fal
   return (
     <ProviderModelSelector
       providers={providers}
+      composeMethods={toolFree ? ['api'] : ['cli', 'tui']}
       selectedProviderId={assignment.providerId || ''}
       selectedModel={assignment.model || ''}
       effort={assignment.effort || ''}
@@ -604,7 +606,7 @@ function AssignmentPicker({ assignment, onChange, onEffortChange, toolFree = fal
       onProviderChange={(id) => onChange({ providerId: id || '', model: '', effort: '' })}
       onModelChange={(model) => onChange({ ...assignment, model: model || '' })}
       label="Provider"
-      modelDisabled={availableModels.length === 0}
+      modelDisabled={availableModels.length === 0 && !isCompositeProviderId(assignment.providerId)}
       alwaysShowModel
       highlightToolUse={!toolFree}
       emptyProviderOption={toolFree ? 'Default (a local model)' : 'Install default (Creative Director assignment)'}

@@ -146,16 +146,18 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
   // Derived copies (subjects, previews, participants) live in the Timeline, Tribe (#12984),
   // and machine-local decision corpora (#23353).
   // Lazy: these reach settings/DB modules that most route suites (and boot) never need.
-  const [humanActivity, { deleteAutoTouchpoints }, { purgeMessageDecisionCorpora }] = await Promise.all([
+  const [humanActivity, { deleteAutoTouchpoints }, { purgeMessageDecisionCorpora }, { purgeTriageRules }] = await Promise.all([
     import('../services/humanActivity.js'),
     import('../services/tribe.js'),
     import('../services/decisionExamples.js'),
+    import('../services/messageTriageRules.js'),
   ]);
   await humanActivity.deleteEvents({ accountId: req.params.id });
   await deleteAutoTouchpoints({ accountId: req.params.id });
-  const remainingAccountCount = ((await messageAccounts.listAccounts()) ?? [])
-    .filter((account) => account.id !== req.params.id).length;
-  await purgeMessageDecisionCorpora(req.params.id, { remainingAccountCount });
+  const remainingAccounts = ((await messageAccounts.listAccounts()) ?? [])
+    .filter((account) => account.id !== req.params.id);
+  await purgeMessageDecisionCorpora(req.params.id, { remainingAccountCount: remainingAccounts.length });
+  await purgeTriageRules(req.params.id, { remainingTypes: remainingAccounts.map((account) => account.type) });
   await messageAccounts.deleteAccount(req.params.id);
   emitToOperatorsOn(req.app.get('io'), 'messages:changed', {});
   res.status(204).send();

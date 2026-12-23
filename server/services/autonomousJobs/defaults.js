@@ -119,7 +119,7 @@ You are acting as my Chief of Staff, preparing a daily briefing.
 Tasks to perform:
 1. Review the open user tasks (GET /api/cos/tasks/user) and summarize priorities
 2. Review the open internal CoS tasks (GET /api/cos/tasks/internal) to see what's already queued
-3. Check brain digest (GET /api/brain/digest/latest) for recent thought patterns
+3. Check the latest Brain captures (GET /api/brain/inbox?limit=20) for recent thought patterns
 4. Review CoS learning health (GET /api/cos/learning/summary) for system health
 5. Review today's CoS activity and accomplishments (GET /api/cos/activity/today)
 6. Check Claude Code changelog for new releases (GET /api/cos/claude-changelog). If there are newEntries, include a "Claude Code Updates" section listing each new version with a brief summary. Link to the release page for details.
@@ -423,7 +423,9 @@ const RETIRED_JOB_PROMPT_SHA256 = {
     // Ended "Save it as a CoS report." with no path or API, so the briefing was never saved.
     'f21c3349683cd7db881ae806a9a40ee584bd5f49f2aa98cabfc74d709040078d',
     // Read the learning insights route, removed with the advice layer.
-    'b75215a604e14357f8b97e373e7c23c5299f953dff5cf4940df7ccbfddd4ec1d'
+    'b75215a604e14357f8b97e373e7c23c5299f953dff5cf4940df7ccbfddd4ec1d',
+    // Read GET /api/brain/digest/latest, removed with the Brain digest.
+    '152cf36552312fd46a46261d584509fb9edd31a6f1d9e373f3f2ccd0d0239a94'
   ],
   'job-wiki-maintenance': ['d92d0f8526eb9475da7be61ccf94d1652bbf843615c1ffa383bf552c33bd3981'],
   'job-github-repo-maintenance': [

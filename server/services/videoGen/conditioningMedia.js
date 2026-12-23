@@ -197,7 +197,7 @@ async function materializeIngredientsReferences({
     if (!stillFfmpeg) {
       await cleanupTempFiles();
       throw new ServerError(
-        'ffmpeg is required to prepare still references for Ingredients mode — install it (brew install ffmpeg) and retry.',
+        'ffmpeg is required to prepare still references for Ingredients mode — install it from Settings → Software and retry.',
         { status: 400, code: 'IC_LORA_STILL_NEEDS_FFMPEG' },
       );
     }
