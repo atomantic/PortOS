@@ -891,6 +891,11 @@ describe('epic-decomposition reads (#5042)', () => {
       expect(await updateFields(data)).toEqual(shaped);
     });
 
+    it('lets a named field win over the same custom field key', async () => {
+      const fields = await createFields({ projectKey: 'PROJ', summary: 'Slice', customFields: { project: { key: 'OTHER' }, summary: 'Other' } });
+      expect(fields).toMatchObject({ project: { key: 'PROJ' }, summary: 'Slice' });
+    });
+
     it('keeps already-shaped values and an empty component list on update', async () => {
       expect(await updateFields({ priority: { id: '2' }, components: [{ name: 'API' }] }))
         .toEqual({ priority: { id: '2' }, components: [{ name: 'API' }] });
