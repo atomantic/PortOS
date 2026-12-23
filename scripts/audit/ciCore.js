@@ -178,9 +178,10 @@ function summarizeCancelled(runs, jobsByRunId) {
     const createdMs = attemptStartMs(run);
     let successorMs = Infinity;
     for (const other of runs) {
-      const otherMs = attemptStartMs(other);
+      // A later re-run of the successor must not hide when its first attempt arrived.
+      const otherMs = [Date.parse(runStart(other)), attemptStartMs(other)].find((ms) => ms > createdMs);
       // head_branch is nullable; an unknown branch matches nothing.
-      if (run.head_branch && otherMs > createdMs && otherMs < successorMs && concurrencyKey(other) === concurrencyKey(run)) successorMs = otherMs;
+      if (run.head_branch && other !== run && otherMs < successorMs && concurrencyKey(other) === concurrencyKey(run)) successorMs = otherMs;
     }
     const endMs = Math.max(...ran.map((job) => Date.parse(job.completed_at)).filter(Number.isFinite));
     // A run that finished before its successor existed held nothing.

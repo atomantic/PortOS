@@ -66,7 +66,8 @@ describe('audit:ci core', () => {
       { ...run(8, '02', 'cancelled'), run_attempt: 2, run_started_at: '2026-12-20T00:40:00Z' },
       run(4, '05', 'success'),
       run(3, '03', 'success', 'other'),
-      run(2, '01', 'cancelled'),
+      // Re-run much later; its first attempt is still what run 1 held.
+      { ...run(2, '01', 'cancelled'), run_attempt: 2, run_started_at: '2026-12-20T00:50:00Z' },
       run(1, '00', 'cancelled'),
     ];
     const job = (runner_id, start, end) => ({
