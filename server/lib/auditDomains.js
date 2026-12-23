@@ -66,7 +66,7 @@ export const CONSOLIDATED_AUDIT_DOMAINS = Object.freeze({
   },
   'test-quality-coverage': {
     label: 'Test quality and coverage', members: ['test-coverage', 'better-test-quality'],
-    mission: 'Check for a repository testing strategy doc first (for example docs/TESTING_STRATEGY.md, TESTING_STRATEGY.md, or testing strategy guidance in CONTRIBUTING.md/AGENTS.md) and honor its explicit PR/scheduled tiering, fix-forward boundaries and excluded test patterns. Identify important behavior within scope without regression coverage and tests that pass despite a broken contract. Prefer a public-boundary test that fails on the defect.',
+    mission: 'Check for a repository testing strategy doc first (for example docs/TESTING_STRATEGY.md, TESTING_STRATEGY.md, or testing strategy guidance in CONTRIBUTING.md/AGENTS.md) and honor its explicit PR/scheduled tiering, fix-forward boundaries and excluded test patterns. When the repository reports what its CI failures turned out to be (for example npm run audit:ci-outcomes), start from that report: its tests that only failed on intended changes are candidates to rewrite or delete, and each real bug a test caught is a candidate for the coding rule or review step that would catch it next time. Then identify important behavior within scope that can break without a test, rule or review step noticing, and tests that pass despite a broken contract. Prefer a public-boundary test that fails on the defect.',
     issueLabel: 'tests',
   },
   'performance-efficiency': {

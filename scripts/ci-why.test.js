@@ -74,6 +74,7 @@ describe('ci:why', () => {
     expect(text).toContain('also failing on 2 other branches: runs 103 (feat/c), 102 (feat/b); and on main: runs 104');
     expect(text).toContain('run: npm test --prefix server -- services/widget.test.js');
     expect(text).toContain('main is red: open issue #9');
+    expect(text).toContain('End the fixing commit with "CI-Failure: <label> <test file or job>". Labels: bug-run, bug-review,');
   });
 
   it('says only this branch for an unrelated failure, resolved from a pull request number', async () => {
@@ -126,6 +127,7 @@ describe('ci:why', () => {
       logs: {},
     });
     expect(superseded.text).toContain('No failed job in this run.');
+    expect(superseded.text).not.toContain('CI-Failure:');
   });
 
   it('never reports a failed read as an absence', async () => {

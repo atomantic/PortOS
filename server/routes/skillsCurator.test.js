@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { chmod, mkdir, readdir, readFile, rm, utimes, writeFile } from 'fs/promises';
+import { mkdir, readdir, readFile, rm, utimes, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { sha256Text } from '../lib/fileCore.js';
 import { request } from '../lib/testHelper.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
@@ -323,19 +324,17 @@ describe('mutation ledger', () => {
     await agentManage({ action: 'patch', name: 'deploy', oldString: 'Follow', newString: 'Run' });
     const [patch] = await ledger();
     const blobDir = join(skillsDir(), '.ledger_blobs');
-    const current = await readFile(join(skillsDir(), 'deploy', 'SKILL.md'), 'utf8');
+    const edited = `${await readFile(join(skillsDir(), 'deploy', 'SKILL.md'), 'utf8')}Hand edit.\n`;
+    await writeFile(join(skillsDir(), 'deploy', 'SKILL.md'), edited);
 
-    // The safety snapshot of a hand edit needs a new blob; a read-only blob store refuses it.
-    await writeFile(join(skillsDir(), 'deploy', 'SKILL.md'), `${current}Hand edit.\n`);
-    await chmod(blobDir, 0o500);
-    let refused;
-    try {
-      refused = await rollback(patch.id);
-    } finally {
-      await chmod(blobDir, 0o700);
-    }
+    // The safety snapshot of a hand edit needs a new blob. A directory in its place refuses it for
+    // every user and platform; root and Windows would write into a read-only store.
+    const blockedBlob = join(blobDir, sha256Text(edited));
+    await mkdir(blockedBlob);
+    const refused = await rollback(patch.id);
+    await rm(blockedBlob, { recursive: true });
     expect(refused.status).toBeGreaterThanOrEqual(500);
-    expect(await readFile(join(skillsDir(), 'deploy', 'SKILL.md'), 'utf8')).toBe(`${current}Hand edit.\n`);
+    expect(await readFile(join(skillsDir(), 'deploy', 'SKILL.md'), 'utf8')).toBe(edited);
     expect((await readLedgerEntries()).some((entry) => entry.action === 'rollback')).toBe(false);
 
     const ledgerEntries = await readLedgerEntries();
@@ -344,7 +343,7 @@ describe('mutation ledger', () => {
     const missing = await rollback(patch.id);
     expect(missing.status).toBe(409);
     expect(missing.body.code).toBe('SKILL_LEDGER_BLOB_MISSING');
-    expect(await readFile(join(skillsDir(), 'deploy', 'SKILL.md'), 'utf8')).toBe(`${current}Hand edit.\n`);
+    expect(await readFile(join(skillsDir(), 'deploy', 'SKILL.md'), 'utf8')).toBe(edited);
   });
 
   it('compacts no-op entries first, then the oldest, always keeping the newest, and sweeps old orphan blobs', async () => {
