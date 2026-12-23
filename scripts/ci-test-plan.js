@@ -27,6 +27,7 @@ import {
   suiteReasonsFor,
 } from './lib/ciPlanOutput.js';
 import { collectPlanInputs } from './lib/ciPlanInputs.js';
+import { DEPENDENCY_MANIFEST_RE, macosDependencyRisk } from './lib/ciPlanDependencies.js';
 import { changedReleaseVersion } from './release-version-change.js';
 
 /**
@@ -131,7 +132,8 @@ export function buildCiTestPlan(changedFiles, options = {}) {
     linuxContainment: gate((files) => touchesJobInputs(files, linuxContainmentInputs, LINUX_CONTAINMENT_PATH_RE)),
     supercolliderLive: gate((files) => touchesJobInputs(files, supercolliderLiveInputs, SUPERCOLLIDER_LIVE_PATH_RE)),
     dockerContainmentLive: gate((files) => touchesJobInputs(files, dockerContainmentLiveInputs, DOCKER_CONTAINMENT_LIVE_PATH_RE)),
-    macosNative: gate((files) => files.some((path) => MACOS_NATIVE_PATH_RE.test(path))),
+    macosNative: gate((files) => files.some((path) => MACOS_NATIVE_PATH_RE.test(path) && !DEPENDENCY_MANIFEST_RE.test(path))
+      || macosDependencyRisk(files, gatedFull ? gatedDependencyChanges : options.dependencyChanges)),
     nodeMinimum: gate((files) => files.some((path) => NODE_MINIMUM_PATH_RE.test(path))),
   };
 }

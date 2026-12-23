@@ -36,6 +36,7 @@ import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/h
 import {
   __resetGitHubDataCache,
   __resetGhCallBackoff,
+  __resetGhHealthCache,
   execGh,
   ghCallAccountingSnapshot,
   getGitHubAuthStatus,
@@ -78,6 +79,7 @@ describe('execGh', () => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     __resetGhCallBackoff();
+    __resetGhHealthCache();
   });
 
   afterEach(() => {
@@ -256,6 +258,7 @@ describe('execGh backoffKey', () => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     __resetGhCallBackoff();
+    __resetGhHealthCache();
   });
 
   afterEach(() => {
@@ -463,6 +466,7 @@ describe('execGh rate limit and call accounting', () => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     __resetGhCallBackoff();
+    __resetGhHealthCache();
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
 
@@ -470,6 +474,7 @@ describe('execGh rate limit and call accounting', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     __resetGhCallBackoff();
+    __resetGhHealthCache();
   });
 
   it('types a rate-limited exit and later quota refusals as HTTP 503 carrying retryAt', async () => {
@@ -697,6 +702,7 @@ describe('getPullRequestState', () => {
     vi.useRealTimers();
     vi.clearAllMocks();
     __resetGhCallBackoff();
+    __resetGhHealthCache();
   });
 
   const run = (prRef, drive) => {
@@ -769,6 +775,7 @@ describe('getIssueDispatchHint', () => {
     vi.useRealTimers();
     vi.clearAllMocks();
     __resetGhCallBackoff();
+    __resetGhHealthCache();
   });
 
   const run = (issueNumber, drive) => {
@@ -882,6 +889,7 @@ describe('GitHub repository sync account selection', () => {
     mock.spawn.mockReset();
     rmSync(reposFile(), { force: true });
     __resetGhCallBackoff();
+    __resetGhHealthCache();
     seedRepos({
       repos: { 'legacy-owner/old-repo': { fullName: 'legacy-owner/old-repo' } },
       secrets: {},

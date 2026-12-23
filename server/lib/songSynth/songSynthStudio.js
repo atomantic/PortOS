@@ -1,6 +1,6 @@
 /** Apply a Synth studio edit line to validated notes without executing authored code on the page. */
 import { applyPerformance } from './songSynthPerformance.js';
-import { SONG_SYNTH_DRUMS, SONG_SYNTH_WAVES, SONG_SYNTH_BUS_CONTROLS, SONG_SYNTH_VOICE_CONTROLS } from './songSynthLanguage.js';
+import { DEFAULT_DUCK_SOURCE, SONG_SYNTH_DRUMS, SONG_SYNTH_WAVES, SONG_SYNTH_BUS_CONTROLS, SONG_SYNTH_VOICE_CONTROLS } from './songSynthLanguage.js';
 import { arrangeScore } from './songSynthArrangement.js';
 import { validateSongSynthScore } from './songSynthScore.js';
 
@@ -25,7 +25,52 @@ export function writeStudio(source, settings) {
   return lines.join('\n');
 }
 
+/**
+ * Finds ducking that listens to a track the song does not have, which the
+ * engine plays as no ducking at all. It runs on the finished score because
+ * studio lanes and patches can add the track or change the source. A source
+ * the code names is refused. A missing default source is only a warning:
+ * saved songs may rely on it staying silent.
+ */
+function checkDuckSources(score, raw) {
+  const names = new Set(score.tracks.map((track) => track.name));
+  const existing = `Tracks: ${[...names].join(', ')}.`;
+  const missing = ({ duckBy = DEFAULT_DUCK_SOURCE }) => !names.has(duckBy);
+  const undipped = new Set();
+  for (const [trackIndex, track] of score.tracks.entries()) {
+    for (const [layerIndex, { bus }] of track.layers.entries()) {
+      if (!missing(bus)) continue;
+      // Studio lanes only append, so the compiled layers keep their places.
+      if (raw.tracks[trackIndex]?.layers[layerIndex]?.bus?.duckNamed) {
+        return { ok: false, error: `Track "${track.name}": duck() listens to a track named "${bus.duckBy}"; no track has that name. ${existing}` };
+      }
+      if (bus.duck) undipped.add(track.name);
+    }
+  }
+  for (const [index, group] of (score.groups ?? []).entries()) {
+    if (group.duck && missing(group)) undipped.add(`mix group ${group.name || index + 1}`);
+  }
+  return {
+    ok: true,
+    warning: undipped.size
+      ? `duck() listens to a track named "${DEFAULT_DUCK_SOURCE}" by default; no track has that name, so these play without ducking: ${[...undipped].join(', ')}. ${existing} Put the kick alone on a track named "${DEFAULT_DUCK_SOURCE}", or name its track: .duck(0.5, 0.18, "name").`
+      : '',
+  };
+}
+
+/**
+ * Checks a compile result and applies the source's studio line. Returns
+ * `{ ok: true, score, original?, warning }`, where `warning` is a problem the
+ * author should see that does not stop the song (or ''), or `{ ok: false, error }`.
+ */
 export function validateStudioScore(raw, source) {
+  const checked = applyStudio(raw, source);
+  if (!checked.ok) return checked;
+  const ducking = checkDuckSources(checked.score, raw);
+  return ducking.ok ? { ...checked, ...ducking } : ducking;
+}
+
+function applyStudio(raw, source) {
   const checked = validateSongSynthScore(raw);
   if (!checked.ok) return checked;
   try {

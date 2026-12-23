@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync } from 'fs';
 import { dirname, join } from 'path';
 import { getAlwaysRunTests } from './ciPlanRules.js';
 import { resolvePlanStages, uncoveredSuites, workflowLintSelected } from './pregateStages.js';
-import { downgradeFullPlan, focusedLocalPlan, RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './pregateFocusedPlan.js';
+import { downgradeFullPlan, focusedLocalPlan, OVERFLOW_RUN_LIMIT, PAGE_OWNER_CAP, RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './pregateFocusedPlan.js';
 
 import { planWith, usePregateFixture } from './pregateTestFixtures.js';
 
@@ -241,76 +241,128 @@ describe('focused local policy: referencing suites within two import hops', () =
   });
 
   it('caps suites per changed source and reports the overflow as skipped', async () => {
-    const files = Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP + 3 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"]));
+    const files = Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP + OVERFLOW_RUN_LIMIT + 1 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"]));
     const { tracked, read } = plant(files, ['server/services/x.js']);
     const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
     expect(local.server.files).toHaveLength(RELATED_SUITE_CAP);
-    expect(local.relatedOverflow).toEqual([{ source: 'server/services/x.js', count: 3, hop: 1 }]);
+    expect(local.relatedOverflow).toEqual([{ source: 'server/services/x.js', count: OVERFLOW_RUN_LIMIT + 1, hop: 1 }]);
     const skipped = uncoveredSuites(local);
     expect(skipped).toHaveLength(1);
     expect(skipped[0]).toMatchObject({ suite: 'related tests' });
-    expect(skipped[0].reason).toContain('3 suite(s) referencing server/services/x.js');
+    expect(skipped[0].reason).toContain('31 suite(s) referencing server/services/x.js');
+  });
+
+  it('runs every suite the caps left out when there are at most OVERFLOW_RUN_LIMIT of them (#25555)', async () => {
+    const files = Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP + OVERFLOW_RUN_LIMIT }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"]));
+    const { tracked, read } = plant(files, ['server/services/x.js']);
+    const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
+    expect(local.server.files).toHaveLength(RELATED_SUITE_CAP + OVERFLOW_RUN_LIMIT);
+    expect(local.relatedOverflow).toEqual([]);
+  });
+
+  it('selects the suites of the pages a client change reaches, at any depth, unless it reaches too many (#25555)', async () => {
+    const files = {
+      'client/src/components/film/Deep.jsx': '',
+      'client/src/components/film/Mid.jsx': "import Deep from './Deep';",
+      'client/src/components/film/Outer.jsx': "import Mid from './Mid';",
+      'client/src/pages/Film.jsx': "const Outer = lazy(() => import('../components/film/Outer'));",
+      'client/src/pages/Film.shot.test.jsx': 'export {};',
+      'client/src/pages/Film.test.jsx': 'export {};',
+      'client/src/pages/Film.browser.test.js': 'export {};',
+      'client/src/pages/FilmStock.jsx': '',
+      'client/src/pages/FilmStock.test.jsx': 'export {};',
+      'client/src/components/ui/Button.jsx': '',
+      ...Object.fromEntries(Array.from({ length: PAGE_OWNER_CAP + 1 }, (_, i) => [`client/src/pages/P${i}.jsx`, "import B from '../components/ui/Button';"])),
+      ...Object.fromEntries(Array.from({ length: PAGE_OWNER_CAP + 1 }, (_, i) => [`client/src/pages/P${i}.test.jsx`, 'export {};'])),
+    };
+    const { tracked, read } = plant(files);
+    const film = await focusedLocalPlan(plan(), tracked, ['client/src/components/film/Deep.jsx'], read);
+    expect(film.client.files.sort()).toEqual(['client/src/pages/Film.shot.test.jsx', 'client/src/pages/Film.test.jsx']);
+    expect(film.clientBrowser).toEqual({ edited: [], related: ['client/src/pages/Film.browser.test.js'] });
+    const shared = await focusedLocalPlan(plan(), tracked, ['client/src/components/ui/Button.jsx'], read);
+    expect(shared.client.files).toEqual([]);
+    // Together the change is too wide to run page suites, but the browser suite keeps its owner.
+    const both = await focusedLocalPlan(plan(), tracked, ['client/src/components/film/Deep.jsx', 'client/src/components/ui/Button.jsx'], read);
+    expect(both.client.files).toEqual([]);
+    expect(both.clientBrowser.related).toEqual(['client/src/pages/Film.browser.test.js']);
+  });
+
+  it('lists a same-stem client browser suite and separates an edited one (#25554)', async () => {
+    const files = {
+      'client/src/pages/MoodBoardDetail.jsx': '',
+      'client/src/pages/MoodBoardDetail.browser.test.js': 'export {};',
+      'client/src/pages/Other.browser.test.js': 'export {};',
+    };
+    const { tracked, read } = plant(files);
+    const source = await focusedLocalPlan(plan(), tracked, ['client/src/pages/MoodBoardDetail.jsx'], read);
+    expect(source.clientBrowser).toEqual({ edited: [], related: ['client/src/pages/MoodBoardDetail.browser.test.js'] });
+    const [skipped] = uncoveredSuites(source);
+    expect(skipped).toMatchObject({ suite: 'client browser suites' });
+    expect(skipped.remedy).toContain('cd client && PORTOS_TEST_MEMO=off npx --no-install vitest run --configLoader native src/pages/MoodBoardDetail.browser.test.js');
+    const edited = await focusedLocalPlan(plan(), tracked, ['client/src/pages/Other.browser.test.js'], read);
+    expect(edited.clientBrowser).toEqual({ edited: ['client/src/pages/Other.browser.test.js'], related: [] });
+    expect(edited.client.files).toEqual([]);
   });
 
   it('caps the second hop per source, ranks the importer\'s own suite first and reports the overflow', async () => {
     const files = {
       'server/lib/a.js': '',
       'server/lib/mid.js': "import './a.js';",
-      ...Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP + 2 }, (_, i) => [`server/aaa/s${String(i).padStart(2, '0')}.test.js`, "import '../lib/mid.js';"])),
+      ...Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP + OVERFLOW_RUN_LIMIT }, (_, i) => [`server/aaa/s${String(i).padStart(2, '0')}.test.js`, "import '../lib/mid.js';"])),
       'server/lib/mid.test.js': "import './mid.js';",
     };
     const { tracked, read } = plant(files);
     const local = await focusedLocalPlan(plan(), tracked, ['server/lib/a.js'], read);
     expect(local.server.files).toHaveLength(RELATED_SUITE_CAP);
     expect(local.server.files).toContain('server/lib/mid.test.js');
-    expect(local.relatedOverflow).toEqual([{ source: 'server/lib/a.js', count: 3, hop: 2 }]);
+    expect(local.relatedOverflow).toEqual([{ source: 'server/lib/a.js', count: OVERFLOW_RUN_LIMIT + 1, hop: 2 }]);
     const [skipped] = uncoveredSuites(local);
-    expect(skipped.reason).toContain('3 suite(s) two imports away from server/lib/a.js');
+    expect(skipped.reason).toContain('31 suite(s) two imports away from server/lib/a.js');
   });
 
   it('keeps a suite that factory-mocks a module the changed source imports when the first-hop cap bites', async () => {
     const files = {
       'server/services/x.js': "import { store } from '../lib/fileUtils.js';",
       'server/lib/fileUtils.js': '',
-      ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
+      ...Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
     };
-    files['server/routes/s39.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js', () => ({ readJSONFile: vi.fn() }));";
-    files['server/routes/s38.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js');";
+    files['server/routes/s59.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js', () => ({ readJSONFile: vi.fn() }));";
+    files['server/routes/s58.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js');";
     const { tracked, read } = plant(files);
     const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
     expect(local.server.files).toHaveLength(RELATED_SUITE_CAP);
-    expect(local.server.files).toContain('server/routes/s39.test.js');
-    expect(local.server.files).not.toContain('server/routes/s38.test.js');
-    expect(local.relatedOverflow).toEqual([{ source: 'server/services/x.js', count: 40 - RELATED_SUITE_CAP, hop: 1 }]);
+    expect(local.server.files).toContain('server/routes/s59.test.js');
+    expect(local.server.files).not.toContain('server/routes/s58.test.js');
+    expect(local.relatedOverflow).toEqual([{ source: 'server/services/x.js', count: 60 - RELATED_SUITE_CAP, hop: 1 }]);
   });
 
   it('does not rank a passthrough factory (importOriginal spread) as a load-breaking mock', async () => {
     const files = {
       'server/services/x.js': "import { store } from '../lib/fileUtils.js';",
-      ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
+      ...Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
     };
-    files['server/routes/s29.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js', async (importOriginal) => ({ ...(await importOriginal()), readJSONFile: vi.fn() }));";
+    files['server/routes/s59.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js', async (importOriginal) => ({ ...(await importOriginal()), readJSONFile: vi.fn() }));";
     const { tracked, read } = plant(files);
     const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
-    expect(local.server.files).not.toContain('server/routes/s29.test.js');
+    expect(local.server.files).not.toContain('server/routes/s59.test.js');
   });
 
   it('bounds a sealed factory at the next mock call of any shape, so a later passthrough does not hide it', async () => {
     const files = {
       'server/services/x.js': "import { store } from '../lib/fileUtils.js';",
-      ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
+      ...Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
     };
-    files['server/routes/s29.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js', () => ({ readJSONFile: vi.fn() }));\nvi.mock(import('../lib/other.js'), async (importOriginal) => ({ ...(await importOriginal()) }));";
+    files['server/routes/s59.test.js'] = "vi.mock('../services/x.js');\nvi.mock('../lib/fileUtils.js', () => ({ readJSONFile: vi.fn() }));\nvi.mock(import('../lib/other.js'), async (importOriginal) => ({ ...(await importOriginal()) }));";
     const { tracked, read } = plant(files);
     const local = await focusedLocalPlan(plan(), tracked, ['server/services/x.js'], read);
-    expect(local.server.files).toContain('server/routes/s29.test.js');
+    expect(local.server.files).toContain('server/routes/s59.test.js');
   });
 
   it('ranks same-directory suites after factory mocks and before the rest', async () => {
     const files = {
       'server/services/x.js': "import { store } from '../lib/fileUtils.js';",
       'server/services/x.test.js': "import './x.js';",
-      ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
+      ...Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`server/routes/s${String(i).padStart(2, '0')}.test.js`, "vi.mock('../services/x.js');"])),
       'server/services/zzNeighbor.test.js': "vi.mock('./x.js');",
     };
     const { tracked, read } = plant(files);
@@ -323,7 +375,7 @@ describe('focused local policy: referencing suites within two import hops', () =
     const files = {
       'server/services/github.js': "import { createCachedStore } from '../lib/fileUtils.js';",
       'server/services/jobs.js': "import './github.js';",
-      ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`server/aaa/s${String(i).padStart(2, '0')}.test.js`, "import '../services/jobs.js';"])),
+      ...Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`server/aaa/s${String(i).padStart(2, '0')}.test.js`, "import '../services/jobs.js';"])),
       'server/zzz/jobs.test.js': "vi.mock('../lib/fileUtils.js', () => ({ readJSONFile: vi.fn() }));\nimport '../services/jobs.js';",
     };
     const { tracked, read } = plant(files);
@@ -331,7 +383,7 @@ describe('focused local policy: referencing suites within two import hops', () =
     expect(local.server.files).toHaveLength(RELATED_SUITE_CAP);
     expect(local.server.files.length).toBeLessThanOrEqual(SECOND_HOP_RUN_CAP);
     expect(local.server.files).toContain('server/zzz/jobs.test.js');
-    expect(local.relatedOverflow).toEqual([{ source: 'server/services/github.js', count: 40 + 1 - RELATED_SUITE_CAP, hop: 2 }]);
+    expect(local.relatedOverflow).toEqual([{ source: 'server/services/github.js', count: 60 + 1 - RELATED_SUITE_CAP, hop: 2 }]);
   });
 
   it('names the command that runs the dropped suites from the owning workspace', async () => {
@@ -387,16 +439,16 @@ describe('focused local policy: referencing suites within two import hops', () =
     });
 
     it('caps readers per changed file, prefers suites spelling more changed files, and reports the overflow', async () => {
-      const files = Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP + 4 }, (_, i) => [`server/lib/a${String(i).padStart(2, '0')}.test.js`, "readFileSync('package.json')"]));
+      const files = Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP + OVERFLOW_RUN_LIMIT },(_, i) => [`server/lib/a${String(i).padStart(2, '0')}.test.js`, "readFileSync('package.json')"]));
       files['server/lib/zz.test.js'] = "readFileSync('package.json'); readFileSync('setup.ps1');";
       const { tracked, read } = plant(files, ['package.json', 'setup.ps1']);
       const local = await focusedLocalPlan(plan(), tracked, ['package.json', 'setup.ps1'], read);
       expect(local.server.files).toHaveLength(RELATED_SUITE_CAP);
       expect(local.server.files).toContain('server/lib/zz.test.js');
-      expect(local.relatedOverflow).toEqual([{ source: 'package.json', count: 5, hop: 'text' }]);
+      expect(local.relatedOverflow).toEqual([{ source: 'package.json', count: OVERFLOW_RUN_LIMIT + 1, hop: 'text' }]);
       const [skipped] = uncoveredSuites(local);
       expect(skipped).toMatchObject({ suite: 'related tests' });
-      expect(skipped.reason).toContain('5 suite(s) reading package.json as text');
+      expect(skipped.reason).toContain('31 suite(s) reading package.json as text');
     });
 
     it('answers a nested file by its full path, and by base name only while the name is rare', async () => {

@@ -102,9 +102,9 @@ describe('dependency override parity across manifests (#2848)', () => {
     // Each entry is scoped to the MAJOR LINE the flat override pins, so a package
     // pinned on two majors at once would need a per-major shape here first.
     const MINIMUM_SAFE = {
-      // ws 8.23.0 bounds pending automatic Pongs (upstream ace7248f); older
-      // releases let a peer that stops reading exhaust memory with Ping frames.
-      'ws': '8.23.0',
+      // GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525: bound inflate work
+      // after maxPayload and avoid quadratic buffered-chunk processing.
+      'ws': '8.23.4',
       // GHSA-52cp-r559-cp3m, then GHSA-5p4m-2wfm-xmqj (quadratic CPU in !!omap
       // resolution, CVE-2026-59870) which covers 4.0.0–4.3.0 — the previous 4.3.0
       // floor is itself vulnerable. GHSA-2883-xcg3-v3hh then covers 4.3.1,

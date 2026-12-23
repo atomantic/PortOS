@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { buildCiTestPlan } from './ci-test-plan.js';
 import { assertNodeVersion } from './checkNodeVersion.js';
-import { collectPathContractTests } from './lib/ciPlanInputs.js';
+import { collectDependencyChanges, collectPathContractTests } from './lib/ciPlanInputs.js';
 import { isPythonScript, runnerForTest } from './lib/ciPlanRules.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { downgradeFullPlan, focusedLocalPlan } from './lib/pregateFocusedPlan.js';
@@ -33,10 +33,10 @@ export const USAGE = `Usage: node scripts/pregate.js [--base <ref>] [--full] [--
   --full          opt into CI-selected broad suites locally
   --skip-lint     skip linting in both client and server workspaces
   --skip-db       leave the portos_test DB suite to CI (reported as not run)
-  --skip-browser  leave the cross-workspace browser suites to CI (reported as not run)
+  --skip-browser  leave the cross-workspace and edited client browser suites to CI (reported as not run)
   --skip-build    leave the client build and its bundle pin to CI (reported as not run)
   --skip-smoke    leave the server boot smoke to CI (reported as not run)
-  --plan-only     print the plan and stages without running them
+  --plan-only     print the plan, stages and selected suites without running them
   -h, --help      display this usage`;
 
 const SKIP_FLAGS = { '--skip-db': 'skipDb', '--skip-browser': 'skipBrowser', '--skip-build': 'skipBuild', '--skip-smoke': 'skipSmoke' };
@@ -138,6 +138,7 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
     });
     const { browserFiles, ...summary } = buildCiTestPlan(changedFiles, {
       trackedFiles: presentFiles,
+      dependencyChanges: collectDependencyChanges(changedFiles, { cwd: REPO_ROOT, baseSha }),
       pathContractTests,
       linuxContainmentInputs: [],
       supercolliderLiveInputs: [],
@@ -154,7 +155,8 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
     console.log('ℹ️ Local validation: lint, structural guards and focused tests only. Hosted CI owns broad coverage; pass --full for the complete CI plan locally.');
   }
 
-  describeBrowserSelection(plan.browser.files).forEach((line) => { console.log(line); });
+  const clientBrowser = plan.clientBrowser ?? { inClientStage: options.full && plan.client.mode !== 'skip' };
+  describeBrowserSelection(plan.browser.files, clientBrowser).forEach((line) => { console.log(line); });
 
   // Focused runs skip hygiene when the diff touches nothing it scans; --full always runs it.
   const hygiene = !downgraded || hygieneAffected(changedFiles, presentFiles);
@@ -217,6 +219,7 @@ async function main() {
     announceUncovered(uncovered, downgraded);
     stages.forEach((stage) => {
       console.log(`• ${stage.name}: ${describeStageCommand(stage)}`);
+      stage.files?.forEach((file) => { console.log(`    ${file}`); });
     });
     process.exit(0);
   }

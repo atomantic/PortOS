@@ -28,8 +28,10 @@ vi.mock('../../lib/childProcess.js', () => ({ spawn: (...args) => spawnMock(...a
 
 const {
   classifyGhProbe, ghRemedy, checkGhHealth, __resetGhHealthCache,
-  ensureForgeReachable, findPullRequestForBranch, execGh, __resetGhCallBackoff
+  ensureForgeReachable, findPullRequestForBranch, execGh, __resetGhCallBackoff,
+  getGitHubAuthStatus
 } = await import('./github.js');
+const { getPinnedGitHubAuth } = await import('./ghHealth.js');
 
 /** A fake `gh` child that emits the given outcome on the next tick. */
 function fakeChild({ code = 0, stderr = '', spawnError = null } = {}) {
@@ -443,5 +445,69 @@ describe('checkGhHealth credential keying and remedies (#23959)', () => {
     vi.setSystemTime(new Date('2026-01-01T00:01:01Z'));
     await checkGhHealth({ env: { GH_TOKEN: 'fake-dotcom-token' } });
     expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('getGitHubAuthStatus cache', () => {
+  const env = { PATH: '/mock/bin', GH_TOKEN: 'fake-token' };
+  const reply = ({ code = 0, stdout = 'octo-example', stderr = '' } = {}) => () => {
+    const child = fakeChild({ code, stderr });
+    queueMicrotask(() => { if (stdout) child.stdout.emit('data', Buffer.from(stdout)); });
+    return child;
+  };
+
+  beforeEach(() => {
+    __resetGhHealthCache();
+    __resetGhCallBackoff();
+    spawnMock.mockReset();
+    spawnMock.mockImplementation(reply());
+  });
+
+  it('starts one gh process for concurrent and repeated reads within 60 s', async () => {
+    const [first, second] = await Promise.all([getGitHubAuthStatus({ env }), getGitHubAuthStatus({ env })]);
+    expect(first).toMatchObject({ authenticated: true, login: 'octo-example' });
+    expect(second).toEqual(first);
+    await getGitHubAuthStatus({ env });
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 60_001);
+    await getGitHubAuthStatus({ env });
+    clock.mockRestore();
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a failed check on the next read', async () => {
+    spawnMock.mockImplementationOnce(reply({ code: 1, stdout: '', stderr: 'HTTP 401: Bad credentials' }));
+    await expect(getGitHubAuthStatus({ env })).resolves.toMatchObject({ authenticated: false });
+    await expect(getGitHubAuthStatus({ env })).resolves.toMatchObject({ authenticated: true });
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('misses for a changed token or config directory', async () => {
+    await getGitHubAuthStatus({ env });
+    await getGitHubAuthStatus({ env: { ...env, GH_TOKEN: 'other-fake-token' } });
+    await getGitHubAuthStatus({ env: { ...env, GH_CONFIG_DIR: '/mock/gh' } });
+    expect(spawnMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('always probes on the pinned path', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-token');
+    await getGitHubAuthStatus();
+    await getPinnedGitHubAuth();
+    await getPinnedGitHubAuth();
+    vi.unstubAllEnvs();
+    expect(spawnMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('lets the pinned probe replace or drop the cached account', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-token');
+    await getGitHubAuthStatus();
+    spawnMock.mockImplementation(reply({ stdout: 'other-example' }));
+    await getPinnedGitHubAuth();
+    await expect(getGitHubAuthStatus()).resolves.toMatchObject({ login: 'other-example' });
+    spawnMock.mockImplementation(reply({ code: 1, stdout: '', stderr: 'HTTP 401: Bad credentials' }));
+    await getPinnedGitHubAuth();
+    await expect(getGitHubAuthStatus()).resolves.toMatchObject({ authenticated: false });
+    vi.unstubAllEnvs();
   });
 });

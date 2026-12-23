@@ -152,6 +152,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
       canPlay: frameReady && !disabled && !!code.trim(),
       info: `PortOS Synth ${SYNTH_VERSION} · built-in sounds + local samples`,
       error: playError,
+      warning: accepted?.warning ?? '',
       playing,
       paused,
       busy: loadingPlay,
@@ -243,7 +244,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
         }
         // A newer compile started while this one was loading: keep that one.
         if (requestIdRef.current !== pending.requestId || !mountedRef.current) return;
-        setAccepted({ score: validated.score, engineScore: validated.engineScore, original: validated.original, source: pending.code });
+        setAccepted({ score: validated.score, engineScore: validated.engineScore, original: validated.original, warning: validated.warning, source: pending.code });
         if (mod.renderPeaks) {
           const token = ++peaksTokenRef.current;
           mod.renderPeaks(validated)

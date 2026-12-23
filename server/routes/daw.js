@@ -9,7 +9,7 @@ import { dawBounceSchema, dawCreateSchema, dawImportSchema, dawOpenTrackSchema, 
 import { createDawSession, deleteDawSession, getDawSession, listDawSessions, patchDawSession } from '../services/dawSessions/index.js';
 import { buildTrackLanes, importDawTrack } from '../services/dawSessions/importTrack.js';
 import { dawSunoSources, prepareDawIngredient, submitDawSuno } from '../services/dawSessions/suno.js';
-import { dawBounceSynthLanes } from '../services/dawSessions/synthScores.js';
+import { compileMissingSynthScores, dawBounceSynthLanes } from '../services/dawSessions/synthScores.js';
 import { attachSseClient, cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';
 import { readFile, unlink } from 'node:fs/promises';
 import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../lib/projectBundles/bundleUpload.js';
@@ -110,15 +110,16 @@ router.post('/sessions/:id/import-track', asyncHandler(async (req, res) => {
 
 router.post('/sessions/:id/bounce', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
-  const bounceOptions = validateRequest(dawBounceSchema, req.body ?? {});
+  const requested = validateRequest(dawBounceSchema, req.body ?? {});
   const sessionId = validateRequest(dawSessionId, req.params.id);
   const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, deleted: _deleted, bundleImport: _bundleImport, bounces: _bounces, ...arrangement } =
     await getDawSession(sessionId);
   if ((_bounces?.length ?? 0) >= 512) throw new ServerError('This session has reached its bounce history limit', { status: 409, code: 'DAW_BOUNCE_HISTORY_FULL' });
-  if (bounceOptions.laneIds?.some((id) => !arrangement.lanes.some((lane) => lane.id === id))) {
+  if (requested.laneIds?.some((id) => !arrangement.lanes.some((lane) => lane.id === id))) {
     throw new ServerError('Requested lane is missing from the session', { status: 400, code: 'VALIDATION_ERROR' });
   }
-  // Refuse a missing or unusable Synth score now rather than from the queue.
+  // Compile or refuse a missing or unusable Synth score now rather than from the queue.
+  const bounceOptions = await compileMissingSynthScores(arrangement, requested);
   dawBounceSynthLanes(arrangement, bounceOptions);
   const { jobId } = await enqueueJob({
     kind: 'daw-bounce', params: { arrangementVersion: LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions, arrangement, bounceOptions, sessionId },

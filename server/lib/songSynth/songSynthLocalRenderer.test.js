@@ -9,7 +9,7 @@ import { loadSynthLibraryAudio } from './songSynthLibraryAudio.js';
 import { validateStudioScore, writeStudio } from './songSynthStudio.js';
 import { encodeSongSynthWav, renderSongSynth } from './songSynthEngine.js';
 import { compileSongSynth } from './songSynthLanguage.js';
-import { renderDawSynthScore, renderLocalSongSynth } from './songSynthLocalRenderer.js';
+import { compileDawSynthSource, renderDawSynthScore, renderLocalSongSynth } from './songSynthLocalRenderer.js';
 import { SONG_SYNTH_EXAMPLE } from './songSynthReference.js';
 
 const dataRoot = () => lazyTempDataRoot('portos-synth-library-');
@@ -77,6 +77,23 @@ describe('local PortOS Synth rendering', () => {
     ]);
     expect(finished).toEqual(['first', 'third']);
   });
+});
+
+describe('compiling a DAW Synth lane the browser did not', () => {
+  it('takes a song larger than a sketch may be, in bytes and in operations', async () => {
+    const parts = Array.from({ length: 340 }, (_, i) => `const p${i} = note("c2 e2").sound("sine").gain(0.4).lpf(800).attack(0.01).release(0.2).room(0.2).pan(0.4);`);
+    const source = `${parts.join('\n')}\nexport default song({ bpm: 120, bars: 60 }, { p0, p339 });`;
+    expect(Buffer.byteLength(source)).toBeGreaterThan(32 * 1024);
+    expect(await compileDawSynthSource(source)).toEqual(compileSongSynth(source));
+  });
+
+  it('contains notation that expands without end', async () => {
+    const source = `export default song({ bpm: 120, bars: 1 }, { a: note("${'['.repeat(8)}c4${'*64]'.repeat(8)}") });`;
+    let ticks = 0;
+    const timer = setInterval(() => { ticks += 1; }, 5);
+    await expect(compileDawSynthSource(source)).rejects.toThrow(/^The local Synth compile/).finally(() => clearInterval(timer));
+    expect(ticks).toBeGreaterThan(3);
+  }, 40_000);
 });
 
 describe('DAW Synth lane rendering from a browser-compiled score', () => {

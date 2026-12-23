@@ -1,4 +1,4 @@
-/** Match a bounce's browser-compiled Synth scores to the session lanes that render them, and refuse unusable ones. */
+/** Match a bounce's compiled Synth scores to the session lanes that render them, compile absent ones and refuse unusable ones. */
 import { ServerError } from '../../lib/errorHandler.js';
 import { selectDawLanes } from '../../lib/daw/dawMixGraph.js';
 import { checkDawSynthScore } from '../../lib/songSynth/songSynthDawScore.js';
@@ -26,6 +26,27 @@ export function resolveSynthLaneMix(lane, score) {
   };
 }
 
+const scoreMissing = (lane, detail) => new ServerError(`Synth lane "${lane.name}" has no compiled score. ${detail}`, { status: 422, code: 'DAW_SYNTH_SCORE_MISSING' });
+
+/**
+ * `options` with a server-compiled score for each Synth lane the bounce renders
+ * that came without one. A supplied score is kept as sent, even a bad one, for
+ * `dawBounceSynthLanes` to refuse. Throws a request error naming the lane when
+ * its source is outside the restricted subset the server can compile.
+ */
+export async function compileMissingSynthScores(session, options) {
+  const synthScores = { ...options.synthScores };
+  const missing = selectDawLanes(session, options.laneIds).filter(isSynthLane(session)).filter((lane) => !Object.hasOwn(synthScores, lane.id));
+  if (!missing.length) return options;
+  const { compileDawSynthSource } = await import('../../lib/songSynth/songSynthLocalRenderer.js');
+  for (const lane of missing) {
+    synthScores[lane.id] = await compileDawSynthSource(lane.synthSource).catch((error) => {
+      throw scoreMissing(lane, `The server could not compile it: ${error.message.replace(/\.?$/, '.')} It compiles declarative songs only. Let the DAW compile other code in the browser, then bounce from there.`);
+    });
+  }
+  return { ...options, synthScores };
+}
+
 /**
  * The Synth lanes a bounce renders, each with its score and effective mix. Every
  * key of `options.synthScores` must name a live Synth lane of the session; a
@@ -41,9 +62,7 @@ export function dawBounceSynthLanes(session, options) {
     }
   }
   return selectDawLanes(session, options.laneIds).filter(match).map((lane) => {
-    if (!Object.hasOwn(scores, lane.id)) {
-      throw new ServerError(`Synth lane "${lane.name}" has no compiled score. Let it compile in the DAW, then bounce again.`, { status: 422, code: 'DAW_SYNTH_SCORE_MISSING' });
-    }
+    if (!Object.hasOwn(scores, lane.id)) throw scoreMissing(lane, 'Start the bounce again.');
     const checked = checkDawSynthScore(scores[lane.id], lane.synthSource);
     if (!checked.ok) throw new ServerError(`Synth lane "${lane.name}": ${checked.error}`, { status: 422, code: 'DAW_SYNTH_SCORE_INVALID' });
     return { lane, score: scores[lane.id], ...resolveSynthLaneMix(lane, checked.score) };

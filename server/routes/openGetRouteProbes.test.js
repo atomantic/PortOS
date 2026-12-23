@@ -4,7 +4,8 @@
  *
  * Every mounted GET that host control leaves open is called twice by a remote caller on a
  * password-free install, behind the real gates, with child processes, PTYs, PostgreSQL and
- * outbound HTTP doubled. The second call must spawn nothing and send no credential: gate the
+ * outbound HTTP doubled. The reads run as two concurrent passes, each settled once; the routes are
+ * read one at a time only to name an offender. The second call must spawn nothing and send no credential: gate the
  * route in lib/hostControlRoutes.js, or reuse the last probe for callers without host control
  * (`reuseProbe: !requestHasHostControl(req)`). A source scan cannot see this class, which was
  * fixed route by route (#21919, #23136, #24006, #24184, #24476, #24478) and kept returning.
@@ -145,7 +146,13 @@ const ROUTER_FACTORIES = {
   'prompts.js': 'createPortOSPromptsRoutes',
 };
 const CREDENTIAL_HEADER = /authorization|api-?key|token|cookie|secret|peer-auth/i;
-const HANG_MS = 5_000;
+// A read that is still unanswered after this is reported as unexercised. Generous because a first
+// read can parse the whole tree (api-docs events/asyncapi), which passed 5 s on a loaded host.
+const HANG_MS = 30_000;
+const CONCURRENCY = 16;
+// A pass is over when this long goes by without a new spawn or send.
+const QUIET_MS = 250;
+const QUIET_ROUNDS = 50;
 
 // Operator-only since #25250, and the open reads that reuse a probe for everyone else.
 const GATED = [
@@ -173,10 +180,19 @@ let mounts;
 let harness;
 let loopback;
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const settle = () => sleep(10);
+const workDone = () => work.spawns.length + work.sends.length;
+const quiet = async () => {
+  for (let round = 0, seen = -1; round < QUIET_ROUNDS && seen !== workDone(); round += 1) {
+    seen = workDone();
+    await sleep(QUIET_MS);
+  }
+};
 
-const serve = async (address) => {
-  const server = await loopback.startLoopbackServer(await harness.hostControlApp(address, mounts));
+// `settled: false` leaves the settling to the caller, which does it once for a whole pass.
+const serve = async (address, { routers = mounts, settled = true } = {}) => {
+  const server = await loopback.startLoopbackServer(await harness.hostControlApp(address, routers));
   servers.push(server);
   const origin = `http://127.0.0.1:${server.address().port}`;
   return async (path, headers = {}) => {
@@ -195,7 +211,7 @@ const serve = async (address) => {
       throw err;
     } finally {
       clearTimeout(timer);
-      await settle();
+      if (settled) await settle();
     }
   };
 };
@@ -205,6 +221,23 @@ const credentialed = ({ url, headers }) => {
   return url.includes(SECRET) || entries.some(([name, value]) => value && (CREDENTIAL_HEADER.test(name) || String(value).includes(SECRET)));
 };
 const credentialSends = () => work.sends.filter(credentialed);
+
+/** What repeating would cost: call it, run the reads, call the result for the work they did. */
+const meter = () => {
+  const spawned = work.spawns.length;
+  const sent = credentialSends().length;
+  return () => [
+    ...work.spawns.slice(spawned).map((command) => `spawned ${command}`),
+    ...credentialSends().slice(sent).map(({ url }) => `sent a credential to ${url}`),
+  ];
+};
+
+const pooled = async (items, run) => {
+  const queue = items.values();
+  await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
+    for (const item of queue) await run(item);
+  }));
+};
 
 const writeFixtures = async (dataDir) => {
   await mkdir(dataDir, { recursive: true });
@@ -287,34 +320,90 @@ const fixturePath = (path) => path
   .replace(/[{}]/g, '')
   .replace(/[:*][A-Za-z]+\??/g, 'fixture-id');
 
+/** Reads a path already read once, and reports the work this repeat did. */
+const repeatRead = async (get, path, wait) => {
+  const route = `GET ${path}`;
+  const repeated = meter();
+  await get(fixturePath(path));
+  await wait();
+  const unreviewed = repeated().filter((entry) => !PER_REQUEST_BY_DESIGN[route]?.includes(entry));
+  return unreviewed.length ? [`${route}: ${unreviewed.join('; ')}`] : [];
+};
+
+/** Reads each path, then reads it again and charges the repeat's work to it. */
+const readOneByOne = async (get, paths) => {
+  const offenders = [];
+  for (const path of paths) {
+    await get(fixturePath(path));
+    await settle();
+    await BACKGROUND_REFRESHES[`GET ${path}`]?.();
+    offenders.push(...await repeatRead(get, path, settle));
+  }
+  return offenders;
+};
+
+/** `get` must not settle per read. */
+const probeRepeatedReads = async (get, paths) => {
+  const unexercised = [];
+  await pooled(paths, async (path) => {
+    const first = await get(fixturePath(path));
+    if (first.status === null || (first.status === 404 && first.text.includes('Cannot GET'))) unexercised.push(`GET ${path}`);
+  });
+  await quiet();
+  for (const path of paths) await BACKGROUND_REFRESHES[`GET ${path}`]?.();
+  await quiet();
+
+  // A route with reviewed per-request work is repeated alone, so its allowance covers no other route.
+  const offenders = [];
+  const rest = [];
+  for (const path of paths) {
+    if (PER_REQUEST_BY_DESIGN[`GET ${path}`]) offenders.push(...await repeatRead(get, path, quiet));
+    else rest.push(path);
+  }
+  const repeated = meter();
+  await pooled(rest, (path) => get(fixturePath(path)));
+  await quiet();
+  const unattributed = repeated();
+  if (unattributed.length) {
+    const named = await readOneByOne(get, rest);
+    // Work that does not recur one route at a time still failed the repeat.
+    offenders.push(...(named.length ? named : [`no single route repeats it: ${unattributed.join('; ')}`]));
+  }
+  return { unexercised, offenders };
+};
+
 describe('open GET routes', () => {
   it('spawn nothing and send no credential on a repeated remote read', async () => {
-    const get = await serve(harness.REMOTE_ADDRESS);
+    const get = await serve(harness.REMOTE_ADDRESS, { settled: false });
     const open = getApiRouteCatalog().routes
-      .filter(({ method, path }) => method === 'GET' && !isHostControlRoute('GET', fixturePath(path)));
-    const offenders = [];
-    const unexercised = [];
-    for (const { path } of open) {
-      const route = `GET ${path}`;
-      const first = await get(fixturePath(path));
-      if (first.status === null || (first.status === 404 && first.text.includes('Cannot GET'))) unexercised.push(route);
-      await BACKGROUND_REFRESHES[route]?.();
-      const spawned = work.spawns.length;
-      const sent = credentialSends().length;
-      await get(fixturePath(path));
-      const repeated = [
-        ...work.spawns.slice(spawned).map((command) => `spawned ${command}`),
-        ...credentialSends().slice(sent).map(({ url }) => `sent a credential to ${url}`),
-      ];
-      const unreviewed = repeated.filter((entry) => !PER_REQUEST_BY_DESIGN[route]?.includes(entry));
-      if (unreviewed.length) offenders.push(`${route}: ${unreviewed.join('; ')}`);
-    }
+      .filter(({ method, path }) => method === 'GET' && !isHostControlRoute('GET', fixturePath(path)))
+      .map(({ path }) => path);
+    const result = await probeRepeatedReads(get, open);
     expect(open.length).toBeGreaterThan(500);
     // A route listed here is not covered: it never answered, or its mount did not serve it.
-    expect({ unexercised, offenders }).toEqual({ unexercised: [], offenders: [] });
+    expect(result).toEqual({ unexercised: [], offenders: [] });
   }, 300_000);
 
-  const workDone = () => work.spawns.length + work.sends.length;
+  it('names a route that works on every read, and fails on work no single route repeats', async () => {
+    const { execFile } = await import('node:child_process');
+    const { Router } = await import('../lib/http/index.js');
+    const router = Router();
+    let reads = 0;
+    router.get('/every', (_req, res) => { execFile('fixture-every', []); res.json({}); });
+    router.get('/quiet', (_req, res) => res.json({}));
+    router.get('/once', (_req, res) => {
+      reads += 1;
+      if (reads === 2) execFile('fixture-once', []);
+      res.json({});
+    });
+    const get = await serve(harness.REMOTE_ADDRESS, { routers: [['/api/fixture', router]], settled: false });
+
+    expect((await probeRepeatedReads(get, ['/api/fixture/every', '/api/fixture/quiet'])).offenders)
+      .toEqual(['GET /api/fixture/every: spawned fixture-every']);
+    expect((await probeRepeatedReads(get, ['/api/fixture/once'])).offenders)
+      .toEqual(['no single route repeats it: spawned fixture-once']);
+  });
+
   const peerCredential = async () => {
     const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await import('../lib/peer/peerHttpClient.js');
     return { [PEER_INSTANCE_HEADER]: PEER_ID, [PEER_AUTH_HEADER]: derivePeerAuthToken(SECRET, PEER_ID) };

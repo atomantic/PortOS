@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from '../lib/router/index.js';
 import { ChevronLeft, Clapperboard } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
+import PageSkeleton from '../components/ui/PageSkeleton';
+import SectionErrorBoundary from '../components/SectionErrorBoundary';
+import { lazyWithReload } from '../lib/lazyWithReload.js';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import useWorkDraftPersistence from '../components/writers-room/useWorkDraftPersistence';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
@@ -12,7 +15,6 @@ import useFilmPreviz from '../components/film/useFilmPreviz.js';
 import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
 import useFilmShotJobs from '../components/film/useFilmShotJobs.js';
 import useFilmWorkSync from '../components/film/useFilmWorkSync.js';
-import FilmWorkspace from '../components/film/FilmWorkspace';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
 import FilmImportNotices from '../components/film/shell/FilmImportNotices.jsx';
 import FilmDraftActions from '../components/film/shell/FilmDraftActions.jsx';
@@ -29,6 +31,9 @@ import { copyToClipboard } from '../lib/clipboard.js';
 import { filmGeneratorPath } from '../lib/filmFiling.js';
 import { formatDateTime } from '../lib/formatters';
 import useRecordTitle from '../hooks/useRecordTitle.js';
+
+// The library never shows the editor, so only an opened draft fetches it (#25545).
+const FilmWorkspace = lazyWithReload(() => import('../components/film/FilmWorkspace'));
 
 const NO_EVENTS = [];
 const link = 'inline-flex min-h-7 items-center text-xs text-port-accent hover:underline pointer-coarse:min-h-11';
@@ -204,57 +209,61 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         label="Discard screenplay changes"
         onDiscard={draft.discardAndExit}
       />
-      <FilmWorkspace
-        key={data.activeDraftVersionId}
-        workId={workId}
-        posterFile={data.posterFile ?? ''}
-        onSetPoster={setPoster}
-        scriptEditReset={scriptEditReset}
-        takes={takes}
-        setTakes={setTakes}
-        recording={recording}
-        setRecording={setRecording}
-        soundtrack={soundtrack}
-        finishing={finishing}
-        previz={previz}
-        development={development}
-        drafts={data.drafts || []}
-        activeDraftId={data.activeDraftVersionId || null}
-        stillJobs={stillJobs}
-        clipJobs={clipJobs}
-        plan={plan}
-        title={data.title}
-        moodBoardId={data.moodBoardId || null}
-        universeId={data.universeId || null}
-        body={draft.body}
-        shotId={shotId}
-        reading={script}
-        disabled={draft.switchingDraft}
-        saving={draft.saving}
-        onSave={draft.handleSave}
-        dirty={draft.dirty}
-        onChange={editBody}
-        onReplaceBody={replaceBody}
-        onView={onView}
-        playingShotRef={playingShotRef}
-        dockLayout={dock.layout}
-        mobileFocus={mobileFocus}
-        onDockLayoutChange={dock.setLayout}
-        castLoaded={castLoaded}
-        onLoadCast={() => setCastLoaded(true)}
-        missing={<p>Shot unavailable in this draft. <Link className={link} to={base}>Open from the start</Link></p>}
-        worldStyle={data.imageStyle?.prompt || ''}
-        imageStyle={data.imageStyle}
-        onStyleChange={saveStyle}
-        generateBlocked={draft.dirty || busy}
-        onGenerate={(kind, mediaPrompt, shot, referenceFiles = []) => {
-          const negativePrompt = kind === 'image' && data.imageStyle?.negativePrompt;
-          navigate(filmGeneratorPath(kind, workId, data.activeDraftVersionId, shot, finishing.frame, finishing.shots?.[shot?.sceneId]), {
-            state: { mediaPrompt, mediaReferenceFiles: referenceFiles,
-              ...(negativePrompt ? { imageStylePreset: { prompt: '', negativePrompt, additionLabel: 'Film style' } } : {}) },
-          });
-        }}
-      />
+      <SectionErrorBoundary label="Film editor" resetKey={data.activeDraftVersionId}>
+        <Suspense fallback={<div className="min-h-0 flex-1"><PageSkeleton header="none" label="Loading editor" sidebar={false} padded fullHeight /></div>}>
+          <FilmWorkspace
+            key={data.activeDraftVersionId}
+            workId={workId}
+            posterFile={data.posterFile ?? ''}
+            onSetPoster={setPoster}
+            scriptEditReset={scriptEditReset}
+            takes={takes}
+            setTakes={setTakes}
+            recording={recording}
+            setRecording={setRecording}
+            soundtrack={soundtrack}
+            finishing={finishing}
+            previz={previz}
+            development={development}
+            drafts={data.drafts || []}
+            activeDraftId={data.activeDraftVersionId || null}
+            stillJobs={stillJobs}
+            clipJobs={clipJobs}
+            plan={plan}
+            title={data.title}
+            moodBoardId={data.moodBoardId || null}
+            universeId={data.universeId || null}
+            body={draft.body}
+            shotId={shotId}
+            reading={script}
+            disabled={draft.switchingDraft}
+            saving={draft.saving}
+            onSave={draft.handleSave}
+            dirty={draft.dirty}
+            onChange={editBody}
+            onReplaceBody={replaceBody}
+            onView={onView}
+            playingShotRef={playingShotRef}
+            dockLayout={dock.layout}
+            mobileFocus={mobileFocus}
+            onDockLayoutChange={dock.setLayout}
+            castLoaded={castLoaded}
+            onLoadCast={() => setCastLoaded(true)}
+            missing={<p>Shot unavailable in this draft. <Link className={link} to={base}>Open from the start</Link></p>}
+            worldStyle={data.imageStyle?.prompt || ''}
+            imageStyle={data.imageStyle}
+            onStyleChange={saveStyle}
+            generateBlocked={draft.dirty || busy}
+            onGenerate={(kind, mediaPrompt, shot, referenceFiles = []) => {
+              const negativePrompt = kind === 'image' && data.imageStyle?.negativePrompt;
+              navigate(filmGeneratorPath(kind, workId, data.activeDraftVersionId, shot, finishing.frame, finishing.shots?.[shot?.sceneId]), {
+                state: { mediaPrompt, mediaReferenceFiles: referenceFiles,
+                  ...(negativePrompt ? { imageStylePreset: { prompt: '', negativePrompt, additionLabel: 'Film style' } } : {}) },
+              });
+            }}
+          />
+        </Suspense>
+      </SectionErrorBoundary>
     </PageLayout>
   );
 }

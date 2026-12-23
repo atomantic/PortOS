@@ -31,7 +31,6 @@
     "client/src/components/musicVideo/scene/SceneCard.browser.test.js": 4,
     "client/src/components/musicVideo/scene/SceneCard.framesAndPlayback.test.jsx": 2,
     "client/src/components/musicVideo/scene/SceneCard.test.jsx": 5,
-    "client/src/components/musicVideo/scene/SceneClipCoverageLayout.browser.test.js": 4,
     "client/src/components/musicVideo/shot/ShotFinalRender.test.jsx": 3,
     "client/src/components/musicVideo/stages/usePlanStageWiring.test.jsx": 4,
     "client/src/components/musicVideo/stages/useProduceStageWiring.media.test.jsx": 3,

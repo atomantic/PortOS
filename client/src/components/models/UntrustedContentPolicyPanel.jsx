@@ -7,6 +7,7 @@ import useListResource from '../../hooks/useListResource.js';
 import ProviderModelSelector from '../ProviderModelSelector';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
+import DraftNumber from '../ui/DraftNumber';
 import ActorPresetsEditor, { actorPresetsValid } from './ActorPresetsEditor.jsx';
 import { isUntrustedContentProvider, selectUntrustedContentProvider } from '../../../../server/lib/untrustedContentSelection.js';
 import {
@@ -69,9 +70,6 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
   const patch = fields => setConfig(current => source === 'defaults'
     ? { ...current, defaults: { ...current?.defaults, ...fields } }
     : { ...current, sources: { ...current?.sources, [source]: { ...current?.sources?.[source], ...fields } } });
-  const changeNumber = (name, value) => {
-    if (value !== '') patch({ [name]: Number(value) });
-  };
   // Removing the key is what re-inherits; writing a null/'' would pin the
   // source to an explicit empty value the resolver would then layer on.
   const clearField = name => {
@@ -144,10 +142,10 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
                 </div>
                 <div>
                   <label htmlFor="abuse-policy-jevMinMargin" className="block text-xs text-gray-400 mb-1">Minimum decision margin</label>
-                  <input id="abuse-policy-jevMinMargin" className={INPUT_CLASS} type="number" min={0} max={1} step={0.01}
-                    value={policy.jevMinMargin ?? defaults.jevMinMargin ?? ''}
-                    placeholder="Per-decision default"
-                    onChange={event => (event.target.value === '' ? clearField('jevMinMargin') : changeNumber('jevMinMargin', event.target.value))} />
+                  <DraftNumber value={policy.jevMinMargin ?? defaults.jevMinMargin} min={0} max={1} blankable
+                    onCommit={margin => (margin === undefined ? clearField('jevMinMargin') : patch({ jevMinMargin: margin }))}>
+                    {field => <input id="abuse-policy-jevMinMargin" className={INPUT_CLASS} type="number" step={0.01} placeholder="Per-decision default" {...field} />}
+                  </DraftNumber>
                 </div>
               </div>
               {effectiveValue('jevMode') === 'only' && <p className="text-xs text-port-warning">Only skips an item the scorer cannot separate instead of calling a provider. Skipped items are reported, never treated as &ldquo;no action needed&rdquo;.</p>}
@@ -194,7 +192,9 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
                 ].map(([name, label, min, max, step, fallback]) => (
                   <div key={name}>
                     <label htmlFor={`abuse-policy-${name}`} className="block text-xs text-gray-400 mb-1">{label}</label>
-                    <input id={`abuse-policy-${name}`} className={INPUT_CLASS} type="number" onInvalid={event => { event.currentTarget.closest('details').open = true; }} min={min} max={max} step={step} required value={policy[name] ?? defaults[name] ?? fallback} onChange={event => changeNumber(name, event.target.value)} />
+                    <DraftNumber value={policy[name] ?? defaults[name] ?? fallback} min={min} max={max} integer={step === 1} onCommit={limit => patch({ [name]: limit })}>
+                      {field => <input id={`abuse-policy-${name}`} className={INPUT_CLASS} type="number" onInvalid={event => { event.currentTarget.closest('details').open = true; }} step={step} required {...field} />}
+                    </DraftNumber>
                   </div>
                 ))}
               </div>

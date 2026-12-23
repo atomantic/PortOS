@@ -28,6 +28,7 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { AlertTriangle } from '../icons';
 import FormField from '../ui/FormField';
+import DraftNumber from '../ui/DraftNumber';
 import {
   CHARACTER_EVOLUTION_LIMITS,
   EVOLUTION_OUTCOMES,
@@ -200,31 +201,23 @@ function StageEvidence({ host, anchors, idPrefix, stageId, stageLabel, evidence,
         emptyLabel="No transition beat"
         onChange={(transitionId) => onPatch({ transitionId })}
       />
-      <FormField label="At issue" labelClassName={labelClass}>
-        <input
-          id={`${idPrefix}-${stageId}-issue`}
-          aria-label={named('At issue')}
-          type="number"
-          min={0}
-          max={CHARACTER_EVOLUTION_LIMITS.atIssue}
-          className={inputClass}
-          value={Number.isFinite(evidence?.atIssue) ? evidence.atIssue : ''}
-          placeholder="#"
-          onChange={(event) => {
-            const parsed = parseInt(event.target.value, 10);
-            // Clamp here rather than lean on `max`: on a number input `max` only
-            // fails constraint validation on submit, and this editor has no
-            // <form>, so an unclamped value would reach the wholesale series
-            // PATCH and 400 the entire save (same reason the transition editor
-            // beside it clamps).
-            onPatch({
-              atIssue: Number.isFinite(parsed)
-                ? Math.min(Math.max(parsed, 0), CHARACTER_EVOLUTION_LIMITS.atIssue)
-                : null,
-            });
-          }}
-        />
-      </FormField>
+      {/* The committed value is clamped, not only `max`-marked: with no <form>, an over-cap
+          number would reach the wholesale series PATCH and 400 the entire save. */}
+      <DraftNumber value={Number.isFinite(evidence?.atIssue) ? evidence.atIssue : undefined} min={0} max={CHARACTER_EVOLUTION_LIMITS.atIssue}
+        integer blankable onCommit={(atIssue) => onPatch({ atIssue: atIssue ?? null })}>
+        {(field) => (
+          <FormField label="At issue" labelClassName={labelClass}>
+            <input
+              id={`${idPrefix}-${stageId}-issue`}
+              aria-label={named('At issue')}
+              type="number"
+              className={inputClass}
+              placeholder="#"
+              {...field}
+            />
+          </FormField>
+        )}
+      </DraftNumber>
       <FormField label="Scene anchor" labelClassName={labelClass}>
         <input
           id={`${idPrefix}-${stageId}-anchor`}

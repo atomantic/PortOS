@@ -141,6 +141,12 @@ waits until every Synth lane it includes has compiled its current code, and
 names a lane that does not compile. Server-side Synth renders run one at a
 time; a bounce that starts during another render waits for it.
 
+An agent can bounce a full-length Synth lane without a browser. When a
+[bounce request](../API.md#local-daw-sessions) carries no compiled song for a
+lane, the server interprets the lane's source itself, still without running it
+as JavaScript. That covers declarative songs only. A song that uses functions
+or other JavaScript needs the browser to compile it.
+
 ### Mixer
 
 The **Mixer** panel below the timeline holds the master strip and the mix buses.

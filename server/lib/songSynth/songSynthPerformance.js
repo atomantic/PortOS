@@ -5,7 +5,7 @@ import { hashUnit, SONG_SYNTH_MASTER_CONTROLS, SONG_SYNTH_BUS_CONTROLS as bus, S
 export const EXPRESSION = { bend: { min: -24, max: 24 }, pressure: { min: 0, max: 2 }, brightness: { min: -6, max: 6 } };
 export const MOD_SOURCES = ['envelope', 'velocity', 'lfo', 'key', 'pressure'];
 export const MOD_TARGETS = ['pitch', 'filter', 'morph', 'amp', 'blend', 'pan', 'fm', 'pw', 'resonance', 'drive'];
-export const GROUP_CONTROLS = Object.fromEntries(Object.entries(bus).filter(([key]) => !['cut', 'delaysync', 'evolve', 'vocoder', 'vocattack', 'vocrelease', 'vocair'].includes(key)));
+export const GROUP_CONTROLS = Object.fromEntries(Object.entries(bus).filter(([key]) => !['cut', 'delaysync', 'evolve', 'vocoder', 'vocattack', 'vocrelease', 'vocair', 'gatedverb', 'gatetime'].includes(key)));
 export const AUTOMATION = Object.fromEntries(Object.entries({ ...voice, ...bus }).filter(([key, spec]) => !spec.values && !['cut', 'delaysync'].includes(key)));
 
 export const LIVE_EFFECTS = Object.fromEntries(Object.entries(bus).filter(([key]) => Object.hasOwn(AUTOMATION, key)));

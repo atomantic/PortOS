@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -7,7 +8,7 @@ vi.mock('../../lib/clipboard', () => ({
   copyToClipboard: (...a) => copyToClipboardMock(...a),
 }));
 
-import ImagePromptCandidates from './ImagePromptCandidates';
+import ImagePromptCandidates, { PromptCountInput } from './ImagePromptCandidates';
 
 const CANDIDATES = [
   { prompt: 'first candidate prompt', changes: [], runId: 'r1' },
@@ -16,6 +17,27 @@ const CANDIDATES = [
 
 beforeEach(() => {
   copyToClipboardMock.mockClear();
+});
+
+describe('PromptCountInput', () => {
+  // Catches a cleared box snapping back to the old count, so "2" became "42" and never committed.
+  it('keeps exactly the typed count, and restores it when left blank', async () => {
+    const onChange = vi.fn();
+    function Harness() {
+      const [count, setCount] = useState(4);
+      return <PromptCountInput id="count" value={count} onChange={(next) => { onChange(next); setCount(next); }} />;
+    }
+    const user = userEvent.setup();
+    render(<Harness />);
+    const input = screen.getByLabelText('Prompts');
+    await user.clear(input);
+    await user.type(input, '2');
+    expect(input).toHaveValue(2);
+    expect(onChange).toHaveBeenLastCalledWith(2);
+    await user.clear(input);
+    await user.tab();
+    expect(input).toHaveValue(2);
+  });
 });
 
 describe('ImagePromptCandidates', () => {

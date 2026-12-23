@@ -239,6 +239,34 @@ describe('UNCOVERED_SUITES', () => {
   });
 });
 
+describe('client browser suites (#25554)', () => {
+  const edited = ['client/src/pages/X.browser.test.js'];
+  const related = ['client/src/pages/Y.browser.test.js'];
+  const plan = planWith({ clientBrowser: { edited, related } });
+  const options = { ...DEFAULT_OPTIONS, skipLint: true };
+  const planned = (opts, chrome) => planPregateStages(plan, { options: { ...options, ...opts }, downgraded: true, baseSha: 'base' }, { clientBrowser: chrome });
+  const stageFiles = result => result.stages.find(({ suite }) => suite === 'clientBrowser')?.files;
+
+  it('runs the edited ones, and reports them with the reason when Chrome is missing or browsers are skipped', () => {
+    const ran = planned({}, { ok: true });
+    expect(stageFiles(ran)).toEqual(edited);
+    expect(ran.uncovered.map(({ reason }) => reason).join()).not.toContain(edited[0]);
+
+    for (const [opts, chrome, why] of [[{}, { ok: false, reason: 'Chrome not found' }, 'prerequisite missing: Chrome not found'], [{ skipBrowser: true }, null, 'skipped by --skip-browser']]) {
+      const blocked = planned(opts, chrome);
+      expect(stageFiles(blocked)).toBeUndefined();
+      const entry = blocked.uncovered.find(({ suite }) => suite === 'client browser suites');
+      expect(entry.reason).toContain(`${why}: ${edited[0]}, ${related[0]}`);
+      expect(entry.remedy).toContain('vitest run --configLoader native src/pages/X.browser.test.js src/pages/Y.browser.test.js');
+    }
+  });
+
+  it('says "none selected" only when neither browser group matches', () => {
+    expect(describeBrowserSelection([], { edited: [], related }).join('\n')).not.toContain('none selected');
+    expect(describeBrowserSelection([], { edited: [], related: [] }).join('\n')).toContain('none selected');
+  });
+});
+
 describe('describeBrowserSelection', () => {
   const selected = BROWSER_SUITES.slice(0, 10);
   const fidelity = BROWSER_FIDELITY_FILES[0];
@@ -355,6 +383,19 @@ describe('resource suite stages', () => {
     expect(names({})).toEqual(['scan', 'hygiene', 'lint', 'actionlint', 'shellcheck', 'server', 'client', 'build', 'smoke', 'browser', 'db', 'db']);
   });
 
+  it('runs the real native macOS probe and suite locally only on a selected Mac', () => {
+    const plan = planWith({ macosNative: true });
+    const stages = resolvePlanStages(plan, { platform: 'darwin' }).filter((stage) => stage.suite === 'macosNative');
+    expect(stages.map(describeStageCommand)).toEqual([
+      'python3 -I server/lib/darwinAgentSupervisor.py --probe',
+      'npm test --prefix server -- --run lib/windowsAgentProcess.darwin.test.js',
+    ]);
+    expect(stages[1].env).toMatchObject({ PORTOS_TEST_MEMO: 'off', CI_SHARD: undefined });
+    expect(uncoveredSuites(plan, { platform: 'darwin', downgraded: true })).toEqual([]);
+    expect(resolvePlanStages(plan, { platform: 'linux' }).some(s => s.suite === 'macosNative')).toBe(false);
+    expect(resolvePlanStages(planWith(), { platform: 'darwin' }).some(s => s.suite === 'macosNative')).toBe(false);
+  });
+
   it('plans no resource stage the planner did not select', () => {
     expect(resolvePlanStages(planWith(), { databaseEnv }).map((stage) => stage.suite)).toEqual(['scan', 'hygiene', 'server']);
   });
@@ -372,8 +413,8 @@ describe('uncoveredSuites', () => {
       .toEqual([{ suite: 'supercolliderLive', reason: 'needs a native Linux Docker engine on amd64 and arm64', remedy: UNCOVERED_SUITES.supercolliderLive }]);
     expect(uncoveredSuites(planWith({ dockerContainmentLive: true })))
       .toEqual([{ suite: 'dockerContainmentLive', reason: 'needs a real Docker engine and pulls the pinned Node image', remedy: UNCOVERED_SUITES.dockerContainmentLive }]);
-    expect(uncoveredSuites(planWith({ macosNative: true })))
-      .toEqual([{ suite: 'macosNative', reason: 'a dedicated macOS CI job; the focused local stages do not select it', remedy: UNCOVERED_SUITES.macosNative }]);
+    expect(uncoveredSuites(planWith({ macosNative: true }), { platform: 'linux' }))
+      .toEqual([{ suite: 'macosNative', reason: 'requires a real macOS launchd domain', remedy: UNCOVERED_SUITES.macosNative }]);
     expect(uncoveredSuites(planWith())).toEqual([]);
   });
 

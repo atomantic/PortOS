@@ -2,7 +2,7 @@
  * MeatSpace health, genome, POST, memory-practice, and atomic POST training-run APIs.
  */
 
-import { request } from './apiCore.js';
+import { request, singleFlightRead, invalidateReads } from './apiCore.js';
 
 // MeatSpace - Genome
 export const getGenomeSummary = (options = {}) => request('/meatspace/genome', options);
@@ -314,20 +314,24 @@ export const getTrainingStats = (days, options) => request(`/meatspace/post/trai
 // MeatSpace - POST Morse Trainer progress (server-side Koch level, round history,
 // accuracy/WPM trends, per-character confusion matrix). Callers own their error
 // UI (fire-and-forget from the trainer), so pass { silent: true }.
-export const submitMorseRound = (data, options = {}) => request('/meatspace/post/morse/rounds', {
+const afterMorseWrite = (write) => write
+  .finally(() => invalidateReads('/meatspace/post/morse/progress'));
+export const submitMorseRound = (data, options = {}) => afterMorseWrite(request('/meatspace/post/morse/rounds', {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
-});
-export const getMorseProgress = (days, options = {}) => request(
-  `/meatspace/post/morse/progress${days != null ? `?${new URLSearchParams({ days })}` : ''}`,
-  options
-);
-export const updateMorseLevel = (data, options = {}) => request('/meatspace/post/morse/level', {
+}));
+export const getMorseProgress = (days, options = {}) => {
+  const query = days != null ? `?${new URLSearchParams({ days })}` : '';
+  const { signal, ...shared } = options;
+  return singleFlightRead(`/meatspace/post/morse/progress${query}`,
+    () => request(`/meatspace/post/morse/progress${query}`, shared), options, { signalSafe: true });
+};
+export const updateMorseLevel = (data, options = {}) => afterMorseWrite(request('/meatspace/post/morse/level', {
   method: 'PUT',
   body: JSON.stringify(data),
   ...options
-});
+}));
 
 // Life Calendar
 export const getLifeCalendar = (options) => request('/meatspace/calendar', options);

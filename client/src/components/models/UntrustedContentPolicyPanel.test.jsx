@@ -210,7 +210,12 @@ describe('content safety policy configuration', () => {
     } });
     render(<UntrustedContentPolicyPanel />);
     fireEvent.change(await screen.findByLabelText('Source'), { target: { value: 'email' } });
-    fireEvent.change(screen.getByLabelText('Minimum decision margin'), { target: { value: '' } });
+    const margin = screen.getByLabelText('Minimum decision margin');
+    fireEvent.change(margin, { target: { value: '' } });
+    expect(margin).toHaveValue(null);
+    // Leaving the blank box shows what the source now inherits (nothing here).
+    fireEvent.blur(margin);
+    expect(margin).toHaveValue(null);
     fireEvent.change(screen.getByLabelText('Local scorer'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
     // Re-inheriting means the KEY is gone: a persisted null would be layered on

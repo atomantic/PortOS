@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -327,6 +327,56 @@ describe.skipIf(!limiterFfmpeg)('bouncing Synth lanes from the score the browser
   }, 60_000);
 });
 
+describe('bouncing Synth lanes no browser compiled', () => {
+  // Sparse, so 96 seconds render quickly.
+  const longSong = `import { note, chord, sine, song } from "portos-synth";
+const lead = note("<c4 e4> ~ ~ ~").sound("sine").lpf(sine.range(400, 4000).slow(8)).gain(1 / 4);
+const pad = chord("<Am7 F>").slow(8).sound("triangle").release(0.2);
+export default song({ bpm: 120, bars: 48 }, { lead, 0.5: { pad } });`;
+  const queueBounce = async (lanes, body = {}) => {
+    const { id } = await create({ title: 'Headless', lanes });
+    return api('post', `/sessions/${id}/bounce`, { format: 'wav', ...body });
+  };
+
+  it.skipIf(!limiterFfmpeg)('renders a lane over 90 seconds to the WAV the ordinary compiler\'s score gives', async () => {
+    const lane = { ...synthLane('lead', longSong), synthMix: { levels: { pad: 0.5 } } };
+    const wavs = [];
+    for (const body of [{}, { synthScores: { lead: browserScore(longSong) } }]) {
+      const queued = await queueBounce([lane], body);
+      expect(queued.status).toBe(202);
+      const result = await runQueued(queued.body.jobId);
+      expect(result.durationSec).toBeCloseTo(96, 3);
+      wavs.push(await readFile(join(PATHS.music, result.audioFilename)));
+    }
+    // Audible past the sketch limit: the last six seconds of 24-bit stereo.
+    expect(wavs[0].subarray(-48_000 * 6 * 6).some((byte) => byte !== 0)).toBe(true);
+    expect(wavs[0].equals(wavs[1])).toBe(true);
+  }, 60_000);
+
+  it('queues the ordinary compiler\'s score of a full arrangement, for the lanes that need one', async () => {
+    const { song } = SONG_SYNTH_DEMOS.find(({ title }) => title === 'Relay Choir');
+    const supplied = { ...browserScore(longSong), title: 'From the browser' };
+    const queued = await queueBounce([
+      synthLane('demo', song), synthLane('sent', longSong), { ...synthLane('quiet', 'not a song'), muted: true },
+    ], { synthScores: { sent: supplied } });
+    expect(queued.status).toBe(202);
+    expect(jobs.get(queued.body.jobId).params.bounceOptions.synthScores).toEqual({ demo: browserScore(song), sent: supplied });
+  });
+
+  it.each([
+    ['JavaScript the server would have to run', longSong.replace('chord("<Am7 F>")', '(() => chord("Am7"))()'), 'Line 3:'],
+    ['a song over the session limit', longSong.replace('bars: 48', 'bars: 10801'), 'at most 21600 seconds'],
+  ])('refuses %s, naming the lane', async (_kind, source, message) => {
+    const before = jobs.size;
+    const refused = await queueBounce([synthLane('lead', source)]);
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({ code: 'DAW_SYNTH_SCORE_MISSING' });
+    expect(refused.body.error).toContain('Synth lane "Synth lead"');
+    expect(refused.body.error).toContain(message);
+    expect(jobs.size).toBe(before);
+  });
+});
+
 it.skipIf(!limiterFfmpeg)('records a bounce and carries its mix, stems and output track through a bundle', async () => {
   await mkdir(PATHS.music, { recursive: true });
   const sourceName = `fictional-${randomUUID()}.wav`;
@@ -359,7 +409,7 @@ it.skipIf(!limiterFfmpeg)('records a bounce and carries its mix, stems and outpu
   } finally { await closeLoopbackServer(server); }
 }, 30000);
 
-it('refuses a missing, malformed, oversized or misplaced Synth score before queueing', async () => {
+it('refuses a malformed, oversized or misplaced Synth score before queueing', async () => {
   const song = 'import { note, song } from "portos-synth"; export default song({ bpm: 120, bars: 1 }, { lead: note("c4") });';
   const { id } = await create({
     title: 'Refusals', lanes: [synthLane('lead', song), { id: 'vox', name: 'Vox', kind: 'audio', clips: [] }, { ...synthLane('quiet', song), muted: true }],
@@ -367,11 +417,7 @@ it('refuses a missing, malformed, oversized or misplaced Synth score before queu
   const bounce = (body) => api('post', `/sessions/${id}/bounce`, body);
   const before = jobs.size;
 
-  const missing = await bounce({});
-  expect(missing.status).toBe(422);
-  expect(missing.body).toMatchObject({ code: 'DAW_SYNTH_SCORE_MISSING' });
-  expect(missing.body.error).toContain('Synth lead');
-
+  // The server could compile this lane, but never replaces a score it was sent.
   const malformed = await bounce({ synthScores: { lead: { format: 'portos-song-synth', version: 1, bpm: 0 } } });
   expect(malformed.status).toBe(422);
   expect(malformed.body).toMatchObject({ code: 'DAW_SYNTH_SCORE_INVALID' });

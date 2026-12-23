@@ -160,7 +160,7 @@ describe('Ask attached goal pill', () => {
     promoteAskTurn.mockResolvedValue({ ok: true, ...saved });
     getAskConversation.mockResolvedValueOnce(fixture).mockResolvedValue(saved);
     const router = createMemoryRouter(
-      [{ path: '/ask/:conversationId', element: <Ask /> }, { path: '/digital-twin/goals', element: <div>Goals page</div> }],
+      [{ path: '/ask/:conversationId', element: <Ask /> }, { path: '/goals/list/:goalId', element: <div>Goal record</div> }],
       { initialEntries: ['/ask/ask_333333333_cccccccc'] },
     );
     render(<RouterProvider router={router} />);
@@ -175,8 +175,7 @@ describe('Ask attached goal pill', () => {
     const reloadedPill = await screen.findByRole('button', { name: /Attached: Ship it/ });
     expect(screen.queryByRole('button', { name: 'Attach to goal…' })).not.toBeInTheDocument();
     await user.click(reloadedPill);
-    expect(router.state.location.pathname).toBe('/digital-twin/goals');
-    expect(router.state.location.search).toBe('?id=goal%201');
+    expect(router.state.location.pathname).toBe('/goals/list/goal%201');
   });
 });
 

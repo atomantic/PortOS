@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import ScenePhotoSequence from './ScenePhotoSequence.jsx';
 import ImageEffectStill from '../ImageEffectStill.jsx';
 import { photoStackLayouts, scenePhotoSequence } from '../../../../../server/lib/musicVideo/musicVideoImageEffects.js';
@@ -35,6 +36,33 @@ describe('still photo sequence authoring and scrubbing', () => {
     expect(save.mock.calls.every(([patch]) => !('referenceImageId' in patch))).toBe(true);
   });
 
+  // Catches a half-typed number being saved or ignored: 12 cleared to "30" used to save 130,
+  // and a leading "-" in a layout turn was read as 0.
+  it('keeps exactly the typed photo interval and a negative turn', async () => {
+    const save = vi.fn();
+    function Harness() {
+      const [scene, setScene] = useState({ visualLayer: 'still', photoSequence: { enabled: true, imageIds: ['a.png'], intervalFrames: 12, layouts: [{ x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }] } });
+      return <ScenePhotoSequence scene={scene} fieldId={name => name} onChange={patch => { save(patch); setScene(prev => ({ ...prev, ...patch })); }} />;
+    }
+    const user = userEvent.setup();
+    render(<Harness />);
+    const interval = screen.getByLabelText('Photo interval');
+    await user.clear(interval);
+    await user.type(interval, '30');
+    expect(interval).toHaveValue(30);
+    expect(save.mock.lastCall[0].photoSequence.intervalFrames).toBe(30);
+    await user.clear(interval);
+    await user.tab();
+    expect(interval).toHaveValue(30);
+
+    await user.click(screen.getByRole('button', { name: 'Edit layout of photo 1' }));
+    const turn = screen.getByLabelText('Turn');
+    await user.clear(turn);
+    await user.type(turn, '-7');
+    expect(turn).toHaveValue(-7);
+    expect(save.mock.lastCall[0].photoSequence.layouts[0].rotation).toBe(-7);
+  });
+
   // Catches scene-relative or playback-only selection: a backwards scrub and
   // the exact switching frame must show the same image as a rendered frame.
   it('selects the absolute song frame while scrubbing, beneath the existing still effect', () => {
@@ -54,7 +82,7 @@ describe('still photo sequence authoring and scrubbing', () => {
   });
 
   // #14277: catches a layout left on the wrong photo after reordering/removal,
-  // the stack preset not keeping prior photos, and edits saved outside range.
+  // the stack preset not keeping prior photos, and edits saved outside range (clamped).
   it('applies the photo stack, keeps layouts with their photos and edits one layout', () => {
     const save = vi.fn();
     function Harness() {
@@ -78,12 +106,12 @@ describe('still photo sequence authoring and scrubbing', () => {
     fireEvent.change(screen.getByLabelText('Opacity'), { target: { value: '50' } });
     expect(last().layouts[0]).toEqual({ ...second, opacity: 0.5 });
     fireEvent.change(screen.getByLabelText('Size'), { target: { value: '400' } });
-    expect(last().layouts[0].scale).toBe(second.scale);
+    expect(last().layouts[0].scale).toBe(1.5);
     // The open editor follows its photo when a neighbour moves past it.
     fireEvent.click(screen.getByRole('button', { name: 'Move photo 2 earlier' }));
     expect(screen.getByText('Photo 2 layout')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Turn'), { target: { value: '7' } });
-    expect(last().layouts[1]).toEqual({ ...second, opacity: 0.5, rotation: 7 });
+    expect(last().layouts[1]).toEqual({ ...second, scale: 1.5, opacity: 0.5, rotation: 7 });
     fireEvent.click(screen.getByRole('button', { name: 'Move photo 1 later' }));
     expect(screen.getByText('Photo 1 layout')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Full frame' }));

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFailed, vi } from 'vitest';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
@@ -42,7 +42,7 @@ describe.skipIf(!chrome)('Prompt Manager selection-first workspace geometry (#11
         cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: {
           entries: ['src/pages/PromptManager.jsx', 'src/components/prompts/*.jsx'],
-          include: ['react-dom/client'],
+          include: ['react-dom', 'react-dom/client'],
         },
         root: fileURLToPath(new URL('../..', import.meta.url)),
         plugins: [react(), {
@@ -84,18 +84,28 @@ describe.skipIf(!chrome)('Prompt Manager selection-first workspace geometry (#11
             return `
               import React from 'react';
               import { createRoot } from 'react-dom/client';
+              import { flushSync } from 'react-dom';
               import { MemoryRouter, Route, Routes } from '/src/lib/router/index.js';
               import PromptManager from '/src/pages/PromptManager.jsx';
               import '/src/index.css';
               const q = new URLSearchParams(location.search);
-              const entry = '/prompts' + (q.get('entry') || '');
-              createRoot(document.getElementById('root')).render(
-                React.createElement('div', { style: { width: q.get('w') + 'px', height: '100vh', marginLeft: 'auto' } },
-                  React.createElement(MemoryRouter, { initialEntries: [entry] },
+              // showPrompts() mounts a new page at another entry and container width
+              // without reloading, so the module graph is fetched only once.
+              function Mount() {
+                const [view, setView] = React.useState({ key: 0, w: q.get('w'), entry: q.get('entry') || '' });
+                window.showPrompts = (w, entry) => {
+                  localStorage.clear();
+                  sessionStorage.clear();
+                  window.scrollTo(0, 0);
+                  flushSync(() => setView(({ key }) => ({ key: key + 1, w, entry })));
+                };
+                return React.createElement('div', { key: view.key, style: { width: view.w + 'px', height: '100vh', marginLeft: 'auto' } },
+                  React.createElement(MemoryRouter, { initialEntries: ['/prompts' + view.entry] },
                     React.createElement(Routes, null,
                       React.createElement(Route, { path: '/prompts', element: React.createElement(PromptManager) }),
-                      React.createElement(Route, { path: '/prompts/:tab', element: React.createElement(PromptManager) }))))
-              );
+                      React.createElement(Route, { path: '/prompts/:tab', element: React.createElement(PromptManager) }))));
+              }
+              createRoot(document.getElementById('root')).render(React.createElement(Mount));
             `;
           },
           configureServer(vite) {
@@ -118,48 +128,66 @@ describe.skipIf(!chrome)('Prompt Manager selection-first workspace geometry (#11
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close(), 60000);
 
+  // One loaded page serves every tab and size; each row mounts its own
+  // PromptManager. A failed row discards the page, so the next one starts from a
+  // clean load.
+  let shared;
+  const sharedPage = async () => {
+    if (shared && !shared.page.isClosed()) return shared;
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    try {
+      await page.goto(`${origin}prompt-test?w=1000`, { timeout: 15000 });
+      // React renders after `load`; the hook exists once the first page mounts.
+      await page.waitForFunction(() => window.showPrompts);
+    } catch (error) {
+      await page.close();
+      throw error;
+    }
+    shared = { page, errors };
+    return shared;
+  };
+
   for (const [tabName, entry] of TABS) {
     it.each(SCENARIOS)(`${tabName}: selected editor action is above the fold at %ix%i (nav %ipx)`, async (width, height, nav) => {
-      const page = await browser.newPage({ viewport: { width, height } });
-      page.setDefaultTimeout(8000);
-      const errors = [];
-      page.on('pageerror', error => errors.push(error.message));
-      try {
-        await page.goto(`${origin}prompt-test?w=${width - nav}&entry=${encodeURIComponent(entry)}`, { timeout: 15000 });
-        const save = page.getByRole('button', { name: /^Save$/ });
-        await save.waitFor();
-        // The workspace re-lays out after mount (container measurement, then
-        // the selected record loads), so a box read straight after waitFor can
-        // be null or pre-layout. Poll until two consecutive reads agree.
-        let previous = null;
-        await expect.poll(async () => {
-          const next = await save.boundingBox().catch(() => null);
-          const stable = next && previous && ['x', 'y', 'width', 'height'].every(k => next[k] === previous[k]);
-          previous = next;
-          return Boolean(stable);
-        }, { timeout: 8000, interval: 100 }).toBe(true);
-        const box = await save.boundingBox();
-        // The primary action sits inside the first screen without scrolling.
-        expect(box.y).toBeGreaterThanOrEqual(0);
-        expect(box.y + box.height).toBeLessThanOrEqual(height);
-        // Nothing is clipped sideways.
-        expect(box.x + box.width).toBeLessThanOrEqual(width);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-        const narrow = width - nav - 32 < 720;
-        const chooser = page.getByRole('button', { name: /Choose another/ });
-        await expect.poll(() => chooser.count(), { timeout: 8000 }).toBe(narrow ? 1 : 0);
-        if (narrow) {
-          await chooser.click();
-          const drawer = page.getByRole('dialog');
-          await drawer.waitFor();
-          const drawerBox = await drawer.boundingBox();
-          expect(drawerBox.x).toBeGreaterThanOrEqual(0);
-          expect(drawerBox.x + drawerBox.width).toBeLessThanOrEqual(width);
-        }
-        expect(errors).toEqual([]);
-      } finally {
-        await page.close();
+      const { page, errors } = await sharedPage();
+      onTestFailed(() => page.close());
+      await page.mouse.move(0, 0);
+      await page.setViewportSize({ width, height });
+      await page.evaluate(([w, path]) => window.showPrompts(w, path), [width - nav, entry]);
+      const save = page.getByRole('button', { name: /^Save$/ });
+      await save.waitFor();
+      // The workspace re-lays out after mount (container measurement, then
+      // the selected record loads), so a box read straight after waitFor can
+      // be null or pre-layout. Poll until two consecutive reads agree.
+      let previous = null;
+      await expect.poll(async () => {
+        const next = await save.boundingBox().catch(() => null);
+        const stable = next && previous && ['x', 'y', 'width', 'height'].every(k => next[k] === previous[k]);
+        previous = next;
+        return Boolean(stable);
+      }, { timeout: 8000, interval: 100 }).toBe(true);
+      const box = await save.boundingBox();
+      // The primary action sits inside the first screen without scrolling.
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(height);
+      // Nothing is clipped sideways.
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      const narrow = width - nav - 32 < 720;
+      const chooser = page.getByRole('button', { name: /Choose another/ });
+      await expect.poll(() => chooser.count(), { timeout: 8000 }).toBe(narrow ? 1 : 0);
+      if (narrow) {
+        await chooser.click();
+        const drawer = page.getByRole('dialog');
+        await drawer.waitFor();
+        const drawerBox = await drawer.boundingBox();
+        expect(drawerBox.x).toBeGreaterThanOrEqual(0);
+        expect(drawerBox.x + drawerBox.width).toBeLessThanOrEqual(width);
       }
+      expect(errors.splice(0)).toEqual([]);
     });
   }
 });

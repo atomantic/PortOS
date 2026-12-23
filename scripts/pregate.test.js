@@ -13,6 +13,13 @@ import { parseArgs } from './pregate.js';
 
 import { REPO_ROOT, PREGATE_CLI_FILES, DEFAULT_OPTIONS, usePregateFixture } from './lib/pregateTestFixtures.js';
 
+// For cases that start the real CLI: their time is Node and Git start-up, which
+// grows with machine load. The import-growth case (two --full runs, about ten
+// Node and seventy Git processes) took 2.7 s, 6.5 s and 11.3 s at load averages
+// 20 to 27 on 18 cores. Set here, not inherited, because a run that misses
+// server/vitest.config.js (from the repo root) gets Vitest's 5 s default.
+const PREGATE_CLI_TIMEOUT_MS = 30_000;
+
 describe('parseArgs', () => {
   it('reads --base as a value, not a boolean', () => {
     expect(parseArgs(['--base', 'origin/release', '--full'])).toEqual({
@@ -50,7 +57,7 @@ describe('parseArgs', () => {
   });
 });
 
-describe('the gate end to end', () => {
+describe('the gate end to end', { timeout: PREGATE_CLI_TIMEOUT_MS }, () => {
   const runNodeAsync = (args) => execFileAsync(process.execPath, args, { cwd: REPO_ROOT, encoding: 'utf8' })
     .then(({ stdout, stderr }) => ({ status: 0, stdout, stderr }))
     .catch((error) => ({ status: error.code, stdout: error.stdout ?? '', stderr: error.stderr ?? '' }));
@@ -204,7 +211,7 @@ describe('the gate end to end', () => {
 // These regressions need the actual CLI and Git, not mocked stage dispatch:
 // a later Git state can hide an earlier addition, no-index uses exit 1 for
 // success, and even a read-only `git status` can refresh the caller's index.
-describe('pregate hidden-content invocation', () => {
+describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS }, () => {
   const fixture = usePregateFixture();
   const { trackedPath, clean, hidden, git, write, run, snapshot, prepareWindowsInventory, prepareGuardFixture } = fixture;
 
@@ -368,6 +375,25 @@ describe('pregate hidden-content invocation', () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('Pregate passed: hidden-content scan.');
     expect(snapshot()).toEqual(before);
+  });
+
+  it('lists the selected page suites and client browser suites in plan-only mode (#25554, #25555)', () => {
+    write('client/src/components/film/Shot.jsx', '');
+    write('client/src/pages/Film.jsx', "import Shot from '../components/film/Shot';\n");
+    for (const path of ['Film.shot.test.jsx', 'Film.browser.test.js', 'Other.browser.test.js']) write(`client/src/pages/${path}`, 'export {};\n');
+    git('add', '--all');
+    git('commit', '-qm', 'film fixture');
+    write('client/src/components/film/Shot.jsx', 'export default null;\n');
+    write('client/src/pages/Other.browser.test.js', 'export const edited = true;\n');
+    const result = spawnSync(process.execPath, ['scripts/pregate.js', '--base', 'HEAD', '--plan-only', '--skip-lint'], {
+      cwd: fixture.root, encoding: 'utf8', env: { ...process.env, CHROME_PATH: process.execPath },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).not.toContain('none selected');
+    expect(result.stdout).toContain('Client browser suites: 2 matched');
+    expect(result.stdout).toContain('vitest run --configLoader native src/pages/Film.browser.test.js');
+    expect(result.stdout).toMatch(/• client tests: [^\n]*\n {4}client\/src\/pages\/Film\.shot\.test\.jsx\n/);
+    expect(result.stdout).toMatch(/• edited client browser suites: [^\n]*\n {4}client\/src\/pages\/Other\.browser\.test\.js\n/);
   });
 
   it('lists the mandatory scan in plan-only mode without scanning hidden content', () => {

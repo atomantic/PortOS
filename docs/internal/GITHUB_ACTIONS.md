@@ -100,7 +100,13 @@ stand-ins. Broad functional coverage stays on the primary jobs.
 
 macOS runs `MACOS_NATIVE_TESTS` on `macos-latest` and first probes a real
 launchd job with `darwinAgentSupervisor.py --probe`. For a local reproduction
-on macOS, run `npm test --prefix server -- --run windowsAgentProcess.darwin.test.js`.
+on macOS, pregate runs the same live probe and test file when selected.
+The native job is limited to changes to the supervision path, native
+dependencies, test harness and CI configuration. Server manifest/lockfile
+diffs proven platform-neutral by the dependency classifier do not queue a
+Mac; uncertain diffs (including unproven overrides) still do. The primary
+Linux jobs, required native checks when selected, and full scheduled,
+dispatched and release coverage are unchanged.
 Linux containment uses real bubblewrap. Docker containment and SuperCollider
 use native Docker engines, with SuperCollider on amd64 and arm64. Node minimum
 coverage installs the workspaces on the oldest supported Node. See the

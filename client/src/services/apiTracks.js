@@ -41,6 +41,10 @@ export const getTrackIntel = (id, renderId, options = {}) => request(`/tracks/${
 export const analyzeTrack = (id, renderId, body = {}, options = {}) => request(`/tracks/${encodeURIComponent(id)}/analyze${queryString({ renderId })}`, {
   method: 'POST', body: JSON.stringify(body), ...options,
 });
+// Meter readings for a take (loudness, true peak, spectral balance, stereo) and plain notes on them.
+export const checkTrackMix = (id, renderId, body = {}, options = {}) => request(`/tracks/${encodeURIComponent(id)}/mix-check${queryString({ renderId })}`, {
+  method: 'POST', body: JSON.stringify(body), ...options,
+});
 export const setTrackManualTempo = (id, renderId, tempo, options = {}) => request(`/tracks/${encodeURIComponent(id)}/analyze/manual${queryString({ renderId })}`, {
   method: 'POST', body: JSON.stringify(tempo), ...options,
 });

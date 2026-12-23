@@ -14,7 +14,8 @@ import {
 import { previewMusicCode, renderSuperCollider, writeMusicCode } from '../../../services/apiMusic.js';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { validateSynthScore } from '../synthPlayer';
-import { newCodeLane } from './dawLaneStarters.js';
+import { newCodeLane, newLane } from './dawLaneStarters.js';
+import { LANGUAGES } from '../codePanelLanguages';
 
 vi.mock('../../../services/apiDaw.js', () => ({
   listDawSessions: vi.fn(async () => []),
@@ -535,6 +536,22 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-fresh'));
   });
 
+  it.each([
+    ['reopens an untouched demo project', '2026-12-20T00:00:00.000Z', 'daw-demo'],
+    ['creates a new demo project after an edit', '2026-12-21T00:00:00.000Z', 'daw-fresh'],
+  ])('%s', async (_name, updatedAt, expectedId) => {
+    const { title, song } = LANGUAGES.synth.demo;
+    listDawSessions.mockResolvedValue([{
+      id: 'daw-demo', title, bpm: 120, laneCount: 1, kinds: ['synth'], createdAt: '2026-12-20T00:00:00.000Z', updatedAt,
+    }]);
+    getDawSession.mockResolvedValue({ ...session(), id: 'daw-demo', lanes: [newLane('synth', title, { synthSource: song })] });
+    createDawSession.mockResolvedValue({ ...session(), id: 'daw-fresh' });
+    renderAt('/music/daw/code/synth?demo=1');
+
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${expectedId}`));
+    expect(createDawSession).toHaveBeenCalledTimes(expectedId === 'daw-fresh' ? 1 : 0);
+  });
+
   it('adds a Synth lane, plays its browser compile live and bounces that compiled score', async () => {
     getDawSession.mockResolvedValue(session());
     bounceDawSession.mockResolvedValue({ jobId: 'job-synth' });
@@ -668,6 +685,38 @@ describe('<DawStudio>', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource).toBe(original), { timeout: 2000 });
+  });
+
+  it('warns in the code panel and the Synth studio when a live lane ducks from a missing kick, and refuses a named unknown source', async () => {
+    const song = (duck) => `export default song({ bpm: 120, bars: 1 }, { drums: sound("kick*4 snare"), pad: note("a3").duck(${duck}) });`;
+    getDawSession.mockResolvedValue({
+      ...session(),
+      lanes: [{ id: 'duck-lane', name: 'Synth', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: song('0.6') }],
+    });
+    compiler.compile = vi.fn(async (source) => {
+      const validated = validateSynthScore({ score: compileSongSynth(source) }, source);
+      if (!validated.ok) throw new Error(validated.error);
+      return validated;
+    });
+    renderAt(`/music/daw/${SESSION_ID}`);
+    const codePanel = await screen.findByRole('region', { name: 'DAW code viewer' });
+    expect(await within(codePanel).findByText(/no track has that name, so these play without ducking: pad\./)).toBeInTheDocument();
+    expect(within(codePanel).getByText(/^Live ·/)).toBeInTheDocument();
+    expect(engine.current.setLiveSynth).toHaveBeenCalledWith('duck-lane', expect.objectContaining({ ok: true }));
+
+    fireEvent.click(screen.getByTitle('Select Synth Synth group'));
+    fireEvent.click(screen.getByRole('tab', { name: /Inspector/ }));
+    const studio = await screen.findByRole('region', { name: 'Synth studio' });
+    fireEvent.click(within(studio).getByRole('button', { name: /Synth studio/ }));
+    expect(within(studio).getByText(/without ducking: pad\./)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Code/ }));
+    const editor = within(codePanel).getByLabelText('PortOS Synth source');
+    fireEvent.change(editor, { target: { value: song('0.6, 0.2, "kik"') } });
+    fireEvent.blur(editor);
+    expect(await within(codePanel).findByRole('alert', {}, { timeout: 2000 }))
+      .toHaveTextContent('Track "pad": duck() listens to a track named "kik"; no track has that name. Tracks: drums, pad. The last version keeps playing.');
+    expect(within(codePanel).queryByText(/without ducking/)).toBeNull();
   });
 
   it('revises a Synth lane from the DAW Code panel, applies only on request, and undoes it as one edit', async () => {

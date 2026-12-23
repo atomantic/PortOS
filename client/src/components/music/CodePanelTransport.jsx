@@ -69,6 +69,7 @@ function ScoreTransport({ score, trackId, onGuide, visual, onFocusLane, busy, di
         score={scorePlayback?.score ?? null}
         peaks={scorePlayback?.peaks ?? null}
         error={scorePlayback?.error ?? ''}
+        warning={scorePlayback?.warning ?? ''}
         playing={!!scorePlayback?.playing}
         paused={!!scorePlayback?.paused}
         busy={!!scorePlayback?.busy}

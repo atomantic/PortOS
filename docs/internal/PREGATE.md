@@ -34,11 +34,23 @@ schema implementation directory, or the parity fixture directory select the
 schema parity suite outside the related-suite caps. Changed Python scripts use
 the hosted basename lookup against tracked and newly added local tests. Scripts
 without a runnable contract keep the conservative plan. Pregate reports
-remaining coverage for hosted CI. When a related-suite cap drops suites, the
+remaining coverage for hosted CI. On macOS, when the native supervision diff
+is selected, pregate also runs the real launchd probe and all native supervision
+tests without memo reuse; elsewhere it reports that a Mac is required. When a related-suite cap drops suites, the
 ones kept are ranked by likelihood of breaking: first suites that factory-mock a
 module the changed source imports, then suites in its directory, then the rest.
 The skipped line names the `vitest related --run` command that runs the
-dropped suites. Exercise the changed behavior at its public
+dropped suites. When the caps would leave 30 or fewer suites unrun in total,
+they all run instead of being reported. A client change that reaches six or
+fewer pages (directly or through other modules) also selects those pages' own
+`<Page>.*test.*` suites; a module more widely shared than that selects none.
+
+Client real-Chromium suites (`client/**/*.browser.test.js`) are reported apart
+from the cross-workspace browser suites. An edited one runs in its own stage, or
+is reported with the reason when Chrome is missing or `--skip-browser` is set.
+One that shares a changed source's stem, or belongs to a reached page, is listed
+as not run with the `vitest run` command for it. `--plan-only` prints the suites
+each test stage selects under that stage. Exercise the changed behavior at its public
 boundary when the selector has no matching test. The [test memo](TEST_MEMO.md)
 can reuse verified file passes.
 
