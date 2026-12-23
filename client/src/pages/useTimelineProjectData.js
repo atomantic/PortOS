@@ -20,6 +20,7 @@ const LANE_CAPS = {
   segment: { max: MAX_SEGMENTS, label: 'Video lane' },
   overlay: { max: MAX_OVERLAYS, label: 'Overlay lane' },
 };
+const LANE_ENTRY = { segment: 'Clip', overlay: 'Overlay', audio: 'Audio track' };
 
 // One accessor per lane, so adding a lane doesn't mean a fourth branch in
 // every ternary chain that needs "the entries for this lane".
@@ -60,7 +61,7 @@ export function useTimelineProjectData(projectId) {
   const [selection, setSelection] = useState(null);
   // Track the current selection by its STABLE position so a refresh — which
   // regenerates every entry's random _key — can re-derive it instead of
-  // collapsing the inspector to "Select a block". Read from a ref so refresh
+  // collapsing the inspector to its empty hint. Read from a ref so refresh
   // needn't depend on lanes/selection (which would re-trigger the load-on-mount loop).
   const selectionRef = useRef({ lane: null, index: -1 });
   const [libraryTab, setLibraryTab] = useState('clips');
@@ -377,7 +378,7 @@ export function useTimelineProjectData(projectId) {
     if (!removed) return;
     updateLanes((prev) => withLaneEntries(prev, lane, laneEntries(prev, lane).filter((e) => e._key !== key)));
     setSelection((sel) => (sel && sel.key === key ? null : sel));
-    showBoardUndoToast('Block removed', async () => {
+    showBoardUndoToast(`${LANE_ENTRY[lane]} removed`, async () => {
       updateLanes((prev) => {
         const current = laneEntries(prev, lane);
         return withLaneEntries(prev, lane, [...current.slice(0, index), removed, ...current.slice(index)]);
