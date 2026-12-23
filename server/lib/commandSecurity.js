@@ -1,3 +1,5 @@
+/** The command allowlists and the output redaction for what PortOS runs on a user's behalf. */
+
 import { redactLocalServerKeys } from './localServerKeyToken.js';
 
 // Allowlist of safe commands
