@@ -773,7 +773,7 @@ describe('Music Video native bundles', () => {
     const message = await screen.findByText('Bundle is missing project.json.');
     expect(message.textContent).not.toMatch(/\.\./);
     expect(screen.getByText(/Bundles support footage, code, and document compositions/)).toBeInTheDocument();
-    expect(screen.getByText(/Blender and some external dependencies are not supported/)).toBeInTheDocument();
+    expect(screen.getByText(/Blender films, Eidoverse scenes and code shots are not supported/)).toBeInTheDocument();
     expect(screen.getByTestId('loc')).toHaveTextContent('/music-video');
   });
 
