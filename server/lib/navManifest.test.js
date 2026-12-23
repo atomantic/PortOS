@@ -3,7 +3,6 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse } from '@babel/parser';
-import { walkBabelAst } from '../../scripts/lib/guardCorpus.js';
 import {
   NAV_COMMANDS,
   NAV_FEATURE_IDS,
@@ -734,9 +733,15 @@ function literalAttribute(node, name) {
   return literal?.type === 'StringLiteral' ? literal.value : undefined;
 }
 
+// Pre-order walk over every syntax node; `visit` returns false to skip a subtree.
+function walkAst(node, visit) {
+  if (!node || typeof node !== 'object' || (node.type && visit(node) === false)) return;
+  for (const child of Object.values(node)) walkAst(child, visit);
+}
+
 function containsRoute(node) {
   let found = false;
-  walkBabelAst(node, (child) => { found ||= jsxName(child) === 'Route'; return !found; });
+  walkAst(node, (child) => { found ||= jsxName(child) === 'Route'; return !found; });
   return found;
 }
 
@@ -819,7 +824,7 @@ function scanRoutes(source, base = []) {
   }
 
   function visit(tree, stack) {
-    walkBabelAst(tree, (node) => {
+    walkAst(tree, (node) => {
       const name = jsxName(node);
       if (name !== 'Route' && name !== 'Routes') return true;
       for (const child of node.children) {
