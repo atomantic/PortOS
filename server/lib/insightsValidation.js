@@ -57,3 +57,5 @@ export const stitchWorkspaceSchema = z.object({
 export const stitchSendSchema = z.object({
   dryRun: z.boolean().optional(),
 }).strict();
+
+export const stitchLoginSchema = z.object({}).strict();

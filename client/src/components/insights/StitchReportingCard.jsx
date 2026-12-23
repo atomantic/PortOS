@@ -1,40 +1,64 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { getStitchReporting, saveCredential, saveStitchWorkspace, sendStitchReport } from '../../services/apiSystem.js';
+import {
+  getStitchReporting, getStitchWorkspaces, saveCredential, saveStitchWorkspace, sendStitchReport, startStitchLogin,
+} from '../../services/apiSystem.js';
 import { timeAgo } from '../../lib/formatters';
 
 const AUTH_LABEL = {
-  settings: 'Signed in with the API key saved here.',
-  env: 'Signed in with STITCH_API_KEY from the PortOS environment.',
-  'env-file': 'Signed in with STITCH_API_KEY from the PortOS .env file.',
-  cli: 'Signed in with the stitch login on this machine.',
+  cli: 'Signed in to Stitch with Google.',
+  settings: 'Using the Stitch API key saved here.',
+  env: 'Using STITCH_API_KEY from the PortOS environment.',
+  'env-file': 'Using STITCH_API_KEY from the PortOS .env file.',
 };
 
-// Optional outbound reporting: workspace, sign-in and sending, all in one place.
+const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text';
+
+// Optional outbound reporting: sign-in, workspace and sending in one place.
 // Shown only as a pointer while the instance feature is off.
 export default function StitchReportingCard() {
   const [status, setStatus] = useState(null);
-  const [draft, setDraft] = useState('');
-  const [keyDraft, setKeyDraft] = useState('');
+  const [workspaces, setWorkspaces] = useState(null);
+  const [manualId, setManualId] = useState('');
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
 
+  const signedIn = (status?.auth?.source || 'none') !== 'none';
+
+  const refresh = useCallback(() => getStitchReporting({ silent: true })
+    .then((next) => setStatus(next))
+    .catch(() => setStatus((current) => current || { enabled: false, unreadable: true })), []);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  // Coming back from the Google sign-in tab is the moment the session may have landed.
   useEffect(() => {
+    if (!status?.enabled || signedIn) return undefined;
+    const onFocus = () => { refresh(); };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [status?.enabled, signedIn, refresh]);
+
+  // Once signed in, list the workspaces; with exactly one and none saved, pick it.
+  useEffect(() => {
+    if (!status?.enabled || !signedIn) return undefined;
     let live = true;
-    getStitchReporting({ silent: true })
-      .then((next) => {
+    getStitchWorkspaces({ silent: true })
+      .then(({ workspaces: list }) => {
         if (!live) return;
-        setStatus(next);
-        setDraft(next.workspaceId || '');
+        setWorkspaces(list);
+        if (list.length === 1 && !status.workspaceId) {
+          saveStitchWorkspace(list[0].id, { silent: true }).then((next) => { if (live) setStatus(next); }).catch((err) => setError(err?.message || 'Could not save the workspace'));
+        }
       })
-      .catch(() => { if (live) setStatus({ enabled: false, unreadable: true }); });
+      .catch((err) => { if (live) { setWorkspaces([]); setError(err?.message || 'Could not list Stitch workspaces'); } });
     return () => { live = false; };
-  }, []);
+  }, [status?.enabled, signedIn, status?.workspaceId]);
 
   if (!status) return null;
   if (!status.enabled) {
     return (
-      <p className="text-xs text-gray-500">
+      <p className="text-xs text-port-text-muted">
         {status.unreadable ? 'Stitch Loop reporting status could not be read.' : 'Stitch Loop reporting is off on this install.'}{' '}
         <Link to="/settings/features" className="text-port-accent hover:underline">Features</Link>
       </p>
@@ -44,90 +68,93 @@ export default function StitchReportingCard() {
   const run = (label, action) => {
     setBusy(label);
     setError(null);
-    action()
-      .then((next) => {
-        setStatus((current) => ({ ...current, ...next }));
-        if (next.workspaceId !== undefined) setDraft(next.workspaceId || '');
-      })
+    return action()
+      .then((next) => { if (next) setStatus((current) => ({ ...current, ...next })); })
       .catch((err) => setError(err?.message || 'Request failed'))
       .finally(() => setBusy(null));
   };
-  // The credential route answers with presence only; re-read status for the source the CLI will use.
-  const saveKey = (value) => run('key', async () => {
-    await saveCredential('stitch', value, { silent: true });
-    setKeyDraft('');
-    return getStitchReporting({ silent: true });
-  });
-  const trimmed = draft.trim();
-  const dirty = trimmed !== (status.workspaceId || '');
-  const authSource = status.auth?.source || 'none';
-  const signedIn = authSource !== 'none';
+
+  const signIn = () => {
+    // Open the tab inside the click so the browser does not block it, then point it at Google.
+    const tab = window.open('', '_blank');
+    return run('login', () => startStitchLogin({ silent: true })
+      .then(({ url }) => {
+        if (tab) tab.location.href = url;
+        else window.location.assign(url);
+        return null;
+      })
+      .catch((err) => { tab?.close(); throw err; }));
+  };
+
+  const chooseWorkspace = (id) => run('workspace', () => saveStitchWorkspace(id || null, { silent: true }));
+  const listed = workspaces || [];
+  const savedListed = listed.some((item) => item.id === status.workspaceId);
+  const showManual = signedIn && workspaces !== null && listed.length === 0;
 
   return (
     <div className="space-y-2 rounded-lg border border-port-border bg-port-card p-3">
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-0 flex-1">
-          <label htmlFor="stitch-workspace-id" className="block text-xs text-gray-400">Stitch Loop workspace id</label>
-          <input
-            id="stitch-workspace-id"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white"
-            autoComplete="off"
-            spellCheck={false}
-          />
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 text-xs text-port-text-muted">
+          {signedIn ? AUTH_LABEL[status.auth.source] : 'Not signed in to Stitch.'}
+        </p>
+        <button
+          type="button"
+          className={signedIn ? 'text-xs text-port-text-muted hover:text-port-text' : 'port-btn-primary text-sm'}
+          disabled={busy !== null}
+          onClick={signIn}
+        >
+          {busy === 'login' ? 'Opening Google…' : signedIn ? 'Sign in again' : 'Sign in with Google'}
+        </button>
+        {status.auth?.source === 'settings' && (
+          <button type="button" className="text-xs text-port-text-muted hover:text-port-text" disabled={busy !== null}
+            onClick={() => run('key', () => saveCredential('stitch', '', { silent: true }).then(() => getStitchReporting({ silent: true })))}>
+            Clear saved key
+          </button>
+        )}
+      </div>
+      {!signedIn && (
+        <p className="text-xs text-port-text-muted">Opens Google in a new tab. Use a browser on the computer PortOS runs on, since Google returns there to finish.</p>
+      )}
+
+      {signedIn && workspaces === null && <p className="text-xs text-port-text-muted">Finding your Stitch workspaces…</p>}
+      {signedIn && listed.length > 0 && (
+        <div>
+          <label htmlFor="stitch-workspace" className="block text-xs text-port-text-muted">Stitch Loop workspace</label>
+          <select id="stitch-workspace" className={fieldClass} value={status.workspaceId || ''} disabled={busy !== null}
+            onChange={(event) => chooseWorkspace(event.target.value)}>
+            <option value="">Choose a workspace</option>
+            {listed.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            {status.workspaceId && !savedListed && <option value={status.workspaceId}>{status.workspaceId}</option>}
+          </select>
         </div>
+      )}
+      {showManual && (
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="min-w-0 flex-1">
+            <label htmlFor="stitch-workspace-id" className="block text-xs text-port-text-muted">Stitch Loop workspace id</label>
+            <input id="stitch-workspace-id" value={manualId} placeholder={status.workspaceId || ''} onChange={(event) => setManualId(event.target.value)}
+              className={fieldClass} autoComplete="off" spellCheck={false} />
+          </div>
+          <button type="button" className="port-btn-secondary text-sm" disabled={!manualId.trim() || busy !== null}
+            onClick={() => chooseWorkspace(manualId.trim()).then(() => setManualId(''))}>
+            Save
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 text-xs text-port-text-muted">
+          {status.lastSentAt ? `Last sent ${timeAgo(status.lastSentAt)}.` : 'Not sent yet.'} Sends this report once a day.
+        </p>
         <button
           type="button"
           className="port-btn-secondary text-sm"
-          disabled={!dirty || busy !== null}
-          onClick={() => run('save', () => saveStitchWorkspace(trimmed || null, { silent: true }))}
-        >
-          Save
-        </button>
-        <button
-          type="button"
-          className="port-btn-primary text-sm"
-          disabled={dirty || !status.workspaceId || !signedIn || busy !== null}
+          disabled={!status.workspaceId || !signedIn || busy !== null}
           onClick={() => run('send', () => sendStitchReport(false, { silent: true }))}
         >
           {busy === 'send' ? 'Sending…' : 'Send now'}
         </button>
       </div>
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-0 flex-1">
-          <label htmlFor="stitch-api-key" className="block text-xs text-gray-400">Stitch API key</label>
-          <input
-            id="stitch-api-key"
-            type="password"
-            value={keyDraft}
-            onChange={(event) => setKeyDraft(event.target.value)}
-            placeholder={authSource === 'settings' ? 'Saved' : ''}
-            className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white"
-            autoComplete="new-password"
-            spellCheck={false}
-          />
-        </div>
-        <button
-          type="button"
-          className="port-btn-secondary text-sm"
-          disabled={!keyDraft.trim() || busy !== null}
-          onClick={() => saveKey(keyDraft.trim())}
-        >
-          {busy === 'key' ? 'Saving…' : 'Save key'}
-        </button>
-        {authSource === 'settings' && (
-          <button type="button" className="text-xs text-gray-400 hover:text-white" disabled={busy !== null} onClick={() => saveKey('')}>
-            Clear key
-          </button>
-        )}
-      </div>
-      <p className="text-xs text-gray-500">
-        {signedIn ? AUTH_LABEL[authSource] : (
-          <>Not signed in. Get an API key from <a href="https://stitch.withgoogle.com" target="_blank" rel="noreferrer" className="text-port-accent hover:underline">Stitch</a> and save it here.</>
-        )}{' '}
-        {status.lastSentAt ? `Last sent ${timeAgo(status.lastSentAt)}.` : 'Not sent yet.'} Sends this report once a day.
-      </p>
       {(error || status.lastError) && <p role="alert" className="text-xs text-port-warning">{error || status.lastError}</p>}
     </div>
   );

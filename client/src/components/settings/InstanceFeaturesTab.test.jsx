@@ -152,8 +152,8 @@ describe('InstanceFeaturesTab', () => {
     mock.getStitchReporting.mockResolvedValue({ enabled: true, workspaceId: null, lastSentAt: null, lastError: null, auth: { source: 'none' } });
     render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
 
-    expect(await screen.findByLabelText('Stitch API key')).toBeInTheDocument();
-    expect(screen.getByLabelText('Stitch Loop workspace id')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+    expect(screen.getByText('Not signed in to Stitch.')).toBeInTheDocument();
   });
 
   it('explains an auto-detected value so a missing nav section is not a mystery', async () => {

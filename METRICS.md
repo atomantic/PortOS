@@ -48,14 +48,17 @@ report through a public endpoint; see the security model in `AGENTS.md`.
 
 The `stitch-loop` instance feature (Settings › Features, off by default, per
 install) sends this same report once a day to a Google Stitch Loop workspace
-(`server/services/portosMetrics/stitchReporting.js`). Save the workspace id on
+(`server/services/portosMetrics/stitchReporting.js`). Set it up on
 Insights › PortOS Metrics or under the feature's toggle in Settings ›
-Features. The first send downloads the pinned Stitch CLI
+Features. The first sign-in or send downloads the pinned Stitch CLI
 (`server/runtimes/stitch`) into PortOS's private tools folder; an install with
 the feature off never downloads, spawns or sends anything. One rolling Stitch
 context (`dataSource: portos-metrics`) is created once and then edited in place.
-Sign in by saving a Stitch API key on the same card. It goes to the
-machine-local private key store (the `stitch` credential in Settings ›
-Credentials) and reaches only the Stitch CLI, as `STITCH_API_KEY`. Without a
-saved key the CLI uses `STITCH_API_KEY` from the PortOS environment or `.env`,
-then a `stitch login` session on that machine. The card shows which one is in use.
+Sign in with **Sign in with Google** on the same card: PortOS starts the
+Stitch CLI's own Google sign-in and opens it in a new tab. Google returns to the
+CLI on that machine's loopback address, so finish it in a browser on that
+computer. The session stays in `~/.stitch`. Once signed in, the card lists your
+Stitch workspaces to pick from, and saves the only one automatically. Loop's API
+refuses API keys, so a saved `stitch` credential or `STITCH_API_KEY` is used only
+when there is no Google sign-in. PortOS turns on the CLI's Loop commands for its
+own calls (`STITCH_YOLO=loop`) and leaves the owner's `~/.stitch.json` alone.
