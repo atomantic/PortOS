@@ -243,6 +243,22 @@ describe('a question of the Persistent Mind', () => {
     await expect(ask('people in frame')).rejects.toMatchObject({ code: 'TASTE_QUESTION' });
     expect(await questions()).toEqual([]);
   });
+
+  it('goes away after two weeks without an answer, makes room, and is not asked again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-01-01T12:00:00.000Z') });
+    try {
+      for (const text of ['People in frame?', 'Hard light?', 'Wide lenses?']) await ask(text);
+      vi.setSystemTime(Date.parse('2026-01-15T11:00:00.000Z'));
+      expect(await questions()).toHaveLength(3);
+      vi.setSystemTime(Date.parse('2026-01-15T13:00:00.000Z'));
+      expect(await questions()).toEqual([]);
+      await expect(ask('people in frame')).rejects.toMatchObject({ code: 'TASTE_QUESTION' });
+      await ask('Any grain?');
+      expect((await questions()).map(({ text }) => text)).toEqual(['Any grain?']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('the user\'s own changes', () => {

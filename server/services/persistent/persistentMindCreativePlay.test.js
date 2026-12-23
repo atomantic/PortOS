@@ -27,7 +27,7 @@ describe('buildCreativePlayPrompt', () => {
     fake.memory = memory(
       entry('like', { kind: 'like', text: 'A low camera.' }), entry('dislike', { kind: 'dislike', text: 'Lens flare.' }),
       entry('open', { text: 'People in frame?' }), entry('gone', { text: 'Any grain?', source: 'owner', deletedAt: at }),
-      entry('retired', { text: 'Dropped by a run?', deletedAt: at }),
+      entry('retired', { text: 'Dropped by a run?', deletedAt: at }), entry('ignored', { text: 'Any lettering?', askedAt: at }),
     );
     fake.ratings = [1, 2, 3, 4, 5, 6].map((n) => ({ title: `Sketch ${n}`, premise: `Premise ${n}.`, rating: n % 2 ? 'good' : 'bad', note: n === 2 ? 'Too neat.' : null }));
 
@@ -40,8 +40,8 @@ describe('buildCreativePlayPrompt', () => {
     expect(material).toMatch(/The owner avoids\n\n.*Lens flare\./);
     expect(material).toContain('- Disliked "Sketch 2": Premise 2. The owner\'s note: Too neat.');
     expect(material).not.toContain('Sketch 6');
-    expect(material).toContain('Questions that are open\n- People in frame?');
-    expect(material).toContain('Questions that are closed\n- Any grain?');
+    expect(material).toContain('Questions that are open\n- People in frame?\n\n');
+    expect(material).toContain('Questions that are closed\n- Any grain?\n- Any lettering?');
     expect(material).not.toContain('Dropped by a run?');
     expect(prompt).toContain('Doing nothing is a good result');
     expect(prompt.match(/^- .*creative\./gm)).toHaveLength(3);

@@ -42,7 +42,10 @@ const operationSchema = z.discriminatedUnion('op', [
 export const memoryReplySchema = z.object({ operations: z.array(z.unknown()).max(100) });
 
 export const emptyTasteMemory = () => ({ entries: [], learnedAt: null, evidenceThrough: null });
-export const liveEntries = (memory) => (memory?.entries || []).filter((entry) => !entry.deletedAt);
+// A question of the Persistent Mind that the user left alone goes away on its own, so ignoring one never blocks the next.
+const UNANSWERED_MS = 14 * 24 * 60 * 60 * 1000;
+const wentUnanswered = ({ kind, askedAt }) => kind === 'question' && Date.parse(askedAt) < Date.now() - UNANSWERED_MS;
+export const liveEntries = (memory) => (memory?.entries || []).filter((entry) => !entry.deletedAt && !wentUnanswered(entry));
 /** Entries only the user may change. */
 export const isKeptByOwner = (entry) => entry.source === 'owner' || entry.pinned === true;
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -52,9 +55,10 @@ export const withEntries = (memory, entries) => ({ ...memory, entries: [...entri
 const sameText = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const saysAlready = (entries, text) => entries.some((entry) => (!entry.deletedAt || entry.source === 'owner') && sameText(entry.text) === sameText(text));
 export const openQuestions = (memory) => liveEntries(memory).filter(({ kind }) => kind === 'question');
-/** Questions the user sent away, newest first, so nobody asks them again. */
-export const declinedQuestions = (memory) => (memory?.entries || []).filter(({ kind, source, deletedAt }) => kind === 'question' && source === 'owner' && deletedAt)
-  .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+/** Questions the user sent away or left alone, newest first, so nobody asks them again. */
+export const closedQuestions = (memory) => (memory?.entries || [])
+  .filter((entry) => entry.kind === 'question' && (entry.deletedAt ? entry.source === 'owner' : wentUnanswered(entry)))
+  .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
 /**
  * `memory` with one more open question, or null when three are open or the user has seen this one before.
@@ -82,7 +86,7 @@ const OPERATION_ORDER = { retire: 0, update: 1, add: 2 };
  */
 export function applyMemoryOperations(memory, operations, { evidence, sentEntries, at, newId }) {
   const entries = new Map((memory.entries || []).map((entry) => [entry.id, entry]));
-  const live = (wanted) => [...entries.values()].filter((entry) => !entry.deletedAt && wanted(entry)).length;
+  const live = (wanted) => liveEntries({ entries: [...entries.values()] }).filter(wanted).length;
 
   const add = ({ kind, domain, text, confidence, answers }, cited, aboutId) => {
     const room = kind === 'question'

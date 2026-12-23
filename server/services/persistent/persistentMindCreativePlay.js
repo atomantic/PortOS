@@ -7,7 +7,7 @@
  */
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { SKETCH_SET_DEFAULTS } from '../../lib/creative/creativeCommissionSpec.js';
-import { declinedQuestions, MAX_OPEN_QUESTIONS, openQuestions, renderTasteMemory } from '../../lib/digitalTwin/tasteMemory.js';
+import { closedQuestions, MAX_OPEN_QUESTIONS, openQuestions, renderTasteMemory } from '../../lib/digitalTwin/tasteMemory.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { mindMediaRule } from '../../lib/persistent/mindMediaPolicy.js';
 import { normalizePersistentMindWakeSignals } from '../../lib/persistent/persistentMindWakeSignals.js';
@@ -24,7 +24,7 @@ const MAX_UNRATED = 3;
 const SEED_CHARS = 700;
 const PREMISE_CHARS = 240;
 const TASTE_CHARS = 1500;
-const MAX_DECLINED = 10;
+const MAX_CLOSED = 10;
 const MATERIAL_CHARS = 16_000;
 const MEDIA_KIND = { image: 'image', clip: 'video' };
 const ONE = { image: 'one image', clip: 'one clip of about four seconds', text: 'one short text' };
@@ -98,7 +98,7 @@ What you make goes to the owner's Ideas page, and what they think of it comes ba
       taste,
       list('What the owner thought of the last sketches', ratings.map((row) => reactionLine({ ...row, premise: trimToClause(row.premise, PREMISE_CHARS) }))),
       list('Questions that are open', open.map(asked)),
-      list('Questions that are closed', declinedQuestions(memory).slice(0, MAX_DECLINED).map(asked)),
+      list('Questions that are closed', closedQuestions(memory).slice(0, MAX_CLOSED).map(asked)),
     ].filter(Boolean).join('\n\n'), MATERIAL_CHARS),
   ].join('\n\n');
 }
