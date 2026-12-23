@@ -182,7 +182,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   async function startRun(options) {
     const started = await session.startSession(options);
     if (hereRef.current === location.pathname) return { started };
-    if (hereRef.current) session.reset();
+    if (hereRef.current && started) session.reset();
     return { left: true };
   }
 
@@ -244,11 +244,23 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   // scored-session detail endpoint deliberately excludes them, so they return
   // to the launcher instead of navigating to a guaranteed not-found route.
   async function handleSaved(savedSession, { continueDaily = false } = {}) {
+    const savedGeneration = session.runGeneration;
+    const isStale = () => (
+      savedGeneration !== undefined
+      && typeof session.isCurrentRun === 'function'
+      && !session.isCurrentRun(savedGeneration)
+    );
     await loadData();
+    if (isStale()) return;
     // The router moves in a transition. Clearing the run in one too lands both at once;
     // on its own it would first show an idle run, which bounces to the launcher.
     const left = hereRef.current !== location.pathname;
-    if (hereRef.current) startTransition(() => session.reset());
+    if (hereRef.current) {
+      startTransition(() => {
+        if (savedGeneration !== undefined) session.reset(savedGeneration);
+        else session.reset();
+      });
+    }
     if (left) return;
     if (continueDaily) await continueDailyRoutine();
     else if (savedSession?.id && !savedSession.training) {
@@ -301,6 +313,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
       if (session.state === 'complete' || session.state === 'saving' || session.state === 'saved') {
         return (
           <PostSessionResults
+            key={session.runId || 'results'}
             session={session}
             conditions={{}}
             autoNavigate={isOneDrillRun(location.search)}

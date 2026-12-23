@@ -14,7 +14,10 @@ export default function PostSessionResults({
   autoNavigate = false,
   onSaved,
 }) {
-  const { drillResults, sessionScore, state, saveSession, isTraining, sessionPlan, benchmark, savedSession, lapsed } = session;
+  const {
+    drillResults, sessionScore, state, saveSession, isTraining, sessionPlan,
+    benchmark, savedSession, lapsed, runGeneration, isCurrentRun,
+  } = session;
 
   const [saving, setSaving] = useState(false);
   const [hasSaved, setHasSaved] = useState(false);
@@ -32,10 +35,17 @@ export default function PostSessionResults({
     return () => { mountedRef.current = false; };
   }, []);
 
+  const isStaleRun = (generation) => (
+    !mountedRef.current
+    || (typeof isCurrentRun === 'function' && generation !== undefined && !isCurrentRun(generation))
+  );
+
   async function saveOnce() {
+    const saveGeneration = runGeneration;
     if (mountedRef.current) setSaving(true);
     try {
       const result = await saveSession(conditions);
+      if (isStaleRun(saveGeneration)) return null;
       if (!result) {
         throw new Error(
           isTraining
@@ -43,7 +53,7 @@ export default function PostSessionResults({
             : 'Could not save session. Try again below.',
         );
       }
-      if (mountedRef.current) setHasSaved(true);
+      setHasSaved(true);
       if (autoNavigateRef.current && !manualActionRef.current) {
         await onSavedRef.current?.(result, { continueDaily: false });
       }
@@ -68,12 +78,15 @@ export default function PostSessionResults({
     try {
       return await saveOnce();
     } catch (error) {
-      setManualSaveError(error?.message || 'Could not save session. Try again below.');
+      if (mountedRef.current) {
+        setManualSaveError(error?.message || 'Could not save session. Try again below.');
+      }
       throw error;
     }
   }
 
   async function handleAction(continueDaily) {
+    const actionGeneration = runGeneration;
     manualActionRef.current = true;
     let result;
     if (autoStartedRef.current) {
@@ -84,7 +97,8 @@ export default function PostSessionResults({
     } else {
       result = await saveManual();
     }
-    if (result) await onSaved(result, { continueDaily });
+    if (!result || isStaleRun(actionGeneration)) return;
+    await onSaved(result, { continueDaily });
   }
 
   const isFinishedState = state === 'complete' || state === 'saving' || state === 'saved';
