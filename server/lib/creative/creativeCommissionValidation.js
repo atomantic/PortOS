@@ -19,6 +19,7 @@ import {
   CREATIVE_COMMISSION_ABILITIES, CREATIVE_COMMISSION_SCHEDULE_KINDS,
   COMMISSION_MUSIC_TASTE_ANCHOR_MAX, COMMISSION_MUSIC_TASTE_PERCENT_MAX,
   COMMISSION_MUSIC_TASTE_ENGINE_MAX, CREATIVE_COMMISSION_MUSIC_TASTE_WINDOWS,
+  SKETCH_SET_CLIP_MODES, SKETCH_SET_DEFAULTS, SKETCH_SET_KINDS, SKETCH_SET_MAX, sketchSetTotal,
 } from './creativeCommissionSpec.js';
 
 // Re-exported for every existing importer of this module (abilityAdapters.js,
@@ -270,8 +271,17 @@ const synthStyleNotesSchema = z.array(z.string().trim().min(1).max(500)).max(20)
 const dailySynthSchema = z.object({ styleNotes: synthStyleNotesSchema });
 const dailySynthPatchSchema = dailySynthSchema.extend({ expectedNotes: synthStyleNotesSchema.optional() });
 
+// Sent whole on every save, so one schema serves create and update.
+const sketchSetSchema = z.object({
+  counts: z.object(Object.fromEntries(SKETCH_SET_KINDS.map((kind) => [kind, z.number().int().min(0).max(SKETCH_SET_MAX).default(0)]))).strict()
+    .refine((counts) => sketchSetTotal(counts) >= 1 && sketchSetTotal(counts) <= SKETCH_SET_MAX, { message: `Choose 1 to ${SKETCH_SET_MAX} sketches in total` }),
+  imageMode: z.enum(CREATIVE_COMMISSION_IMAGE_MODES).default(SKETCH_SET_DEFAULTS.imageMode),
+  clipMode: z.enum(SKETCH_SET_CLIP_MODES).default(SKETCH_SET_DEFAULTS.clipMode),
+}).strict();
+
 export const creativeCommissionCreateSchema = z.object({
   dailySynth: dailySynthSchema.optional(),
+  sketchSet: sketchSetSchema.optional(),
   name: z.string().trim().min(1).max(COMMISSION_NAME_MAX),
   enabled: z.boolean().default(true),
   targetAbility: z.enum(CREATIVE_COMMISSION_ABILITIES).default('video'),
@@ -328,6 +338,7 @@ export const commissionFeedbackSchema = z.object({
 // object rather than call `.partial()` on the whole create schema.
 export const creativeCommissionUpdateSchema = z.object({
   dailySynth: dailySynthPatchSchema.optional(),
+  sketchSet: sketchSetSchema.optional(),
   name: z.string().trim().min(1).max(COMMISSION_NAME_MAX).optional(),
   enabled: z.boolean().optional(),
   targetAbility: z.enum(CREATIVE_COMMISSION_ABILITIES).optional(),

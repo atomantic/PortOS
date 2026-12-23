@@ -1,0 +1,151 @@
+/**
+ * Run a commission's sketch set: one text call writes every idea, then each image, clip or tune is
+ * made by the queue or renderer that already makes that kind. No Creative Director project, no agent.
+ */
+import { randomUUID } from 'node:crypto';
+import { ServerError } from '../../lib/errorHandler.js';
+import { isLocalInstanceEndpoint } from '../../lib/localEndpoint.js';
+import { resolveAspectDimensions } from '../../lib/creative/creativeDirectorPresets.js';
+import { STORYBOARD_RENDER_SIZES } from '../../lib/storyboard/storyboardRecipe.js';
+import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
+import { COMMISSION_RENDER_BACKEND_AUTO } from '../../lib/creative/creativeCommissionSpec.js';
+import { insertSketches, listEarlierSketches, setSketchJob, settleSketch } from './store.js';
+import { buildSketchSetPrompt, parseSketchSet } from './sketchPrompt.js';
+import { resolveSketchWriter } from './sketchWriter.js';
+
+const running = new Set();
+
+const imageParams = async (settings, { imageMode }, common) => {
+  const { queueableImageParams } = await import('../imageGen/queueableParams.js');
+  return queueableImageParams(settings, { mode: imageMode === COMMISSION_RENDER_BACKEND_AUTO ? null : imageMode }, common,
+    { what: 'sketches', code: 'SKETCH_RENDERER' });
+};
+
+async function assertClipBackend(settings, mode) {
+  const { isVideoModeUsable } = await import('../videoGen/modes.js');
+  if (!isVideoModeUsable(settings, mode)) {
+    throw new ServerError(`The ${GENERATION_MODE_LABELS[mode]} video backend is not set up. Set it up in Media Gen Settings, or choose another one for this commission.`, { status: 409, code: 'SKETCH_RENDERER' });
+  }
+}
+
+// A local clip is 4 seconds, as a Mind draft is; a hosted backend renders its own default length.
+const LOCAL_CLIP = { fps: 24, numFrames: 97 };
+
+async function queueImage({ sketch, commission, settings, frame }) {
+  const { enqueueJob } = await import('../mediaJobQueue/index.js');
+  const params = await imageParams(settings, commission.sketchSet, { prompt: sketch.request.prompt, ...frame, creativeSketch: { sketchId: sketch.id } });
+  return enqueueJob({ kind: 'image', params, owner: `creative-sketch:${commission.id}` });
+}
+
+async function queueClip({ sketch, commission }) {
+  const [{ submitVideoGenJob }, { generateBodySchema }] = await Promise.all([
+    import('../videoGen/submitJob.js'), import('../../lib/video/videoGenValidation.js'),
+  ]);
+  const backend = commission.sketchSet.clipMode;
+  const body = generateBodySchema.parse({ backend, mode: 'text', prompt: sketch.request.prompt,
+    ...resolveAspectDimensions(commission.generation?.aspectRatio, resolveAspectDimensions('16:9')), ...(backend === 'local' ? LOCAL_CLIP : {}) });
+  return submitVideoGenJob({ ...body, creativeSketch: { sketchId: sketch.id } }, {});
+}
+
+const failSketch = (sketch, err) => {
+  console.log(`⏭️ Creative sketch ${sketch.id.slice(0, 8)} not made: ${err.message}`);
+  return settleSketch(sketch.id, { status: 'failed', failureReason: err.message });
+};
+
+async function queueRender(context) {
+  const { sketch } = context;
+  try {
+    const { jobId } = await (sketch.kind === 'image' ? queueImage(context) : queueClip(context));
+    await setSketchJob(sketch.id, jobId);
+    return true;
+  } catch (err) {
+    await failSketch(sketch, err);
+    return false;
+  }
+}
+
+const TUNE_RULES = 'Write an original instrumental of 32 bars at 100 to 120 BPM, about 64 to 77 seconds, with a clear beginning and ending. Use named imports from portos-synth, const declarations and one final export default song(...). Use DSL calls and method chains, literals, arrays, plain objects and simple numeric arithmetic. No callbacks (including each), functions, spread, computed keys or other JavaScript.';
+
+async function makeTune(sketch, { provider, model, effort }) {
+  try {
+    const [{ saveCodeTakeToTrack, writeMusicCode }, { renderLocalSongSynth }, tracks] = await Promise.all([
+      import('../musicCode.js'), import('../../lib/songSynth/songSynthLocalRenderer.js'), import('../tracks/index.js'),
+    ]);
+    const { code } = await writeMusicCode({ language: 'synth', providerId: provider.id, model, effort, unattended: true,
+      localOnly: provider.type === 'api' && isLocalInstanceEndpoint(provider.endpoint), description: sketch.request.prompt, guidance: TUNE_RULES });
+    const { wav, durationSeconds } = await renderLocalSongSynth(code);
+    if (durationSeconds < 60 || durationSeconds > 90) throw new ServerError(`The tune plays for ${Math.round(durationSeconds)} seconds. It must play for 60 to 90.`, { status: 502, code: 'SKETCH_TUNE_LENGTH' });
+    const track = await tracks.createTrack({ title: sketch.title });
+    try {
+      await saveCodeTakeToTrack({ trackId: track.id, wav, prompt: sketch.request.prompt, codeLanguage: 'synth', codeSource: code });
+    } catch (err) {
+      await tracks.deleteTrack(track.id).catch(() => {});
+      throw err;
+    }
+    await settleSketch(sketch.id, { status: 'ready', mediaKey: `track:${track.id}` });
+    console.log(`🎹 Creative sketch ${sketch.id.slice(0, 8)} ready ← track:${track.id}`);
+  } catch (err) {
+    await failSketch(sketch, err);
+  }
+}
+
+// One at a time: a local model and the synth renderer share this machine.
+async function makeTunes(sketches, writer) {
+  for (const sketch of sketches) await makeTune(sketch, writer);
+}
+
+async function writeSet({ commission, charge }) {
+  const { sketchSet, assignment } = commission;
+  const { counts } = sketchSet;
+  const { getSettings } = await import('../settings.js');
+  const settings = await getSettings();
+  // Refuse a renderer or a writer that cannot run before the text call is spent.
+  if (counts.image) await imageParams(settings, sketchSet, {});
+  if (counts.clip) await assertClipBackend(settings, sketchSet.clipMode);
+  const writer = await resolveSketchWriter(assignment);
+
+  const [{ resolveCommissionStyleSource }, { getActiveTwinBriefing }, { runPromptThroughProvider }] = await Promise.all([
+    import('../creativeCommissions/styleSource.js'), import('../digitalTwin/digital-twin-context.js'), import('../promptRunner.js'),
+  ]);
+  const [style, twinBriefing, earlier] = await Promise.all([
+    resolveCommissionStyleSource(commission, { lookOnly: true }),
+    getActiveTwinBriefing({ creative: true }),
+    listEarlierSketches(commission.id),
+  ]);
+  const frame = STORYBOARD_RENDER_SIZES[commission.generation?.aspectRatio] ?? STORYBOARD_RENDER_SIZES['16:9'];
+  const { prompt, promptAdditions } = buildSketchSetPrompt({ commission, frame, look: style?.text, twinBriefing, earlier });
+  await charge();
+  const { text } = await runPromptThroughProvider({ provider: writer.provider, model: writer.model, effort: writer.effort, prompt,
+    source: 'creative-sketch-set', toolFree: true, allowFallback: false });
+  const items = parseSketchSet(text, counts);
+
+  const runId = `run-${randomUUID()}`;
+  const sketches = await insertSketches(items.map(({ kind, title, premise, prompt: words }) => ({
+    kind, title, source: 'commission', sourceId: commission.id, runId, sentPrompt: prompt,
+    status: { text: 'ready', synth: 'running' }[kind] ?? 'queued', output: kind === 'text' ? words : null,
+    request: { premise, ...(kind === 'text' ? {} : { prompt: words }), promptAdditions, providerId: writer.provider.id, model: writer.model },
+  })));
+  const renders = sketches.filter(({ kind }) => kind === 'image' || kind === 'clip');
+  let queued = 0;
+  for (const sketch of renders) if (await queueRender({ sketch, commission, settings, frame })) queued += 1;
+  console.log(`🎨 Creative commission ${commission.id} wrote ${sketches.length} sketches, ${queued} render(s) queued`);
+  return {
+    runId, sketchIds: sketches.map(({ id }) => id),
+    ...(renders.length === sketches.length && !queued
+      ? { status: 'failed', reason: 'No render could be queued. Each sketch shows its reason.' }
+      : { status: 'completed' }),
+    // Writing a tune can take a local model an hour, so nothing waits for it.
+    tunes: makeTunes(sketches.filter(({ kind }) => kind === 'synth'), writer),
+  };
+}
+
+/** Make one set. Throws a reason to record when it could not start; a second run while one is written is skipped. */
+export async function runSketchSet({ commission, charge }) {
+  if (running.has(commission.id)) return { status: 'skipped', reason: 'A sketch set is already being written' };
+  running.add(commission.id);
+  try {
+    return await writeSet({ commission, charge });
+  } finally {
+    running.delete(commission.id);
+  }
+}

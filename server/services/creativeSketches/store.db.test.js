@@ -120,9 +120,9 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect(await rateSketch(sketch.id, { rating: 'good' })).toMatchObject({ rating: 'good', note: null, rated_at: expect.any(Date) });
       expect(await rateSketch(sketch.id, { note: 'The wet light.' })).toMatchObject({ rating: 'good', note: 'The wet light.' });
       expect(spread.annotate.mock.calls).toEqual([['image:a.png', { rating: 'good' }], ['image:a.png', { note: 'The wet light.' }]]);
-      expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', { runId: 'run-1', rating: 'up', note: 'The wet light.' });
+      expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', { runId: 'run-1', sketchId: sketch.id, rating: 'up', note: 'The wet light.' });
       expect(await rateSketch(sketch.id, { rating: null })).toMatchObject({ rating: null, rated_at: null });
-      expect(spread.clear).toHaveBeenCalledExactlyOnceWith('commission-1', 'run-1');
+      expect(spread.clear).toHaveBeenCalledExactlyOnceWith('commission-1', sketch.id);
       expect(spread.mind).not.toHaveBeenCalled();
       expect(spread.emit).toHaveBeenLastCalledWith('creative-sketch:changed', { ids: [sketch.id] });
     });

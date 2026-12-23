@@ -1,9 +1,10 @@
 /** Request schemas for `/api/creative-sketches`, with the kinds and sources a creative sketch can have. */
 import { z } from '../schema/index.js';
 import { MEDIA_RATINGS } from '../mediaAnnotationConstraints.js';
+import { SKETCH_SET_KINDS } from './creativeCommissionSpec.js';
 
-// The first four are finished pieces; the last four are the Idea Workbench's text drafts.
-export const SKETCH_KINDS = Object.freeze(['image', 'clip', 'synth', 'text', 'story', 'visual', 'research', 'plan']);
+// The pieces a sketch set makes, then the Idea Workbench's text drafts.
+export const SKETCH_KINDS = Object.freeze([...SKETCH_SET_KINDS, 'story', 'visual', 'research', 'plan']);
 export const SKETCH_SOURCES = Object.freeze(['idea', 'commission', 'mind']);
 
 export const creativeSketchIdSchema = z.object({ sketchId: z.string().uuid() }).strict();
@@ -11,6 +12,7 @@ export const creativeSketchIdSchema = z.object({ sketchId: z.string().uuid() }).
 export const creativeSketchListQuerySchema = z.object({
   source: z.enum(SKETCH_SOURCES).optional(),
   kind: z.enum(SKETCH_KINDS).optional(),
+  runId: z.string().min(1).max(120).optional(),
   unrated: z.literal('true').transform(() => true).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   // The last sketch of the page before this one.

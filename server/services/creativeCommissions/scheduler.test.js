@@ -44,7 +44,7 @@ vi.mock('./store.js', () => ({
 const surfaceMock = vi.fn(async () => {});
 const surfaceLossMock = vi.fn(async () => {});
 vi.mock('./surface.js', () => ({
-  surfaceCommissionSkip: (...a) => surfaceMock(...a),
+  surfaceCommissionBlocked: (...a) => surfaceMock(...a),
   surfaceCommissionHistoryLoss: (...a) => surfaceLossMock(...a),
 }));
 
