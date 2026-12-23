@@ -10,7 +10,6 @@ import {
   focusDockPanel,
   listDockPanes,
   moveDockTab,
-  normalizeDockTree,
   reconcileDockTree,
   resizeDockSplit,
   resolveDockDropTarget,

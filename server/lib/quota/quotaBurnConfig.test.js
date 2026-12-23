@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   QUOTA_BURN_FAMILIES,
-  QUOTA_BURN_JOB_TYPES,
   QUOTA_BURN_UNLIMITED_DISPATCHES,
   familyHasRunnableJobs,
   familyIsConfigured,
