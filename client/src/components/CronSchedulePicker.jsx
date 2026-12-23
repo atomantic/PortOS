@@ -355,7 +355,7 @@ function RecurrenceRulePicker({ value, onChange, className, showAdvanced = true,
       <p className="text-xs text-gray-500">{describeRecurrence(rule)}</p>
       {showAdvanced && rule.frequency !== 'custom' && (
         <>
-          <button type="button" onClick={() => setAdvanced(current => !current)} className="text-xs text-gray-500 underline decoration-dotted hover:text-gray-300">
+          <button type="button" onClick={() => setAdvanced(current => !current)} className="port-hit-target-24 text-xs text-gray-500 underline decoration-dotted hover:text-gray-300">
             {advanced ? 'Hide cron preview' : 'Show cron preview'}
           </button>
           {advanced && (

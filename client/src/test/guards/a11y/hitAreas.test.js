@@ -45,12 +45,14 @@ describe('a11y conventions: hitAreas', () => {
   it('gives every icon-only button a touch-size hit area (#14416)', () => {
     // Covers every icon-only button, whose tap target is otherwise its 12-20px glyph. A
     // dense desktop row stays compact with `pointer-coarse:min-h-11
-    // pointer-coarse:min-w-11`; bare <summary> rows get their touch height from
-    // the base rule in src/index.css.
-    // Each axis estimates the hit area from unprefixed size and padding tokens
-    // (an `sm:` size does not apply on a phone) and must reach 44px. A
-    // `pointer-coarse:` min size of 44px+ satisfies its axis.
+    // pointer-coarse:min-w-11` plus `.port-hit-target-24` (or a ≥24px fine-pointer
+    // layout box); bare <summary> rows get their touch height from the base rule in
+    // src/index.css.
+    // Each axis is checked independently for coarse pointers (≥44px, satisfied by
+    // unprefixed or `pointer-coarse:` sizing) and fine pointers (≥24px per WCAG 2.2
+    // SC 2.5.8, satisfied by unprefixed/`pointer-fine:` sizing or `.port-hit-target-24`).
     const MIN_TOUCH_PX = 44;
+    const MIN_FINE_PX = 24;
     const toPx = (v) => (v == null ? null : /^\d+(?:\.\d+)?$/.test(v) ? parseFloat(v) * 4 : null);
     const arbPx = (v) => {
       const m = /^\[(\d+(?:\.\d+)?)(px|rem)\]$/.exec(v);
@@ -62,7 +64,17 @@ describe('a11y conventions: hitAreas', () => {
       const m = /\bsize=\{(\d+)\}/.exec(body);
       return m ? Number(m[1]) : 16;
     };
-    const axisPx = (tokens, axis, icon) => {
+    const axisPx = (tokens, axis, icon, { fine = false } = {}) => {
+      if (fine) {
+        if (
+          tokens.includes('port-hit-target-24')
+          || tokens.includes('port-btn')
+          || tokens.includes('port-studio-btn')
+          || tokens.includes('inset-0')
+        ) {
+          return Infinity;
+        }
+      }
       const dim = axis === 'h' ? 'h' : 'w';
       const pads = axis === 'h' ? ['py', 'pt', 'pb'] : ['px', 'pl', 'pr'];
       let minimum = 0;
@@ -71,26 +83,32 @@ describe('a11y conventions: hitAreas', () => {
       let axial = null;
       const side = { a: null, b: null };
       for (const t of tokens) {
-        const coarse = /^pointer-coarse:(?:min-)?(?:size|[hw])-(.+)$/.exec(t);
-        if (coarse && (sizeOf(coarse[1]) ?? 0) >= MIN_TOUCH_PX) {
-          const kind = /^pointer-coarse:(?:min-)?(size|[hw])-/.exec(t)[1];
-          if (kind === 'size' || kind === dim) return Infinity;
+        if (!fine) {
+          const coarse = /^pointer-coarse:(?:min-)?(?:size|[hw])-(.+)$/.exec(t);
+          if (coarse && (sizeOf(coarse[1]) ?? 0) >= MIN_TOUCH_PX) {
+            const kind = /^pointer-coarse:(?:min-)?(size|[hw])-/.exec(t)[1];
+            if (kind === 'size' || kind === dim) return Infinity;
+          }
         }
-        let m = new RegExp(`^(min-)?(?:${dim}|size)-(.+)$`).exec(t);
+        const raw = fine && t.startsWith('pointer-fine:')
+          ? t.slice('pointer-fine:'.length)
+          : (t.includes(':') ? null : t);
+        if (!raw) continue;
+        let m = new RegExp(`^(min-)?(?:${dim}|size)-(.+)$`).exec(raw);
         if (m) {
           const size = sizeOf(m[2]);
           if (m[1]) minimum = Math.max(minimum, size ?? 0);
           // Relative dimensions can shrink below the glyph inside a small parent.
-          // Only a known size or independent minimum proves a touch-size box.
+          // Only a known size or independent minimum proves a hit-size box.
           else fixed = fixed === null ? (size ?? 0) : Math.min(fixed, size ?? 0);
         }
-        m = /^p-(.+)$/.exec(t);
+        m = /^p-(.+)$/.exec(raw);
         if (m) all = sizeOf(m[1]) ?? 0;
-        m = new RegExp(`^(?:${pads[0]})-(.+)$`).exec(t);
+        m = new RegExp(`^(?:${pads[0]})-(.+)$`).exec(raw);
         if (m) axial = sizeOf(m[1]) ?? 0;
-        m = new RegExp(`^(?:${pads[1]})-(.+)$`).exec(t);
+        m = new RegExp(`^(?:${pads[1]})-(.+)$`).exec(raw);
         if (m) side.a = sizeOf(m[1]) ?? 0;
-        m = new RegExp(`^(?:${pads[2]})-(.+)$`).exec(t);
+        m = new RegExp(`^(?:${pads[2]})-(.+)$`).exec(raw);
         if (m) side.b = sizeOf(m[1]) ?? 0;
       }
       // Tailwind emits side-specific utilities after axis utilities regardless
@@ -104,7 +122,12 @@ describe('a11y conventions: hitAreas', () => {
     };
     const reachesTouchSize = (cls, icon) => {
       const tokens = cls.split(/\s+/).filter(Boolean);
-      return axisPx(tokens, 'h', icon) >= MIN_TOUCH_PX && axisPx(tokens, 'w', icon) >= MIN_TOUCH_PX;
+      return (
+        axisPx(tokens, 'h', icon) >= MIN_TOUCH_PX
+        && axisPx(tokens, 'w', icon) >= MIN_TOUCH_PX
+        && axisPx(tokens, 'h', icon, { fine: true }) >= MIN_FINE_PX
+        && axisPx(tokens, 'w', icon, { fine: true }) >= MIN_FINE_PX
+      );
     };
     // A bare `className={BUTTON}` (or `${BUTTON}` inside a template) resolves to
     // a same-file `const BUTTON = '…'` string; without that the shared-constant
@@ -144,8 +167,15 @@ describe('a11y conventions: hitAreas', () => {
     expect(probe('<button aria-label="Remove" className={importedCls}><X size={14} /></button>')).toBe(0);
     expect(probe('<button aria-label="Remove" className="text-gray-500"><X size={14} /></button>')).toBe(1);
     expect(probe('<button aria-label="Toggle" className={`p-1 ${on ? "a" : "b"}`}>{on ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>')).toBe(1);
-    expect(probe('<button aria-label="Remove" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1"><X size={14} /></button>')).toBe(0);
-    expect(probe('<button aria-label="Remove" className="pointer-coarse:min-h-11 p-1"><X size={14} /></button>')).toBe(1);
+    // Coarse-pointer 44px alone does not excuse a <24px fine-pointer target (14px + p-1 = 22px).
+    expect(probe('<button aria-label="Remove" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1"><X size={14} /></button>')).toBe(1);
+    // Fine-pointer 24px is satisfied by `.port-hit-target-24` or a ≥24px layout box.
+    expect(probe('<button aria-label="Remove" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 p-1"><X size={14} /></button>')).toBe(0);
+    expect(probe('<button aria-label="Remove" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1"><X size={16} /></button>')).toBe(0);
+    expect(probe('<button aria-label="Remove" className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-h-6 min-w-6"><X size={12} /></button>')).toBe(0);
+    // `.port-hit-target-24` alone still requires a 44px touch target on coarse pointers.
+    expect(probe('<button aria-label="Remove" className="port-hit-target-24 p-1"><X size={14} /></button>')).toBe(1);
+    expect(probe('<button aria-label="Remove" className="pointer-coarse:min-h-11 port-hit-target-24 p-1"><X size={14} /></button>')).toBe(1);
     // 14px icon + p-2 is a ~30px square, under the 44px minimum.
     expect(probe('<button aria-label="Remove" className="p-2"><X size={14} /></button>')).toBe(1);
     // One dimension is not enough: 44px tall but ~30px wide.
@@ -170,7 +200,7 @@ describe('a11y conventions: hitAreas', () => {
     expect(probe('<button aria-label="Remove" className="sm:min-h-[44px] sm:min-w-[44px]"><X size={14} /></button>')).toBe(1);
 
     const offenders = trackedJsxFiles().flatMap((file) => offendersIn(file, rawSourceOf(file)));
-    expect(offenders, `Icon-only <button> with a glyph-sized tap target — add pointer-coarse:min-h-11 pointer-coarse:min-w-11 (or min-h-[44px] min-w-[44px]):\n${offenders.join('\n')}`).toEqual([]);
+    expect(offenders, `Icon-only <button> under hit-area minimum (44px coarse / 24px fine) — add pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 (or min-h-[44px] min-w-[44px]):\n${offenders.join('\n')}`).toEqual([]);
   });
 
   it('keeps a 44px touch floor when a breakpoint shrinks a control (#15377)', () => {

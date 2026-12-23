@@ -97,7 +97,7 @@ export default function MusicVideoProjectCard({
                   onClick={() => onVersionStep?.(1)}
                   disabled={versionIndex >= versionCount - 1}
                   aria-label={`Older version of ${project.name}`}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:opacity-30"
+                  className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:opacity-30"
                 ><ChevronLeft size={12} aria-hidden="true" /></button>
                 <span>v{project.version || 1} of {versionCount}</span>
                 <button
@@ -105,7 +105,7 @@ export default function MusicVideoProjectCard({
                   onClick={() => onVersionStep?.(-1)}
                   disabled={versionIndex <= 0}
                   aria-label={`Newer version of ${project.name}`}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:opacity-30"
+                  className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:opacity-30"
                 ><ChevronRight size={12} aria-hidden="true" /></button>
               </span>
             ) : (

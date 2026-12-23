@@ -203,10 +203,10 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
       <div className="flex items-start gap-3 flex-wrap sm:flex-nowrap">
         {/* Drag handle - only show for user tasks. */}
         {dragHandleProps && !isSystem && (
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               {...dragHandleProps}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 mt-0.5 cursor-grab active:cursor-grabbing text-gray-500 hover:text-gray-300 transition-colors touch-none"
+              className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 mt-0.5 cursor-grab active:cursor-grabbing text-gray-500 hover:text-gray-300 transition-colors touch-none"
               title="Drag to reorder"
               aria-label={`Drag to reorder task ${task.id}`}
             >
