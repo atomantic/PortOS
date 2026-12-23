@@ -97,9 +97,12 @@ export const listMediaHolds = (options = {}) => {
 };
 
 // Resume only the retained jobs covered by this hold.
-export const resumeMediaHold = (holdId, options = {}) =>
-  request(`/media-jobs/holds/${encodeURIComponent(holdId)}/resume`, { method: 'POST', ...options })
+// Dropped before and after: the server announces the change before it answers.
+export const resumeMediaHold = (holdId, options = {}) => {
+  invalidateReads('/media-jobs/holds');
+  return request(`/media-jobs/holds/${encodeURIComponent(holdId)}/resume`, { method: 'POST', ...options })
     .finally(() => invalidateReads('/media-jobs/holds'));
+};
 
 export const listMediaPromptExaminations = (offset = 0, options) => request(`/media-jobs/prompt-history?${new URLSearchParams({ offset })}`, options);
 export const getMediaPromptExamination = (id, options) => request(`/media-jobs/prompt-history/${encodeURIComponent(id)}`, options);

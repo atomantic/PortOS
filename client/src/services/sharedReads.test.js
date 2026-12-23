@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { listMediaHolds, resumeMediaHold } from './apiMediaJobs.js';
-import { getGpuQuietHours } from './apiSystem.js';
+import { getGpuQuietHours, resumeGpu } from './apiSystem.js';
 import { getAssignableInstances } from './apiInstances.js';
 import { getMorseProgress } from './apiMeatspace.js';
 
@@ -38,11 +38,16 @@ describe.each([
   });
 });
 
-it('does not join a holds read that started before a resume settled', async () => {
-  listMediaHolds();
-  const resumed = resumeMediaHold('h1');
-  pending[1](ok());
-  await resumed;
-  listMediaHolds();
+it.each([
+  ['holds resume', () => listMediaHolds(), () => resumeMediaHold('h1')],
+  ['quiet-hours write', () => getGpuQuietHours(), () => resumeGpu()],
+])('does not join a read that started before a %s', async (_name, read, write) => {
+  read();
+  const written = write();
+  read();
   expect(fetch).toHaveBeenCalledTimes(3);
+  pending[1](ok());
+  await written;
+  read();
+  expect(fetch).toHaveBeenCalledTimes(4);
 });
