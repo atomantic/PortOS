@@ -18,8 +18,9 @@ const deferred = () => {
 
 let rtc;
 let sockets;
+let showAvatar;
 beforeEach(() => {
-  ({ rtc, sockets } = installFakeVivixLive());
+  ({ rtc, sockets, showAvatar } = installFakeVivixLive());
   for (const fn of Object.values(api)) fn.mockReset();
   api.close.mockResolvedValue({ status: 'closed' });
 });
@@ -54,6 +55,49 @@ describe('useVivixLiveSession', () => {
     expect(result.current.take.meta).toEqual({ persona: 'A calm narrator.', sessionId: 'sess_1', lines: ['Hello there.'] });
     act(() => { result.current.discardTake(); });
     expect(result.current.take).toBeNull();
+  });
+
+  it('ends the session once when the control connection drops, and can start another', async () => {
+    api.start.mockResolvedValue(opened);
+    const { result } = renderHook(() => useVivixLiveSession({ current: null }));
+    await act(async () => { await result.current.start({}); });
+    act(() => { showAvatar(); sockets[0].receive({ type: 'response.render.started' }); });
+    expect(result.current).toMatchObject({ status: 'live', speaking: true });
+    await act(async () => { sockets[0].close(); showAvatar(); });
+    expect(result.current).toMatchObject({
+      status: 'closed', speaking: false, error: 'The control connection closed, so the session was ended.',
+    });
+    expect(rtc.destroy).toHaveBeenCalledTimes(1);
+    expect(api.close).toHaveBeenCalledExactlyOnceWith('sess_1', { silent: true });
+
+    await act(async () => { await result.current.start({}); });
+    act(() => { showAvatar(); });
+    expect(result.current).toMatchObject({ status: 'live', error: null });
+    expect(api.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the take when the control connection drops while recording', async () => {
+    api.start.mockResolvedValueOnce(opened);
+    const { result } = renderHook(() => useVivixLiveSession({ current: null }));
+    await act(async () => { await result.current.start({}); });
+    act(() => { result.current.startRecording({ persona: 'A calm narrator.' }); });
+    await act(async () => { sockets[0].close(); });
+    expect(result.current).toMatchObject({ status: 'closed', recording: false, take: { meta: { persona: 'A calm narrator.' } } });
+    expect(result.current.take.blob.size).toBeGreaterThan(0);
+    expect(api.close).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['End session', (result) => result.current.stop()],
+    ['session.closed', () => sockets[0].receive({ type: 'session.closed' })],
+  ])('closes the session once and reports no lost connection after %s', async (_name, finish) => {
+    api.start.mockResolvedValueOnce(opened);
+    const { result } = renderHook(() => useVivixLiveSession({ current: null }));
+    await act(async () => { await result.current.start({}); });
+    act(() => { sockets[0].receive({ type: 'response.render.started' }); });
+    await act(async () => { await finish(result); });
+    expect(result.current).toMatchObject({ status: 'closed', speaking: false, error: null });
+    expect(api.close).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a new session or take while an unsaved take is pending', async () => {
