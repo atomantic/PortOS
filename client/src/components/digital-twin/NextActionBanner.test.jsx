@@ -14,6 +14,7 @@ vi.mock('../ui/Toast');
 import { getDigitalTwinEnrichQuestion, submitDigitalTwinEnrichAnswer } from '../../services/apiDigitalTwin.js';
 import { getActiveProvider } from '../../services/apiDefaultModel.js';
 import NextActionBanner from './NextActionBanner';
+import toast from '../ui/Toast';
 
 const GAPS = [
   { dimension: 'identity', confidence: 0.2, suggestedCategory: 'core_memories' },
@@ -106,5 +107,20 @@ describe('NextActionBanner question load', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Generate a follow-up question with Example Provider' }));
     expect(await screen.findByText('A generated follow-up?')).toBeInTheDocument();
     expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('core_memories', undefined, undefined, [0], { silent: true, structuredOnly: false });
+  });
+});
+
+describe('NextActionBanner copy prompt', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('says the clipboard is unavailable instead of doing nothing', async () => {
+    vi.stubGlobal('navigator', {});
+    getDigitalTwinEnrichQuestion.mockResolvedValue(null);
+    renderBanner();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy prompt' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Clipboard unavailable'));
+    vi.unstubAllGlobals();
   });
 });
