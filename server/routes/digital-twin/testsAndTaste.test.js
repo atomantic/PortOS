@@ -32,7 +32,6 @@ vi.mock('../../services/taste-questionnaire.js', () => ({
   submitAnswer: vi.fn(),
   getSectionResponses: vi.fn(),
   generateSectionSummary: vi.fn(),
-  generateOverallSummary: vi.fn(),
   generatePersonalizedTasteQuestion: vi.fn(),
   resetSection: vi.fn(),
 }));
@@ -236,16 +235,13 @@ describe('Digital Twin taste routes', () => {
     expect(taste.skipFollowUp).toHaveBeenCalledExactlyOnceWith(section, 'music-fu-focus');
   });
 
-  it.each([
-    { scope: 'section', input: { ...picker, section }, service: taste.generateSectionSummary, args: [section, ...pickerArgs] },
-    { scope: 'overall', input: picker, service: taste.generateOverallSummary, args: pickerArgs },
-  ])('returns the $scope summary using the selected provider', async ({ input, service, args }) => {
+  it('returns the section summary using the selected provider', async () => {
     const summary = { summary: 'Example listening preferences.' };
-    service.mockResolvedValueOnce(summary);
-    const response = await request(app).post(base + '/taste/summary').send(input);
+    taste.generateSectionSummary.mockResolvedValueOnce(summary);
+    const response = await request(app).post(base + '/taste/summary').send({ ...picker, section });
     expect(response.status).toBe(200);
     expect(response.body).toEqual(summary);
-    expect(service).toHaveBeenCalledExactlyOnceWith(...args);
+    expect(taste.generateSectionSummary).toHaveBeenCalledExactlyOnceWith(section, ...pickerArgs);
   });
 
   it('forwards the selected provider for a personalized question', async () => {
@@ -269,7 +265,8 @@ describe('Digital Twin taste routes', () => {
   it.each([
     { path: '/taste/answer', input: { section, questionId, answer: '' }, services: [taste.submitAnswer] },
     { path: '/taste/music/skip', input: { questionId: ' ' }, services: [taste.skipFollowUp] },
-    { path: '/taste/summary', input: { ...picker, section: 'unsupported' }, services: [taste.generateSectionSummary, taste.generateOverallSummary] },
+    { path: '/taste/summary', input: { ...picker, section: 'unsupported' }, services: [taste.generateSectionSummary] },
+    { path: '/taste/summary', input: picker, services: [taste.generateSectionSummary] },
     { path: '/taste/music/personalized-question', input: { ...picker, model: '' }, services: [taste.generatePersonalizedTasteQuestion] },
   ])('POST $path rejects an invalid body before calling the service', async ({ path, input, services }) => {
     const response = await request(app).post(base + path).send(input);

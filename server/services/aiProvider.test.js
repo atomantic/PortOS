@@ -412,10 +412,10 @@ describe('callProviderAISimple through the ChatGPT subscription', () => {
 
 // The regression these two guard: a non-JSON/blank 200 body used to return
 // { text: '' } from the (now-deleted) insightsService copy of this transport,
-// which refreshCrossDomainNarrative / generateThemeAnalysis then persisted over
-// narrative.json / themes.json — overwriting the cached result with nothing.
+// which refreshCrossDomainNarrative then persisted over narrative.json —
+// overwriting the cached result with nothing.
 // The shared transport must surface an error instead, so the `if (result.error)
-// return` guard at both call sites bails before any write.
+// return` guard at the call site bails before any write.
 describe('callProviderAISimple — malformed / non-2xx responses', () => {
   const provider = { id: 'provider-1', name: 'Example Provider', type: 'api', endpoint: 'https://api.example.com/v1' };
 

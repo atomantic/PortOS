@@ -134,16 +134,11 @@ router.get('/taste/:section/responses', asyncHandler(async (req, res) => {
 
 /**
  * POST /api/digital-twin/taste/summary
- * Generate a taste profile summary (section or overall)
+ * Generate the summary of one section
  */
 router.post('/taste/summary', asyncHandler(async (req, res) => {
   const { section, providerId, model } = validateRequest(tasteSummaryInputSchema, req.body);
-
-  const result = section
-    ? await tasteService.generateSectionSummary(section, providerId, model)
-    : await tasteService.generateOverallSummary(providerId, model);
-
-  res.json(result);
+  res.json(await tasteService.generateSectionSummary(section, providerId, model));
 }));
 
 /**

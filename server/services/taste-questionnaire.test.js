@@ -51,6 +51,12 @@ afterAll(() => {
   cleanup();
 });
 
+const LIKE = {
+  id: 'like-1', kind: 'like', domain: 'image', text: 'Window light, one lamp.', evidence: [], confidence: 3,
+  source: 'owner', pinned: false, updatedAt: '2026-01-01T00:00:00.000Z', deletedAt: null,
+};
+const withLike = (memory) => ({ ...memory, entries: [LIKE] });
+
 describe('getNextQuestion progress', () => {
   it('reports core index, not total responses, after follow-ups', async () => {
     const taste = await import('./taste-questionnaire.js');
@@ -315,7 +321,6 @@ describe('summary generation vs concurrent writers', () => {
   const T1 = '2026-01-02T00:00:00.000Z';
 
   const profilePath = () => join(tempRoot, 'digital-twin', 'taste-profile.json');
-  const aestheticsPath = () => join(tempRoot, 'digital-twin', 'AESTHETICS.md');
   const readDisk = async () => JSON.parse(await readFile(profilePath(), 'utf-8'));
   const answer = (questionId, text, answeredAt = T0) => ({ questionId, answer: text, answeredAt });
   const section = (responses) => ({ status: 'in_progress', responses, summary: null });
@@ -395,29 +400,6 @@ describe('summary generation vs concurrent writers', () => {
     expect((await taste.getSectionResponses('food')).map(r => r.questionId)).toEqual(['food-core-1']);
   });
 
-  it('rejects an overall summary whose inputs were reset, without writing it or AESTHETICS.md', async () => {
-    await seedProfile({
-      movies: section([answer('movies-core-1', 'Example Film One')]),
-      music: section([answer('music-core-1', 'Example Album')]),
-    });
-    await writeFile(aestheticsPath(), '# Aesthetic Preferences\n\nexisting\n');
-    const { taste } = await loadModules();
-    const provider = await holdProvider();
-
-    const pending = taste.generateOverallSummary();
-    pending.catch(() => {});
-    await provider.started();
-    await taste.resetSection('music');
-    provider.release('### Unified Taste Profile\n- stale');
-
-    await expect(pending).rejects.toMatchObject({ status: 409, code: 'TASTE_SUMMARY_STALE' });
-    const disk = await readDisk();
-    expect(disk.profileSummary).toBeNull();
-    expect(disk.sections.music.responses).toEqual([]);
-    expect(disk.sections.movies.responses.map(r => r.questionId)).toEqual(['movies-core-1']);
-    expect(await readFile(aestheticsPath(), 'utf-8')).toBe('# Aesthetic Preferences\n\nexisting\n');
-  });
-
   it('serializes a cold local answer with an overlapping peer merge so neither is lost', async () => {
     await seedProfile({ food: section([]) });
     const { taste, sync } = await loadModules();
@@ -451,7 +433,6 @@ describe('AESTHETICS.md stamping vs newer-peer document sync', () => {
   const OLD = '2020-01-01T00:00:00.000Z';
   const twinDir = () => join(tempRoot, 'digital-twin');
   const metaPath = () => join(twinDir(), 'meta.json');
-  const PROVIDER = { id: 'provider-1', name: 'Example Provider', defaultModel: 'model-1' };
 
   beforeEach(() => rm(twinDir(), { recursive: true, force: true }));
 
@@ -491,17 +472,10 @@ describe('AESTHETICS.md stamping vs newer-peer document sync', () => {
     expect(body).not.toContain('Peer body');
   });
 
-  it('generateOverallSummary stamps the entry', async () => {
+  it('a changed aesthetic memory stamps the entry', async () => {
     await seedStaleMeta();
-    await writeFile(join(twinDir(), 'taste-profile.json'), JSON.stringify({
-      version: '1.0.0', createdAt: OLD, updatedAt: OLD, profileSummary: null, lastSessionAt: OLD,
-      sections: { movies: { status: 'completed', summary: 'Example summary', responses: [{ questionId: 'movies-core-1', answer: 'Example Film One', answeredAt: OLD }] } },
-    }));
-    const { resolveTextProvider, callProviderAISimple } = await import('./aiProvider.js');
-    resolveTextProvider.mockResolvedValue(PROVIDER);
-    callProviderAISimple.mockResolvedValue({ text: 'Overall example profile' });
     const taste = await import('./taste-questionnaire.js');
-    await taste.generateOverallSummary();
+    await taste.changeTasteMemory(withLike);
     expect(await stampOf() > OLD).toBe(true);
   });
 
@@ -523,8 +497,6 @@ describe('AESTHETICS.md stamping vs newer-peer document sync', () => {
 describe('AESTHETICS.md metadata write failures (#17643)', () => {
   const OLD = '2020-01-01T00:00:00.000Z';
   const ANSWER = 'Example Film One';
-  const SUMMARY = 'Overall example profile';
-  const PROVIDER = { id: 'provider-1', name: 'Example Provider', defaultModel: 'model-1' };
   const twinDir = () => join(tempRoot, 'digital-twin');
   const aestheticsPath = () => join(twinDir(), 'AESTHETICS.md');
   const metaPath = () => join(twinDir(), 'meta.json');
@@ -635,41 +607,18 @@ describe('AESTHETICS.md metadata write failures (#17643)', () => {
     expect(stamped.documents[0].updatedAt > OLD).toBe(true);
   });
 
-  it.each(priorBodies)('restores aesthetics bytes (%s) when a summary cannot save metadata, then retries once', async (_label, previous) => {
+  it.each(priorBodies)('restores aesthetics bytes (%s) when a memory change cannot save metadata, then retries once', async (_label, previous) => {
     await seedTwin(previous);
-    await writeFile(profilePath(), JSON.stringify({
-      version: '1.0.0',
-      createdAt: OLD,
-      updatedAt: OLD,
-      profileSummary: null,
-      lastSessionAt: OLD,
-      sections: {
-        movies: {
-          status: 'completed',
-          summary: null,
-          responses: [{ questionId: 'movies-core-1', answer: ANSWER, answeredAt: OLD }],
-        },
-      },
-    }));
-    const { resolveTextProvider, callProviderAISimple } = await import('./aiProvider.js');
-    resolveTextProvider.mockResolvedValue(PROVIDER);
-    callProviderAISimple.mockResolvedValue({ text: `  ${SUMMARY}  ` });
     const taste = await import('./taste-questionnaire.js');
-    await expectMetaFailure(() => taste.generateOverallSummary());
+    await expectMetaFailure(() => taste.changeTasteMemory(withLike));
 
     if (previous === null) await expect(readFile(aestheticsPath())).rejects.toMatchObject({ code: 'ENOENT' });
     else expect(await readFile(aestheticsPath())).toEqual(previous);
-    const failedProfile = await readProfile();
-    expect(failedProfile.profileSummary).toBe(SUMMARY);
-    expect(failedProfile.sections.movies.responses).toHaveLength(1);
+    expect((await readProfile()).memory.entries).toEqual([LIKE]);
 
-    await taste.generateOverallSummary();
-    const body = await readFile(aestheticsPath(), 'utf8');
-    expect(body.split(ANSWER)).toHaveLength(2);
-    expect(body.split(SUMMARY)).toHaveLength(2);
-    const retried = await readProfile();
-    expect(retried.profileSummary).toBe(SUMMARY);
-    expect(retried.sections.movies.responses).toHaveLength(1);
+    await taste.changeTasteMemory(withLike);
+    expect((await readFile(aestheticsPath(), 'utf8')).split(LIKE.text)).toHaveLength(2);
+    expect((await readProfile()).memory.entries).toEqual([LIKE]);
     await expectAgreedPublication(previous);
   });
 });
@@ -717,11 +666,9 @@ describe('personalized question text and unknown synced sections (#23832)', () =
     expect(callProviderAISimple.mock.calls[0][2]).toContain(`Q: ${PERSONALIZED_TEXT}`);
     expect(callProviderAISimple.mock.calls[0][2]).not.toContain(PERSONALIZED_ID);
 
-    await taste.generateOverallSummary();
-    const overallPrompt = callProviderAISimple.mock.calls[1][2];
-    expect(overallPrompt).toContain(`Q: ${PERSONALIZED_TEXT}`);
+    await taste.changeTasteMemory(withLike);
     const body = await readFile(aestheticsPath(), 'utf-8');
-    expect(body).toContain(`**Q: ${PERSONALIZED_TEXT}**`);
+    expect(body).toContain(`### ${PERSONALIZED_TEXT}`);
     expect(body).not.toContain(PERSONALIZED_ID);
   });
 
@@ -737,18 +684,15 @@ describe('personalized question text and unknown synced sections (#23832)', () =
     expect(body.match(/^### /gm)).toHaveLength(2);
   });
 
-  it('renders an unknown synced section instead of throwing after the summary persisted', async () => {
+  it('renders an unknown synced section instead of throwing after the memory persisted', async () => {
     await seedProfile({
       future_section: { status: 'completed', summary: null, responses: [{ questionId: 'future-1', answer: 'Example Answer', answeredAt: T0 }] },
     });
-    const { resolveTextProvider, callProviderAISimple } = await import('./aiProvider.js');
-    resolveTextProvider.mockResolvedValue(PROVIDER);
-    callProviderAISimple.mockResolvedValue({ text: '### Overall\n- fine' });
     const taste = await import('./taste-questionnaire.js');
 
-    await expect(taste.generateOverallSummary()).resolves.toBeDefined();
+    await taste.changeTasteMemory(withLike);
     const body = await readFile(aestheticsPath(), 'utf-8');
-    expect(body).toContain('### future_section');
-    expect(body).toContain('**Q: future-1**');
+    expect(body).toContain('## future_section');
+    expect(body).toContain('### future-1');
   });
 });
