@@ -5,13 +5,14 @@ import toast from '../../ui/Toast';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
+import Banner from '../../ui/Banner';
 import useListResource from '../../../hooks/useListResource.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import CronInput from '../../CronInput';
 import ToggleSwitch from '../../ToggleSwitch';
 import AppProviderPin from '../../cos/AppProviderPin';
 import { getAppTaskTypes, updateAppTaskTypeOverride, toggleAllAppTaskTypes } from '../../../services/apiApps.js';
-import { getCosSchedule, getCosStatus, resumeCos, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
+import { getCosSchedule, getCosStatus, resumeCos, startCos, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, agentOptionButtonClass } from '../../cos/constants';
 import { appTaskOptions, toggleAppFileIssues, toggleAppTaskOption } from '../../cos/appTaskOptions';
@@ -38,6 +39,20 @@ const orderTaskTypes = (taskTypes, overrides) => [...taskTypes].sort((a, b) => {
   return onA === onB ? a.localeCompare(b) : onA ? -1 : 1;
 });
 
+function CosActionButton({ onClick, busy, label, busyLabel }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      className="px-3 py-1.5 pointer-coarse:min-h-11 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 rounded-lg text-xs font-medium flex items-center gap-1 disabled:opacity-50"
+    >
+      <Play size={14} />
+      {busy ? busyLabel : label}
+    </button>
+  );
+}
+
 export default function AutomationTab({ app }) {
   const { id: appId, name: appName } = app;
   const navigate = useNavigate();
@@ -58,6 +73,8 @@ export default function AutomationTab({ app }) {
     ({ signal }) => getCosStatus({ signal, silent: true }),
     { namespace: 'cos', events: COS_STATUS_EVENTS },
   );
+  const cosStopped = cosStatus?.running === false;
+  const [starting, setStarting] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -114,6 +131,19 @@ export default function AutomationTab({ app }) {
     if (result?.success) {
       updateCosStatus(status => ({ ...status, paused: false }));
       toast.success('Scheduled automation resumed');
+    }
+  };
+
+  const handleStart = async () => {
+    setStarting(true);
+    const result = await startCos({ silent: true }).catch(err => {
+      toast.error(err.message);
+      return null;
+    });
+    setStarting(false);
+    if (result?.success) {
+      updateCosStatus(status => ({ ...status, running: true }));
+      toast.success('Chief of Staff started');
     }
   };
 
@@ -175,7 +205,9 @@ export default function AutomationTab({ app }) {
       return null;
     }).finally(() => toast.dismiss(toastId));
     if (result?.success) {
-      toast.success(`Queued ${taskType} request for ${appName} — checks and available capacity determine when an agent appears`);
+      const queued = `Queued ${taskType} request for ${appName}`;
+      if (cosStopped) toast.error(`${queued} — but the CoS daemon is stopped, so it will not run until you start it`);
+      else toast.success(`${queued} — checks and available capacity determine when an agent appears`);
     }
     return result?.success ? result : null;
   };
@@ -244,24 +276,18 @@ export default function AutomationTab({ app }) {
       {cosStatusError && (
         <ListLoadError what="the Chief of Staff status" error={cosStatusError} onRetry={fetchCosStatus} />
       )}
-      {cosStatus?.paused && (
-        <div className="bg-port-warning/10 border border-port-warning/40 rounded-lg p-3 flex items-start gap-3">
-          <PauseCircle size={18} className="text-port-warning shrink-0 mt-0.5" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-port-warning">Scheduled automation is globally paused</p>
-            <p className="text-xs text-gray-400 mt-0.5">
-              Scheduled and autonomous tasks won&apos;t run until resumed. Any task can still be run once with <span className="text-gray-300">Run Now</span>.
-            </p>
-          </div>
-          <button
-            onClick={handleResume}
-            disabled={resuming}
-            className="px-3 py-1.5 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 rounded-lg text-xs font-medium flex items-center gap-1 disabled:opacity-50 shrink-0"
-          >
-            <Play size={14} />
-            {resuming ? 'Resuming…' : 'Resume'}
-          </button>
-        </div>
+      {cosStopped ? (
+        <Banner tone="warning" size="md" icon={AlertTriangle} title="Chief of Staff is stopped"
+          actions={<CosActionButton onClick={handleStart} busy={starting} label="Start" busyLabel="Starting…" />}>
+          <p className="text-xs text-gray-400">No task will run until it is started.</p>
+        </Banner>
+      ) : cosStatus?.paused && (
+        <Banner tone="warning" size="md" icon={PauseCircle} title="Scheduled automation is globally paused"
+          actions={<CosActionButton onClick={handleResume} busy={resuming} label="Resume" busyLabel="Resuming…" />}>
+          <p className="text-xs text-gray-400">
+            Scheduled and autonomous tasks won&apos;t run until resumed. Any task can still be run once with <span className="text-gray-300">Run Now</span>.
+          </p>
+        </Banner>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4 min-w-0">

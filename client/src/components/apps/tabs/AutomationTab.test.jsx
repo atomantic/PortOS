@@ -24,6 +24,7 @@ const api = vi.hoisted(() => ({
   toggleAllAppTaskTypes: vi.fn(),
   triggerCosOnDemandTask: vi.fn(),
   resumeCos: vi.fn(),
+  startCos: vi.fn(),
   // Consumed by the nested CustomTasksSection on mount.
   getCosJobs: vi.fn(),
   createCosJob: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock('../../../services/apiAgents.js', () => ({
   getCosStatus: api.getCosStatus,
   triggerCosOnDemandTask: api.triggerCosOnDemandTask,
   resumeCos: api.resumeCos,
+  startCos: api.startCos,
   getCosJobs: api.getCosJobs,
   createCosJob: api.createCosJob,
   updateCosJob: api.updateCosJob,
@@ -85,7 +87,7 @@ const mountTab = (entry = '/?show=all', app = {}) => render(
 const renderTab = async (overrides = {}, entry, app) => {
   api.getAppTaskTypes.mockResolvedValue({ taskTypeOverrides: overrides });
   api.getCosSchedule.mockResolvedValue(SCHEDULE);
-  api.getCosStatus.mockResolvedValue({ paused: false });
+  api.getCosStatus.mockResolvedValue({ running: true, paused: false });
   api.getProviders.mockResolvedValue(PROVIDERS);
   api.getCosJobs.mockResolvedValue({ jobs: [] });
   api.getSettings.mockResolvedValue({ timezone: 'UTC' });
@@ -406,6 +408,41 @@ describe('AutomationTab task visibility filter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show all tasks' }));
     expect(currentSearch).toBe('?show=all');
     expect(cardOrder()).toHaveLength(3);
+  });
+});
+
+describe('AutomationTab with Chief of Staff stopped', () => {
+  const runNow = () => fireEvent.click(within(rowFor('app-improvement')).getByRole('button', { name: 'Run Now' }));
+
+  it('says that nothing runs, says it on Run Now too, and Start clears it', async () => {
+    api.getCosStatus.mockResolvedValueOnce({ running: false, paused: true });
+    api.triggerCosOnDemandTask.mockResolvedValue({ success: true });
+    api.startCos.mockResolvedValue({ success: true });
+    await renderTab();
+    expect(screen.getByText('No task will run until it is started.')).toBeInTheDocument();
+    expect(screen.queryByText('Scheduled automation is globally paused')).toBeNull();
+
+    runNow();
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith(expect.stringContaining('it will not run until you start it')));
+    expect(api.triggerCosOnDemandTask).toHaveBeenCalledWith('app-improvement', 'app-1', { silent: true });
+    expect(mockToast.success).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(screen.queryByText('Chief of Staff is stopped')).toBeNull());
+    expect(screen.getByText('Scheduled automation is globally paused')).toBeInTheDocument();
+  });
+
+  it('keeps the usual answer while it runs, and never calls an unread status stopped', async () => {
+    api.triggerCosOnDemandTask.mockResolvedValue({ success: true });
+    api.getCosStatus.mockRejectedValueOnce(new Error('status down'));
+    await renderTab();
+    expect(screen.queryByText('Chief of Staff is stopped')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(/Could not load/)).toBeNull());
+    expect(screen.queryByText('Chief of Staff is stopped')).toBeNull();
+    runNow();
+    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith(expect.stringContaining('checks and available capacity')));
+    expect(mockToast.error).not.toHaveBeenCalled();
   });
 });
 
