@@ -83,15 +83,21 @@ async function roomFor(built, project, shellSlug) {
   };
 }
 
-/** Copy each built concept not in the film yet; returns `[{ built, slug }]` for every built concept. */
+/**
+ * Copy each built concept not in the film yet; returns `[{ built, slug, current }]` for every built
+ * concept. `current` is false for a copy older than the model's published build (it waits for Update),
+ * whose size and actions in world.json stay those of the copy.
+ */
 async function copyModels(owner, built, existing) {
   const { addFilmModel, listFilmModels } = await filmModels();
-  const bySource = new Map((await listFilmModels(owner)).models.filter((m) => m.kind === 'blender-model').map((m) => [m.sourceId, m.slug]));
+  const copies = (await listFilmModels(owner)).models;
+  const bySource = new Map(copies.filter((m) => m.kind === 'blender-model').map((m) => [m.sourceId, m.slug]));
+  const stale = new Set(copies.filter((m) => m.updateAvailable).map((m) => m.slug));
   const out = [];
   for (const entry of built) {
     const known = existing.find((a) => a.catalogId === entry.item.id)?.slug || bySource.get(entry.modelId);
     const slug = known || (await addFilmModel(owner, { kind: 'blender-model', id: entry.modelId })).model.slug;
-    out.push({ built: entry, slug });
+    out.push({ built: entry, slug, current: !known || !stale.has(slug) });
   }
   return out;
 }
@@ -112,10 +118,17 @@ function reconcileShell(previous, assets) {
 
 /** world.json for these assets, keeping the room, placements and anchors of `previous`. */
 async function worldData(project, copies, previous) {
-  const assets = copies.map(({ built, slug }) => ({
-    slug, catalogId: built.item.id, name: String(built.item.name).slice(0, 200), type: built.item.type, sizeMeters: built.sizeMeters,
-    ...(built.actions.length ? { actions: built.actions } : {}),
-  }));
+  const assets = copies.map(({ built, slug, current }) => {
+    // A copy not yet updated is still the model it was: keep what world.json said of it.
+    // A copy not yet updated is still the model it was: keep what world.json said of it, and
+    // claim no actions for one it never described.
+    const was = !current && previous?.assets.find((a) => a.slug === slug);
+    if (was) return was;
+    return {
+      slug, catalogId: built.item.id, name: String(built.item.name).slice(0, 200), type: built.item.type, sizeMeters: built.sizeMeters,
+      ...(current && built.actions.length ? { actions: built.actions } : {}),
+    };
+  });
   const shell = copies.find(({ built }) => built.item.type === 'place')?.slug ?? null;
   // An earlier asset stays while its concept is in the world (its model may be unpublished for now);
   // one whose concept left the world leaves the layout, though its copy stays among the film's files.

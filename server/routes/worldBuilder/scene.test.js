@@ -519,6 +519,22 @@ describe('World Builder scene', () => {
       expect(world.films[0].timeline.durationSec).toBe(Math.ceil(end + 1));
     });
 
+    it('describes each copy as copied: a republished model waiting for Update keeps its old actions', async () => {
+      const actionsOf = async (slug) => (await worldJson()).assets.find((a) => a.slug === slug).actions;
+      expect(await actionsOf('desk-lamp')).toEqual(['open']);
+      world.models['bmodel-girl'].actions = ['walk'];
+      world.models['bmodel-lamp'].actions = ['open', 'tilt'];
+      await writeFile(world.models['bmodel-girl'].glb, 'girl-v2');
+      await writeFile(world.models['bmodel-lamp'].glb, 'lamp-v2');
+      await request(app).post(`${BASE}/scene/models/desk-lamp/update`).send({});
+      expect(await actionsOf('desk-lamp')).toEqual(['open', 'tilt']);
+      expect(await actionsOf('reader')).toEqual(['walk', 'sit', 'reach', 'carry']);
+      await request(app).post(`${BASE}/scene/models`).send({});
+      expect(await actionsOf('reader')).toEqual(['walk', 'sit', 'reach', 'carry']);
+      await request(app).post(`${BASE}/scene/models/reader/update`).send({});
+      expect(await actionsOf('reader')).toEqual(['walk']);
+    });
+
     it('takes in what a republished model can play, and keeps the beats when models are added', async () => {
       await saveWorldBeats('world-1', beats);
       world.models['bmodel-girl'].actions = ['walk'];

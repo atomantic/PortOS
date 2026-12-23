@@ -108,6 +108,11 @@ export function planBeats(data) {
     if (beat.kind === 'read' && prop) needActions(prop, [beat.action || DEFAULT_READ_ACTION], index);
     const state = actorOf(beat.actor);
     if (beat.start < state.busyUntil - 1e-9) add('BEAT_OVERLAP', `beat ${index + 1}`, `Beat ${index + 1} starts before ${actor.name}'s previous beat ends.`);
+    // A prop is in one beat at a time for the whole of it, so a hand-over waits for the hand-off to finish.
+    if (prop) {
+      const reserved = propOf(beat.prop);
+      if (beat.start < reserved.busyUntil - 1e-9) add('BEAT_OVERLAP', `beat ${index + 1}`, `Beat ${index + 1} starts before ${prop.name}'s previous beat ends.`);
+    }
     const seatedCheck = (wanted) => {
       if (state.seated !== wanted) add('BEAT_POSTURE', `beat ${index + 1}`, `Beat ${index + 1}: ${actor.name} is ${state.seated ? 'seated; add a stand beat first' : 'not seated'}.`);
     };
@@ -142,6 +147,7 @@ export function planBeats(data) {
       }
     }
     state.busyUntil = end;
+    if (prop) propOf(beat.prop).busyUntil = Math.max(propOf(beat.prop).busyUntil, end);
     planned.push({ ...beat, index, end: round(end) });
   }
   return { beats: planned, findings, end: round(Math.max(0, ...planned.map((b) => b.end))) };

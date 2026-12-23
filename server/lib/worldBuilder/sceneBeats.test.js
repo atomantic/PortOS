@@ -45,6 +45,27 @@ describe('scene beats (#25622)', () => {
     expect(codes(withBeats([{ kind: 'sit', actor: 'reader', start: 0 }], (data) => ({
       ...data, assets: data.assets.map((a) => (a.slug === 'reader' ? { ...a, actions: ['walk'] } : a)),
     })))).toEqual(['BEAT_ACTION_MISSING']);
+    // A prop is in one beat at a time: a second actor cannot take it mid hand-off, nor use it mid read.
+    const second = (data) => ({
+      ...data,
+      assets: [...data.assets, { ...data.assets[0], slug: 'friend', catalogId: 'cast-2', name: 'Friend' }],
+      placements: [...data.placements, { slug: 'friend', position: [0, -1, 0], rotationDeg: 0 }],
+    });
+    expect(codes(withBeats([
+      { kind: 'pick_up', actor: 'reader', prop: 'book', start: 0 },
+      { kind: 'place_on', actor: 'reader', prop: 'book', anchor: 'shelf', start: 2, seconds: 2 },
+      { kind: 'pick_up', actor: 'friend', prop: 'book', start: 2.5, seconds: 0.5 },
+    ], second))).toEqual(['BEAT_OVERLAP']);
+    expect(codes(withBeats([
+      { kind: 'pick_up', actor: 'reader', prop: 'book', start: 0 },
+      { kind: 'place_on', actor: 'reader', prop: 'book', anchor: 'shelf', start: 2, seconds: 2 },
+      { kind: 'pick_up', actor: 'friend', prop: 'book', start: 4 },
+    ], second))).toEqual([]);
+    expect(codes(withBeats([
+      { kind: 'pick_up', actor: 'reader', prop: 'book', start: 0 },
+      { kind: 'read', actor: 'reader', prop: 'book', start: 2 },
+      { kind: 'use', prop: 'book', action: 'open', start: 3, reverse: true },
+    ]))).toEqual(['BEAT_OVERLAP']);
     // A use of the same prop may not overlap another.
     expect(codes(withBeats([
       { kind: 'use', prop: 'book', action: 'open', start: 0, seconds: 2 },
