@@ -106,7 +106,7 @@ function runCli() {
       },
     }));
   } catch (error) {
-    console.error(`${error.message}\n${USAGE}`);
+    console.error(`❌ audit:areas arguments: ${error.message}\n${USAGE}`);
     process.exitCode = 1;
     return;
   }
@@ -119,7 +119,7 @@ function runCli() {
     try {
       tiers = collectTierInventory({ p0: idList(values.p0), p2: idList(values.p2), p3: idList(values.p3), keepP3: values['keep-p3'] });
     } catch (error) {
-      console.error(error.message);
+      console.error(`❌ audit:areas inventory: ${error.message}`);
       process.exitCode = 1;
       return;
     }
