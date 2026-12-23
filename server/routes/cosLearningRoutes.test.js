@@ -117,6 +117,10 @@ describe('CoS Learning Routes', () => {
     });
   });
 
+  it('has no standalone GET /api/cos/learning route', async () => {
+    expect((await request(app).get('/api/cos/learning')).status).toBe(404);
+  });
+
   describe('POST /api/cos/learning/backfill', () => {
     it('should backfill learning data', async () => {
       taskLearning.backfillFromHistory.mockResolvedValue(15);
