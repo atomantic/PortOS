@@ -387,6 +387,7 @@ describe('HtmlPages', () => {
       </MemoryRouter>,
     );
     const frame = await screen.findByTitle('Example garden (example-a:7b — page 1)');
+    await act(async () => {}); // the page starts to listen for messages in an effect
     const interactive = { source: PLAYER_BRIDGE_SOURCE, type: 'interactive' };
     fireEvent(window, new MessageEvent('message', { source: window, data: interactive }));
     expect(screen.queryByRole('link', { name: 'Open full page' })).toBeNull();
@@ -412,7 +413,7 @@ describe('HtmlPages', () => {
     expect(launched.srcdoc).toContain("default-src 'none'");
     expect(launched.srcdoc).toContain('Plant a seed');
     expect(launched.srcdoc).not.toContain(PLAYER_BRIDGE_SOURCE);
-    expect(getRecordTitles()[href]).toBe('Example garden');
+    await waitFor(() => expect(getRecordTitles()[href]).toBe('Example garden'));
     expect(listHtmlPageRuns).not.toHaveBeenCalled();
   });
 
