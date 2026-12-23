@@ -1,5 +1,6 @@
 /** Identify the selected picture interval independently of its position on the Film clock. */
 import { filmDefaultTake } from '../filmScript.js';
+import { cleanShotFinishing } from '../shotFinishing.js';
 
 export function filmShotRange(scenes, startShotId, endShotId) {
   const start = scenes.findIndex(shot => shot.sceneId === startShotId);
@@ -11,11 +12,14 @@ export function filmCuePicture(scenes, finishing, startShotId, endShotId) {
   return filmShotRange(scenes, startShotId, endShotId).map(shot => {
     const take = filmDefaultTake(shot);
     const settings = finishing?.shots?.[shot.sceneId];
+    // Recorded only off their defaults, so cues made before these existed stay current on normal-speed shots.
+    const { speedFps, reverse } = (take?.video && cleanShotFinishing(settings)) || {};
     return {
       shotId: shot.sceneId, take: take?.src ?? null,
       durationSec: Math.round((shot.endSec - shot.startSec) * 1000) / 1000,
       clipStartSec: take?.video ? settings?.clipStartSec ?? 0 : 0,
       holdLastFrame: !!(take?.video && settings?.holdLastFrame), mirror: !!settings?.mirror,
+      ...(speedFps ? { speedFps } : {}), ...(reverse ? { reverse } : {}),
     };
   });
 }
@@ -28,6 +32,7 @@ export function filmCuePictureStale(source, scenes, finishing) {
   // A text-only cue never saw the picture: only its anchored shots must still exist, in order.
   if (source.pictureDependent === false) return current.length !== source.picture.length
     || current.some((shot, index) => shot.shotId !== source.picture[index]?.shotId);
+  // Both sides' keys: a setting returned to its default is absent now but still recorded in the source.
   return current.length !== source.picture.length || current.some((shot, index) =>
-    Object.entries(shot).some(([key, value]) => source.picture[index]?.[key] !== value));
+    Object.keys({ ...source.picture[index], ...shot }).some(key => source.picture[index]?.[key] !== shot[key]));
 }

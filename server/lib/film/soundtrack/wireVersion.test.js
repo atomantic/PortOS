@@ -14,5 +14,10 @@ describe('soundtrackWireVersion', () => {
     for (const field of ['takes', 'fullEndSec', 'origin', 'durationSec', 'generation']) {
       expect(needs({ role: 'score', [field]: 1 })).toBe(6);
     }
+    for (const field of ['speedFps', 'reverse']) {
+      const runwayCue = { picture: [{ shotId: 'a', [field]: true }] };
+      expect(needs({ role: 'effects', runwayCue })).toBe(7);
+      expect(needs({ role: 'score', takes: [{ runwayCue }] })).toBe(7);
+    }
   });
 });

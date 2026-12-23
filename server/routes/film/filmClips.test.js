@@ -403,3 +403,46 @@ describe('Film clips batch', () => {
     });
   });
 });
+
+describe('Film clips for retimed shots (#25485)', () => {
+  const script = ['INT. ROOM - DAY', ...[['F1', 4], ['F2', 8], ['H1', 4], ['X1', 5]].flatMap(([id, sec]) => [`[[SHOT ${id} ${sec}s]]`, `[[TAKE ${id}.png | still | approved]]`, 'Action.'])].join('\n');
+
+  async function retimed() {
+    const made = await screenplay({ script });
+    await Promise.all(['F1', 'F2', 'H1', 'X1'].map((id) => writeFile(join(PATHS.images, `${id}.png`), 'png')));
+    const put = await request(app).put(`/api/writers-room/works/${made.workId}/versions/${made.snapshot.draftVersionId}/finishing`)
+      .send({ baseRevision: null, shots: { F1: { speedFps: 24 }, H1: { speedFps: -12 }, X1: { speedFps: 24, reverse: true } } });
+    expect(put.status, JSON.stringify(put.body)).toBe(200);
+    state.settings = { videoGen: { google: { apiKey: 'example-key' } } };
+    return { ...made, input: { ...made.snapshot, lane: 'google', model: undefined }, finishingRevision: put.body.revision };
+  }
+
+  it('requests and prices the take seconds the shot plays, in preview and queue', async () => {
+    const { workId, input } = await retimed();
+    const preview = (await request(app).post(url(workId, '/preview')).send(input)).body;
+    const [fast, plain, slow] = preview.shots;
+    expect(preview.shots.map((shot) => [shot.shotId, shot.seconds])).toEqual([['F1', 8], ['F2', 8], ['H1', 2]]);
+    expect(fast).toMatchObject({ clipSec: 8, costUsd: plain.costUsd, lengthReason: 'this shot plays at 2x' });
+    expect(plain).not.toHaveProperty('lengthReason');
+    // Half speed needs 2 s, and the lane never renders less than its shortest clip.
+    expect(slow).toMatchObject({ clipSec: 4, lengthReason: 'this shot plays at 0.5x' });
+    expect(preview.skipped).toEqual([{ shotId: 'X1', reason: expect.stringContaining('longer than one Google Veo clip can cover (10 s)') }]);
+
+    const queued = await request(app).post(url(workId)).send(input);
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+    expect(queued.body.jobs.map((job) => job.shotId)).toEqual(['F1', 'F2', 'H1']);
+    const [first] = state.submit.mock.calls.map(([body]) => body);
+    expect(first).toMatchObject({ sourceImageFile: 'F1.png', filmShot: { expected: { seconds: 8 } } });
+    expect(first).toMatchObject({ googleDuration: state.submit.mock.calls[1][0].googleDuration });
+  });
+
+  it('retries a failed clip only while the shot still needs the length it was queued for', async () => {
+    const { workId, snapshot } = await retimed();
+    const job = videoJob('fail', 'failed', workId, snapshot, 'F1');
+    job.params = { ...job.params, modelId: LOCAL, filmShot: { ...job.params.filmShot, expected: { seconds: 4, still: 'F1.png' } } };
+    state.jobs = [job];
+    expect((await request(app).post(url(workId, '/retry-failed'))).body).toMatchObject({ retried: 0, changed: ['F1'] });
+    job.params.filmShot.expected.seconds = 8;
+    expect((await request(app).post(url(workId, '/retry-failed'))).body).toMatchObject({ retried: 1, changed: [] });
+  });
+});
