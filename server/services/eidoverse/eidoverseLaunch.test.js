@@ -1,4 +1,6 @@
+import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseCommandArgs } from '../../lib/commandSecurity.js';
 import { EIDOVERSE_LOOPBACK_PRELOAD, eidoverseStartCommand } from '../../lib/eidoverse/eidoverseStartCommand.js';
 
 const mock = vi.hoisted(() => ({ apps: [], bun: { command: '/example/bun' }, status: null }));
@@ -58,6 +60,16 @@ describe('upgrade of an existing managed app', () => {
     await expect(ensureEidoverseLoopback()).resolves.toEqual({ replaced: true });
     expect(updateApp).not.toHaveBeenCalled();
     expect(startWithCommand).toHaveBeenCalledWith(...LAUNCH);
+  });
+
+  it('replaces a process that still runs the retired preload and keeps the operator bun and flags', async () => {
+    const retired = join(dirname(EIDOVERSE_LOOPBACK_PRELOAD), 'eidoverseLoopbackPreload.js');
+    mock.apps[0].startCommands = [`/opt/bun --preload "${retired}" --smol --env-file=.env.portos server/server.ts`];
+    mock.status = { status: 'online', args: ['--preload', retired, '--smol', ...LEGACY_ARGS] };
+    await expect(ensureEidoverseLoopback()).resolves.toEqual({ replaced: true });
+    const [command] = mock.apps[0].startCommands;
+    expect(parseCommandArgs(command)).toEqual(['/opt/bun', '--preload', EIDOVERSE_LOOPBACK_PRELOAD, '--smol', ...LEGACY_ARGS]);
+    expect(startWithCommand).toHaveBeenCalledExactlyOnceWith(LAUNCH[0], LAUNCH[1], command, LAUNCH[3]);
   });
 
   it('drops a stopped unprotected entry without starting it', async () => {
