@@ -3,8 +3,8 @@
  * in its repo, and commit edits back through git.
  *
  *   GET /:id/documents             → { documents, docs, hasPlanning, gsd }
- *   GET /:id/documents/*docPath    → { filename, content }
- *   PUT /:id/documents/*docPath    → { success, hash?, created }  (git commit)
+ *   GET /:id/documents/*docPath    → { filename, content, revision }
+ *   PUT /:id/documents/*docPath    → { success, hash?, created }  (git commit; 409 when `baseRevision` is stale)
  *
  * The browsable set is a RULE, not a fixed allowlist (#5773): every markdown
  * file in the repo root, plus everything under a `docs/` directory when the app
@@ -13,9 +13,10 @@
  */
 
 import { Router } from '../../lib/http/index.js';
-import { readdir, readFile, realpath } from 'fs/promises';
+import { readdir, realpath } from 'fs/promises';
 import { dirname, join } from 'path';
 import { atomicWrite, listDirectoryByExtension } from '../../lib/fileUtils.js';
+import { assertRepoDocumentRevision, readRepoDocument } from '../../lib/git/repoDocument.js';
 import { isGitStageableFilePath } from '../../lib/gitArgs.js';
 import { isPathInsideDir, isSafeFilename, isTopLevelEntryName } from '../../lib/pathSafety.js';
 import { validateRequest } from '../../lib/validateRequest.js';
@@ -167,12 +168,12 @@ router.get('/:id/documents/*docPath', loadApp, asyncHandler(async (req, res) => 
 
   const { filename, resolved } = await resolveDocumentPath(app, req.params.docPath);
 
-  if (!await pathExists(resolved)) {
+  const document = await readRepoDocument(resolved);
+  if (!document) {
     throw new ServerError('Document not found', { status: 404, code: 'NOT_FOUND' });
   }
 
-  const content = await readFile(resolved, 'utf-8');
-  res.json({ filename, content });
+  res.json({ filename, ...document });
 }));
 
 // PUT /api/apps/:id/documents/*docPath - Update a document and git commit
@@ -191,10 +192,11 @@ router.put('/:id/documents/*docPath', loadApp, asyncHandler(async (req, res) => 
     });
   }
 
-  const { content, commitMessage } = validateRequest(documentUpdateSchema, req.body);
+  const { content, commitMessage, baseRevision } = validateRequest(documentUpdateSchema, req.body);
   if (!await git.isRepo(app.repoPath)) {
     throw new ServerError(git.notGitRepoMessage(app.name), { status: 400, code: 'NOT_A_GIT_REPO' });
   }
+  await assertRepoDocumentRevision(resolved, baseRevision);
   const created = !await pathExists(resolved);
 
   await atomicWrite(resolved, content);

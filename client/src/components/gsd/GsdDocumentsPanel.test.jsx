@@ -66,8 +66,9 @@ describe('GsdDocumentsPanel document loading', () => {
     expect(screen.getByText('Roadmap body')).toBeInTheDocument();
     expect(screen.queryByText('Project body')).not.toBeInTheDocument();
 
+    api.getGsdDocument.mockResolvedValue({ content: 'Roadmap body', revision: 'r1' });
     fireEvent.click(screen.getByRole('button', { name: /edit/i }));
-    expect(screen.getByRole('textbox', { name: 'Document content' })).toHaveValue('Roadmap body');
+    expect(await screen.findByRole('textbox', { name: 'Document content' })).toHaveValue('Roadmap body');
   });
 
   it('offers Create for a missing document and keeps an empty file distinct', async () => {
@@ -103,13 +104,27 @@ describe('GsdDocumentsPanel document loading', () => {
   });
 
   it('toasts the server message once when a save fails', async () => {
-    api.getGsdDocument.mockResolvedValueOnce({ content: 'Body' });
+    api.getGsdDocument.mockResolvedValue({ content: 'Body', revision: 'r1' });
     api.saveGsdDocument.mockRejectedValueOnce(new Error('git commit refused'));
     renderPanel('ROADMAP.md');
     fireEvent.click(await screen.findByRole('button', { name: /edit/i }));
+    await screen.findByRole('textbox', { name: 'Document content' });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /save/i })); });
-    expect(api.saveGsdDocument).toHaveBeenCalledWith('example-app', 'ROADMAP.md', 'Body', undefined, { silent: true });
+    expect(api.saveGsdDocument).toHaveBeenCalledWith('example-app', 'ROADMAP.md', { content: 'Body', baseRevision: 'r1' }, { silent: true });
     expect(toastMock.error).toHaveBeenCalledTimes(1);
     expect(toastMock.error).toHaveBeenCalledWith('git commit refused');
+  });
+
+  it('asks before another document drops typed text', async () => {
+    api.getGsdDocument.mockResolvedValue({ content: 'Body', revision: 'r1' });
+    const onSelectDoc = vi.fn();
+    render(<GsdDocumentsPanel appId="example-app" selectedDoc="ROADMAP.md" onSelectDoc={onSelectDoc} />);
+    fireEvent.click(await screen.findByRole('button', { name: /edit/i }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Document content' }), { target: { value: 'typed' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'State' }));
+    expect(onSelectDoc).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onSelectDoc).toHaveBeenCalledWith('STATE.md');
   });
 });
