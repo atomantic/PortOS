@@ -19,7 +19,7 @@ import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js
 import { deepMerge } from '../lib/objects.js';
 import { recordTombstone } from '../lib/tombstones.js';
 import { countWords } from '../lib/textUtils.js';
-import { eraseDeletedStoryCopies } from './autobiographyDeletedCopies.js';
+import { eraseDeletedStoryCopies } from './digitalTwin/autobiographyDeletedCopies.js';
 import {
   buildStoryCraftEvaluationPrompt,
   normalizeStoryCraftEvaluation
