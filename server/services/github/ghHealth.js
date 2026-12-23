@@ -164,6 +164,16 @@ const ghHealthCache = new Map();
 const authStatusProbes = createSingleFlight();
 const ghAuthStatusCache = new Map();
 
+// Keeps the newest verdict: a failure drops the entry instead of being stored.
+function rememberGitHubAuthStatus(key, status) {
+  const now = Date.now();
+  for (const [cacheKey, entry] of ghAuthStatusCache) {
+    if ((now - entry.at) >= GH_HEALTH_TTL_MS) ghAuthStatusCache.delete(cacheKey);
+  }
+  if (status.authenticated) ghAuthStatusCache.set(key, { status, at: now });
+  else ghAuthStatusCache.delete(key);
+}
+
 // The credential and config fields that change which account `gh` answers as.
 const ghProbeCacheKey = (host, env) => JSON.stringify([ghCredentialCacheKey(host, env), env.GH_CONFIG_DIR,
   env.HOME, env.XDG_CONFIG_HOME, env.PATH]);
@@ -268,12 +278,7 @@ export async function getGitHubAuthStatus({ env = process.env } = {}) {
   if (cached && (Date.now() - cached.at) < GH_HEALTH_TTL_MS) return { ...cached.status };
   const status = await authStatusProbes.run(key, async () => {
     const probed = await probeGitHubAuthStatus(env);
-    if (!probed.authenticated) return probed;
-    const now = Date.now();
-    for (const [cacheKey, entry] of ghAuthStatusCache) {
-      if ((now - entry.at) >= GH_HEALTH_TTL_MS) ghAuthStatusCache.delete(cacheKey);
-    }
-    ghAuthStatusCache.set(key, { status: probed, at: now });
+    rememberGitHubAuthStatus(key, probed);
     return probed;
   });
   return { ...status };
@@ -310,6 +315,8 @@ export async function getPinnedGitHubAuth() {
   const environmentToken = githubEnvironmentToken(baseEnv);
   // Always probes: a cached account must not choose the credential for a write.
   const status = await probeGitHubAuthStatus(environmentToken ? githubPinnedEnv(environmentToken, baseEnv) : baseEnv);
+  // So the read that follows a sync reports the account this probe saw.
+  rememberGitHubAuthStatus(ghProbeCacheKey(GITHUB_HOST, baseEnv), status);
   if (!status.authenticated || !status.login) return status;
 
   const token = environmentToken || await execGh([

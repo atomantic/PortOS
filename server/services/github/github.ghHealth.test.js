@@ -498,4 +498,16 @@ describe('getGitHubAuthStatus cache', () => {
     vi.unstubAllEnvs();
     expect(spawnMock).toHaveBeenCalledTimes(3);
   });
+
+  it('lets the pinned probe replace or drop the cached account', async () => {
+    vi.stubEnv('GH_TOKEN', 'fake-token');
+    await getGitHubAuthStatus();
+    spawnMock.mockImplementation(reply({ stdout: 'other-example' }));
+    await getPinnedGitHubAuth();
+    await expect(getGitHubAuthStatus()).resolves.toMatchObject({ login: 'other-example' });
+    spawnMock.mockImplementation(reply({ code: 1, stdout: '', stderr: 'HTTP 401: Bad credentials' }));
+    await getPinnedGitHubAuth();
+    await expect(getGitHubAuthStatus()).resolves.toMatchObject({ authenticated: false });
+    vi.unstubAllEnvs();
+  });
 });
