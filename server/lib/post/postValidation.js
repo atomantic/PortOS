@@ -9,6 +9,7 @@ import { CACHEABLE_TYPES, COGNITIVE_DRILL_TYPES, LEARN_DRILL_TYPES, LLM_DRILL_TY
 import { validateCognitivePair } from './postCognitiveConfig.js';
 import { TOPIC_IDS } from './postTopics.js';
 import { LEARN_COLOR, LEARN_LIMITS } from './postLearnCards.js';
+import { memoryLineText } from './postMemoryText.js';
 import { HHMM_STRICT_RE } from '../timezone.js';
 import { POST_LLM_MAX_SEMANTIC_CANDIDATES, postLlmEvaluationSchema, postLlmGeneratorProvenanceSchema } from './postLlmContracts.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
@@ -576,6 +577,9 @@ const memoryLineSchema = z.object({
   elements: z.array(z.string()).optional(),
 });
 
+const memoryLinesSchema = z.array(z.union([z.string(), memoryLineSchema]))
+  .refine(lines => lines.some(line => memoryLineText(line).trim()), 'Add at least one line of text');
+
 const memoryChunkSchema = z.object({
   // Practice submits this id as a mastery key, so it takes the same check.
   id: masteryKeySchema,
@@ -596,7 +600,7 @@ export const memoryScheduleSchema = z.object({
 export const memoryItemCreateSchema = z.object({
   title: z.string().min(1).max(200),
   type: z.enum(['song', 'poem', 'speech', 'sequence', 'text']).optional().default('text'),
-  lines: z.array(z.union([z.string(), memoryLineSchema])).min(1),
+  lines: memoryLinesSchema,
   chunks: z.array(memoryChunkSchema).optional(),
   schedule: memoryScheduleSchema.optional(),
   // The music track whose lyrics these are.
@@ -606,7 +610,7 @@ export const memoryItemCreateSchema = z.object({
 export const memoryItemUpdateSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   type: z.enum(['song', 'poem', 'speech', 'sequence', 'text']).optional(),
-  lines: z.array(z.union([z.string(), memoryLineSchema])).optional(),
+  lines: memoryLinesSchema.optional(),
   chunks: z.array(memoryChunkSchema).optional(),
   schedule: memoryScheduleSchema.optional(),
   mastery: z.object({
