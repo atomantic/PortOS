@@ -209,3 +209,57 @@ it('renders unavailable warnings and null dashes cleanly for recall horizons and
   expect(screen.getByText('Latest benchmark').nextSibling.textContent).toBe('—');
   expect(screen.getByText('Delta from first').nextSibling.textContent).toBe('—');
 });
+
+it('renders unavailable summary cards without fake zeros when memory or skill retention failed, while preserving real zeros', async () => {
+  const statValue = (label) => screen.getByText(label).nextSibling.textContent;
+  const statHint = (label) => screen.getByText(label).nextSibling.nextSibling?.textContent;
+
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: false,
+    learning: {
+      status: 'ok',
+      minutesLast30: 15,
+      domains: [],
+      drills: [],
+      memory: { status: 'unavailable', reason: 'memory-items-read-failed' },
+      skillRetention: { status: 'unavailable', reason: 'review-schedule-read-failed' },
+      skillRetentionPct: null,
+      recallHorizons: {
+        skills: { status: 'unavailable', reason: 'review-schedule-read-failed' },
+        learn: { status: 'ok', windowDays: 30, intervals: [] },
+        memory: { status: 'unavailable', reason: 'memory-items-read-failed' },
+      },
+    },
+  }));
+  const view = renderTab();
+  expect(await screen.findByText(/Memory items could not be read\. This is not zero progress\./)).toBeTruthy();
+  expect(screen.getByText(/Skill retention could not be read\. This is not zero progress\./)).toBeTruthy();
+  expect(statValue('Memory items')).toBe('—');
+  expect(statHint('Memory items')).toBe('Unavailable');
+  expect(statValue('Memory mastery')).toBe('—');
+  expect(statValue('Skill retention')).toBe('—');
+  expect(statValue('Delayed recall (30 days)')).toBe('—');
+  expect(screen.queryByText('0 due')).toBeNull();
+  view.unmount();
+
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: false,
+    learning: {
+      status: 'ok',
+      minutesLast30: 15,
+      domains: [],
+      drills: [],
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null, delayedRecallPct: null },
+      skillRetention: { status: 'ok', retentionPct: null },
+      skillRetentionPct: null,
+    },
+  }));
+  renderTab();
+  await screen.findByText('Memory items');
+  expect(statValue('Memory items')).toBe('0');
+  expect(statHint('Memory items')).toBe('0 due');
+  expect(screen.queryByText(/Memory items could not be read/)).toBeNull();
+  expect(screen.queryByText(/Skill retention could not be read/)).toBeNull();
+});

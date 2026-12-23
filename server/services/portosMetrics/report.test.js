@@ -10,6 +10,7 @@ import {
   summarizeDrillTrends,
   summarizeMemory,
   summarizeRecallHorizons,
+  summarizeSkillRetention,
 } from './report.js';
 
 const today = '2026-08-30';
@@ -197,12 +198,23 @@ describe('summarizeBenchmark', () => {
 });
 
 describe('summarizeMemory', () => {
-  it('reports counts and mastery without item titles', () => {
+  it('reports counts and mastery without item titles, preserving real zeros and unavailable states', () => {
     const memory = summarizeMemory([
       { id: 'a', title: 'Private poem', overallPct: 40, dueCount: 1 },
       { id: 'b', title: 'Another', overallPct: 80, dueCount: 0 },
     ]);
-    expect(memory).toEqual({ items: 2, due: 1, averageMasteryPct: 60 });
+    expect(memory).toEqual({ status: 'ok', items: 2, due: 1, averageMasteryPct: 60 });
+    expect(summarizeMemory([])).toEqual({ status: 'ok', items: 0, due: 0, averageMasteryPct: null });
+    expect(summarizeMemory(null)).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
+    expect(summarizeMemory(undefined)).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
+  });
+});
+
+describe('summarizeSkillRetention', () => {
+  it('distinguishes unavailable review schedules from real empty retention', () => {
+    expect(summarizeSkillRetention({ retentionPct: 80 })).toEqual({ status: 'ok', retentionPct: 80 });
+    expect(summarizeSkillRetention({ retentionPct: null })).toEqual({ status: 'ok', retentionPct: null });
+    expect(summarizeSkillRetention(null)).toEqual({ status: 'unavailable', reason: 'review-schedule-read-failed' });
   });
 });
 
@@ -345,5 +357,51 @@ describe('buildPortosMetricsReport', () => {
       progress: null,
     });
     expect(unreadable.post).toEqual({ status: 'unavailable', reason: 'post-read-failed' });
+  });
+
+  it('keeps partial unavailable sub-stores consistent across summary fields and recall horizons, while preserving real zeros', () => {
+    const partial = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: {
+          ...progress.mastery,
+          memoryItems: null,
+          delayedRecall: null,
+          delayedRecall90: null,
+          reviews: null,
+        },
+      },
+    });
+    expect(partial.post.learning.memory).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
+    expect(partial.post.learning.skillRetention).toEqual({ status: 'unavailable', reason: 'review-schedule-read-failed' });
+    expect(partial.post.learning.skillRetentionPct).toBeNull();
+    expect(partial.post.learning.recallHorizons.memory).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
+    expect(partial.post.learning.recallHorizons.skills).toEqual({ status: 'unavailable', reason: 'review-schedule-read-failed' });
+
+    const empty = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: {
+          ...progress.mastery,
+          memoryItems: [],
+          delayedRecall: { reviews: 0, recallPct: null },
+          delayedRecall90: { reviews: 0, recallPct: null },
+          reviews: { windowDays: 90, trackedCount: 0, dueCount: 0, retentionPct: null, states: { fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 }, stages: [] },
+        },
+      },
+    });
+    expect(empty.post.learning.memory).toEqual({
+      status: 'ok',
+      items: 0,
+      due: 0,
+      averageMasteryPct: null,
+      delayedRecallPct: null,
+      delayedRecallReviews: 0,
+    });
+    expect(empty.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: null });
+    expect(empty.post.learning.recallHorizons.memory.status).toBe('ok');
+    expect(empty.post.learning.recallHorizons.skills.status).toBe('ok');
   });
 });

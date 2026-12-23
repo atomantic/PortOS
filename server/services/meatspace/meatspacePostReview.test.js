@@ -293,10 +293,56 @@ describe('getRetentionReport', () => {
 
     const report = await getRetentionReport(now);
     expect(report.states).toEqual({ fresh: 1, due: 1, 'needs-refresh': 1, permanent: 1 });
+    // `s-due` passed its 7d check (stage 0) and is now due for 30d (stage 1);
+    // its prior 7d pass belongs to the 7d bucket, leaving the unobserved 30d bucket null.
     expect(report.stages).toEqual([
-      { stage: 0, intervalDays: 7, tracked: 2, due: 0, reviewsTaken: 1, reviewsPassed: 0, retentionPct: 0 },
-      { stage: 1, intervalDays: 30, tracked: 1, due: 1, reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 },
+      { stage: 0, intervalDays: 7, tracked: 2, due: 0, reviewsTaken: 2, reviewsPassed: 1, retentionPct: 50 },
+      { stage: 1, intervalDays: 30, tracked: 1, due: 1, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
       { stage: 2, intervalDays: 90, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+    ]);
+  });
+
+  it('keeps unobserved longer horizons null for a newly promoted skill at the 90d stage', async () => {
+    const masteredAt = new Date('2026-05-01T00:00:00.000Z');
+    const day7 = new Date('2026-05-08T00:00:00.000Z');
+    const day37 = new Date('2026-06-07T00:00:00.000Z');
+    const now = new Date('2026-06-10T00:00:00.000Z');
+
+    // Skill promoted via applyReviewResult (records stage/intervalDays on each review).
+    await applySessionToReviewSchedule({
+      masteredSkills: [skill({ skillId: 'promoted-recorded' })],
+      now: masteredAt,
+    });
+    await applySessionToReviewSchedule({
+      reviewResults: [{ skillId: 'promoted-recorded', passed: true }],
+      now: day7,
+    });
+    await applySessionToReviewSchedule({
+      reviewResults: [{ skillId: 'promoted-recorded', passed: true }],
+      now: day37,
+    });
+
+    // Legacy skill with no stage field on reviewHistory entries, also promoted to 90d.
+    store.skills['promoted-legacy'] = {
+      ...defaultReviewEntry(skill({ skillId: 'promoted-legacy' }), masteredAt),
+      reviewStage: 2,
+      nextReviewAt: '2026-09-05T00:00:00.000Z',
+      reviewsTaken: 2,
+      reviewsPassed: 2,
+      verificationPasses: 2,
+      reviewHistory: [
+        { date: day7.toISOString(), passed: true },
+        { date: day37.toISOString(), passed: true },
+      ],
+    };
+
+    const report = await getRetentionReport(now);
+    expect(report.trackedCount).toBe(2);
+    expect(report.retentionPct).toBe(100);
+    expect(report.stages).toEqual([
+      { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+      { stage: 1, intervalDays: 30, tracked: 0, due: 0, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+      { stage: 2, intervalDays: 90, tracked: 2, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
     ]);
   });
 });

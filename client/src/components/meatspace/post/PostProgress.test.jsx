@@ -113,6 +113,35 @@ describe('PostProgress', () => {
     // The progress endpoint is not fetched on the sessions sub-view.
     expect(getPostProgress).not.toHaveBeenCalled();
   });
+
+  it('renders unavailable memory and skill retention states distinctly from a real empty read', async () => {
+    getPostProgress.mockResolvedValueOnce({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        memoryItems: null,
+        reviews: null,
+      },
+    });
+    const view = renderProgress();
+    await waitFor(() => expect(screen.getByText('Memory items could not be read. This is not zero progress.')).toBeInTheDocument());
+    expect(screen.queryByText('No memory items yet.')).not.toBeInTheDocument();
+    expect(screen.getByText('Skill retention could not be read.')).toBeInTheDocument();
+    view.unmount();
+
+    getPostProgress.mockResolvedValueOnce({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        memoryItems: [],
+        reviews: { trackedCount: 0, dueCount: 0, retentionPct: null, skills: [] },
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByText('No memory items yet.')).toBeInTheDocument());
+    expect(screen.queryByText(/Memory items could not be read/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Skill retention could not be read/)).not.toBeInTheDocument();
+  });
 });
 
 // Protocol-scoped benchmark trend (issue #4442) — a narrower comparison than

@@ -58,9 +58,19 @@ const SKILL_REVIEW_PLAN = Object.freeze({
   permanentPasses: PERMANENT_MASTERY_PASSES,
 });
 
+function clampStage(stage, intervalsDays = REVIEW_INTERVALS_DAYS) {
+  return Math.max(0, Math.min(intervalsDays.length - 1, stage));
+}
+
 function intervalForStage(stage, intervalsDays = REVIEW_INTERVALS_DAYS) {
-  const idx = Math.max(0, Math.min(intervalsDays.length - 1, stage));
-  return intervalsDays[idx];
+  return intervalsDays[clampStage(stage, intervalsDays)];
+}
+
+function stageForIntervalDays(intervalDays, intervalsDays = REVIEW_INTERVALS_DAYS) {
+  for (let i = intervalsDays.length - 1; i >= 0; i -= 1) {
+    if (intervalDays >= intervalsDays[i] - 0.5) return i;
+  }
+  return 0;
 }
 
 // =============================================================================
@@ -156,7 +166,18 @@ export function applyReviewResult(entry, passed, now = new Date(), plan = SKILL_
   if (entry?.status === 'permanent') return entry;
   const nowMs = now.getTime();
   const nowIso = now.toISOString();
-  const history = [...(Array.isArray(entry.reviewHistory) ? entry.reviewHistory : []), { date: nowIso, passed: !!passed }]
+  const priorStage = Number.isInteger(entry.reviewStage) ? entry.reviewStage : 0;
+  const historyEntry = {
+    date: nowIso,
+    passed: !!passed,
+    ...(priorStage >= 0
+      ? {
+        stage: clampStage(priorStage, plan.intervalsDays),
+        intervalDays: intervalForStage(priorStage, plan.intervalsDays),
+      }
+      : {}),
+  };
+  const history = [...(Array.isArray(entry.reviewHistory) ? entry.reviewHistory : []), historyEntry]
     .slice(-MAX_REVIEW_HISTORY);
   const next = {
     ...entry,
@@ -337,6 +358,7 @@ export async function getRetentionReport(now = new Date()) {
     reviewsTaken: 0,
     reviewsPassed: 0,
   }));
+  const cutoff = now.getTime() - RETENTION_WINDOW_DAYS * DAY_MS;
   const skills = entries.map(e => {
     const ret = retentionForEntry(e, now);
     const state = reviewState(e, now);
@@ -344,12 +366,30 @@ export async function getRetentionReport(now = new Date()) {
     totalPassed += ret.reviewsPassed;
     if (Object.hasOwn(states, state)) states[state] += 1;
     const rawStage = Number.isInteger(e.reviewStage) ? e.reviewStage : 0;
-    const stageIdx = Math.max(0, Math.min(REVIEW_INTERVALS_DAYS.length - 1, rawStage));
-    const bucket = stageBuckets[stageIdx];
-    bucket.tracked += 1;
-    if (isReviewDue(e, now)) bucket.due += 1;
-    bucket.reviewsTaken += ret.reviewsTaken;
-    bucket.reviewsPassed += ret.reviewsPassed;
+    const stageIdx = clampStage(rawStage);
+    const currentBucket = stageBuckets[stageIdx];
+    currentBucket.tracked += 1;
+    if (isReviewDue(e, now)) currentBucket.due += 1;
+    // Count each review under the stage/horizon it was actually taken at (not
+    // the skill's current promoted stage), so unobserved longer horizons stay null.
+    const history = Array.isArray(e.reviewHistory) ? e.reviewHistory : [];
+    let simStage = 0;
+    for (const h of history) {
+      let reviewStageIdx;
+      if (Number.isInteger(h?.stage)) {
+        reviewStageIdx = clampStage(h.stage);
+      } else if (typeof h?.intervalDays === 'number' && Number.isFinite(h.intervalDays)) {
+        reviewStageIdx = stageForIntervalDays(h.intervalDays);
+      } else {
+        reviewStageIdx = simStage;
+      }
+      simStage = h?.passed ? clampStage(reviewStageIdx + 1) : 0;
+      const t = Date.parse(h?.date ?? '');
+      if (Number.isNaN(t) || t < cutoff) continue;
+      const reviewBucket = stageBuckets[reviewStageIdx];
+      reviewBucket.reviewsTaken += 1;
+      if (h.passed) reviewBucket.reviewsPassed += 1;
+    }
     return {
       skillId: e.skillId,
       kind: e.kind,

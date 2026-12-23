@@ -429,8 +429,9 @@ export async function getPostProgress({ days = 90, history } = {}) {
       return null;
     }),
   ]);
-  const memoryItems = memoryState?.items ?? null;
-  const dueIds = new Set((memoryState?.due ?? []).map(i => i.id));
+  const memoryAvailable = Array.isArray(memoryState?.items) && Array.isArray(memoryState?.due);
+  const memoryItems = memoryAvailable ? memoryState.items : null;
+  const dueIds = memoryAvailable ? new Set(memoryState.due.map(i => i.id)) : null;
   // Skill re-verification retention state (issue #2096): per-skill fresh / due /
   // needs-refresh + a 90-day retention %. Empty on fresh installs (nothing
   // tracked until the first skill is mastered).
