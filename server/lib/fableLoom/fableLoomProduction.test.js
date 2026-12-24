@@ -273,6 +273,18 @@ describe('fableLoomProduction', () => {
       });
     });
 
+    it('gives the prose to the entry clip only when the scene has no video prompt', () => {
+      const texts = (transition) => {
+        const result = plan(sceneEpisode({ node: { videoPrompt: '', prose: 'ARIA Left or right?' }, assets: noExisting, transition }));
+        return Object.fromEntries(result.plannedAssets.filter(({ nodeId, type }) => nodeId === 'scene' && type !== 'image')
+          .map(({ role, prompt, status, readiness }) => [role, [prompt, status, readiness.reasons]]));
+      };
+      expect(texts({ description: '', intent: 'Go left' })).toEqual({
+        entry: ['ARIA Left or right?', 'ready', []], hold: ['', 'ready', []], exit: ['Go left', 'ready', []],
+      });
+      expect(texts({ description: '', intent: '' }).exit).toEqual(['', 'blocked', [NO_EXIT_PROMPT]]);
+    });
+
     it('blocks every existing asset on a blocker common to the scene', () => {
       const result = plan(sceneEpisode(), {
         loom: { id: 'loom-1', protagonistCharacterId: 'char-x' },
@@ -548,7 +560,7 @@ describe('fableLoomProduction', () => {
         id: 'ep-roles',
         startNodeId: 'n',
         nodes: [
-          { id: 'n', prose: 'N.', visualCanon: lockedCanon(), transitions: [{ id: 't1', targetNodeId: 'm' }, { id: 't2', targetNodeId: 'm' }] },
+          { id: 'n', prose: 'N.', visualCanon: lockedCanon(), transitions: [{ id: 't1', targetNodeId: 'm', intent: 'Stay' }, { id: 't2', targetNodeId: 'm', intent: 'Go' }] },
           { id: 'm', prose: 'M.', isEnding: true, transitions: [] },
         ],
       };

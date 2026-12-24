@@ -283,6 +283,13 @@ describe('FableLoom visual conditioning compiler', () => {
     expect(hold.promptAdditions.find(({ id }) => id === 'hold-loop')).toMatchObject({ label: 'Hold loop', text: expect.stringContaining('Nobody speaks') });
     expect(hold.prompt).toContain(hold.promptAdditions.find(({ id }) => id === 'hold-loop').text);
     expect(hold.visualConditioning.compiledPrompt).toBe(hold.prompt);
+
+    // Without any text of its own, a clip still gets none of the script.
+    for (const role of ['hold', 'exit']) {
+      const bare = await compile(role, '');
+      expect(bare.prompt).not.toContain('Left or right');
+      expect(bare.prompt.includes('Nobody speaks')).toBe(role === 'hold');
+    }
   });
 
   it('reports the Reactor reference error before accumulated locked-canon failures', async () => {

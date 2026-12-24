@@ -21,6 +21,7 @@ import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { fableLoomImageCapabilities, fableLoomVideoCapabilities } from './visualConditioning.js';
 import { sceneRender, sceneRenderChanged } from '../../lib/fableLoom/fableLoomClips.js';
 import { LOCKED_STORYBOARD_APPROVAL_BLOCKER, needsStoryboardApproval, plannedAssetPrompt } from '../../lib/fableLoom/fableLoomProduction.js';
+import { HOLD_LOOP_ADDITION } from '../../lib/fableLoom/fableLoomVisualPrompts.js';
 import { findEpisode } from './records.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
@@ -119,6 +120,13 @@ function localImageFields({ settings, localModel, shared }) {
     referenceImageStrengths: shared.referenceImageStrengths.slice(selectedIsEditOnly ? 1 : 0),
   };
 }
+
+// The compiler adds this itself, but it does not run for a story without a universe.
+const withHoldLoop = (asset) => ({
+  ...asset,
+  prompt: [asset.prompt, HOLD_LOOP_ADDITION.text].filter(Boolean).join('\n\n'),
+  promptAdditions: [...(asset.promptAdditions || []), HOLD_LOOP_ADDITION],
+});
 
 function videoPromptFields(conditioned, asset) {
   return {
@@ -233,7 +241,7 @@ async function prepareVideoJob(run, asset, node) {
   });
   const job = {
     run,
-    asset,
+    asset: !conditioned && asset.role === 'hold' && !node.videoPrompt ? withHoldLoop(asset) : asset,
     settings,
     conditioned,
     sourceImagePath: conditioned ? conditioned.sourceImagePath : requestedSourceImagePath,

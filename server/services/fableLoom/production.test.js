@@ -1149,6 +1149,18 @@ describe('fableLoom production service', () => {
     expect(await hold()).toMatchObject({ existingAssetId: 'landscape-loop', status: 'already_rendered' });
   });
 
+  it('tells a hold loop without a video prompt what to do in a story without a universe, and never sends it the prose', async () => {
+    const loom = decisionLoom();
+    Object.assign(loom.episodes[0].nodes[0], { videoPrompt: '', image: 'example-frame.png' });
+    records.getLoom.mockResolvedValue(loom);
+    await startEpisodeProductionBatch('loom-1', 'ep-1', { videoMode: 'local', assetTypes: ['video_hold'] });
+    await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalled());
+    const { prompt, promptAdditions, fableLoom } = queueMocks.enqueueJob.mock.calls[0][0].params;
+    expect(fableLoom.role).toBe('hold');
+    expect(prompt).toMatch(/^Hold loop: .*Nobody speaks/);
+    expect(promptAdditions).toEqual([{ id: 'hold-loop', label: 'Hold loop', text: prompt }]);
+  });
+
   it('starts each clip of a draft or unbound scene from the image the same batch made', async () => {
     const loom = structuredClone(sampleLoom);
     loom.episodes[0].nodes[0].visualCanon = { mode: 'draft', characterAppearances: [], placeId: null, objectIds: [] };

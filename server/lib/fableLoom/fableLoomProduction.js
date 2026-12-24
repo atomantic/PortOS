@@ -410,10 +410,13 @@ function collectLiveInteractionBlockers({
  * just before each job, so an edit in between is rendered. `missing` says why there is nothing to render.
  */
 export function plannedAssetPrompt(loom, node, { role, transition = null }) {
-  // Readiness reads the authored text: style notes alone never make an empty scene ready.
-  const authored = role === 'image'
-    ? node.imagePrompt || node.prose || ''
-    : transition?.description || node.videoPrompt || node.prose || '';
+  // The prose is the script of the entry clip. A path without a text shows its choice, and a hold loop
+  // without one holds the start image.
+  const authored = (role === 'image' ? node.imagePrompt || node.prose
+    : transition ? transition.description || node.videoPrompt || transition.intent
+      : node.videoPrompt || (role !== 'hold' && node.prose)) || '';
+  // Readiness reads the scene's own text: style notes alone never make an empty scene ready.
+  const isReady = authored || (role === 'hold' && node.prose);
   const missing = role === 'image'
     ? 'Scene has neither imagePrompt nor prose.'
     : transition
@@ -422,7 +425,7 @@ export function plannedAssetPrompt(loom, node, { role, transition = null }) {
   const { prompt, promptAdditions = [] } = composeFableLoomPrompt(authored, {
     loom, cameraMovement: role === 'image' || transition ? null : node.cameraMovement,
   });
-  return { prompt, promptAdditions, missing: authored ? null : missing };
+  return { prompt, promptAdditions, missing: isReady ? null : missing };
 }
 
 function buildNodePlannedAssets({
