@@ -39,7 +39,8 @@ const productionAssetsForScope = (plan, scope) => {
   return plan.plannedAssets;
 };
 
-const assetIsReady = (asset) => asset.status !== 'blocked' && asset.readiness?.ready !== false;
+// As the server decides it. `readiness` alone speaks of a new render, which an existing asset does not need.
+const assetIsReady = (asset) => asset.status !== 'blocked';
 
 
 function summarizeProductionAssets(plan, scopedAssets, assetScope) {
