@@ -28,6 +28,8 @@ import ListLoadError from '../../ui/ListLoadError';
 import { SkeletonBlock, SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
 import { SplitPaneSkeleton } from '../../ui/TabSkeleton';
 import useListResource from '../../../hooks/useListResource';
+import useMediaQuery from '../../../hooks/useMediaQuery';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
@@ -59,6 +61,13 @@ export default function DocumentsTab({ onRefresh }) {
   const dirty = !!selectedDoc && editContent !== selectedDoc.content;
   // The open document's server copy moved (another device, a sync) while edits are unsaved.
   const [changedElsewhere, setChangedElsewhere] = useState(false);
+  const textRef = useSwapFocus(dirty);
+  // Side by side from 1024px (Tailwind `lg`), else one pane at a time.
+  const wide = useMediaQuery('(min-width: 1024px)');
+  const [lastDocId, setLastDocId] = useState(null);
+  let view = 'list';
+  if (docId) view = selectedDoc?.id === docId ? docId : 'loading';
+  const viewRef = useSwapFocus(view);
   const leaveGuard = useUnsavedChangesGuard(dirty);
   const discardAndLeave = () => {
     setEditContent(selectedDoc.content);
@@ -116,6 +125,7 @@ export default function DocumentsTab({ onRefresh }) {
     setPendingSelect(null);
     setChangedElsewhere(false);
     if (!docId) { setSelectedDoc(null); return undefined; }
+    setLastDocId(docId);
     let active = true;
     getDigitalTwinDocument(docId, { silent: true })
       .then((doc) => {
@@ -247,9 +257,10 @@ export default function DocumentsTab({ onRefresh }) {
       />
       <div className="flex flex-col lg:flex-row flex-1 min-h-0 gap-4">
       {/* Document List Sidebar */}
-      <div className={`${docId ? 'hidden lg:flex' : 'flex'} w-full lg:w-72 shrink-0 bg-port-card rounded-lg border border-port-border overflow-hidden flex-col`}>
+      {(wide || !docId) && (
+      <div className="flex w-full lg:w-72 shrink-0 bg-port-card rounded-lg border border-port-border overflow-hidden flex-col">
         <div className="p-3 border-b border-port-border flex items-center justify-between">
-          <h3 className="font-medium text-white">Documents</h3>
+          <h2 className="font-medium text-white">Documents</h2>
           <button
             onClick={() => setShowCreate(true)}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
@@ -286,7 +297,9 @@ export default function DocumentsTab({ onRefresh }) {
                       onExited={() => { setDocuments((items) => items.filter((item) => item.id !== doc.id)); setRemovingId(null); }}
                     >
                     <button
+                      ref={doc.id === lastDocId ? viewRef : undefined}
                       onClick={() => requestSelect(doc.id)}
+                      aria-current={selectedDoc?.id === doc.id ? 'true' : undefined}
                       className={`w-full px-3 py-3 min-h-[44px] text-left hover:bg-port-border transition-colors ${
                         selectedDoc?.id === doc.id ? 'bg-port-accent/10 border-l-2 border-port-accent' : ''
                       }`}
@@ -309,10 +322,13 @@ export default function DocumentsTab({ onRefresh }) {
           )}
         </div>
       </div>
+      )}
 
       {/* Document Editor */}
-      <div className={`${docId ? 'flex' : 'hidden lg:flex'} flex-1 bg-port-card rounded-lg border border-port-border overflow-hidden flex-col`}>
+      {(wide || docId) && (
+      <div className="flex flex-1 bg-port-card rounded-lg border border-port-border overflow-hidden flex-col">
         {docId && !selectedDoc ? (
+          <div key="loading" ref={viewRef} role="group" aria-label="Document" className="flex-1 flex flex-col">
           <SkeletonRegion label="Loading document" className="flex-1 flex flex-col">
             <div className="p-3 border-b border-port-border flex items-center justify-between gap-3">
               <SkeletonBlock tone="border" className="h-5 w-48" />
@@ -322,6 +338,7 @@ export default function DocumentsTab({ onRefresh }) {
               <SkeletonLines tone="border" widths={['w-full', 'w-5/6', 'w-4/6', 'w-full', 'w-3/4']} gapClass="space-y-3" />
             </div>
           </SkeletonRegion>
+          </div>
         ) : selectedDoc ? (
           <>
             {/* Editor Header */}
@@ -331,13 +348,14 @@ export default function DocumentsTab({ onRefresh }) {
                 <div className="flex items-center gap-2 min-w-[140px] flex-1">
                   {/* Back button for mobile */}
                   <button
+                    ref={viewRef}
                     onClick={() => requestSelect(null)}
                     className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 lg:hidden p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
                     title="Back to list" aria-label="Back to list"
                   >
                     <ArrowLeft size={18} />
                   </button>
-                  <h3 className="font-medium text-white truncate">{selectedDoc.title}</h3>
+                  <h2 className="font-medium text-white truncate">{selectedDoc.title}</h2>
                   <span className={`hidden sm:inline text-xs px-2 py-0.5 rounded shrink-0 ${DOCUMENT_CATEGORIES[categoryOf(selectedDoc)].color}`}>
                     {DOCUMENT_CATEGORIES[categoryOf(selectedDoc)].label}
                   </span>
@@ -445,6 +463,7 @@ export default function DocumentsTab({ onRefresh }) {
             {/* Editor Content */}
             <div className="flex-1 overflow-auto">
               <textarea
+                ref={textRef}
                 aria-label="Soul document"
                 value={editContent}
                 onChange={(e) => setEditContent(e.target.value)}
@@ -462,6 +481,7 @@ export default function DocumentsTab({ onRefresh }) {
           </div>
         )}
       </div>
+      )}
 
       {/* Create Document Modal — closeOnBackdrop/closeOnEsc disabled so an
           accidental outside click or Escape can't silently discard a typed

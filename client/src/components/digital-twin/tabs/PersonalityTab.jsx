@@ -27,11 +27,12 @@ import toast from '../../ui/Toast';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useChartColors from '../../../hooks/useChartColors.js';
-import { timeAgo, formatDateShort } from '../../../lib/formatters';
+import { timeAgo, formatDateShort, plural } from '../../../lib/formatters';
 import { modelOrProviderDefault, providerModelOptions } from '../../../lib/providers/providerModels.js';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 // Pure helpers are exported for unit tests (PersonalityTab.test.jsx).
 
@@ -191,12 +192,16 @@ export default function PersonalityTab() {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(true);
+  // Confirming closes the question at once, and the row goes when the server has deleted the run.
+  const historyRef = useSwapFocus(`${deletingId} ${history.length}`);
   const loading = historyLoading || providersResource.state === 'loading';
 
   // Run configuration
   const [selectedProviders, setSelectedProviders] = useState([]);
   const [includeAlignment, setIncludeAlignment] = useState(true);
   const [running, setRunning] = useState(null); // { current, total, model } | null
+
+  const [runStatus, setRunStatus] = useState('');
 
   // Results & views. The expanded run and compare selection live in the URL
   // (?run=<id>&compare=<id,id>) per the repo's deep-linking convention, so a
@@ -268,14 +273,17 @@ export default function PersonalityTab() {
 
   const runTest = async () => {
     setResults([]);
+    let finished = 0;
     // Sequential execution per model with progress; each result lands reactively.
     for (let i = 0; i < selectedProviders.length; i++) {
       const { providerId, model } = selectedProviders[i];
       setRunning({ current: i + 1, total: selectedProviders.length, model });
+      setRunStatus(`Testing ${modelOrProviderDefault(model)}, ${i + 1} of ${selectedProviders.length}`);
       // The api helper toasts the error; a failed model doesn't abort the rest.
       const record = await runModelPersonalityTest({ providerId, ...(model ? { model } : {}), includeAlignment })
         .catch(() => null);
       if (record) {
+        finished += 1;
         setResults((prev) => [...prev, record]);
         setHistory((prev) => [record, ...prev]);
         setExpandedRunId(record.runId);
@@ -287,6 +295,7 @@ export default function PersonalityTab() {
     const fresh = await getModelPersonalityHistory(undefined, { silent: true }).catch(() => null);
     if (Array.isArray(fresh)) setHistory(fresh);
     setRunning(null);
+    setRunStatus(`Personality test finished: ${finished} of ${plural(selectedProviders.length, 'model')}`);
   };
 
   const deleteRun = async (runId) => {
@@ -418,8 +427,10 @@ export default function PersonalityTab() {
       </div>
 
       {/* Run controls */}
+      <p role="status" className="sr-only">{runStatus}</p>
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4">
         <button
+          ref={history.length === 0 ? historyRef : undefined}
           onClick={() => {
                 if (selectedProviders.length) runTest();
                 else toast.error('Select at least one provider/model');
@@ -619,7 +630,7 @@ export default function PersonalityTab() {
       {/* History */}
       {historyError && <ListLoadError what="run history (retry to see past runs)" onRetry={loadData} />}
       {history.length > 0 && (
-        <div className="bg-port-card rounded-lg border border-port-border p-4">
+        <div ref={historyRef} role="group" aria-label="Past runs" className="bg-port-card rounded-lg border border-port-border p-4">
           <div className="flex items-center justify-between mb-1">
             <h2 className="font-semibold text-white flex items-center gap-2">
               <History size={18} />

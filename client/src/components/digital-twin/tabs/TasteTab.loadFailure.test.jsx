@@ -65,7 +65,7 @@ describe('TasteTab failed reads stay distinct from empty ones (#12783)', () => {
     getProviders.mockRejectedValueOnce(new Error('providers offline'));
     render(<TasteTab />);
 
-    await user.click(await screen.findByRole('button', { name: /Movies/ }));
+    await user.click(await screen.findByRole('button', { name: 'Movies' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Could not load AI providers');
     expect(screen.queryByText(/No API-based provider configured/)).not.toBeInTheDocument();
@@ -81,7 +81,7 @@ describe('TasteTab failed reads stay distinct from empty ones (#12783)', () => {
     getProviders.mockResolvedValue({ providers: [] });
     render(<TasteTab />);
 
-    await user.click(await screen.findByRole('button', { name: /Movies/ }));
+    await user.click(await screen.findByRole('button', { name: 'Movies' }));
     expect(await screen.findByText(/No API-based provider configured/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -107,7 +107,7 @@ describe('TasteTab profile and next-question failures are errors, not empty or c
     getTasteNextQuestion.mockRejectedValueOnce(new Error('question offline'));
     render(<TasteTab />);
 
-    await user.click(await screen.findByRole('button', { name: /Movies/ }));
+    await user.click(await screen.findByRole('button', { name: 'Movies' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Could not load the next question — question offline');
     expect(screen.queryByText(/All questions for this section are complete/)).not.toBeInTheDocument();

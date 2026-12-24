@@ -26,16 +26,18 @@ import {
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { FormField } from '../../ui/FormField';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import { modelOrProviderDefault, startingSelection } from '../../../lib/providers/providerModels.js';
 
 import {
   DOCUMENT_CATEGORIES,
+  enrichGapPath,
   getHealthColor,
   getHealthLabel
 } from '../constants';
-import { timeAgo } from '../../../lib/formatters';
+import { plural, timeAgo } from '../../../lib/formatters';
 import SoulWizard from '../SoulWizard';
 import PersonalityMap from '../PersonalityMap';
 import TwinContextChip from '../TwinContextChip';
@@ -54,6 +56,7 @@ const CONTRADICTION_SEVERITY = {
 export default function OverviewTab({ status, settings, onRefresh, onSettingsChange }) {
   const navigate = useNavigate();
   const [showSettings, setShowSettings] = useState(false);
+  const settingsButtonRef = useSwapFocus(showSettings);
   const [settingsForm, setSettingsForm] = useState(settings || {});
   const [saving, setSaving] = useState(false);
   const [completeness, setCompleteness] = useState(null);
@@ -139,6 +142,12 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     else setContradictions(result);
     setCheckingContradictions(false);
   };
+
+  let contradictionStatus = '';
+  if (contradictions && !checkingContradictions && !contradictionsError) {
+    const count = contradictions.issues?.length;
+    contradictionStatus = count === undefined ? contradictions.message : count === 0 ? 'No contradictions detected' : `${plural(count, 'contradiction')} found`;
+  }
 
   // Every install ships with the behavioral tests, so they do not count as a twin.
   const isEmpty = !status || status.documentCount === (status.documentsByCategory?.behavioral ?? 0);
@@ -257,6 +266,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold text-white">Soul Health</h2>
           <button
+            ref={settingsButtonRef}
             type="button"
             onClick={() => setShowSettings(!showSettings)}
             aria-expanded={showSettings}
@@ -476,6 +486,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
                       </div>
                       {section.enrichmentCategory && (
                         <button
+                          aria-label={`Add via Enrich: ${section.label}`}
                           onClick={() => navigate(`/digital-twin/enrich?category=${section.enrichmentCategory}`)}
                           className="flex items-center gap-1 text-sm text-port-accent hover:text-white"
                         >
@@ -538,6 +549,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
           </button>
         </div>
 
+        <p role="status" className="sr-only">{contradictionStatus}</p>
         {contradictionsError && (
           <RunAgainAlert onRun={checkContradictions}>
             {contradictionsError}{contradictions?.issues ? ' Below are the previous findings.' : ''}
@@ -637,7 +649,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         </button>
 
         <button
-          onClick={() => navigate(gaps?.[0]?.suggestedCategory ? `/digital-twin/enrich?category=${gaps[0].suggestedCategory}` : '/digital-twin/enrich')}
+          onClick={() => navigate(gaps?.[0] ? enrichGapPath(gaps[0]) : '/digital-twin/enrich')}
           className="flex items-center gap-3 sm:gap-4 p-4 min-h-[72px] bg-port-card rounded-lg border border-port-border hover:border-port-accent transition-colors"
         >
           <div className="p-2.5 sm:p-3 rounded-lg bg-port-warning/20 shrink-0">

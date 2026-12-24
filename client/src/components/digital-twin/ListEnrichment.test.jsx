@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 vi.mock('../../services/apiDigitalTwin.js', () => ({
   getEnrichmentListItems: vi.fn(),
@@ -11,6 +12,7 @@ vi.mock('../ui/Toast');
 
 import { getEnrichmentListItems, analyzeEnrichmentList, saveEnrichmentList } from '../../services/apiDigitalTwin.js';
 import ListEnrichment from './ListEnrichment';
+import { pressControl } from '../../test/pressControl.js';
 
 const ANALYSIS = {
   itemAnalysis: [{ title: 'Example Book', insights: 'Example insight' }],
@@ -192,4 +194,15 @@ describe('ListEnrichment failed analysis', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(analyzeEnrichmentList).toHaveBeenCalledTimes(3);
   });
+});
+
+it('moves keyboard focus to the next Remove, then to the title when one item is left', async () => {
+  getEnrichmentListItems.mockResolvedValue(['One', 'Two', 'Three'].map((title) => ({ title, note: '' })));
+  const user = userEvent.setup();
+  render(<ListEnrichment categoryId="favorite_books" onBack={() => {}} onRefresh={() => {}} providers={[]} selectedProvider={null} setSelectedProvider={() => {}} />);
+  await pressControl(user, (await screen.findAllByRole('button', { name: /^Remove/ }))[1]);
+  expect(screen.queryByDisplayValue('Two')).toBeNull();
+  expect(screen.getAllByRole('button', { name: /^Remove/ })[1]).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(screen.getByDisplayValue('One')).toHaveFocus();
 });

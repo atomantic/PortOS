@@ -463,7 +463,7 @@ export function resumeEpisodeProductionBatch(runId) {
   if (!run) throw new ServerError('Batch run not found', { status: 404, code: 'NOT_FOUND' });
   if (!['failed', 'canceled'].includes(run.status)) return run;
   if (run.assets.some((asset) => ACTIVE_ASSET_STATUSES.has(asset.status))) {
-    throw new ServerError('Wait for the previous media jobs to finish or cancel them in the Media Queue, then resume the batch.', {
+    throw new ServerError('Wait for the previous media jobs to finish or cancel them in the Render Queue (Dev Tools → System Resources → Queues), then resume the batch.', {
       status: 409,
       code: 'PRODUCTION_JOBS_SETTLING',
     });

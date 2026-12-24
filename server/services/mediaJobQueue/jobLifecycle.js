@@ -118,10 +118,11 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, e
       }
     },
     // A hosted provider accepted the request (hostedJobRunner.js). Saved now, because a restart ends the
-    // render without a terminal event and spend must still count it.
-    submitted: ({ remoteSubmittedAt }) => {
+    // render without a terminal event and spend must still count it. `remoteRequest` lets the next process collect it.
+    submitted: ({ remoteSubmittedAt, remoteRequest }) => {
       if (!canReceiveProgress(job)) return;
       job.remoteSubmittedAt = remoteSubmittedAt;
+      if (remoteRequest) job.remoteRequest = remoteRequest;
       persist().catch((e) => console.error(`❌ media-job [${job.id.slice(0, 8)}] submit time could not be saved: ${e.message}`));
     },
     completed: (payload) => {
@@ -233,6 +234,8 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, e
       // which holds until the retry time (see transientRetry.js).
       const retry = planTransientRetry(job, payload);
       if (retry && requeue(retry)) return;
+      // Only a render whose outcome is still open can be checked again; a settled one is retried as a new render.
+      if (payload.remoteRequestOpen !== true && canReceiveProgress(job)) delete job.remoteRequest;
       trackTerminalOperation(
         terminate('failed', (j) => {
           recordPartialOutputs(j);

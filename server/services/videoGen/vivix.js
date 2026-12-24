@@ -99,7 +99,13 @@ function vivixAvatarSentPrompt({ hasImage, hasEndImage, referenceCount, hasAudio
   return { planned, record };
 }
 
-export const generateVideo = (params) => runner.prepare(params, generateVideoPrepared);
+async function requireApiKey({ apiKey, settings }) {
+  const resolved = apiKey || resolveVivixApiKey(settings || await getSettings().catch(() => null));
+  if (!resolved) {
+    throw new ServerError('No Vivix API key configured — add it in Settings → Credentials or set VIVIX_API_KEY', { status: 400, code: 'VIVIX_NOT_CONFIGURED' });
+  }
+  return resolved;
+}
 
 async function generateVideoPrepared({
   apiKey: providedApiKey, settings, modelId: requestedModelId,
@@ -114,11 +120,7 @@ async function generateVideoPrepared({
   if (!avatar && !getVivixVideoModel(modelId)) {
     throw new ServerError(`"${modelId}" is not a Vivix video model PortOS offers`, { status: 400, code: 'VALIDATION_ERROR' });
   }
-  const effectiveSettings = settings || (providedApiKey ? null : await getSettings().catch(() => null));
-  const apiKey = providedApiKey || resolveVivixApiKey(effectiveSettings);
-  if (!apiKey) {
-    throw new ServerError('No Vivix API key configured — add it in Settings → Credentials or set VIVIX_API_KEY', { status: 400, code: 'VIVIX_NOT_CONFIGURED' });
-  }
+  const apiKey = await requireApiKey({ apiKey: providedApiKey, settings });
   await assertVivixCatalogModel(modelId);
   if (avatar) {
     return startAvatar({
@@ -178,10 +180,10 @@ async function runVivixVideo(job, jobId, {
   apiKey, spec, sourceImagePath, lastImagePath, referenceImagePaths, audioFilePath, meta,
   uploadedTempPath = null, uploadedTempPaths = [], frameAspect = null,
 }) {
-  const { entry, finishFailure, publish, fail, markSubmitted } = runner.begin(job, createVivixJobEntry(apiKey), {
+  const run = runner.begin(job, createVivixJobEntry(apiKey), {
     inputs: [uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
   });
-  const deadline = Date.now() + VIVIX_RENDER_TIMEOUT_MS;
+  const { entry, finishFailure, fail, markSubmitted } = run;
   try {
     const signal = entry.controller.signal;
     if (entry.aborted) return finishFailure('Canceled');
@@ -201,27 +203,33 @@ async function runVivixVideo(job, jobId, {
     meta.sentRequest = { endpoint: '/v1/videos/jobs', body: structuredClone(request.body) };
     Object.assign(job, { sentRequest: meta.sentRequest });
     const submitted = await submitVivixVideoJob({ apiKey, body: request.body, signal });
-    markSubmitted();
-    entry.requestId = submitted.jobId;
     meta.vivixJobId = submitted.jobId;
-
-    const polled = await awaitVivixVideoJob({
-      entry, apiKey, jobId: submitted.jobId, deadline, timeoutMs: VIVIX_RENDER_TIMEOUT_MS,
-      onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
-      onStatus: (status) => (status === 'processing'
-        ? emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering…')
-        : emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, 'Queued at Vivix…')),
-    });
-    if (polled.outcome === 'canceled') return finishFailure('Canceled');
-    if (polled.outcome === 'failed') return finishFailure(polled.reason);
-
-    emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
-    const buffer = await runner.download(entry, polled.outputUrl, { timeoutMs: VIVIX_DOWNLOAD_TIMEOUT_MS, label: 'Vivix video' });
-    if (entry.aborted) return finishFailure('Canceled');
-    await publish({ buffer, meta, actualSeed: request.body.seed ?? null });
+    const finish = { seed: request.body.seed ?? null };
+    markSubmitted({ requestId: submitted.jobId }, { meta, finish });
+    await collectVivixVideo(job, run, { meta, finish });
   } catch (err) {
     return fail(err);
   }
+}
+
+/** Wait for an accepted W1.2 job, then download and publish its clip. */
+async function collectVivixVideo(job, { entry, finishFailure, publish }, { meta, finish: { seed } }) {
+  const { id: jobId } = job;
+  const { apiKey } = entry;
+  const polled = await awaitVivixVideoJob({
+    entry, apiKey, jobId: entry.requestId, deadline: Date.now() + VIVIX_RENDER_TIMEOUT_MS, timeoutMs: VIVIX_RENDER_TIMEOUT_MS,
+    onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
+    onStatus: (status) => (status === 'processing'
+      ? emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering…')
+      : emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, 'Queued at Vivix…')),
+  });
+  if (polled.outcome === 'canceled') return finishFailure('Canceled');
+  if (polled.outcome === 'failed') return finishFailure(polled.reason);
+
+  emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
+  const buffer = await runner.download(entry, polled.outputUrl, { timeoutMs: VIVIX_DOWNLOAD_TIMEOUT_MS, label: 'Vivix video' });
+  if (entry.aborted) return finishFailure('Canceled');
+  await publish({ buffer, meta, actualSeed: seed });
 }
 
 /** Save the delivered A1 take: an MP4 as bytes, an HLS playlist remuxed into the job's stage. */
@@ -275,10 +283,10 @@ async function startAvatar({
 }
 
 async function runVivixAvatar(job, jobId, { apiKey, spec, sourceImagePath, audioFilePath, meta, uploadedTempPath, uploadedTempPaths = [], frameAspect }) {
-  const { entry, finishFailure, publish, fail, markSubmitted, stageOutput } = runner.begin(job, createVivixJobEntry(apiKey), {
+  const run = runner.begin(job, createVivixJobEntry(apiKey), {
     inputs: [uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
   });
-  const deadline = Date.now() + VIVIX_RENDER_TIMEOUT_MS;
+  const { entry, finishFailure, fail, markSubmitted } = run;
   try {
     const signal = entry.controller.signal;
     if (entry.aborted) return finishFailure('Canceled');
@@ -290,23 +298,35 @@ async function runVivixAvatar(job, jobId, { apiKey, spec, sourceImagePath, audio
     meta.sentRequest = { endpoint: '/v1/videos/generations', body: structuredClone(request.body) };
     Object.assign(job, { sentRequest: meta.sentRequest });
     const submitted = await submitVivixAvatarJob({ apiKey, body: request.body, signal });
-    markSubmitted();
-    entry.requestId = submitted.videoId;
     meta.vivixJobId = submitted.videoId;
-    const polled = await awaitVivixAvatarJob({
-      entry, apiKey, videoId: submitted.videoId, deadline, timeoutMs: VIVIX_RENDER_TIMEOUT_MS,
-      onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
-      onStatus: (status) => (status === 'queued'
-        ? emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, 'Queued at Vivix…')
-        : emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering avatar…')),
-    });
-    if (polled.outcome === 'canceled') return finishFailure('Canceled');
-    if (polled.outcome === 'failed') return finishFailure(polled.reason);
-    emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
-    const { buffer } = await fetchAvatarTake({ entry, url: polled.outputUrl, stageOutput });
-    if (entry.aborted) return finishFailure('Canceled');
-    await publish({ buffer, meta });
+    markSubmitted({ requestId: submitted.videoId }, { meta, finish: { avatar: true } });
+    await collectVivixAvatar(job, run, { meta });
   } catch (err) {
     return fail(err);
   }
 }
+
+/** Wait for an accepted A1 generation, then save and publish its take. */
+async function collectVivixAvatar(job, { entry, finishFailure, publish, stageOutput }, { meta }) {
+  const { id: jobId } = job;
+  const { apiKey } = entry;
+  const polled = await awaitVivixAvatarJob({
+    entry, apiKey, videoId: entry.requestId, deadline: Date.now() + VIVIX_RENDER_TIMEOUT_MS, timeoutMs: VIVIX_RENDER_TIMEOUT_MS,
+    onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
+    onStatus: (status) => (status === 'queued'
+      ? emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, 'Queued at Vivix…')
+      : emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering avatar…')),
+  });
+  if (polled.outcome === 'canceled') return finishFailure('Canceled');
+  if (polled.outcome === 'failed') return finishFailure(polled.reason);
+  emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
+  const { buffer } = await fetchAvatarTake({ entry, url: polled.outputUrl, stageOutput });
+  if (entry.aborted) return finishFailure('Canceled');
+  await publish({ buffer, meta });
+}
+
+export const generateVideo = runner.createGenerate({
+  prepare: generateVideoPrepared,
+  collect: (job, run, saved) => (saved.finish.avatar ? collectVivixAvatar : collectVivixVideo)(job, run, saved),
+  openEntry: async (params) => createVivixJobEntry(await requireApiKey(params)),
+});

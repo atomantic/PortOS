@@ -86,7 +86,9 @@ it('copies an image collection with its cover and source metadata without changi
     expect((await fetch(`${base}/api/writers-room/works/${duplicateResult.work.id}/film-bundle`)).status).toBe(200);
     await removeItem(collection.id, 'image:same-image.png');
     await addItem(collection.id, { kind: 'video', ref: 'fictional-video' });
-    expect((await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`)).status).toBe(422);
+    const deleted = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
+    expect(deleted.status).toBe(409);
+    expect((await deleted.json()).error).toContain('deleted video fictional-video (media collection of the film)');
   } finally { await closeLoopbackServer(server); }
 });
 
@@ -211,9 +213,17 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     for (let i = 0; i < 70; i++) { branch.extra = {}; branch = branch.extra; }
     expect(() => planFilmBundleImport(writeFilmBundleArchive(nested, bytesByHash))).toThrow(/nesting/i);
     await unlink(join(PATHS.images, 'shot.png'));
-    expect((await fetch(url)).status).toBe(409);
     await unlink(join(PATHS.images, 'reference.png'));
     await unlink(join(PATHS.music, 'score.wav'));
+    // One refusal names every missing file and where the film uses it. The page shows a 500 of a download link, not a 409.
+    for (const [address, status] of [[url, 409], [`${url}-stream`, 500]]) {
+      const refused = await fetch(address);
+      expect(refused.status).toBe(status);
+      const { error } = await refused.json();
+      expect(error).toContain('3 media files of this project are missing: shot.png (take of shot s1 in ');
+      expect(error).toMatch(/; score\.wav \(soundtrack of [^)]+\); reference\.png \(Catalog entry Fictional Ada\)\./);
+      expect(error).not.toContain(PATHS.data);
+    }
     const form = new FormData();
     form.append('file', new Blob([zip], { type: 'application/zip' }), 'film.zip');
     const imported = await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });

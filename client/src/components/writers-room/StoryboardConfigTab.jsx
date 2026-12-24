@@ -298,7 +298,7 @@ export default function StoryboardConfigTab({ imageCfg, models, availableBackend
         </div>
         {availableBackends.length === 0 && (
           <div className="text-[10px] text-port-warning bg-port-warning/10 border border-port-warning/40 rounded px-2 py-1.5">
-            No image gen backend configured. Click <span className="font-medium">Backends</span> to enable Local mflux, Codex <code className="text-gray-400">$imagegen</code>, or an External SD-API endpoint.
+            No image gen backend configured. Click <span className="font-medium">Backends</span> to enable Local models, Codex <code className="text-gray-400">$imagegen</code>, or an External SD-API endpoint.
           </div>
         )}
         <ImageGenSettingsRow cfg={imageCfg} models={models} availableBackends={availableBackends} onChange={onCfgChange} />

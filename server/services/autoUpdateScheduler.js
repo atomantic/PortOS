@@ -47,7 +47,7 @@ import { startPortosSelfUpdate } from './portosSelfUpdate.js';
 import { runAppUpdate } from './appUpdateRunner.js';
 import { checkUpdateRepoReadiness, prepareUpdateRepo, queueRepoRepairTask } from './updateRepoReadiness.js';
 import * as updateChecker from './updateChecker.js';
-import { describeActivityBlockers } from '../lib/systemIdle.js';
+import { describeActivityBlockers, updateHoldingActivity } from '../lib/systemIdle.js';
 import { resolveAutoUpdateConfig } from '../lib/sharedSchemas.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { crossesMajorVersion } from '../lib/versionUtils.js';
@@ -325,12 +325,6 @@ async function queueRepairIfDue(read, config, runtime, now) {
   }
 }
 
-function runningActivityBlockers(processing) {
-  const blockers = processing?.activity?.blockers;
-  if (!Array.isArray(blockers)) return null;
-  return blockers.filter(b => !['agents-queued', 'mind-queued'].includes(b.kind) && !String(b.kind ?? '').startsWith('media-queued:'));
-}
-
 function disarmIdleWatch() {
   watchGeneration += 1;
   unsubscribeActivity?.();
@@ -379,7 +373,7 @@ async function runActivityCheck() {
   try {
     const processing = await getSystemActivity().catch(() => null);
     if (!unsubscribeActivity || gen !== watchGeneration) return;
-    const blockers = runningActivityBlockers(processing);
+    const blockers = updateHoldingActivity(processing?.activity)?.blockers;
     if (!blockers || blockers.length) return;
     await runAutoUpdateTick();
   } catch (err) {
@@ -415,7 +409,7 @@ async function runIdleGatedLaunch({ config, detail, prepare, launch }) {
   const unsub = onSystemActivity(() => { sawActivity = true; });
   try {
     const processing = await getSystemActivity().catch(() => null);
-    const blockers = runningActivityBlockers(processing);
+    const blockers = updateHoldingActivity(processing?.activity)?.blockers;
     if (!blockers) return standDown('activity-unknown', 'could not read the activity snapshot');
     if (blockers.length) {
       stoodDownBusy = true;

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 
@@ -20,6 +21,7 @@ vi.mock('../../../services/socket', () => ({
 
 import { getGoals, getLongevity, deriveLongevity, setBirthDate } from '../../../services/apiGoals.js';
 import GoalsTab from './GoalsTab.jsx';
+import { pressControl } from '../../../test/pressControl.js';
 
 function LocationProbe() {
   const { pathname, search } = useLocation();
@@ -125,5 +127,22 @@ describe('GoalsTab', () => {
     renderTab();
     fireEvent.click(await screen.findByRole('link', { name: /Add Goal/ }));
     expect(currentLocation()).toBe('/goals/list?new=1');
+  });
+});
+
+describe('GoalsTab keyboard focus', () => {
+  it('goes to Update Birth Date after a save and stays on Save when it fails', async () => {
+    getGoals.mockResolvedValue({ birthDate: '1990-01-01', goals: [] });
+    getLongevity.mockResolvedValue(null);
+    const user = userEvent.setup();
+    renderTab();
+    await pressControl(user, await screen.findByRole('button', { name: 'Update Birth Date' }));
+    setBirthDate.mockRejectedValueOnce(new Error('offline'));
+    await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveFocus();
+    setBirthDate.mockResolvedValueOnce({});
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Update Birth Date' })).toHaveFocus();
   });
 });

@@ -13,7 +13,7 @@ import { tasteSectionAppearance } from './tasteSectionAppearance';
 export default function TasteOverview({
   profile, profileError, providersResource, providers, selectedProvider,
   expandedSummary, onToggleSummary, onRetry, onStartSection, onReviewSection,
-  onProviderChange,
+  onProviderChange, lastSection, cardRef, reviewButtonRef,
 }) {
   return (
     <div className="space-y-6">
@@ -71,10 +71,8 @@ export default function TasteOverview({
                 isComplete ? 'border-port-success/30' : isStarted ? 'border-port-accent/30' : 'border-port-border'
               }`}
             >
-              <button
-                onClick={() => onStartSection(section.id)}
-                className="w-full p-4 min-h-[120px] text-left hover:bg-port-border/20 rounded-t-lg transition-colors"
-              >
+              {/* A div, so the heading and progressbar keep their roles; the button's ::after stretches over it. */}
+              <div className="relative p-4 min-h-[120px] hover:bg-port-border/20 rounded-t-lg transition-colors has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-port-accent">
                 <div className="flex items-start justify-between mb-3">
                   <div className={`p-2 rounded-lg ${iconBadgeClasses(color).bg}`}>
                     <Icon className={`w-5 h-5 ${iconBadgeClasses(color).text}`} />
@@ -86,7 +84,16 @@ export default function TasteOverview({
                   )}
                 </div>
 
-                <h3 className="font-semibold text-white mb-1">{section.label}</h3>
+                <h3 className="font-semibold text-white mb-1">
+                  <button
+                    ref={section.id === lastSection ? cardRef : undefined}
+                    type="button"
+                    onClick={() => onStartSection(section.id)}
+                    className="text-left focus-visible:outline-hidden after:absolute after:inset-0 after:rounded-t-lg"
+                  >
+                    {section.label}
+                  </button>
+                </h3>
                 <p className="text-sm text-gray-400 mb-3 line-clamp-2">{section.description}</p>
 
                 <div className="flex items-center justify-between text-xs">
@@ -108,12 +115,14 @@ export default function TasteOverview({
                   track="border"
                   className="mt-2"
                 />
-              </button>
+              </div>
 
               {/* Review button for sections with responses */}
               {(section.progress?.coreAnswered > 0 || section.progress?.followUpsAnswered > 0) && (
                 <div className="px-4 pb-3 flex gap-2">
                   <button
+                    ref={section.id === lastSection ? reviewButtonRef : undefined}
+                    aria-label={`Review ${section.label}`}
                     onClick={() => onReviewSection(section.id)}
                     className="text-xs text-gray-400 flex items-center gap-1 px-2 py-1 min-h-[36px] pointer-coarse:min-h-11 border border-port-border rounded-lg hover:text-white hover:border-port-accent focus-visible:border-port-accent"
                   >
@@ -127,6 +136,7 @@ export default function TasteOverview({
               {section.summary && (
                 <div className="px-4 pb-3">
                   <button
+                    aria-label={`Summary of ${section.label}`}
                     onClick={() => onToggleSummary(section.id)}
                     aria-expanded={expandedSummary === section.id}
                     className="text-xs text-port-accent-2 flex items-center gap-1 px-2 py-1 min-h-[36px] pointer-coarse:min-h-11 border border-port-border rounded-lg hover:border-port-accent-2 focus-visible:border-port-accent-2"

@@ -1,5 +1,6 @@
 import { useNavigate } from '../../lib/router/index.js';
 import { Lightbulb, ChevronRight, MessageCircle, ArrowRight } from '../icons';
+import { DIMENSION_LABELS, enrichGapPath } from './constants';
 
 const CATEGORY_LABELS = {
   core_memories: 'Core Memories',
@@ -16,19 +17,6 @@ const CATEGORY_LABELS = {
   decision_heuristics: 'Decision Heuristics',
   error_intolerance: 'Error Intolerance',
   personality_assessments: 'Personality Assessments'
-};
-
-const DIMENSION_LABELS = {
-  openness: 'Openness',
-  conscientiousness: 'Conscientiousness',
-  extraversion: 'Extraversion',
-  agreeableness: 'Agreeableness',
-  neuroticism: 'Neuroticism',
-  values: 'Values',
-  communication: 'Communication',
-  decision_making: 'Decision Making',
-  boundaries: 'Boundaries',
-  identity: 'Identity'
 };
 
 function getUrgencyColor(confidence) {
@@ -104,7 +92,7 @@ export default function GapRecommendations({ gaps, maxDisplay = 3 }) {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-white font-medium">{dimensionLabel}</span>
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${urgency.color} bg-black/20`}>
+                    <span className={`text-xs px-2 py-0.5 rounded-full ${urgency.color}`}>
                       {urgency.text}
                     </span>
                   </div>
@@ -113,7 +101,8 @@ export default function GapRecommendations({ gaps, maxDisplay = 3 }) {
                   </div>
                 </div>
                 <button
-                  onClick={() => navigate(`/digital-twin/enrich?category=${gap.suggestedCategory}`)}
+                  aria-label={`Enrich ${dimensionLabel}`}
+                  onClick={() => navigate(enrichGapPath(gap))}
                   className="flex items-center gap-1 text-sm text-port-accent hover:text-white transition-colors"
                 >
                   Enrich
@@ -151,7 +140,7 @@ export default function GapRecommendations({ gaps, maxDisplay = 3 }) {
       </div>
 
       <button
-        onClick={() => navigate(`/digital-twin/enrich?category=${gaps[0]?.suggestedCategory || ''}`)}
+        onClick={() => navigate(enrichGapPath(gaps[0]))}
         className="port-btn port-btn-tint w-full mt-4 px-4 py-3 rounded-lg text-sm flex items-center justify-center gap-2"
       >
         Start Enrichment Session

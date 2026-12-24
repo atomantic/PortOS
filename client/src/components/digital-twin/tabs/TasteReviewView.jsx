@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { ArrowLeft, RotateCcw, Sparkles } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import MarkdownOutput from '../../cos/MarkdownOutput';
@@ -12,11 +13,12 @@ export default function TasteReviewView({
   section, reviewResponses, loadingReview, reviewError, onBack, onRetry,
   providersResource, selectedProvider,
   generatingSummary, onGenerateSummary, resetting, confirmingReset,
-  onRequestReset, onConfirmReset, onCancelReset,
+  onRequestReset, onConfirmReset, onCancelReset, ref,
 }) {
+  const headingId = useId();
   const { Icon, color } = tasteSectionAppearance(section?.id);
   return (
-    <div className="max-w-2xl mx-auto px-1">
+    <div ref={ref} role="group" aria-labelledby={headingId} className="max-w-2xl mx-auto px-1">
       <div className="mb-6">
         <button
           onClick={onBack}
@@ -30,7 +32,7 @@ export default function TasteReviewView({
             <Icon className={`w-5 h-5 ${iconBadgeClasses(color).text}`} />
           </div>
           <div>
-            <h2 className="text-xl font-semibold text-white">{section?.label} — Responses</h2>
+            <h2 id={headingId} className="text-xl font-semibold text-white">{section?.label} — Responses</h2>
             {!loadingReview && !reviewError && (
               <p className="text-sm text-gray-400">{reviewResponses.length} responses recorded</p>
             )}

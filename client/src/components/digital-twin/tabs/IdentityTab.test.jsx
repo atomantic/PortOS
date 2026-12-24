@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiGoals.js', () => ({
@@ -30,6 +31,7 @@ import {
 import toast from '../../ui/Toast';
 import { getTasteProfile } from '../../../services/apiDigitalTwin.js';
 import IdentityTab from './IdentityTab';
+import { pressControl } from '../../../test/pressControl.js';
 
 // What the server returns with nothing set up: the first read creates both records.
 const EMPTY_CHRONOTYPE = {
@@ -103,6 +105,16 @@ describe('IdentityTab update from genome', () => {
     expect(screen.getAllByText('Your genome is not used here yet.')).toHaveLength(1);
     fireEvent.click(longevityButton);
     await waitFor(() => expect(deriveLongevity).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(toast.success.mock.calls).toEqual([['Chronotype updated'], ['Longevity updated']]));
+  });
+
+  it('announces no update that failed', async () => {
+    deriveChronotype.mockRejectedValue(new Error('offline'));
+    renderTab();
+    const [button] = await screen.findAllByRole('button', { name: 'Update from genome' });
+    fireEvent.click(button);
+    await waitFor(() => expect(getIdentityStatus).toHaveBeenCalledTimes(2));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it('is not offered without a genome', async () => {
@@ -140,7 +152,9 @@ describe('IdentityTab aesthetic taste sections', () => {
 
     const dotOf = (title) => screen.getByTitle(title).firstChild;
     expect(await screen.findByText('Movies & Film')).toBeInTheDocument();
-    expect(dotOf('Movies & Film: 3/3')).toHaveClass('bg-port-success');
+    expect(screen.getByTitle('Movies & Film: 3/3').querySelector('svg')).toHaveClass('text-port-success');
+    expect(screen.getByTitle('Movies & Film: 3/3')).toHaveTextContent('Completed');
+    expect(screen.getByTitle('Visual Art: 1/3')).toHaveTextContent('In progress');
     expect(dotOf('Visual Art: 1/3')).toHaveClass('bg-port-warning');
     expect(dotOf('Food & Dining: 0/3')).toHaveClass('bg-port-text-muted');
   });
@@ -236,4 +250,25 @@ describe('IdentityTab chronotype sleep schedule clear', () => {
     ));
     expect(await screen.findByText('Usual schedule: wake — · sleep 23:00')).toBeInTheDocument();
   });
+});
+
+it('moves keyboard focus into the sleep schedule and back to its button', async () => {
+  getIdentityStatus.mockResolvedValue({ sections: {} });
+  getChronotype.mockResolvedValue(EMPTY_CHRONOTYPE);
+  getLongevity.mockResolvedValue(EMPTY_LONGEVITY);
+  getGoals.mockResolvedValue({ goals: [] });
+  const user = userEvent.setup();
+  renderTab();
+  await pressControl(user, await screen.findByRole('button', { name: 'Set sleep schedule' }));
+  expect(screen.getByLabelText(/Usual wake time/)).toHaveFocus();
+  await pressControl(user, screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('button', { name: 'Set sleep schedule' })).toHaveFocus();
+
+  await user.keyboard('{Enter}');
+  updateChronotypeSchedule.mockRejectedValueOnce(new Error('offline'));
+  await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveFocus();
+  updateChronotypeSchedule.mockResolvedValueOnce({ ...EMPTY_CHRONOTYPE, behavioralData: { preferredWakeTime: '07:00' } });
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('button', { name: 'Edit sleep schedule' })).toHaveFocus();
 });

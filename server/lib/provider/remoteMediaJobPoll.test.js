@@ -36,16 +36,30 @@ describe('pollRemoteJob', () => {
       expect(onAbandon).not.toHaveBeenCalled();
     });
 
-  it.each([401, 404])('gives up on a permanent HTTP %i after the retry count and cancels once', async (status) => {
+  it.each([
+    [401, 'status checks failed 3 times in a row', true],
+    [404, 'no longer has this request', false],
+  ])('gives up on a permanent HTTP %i after the retry count and cancels once', async (status, problem, outcomeUnknown) => {
     const fetchStatus = vi.fn(() => answered(status));
     const { entry, onAbandon, poll } = startPoll(fetchStatus);
     await vi.advanceTimersByTimeAsync(10_000);
     await expect(poll).resolves.toEqual({
-      outcome: 'failed', reason: `Example status checks failed 3 times in a row: HTTP ${status}${inAccount}`,
+      outcome: 'failed', reason: `Example ${problem}: HTTP ${status}${inAccount}`,
     });
+    expect(entry.outcomeUnknown).toBe(outcomeUnknown);
     expect(fetchStatus).toHaveBeenCalledTimes(3);
     expect(onAbandon).toHaveBeenCalledExactlyOnceWith(entry);
   });
+
+  it.each([['refused reads', () => answered(401)], ['an outage', offline]])(
+    'does not cancel a render that can be checked again after %s', async (_name, fail) => {
+      const { entry, onAbandon, poll } = startPoll(vi.fn(fail));
+      entry.canCheckAgain = true;
+      await vi.advanceTimersByTimeAsync(21 * MINUTE);
+      await expect(poll).resolves.toMatchObject({ outcome: 'failed' });
+      expect(onAbandon).not.toHaveBeenCalled();
+      expect(maintenance.markCurrentUnsettled).toHaveBeenCalledOnce();
+    });
 
   it('forgets refusals once a read succeeds', async () => {
     const fetchStatus = vi.fn()

@@ -458,6 +458,23 @@ describe('mediaJobQueue', () => {
     ]);
   });
 
+  it('gives a page that connects after the restart the result of a finished job, and closes its stream', async () => {
+    stubs.generateVideo.mockImplementation(async ({ jobId }) => ({ jobId }));
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { prompt: 'a harbour' } });
+    await waitFor(() => stubs.generateVideo.mock.calls.length === 1);
+    videoGenEvents.emit('completed', { generationId: jobId, filename: `${jobId}.mp4` });
+    const snapshot = () => readFileSync(join(tempDataDir, 'media-jobs.json'));
+    await waitFor(() => JSON.parse(snapshot()).jobs.find((job) => job.id === jobId)?.status === 'completed');
+    await importFresh();
+    await mediaJobQueue.initMediaJobQueue();
+
+    const response = { writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), on: vi.fn() };
+    expect(mediaJobQueue.attachSseClient(jobId, response)).toBe(true);
+    expect(response.write.mock.calls.map(([frame]) => JSON.parse(frame.slice('data: '.length))))
+      .toEqual([{ type: 'complete', result: expect.objectContaining({ filename: `${jobId}.mp4` }) }]);
+    expect(response.end).toHaveBeenCalledOnce();
+  });
+
   it('announces a restart failure even when one of its listeners cannot load', async () => {
     const id = '00000000-0000-4000-8000-0000000000a2';
     writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({ jobs: [{

@@ -17,10 +17,15 @@ export const isRemoteReconcile = (job) => isRemoteMediaJob(job) && job.params?.r
 
 export const isTopazUpscale = (job) => job.kind === 'video-upscale' && job.params?.mode === 'topaz';
 
+// A hosted video render that its provider accepted: `remoteRequest` (videoGen/hostedJobRunner.js) is saved with the
+// job, so a restart or a Retry collects that render instead of paying for a second one.
+export const continuesRemoteRequest = (job) => job.kind === 'video' && !isRemoteMediaJob(job)
+  && Boolean(job.remoteRequest?.request && job.remoteRequest.meta);
+
 // A cancel on these jobs must still reach the provider adapter: a remote peer
-// or a recovered Topaz request owns a render that only the adapter can stop.
+// or an accepted Topaz or hosted request owns a render that only the adapter can stop.
 export const mustDispatchToCancel = (job) => isRemoteMediaJob(job)
-  || (isTopazUpscale(job) && job.params?.topazRecovery === true);
+  || (isTopazUpscale(job) && job.params?.topazRecovery === true) || continuesRemoteRequest(job);
 
 export const mediaJobEvents = new EventEmitter();
 // Boot already wires 11 permanent `completed` hooks (universe-builder, catalog

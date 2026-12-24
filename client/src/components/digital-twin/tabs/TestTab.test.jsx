@@ -45,6 +45,7 @@ import {
   addDigitalTwinTests,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
+import { pressControl } from '../../../test/pressControl.js';
 
 const PROGRESS = 'digital-twin:test-progress';
 const passed = (model) => ({ score: 1, passed: 1, total: 1, results: [{ testId: 1, result: 'passed' }], model });
@@ -429,6 +430,26 @@ describe('TestTab adding generated tests to the suite (#26128)', () => {
     await waitFor(() => expect(runDigitalTwinTests).toHaveBeenCalledWith('p1', 'alpha', [2], null));
   });
 
+  it('hides and shows the same generated tests', async () => {
+    addDigitalTwinTests.mockResolvedValue([{ ...draft('First'), testId: 2 }]);
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Add to suite: First' }));
+    await screen.findByText('In the suite as test 2');
+
+    await pressControl(user, screen.getByRole('button', { name: 'Hide' }));
+    expect(screen.queryByText('In the suite as test 2')).toBeNull();
+    expect(screen.getByRole('heading', { name: /AI-Generated Tests \(2\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add all' })).toBeEnabled();
+    const toggle = screen.getByRole('button', { name: 'Show' });
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('In the suite as test 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add to suite: Second' })).toBeInTheDocument();
+    expect(generateDigitalTwinTests).toHaveBeenCalledTimes(1);
+  });
+
   it('fills an install that has no suite with Add all', async () => {
     getDigitalTwinTests.mockResolvedValue([]);
     addDigitalTwinTests.mockResolvedValue([{ ...draft('First'), testId: 1 }, { ...draft('Second'), testId: 2 }]);
@@ -441,4 +462,16 @@ describe('TestTab adding generated tests to the suite (#26128)', () => {
     expect(screen.getByRole('button', { name: 'Add all' })).toBeDisabled();
     expect(screen.queryByText(/No tests yet/)).toBeNull();
   });
+});
+
+it('moves keyboard focus from Add to suite to the text that takes its place', async () => {
+  const draft = (testName) => ({ testName, category: 'values', prompt: 'p', expectedBehavior: 'e', failureSignals: 'f' });
+  generateDigitalTwinTests.mockResolvedValue({ tests: [draft('First'), draft('Second')] });
+  addDigitalTwinTests.mockResolvedValue([{ ...draft('First'), testId: 2 }]);
+  const user = userEvent.setup();
+  render(<MemoryRouter><TestTab onRefresh={vi.fn()} /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'alpha' }));
+  await user.click(screen.getByRole('button', { name: /Generate Tests/ }));
+  await pressControl(user, await screen.findByRole('button', { name: 'Add to suite: First' }));
+  expect(await screen.findByText('In the suite as test 2')).toHaveFocus();
 });

@@ -24,6 +24,8 @@ describe('ExportTab', () => {
 
     render(<ExportTab />);
     const exportButton = await screen.findByRole('button', { name: 'Generate Export' });
+    // The documents are selected one render after they arrive.
+    await waitFor(() => expect(exportButton).toBeEnabled());
 
     await act(async () => { fireEvent.click(exportButton); });
 
@@ -44,6 +46,17 @@ describe('ExportTab', () => {
     exportDigitalTwin.mockResolvedValueOnce({ content: 'x' });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate Export' })); });
     await waitFor(() => expect(exportDigitalTwin).toHaveBeenCalledWith('system_prompt', ['doc-1'], false));
+  });
+
+  it('announces a finished export, and nothing when the next one fails', async () => {
+    exportDigitalTwin.mockResolvedValueOnce({ content: 'x', documentCount: 4 }).mockRejectedValueOnce(new Error('export unavailable'));
+    render(<ExportTab />);
+    const exportButton = await screen.findByRole('button', { name: 'Generate Export' });
+    await waitFor(() => expect(exportButton).toBeEnabled());
+    await act(async () => { fireEvent.click(exportButton); });
+    expect(screen.getByText('Export ready: 4 documents')).toHaveAttribute('role', 'status');
+    await act(async () => { fireEvent.click(exportButton); });
+    expect(screen.queryByText(/Export ready/)).toBeNull();
   });
 
   it('fails into a retry when only the formats read fails', async () => {

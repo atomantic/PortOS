@@ -6,13 +6,16 @@ vi.mock('../../../services/apiDigitalTwin.js', async (importOriginal) => ({
   ...await importOriginal(),
   listTimeCapsuleSnapshots: vi.fn(),
   createTimeCapsuleSnapshot: vi.fn(),
+  deleteTimeCapsuleSnapshot: vi.fn(),
+  compareTimeCapsuleSnapshots: vi.fn(async (...args) => (await importOriginal()).compareTimeCapsuleSnapshots(...args)),
 }));
 
 vi.mock('../../ui/Toast');
 
 import toast from '../../ui/Toast';
 import TimeCapsuleTab from './TimeCapsuleTab';
-import { listTimeCapsuleSnapshots, createTimeCapsuleSnapshot } from '../../../services/apiDigitalTwin.js';
+import { listTimeCapsuleSnapshots, createTimeCapsuleSnapshot, deleteTimeCapsuleSnapshot, compareTimeCapsuleSnapshots } from '../../../services/apiDigitalTwin.js';
+import { pressControl } from '../../../test/pressControl.js';
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -39,7 +42,7 @@ describe('TimeCapsuleTab failed reads stay distinct from an empty archive (#1278
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'Snapshot file is unavailable' }), { status: 404 })));
     try {
       render(<TimeCapsuleTab />);
-      await user.click(await screen.findByRole('button', { name: 'View details' }));
+      await user.click(await screen.findByRole('button', { name: /^View details of/ }));
       await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('Snapshot file is unavailable'));
     } finally {
       vi.unstubAllGlobals();
@@ -92,7 +95,7 @@ describe('TimeCapsuleTab personality traits (#26132)', () => {
     listTimeCapsuleSnapshots.mockResolvedValue([snapshot]);
     answer(snapshot);
     render(<TimeCapsuleTab />);
-    await user.click(await screen.findByRole('button', { name: 'View details' }));
+    await user.click(await screen.findByRole('button', { name: /^View details of/ }));
     await screen.findByText('Metadata');
   };
 
@@ -123,7 +126,53 @@ describe('TimeCapsuleTab personality traits (#26132)', () => {
     await user.click(screen.getAllByRole('button', { name: 'Compare' }).at(-1));
 
     expect((await screen.findByText('Openness')).parentElement).toHaveTextContent('Openness72/100 → 60/100');
+    expect(screen.getByRole('status')).toHaveTextContent('3 differences between the snapshots');
     expect(screen.getByText('Preferred tone').parentElement).toHaveTextContent('Preferred tonenot set → warm');
     expect(screen.getByText('Documents added').parentElement).toHaveTextContent('Documents addedA.md, B.md');
+  });
+});
+
+describe('TimeCapsuleTab keyboard focus', () => {
+  const capsule = (id, label) => ({ id, label, createdAt: '2026-01-01T00:00:00.000Z', sizeBytes: 10, summary: {} });
+  const button = (name) => screen.getByRole('button', { name });
+
+  it('goes back to New Snapshot after Cancel and after a create', async () => {
+    listTimeCapsuleSnapshots.mockResolvedValue([capsule('s1', 'First')]);
+    createTimeCapsuleSnapshot.mockReset().mockResolvedValue(capsule('s2', 'Second'));
+    const user = userEvent.setup();
+    render(<TimeCapsuleTab />);
+    await pressControl(user, await screen.findByRole('button', { name: 'New Snapshot' }));
+    expect(button('New Snapshot')).toHaveAttribute('aria-expanded', 'true');
+    await pressControl(user, button('Cancel'));
+    expect(button('New Snapshot')).toHaveFocus();
+    expect(button('New Snapshot')).toHaveAttribute('aria-expanded', 'false');
+    await user.keyboard('{Enter}');
+    await user.keyboard('Second');
+    await pressControl(user, button('Create Snapshot'));
+    expect(await screen.findByText('Second')).toBeInTheDocument();
+    expect(button('New Snapshot')).toHaveFocus();
+  });
+
+  it('goes to the list after a delete, and to the two Compare buttons', async () => {
+    listTimeCapsuleSnapshots.mockResolvedValue([capsule('s1', 'First'), capsule('s2', 'Second'), capsule('s3', 'Third')]);
+    deleteTimeCapsuleSnapshot.mockResolvedValue({});
+    compareTimeCapsuleSnapshots.mockResolvedValue({ snapshot1: capsule('s2', 'Second'), snapshot2: capsule('s3', 'Third'), changes: [] });
+    const user = userEvent.setup();
+    render(<TimeCapsuleTab />);
+    await pressControl(user, (await screen.findAllByRole('button', { name: /Delete snapshot/ }))[0]);
+    await pressControl(user, button('Delete'));
+    expect(screen.queryByText('First')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Snapshots' })).toHaveFocus();
+
+    await pressControl(user, button('Compare'));
+    expect(screen.getAllByRole('button', { name: 'Compare' })[0]).toHaveAttribute('aria-pressed', 'true');
+    await pressControl(user, screen.getByRole('checkbox', { name: 'Compare Second' }), ' ');
+    await pressControl(user, screen.getByRole('checkbox', { name: 'Compare Third' }), ' ');
+    await pressControl(user, screen.getAllByRole('button', { name: 'Compare' })[1]);
+    await pressControl(user, await screen.findByRole('button', { name: 'Close' }));
+    expect(screen.getAllByRole('button', { name: 'Compare' })[1]).toHaveFocus();
+    await pressControl(user, button('Cancel'));
+    expect(button('Compare')).toHaveFocus();
+    expect(button('Compare')).toHaveAttribute('aria-pressed', 'false');
   });
 });

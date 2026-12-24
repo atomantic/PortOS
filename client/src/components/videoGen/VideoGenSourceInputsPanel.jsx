@@ -185,7 +185,7 @@ export default function VideoGenSourceInputsPanel({
             )}
             {hasRefs && weights?.ltx25ReferenceStatus && !weights.ltx25ReferenceStatus.cached && (
               <p role="status" className="text-xs text-port-warning">
-                Download the LTX 2.5 Ingredients adapter under Model settings before generating with supporting images.
+                Download the LTX 2.5 Ingredients adapter below the Model picker before generating with supporting images.
               </p>
             )}
           </div>

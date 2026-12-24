@@ -341,6 +341,7 @@ export const sseUtilsFactory = async () => {
 export const ffmpegFactory = async () => ({
   FFMPEG_SCAN_TIMEOUT_MS: 15 * 60 * 1000,
   findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
+  findFfprobe: vi.fn(async () => '/usr/bin/ffprobe'),
   vfrSyncArgs: vi.fn(async () => ['-fps_mode', 'vfr']),
   safeUnder: vi.fn((base, file) => (file ? join(base, file) : null)),
   generateThumbnail: vi.fn(async () => 'thumb.jpg'),

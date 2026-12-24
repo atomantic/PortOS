@@ -4,12 +4,14 @@ import { Link } from '../../../lib/router/index.js';
 import { Target, Plus, Check, Clock, AlertTriangle, Activity, ChevronRight } from '../../icons';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import {
   getGoals,
   getLongevity,
   setBirthDate,
   deriveLongevity,
 } from '../../../services/apiGoals.js';
+import toast from '../../ui/Toast';
 import LoadFailedState from '../../ui/LoadFailedState';
 import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOALS_NEW_PATH, goalDetailPath } from '../../goals/goalConstants';
 import { urgencyColor } from './urgencyColor';
@@ -77,6 +79,7 @@ export default function GoalsTab({ onRefresh }) {
     setSavingBirthDate(true);
     try {
       await setBirthDate(birthDateInput);
+      toast.success('Birth date saved');
       setShowBirthDate(false);
       await loadData();
       onRefresh?.();
@@ -91,6 +94,7 @@ export default function GoalsTab({ onRefresh }) {
     setDerivingLongevity(true);
     try {
       await deriveLongevity();
+      toast.success('Life expectancy updated');
       await loadData();
     } catch {
       // The request helper already shows the failure toast.
@@ -98,6 +102,10 @@ export default function GoalsTab({ onRefresh }) {
       setDerivingLongevity(false);
     }
   };
+
+  const hasBirthDate = !!goalsData?.birthDate;
+  const showBirthDateForm = !goalsData?.birthDateUnreadable && (showBirthDate || !hasBirthDate);
+  const birthDateButtonRef = useSwapFocus(showBirthDateForm);
 
   if (loading) {
     return <StackedCardsSkeleton label="Loading goals" cards={2} />;
@@ -109,7 +117,6 @@ export default function GoalsTab({ onRefresh }) {
 
   const activeGoals = goalsData?.goals?.filter(g => g.status === 'active') || [];
   const completedGoals = goalsData?.goals?.filter(g => g.status === 'completed') || [];
-  const hasBirthDate = !!goalsData?.birthDate;
   const hasLongevity = !!longevity?.derivedAt;
   const timeHorizons = longevity?.timeHorizons;
 
@@ -134,6 +141,7 @@ export default function GoalsTab({ onRefresh }) {
             )}
             {hasBirthDate && (
               <button
+                ref={birthDateButtonRef}
                 type="button"
                 onClick={() => setShowBirthDate(!showBirthDate)}
                 aria-expanded={showBirthDate}
@@ -146,7 +154,7 @@ export default function GoalsTab({ onRefresh }) {
           </div>
         </div>
 
-        {!goalsData?.birthDateUnreadable && (showBirthDate || !hasBirthDate) && (
+        {showBirthDateForm && (
           <div id="goals-birth-date-form" className="flex flex-wrap gap-2 mb-3">
             <input
               type="date"

@@ -68,7 +68,15 @@ export function googleVideoSentPrompt({
   return { planned, record };
 }
 
-export const generateVideo = (params) => runner.prepare(params, generateVideoPrepared);
+async function requireConfig({ settings }) {
+  const config = resolveGoogleConfig(settings || await getSettings().catch(() => null));
+  if (!config) {
+    throw new ServerError('No Google credential configured — add it in Settings → Credentials (Google Cloud (Agent Platform)) or set GOOGLE_CLOUD_API_KEY', { status: 400, code: 'GOOGLE_NOT_CONFIGURED' });
+  }
+  return config;
+}
+
+const createEntry = (config) => Object.assign(createGoogleOperationEntry(), { config });
 
 async function generateVideoPrepared({
   settings, modelId: requestedModelId,
@@ -82,10 +90,7 @@ async function generateVideoPrepared({
   if (!getGoogleVideoModel(modelId)) {
     throw new ServerError(`"${modelId}" is not a Google video model PortOS offers`, { status: 400, code: 'VALIDATION_ERROR' });
   }
-  const config = resolveGoogleConfig(settings || await getSettings().catch(() => null));
-  if (!config) {
-    throw new ServerError('No Google credential configured — add it in Settings → Credentials (Google Cloud (Agent Platform)) or set GOOGLE_CLOUD_API_KEY', { status: 400, code: 'GOOGLE_NOT_CONFIGURED' });
-  }
+  const config = await requireConfig({ settings });
   // No Veo model is on the express-mode list.
   const expressRefusal = googleExpressModeRefusal(config, getGoogleVideoModel(modelId));
   if (expressRefusal) throw new ServerError(expressRefusal, { status: 400, code: 'GOOGLE_PROJECT_REQUIRED' });
@@ -138,10 +143,10 @@ async function runGoogleVideo(job, jobId, {
   config, spec, sourceImagePath, lastImagePath, referenceImagePaths, meta,
   uploadedTempPath = null, uploadedTempPaths = [], frameAspect = null,
 }) {
-  const { entry, finishFailure, publish, fail, markSubmitted } = runner.begin(job, createGoogleOperationEntry(), {
+  const run = runner.begin(job, createEntry(config), {
     inputs: [uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
   });
-  const deadline = Date.now() + GOOGLE_RENDER_TIMEOUT_MS;
+  const { entry, finishFailure, fail, markSubmitted } = run;
   try {
     const signal = entry.controller.signal;
     // Canceled while preparing: crop and encode nothing.
@@ -156,22 +161,39 @@ async function runGoogleVideo(job, jobId, {
     for (const path of referenceImagePaths) referenceImages.push((await inlineFrame(path, null)).image);
     if (entry.aborted) return finishFailure('Canceled');
     const request = buildGoogleVideoRequest({ ...spec, image: start?.image ?? null, lastImage: end?.image ?? null, referenceImages });
-    entry.operationName = await submitGoogleOperation(config, spec.modelId, request.body, { signal, onAccepted: markSubmitted });
-    meta.googleOperationName = entry.operationName;
-
-    emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering on Google…');
-    const polled = await awaitGoogleOperation({
-      entry, config, modelId: spec.modelId, deadline, timeoutMs: GOOGLE_RENDER_TIMEOUT_MS,
-      onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
+    const finish = { modelId: spec.modelId, seed: request.seed ?? null };
+    await submitGoogleOperation(config, spec.modelId, request.body, {
+      signal,
+      onAccepted: (operationName) => {
+        // Without a name there is nothing to collect; the accepted request still counts as spent.
+        if (!operationName) return markSubmitted();
+        meta.googleOperationName = operationName;
+        return markSubmitted({ operationName }, { meta, finish });
+      },
     });
-    if (polled.outcome === 'canceled') return finishFailure('Canceled');
-    if (polled.outcome === 'failed') return finishFailure(polled.reason);
-
-    emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Saving video…');
-    const video = Array.isArray(polled.response?.videos) ? polled.response.videos.find((v) => typeof v?.bytesBase64Encoded === 'string') : null;
-    if (!video) return finishFailure(googleFilteredReason(polled.response, 'video'));
-    await publish({ buffer: Buffer.from(video.bytesBase64Encoded, 'base64'), meta, actualSeed: request.seed ?? null });
+    await collectGoogleVideo(job, run, { meta, finish });
   } catch (err) {
     return fail(err);
   }
 }
+
+/** Wait for an accepted operation, then publish the clip it carries. */
+async function collectGoogleVideo(job, { entry, finishFailure, publish }, { meta, finish: { modelId, seed } }) {
+  const { id: jobId } = job;
+  emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering on Google…');
+  const polled = await awaitGoogleOperation({
+    entry, config: entry.config, modelId, deadline: Date.now() + GOOGLE_RENDER_TIMEOUT_MS, timeoutMs: GOOGLE_RENDER_TIMEOUT_MS,
+    onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
+  });
+  if (polled.outcome === 'canceled') return finishFailure('Canceled');
+  if (polled.outcome === 'failed') return finishFailure(polled.reason);
+
+  emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Saving video…');
+  const video = Array.isArray(polled.response?.videos) ? polled.response.videos.find((v) => typeof v?.bytesBase64Encoded === 'string') : null;
+  if (!video) return finishFailure(googleFilteredReason(polled.response, 'video'));
+  await publish({ buffer: Buffer.from(video.bytesBase64Encoded, 'base64'), meta, actualSeed: seed });
+}
+
+export const generateVideo = runner.createGenerate({
+  prepare: generateVideoPrepared, collect: collectGoogleVideo, openEntry: async (params) => createEntry(await requireConfig(params)),
+});

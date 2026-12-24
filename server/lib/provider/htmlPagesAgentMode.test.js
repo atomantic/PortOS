@@ -54,6 +54,14 @@ describe('htmlPagesAgentArgs', () => {
     expect(htmlPagesAgentArgs(cli('agy'), ['--sandbox', '--mode', 'plan', '--print'])).toEqual(['--print']);
   });
 
+  it('keeps the hidden key of a gateway service on the copy, still hidden', () => {
+    const provider = Object.defineProperty(cli('opencode', ['run']), 'apiKey', { value: 'example-key', enumerable: false });
+    const copy = htmlPagesAgentProvider(provider);
+    expect(copy).not.toBe(provider);
+    expect(copy.apiKey).toBe('example-key');
+    expect(Object.keys(copy)).not.toContain('apiKey');
+  });
+
   it('leaves an API provider record untouched', () => {
     const provider = { type: 'api', command: 'claude', args: ['--tools', ''] };
     expect(htmlPagesAgentProvider(provider)).toBe(provider);

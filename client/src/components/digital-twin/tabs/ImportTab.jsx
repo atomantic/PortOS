@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import {
   Upload,
   BookOpen,
@@ -31,6 +31,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useProviderList from '../../../hooks/useProviderList';
 import { MAX_IMPORT_DATA_CHARS } from '../../../../../server/lib/digitalTwin/inputLimits.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const SOURCE_ICONS = {
   goodreads: BookOpen,
@@ -59,6 +60,12 @@ export default function ImportTab() {
   // { message, fromBrowser }: the failed action that "Run again" repeats.
   const [importError, setImportError] = useState(null);
   const [analysisResult, setAnalysisResult] = useState(null);
+  // Change Source goes back to this source's button, Start Over to the whole list.
+  const [lastSourceId, setLastSourceId] = useState(null);
+  let step = 'sources';
+  if (selectedSource) step = analysisResult ? `result ${analysisResult.suggestedDocuments?.length}` : 'upload';
+  const stepRef = useSwapFocus(step);
+  const headingId = useId();
   const [spotifyBrowserState, setSpotifyBrowserState] = useState(null);
   const [openingSpotifyBrowser, setOpeningSpotifyBrowser] = useState(false);
   const [importingSpotifyBrowser, setImportingSpotifyBrowser] = useState(false);
@@ -187,16 +194,16 @@ export default function ImportTab() {
         <ListLoadError what="import sources" error={sourcesError} onRetry={retrySources} />
       )}
       {!selectedSource && sourcesState !== 'error' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div ref={lastSourceId ? undefined : stepRef} role="group" aria-label="Import sources" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {sources.map(source => {
             const Icon = SOURCE_ICONS[source.id] || FileText;
             const colorClass = SOURCE_COLORS[source.id] || 'text-gray-400 bg-gray-500/20';
 
             return (
-              <button
+              // The card is a div so its heading keeps its role; the button's ::after stretches over the card.
+              <div
                 key={source.id}
-                onClick={() => setSelectedSource(source)}
-                className="p-6 bg-port-card rounded-lg border border-port-border hover:border-port-accent transition-colors text-left"
+                className="relative p-6 bg-port-card rounded-lg border border-port-border hover:border-port-accent transition-colors has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-port-accent"
               >
                 <div className="flex items-start gap-4">
                   <div className={`p-3 rounded-lg ${colorClass}`}>
@@ -204,7 +211,16 @@ export default function ImportTab() {
                   </div>
                   <div className="flex-1">
                     <div className="flex items-center justify-between">
-                      <h3 className="font-semibold text-white">{source.name}</h3>
+                      <h3 className="font-semibold text-white">
+                        <button
+                          ref={source.id === lastSourceId ? stepRef : undefined}
+                          type="button"
+                          onClick={() => { setSelectedSource(source); setLastSourceId(source.id); }}
+                          className="text-left focus-visible:outline-hidden after:absolute after:inset-0 after:rounded-lg"
+                        >
+                          {source.name}
+                        </button>
+                      </h3>
                       <span className="text-xs text-gray-500 bg-port-bg px-2 py-1 rounded">
                         {source.format}
                       </span>
@@ -212,7 +228,7 @@ export default function ImportTab() {
                     <p className="text-sm text-gray-400 mt-1">{source.description}</p>
                   </div>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -220,7 +236,7 @@ export default function ImportTab() {
 
       {/* Selected Source - Upload & Analyze */}
       {selectedSource && !analysisResult && (
-        <div className="bg-port-card rounded-lg border border-port-border p-6">
+        <div ref={stepRef} role="group" aria-labelledby={headingId} className="bg-port-card rounded-lg border border-port-border p-6">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">
               {(() => {
@@ -233,7 +249,7 @@ export default function ImportTab() {
                 );
               })()}
               <div>
-                <h3 className="font-semibold text-white">{selectedSource.name}</h3>
+                <h3 id={headingId} className="font-semibold text-white">{selectedSource.name}</h3>
                 <span className="text-xs text-gray-500">
                   {selectedSource.id === 'spotify' ? 'Managed browser or JSON file' : `${selectedSource.format} file`}
                 </span>
@@ -377,16 +393,16 @@ export default function ImportTab() {
 
       {/* Analysis Results */}
       {analysisResult && (
-        <div className="space-y-6">
+        <div ref={stepRef} role="group" aria-labelledby={headingId} className="space-y-6">
           {/* Summary */}
           <div className="bg-port-card rounded-lg border border-port-border p-6">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-white flex items-center gap-2">
+              <h3 id={headingId} className="text-lg font-semibold text-white flex items-center gap-2">
                 <Check className="w-5 h-5 text-port-success" />
                 Analysis Complete
               </h3>
               <button
-                onClick={handleReset}
+                onClick={() => { handleReset(); setLastSourceId(null); }}
                 className="text-sm text-gray-400 hover:text-white flex items-center gap-1"
               >
                 <Trash2 className="w-4 h-4" />

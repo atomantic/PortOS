@@ -25,7 +25,8 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import FormField from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
-import { formatBytes, formatDateTime, timeAgo } from '../../../lib/formatters';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
+import { formatBytes, formatDateTime, plural, timeAgo } from '../../../lib/formatters';
 import { traitRows } from '../../../../../server/lib/digitalTwin/identityPortraitMarkdown.js';
 
 // Silent: a failed read renders <ListLoadError>, so a toast would double up.
@@ -53,6 +54,12 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
 
   // Delete confirmation
   const [confirmDelete, setConfirmDelete] = useState(null);
+
+  // A create changes the list too: the first of two equally near targets gets focus.
+  const newButtonRef = useSwapFocus(showForm);
+  const listRef = useSwapFocus(snapshots.length);
+  const compareModeRef = useSwapFocus(compareMode);
+  const compareButtonRef = useSwapFocus(!!compareResult);
 
   const handleCreate = async () => {
     if (!label.trim() || creating) return;
@@ -105,6 +112,12 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
     if (result) setCompareResult(result);
   };
 
+  let compareStatus = '';
+  if (compareResult && !comparing) {
+    const count = compareResult.changes.length;
+    compareStatus = count === 0 ? 'No differences' : `${plural(count, 'difference')} between the snapshots`;
+  }
+
   const viewingTraits = traitRows(viewingSnapshot?.summary?.traits);
 
   if (loading) {
@@ -137,11 +150,13 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
         <div className="flex gap-2">
           {snapshots.length >= 2 && (
             <button
+              ref={compareModeRef}
               onClick={() => {
                 setCompareMode(!compareMode);
                 setCompareIds([]);
                 setCompareResult(null);
               }}
+              aria-pressed={compareMode}
               className={`flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-lg border text-sm transition-colors ${
                 compareMode
                   ? 'border-port-accent text-port-accent bg-port-accent/10'
@@ -153,7 +168,9 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
             </button>
           )}
           <button
+            ref={newButtonRef}
             onClick={() => setShowForm(!showForm)}
+            aria-expanded={showForm}
             className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
           >
             <Plus size={16} />
@@ -221,6 +238,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
               Cancel
             </button>
             <button
+              ref={compareButtonRef}
               onClick={handleCompare}
               disabled={compareIds.length !== 2 || comparing}
               className="port-btn port-btn-primary flex gap-2 min-h-[36px]"
@@ -233,6 +251,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
       )}
 
       {/* Compare Result */}
+      <p role="status" className="sr-only">{compareStatus}</p>
       {compareResult && (
         <div className="bg-port-card rounded-lg border border-port-border p-4">
           <div className="flex items-center justify-between mb-3">
@@ -280,6 +299,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
             Track how your identity evolves over time.
           </p>
           <button
+            ref={listRef}
             onClick={() => setShowForm(true)}
             className="port-btn port-btn-primary gap-2 min-h-[40px]"
           >
@@ -291,7 +311,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
 
       {/* Snapshot List */}
       {snapshots.length > 0 && (
-        <div className="space-y-2">
+        <div ref={listRef} role="group" aria-label="Snapshots" className="space-y-2">
           {snapshots.map(snap => {
             const isViewing = viewingSnapshot?.id === snap.id;
             const isCompareSelected = compareIds.includes(snap.id);
@@ -360,6 +380,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                             isViewing ? 'text-port-accent bg-port-accent/10' : 'text-gray-400 hover:text-white hover:bg-port-border'
                           }`}
                           title={isViewing ? 'Close details' : 'View details'}
+                          aria-label={`${isViewing ? 'Close' : 'View'} details of ${snap.label}`}
                         >
                           {viewLoading && viewingSnapshot === null ? (
                             <BrailleSpinner />
@@ -381,7 +402,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                           <button
                             onClick={() => setConfirmDelete(snap.id)}
                             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-red-400 rounded-lg hover:bg-port-border transition-colors"
-                            title="Delete snapshot" aria-label="Delete snapshot"
+                            title="Delete snapshot" aria-label={`Delete snapshot ${snap.label}`}
                           >
                             <Trash2 size={16} />
                           </button>

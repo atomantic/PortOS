@@ -7,7 +7,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { GROK_OUTPUT_UNAVAILABLE_CODE, isGrokRestrictedRender } from '../../lib/grok/restrictedVideo.js';
 import { buildRetryJob } from './retryJob.js';
-import { enqueueJob, removeArchivedJob } from '../mediaJobQueue/index.js';
+import { checkRemoteRequestAgain, enqueueJob, removeArchivedJob } from '../mediaJobQueue/index.js';
 import { isRemoteMediaJob } from '../mediaJobQueue/remoteMediaJob.js';
 import { IMAGE_GEN_MODE, VIDEO_GEN_MODE } from '../../lib/generationModes.js';
 
@@ -17,6 +17,11 @@ export async function retryMediaJob(job, body) {
   if (job?.errorCode === GROK_OUTPUT_UNAVAILABLE_CODE && isGrokRestrictedRender(job.params)) {
     throw new ServerError('This Grok build cannot save clips for Mind research drafts, so retrying would be refused again. Choose another renderer.',
       { status: 409, code: GROK_OUTPUT_UNAVAILABLE_CODE });
+  }
+  // Unchanged inputs and an accepted render whose result never arrived: collect it. An edit asks for a new render.
+  if (job?.remoteRequest && !Object.values(body.params ?? {}).some((value) => value !== undefined)) {
+    const again = await checkRemoteRequestAgain(job.id);
+    if (again) return { ...again, retriedFrom: job.id };
   }
   const { keepArchived, ...retry } = await buildRetryJob(job, body);
   if (job.params?.musicVideo?.projectId) {

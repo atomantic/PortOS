@@ -112,6 +112,7 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
         {(hasTraits || values.length > 0) && (
           <button
             onClick={() => setShowDetails(!showDetails)}
+            aria-expanded={showDetails}
             className="text-sm text-port-accent hover:text-white transition-colors"
           >
             {showDetails ? 'Hide Details' : 'Show Details'}

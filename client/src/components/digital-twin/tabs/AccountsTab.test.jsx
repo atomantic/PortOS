@@ -29,8 +29,10 @@ import {
   getSocialAccountStats,
   createSocialAccount,
   updateSocialAccount,
+  deleteSocialAccount,
 } from '../../../services/apiDigitalTwin.js';
-import { getSocialAccountOrgLinks } from '../../../services/apiPrivacy.js';
+import { createPrivacyOrg, getSocialAccountOrgLinks } from '../../../services/apiPrivacy.js';
+import { pressControl } from '../../../test/pressControl.js';
 
 const MOCK_PLATFORMS = {
   platforms: [
@@ -152,7 +154,7 @@ describe('AccountsTab', () => {
     await screen.findByText('Social Accounts');
 
     // Click edit on the first account (which has legacy ingestionEnabled: true)
-    const editButtons = screen.getAllByRole('button', { name: 'Edit' });
+    const editButtons = screen.getAllByRole('button', { name: /^Edit/ });
     await user.click(editButtons[0]);
 
     // Verify edit form header and absence of ingestion switch
@@ -265,5 +267,53 @@ describe('AccountsTab', () => {
 
     await waitFor(() => expect(getSocialAccounts).toHaveBeenCalledTimes(2));
     expect(screen.getByText('@octocat')).toBeInTheDocument();
+  });
+});
+
+describe('AccountsTab keyboard focus', () => {
+  const button = (name, index = 0) => screen.getAllByRole('button', { name })[index];
+  const platform = () => screen.getByRole('group', { name: 'Platform' });
+
+  it('opens the form on its first field and returns to the button that opened it', async () => {
+    const user = userEvent.setup();
+    render(<AccountsTab />);
+    await screen.findByText('The Octocat');
+    await pressControl(user, button('Add Account'));
+    expect(platform()).toHaveFocus();
+    await pressControl(user, button('Cancel'));
+    expect(button('Add Account')).toHaveFocus();
+
+    await pressControl(user, button(/^Edit/, 1));
+    expect(platform()).toHaveFocus();
+    expect(button('X (Twitter)')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('GitHub')).toHaveAttribute('aria-pressed', 'false');
+    updateSocialAccount.mockRejectedValueOnce(new Error('offline'));
+    await pressControl(user, button('Update'));
+    expect(button('Update')).toHaveFocus();
+    updateSocialAccount.mockResolvedValueOnce(MOCK_ACCOUNTS.accounts[1]);
+    await user.keyboard('{Enter}');
+    expect(button(/^Edit/, 1)).toHaveFocus();
+  });
+
+  it('goes to the label after Add to org registry and to the list after Disconnect', async () => {
+    createPrivacyOrg.mockResolvedValue({ id: 'org-1', name: 'The Octocat' });
+    deleteSocialAccount.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<AccountsTab />);
+    await screen.findByText('The Octocat');
+    await pressControl(user, button(/^Add to org registry/));
+    expect(screen.getByText('In org registry')).toHaveFocus();
+    await pressControl(user, button(/^Remove/));
+    await pressControl(user, button('Disconnect'));
+    expect(screen.queryByText('The Octocat')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Social accounts' })).toHaveFocus();
+  });
+
+  it('leaves focus on the pressed button after a mouse click', async () => {
+    const user = userEvent.setup();
+    render(<AccountsTab />);
+    await screen.findByText('The Octocat');
+    await user.click(button('Add Account'));
+    expect(button('Add Account')).toHaveFocus();
   });
 });

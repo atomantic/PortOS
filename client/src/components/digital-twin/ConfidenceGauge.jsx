@@ -4,19 +4,7 @@ import { Gauge, RefreshCw, TrendingUp, TrendingDown } from '../icons';
 import { calculateDigitalTwinConfidence } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
 import { formatDateTime } from '../../lib/formatters';
-
-const DIMENSION_LABELS = {
-  openness: 'Openness',
-  conscientiousness: 'Conscientiousness',
-  extraversion: 'Extraversion',
-  agreeableness: 'Agreeableness',
-  neuroticism: 'Neuroticism',
-  values: 'Values',
-  communication: 'Communication',
-  decision_making: 'Decision Making',
-  boundaries: 'Boundaries',
-  identity: 'Identity'
-};
+import { DIMENSION_LABELS } from './constants';
 
 const DIMENSION_ICONS = {
   openness: '🎨',
@@ -170,6 +158,7 @@ export default function ConfidenceGauge({ confidence, onRecalculate }) {
               <span>Dimensions</span>
               <button
                 onClick={() => setShowAll(!showAll)}
+                aria-expanded={showAll}
                 className="text-port-accent hover:text-white transition-colors"
               >
                 {showAll ? 'Show Less' : `Show All (${sortedDimensions.length})`}

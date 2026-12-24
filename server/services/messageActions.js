@@ -3,7 +3,7 @@ import { actionsForAccountType, MESSAGE_ACCOUNT_TYPES } from '../lib/messageTran
 import { buildMessageBrowserActionScript } from '../lib/messageBrowserIdentity.js';
 import { getAccount } from './messageAccounts.js';
 import { getMessage, removeMessageFromCache } from './messageSync.js';
-import { findOrOpenPage, getPages, isAuthPage, evaluateOnPage } from './messagePlaywrightSync.js';
+import { openProviderPage, getPages, isAuthPage, evaluateOnPage } from './messagePlaywrightSync.js';
 import { recordCorrection } from './messageTriageRules.js';
 import { UUID_RE, sleep } from '../lib/fileUtils.js';
 import { isCdpTab, matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
@@ -23,7 +23,7 @@ async function ensureProviderPage(accountType) {
 
   // Launch or find the tab
   console.log(`📧 Ensuring ${accountType} browser tab is ready...`);
-  let page = await findOrOpenPage(url).catch(() => null);
+  let page = await openProviderPage(accountType, url).catch(() => null);
   if (!page) throw new ServerError(`Failed to open ${accountType} browser tab — is portos-browser running?`, { status: 503, code: 'BROWSER_TAB_UNAVAILABLE' });
 
   // If already on the mail page (not auth), we're good

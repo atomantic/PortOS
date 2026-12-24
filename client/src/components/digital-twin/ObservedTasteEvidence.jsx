@@ -118,7 +118,7 @@ export default function ObservedTasteEvidence() {
         <div className="flex items-center gap-3">
           <Telescope className="w-5 h-5 text-port-accent-2 shrink-0" />
           <div>
-            <h3 className="text-base font-semibold text-white">Observed from your behavior</h3>
+            <h2 className="text-base font-semibold text-white">Observed from your behavior</h2>
             <p className="text-xs text-gray-500">
               Counts of what you listen to and watch, and when you are active. They never change your answers.
             </p>

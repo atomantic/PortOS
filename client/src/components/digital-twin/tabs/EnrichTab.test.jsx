@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -16,7 +17,7 @@ vi.mock('../../ui/Toast');
 vi.mock('../TwinProviderPicker.jsx', () => ({
   default: ({ providers }) => <div data-testid="picker">{providers.map((p) => p.id).join(',')}</div>,
 }));
-vi.mock('../ListEnrichment', () => ({ default: () => null }));
+vi.mock('../ListEnrichment', () => ({ default: ({ onBack }) => <button type="button" onClick={onBack}>Back to categories</button> }));
 
 import {
   getDigitalTwinEnrichProgress, getDigitalTwinEnrichQuestion, analyzeWritingSamples,
@@ -212,6 +213,107 @@ describe('EnrichTab answer submit', () => {
   });
 });
 
+describe('EnrichTab keyboard focus', () => {
+  const rating = (n) => ({ questionId: `r${n}`, question: `Statement ${n}.`, questionType: 'scale', scaleQuestionId: `s-${n}`, scaleIndex: n });
+  const group = (name) => screen.findByRole('group', { name });
+  const button = (name) => screen.findByRole('button', { name });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getProviders.mockResolvedValue({ providers: [] });
+    getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+    submitDigitalTwinEnrichAnswer.mockResolvedValue({ ok: true });
+    const questions = [rating(1), rating(2), rating(3)];
+    getDigitalTwinEnrichQuestion.mockImplementation(async () => questions.shift() ?? null);
+  });
+
+  it('goes from the category to each next statement, to the end message and back to the card', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><EnrichTab /></MemoryRouter>);
+    (await button('Personality Assessments')).focus();
+    await user.keyboard('{Enter}');
+    expect(await group('Statement 1.')).toHaveFocus();
+
+    await user.tab();
+    await user.keyboard(' ');
+    (await button(/Submit Answer/)).focus();
+    await user.keyboard('{Enter}');
+    expect(await group('Statement 2.')).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^1 -/ })).toBeEnabled());
+    await user.tab();
+    expect(await button(/^1 -/)).toHaveFocus();
+
+    (await button(/Skip/)).focus();
+    await user.keyboard('{Enter}');
+    expect(await group('Statement 3.')).toHaveFocus();
+    (await button(/Skip/)).focus();
+    await user.keyboard('{Enter}');
+    expect(await group('No more questions')).toHaveFocus();
+    (await button(/Back to categories/)).focus();
+    await user.keyboard('{Enter}');
+    expect(await button('Personality Assessments')).toHaveFocus();
+  });
+
+  it('goes into a list category and back to its card', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><EnrichTab /></MemoryRouter>);
+    (await button('Favorite Books')).focus();
+    await user.keyboard('{Enter}');
+    expect(await group('Favorite Books')).toHaveFocus();
+    await user.tab();
+    await user.keyboard('{Enter}');
+    expect(await button('Favorite Books')).toHaveFocus();
+  });
+
+  it('leaves focus alone after a mouse click', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><EnrichTab /></MemoryRouter>);
+    await user.click(await button('Personality Assessments'));
+    expect(await group('Statement 1.')).not.toHaveFocus();
+    await user.click(await button(/Skip/));
+    expect(await group('Statement 2.')).not.toHaveFocus();
+  });
+});
+
+describe('EnrichTab opened for a gap', () => {
+  const rating = { questionId: 'r1', question: 'I worry a lot.', questionType: 'scale', scaleQuestionId: 'n-1', scaleIndex: 8 };
+  const open = (query) => render(<MemoryRouter initialEntries={[`/digital-twin/enrich?${query}`]}><EnrichTab /></MemoryRouter>);
+  const askedFor = () => getDigitalTwinEnrichQuestion.mock.calls.map(([category, , , , { dimension }]) => [category, dimension]);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getProviders.mockResolvedValue({ providers: [] });
+    getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+    submitDigitalTwinEnrichAnswer.mockResolvedValue({ ok: true });
+  });
+
+  it('asks about the trait of the gap for the whole session and credits its text answers to it', async () => {
+    getDigitalTwinEnrichQuestion
+      .mockResolvedValueOnce(rating)
+      .mockResolvedValue({ questionId: 't1', question: 'What stresses you?', questionIndex: 0 });
+    open('category=personality_assessments&dimension=neuroticism');
+    await screen.findByText('I worry a lot.');
+    fireEvent.click(screen.getByRole('button', { name: /Skip/ }));
+    fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'Noise.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Submit Answer/ }));
+
+    await waitFor(() => expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(3));
+    expect(submitDigitalTwinEnrichAnswer).toHaveBeenCalledWith(expect.objectContaining({ dimension: 'neuroticism' }));
+    expect(askedFor()).toEqual(Array(3).fill(['personality_assessments', 'neuroticism']));
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to categories/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Personality Assessments' }));
+    await waitFor(() => expect(askedFor().at(-1)).toEqual(['personality_assessments', undefined]));
+  });
+
+  it('ignores a trait it does not know', async () => {
+    getDigitalTwinEnrichQuestion.mockResolvedValue(rating);
+    open('category=personality_assessments&dimension=constructor');
+    await screen.findByText('I worry a lot.');
+    expect(askedFor()).toEqual([['personality_assessments', undefined]]);
+  });
+});
+
 describe('EnrichTab writing style save', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -229,7 +331,7 @@ describe('EnrichTab writing style save', () => {
   };
   const openAndSave = async (onRefresh) => {
     await openAndAnalyze(onRefresh);
-    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save Writing Style' }));
   };
 
   it('shows no success for a reply that could not be read, and runs again', async () => {
@@ -247,7 +349,7 @@ describe('EnrichTab writing style save', () => {
   it('asks before it replaces a writing style document that exists', async () => {
     saveDigitalTwinImport.mockRejectedValueOnce(Object.assign(new Error('exists'), { code: 'CONFLICT' })).mockResolvedValueOnce({});
     await openAndSave();
-    fireEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace Writing Style' }));
     await waitFor(() => expect(saveDigitalTwinImport).toHaveBeenCalledTimes(2));
     const doc = { filename: 'WRITING_STYLE.md', title: 'Writing Style', category: 'core', content: '# Style' };
     expect(saveDigitalTwinImport.mock.calls.map(([, sent]) => sent)).toEqual([doc, { ...doc, replaces: true }]);
