@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { MemoryRouter, Route, Routes, useParams } from '../../lib/router/index.js';
 import { buildPageNavGroups } from '../../lib/pageNavTabs.js';
 import GroupedRouteTabsHeader from './GroupedRouteTabsHeader.jsx';
 
@@ -116,6 +116,26 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu', { name: 'Ops' })).toBeNull();
     expect(document.activeElement).toBe(opsTrigger);
+  });
+
+  it('keeps the keyboard on the tab picked from a menu after its group moves into the row', async () => {
+    const user = userEvent.setup();
+    function Hub() {
+      const { tab } = useParams();
+      return <GroupedRouteTabsHeader ariaLabel="Hub sections" groups={buildPageNavGroups(sampleTabs)} activeTab={tab} />;
+    }
+    render(
+      <MemoryRouter initialEntries={['/hub/overview']}>
+        <Routes><Route path="/hub/:tab" element={<Hub />} /></Routes>
+      </MemoryRouter>,
+    );
+
+    act(() => screen.getByRole('button', { name: 'Ops' }).focus());
+    await user.keyboard('{ArrowUp}{Enter}');
+
+    const metrics = screen.getByRole('link', { name: 'Metrics', current: 'page' });
+    expect(metrics.closest('[role="group"]')).toHaveAccessibleName('Ops');
+    expect(metrics).toHaveFocus();
   });
 
   afterEach(() => vi.restoreAllMocks());
