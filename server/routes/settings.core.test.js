@@ -144,9 +144,13 @@ vi.mock('../services/dockerContainment.js', () => ({
 vi.mock('../services/rigging/runtimeInstall.js', () => ({
   reconcileRiggingRuntime: vi.fn(async () => null),
 }));
+vi.mock('../services/voice/facetimeInstall.js', () => ({
+  reconcileFaceTimeSoftware: vi.fn(async () => null),
+}));
 
 import settingsRoutes from './settings.js';
 import { reconcileRiggingRuntime } from '../services/rigging/runtimeInstall.js';
+import { reconcileFaceTimeSoftware } from '../services/voice/facetimeInstall.js';
 import { resolveReviewLoopOptions } from '../services/codeReview.js';
 import { buildReviewLoopFollowUpSection, reviewPolicyToLoopMetadata } from '../services/promptSections/reviewLifecycle.js';
 import { buildReviewWithArgs } from '../lib/reviewerConfig.js';
@@ -567,6 +571,17 @@ describe('Settings routes — instance feature participation', () => {
     expect(reconcileRiggingRuntime).toHaveBeenCalledTimes(1);
     await request(app).put('/api/settings').send({ instanceFeatures: { rigging: { enabled: true } } });
     expect(reconcileRiggingRuntime).toHaveBeenCalledTimes(1);
+  });
+
+  it('installs or removes FaceTime Audio software on its toggle, per-feature and on a bulk save', async () => {
+    const app = buildApp();
+    await request(app).put('/api/settings/features/facetime').send({ enabled: true });
+    expect(reconcileFaceTimeSoftware).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
+    const calls = reconcileFaceTimeSoftware.mock.calls.length;
+    await request(app).put('/api/settings').send({ instanceFeatures: { facetime: { enabled: false } } });
+    expect(reconcileFaceTimeSoftware).toHaveBeenCalledTimes(calls + 1);
+    expect(reconcileFaceTimeSoftware).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+    expect(reconcileRiggingRuntime).not.toHaveBeenCalled();
   });
 
   // #21391: bulk settings saves must reconcile iTerm2 and Docker containment
