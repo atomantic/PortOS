@@ -23,14 +23,8 @@ import { parseBareUrl } from '../../lib/bareUrl.js';
 import { transitionInbox, INBOX_EVENTS } from '../../lib/brainInboxTransitions.js';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { askOwnTextDecision, measureOwnTextDecision, resolveOwnTextMode } from '../ownTextDecisions.js';
-import {
-  classifierOutputSchema,
-  extractedPeopleSchema,
-  extractedProjectSchema,
-  extractedIdeaSchema,
-  extractedAdminSchema,
-  extractedMemorySchema
-} from '../../lib/brainSchemas.js';
+import { classifierOutputSchema } from '../../lib/brainSchemas.js';
+import { isRefileSource, recordFields, refileFields } from './brainRefile.js';
 
 const BRAIN_DESTINATION_DECISION_ID = 'brain-destination';
 
@@ -89,15 +83,6 @@ function keepDestinationCorrection(capturedText, destination) {
     .then(({ correctDecisionExample }) => correctDecisionExample({ decisionId: BRAIN_DESTINATION_DECISION_ID, premise: capturedText, label: destination }))
     .catch((error) => console.error(`❌ The decision example store could not be loaded: ${error.message}`));
 }
-
-// Extracted field validators by destination
-const EXTRACTED_VALIDATORS = {
-  people: extractedPeopleSchema,
-  projects: extractedProjectSchema,
-  ideas: extractedIdeaSchema,
-  admin: extractedAdminSchema,
-  memories: extractedMemorySchema
-};
 
 /**
  * Call AI provider with a prompt.
@@ -514,63 +499,15 @@ async function classifyInBackground({ entryId, text, meta, provider, model, auto
  * File extracted data to destination database
  */
 async function fileToDestination(destination, extracted, title) {
-  const validator = EXTRACTED_VALIDATORS[destination];
-  if (!validator) {
-    throw new Error(`Unknown destination: ${destination}`);
-  }
-
-  // Validate and set defaults
-  const validationResult = validator.safeParse(extracted);
-  const data = validationResult.success ? validationResult.data : extracted;
-
-  switch (destination) {
-    case 'people':
-      return storage.createPerson({
-        name: data.name || title,
-        context: data.context || '',
-        followUps: data.followUps || [],
-        lastTouched: data.lastTouched || null,
-        tags: data.tags || []
-      });
-
-    case 'projects':
-      return storage.createProject({
-        name: data.name || title,
-        status: data.status || 'active',
-        nextAction: data.nextAction || 'Define next action',
-        notes: data.notes || '',
-        tags: data.tags || []
-      });
-
-    case 'ideas':
-      return storage.createIdea({
-        title: data.title || title,
-        status: data.status === 'done' ? 'done' : 'active',
-        oneLiner: data.oneLiner || title,
-        notes: data.notes || '',
-        tags: data.tags || []
-      });
-
-    case 'admin':
-      return storage.createAdminItem({
-        title: data.title || title,
-        status: data.status || 'open',
-        dueDate: data.dueDate || null,
-        nextAction: data.nextAction || null,
-        notes: data.notes || ''
-      });
-
-    case 'memories':
-      return storage.createMemoryEntry({
-        title: data.title || title,
-        content: data.content || '',
-        mood: data.mood || null,
-        tags: data.tags || []
-      });
-
-    default:
-      throw new Error(`Cannot file to destination: ${destination}`);
-  }
+  const fields = recordFields(destination, extracted, title);
+  const createRecord = {
+    people: storage.createPerson,
+    projects: storage.createProject,
+    ideas: storage.createIdea,
+    admin: storage.createAdminItem,
+    memories: storage.createMemoryEntry
+  }[destination];
+  return createRecord(fields);
 }
 
 /**
@@ -629,7 +566,12 @@ export async function fixClassification(inboxLogId, newDestination, updatedField
       previousDestination = inboxLog.filed?.destination || inboxLog.classification?.destination;
       const previousId = inboxLog.filed?.destinationId;
 
-      const extracted = { ...inboxLog.classification?.extracted, ...updatedFields };
+      // Read before anything is written: an unreadable record fails the move,
+      // and only an absent or archived one leaves the captured fields to stand.
+      const carried = previousId && isRefileSource(previousDestination)
+        ? await carriedFields(inboxLog, previousDestination, previousId, newDestination)
+        : {};
+      const extracted = { ...inboxLog.classification?.extracted, ...carried, ...updatedFields };
       newRecord = await fileToDestination(newDestination, extracted, entryTitle(inboxLog));
 
       // Mark old record as archived (soft delete by adding archived flag)
@@ -660,6 +602,22 @@ export async function fixClassification(inboxLogId, newDestination, updatedField
 
   console.log(`🧠 Fixed classification from ${previousDestination} to ${newDestination}`);
   return { inboxLog: entry, newRecord };
+}
+
+/** What the record filed by this entry hands to the one that replaces it. */
+async function carriedFields(inboxLog, from, id, to) {
+  // A bookmark the capture did not create stays in Links with its own text.
+  if (from === 'links' && inboxLog.filed?.created !== true) return {};
+  const record = await storage.getByIdStrict(from, id);
+  if (!record || record.archived) return {};
+  return refileFields({
+    from,
+    to,
+    record,
+    extracted: inboxLog.classification?.extracted,
+    title: entryTitle(inboxLog),
+    capturedText: inboxLog.capturedText
+  });
 }
 
 /**

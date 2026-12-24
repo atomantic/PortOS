@@ -32,7 +32,7 @@
 import { join } from 'path';
 import { BRAIN_ENTITY_TYPES, BRAIN_STORE_SCHEMA_VERSION, brainEvents } from '../brainEvents.js';
 import { v4 as uuidv4 } from '../../../lib/uuid.js';
-import { PATHS } from '../../../lib/fileUtils.js';
+import { PATHS, readJSONFile } from '../../../lib/fileUtils.js';
 import { createCollectionStore } from '../../../lib/collectionStore.js';
 import { supersedingTimestamp } from '../../../lib/tombstones.js';
 import { getInstanceId } from '../../instanceIdentity.js';
@@ -332,6 +332,17 @@ export async function getRawRecords(type) {
  */
 export async function getById(type, id) {
   const record = await storeFor(type).loadOne(id);
+  return record && !isTombstone(record) ? { id, ...record } : null;
+}
+
+/**
+ * `getById` for a caller that acts on absence: throws when the record's file is
+ * present but unreadable or corrupt, where `getById` answers null.
+ */
+export async function getByIdStrict(type, id) {
+  const store = storeFor(type);
+  if (!store.isValidId(id)) return null;
+  const record = await readJSONFile(store.recordPath(id), null, { allowArray: false, strict: true });
   return record && !isTombstone(record) ? { id, ...record } : null;
 }
 
