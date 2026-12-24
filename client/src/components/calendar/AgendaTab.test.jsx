@@ -207,6 +207,23 @@ describe('AgendaTab date scope and paging', () => {
     expect(screen.getByTestId('query')).not.toHaveTextContent('from=');
   });
 
+  it('takes a typed date when it is complete, and Back skips the days on the way to it', async () => {
+    getCalendarEvents.mockResolvedValue({ events: [], total: 0 });
+    await renderAgenda(accounts, '/calendar/agenda?from=2026-03-08');
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    await act(async () => {});
+    const field = screen.getByLabelText('From date');
+    fireEvent.change(field, { target: { value: '0002-11-20' } });
+    expect(field).toHaveValue('0002-11-20');
+    expect(screen.getByTestId('query')).not.toHaveTextContent('from=');
+    fireEvent.change(field, { target: { value: '2026-11-20' } });
+    await act(async () => {});
+    expect(screen.getByTestId('query')).toHaveTextContent('from=2026-11-20');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await act(async () => {});
+    expect(screen.getByTestId('query')).toHaveTextContent('from=2026-03-08');
+  });
+
   it('loads every page in order and resets on account, search, date, and completed sync', async () => {
     const records = Array.from({ length: 105 }, (_, i) => event(String(i).padStart(3, '0'),
       new Date(2099, 0, 1, 0, i).toISOString()));

@@ -363,7 +363,7 @@ export const trackSpan = (start, count, rows = SPRITE_DIRECTIONS.length) => ({ s
  * Synthetic on purpose: the shipped registry's only track is directional and
  * character-only, so a test written against it alone could not tell "reads the
  * row" from "hardcodes 8 / hardcodes 'character'". Same injected-table idiom
- * `assertAnimationTrackRows(tracks)` uses. Shipping the real row is #3045.
+ * `assertAnimationTrackRows(tracks)` uses.
  *
  * Deliberately kept as its own literal rather than re-exporting the now-shipped
  * `ANIMATION_TRACKS.ambient`: the injected-table tests exist to prove callers

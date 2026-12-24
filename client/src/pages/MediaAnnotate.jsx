@@ -594,7 +594,7 @@ export default function MediaAnnotate() {
         </p>
 
         {/* Provider/model visible before any AI call runs (no cold-bootstrap). */}
-        {regenInfo && (
+        {regenAvailable && (
           <div className="mt-3 rounded-lg bg-port-bg border border-port-border px-3 py-2 text-xs">
             <span className="text-gray-500">Renders locally via </span>
             <span className="text-gray-200 font-mono">{regenModelLabel}</span>

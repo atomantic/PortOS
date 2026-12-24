@@ -25,6 +25,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import OverflowMenu from '../../ui/OverflowMenu';
+import UrlDateInput from '../../ui/UrlDateInput';
 import { onVoiceEvent, sendText, setDictation as setVoiceDictation } from '../../../services/voiceClient';
 import BrailleSpinner from '../../BrailleSpinner';
 import useMounted from '../../../hooks/useMounted';
@@ -850,10 +851,9 @@ export default function DailyLogTab() {
             >
               <ChevronLeft size={16} />
             </button>
-            <input
-              type="date"
+            <UrlDateInput
               value={date}
-              onChange={(e) => setDate(e.target.value || serverToday)}
+              onCommit={(value) => setDate(value || serverToday)}
               aria-label="Log date"
               className="min-w-0 bg-port-bg border border-port-border rounded px-2 min-h-[44px] pointer-fine:sm:min-h-[40px] text-sm text-white"
             />

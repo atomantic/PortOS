@@ -24,8 +24,8 @@
  * NON-directional one (tree in wind, lamp) takes row 0 and leaves the rest of its span
  * transparent, hence `rows` on every span and `trackDirections`. Still ONE rectangular
  * atlas per record (transparent cells cost little; a second atlas doubles the publish
- * surface). Only the GRID and COMPILE layer generalized: authoring (`walk.js`'s
- * `allApproved`, `reference.js`'s eight anchors) stays eight-shaped until #3045. A
+ * surface). Authoring follows the track too (`trackAuthoringDirections`): a track without
+ * facings is complete after one approval, and only `walk` needs all eight. A
  * persisted span with NO `rows` reads as full-height so pre-#3017 atlases stay idempotent.
  *
  * **Only `walk` is COMPILED IN**; every other row (incl. seeded `scanner`/`ambient`)
@@ -56,7 +56,7 @@ export const ATLAS_DEFAULT_ROWS = SPRITE_DIRECTIONS.length;
 /**
  * The facings one track occupies: all of them for a directional track, just the first
  * (row 0) for a non-directional one. Stops `validateForCompile` and the uniformity check
- * assuming eight facings per track (#3017); authoring stays eight-shaped until #3045.
+ * assuming eight facings per track (#3017).
  */
 export function trackDirections(trackId, directions = SPRITE_DIRECTIONS, tracks = getEffectiveAnimationTracks()) {
   if (!Array.isArray(directions) || !directions.length) {

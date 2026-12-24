@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import Pill from '../ui/Pill';
+import UrlDateInput from '../ui/UrlDateInput';
 import { formatCompactCountOrDash as formatNumber, formatCount, formatUsd } from '../../lib/formatters';
 import { USAGE_PERIOD_OPTIONS } from '../../lib/usagePeriods';
 
@@ -221,32 +221,7 @@ export function CostReportTable({ report }) {
 
 // Time-filter pills + custom range, driven by URL search params so every
 // report view is shareable/bookmarkable (linkable-routes convention).
-// A native date input reports "" while its mm/dd/yyyy segments are only
-// partly typed, so binding it straight to the URL param wiped the field
-// mid-keystroke. Hold the draft locally until the field loses focus and commit
-// only complete dates (or an explicit clear).
-export function RangeDateInput({ id, label, value, onCommit }) {
-  const [draft, setDraft] = useState(null);
-  const handleChange = (e) => {
-    const next = e.target.value;
-    setDraft(next);
-    if (next === '' && e.target.validity.badInput) return;
-    // Typing a year passes through 0002, 0020, 0202 — valid dates, not intent.
-    if (next !== '' && Number(next.slice(0, 4)) < 1900) return;
-    if (next !== value) onCommit(next);
-  };
-  return (
-    <input
-      id={id}
-      aria-label={label}
-      type="date"
-      value={draft ?? value}
-      onChange={handleChange}
-      onBlur={() => setDraft(null)}
-      className="bg-transparent text-xs text-white outline-none [color-scheme:dark]"
-    />
-  );
-}
+const RANGE_DATE_CLASS = 'bg-transparent text-xs text-white outline-none [color-scheme:dark]';
 
 export function CostReportFilters({ period, from, to, isCustom, onPeriod, onRange }) {
   return (
@@ -269,11 +244,11 @@ export function CostReportFilters({ period, from, to, isCustom, onPeriod, onRang
       <div className={`flex flex-wrap items-center gap-1.5 rounded-xl border px-2 py-0.5 ${isCustom ? 'border-port-accent bg-port-accent/10' : 'border-port-border'}`}>
         <div className="flex items-center gap-1.5">
           <label htmlFor="usage-from" className="text-xs text-gray-400">From</label>
-          <RangeDateInput id="usage-from" label="From date" value={from} onCommit={(v) => onRange(v, to)} />
+          <UrlDateInput id="usage-from" aria-label="From date" value={from} onCommit={(v) => onRange(v, to)} className={RANGE_DATE_CLASS} />
         </div>
         <div className="flex items-center gap-1.5">
           <label htmlFor="usage-to" className="text-xs text-gray-400">To</label>
-          <RangeDateInput id="usage-to" label="To date" value={to} onCommit={(v) => onRange(from, v)} />
+          <UrlDateInput id="usage-to" aria-label="To date" value={to} onCommit={(v) => onRange(from, v)} className={RANGE_DATE_CLASS} />
         </div>
       </div>
     </div>

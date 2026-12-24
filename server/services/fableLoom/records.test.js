@@ -47,7 +47,7 @@ const {
   mutateLoom, updateNode, updateNodeTransition,
 } = await import('./records.js');
 const { fableLoomEvolutionEvidenceRefs } = await import('./records.js');
-const { evaluateFableLoomLiveInput, resolvePlaybackPhaseAsset } = await import('../../lib/fableLoom/fableLoomPlayback.js');
+const { answersRefusedBecause, evaluateFableLoomLiveInput, resolvePlaybackPhaseAsset } = await import('../../lib/fableLoom/fableLoomPlayback.js');
 const { liveInputAllowed } = await import('./static-player/runtime.js');
 const { fableLoomExportAssetRequests } = await import('../../lib/fableLoom/fableLoomExport.js');
 const { buildEpisodeProductionPlan } = await import('../../lib/fableLoom/fableLoomProduction.js');
@@ -976,6 +976,37 @@ describe('live answers in a protagonist story', () => {
       await patch(scene.id, { audienceConnection: 'disconnected' });
       expect(answers(await patch(scene.id, { title: 'Gate', playbackMode: 'decision' }))).toEqual([false, false]);
     }
+  });
+
+  it('are accepted in a story saved before a page showed their setting, and a later "off" stays', () => {
+    const saved = (updatedAt, participationMode = 'protagonist') => {
+      const nodes = [
+        { id: 'gate', playbackMode: 'decision', transitions: [{ id: 't1', targetNodeId: 'hall' }, { id: 't2', targetNodeId: 'end' }] },
+        { id: 'hall', playbackMode: 'cut', transitions: [{ id: 't3', targetNodeId: 'end' }] },
+        { id: 'end', isEnding: true },
+      ];
+      return sanitizeLoom({
+        id: 'loom-1', name: 'X', participationMode, audienceCommunicationMedium: 'A radio.',
+        episodes: [{
+          id: 'e1', createdAt: updatedAt, updatedAt, startNodeId: 'gate', nodes,
+          storyOutline: { startKey: 'gate', scenes: nodes.map(({ id, playbackMode, isEnding }) => ({ key: id, playbackMode, isEnding })) },
+        }],
+      });
+    };
+    const refused = (loom) => loom.episodes[0].nodes.map((node) => answersRefusedBecause(loom, node));
+    const connections = ({ episodes: [{ nodes, storyOutline }] }) => [nodes, storyOutline.scenes]
+      .map((scenes) => scenes.map((scene) => scene.audienceConnection));
+    const off = ['disconnected', 'disconnected', 'disconnected'];
+
+    const old = saved('2026-08-01T00:00:00.000Z');
+    expect(refused(old)[0]).toBeNull();
+    expect(connections(old)).toEqual([['connected', ...off.slice(1)], ['connected', ...off.slice(1)]]);
+    expect(old.episodes[0].updatedAt).toBe('2026-08-01T00:00:00.000Z');
+
+    const later = sanitizeLoom(saved('2026-12-25T00:00:00.000Z'));
+    expect(refused(later)[0]).toBe('AUDIENCE_DISCONNECTED');
+    expect(connections(later)).toEqual([off, off]);
+    expect(connections(saved('2026-08-01T00:00:00.000Z', 'helper'))).toEqual([off, off]);
   });
 });
 

@@ -203,6 +203,7 @@ describe('MediaAnnotate re-render with annotations', () => {
     fireEvent.click(btn);
 
     expect(await screen.findByText('No local FLUX runner installed.')).toBeInTheDocument();
+    expect(screen.queryByText(/Renders locally via/)).toBeNull();
     // The confirm button in the modal is disabled when unavailable.
     const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Re-render' });
     expect(confirm).toBeDisabled();

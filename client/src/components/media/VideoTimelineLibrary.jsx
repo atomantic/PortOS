@@ -118,9 +118,12 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
     stopAudition();
     setCollectionId(id);
   };
+  const chosenCollection = collections.find((c) => c.id === collectionId);
   const emptyCollection = (what, query) => (
     <>
-      No {what}{query.trim() ? ' match your search' : ''} in “{collectionId === UNSORTED_ID ? 'Unsorted' : collections.find((c) => c.id === collectionId)?.name}”.
+      {what === 'clips' && !query.trim() && chosenCollection?.counts.video > 0
+        ? `“${chosenCollection.name}” holds only finished cuts or hidden videos. They are not listed here.`
+        : `No ${what}${query.trim() ? ' match your search' : ''} in “${collectionId === UNSORTED_ID ? 'Unsorted' : chosenCollection?.name}”.`}
       <button
         type="button"
         onClick={() => { collectionRef.current?.focus(); chooseCollection(''); }}

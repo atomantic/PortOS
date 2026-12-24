@@ -14,6 +14,7 @@ import { formatCount, formatTimeOfDay as formatTime, formatWeekdayDate, localDat
 import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
 import SearchField from '../ui/SearchField';
+import UrlDateInput from '../ui/UrlDateInput';
 import useUrlParams from '../../hooks/useUrlParams';
 import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 
@@ -153,11 +154,10 @@ export default function AgendaTab({ accounts }) {
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="agenda-from" className="text-sm text-gray-400">From date</label>
-          <input
+          <UrlDateInput
             id="agenda-from"
-            type="date"
             value={fromDate}
-            onChange={e => updateParams({ from: e.target.value || null })}
+            onCommit={value => updateParams({ from: value || null }, { replace: true })}
             className="min-w-0 px-3 py-2 bg-port-card border border-port-border rounded-lg text-sm text-white"
           />
           <button

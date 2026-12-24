@@ -139,12 +139,8 @@ export const teleplayDigest = (loom) => asArray(loom.episodes).map((episode) => 
     : '(no expanded teleplay scenes)',
 ].filter(Boolean).join('\n')).join('\n\n');
 
-// Tells whether a patch changed anything that is stored. Only the record's own
-// timestamps are excluded.
-export const editorialFingerprint = (loom) => {
-  const { createdAt: _createdAt, updatedAt: _updatedAt, ...semantic } = loom || {};
-  return JSON.stringify(semantic);
-};
+// Tells whether a patch changed anything that is stored. Only timestamps are excluded.
+export const editorialFingerprint = (loom) => JSON.stringify(withoutTemporalMetadata(loom || {}));
 
 /** `signature` is the `editorialContentSignature` of the story the model read: a finished render or a moved scene is no conflict. */
 export const assertEditorialSnapshotUnchanged = (current, signature, { code, message }) => {

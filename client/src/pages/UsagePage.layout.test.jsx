@@ -7,7 +7,6 @@ afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
-import { renderAndTypeOnMount } from '../test/typeOnMount.jsx';
 
 const api = vi.hoisted(() => ({
   getClaudeCodeModelUsage: vi.fn(() => Promise.resolve({ filesScanned: 0, models: [], totals: {} })),
@@ -36,7 +35,6 @@ vi.mock('../services/apiSystem.js', () => ({
 const UsagePageModule = await import('./UsagePage');
 const UsagePage = UsagePageModule.UsagePage;
 const { arrangeQuotaCells } = UsagePageModule;
-const { RangeDateInput } = await import('../components/usage/CostReportSection.jsx');
 
 const usage = {
   totalSessions: 1,
@@ -540,17 +538,6 @@ describe('UsagePage custom date range inputs', () => {
     const presets = periodGroup.getAllByRole('button', { pressed: false });
     expect(presets).toHaveLength(4);
     for (const button of presets) expect(button).toHaveAttribute('type', 'button');
-  });
-});
-
-describe('RangeDateInput', () => {
-  it('keeps a date typed as the field appears', () => {
-    const onCommit = vi.fn();
-    const from = renderAndTypeOnMount(<RangeDateInput id="from" label="From date" value="2026-09-01" onCommit={onCommit} />, 'From date', '0002-09-29');
-    expect(from).toHaveValue('0002-09-29');
-    expect(onCommit).not.toHaveBeenCalled();
-    fireEvent.blur(from); // left half-typed: the date in use shows again
-    expect(from).toHaveValue('2026-09-01');
   });
 });
 
